@@ -89,6 +89,12 @@ import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 import * as VaultService from "../vault/VaultService.ts";
 
+/** How long a viewer waits for a desktop guest's first frame before its tab moves to headless. */
+export class DesktopFirstFrameTimeout extends Context.Reference<number>(
+  "t3/preview/ServerBrowser/DesktopFirstFrameTimeout",
+  { defaultValue: () => 4_000 },
+) {}
+
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
 const RENDER_SCALE = 2;
 // Chromium allows three unacked frames, so 100 ms pacing caps viewers near 30 fps.
@@ -99,6 +105,7 @@ const SCREENCAST_MOTION_WINDOW_MS = 300;
 const SCREENCAST_MOTION_QUALITY = 50;
 const HOST_RECONNECT_DELAY = "1 second";
 const DESKTOP_ATTACH_TIMEOUT = "10 seconds";
+const DESKTOP_COOKIE_READ_MS = 2_000;
 const VIEWER_OUTPUT_LIMIT = 64;
 const RECORDING_SCREENCAST = { format: "jpeg", quality: 90, everyNthFrame: 1 } as const;
 const decodeViewportSetting = Schema.decodeUnknownSync(PreviewViewportSettingSchema);
@@ -107,6 +114,50 @@ const AGENT_CURSOR_CLICK_LEAD_MS = 40;
 
 const sleepUntil = (deadline: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, deadline - Date.now())));
+
+/** Settles with `fallback` if `work` has not settled within `ms`; `work` keeps running. */
+const within = <A>(work: Promise<A>, ms: number, fallback: A) =>
+  new Promise<A>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    void work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      },
+    );
+  });
+
+interface CdpCookie {
+  readonly name: string;
+  readonly value: string;
+  readonly domain: string;
+  readonly path: string;
+  readonly expires: number;
+  readonly httpOnly: boolean;
+  readonly secure: boolean;
+  readonly sameSite?: "Strict" | "Lax" | "None";
+  readonly partitionKey?: unknown;
+}
+
+const playwrightCookies = (cookies: ReadonlyArray<CdpCookie>) =>
+  cookies
+    // Playwright takes partition keys in another shape; those cookies stay behind.
+    .filter((cookie) => cookie.partitionKey === undefined)
+    .map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain,
+      path: cookie.path,
+      expires: cookie.expires,
+      httpOnly: cookie.httpOnly,
+      secure: cookie.secure,
+      ...(cookie.sameSite === undefined ? {} : { sameSite: cookie.sameSite }),
+    }));
+type CarriedCookies = ReturnType<typeof playwrightCookies>;
 
 const EDITABLE_AT_POINT_SCRIPT = `(x, y) => {
   let element = document.elementFromPoint(x, y);
@@ -220,6 +271,8 @@ export class ServerBrowser extends Context.Service<
       readonly maxHeight: number;
       readonly quality: number;
       readonly canOperate: boolean;
+      /** False leaves an unclaimed tab unclaimed until the viewer takes control itself. */
+      readonly claim?: boolean;
     }) => Effect.Effect<
       ServerBrowserViewer,
       ServerBrowserTabNotFoundError | ServerBrowserLaunchError,
@@ -471,6 +524,10 @@ const make = Effect.gen(function* () {
   const closedPendingTabs = new Set<string>();
   const adoptedPages = new Map<string, { readonly page: Page; readonly openerTabId: string }>();
   const closedSessions = new Set<string>();
+  /** Cookies a tab brings from the desktop guest it left, for its first headless context. */
+  const carriedCookies = new Map<string, CarriedCookies>();
+  const movingTabs = new Map<string, Promise<void>>();
+  const desktopFirstFrameMs = yield* DesktopFirstFrameTimeout;
   let hostConnectionId: string | null = null;
   let viewerResizeOrder = 0;
 
@@ -713,12 +770,18 @@ const make = Effect.gen(function* () {
   };
 
   const createTab = async (snapshot: PreviewSessionSnapshot): Promise<ServerTab> => {
-    const adopted = adoptedPages.get(tabKey(snapshot.threadId, snapshot.tabId));
-    adoptedPages.delete(tabKey(snapshot.threadId, snapshot.tabId));
+    const key = tabKey(snapshot.threadId, snapshot.tabId);
+    const adopted = adoptedPages.get(key);
+    adoptedPages.delete(key);
+    const desktopHosts =
+      adopted === undefined && desktopChannel.available && snapshot.serverHost !== "headless";
+    const paintable = desktopHosts && (await runPromise(desktopChannel.paintable));
+    // The desktop would otherwise mount a guest for it that nothing reads.
+    if (desktopHosts && !paintable) {
+      await runPromise(manager.hostHeadless(snapshot).pipe(Effect.ignore));
+    }
     const desktop =
-      adopted === undefined && (await desktopRenders(snapshot))
-        ? await connectDesktop(snapshot)
-        : null;
+      paintable && (await desktopRenders(snapshot)) ? await connectDesktop(snapshot) : null;
     const isolatedContext =
       adopted === undefined &&
       desktop === null &&
@@ -733,6 +796,17 @@ const make = Effect.gen(function* () {
       ));
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
     if (!desktop) await prepareContext(context);
+    const carried = carriedCookies.get(key);
+    carriedCookies.delete(key);
+    if (!desktop && carried && carried.length > 0) {
+      await context
+        .addCookies(carried)
+        .catch((cause: unknown) =>
+          runFork(
+            Effect.logWarning("could not carry desktop cookies to a headless tab", { cause }),
+          ),
+        );
+    }
     const page = adopted?.page ?? desktop?.page ?? (await context.newPage());
     const cdp = await context.newCDPSession(page);
     await installPdfDocumentNavigation(cdp);
@@ -875,7 +949,6 @@ const make = Effect.gen(function* () {
     // Popups become tabs and keep `window.opener`, so sign-in popups can report back.
     page.on("popup", (popup) => void adoptPopup(tab, popup));
     // Playwright cannot reload a crashed page, so it must leave the tab list.
-    const key = tabKey(tab.threadId, tab.tabId);
     if (closedPendingTabs.delete(key)) {
       await control.close().catch(constVoid);
       if (desktop) await desktop.close().catch(constVoid);
@@ -1252,6 +1325,48 @@ const make = Effect.gen(function* () {
       catch: (cause) => (isTabNotFound(cause) ? cause : new ServerBrowserLaunchError({ cause })),
     });
   });
+
+  const readDesktopCookies = async (tab: ServerTab) => {
+    const read = tab.cdp
+      .send("Network.getAllCookies")
+      .then((result) => playwrightCookies(result.cookies as ReadonlyArray<CdpCookie>));
+    return within(read, DESKTOP_COOKIE_READ_MS, []);
+  };
+
+  /**
+   * A desktop guest only paints while its window is on screen and the session is unlocked.
+   * Without frames, viewers and screenshots wait forever, so the tab moves to headless
+   * Chromium for good: it keeps the URL and cookies, and viewers reconnect to it.
+   */
+  const moveToHeadless = (tab: ServerTab): Promise<void> => {
+    const key = tabKey(tab.threadId, tab.tabId);
+    const pending = movingTabs.get(key);
+    if (pending) return pending;
+    if (!tab.desktop || tabs.get(key) !== tab) return Promise.resolve();
+    const move = async () => {
+      const url = tab.page.url();
+      carriedCookies.set(key, await readDesktopCookies(tab));
+      const snapshot = await runPromise(
+        manager.hostHeadless({ threadId: tab.threadId, tabId: tab.tabId }),
+      );
+      if (tabs.get(key) !== tab) return;
+      runFork(Effect.logInfo("desktop cannot paint a browser tab; moving it to headless", { key }));
+      dropTab(tab, false);
+      const title = snapshot.navStatus._tag === "Idle" ? "" : snapshot.navStatus.title;
+      await ensureTab(
+        /^(?:https?|file):/.test(url)
+          ? { ...snapshot, navStatus: { _tag: "Loading", url, title } }
+          : snapshot,
+      );
+    };
+    const moving = move()
+      .catch((cause: unknown) => {
+        runFork(Effect.logWarning("could not move a desktop tab to headless", { cause }));
+      })
+      .finally(() => movingTabs.delete(key));
+    movingTabs.set(key, moving);
+    return moving;
+  };
 
   const atTabLimit = (agentSessionId: string) =>
     tabs.size + pendingTabs.size >= SERVER_TAB_LIMIT ||
@@ -1689,6 +1804,18 @@ const make = Effect.gen(function* () {
         "No server preview tab is open for this thread. Call preview_open first.",
       );
     }
+    const moving = movingTabs.get(tabKey(tab.threadId, tab.tabId));
+    if (moving) {
+      await moving;
+      return requireTab({ ...request, tabId: tab.tabId, tabIdExplicit: true });
+    }
+    if (tab.desktop && !(await runPromise(desktopChannel.paintable))) {
+      await moveToHeadless(tab);
+      // A failed move leaves the desktop tab in place; use it rather than retry forever.
+      if (tabs.get(tabKey(tab.threadId, tab.tabId)) !== tab) {
+        return requireTab({ ...request, tabId: tab.tabId, tabIdExplicit: true });
+      }
+    }
     if (!READ_OPERATIONS.has(request.operation) && !tab.control.agentMayAct(request.agentSessionId))
       throw new BrowserControlInterrupted(
         "This tab belongs to another agent session. You can read it, but open your own tab to act.",
@@ -1988,12 +2115,27 @@ const make = Effect.gen(function* () {
         return { tabId: tab.tabId, colorScheme };
       }
       case "snapshot": {
-        return withScreencastsPaused(tab, () =>
+        const snapshot = withScreencastsPaused(tab, () =>
           ServerBrowserPage.snapshot({
             ...tab,
             renderScale: tab.desktop ? "display" : RENDER_SCALE,
+            timeoutMs: request.timeoutMs,
           }),
         );
+        if (!tab.desktop) return snapshot;
+        // A guest that stopped painting never answers, so its snapshot times out.
+        return snapshot.catch((cause: unknown) => {
+          if (
+            !(cause instanceof ServerBrowserPage.ServerBrowserOperationError) ||
+            cause.tag !== "PreviewAutomationTimeoutError"
+          ) {
+            throw cause;
+          }
+          void moveToHeadless(tab);
+          throw new BrowserControlInterrupted(
+            "The desktop stopped drawing this tab, so it is moving to a headless browser. Call preview_snapshot again.",
+          );
+        });
       }
       case "click": {
         const clickInput = input as PreviewAutomationClickInput;
@@ -2279,7 +2421,12 @@ const make = Effect.gen(function* () {
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = Effect.fn(
     "ServerBrowser.attachViewer",
   )(function* (input) {
-    const tab = yield* findTab(input.threadId, input.tabId);
+    let tab = yield* findTab(input.threadId, input.tabId);
+    if (tab.desktop && !(yield* desktopChannel.paintable)) {
+      const moving = tab;
+      yield* Effect.promise(() => moveToHeadless(moving));
+      tab = yield* findTab(input.threadId, input.tabId);
+    }
     const output = yield* Queue.make<ServerBrowserViewerOutput>({
       capacity: VIEWER_OUTPUT_LIMIT,
       strategy: "dropping",
@@ -2366,7 +2513,12 @@ const make = Effect.gen(function* () {
           reportLiveTabs();
         }),
     );
-    if (input.canOperate && tab.control.agentId === null && tab.control.controller === null) {
+    if (
+      input.canOperate &&
+      input.claim !== false &&
+      tab.control.agentId === null &&
+      tab.control.controller === null
+    ) {
       yield* Effect.promise(() => tab.control.take(viewer.id));
     }
     broadcastControl(tab);
@@ -2375,7 +2527,9 @@ const make = Effect.gen(function* () {
       const data = await withCaptureLock(tab, () =>
         ServerBrowserPage.captureViewport(session, { format: "jpeg", quality }),
       ).catch(() => null);
-      if (data) viewer.push({ _tag: "frame", data: Buffer.from(data, "base64"), ack: Effect.void });
+      if (!data) return false;
+      viewer.push({ _tag: "frame", data: Buffer.from(data, "base64"), ack: Effect.void });
+      return true;
     };
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
     yield* Effect.addFinalizer(() =>
@@ -2432,7 +2586,14 @@ const make = Effect.gen(function* () {
     yield* Effect.promise(() => startScreencast(1));
     // An idle page does not repaint for a new screencast, so the viewer
     // starts from a still unless a live frame beat it.
-    if (!screencastStarted) yield* Effect.promise(pushStill);
+    if (!screencastStarted) {
+      const attached = tab;
+      const painted = yield* Effect.promise(() =>
+        attached.desktop ? within(pushStill(), desktopFirstFrameMs, false) : pushStill(),
+      );
+      // Its viewers, this one included, reconnect to the headless tab.
+      if (attached.desktop && !painted && !screencastStarted) void moveToHeadless(attached);
+    }
     return {
       output,
       input: (raw: unknown) =>
@@ -2490,6 +2651,19 @@ const make = Effect.gen(function* () {
       Effect.sync(() => {
         const tab = tabs.get(tabKey(key.threadId, key.tabId));
         if (tab?.desktop) dropTab(tab, false);
+      }),
+    ),
+    Effect.forkScoped,
+  );
+  // Someone watching a desktop tab would see it freeze; agents move theirs on their next command.
+  yield* desktopChannel.paintableChanges.pipe(
+    Stream.runForEach((paintable) =>
+      Effect.sync(() => {
+        if (paintable) return;
+        // Each move reads cookies before it changes `tabs`.
+        for (const tab of tabs.values()) {
+          if (tab.desktop && tab.viewers.size > 0) void moveToHeadless(tab);
+        }
       }),
     ),
     Effect.forkScoped,

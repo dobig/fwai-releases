@@ -135,6 +135,8 @@ export function ServerBrowserSurface(props: {
   readonly threadId: string;
   readonly tabId: string;
   readonly visible: boolean;
+  /** False waits for this viewer to take control instead of claiming it on connect. */
+  readonly claimControl?: boolean;
   readonly followSize?: boolean;
   readonly controlPosition?: "top" | "bottom";
   readonly onFirstFrame?: () => void;
@@ -150,6 +152,7 @@ export function ServerBrowserSurface(props: {
     threadId,
     tabId,
     visible,
+    claimControl = true,
     followSize = true,
     controlPosition = "top",
     onFirstFrame,
@@ -363,7 +366,14 @@ export function ServerBrowserSurface(props: {
       firstFrame();
     });
     const client = createPreviewStreamClient(
-      { access, threadId, tabId, maxWidth: cap.width, maxHeight: cap.height },
+      {
+        access,
+        threadId,
+        tabId,
+        maxWidth: cap.width,
+        maxHeight: cap.height,
+        claim: claimControl,
+      },
       {
         onFrame: (jpeg) => {
           unauthorizedRef.current = 0;
@@ -448,6 +458,7 @@ export function ServerBrowserSurface(props: {
     access,
     accessDenied,
     cap,
+    claimControl,
     clearInput,
     environmentId,
     followSize,

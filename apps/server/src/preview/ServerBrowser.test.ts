@@ -57,9 +57,15 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
       return makeEncoderPage() as unknown as Page;
     }
     async connectDesktopPage(endpoint: string) {
-      const context = makeContext();
+      const context = makeContext(undefined, { desktop: true });
       desktopConnections.push({ endpoint, context });
-      return { browser: { close: async () => {} }, page: context.page as unknown as Page };
+      const close = async () => {
+        // Like Playwright, a closed connection rejects the calls it never answered, and later ones.
+        desktopClosed = true;
+        for (const reject of unansweredDesktopCalls) reject(new Error("Target closed"));
+        unansweredDesktopCalls.clear();
+      };
+      return { browser: { close }, page: context.page as unknown as Page };
     }
     async close() {
       for (const context of contexts) await context.close();
@@ -85,7 +91,7 @@ const PNG_HEADER = (() => {
   return header.toString("base64");
 })();
 
-function makeSession(frame?: ReturnType<typeof makeFrame>) {
+function makeSession(frame?: ReturnType<typeof makeFrame>, desktop = false) {
   const events = new NodeEvents.EventEmitter();
   return {
     on: vi.fn((name: string, listener: () => void) => events.on(name, listener)),
@@ -94,6 +100,15 @@ function makeSession(frame?: ReturnType<typeof makeFrame>) {
     send: vi.fn(async (method: string, input?: unknown): Promise<Record<string, unknown>> => {
       if (method === "Page.getNavigationHistory") return { currentIndex: 0, entries: [{}] };
       if (method === "Page.getLayoutMetrics") return { cssVisualViewport: { pageX: 0, pageY: 0 } };
+      if (desktop && desktopClosed) throw new Error("Target closed");
+      if (method === "Network.getAllCookies") {
+        await desktopCookieGate?.promise;
+        return { cookies: [desktopCookie] };
+      }
+      // A desktop guest that cannot paint never answers a screenshot.
+      if (method === "Page.captureScreenshot" && desktop && !desktopPaints) {
+        return new Promise<never>((_resolve, reject) => unansweredDesktopCalls.add(reject));
+      }
       if (method === "Page.captureScreenshot") {
         // A snapshot sizes its screenshot from the PNG header; viewers get JPEG frames as-is.
         return { data: (input as { format: string }).format === "png" ? PNG_HEADER : "ZnJhbWU=" };
@@ -125,7 +140,10 @@ function makeSession(frame?: ReturnType<typeof makeFrame>) {
   };
 }
 
-function makeContext(onClose?: (context: BrowserContext) => void) {
+function makeContext(
+  onClose?: (context: BrowserContext) => void,
+  options: { readonly desktop?: boolean } = {},
+) {
   const events = new NodeEvents.EventEmitter();
   const nativeFileChooser = vi.fn();
   const setChooserFiles = vi.fn(async (_files: unknown) => {});
@@ -201,9 +219,11 @@ function makeContext(onClose?: (context: BrowserContext) => void) {
     sessions,
     newPage: async () => page as unknown as Page,
     grantPermissions: vi.fn(async () => {}),
+    addCookies: vi.fn(async (_cookies: unknown) => {}),
     newCDPSession: async (target: unknown) => {
       const session = makeSession(
         target === page ? undefined : (target as ReturnType<typeof makeFrame>),
+        options.desktop,
       );
       sessions.push(session);
       return session;
@@ -270,6 +290,22 @@ let focusedFrame: ReturnType<typeof makeFrame> | null = null;
 let contextFailure: Error | null = null;
 let initialNavigation: (() => Promise<void>) | null = null;
 let desktopRendersNext = false;
+let desktopPaints = true;
+const unansweredDesktopCalls = new Set<(cause: Error) => void>();
+let desktopClosed = false;
+let desktopCookieGate: PromiseWithResolvers<void> | null = null;
+let desktopPaintable = true;
+const desktopPaintableChanges = new NodeEvents.EventEmitter();
+const desktopCookie = {
+  name: "sid",
+  value: "signed-in",
+  domain: "example.com",
+  path: "/",
+  expires: -1,
+  httpOnly: true,
+  secure: true,
+  sameSite: "Lax",
+};
 const desktopDetaches = new NodeEvents.EventEmitter();
 const desktopTabs = new Set<string>();
 const desktopRenders = (tabId: string) => {
@@ -337,6 +373,17 @@ const dependencies = Layer.mergeAll(
       ),
     ),
     isAttached: (key) => Effect.sync(() => desktopRenders(key.tabId)),
+    paintable: Effect.sync(() => desktopPaintable),
+    paintableChanges: Stream.callback<boolean>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const onChange = (paintable: boolean) => Queue.offerUnsafe(queue, paintable);
+          desktopPaintableChanges.on("change", onChange);
+          return onChange;
+        }),
+        (onChange) => Effect.sync(() => desktopPaintableChanges.off("change", onChange)),
+      ),
+    ),
     endpoint: (key) =>
       Effect.acquireRelease(Effect.succeed(`ws://desktop/${key.tabId}`), () =>
         Effect.sync(() => releasedDesktopTabs.push(key.tabId)),
@@ -353,7 +400,11 @@ const dependencies = Layer.mergeAll(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-server-browser-" })),
   Layer.provideMerge(NodeServices.layer),
 );
-const layer = ServerBrowser.layer.pipe(Layer.provideMerge(dependencies));
+const layer = ServerBrowser.layer.pipe(
+  Layer.provideMerge(dependencies),
+  // A desktop guest that cannot paint never answers, so no first frame can race the watchdog.
+  Layer.provide(Layer.succeed(ServerBrowser.DesktopFirstFrameTimeout, 0)),
+);
 const ready = Effect.gen(function* () {
   const browser = yield* ServerBrowser.ServerBrowser;
   const broker = yield* Broker.PreviewAutomationBroker;
@@ -387,10 +438,197 @@ beforeEach(() => {
   focusedFrame = null;
   desktopTabs.clear();
   desktopRendersNext = false;
+  desktopPaints = true;
+  desktopPaintable = true;
+  desktopClosed = false;
+  desktopCookieGate = null;
   releasedDesktopTabs.length = 0;
   desktopConnections.length = 0;
   vaultReads.length = 0;
 });
+
+const openDesktopTab = Effect.gen(function* () {
+  const broker = yield* Broker.PreviewAutomationBroker;
+  yield* Effect.yieldNow;
+  desktopRendersNext = true;
+  const opened = yield* broker.invoke<PreviewAutomationStatus>({
+    scope,
+    operation: "open",
+    input: { url: "https://example.com/account", reuseExistingTab: false, show: false },
+  });
+  const desktop = desktopConnections[0]!;
+  yield* Effect.promise(() => desktop.context.page.goto("https://example.com/account"));
+  return { broker, tabId: PreviewTabId.make(opened.tabId!), desktop };
+});
+
+const sessionFor = (tabId: string) =>
+  Effect.gen(function* () {
+    const manager = yield* Manager.PreviewManager;
+    const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
+    return sessions.find((session) => session.tabId === tabId)!;
+  });
+
+it.live("a desktop tab with no first frame moves to headless with its page and cookies", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const { tabId } = yield* openDesktopTab;
+      desktopPaints = false;
+
+      const stalled = yield* browser.attachViewer(viewerInput(tabId, true));
+      let ended = yield* Queue.take(stalled.output);
+      while (ended._tag !== "reconnect") ended = yield* Queue.take(stalled.output);
+
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      const headless = contexts.at(-1)!;
+      expect(headless.page.goto).toHaveBeenCalledWith(
+        "https://example.com/account",
+        expect.anything(),
+      );
+      expect(headless.addCookies).toHaveBeenCalledWith([
+        expect.objectContaining({ name: "sid", domain: "example.com", sameSite: "Lax" }),
+      ]);
+      expect(releasedDesktopTabs).toContain(tabId);
+      expect((yield* sessionFor(tabId)).serverHost).toBe("headless");
+      let output = yield* Queue.take(viewer.output);
+      while (output._tag !== "frame") output = yield* Queue.take(viewer.output);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("an agent command moves a desktop tab to headless once the desktop cannot paint", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* openDesktopTab;
+      desktopPaints = false;
+      desktopPaintable = false;
+
+      // On the desktop guest this screenshot would never return.
+      yield* broker.invoke({ scope, tabId, operation: "snapshot", input: {} });
+
+      expect(releasedDesktopTabs).toContain(tabId);
+      expect(contexts.at(-1)!.page.goto).toHaveBeenCalledWith(
+        "https://example.com/account",
+        expect.anything(),
+      );
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("an agent snapshot a desktop guest never answers moves the tab for the retry", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const manager = yield* Manager.PreviewManager;
+      const { broker, tabId } = yield* openDesktopTab;
+      const events = yield* manager.subscribeEvents;
+      desktopPaints = false;
+
+      // It fails either at its deadline or when the move closes the guest under it.
+      yield* broker
+        .invoke<PreviewAutomationSnapshot>({
+          scope,
+          tabId,
+          operation: "snapshot",
+          input: {},
+          timeoutMs: 1,
+        })
+        .pipe(Effect.flip);
+      let event = yield* PubSub.take(events);
+      while (event.type !== "navigated" || event.snapshot.serverHost !== "headless") {
+        event = yield* PubSub.take(events);
+      }
+
+      yield* broker.invoke({ scope, tabId, operation: "snapshot", input: {} });
+      expect(releasedDesktopTabs).toContain(tabId);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a viewer that does not claim leaves control for the next viewer", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const manager = yield* Manager.PreviewManager;
+      const { tabId } = yield* manager.open({
+        threadId: scope.thread.threadId,
+        url: "https://example.com/",
+        runtime: "server",
+      });
+      const controlOf = (viewer: ServerBrowser.ServerBrowserViewer) =>
+        Queue.takeAll(viewer.output).pipe(
+          Effect.map((outputs) => outputs.filter((output) => output._tag === "control").at(-1)),
+        );
+
+      const idle = yield* browser.attachViewer({ ...viewerInput(tabId, true), claim: false });
+      expect(yield* controlOf(idle)).toMatchObject({ controller: "unclaimed" });
+      const phone = yield* browser.attachViewer(viewerInput(tabId, true));
+      expect(yield* controlOf(phone)).toMatchObject({ controller: "you" });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("an agent retry during a move waits for the headless tab", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const manager = yield* Manager.PreviewManager;
+      const { broker, tabId } = yield* openDesktopTab;
+      const events = yield* manager.subscribeEvents;
+      desktopPaints = false;
+      desktopCookieGate = Promise.withResolvers<void>();
+
+      yield* broker
+        .invoke<PreviewAutomationSnapshot>({
+          scope,
+          tabId,
+          operation: "snapshot",
+          input: {},
+          timeoutMs: 1,
+        })
+        .pipe(Effect.flip);
+      const retry = yield* broker
+        .invoke<PreviewAutomationSnapshot>({ scope, tabId, operation: "snapshot", input: {} })
+        .pipe(Effect.forkScoped);
+      desktopCookieGate.resolve();
+
+      yield* Fiber.join(retry);
+      let event = yield* PubSub.take(events);
+      while (event.type !== "navigated" || event.snapshot.serverHost !== "headless") {
+        event = yield* PubSub.take(events);
+      }
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a tab opened while the desktop cannot paint starts headless and says so", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      desktopPaintable = false;
+      desktopRendersNext = true;
+      const { tabId } = yield* ready;
+
+      expect(desktopConnections).toHaveLength(0);
+      expect((yield* sessionFor(tabId)).serverHost).toBe("headless");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.live("a watched desktop tab moves to headless when the desktop stops painting", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const { tabId } = yield* openDesktopTab;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+
+      desktopPaints = false;
+      desktopPaintable = false;
+      desktopPaintableChanges.emit("change", false);
+
+      let ended = yield* Queue.take(viewer.output);
+      while (ended._tag !== "reconnect") ended = yield* Queue.take(viewer.output);
+      expect(releasedDesktopTabs).toContain(tabId);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
 
 it.live("tells the desktop once per thread when its agent turns start and end", () =>
   Effect.gen(function* () {
