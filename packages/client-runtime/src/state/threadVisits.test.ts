@@ -31,7 +31,9 @@ function setup(threadName: string, initial: Omit<Shell, "environmentId" | "id"> 
   );
   const visits: Array<VisitThreadInput> = [];
   const localVisits: Array<string> = [];
+  const attentionAtom = Atom.make(true);
   const tracker = createThreadVisitTracker({
+    attentionAtom,
     threadShellAtom: () => shellAtom,
     visit: {
       label: "test-visit",
@@ -48,6 +50,7 @@ function setup(threadName: string, initial: Omit<Shell, "environmentId" | "id"> 
     visits,
     localVisits,
     mount: () => registry.mount(tracker(ref)),
+    attend: (attentive: boolean) => registry.set(attentionAtom, attentive),
     update: (patch: Partial<Shell>) => {
       const current = registry.get(shellAtom);
       registry.set(shellAtom, {
@@ -153,4 +156,34 @@ it("advances the watermark to a wake without waiting for the throttle", () => {
   vi.advanceTimersByTime(1_000);
   t.update({ updatedAt: at(16) });
   expect(t.visits).toHaveLength(2);
+});
+
+it("leaves a completion unread until the user looks at the client again", () => {
+  using t = setup("thread-unattended", {
+    updatedAt: at(10),
+    lastVisitedAt: at(0),
+    latestRun: null,
+  });
+  t.mount();
+  t.attend(false);
+  t.update({ updatedAt: at(20), latestRun: { completedAt: at(20) } });
+  vi.advanceTimersByTime(VISIT_DISPATCH_THROTTLE_MS);
+  expect(t.visits).toHaveLength(1);
+
+  t.attend(true);
+  expect(t.visits.slice(1)).toEqual([{ threadId: t.ref.threadId, visitedAt: at(20) }]);
+});
+
+it("records the open only once the user looks at the client", () => {
+  using t = setup("thread-open-unattended", {
+    updatedAt: at(10),
+    lastVisitedAt: at(0),
+    latestRun: null,
+  });
+  t.attend(false);
+  t.mount();
+  expect(t.visits).toEqual([]);
+
+  t.attend(true);
+  expect(t.visits).toEqual([{ threadId: t.ref.threadId, visitedAt: at(10), opened: true }]);
 });

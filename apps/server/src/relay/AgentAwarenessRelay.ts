@@ -588,17 +588,14 @@ export const make = Effect.gen(function* () {
         statePhase: snapshot.state?.phase ?? null,
         shell: describeThreadShellForAwareness(thread),
       });
-      // Settled during the hold, not resumed: alert the current completion, then clear the card
-      // on a new window. Only settlement may hide it; queued or silent runs also project to null.
+      // Settled or seen during the hold, not resumed: still alert the completion, then clear the
+      // card on a new window. Queued or silent runs also project to null and stay hidden.
       const unsettled =
-        snapshot.state === null &&
-        heldCompletions.has(threadId) &&
-        Option.isSome(thread) &&
-        thread.value.settledOverride === "settled"
+        snapshot.state === null && heldCompletions.has(threadId) && Option.isSome(thread)
           ? resolveAgentAwarenessRelayPublishSnapshot({
               environmentId,
               threadId,
-              thread: Option.some({ ...thread.value, settledOverride: null }),
+              thread: Option.some({ ...thread.value, settledOverride: null, lastVisitedAt: null }),
               project,
             })
           : null;

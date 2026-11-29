@@ -43,12 +43,22 @@ export interface ThreadVisitTrackerOptions {
    * that keeps its own watermark for them records the visit here instead.
    */
   readonly markLocalVisit?: (ref: ScopedThreadRef, visitedAt: string) => void;
+  /**
+   * Whether the user is looking at the client (window visible and focused, app
+   * in the foreground). A thread left open on an unattended screen is not seen,
+   * so its completion stays unread until the user comes back.
+   */
+  readonly attentionAtom?: Atom.Atom<boolean>;
 }
 
+const ALWAYS_ATTENTIVE: Atom.Atom<boolean> = Atom.make(true).pipe(
+  Atom.withLabel("thread-visit-tracker:always-attentive"),
+);
+
 /**
- * While mounted, a tracker counts as the user viewing the thread: mounting it
- * records one open (which also feeds search ranking), and every shell update
- * after that advances the visit watermark, throttled while a run streams.
+ * While mounted and the user is attentive, a tracker counts as the user viewing
+ * the thread: it records one open (which also feeds search ranking), and every
+ * shell update after that advances the visit watermark, throttled while a run streams.
  */
 export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
   const family = Atom.family((key: string) => {
@@ -92,9 +102,12 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
         );
       };
 
+      let attentive = false;
+      let latestShell: VisitedShell | null = null;
       const onShell = (shell: VisitedShell | null) => {
         clearTimer();
-        if (shell === null) return;
+        latestShell = shell;
+        if (shell === null || !attentive) return;
 
         const shellUpdatedAtMs = Date.parse(shell.updatedAt);
         if (Number.isNaN(shellUpdatedAtMs)) return;
@@ -136,6 +149,14 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
 
       // `subscribe`, not `get`: a rebuild would reset the open and throttle
       // state on every streaming tick.
+      get.subscribe(
+        options.attentionAtom ?? ALWAYS_ATTENTIVE,
+        (next) => {
+          attentive = next;
+          onShell(latestShell);
+        },
+        { immediate: true },
+      );
       get.subscribe(options.threadShellAtom(ref), onShell, { immediate: true });
     }).pipe(Atom.withLabel(`thread-visit-tracker:${key}`));
   });
