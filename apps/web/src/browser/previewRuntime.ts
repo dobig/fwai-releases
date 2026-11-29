@@ -44,19 +44,31 @@ export function usePreviewAvailable(environmentId: EnvironmentId | null): boolea
 export function rendersServerTabNatively(
   environmentId: EnvironmentId,
   primaryEnvironmentId: EnvironmentId | null,
-  snapshot: Pick<PreviewSessionSnapshot, "runtime"> | null | undefined,
+  snapshot: Pick<PreviewSessionSnapshot, "runtime" | "serverHost"> | null | undefined,
 ): boolean {
   return (
     isElectron &&
     snapshot?.runtime === "server" &&
+    // The server moved it to headless when this desktop could not paint it; it streams now.
+    snapshot.serverHost !== "headless" &&
     primaryEnvironmentId !== null &&
     environmentId === primaryEnvironmentId
   );
 }
 
+/**
+ * The desktop streams a tab the server moved off it because it could not paint, so nobody is
+ * at it; claiming control on connect would lock out the phone that is.
+ */
+export function claimsServerStreamControl(
+  snapshot: Pick<PreviewSessionSnapshot, "serverHost"> | null | undefined,
+): boolean {
+  return !(isElectron && snapshot?.serverHost === "headless");
+}
+
 export function useRendersServerTabNatively(
   environmentId: EnvironmentId,
-  snapshot: Pick<PreviewSessionSnapshot, "runtime"> | null | undefined,
+  snapshot: Pick<PreviewSessionSnapshot, "runtime" | "serverHost"> | null | undefined,
 ): boolean {
   return rendersServerTabNatively(environmentId, useAtomValue(primaryEnvironmentIdAtom), snapshot);
 }

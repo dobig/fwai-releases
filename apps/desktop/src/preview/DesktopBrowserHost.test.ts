@@ -144,6 +144,20 @@ describe("DesktopBrowserHost", () => {
     }),
   );
 
+  it.effect("tells a backend that starts later that guests cannot paint", () =>
+    Effect.gen(function* () {
+      const host = yield* DesktopBrowserHost.make;
+      host.setPaintable(false);
+      host.setPaintable(false);
+      host.attach(key, makeDebuggee().tab);
+
+      expect(yield* takeEvents(host, 2)).toEqual([
+        { type: "attached", ...key },
+        { type: "paintable", paintable: false },
+      ]);
+    }),
+  );
+
   it.effect("drops replies from a relay the server released", () =>
     Effect.gen(function* () {
       const host = yield* DesktopBrowserHost.make;

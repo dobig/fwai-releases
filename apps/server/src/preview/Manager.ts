@@ -50,6 +50,11 @@ export class PreviewManager extends Context.Service<
     readonly requestReveal: (
       input: PreviewCloseInput & { readonly tabId: string; readonly force: boolean },
     ) => Effect.Effect<void, PreviewError>;
+    /** Moves a server tab off the desktop; clients stop rendering it natively. */
+    readonly hostHeadless: (input: {
+      readonly threadId: string;
+      readonly tabId: string;
+    }) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
     readonly resize: (
       input: PreviewResizeInput,
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
@@ -464,9 +469,40 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     );
   });
 
+  const hostHeadless: PreviewManager["Service"]["hostHeadless"] = Effect.fn(
+    "PreviewManager.hostHeadless",
+  )(function* (input) {
+    return yield* mutateExistingSession(
+      input.threadId,
+      input.tabId,
+      Effect.fn("PreviewManager.hostSessionHeadless")(function* (session) {
+        if (session.snapshot.serverHost === "headless") {
+          return { next: session, emit: null, result: session.snapshot };
+        }
+        const snapshot: PreviewSessionSnapshot = {
+          ...session.snapshot,
+          serverHost: "headless",
+          updatedAt: yield* currentIsoTimestamp,
+        };
+        return {
+          next: { ...session, snapshot },
+          emit: {
+            type: "navigated" as const,
+            threadId: session.threadId,
+            tabId: session.tabId,
+            createdAt: snapshot.updatedAt,
+            snapshot,
+          },
+          result: snapshot,
+        };
+      }),
+    );
+  });
+
   return PreviewManager.of({
     open,
     requestReveal,
+    hostHeadless,
     navigate,
     reportStatus,
     resize,
