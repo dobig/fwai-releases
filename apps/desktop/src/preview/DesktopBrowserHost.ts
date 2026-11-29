@@ -87,6 +87,8 @@ export class DesktopBrowserHost extends Context.Service<
     readonly handleCommandLine: (line: string) => Effect.Effect<void>;
     readonly attach: (key: DesktopBrowserTabKey, debuggee: DesktopBrowserTabDebugger) => void;
     readonly detach: (key: DesktopBrowserTabKey) => void;
+    /** Tells the server whether guests can paint; a locked or hidden app produces no frames. */
+    readonly setPaintable: (paintable: boolean) => void;
     readonly humanStartedDownload: (source: Electron.WebContents) => boolean;
     readonly placeDownload: (source: Electron.WebContents, item: Electron.DownloadItem) => boolean;
     readonly pointers: Stream.Stream<{
@@ -120,6 +122,12 @@ export const make = Effect.gen(function* () {
   /** Threads whose agent turn runs, by the server's account. */
   const agentTurns = new Set<string>();
   const emit = (event: DesktopBrowserEventType) => runFork(PubSub.publish(outbox, event));
+  let paintable = true;
+  const setPaintable = (next: boolean) => {
+    if (next === paintable) return;
+    paintable = next;
+    emit({ type: "paintable", paintable });
+  };
 
   const nextScreenshot = (tab: AttachedTab) => {
     tab.screenshotTurn = null;
@@ -481,6 +489,11 @@ export const make = Effect.gen(function* () {
         return PubSub.publish(outbox, { type: "attached", ...tab.key });
       },
       { discard: true },
+    ).pipe(
+      // A new backend assumes guests paint until told otherwise.
+      Effect.andThen(
+        paintable ? Effect.void : PubSub.publish(outbox, { type: "paintable", paintable }),
+      ),
     );
   });
 
@@ -498,6 +511,7 @@ export const make = Effect.gen(function* () {
     handleCommandLine,
     attach,
     detach,
+    setPaintable,
     placeDownload,
     humanStartedDownload,
   });

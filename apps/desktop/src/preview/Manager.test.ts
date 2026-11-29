@@ -169,6 +169,7 @@ vi.mock("electron", () => ({
     fromId,
     getFocusedWebContents,
   },
+  powerMonitor: { on: vi.fn(), off: vi.fn() },
 }));
 
 const layerBrowserSession = Layer.succeed(
@@ -1389,6 +1390,10 @@ describe("PreviewManager", () => {
         yield* manager.registerWebview("tab_capture_throttling_2", 42);
         yield* manager.setMainWindow({
           isDestroyed: () => false,
+          isVisible: () => true,
+          isMinimized: () => false,
+          on: vi.fn(),
+          off: vi.fn(),
           once: vi.fn(),
           webContents: { setBackgroundThrottling },
         } as never);
@@ -1426,6 +1431,10 @@ describe("PreviewManager", () => {
         yield* manager.registerWebview("tab_capture_throttling_failure", 42);
         yield* manager.setMainWindow({
           isDestroyed: () => false,
+          isVisible: () => true,
+          isMinimized: () => false,
+          on: vi.fn(),
+          off: vi.fn(),
           once: vi.fn(),
           webContents: { setBackgroundThrottling },
         } as never);
@@ -1476,6 +1485,10 @@ describe("PreviewManager", () => {
         yield* manager.registerWebview("tab_shutdown", 42);
         yield* manager.setMainWindow({
           isDestroyed: () => false,
+          isVisible: () => true,
+          isMinimized: () => false,
+          on: vi.fn(),
+          off: vi.fn(),
           once: (event: string, listener: () => void) => windowEvents.set(event, listener),
           webContents: { setBackgroundThrottling: vi.fn() },
         } as never);
@@ -1502,6 +1515,10 @@ describe("PreviewManager", () => {
         const replacement = yield* manager
           .setMainWindow({
             isDestroyed: () => destroyed,
+            isVisible: () => true,
+            isMinimized: () => false,
+            on: vi.fn(),
+            off: vi.fn(),
             once: vi.fn(),
             webContents: { setBackgroundThrottling: vi.fn() },
           } as never)
@@ -1548,6 +1565,10 @@ describe("PreviewManager", () => {
         yield* manager.registerWebview("tab_replaced_window_close", 42);
         yield* manager.setMainWindow({
           isDestroyed: () => false,
+          isVisible: () => true,
+          isMinimized: () => false,
+          on: vi.fn(),
+          off: vi.fn(),
           once: vi.fn((event: string, listener: () => void) => {
             if (event === "closed") closeFirstWindow = listener;
           }),
@@ -1555,6 +1576,10 @@ describe("PreviewManager", () => {
         } as never);
         yield* manager.setMainWindow({
           isDestroyed: () => false,
+          isVisible: () => true,
+          isMinimized: () => false,
+          on: vi.fn(),
+          off: vi.fn(),
           once: vi.fn(),
           webContents: { setBackgroundThrottling: replacementWindowThrottling },
         } as never);
@@ -1594,6 +1619,10 @@ describe("PreviewManager", () => {
         yield* manager.registerWebview("tab_window_close_race", 43);
         yield* manager.setMainWindow({
           isDestroyed: () => false,
+          isVisible: () => true,
+          isMinimized: () => false,
+          on: vi.fn(),
+          off: vi.fn(),
           once: vi.fn((event: string, listener: () => void) => {
             if (event === "closed") closeMainWindow = listener;
           }),
@@ -1620,6 +1649,10 @@ describe("PreviewManager", () => {
 
         yield* manager.setMainWindow({
           isDestroyed: () => false,
+          isVisible: () => true,
+          isMinimized: () => false,
+          on: vi.fn(),
+          off: vi.fn(),
           once: vi.fn(),
           webContents: { setBackgroundThrottling: replacementWindowThrottling },
         } as never);
@@ -1655,6 +1688,10 @@ describe("PreviewManager", () => {
         yield* manager.registerWebview("tab_window_close_warmup", 42);
         yield* manager.setMainWindow({
           isDestroyed: () => false,
+          isVisible: () => true,
+          isMinimized: () => false,
+          on: vi.fn(),
+          off: vi.fn(),
           once: vi.fn((event: string, listener: () => void) => {
             if (event === "closed") closeMainWindow = listener;
           }),

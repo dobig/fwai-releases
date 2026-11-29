@@ -44,6 +44,9 @@ export class DesktopBrowserChannel extends Context.Service<
     readonly detached: Stream.Stream<DesktopTabKey>;
     readonly attached: Stream.Stream<DesktopTabKey>;
     readonly isAttached: (key: DesktopTabKey) => Effect.Effect<boolean>;
+    /** Whether the desktop paints its guests; true until it says otherwise. */
+    readonly paintable: Effect.Effect<boolean>;
+    readonly paintableChanges: Stream.Stream<boolean>;
     readonly endpoint: (key: DesktopTabKey) => Effect.Effect<string, never, Scope.Scope>;
     readonly pointer: (
       key: DesktopTabKey,
@@ -60,6 +63,9 @@ const make = Effect.gen(function* () {
   const controlFd = config.desktopBrowserControlFd;
   const changes = yield* PubSub.unbounded<{ key: DesktopTabKey; attached: boolean }>();
   const attachedTabs = new Set<string>();
+  // Desktops that predate the signal never send it; they keep today's behaviour.
+  let paintable = true;
+  const paintableChanges = yield* PubSub.unbounded<boolean>();
   const inbound = new Map<string, Queue.Queue<string>>();
   const writeLock = yield* Semaphore.make(1);
 
@@ -74,6 +80,8 @@ const make = Effect.gen(function* () {
       isAttached: Effect.fn("DesktopBrowserChannel.isAttached")(function () {
         return Effect.succeed(false);
       }),
+      paintable: Effect.succeed(false),
+      paintableChanges: Stream.empty,
       endpoint: Effect.fn("DesktopBrowserChannel.endpoint")(function () {
         return Effect.die("No desktop app is attached to this server.");
       }),
@@ -111,6 +119,11 @@ const make = Effect.gen(function* () {
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if (event.type === "paintable") {
+        if (event.paintable === paintable) return Effect.void;
+        paintable = event.paintable;
+        return PubSub.publish(paintableChanges, paintable);
+      }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
@@ -221,6 +234,8 @@ const make = Effect.gen(function* () {
     isAttached: Effect.fn("DesktopBrowserChannel.isAttached")(function (key) {
       return Effect.sync(() => attachedTabs.has(keyOf(key)));
     }),
+    paintable: Effect.sync(() => paintable),
+    paintableChanges: Stream.fromPubSub(paintableChanges),
     endpoint,
     turn: Effect.fn("DesktopBrowserChannel.turn")(function (threadId, active) {
       return command({ type: "turn", threadId, active });
