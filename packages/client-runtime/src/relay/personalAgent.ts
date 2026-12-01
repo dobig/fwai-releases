@@ -91,20 +91,20 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
   const shared = yield* RelaySharedThreads.RelaySharedThreads;
   const state = yield* SubscriptionRef.make(EMPTY_RELAY_PERSONAL_AGENT_STATE);
   const lock = yield* Semaphore.make(1);
-  const accountToken = session.accountToken;
+  const clerkToken = session.clerkToken;
 
   const refresh = lock
     .withPermits(1)(
       Effect.gen(function* () {
         if ((yield* connectivity.status) === "offline") return;
-        const token = yield* Effect.result(accountToken);
+        const token = yield* Effect.result(clerkToken);
         if (token._tag === "Failure") {
           yield* SubscriptionRef.set(state, EMPTY_RELAY_PERSONAL_AGENT_STATE);
           return;
         }
         const result = yield* Effect.all([
-          relay.listAgentRequests({ accountToken: token.success }),
-          relay.getAgent({ accountToken: token.success }),
+          relay.listAgentRequests({ clerkToken: token.success }),
+          relay.getAgent({ clerkToken: token.success }),
         ]).pipe(Effect.mapError(mapManagedRelayError), Effect.result);
         if (result._tag === "Failure") {
           yield* SubscriptionRef.update(state, (previous) => ({
@@ -129,7 +129,7 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
   const decide: RelayPersonalAgent["Service"]["decide"] = Effect.fn("RelayPersonalAgent.decide")(
     function* (input) {
       const request = yield* relay.decideAgentRequest({
-        accountToken: yield* accountToken,
+        clerkToken: yield* clerkToken,
         ...input,
       });
       yield* SubscriptionRef.update(state, (current) => withRequest(current, request));
@@ -140,7 +140,7 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
   const cancel: RelayPersonalAgent["Service"]["cancel"] = Effect.fn("RelayPersonalAgent.cancel")(
     function* (requestId) {
       const request = yield* relay.cancelAgentRequest({
-        accountToken: yield* accountToken,
+        clerkToken: yield* clerkToken,
         requestId,
       });
       yield* SubscriptionRef.update(state, (current) => withRequest(current, request));
@@ -152,14 +152,14 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
     "RelayPersonalAgent.setBlocked",
   )(function* (input) {
     const response = yield* relay.setAgentBlocked({
-      accountToken: yield* accountToken,
+      clerkToken: yield* clerkToken,
       ...input,
     });
     yield* SubscriptionRef.update(state, (current) => ({ ...current, blocked: response.blocked }));
   });
 
   const disable: RelayPersonalAgent["Service"]["disable"] = Effect.gen(function* () {
-    const response = yield* relay.disableAgent({ accountToken: yield* accountToken });
+    const response = yield* relay.disableAgent({ clerkToken: yield* clerkToken });
     yield* SubscriptionRef.update(state, (current) => ({ ...current, agent: response.agent }));
   }).pipe(Effect.withSpan("RelayPersonalAgent.disable"));
 
@@ -167,7 +167,7 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
     "RelayPersonalAgent.availability",
   )(function* (accountIds) {
     if (accountIds.length === 0) return [];
-    return yield* relay.agentAvailability({ accountToken: yield* accountToken, accountIds });
+    return yield* relay.agentAvailability({ clerkToken: yield* clerkToken, accountIds });
   });
 
   yield* SubscriptionRef.changes(shared.agentRevision).pipe(

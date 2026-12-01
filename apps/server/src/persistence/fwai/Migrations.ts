@@ -1,0 +1,127 @@
+import * as Effect from "effect/Effect";
+import * as Migrator from "effect/sql/Migrator";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import Migration0001 from "./Migrations/001_AuthAccountPrincipal.ts";
+import Migration0002 from "./Migrations/002_LinkGroups.ts";
+import Migration0003 from "./Migrations/003_LinkRemote.ts";
+import Migration0004 from "./Migrations/004_LinkActivity.ts";
+import Migration0005 from "./Migrations/005_PersonalAgent.ts";
+import Migration0006 from "./Migrations/006_ScheduledTaskActingAccount.ts";
+
+// fwai's schema has its own ledger so upstream keeps every id in effect_sql_migrations. These run
+// after upstream's, so they may alter upstream tables; renumbering or renaming one breaks installs.
+const FWAI_MIGRATIONS_TABLE = "fwai_sql_migrations";
+
+const fwaiMigrationEntries = [
+  [1, "AuthAccountPrincipal", Migration0001],
+  [2, "LinkGroups", Migration0002],
+  [3, "LinkRemote", Migration0003],
+  [4, "LinkActivity", Migration0004],
+  [5, "PersonalAgent", Migration0005],
+  [6, "ScheduledTaskActingAccount", Migration0006],
+] as const;
+
+export const fwaiMigrationManifest = fwaiMigrationEntries.map(([id, name]) => [id, name] as const);
+
+const fwaiIdByName = new Map<string, number>(fwaiMigrationManifest.map(([id, name]) => [name, id]));
+
+const loader = Migrator.fromRecord(
+  Object.fromEntries(
+    fwaiMigrationEntries.map(([id, name, migration]) => [`${id}_${name}`, migration]),
+  ),
+);
+
+const run = Migrator.make({});
+
+/** Upstream's ledger as it reads once fwai's rows (ids 70–75 before the split) are moved out. */
+export function withoutFwaiMigrations<Row extends { readonly name: string }>(
+  recorded: ReadonlyArray<Row>,
+): Row[] {
+  return recorded.filter((row) => !fwaiIdByName.has(row.name));
+}
+
+// Before the split our migrations were recorded in effect_sql_migrations as 70–75, the ids upstream
+// later used; the migrator skips ids up to the highest recorded, so upstream's 70+ would never run.
+// Matched by name: upstream has none of these names, and an early branch numbered them differently.
+export const reconcileFwaiMigrations = Effect.fn("reconcileFwaiMigrations")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const names = [...fwaiIdByName.keys()];
+  const legacyRows = sql<{ readonly migration_id: number; readonly name: string }>`
+    SELECT migration_id, name FROM effect_sql_migrations WHERE name IN ${sql.in(names)}
+  `;
+  const ledger = yield* sql`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
+  `;
+  // Read first: the write lock is taken only when there is something to move.
+  if (ledger.length === 0 || (yield* legacyRows).length === 0) return [];
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const rows = yield* legacyRows;
+      if (rows.length === 0) return [];
+      yield* sql`CREATE TABLE IF NOT EXISTS ${sql(FWAI_MIGRATIONS_TABLE)} (
+        migration_id integer PRIMARY KEY NOT NULL,
+        created_at datetime NOT NULL DEFAULT current_timestamp,
+        name VARCHAR(255) NOT NULL
+      )`;
+      const moved: Array<readonly [id: number, name: string]> = [];
+      for (const row of rows) {
+        const id = fwaiIdByName.get(row.name);
+        if (id === undefined) continue;
+        yield* sql`
+          INSERT OR IGNORE INTO ${sql(FWAI_MIGRATIONS_TABLE)} (migration_id, created_at, name)
+          SELECT ${id}, created_at, name FROM effect_sql_migrations
+          WHERE migration_id = ${row.migration_id}
+        `;
+        moved.push([id, row.name]);
+      }
+      yield* sql`DELETE FROM effect_sql_migrations WHERE name IN ${sql.in(names)}`;
+      yield* Effect.log("Moved fwai migrations to their own ledger").pipe(
+        Effect.annotateLogs({
+          migrations: rows.map((row) => `${row.migration_id}_${row.name}`),
+          table: FWAI_MIGRATIONS_TABLE,
+        }),
+      );
+      return moved;
+    }),
+  );
+});
+
+/** Whether startup still has fwai work: rows to move out of upstream's ledger or migrations to run.
+ * Upstream's hasPendingMigrations asks this, so CLI starts take the ownership lock for them too. */
+export const hasPendingFwaiMigrations = Effect.fn("hasPendingFwaiMigrations")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const tables = yield* sql<{ readonly name: string }>`
+    SELECT name FROM sqlite_master
+    WHERE type = 'table' AND name IN ('effect_sql_migrations', ${FWAI_MIGRATIONS_TABLE})
+  `;
+  const names = new Set(tables.map((row) => row.name));
+  if (names.has("effect_sql_migrations")) {
+    const legacy = yield* sql`
+      SELECT 1 FROM effect_sql_migrations WHERE name IN ${sql.in([...fwaiIdByName.keys()])} LIMIT 1
+    `;
+    if (legacy.length > 0) return true;
+  }
+  if (!names.has(FWAI_MIGRATIONS_TABLE)) return true;
+  const [latest] = yield* sql<{ readonly id: number | null }>`
+    SELECT MAX(migration_id) AS id FROM ${sql(FWAI_MIGRATIONS_TABLE)}
+  `;
+  return (latest?.id ?? 0) < Math.max(...fwaiMigrationManifest.map(([id]) => id));
+});
+
+/** Runs after upstream's migrations. A partial upstream run (`toMigrationInclusive`) skips them:
+ * its schema may lack the tables they alter. */
+export const runFwaiMigrations = Effect.fn("runFwaiMigrations")(function* (
+  toMigrationInclusive?: number,
+) {
+  if (toMigrationInclusive !== undefined) return [];
+  // The migrator takes the write lock even with nothing to run; a current database stays read-only.
+  if (!(yield* hasPendingFwaiMigrations())) return [];
+  const executed = yield* run({ loader, table: FWAI_MIGRATIONS_TABLE });
+  if (executed.length > 0) {
+    yield* Effect.log("fwai migrations ran successfully").pipe(
+      Effect.annotateLogs({ migrations: executed.map(([id, name]) => `${id}_${name}`) }),
+    );
+  }
+  return executed;
+});

@@ -1,0 +1,856 @@
+import type {
+  NodeId,
+  OrchestrationV2Command,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
+import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
+
+import { isActiveRun } from "../CommandPolicy.ts";
+import * as FwaiFields from "./fwaiFields.ts";
+import type { PendingOrchestrationEffectV2 } from "../EffectOutbox.ts";
+import {
+  OrchestratorDispatchError,
+  OrchestratorProjectionError,
+  OrchestratorProviderAdapterError,
+  providerTurnForRun,
+} from "../Orchestrator.ts";
+import type { ProjectionRecords, ProjectionStoreV2 } from "../ProjectionStore.ts";
+import type { ProviderAdapterRegistryV2 } from "../ProviderAdapterRegistry.ts";
+import type { ThreadCommandExecutor } from "../ThreadCommandExecutor.ts";
+import {
+  decideThreadShareCommand,
+  THREAD_SHARE_FAILURE,
+  type ThreadShareCommand,
+} from "../ThreadShareDecider.ts";
+
+// fwai's orchestration on top of upstream's Orchestrator: thread shares (#20), the account a run
+// acts for (#20) and linked-thread tasks (#21). Orchestrator.ts builds it once and calls it from
+// `// fwai:` hooks. It uses only the stores and helpers Orchestrator passes in.
+
+export type RemoteLinkTaskUpdate =
+  | {
+      readonly type: "state";
+      readonly state: "queued" | "running" | "waiting_for_owner_approval" | "peer_offline";
+    }
+  | {
+      readonly type: "result";
+      readonly outcome: "completed" | "failed" | "interrupted" | "stopped";
+      readonly text: string;
+      readonly stoppedBy?: string | undefined;
+    };
+
+export interface FwaiOrchestratorV2Shape {
+  /** A remote assignee's progress or result for a task this environment's thread assigned. */
+  readonly applyRemoteLinkUpdate: (
+    requesterThreadId: ThreadId,
+    taskId: NodeId,
+    update: RemoteLinkTaskUpdate,
+  ) => Effect.Effect<void, OrchestratorProjectionError>;
+  /** Returns a linked thread's finished run to its requester, if that has not happened yet. */
+  readonly finalizeLinkTask: (
+    requesterThreadId: ThreadId,
+    assigneeThreadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<void, OrchestratorProjectionError>;
+}
+
+type Events = Ref.Ref<Array<OrchestrationV2DomainEvent>>;
+type Effects = Ref.Ref<Array<PendingOrchestrationEffectV2>>;
+type MessageDispatchCommand = Extract<
+  OrchestrationV2Command,
+  { readonly type: "message.dispatch" }
+>;
+type LinkTaskCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "link_task.assign" | "link_task.mark-stopped" }
+>;
+export type FwaiDispatchCommand = ThreadShareCommand | LinkTaskCommand;
+
+interface DelegatedCompletionPlan {
+  readonly task: OrchestrationV2Subagent;
+  readonly parentRun: OrchestrationV2Run | undefined;
+  readonly message: OrchestrationV2ConversationMessage | undefined;
+  readonly offer: boolean;
+}
+
+/** Orchestrator internals fwai reuses; each error channel is whatever Orchestrator's has. */
+export interface OrchestratorFwaiDeps<
+  EEmit,
+  EDispatch,
+  EStop,
+  EOrdinal,
+  EWrite,
+  EPlan,
+  EOffer,
+  EFinalize,
+> {
+  readonly projectionStore: ProjectionStoreV2["Service"];
+  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+  readonly providerAdapters: ProviderAdapterRegistryV2["Service"];
+  readonly threadDispatch: ThreadCommandExecutor["Service"];
+  readonly emit: (
+    events: Events,
+    command: OrchestrationV2ServerCommand,
+  ) => <Event extends OrchestrationV2DomainEvent>(
+    event: Omit<Event, "id">,
+  ) => Effect.Effect<Event, EEmit>;
+  readonly dispatchMessage: (
+    command: MessageDispatchCommand,
+    events: Events,
+    effects: Effects,
+  ) => Effect.Effect<unknown, EDispatch>;
+  readonly stopReachedRun: (
+    command: OrchestrationV2ServerCommand,
+    threadId: ThreadId,
+    runId: RunId,
+  ) => Effect.Effect<boolean, EStop>;
+  readonly nextTurnItemOrdinal: (
+    projection: Pick<OrchestrationV2ThreadProjection, "thread"> &
+      Partial<Pick<OrchestrationV2ThreadProjection, "turnItems">>,
+  ) => Effect.Effect<number, EOrdinal>;
+  readonly writeSystemEvents: (
+    events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
+    effects?: ReadonlyArray<PendingOrchestrationEffectV2>,
+    options?: { readonly updateDelegatedCompletionOnly?: boolean },
+  ) => Effect.Effect<unknown, EWrite>;
+  readonly planDelegatedCompletionDelivery: (input: {
+    readonly parentProjection: Pick<
+      OrchestrationV2ThreadProjection,
+      "thread" | "messages" | "runs" | "subagents"
+    >;
+    readonly parentRun: OrchestrationV2Run | undefined;
+    readonly task: OrchestrationV2Subagent;
+    readonly updatedTask: OrchestrationV2Subagent;
+    readonly now: DateTime.Utc;
+  }) => Effect.Effect<DelegatedCompletionPlan, EPlan>;
+  readonly offerDelegatedCompletionDelivery: (
+    threadId: ThreadId,
+    parentRunId: RunId,
+  ) => Effect.Effect<unknown, EOffer>;
+  readonly finalizeAppOwnedSubagentTask: (
+    childControls: ProjectionRecords<"runs" | "messages" | "subagents" | "providerThreads">,
+    options: {
+      readonly task: OrchestrationV2Subagent;
+      readonly syncRunId?: RunId;
+      readonly requesterThreadId?: ThreadId;
+    },
+  ) => Effect.Effect<unknown, EFinalize>;
+}
+
+/**
+ * Resolves the account a run acts for. Built before `dispatchMessage`, which calls it, so it takes
+ * only the projection store.
+ */
+export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]) => {
+  /** Messages whose sender run was read by their caller (resolveActingAccountId). */
+  const senderRunResolved = new WeakSet<object>();
+
+  /**
+   * The account a new run acts for and the runtime mode it may not exceed. The command's own
+   * win; otherwise a continuation takes both from the run it continues and an agent's message from
+   * the sending thread's live run, so work a collaborator's run starts stays under its ceiling.
+   */
+  const resolveActingAccountId = Effect.fn("Orchestrator.resolveActingAccountId")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+  ) {
+    const from = (run: OrchestrationV2Run | undefined) => ({
+      actingAccountId: run?.actingAccountId,
+      runtimeModeCeiling: command.runtimeModeCeiling ?? run?.runtimeModeCeiling,
+    });
+    if (command.actingAccountId !== undefined) {
+      return {
+        actingAccountId: command.actingAccountId,
+        runtimeModeCeiling: command.runtimeModeCeiling,
+      };
+    }
+    const continuedRunId =
+      command.restartContinuationOfRunId ??
+      command.usageLimitContinuationOfRunId ??
+      command.manualContinuationOfRunId ??
+      command.delegatedCompletion?.parentRunId;
+    if (continuedRunId !== undefined) {
+      return from(runs.find((run) => run.id === continuedRunId));
+    }
+    // A caller that already read the sender's run passed its account and ceiling on the command.
+    if (command.senderThreadId === undefined || senderRunResolved.has(command))
+      return from(undefined);
+    const sender = yield* projectionStore
+      .getThreadRecords(command.senderThreadId, ["runs"], {
+        runStatuses: ["preparing", "starting", "running", "waiting"],
+      })
+      .pipe(Effect.orElseSucceed(() => ({ runs: [] as ReadonlyArray<OrchestrationV2Run> })));
+    return from(sender.runs.find(isActiveRun));
+  });
+
+  return { senderRunResolved, resolveActingAccountId };
+};
+
+export const makeOrchestratorFwai = <
+  EEmit,
+  EDispatch,
+  EStop,
+  EOrdinal,
+  EWrite,
+  EPlan,
+  EOffer,
+  EFinalize,
+>(
+  deps: OrchestratorFwaiDeps<EEmit, EDispatch, EStop, EOrdinal, EWrite, EPlan, EOffer, EFinalize>,
+) => {
+  const {
+    projectionStore,
+    idAllocator,
+    providerAdapters,
+    threadDispatch,
+    emit,
+    dispatchMessage,
+    stopReachedRun,
+    nextTurnItemOrdinal,
+    writeSystemEvents,
+    planDelegatedCompletionDelivery,
+    offerDelegatedCompletionDelivery,
+    finalizeAppOwnedSubagentTask,
+  } = deps;
+
+  const mapDispatchError =
+    (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, OrchestratorDispatchError, R> =>
+      effect.pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause,
+            }),
+        ),
+      );
+
+  const dispatchThreadShare = Effect.fn("orchestrationV2.dispatch.threadShare")(function* (
+    command: ThreadShareCommand,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const projection = yield* projectionStore
+      .getThreadRecords(command.threadId, [])
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    const thread = projection.thread;
+    const now = yield* DateTime.now;
+    const decided =
+      thread.deletedAt !== null
+        ? Result.fail(THREAD_SHARE_FAILURE.unavailable)
+        : decideThreadShareCommand({ thread, command, now });
+    if (Result.isFailure(decided)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: decided.failure,
+      });
+    }
+    if (decided.success === thread) return;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.shares-updated",
+      threadId: command.threadId,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: decided.success,
+    });
+  });
+
+  // A linked thread takes the task as a queued message; the requester keeps the task record, so
+  // completion, wake and task_status route by that record rather than by child lineage.
+  const dispatchLinkTaskAssign = Effect.fn("orchestrationV2.dispatch.linkTaskAssign")(function* (
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "link_task.assign" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const fail = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    if (command.remote !== undefined && command.taskId === undefined) {
+      return yield* fail("A task with a remote side needs the requester's task id.");
+    }
+    const taskId =
+      command.taskId ?? idAllocator.derive.delegatedTaskNode({ commandId: command.commandId });
+    const emitEvent = emit(events, command);
+    const now = yield* DateTime.now;
+
+    // The assignee's half: the task waits in its thread as a queued message.
+    let assigneeRun: OrchestrationV2Run | undefined;
+    let assigneeTitle: string | null = null;
+    let assigneeDriver: OrchestrationV2Subagent["driver"] | undefined;
+    if (command.remote !== "assignee") {
+      const assigneeThreadId = command.assignee.threadId;
+      const assignee = yield* projectionStore
+        .getThread(assigneeThreadId)
+        .pipe(mapDispatchError(command));
+      if (assignee.deletedAt !== null || assignee.archivedAt !== null) {
+        return yield* fail(`Thread ${assigneeThreadId} cannot take tasks.`);
+      }
+      const adapter = yield* providerAdapters.get(assignee.providerInstanceId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorProviderAdapterError({
+              commandId: command.commandId,
+              providerInstanceId: assignee.providerInstanceId,
+              cause,
+            }),
+        ),
+      );
+      const messageId = idAllocator.derive.delegatedTaskMessage({ commandId: command.commandId });
+      yield* dispatchMessage(
+        {
+          type: "message.dispatch",
+          createdBy: "agent",
+          creationSource: "server",
+          commandId: command.commandId,
+          threadId: assigneeThreadId,
+          // A remote sender's thread does not exist here, so nothing may point at it.
+          ...(command.remote === "requester" ? {} : { senderThreadId: command.requester.threadId }),
+          ...(command.runtimeModeCeiling === undefined
+            ? {}
+            : { runtimeModeCeiling: command.runtimeModeCeiling }),
+          ...(command.actingAccountId === undefined
+            ? {}
+            : { actingAccountId: command.actingAccountId }),
+          messageId,
+          text: command.task,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        },
+        events,
+        effects,
+      );
+      const pending = yield* Ref.get(events);
+      const runId = pending
+        .flatMap((event) =>
+          event.type === "message.updated" && event.payload.id === messageId ? [event.payload] : [],
+        )
+        .at(-1)?.runId;
+      const run = pending
+        .flatMap((event) =>
+          (event.type === "run.created" || event.type === "run.updated") &&
+          event.payload.id === runId
+            ? [event.payload]
+            : [],
+        )
+        .at(-1);
+      if (run === undefined) {
+        return yield* fail(`Thread ${assigneeThreadId} did not create a run for the task.`);
+      }
+      yield* emitEvent({
+        type: "run.updated",
+        threadId: assigneeThreadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: {
+          ...run,
+          ...(command.remote === "requester" ? {} : { delegatedTaskId: taskId }),
+          linkTask: {
+            taskId,
+            linkId: command.link.linkId,
+            chainId: command.link.chainId,
+            hop: command.link.hop,
+            requester: command.requester,
+            sender: command.sender,
+          },
+        },
+      });
+      assigneeRun = run;
+      assigneeTitle = assignee.title;
+      assigneeDriver = adapter.driver;
+    }
+    if (command.remote === "requester") return;
+
+    // The requester's half: the task record that completion, wake and task_status route by.
+    const requester = yield* projectionStore
+      .getThreadRecords(command.requester.threadId, [
+        "runs",
+        "nodes",
+        "subagents",
+        "providerThreads",
+        "providerTurns",
+        "attempts",
+      ])
+      .pipe(mapDispatchError(command));
+    const requesterNodeId = command.requesterNodeId;
+    const requesterRun = requester.runs.find((run) => run.id === command.requesterRunId);
+    if (
+      requesterNodeId === undefined ||
+      requesterRun === undefined ||
+      !isActiveRun(requesterRun) ||
+      requesterRun.rootNodeId === null ||
+      (yield* stopReachedRun(command, command.requester.threadId, requesterRun.id))
+    ) {
+      return yield* fail(`Requester run ${command.requesterRunId} is not active.`);
+    }
+    let driver = assigneeDriver;
+    if (driver === undefined) {
+      const adapter = yield* providerAdapters.get(requesterRun.providerInstanceId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorProviderAdapterError({
+              commandId: command.commandId,
+              providerInstanceId: requesterRun.providerInstanceId,
+              cause,
+            }),
+        ),
+      );
+      driver = adapter.driver;
+    }
+    // A remote assignee has no run here; its environment reports progress by envelope.
+    const status: OrchestrationV2Subagent["status"] =
+      assigneeRun === undefined
+        ? "pending"
+        : assigneeRun.status === "queued"
+          ? assigneeRun.queueHeld === true
+            ? "idle"
+            : "pending"
+          : "running";
+    const childThreadId = assigneeRun === undefined ? null : command.assignee.threadId;
+    const providerInstanceId = assigneeRun?.providerInstanceId ?? requesterRun.providerInstanceId;
+    const modelSelection = assigneeRun?.modelSelection;
+    const title = assigneeTitle ?? command.sender.threadTitle;
+    const task: OrchestrationV2Subagent = {
+      id: taskId,
+      threadId: command.requester.threadId,
+      runId: requesterRun.id,
+      parentNodeId: requesterNodeId,
+      origin: "app_owned",
+      createdBy: "agent",
+      driver,
+      providerInstanceId,
+      providerThreadId: assigneeRun?.providerThreadId ?? null,
+      childThreadId,
+      nativeTaskRef: null,
+      prompt: command.task,
+      title,
+      model: modelSelection?.model ?? null,
+      ...(modelSelection === undefined ? {} : { modelSelection }),
+      completionWake: "always",
+      assignee: command.assignee,
+      link: command.link,
+      status,
+      result: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+    };
+    const scope = {
+      threadId: command.requester.threadId,
+      runId: requesterRun.id,
+      nodeId: taskId,
+      driver,
+      occurredAt: now,
+    };
+    yield* emitEvent({
+      ...scope,
+      type: "node.updated",
+      payload: {
+        id: taskId,
+        threadId: command.requester.threadId,
+        runId: requesterRun.id,
+        parentNodeId: requesterNodeId,
+        rootNodeId: requesterRun.rootNodeId,
+        kind: "subagent",
+        status,
+        countsForRun: false,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        runtimeRequestId: null,
+        checkpointScopeId: null,
+        startedAt: now,
+        completedAt: null,
+      },
+    });
+    yield* emitEvent({ ...scope, type: "subagent.updated", payload: task });
+    yield* emitEvent({
+      ...scope,
+      type: "turn-item.updated",
+      payload: {
+        id: idAllocator.derive.delegatedTaskTurnItem({ commandId: command.commandId }),
+        threadId: command.requester.threadId,
+        runId: requesterRun.id,
+        nodeId: taskId,
+        providerThreadId: requesterRun.providerThreadId,
+        providerTurnId: providerTurnForRun(requester, requesterRun)?.id ?? null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: yield* nextTurnItemOrdinal(requester),
+        status,
+        title,
+        startedAt: now,
+        completedAt: null,
+        updatedAt: now,
+        type: "subagent",
+        subagentId: taskId,
+        origin: "app_owned",
+        driver,
+        providerInstanceId,
+        childThreadId,
+        prompt: command.task,
+        result: null,
+      },
+    });
+  });
+
+  const dispatchLinkTaskMarkStopped = Effect.fn("orchestrationV2.dispatch.linkTaskMarkStopped")(
+    function* (
+      command: Extract<OrchestrationV2ServerCommand, { readonly type: "link_task.mark-stopped" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const { subagents } = yield* projectionStore
+        .getThreadRecords(command.requesterThreadId, ["subagents"])
+        .pipe(mapDispatchError(command));
+      const task = subagents.find((row) => row.id === command.taskId && row.link !== undefined);
+      if (task?.link === undefined || task.result !== null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Link task ${command.taskId} is not running.`,
+        });
+      }
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "subagent.updated",
+        threadId: command.requesterThreadId,
+        ...(task.runId === null ? {} : { runId: task.runId }),
+        nodeId: task.id,
+        driver: task.driver,
+        occurredAt: now,
+        payload: { ...task, link: { ...task.link, stoppedBy: command.stoppedBy }, updatedAt: now },
+      });
+    },
+  );
+
+  /** Callers hold the requester's dispatch lock, as for a child's parent. */
+  const finalizeLinkTask = Effect.fn("Orchestrator.finalizeLinkTask")(function* (
+    assigneeThreadId: ThreadId,
+    runId: RunId,
+  ) {
+    const assignee = yield* projectionStore.getThreadRecords(
+      assigneeThreadId,
+      ["runs", "messages", "subagents", "providerThreads", "providerTurns", "attempts"],
+      { messageRoles: ["user"] },
+    );
+    const linkTask = assignee.runs.find((run) => run.id === runId)?.linkTask;
+    if (linkTask === undefined) return;
+    const { subagents } = yield* projectionStore.getThreadRecords(linkTask.requester.threadId, [
+      "subagents",
+    ]);
+    const task = subagents.find((row) => row.id === linkTask.taskId);
+    if (task === undefined || task.result !== null) return;
+    yield* finalizeAppOwnedSubagentTask(assignee, {
+      task,
+      syncRunId: runId,
+      requesterThreadId: linkTask.requester.threadId,
+    });
+  });
+
+  /**
+   * A task whose assignee runs in another environment: its progress and result arrive by
+   * envelope. Callers hold the requester's dispatch lock.
+   */
+  const applyRemoteLinkUpdate = Effect.fn("Orchestrator.applyRemoteLinkUpdate")(function* (
+    requesterThreadId: ThreadId,
+    taskId: NodeId,
+    update: RemoteLinkTaskUpdate,
+  ) {
+    const parentProjection = yield* projectionStore.getThreadRecords(
+      requesterThreadId,
+      ["runs", "messages", "subagents", "providerTurns", "nodes", "turnItems"],
+      { turnItemTypes: ["subagent"], messageRoles: ["user"] },
+    );
+    const task = parentProjection.subagents.find(
+      (candidate) => candidate.id === taskId && candidate.link !== undefined,
+    );
+    if (task?.link === undefined || task.result !== null) return;
+    const now = yield* DateTime.now;
+    const parentNode = parentProjection.nodes.find((candidate) => candidate.id === task.id);
+    const parentTurnItem = parentProjection.turnItems.find(
+      (candidate) => candidate.type === "subagent" && candidate.subagentId === task.id,
+    );
+    const scope = {
+      threadId: requesterThreadId,
+      ...(task.runId === null ? {} : { runId: task.runId }),
+      nodeId: task.id,
+      driver: task.driver,
+      occurredAt: now,
+    };
+    if (update.type === "state") {
+      const status: OrchestrationV2Subagent["status"] =
+        update.state === "running" ? "running" : update.state === "queued" ? "pending" : "waiting";
+      const { remoteState: _previous, ...link } = task.link;
+      const remoteState =
+        update.state === "running" || update.state === "queued" ? undefined : update.state;
+      const nextLink = remoteState === undefined ? link : { ...link, remoteState };
+      if (task.status === status && task.link.remoteState === remoteState) return;
+      yield* writeSystemEvents([
+        {
+          ...scope,
+          type: "subagent.updated",
+          payload: { ...task, status, link: nextLink, updatedAt: now },
+        },
+        ...(parentNode === undefined
+          ? []
+          : [{ ...scope, type: "node.updated" as const, payload: { ...parentNode, status } }]),
+        ...(parentTurnItem === undefined
+          ? []
+          : [
+              {
+                ...scope,
+                type: "turn-item.updated" as const,
+                payload: { ...parentTurnItem, status, updatedAt: now },
+              },
+            ]),
+      ]);
+      return;
+    }
+    const stoppedBy = task.link.stoppedBy;
+    const terminalStatus: OrchestrationV2Subagent["status"] =
+      stoppedBy !== undefined || update.outcome === "stopped"
+        ? "cancelled"
+        : update.outcome === "completed"
+          ? "completed"
+          : update.outcome === "failed"
+            ? "failed"
+            : "interrupted";
+    const text =
+      stoppedBy !== undefined
+        ? `Stopped by ${stoppedBy}.`
+        : update.outcome === "stopped"
+          ? `Stopped by ${update.stoppedBy ?? "the other side"}.`
+          : update.text;
+    const { remoteState: _previous, ...link } = task.link;
+    const updatedTask: OrchestrationV2Subagent = {
+      ...task,
+      link,
+      status: terminalStatus,
+      result: text,
+      completedAt: now,
+      updatedAt: now,
+    };
+    const parentRun =
+      task.runId === null
+        ? undefined
+        : parentProjection.runs.find((candidate) => candidate.id === task.runId);
+    const completionPlan = yield* planDelegatedCompletionDelivery({
+      parentProjection,
+      parentRun,
+      task,
+      updatedTask,
+      now,
+    });
+    yield* writeSystemEvents(
+      [
+        { ...scope, type: "subagent.updated", payload: completionPlan.task },
+        ...(completionPlan.parentRun === undefined
+          ? []
+          : [
+              {
+                type: "run.updated" as const,
+                threadId: requesterThreadId,
+                runId: completionPlan.parentRun.id,
+                ...(completionPlan.parentRun.rootNodeId === null
+                  ? {}
+                  : { nodeId: completionPlan.parentRun.rootNodeId }),
+                providerInstanceId: completionPlan.parentRun.providerInstanceId,
+                occurredAt: now,
+                payload: completionPlan.parentRun,
+              },
+            ]),
+        ...(completionPlan.message === undefined
+          ? []
+          : [
+              {
+                type: "message.updated" as const,
+                threadId: requesterThreadId,
+                ...(completionPlan.message.runId === null
+                  ? {}
+                  : { runId: completionPlan.message.runId }),
+                ...(completionPlan.message.nodeId === null
+                  ? {}
+                  : { nodeId: completionPlan.message.nodeId }),
+                providerInstanceId:
+                  completionPlan.parentRun?.providerInstanceId ??
+                  parentProjection.thread.providerInstanceId,
+                occurredAt: now,
+                payload: completionPlan.message,
+              },
+            ]),
+        ...(parentNode === undefined
+          ? []
+          : [
+              {
+                ...scope,
+                type: "node.updated" as const,
+                payload: { ...parentNode, status: terminalStatus, completedAt: now },
+              },
+            ]),
+        ...(parentTurnItem === undefined
+          ? []
+          : [
+              {
+                ...scope,
+                type: "turn-item.updated" as const,
+                payload: {
+                  ...parentTurnItem,
+                  status: terminalStatus,
+                  result: text,
+                  completedAt: now,
+                  updatedAt: now,
+                },
+              },
+            ]),
+      ],
+      [],
+      { updateDelegatedCompletionOnly: true },
+    );
+    if (completionPlan.offer && completionPlan.parentRun !== undefined) {
+      yield* offerDelegatedCompletionDelivery(requesterThreadId, completionPlan.parentRun.id);
+    }
+  });
+
+  const dispatch = (command: FwaiDispatchCommand, events: Events, effects: Effects) => {
+    switch (command.type) {
+      case "thread.share.grant":
+      case "thread.share.revoke":
+      case "thread.share.status.set":
+        return dispatchThreadShare(command, events);
+      case "link_task.assign":
+        return dispatchLinkTaskAssign(command, events, effects);
+      case "link_task.mark-stopped":
+        return dispatchLinkTaskMarkStopped(command, events);
+    }
+  };
+
+  /**
+   * The locks a link task assignment takes, or undefined for any other command. Only this
+   * environment's side is written; a local assignment writes both threads.
+   */
+  const withLinkTaskLocks = <A, E, R>(
+    command: OrchestrationV2ServerCommand,
+    dispatchWithReceipt: (command: OrchestrationV2ServerCommand) => Effect.Effect<A, E, R>,
+  ) => {
+    if (command.type !== "link_task.assign") return undefined;
+    if (command.remote !== undefined) {
+      return threadDispatch.withLock(
+        command.remote === "requester" ? command.assignee.threadId : command.requester.threadId,
+        dispatchWithReceipt(command),
+      );
+    }
+    // Locks go in id order: two peers assigning to each other at once would otherwise each hold
+    // one lock and wait for the other.
+    const [first, second] = [command.requester.threadId, command.assignee.threadId].toSorted();
+    if (first === second) {
+      return Effect.fail(
+        new OrchestratorDispatchError({ commandId: command.commandId, commandType: command.type }),
+      );
+    }
+    return threadDispatch.withLock(
+      first!,
+      threadDispatch.withLock(second!, dispatchWithReceipt(command)),
+    );
+  };
+
+  /**
+   * After a run ends: a linked thread's run returns its result to the requester instead of a
+   * delegated parent. True when the run was a link task, so the caller skips the parent update.
+   */
+  const finalizeLinkTaskRun = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    if (run.linkTask === undefined) return false;
+    // A remote requester's result goes back by envelope; LinkService sends it.
+    if (run.linkTask.sender.remote === undefined) {
+      yield* threadDispatch.withLock(
+        run.linkTask.requester.threadId,
+        finalizeLinkTask(threadId, run.id),
+      );
+    }
+    return true;
+  });
+
+  const service: FwaiOrchestratorV2Shape = {
+    applyRemoteLinkUpdate: Effect.fn("OrchestratorV2.applyRemoteLinkUpdate")(
+      function (requesterThreadId, taskId, update) {
+        return threadDispatch.withLock(
+          requesterThreadId,
+          applyRemoteLinkUpdate(requesterThreadId, taskId, update),
+        );
+      },
+      (effect, requesterThreadId) =>
+        effect.pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: requesterThreadId, cause }),
+          ),
+        ),
+    ),
+    finalizeLinkTask: Effect.fn("OrchestratorV2.finalizeLinkTask")(
+      function (requesterThreadId, assigneeThreadId, runId) {
+        return threadDispatch.withLock(
+          requesterThreadId,
+          finalizeLinkTask(assigneeThreadId, runId),
+        );
+      },
+      (effect, requesterThreadId) =>
+        effect.pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: requesterThreadId, cause }),
+          ),
+        ),
+    ),
+  };
+
+  /** A queued message may steer only a run acting for the same account. */
+  const refuseSteerAcrossAccounts = (
+    command: Extract<OrchestrationV2Command, { readonly type: "queued-message.promote-to-steer" }>,
+    queuedRun: OrchestrationV2Run,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+  ) => {
+    const cause = FwaiFields.steerRefusal(queuedRun, command.targetRunId, runs);
+    return cause === undefined
+      ? Effect.void
+      : Effect.fail(
+          new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause,
+          }),
+        );
+  };
+
+  return {
+    refuseSteerAcrossAccounts,
+    dispatch,
+    withLinkTaskLocks,
+    finalizeLinkTaskRun,
+    service,
+  };
+};

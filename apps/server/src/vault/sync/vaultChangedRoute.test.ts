@@ -1,3 +1,4 @@
+import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no generateKeyPairSync.
 import * as NodeCrypto from "node:crypto";
 import { assert, it } from "@effect/vitest";
@@ -29,6 +30,7 @@ const secrets: ReadonlyMap<string, string> = new Map([
 ]);
 
 const layer = Layer.mergeAll(
+  PlatformNodeCrypto.layer,
   Layer.mock(ServerSecretStore.ServerSecretStore)({
     get: (name) =>
       Effect.succeed(

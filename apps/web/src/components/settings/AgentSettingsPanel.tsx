@@ -45,12 +45,13 @@ import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
 export function AgentSettingsPanel() {
+  const searchableSetting = useSearchableSetting();
   const signedIn = useOrganizationDirectory() !== null;
   const relayState = useAtomValue(personalAgent.stateValueAtom);
   const { environments } = useEnvironments();
@@ -186,7 +187,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
     }
   };
   const applyOnOpen = useEffectEvent(apply);
-  // oxlint-disable-next-line t3code/react-effect-budget -- reads the agent's settings from the chosen environment when it is shown
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the agent's settings from the chosen environment when it is shown
   useEffect(() => {
     void getState({ environmentId, input: {} }).then(applyOnOpen);
   }, [getState, environmentId]);
@@ -636,6 +637,7 @@ function PermissionsEditor({
 type PermissionsDraft = PersonalAgentPermissions;
 
 function BlockedPeopleSection({ blocked }: { readonly blocked: ReadonlyArray<string> }) {
+  const searchableSetting = useSearchableSetting();
   const setBlocked = useAtomCommand(personalAgent.setBlocked, { reportFailure: false });
   const directory = useOrganizationDirectory();
   const [name, setName] = useState("");

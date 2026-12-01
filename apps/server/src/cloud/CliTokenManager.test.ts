@@ -1,393 +1,139 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import {
-  makeFakeFwaiGateway,
-  type FakeFwaiGatewayReply,
-  type FakeFwaiGatewayRequest,
-} from "@t3tools/shared/testing/fwaiGatewayFake";
 import * as ConfigProvider from "effect/ConfigProvider";
-import * as Console from "effect/Console";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as CliTokenManager from "./CliTokenManager.ts";
 
-const GATEWAY_URL = "https://gateway.example.test";
-const TOKEN_SECRET = "cloud-cli-oauth-token";
+const TEST_ENV = {
+  T3CODE_CLERK_PUBLISHABLE_KEY: "pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA==",
+  T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: "oauth_client_test",
+  T3CODE_HOSTED_APP_URL: "https://hosted.example.test",
+};
 
-type Reply = FakeFwaiGatewayReply | "transport-error";
+interface RecordedTokenRequest {
+  readonly url: string;
+  readonly params: URLSearchParams;
+}
 
-const oauthError = (error: string, status = 400): Reply => ({ status, body: { error } });
-const tokenReply = (suffix: string, expiresIn = 3600): Reply => ({
-  status: 200,
-  body: {
-    token_type: "Bearer",
-    access_token: `access-${suffix}`,
-    refresh_token: `refresh-${suffix}`,
-    expires_in: expiresIn,
-  },
+const TestIdTokenHeaderJson = Schema.fromJsonString(Schema.Struct({ alg: Schema.Literal("none") }));
+const TestIdTokenPayloadJson = Schema.fromJsonString(Schema.Struct({ email: Schema.String }));
+const encodeTestIdTokenHeader = Schema.encodeSync(TestIdTokenHeaderJson);
+const encodeTestIdTokenPayload = Schema.encodeSync(TestIdTokenPayloadJson);
+const idTokenWithEmail = (() => {
+  const header = Base64Url.encode(encodeTestIdTokenHeader({ alg: "none" }));
+  const payload = Base64Url.encode(encodeTestIdTokenPayload({ email: "theo@example.test" }));
+  return `${header}.${payload}.`;
+})();
+
+const TestTokenResponseJson = Schema.fromJsonString(
+  Schema.Struct({
+    access_token: Schema.String,
+    refresh_token: Schema.String,
+    id_token: Schema.String,
+    expires_in: Schema.Number,
+    token_type: Schema.String,
+  }),
+);
+const encodeTestTokenResponse = Schema.encodeSync(TestTokenResponseJson);
+
+const provideTestEnv = Effect.provide(
+  ConfigProvider.layer(ConfigProvider.fromEnv({ env: TEST_ENV })),
+);
+
+interface DeviceFlowServer {
+  readonly requests: Array<RecordedTokenRequest>;
+  readonly tokenReplies: Array<{ readonly status: number; readonly body: string } | "stall">;
+}
+
+const DEVICE_AUTHORIZATION_BODY = JSON.stringify({
+  device_code: "device-code-1",
+  user_code: "BCDF-GHJK",
+  verification_uri: "https://accounts.example.test/device",
+  verification_uri_complete: "https://accounts.example.test/device?user_code=BCDF-GHJK",
+  expires_in: 600,
+  interval: 5,
 });
 
-const deviceCode = (overrides: Record<string, unknown> = {}): Reply => ({
+const oauthError = (error: string) => ({ status: 400, body: JSON.stringify({ error }) });
+const tokenGranted = {
   status: 200,
-  body: {
-    device_code: "device-code-1",
-    user_code: "BCDF-GHJK",
-    verification_uri: `${GATEWAY_URL}/device`,
-    verification_uri_complete: `${GATEWAY_URL}/device?user_code=BCDF-GHJK`,
-    expires_in: 600,
-    interval: 5,
-    ...overrides,
-  },
-});
+  body: encodeTestTokenResponse({
+    access_token: "access-token-1",
+    refresh_token: "refresh-token-1",
+    id_token: idTokenWithEmail,
+    expires_in: 3600,
+    token_type: "bearer",
+  }),
+};
 
-const isDevicePoll = (request: FakeFwaiGatewayRequest) =>
-  request.path === "/oauth/token" &&
-  (request.body as { readonly grant_type?: string } | undefined)?.grant_type !== "refresh_token";
-
-function makeGateway(input: {
-  readonly deviceCode?: Reply;
-  readonly polls?: ReadonlyArray<Reply>;
-  readonly refreshes?: ReadonlyArray<Reply>;
-  readonly introspect?: Reply;
-}) {
-  const polls = [...(input.polls ?? [])];
-  const refreshes = [...(input.refreshes ?? [])];
-  const next = (queue: Array<Reply>) =>
-    (queue.length > 1 ? queue.shift() : queue[0]) ?? oauthError("unexpected_request");
-  return makeFakeFwaiGateway((request) => {
-    if (request.path === "/oauth/device/code") return input.deviceCode ?? deviceCode();
-    if (request.path === "/v1/auth/introspect") return input.introspect ?? { status: 404 };
-    if (request.path === "/oauth/token")
-      return isDevicePoll(request) ? next(polls) : next(refreshes);
-    return { status: 404 };
-  });
-}
-
-function makeSecrets(initial?: unknown) {
-  const values = new Map<string, Uint8Array>();
-  if (initial !== undefined) {
-    values.set(TOKEN_SECRET, new TextEncoder().encode(JSON.stringify(initial)));
-  }
-  const layer = Layer.mock(ServerSecretStore.ServerSecretStore)({
-    get: (name) => Effect.sync(() => Option.fromNullishOr(values.get(name))),
-    set: (name, value) => Effect.sync(() => void values.set(name, value)),
-    remove: (name) => Effect.sync(() => void values.delete(name)),
-  });
-  const stored = () => {
-    const value = values.get(TOKEN_SECRET);
-    return value === undefined ? undefined : JSON.parse(new TextDecoder().decode(value));
-  };
-  return { layer, stored };
-}
-
-function captureConsole() {
-  const lines: Array<{ readonly method: "log" | "warn"; readonly text: string }> = [];
-  const console: Console.Console = {
-    ...globalThis.console,
-    log: (...args) => void lines.push({ method: "log", text: args.join(" ") }),
-    warn: (...args) => void lines.push({ method: "warn", text: args.join(" ") }),
-  };
-  return { lines, console };
-}
-
-const provideManager =
-  (
-    gateway: Layer.Layer<HttpClient.HttpClient>,
-    secrets: Layer.Layer<ServerSecretStore.ServerSecretStore>,
-    console = captureConsole().console,
-  ) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(
-      Effect.provide(
-        CliTokenManager.layer.pipe(
-          Layer.provide(Layer.mergeAll(gateway, secrets)),
-          Layer.provideMerge(
-            ConfigProvider.layer(
-              ConfigProvider.fromEnv({
-                env: { T3CODE_FWAI_GATEWAY_URL: GATEWAY_URL, T3CODE_FWAI_CLIENT_ID: "fwai" },
-              }),
-            ),
+const layerDeviceFlow = (server: DeviceFlowServer) =>
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      Effect.suspend(() => {
+        const body =
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+        server.requests.push({ url: request.url, params: new URLSearchParams(body) });
+        const reply = request.url.endsWith("/oauth/device_authorization")
+          ? { status: 200, body: DEVICE_AUTHORIZATION_BODY }
+          : ((server.tokenReplies.length > 1
+              ? server.tokenReplies.shift()
+              : server.tokenReplies[0]) ?? oauthError("invalid_grant"));
+        if (reply === "stall") return Effect.never;
+        return Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(reply.body, {
+              status: reply.status,
+              headers: { "content-type": "application/json" },
+            }),
           ),
+        );
+      }),
+    ),
+  );
+
+const tokenRequests = (requests: ReadonlyArray<RecordedTokenRequest>) =>
+  requests.filter((request) => request.url.endsWith("/oauth/token"));
+
+const expiredStoredToken = new TextEncoder().encode(
+  JSON.stringify({ accessToken: "expired", refreshToken: "refresh-token-1", expiresAtEpochMs: 0 }),
+);
+
+const provideRefreshManager = (
+  httpClient: HttpClient.HttpClient,
+  secrets = Layer.mock(ServerSecretStore.ServerSecretStore)({
+    get: () => Effect.succeedSome(expiredStoredToken),
+  }),
+) =>
+  Effect.provide(
+    CliTokenManager.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(HttpClient.HttpClient, httpClient),
+          secrets,
+          Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+          NodeServices.layer,
+          NodeCrypto.layer,
         ),
       ),
-      Effect.provideService(HostProcess.Hostname, "devbox"),
-      Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(Console.Console, console),
-    );
-
-const startLogin = Effect.gen(function* () {
-  const manager = yield* CliTokenManager.CloudCliTokenManager;
-  return yield* manager.get.pipe(Effect.forkChild);
-});
-
-const startFailingLogin = Effect.gen(function* () {
-  const manager = yield* CliTokenManager.CloudCliTokenManager;
-  return yield* manager.get.pipe(Effect.flip, Effect.forkChild);
-});
-
-it.effect("signs in with the device flow, honoring pending and slow_down intervals", () => {
-  const gateway = makeGateway({
-    polls: [
-      oauthError("authorization_pending"),
-      oauthError("slow_down"),
-      oauthError("authorization_pending"),
-      tokenReply("1"),
-    ],
-  });
-  const secrets = makeSecrets();
-  const output = captureConsole();
-  const pollCount = () => gateway.requests.filter(isDevicePoll).length;
-  return Effect.gen(function* () {
-    const fiber = yield* startLogin;
-    yield* TestClock.adjust(Duration.seconds(5));
-    assert.equal(pollCount(), 1);
-    yield* TestClock.adjust(Duration.seconds(5));
-    assert.equal(pollCount(), 2, "pending keeps the 5s interval");
-    yield* TestClock.adjust(Duration.seconds(5));
-    assert.equal(pollCount(), 2, "slow_down raises the interval to 10s");
-    yield* TestClock.adjust(Duration.seconds(5));
-    assert.equal(pollCount(), 3);
-    yield* TestClock.adjust(Duration.seconds(10));
-    const token = yield* Fiber.join(fiber);
-
-    assert.deepEqual(gateway.requests[0], {
-      method: "POST",
-      path: "/oauth/device/code",
-      authorization: undefined,
-      body: {
-        client_id: "fwai",
-        device_name: "devbox",
-        platform: "linux",
-        app_version: packageJson.version,
-      },
-    });
-    for (const poll of gateway.requests.filter(isDevicePoll)) {
-      assert.deepEqual(poll.body, {
-        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-        device_code: "device-code-1",
-        client_id: "fwai",
-      });
-    }
-    const expected = {
-      gatewayUrl: GATEWAY_URL,
-      accessToken: "access-1",
-      refreshToken: "refresh-1",
-      expiresAtEpochMs: 30_000 + 3_600_000,
-    };
-    assert.deepEqual(token, expected);
-    assert.deepEqual(secrets.stored(), expected);
-
-    const prompt = output.lines.find((line) => line.method === "log")?.text ?? "";
-    assert.include(prompt, `${GATEWAY_URL}/device?user_code=BCDF-GHJK`);
-    assert.include(prompt, "BCDF-GHJK");
-    assert.include(prompt, "expires in 10 min");
-    assert.isFalse(
-      output.lines.some((line) => line.method === "warn"),
-      "an unavailable introspection endpoint does not warn",
-    );
-
-    const manager = yield* CliTokenManager.CloudCliTokenManager;
-    const requestsBefore = gateway.requests.length;
-    assert.deepEqual(yield* manager.get, expected);
-    assert.equal(gateway.requests.length, requestsBefore, "a stored token is reused");
-  }).pipe(provideManager(gateway.layer, secrets.layer, output.console));
-});
-
-it.effect("warns after sign-in when the account has no fwai access", () => {
-  const gateway = makeGateway({
-    polls: [tokenReply("1")],
-    introspect: {
-      status: 200,
-      body: { active: true, sub: "user-1", fwai_access: { allowed: false } },
-    },
-  });
-  const output = captureConsole();
-  return Effect.gen(function* () {
-    const fiber = yield* startLogin;
-    yield* TestClock.adjust(Duration.seconds(5));
-    yield* Fiber.join(fiber);
-    const introspection = gateway.requests.find(
-      (request) => request.path === "/v1/auth/introspect",
-    );
-    assert.equal(introspection?.authorization, "Bearer access-1");
-    assert.isTrue(
-      output.lines.some((line) => line.method === "warn" && line.text.includes("fwai access")),
-    );
-  }).pipe(provideManager(gateway.layer, makeSecrets().layer, output.console));
-});
-
-it.effect("stores a non-expiring device token without an expiry", () => {
-  const gateway = makeGateway({ polls: [tokenReply("1", 0)] });
-  const secrets = makeSecrets();
-  return Effect.gen(function* () {
-    const fiber = yield* startLogin;
-    yield* TestClock.adjust(Duration.seconds(5));
-    const token = yield* Fiber.join(fiber);
-    assert.isNull(token.expiresAtEpochMs);
-    assert.isNull(secrets.stored().expiresAtEpochMs);
-  }).pipe(provideManager(gateway.layer, secrets.layer));
-});
-
-it.effect("defaults to a 5s interval and fails with a denied error on access_denied", () => {
-  const gateway = makeGateway({
-    deviceCode: deviceCode({ interval: undefined }),
-    polls: [oauthError("access_denied")],
-  });
-  const secrets = makeSecrets();
-  return Effect.gen(function* () {
-    const fiber = yield* startFailingLogin;
-    yield* TestClock.adjust(Duration.seconds(4));
-    assert.lengthOf(gateway.requests.filter(isDevicePoll), 0);
-    yield* TestClock.adjust(Duration.seconds(1));
-    const error = yield* Fiber.join(fiber);
-    assert.instanceOf(error, CliTokenManager.CloudCliAuthorizationDeniedError);
-    assert.lengthOf(gateway.requests.filter(isDevicePoll), 1);
-    assert.isUndefined(secrets.stored());
-  }).pipe(provideManager(gateway.layer, secrets.layer));
-});
-
-it.effect.each([
-  { reply: oauthError("expired_token"), tag: "CloudCliAuthorizationTimeoutError" },
-  { reply: oauthError("invalid_client", 401), tag: "CloudCliAuthorizationError" },
-])("maps a terminal device poll failure to $tag", ({ reply, tag }) => {
-  const gateway = makeGateway({ polls: [reply] });
-  return Effect.gen(function* () {
-    const fiber = yield* startFailingLogin;
-    yield* TestClock.adjust(Duration.seconds(5));
-    assert.equal((yield* Fiber.join(fiber))._tag, tag);
-  }).pipe(provideManager(gateway.layer, makeSecrets().layer));
-});
-
-it.effect("keeps polling through outages, backing off each time", () => {
-  const gateway = makeGateway({
-    polls: ["transport-error", oauthError("server_error", 503), tokenReply("1")],
-  });
-  const pollCount = () => gateway.requests.filter(isDevicePoll).length;
-  return Effect.gen(function* () {
-    const fiber = yield* startLogin;
-    yield* TestClock.adjust(Duration.seconds(5));
-    assert.equal(pollCount(), 1);
-    yield* TestClock.adjust(Duration.seconds(9));
-    assert.equal(pollCount(), 1, "an unreachable gateway raises the interval to 10s");
-    yield* TestClock.adjust(Duration.seconds(1));
-    assert.equal(pollCount(), 2);
-    yield* TestClock.adjust(Duration.seconds(15));
-    assert.equal((yield* Fiber.join(fiber)).accessToken, "access-1");
-  }).pipe(provideManager(gateway.layer, makeSecrets().layer));
-});
-
-it.effect("gives up when the device code expires", () => {
-  const gateway = makeGateway({
-    deviceCode: deviceCode({ expires_in: 12 }),
-    polls: [oauthError("authorization_pending")],
-  });
-  return Effect.gen(function* () {
-    const fiber = yield* startFailingLogin;
-    yield* TestClock.adjust(Duration.seconds(12));
-    const error = yield* Fiber.join(fiber);
-    assert.instanceOf(error, CliTokenManager.CloudCliAuthorizationTimeoutError);
-    assert.lengthOf(gateway.requests.filter(isDevicePoll), 2);
-  }).pipe(provideManager(gateway.layer, makeSecrets().layer));
-});
-
-const storedToken = (overrides: Record<string, unknown> = {}) => ({
-  gatewayUrl: GATEWAY_URL,
-  accessToken: "access-0",
-  refreshToken: "refresh-0",
-  expiresAtEpochMs: 0,
-  ...overrides,
-});
-
-it.effect("refreshes once for concurrent callers and uses the rotated refresh token next", () => {
-  const gateway = makeGateway({ refreshes: [tokenReply("1"), tokenReply("2")] });
-  const secrets = makeSecrets(storedToken());
-  const refreshTokensSent = () =>
-    gateway.requests
-      .filter((request) => !isDevicePoll(request))
-      .map((request) => (request.body as { readonly refresh_token: string }).refresh_token);
-  return Effect.gen(function* () {
-    const manager = yield* CliTokenManager.CloudCliTokenManager;
-    const [first, second] = yield* Effect.all([manager.getExisting, manager.getExisting], {
-      concurrency: "unbounded",
-    });
-    assert.equal(Option.getOrThrow(first).accessToken, "access-1");
-    assert.equal(Option.getOrThrow(second).accessToken, "access-1");
-    assert.deepEqual(refreshTokensSent(), ["refresh-0"]);
-    assert.equal(secrets.stored().refreshToken, "refresh-1");
-    assert.deepEqual(gateway.requests[0]?.body, {
-      grant_type: "refresh_token",
-      refresh_token: "refresh-0",
-    });
-
-    yield* TestClock.adjust(Duration.minutes(56));
-    assert.equal(Option.getOrThrow(yield* manager.getExisting).accessToken, "access-2");
-    assert.deepEqual(refreshTokensSent(), ["refresh-0", "refresh-1"]);
-    assert.equal(secrets.stored().refreshToken, "refresh-2");
-  }).pipe(provideManager(gateway.layer, secrets.layer));
-});
-
-it.effect("never refreshes a non-expiring token", () => {
-  const gateway = makeGateway({});
-  return Effect.gen(function* () {
-    const manager = yield* CliTokenManager.CloudCliTokenManager;
-    yield* TestClock.adjust(Duration.days(365));
-    const token = yield* manager.getExisting;
-    assert.equal(Option.getOrThrow(token).accessToken, "access-0");
-    assert.lengthOf(gateway.requests, 0);
-  }).pipe(
-    provideManager(gateway.layer, makeSecrets(storedToken({ expiresAtEpochMs: null })).layer),
+      Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: TEST_ENV }))),
+    ),
   );
-});
-
-it.effect.each([
-  {
-    name: "a rejected refresh token",
-    reply: oauthError("invalid_grant", 401),
-    requiresLogin: true,
-  },
-  { name: "a gateway outage", reply: oauthError("server_error", 503), requiresLogin: false },
-  { name: "rate limiting", reply: oauthError("too_many_requests", 429), requiresLogin: false },
-  { name: "an unreachable gateway", reply: "transport-error" as const, requiresLogin: false },
-])("refresh failure from $name sets requiresLogin=$requiresLogin", ({ reply, requiresLogin }) => {
-  const gateway = makeGateway({ refreshes: [reply] });
-  return Effect.gen(function* () {
-    const manager = yield* CliTokenManager.CloudCliTokenManager;
-    const error = yield* manager.getExisting.pipe(Effect.flip);
-    assert.instanceOf(error, CliTokenManager.CloudCliCredentialRefreshError);
-    assert.equal(error.requiresLogin, requiresLogin);
-    assert.equal(error.message.includes("fwai connect login"), requiresLogin);
-    assert.isTrue(yield* manager.hasCredential);
-  }).pipe(provideManager(gateway.layer, makeSecrets(storedToken()).layer));
-});
-
-it.effect.each([
-  {
-    name: "a pre-fwai credential",
-    stored: { accessToken: "a", refreshToken: "r", expiresAtEpochMs: 0 },
-  },
-  {
-    name: "another gateway's credential",
-    stored: storedToken({ gatewayUrl: "https://other.test" }),
-  },
-])("treats $name as signed out", ({ stored }) => {
-  const gateway = makeGateway({});
-  return Effect.gen(function* () {
-    const manager = yield* CliTokenManager.CloudCliTokenManager;
-    assert.isFalse(yield* manager.hasCredential);
-    assert.isTrue(Option.isNone(yield* manager.getExisting));
-    assert.lengthOf(gateway.requests, 0);
-  }).pipe(provideManager(gateway.layer, makeSecrets(stored).layer));
-});
 
 it.effect(
   "persists rotated credentials under the lock despite shutdown, while queued callers can cancel",
@@ -397,7 +143,7 @@ it.effect(
       const releaseRequest = yield* Deferred.make<void>();
       const persistStarted = yield* Deferred.make<void>();
       const releasePersist = yield* Deferred.make<void>();
-      let stored = new TextEncoder().encode(JSON.stringify(storedToken()));
+      let stored = expiredStoredToken;
       let reads = 0;
       const httpClient = HttpClient.make((request) =>
         Effect.gen(function* () {
@@ -406,10 +152,10 @@ it.effect(
           return HttpClientResponse.fromWeb(
             request,
             Response.json({
-              token_type: "Bearer",
               access_token: "rotated-access",
               refresh_token: "rotated-refresh",
               expires_in: 3600,
+              token_type: "bearer",
             }),
           );
         }),
@@ -436,7 +182,7 @@ it.effect(
             Deferred.await(requestStarted).pipe(Effect.as(true)),
             Fiber.await(refresh).pipe(Effect.as(false)),
           ),
-          "refresh failed before reaching the gateway",
+          "refresh failed before reaching the endpoint",
         );
         const waiter = yield* manager.getExisting.pipe(
           Effect.forkChild({ startImmediately: true }),
@@ -464,7 +210,138 @@ it.effect(
       }).pipe(
         Effect.ensuring(Deferred.succeed(releaseRequest, undefined)),
         Effect.ensuring(Deferred.succeed(releasePersist, undefined)),
-        provideManager(Layer.succeed(HttpClient.HttpClient, httpClient), secrets),
+        provideRefreshManager(httpClient, secrets),
       );
     }),
+);
+
+it.effect.each([
+  { status: 400, code: "invalid_grant", requiresLogin: true, diagnostic: true },
+  { status: 403, code: "private-provider-secret", requiresLogin: true, diagnostic: false },
+  { status: 429, code: "invalid_grant", requiresLogin: false, diagnostic: false },
+])(
+  "refresh HTTP $status exposes only a safe login diagnostic",
+  ({ status, code, requiresLogin, diagnostic }) =>
+    Effect.gen(function* () {
+      const manager = yield* CliTokenManager.CloudCliTokenManager;
+      const error = yield* manager.getExisting.pipe(Effect.flip);
+      assert.instanceOf(error, CliTokenManager.CloudCliCredentialRefreshError);
+      assert.equal(error.requiresLogin, requiresLogin);
+      assert.equal(error.message.includes("t3 connect login"), requiresLogin);
+      assert.equal(error.message.includes("OAuth error: invalid_grant"), diagnostic);
+      assert.notInclude(error.message, "private");
+      assert.equal(error.message.includes("OAuth error:"), diagnostic);
+      assert.isTrue(yield* manager.hasCredential);
+    }).pipe(
+      provideRefreshManager(
+        HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json(
+                {
+                  error: code,
+                  error_description: "private-description",
+                  refresh_token: "private-refresh-token",
+                },
+                { status },
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+);
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
+  "CliTokenManager.deviceAuthorizationLogin",
+  (it) => {
+    it.effect("requests a device code, shows it, and polls until Clerk grants the token", () =>
+      Effect.gen(function* () {
+        const server: DeviceFlowServer = {
+          requests: [],
+          tokenReplies: [oauthError("authorization_pending"), tokenGranted],
+        };
+        const prompts: Array<CliTokenManager.DeviceAuthorizationPrompt> = [];
+
+        const fiber = yield* CliTokenManager.deviceAuthorizationLogin((prompt) =>
+          Effect.sync(() => {
+            prompts.push(prompt);
+          }),
+        ).pipe(Effect.provide(layerDeviceFlow(server)), provideTestEnv, Effect.forkChild);
+
+        yield* TestClock.adjust(Duration.seconds(10));
+        const { token, identity } = yield* Fiber.join(fiber);
+
+        assert.deepEqual(prompts, [
+          {
+            verificationUri: "https://accounts.example.test/device",
+            verificationUriComplete: "https://accounts.example.test/device?user_code=BCDF-GHJK",
+            userCode: "BCDF-GHJK",
+            expiresIn: Duration.seconds(600),
+          },
+        ]);
+        assert.equal(token.accessToken, "access-token-1");
+        assert.equal(token.refreshToken, "refresh-token-1");
+        assert.equal(token.identity, "theo@example.test");
+        assert.equal(identity, "theo@example.test");
+
+        const authorization = server.requests[0]!;
+        assert.equal(authorization.url, "https://clerk.example.test/oauth/device_authorization");
+        assert.equal(authorization.params.get("client_id"), "oauth_client_test");
+        assert.equal(authorization.params.get("scope"), "openid profile email offline_access");
+
+        const polls = tokenRequests(server.requests);
+        assert.lengthOf(polls, 2);
+        for (const poll of polls) {
+          assert.equal(poll.url, "https://clerk.example.test/oauth/token");
+          assert.equal(
+            poll.params.get("grant_type"),
+            "urn:ietf:params:oauth:grant-type:device_code",
+          );
+          assert.equal(poll.params.get("device_code"), "device-code-1");
+          assert.equal(poll.params.get("client_id"), "oauth_client_test");
+        }
+      }),
+    );
+
+    it.effect("retries a poll that never answers instead of waiting out the device code", () =>
+      Effect.gen(function* () {
+        const server: DeviceFlowServer = { requests: [], tokenReplies: ["stall", tokenGranted] };
+
+        const fiber = yield* CliTokenManager.deviceAuthorizationLogin(() => Effect.void).pipe(
+          Effect.provide(layerDeviceFlow(server)),
+          provideTestEnv,
+          Effect.forkChild,
+        );
+        // 5 s interval, a 10 s request timeout, then the 10 s slowed-down interval.
+        yield* TestClock.adjust(Duration.seconds(25));
+
+        assert.lengthOf(tokenRequests(server.requests), 2);
+        const { token } = yield* Fiber.join(fiber);
+        assert.equal(token.accessToken, "access-token-1");
+      }),
+    );
+
+    it.effect("fails with a denied error when the user rejects the request", () =>
+      Effect.gen(function* () {
+        const server: DeviceFlowServer = {
+          requests: [],
+          tokenReplies: [oauthError("access_denied")],
+        };
+
+        const fiber = yield* CliTokenManager.deviceAuthorizationLogin(() => Effect.void).pipe(
+          Effect.provide(layerDeviceFlow(server)),
+          provideTestEnv,
+          Effect.flip,
+          Effect.forkChild,
+        );
+        yield* TestClock.adjust(Duration.seconds(5));
+        const result = yield* Fiber.join(fiber);
+
+        assert.instanceOf(result, CliTokenManager.CloudCliAuthorizationDeniedError);
+        assert.lengthOf(tokenRequests(server.requests), 1);
+      }),
+    );
+  },
 );

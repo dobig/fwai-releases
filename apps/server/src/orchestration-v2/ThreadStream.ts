@@ -10,7 +10,10 @@ import {
   buildBoundedThreadProjection,
   type BoundedProjectionResult,
 } from "./threadHistoryPaging.ts";
-import { projectThreadProjectionForWire } from "./WireProjection.ts";
+import {
+  capProjectionCheckpointFilesForWire,
+  projectThreadProjectionForWire,
+} from "./WireProjection.ts";
 
 /** Raw events read for one resume before merging; about an hour of a busy run. */
 export const THREAD_RESUME_MAX_RAW_EVENTS = 2048;
@@ -27,11 +30,15 @@ export function isThreadReplayRawPayloadSafe(rawPayloadBytes: number): boolean {
   return rawPayloadBytes <= THREAD_RESUME_MAX_RAW_PAYLOAD_BYTES;
 }
 
-export function threadReplayEncodedBytes(items: ReadonlyArray<unknown>): number {
+export function threadReplayEncodedBytes(
+  items: ReadonlyArray<unknown>,
+  limit: number = THREAD_RESUME_MAX_REPLAY_ENCODED_BYTES,
+): number {
   let total = 0;
   for (const item of items) {
     const encoded = JSON.stringify(item);
     total += Buffer.byteLength(encoded ?? "", "utf8");
+    if (total > limit) break;
   }
   return total;
 }
@@ -48,10 +55,9 @@ export function boundedSnapshotResponseFields(input: {
   readonly compactIds: boolean;
 }) {
   const { bounded } = input;
+  const capped = capProjectionCheckpointFilesForWire(bounded.projection);
   // Dedupe keeps shared items one object, which the compaction's identity check needs.
-  const projection = input.dedupeBodies
-    ? dedupeSnapshotBodies(bounded.projection)
-    : bounded.projection;
+  const projection = input.dedupeBodies ? dedupeSnapshotBodies(capped) : capped;
   const compactProjection = input.compactTurnItems ? omitLocalVisibleTurnItems(projection) : null;
   return {
     projection: compactProjection ?? projection,

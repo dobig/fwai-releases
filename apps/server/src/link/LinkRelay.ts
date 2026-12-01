@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { readRelayConnection } from "../cloud/config.ts";
-import { makeRelayEnvironmentClient } from "../relay/relayEnvironmentClient.ts";
+import { makeFwaiRelayEnvironmentClient } from "../relay/fwaiRelayEnvironmentClient.ts";
 
 /**
  * This environment's side of the relay's linked-thread transport (#21 phase 2). It speaks with
@@ -33,7 +33,7 @@ export const layer = Layer.effect(
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const client = readRelayConnection.pipe(
       Effect.flatMap((connection) =>
-        connection === null ? Effect.succeed(null) : makeRelayEnvironmentClient(connection),
+        connection === null ? Effect.succeed(null) : makeFwaiRelayEnvironmentClient(connection),
       ),
       Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     );
@@ -53,10 +53,10 @@ export const layer = Layer.effect(
       );
     return LinkRelay.of({
       send: Effect.fn("LinkRelay.send")((envelope) =>
-        call("send", (relay) => relay.server.sendLinkEnvelope({ payload: envelope })),
+        call("send", (relay) => relay.fwaiLinks.sendLinkEnvelope({ payload: envelope })),
       ),
       presence: Effect.fn("LinkRelay.presence")((request) =>
-        call("presence", (relay) => relay.server.linkPresence({ payload: request })),
+        call("presence", (relay) => relay.fwaiLinks.linkPresence({ payload: request })),
       ),
     });
   }),

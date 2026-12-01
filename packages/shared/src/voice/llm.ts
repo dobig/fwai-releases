@@ -19,6 +19,7 @@ const DETAIL_PROMPT =
 const QUESTION_PROMPT =
   "一个 AI 编程助手停下来在等用户回答，下面是它提的问题（JSON，来自 T3）。用户戴着耳机、看不到屏幕。\n把问题用口语中文念出来，但一次只念一个：只念第一个问题；有选项就把选项按顺序说出来（“第一，……；第二，……”），选项名照原样念。如果还有别的问题，最后加一句“还有 N 个问题，答完这个再说”。\n只念 JSON 里有的内容，不要自己补充或编造问题。不超过 80 个字，选项的说明能省就省，只念选项名。不要念 id、代码、路径、链接。不要开场白。";
 
+// @effect-diagnostics-next-line extendsNativeError:off - voice runs on plain promises, not Effect.
 class LlmError extends Error {}
 
 export interface SessionListing {

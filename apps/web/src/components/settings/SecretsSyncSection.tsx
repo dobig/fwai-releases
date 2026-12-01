@@ -30,7 +30,7 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -60,6 +60,7 @@ export function SecretsSyncSection({
   readonly environmentId: EnvironmentId;
   readonly onEntriesChanged: () => void;
 }) {
+  const searchableSetting = useSearchableSetting();
   const options = { reportFailure: false };
   const readStatus = useAtomCommand(serverEnvironment.vaultSyncStatus, options);
   const join = useAtomCommand(serverEnvironment.joinVaultSync, options);
@@ -82,7 +83,7 @@ export function SecretsSyncSection({
     }
   };
   const applyOnOpen = useEffectEvent(applyStatus);
-  // oxlint-disable-next-line t3code/react-effect-budget -- reads the sync status from the chosen environment when it is shown
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the sync status from the chosen environment when it is shown
   useEffect(() => {
     void readStatus({ environmentId, input: undefined }).then(applyOnOpen);
   }, [readStatus, environmentId]);

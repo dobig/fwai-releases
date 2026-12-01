@@ -1,4 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -13,6 +14,7 @@ import {
   type TurnItemId,
   type VaultCreateInput,
 } from "@t3tools/contracts";
+import { SECRET_REQUEST_UNSAVED_NOTE } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -31,6 +33,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VaultService from "../vault/VaultService.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -143,7 +146,16 @@ const makeHarness = Effect.fnUntraced(function* (options: {
     Layer.provide(Layer.merge(layerStore, NodeCrypto.layer)),
   );
   const layerSecrets = SecretRequests.layer.pipe(
-    Layer.provide(Layer.mergeAll(layerStore, layerThreads, layerVault, NodeServices.layer)),
+    Layer.provide(
+      Layer.mergeAll(
+        layerStore,
+        layerThreads,
+        layerVault,
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(SecretResolver.SecretResolver)({}),
+      ),
+    ),
   );
   const layer = OrchestratorMcpService.layer.pipe(
     Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
@@ -156,6 +168,7 @@ const makeHarness = Effect.fnUntraced(function* (options: {
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
         }),
@@ -330,7 +343,10 @@ it.effect("an unknown name falls back to the card", () =>
       assert.isUndefined(harness.items.get(turnItemId)?.vault);
       yield* secrets.answer({ threadId, turnItemId, answer: { type: "decline" } });
       yield* TestClock.adjust("500 millis");
-      assert.deepEqual(yield* Fiber.join(fiber), { status: "declined" });
+      assert.deepEqual(yield* Fiber.join(fiber), {
+        status: "declined",
+        note: SECRET_REQUEST_UNSAVED_NOTE.declined,
+      });
     }),
   ),
 );

@@ -1,9 +1,11 @@
-import type {
-  EnvironmentId,
-  OrchestrationV2ThreadProjection,
-  RunId,
-  ThreadId,
-  ThreadShareRole,
+import {
+  type EnvironmentId,
+  type OrchestrationV2ThreadProjection,
+  type RunId,
+  type SessionGrantInput,
+  sessionHasLegacyPermissions,
+  type ThreadId,
+  type ThreadShareRole,
 } from "@t3tools/contracts";
 import type { RelaySharedThread } from "@t3tools/contracts/relay";
 
@@ -141,4 +143,30 @@ export function runsStartedBy(
   return new Set(
     projection.runs.filter((run) => ownMessageIds.has(run.userMessageId)).map((run) => run.id),
   );
+}
+
+/**
+ * Who may answer an approval: the owner whenever the session can operate, a collaborator only
+ * when their share skips the owner. Otherwise the card waits for the owner.
+ */
+export function approvalAccess(input: {
+  readonly canOperate: boolean;
+  readonly capabilities: Pick<ThreadCapabilities, "sendMessages" | "answerApprovals">;
+}): { readonly canRespond: boolean; readonly waitingForOwner: boolean } {
+  const { canOperate, capabilities } = input;
+  return {
+    canRespond: canOperate && capabilities.sendMessages && capabilities.answerApprovals,
+    waitingForOwner: !capabilities.answerApprovals,
+  };
+}
+
+/**
+ * Upstream's "re-pair for new permissions" notice. A collaborator's grant is exactly the old
+ * read and operate scopes, but re-pairing is the owner's call, so shared environments never ask.
+ */
+export function asksToRepairPermissions(
+  session: SessionGrantInput,
+  sharedEnvironment: boolean,
+): boolean {
+  return !sharedEnvironment && sessionHasLegacyPermissions(session);
 }

@@ -59,6 +59,7 @@ export interface VoiceT3 {
   ): Promise<{ readonly threadId: string | null }>;
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off - voice runs on plain promises, not Effect.
 export class T3Error extends Error {}
 
 export interface VoiceState {

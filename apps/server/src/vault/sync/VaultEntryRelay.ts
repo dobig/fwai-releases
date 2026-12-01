@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { readRelayConnection } from "../../cloud/config.ts";
-import { makeRelayEnvironmentClient } from "../../relay/relayEnvironmentClient.ts";
+import { makeFwaiRelayEnvironmentClient } from "../../relay/fwaiRelayEnvironmentClient.ts";
 
 export class VaultRelayUnavailableError extends Schema.TaggedError<VaultRelayUnavailableError>()(
   "VaultRelayUnavailableError",
@@ -66,7 +66,7 @@ const make = Effect.gen(function* () {
     Effect.flatMap((connection) =>
       connection === null
         ? Effect.fail(new VaultRelayUnavailableError({}))
-        : makeRelayEnvironmentClient(connection),
+        : makeFwaiRelayEnvironmentClient(connection),
     ),
   );
   // Everything but the vault's own answers (conflict, quota, not enrolled) means unreachable.
@@ -87,13 +87,13 @@ const make = Effect.gen(function* () {
   return VaultEntryRelay.of({
     list: Effect.fn("VaultEntryRelay.list")(function* (since) {
       return yield* call(
-        (relay) => relay.server.listVaultEntries({ query: since === null ? {} : { since } }),
+        (relay) => relay.fwaiVault.listVaultEntries({ query: since === null ? {} : { since } }),
         isNotEnrolled,
       );
     }),
     put: Effect.fn("VaultEntryRelay.put")(function* (entryId, payload) {
       return yield* call(
-        (relay) => relay.server.putVaultEntry({ params: { entryId }, payload }),
+        (relay) => relay.fwaiVault.putVaultEntry({ params: { entryId }, payload }),
         isPutError,
       );
     }),

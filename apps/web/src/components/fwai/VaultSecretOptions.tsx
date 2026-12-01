@@ -1,0 +1,430 @@
+// The vault in a secret request card: vault approval and "Used <name>" rows, the owner-only
+// pending row in a shared environment, matching entries and Save to vault.
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  secretRequestFailureMessage,
+  type SecretRequestDisplay,
+  type SecretRequestItem,
+  type SecretRequestReply,
+  type SecretRequestSource,
+} from "@t3tools/client-runtime/secret-request";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  secretRequestVaultOptions,
+  VAULT_KIND_LABELS,
+  vaultApprovalPrompt,
+  vaultDraftForRequest,
+  vaultEntryDetails,
+  vaultNamePlaceholder,
+  vaultRequestDisplay,
+  vaultSaveFromRequestIssue,
+  vaultScopeLabel,
+  type VaultDraft,
+  type VaultRequestDisplay,
+} from "@t3tools/client-runtime/vault";
+import type {
+  EnvironmentId,
+  OrchestrationV2ProjectedTurnItem,
+  ProjectId,
+  VaultEntryKind,
+  VaultMatchesForRequestResult,
+  VaultRequestMatch,
+} from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { T, useGT, Var } from "gt-react";
+import { KeyRoundIcon, LockIcon, MinusIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react";
+
+import { useProjects, useThreadShell } from "../../state/entities";
+import { serverEnvironment } from "../../state/server";
+import { isSharedEnvironmentAtom } from "../../state/sharing";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { WorkLogRow } from "../chat/WorkLog";
+import { useColleagueName } from "../sharing/colleagues";
+import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+
+const KINDS: ReadonlyArray<VaultEntryKind> = ["password", "token", "note"];
+
+/**
+ * The row a secret request card shows instead of its own, or null: a request naming a vault
+ * entry is never answered with a value, and in a shared environment only the owner answers,
+ * because secrets are saved on the owner's machine.
+ */
+export function useVaultSecretRequestRow(
+  props: {
+    readonly environmentId: EnvironmentId;
+    readonly item: SecretRequestItem;
+    readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  },
+  display: SecretRequestDisplay,
+): ReactNode {
+  const { item } = props;
+  const sharedEnvironment = useAtomValue(isSharedEnvironmentAtom(props.environmentId));
+  const vaultDisplay = vaultRequestDisplay(item, props.visibility);
+  if (vaultDisplay !== null) {
+    return vaultDisplay.kind === "approval-pending" ? (
+      <VaultApprovalRequest
+        environmentId={props.environmentId}
+        item={item}
+        display={vaultDisplay}
+        sharedEnvironment={sharedEnvironment}
+      />
+    ) : (
+      <WorkLogRow
+        data-v2-item-type={item.type}
+        icon={
+          vaultDisplay.kind === "pending-elsewhere" ? (
+            <LockIcon className="size-3.5 text-icon-muted" aria-hidden />
+          ) : vaultDisplay.outcome === "used" ? (
+            <KeyRoundIcon className="size-3.5 text-icon-muted" aria-hidden />
+          ) : (
+            <MinusIcon className="size-3.5 text-icon-muted" aria-hidden />
+          )
+        }
+        label={vaultDisplay.label}
+      />
+    );
+  }
+  if (display.kind === "pending" && sharedEnvironment) {
+    return (
+      <WorkLogRow
+        data-v2-item-type={item.type}
+        icon={<LockIcon className="size-3.5 text-icon-muted" aria-hidden />}
+        label={
+          <>
+            {item.label} · <T>Waiting for the owner</T>
+          </>
+        }
+      />
+    );
+  }
+  return null;
+}
+
+function VaultApprovalRequest(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+  readonly display: Extract<VaultRequestDisplay, { kind: "approval-pending" }>;
+  readonly sharedEnvironment: boolean;
+}) {
+  const { item, display } = props;
+  const permitted = useAtomValue(
+    serverEnvironment.answerVaultApproval.permissionAtom(props.environmentId),
+  );
+  const answer = useAtomCommand(serverEnvironment.answerVaultApproval, {
+    label: "answer vault approval",
+  });
+  const requesterName = useColleagueName(display.requestedByAccountId);
+  const threadTitle = useThreadShell(scopeThreadRef(props.environmentId, item.threadId))?.title;
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (props.sharedEnvironment || !permitted) {
+    return (
+      <WorkLogRow
+        data-v2-item-type={item.type}
+        icon={<LockIcon className="size-3.5 text-icon-muted" aria-hidden />}
+        label={
+          <T>
+            Waiting for the owner to allow <Var>{display.entryName}</Var>
+          </T>
+        }
+      />
+    );
+  }
+  const decide = async (decision: "allow" | "deny") => {
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    const result = await answer({
+      environmentId: props.environmentId,
+      input: { threadId: item.threadId, turnItemId: item.id, decision },
+    }).finally(() => setSubmitting(false));
+    if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
+      setError(secretRequestFailureMessage(squashAtomCommandFailure(result)));
+    }
+  };
+  return (
+    <div
+      data-v2-item-type={item.type}
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
+    >
+      <p className="text-sm font-medium text-foreground">
+        {vaultApprovalPrompt({ requesterName, entryName: display.entryName, threadTitle })}
+      </p>
+      {error !== null ? (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex min-w-0 items-center justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost-muted"
+          disabled={submitting}
+          onClick={() => void decide("deny")}
+        >
+          <T>Deny</T>
+        </Button>
+        <Button type="button" size="sm" disabled={submitting} onClick={() => void decide("allow")}>
+          <T>Allow once</T>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// Timeline rows remount as they scroll; a card asks for its matches once.
+const matchesByCard = new Map<string, VaultMatchesForRequestResult>();
+
+function useVaultMatches(environmentId: EnvironmentId, item: SecretRequestItem) {
+  const key = JSON.stringify([environmentId, item.threadId, item.id]);
+  const allowed = useAtomValue(
+    serverEnvironment.vaultMatchesForRequest.permissionAtom(environmentId),
+  );
+  const fetchMatches = useAtomCommand(serverEnvironment.vaultMatchesForRequest, {
+    reportFailure: false,
+  });
+  const [matches, setMatches] = useState(() => matchesByCard.get(key) ?? null);
+  const store = useEffectEvent((result: Awaited<ReturnType<typeof fetchMatches>>) => {
+    if (result._tag !== "Success") return;
+    matchesByCard.set(key, result.value);
+    setMatches(result.value);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment for this card's vault matches once
+  useEffect(() => {
+    if (!allowed || matchesByCard.has(key)) return;
+    void fetchMatches({
+      environmentId,
+      input: { threadId: item.threadId, turnItemId: item.id },
+    }).then(store);
+  }, [allowed, key, fetchMatches, environmentId, item.threadId, item.id]);
+  return allowed ? matches : null;
+}
+
+/** The vault state of a pending card's form. Entries hold one value, so only a single-value card offers them. */
+export function useVaultSecretOptions(input: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+  /** The secret provider the value is read from; null while it is typed. */
+  readonly source: SecretRequestSource | null;
+  readonly submitting: boolean;
+  readonly setError: (error: string | null) => void;
+}) {
+  const { environmentId, item } = input;
+  const typed = input.source === null;
+  const vault = useVaultMatches(environmentId, item);
+  const projectId = useThreadShell(scopeThreadRef(environmentId, item.threadId))?.projectId ?? null;
+  const projects = useProjects();
+  const projectTitle = (id: ProjectId) =>
+    projects.find((project) => project.environmentId === environmentId && project.id === id)?.title;
+  const [saveDraft, setSaveDraft] = useState<VaultDraft | null>(null);
+  // A value read from a secret provider is not typed, so choosing one drops the form.
+  if (!typed && saveDraft !== null) setSaveDraft(null);
+  const options = secretRequestVaultOptions({
+    hasFields: item.fields !== undefined,
+    typed,
+    vault,
+  });
+  return {
+    vault,
+    options,
+    projectId,
+    projectTitle,
+    submitting: input.submitting,
+    saveDraft,
+    setSaveDraft: (draft: VaultDraft | null) => {
+      setSaveDraft(draft);
+      input.setError(null);
+    },
+    editSave: (patch: Partial<VaultDraft>) => {
+      setSaveDraft((current) => (current === null ? current : { ...current, ...patch }));
+      input.setError(null);
+    },
+    /** The typed answer, kept in the vault too while Save to vault is on. */
+    saveReply: (values: Readonly<Record<string, string>>): SecretRequestReply =>
+      saveDraft === null
+        ? { type: "save", values }
+        : { type: "save", values, saveToVault: saveDraft },
+  };
+}
+
+type VaultSecretOptions = ReturnType<typeof useVaultSecretOptions>;
+
+export function VaultSecretMatches(props: {
+  readonly vault: VaultSecretOptions;
+  readonly send: (reply: SecretRequestReply) => unknown;
+}) {
+  const gt = useGT();
+  const { matches } = props.vault.options;
+  const { projectId, projectTitle } = props.vault;
+  if (matches.length === 0) return null;
+  return (
+    <ul aria-label={gt("Matching vault entries")} className="flex min-w-0 flex-col gap-1.5">
+      {matches.map((match) => (
+        <VaultMatchRow
+          key={match.entry.id}
+          match={match}
+          disabled={props.vault.submitting}
+          projectTitle={projectTitle}
+          currentProjectTitle={projectId === null ? undefined : projectTitle(projectId)}
+          onUse={(alsoAllowProject) =>
+            void props.send({ type: "vault", entryId: match.entry.id, alsoAllowProject })
+          }
+        />
+      ))}
+    </ul>
+  );
+}
+
+export function VaultSaveToVault(props: { readonly vault: VaultSecretOptions }) {
+  const gt = useGT();
+  const formId = useId();
+  const { vault, options, saveDraft, setSaveDraft, editSave, projectId, projectTitle, submitting } =
+    props.vault;
+  const saveIssue = saveDraft === null ? null : vaultSaveFromRequestIssue(saveDraft);
+  return (
+    <>
+      {vault !== null && options.offerSaveToVault ? (
+        <Label>
+          <Checkbox
+            checked={saveDraft !== null}
+            disabled={submitting}
+            onCheckedChange={(checked) =>
+              setSaveDraft(checked ? vaultDraftForRequest(vault) : null)
+            }
+          />
+          {/* Its own element: base-ui 1.9 puts the checkbox's input outside the box, so a click
+              aimed at the label itself would land on that input's spot. */}
+          <span>
+            <T>Save to vault</T>
+          </span>
+        </Label>
+      ) : null}
+      {saveDraft !== null ? (
+        <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-3">
+          <ToggleGroup
+            aria-label={gt("Kind", { $context: "vault entry kind" })}
+            value={[saveDraft.kind]}
+            onValueChange={(values) => {
+              const kind = KINDS.find((candidate) => candidate === values[0]);
+              if (kind) editSave({ kind });
+            }}
+          >
+            {KINDS.map((kind) => (
+              <Toggle key={kind} value={kind}>
+                {VAULT_KIND_LABELS[kind]}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor={`${formId}-name`}>
+              <T>Name</T>
+            </Label>
+            <Input
+              id={`${formId}-name`}
+              value={saveDraft.name}
+              placeholder={vaultNamePlaceholder(saveDraft)}
+              autoComplete="off"
+              onChange={(event) => editSave({ name: event.currentTarget.value })}
+            />
+          </div>
+          {saveDraft.kind === "token" ? null : (
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor={`${formId}-username`}>
+                <T>Username</T>
+              </Label>
+              <Input
+                id={`${formId}-username`}
+                value={saveDraft.username}
+                autoComplete="off"
+                onChange={(event) => editSave({ username: event.currentTarget.value })}
+              />
+            </div>
+          )}
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor={`${formId}-domains`}>
+              <T>Domains</T>
+            </Label>
+            <Input
+              id={`${formId}-domains`}
+              value={saveDraft.domains}
+              placeholder="example.com"
+              autoComplete="off"
+              onChange={(event) => editSave({ domains: event.currentTarget.value })}
+            />
+          </div>
+          {projectId === null ? null : (
+            <ToggleGroup
+              aria-label={gt("Available in")}
+              value={[saveDraft.scope === "global" ? "global" : "project"]}
+              onValueChange={(values) => {
+                if (values[0] === "global") editSave({ scope: "global" });
+                else if (values[0] === "project") editSave({ scope: { projects: [projectId] } });
+              }}
+            >
+              <Toggle value="global">
+                <T>All projects</T>
+              </Toggle>
+              <Toggle value="project">{projectTitle(projectId) ?? gt("This project")}</Toggle>
+            </ToggleGroup>
+          )}
+          {saveIssue?.kind === "invalid" ? (
+            <p role="alert" className="text-xs text-destructive">
+              {saveIssue.message}
+            </p>
+          ) : null}
+        </fieldset>
+      ) : null}
+    </>
+  );
+}
+
+function VaultMatchRow(props: {
+  readonly match: VaultRequestMatch;
+  readonly disabled: boolean;
+  readonly projectTitle: (projectId: ProjectId) => string | undefined;
+  readonly currentProjectTitle: string | undefined;
+  readonly onUse: (alsoAllowProject: boolean) => void;
+}) {
+  const gt = useGT();
+  const { entry, inScope } = props.match;
+  const details = vaultEntryDetails(entry);
+  return (
+    <li
+      data-vault-match
+      className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2"
+    >
+      <div className="flex min-w-0 flex-col">
+        <span className="truncate text-sm text-foreground">{entry.name}</span>
+        {details || !inScope ? (
+          <span className="truncate text-xs text-muted-foreground">
+            {[details, inScope ? "" : vaultScopeLabel(entry.scope, props.projectTitle)]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        ) : null}
+      </div>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        disabled={props.disabled}
+        onClick={() => props.onUse(!inScope)}
+      >
+        {inScope
+          ? gt("Use", { $context: "verb, use this vault entry" })
+          : gt("Also allow in {project}", {
+              project: props.currentProjectTitle ?? gt("this project"),
+            })}
+      </Button>
+    </li>
+  );
+}

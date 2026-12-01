@@ -96,6 +96,9 @@ const makeHarness = Effect.fn("RelaySharedThreadsTest.makeHarness")(function* (
     relayUrl: "https://relay.example.test",
     listEnvironments: unused,
     listDevices: unused,
+    getT3ChatLink: unused,
+    createT3ChatLinkRequest: unused,
+    unlinkT3Chat: unused,
     createEnvironmentLinkChallenge: unused,
     linkEnvironment: unused,
     unlinkEnvironment: unused,
@@ -142,7 +145,7 @@ const makeHarness = Effect.fn("RelaySharedThreadsTest.makeHarness")(function* (
           ClientCapabilities.CloudSession,
           ClientCapabilities.CloudSession.of({
             identity: Effect.succeedSome({ accountId: "usr_me" }),
-            accountToken: Effect.succeed("account-token"),
+            clerkToken: Effect.succeed("account-token"),
           }),
         ),
         Layer.succeed(

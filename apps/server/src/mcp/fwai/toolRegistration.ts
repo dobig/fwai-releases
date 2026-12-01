@@ -1,0 +1,151 @@
+// fwai: the wrappers fwai adds to upstream's MCP tool registration chain (McpHttpServer.ts),
+// and the toolkits fwai registers next to upstream's.
+import { agentFacingMcpText, agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { McpSchema, McpServer } from "effect/ai";
+
+import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
+import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
+import type * as McpHttpServer from "../McpHttpServer.ts";
+import * as McpInvocationContext from "../McpInvocationContext.ts";
+import * as LinkHandlers from "../toolkits/link/handlers.ts";
+import { LinkToolkit } from "../toolkits/link/tools.ts";
+import * as PersonalAgentHandlers from "../toolkits/personalAgent/handlers.ts";
+import {
+  PERSONAL_AGENT_THREAD_TOOLS,
+  PersonalAgentToolkit,
+} from "../toolkits/personalAgent/tools.ts";
+
+const isCallToolResult = Schema.is(McpSchema.CallToolResult);
+
+const PERSONAL_AGENT_REFUSAL =
+  "While handling a colleague's request you may only call t3_agent_propose, t3_agent_thread_list, t3_agent_thread_read and t3_agent_prior_request_read. Ask for more with grant_access; your user's grants decide.";
+
+/**
+ * #22, #45: a colleague request's thread may call only the agent tools. Everything else is
+ * refused here, before any handler, whatever the provider allowed. The agent window is unlocked.
+ * Sits inside upstream's spans, result capture and analytics, so a refusal is still recorded.
+ */
+export const withPersonalAgentGate =
+  /* Request instrumentation already owns the span; keep this helper in that context. */
+  Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
+    const server = yield* McpServer.McpServer;
+    const agents = yield* Effect.serviceOption(PersonalAgentService.PersonalAgentService);
+    if (Option.isNone(agents)) return yield* registration;
+    const gated = McpServer.McpServer.of({
+      ...server,
+      addTool: Effect.fn("McpServer.addTool")(function (options) {
+        if (PERSONAL_AGENT_THREAD_TOOLS.has(options.tool.name)) return server.addTool(options);
+        return server.addTool({
+          ...options,
+          handle: Effect.fnUntraced(function* (payload) {
+            const thread = Option.getOrUndefined(
+              yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+            )?.thread;
+            if (thread !== undefined && agents.value.isRequestThread(thread.threadId)) {
+              return new McpSchema.CallToolResult({
+                isError: true,
+                content: [{ type: "text", text: PERSONAL_AGENT_REFUSAL }],
+              });
+            }
+            return yield* options.handle(payload);
+          }),
+        });
+      }),
+    });
+    return yield* registration.pipe(Effect.provideService(McpServer.McpServer, gated));
+  });
+
+const agentFacingDescriptions = (schema: unknown): unknown => {
+  if (Array.isArray(schema)) return schema.map(agentFacingDescriptions);
+  if (typeof schema !== "object" || schema === null) return schema;
+  return Object.fromEntries(
+    Object.entries(schema).map(([key, value]) => [
+      key,
+      key === "description" && typeof value === "string"
+        ? agentFacingMcpText(value)
+        : agentFacingDescriptions(value),
+    ]),
+  );
+};
+
+const agentFacingStrings = (value: unknown): unknown => {
+  if (typeof value === "string") return agentFacingMcpText(value);
+  if (Array.isArray(value)) return value.map(agentFacingStrings);
+  if (typeof value !== "object" || value === null || value instanceof Uint8Array) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, agentFacingStrings(entry)]),
+  );
+};
+
+/**
+ * Agents see `t3_*` tools as `fwai_code_*`, in names, descriptions and error text
+ * (see @t3tools/shared/fwaiMcpNames). Wraps the real server, so the gate and analytics
+ * inside it keep the internal names. Peer link tools are not registered while peer links are off.
+ */
+const withAgentFacingNames =
+  /* Request instrumentation already owns the span; keep this helper in that context. */
+  Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
+    const server = yield* McpServer.McpServer;
+    const disabled = yield* FwaiPeerLinksOff.DisabledMcpTools;
+    const renamed = McpServer.McpServer.of({
+      ...server,
+      addTool: Effect.fn("McpServer.addTool")(function (options) {
+        const { tool } = options;
+        if (disabled.has(tool.name)) return Effect.void;
+        return server.addTool({
+          ...options,
+          tool: new McpSchema.Tool({
+            ...tool,
+            name: agentMcpToolName(tool.name),
+            ...(tool.description === undefined
+              ? {}
+              : { description: agentFacingMcpText(tool.description) }),
+            inputSchema: agentFacingDescriptions(tool.inputSchema) as typeof tool.inputSchema,
+            ...(tool.outputSchema === undefined
+              ? {}
+              : {
+                  outputSchema: agentFacingDescriptions(
+                    tool.outputSchema,
+                  ) as typeof tool.outputSchema,
+                }),
+          }),
+          handle: (payload) =>
+            options.handle(payload).pipe(
+              Effect.map((result) =>
+                isCallToolResult(result) && result.isError === true
+                  ? new McpSchema.CallToolResult({
+                      ...result,
+                      content: agentFacingStrings(result.content) as typeof result.content,
+                      ...(result.structuredContent === undefined
+                        ? {}
+                        : {
+                            structuredContent: agentFacingStrings(
+                              result.structuredContent,
+                            ) as typeof result.structuredContent,
+                          }),
+                    })
+                  : result,
+              ),
+            ),
+        });
+      }),
+    });
+    return yield* registration.pipe(Effect.provideService(McpServer.McpServer, renamed));
+  });
+
+/** Upstream's `Layer.effectDiscard` for a tool registration, with agent-facing names outermost. */
+export const layer = <A, E, R>(registration: Effect.Effect<A, E, R>) =>
+  Layer.effectDiscard(withAgentFacingNames(registration));
+
+/** fwai's toolkits (#21 links, #22 personal agent), registered like upstream's. */
+export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration) =>
+  [
+    register(LinkToolkit, LinkHandlers.layer),
+    register(PersonalAgentToolkit, PersonalAgentHandlers.layer),
+  ] as const;
+
+export const layerDisabledMcpTools = FwaiPeerLinksOff.layerDisabledMcpTools;

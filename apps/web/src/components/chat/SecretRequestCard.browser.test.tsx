@@ -24,6 +24,8 @@ vi.mock(import("~/state/server"), async (original) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      // The card reads the environment's config for secret provider sources; none here.
+      configValueAtom: (() => Atom.make(null)) as never,
       vaultMatchesForRequest: {
         ...actual.serverEnvironment.vaultMatchesForRequest,
         permissionAtom: (() => Atom.make(true)) as never,

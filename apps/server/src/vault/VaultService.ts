@@ -18,7 +18,7 @@ import {
   type VaultUpdateInput,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -232,7 +232,7 @@ const fromPrevious = (id: VaultEntryId, previous: PreviousValue): StoredEntry =>
 
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const writeLock = yield* Semaphore.make(1);
   const changeHandler = yield* Ref.make<(change: VaultLocalChange) => Effect.Effect<void>>(
     () => Effect.void,
@@ -401,7 +401,7 @@ const make = Effect.gen(function* () {
     return yield* summarize(entry, entries);
   });
 
-  const newId = crypto.randomUUIDv4().pipe(
+  const newId = crypto.uuidV4().pipe(
     Effect.map((uuid) => VaultEntryId.make(uuid)),
     Effect.mapError(storeFailed),
   );

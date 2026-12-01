@@ -62,7 +62,7 @@ import { toastManager } from "../ui/toast";
 import { SecretInput } from "./SecretInput";
 import { SecretsSyncSection } from "./SecretsSyncSection";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -70,6 +70,7 @@ const errorMessage = (error: unknown, fallback: string) =>
 const KINDS: ReadonlyArray<VaultEntryKind> = ["password", "token", "note"];
 
 export function SecretsSettingsPanel() {
+  const searchableSetting = useSearchableSetting();
   const { environments } = useEnvironments();
   const own = environments.filter((environment) => !isSharedEnvironmentEntry(environment.entry));
   const primary = usePrimaryEnvironmentId();
@@ -128,6 +129,7 @@ function EnvironmentSecrets({
   readonly environmentId: EnvironmentId;
   readonly environmentPicker: ReactNode;
 }) {
+  const searchableSetting = useSearchableSetting();
   const list = useAtomCommand(serverEnvironment.listVault, { reportFailure: false });
   const remove = useAtomCommand(serverEnvironment.deleteVaultEntry, { reportFailure: false });
   const restore = useAtomCommand(serverEnvironment.restoreVaultPreviousVersion, {
@@ -153,7 +155,7 @@ function EnvironmentSecrets({
   };
   const reload = async () => apply(await list({ environmentId, input: undefined }));
   const applyOnOpen = useEffectEvent(apply);
-  // oxlint-disable-next-line t3code/react-effect-budget -- reads the vault from the chosen environment when it is shown
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the vault from the chosen environment when it is shown
   useEffect(() => {
     void list({ environmentId, input: undefined }).then(applyOnOpen);
   }, [list, environmentId]);

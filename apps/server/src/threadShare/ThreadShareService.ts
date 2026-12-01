@@ -14,7 +14,8 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -80,9 +81,9 @@ const toShareError = (error: unknown) => {
 
 const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
 
-  const uuid = crypto.randomUUIDv4().pipe(Effect.orDie);
+  const uuid = crypto.uuidV4().pipe(Effect.orDie);
   const commandId = (label: string) =>
     Effect.map(uuid, (id) => CommandId.make(`server:thread-share:${label}:${id}`));
 
@@ -152,7 +153,8 @@ const make = Effect.gen(function* () {
   ) {
     const now = yield* DateTime.now;
     const { token, hash } = yield* createThreadInviteToken().pipe(
-      Effect.provideService(Crypto.Crypto, crypto),
+      Effect.provideService(SecureRandom.SecureRandom, crypto),
+      Effect.provide(Digest.layerWebCrypto),
       Effect.orDie,
     );
     const share: ThreadShare = {

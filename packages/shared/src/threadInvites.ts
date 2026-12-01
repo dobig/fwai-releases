@@ -1,4 +1,5 @@
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 /** Invite links (#58): `<hosted app>/invite/<token>`, or `fwai://invite/<token>` in the apps. */
@@ -18,13 +19,13 @@ const toHex = (bytes: Uint8Array) =>
 
 /** The only form of a token the environment and the relay keep. */
 export const hashThreadInviteToken = Effect.fn("threadInvites.hash")(function* (token: string) {
-  const crypto = yield* Crypto.Crypto;
-  return toHex(yield* crypto.digest("SHA-256", new TextEncoder().encode(token)));
+  const digest = yield* Digest.Digest;
+  return toHex(yield* digest.digest(Digest.sha256, new TextEncoder().encode(token)));
 });
 
 export const createThreadInviteToken = Effect.fn("threadInvites.create")(function* () {
-  const crypto = yield* Crypto.Crypto;
-  const token = toBase64Url(yield* crypto.randomBytes(TOKEN_BYTES));
+  const random = yield* SecureRandom.SecureRandom;
+  const token = toBase64Url(yield* random.randomBytes(TOKEN_BYTES));
   return { token, hash: yield* hashThreadInviteToken(token) };
 });
 

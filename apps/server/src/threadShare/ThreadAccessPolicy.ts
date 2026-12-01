@@ -24,7 +24,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { narrowerRuntimeMode } from "../orchestration-v2/RuntimePolicy.ts";
+import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 
 /**
@@ -377,6 +377,8 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           switch (item.kind) {
             case "synchronized":
+            // Carries no data: the client then loads the snapshot, which is filtered too.
+            case "snapshot-required":
               return [item];
             case "snapshot": {
               // A resume or enrichment snapshot carries projects only; it replaces nothing.

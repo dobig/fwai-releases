@@ -1,13 +1,22 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { EnvironmentId } from "@t3tools/contracts";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as CodexManagedTokenBroker from "../provider/CodexManagedTokenBroker.ts";
 
 import {
   claudeGatewaySettings,
+  claudeStatusEnvironment,
+  withCodexGatewayLaunchArgs,
   codexGatewayLaunchArgs,
   withFwaiGatewayProject,
 } from "./FwaiGatewayRoute.ts";
-import { fwaiGatewayProjectFor } from "./routeEnv.ts";
+import { FWAI_GATEWAY_ROUTE_ENV, fwaiGatewayProjectFor } from "./routeEnv.ts";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 
 const route = {
@@ -54,4 +63,45 @@ describe("FwaiGatewayRoute", () => {
       ANTHROPIC_CUSTOM_HEADERS: "X-FWAI-Project: proj-thread",
     });
   });
+
+  it.effect("adds the gateway provider to the Codex driver's launch arguments when routed", () =>
+    Effect.gen(function* () {
+      const config = { binaryPath: "codex", launchArgs: "-c model=gpt-5.4" };
+      const routed = yield* withCodexGatewayLaunchArgs(config).pipe(Effect.provide(routeServices));
+      expect(routed.binaryPath).toBe("codex");
+      expect(routed.launchArgs).toMatch(/^-c "model_providers\.fwai_gateway=.* -c model=gpt-5\.4$/);
+      expect(
+        yield* withCodexGatewayLaunchArgs(config).pipe(Effect.provide(NodeServices.layer)),
+      ).toBe(config);
+    }),
+  );
+
+  it.effect("checks a routed Claude instance's sign-in against the gateway", () =>
+    Effect.gen(function* () {
+      const routed = {
+        [FWAI_GATEWAY_ROUTE_ENV]: "1",
+        ANTHROPIC_BASE_URL: "https://api.anthropic.com",
+      };
+      const status = yield* claudeStatusEnvironment(routed).pipe(Effect.provide(routeServices));
+      expect(status.ANTHROPIC_BASE_URL).toBe("https://api-staging.fwai.space");
+      const unrouted = { ANTHROPIC_BASE_URL: "https://api.anthropic.com" };
+      expect(yield* claudeStatusEnvironment(unrouted).pipe(Effect.provide(routeServices))).toBe(
+        unrouted,
+      );
+    }),
+  );
 });
+
+const routeServices = Layer.mergeAll(
+  Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
+    endpoint: Effect.succeed("/tmp/t3-token-test/s"),
+  }),
+  Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+    getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-gateway-route")),
+  }),
+  Layer.succeed(HostProcess.Platform, "darwin"),
+  NodeServices.layer,
+  ConfigProvider.layer(
+    ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwai.space" }),
+  ),
+);

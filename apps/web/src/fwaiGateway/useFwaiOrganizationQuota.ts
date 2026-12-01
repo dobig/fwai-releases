@@ -7,7 +7,7 @@ let cached: FwaiOrganizationQuota | null = null;
 /** The organization's projects and quota while `active`; null for accounts outside one. */
 export function useFwaiOrganizationQuota(active: boolean): FwaiOrganizationQuota | null {
   const [quota, setQuota] = useState<FwaiOrganizationQuota | null>(cached);
-  // oxlint-disable-next-line t3code/react-effect-budget -- reads project quota from the gateway while routing is on
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads project quota from the gateway while routing is on
   useEffect(() => {
     if (!active) return;
     let cancelled = false;

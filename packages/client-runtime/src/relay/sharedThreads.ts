@@ -16,7 +16,7 @@ import * as SharedThreadEvents from "./sharedThreadEvents.ts";
 import { RelayConnectionRegistration, isSharedEnvironmentEntry } from "../connection/catalog.ts";
 import * as Connectivity from "../connection/connectivity.ts";
 import { mapManagedRelayError } from "../connection/errors.ts";
-import type { ConnectionAttemptError } from "../connection/model.ts";
+import type { ConnectionAttemptError, ConnectionBlockedError } from "../connection/model.ts";
 import { RelayConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
@@ -77,7 +77,7 @@ export class RelaySharedThreads extends Context.Service<
     readonly open: (input: {
       readonly environmentId: EnvironmentId;
       readonly label: string;
-    }) => Effect.Effect<void, Persistence.ConnectionPersistenceError>;
+    }) => Effect.Effect<void, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
   }
 >()("@t3tools/client-runtime/relay/sharedThreads/RelaySharedThreads") {}
 
@@ -127,7 +127,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
         if ((yield* connectivity.status) === "offline") return;
         const current = yield* Ref.get(generation);
         yield* SubscriptionRef.update(state, (previous) => ({ ...previous, refreshing: true }));
-        const token = yield* Effect.result(session.accountToken);
+        const token = yield* Effect.result(session.clerkToken);
         if (token._tag === "Failure") {
           // Signed out: nothing is shared with nobody.
           if ((yield* Ref.get(generation)) !== current) return;
@@ -135,7 +135,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
           return;
         }
         const result = yield* relay
-          .listSharedThreads({ accountToken: token.success })
+          .listSharedThreads({ clerkToken: token.success })
           .pipe(Effect.mapError(mapManagedRelayError), Effect.result);
         if ((yield* Ref.get(generation)) !== current) return;
         if (result._tag === "Failure") {
@@ -165,9 +165,9 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
         const previous = yield* SubscriptionRef.get(orgRequests);
         if (previous.requests === null && !whenRefused) return;
         const current = yield* Ref.get(generation);
-        const token = yield* Effect.result(session.accountToken);
+        const token = yield* Effect.result(session.clerkToken);
         if (token._tag === "Failure") return;
-        const requests = yield* relay.listOrgShareRequests({ accountToken: token.success }).pipe(
+        const requests = yield* relay.listOrgShareRequests({ clerkToken: token.success }).pipe(
           Effect.map((list): ReadonlyArray<RelayOrgShareRequest> | null => list),
           Effect.catchIf(isOrgShareNotAuthorized, () => Effect.succeed(null)),
         );
@@ -218,9 +218,9 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   const kicks = yield* Queue.sliding<void>(1);
   const authorizeEvents = Effect.gen(function* () {
     if ((yield* connectivity.status) === "offline") return Option.none<string>();
-    const token = yield* Effect.result(session.accountToken);
+    const token = yield* Effect.result(session.clerkToken);
     if (token._tag === "Failure") return Option.none<string>();
-    return Option.some(yield* relay.authorizeSharedThreadEvents({ accountToken: token.success }));
+    return Option.some(yield* relay.authorizeSharedThreadEvents({ clerkToken: token.success }));
   });
   const scope = yield* Effect.scope;
   const startEvents = SharedThreadEvents.runSharedThreadEvents({
@@ -250,7 +250,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
           yield* Ref.set(seenRequestIds, new Set());
         }
         // A new account needs its own socket, and one left in the background may be dead.
-        if (reason === "credentials-changed" || reason === "application-active-reconnect") {
+        if (reason === "credentials-changed" || reason === "application-active-long") {
           yield* Fiber.interrupt(events);
           events = yield* startEvents;
         } else {

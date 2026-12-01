@@ -28,7 +28,7 @@ export function FwaiAttestationSync({ accountId }: { readonly accountId: string 
 function EnvironmentAttestationSync({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const registry = useContext(RegistryContext);
-  // oxlint-disable-next-line t3code/react-effect-budget -- registers the environment's key with the gateway when it connects
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the environment's key with the gateway when it connects
   useEffect(() => {
     if (!canManage) return;
     void syncFwaiEnvironmentAttestation({

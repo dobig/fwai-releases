@@ -58,7 +58,7 @@ export function ThreadInvitePage({ token }: { readonly token: string }) {
     });
   });
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- reads the invite from the relay once the account is signed in
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the invite from the relay once the account is signed in
   useEffect(() => {
     if (accountId === null) return;
     let active = true;

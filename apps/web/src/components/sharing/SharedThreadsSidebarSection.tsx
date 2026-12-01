@@ -40,7 +40,7 @@ export function SharedThreadsSidebarSection({
     key: "relay-shared-threads",
     intervalMs: SHARED_THREADS_REFRESH_INTERVAL_MS,
   });
-  // oxlint-disable-next-line t3code/react-effect-budget -- first read of the relay's shared-thread list; useLiveRefresh only refreshes after that
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- first read of the relay's shared-thread list; useLiveRefresh only refreshes after that
   useEffect(() => {
     if (signedIn) void refresh();
   }, [signedIn, refresh]);

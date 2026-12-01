@@ -2,7 +2,7 @@ import type { DesktopFwaiGatewayRequest, DesktopFwaiGatewayResponse } from "@t3t
 import { FWAI_DEFAULT_GATEWAY_URL, normalizeFwaiGatewayUrl } from "@t3tools/shared/fwaiGateway";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -163,7 +163,7 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const sessionPath = path.join(environment.stateDir, "fwai-account-session.json");
   const writeError =
@@ -205,9 +205,7 @@ export const make = Effect.gen(function* () {
     const encoded = yield* encodeEncryptedSessionDocument({ version: 1, encryptedSession }).pipe(
       Effect.mapError(writeError("encode")),
     );
-    const suffix = (yield* crypto
-      .randomUUIDv4()
-      .pipe(Effect.mapError(writeError("write")))).replace(/-/g, "");
+    const suffix = (yield* crypto.uuidV4()).replace(/-/g, "");
     const tempPath = `${sessionPath}.${suffix}.tmp`;
     yield* Effect.gen(function* () {
       yield* fileSystem.makeDirectory(path.dirname(sessionPath), { recursive: true });

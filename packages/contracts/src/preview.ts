@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { NonNegativeInt, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { BROWSER_PROFILE_MAX_COUNT, BrowserProfile, BrowserProfileId } from "./browserProfile.ts";
+import { FwaiPreviewSessionSnapshotFields } from "./fwai/preview.ts"; // fwai:
 
 export const PREVIEW_URL_MAX_LENGTH = 2_048;
 export const CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS = 32;
@@ -10,7 +11,30 @@ const Url = TrimmedNonEmptyString.check(Schema.isMaxLength(PREVIEW_URL_MAX_LENGT
 export const ConfiguredLocalServerUrls = Schema.Array(Url).check(
   Schema.isMaxLength(CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS),
 );
-const Title = Schema.String.check(Schema.isMaxLength(512));
+export const PREVIEW_TITLE_MAX_LENGTH = 512;
+export const truncatePreviewTitle = (title: string) => {
+  const cut = title.slice(0, PREVIEW_TITLE_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/u, "");
+  // Regional indicators pair from the start of a run, so an odd run before the cut splits a flag.
+  const indicators = /\p{RI}+$/u.exec(cut)?.[0].length ?? 0;
+  return indicators % 4 === 2 && /^\p{RI}/u.test(title.slice(cut.length)) ? cut.slice(0, -2) : cut;
+};
+
+const Title = Schema.String.check(Schema.isMaxLength(PREVIEW_TITLE_MAX_LENGTH));
+
+export const HtmlPreviewColor = Schema.String.check(
+  Schema.isMaxLength(96),
+  Schema.isPattern(
+    /^(?:#[\da-f]{3,8}|[a-z]+|(?:rgba?|hsla?|oklch|oklab|lch|lab|hwb|color)\([a-z\d.,%+ /-]+\))$/i,
+  ),
+);
+export const HtmlPreviewTheme = Schema.Struct({
+  appearance: Schema.Literals(["dark", "light"]),
+  colors: Schema.Record(
+    Schema.String.check(Schema.isPattern(/^--[a-z0-9-]{1,40}$/)),
+    HtmlPreviewColor,
+  ).check(Schema.makeFilter((colors) => Object.keys(colors).length <= 48)),
+});
+export type HtmlPreviewTheme = typeof HtmlPreviewTheme.Type;
 
 export const PreviewTabId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 export type PreviewTabId = typeof PreviewTabId.Type;
@@ -159,9 +183,10 @@ export const PreviewSessionSnapshot = Schema.Struct({
   zoomFactor: Schema.optional(PreviewZoomFactor),
   /** Fixed at open; Electron cannot change a webview partition after attach without losing page state. */
   profileId: Schema.optional(BrowserProfileId),
+  ...FwaiPreviewSessionSnapshotFields, // fwai:
   runtime: Schema.optional(PreviewRuntime),
-  /** A server tab the desktop could not paint; headless Chromium renders it until it closes. */
-  serverHost: Schema.optional(Schema.Literal("headless")),
+  /** The server runs this tab in headless Chromium, so the desktop streams it like other clients. */
+  headless: Schema.optional(Schema.Boolean),
   automationOwner: Schema.optional(Schema.String),
   reveal: Schema.optional(Schema.Boolean),
   revealRequest: Schema.optional(Schema.Struct({ id: Schema.String, force: Schema.Boolean })),
@@ -175,17 +200,11 @@ export const PreviewOpenInput = Schema.Struct({
   viewport: Schema.optional(PreviewViewportSetting),
   profileId: Schema.optional(BrowserProfileId),
   runtime: Schema.optional(PreviewRuntime),
+  colorScheme: Schema.optional(PreviewAppearancePreference),
+  zoomFactor: Schema.optional(PreviewZoomFactor),
   reveal: Schema.optional(Schema.Boolean),
 });
 export type PreviewOpenInput = typeof PreviewOpenInput.Type;
-
-export const PreviewNavigateInput = Schema.Struct({
-  threadId: ThreadId,
-  tabId: PreviewTabId,
-  url: Url,
-  resolvedTitle: Schema.optional(Title),
-});
-export type PreviewNavigateInput = typeof PreviewNavigateInput.Type;
 
 export const PreviewReportStatusInput = Schema.Struct({
   threadId: ThreadId,
@@ -195,12 +214,6 @@ export const PreviewReportStatusInput = Schema.Struct({
   canGoForward: Schema.Boolean,
 });
 export type PreviewReportStatusInput = typeof PreviewReportStatusInput.Type;
-
-export const PreviewRefreshInput = Schema.Struct({
-  threadId: ThreadId,
-  tabId: PreviewTabId,
-});
-export type PreviewRefreshInput = typeof PreviewRefreshInput.Type;
 
 export const PreviewResizeInput = Schema.Struct({
   threadId: ThreadId,
@@ -314,9 +327,11 @@ export const PreviewEvent = Schema.Union([
 ]);
 export type PreviewEvent = typeof PreviewEvent.Type;
 
+const LocalServerPort = Schema.Int.check(Schema.isGreaterThan(0)).check(Schema.isLessThan(65536));
+
 export const DiscoveredLocalServer = Schema.Struct({
   host: TrimmedNonEmptyString,
-  port: Schema.Int.check(Schema.isGreaterThan(0)).check(Schema.isLessThan(65536)),
+  port: LocalServerPort,
   url: Url,
   processName: Schema.NullOr(TrimmedNonEmptyString),
   pid: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
@@ -326,8 +341,37 @@ export const DiscoveredLocalServer = Schema.Struct({
       terminalId: TrimmedNonEmptyString,
     }),
   ),
+  /** Started by the thread's agent. Older servers omit it. */
+  agent: Schema.optionalKey(Schema.NullOr(Schema.Struct({ threadId: ThreadId }))),
 });
 export type DiscoveredLocalServer = typeof DiscoveredLocalServer.Type;
+
+export const PreviewStopLocalServerInput = Schema.Struct({
+  pid: PositiveInt,
+  port: LocalServerPort,
+});
+export type PreviewStopLocalServerInput = typeof PreviewStopLocalServerInput.Type;
+
+export class PreviewStopLocalServerError extends Schema.TaggedError<PreviewStopLocalServerError>()(
+  "PreviewStopLocalServerError",
+  {
+    reason: Schema.Literals(["not-found", "shared-group", "unsupported", "signal-failed"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message() {
+    switch (this.reason) {
+      case "not-found":
+        return "This server is no longer running.";
+      case "shared-group":
+        return "This server shares a process group with T3 Code, an agent, or a terminal shell, so it can't be stopped on its own.";
+      case "unsupported":
+        return "Stopping servers is not supported on this environment's platform.";
+      case "signal-failed":
+        return "The server's processes could not be signaled.";
+    }
+  }
+}
 
 export const DiscoveredLocalServerList = Schema.Struct({
   servers: Schema.Array(DiscoveredLocalServer),
@@ -359,7 +403,7 @@ export class PreviewInvalidUrlError extends Schema.TaggedError<PreviewInvalidUrl
 ) {
   override get message() {
     const protocol = this.protocol === undefined ? "" : `: ${this.protocol}`;
-    return `Invalid preview URL (${this.reason}${protocol}; input length ${this.inputLength}).`;
+    return `Invalid preview URL (${this.reason}${protocol}; input length ${this.inputLength}). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab.`;
   }
 }
 

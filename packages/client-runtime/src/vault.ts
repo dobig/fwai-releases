@@ -8,13 +8,20 @@ import {
   type VaultEntryKind,
   type VaultEntrySummary,
   type VaultMatchesForRequestResult,
+  type VaultRequestMatch,
   type VaultSaveFromRequest,
   type VaultScope,
   type VaultSyncEnvironment,
   type VaultSyncState,
   type VaultSyncStatus,
   type VaultUpdateInput,
+  type SecretRequestAnswerInput,
+  type VaultEntryId,
 } from "@t3tools/contracts";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
+
+import type { SecretRequestItem, SecretRequestReply } from "./secretRequest.ts";
 
 /** The Settings form. `value` is always empty when editing: a stored value never reaches a client. */
 export interface VaultDraft {
@@ -188,6 +195,27 @@ export function sortVaultEntries(
   );
 }
 
+export interface SecretRequestVaultOptions {
+  /** Saved entries the card offers to use instead of typing. */
+  readonly matches: ReadonlyArray<VaultRequestMatch>;
+  /** Whether the card offers to keep the typed value in the vault. */
+  readonly offerSaveToVault: boolean;
+}
+
+/**
+ * What a secret request card offers from the vault. An entry holds one value, so a card with
+ * `fields` offers neither; a value read from a secret provider is not typed, so it is not saved.
+ */
+export function secretRequestVaultOptions(input: {
+  readonly hasFields: boolean;
+  readonly typed: boolean;
+  readonly vault: VaultMatchesForRequestResult | null;
+}): SecretRequestVaultOptions {
+  if (input.hasFields || input.vault === null) return { matches: [], offerSaveToVault: false };
+  const { matches } = input.vault;
+  return { matches, offerSaveToVault: input.typed && matches.length === 0 };
+}
+
 /** A request card's **Save to vault** form, prefilled from what the server suggested. */
 export function vaultDraftForRequest(
   suggestions: Pick<VaultMatchesForRequestResult, "suggestedName" | "suggestedDomains">,
@@ -359,3 +387,116 @@ export const vaultSyncConfirmations = {
     destructive: true,
   },
 } as const;
+
+/** The vault's answers to a secret request card, beside its typed and reference answers. */
+export type VaultSecretRequestReply =
+  /** A typed value also kept in the vault, as the card's **Save to vault** form describes it. */
+  | {
+      readonly type: "save";
+      readonly values: Readonly<Record<string, string>>;
+      readonly saveToVault: VaultDraft;
+    }
+  | { readonly type: "vault"; readonly entryId: VaultEntryId; readonly alsoAllowProject?: boolean };
+
+export const isVaultReply = (reply: SecretRequestReply): reply is VaultSecretRequestReply =>
+  reply.type === "vault" || (reply.type === "save" && "saveToVault" in reply);
+
+/**
+ * The answer for a vault reply, or null as for any reply that cannot be sent yet. An entry holds
+ * one value, so neither answers a card with fields; a **Save to vault** form with an issue holds
+ * the answer back. `answerInput` answers the typed value itself.
+ */
+export function vaultReplyInput<Item extends Pick<SecretRequestItem, "id" | "threadId" | "fields">>(
+  item: Item,
+  reply: VaultSecretRequestReply,
+  answerInput: (item: Item, reply: SecretRequestReply) => SecretRequestAnswerInput | null,
+): SecretRequestAnswerInput | null {
+  if (item.fields !== undefined) return null;
+  if (reply.type === "vault") {
+    return {
+      threadId: item.threadId,
+      turnItemId: item.id,
+      answer: {
+        type: "vault",
+        entryId: reply.entryId,
+        ...(reply.alsoAllowProject ? { alsoAllowProject: true } : {}),
+      },
+    };
+  }
+  if (vaultSaveFromRequestIssue(reply.saveToVault) !== null) return null;
+  const typed = answerInput(item, { type: "save", values: reply.values });
+  if (typed === null || typed.answer.type !== "save" || !("secret" in typed.answer)) return typed;
+  return {
+    ...typed,
+    answer: { ...typed.answer, saveToVault: vaultSaveFromRequest(reply.saveToVault) },
+  };
+}
+
+export type VaultRequestDisplay =
+  | {
+      readonly kind: "approval-pending";
+      readonly entryName: string;
+      readonly requestedByAccountId: string;
+    }
+  | { readonly kind: "pending-elsewhere"; readonly label: string }
+  | {
+      readonly kind: "done";
+      readonly outcome: "used" | "denied" | "expired";
+      readonly label: string;
+    };
+
+/**
+ * A request naming a vault entry is never answered with a value: the owner's run used it, or a
+ * run acting for `requestedByAccountId` waits for the owner to allow it. Null for other requests.
+ */
+export function vaultRequestDisplay(
+  item: Pick<SecretRequestItem, "secretStatus" | "delivery" | "vault">,
+  visibility: "local" | "inherited" | "synthetic",
+  resolve: MFunctionType = mFallback,
+): VaultRequestDisplay | null {
+  const { vault } = item;
+  if (vault === undefined) return null;
+  const name = vault.entryName;
+  if (item.secretStatus === "pending" && vault.requestedByAccountId !== undefined) {
+    return visibility === "local"
+      ? {
+          kind: "approval-pending",
+          entryName: name,
+          requestedByAccountId: vault.requestedByAccountId,
+        }
+      : {
+          kind: "pending-elsewhere",
+          label: resolve(msg("Waiting for an answer in the original thread")),
+        };
+  }
+  switch (item.secretStatus) {
+    case "declined":
+      return {
+        kind: "done",
+        outcome: "denied",
+        label: resolve(msg("Denied use of {name}", { name })),
+      };
+    case "cancelled":
+      return {
+        kind: "done",
+        outcome: "expired",
+        label: resolve(msg("Request to use {name} expired", { name })),
+      };
+    default:
+      return {
+        kind: "done",
+        outcome: "used",
+        label:
+          item.delivery === "file"
+            ? resolve(msg("A command can read {name}", { name }))
+            : resolve(msg("Used {name}", { name })),
+      };
+  }
+}
+
+export const vaultApprovalPrompt = (input: {
+  readonly requesterName: string;
+  readonly entryName: string;
+  readonly threadTitle: string | undefined;
+}) =>
+  `${input.requesterName} wants to use ${input.entryName}${input.threadTitle ? ` in ${input.threadTitle}` : ""}`;

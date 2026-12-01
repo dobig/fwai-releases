@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { FwaiDesktopBrowserEvents } from "./fwai/desktopBrowser.ts"; // fwai:
 
 const TabKey = {
   threadId: TrimmedNonEmptyString,
@@ -8,12 +9,24 @@ const TabKey = {
 };
 
 export const DesktopBrowserEvent = Schema.Union([
+  ...FwaiDesktopBrowserEvents, // fwai:
   Schema.Struct({ type: Schema.Literal("attached"), ...TabKey }),
   /** Its `<webview>` went away: closed, crashed, swapped, or devtools took the debugger. */
   Schema.Struct({ type: Schema.Literal("detached"), ...TabKey }),
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),
-  /** Whether the desktop can paint its guests now; a locked or hidden app produces no frames. */
-  Schema.Struct({ type: Schema.Literal("paintable"), paintable: Schema.Boolean }),
+  /**
+   * The tab's page failed to load. The desktop starts a tab's first load before
+   * the server connects, so the server cannot always observe the failure itself.
+   */
+  Schema.Struct({
+    type: Schema.Literal("loadFailed"),
+    ...TabKey,
+    url: Schema.String,
+    code: Schema.Int,
+    description: Schema.String,
+  }),
+  /** Its `<webview>` started or stopped being on screen in a desktop window. */
+  Schema.Struct({ type: Schema.Literal("shown"), ...TabKey, shown: Schema.Boolean }),
 ]);
 export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 

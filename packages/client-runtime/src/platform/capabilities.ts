@@ -16,6 +16,8 @@ export interface PreparedSshEnvironment {
 }
 
 export interface ProvisionedSshEnvironment extends PreparedSshEnvironment {
+  /** Settles the tunnel opened for this add after the save succeeds or fails. */
+  readonly finishTunnelClaim?: (retain: boolean) => Effect.Effect<void>;
   readonly environmentId: EnvironmentId;
   readonly label: string;
 }
@@ -29,7 +31,7 @@ export class CloudSession extends Context.Service<
   CloudSession,
   {
     readonly identity: Effect.Effect<Option.Option<CloudSessionIdentity>>;
-    readonly accountToken: Effect.Effect<string, ConnectionAttemptError>;
+    readonly clerkToken: Effect.Effect<string, ConnectionAttemptError>;
   }
 >()("@t3tools/client-runtime/platform/capabilities/CloudSession") {}
 

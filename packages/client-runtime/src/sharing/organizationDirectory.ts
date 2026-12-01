@@ -56,6 +56,7 @@ export interface FwaiOrganizationDirectory {
   readonly organization: OrganizationStore;
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off - thrown from promise-based directory reads, not an Effect failure.
 class FwaiAccountSignedOutError extends Error {
   constructor() {
     super("Sign in to your fwai account first.");

@@ -1,83 +1,53 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { pipe } from "effect/Function";
 import {
-  SECRET_REQUEST_DEFAULT_PLACEHOLDER,
   secretRequestAnswerInput,
   secretRequestDisplay,
   secretRequestFailureMessage,
+  secretRequestInputs,
+  secretRequestLink,
   secretRequestPrivacyNote,
+  secretRequestReference,
+  secretRequestSources,
+  secretRequestValue,
+  type SecretRequestInput,
   type SecretRequestItem,
   type SecretRequestReply,
-  vaultApprovalPrompt,
-  vaultRequestDisplay,
-  type VaultRequestDisplay,
+  type SecretRequestSource,
 } from "@t3tools/client-runtime/secret-request";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  VAULT_KIND_LABELS,
-  vaultDraftForRequest,
-  vaultEntryDetails,
-  vaultNamePlaceholder,
-  vaultSaveFromRequest,
-  vaultSaveFromRequestIssue,
-  vaultScopeLabel,
-  type VaultDraft,
-} from "@t3tools/client-runtime/vault";
-import type {
-  EnvironmentId,
-  OrchestrationV2ProjectedTurnItem,
-  ProjectId,
-  VaultEntryKind,
-  VaultMatchesForRequestResult,
-  VaultRequestMatch,
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  type OrchestrationV2ProjectedTurnItem,
+  type SecretProviderId,
 } from "@t3tools/contracts";
-import { CheckIcon, KeyRoundIcon, LockIcon, MinusIcon, ShieldCheckIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
+import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
+import { T, useGT, useMessages, Var } from "gt-react";
+import {
+  CheckIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  EyeOffIcon,
+  LockIcon,
+  MinusIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
+import { useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 
-import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
-import { isSharedEnvironmentAtom } from "../../state/sharing";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
-import { Label } from "../ui/label";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { useColleagueName } from "../sharing/colleagues";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { SecretSourceSelect } from "../settings/SecretSourceInput";
 import { WorkLogRow } from "./WorkLog";
-
-const KINDS: ReadonlyArray<VaultEntryKind> = ["password", "token", "note"];
-
-// Timeline rows remount as they scroll; a card asks for its matches once.
-const matchesByCard = new Map<string, VaultMatchesForRequestResult>();
-
-function useVaultMatches(environmentId: EnvironmentId, item: SecretRequestItem) {
-  const key = JSON.stringify([environmentId, item.threadId, item.id]);
-  const allowed = useAtomValue(
-    serverEnvironment.vaultMatchesForRequest.permissionAtom(environmentId),
-  );
-  const fetchMatches = useAtomCommand(serverEnvironment.vaultMatchesForRequest, {
-    reportFailure: false,
-  });
-  const [matches, setMatches] = useState(() => matchesByCard.get(key) ?? null);
-  const store = useEffectEvent((result: Awaited<ReturnType<typeof fetchMatches>>) => {
-    if (result._tag !== "Success") return;
-    matchesByCard.set(key, result.value);
-    setMatches(result.value);
-  });
-  // oxlint-disable-next-line t3code/react-effect-budget -- asks the environment for this card's vault matches once
-  useEffect(() => {
-    if (!allowed || matchesByCard.has(key)) return;
-    void fetchMatches({
-      environmentId,
-      input: { threadId: item.threadId, turnItemId: item.id },
-    }).then(store);
-  }, [allowed, key, fetchMatches, environmentId, item.threadId, item.id]);
-  return allowed ? matches : null;
-}
+import * as FwaiVault from "../fwai/VaultSecretOptions"; // fwai:
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
@@ -85,43 +55,10 @@ export function SecretRequestCard(props: {
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
 }) {
   const { item } = props;
-  const display = secretRequestDisplay(item, props.visibility);
-  // Secrets are saved on the owner's machine, so only the owner answers.
-  const sharedEnvironment = useAtomValue(isSharedEnvironmentAtom(props.environmentId));
-  const vaultDisplay = vaultRequestDisplay(item, props.visibility);
-  if (vaultDisplay !== null) {
-    return vaultDisplay.kind === "approval-pending" ? (
-      <VaultApprovalRequest
-        environmentId={props.environmentId}
-        item={item}
-        display={vaultDisplay}
-        sharedEnvironment={sharedEnvironment}
-      />
-    ) : (
-      <WorkLogRow
-        data-v2-item-type={item.type}
-        icon={
-          vaultDisplay.kind === "pending-elsewhere" ? (
-            <LockIcon className="size-3.5 text-icon-muted" aria-hidden />
-          ) : vaultDisplay.outcome === "used" ? (
-            <KeyRoundIcon className="size-3.5 text-icon-muted" aria-hidden />
-          ) : (
-            <MinusIcon className="size-3.5 text-icon-muted" aria-hidden />
-          )
-        }
-        label={vaultDisplay.label}
-      />
-    );
-  }
-  if (display.kind === "pending" && sharedEnvironment) {
-    return (
-      <WorkLogRow
-        data-v2-item-type={item.type}
-        icon={<LockIcon className="size-3.5 text-icon-muted" aria-hidden />}
-        label={<>{item.label} · Waiting for the owner</>}
-      />
-    );
-  }
+  const messages = useMessages();
+  const display = secretRequestDisplay(item, props.visibility, messages);
+  const fwaiRow = FwaiVault.useVaultSecretRequestRow(props, display); // fwai:
+  if (fwaiRow !== null) return fwaiRow; // fwai:
   if (display.kind === "answered" || display.kind === "pending-elsewhere") {
     const Icon =
       display.kind === "pending-elsewhere"
@@ -144,73 +81,16 @@ export function SecretRequestCard(props: {
   return <PendingSecretRequestForm environmentId={props.environmentId} item={item} />;
 }
 
-function VaultApprovalRequest(props: {
-  readonly environmentId: EnvironmentId;
-  readonly item: SecretRequestItem;
-  readonly display: Extract<VaultRequestDisplay, { kind: "approval-pending" }>;
-  readonly sharedEnvironment: boolean;
-}) {
-  const { item, display } = props;
-  const permitted = useAtomValue(
-    serverEnvironment.answerVaultApproval.permissionAtom(props.environmentId),
-  );
-  const answer = useAtomCommand(serverEnvironment.answerVaultApproval, {
-    label: "answer vault approval",
-  });
-  const requesterName = useColleagueName(display.requestedByAccountId);
-  const threadTitle = useThreadShell(scopeThreadRef(props.environmentId, item.threadId))?.title;
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (props.sharedEnvironment || !permitted) {
-    return (
-      <WorkLogRow
-        data-v2-item-type={item.type}
-        icon={<LockIcon className="size-3.5 text-icon-muted" aria-hidden />}
-        label={<>Waiting for the owner to allow {display.entryName}</>}
-      />
-    );
-  }
-  const decide = async (decision: "allow" | "deny") => {
-    if (submitting) return;
-    setSubmitting(true);
-    setError(null);
-    const result = await answer({
-      environmentId: props.environmentId,
-      input: { threadId: item.threadId, turnItemId: item.id, decision },
-    }).finally(() => setSubmitting(false));
-    if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
-      setError(secretRequestFailureMessage(squashAtomCommandFailure(result)));
-    }
-  };
-  return (
-    <div
-      data-v2-item-type={item.type}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
-    >
-      <p className="text-sm font-medium text-foreground">
-        {vaultApprovalPrompt({ requesterName, entryName: display.entryName, threadTitle })}
-      </p>
-      {error !== null ? (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <div className="flex min-w-0 items-center justify-end gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost-muted"
-          disabled={submitting}
-          onClick={() => void decide("deny")}
-        >
-          Deny
-        </Button>
-        <Button type="button" size="sm" disabled={submitting} onClick={() => void decide("allow")}>
-          Allow once
-        </Button>
-      </div>
-    </div>
-  );
+const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
+
+function useSecretRequestSources(environmentId: EnvironmentId) {
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const messages = useMessages();
+  // The server accepts a reference answer only with this scope; without it the card is typed.
+  const canUseReferences = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  return canUseReferences && hasFeatureFlag(config, "secretProviders")
+    ? secretRequestSources(config, config?.settings.secretProviders ?? {}, messages)
+    : NO_SOURCES;
 }
 
 function PendingSecretRequestForm(props: {
@@ -218,7 +98,8 @@ function PendingSecretRequestForm(props: {
   readonly item: SecretRequestItem;
 }) {
   const { item } = props;
-  const inputId = useId();
+  const messages = useMessages();
+  const formId = useId();
   const errorId = useId();
   const privacyId = useId();
   const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
@@ -227,20 +108,26 @@ function PendingSecretRequestForm(props: {
     reportFailure: false,
     reportDefect: false,
   });
-  const vault = useVaultMatches(props.environmentId, item);
-  const projectId =
-    useThreadShell(scopeThreadRef(props.environmentId, item.threadId))?.projectId ?? null;
-  const projects = useProjects();
-  const projectTitle = (id: ProjectId) =>
-    projects.find((project) => project.environmentId === props.environmentId && project.id === id)
-      ?.title;
-  const [secret, setSecret] = useState("");
-  const [saveDraft, setSaveDraft] = useState<VaultDraft | null>(null);
+  const multiple = item.fields !== undefined;
+  // A reference answers one value, so a card with fields is always typed.
+  const configuredSources = useSecretRequestSources(props.environmentId);
+  const sources = multiple ? NO_SOURCES : configuredSources;
+  const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
+  const source = sources.find((candidate) => candidate.id === sourceId) ?? null;
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const [reference, setReference] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fwaiVault = FwaiVault.useVaultSecretOptions({ ...props, source, submitting, setError }); // fwai:
   // Enter and click can both submit before a render.
   const inFlight = useRef(false);
-  const saveIssue = saveDraft === null ? null : vaultSaveFromRequestIssue(saveDraft);
+  const inputs = secretRequestInputs(item, messages);
+  const inputId = (index: number) => `${formId}-${index}`;
+  const describedBy = error !== null ? `${privacyId} ${errorId}` : privacyId;
+  const canSave =
+    source === null
+      ? secretRequestAnswerInput(item, fwaiVault.saveReply(values)) !== null // fwai:
+      : reference.trim().length > 0;
 
   const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
@@ -248,237 +135,253 @@ function PendingSecretRequestForm(props: {
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
+    // A password field that leaves the page with text in it can prompt to save a login,
+    // so the card is emptied before it closes; a failed answer puts the values back.
+    const typed = values;
+    setValues({});
     const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
       inFlight.current = false;
       setSubmitting(false);
     });
     if (result._tag === "Success") {
-      setSecret("");
+      setReference("");
       return;
     }
+    setValues(typed);
     if (!isAtomCommandInterrupted(result)) {
-      setError(secretRequestFailureMessage(squashAtomCommandFailure(result)));
+      pipe(
+        squashAtomCommandFailure(result),
+        (failure) => secretRequestFailureMessage(failure, messages),
+        setError,
+      );
     }
   };
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saveIssue !== null) return;
-    void send({
-      type: "save",
-      secret,
-      saveToVault: saveDraft === null ? undefined : vaultSaveFromRequest(saveDraft),
-    });
-  };
-  const editSave = (patch: Partial<VaultDraft>) => {
-    setSaveDraft((current) => (current === null ? current : { ...current, ...patch }));
-    setError(null);
+    if (source === null) {
+      void send(fwaiVault.saveReply(values)); // fwai:
+    } else if (secretRequestReference(source, reference) === undefined) {
+      setError(source.invalidReferenceMessage);
+    } else {
+      void send({ type: "reference", source, reference });
+    }
   };
 
-  const matches = vault?.matches ?? [];
+  const link = secretRequestLink(item);
+  const field = (input: SecretRequestInput, index: number) => (
+    <SecretRequestField
+      key={input.key}
+      id={inputId(index)}
+      input={input}
+      // A single input is labelled by the card title.
+      label={multiple ? input.label : undefined}
+      value={secretRequestValue(values, input.key)}
+      disabled={submitting}
+      invalid={error !== null}
+      describedBy={describedBy}
+      onChange={(value) => setValues((current) => ({ ...current, [input.key]: value }))}
+    />
+  );
+  const saveButton = (
+    <Button type="submit" disabled={submitting || !canSave}>
+      <T>Save securely</T>
+    </Button>
+  );
+
   return (
     <form
       data-v2-item-type={item.type}
       className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
       onSubmit={onSubmit}
       autoComplete="off"
-      onPointerDown={(event) => {
-        if (!(event.target instanceof HTMLElement)) return;
-        if (event.target.closest("input, button, a, label, [data-vault-match]")) return;
-        document.getElementById(inputId)?.focus();
+      // On click, not pointerdown: the mousedown that follows a pointerdown
+      // moves focus back off the input. A click that ends a text selection
+      // leaves it alone so the reason can still be copied.
+      onClick={(event) => {
+        if (!(event.target instanceof Element)) return;
+        if (event.target.closest("input, button, a, label, [data-vault-match]")) return; // fwai:
+        if (window.getSelection()?.isCollapsed === false) return;
+        const empty = inputs.findIndex((input) => !secretRequestValue(values, input.key).trim());
+        document.getElementById(inputId(Math.max(empty, 0)))?.focus();
       }}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <label htmlFor={inputId} className="text-sm font-medium text-foreground">
-          {item.label}
-        </label>
-        {item.reason.trim() ? <p className="text-sm text-muted-foreground">{item.reason}</p> : null}
+        {multiple ? (
+          <p className="text-sm font-medium text-foreground">{item.label}</p>
+        ) : (
+          <label htmlFor={inputId(0)} className="text-sm font-medium text-foreground">
+            {item.label}
+          </label>
+        )}
+        {item.reason.trim() ? (
+          <p className="text-sm wrap-anywhere text-muted-foreground">{item.reason}</p>
+        ) : null}
       </div>
-      {matches.length > 0 ? (
-        <ul aria-label="Matching vault entries" className="flex min-w-0 flex-col gap-1.5">
-          {matches.map((match) => (
-            <VaultMatchRow
-              key={match.entry.id}
-              match={match}
-              disabled={submitting}
-              projectTitle={projectTitle}
-              currentProjectTitle={projectId === null ? undefined : projectTitle(projectId)}
-              onUse={(alsoAllowProject) =>
-                void send({ type: "vault", entryId: match.entry.id, alsoAllowProject })
-              }
-            />
-          ))}
-        </ul>
-      ) : null}
-      <div className="flex min-w-0 items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <Input
-            id={inputId}
-            // Password fields prompt to save credentials; this secret is not a login.
-            type="text"
-            className="[-webkit-text-security:disc]"
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            data-1p-ignore
-            data-lpignore="true"
-            data-bwignore
-            placeholder={item.placeholder ?? SECRET_REQUEST_DEFAULT_PLACEHOLDER}
-            value={secret}
-            disabled={submitting}
-            aria-invalid={error !== null || undefined}
-            aria-describedby={error !== null ? `${privacyId} ${errorId}` : privacyId}
-            onChange={(event) => setSecret(event.currentTarget.value)}
-          />
-        </div>
-        <Button
-          type="submit"
-          disabled={submitting || secret.trim().length === 0 || saveIssue !== null}
-        >
-          Save securely
-        </Button>
-      </div>
-      {vault !== null && matches.length === 0 ? (
-        <Label>
-          <Checkbox
-            checked={saveDraft !== null}
-            disabled={submitting}
-            onCheckedChange={(checked) => {
-              setSaveDraft(checked ? vaultDraftForRequest(vault) : null);
-              setError(null);
-            }}
-          />
-          Save to vault
-        </Label>
-      ) : null}
-      {saveDraft !== null ? (
-        <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-3">
-          <ToggleGroup
-            aria-label="Kind"
-            value={[saveDraft.kind]}
-            onValueChange={(values) => {
-              const kind = KINDS.find((candidate) => candidate === values[0]);
-              if (kind) editSave({ kind });
-            }}
+      {link !== null ? (
+        <div className="flex min-w-0 flex-col items-start gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            render={<a href={link.href} target="_blank" rel="noopener noreferrer" />}
           >
-            {KINDS.map((kind) => (
-              <Toggle key={kind} value={kind}>
-                {VAULT_KIND_LABELS[kind]}
-              </Toggle>
-            ))}
-          </ToggleGroup>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor={`${inputId}-name`}>Name</Label>
-            <Input
-              id={`${inputId}-name`}
-              value={saveDraft.name}
-              placeholder={vaultNamePlaceholder(saveDraft)}
-              autoComplete="off"
-              onChange={(event) => editSave({ name: event.currentTarget.value })}
-            />
-          </div>
-          {saveDraft.kind === "token" ? null : (
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <Label htmlFor={`${inputId}-username`}>Username</Label>
-              <Input
-                id={`${inputId}-username`}
-                value={saveDraft.username}
-                autoComplete="off"
-                onChange={(event) => editSave({ username: event.currentTarget.value })}
-              />
-            </div>
-          )}
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor={`${inputId}-domains`}>Domains</Label>
-            <Input
-              id={`${inputId}-domains`}
-              value={saveDraft.domains}
-              placeholder="example.com"
-              autoComplete="off"
-              onChange={(event) => editSave({ domains: event.currentTarget.value })}
-            />
-          </div>
-          {projectId === null ? null : (
-            <ToggleGroup
-              aria-label="Available in"
-              value={[saveDraft.scope === "global" ? "global" : "project"]}
-              onValueChange={(values) => {
-                if (values[0] === "global") editSave({ scope: "global" });
-                else if (values[0] === "project") editSave({ scope: { projects: [projectId] } });
-              }}
-            >
-              <Toggle value="global">All projects</Toggle>
-              <Toggle value="project">{projectTitle(projectId) ?? "This project"}</Toggle>
-            </ToggleGroup>
-          )}
-          {saveIssue?.kind === "invalid" ? (
-            <p role="alert" className="text-xs text-destructive">
-              {saveIssue.message}
-            </p>
+            <T>
+              Open <Var>{link.host}</Var>
+            </T>
+            <ExternalLinkIcon aria-hidden />
+          </Button>
+          {/* A link found in the reason is already shown there. */}
+          {item.url !== undefined ? (
+            <p className="font-mono text-xs wrap-anywhere text-muted-foreground">{item.url}</p>
           ) : null}
-        </fieldset>
+        </div>
       ) : null}
+      <FwaiVault.VaultSecretMatches vault={fwaiVault} send={send} /* fwai: */ />
+      {multiple ? (
+        <div className="flex min-w-0 flex-col gap-2.5">{inputs.map(field)}</div>
+      ) : (
+        <div className="flex min-w-0 items-center gap-2">
+          {sources.length > 0 ? (
+            <SecretSourceSelect
+              value={source?.id ?? null}
+              sources={sources}
+              label={item.label}
+              disabled={submitting}
+              onValueChange={(next) => {
+                setSourceId(next);
+                setError(null);
+              }}
+            />
+          ) : null}
+          <div className="min-w-0 flex-1">
+            {source === null ? (
+              inputs.map(field)
+            ) : (
+              <Input
+                id={inputId(0)}
+                font="mono"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder={source.referencePlaceholder}
+                value={reference}
+                disabled={submitting}
+                aria-invalid={error !== null || undefined}
+                aria-describedby={describedBy}
+                onChange={(event) => {
+                  setReference(event.currentTarget.value);
+                  setError(null);
+                }}
+              />
+            )}
+          </div>
+          {saveButton}
+        </div>
+      )}
+      <FwaiVault.VaultSaveToVault vault={fwaiVault} /* fwai: */ />
       {error !== null ? (
         <p id={errorId} role="alert" className="text-xs text-destructive">
           {error}
         </p>
       ) : null}
-      <div className="flex min-w-0 items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <p
           id={privacyId}
-          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+          className="flex min-w-0 grow basis-52 items-center gap-1.5 text-xs text-muted-foreground"
         >
           <ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden />
-          {secretRequestPrivacyNote(item)}
+          {secretRequestPrivacyNote(item, messages)}
         </p>
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost-muted"
-          disabled={submitting}
-          onClick={() => void send({ type: "decline" })}
-        >
-          Decline
-        </Button>
+        <div className="ms-auto flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            disabled={submitting}
+            onClick={() => void send({ type: "decline" })}
+          >
+            <T>Decline</T>
+          </Button>
+          {multiple ? saveButton : null}
+        </div>
       </div>
     </form>
   );
 }
 
-function VaultMatchRow(props: {
-  readonly match: VaultRequestMatch;
+function SecretRequestField(props: {
+  readonly id: string;
+  readonly input: SecretRequestInput;
+  readonly label: string | undefined;
+  readonly value: string;
   readonly disabled: boolean;
-  readonly projectTitle: (projectId: ProjectId) => string | undefined;
-  readonly currentProjectTitle: string | undefined;
-  readonly onUse: (alsoAllowProject: boolean) => void;
+  readonly invalid: boolean;
+  readonly describedBy: string;
+  readonly onChange: (value: string) => void;
 }) {
-  const { entry, inScope } = props.match;
-  const details = vaultEntryDetails(entry);
-  return (
-    <li
-      data-vault-match
-      className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border/60 px-3 py-2"
-    >
-      <div className="flex min-w-0 flex-col">
-        <span className="truncate text-sm text-foreground">{entry.name}</span>
-        {details || !inScope ? (
-          <span className="truncate text-xs text-muted-foreground">
-            {[details, inScope ? "" : vaultScopeLabel(entry.scope, props.projectTitle)]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-        ) : null}
-      </div>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
+  const { input } = props;
+  const gt = useGT();
+  const [revealed, setRevealed] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const masked = input.secret && !revealed;
+  const toggleRevealed = () => {
+    const field = inputRef.current;
+    const start = field?.selectionStart ?? null;
+    const end = field?.selectionEnd ?? null;
+    flushSync(() => setRevealed((current) => !current));
+    // After a click changes a focused input's type, Chromium moves the caret to the
+    // start unless the new type is laid out before the selection is restored.
+    field?.getBoundingClientRect();
+    field?.setSelectionRange(start, end);
+  };
+  const control = (
+    <InputGroup>
+      <InputGroupInput
+        ref={inputRef}
+        id={props.id}
+        // A CSS-masked text field still exposes its value to screen readers.
+        type={masked ? "password" : "text"}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        data-1p-ignore
+        data-lpignore="true"
+        data-bwignore
+        placeholder={input.placeholder}
+        value={props.value}
         disabled={props.disabled}
-        onClick={() => props.onUse(!inScope)}
-      >
-        {inScope ? "Use" : `Also allow in ${props.currentProjectTitle ?? "this project"}`}
-      </Button>
-    </li>
+        aria-invalid={props.invalid || undefined}
+        aria-describedby={props.describedBy}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
+      />
+      {input.secret ? (
+        <InputGroupAddon align="inline-end">
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt("Show {label}", { label: input.label })}
+            aria-pressed={revealed}
+            disabled={props.disabled}
+            // Keep focus, and the caret, in the input.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={toggleRevealed}
+          >
+            {revealed ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
+          </Button>
+        </InputGroupAddon>
+      ) : null}
+    </InputGroup>
+  );
+  if (props.label === undefined) return control;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label htmlFor={props.id} className="text-xs font-medium text-muted-foreground">
+        {props.label}
+      </label>
+      {control}
+    </div>
   );
 }

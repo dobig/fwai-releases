@@ -130,7 +130,7 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const organizationReady = organization.status === "ready";
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- reads the gateway's members directory when the panel opens or reloads
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the gateway's members directory when the panel opens or reloads
   useEffect(() => {
     if (directory === null || !organizationReady) return;
     let active = true;

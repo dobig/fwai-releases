@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -60,7 +61,7 @@ const provideStore = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Layer.provideMerge(
           ServerConfig.layerTest(process.cwd(), { prefix: "fwai-gateway-auth-test-" }),
         ),
-        Layer.provideMerge(NodeServices.layer),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
       ),
     ),
   );

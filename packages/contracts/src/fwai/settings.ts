@@ -1,0 +1,25 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import { TrimmedNonEmptyString } from "../baseSchemas.ts";
+
+/** Spread into upstream's `ServerSettings`. */
+export const FwaiServerSettingsFields = {
+  /** Route Claude and new Codex threads through fwai Gateway with this environment's session. */
+  fwaiGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Which providers follow `fwaiGatewayEnabled`; each can stay on its own sign-in. */
+  fwaiGatewayClaude: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  fwaiGatewayCodex: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Organization project whose quota routed requests use by default; null uses the account's. */
+  fwaiGatewayProjectId: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+} as const;
+
+/** Spread into upstream's `ServerSettingsPatch`. */
+export const FwaiServerSettingsPatchFields = {
+  fwaiGatewayEnabled: Schema.optionalKey(Schema.Boolean),
+  fwaiGatewayClaude: Schema.optionalKey(Schema.Boolean),
+  fwaiGatewayCodex: Schema.optionalKey(Schema.Boolean),
+  fwaiGatewayProjectId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+} as const;

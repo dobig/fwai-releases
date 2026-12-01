@@ -1,0 +1,327 @@
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+
+import { EnvironmentAuthorizationError } from "../auth.ts";
+import { ThreadId } from "../baseSchemas.ts";
+import { SecretRequestError } from "../secretRequest.ts";
+import {
+  FwaiAttestationRegistration,
+  FwaiAttestationReport,
+  FwaiGatewayConnectResult,
+  FwaiGatewayConnectionState,
+  FwaiGatewayRpcError,
+} from "./fwaiGateway.ts";
+import {
+  LinkChain,
+  LinkCreateInput,
+  LinkCreateResult,
+  LinkError,
+  LinkGetChainInput,
+  LinkGroupInput,
+  LinkGroupsSnapshot,
+  LinkRemoveMemberInput,
+  LinkSetMemberInput,
+  LinkStopTaskInput,
+} from "./linkGroups.ts";
+import {
+  PersonalAgentAskInput,
+  PersonalAgentAskResult,
+  PersonalAgentConfigureInput,
+  PersonalAgentError,
+  PersonalAgentPermissions,
+  PersonalAgentSetEnabledInput,
+  PersonalAgentState,
+} from "./personalAgent.ts";
+import { SecretVaultApprovalInput } from "./secretRequest.ts";
+import {
+  ThreadShareDecideInput,
+  ThreadShareError,
+  ThreadShareGrantInput,
+  ThreadShareLinkCreateInput,
+  ThreadShareLinkCreateResult,
+  ThreadShareResult,
+  ThreadShareRevokeInput,
+} from "./threadShare.ts";
+import {
+  VaultCreateInput,
+  VaultDeleteInput,
+  VaultEntrySummary,
+  VaultError,
+  VaultListResult,
+  VaultMatchesForRequestInput,
+  VaultMatchesForRequestResult,
+  VaultPreviousVersionInput,
+  VaultSyncError,
+  VaultSyncRevokeInput,
+  VaultSyncStatus,
+  VaultUpdateInput,
+} from "./vault.ts";
+
+/** fwai's WebSocket methods; spread into upstream's `WS_METHODS`. */
+export const FWAI_WS_METHODS = {
+  fwaiGatewaySubscribe: "fwai.gateway.subscribe",
+  fwaiGatewayConnect: "fwai.gateway.connect",
+  fwaiGatewayDisconnect: "fwai.gateway.disconnect",
+  fwaiAttestationRegistration: "fwai.attestation.registration",
+  fwaiAttestationReport: "fwai.attestation.report",
+  secretsAnswerVaultApproval: "secrets.answerVaultApproval",
+  vaultList: "vault.list",
+  vaultCreate: "vault.create",
+  vaultUpdate: "vault.update",
+  vaultDelete: "vault.delete",
+  vaultMatchesForRequest: "vault.matchesForRequest",
+  vaultUsePreviousVersion: "vault.usePreviousVersion",
+  vaultSyncStatus: "vault.syncStatus",
+  vaultSyncJoin: "vault.syncJoin",
+  vaultSyncLeave: "vault.syncLeave",
+  vaultSyncTurnOff: "vault.syncTurnOff",
+  vaultSyncRotate: "vault.syncRotate",
+  vaultSyncRevoke: "vault.syncRevoke",
+  threadShareGrant: "threadShare.grant",
+  threadShareRevoke: "threadShare.revoke",
+  threadShareList: "threadShare.list",
+  threadShareDecide: "threadShare.decide",
+  threadShareCreateLink: "threadShare.createLink",
+  linksSubscribe: "links.subscribe",
+  linksCreate: "links.create",
+  linksSetMember: "links.setMember",
+  linksRemoveMember: "links.removeMember",
+  linksPause: "links.pause",
+  linksResume: "links.resume",
+  linksEnd: "links.end",
+  linksStopTask: "links.stopTask",
+  linksGetChain: "links.getChain",
+  personalAgentGetState: "personalAgent.getState",
+  personalAgentSetEnabled: "personalAgent.setEnabled",
+  personalAgentSetPermissions: "personalAgent.setPermissions",
+  personalAgentConfigure: "personalAgent.configure",
+  personalAgentAsk: "personalAgent.ask",
+} as const;
+
+const WsFwaiGatewaySubscribeRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewaySubscribe, {
+  payload: Schema.Struct({}),
+  success: FwaiGatewayConnectionState,
+  error: FwaiGatewayRpcError,
+  stream: true,
+});
+const WsFwaiGatewayConnectRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewayConnect, {
+  payload: Schema.Struct({}),
+  success: FwaiGatewayConnectResult,
+  error: FwaiGatewayRpcError,
+});
+const WsFwaiGatewayDisconnectRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewayDisconnect, {
+  payload: Schema.Struct({}),
+  error: FwaiGatewayRpcError,
+});
+/** The key a signed-in client should register now; null when none is needed or possible. */
+const WsFwaiAttestationRegistrationRpc = Rpc.make(FWAI_WS_METHODS.fwaiAttestationRegistration, {
+  payload: Schema.Struct({}),
+  success: Schema.NullOr(FwaiAttestationRegistration),
+  error: FwaiGatewayRpcError,
+});
+const WsFwaiAttestationReportRpc = Rpc.make(FWAI_WS_METHODS.fwaiAttestationReport, {
+  payload: FwaiAttestationReport,
+  error: FwaiGatewayRpcError,
+});
+
+const WsThreadShareGrantRpc = Rpc.make(FWAI_WS_METHODS.threadShareGrant, {
+  payload: ThreadShareGrantInput,
+  success: ThreadShareResult,
+  error: Schema.Union([ThreadShareError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadShareRevokeRpc = Rpc.make(FWAI_WS_METHODS.threadShareRevoke, {
+  payload: ThreadShareRevokeInput,
+  success: ThreadShareResult,
+  error: Schema.Union([ThreadShareError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadShareDecideRpc = Rpc.make(FWAI_WS_METHODS.threadShareDecide, {
+  payload: ThreadShareDecideInput,
+  success: ThreadShareResult,
+  error: Schema.Union([ThreadShareError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadShareCreateLinkRpc = Rpc.make(FWAI_WS_METHODS.threadShareCreateLink, {
+  payload: ThreadShareLinkCreateInput,
+  success: ThreadShareLinkCreateResult,
+  error: Schema.Union([ThreadShareError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadShareListRpc = Rpc.make(FWAI_WS_METHODS.threadShareList, {
+  payload: Schema.Struct({ threadId: ThreadId }),
+  success: ThreadShareResult,
+  error: Schema.Union([ThreadShareError, EnvironmentAuthorizationError]),
+});
+
+const linkError = Schema.Union([LinkError, EnvironmentAuthorizationError]);
+const WsLinksSubscribeRpc = Rpc.make(FWAI_WS_METHODS.linksSubscribe, {
+  payload: Schema.Struct({}),
+  success: LinkGroupsSnapshot,
+  error: linkError,
+  stream: true,
+});
+const WsLinksCreateRpc = Rpc.make(FWAI_WS_METHODS.linksCreate, {
+  payload: LinkCreateInput,
+  success: LinkCreateResult,
+  error: linkError,
+});
+const WsLinksSetMemberRpc = Rpc.make(FWAI_WS_METHODS.linksSetMember, {
+  payload: LinkSetMemberInput,
+  error: linkError,
+});
+const WsLinksRemoveMemberRpc = Rpc.make(FWAI_WS_METHODS.linksRemoveMember, {
+  payload: LinkRemoveMemberInput,
+  error: linkError,
+});
+const WsLinksPauseRpc = Rpc.make(FWAI_WS_METHODS.linksPause, {
+  payload: LinkGroupInput,
+  error: linkError,
+});
+const WsLinksResumeRpc = Rpc.make(FWAI_WS_METHODS.linksResume, {
+  payload: LinkGroupInput,
+  error: linkError,
+});
+const WsLinksEndRpc = Rpc.make(FWAI_WS_METHODS.linksEnd, {
+  payload: LinkGroupInput,
+  error: linkError,
+});
+const WsLinksStopTaskRpc = Rpc.make(FWAI_WS_METHODS.linksStopTask, {
+  payload: LinkStopTaskInput,
+  error: linkError,
+});
+const WsLinksGetChainRpc = Rpc.make(FWAI_WS_METHODS.linksGetChain, {
+  payload: LinkGetChainInput,
+  success: LinkChain,
+  error: linkError,
+});
+
+const personalAgentError = Schema.Union([PersonalAgentError, EnvironmentAuthorizationError]);
+const WsPersonalAgentGetStateRpc = Rpc.make(FWAI_WS_METHODS.personalAgentGetState, {
+  payload: Schema.Struct({}),
+  success: PersonalAgentState,
+  error: personalAgentError,
+});
+const WsPersonalAgentSetEnabledRpc = Rpc.make(FWAI_WS_METHODS.personalAgentSetEnabled, {
+  payload: PersonalAgentSetEnabledInput,
+  success: PersonalAgentState,
+  error: personalAgentError,
+});
+const WsPersonalAgentSetPermissionsRpc = Rpc.make(FWAI_WS_METHODS.personalAgentSetPermissions, {
+  payload: PersonalAgentPermissions,
+  success: PersonalAgentState,
+  error: personalAgentError,
+});
+const WsPersonalAgentConfigureRpc = Rpc.make(FWAI_WS_METHODS.personalAgentConfigure, {
+  payload: PersonalAgentConfigureInput,
+  success: PersonalAgentState,
+  error: personalAgentError,
+});
+const WsPersonalAgentAskRpc = Rpc.make(FWAI_WS_METHODS.personalAgentAsk, {
+  payload: PersonalAgentAskInput,
+  success: PersonalAgentAskResult,
+  error: personalAgentError,
+});
+
+const WsSecretsAnswerVaultApprovalRpc = Rpc.make(FWAI_WS_METHODS.secretsAnswerVaultApproval, {
+  payload: SecretVaultApprovalInput,
+  error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
+});
+
+const vaultError = Schema.Union([VaultError, EnvironmentAuthorizationError]);
+const WsVaultListRpc = Rpc.make(FWAI_WS_METHODS.vaultList, {
+  success: VaultListResult,
+  error: vaultError,
+});
+const WsVaultCreateRpc = Rpc.make(FWAI_WS_METHODS.vaultCreate, {
+  payload: VaultCreateInput,
+  success: VaultEntrySummary,
+  error: vaultError,
+});
+const WsVaultUpdateRpc = Rpc.make(FWAI_WS_METHODS.vaultUpdate, {
+  payload: VaultUpdateInput,
+  success: VaultEntrySummary,
+  error: vaultError,
+});
+const WsVaultDeleteRpc = Rpc.make(FWAI_WS_METHODS.vaultDelete, {
+  payload: VaultDeleteInput,
+  error: vaultError,
+});
+const WsVaultMatchesForRequestRpc = Rpc.make(FWAI_WS_METHODS.vaultMatchesForRequest, {
+  payload: VaultMatchesForRequestInput,
+  success: VaultMatchesForRequestResult,
+  error: vaultError,
+});
+
+const WsVaultUsePreviousVersionRpc = Rpc.make(FWAI_WS_METHODS.vaultUsePreviousVersion, {
+  payload: VaultPreviousVersionInput,
+  success: VaultEntrySummary,
+  error: vaultError,
+});
+const vaultSyncError = Schema.Union([VaultSyncError, EnvironmentAuthorizationError]);
+const WsVaultSyncStatusRpc = Rpc.make(FWAI_WS_METHODS.vaultSyncStatus, {
+  success: VaultSyncStatus,
+  error: vaultSyncError,
+});
+const WsVaultSyncJoinRpc = Rpc.make(FWAI_WS_METHODS.vaultSyncJoin, {
+  success: VaultSyncStatus,
+  error: vaultSyncError,
+});
+const WsVaultSyncLeaveRpc = Rpc.make(FWAI_WS_METHODS.vaultSyncLeave, {
+  success: VaultSyncStatus,
+  error: vaultSyncError,
+});
+const WsVaultSyncTurnOffRpc = Rpc.make(FWAI_WS_METHODS.vaultSyncTurnOff, {
+  success: VaultSyncStatus,
+  error: vaultSyncError,
+});
+const WsVaultSyncRotateRpc = Rpc.make(FWAI_WS_METHODS.vaultSyncRotate, {
+  success: VaultSyncStatus,
+  error: vaultSyncError,
+});
+const WsVaultSyncRevokeRpc = Rpc.make(FWAI_WS_METHODS.vaultSyncRevoke, {
+  payload: VaultSyncRevokeInput,
+  success: VaultSyncStatus,
+  error: vaultSyncError,
+});
+
+/** fwai's RPCs; spread into upstream's `WsRpcGroup` so they share its middleware. */
+export const FWAI_WS_RPCS = [
+  WsThreadShareGrantRpc,
+  WsThreadShareRevokeRpc,
+  WsThreadShareListRpc,
+  WsThreadShareCreateLinkRpc,
+  WsThreadShareDecideRpc,
+  WsLinksSubscribeRpc,
+  WsLinksCreateRpc,
+  WsLinksSetMemberRpc,
+  WsLinksRemoveMemberRpc,
+  WsLinksPauseRpc,
+  WsLinksResumeRpc,
+  WsLinksEndRpc,
+  WsLinksStopTaskRpc,
+  WsLinksGetChainRpc,
+  WsPersonalAgentGetStateRpc,
+  WsPersonalAgentSetEnabledRpc,
+  WsPersonalAgentSetPermissionsRpc,
+  WsPersonalAgentConfigureRpc,
+  WsPersonalAgentAskRpc,
+  WsFwaiGatewaySubscribeRpc,
+  WsFwaiGatewayConnectRpc,
+  WsFwaiGatewayDisconnectRpc,
+  WsFwaiAttestationRegistrationRpc,
+  WsFwaiAttestationReportRpc,
+  WsSecretsAnswerVaultApprovalRpc,
+  WsVaultListRpc,
+  WsVaultCreateRpc,
+  WsVaultUpdateRpc,
+  WsVaultDeleteRpc,
+  WsVaultMatchesForRequestRpc,
+  WsVaultUsePreviousVersionRpc,
+  WsVaultSyncStatusRpc,
+  WsVaultSyncJoinRpc,
+  WsVaultSyncLeaveRpc,
+  WsVaultSyncTurnOffRpc,
+  WsVaultSyncRotateRpc,
+  WsVaultSyncRevokeRpc,
+] as const;
