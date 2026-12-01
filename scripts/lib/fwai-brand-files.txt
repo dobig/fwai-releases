@@ -34,6 +34,7 @@ apps/mobile/src/lib/appLinking.test.ts
 apps/mobile/src/lib/appLinking.ts
 apps/mobile/src/state/use-thread-outbox-drain.permissions.test.ts
 apps/mobile/src/widgets/AgentActivity.tsx
+apps/mobile/src/widgets/AgentActivityWidget.tsx
 apps/mobile/src/widgets/SubscriptionUsage.android.tsx
 apps/mobile/src/widgets/SubscriptionUsage.tsx
 apps/mobile/src/widgets/subscriptionUsageSnapshot.test.ts
