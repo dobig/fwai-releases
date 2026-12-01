@@ -1,8 +1,15 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  EnvironmentId,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { RelaySharedThread } from "@t3tools/contracts/relay";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  approvalAccess,
+  asksToRepairPermissions,
   groupSharedThreads,
   runsStartedBy,
   sharedThreadRole,
@@ -107,6 +114,43 @@ describe("threadCapabilities", () => {
   });
 });
 
+describe("approvalAccess", () => {
+  const access = (
+    sharedEnvironment: boolean,
+    role: "collaborator" | "viewer" | null,
+    requireApproval: boolean | undefined,
+    canOperate = true,
+  ) =>
+    approvalAccess({
+      canOperate,
+      capabilities: threadCapabilities({ sharedEnvironment, role, requireApproval }),
+    });
+
+  it("lets the owner answer whenever the session can operate", () => {
+    expect(access(false, null, undefined)).toEqual({ canRespond: true, waitingForOwner: false });
+    expect(access(false, null, undefined, false)).toEqual({
+      canRespond: false,
+      waitingForOwner: false,
+    });
+  });
+
+  it("lets a collaborator answer only when their share skips the owner, else waits for the owner", () => {
+    expect(access(true, "collaborator", false)).toEqual({
+      canRespond: true,
+      waitingForOwner: false,
+    });
+    expect(access(true, "collaborator", true)).toEqual({
+      canRespond: false,
+      waitingForOwner: true,
+    });
+    expect(access(true, "collaborator", undefined)).toEqual({
+      canRespond: false,
+      waitingForOwner: true,
+    });
+    expect(access(true, "viewer", false)).toEqual({ canRespond: false, waitingForOwner: true });
+  });
+});
+
 describe("share targets", () => {
   const organization = (role: "owner" | "member") => ({
     organization: { id: "org_1", name: "Acme", role },
@@ -155,5 +199,20 @@ describe("runsStartedBy", () => {
     expect([...runsStartedBy(projection, "user_me")]).toEqual(["run_mine"]);
     expect(runsStartedBy(projection, null).size).toBe(0);
     expect(runsStartedBy(undefined, "user_me").size).toBe(0);
+  });
+});
+
+describe("asksToRepairPermissions", () => {
+  const readAndOperate = {
+    authenticated: true,
+    permissions: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+  };
+
+  it("leaves a collaborator's session on a shared environment alone", () => {
+    expect(asksToRepairPermissions(readAndOperate, true)).toBe(false);
+  });
+
+  it("still asks an owner to re-pair a legacy session", () => {
+    expect(asksToRepairPermissions(readAndOperate, false)).toBe(true);
   });
 });

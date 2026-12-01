@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isLinkedToConfiguredRelay } from "./useCloudLinkController.ts";
+import { isLinkedToConfiguredRelay } from "./linkedRelay.ts";
 
 describe("isLinkedToConfiguredRelay", () => {
   it("rejects a link made through another stage's relay", () => {

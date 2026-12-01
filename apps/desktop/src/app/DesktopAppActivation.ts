@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Local socket ownership checks need lstat, an atomic rename, and a directory watch at the Node adapter boundary.
+import { pipe } from "effect/Function";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -151,15 +152,17 @@ export async function startDesktopAppControlServer(input: {
       }
 
       if (!isDesktopAppActivationRequest(parsed)) {
-        finish(
-          invalidResponse(requestIdFromUnknown(parsed), "The desktop app request is invalid."),
+        pipe(
+          requestIdFromUnknown(parsed),
+          (requestId) => invalidResponse(requestId, "The desktop app request is invalid."),
+          finish,
         );
         return;
       }
       activeRequestId = parsed.requestId;
       void input.handle(parsed).then(finish, () => {
         finish(
-          invalidResponse(parsed.requestId, "fwai could not process the desktop app request."),
+          invalidResponse(parsed.requestId, "T3 Code could not process the desktop app request."),
         );
       });
     });
@@ -371,9 +374,11 @@ export const make = Effect.gen(function* () {
           if (event.isMainFrame && !event.isSameDocument) clearRegisteredRenderer();
         };
         webContents.on("did-start-navigation", onNavigation);
+        webContents.on("render-process-gone", onUnavailable);
         webContents.once("destroyed", onUnavailable);
         detachRendererListeners = () => {
           webContents.removeListener("did-start-navigation", onNavigation);
+          webContents.removeListener("render-process-gone", onUnavailable);
           webContents.removeListener("destroyed", onUnavailable);
         };
       }

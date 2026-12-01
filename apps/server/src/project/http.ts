@@ -13,9 +13,11 @@ import {
   requireEnvironmentScope,
 } from "../auth/http.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
+import { rejectCollaborator } from "../fwai/http/collaboratorAccess.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
+import * as ProjectCloneTracker from "./ProjectCloneTracker.ts";
 import * as ProjectService from "./ProjectService.ts";
-import { projectMutationOperation } from "./ProjectMutation.ts";
+import { mutateProjectWithClone } from "./ProjectMutation.ts";
 
 const failProjectMutation = Effect.fn("environment.projects.failMutation")(function* (
   cause: ProjectService.ProjectServiceError | ServerRuntimeStartup.ServerRuntimeStartupError,
@@ -23,7 +25,8 @@ const failProjectMutation = Effect.fn("environment.projects.failMutation")(funct
   if (
     cause._tag === "ProjectNotFoundError" ||
     cause._tag === "ProjectConflictError" ||
-    cause._tag === "ProjectNotEmptyError"
+    cause._tag === "ProjectNotEmptyError" ||
+    cause._tag === "ProjectInvalidError"
   ) {
     return yield* failEnvironmentInvalidRequest("invalid_command");
   }
@@ -36,6 +39,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const projects = yield* ProjectService.ProjectService;
     const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+    const projectClones = yield* ProjectCloneTracker.ProjectCloneTracker;
 
     return handlers
       .handle(
@@ -43,6 +47,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.projects.snapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          yield* rejectCollaborator; // fwai: projects are the owner's
           return yield* projects.snapshot.pipe(
             traceLocalHandlerWork,
             Effect.catch((cause) => failEnvironmentInternal("project_snapshot_failed", cause)),
@@ -56,7 +61,8 @@ export const layer = HttpApiBuilder.group(
           for (const scope of requiredScopesForProjectMutation(args.payload)) {
             yield* requireEnvironmentScope(scope);
           }
-          const operation = projectMutationOperation(projects, args.payload);
+          yield* rejectCollaborator; // fwai: projects are the owner's
+          const operation = mutateProjectWithClone(projects, projectClones, args.payload);
           return yield* startup
             .enqueueCommand(operation)
             .pipe(traceLocalHandlerWork, Effect.catch(failProjectMutation));

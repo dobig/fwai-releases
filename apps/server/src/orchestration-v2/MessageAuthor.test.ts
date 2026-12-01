@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -43,7 +44,7 @@ const layerTest = Layer.mergeAll(
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
-);
+).pipe(Layer.provide(NodeCrypto.layer));
 
 const threadId = ThreadId.make("thread:message-author");
 
@@ -279,7 +280,34 @@ it.effect("queues a collaborator's steer into a run acting for someone else", ()
     const queued = yield* runFor(threadId, "collaborator-steer");
     assert.equal(queued?.status, "queued");
     assert.equal(queued?.actingAccountId, "gateway-user-1");
+    // Queued behind the owner's run, not waiting to steer it once it is ready.
+    assert.isUndefined(queued?.steerWhenReadyRunId);
     assert.isUndefined((yield* runFor(threadId, "owner-active"))?.actingAccountId);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("refuses to promote a collaborator's queued message into the owner's run", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* createThread(threadId);
+    yield* send("owner-running");
+    const active = (yield* runFor(threadId, "owner-running"))!;
+    yield* send("collaborator-queued", {
+      authorAccountId: "gateway-user-1",
+      actingAccountId: "gateway-user-1",
+      dispatchMode: { type: "queue_after_active" },
+    });
+    const queued = (yield* runFor(threadId, "collaborator-queued"))!;
+    const refused = yield* orchestrator
+      .dispatch({
+        type: "queued-message.promote-to-steer",
+        commandId: CommandId.make("promote-collaborator"),
+        threadId,
+        queuedRunId: queued.id,
+        targetRunId: active.id,
+      })
+      .pipe(Effect.flip);
+    assert.include(String(refused.cause), "only a run acting for the same account");
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -327,5 +355,132 @@ it.effect("passes the acting account to what the run starts", () =>
       delegatedRuns.map((run) => run.actingAccountId),
       ["gateway-user-1"],
     );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+const createWithFirstMessage = (
+  id: ThreadId,
+  initialMessage: Partial<
+    NonNullable<
+      Extract<OrchestrationV2Command, { readonly type: "thread.create" }>["initialMessage"]
+    >
+  >,
+) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`create:${id}`),
+      threadId: id,
+      projectId: ProjectId.make("project:message-author"),
+      title: "Launched",
+      modelSelection: { instanceId, model: "gpt-5.1-codex" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "agent",
+      creationSource: "mcp",
+      initialMessage: {
+        messageId: MessageId.make(`first:${id}`),
+        text: "Start here",
+        attachments: [],
+        ...initialMessage,
+      },
+    }),
+  );
+
+it("lets no client claim the account or ceiling of a thread's first run or a handoff's continuation", () => {
+  const create = {
+    type: "thread.create",
+    commandId: CommandId.make("create-claimed"),
+    threadId,
+    projectId: ProjectId.make("project:message-author"),
+    title: "Claimed",
+    modelSelection: { instanceId, model: "gpt-5.1-codex" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+    initialMessage: {
+      messageId: MessageId.make("first-claimed"),
+      text: "Hi",
+      attachments: [],
+      actingAccountId: "someone-else",
+      runtimeModeCeiling: "full-access",
+    },
+  } satisfies OrchestrationV2Command;
+  for (const principal of [collaborator, ownerOverRelay, undefined]) {
+    const first = (withMessageAuthor(create, principal) as typeof create).initialMessage;
+    assert.notProperty(first, "actingAccountId");
+    assert.notProperty(first, "runtimeModeCeiling");
+    assert.equal(first.text, "Hi");
+  }
+  const handoff = {
+    type: "thread.metadata.update",
+    commandId: CommandId.make("handoff-claimed"),
+    threadId,
+    worktreePath: "/worktrees/claimed",
+    continuation: { messageId: MessageId.make("continue-claimed"), text: "Go on" },
+    continuationActingAccountId: "someone-else",
+  } satisfies OrchestrationV2Command;
+  const stripped = withMessageAuthor(handoff, collaborator);
+  assert.notProperty(stripped, "continuationActingAccountId");
+  assert.deepEqual((stripped as typeof handoff).continuation, handoff.continuation);
+});
+
+it.effect("starts a launched thread's first run for the account and ceiling the server set", () =>
+  Effect.gen(function* () {
+    const launched = ThreadId.make("thread:launched-explicit");
+    yield* createWithFirstMessage(launched, {
+      actingAccountId: "gateway-user-1",
+      runtimeModeCeiling: "approval-required",
+    });
+    const run = yield* runFor(launched, `first:${launched}`);
+    assert.equal(run?.actingAccountId, "gateway-user-1");
+    assert.equal(run?.runtimeModeCeiling, "approval-required");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a thread a collaborator's run creates acts for them, under their ceiling", () =>
+  Effect.gen(function* () {
+    yield* createThread(threadId);
+    yield* send("collaborator-launcher", {
+      authorAccountId: "gateway-user-1",
+      actingAccountId: "gateway-user-1",
+      runtimeModeCeiling: "approval-required",
+    });
+    // As t3_thread_launch and create_threads create it: the first message names the sending thread.
+    const launched = ThreadId.make("thread:launched-by-collaborator");
+    yield* createWithFirstMessage(launched, { senderThreadId: threadId });
+    const run = yield* runFor(launched, `first:${launched}`);
+    assert.equal(run?.actingAccountId, "gateway-user-1");
+    assert.equal(run?.runtimeModeCeiling, "approval-required");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("queues a handoff's continuation for the collaborator whose run handed off", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* createThread(threadId);
+    yield* send("collaborator-handoff", {
+      authorAccountId: "gateway-user-1",
+      actingAccountId: "gateway-user-1",
+      runtimeModeCeiling: "approval-required",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("handoff-continuation"),
+      threadId,
+      branch: "feature/handoff",
+      worktreePath: "/worktrees/handoff",
+      expectedWorktreePath: null,
+      continuation: { messageId: MessageId.make("handoff-continue"), text: "Go on" },
+      continuationActingAccountId: "gateway-user-1",
+    });
+    const run = yield* runFor(threadId, "handoff-continue");
+    assert.isDefined(run);
+    assert.equal(run?.actingAccountId, "gateway-user-1");
   }).pipe(Effect.provide(layerTest)),
 );

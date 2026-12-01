@@ -167,7 +167,7 @@ export function AgentRequestsCard({ threadRef }: { readonly threadRef: ScopedThr
   const inline = visible && column !== null && canvas !== null;
   const report = canvas?.reportRequestsCard;
   const [element, setElement] = useState<HTMLElement | null>(null);
-  // oxlint-disable-next-line t3code/react-effect-budget -- reports the rendered height to the canvas, which the details card reads to stay out of this card's space
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the rendered height to the canvas, which the details card reads to stay out of this card's space
   useLayoutEffect(() => {
     if (!report) return;
     if (!inline || element === null) {

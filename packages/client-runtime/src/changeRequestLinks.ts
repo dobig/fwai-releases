@@ -4,6 +4,7 @@ import type {
   PullRequestRef,
   RepositoryIdentity,
 } from "@t3tools/contracts";
+import { canonicalRepositoryPath } from "@t3tools/shared/git";
 import type { ChangeRequestLink } from "@t3tools/source-control-core/shared/definition";
 
 import { sourceControlClients } from "./sourceControlClients.ts";
@@ -45,20 +46,15 @@ export function findProjectOnChangeRequestHost<Project extends ChangeRequestProj
   );
 }
 
-export interface ChangeRequestLinkCapabilities {
-  readonly pullRequests?: boolean | undefined;
-  readonly threadPullRequests?: boolean | undefined;
-}
-
 /**
  * Where every client opens a change request link in the app, or null for the browser. A link
- * opened into a pull request view may borrow any project on its host when the server reads
- * change requests by host, so a mirror's or a sibling repository's link still opens in the app.
+ * opened into a pull request view may borrow any project on its host, so a mirror's or a
+ * sibling repository's link still opens in the app.
  */
 export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProject>({
   url,
   projects,
-  capabilities,
+  configLoaded,
   environmentId,
   projectId,
   primaryEnvironmentId,
@@ -66,7 +62,7 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
 }: {
   url: string;
   projects: ReadonlyArray<Project>;
-  capabilities: (environmentId: EnvironmentId) => ChangeRequestLinkCapabilities | undefined;
+  configLoaded: (environmentId: EnvironmentId) => boolean;
   /** The link's own environment; without one, any environment that reads change requests. */
   environmentId?: EnvironmentId | undefined;
   /** The project the link came from, tried first. */
@@ -84,7 +80,7 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
   // Matching remotes do not make project ids usable outside the link's environment.
   const candidates = (
     environmentId === undefined
-      ? projects.filter((project) => capabilities(project.environmentId)?.pullRequests === true)
+      ? projects.filter((project) => configLoaded(project.environmentId))
       : projects.filter((project) => project.environmentId === environmentId)
   ).sort(
     (left, right) =>
@@ -95,29 +91,18 @@ export function resolveChangeRequestLinkTarget<Project extends ChangeRequestProj
   const project =
     findProjectForChangeRequest(candidates, link) ??
     (lendHostProject
-      ? findProjectOnChangeRequestHost(
-          candidates.filter(
-            (candidate) => capabilities(candidate.environmentId)?.threadPullRequests === true,
-          ),
-          link,
-        )
+      ? (findProjectOnChangeRequestHost(candidates, link) ??
+        // A folder of several repositories has no remote of its own; the server reads its
+        // pull requests through its tracked folders.
+        candidates.find((candidate) => candidate.id === projectId && !candidate.repositoryIdentity))
       : undefined);
-  if (project === undefined) return null;
-  const projectCapabilities = capabilities(project.environmentId);
-  if (projectCapabilities?.pullRequests !== true) return null;
-  return projectCapabilities.threadPullRequests === true
-    ? {
-        project,
-        repository: link.repository,
-        number: link.number,
-        host: link.authority ?? link.host,
-      }
-    : {
-        project,
-        repository:
-          sourceControlClients.repositorySelector(project.repositoryIdentity) ?? link.repository,
-        number: link.number,
-      };
+  if (project === undefined || !configLoaded(project.environmentId)) return null;
+  return {
+    project,
+    repository: link.repository,
+    number: link.number,
+    host: link.authority ?? link.host,
+  };
 }
 
 export function resolvePullRequestPreviewTarget({
@@ -151,6 +136,20 @@ export function resolvePullRequestPreviewTarget({
   };
 }
 
+function trimmedRepositoryPath(path: string): string {
+  return canonicalRepositoryPath(path.replace(/^\/+|\/+$/g, ""));
+}
+
+function webUrlRepositoryPath(webUrl: string | undefined): string | null {
+  if (webUrl === undefined) return null;
+  try {
+    const path = trimmedRepositoryPath(new URL(webUrl).pathname);
+    return path === "" ? null : path;
+  } catch {
+    return null;
+  }
+}
+
 /** The project host's browser URL for one of its change requests, before its detail loads. */
 export function projectChangeRequestUrl(
   identity: RepositoryIdentity | null | undefined,
@@ -161,8 +160,11 @@ export function projectChangeRequestUrl(
   const [host, ...path] = identity.canonicalKey.split("/");
   if (!host) return null;
   // The RPC selector can be shorter than the browser path (Azure's `web` for
-  // `org/project/_git/web`), so the project's own repository uses its full key.
-  const ownRepository = sourceControlClients.repositorySelector(identity) === repository;
+  // `org/project/_git/web`), so the project's own repository uses its full key. A host
+  // mounted under a path prefix names it with that prefix, which only its webUrl carries.
+  const ownRepository =
+    sourceControlClients.repositorySelector(identity) === repository ||
+    webUrlRepositoryPath(identity.webUrl) === trimmedRepositoryPath(repository);
   return sourceControlClients.get(identity.provider).changeRequestUrl({
     host,
     repository: ownRepository ? path.join("/") : repository,
@@ -170,4 +172,22 @@ export function projectChangeRequestUrl(
     remoteUrl: identity.locator.remoteUrl.trim(),
     ...(ownRepository && identity.webUrl !== undefined ? { webUrl: identity.webUrl } : {}),
   });
+}
+
+export function projectCommitUrl(
+  identity: RepositoryIdentity | null | undefined,
+  sha: string,
+): string | null {
+  if (identity?.provider === undefined) return null;
+  const [host, ...path] = identity.canonicalKey.split("/");
+  if (!host) return null;
+  return (
+    sourceControlClients.get(identity.provider).commitUrl?.({
+      host,
+      repository: path.join("/"),
+      sha,
+      remoteUrl: identity.locator.remoteUrl.trim(),
+      ...(identity.webUrl !== undefined ? { webUrl: identity.webUrl } : {}),
+    }) ?? null
+  );
 }

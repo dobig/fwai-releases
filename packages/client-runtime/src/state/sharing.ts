@@ -96,8 +96,8 @@ export function createSharedThreadAtoms<R, E>(
       ),
   });
 
-  const accountToken = ClientCapabilities.CloudSession.pipe(
-    Effect.flatMap((session) => session.accountToken),
+  const clerkToken = ClientCapabilities.CloudSession.pipe(
+    Effect.flatMap((session) => session.clerkToken),
   );
   const decideOrgShareRequest = createRuntimeCommand(runtime, {
     label: "relay-org-share-requests:decide",
@@ -106,8 +106,8 @@ export function createSharedThreadAtoms<R, E>(
       readonly decision: "approve" | "reject";
     }) {
       const relay = yield* ManagedRelay.ManagedRelayClient;
-      const token = yield* accountToken;
-      return yield* relay.decideOrgShareRequest({ accountToken: token, ...input });
+      const token = yield* clerkToken;
+      return yield* relay.decideOrgShareRequest({ clerkToken: token, ...input });
     }),
   });
 
@@ -116,7 +116,7 @@ export function createSharedThreadAtoms<R, E>(
     label: "relay-thread-invites:preview",
     execute: Effect.fn("relayThreadInvites.preview")(function* (input: { readonly token: string }) {
       const relay = yield* ManagedRelay.ManagedRelayClient;
-      return yield* relay.previewThreadInvite({ accountToken: yield* accountToken, ...input });
+      return yield* relay.previewThreadInvite({ clerkToken: yield* clerkToken, ...input });
     }),
   });
   /** Joins through an invite link, then lists and opens the owner's environment. */
@@ -130,7 +130,7 @@ export function createSharedThreadAtoms<R, E>(
     }) {
       const relay = yield* ManagedRelay.ManagedRelayClient;
       const accepted = yield* relay.acceptThreadInvite({
-        accountToken: yield* accountToken,
+        clerkToken: yield* clerkToken,
         token: input.token,
       });
       if (accepted === null || accepted.own) return accepted;

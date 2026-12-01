@@ -49,24 +49,15 @@ export function useFwaiGatewayRouting(environmentId: EnvironmentId) {
     if (busy || unavailableReason) return;
     setBusy(true);
     setError(null);
-    try {
-      if (!next) {
-        // The server signs its gateway session out and clears the setting in one step.
-        const result = await disconnect(request);
-        if (result._tag === "Failure") updateSettings({ fwaiGatewayEnabled: false });
-        return;
-      }
-      if (state?.status !== "connected") {
-        const result = await connect(request);
-        if (result._tag === "Failure") throw new Error("Could not start fwai Gateway sign-in.");
-        await approveFwaiDeviceCode(result.value.userCode);
-      }
-      updateSettings({ fwaiGatewayEnabled: true });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not turn on fwai Gateway.");
-    } finally {
-      setBusy(false);
-    }
+    const failure = await switchFwaiGateway({
+      next,
+      connected: state?.status === "connected",
+      connect: () => connect(request),
+      disconnect: () => disconnect(request),
+      updateSettings,
+    });
+    setError(failure);
+    setBusy(false);
   };
 
   const status = (() => {
@@ -116,4 +107,34 @@ export function useFwaiGatewayRouting(environmentId: EnvironmentId) {
     status,
     setEnabled,
   };
+}
+
+// Outside the hook: the React Compiler cannot lower try/finally or a throw inside try.
+async function switchFwaiGateway(input: {
+  readonly next: boolean;
+  readonly connected: boolean;
+  readonly connect: () => Promise<
+    | { readonly _tag: "Success"; readonly value: { readonly userCode: string } }
+    | { readonly _tag: "Failure" }
+  >;
+  readonly disconnect: () => Promise<{ readonly _tag: string }>;
+  readonly updateSettings: (patch: { readonly fwaiGatewayEnabled: boolean }) => void;
+}): Promise<string | null> {
+  try {
+    if (!input.next) {
+      // The server signs its gateway session out and clears the setting in one step.
+      const result = await input.disconnect();
+      if (result._tag === "Failure") input.updateSettings({ fwaiGatewayEnabled: false });
+      return null;
+    }
+    if (!input.connected) {
+      const result = await input.connect();
+      if (result._tag === "Failure") return "Could not start fwai Gateway sign-in.";
+      await approveFwaiDeviceCode(result.value.userCode);
+    }
+    input.updateSettings({ fwaiGatewayEnabled: true });
+    return null;
+  } catch (cause) {
+    return cause instanceof Error ? cause.message : "Could not turn on fwai Gateway.";
+  }
 }

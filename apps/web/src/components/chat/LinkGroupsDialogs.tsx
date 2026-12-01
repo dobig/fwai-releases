@@ -272,7 +272,7 @@ function LinkThreadsDialog({
   const refreshEnvironments = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
   });
-  // oxlint-disable-next-line t3code/react-effect-budget -- remote candidates come from the relay; read them fresh when the picker opens
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remote candidates come from the relay; read them fresh when the picker opens
   useEffect(() => {
     void refreshShared();
     void refreshEnvironments();

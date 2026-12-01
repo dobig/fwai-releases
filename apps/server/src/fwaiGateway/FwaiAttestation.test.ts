@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - verifies Ed25519 signatures the service produced.
+import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -47,7 +48,7 @@ const layer = Layer.provideMerge(
   ),
 ).pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "fwai-attestation-test-" })),
-  Layer.provideMerge(NodeServices.layer),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer)),
 );
 
 const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provide(layer));

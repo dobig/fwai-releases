@@ -1,0 +1,47 @@
+import type { AuthAccountPrincipal, EnvironmentAuthorizationError } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+
+import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
+import { refusePeerLinkRpc } from "../peerLinksOff.ts";
+import { refuseSecretProviderRpc } from "../secretProvidersOff.ts";
+
+/** A connection's per-call check after its scope check: a shared thread's access policy (#20). */
+export class FwaiCallAuthorization extends Context.Service<
+  FwaiCallAuthorization,
+  {
+    readonly authorize: (
+      method: string,
+      payload: unknown,
+    ) => Effect.Effect<void, EnvironmentAuthorizationError>;
+  }
+>()("t3/fwai/ws/FwaiCallAuthorization") {}
+
+/** Runs the connection's FwaiCallAuthorization, if one is provided, before `effect`. */
+export const guard = <A, E, R>(effect: Effect.Effect<A, E, R>, method: string, payload: unknown) =>
+  Effect.serviceOption(FwaiCallAuthorization).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => effect,
+        onSome: (authorization) => Effect.andThen(authorization.authorize(method, payload), effect),
+      }),
+    ),
+  );
+
+/**
+ * Gives `effect`, the connection's RpcServer, the session's FwaiCallAuthorization: upstream's peer
+ * link and secret provider RPCs are refused, then a shared thread's access policy applies.
+ */
+export const provide =
+  (principal: AuthAccountPrincipal | undefined) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(ThreadAccessPolicy.ThreadAccessPolicy, (policy) =>
+      Effect.provideService(effect, FwaiCallAuthorization, {
+        authorize: (method, payload) =>
+          refusePeerLinkRpc(method).pipe(
+            Effect.andThen(refuseSecretProviderRpc(method, payload)),
+            Effect.andThen(policy.authorizeCall(principal, method, payload)),
+          ),
+      }),
+    );

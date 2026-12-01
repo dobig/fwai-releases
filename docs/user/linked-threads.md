@@ -1,7 +1,7 @@
 # Linked threads
 
 Link threads so their agents can hand work to each other. Give each thread a one-line purpose, such
-as "owns the llm_gateway repo, follows its AGENTS.md". An agent can then assign a task to a linked
+as "owns the backend repo, follows its AGENTS.md". An agent can then assign a task to a linked
 thread, and the reply comes back to it automatically, like a delegated task. The threads can belong
 to different projects, run on your other machines, or be colleagues' threads shared with you.
 

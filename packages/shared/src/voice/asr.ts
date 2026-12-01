@@ -45,6 +45,7 @@ export interface DecodedFrame {
   readonly error?: { readonly code: number; readonly message: string };
 }
 
+// @effect-diagnostics-next-line extendsNativeError:off - voice runs on plain promises, not Effect.
 class AsrError extends Error {}
 
 const utf8 = new TextDecoder();

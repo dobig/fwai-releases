@@ -23,7 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { readRelayConnection } from "../cloud/config.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import { makeRelayEnvironmentClient } from "../relay/relayEnvironmentClient.ts";
+import { makeFwaiRelayEnvironmentClient } from "../relay/fwaiRelayEnvironmentClient.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ThreadShareService from "./ThreadShareService.ts";
 
@@ -207,14 +207,14 @@ const connectToRelay = readRelayConnection.pipe(
   Effect.flatMap((connection) =>
     connection === null
       ? Effect.succeed(null)
-      : makeRelayEnvironmentClient(connection).pipe(
+      : makeFwaiRelayEnvironmentClient(connection).pipe(
           Effect.map((client): RelayGrantClient => ({
             key: `${connection.url}\u0000${connection.environmentCredential}`,
             sync: (threadId, payload) =>
-              client.server
+              client.fwaiThreadShares
                 .syncThreadGrants({ params: { threadId }, payload })
                 .pipe(Effect.timeout("10 seconds"), Effect.mapError(failedTo("sync"))),
-            list: client.server
+            list: client.fwaiThreadShares
               .listThreadGrants()
               .pipe(Effect.timeout("10 seconds"), Effect.mapError(failedTo("list"))),
           })),

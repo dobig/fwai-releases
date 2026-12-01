@@ -33,7 +33,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
@@ -192,7 +192,7 @@ const make = Effect.gen(function* () {
   const lastSync = yield* Ref.make<RelayAgentSyncResponse | null>(null);
   const relayLinked = yield* Ref.make(false);
   const handling = yield* Semaphore.make(1);
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const scope = yield* PersonalAgentScope.PersonalAgentScope;
 
   const environmentId = environment.getEnvironmentId;
@@ -280,9 +280,7 @@ const make = Effect.gen(function* () {
     if (modelSelection === undefined) {
       return yield* fail("invalid", "Choose the model the personal agent runs on.");
     }
-    const threadId = ThreadId.make(
-      `personal-agent-${yield* crypto.randomUUIDv4().pipe(Effect.orDie)}`,
-    );
+    const threadId = ThreadId.make(`personal-agent-${yield* crypto.uuidV4().pipe(Effect.orDie)}`);
     yield* dispatch({
       type: "thread.create",
       commandId: CommandId.make(`personal-agent:create:${threadId}`),
@@ -354,7 +352,7 @@ const make = Effect.gen(function* () {
         yield* dispatch({
           type: "thread.model-selection.set",
           commandId: CommandId.make(
-            `personal-agent:model:${yield* crypto.randomUUIDv4().pipe(Effect.orDie)}`,
+            `personal-agent:model:${yield* crypto.uuidV4().pipe(Effect.orDie)}`,
           ),
           threadId: config.threadId,
           modelSelection: input.modelSelection,
@@ -1085,7 +1083,11 @@ const make = Effect.gen(function* () {
         turnItemRunId: run.id,
         turnItemTypes: ["assistant_message", "error"],
       });
-      const text = subagentResultForRun(records, run).text.slice(0, 32_000);
+      // No executed-model note: the requester reads this as the reply, not as a subagent result.
+      const text = subagentResultForRun({ ...records, providerTurns: [] }, run).text.slice(
+        0,
+        32_000,
+      );
       const response = yield* relay.reportExecution(requestId, {
         state: run.status === "completed" ? "done" : "failed",
         detail:

@@ -1,5 +1,5 @@
 import { LinkError, OrchestratorMcpFailure, TrimmedNonEmptyString } from "@t3tools/contracts";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 
 import * as LinkService from "../../../link/LinkService.ts";
@@ -39,7 +39,9 @@ const LinkPeersTool = Tool.make("t3_link_peers", {
   .annotate(Tool.Title, "List linked peers")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const LinkAssignTool = Tool.make("t3_link_assign", {
   description:
@@ -55,7 +57,9 @@ const LinkAssignTool = Tool.make("t3_link_assign", {
 })
   .annotate(Tool.Title, "Assign work to a linked peer")
   .annotate(Tool.Destructive, true)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const LinkActivityTool = Tool.make("t3_link_activity", {
   description:
@@ -81,6 +85,8 @@ const LinkActivityTool = Tool.make("t3_link_activity", {
   .annotate(Tool.Title, "Read linked peers' recent activity")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const LinkToolkit = Toolkit.make(LinkPeersTool, LinkAssignTool, LinkActivityTool);

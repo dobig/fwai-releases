@@ -468,4 +468,18 @@ describe("ThreadAccessPolicy.filterShell on resume", () => {
         );
       }).pipe(Effect.provide(layerPolicy)),
   );
+
+  // Below upstream's pruned boundary a shell resume answers with snapshot-required; the client
+  // then subscribes again from scratch, which this filter sees as a snapshot.
+  it.effect("passes snapshot-required through to a collaborator", () =>
+    Effect.gen(function* () {
+      const policy = yield* ThreadAccessPolicy.ThreadAccessPolicy;
+      const out = Array.from(
+        yield* Stream.runCollect(
+          policy.filterShell(bob, Stream.make({ kind: "snapshot-required" as const })),
+        ),
+      );
+      assert.deepEqual(out, [{ kind: "snapshot-required" }]);
+    }).pipe(Effect.provide(layerPolicy)),
+  );
 });

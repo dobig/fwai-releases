@@ -1,5 +1,8 @@
 import * as Schema from "effect/Schema";
 
+import { SnapShotSource } from "./chatAttachment.ts";
+
+import { AssistantCitation } from "./assistantCitations.ts";
 import {
   EnvironmentId,
   ForwardCompatibleArray,
@@ -9,6 +12,7 @@ import {
   PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
+  TurnItemId,
 } from "./baseSchemas.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
 
@@ -24,6 +28,8 @@ export const COMPOSER_CONTEXT_KINDS = [
   "mention",
   "skill",
   "thread",
+  "environment",
+  "response",
 ] as const;
 export type KnownComposerContextKind = (typeof COMPOSER_CONTEXT_KINDS)[number];
 
@@ -38,7 +44,7 @@ const COMPOSER_CONTEXT_ELEMENT_HTML_MAX_CHARS = 8_000;
 const COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS = 8_000;
 export const COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS = 16_000;
 export const COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS = 32_000;
-const COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS = 8_000;
+export const COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS = 8_000;
 
 export const ComposerContextId = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CONTEXT_ID_MAX_CHARS),
@@ -95,6 +101,7 @@ export const ImageContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("image"),
   ...attachmentBinding,
+  source: Schema.optional(SnapShotSource),
 });
 export type ImageContextRecord = typeof ImageContextRecord.Type;
 
@@ -175,9 +182,9 @@ export type PreviewAnnotationContextRecord = typeof PreviewAnnotationContextReco
 export const ReviewCommentContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("review-comment"),
-  sectionId: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+  sectionId: Schema.NonEmptyString.check(Schema.isMaxLength(255)),
   sectionTitle: ShortString,
-  filePath: TrimmedNonEmptyString.check(Schema.isMaxLength(2_048)),
+  filePath: Schema.NonEmptyString.check(Schema.isMaxLength(2_048)),
   startIndex: NonNegativeInt,
   endIndex: NonNegativeInt,
   rangeLabel: ShortString,
@@ -191,7 +198,7 @@ export type ReviewCommentContextRecord = typeof ReviewCommentContextRecord.Type;
 export const MentionContextRecord = Schema.Struct({
   ...recordBase,
   kind: Schema.Literal("mention"),
-  path: TrimmedNonEmptyString.check(Schema.isMaxLength(2_048)),
+  path: Schema.NonEmptyString.check(Schema.isMaxLength(2_048)),
 });
 export type MentionContextRecord = typeof MentionContextRecord.Type;
 
@@ -210,6 +217,42 @@ export const ThreadContextRecord = Schema.Struct({
   title: ContextLabel,
 });
 export type ThreadContextRecord = typeof ThreadContextRecord.Type;
+
+/**
+ * One of the user's machines (a T3 Code environment), mentioned so the agent
+ * links it or works there. Only identity travels: the agent links it by id,
+ * and the user's client supplies its addresses.
+ */
+export const EnvironmentContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("environment"),
+  environmentId: EnvironmentId,
+});
+export type EnvironmentContextRecord = typeof EnvironmentContextRecord.Type;
+
+/**
+ * An earlier assistant response the user is replying to. Only its identity and opening travel:
+ * the agent rereads the rest by item id, so a reply costs the same however long the response is.
+ */
+export const ResponseContextRecord = Schema.Struct({
+  ...recordBase,
+  kind: Schema.Literal("response"),
+  /** Where the response is and how it starts, as the reader saw it. */
+  citation: AssistantCitation,
+  itemId: TurnItemId,
+  /** The subagents whose results that response reported on. */
+  subagents: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        threadId: ThreadId,
+        title: ContextLabel,
+        /** Set when the subagent's thread lives on a linked environment. */
+        environmentId: Schema.optional(EnvironmentId),
+      }),
+    ).check(Schema.isMaxLength(20)),
+  ),
+});
+export type ResponseContextRecord = typeof ResponseContextRecord.Type;
 
 const isJson = Schema.is(Schema.Json);
 
@@ -241,6 +284,8 @@ export const KnownComposerContextRecord = Schema.Union([
   MentionContextRecord,
   SkillContextRecord,
   ThreadContextRecord,
+  EnvironmentContextRecord,
+  ResponseContextRecord,
 ]);
 export type KnownComposerContextRecord = typeof KnownComposerContextRecord.Type;
 

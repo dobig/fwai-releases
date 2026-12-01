@@ -17,7 +17,7 @@ import * as Layer from "effect/Layer";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { readRelayConnection } from "../cloud/config.ts";
-import { makeRelayEnvironmentClient } from "../relay/relayEnvironmentClient.ts";
+import { makeFwaiRelayEnvironmentClient } from "../relay/fwaiRelayEnvironmentClient.ts";
 
 /**
  * This environment's side of the personal agent inbox (#22), spoken with the environment
@@ -58,7 +58,7 @@ export const layer = Layer.effect(
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const client = readRelayConnection.pipe(
       Effect.flatMap((connection) =>
-        connection === null ? Effect.succeed(null) : makeRelayEnvironmentClient(connection),
+        connection === null ? Effect.succeed(null) : makeFwaiRelayEnvironmentClient(connection),
       ),
       Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     );
@@ -78,25 +78,27 @@ export const layer = Layer.effect(
       );
     return PersonalAgentRelay.of({
       setAgent: Effect.fn("PersonalAgentRelay.setAgent")((payload) =>
-        call("setAgent", (relay) => relay.server.setAgentEnvironment({ payload })),
+        call("setAgent", (relay) => relay.fwaiPersonalAgent.setAgentEnvironment({ payload })),
       ),
       create: Effect.fn("PersonalAgentRelay.create")((payload) =>
-        call("create", (relay) => relay.server.createAgentRequest({ payload })),
+        call("create", (relay) => relay.fwaiPersonalAgent.createAgentRequest({ payload })),
       ),
-      sync: call("sync", (relay) => relay.server.syncAgentRequests()).pipe(
+      sync: call("sync", (relay) => relay.fwaiPersonalAgent.syncAgentRequests()).pipe(
         Effect.withSpan("PersonalAgentRelay.sync"),
       ),
-      colleagues: call("colleagues", (relay) => relay.server.listAgentColleagues()).pipe(
+      colleagues: call("colleagues", (relay) => relay.fwaiPersonalAgent.listAgentColleagues()).pipe(
         Effect.withSpan("PersonalAgentRelay.colleagues"),
       ),
       prior: Effect.fn("PersonalAgentRelay.prior")((id) =>
         call("prior", (relay) =>
-          relay.server.listPriorAgentRequests({ params: { id: AgentRequestId.make(id) } }),
+          relay.fwaiPersonalAgent.listPriorAgentRequests({
+            params: { id: AgentRequestId.make(id) },
+          }),
         ),
       ),
       propose: Effect.fn("PersonalAgentRelay.propose")((id, proposal) =>
         call("propose", (relay) =>
-          relay.server.proposeAgentRequest({
+          relay.fwaiPersonalAgent.proposeAgentRequest({
             params: { id: AgentRequestId.make(id) },
             payload: { proposal },
           }),
@@ -104,7 +106,7 @@ export const layer = Layer.effect(
       ),
       decideByRules: Effect.fn("PersonalAgentRelay.decideByRules")((id, payload) =>
         call("decideByRules", (relay) =>
-          relay.server.decideAgentRequestByRules({
+          relay.fwaiPersonalAgent.decideAgentRequestByRules({
             params: { id: AgentRequestId.make(id) },
             payload,
           }),
@@ -112,7 +114,10 @@ export const layer = Layer.effect(
       ),
       reportExecution: Effect.fn("PersonalAgentRelay.reportExecution")((id, payload) =>
         call("reportExecution", (relay) =>
-          relay.server.reportAgentExecution({ params: { id: AgentRequestId.make(id) }, payload }),
+          relay.fwaiPersonalAgent.reportAgentExecution({
+            params: { id: AgentRequestId.make(id) },
+            payload,
+          }),
         ),
       ),
     });

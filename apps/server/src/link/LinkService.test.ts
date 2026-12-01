@@ -1,18 +1,11 @@
-import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
   EventId,
   MessageId,
-  type ModelSelection,
   type NodeId,
   type OrchestrationV2Run,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
   ThreadShareId,
 } from "@t3tools/contracts";
@@ -27,199 +20,24 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
-import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
-import * as ServerConfig from "../config.ts";
-import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
-import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
-import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as LinkRelay from "./LinkRelay.ts";
-import * as ProviderTurnStartServiceTestkit from "../orchestration-v2/ProviderTurnStartService.testkit.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as Result from "effect/Result";
 
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { linkPeerId } from "./LinkDecider.ts";
 import * as LinkService from "./LinkService.ts";
 import * as LinkTurnContext from "./LinkTurnContext.ts";
 
-const layerPlatformTest = Layer.merge(
-  NodeServices.layer,
-  Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-    resolveLink: () => Effect.die("unused title link"),
-  }),
-);
-
-const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
-  prefix: "t3-link-service-",
-});
-
-const modelSelection = {
-  instanceId: ProviderInstanceId.make("codex"),
-  model: "gpt-5.4",
-} satisfies ModelSelection;
-
-const layerVcsDriverRegistryTest = VcsDriverRegistry.layer.pipe(
-  Layer.provide(VcsProcess.layer),
-  Layer.provide(layerServerConfig),
-  Layer.provide(layerPlatformTest),
-);
-
-const layerCheckpointStoreTest = CheckpointStore.layer.pipe(
-  Layer.provide(layerVcsDriverRegistryTest),
-);
-
-const driver = ProviderDriverKind.make("codex");
-const orchestrationAdapter = {
-  instanceId: modelSelection.instanceId,
-  driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
-  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
-  openSession: () => Effect.die("sessions are not used by delegated completion tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
-const providerInstance = {
-  instanceId: modelSelection.instanceId,
-  driverKind: driver,
-  continuationIdentity: {
-    driverKind: driver,
-    continuationKey: "codex:test",
-  },
-  displayName: "Codex test",
-  enabled: true,
-  snapshot: { getSnapshot: Effect.succeed({}) } as unknown as ProviderInstance["snapshot"],
-  orchestrationAdapter,
-  textGeneration: {} as ProviderInstance["textGeneration"],
-} satisfies ProviderInstance;
-
-const layerTestProviderInstanceRegistry = Layer.succeed(
-  ProviderInstanceRegistry.ProviderInstanceRegistry,
-  {
-    getInstance: (instanceId) =>
-      Effect.succeed(instanceId === providerInstance.instanceId ? providerInstance : undefined),
-    listInstances: Effect.succeed([providerInstance]),
-    listUnavailable: Effect.succeed([]),
-    streamChanges: Stream.empty,
-    subscribeChanges: Effect.never,
-  },
-);
-
-const environmentId = EnvironmentId.make("environment-local");
-
-/** One environment's runtime; `relay` stands in for fwai Connect. */
-const layerEnvironment = (
-  id: EnvironmentId,
-  relay: LinkRelay.LinkRelay["Service"] = {
-    send: () => Effect.succeed(null),
-    presence: () => Effect.succeed(null),
-  },
-) =>
-  Layer.mergeAll(
-    RuntimeLayer.layer,
-    RuntimeLayer.layerEventSink,
-    RuntimeLayer.layerLinkService.pipe(Layer.provide(Layer.succeed(LinkRelay.LinkRelay, relay))),
-  ).pipe(
-    Layer.provide(
-      Layer.mock(ServerEnvironment.ServerEnvironment)({
-        getEnvironmentId: Effect.succeed(id),
-      }),
-    ),
-    Layer.provideMerge(RuntimeLayer.layerProjectService),
-    Layer.provide(
-      Layer.mock(WorkspacePaths.WorkspacePaths)({
-        normalizeWorkspaceRoot: (workspaceRoot) => Effect.succeed(workspaceRoot),
-      }),
-    ),
-    Layer.provide(ProviderTurnStartServiceTestkit.layer),
-    Layer.provide(
-      Layer.succeed(ProjectEnrichmentService.ProjectEnrichmentService, {
-        peek: () =>
-          Effect.succeed({
-            repositoryIdentity: null,
-            faviconPath: null,
-            repositoryIdentityResolved: false,
-          }),
-        request: () => Effect.void,
-        getAvailable: () =>
-          Effect.succeed({
-            repositoryIdentity: null,
-            faviconPath: null,
-            repositoryIdentityResolved: false,
-          }),
-        invalidate: () => Effect.void,
-        subscribeChanges: Effect.never,
-      }),
-    ),
-    Layer.provide(McpSessionRegistryTestkit.layer),
-    Layer.provide(McpProviderSessions.layer),
-    Layer.provide(SqlitePersistence.layerMemory),
-    Layer.provide(layerCheckpointStoreTest),
-    Layer.provide(layerServerConfig),
-    Layer.provide(ServerSettings.layerTest()),
-    Layer.provide(layerTestProviderInstanceRegistry),
-    Layer.provide(layerPlatformTest),
-  );
+import {
+  environmentId,
+  layerEnvironment,
+  seedThread,
+  sendUserMessage,
+} from "../orchestration-v2/fwai/fwaiRuntime.testkit.ts";
 
 const layerTest = layerEnvironment(environmentId);
-
-const seedThread = (name: string, title: string) =>
-  Effect.gen(function* () {
-    const projects = yield* ProjectService.ProjectService;
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const threadId = ThreadId.make(`thread:${name}`);
-    yield* projects.create({
-      commandId: CommandId.make(`command:project:${name}`),
-      projectId: ProjectId.make(`project:${name}`),
-      title,
-      workspaceRoot: `/workspace/${name}`,
-    });
-    yield* orchestrator.dispatch({
-      type: "thread.create",
-      createdBy: "user",
-      creationSource: "web",
-      commandId: CommandId.make(`command:thread:${name}`),
-      threadId,
-      projectId: ProjectId.make(`project:${name}`),
-      title: `${title} thread`,
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-    });
-    return threadId;
-  });
-
-const sendUserMessage = (threadId: ThreadId, key: string, text: string, actingAccountId?: string) =>
-  Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    yield* orchestrator.dispatch({
-      type: "message.dispatch",
-      createdBy: "user",
-      creationSource: "web",
-      commandId: CommandId.make(`command:message:${key}`),
-      ...(actingAccountId === undefined ? {} : { actingAccountId }),
-      threadId,
-      messageId: MessageId.make(`message:${key}`),
-      text,
-      attachments: [],
-      modelSelection,
-      dispatchMode: { type: "queue_after_active" },
-    });
-    return (yield* orchestrator.getThreadProjection(threadId)).runs.find(
-      (run) => run.userMessageId === MessageId.make(`message:${key}`),
-    )!;
-  });
 
 const linkTaskRun = (threadId: ThreadId, taskId: NodeId) =>
   Orchestrator.OrchestratorV2.use((orchestrator) =>
@@ -285,6 +103,46 @@ const returnResult = (run: OrchestrationV2Run) =>
   Orchestrator.OrchestratorV2.use((orchestrator) =>
     orchestrator.finalizeLinkTask(run.linkTask!.requester.threadId, run.threadId, run.id),
   );
+
+/** The requester's task record once a finished run's result reached it, as persisted. */
+const awaitReturnedTask = (threadId: ThreadId, taskId: NodeId, afterSequence: number) =>
+  EventSink.EventSinkV2.use((sink) =>
+    sink.stream({ threadId, afterSequence, eventType: "subagent.updated" }).pipe(
+      Stream.flatMap((stored) =>
+        stored.event.type === "subagent.updated" &&
+        stored.event.payload.id === taskId &&
+        stored.event.payload.result !== null
+          ? Stream.make(stored.event.payload)
+          : Stream.empty,
+      ),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    ),
+  );
+
+const assignWithoutReturning = (key: string) =>
+  Effect.gen(function* () {
+    const links = yield* LinkService.LinkService;
+    const fwai = yield* seedThread(`${key}-fwai`, "fwai_code");
+    const gateway = yield* seedThread(`${key}-gateway`, "llm_gateway");
+    const requesterRun = yield* sendUserMessage(fwai, `${key}-start`, "Wire the new endpoint");
+    yield* links.create({
+      name: key,
+      members: [
+        { threadId: fwai, purpose: "owns fwai_code" },
+        { threadId: gateway, purpose: "owns llm_gateway" },
+      ],
+    });
+    const { taskId } = yield* links.assign({
+      callerThreadId: fwai,
+      peerId: linkPeerId(gateway),
+      task: "Add a /v1/scopes endpoint",
+    });
+    const peerRun = yield* linkTaskRun(gateway, taskId);
+    yield* endRun(requesterRun, "completed");
+    const afterSequence = yield* EventSink.EventSinkV2.use((sink) => sink.latestSequence());
+    return { fwai, taskId, peerRun, afterSequence };
+  });
 
 const assignFailure = (input: Parameters<LinkService.LinkService["Service"]["assign"]>[0]) =>
   LinkService.LinkService.use((links) => links.assign(input)).pipe(
@@ -667,6 +525,16 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))("link group
 
       assert.equal((yield* requesterTask(a, ab.taskId)).link?.stoppedBy, "the user");
       assert.equal((yield* requesterTask(b, bc.taskId)).link?.stoppedBy, "the user");
+      // B's queue moves on in the run-updated reaction, after stopTask returns.
+      yield* (yield* EventSink.EventSinkV2).stream({ threadId: b, eventType: "run.updated" }).pipe(
+        Stream.filter(
+          (stored) =>
+            stored.event.type === "run.updated" &&
+            stored.event.payload.id === unrelated.id &&
+            stored.event.payload.status !== "queued",
+        ),
+        Stream.runHead,
+      );
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const bAfter = yield* orchestrator.getThreadProjection(b);
       const cAfter = yield* orchestrator.getThreadProjection(c);
@@ -1217,4 +1085,37 @@ it("caps a long reply in the chain and marks the cut", () => {
   assert.equal(LinkService.chainTaskResult("  done  "), "done");
   assert.equal(LinkService.chainTaskResult("   "), null);
   assert.equal(LinkService.chainTaskResult(null), null);
+});
+
+// Its own runtime: the wakes these returns queue would reach the next test's queue.
+it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))("link results", (it) => {
+  it.effect("returns a linked run's result when the run ends, with no caller asking", () =>
+    Effect.gen(function* () {
+      const completed = yield* assignWithoutReturning("auto-completed");
+      yield* endRun(completed.peerRun, "completed", "Added /v1/scopes with tests.");
+      const done = yield* awaitReturnedTask(
+        completed.fwai,
+        completed.taskId,
+        completed.afterSequence,
+      );
+      assert.equal(done.status, "completed");
+      assert.equal(done.result, "Added /v1/scopes with tests.");
+
+      const failed = yield* assignWithoutReturning("auto-failed");
+      yield* endRun(failed.peerRun, "failed");
+      const failure = yield* awaitReturnedTask(failed.fwai, failed.taskId, failed.afterSequence);
+      assert.equal(failure.status, "failed");
+      assert.isString(failure.result);
+
+      const stopped = yield* assignWithoutReturning("auto-stopped");
+      yield* endRun(stopped.peerRun, "interrupted");
+      const interrupted = yield* awaitReturnedTask(
+        stopped.fwai,
+        stopped.taskId,
+        stopped.afterSequence,
+      );
+      assert.equal(interrupted.status, "interrupted");
+      assert.isString(interrupted.result);
+    }),
+  );
 });

@@ -56,11 +56,11 @@ owners see every project; members see the projects they are in.
 People are shown by username only. Organization owners can share with any project. A member's
 share with the whole organization waits until an organization owner approves it; until then it
 shows **Waiting for an organization owner**, and nobody gets access. Organization owners approve or
-reject these requests in **Settings → Sharing → Organization share requests**. While the app is
+reject these requests in **Settings → Sharing & access → Organization share requests**. While the app is
 open, a new request pops up a notice with **Review**, and the Settings button shows how many wait.
 
 An agent can propose a share but never grant one. A proposal shows **Proposed by an agent** and
-grants nothing until you approve it in the share dialog or **Settings → Sharing**. The thread
+grants nothing until you approve it in the share dialog or **Settings → Sharing & access**. The thread
 shows **Request** in the sidebar and **Share proposed** in its header while one waits.
 
 ## Who sees it
@@ -76,7 +76,7 @@ rename, settle or archive it, or answer the agent's approvals and questions.
 ## Stop sharing
 
 Revoke a share or an invite link from the share dialog, or see every thread you shared in
-**Settings → Sharing → Shared by me**. Settling or archiving a thread ends all its shares, and shared threads are never
+**Settings → Sharing & access → Shared by me**. Settling or archiving a thread ends all its shares, and shared threads are never
 settled automatically. Unsettling does not bring shares back; share it again.
 
 On mobile, long-press a thread in the list and choose **Share…** to share it, create invite links

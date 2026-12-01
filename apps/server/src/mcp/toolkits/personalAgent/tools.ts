@@ -8,7 +8,7 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { RelayAgentColleague } from "@t3tools/contracts/relay";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -39,7 +39,9 @@ const AgentRequestTool = Tool.make("t3_agent_request", {
 })
   .annotate(Tool.Title, "Ask a colleague's agent")
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.OpenWorld, true);
+  .annotate(Tool.OpenWorld, true)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const AgentColleaguesTool = Tool.make("t3_agent_colleagues", {
   description:
@@ -52,7 +54,9 @@ const AgentColleaguesTool = Tool.make("t3_agent_colleagues", {
   .annotate(Tool.Title, "List colleagues you can ask")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const AgentInboxTool = Tool.make("t3_agent_inbox", {
   description:
@@ -65,7 +69,9 @@ const AgentInboxTool = Tool.make("t3_agent_inbox", {
   .annotate(Tool.Title, "List the agent inbox")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const AgentProposeTool = Tool.make("t3_agent_propose", {
   description:
@@ -86,7 +92,9 @@ const AgentProposeTool = Tool.make("t3_agent_propose", {
   .annotate(Tool.Title, "Propose an answer for approval")
   // It changes nothing in this environment: the card waits for the owner.
   .annotate(Tool.Readonly, true)
-  .annotate(Tool.Destructive, false);
+  .annotate(Tool.Destructive, false)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const AgentThreadListTool = Tool.make("t3_agent_thread_list", {
   description:
@@ -103,7 +111,9 @@ const AgentThreadListTool = Tool.make("t3_agent_thread_list", {
   .annotate(Tool.Title, "List threads this request may read")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const AgentThreadReadTool = Tool.make("t3_agent_thread_read", {
   description:
@@ -121,7 +131,9 @@ const AgentThreadReadTool = Tool.make("t3_agent_thread_read", {
   .annotate(Tool.Title, "Read a thread this request may read")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const AgentPriorRequestReadTool = Tool.make("t3_agent_prior_request_read", {
   description:
@@ -144,7 +156,9 @@ const AgentPriorRequestReadTool = Tool.make("t3_agent_prior_request_read", {
   .annotate(Tool.Title, "Read an earlier request from this colleague")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const PersonalAgentToolkit = Toolkit.make(
   AgentRequestTool,

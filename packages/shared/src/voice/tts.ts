@@ -8,6 +8,7 @@ import { doubaoAccess, timeoutSignal, TTS_SAMPLE_RATE, type VoiceConfig } from "
 
 const FINISHED_CODE = 20_000_000;
 
+// @effect-diagnostics-next-line extendsNativeError:off - voice runs on plain promises, not Effect.
 class TtsError extends Error {}
 
 export type Synthesize = (config: VoiceConfig, text: string) => AsyncIterable<Uint8Array>;

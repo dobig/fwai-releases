@@ -7,7 +7,8 @@ import { UsersIcon } from "lucide-react";
 import { getFwaiOrganizationDirectory } from "../../fwaiAccount/session";
 import { getClientSettings } from "../../hooks/useSettings";
 import { sharedThreads } from "../../state/sharing";
-import { searchableSetting } from "../settings/settingsSearch";
+import { FWAI_SHARING_SETTINGS_PATH } from "../settings/fwai/settingsSections";
+import { SETTINGS_SEARCH_ITEMS } from "../settings/settingsSearch";
 import { toastManager } from "../ui/toast";
 
 const describe = (name: string, request: RelayOrgShareRequest) =>
@@ -22,7 +23,7 @@ export function startOrgShareRequestAlerts(
   router: AnyRouter,
 ): () => void {
   const pendingNames = new Set<() => void>();
-  const target = searchableSetting("org-share-requests").id;
+  const target = SETTINGS_SEARCH_ITEMS.find((item) => item.id === "org-share-requests")!.id;
 
   const present = (request: RelayOrgShareRequest) => {
     const usernames = getFwaiOrganizationDirectory()?.usernames;
@@ -40,7 +41,7 @@ export function startOrgShareRequestAlerts(
         onClick: () => {
           toastManager.close(toastId);
           void router.navigate({
-            to: "/settings/sharing",
+            to: FWAI_SHARING_SETTINGS_PATH,
             hash: target,
             hashScrollIntoView: false,
             state: { settingsTargetHighlight: true },
@@ -70,7 +71,7 @@ export function startOrgShareRequestAlerts(
       if (state === previous) return;
       previous = state;
       if (!getClientSettings().inAppNotificationsEnabled) return;
-      if (router.state.location.pathname === "/settings/sharing") return;
+      if (router.state.location.pathname === FWAI_SHARING_SETTINGS_PATH) return;
       for (const request of state.arrived) present(request);
     },
     { immediate: true },

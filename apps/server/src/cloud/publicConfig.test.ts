@@ -4,7 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
 import {
-  makeFwaiGatewayConfig,
+  hostedAppUrlConfig,
+  makeCloudCliOAuthConfig,
   makeRelayUrlConfig,
   resolveRelayClientTracingConfig,
 } from "./publicConfig.ts";
@@ -19,40 +20,38 @@ it.effect("rejects an insecure runtime relay URL override", () =>
   ),
 );
 
-it.effect("defaults the fwai gateway to the build-time values", () =>
+it.effect("rejects malformed or insecure hosted app URLs", () =>
   Effect.gen(function* () {
-    const config = yield* makeFwaiGatewayConfig({
-      gatewayUrlFallback: "https://gateway.example.test/",
-      clientIdFallback: "fwai-embedded",
-    }).pipe(provideEnv({}));
-    assert.deepEqual(config, {
-      gatewayUrl: "https://gateway.example.test",
-      clientId: "fwai-embedded",
-    });
-  }),
-);
-
-it.effect("prefers runtime fwai gateway overrides", () =>
-  Effect.gen(function* () {
-    const config = yield* makeFwaiGatewayConfig().pipe(
-      provideEnv({
-        T3CODE_FWAI_GATEWAY_URL: "http://127.0.0.1:8080",
-        T3CODE_FWAI_CLIENT_ID: " fwai-dev ",
-      }),
-    );
-    assert.deepEqual(config, { gatewayUrl: "http://127.0.0.1:8080", clientId: "fwai-dev" });
-  }),
-);
-
-it.effect("rejects malformed or insecure fwai gateway URLs", () =>
-  Effect.gen(function* () {
-    for (const value of ["api.fwai.space", "http://api.fwai.space", "ftp://api.fwai.space"]) {
-      const result = yield* makeFwaiGatewayConfig().pipe(
-        provideEnv({ T3CODE_FWAI_GATEWAY_URL: value }),
+    for (const value of [
+      "app.t3.codes",
+      "http://app.t3.codes",
+      "https://app.t3.codes/nested",
+      "https://app.t3.codes?alias=true",
+    ]) {
+      const result = yield* hostedAppUrlConfig.pipe(
+        provideEnv({ T3CODE_HOSTED_APP_URL: value }),
         Effect.result,
       );
       assert.isTrue(Result.isFailure(result), value);
     }
+  }),
+);
+
+it.effect("derives direct Clerk OAuth endpoints from statically injected public config", () =>
+  Effect.gen(function* () {
+    const config = yield* makeCloudCliOAuthConfig({
+      clerkPublishableKeyFallback: "pk_test_Y2xlcmsuZXhhbXBsZS50ZXN0JA==",
+      clerkCliOAuthClientIdFallback: "oauth_client_embedded",
+    }).pipe(provideEnv({}));
+
+    assert.deepEqual(config, {
+      tokenEndpoint: "https://clerk.example.test/oauth/token",
+      deviceAuthorizationEndpoint: "https://clerk.example.test/oauth/device_authorization",
+      clientId: "oauth_client_embedded",
+      loopbackPort: 34338,
+      redirectUri: "http://127.0.0.1:34338/callback",
+      scopes: ["openid", "profile", "email", "offline_access"],
+    });
   }),
 );
 
