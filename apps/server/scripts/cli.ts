@@ -169,7 +169,7 @@ const buildExeCmd = Command.make(
         yield* injectLinuxArm64Sea({
           bundlePath: bootstrapPath,
           cliAssetPath: cliMainPath,
-          outputPath: path.join(serverDir, "dist-exe/t3"),
+          outputPath: path.join(serverDir, "dist-exe/fwai"), // fwai: the CLI is named fwai
           nodeVersion: rootPackageJson.engines.node,
           verbose: config.verbose,
         });
