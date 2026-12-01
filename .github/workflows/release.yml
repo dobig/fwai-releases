@@ -97,6 +97,8 @@ jobs:
             apps/server/dist
             apps/desktop/dist-electron
           if-no-files-found: error
+          # The CLI archive needs the web client's .vite/manifest.json.
+          include-hidden-files: true
           retention-days: 1
 
   mac_arm64:
