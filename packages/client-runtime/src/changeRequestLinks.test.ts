@@ -112,7 +112,7 @@ describe("resolveChangeRequestLinkTarget", () => {
   const sibling = project("sibling", local, "github.com/acme/tools");
   const elsewhere = project("elsewhere", remote, "github.com/acme/app");
   const projects = [mirrored, sibling, elsewhere];
-  const hostReads = () => ({ pullRequests: true, threadPullRequests: true });
+  const loaded = () => true;
   const url = "https://github.com/acme/app/pull/7";
 
   it("opens a mirror's link in its own environment under a project on the link's host", () => {
@@ -120,7 +120,7 @@ describe("resolveChangeRequestLinkTarget", () => {
       resolveChangeRequestLinkTarget({
         url,
         projects,
-        capabilities: hostReads,
+        configLoaded: loaded,
         environmentId: local,
         projectId: mirrored.id,
         lendHostProject: true,
@@ -129,16 +129,29 @@ describe("resolveChangeRequestLinkTarget", () => {
   });
 
   it("only borrows a host project for views that can show any repository on the host", () => {
-    const resolve = (capabilities: typeof hostReads, lendHostProject: boolean) =>
+    expect(
       resolveChangeRequestLinkTarget({
         url,
         projects,
-        capabilities,
+        configLoaded: loaded,
         environmentId: local,
-        lendHostProject,
-      });
-    expect(resolve(hostReads, false)).toBeNull();
-    expect(resolve(() => ({ pullRequests: true, threadPullRequests: false }), true)).toBeNull();
+        lendHostProject: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("opens a thread's pull request under its own multi-repo folder project, which has no remote", () => {
+    const folder = { id: ProjectId.make("folder"), environmentId: local, repositoryIdentity: null };
+    expect(
+      resolveChangeRequestLinkTarget({
+        url,
+        projects: [folder],
+        configLoaded: loaded,
+        environmentId: local,
+        projectId: folder.id,
+        lendHostProject: true,
+      }),
+    ).toEqual({ project: folder, host: "github.com", repository: "acme/app", number: 7 });
   });
 
   it("finds the checked-out repository in any environment that reads change requests", () => {
@@ -146,7 +159,7 @@ describe("resolveChangeRequestLinkTarget", () => {
       resolveChangeRequestLinkTarget({
         url,
         projects,
-        capabilities: hostReads,
+        configLoaded: loaded,
         primaryEnvironmentId: local,
         lendHostProject: false,
       })?.project,
@@ -155,7 +168,7 @@ describe("resolveChangeRequestLinkTarget", () => {
       resolveChangeRequestLinkTarget({
         url,
         projects,
-        capabilities: (environmentId) => (environmentId === remote ? undefined : hostReads()),
+        configLoaded: (environmentId) => environmentId !== remote,
         lendHostProject: false,
       }),
     ).toBeNull();
@@ -205,6 +218,26 @@ describe("projectChangeRequestUrl", () => {
   it("builds the requested repository's URL on the project's host", () => {
     expect(projectChangeRequestUrl(identity("github"), "acme/other", 42)).toBe(
       "https://github.com/acme/other/pull/42",
+    );
+  });
+
+  it("keeps the scheme and port in the fallback URL for a mounted Forgejo repository", () => {
+    const forgejo: RepositoryIdentity = {
+      canonicalKey: "git.example.com/acme/repo",
+      provider: SourceControlProviderKind.make("forgejo"),
+      displayName: "acme/repo",
+      locator: {
+        source: "git-remote",
+        remoteName: "origin",
+        remoteUrl: "ssh://git@git.example.com:2222/acme/repo.git",
+      },
+      webUrl: "http://git.example.com:3000/code/acme/repo",
+    };
+    expect(projectChangeRequestUrl(forgejo, "code/acme/repo", 7)).toBe(
+      "http://git.example.com:3000/code/acme/repo/pulls/7",
+    );
+    expect(projectChangeRequestUrl(forgejo, "code/acme/other", 7)).toBe(
+      "https://git.example.com/code/acme/other/pulls/7",
     );
   });
 

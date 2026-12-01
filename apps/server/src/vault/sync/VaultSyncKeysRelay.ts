@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { readRelayConnection } from "../../cloud/config.ts";
-import { makeRelayEnvironmentClient } from "../../relay/relayEnvironmentClient.ts";
+import { makeFwaiRelayEnvironmentClient } from "../../relay/fwaiRelayEnvironmentClient.ts";
 
 type Failure = VaultSyncError;
 type ConflictOrFailure = RelayVaultConflictError | VaultSyncError;
@@ -50,14 +50,14 @@ const make = Effect.gen(function* () {
   const call = <A, E>(
     timeout: Duration.Input,
     run: (
-      relay: Effect.Success<ReturnType<typeof makeRelayEnvironmentClient>>,
+      relay: Effect.Success<ReturnType<typeof makeFwaiRelayEnvironmentClient>>,
     ) => Effect.Effect<A, E>,
   ) =>
     connection.pipe(
       Effect.flatMap((linked) =>
         linked === null
           ? Effect.fail(new VaultSyncError({ reason: "not_linked" }))
-          : makeRelayEnvironmentClient(linked).pipe(
+          : makeFwaiRelayEnvironmentClient(linked).pipe(
               Effect.flatMap(run),
               Effect.timeout(timeout),
               Effect.mapError((cause) =>
@@ -76,33 +76,37 @@ const make = Effect.gen(function* () {
   return VaultSyncKeysRelay.of({
     linked: connection.pipe(Effect.map((linked) => linked !== null)),
     getState: Effect.fn("VaultSyncKeysRelay.getState")(() =>
-      failOnConflict(call("15 seconds", (relay) => relay.server.getVaultState())),
+      failOnConflict(call("15 seconds", (relay) => relay.fwaiVault.getVaultState())),
     ),
     enroll: Effect.fn("VaultSyncKeysRelay.enroll")((encryptionKey: string) =>
       failOnConflict(
-        call("15 seconds", (relay) => relay.server.enrollVault({ payload: { encryptionKey } })),
+        call("15 seconds", (relay) => relay.fwaiVault.enrollVault({ payload: { encryptionKey } })),
       ),
     ),
     putKey: Effect.fn("VaultSyncKeysRelay.putKey")((environmentId, request) =>
       call("15 seconds", (relay) =>
-        relay.server.putVaultKey({ params: { environmentId }, payload: request }),
+        relay.fwaiVault.putVaultKey({ params: { environmentId }, payload: request }),
       ).pipe(Effect.asVoid),
     ),
     listEntries: Effect.fn("VaultSyncKeysRelay.listEntries")((since?: string) =>
       failOnConflict(
         call("30 seconds", (relay) =>
-          relay.server.listVaultEntries({ query: since === undefined ? {} : { since } }),
+          relay.fwaiVault.listVaultEntries({ query: since === undefined ? {} : { since } }),
         ),
       ),
     ),
     rotate: Effect.fn("VaultSyncKeysRelay.rotate")((request) =>
-      call("60 seconds", (relay) => relay.server.rotateVault({ payload: request })),
+      call("60 seconds", (relay) => relay.fwaiVault.rotateVault({ payload: request })),
     ),
     leave: Effect.fn("VaultSyncKeysRelay.leave")(() =>
-      failOnConflict(call("15 seconds", (relay) => relay.server.leaveVault())).pipe(Effect.asVoid),
+      failOnConflict(call("15 seconds", (relay) => relay.fwaiVault.leaveVault())).pipe(
+        Effect.asVoid,
+      ),
     ),
     deleteVault: Effect.fn("VaultSyncKeysRelay.deleteVault")(() =>
-      failOnConflict(call("15 seconds", (relay) => relay.server.deleteVault())).pipe(Effect.asVoid),
+      failOnConflict(call("15 seconds", (relay) => relay.fwaiVault.deleteVault())).pipe(
+        Effect.asVoid,
+      ),
     ),
   });
 });

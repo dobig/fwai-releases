@@ -149,7 +149,7 @@ function ThreadShareDialog({
     }
   };
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- loads the gateway's organization and first members page when the dialog opens
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the gateway's organization and first members page when the dialog opens
   useEffect(() => {
     if (directory === null) return;
     let active = true;

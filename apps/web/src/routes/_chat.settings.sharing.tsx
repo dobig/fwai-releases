@@ -1,7 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { SharingSettingsPanel } from "../components/settings/SharingSettingsPanel";
-
-export const Route = createFileRoute("/_chat/settings/sharing")({
-  component: SharingSettingsPanel,
-});
+// fwai: thread sharing moved to /settings/access; the settings route redirects old links.
+export const Route = createFileRoute("/_chat/settings/sharing")({});

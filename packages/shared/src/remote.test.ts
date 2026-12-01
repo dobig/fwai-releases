@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  buildPairingAppLink,
+  readPairingAppLink,
   RemoteBackendUrlMissingError,
   RemotePairingTokenMissingError,
   RemotePairingUrlInvalidError,
@@ -140,5 +142,22 @@ describe("remote", () => {
         host: "remote.example.com",
       }),
     );
+  });
+
+  it("round-trips pairing urls through app links on every channel scheme", () => {
+    const pairingUrl = "https://vps.example.com/pair#token=ABC123";
+    const appLink = buildPairingAppLink(pairingUrl);
+    // fwai: the apps' own scheme.
+    expect(appLink.startsWith("fwai://pair?")).toBe(true);
+    expect(readPairingAppLink(appLink)).toBe(pairingUrl);
+    expect(readPairingAppLink(appLink.replace("fwai:", "fwai-dev:"))).toBe(pairingUrl);
+    expect(readPairingAppLink("t3code://pair")).toBeNull();
+    expect(readPairingAppLink(appLink.replace("//pair?", "//pair/other?"))).toBeNull();
+    expect(
+      readPairingAppLink(`t3code://threads?pairingUrl=${encodeURIComponent(pairingUrl)}`),
+    ).toBeNull();
+    expect(
+      readPairingAppLink(`https://pair?pairingUrl=${encodeURIComponent(pairingUrl)}`),
+    ).toBeNull();
   });
 });

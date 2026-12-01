@@ -17,19 +17,21 @@ import { Colleague, useOrganizationDirectory } from "../sharing/colleagues";
 import { ShareRow } from "../sharing/ThreadShareDialog";
 import { openThreadShareDialog } from "../sharing/threadShareDialogState";
 import { Button } from "../ui/button";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
 
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
-export function SharingSettingsPanel() {
+/** Threads shared with colleagues (#20), the first sections of upstream's Sharing & access. */
+export function SharingSettingsSections() {
+  const searchableSetting = useSearchableSetting();
   const signedIn = useOrganizationDirectory() !== null;
   const sharedThreadShells = useQuietThreadShells().filter(
     (thread) => (thread.shareCount ?? 0) > 0 && thread.archivedAt === null,
   );
   return (
-    <SettingsPageContainer>
+    <>
       <SettingsSection
         id={searchableSetting("shared-by-me").id}
         title={searchableSetting("shared-by-me").title}
@@ -47,7 +49,7 @@ export function SharingSettingsPanel() {
         )}
       </SettingsSection>
       {signedIn ? <OrganizationShareRequestsSection /> : null}
-    </SettingsPageContainer>
+    </>
   );
 }
 
@@ -67,7 +69,7 @@ function SharedByMeRow({ thread }: { readonly thread: EnvironmentThreadShell }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- the shell carries only a share count, so read the shares from the owner's environment
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the shell carries only a share count, so read the shares from the owner's environment
   useEffect(() => {
     let active = true;
     void listShares({
@@ -150,6 +152,7 @@ function SharedByMeRow({ thread }: { readonly thread: EnvironmentThreadShell }) 
 
 /** Whole-organization shares members asked for. Only org owners see this; the relay says who. */
 function OrganizationShareRequestsSection() {
+  const searchableSetting = useSearchableSetting();
   const { requests } = useAtomValue(sharedThreads.orgShareRequestsValueAtom);
   const refresh = useAtomCommand(sharedThreads.refreshOrgShareRequests, { reportFailure: false });
   const decide = useAtomCommand(sharedThreads.decideOrgShareRequest, { reportFailure: false });
@@ -165,7 +168,7 @@ function OrganizationShareRequestsSection() {
   const load = async () => applyLoad(await refresh());
   const applyOnOpen = useEffectEvent(applyLoad);
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- re-reads the relay's pending requests when the page opens
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- re-reads the relay's pending requests when the page opens
   useEffect(() => {
     void refresh().then(applyOnOpen);
   }, [refresh]);

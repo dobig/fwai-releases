@@ -44,7 +44,7 @@ import {
 } from "@t3tools/contracts/relay";
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -59,7 +59,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import { narrowerRuntimeMode } from "../orchestration-v2/RuntimePolicy.ts";
+import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import { isActiveRun } from "../orchestration-v2/ThreadManagementService.ts";
 import {
   collaboratorRunNeedsApproval,
@@ -329,7 +329,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const relay = yield* LinkRelay.LinkRelay;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const eventSink = yield* EventSink.EventSinkV2;
   const environmentId: EnvironmentId = yield* environment.getEnvironmentId;
   const changes = yield* PubSub.unbounded<void>();
@@ -362,7 +362,7 @@ const make = Effect.gen(function* () {
     );
 
   const newId = (prefix: string) =>
-    crypto.randomUUIDv4().pipe(
+    crypto.uuidV4().pipe(
       Effect.orDie,
       Effect.map((uuid) => `${prefix}:${uuid}`),
     );
@@ -1532,7 +1532,10 @@ const make = Effect.gen(function* () {
                     : run.status === "failed"
                       ? "failed"
                       : "interrupted",
-                text: subagentResultForRun(records, run).text.slice(0, RELAY_LINK_TEXT_MAX_LENGTH),
+                text: subagentResultForRun({ ...records, providerTurns: [] }, run).text.slice(
+                  0,
+                  RELAY_LINK_TEXT_MAX_LENGTH,
+                ),
               },
           `result:${linkTask.taskId}`,
         ),

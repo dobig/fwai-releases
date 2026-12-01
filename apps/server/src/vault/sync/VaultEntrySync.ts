@@ -15,7 +15,7 @@ import {
   type RelayVaultEntryBlob,
 } from "@t3tools/contracts/relay";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -189,7 +189,7 @@ const make = Effect.gen(function* () {
   const keys = yield* VaultSyncKeys;
   const relay = yield* VaultEntryRelay.VaultEntryRelay;
   const store = yield* ServerSecretStore.ServerSecretStore;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const scope = yield* Scope.Scope;
   const stateLock = yield* Semaphore.make(1);
   const problem = yield* Ref.make<VaultUploadState["problem"]>(undefined);
@@ -205,7 +205,7 @@ const make = Effect.gen(function* () {
   );
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
-  const newId = crypto.randomUUIDv4().pipe(Effect.map((uuid) => VaultEntryId.make(uuid)));
+  const newId = crypto.uuidV4().pipe(Effect.map((uuid) => VaultEntryId.make(uuid)));
 
   // The queue lives in memory and on disk together; a failed write is logged, and the next
   // change or sync writes the whole state again.

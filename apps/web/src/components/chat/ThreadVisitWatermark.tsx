@@ -4,30 +4,29 @@ import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-v
 import { type ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
+import { environmentCatalog } from "../../connection/catalog";
+import { useThreadHtmlPreviewTheme } from "../../hooks/useHtmlRenderTheme";
+import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
 import { useUiStateStore } from "../../uiStateStore";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 
-// Same rule as the local completion notification: a hidden or unfocused window is not looking.
-const windowAttentionAtom = Atom.make((get) => {
-  const read = () => document.visibilityState === "visible" && document.hasFocus();
-  const sync = () => get.setSelf(read());
-  document.addEventListener("visibilitychange", sync);
-  window.addEventListener("focus", sync);
-  window.addEventListener("blur", sync);
-  get.addFinalizer(() => {
-    document.removeEventListener("visibilitychange", sync);
-    window.removeEventListener("focus", sync);
-    window.removeEventListener("blur", sync);
-  });
-  return read();
-}).pipe(Atom.withLabel("thread-visit-tracker:window-attention"));
+const isDocumentViewed = () => {
+  const activity = getDocumentActivity();
+  return activity.visible && activity.focused;
+};
+
+const documentViewedAtom = Atom.make((get) => {
+  get.addFinalizer(subscribeDocumentActivity(() => get.setSelf(isDocumentViewed())));
+  return isDocumentViewed();
+}).pipe(Atom.withLabel("document-viewed"));
 
 const threadVisitTracker = createThreadVisitTracker({
-  attentionAtom: windowAttentionAtom,
   threadShellAtom: environmentThreadShells.threadShellAtom,
+  sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
   visit: threadEnvironment.visit,
   markLocalVisit: (ref, visitedAt) =>
     useUiStateStore.getState().markThreadVisited(scopedThreadKey(ref), visitedAt),
+  viewingAtom: documentViewedAtom,
 });
 
 // The visit watermark is the one part of the chat view that follows the
@@ -35,5 +34,6 @@ const threadVisitTracker = createThreadVisitTracker({
 // it outside React, so ChatView keeps reading the quiet shell.
 export function ThreadVisitWatermark(props: { readonly threadRef: ScopedThreadRef }) {
   useAtomMount(threadVisitTracker(props.threadRef));
+  useThreadHtmlPreviewTheme(props.threadRef);
   return null;
 }

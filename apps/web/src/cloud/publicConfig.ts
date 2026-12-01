@@ -4,6 +4,7 @@ import {
   normalizeFwaiGatewayUrl,
 } from "@t3tools/shared/fwaiGateway";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { isHostedStaticApp } from "../hostedPairing";
 
 export interface CloudPublicConfig {
   /** Origin of the fwai account gateway; null when the configured URL is invalid. */
@@ -54,12 +55,25 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
   };
 }
 
+let desktopRelayTelemetry: boolean | null = null;
+let serverRelayTelemetry: boolean | null = null;
+
+export function setServerRelayTelemetry(allowed: boolean | null): void {
+  serverRelayTelemetry = allowed;
+}
+
+export function relayTelemetryEnabled(): boolean | null {
+  if (typeof window === "undefined") return true;
+  if (window.desktopBridge) {
+    desktopRelayTelemetry ??= window.desktopBridge.getRelayTelemetryEnabled();
+    return desktopRelayTelemetry;
+  }
+  return serverRelayTelemetry ?? (isHostedStaticApp() ? true : null);
+}
+
 export function resolveRelayTracingConfig() {
   // The relay exporter is created during module initialization, so this must be synchronous.
-  if (
-    typeof window !== "undefined" &&
-    window.desktopBridge?.getRelayTelemetryEnabled?.() === false
-  ) {
+  if (relayTelemetryEnabled() === false) {
     return null;
   }
   const { relayTracing } = resolveCloudPublicConfig();
@@ -106,4 +120,9 @@ function isGatewayAllowedOrigin(
   return (
     protocol === "https:" && port === "" && (hostname === domain || hostname.endsWith(`.${domain}`))
   );
+}
+
+// fwai: gateway tokens have no JWT template; upstream's Clerk call sites pass this to the clerkShim.
+export function resolveRelayClerkTokenOptions() {
+  return undefined;
 }

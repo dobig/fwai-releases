@@ -64,7 +64,7 @@ export function useComposerAskCommand(input: {
     readonly askable: ReadonlySet<string>;
   }>({ query: null, members: NO_MEMBERS, askable: new Set() });
   const availability = useAtomCommand(personalAgent.availability, { reportFailure: false });
-  // oxlint-disable-next-line t3code/react-effect-budget -- prefix search in the gateway's directory, then ask the relay who has an agent
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prefix search in the gateway's directory, then ask the relay who has an agent
   useEffect(() => {
     if (directory === null || debouncedQuery === null) return;
     let live = true;

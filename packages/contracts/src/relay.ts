@@ -11,64 +11,19 @@ import * as OpenApi from "effect/http-api/OpenApi";
 import {
   DpopFailureReason,
   EnvironmentId,
-  NodeId,
-  NonNegativeInt,
-  PositiveInt,
   ThreadId,
-  ThreadShareId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { AuthAccountOrganization } from "./auth.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
+// fwai: sharing, linked threads, personal agent and vault sync; endpoints in ./fwai/relayApi.ts.
 import {
-  LINK_MAX_MEMBERS,
-  LinkActivityEntry,
-  LinkChainId,
-  LinkGroupId,
-  LinkGroupStatus,
-  LinkMemberRemovalReason,
-  LinkName,
-  LinkPurpose,
-  LinkTaskSender,
-  LinkThreadRef,
-} from "./linkGroups.ts";
-import {
-  AGENT_REPLY_MAX_LENGTH,
-  AGENT_REQUEST_BODY_MAX_LENGTH,
-  AgentAccountId,
-  AgentDecision,
-  AgentEnvelopeKind,
-  AgentEnvironmentRecord,
-  AgentExecution,
-  AgentProposal,
-  AgentProposedAction,
-  AgentRequest,
-  AgentRequestId,
-} from "./personalAgent.ts";
-import { RuntimeMode } from "./providerPolicy.ts";
-import {
-  RelayVaultConflictError,
-  RelayVaultEnrollRequest,
-  RelayVaultEntriesQuery,
-  RelayVaultEntriesResponse,
-  RelayVaultNotEnrolledError,
-  RelayVaultPutEntryRequest,
-  RelayVaultPutEntryResponse,
-  RelayVaultPutKeyRequest,
-  RelayVaultQuotaError,
-  RelayVaultRotateRequest,
-  RelayVaultState,
-} from "./relayVault.ts";
-import { VaultEntryId } from "./vault.ts";
-
+  FwaiRelayCloudMintCredentialProofFields,
+  type RelayAccountOrganization,
+} from "./fwai/relayShares.ts";
+export * from "./fwai/relayShares.ts";
+export * from "./fwai/relayLinks.ts";
+export * from "./fwai/relayAgent.ts";
 export * from "./relayVault.ts";
-import {
-  THREAD_SHARE_LIMIT,
-  ThreadShare,
-  ThreadShareRole,
-  ThreadShareStatus,
-  ThreadShareTargetKind,
-} from "./threadShare.ts";
 
 export const RelayAgentAwarenessPlatform = Schema.Literals(["ios", "android"]);
 export type RelayAgentAwarenessPlatform = typeof RelayAgentAwarenessPlatform.Type;
@@ -320,7 +275,6 @@ export const RelayAgentActivityPublishProofPayload = Schema.Struct({
 });
 export type RelayAgentActivityPublishProofPayload =
   typeof RelayAgentActivityPublishProofPayload.Type;
-export type RelayAgentActivityPublishProof = string;
 
 export const RelayAgentActivityPublishRequest = Schema.Struct({
   state: Schema.NullOr(RelayAgentActivityState).annotate({
@@ -385,7 +339,7 @@ export const RelayEnvironmentLinkRequest = Schema.Struct({
   notificationsEnabled: Schema.Boolean,
   liveActivitiesEnabled: Schema.Boolean,
   managedTunnelsEnabled: Schema.Boolean,
-}).annotate({ description: "Links an authenticated cloud user to a fwai environment." });
+}).annotate({ description: "Links an authenticated cloud user to a T3 environment." });
 export type RelayEnvironmentLinkRequest = typeof RelayEnvironmentLinkRequest.Type;
 
 export const RelayEnvironmentLinkResponse = Schema.Struct({
@@ -407,6 +361,7 @@ export const RelayEnvironmentLinkProofInvalidReason = Schema.Literals([
   "challenge_invalid",
   "origin_not_allowed",
   "endpoint_not_secure",
+  "environment_key_mismatch",
 ]);
 export type RelayEnvironmentLinkProofInvalidReason =
   typeof RelayEnvironmentLinkProofInvalidReason.Type;
@@ -711,8 +666,7 @@ export class RelayClientPrincipal extends Context.Service<
     readonly token: string;
     readonly proofKeyThumbprint?: string;
     readonly dpopScopes?: ReadonlyArray<RelayDpopAccessTokenScope>;
-    /** From gateway introspection, as of when the relay token was issued. */
-    readonly organization?: RelayAccountOrganization | null;
+    readonly organization?: RelayAccountOrganization | null; // fwai: from gateway introspection
   }
 >()("@t3tools/contracts/relay/RelayClientPrincipal") {}
 
@@ -727,7 +681,7 @@ export class RelayEnvironmentPrincipal extends Context.Service<
 const RelayClientBearerAuthorization = HttpApiSecurity.http({ scheme: "bearer" }).pipe(
   HttpApiSecurity.annotate(
     OpenApi.Description,
-    "fwai gateway access token for the signed-in user.",
+    "Clerk session or OAuth bearer token for the signed-in T3 Connect user.",
   ),
 );
 
@@ -823,7 +777,7 @@ export const RelayWebClientId = "t3-web" as const;
 export const RelayDpopAccessTokenRequest = Schema.Struct({
   grant_type: Schema.Literal(RelayDpopTokenExchangeGrantType),
   subject_token: TrimmedNonEmptyString.annotate({
-    description: "fwai gateway access token for the signed-in user.",
+    description: "Clerk bearer token for the signed-in cloud user.",
   }),
   subject_token_type: Schema.Literal(RelayJwtSubjectTokenType),
   requested_token_type: Schema.Literal(RelayAccessTokenType),
@@ -911,24 +865,6 @@ export const RelayEnvironmentStatusResponse = Schema.Struct({
 });
 export type RelayEnvironmentStatusResponse = typeof RelayEnvironmentStatusResponse.Type;
 
-export const RelayAccountOrganization = AuthAccountOrganization;
-export type RelayAccountOrganization = AuthAccountOrganization;
-
-/**
- * Someone accepted an invite link (#58). The environment records it as an `account` share with
- * this id, `viaShareId: linkShareId`, and the link's role, if the link still allows it.
- */
-export const RelayThreadShareClaim = Schema.Struct({
-  threadId: ThreadId,
-  shareId: ThreadShareId,
-  linkShareId: ThreadShareId,
-  accountId: TrimmedNonEmptyString,
-  /** Empty when the relay does not know it yet. */
-  username: Schema.String,
-  claimedAt: TrimmedNonEmptyString,
-});
-export type RelayThreadShareClaim = typeof RelayThreadShareClaim.Type;
-
 export const RelayCloudMintCredentialProofPayload = Schema.Struct({
   ...RelaySignedJwtRegisteredClaims,
   environmentId: EnvironmentId,
@@ -937,12 +873,7 @@ export const RelayCloudMintCredentialProofPayload = Schema.Struct({
     jkt: TrimmedNonEmptyString,
   }),
   deviceId: Schema.optional(TrimmedNonEmptyString),
-  // Absent from relays older than thread sharing; null when the caller is in no organization.
-  organization: Schema.optional(Schema.NullOr(RelayAccountOrganization)),
-  // Set only for an account other than the linked one: the live shares (#20) the relay matched.
-  shareIds: Schema.optional(Schema.Array(ThreadShareId)),
-  // Invite links (#58) the caller accepted that the environment has not recorded yet.
-  shareClaims: Schema.optional(Schema.Array(RelayThreadShareClaim)),
+  ...FwaiRelayCloudMintCredentialProofFields, // fwai: sharing
   nonce: TrimmedNonEmptyString,
   scope: Schema.Array(Schema.Literal("environment:connect")),
 });
@@ -1044,6 +975,34 @@ export const RelayOkResponse = Schema.Struct({
 });
 export type RelayOkResponse = typeof RelayOkResponse.Type;
 
+export const RelayT3ChatPlan = Schema.Literals(["free", "pro", "premier"]);
+export type RelayT3ChatPlan = typeof RelayT3ChatPlan.Type;
+
+export const DEFAULT_MANAGED_TUNNEL_LIMIT = 3;
+
+// A linked paid T3 Chat plan raises the default managed tunnel cap.
+export const T3CHAT_PLAN_TUNNEL_LIMITS = { pro: 10, premier: 100 } as const;
+
+export const RelayT3ChatLink = Schema.Struct({
+  email: Schema.String,
+  plan: RelayT3ChatPlan,
+});
+export type RelayT3ChatLink = typeof RelayT3ChatLink.Type;
+
+export const RelayT3ChatLinkResponse = Schema.Struct({
+  // False when this relay has no T3 Chat secret, so clients hide the feature.
+  available: Schema.Boolean,
+  link: Schema.NullOr(RelayT3ChatLink),
+  // A manual cap that replaces the plan's; T3 Chat upgrades do not raise it.
+  maxTunnelsOverride: Schema.optionalKey(Schema.Number),
+});
+export type RelayT3ChatLinkResponse = typeof RelayT3ChatLinkResponse.Type;
+
+export const RelayT3ChatLinkRequestResponse = Schema.Struct({
+  url: TrimmedNonEmptyString,
+});
+export type RelayT3ChatLinkRequestResponse = typeof RelayT3ChatLinkRequestResponse.Type;
+
 export const RelayPublishResponse = Schema.Struct({
   ok: Schema.Boolean,
   deliveries: Schema.Array(RelayDeliveryResult),
@@ -1055,493 +1014,6 @@ export const RelayHealthResponse = Schema.Struct({
   service: Schema.Literal("relay"),
 });
 export type RelayHealthResponse = typeof RelayHealthResponse.Type;
-
-// fwai: thread sharing (#20). The owner's environment pushes its grants; the relay decides their
-// status from the owner's organization, lists them to the people they match and admits them at
-// connect. The environment still decides every access itself.
-export const RelayThreadGrantSyncRequest = Schema.Struct({
-  title: Schema.String.check(Schema.isMaxLength(512)),
-  /** Every share the thread has now; an empty list removes the thread's grants. */
-  shares: Schema.Array(ThreadShare).check(Schema.isMaxLength(THREAD_SHARE_LIMIT)),
-});
-export type RelayThreadGrantSyncRequest = typeof RelayThreadGrantSyncRequest.Type;
-
-export const RelayThreadGrantStatus = Schema.Struct({
-  id: ThreadShareId,
-  status: ThreadShareStatus,
-});
-export type RelayThreadGrantStatus = typeof RelayThreadGrantStatus.Type;
-
-export const RelayThreadGrantSyncResponse = Schema.Struct({
-  shares: Schema.Array(RelayThreadGrantStatus),
-  /** Absent from relays older than invite links. */
-  claims: Schema.optional(Schema.Array(RelayThreadShareClaim)),
-});
-export type RelayThreadGrantSyncResponse = typeof RelayThreadGrantSyncResponse.Type;
-
-export const RelayThreadGrantListResponse = Schema.Struct({
-  grants: Schema.Array(
-    Schema.Struct({
-      threadId: ThreadId,
-      id: ThreadShareId,
-      status: ThreadShareStatus,
-    }),
-  ),
-  claims: Schema.optional(Schema.Array(RelayThreadShareClaim)),
-});
-export type RelayThreadGrantListResponse = typeof RelayThreadGrantListResponse.Type;
-
-export const RelayOrgShareRequestId = TrimmedNonEmptyString;
-
-export const RelayOrgShareRequest = Schema.Struct({
-  /** The relay's id for the request; not the environment's share id. */
-  id: RelayOrgShareRequestId,
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  shareId: ThreadShareId,
-  title: Schema.String,
-  ownerSub: TrimmedNonEmptyString,
-  role: ThreadShareRole,
-  requestedAt: TrimmedNonEmptyString,
-});
-export type RelayOrgShareRequest = typeof RelayOrgShareRequest.Type;
-
-export const RelayOrgShareRequestListResponse = Schema.Struct({
-  requests: Schema.Array(RelayOrgShareRequest),
-});
-export type RelayOrgShareRequestListResponse = typeof RelayOrgShareRequestListResponse.Type;
-
-export const RelayOrgShareDecisionResponse = Schema.Struct({
-  id: RelayOrgShareRequestId,
-  status: ThreadShareStatus,
-});
-export type RelayOrgShareDecisionResponse = typeof RelayOrgShareDecisionResponse.Type;
-
-export class RelayOrgShareNotAuthorizedError extends Schema.TaggedError<RelayOrgShareNotAuthorizedError>()(
-  "RelayOrgShareNotAuthorizedError",
-  {
-    code: Schema.Literal("org_share_not_authorized"),
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 403 },
-) {
-  override get message(): string {
-    return "Only organization owners can decide whole-organization shares";
-  }
-}
-
-export class RelayOrgShareRequestNotFoundError extends Schema.TaggedError<RelayOrgShareRequestNotFoundError>()(
-  "RelayOrgShareRequestNotFoundError",
-  {
-    code: Schema.Literal("org_share_request_not_found"),
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 404 },
-) {
-  override get message(): string {
-    return "The share request does not exist or was already withdrawn";
-  }
-}
-
-const RelayOrgShareErrors = [
-  RelayAuthInvalidError,
-  RelayOrgShareNotAuthorizedError,
-  RelayOrgShareRequestNotFoundError,
-  RelayInternalError,
-] as const;
-
-export const RelaySharedThread = Schema.Struct({
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  title: Schema.String,
-  ownerSub: TrimmedNonEmptyString,
-  role: ThreadShareRole,
-  targetKind: ThreadShareTargetKind,
-  /** The owner's environment reported in recently; it may still be unreachable. */
-  online: Schema.Boolean,
-  /** Collaborators only: the owner approves their commands and file changes. Absent: assume so. */
-  requireApproval: Schema.optional(Schema.Boolean),
-});
-export type RelaySharedThread = typeof RelaySharedThread.Type;
-
-export const RelaySharedThreadsResponse = Schema.Struct({
-  threads: Schema.Array(RelaySharedThread),
-});
-export type RelaySharedThreadsResponse = typeof RelaySharedThreadsResponse.Type;
-
-// fwai: invite links (#58). The token travels only in the path; the relay looks it up by hash.
-export const RelayThreadInviteToken = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
-
-export const RelayThreadInvitePreview = Schema.Struct({
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  title: Schema.String,
-  /** Empty when the relay does not know it yet. */
-  ownerUsername: Schema.String,
-  role: ThreadShareRole,
-  requireApproval: Schema.Boolean,
-  mode: Schema.Literals(["single", "multi"]),
-  /** The caller already joined through this link. */
-  joined: Schema.Boolean,
-  /** The caller owns the thread. */
-  own: Schema.Boolean,
-});
-export type RelayThreadInvitePreview = typeof RelayThreadInvitePreview.Type;
-
-export const RelayThreadInviteAcceptResponse = Schema.Struct({
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  role: ThreadShareRole,
-  own: Schema.Boolean,
-});
-export type RelayThreadInviteAcceptResponse = typeof RelayThreadInviteAcceptResponse.Type;
-
-/** Unknown, expired, revoked, used by someone else or full: the caller cannot tell which. */
-export class RelayThreadInviteUnavailableError extends Schema.TaggedError<RelayThreadInviteUnavailableError>()(
-  "RelayThreadInviteUnavailableError",
-  {
-    code: Schema.Literal("invite_unavailable"),
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 404 },
-) {
-  override get message(): string {
-    return "This link no longer works. Ask for a new one.";
-  }
-}
-
-export class RelayThreadInviteRateLimitedError extends Schema.TaggedError<RelayThreadInviteRateLimitedError>()(
-  "RelayThreadInviteRateLimitedError",
-  {
-    code: Schema.Literal("rate_limited"),
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 429 },
-) {
-  override get message(): string {
-    return "Too many attempts. Try again in a minute.";
-  }
-}
-
-const RelayThreadInviteErrors = [
-  RelayAuthInvalidError,
-  RelayThreadInviteUnavailableError,
-  RelayThreadInviteRateLimitedError,
-  RelayInternalError,
-] as const;
-
-// fwai: linked threads across environments (#21 phase 2). An environment posts a small envelope
-// with its environment credential; the relay authorizes it, sets the acting account from the
-// sender's link, and forwards it through the target's tunnel with a signed delivery proof. The
-// target environment decides again. Envelopes are rare and never a stream.
-export const RELAY_LINK_TEXT_MAX_LENGTH = 32_000;
-export const RELAY_LINK_PRESENCE_MAX_TARGETS = 16;
-/** Where the relay posts an envelope on the target environment. */
-export const RELAY_LINK_ENVELOPE_ROUTE = "/api/link/envelope";
-
-/** Names what the envelope is about (a task, a membership), so a resend replaces it. */
-export const RelayLinkEnvelopeId = TrimmedNonEmptyString.check(Schema.isMaxLength(1024));
-
-/** A member as the group's home environment describes it to the others. */
-export const RelayLinkMemberInfo = Schema.Struct({
-  ...LinkThreadRef.fields,
-  purpose: LinkPurpose,
-  title: Schema.String.check(Schema.isMaxLength(512)),
-  /** The owner's username where the home environment knows it. */
-  owner: Schema.NullOr(Schema.String.check(Schema.isMaxLength(191))),
-});
-export type RelayLinkMemberInfo = typeof RelayLinkMemberInfo.Type;
-
-const RelayLinkText = Schema.String.check(Schema.isMaxLength(RELAY_LINK_TEXT_MAX_LENGTH));
-
-export const RelayLinkEnvelopeBody = Schema.Union([
-  /** Requester to assignee. `taskId` is the requester's task record. */
-  Schema.Struct({
-    kind: Schema.Literal("task"),
-    taskId: NodeId,
-    chainId: LinkChainId,
-    hop: PositiveInt,
-    parentTaskId: Schema.NullOr(NodeId),
-    text: RelayLinkText.check(Schema.isMinLength(1)),
-    sender: LinkTaskSender,
-    /** The requester's mode; the assignee never runs broader than it. */
-    requesterRuntimeMode: RuntimeMode,
-  }),
-  /** Assignee to requester, as its run changes state. Not in #21's list: approval waits need it. */
-  Schema.Struct({
-    kind: Schema.Literal("status"),
-    taskId: NodeId,
-    state: Schema.Literals(["queued", "running", "waiting_for_owner_approval"]),
-  }),
-  /** Assignee to requester, once, when the run that handled the task ends. */
-  Schema.Struct({
-    kind: Schema.Literal("result"),
-    taskId: NodeId,
-    outcome: Schema.Literals(["completed", "failed", "interrupted", "stopped"]),
-    text: RelayLinkText,
-    /** Who stopped it on the assignee's side, for "stopped by …". */
-    stoppedBy: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-  }),
-  /** Requester to assignee: stop the task and the tasks derived from it. */
-  Schema.Struct({
-    kind: Schema.Literal("cancel"),
-    taskId: NodeId,
-    stoppedBy: Schema.String.check(Schema.isMaxLength(200)),
-  }),
-  /** Home to member: you are in this group, which now looks like this. */
-  Schema.Struct({
-    kind: Schema.Literal("member-joined"),
-    linkName: LinkName,
-    status: LinkGroupStatus,
-    members: Schema.Array(RelayLinkMemberInfo).check(Schema.isMaxLength(LINK_MAX_MEMBERS)),
-    /** Grows with every change at the home; a member ignores a view older than the one it holds. */
-    version: Schema.optional(NonNegativeInt),
-  }),
-  /** Home to member: you left the group; or member to home: my thread left it. */
-  Schema.Struct({
-    kind: Schema.Literal("member-left"),
-    reason: Schema.optional(LinkMemberRemovalReason),
-  }),
-  /** Member to member: one line on what the sender's run just did (#37). */
-  Schema.Struct({
-    kind: Schema.Literal("activity"),
-    entry: LinkActivityEntry,
-  }),
-]);
-export type RelayLinkEnvelopeBody = typeof RelayLinkEnvelopeBody.Type;
-export type RelayLinkEnvelopeKind = RelayLinkEnvelopeBody["kind"];
-
-export const RelayLinkEnvelope = Schema.Struct({
-  id: RelayLinkEnvelopeId,
-  linkId: LinkGroupId,
-  sender: LinkThreadRef,
-  target: LinkThreadRef,
-  /** Ignored by the relay, which sets the acting account from the sender's link. */
-  actingAccountId: Schema.optional(Schema.String),
-  body: RelayLinkEnvelopeBody,
-});
-export type RelayLinkEnvelope = typeof RelayLinkEnvelope.Type;
-
-/** What the target environment receives; every field outside the envelope is the relay's. */
-export const RelayLinkDelivery = Schema.Struct({
-  ...RelayLinkEnvelope.fields,
-  actingAccountId: TrimmedNonEmptyString,
-  actingOrganization: Schema.NullOr(AuthAccountOrganization),
-  /** How the relay authorized it; the target re-checks `shared` against its own shares. */
-  relation: Schema.Literals(["same_account", "shared"]),
-  receivedAt: TrimmedNonEmptyString,
-});
-export type RelayLinkDelivery = typeof RelayLinkDelivery.Type;
-
-export const RelayLinkReceiptCode = Schema.Literals([
-  "not_authorized",
-  "not_a_peer",
-  "hop_limit",
-  "cycle",
-  "chain_stopped",
-  "link_paused",
-  "rate_limited",
-  "unavailable",
-  "invalid",
-]);
-export type RelayLinkReceiptCode = typeof RelayLinkReceiptCode.Type;
-
-/** The target environment's answer, which the relay hands back to the sender. */
-export const RelayLinkReceipt = Schema.Struct({
-  accepted: Schema.Boolean,
-  code: Schema.optional(RelayLinkReceiptCode),
-  message: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
-  /** Whether the target's commands wait for its owner's approval, for this sender. */
-  requiresApproval: Schema.optional(Schema.Boolean),
-});
-export type RelayLinkReceipt = typeof RelayLinkReceipt.Type;
-
-export const RelayLinkSendResponse = Schema.Struct({
-  outcome: Schema.Literals(["delivered", "not_authorized", "peer_offline", "rate_limited"]),
-  /** Present when delivered. */
-  receipt: Schema.optional(RelayLinkReceipt),
-});
-export type RelayLinkSendResponse = typeof RelayLinkSendResponse.Type;
-
-export const RelayLinkPresenceRequest = Schema.Struct({
-  sender: LinkThreadRef,
-  targets: Schema.Array(LinkThreadRef).check(Schema.isMaxLength(RELAY_LINK_PRESENCE_MAX_TARGETS)),
-});
-export type RelayLinkPresenceRequest = typeof RelayLinkPresenceRequest.Type;
-
-export const RelayLinkPresenceResponse = Schema.Struct({
-  peers: Schema.Array(
-    Schema.Struct({
-      ...LinkThreadRef.fields,
-      /** The relay would forward a task between the two threads. */
-      authorized: Schema.Boolean,
-      online: Schema.Boolean,
-      relation: Schema.optional(Schema.Literals(["same_account", "shared"])),
-    }),
-  ),
-});
-export type RelayLinkPresenceResponse = typeof RelayLinkPresenceResponse.Type;
-
-/** Signed with the relay mint key; binds the delivery to its exact body. */
-export const RelayLinkDeliveryProofPayload = Schema.Struct({
-  ...RelaySignedJwtRegisteredClaims,
-  environmentId: EnvironmentId,
-  envelopeId: RelayLinkEnvelopeId,
-  bodySha256: TrimmedNonEmptyString,
-});
-export type RelayLinkDeliveryProofPayload = typeof RelayLinkDeliveryProofPayload.Type;
-
-// fwai: personal agent (#22). The relay holds every request in the recipient's inbox, sets the
-// sender from the environment link, checks one organization, and posts small envelopes to the
-// environments involved. Decisions come from any client, so they work while the agent is offline.
-export const RELAY_AGENT_ENVELOPE_ROUTE = "/api/agent/envelope";
-
-export const RelayAgentEnableRequest = Schema.Struct({
-  enabled: Schema.Boolean,
-  /** The agent thread on this environment; required when enabling. */
-  threadId: Schema.optional(ThreadId),
-});
-export type RelayAgentEnableRequest = typeof RelayAgentEnableRequest.Type;
-
-export const RelayAgentRecordResponse = Schema.Struct({
-  agent: Schema.NullOr(AgentEnvironmentRecord),
-});
-export type RelayAgentRecordResponse = typeof RelayAgentRecordResponse.Type;
-
-export const RelayAgentCreateRequest = Schema.Struct({
-  toAccountId: AgentAccountId,
-  body: TrimmedNonEmptyString.check(Schema.isMaxLength(AGENT_REQUEST_BODY_MAX_LENGTH)),
-  context: Schema.optional(Schema.String.check(Schema.isMaxLength(AGENT_REQUEST_BODY_MAX_LENGTH))),
-  threadId: ThreadId,
-  threadTitle: Schema.String.check(Schema.isMaxLength(512)),
-});
-export type RelayAgentCreateRequest = typeof RelayAgentCreateRequest.Type;
-
-export const RelayAgentCreateOutcome = Schema.Literals([
-  "created",
-  /** No fwai account has that id; not the same as one in another organization. */
-  "unknown_account",
-  "not_authorized",
-  "no_agent",
-  "blocked",
-  "rate_limited",
-]);
-export type RelayAgentCreateOutcome = typeof RelayAgentCreateOutcome.Type;
-
-export const RelayAgentCreateResponse = Schema.Struct({
-  outcome: RelayAgentCreateOutcome,
-  request: Schema.optional(AgentRequest),
-});
-export type RelayAgentCreateResponse = typeof RelayAgentCreateResponse.Type;
-
-/** A colleague whose agent the environment's owner can ask now. */
-export const RelayAgentColleague = Schema.Struct({
-  accountId: AgentAccountId,
-  /** Null for an account the relay has not seen since the gateway started sending usernames. */
-  username: Schema.NullOr(Schema.String),
-});
-export type RelayAgentColleague = typeof RelayAgentColleague.Type;
-
-export const RelayAgentColleaguesResponse = Schema.Struct({
-  colleagues: Schema.Array(RelayAgentColleague),
-});
-export type RelayAgentColleaguesResponse = typeof RelayAgentColleaguesResponse.Type;
-
-/** What an environment reads on start and after each envelope. */
-export const RelayAgentSyncResponse = Schema.Struct({
-  agent: Schema.NullOr(AgentEnvironmentRecord),
-  /** Open requests to this account, when this environment is its agent environment. */
-  inbox: Schema.Array(AgentRequest),
-  /** Requests sent from this environment's threads, recently changed. */
-  outbox: Schema.Array(AgentRequest),
-});
-export type RelayAgentSyncResponse = typeof RelayAgentSyncResponse.Type;
-
-/** A request's earlier, settled requests from the same sender to the same owner, newest first. */
-export const RelayAgentPriorRequestsResponse = Schema.Struct({
-  requests: Schema.Array(AgentRequest),
-});
-export type RelayAgentPriorRequestsResponse = typeof RelayAgentPriorRequestsResponse.Type;
-
-export const RelayAgentProposalRequest = Schema.Struct({ proposal: AgentProposal });
-export type RelayAgentProposalRequest = typeof RelayAgentProposalRequest.Type;
-
-/**
- * The agent environment approves for its owner what the owner's grants set to auto (#45). Only
- * acceptance, never a forward: forwarding always waits for the owner.
- */
-export const RelayAgentRuleDecisionRequest = Schema.Struct({
-  action: AgentProposedAction,
-  text: Schema.String.check(Schema.isMaxLength(AGENT_REPLY_MAX_LENGTH)),
-});
-export type RelayAgentRuleDecisionRequest = typeof RelayAgentRuleDecisionRequest.Type;
-
-export const RelayAgentExecutionRequest = Schema.Struct({
-  state: AgentExecution.fields.state,
-  detail: Schema.optional(Schema.String.check(Schema.isMaxLength(2_000))),
-  result: Schema.optional(Schema.String.check(Schema.isMaxLength(AGENT_REPLY_MAX_LENGTH))),
-  /** Done with nothing left to report: reply with the text the owner approved on the card. */
-  replyWithApprovedText: Schema.optional(Schema.Boolean),
-});
-export type RelayAgentExecutionRequest = typeof RelayAgentExecutionRequest.Type;
-
-export const RelayAgentRequestResponse = Schema.Struct({ request: AgentRequest });
-
-/** Wrapped so the HTTP client takes the decision union as one payload type. */
-export const RelayAgentDecisionRequest = Schema.Struct({ decision: AgentDecision });
-export type RelayAgentDecisionRequest = typeof RelayAgentDecisionRequest.Type;
-export type RelayAgentRequestResponse = typeof RelayAgentRequestResponse.Type;
-
-export const RelayAgentStateResponse = Schema.Struct({
-  agent: Schema.NullOr(AgentEnvironmentRecord),
-  blocked: Schema.Array(AgentAccountId),
-});
-export type RelayAgentStateResponse = typeof RelayAgentStateResponse.Type;
-
-export const RelayAgentAvailabilityRequest = Schema.Struct({
-  accountIds: Schema.Array(AgentAccountId).check(Schema.isMaxLength(500)),
-});
-export const RelayAgentAvailabilityResponse = Schema.Struct({
-  /** Colleagues in the caller's organization who have an agent and do not block the caller. */
-  available: Schema.Array(AgentAccountId),
-});
-export type RelayAgentAvailabilityResponse = typeof RelayAgentAvailabilityResponse.Type;
-
-export const RelayAgentRequestsResponse = Schema.Struct({
-  inbox: Schema.Array(AgentRequest),
-  outbox: Schema.Array(AgentRequest),
-});
-export type RelayAgentRequestsResponse = typeof RelayAgentRequestsResponse.Type;
-
-export class RelayAgentRequestError extends Schema.TaggedError<RelayAgentRequestError>()(
-  "RelayAgentRequestError",
-  {
-    code: Schema.Literals([
-      "agent_request_not_found",
-      "agent_request_conflict",
-      "agent_not_authorized",
-    ]),
-    message: Schema.String,
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 409 },
-) {}
-
-/** What an environment receives at `RELAY_AGENT_ENVELOPE_ROUTE`. */
-export const RelayAgentDelivery = Schema.Struct({
-  id: RelayLinkEnvelopeId,
-  kind: AgentEnvelopeKind,
-  targetEnvironmentId: EnvironmentId,
-  request: AgentRequest,
-  receivedAt: TrimmedNonEmptyString,
-});
-export type RelayAgentDelivery = typeof RelayAgentDelivery.Type;
-
-/** Push channel hint: re-read `GET /v1/agent-requests`. */
-export const RelayAgentRequestsChangedEvent = Schema.Struct({
-  type: Schema.Literal("agent-requests-changed"),
-});
-export type RelayAgentRequestsChangedEvent = typeof RelayAgentRequestsChangedEvent.Type;
 
 const RelayHealthGroup = HttpApiGroup.make("health")
   .add(
@@ -1675,35 +1147,21 @@ const RelayClientGroup = HttpApiGroup.make("client")
         OpenApi.Description,
         "Deletes the provisioned Cloudflare tunnel while keeping the environment link and its hostname reservation, so a later link re-provisions the tunnel under the same URL. Environments call this when they shut down; Cloudflare bills per provisioned tunnel, so idle tunnels should not outlive their environment.",
       ),
-    HttpApiEndpoint.get("listOrgShareRequests", "/v1/org-share-requests", {
+    HttpApiEndpoint.get("getT3ChatLink", "/v1/client/t3chat-link", {
       headers: RelayBearerRequestHeaders,
-      success: RelayOrgShareRequestListResponse,
-      error: RelayOrgShareErrors,
-    }).annotate(OpenApi.Summary, "List whole-organization shares waiting for an org owner"),
-    HttpApiEndpoint.post("approveOrgShareRequest", "/v1/org-share-requests/:id/approve", {
+      success: RelayT3ChatLinkResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Get the linked T3 Chat account"),
+    HttpApiEndpoint.post("createT3ChatLinkRequest", "/v1/client/t3chat-link-requests", {
       headers: RelayBearerRequestHeaders,
-      params: Schema.Struct({ id: RelayOrgShareRequestId }),
-      success: RelayOrgShareDecisionResponse,
-      error: RelayOrgShareErrors,
-    }).annotate(OpenApi.Summary, "Approve a whole-organization share"),
-    HttpApiEndpoint.post("rejectOrgShareRequest", "/v1/org-share-requests/:id/reject", {
+      success: RelayT3ChatLinkRequestResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Start linking a T3 Chat account"),
+    HttpApiEndpoint.delete("unlinkT3Chat", "/v1/client/t3chat-link", {
       headers: RelayBearerRequestHeaders,
-      params: Schema.Struct({ id: RelayOrgShareRequestId }),
-      success: RelayOrgShareDecisionResponse,
-      error: RelayOrgShareErrors,
-    }).annotate(OpenApi.Summary, "Reject a whole-organization share"),
-    HttpApiEndpoint.get("previewThreadInvite", "/v1/thread-invites/:token", {
-      headers: RelayBearerRequestHeaders,
-      params: Schema.Struct({ token: RelayThreadInviteToken }),
-      success: RelayThreadInvitePreview,
-      error: RelayThreadInviteErrors,
-    }).annotate(OpenApi.Summary, "Describe the thread an invite link shares"),
-    HttpApiEndpoint.post("acceptThreadInvite", "/v1/thread-invites/:token/accept", {
-      headers: RelayBearerRequestHeaders,
-      params: Schema.Struct({ token: RelayThreadInviteToken }),
-      success: RelayThreadInviteAcceptResponse,
-      error: RelayThreadInviteErrors,
-    }).annotate(OpenApi.Summary, "Join the thread an invite link shares"),
+      success: RelayOkResponse,
+      error: RelayAuthAndInternalErrors,
+    }).annotate(OpenApi.Summary, "Unlink the T3 Chat account"),
   )
   .annotate(OpenApi.Description, "Cloud-user environment links and registered devices.")
   .middleware(RelayClientAuth);
@@ -1718,10 +1176,10 @@ export const RelayExchangeDpopAccessTokenEndpoint = HttpApiEndpoint.post(
     error: RelayAuthAndInternalErrors,
   },
 )
-  .annotate(OpenApi.Summary, "Exchange a fwai gateway token for a DPoP access token")
+  .annotate(OpenApi.Summary, "Exchange a Clerk token for a DPoP access token")
   .annotate(
     OpenApi.Description,
-    "Bootstrap endpoint. Send the DPoP proof JWT in the dpop header and the fwai gateway access token in subject_token. The returned access token is bound to the proof key.",
+    "Bootstrap endpoint. Send the DPoP proof JWT in the dpop header and the Clerk token in subject_token. The returned access token is bound to the proof key.",
   );
 
 const RelayTokenGroup = HttpApiGroup.make("token")
@@ -1755,101 +1213,8 @@ export const RelayGetEnvironmentStatusEndpoint = HttpApiEndpoint.post(
   },
 ).annotate(OpenApi.Summary, "Check environment status");
 
-export const RelayListSharedThreadsEndpoint = HttpApiEndpoint.get(
-  "listSharedThreads",
-  "/v1/shared-threads",
-  {
-    headers: RelayDpopRequestHeaders,
-    success: RelaySharedThreadsResponse,
-    error: RelayAuthAndInternalErrors,
-  },
-).annotate(OpenApi.Summary, "List threads other accounts shared with the caller");
-
-/**
- * Share push channel (#20): `GET` with `Upgrade: websocket`, authenticated once at the upgrade with
- * the same DPoP access token (`environment:connect`) as `GET /v1/shared-threads`. Browsers cannot
- * set headers on a WebSocket, so the token and a proof for `GET https://<relay>/v1/shared-threads/events`
- * (no query) travel as query parameters. The socket carries only control hints, never content.
- */
-export const RelaySharedThreadEventsPath = "/v1/shared-threads/events";
-export const RelaySharedThreadEventsTokenParam = "access_token";
-export const RelaySharedThreadEventsProofParam = "dpop";
-/** Sent as text; the relay answers `pong` without waking the channel. */
-export const RelaySharedThreadEventsPing = "ping";
-export const RelaySharedThreadEventsPong = "pong";
-/**
- * `shares-changed`: re-read `GET /v1/shared-threads`. `org-share-requests-changed`, sent only to
- * organization owners: re-read `GET /v1/org-share-requests`. Unknown messages are ignored.
- */
-export const RelaySharedThreadEvent = Schema.Struct({
-  type: Schema.Literals(["shares-changed", "org-share-requests-changed"]),
-});
-export type RelaySharedThreadEvent = typeof RelaySharedThreadEvent.Type;
-
-const RelayAgentClientErrors = [
-  RelayAuthInvalidError,
-  RelayAgentRequestError,
-  RelayInternalError,
-] as const;
-const RelayAgentRequestParams = Schema.Struct({ id: AgentRequestId });
-const RelayAgentAccountParams = Schema.Struct({ accountId: AgentAccountId });
-
-const RelayAgentClientEndpoints = [
-  HttpApiEndpoint.get("getAgent", "/v1/agent", {
-    headers: RelayDpopRequestHeaders,
-    success: RelayAgentStateResponse,
-    error: RelayAuthAndInternalErrors,
-  }).annotate(OpenApi.Summary, "Read the caller's agent environment and blocked people"),
-  HttpApiEndpoint.delete("disableAgent", "/v1/agent", {
-    headers: RelayDpopRequestHeaders,
-    success: RelayAgentStateResponse,
-    error: RelayAuthAndInternalErrors,
-  }).annotate(OpenApi.Summary, "Turn the caller's agent off"),
-  HttpApiEndpoint.put("blockAgentSender", "/v1/agent/blocks/:accountId", {
-    headers: RelayDpopRequestHeaders,
-    params: RelayAgentAccountParams,
-    success: RelayAgentStateResponse,
-    error: RelayAuthAndInternalErrors,
-  }).annotate(OpenApi.Summary, "Stop taking agent requests from a person"),
-  HttpApiEndpoint.delete("unblockAgentSender", "/v1/agent/blocks/:accountId", {
-    headers: RelayDpopRequestHeaders,
-    params: RelayAgentAccountParams,
-    success: RelayAgentStateResponse,
-    error: RelayAuthAndInternalErrors,
-  }).annotate(OpenApi.Summary, "Take agent requests from a person again"),
-  HttpApiEndpoint.post("agentAvailability", "/v1/agent/availability", {
-    headers: RelayDpopRequestHeaders,
-    payload: RelayAgentAvailabilityRequest,
-    success: RelayAgentAvailabilityResponse,
-    error: RelayAuthAndInternalErrors,
-  }).annotate(OpenApi.Summary, "Which colleagues can be asked"),
-  HttpApiEndpoint.get("listAgentRequests", "/v1/agent-requests", {
-    headers: RelayDpopRequestHeaders,
-    success: RelayAgentRequestsResponse,
-    error: RelayAuthAndInternalErrors,
-  }).annotate(OpenApi.Summary, "List requests to and from the caller"),
-  HttpApiEndpoint.post("decideAgentRequest", "/v1/agent-requests/:id/decision", {
-    headers: RelayDpopRequestHeaders,
-    params: RelayAgentRequestParams,
-    payload: RelayAgentDecisionRequest,
-    success: RelayAgentRequestResponse,
-    error: RelayAgentClientErrors,
-  }).annotate(OpenApi.Summary, "Accept, forward or reject a request to the caller's agent"),
-  HttpApiEndpoint.post("cancelAgentRequest", "/v1/agent-requests/:id/cancel", {
-    headers: RelayDpopRequestHeaders,
-    params: RelayAgentRequestParams,
-    success: RelayAgentRequestResponse,
-    error: RelayAgentClientErrors,
-  }).annotate(OpenApi.Summary, "Withdraw a pending request the caller sent"),
-] as const;
-
 const RelayDpopClientGroup = HttpApiGroup.make("dpopClient")
-  .add(
-    RelayConnectEnvironmentEndpoint,
-    RelayGetEnvironmentStatusEndpoint,
-    RelayListSharedThreadsEndpoint,
-    ...RelayAgentClientEndpoints,
-  )
+  .add(RelayConnectEnvironmentEndpoint, RelayGetEnvironmentStatusEndpoint)
   .annotate(OpenApi.Description, "DPoP-authenticated client access to linked environments.")
   .middleware(RelayDpopClientAuth);
 
@@ -1909,118 +1274,19 @@ const RelayServerGroup = HttpApiGroup.make("server")
         error: RelayAuthAndInternalErrors,
       },
     ).annotate(OpenApi.Summary, "Update an environment's link preferences"),
-    HttpApiEndpoint.put("syncThreadGrants", "/v1/environment/thread-grants/:threadId", {
-      params: Schema.Struct({ threadId: ThreadId }),
-      payload: RelayThreadGrantSyncRequest,
-      success: RelayThreadGrantSyncResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Replace a thread's share grants"),
-    HttpApiEndpoint.get("listThreadGrants", "/v1/environment/thread-grants", {
-      success: RelayThreadGrantListResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "List the status of every share grant of this environment"),
-    // fwai: vault sync. Ciphertext and sealed keys only; see relayVault.ts.
-    HttpApiEndpoint.get("getVaultState", "/v1/environment/vault", {
-      success: RelayVaultState,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Read the account's vault sync state for this environment"),
-    HttpApiEndpoint.post("enrollVault", "/v1/environment/vault/enrollment", {
-      payload: RelayVaultEnrollRequest,
-      success: RelayVaultState,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Join this environment to the account's vault sync"),
-    HttpApiEndpoint.put("putVaultKey", "/v1/environment/vault/environments/:environmentId/key", {
-      params: Schema.Struct({ environmentId: EnvironmentId }),
-      payload: RelayVaultPutKeyRequest,
-      error: [...RelayAuthAndInternalErrors, RelayVaultConflictError, RelayVaultNotEnrolledError],
-    }).annotate(OpenApi.Summary, "Seal the vault key to an enrolled environment"),
-    HttpApiEndpoint.get("listVaultEntries", "/v1/environment/vault/entries", {
-      query: RelayVaultEntriesQuery,
-      success: RelayVaultEntriesResponse,
-      error: [...RelayAuthAndInternalErrors, RelayVaultNotEnrolledError],
-    }).annotate(OpenApi.Summary, "Read vault entries changed since a cursor"),
-    HttpApiEndpoint.put("putVaultEntry", "/v1/environment/vault/entries/:entryId", {
-      params: Schema.Struct({ entryId: VaultEntryId }),
-      payload: RelayVaultPutEntryRequest,
-      success: RelayVaultPutEntryResponse,
-      error: [
-        ...RelayAuthAndInternalErrors,
-        RelayVaultConflictError,
-        RelayVaultQuotaError,
-        RelayVaultNotEnrolledError,
-      ],
-    }).annotate(OpenApi.Summary, "Write or delete one vault entry"),
-    HttpApiEndpoint.post("rotateVault", "/v1/environment/vault/rotation", {
-      payload: RelayVaultRotateRequest,
-      success: RelayVaultState,
-      error: [
-        ...RelayAuthAndInternalErrors,
-        RelayVaultConflictError,
-        RelayVaultQuotaError,
-        RelayVaultNotEnrolledError,
-      ],
-    }).annotate(OpenApi.Summary, "Replace the vault key, optionally dropping environments"),
-    HttpApiEndpoint.delete("leaveVault", "/v1/environment/vault/enrollment", {
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Remove this environment from vault sync"),
-    HttpApiEndpoint.delete("deleteVault", "/v1/environment/vault", {
-      error: [...RelayAuthAndInternalErrors, RelayVaultNotEnrolledError],
-    }).annotate(OpenApi.Summary, "Turn vault sync off for the account and delete its rows"),
-    HttpApiEndpoint.post("sendLinkEnvelope", "/v1/environment/link-envelopes", {
-      payload: RelayLinkEnvelope,
-      success: RelayLinkSendResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Forward a linked-thread envelope to another environment"),
-    HttpApiEndpoint.post("linkPresence", "/v1/environment/link-presence", {
-      payload: RelayLinkPresenceRequest,
-      success: RelayLinkPresenceResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Whether linked threads in other environments are reachable"),
-    HttpApiEndpoint.put("setAgentEnvironment", "/v1/environment/agent", {
-      payload: RelayAgentEnableRequest,
-      success: RelayAgentRecordResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Make this environment the account's agent environment, or stop"),
-    HttpApiEndpoint.post("createAgentRequest", "/v1/environment/agent-requests", {
-      payload: RelayAgentCreateRequest,
-      success: RelayAgentCreateResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Ask a colleague's agent from one of this environment's threads"),
-    HttpApiEndpoint.get("listAgentColleagues", "/v1/environment/agent-colleagues", {
-      success: RelayAgentColleaguesResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "List colleagues whose agents the owner can ask"),
-    HttpApiEndpoint.get("syncAgentRequests", "/v1/environment/agent-requests", {
-      success: RelayAgentSyncResponse,
-      error: RelayAuthAndInternalErrors,
-    }).annotate(OpenApi.Summary, "Read this environment's agent inbox and sent requests"),
-    HttpApiEndpoint.get("listPriorAgentRequests", "/v1/environment/agent-requests/:id/prior", {
-      params: Schema.Struct({ id: AgentRequestId }),
-      success: RelayAgentPriorRequestsResponse,
-      error: [RelayAuthInvalidError, RelayAgentRequestError, RelayInternalError],
-    }).annotate(OpenApi.Summary, "Read the same sender's earlier requests to the owner"),
-    HttpApiEndpoint.post("proposeAgentRequest", "/v1/environment/agent-requests/:id/proposal", {
-      params: Schema.Struct({ id: AgentRequestId }),
-      payload: RelayAgentProposalRequest,
-      success: RelayAgentRequestResponse,
-      error: [RelayAuthInvalidError, RelayAgentRequestError, RelayInternalError],
-    }).annotate(OpenApi.Summary, "Fill a request's approval card with the agent's proposal"),
     HttpApiEndpoint.post(
-      "decideAgentRequestByRules",
-      "/v1/environment/agent-requests/:id/rule-decision",
+      "updateLiveActivityPreference",
+      "/v1/environments/:environmentId/live-activity-preference",
       {
-        params: Schema.Struct({ id: AgentRequestId }),
-        payload: RelayAgentRuleDecisionRequest,
-        success: RelayAgentRequestResponse,
-        error: [RelayAuthInvalidError, RelayAgentRequestError, RelayInternalError],
+        params: Schema.Struct({ environmentId: EnvironmentId }),
+        payload: Schema.Struct({
+          cloudUserId: Schema.String,
+          liveActivitiesEnabled: Schema.Boolean,
+        }),
+        success: RelayOkResponse,
+        error: RelayAuthAndInternalErrors,
       },
-    ).annotate(OpenApi.Summary, "Accept what the owner's grants approve without asking"),
-    HttpApiEndpoint.post("reportAgentExecution", "/v1/environment/agent-requests/:id/execution", {
-      params: Schema.Struct({ id: AgentRequestId }),
-      payload: RelayAgentExecutionRequest,
-      success: RelayAgentRequestResponse,
-      error: [RelayAuthInvalidError, RelayAgentRequestError, RelayInternalError],
-    }).annotate(OpenApi.Summary, "Report how an accepted action ran"),
+    ),
     HttpApiEndpoint.post("wakeHeldHooks", "/v1/environments/:environmentId/hooks/wake", {
       params: Schema.Struct({ environmentId: EnvironmentId }),
       success: RelayWakeHeldHooksResponse,
@@ -2051,6 +1317,27 @@ const RelayHooksGroup = HttpApiGroup.make("hooks")
   )
   .annotate(OpenApi.Description, "Forward webhook requests to an environment.");
 
+export const RelayMobileTelemetrySignal = Schema.Literals(["logs", "metrics", "traces"]);
+export type RelayMobileTelemetrySignal = typeof RelayMobileTelemetrySignal.Type;
+
+// expo-observe appends `<easProjectId>/v1/<signal>` to its endpoint URL and cannot send credentials.
+const RelayMobileTelemetryParams = Schema.Struct({
+  projectId: Schema.String.check(Schema.isGUID()),
+  signal: RelayMobileTelemetrySignal,
+});
+const RelayMobileTelemetryGroup = HttpApiGroup.make("mobileTelemetry")
+  .add(
+    HttpApiEndpoint.post("ingest", "/v1/mobile/observe/:projectId/v1/:signal", {
+      params: RelayMobileTelemetryParams,
+    }),
+  )
+  .annotate(OpenApi.Description, "Receive mobile app telemetry from expo-observe.");
+
+// Clerk signs with Svix headers; the handler reads raw bytes to verify the signature.
+const RelayAccountWebhooksGroup = HttpApiGroup.make("accountWebhooks")
+  .add(HttpApiEndpoint.post("clerk", "/v1/webhooks/clerk"))
+  .annotate(OpenApi.Description, "Receive Clerk account lifecycle events.");
+
 export const RelayApi = HttpApi.make("RelayApi")
   .add(
     RelayHealthGroup,
@@ -2061,11 +1348,13 @@ export const RelayApi = HttpApi.make("RelayApi")
     RelayDpopClientGroup,
     RelayServerGroup,
     RelayHooksGroup,
+    RelayMobileTelemetryGroup,
+    RelayAccountWebhooksGroup,
   )
-  .annotate(OpenApi.Title, "fwai Relay API")
+  .annotate(OpenApi.Title, "T3 Code Relay API")
   .annotate(OpenApi.Version, "1.0.0")
   .annotate(
     OpenApi.Description,
-    "Control-plane API for linking fwai environments, connecting authorized clients, and publishing agent activity.",
+    "Control-plane API for linking T3 environments, connecting authorized clients, and publishing agent activity.",
   );
 export type RelayApi = typeof RelayApi;

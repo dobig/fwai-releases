@@ -1,7 +1,7 @@
 import { fwaiAccessPermitsUse, type FwaiAccountSession } from "@t3tools/client-runtime/account";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { attachManagedRelayAccount } from "../cloud/managedAuth";
+import { ManagedRelayAuthProvider } from "../cloud/managedAuth";
 import { FwaiAttestationSync } from "../fwaiGateway/FwaiAttestationSync";
 import { isGuestPage } from "../guestPage";
 import {
@@ -17,7 +17,12 @@ import { useFwaiAccount } from "./useFwaiAccount";
 export default function FwaiAccountShell({ children }: { readonly children: ReactNode }) {
   const session = getFwaiAccountSession();
   if (!session) return children;
-  return <FwaiAccountGate session={session}>{children}</FwaiAccountGate>;
+  // The relay follows the account (through the clerkShim) for as long as the app runs.
+  return (
+    <ManagedRelayAuthProvider>
+      <FwaiAccountGate session={session}>{children}</FwaiAccountGate>
+    </ManagedRelayAuthProvider>
+  );
 }
 
 function FwaiAccountGate({
@@ -27,14 +32,12 @@ function FwaiAccountGate({
   readonly session: FwaiAccountSession;
   readonly children: ReactNode;
 }) {
-  // oxlint-disable-next-line t3code/react-effect-budget -- binds the relay to the account session for the app's lifetime
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the stored account session once
   useEffect(() => {
-    const detach = attachManagedRelayAccount(session);
     void session.start();
-    return detach;
   }, [session]);
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- re-checks fwai access when the app returns to the foreground
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- re-checks fwai access when the app returns to the foreground
   useEffect(() => {
     const recheck = () => {
       if (document.visibilityState === "visible") void session.checkAccess();

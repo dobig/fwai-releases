@@ -128,7 +128,7 @@ export function useComposerTeamCommands(input: {
   const refreshEnvironments = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
   });
-  // oxlint-disable-next-line t3code/react-effect-budget -- remote link candidates come from the relay; read them fresh when /link is typed, as the picker does
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remote link candidates come from the relay; read them fresh when /link is typed, as the picker does
   useEffect(() => {
     if (!linkActive) return;
     void refreshShared();
@@ -141,7 +141,7 @@ export function useComposerTeamCommands(input: {
     readonly query: string | null;
     readonly members: ReadonlyArray<FwaiGatewayOrganizationMember>;
   }>({ query: null, members: NO_MEMBERS });
-  // oxlint-disable-next-line t3code/react-effect-budget -- prefix search in the gateway's members directory as the name is typed
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prefix search in the gateway's members directory as the name is typed
   useEffect(() => {
     if (directory === null || debouncedShareQuery === null) return;
     let active = true;

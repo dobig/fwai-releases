@@ -15,3 +15,6 @@ export const DESKTOP_RENDERER_ORIGINS = [
   ...FWAI_DESKTOP_SCHEMES.map((scheme) => `${scheme}://app`),
   "fwai-dev://app",
 ];
+
+/** MCP refuses every browser Origin with 403, so the browser CORS layer must not answer for it. */
+export const MCP_HTTP_PATH = "/mcp";

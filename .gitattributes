@@ -3,7 +3,24 @@
 # Batch files need CRLF for cmd.exe to parse them reliably.
 *.cmd text eol=crlf
 *.bat text eol=crlf
-# GitHub's and Expo's GraphQL schemas and the operations graphqlgen writes from them.
+# GitHub's, Linear's and Expo's GraphQL schemas and the operations graphqlgen writes from them.
 packages/source-control-github/schema/** linguist-generated
+packages/issue-tracker-linear/schema/** linguist-generated
 apps/server/schema/** linguist-generated
 **/*.graphql.ts linguist-generated
+# fwai-owned files: a merge from upstream keeps our side (driver: `git config merge.ours.driver true`,
+# registered by scripts/setup-worktree.ts). scripts/fwai-upstream-regen.sh also resolves them when the
+# driver is missing or the conflict is a modify/delete. Never put code that carries logic here.
+docs/fwai/** merge=ours
+docs/user/** merge=ours
+assets/dev/** merge=ours
+assets/nightly/** merge=ours
+assets/prod/** merge=ours
+apps/desktop/resources/dmg/*.svg merge=ours
+apps/mobile/assets/android-*.png merge=ours
+apps/mobile/assets/widget/T3Mark.svg merge=ours
+apps/web/public/apple-touch-icon.png merge=ours
+apps/web/public/favicon* merge=ours
+# fwai's own readme and Linux metainfo (docs/fwai/upstream.md, Branding).
+README.md merge=ours
+apps/desktop/resources/linux/com.fwaii.code.metainfo.xml merge=ours

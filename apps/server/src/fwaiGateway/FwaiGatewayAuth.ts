@@ -20,7 +20,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { fwaiGatewayConfig } from "../cloud/publicConfig.ts";
+import { fwaiGatewayConfig } from "../fwai/fwaiPublicConfig.ts";
 import * as Settings from "../serverSettings.ts";
 
 // Separate from the fwai Connect CLI credential: signing out of one must not end the other.

@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/contracts",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "private": true,
   "files": [
     "dist"
@@ -18,10 +18,14 @@
     "./relay": {
       "types": "./src/relay.ts",
       "import": "./src/relay.ts"
+    },
+    "./fwai/relayApi": {
+      "types": "./src/fwai/relayApi.ts",
+      "import": "./src/fwai/relayApi.ts"
     }
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {

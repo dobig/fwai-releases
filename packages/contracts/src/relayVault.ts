@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { EnvironmentId, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { VaultEntryId } from "./vault.ts";
+import { VaultEntryId } from "./fwai/vault.ts";
 
 /**
  * fwai: vault sync through the relay. The relay stores only ciphertext and wrapped keys,

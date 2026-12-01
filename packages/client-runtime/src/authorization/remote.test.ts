@@ -331,7 +331,7 @@ describe("remote environment authorization", () => {
             ClientCapabilities.CloudSession,
             ClientCapabilities.CloudSession.of({
               identity: Effect.succeedSome({ accountId: "user_connect" }),
-              accountToken: Effect.succeed("account-token"),
+              clerkToken: Effect.succeed("clerk-token"),
             }),
           ),
           Effect.provideService(ClientCapabilities.AnalyticsDevice, {

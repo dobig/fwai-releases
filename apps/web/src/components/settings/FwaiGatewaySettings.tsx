@@ -31,7 +31,7 @@ export function FwaiGatewaySettings({ environmentId }: { readonly environmentId:
   const quota = useFwaiOrganizationQuota(active);
   const [plan, setPlan] = useState<FwaiPlanSummary | null>(null);
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- reads plan and quota from the gateway while routing is on
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads plan and quota from the gateway while routing is on
   useEffect(() => {
     if (!active) return;
     let cancelled = false;

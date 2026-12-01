@@ -1,0 +1,156 @@
+import * as Schema from "effect/Schema";
+
+import {
+  CommandId,
+  NodeId,
+  NonNegativeInt,
+  RunId,
+  ThreadId,
+  ThreadShareId,
+  TrimmedNonEmptyString,
+} from "../baseSchemas.ts";
+import { RuntimeMode } from "../providerPolicy.ts";
+import { LinkTaskRecord, LinkTaskRun, LinkTaskSender, LinkThreadRef } from "./linkGroups.ts";
+import { ThreadShare, ThreadShareStatus } from "./threadShare.ts";
+import { VaultEntryId, VaultEntryName } from "./vault.ts";
+
+/** Field packs and union members fwai adds to upstream's orchestration V2 schemas. */
+
+export const FwaiAppThreadFields = {
+  /** Organization project whose quota this thread's fwai Gateway requests use; null follows the default. */
+  fwaiGatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** People in the owner's organization this thread is shared with (#20). */
+  shares: Schema.optional(Schema.Array(ThreadShare)),
+} as const;
+
+export const FWAI_APP_THREAD_EVENT_TYPES = ["thread.shares-updated"] as const;
+
+export const FwaiRunFields = {
+  /** The run handles a task assigned by a linked thread; its end returns the result there. */
+  linkTask: Schema.optional(LinkTaskRun),
+  /** No broader than this, whatever the thread's mode: a collaborator's run on a shared thread. */
+  runtimeModeCeiling: Schema.optional(RuntimeMode),
+  /** The account the run acts for; absent for the environment owner. Set by the server only. */
+  actingAccountId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
+export const FwaiSubagentFields = {
+  /** An existing thread that took the task, instead of a new child. */
+  assignee: Schema.optional(LinkThreadRef),
+  link: Schema.optional(LinkTaskRecord),
+} as const;
+
+export const FwaiProviderThreadNativeMetadataFields = {
+  /** Codex's `model_provider` at thread start; a thread keeps it for life (fwai Gateway routing). */
+  modelProviderId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
+export const FwaiRuntimeRequestFields = {
+  /** The collaborator whose message started the run that asks, so the owner sees who. */
+  requestedByAccountId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
+export const FwaiMessageFields = {
+  authorAccountId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
+export const FwaiMessageDispatchCommandFields = {
+  ...FwaiMessageFields,
+  /** Set by the server for a collaborator who must not run commands unasked (#20). */
+  runtimeModeCeiling: Schema.optional(RuntimeMode),
+  /** Set by the server only: the account the new run acts for; absent for the owner. */
+  actingAccountId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
+export const FwaiThreadShellFields = {
+  /** Shares of any status (#20), so lists can show shared threads without their details. */
+  shareCount: Schema.optional(NonNegativeInt),
+  /** Shares an agent proposed that wait for the owner's approval. */
+  proposedShareCount: Schema.optional(NonNegativeInt),
+} as const;
+
+export const FwaiThreadCreateInitialMessageFields = {
+  /** Set by the server only: the account the thread's first run acts for. */
+  actingAccountId: Schema.optional(TrimmedNonEmptyString),
+  /** Set by the server only: the runtime mode that run may not exceed. */
+  runtimeModeCeiling: Schema.optional(RuntimeMode),
+} as const;
+
+export const FwaiThreadMetadataUpdateCommandFields = {
+  /** Set (id) or clear (null, follow the default) the fwai Gateway quota project. */
+  fwaiGatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /** Set by the server only: the account the `continuation` message's run acts for. */
+  continuationActingAccountId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
+/**
+ * The agent asked for a vault entry by name. Without `requestedByAccountId` the
+ * owner's run used it at once ("Used <name>"). With it, a run acting for that account asks the
+ * owner to allow this one use: `pending` waits, `saved` is allowed, `declined` denied. Cards the
+ * user answers never carry this.
+ */
+export const OrchestrationV2SecretRequestVault = Schema.Struct({
+  entryId: VaultEntryId,
+  entryName: VaultEntryName,
+  requestedByAccountId: Schema.optional(TrimmedNonEmptyString),
+});
+export type OrchestrationV2SecretRequestVault = typeof OrchestrationV2SecretRequestVault.Type;
+
+export const FwaiSecretRequestFields = {
+  vault: Schema.optional(OrchestrationV2SecretRequestVault),
+} as const;
+
+/** Server-only commands; spread into upstream's `OrchestrationV2InternalCommand`. */
+export const FwaiOrchestrationV2InternalCommands = [
+  // Thread share commands ThreadShareService issues for the owner, and from relay decisions.
+  Schema.Struct({
+    type: Schema.Literal("thread.share.grant"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    share: ThreadShare,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.share.revoke"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    shareId: ThreadShareId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.share.status.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    shareId: ThreadShareId,
+    status: ThreadShareStatus,
+  }),
+  /** LinkService checks membership, hops, cycles and limits before it sends this. */
+  Schema.Struct({
+    type: Schema.Literal("link_task.assign"),
+    commandId: CommandId,
+    requester: LinkThreadRef,
+    /** Absent only for a remote requester, whose run lives in its own environment. */
+    requesterRunId: Schema.optional(RunId),
+    requesterNodeId: Schema.optional(NodeId),
+    assignee: LinkThreadRef,
+    task: TrimmedNonEmptyString,
+    link: LinkTaskRecord,
+    sender: LinkTaskSender,
+    /**
+     * fwai (#21 phase 2): the side in another environment. Only this environment's half is
+     * written: the queued run for a remote requester, the task record for a remote assignee.
+     */
+    remote: Schema.optional(Schema.Literals(["requester", "assignee"])),
+    /** The requester's task id, which both environments share. Required with `remote`. */
+    taskId: Schema.optional(NodeId),
+    runtimeModeCeiling: Schema.optional(RuntimeMode),
+    /** The account the assignee's run acts for; absent for the owner. */
+    actingAccountId: Schema.optional(TrimmedNonEmptyString),
+  }),
+  /** Records who stopped a link task, before its run is interrupted, so the requester sees it. */
+  Schema.Struct({
+    type: Schema.Literal("link_task.mark-stopped"),
+    commandId: CommandId,
+    requesterThreadId: ThreadId,
+    taskId: NodeId,
+    stoppedBy: TrimmedNonEmptyString,
+  }),
+] as const;

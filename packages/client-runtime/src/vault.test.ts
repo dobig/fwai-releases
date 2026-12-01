@@ -1,8 +1,19 @@
-import type { EnvironmentId, ProjectId, VaultEntryId, VaultEntrySummary } from "@t3tools/contracts";
+import {
+  ThreadId,
+  TurnItemId,
+  type EnvironmentId,
+  type ProjectId,
+  type VaultEntryId,
+  type VaultEntrySummary,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { secretRequestAnswerInput } from "./secretRequest.ts";
 import {
   EMPTY_VAULT_DRAFT,
+  vaultApprovalPrompt,
+  vaultRequestDisplay,
+  secretRequestVaultOptions,
   parseVaultDomains,
   toggleVaultScopeProject,
   vaultCreateInput,
@@ -242,5 +253,165 @@ describe("vaultPreviousVersionLabel", () => {
     expect(vaultPreviousVersionLabel({ replacedAt, reason: "deleted" }, "2h ago")).toBe(
       "Deleted on another machine",
     );
+  });
+});
+
+describe("secretRequestVaultOptions", () => {
+  const match = {
+    entry: {
+      id: "entry-1" as VaultEntryId,
+      name: "Staging",
+      kind: "password",
+      domains: ["staging.example.com"],
+      scope: "global",
+    },
+    inScope: true,
+  } as never;
+  const vault = (matches: ReadonlyArray<unknown>) => ({ matches, suggestedDomains: [] }) as never;
+
+  it("offers matching entries on a single-value card instead of saving", () => {
+    expect(
+      secretRequestVaultOptions({ hasFields: false, typed: true, vault: vault([match]) }),
+    ).toEqual({ matches: [match], offerSaveToVault: false });
+  });
+
+  it("offers Save to vault on a typed single-value card with no match", () => {
+    expect(secretRequestVaultOptions({ hasFields: false, typed: true, vault: vault([]) })).toEqual({
+      matches: [],
+      offerSaveToVault: true,
+    });
+    // A value read from a secret provider is not typed, so it is not kept.
+    expect(
+      secretRequestVaultOptions({ hasFields: false, typed: false, vault: vault([]) })
+        .offerSaveToVault,
+    ).toBe(false);
+  });
+
+  it("offers nothing from the vault on a card with fields or without vault access", () => {
+    const none = { matches: [], offerSaveToVault: false };
+    expect(
+      secretRequestVaultOptions({ hasFields: true, typed: true, vault: vault([match]) }),
+    ).toEqual(none);
+    expect(secretRequestVaultOptions({ hasFields: true, typed: true, vault: vault([]) })).toEqual(
+      none,
+    );
+    expect(secretRequestVaultOptions({ hasFields: false, typed: true, vault: null })).toEqual(none);
+  });
+});
+
+describe("secretRequestAnswerInput with the vault", () => {
+  const item = {
+    id: TurnItemId.make("item-1"),
+    threadId: ThreadId.make("thread-1"),
+    label: "Token",
+    placeholder: undefined,
+    fields: undefined,
+  };
+  const entryId = "entry-1" as VaultEntryId;
+
+  it("answers with a vault entry and adds the project only when asked", () => {
+    expect(secretRequestAnswerInput(item, { type: "vault", entryId })?.answer).toEqual({
+      type: "vault",
+      entryId,
+    });
+    expect(
+      secretRequestAnswerInput(item, { type: "vault", entryId, alsoAllowProject: true })?.answer,
+    ).toEqual({ type: "vault", entryId, alsoAllowProject: true });
+  });
+
+  it("trims a typed value and keeps it in the vault only when asked", () => {
+    const draft = { ...EMPTY_VAULT_DRAFT, name: "x", kind: "token" as const };
+    const values = (value: string) => ({ "": value });
+    expect(
+      secretRequestAnswerInput(item, { type: "save", values: values("  "), saveToVault: draft }),
+    ).toBeNull();
+    expect(
+      secretRequestAnswerInput(item, { type: "save", values: values(" s "), saveToVault: draft })
+        ?.answer,
+    ).toEqual({ type: "save", secret: "s", saveToVault: vaultSaveFromRequest(draft) });
+    expect(secretRequestAnswerInput(item, { type: "save", values: values("s") })?.answer).toEqual({
+      type: "save",
+      secret: "s",
+    });
+  });
+
+  it("holds the answer back while the Save to vault form has an issue", () => {
+    const unnamed = { ...EMPTY_VAULT_DRAFT, kind: "token" as const };
+    expect(vaultSaveFromRequestIssue(unnamed)).not.toBeNull();
+    expect(
+      secretRequestAnswerInput(item, { type: "save", values: { "": "s" }, saveToVault: unnamed }),
+    ).toBeNull();
+  });
+
+  it("answers a card with fields with typed values only, never from the vault", () => {
+    const fields = [
+      { name: "user", label: "User", secret: false },
+      { name: "pass", label: "Password", secret: true },
+    ];
+    const card = { ...item, fields } as never;
+    expect(secretRequestAnswerInput(card, { type: "vault", entryId })).toBeNull();
+    expect(
+      secretRequestAnswerInput(card, {
+        type: "save",
+        values: { user: "u", pass: "p" },
+        saveToVault: { ...EMPTY_VAULT_DRAFT, name: "x", kind: "token" },
+      }),
+    ).toBeNull();
+    expect(
+      secretRequestAnswerInput(card, { type: "save", values: { user: "u", pass: " p " } })?.answer,
+    ).toEqual({ type: "save", values: { user: "u", pass: "p" } });
+  });
+});
+
+describe("vaultRequestDisplay", () => {
+  const vault = { entryId: "entry-1" as VaultEntryId, entryName: "Staging" as never };
+  const approval = { ...vault, requestedByAccountId: "acct-bob" };
+
+  it("leaves requests without a vault entry to the value form", () => {
+    expect(vaultRequestDisplay({ secretStatus: "pending" }, "local")).toBeNull();
+  });
+
+  it("reports the owner's own use, and says when a command can read the value", () => {
+    expect(vaultRequestDisplay({ secretStatus: "saved", vault }, "local")).toMatchObject({
+      outcome: "used",
+      label: "Used Staging",
+    });
+    expect(
+      vaultRequestDisplay({ secretStatus: "saved", delivery: "file", vault }, "local"),
+    ).toMatchObject({ outcome: "used", label: "A command can read Staging" });
+  });
+
+  it("asks the owner while another account's run waits, only where it was asked", () => {
+    expect(vaultRequestDisplay({ secretStatus: "pending", vault: approval }, "local")).toEqual({
+      kind: "approval-pending",
+      entryName: "Staging",
+      requestedByAccountId: "acct-bob",
+    });
+    expect(
+      vaultRequestDisplay({ secretStatus: "pending", vault: approval }, "inherited")?.kind,
+    ).toBe("pending-elsewhere");
+  });
+
+  it("shows how an approval ended", () => {
+    const outcome = (secretStatus: "saved" | "declined" | "cancelled") => {
+      const display = vaultRequestDisplay({ secretStatus, vault: approval }, "local");
+      return display?.kind === "done" ? display.outcome : null;
+    };
+    expect([outcome("saved"), outcome("declined"), outcome("cancelled")]).toEqual([
+      "used",
+      "denied",
+      "expired",
+    ]);
+  });
+});
+
+describe("vaultApprovalPrompt", () => {
+  it("names the requester, entry and thread", () => {
+    expect(
+      vaultApprovalPrompt({ requesterName: "Bob", entryName: "Staging", threadTitle: "Deploy" }),
+    ).toBe("Bob wants to use Staging in Deploy");
+    expect(
+      vaultApprovalPrompt({ requesterName: "Bob", entryName: "Staging", threadTitle: undefined }),
+    ).toBe("Bob wants to use Staging");
   });
 });

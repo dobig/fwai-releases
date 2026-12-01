@@ -17,7 +17,6 @@ import {
   type RelayEnvironmentStatusResponse,
   RelayExchangeDpopAccessTokenEndpoint,
   RelayGetEnvironmentStatusEndpoint,
-  RelayListSharedThreadsEndpoint,
   RelaySharedThreadEventsPath,
   RelaySharedThreadEventsProofParam,
   RelaySharedThreadEventsTokenParam,
@@ -38,6 +37,8 @@ import {
   RelayMobileRegistrationScope,
   type RelayOkResponse,
   type RelayPublicClientId,
+  type RelayT3ChatLinkRequestResponse,
+  type RelayT3ChatLinkResponse,
   RelayRegisterDeviceEndpoint,
   RelayAgentActivitySnapshotEndpoint,
   RelayRegisterLiveActivityEndpoint,
@@ -45,6 +46,8 @@ import {
   type RelayProtectedError as RelayProtectedErrorType,
   RelayUnregisterDeviceEndpoint,
 } from "@t3tools/contracts/relay";
+import { FwaiRelayApi, RelayListSharedThreadsEndpoint } from "@t3tools/contracts/fwai/relayApi"; // fwai
+import { withFwaiT3ChatOff } from "./fwaiT3ChatOff.ts"; // fwai: T3 Chat off
 import { AgentRequestId, type AgentDecision, type AgentRequest } from "@t3tools/contracts";
 import { encodeOAuthScope, oauthScopeSetEquals } from "@t3tools/shared/oauthScope";
 import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
@@ -61,7 +64,10 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpMethod from "effect/http/HttpMethod";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import { msg } from "gt-i18n";
 import { NETWORK_BLOCKING_HINT } from "../errors/network.ts";
+import { type MarkedText, markedTextEnglish } from "../errors/translatable.ts";
+import { relayRequestFailureText } from "./errorPresentation.ts";
 
 export interface ManagedRelayDpopProofInput {
   readonly method: HttpMethod.HttpMethod;
@@ -77,7 +83,11 @@ export class ManagedRelayDpopKeyLoadError extends Schema.TaggedError<ManagedRela
   },
 ) {
   override get message(): string {
-    return "Could not load relay DPoP proof key.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Could not load relay DPoP proof key.")];
   }
 }
 
@@ -118,6 +128,9 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "decide relay organization share request",
   "call relay personal agent",
   "open relay thread invite",
+  "read linked T3 Chat account",
+  "start T3 Chat linking",
+  "unlink T3 Chat account",
 ]);
 export type ManagedRelayRequestAction = typeof ManagedRelayRequestAction.Type;
 
@@ -139,8 +152,37 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay organization share decision",
   "Relay personal agent call",
   "Relay thread invite",
+  "Relay T3 Chat link lookup",
+  "Relay T3 Chat link request",
+  "Relay T3 Chat unlinking",
 ]);
 export type ManagedRelayRequestActivity = typeof ManagedRelayRequestActivity.Type;
+
+const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
+  "Relay DPoP access token exchange": msg("Relay DPoP access token exchange timed out."),
+  "Relay environment listing": msg("Relay environment listing timed out."),
+  "Relay client device listing": msg("Relay client device listing timed out."),
+  "Relay environment link challenge": msg("Relay environment link challenge timed out."),
+  "Relay environment linking": msg("Relay environment linking timed out."),
+  "Relay environment unlinking": msg("Relay environment unlinking timed out."),
+  "Relay environment status request": msg("Relay environment status request timed out."),
+  "Relay environment connection": msg("Relay environment connection timed out."),
+  "Relay mobile device registration": msg("Relay mobile device registration timed out."),
+  "Relay mobile device unregistration": msg("Relay mobile device unregistration timed out."),
+  "Relay Live Activity registration": msg("Relay Live Activity registration timed out."),
+  "Relay agent activity snapshot": msg("Relay agent activity snapshot timed out."),
+  // fwai: shared threads, organization shares, personal agent and invites.
+  "Relay shared thread listing": msg("Relay shared thread listing timed out."),
+  "Relay organization share request listing": msg(
+    "Relay organization share request listing timed out.",
+  ),
+  "Relay organization share decision": msg("Relay organization share decision timed out."),
+  "Relay personal agent call": msg("Relay personal agent call timed out."),
+  "Relay thread invite": msg("Relay thread invite timed out."),
+  "Relay T3 Chat link lookup": msg("Relay T3 Chat link lookup timed out."),
+  "Relay T3 Chat link request": msg("Relay T3 Chat link request timed out."),
+  "Relay T3 Chat unlinking": msg("Relay T3 Chat unlinking timed out."),
+};
 
 export class ManagedRelayRequestTimeoutError extends Schema.TaggedError<ManagedRelayRequestTimeoutError>()(
   "ManagedRelayRequestTimeoutError",
@@ -151,7 +193,11 @@ export class ManagedRelayRequestTimeoutError extends Schema.TaggedError<ManagedR
   },
 ) {
   override get message(): string {
-    return `${this.activity} timed out. ${NETWORK_BLOCKING_HINT}`;
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [REQUEST_TIMED_OUT_TEXT[this.activity], NETWORK_BLOCKING_HINT];
   }
 }
 
@@ -162,9 +208,100 @@ export class ManagedRelayUrlInvalidError extends Schema.TaggedError<ManagedRelay
   },
 ) {
   override get message(): string {
-    return "Relay URL must be a secure absolute HTTPS origin.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Relay URL must be a secure absolute HTTPS origin.")];
   }
 }
+
+const REQUEST_FAILED_TEXT: Record<
+  ManagedRelayRequestAction,
+  { readonly failed: string; readonly failedWithDetail: string }
+> = {
+  "exchange relay DPoP access token": {
+    failed: msg("Could not exchange relay DPoP access token."),
+    failedWithDetail: msg("Could not exchange relay DPoP access token:"),
+  },
+  "list relay-managed environments": {
+    failed: msg("Could not list relay-managed environments."),
+    failedWithDetail: msg("Could not list relay-managed environments:"),
+  },
+  "list relay client devices": {
+    failed: msg("Could not list relay client devices."),
+    failedWithDetail: msg("Could not list relay client devices:"),
+  },
+  "create relay environment link challenge": {
+    failed: msg("Could not create relay environment link challenge."),
+    failedWithDetail: msg("Could not create relay environment link challenge:"),
+  },
+  "link relay environment": {
+    failed: msg("Could not link relay environment."),
+    failedWithDetail: msg("Could not link relay environment:"),
+  },
+  "unlink relay environment": {
+    failed: msg("Could not unlink relay environment."),
+    failedWithDetail: msg("Could not unlink relay environment:"),
+  },
+  "get relay environment status": {
+    failed: msg("Could not get relay environment status."),
+    failedWithDetail: msg("Could not get relay environment status:"),
+  },
+  "connect relay environment": {
+    failed: msg("Could not connect relay environment."),
+    failedWithDetail: msg("Could not connect relay environment:"),
+  },
+  "register relay mobile device": {
+    failed: msg("Could not register relay mobile device."),
+    failedWithDetail: msg("Could not register relay mobile device:"),
+  },
+  "unregister relay mobile device": {
+    failed: msg("Could not unregister relay mobile device."),
+    failedWithDetail: msg("Could not unregister relay mobile device:"),
+  },
+  // fwai: shared threads, organization shares, personal agent and invites.
+  "list relay shared threads": {
+    failed: msg("Could not list relay shared threads."),
+    failedWithDetail: msg("Could not list relay shared threads:"),
+  },
+  "list relay organization share requests": {
+    failed: msg("Could not list relay organization share requests."),
+    failedWithDetail: msg("Could not list relay organization share requests:"),
+  },
+  "decide relay organization share request": {
+    failed: msg("Could not decide relay organization share request."),
+    failedWithDetail: msg("Could not decide relay organization share request:"),
+  },
+  "call relay personal agent": {
+    failed: msg("Could not call relay personal agent."),
+    failedWithDetail: msg("Could not call relay personal agent:"),
+  },
+  "open relay thread invite": {
+    failed: msg("Could not open relay thread invite."),
+    failedWithDetail: msg("Could not open relay thread invite:"),
+  },
+  "register relay live activity": {
+    failed: msg("Could not register relay live activity."),
+    failedWithDetail: msg("Could not register relay live activity:"),
+  },
+  "read relay agent activity snapshot": {
+    failed: msg("Could not read relay agent activity snapshot."),
+    failedWithDetail: msg("Could not read relay agent activity snapshot:"),
+  },
+  "read linked T3 Chat account": {
+    failed: msg("Could not read linked T3 Chat account."),
+    failedWithDetail: msg("Could not read linked T3 Chat account:"),
+  },
+  "start T3 Chat linking": {
+    failed: msg("Could not start T3 Chat linking."),
+    failedWithDetail: msg("Could not start T3 Chat linking:"),
+  },
+  "unlink T3 Chat account": {
+    failed: msg("Could not unlink T3 Chat account."),
+    failedWithDetail: msg("Could not unlink T3 Chat account:"),
+  },
+};
 
 export class ManagedRelayRequestFailedError extends Schema.TaggedError<ManagedRelayRequestFailedError>()(
   "ManagedRelayRequestFailedError",
@@ -178,8 +315,14 @@ export class ManagedRelayRequestFailedError extends Schema.TaggedError<ManagedRe
   },
 ) {
   override get message(): string {
-    const message = `Could not ${this.action}.`;
-    return this.transportFailed ? `${message} ${NETWORK_BLOCKING_HINT}` : message;
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    const text = REQUEST_FAILED_TEXT[this.action];
+    if (this.transportFailed) return [text.failed, NETWORK_BLOCKING_HINT];
+    const detail = relayRequestFailureText(this);
+    return detail ? [text.failedWithDetail, ...detail] : [text.failed];
   }
 }
 
@@ -191,7 +334,11 @@ export class ManagedRelayAccessTokenScopesUnexpectedError extends Schema.TaggedE
   },
 ) {
   override get message(): string {
-    return "Relay granted unexpected DPoP access token scopes.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Relay granted unexpected DPoP access token scopes.")];
   }
 }
 
@@ -204,7 +351,11 @@ export class ManagedRelayTokenProofCreationError extends Schema.TaggedError<Mana
   },
 ) {
   override get message(): string {
-    return "Could not create relay token DPoP proof.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Could not create relay token DPoP proof.")];
   }
 }
 
@@ -217,7 +368,11 @@ export class ManagedRelayRequestProofCreationError extends Schema.TaggedError<Ma
   },
 ) {
   override get message(): string {
-    return "Could not create relay request DPoP proof.";
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Could not create relay request DPoP proof.")];
   }
 }
 
@@ -286,113 +441,122 @@ export class ManagedRelayClient extends Context.Service<
   {
     readonly relayUrl: string;
     readonly listEnvironments: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientEnvironmentRecord>, ManagedRelayClientError>;
     readonly listDevices: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayClientDeviceRecord>, ManagedRelayClientError>;
     readonly createEnvironmentLinkChallenge: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly payload: RelayEnvironmentLinkChallengeRequest;
     }) => Effect.Effect<RelayEnvironmentLinkChallengeResponse, ManagedRelayClientError>;
     readonly linkEnvironment: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly payload: RelayEnvironmentLinkRequest;
     }) => Effect.Effect<RelayEnvironmentLinkResponse, ManagedRelayClientError>;
     readonly unlinkEnvironment: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly environmentId: RelayClientEnvironmentRecord["environmentId"];
     }) => Effect.Effect<RelayOkResponse, ManagedRelayClientError>;
+    readonly getT3ChatLink: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayT3ChatLinkResponse, ManagedRelayClientError>;
+    readonly createT3ChatLinkRequest: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayT3ChatLinkRequestResponse, ManagedRelayClientError>;
+    readonly unlinkT3Chat: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayOkResponse, ManagedRelayClientError>;
     readonly getEnvironmentStatus: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
       readonly environmentId: RelayClientEnvironmentRecord["environmentId"];
     }) => Effect.Effect<RelayEnvironmentStatusResponse, ManagedRelayClientError>;
     readonly connectEnvironment: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
       readonly environmentId: RelayClientEnvironmentRecord["environmentId"];
       readonly deviceId?: string;
     }) => Effect.Effect<RelayEnvironmentConnectResponse, ManagedRelayClientError>;
     readonly registerDevice: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly payload: RelayDeviceRegistrationRequest;
     }) => Effect.Effect<RelayOkResponse, ManagedRelayClientError>;
     readonly unregisterDevice: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly deviceId: string;
     }) => Effect.Effect<RelayOkResponse, ManagedRelayClientError>;
     readonly registerLiveActivity: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly payload: RelayLiveActivityRegistrationRequest;
     }) => Effect.Effect<RelayOkResponse, ManagedRelayClientError>;
     readonly getAgentActivitySnapshot: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
     }) => Effect.Effect<RelayAgentActivitySnapshotResponse, ManagedRelayClientError>;
     /** Threads other accounts shared with this account (#20). */
     readonly listSharedThreads: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelaySharedThread>, ManagedRelayClientError>;
     /**
      * A `wss:` URL for the share push channel (#20), carrying a fresh DPoP proof; good for one
      * connection attempt.
      */
     readonly authorizeSharedThreadEvents: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
     }) => Effect.Effect<string, ManagedRelayClientError>;
     /**
      * A DPoP access token and a fresh proof for one call to the relay's voice routes
      * (`/v1/voice/*`); the voice brain on the phone sends Doubao requests through them.
      */
     readonly authorizeVoice: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly method: "GET" | "POST";
       readonly url: string;
     }) => Effect.Effect<ManagedRelayAuthorization, ManagedRelayClientError>;
     /** Whole-organization shares waiting for an org owner; fails with 403 for anyone else. */
     readonly listOrgShareRequests: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
     }) => Effect.Effect<ReadonlyArray<RelayOrgShareRequest>, ManagedRelayClientError>;
     readonly decideOrgShareRequest: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly requestId: string;
       readonly decision: "approve" | "reject";
     }) => Effect.Effect<RelayOrgShareDecisionResponse, ManagedRelayClientError>;
     /** Invite links (#58). Null when the link does not work, whatever the reason. */
     readonly previewThreadInvite: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly token: string;
     }) => Effect.Effect<RelayThreadInvitePreview | null, ManagedRelayClientError>;
     readonly acceptThreadInvite: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly token: string;
     }) => Effect.Effect<RelayThreadInviteAcceptResponse | null, ManagedRelayClientError>;
     /** Personal agent (#22): the caller's agent environment and blocked people. */
     readonly getAgent: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
     }) => Effect.Effect<RelayAgentStateResponse, ManagedRelayClientError>;
     readonly disableAgent: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
     }) => Effect.Effect<RelayAgentStateResponse, ManagedRelayClientError>;
     readonly setAgentBlocked: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly accountId: string;
       readonly blocked: boolean;
     }) => Effect.Effect<RelayAgentStateResponse, ManagedRelayClientError>;
     readonly agentAvailability: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly accountIds: ReadonlyArray<string>;
     }) => Effect.Effect<ReadonlyArray<string>, ManagedRelayClientError>;
     readonly listAgentRequests: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
     }) => Effect.Effect<RelayAgentRequestsResponse, ManagedRelayClientError>;
     readonly decideAgentRequest: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly requestId: string;
       readonly decision: AgentDecision;
     }) => Effect.Effect<AgentRequest, ManagedRelayClientError>;
     readonly cancelAgentRequest: (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly requestId: string;
     }) => Effect.Effect<AgentRequest, ManagedRelayClientError>;
     readonly resetTokenCache: Effect.Effect<void>;
@@ -488,18 +652,16 @@ function tokenMatches(
   );
 }
 
-function relayAccountId(accountToken: string): Option.Option<string> {
-  try {
-    return Option.fromNullishOr(decodeRelayJwt(accountToken).sub).pipe(
-      Option.filter((subject) => subject.length > 0),
-    );
-  } catch {
-    return Option.none();
-  }
-}
+const relayAccountId = Effect.fn("clientRuntime.managedRelay.relayAccountId")(function* (
+  clerkToken: string,
+) {
+  const claims = yield* decodeRelayJwt(clerkToken).pipe(Effect.option);
+  const sub = Option.isSome(claims) ? claims.value.sub : undefined;
+  return typeof sub === "string" && sub.length > 0 ? Option.some(sub) : Option.none<string>();
+});
 
-function bearerHeaders(accountToken: string) {
-  return { authorization: `Bearer ${accountToken}` };
+function bearerHeaders(clerkToken: string) {
+  return { authorization: `Bearer ${clerkToken}` };
 }
 
 function dpopHeaders(authorization: ManagedRelayAuthorization) {
@@ -523,6 +685,9 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     ),
     linkEnvironment: unavailable("clientRuntime.managedRelay.linkEnvironment"),
     unlinkEnvironment: unavailable("clientRuntime.managedRelay.unlinkEnvironment"),
+    getT3ChatLink: unavailable("clientRuntime.managedRelay.getT3ChatLink"),
+    createT3ChatLinkRequest: unavailable("clientRuntime.managedRelay.createT3ChatLinkRequest"),
+    unlinkT3Chat: unavailable("clientRuntime.managedRelay.unlinkT3Chat"),
     getEnvironmentStatus: unavailable("clientRuntime.managedRelay.getEnvironmentStatus"),
     connectEnvironment: unavailable("clientRuntime.managedRelay.connectEnvironment"),
     registerDevice: unavailable("clientRuntime.managedRelay.registerDevice"),
@@ -561,11 +726,13 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
   }
   const signer = yield* ManagedRelayDpopSigner;
   const client = yield* HttpApiClient.make(RelayApi, { baseUrl: relayUrl });
+  const fwaiClient = yield* HttpApiClient.make(FwaiRelayApi, { baseUrl: relayUrl }); // fwai
   const initialTokens = options.accessTokenStore ? yield* options.accessTokenStore.load : [];
   const cachedTokens = yield* SynchronizedRef.make<
     ReadonlyArray<ManagedRelayAccessTokenCacheEntry>
   >(initialTokens.filter((token) => token.clientId === options.clientId));
   const urlBuilder = HttpApiClient.urlBuilder(RelayApi, { baseUrl: relayUrl });
+  const fwaiUrlBuilder = HttpApiClient.urlBuilder(FwaiRelayApi, { baseUrl: relayUrl }); // fwai
 
   type DpopProofTarget = Pick<ManagedRelayDpopProofInput, "method" | "url">;
   const dpopProofTargets = {
@@ -603,7 +770,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     }),
     listSharedThreads: (): DpopProofTarget => ({
       method: RelayListSharedThreadsEndpoint.method,
-      url: urlBuilder.dpopClient.listSharedThreads(),
+      url: fwaiUrlBuilder.fwaiThreadShares.listSharedThreads(),
     }),
     sharedThreadEvents: (): DpopProofTarget => ({
       method: "GET",
@@ -613,7 +780,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 
   const exchangeAccessToken = Effect.fn("clientRuntime.managedRelay.exchangeAccessToken")(
     function* (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
     }) {
       yield* Effect.annotateCurrentSpan({
@@ -632,7 +799,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           headers: { dpop: proof },
           payload: {
             grant_type: RelayDpopTokenExchangeGrantType,
-            subject_token: input.accountToken,
+            subject_token: input.clerkToken,
             subject_token_type: RelayJwtSubjectTokenType,
             requested_token_type: RelayAccessTokenType,
             resource: relayUrl,
@@ -656,7 +823,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 
   const obtainAccessToken = Effect.fn("clientRuntime.managedRelay.obtainAccessToken")(
     function* (input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
       readonly thumbprint: string;
     }) {
@@ -665,7 +832,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         "relay.scopes": input.scopes.join(" "),
       });
       const nowMillis = yield* Clock.currentTimeMillis;
-      const accountId = relayAccountId(input.accountToken);
+      const accountId = yield* relayAccountId(input.clerkToken);
       if (Option.isNone(accountId)) {
         yield* Effect.annotateCurrentSpan({
           "relay.token_cache.result": "bypass",
@@ -738,7 +905,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
   );
 
   const authorize = Effect.fn("clientRuntime.managedRelay.authorize")(function* (input: {
-    readonly accountToken: string;
+    readonly clerkToken: string;
     readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
     readonly target: DpopProofTarget;
   }) {
@@ -750,7 +917,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     });
     const thumbprint = yield* signer.thumbprint;
     const token = yield* obtainAccessToken({
-      accountToken: input.accountToken,
+      clerkToken: input.clerkToken,
       scopes: input.scopes,
       thumbprint,
     });
@@ -783,7 +950,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 
   const runDpopRequest = <A>(
     input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
       readonly target: DpopProofTarget;
     },
@@ -822,7 +989,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 
   const mobileRegistrationRequest = <A>(
     input: {
-      readonly accountToken: string;
+      readonly clerkToken: string;
       readonly target: DpopProofTarget;
     },
     request: (
@@ -839,12 +1006,12 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 
   /** Personal agent calls (#22) share one DPoP shape: the token's `environment:connect` scope. */
   const agentCall = <A>(
-    accountToken: string,
+    clerkToken: string,
     target: DpopProofTarget,
     call: (headers: ReturnType<typeof dpopHeaders>) => Effect.Effect<A, RelayHttpRequestError>,
   ) =>
     runDpopRequest(
-      { accountToken, scopes: [RelayEnvironmentConnectScope], target },
+      { clerkToken, scopes: [RelayEnvironmentConnectScope], target },
       (authorization) =>
         call(dpopHeaders(authorization)).pipe(
           Effect.mapError(relayRequestError("call relay personal agent")),
@@ -857,7 +1024,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     listEnvironments: Effect.fnUntraced(
       function* (input) {
         return yield* client.client
-          .listEnvironments({ headers: bearerHeaders(input.accountToken) })
+          .listEnvironments({ headers: bearerHeaders(input.clerkToken) })
           .pipe(
             Effect.map((response) => response.environments),
             Effect.mapError(relayRequestError("list relay-managed environments")),
@@ -871,7 +1038,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         return yield* client.client
           .listDevicesV2({
-            headers: bearerHeaders(input.accountToken),
+            headers: bearerHeaders(input.clerkToken),
           })
           .pipe(
             Effect.map((response) => response.devices),
@@ -886,7 +1053,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         return yield* client.client
           .createEnvironmentLinkChallenge({
-            headers: bearerHeaders(input.accountToken),
+            headers: bearerHeaders(input.clerkToken),
             payload: input.payload,
           })
           .pipe(
@@ -901,7 +1068,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         return yield* client.client
           .linkEnvironment({
-            headers: bearerHeaders(input.accountToken),
+            headers: bearerHeaders(input.clerkToken),
             payload: input.payload,
           })
           .pipe(
@@ -916,7 +1083,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         return yield* client.client
           .unlinkEnvironment({
-            headers: bearerHeaders(input.accountToken),
+            headers: bearerHeaders(input.clerkToken),
             params: { environmentId: input.environmentId },
           })
           .pipe(
@@ -927,6 +1094,42 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       Effect.withSpan("clientRuntime.managedRelay.unlinkEnvironment"),
       withRelayClientTracing,
     ),
+    getT3ChatLink: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .getT3ChatLink({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("read linked T3 Chat account")),
+            timeoutRelayRequest("Relay T3 Chat link lookup"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.getT3ChatLink"),
+      withRelayClientTracing,
+    ),
+    createT3ChatLinkRequest: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .createT3ChatLinkRequest({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("start T3 Chat linking")),
+            timeoutRelayRequest("Relay T3 Chat link request"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.createT3ChatLinkRequest"),
+      withRelayClientTracing,
+    ),
+    unlinkT3Chat: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .unlinkT3Chat({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("unlink T3 Chat account")),
+            timeoutRelayRequest("Relay T3 Chat unlinking"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.unlinkT3Chat"),
+      withRelayClientTracing,
+    ),
     getEnvironmentStatus: Effect.fnUntraced(
       function* (input) {
         yield* Effect.annotateCurrentSpan({
@@ -934,7 +1137,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         });
         return yield* runDpopRequest(
           {
-            accountToken: input.accountToken,
+            clerkToken: input.clerkToken,
             scopes: input.scopes,
             target: dpopProofTargets.getEnvironmentStatus(input.environmentId),
           },
@@ -960,7 +1163,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         });
         return yield* runDpopRequest(
           {
-            accountToken: input.accountToken,
+            clerkToken: input.clerkToken,
             scopes: input.scopes,
             target: dpopProofTargets.connectEnvironment(input.environmentId),
           },
@@ -989,7 +1192,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         return yield* mobileRegistrationRequest(
           {
-            accountToken: input.accountToken,
+            clerkToken: input.clerkToken,
             target: dpopProofTargets.registerDevice(),
           },
           (authorization) =>
@@ -1011,7 +1214,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         return yield* mobileRegistrationRequest(
           {
-            accountToken: input.accountToken,
+            clerkToken: input.clerkToken,
             target: dpopProofTargets.unregisterDevice(input.deviceId),
           },
           (authorization) =>
@@ -1033,7 +1236,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         return yield* mobileRegistrationRequest(
           {
-            accountToken: input.accountToken,
+            clerkToken: input.clerkToken,
             target: dpopProofTargets.getAgentActivitySnapshot(),
           },
           (authorization) =>
@@ -1054,7 +1257,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         return yield* mobileRegistrationRequest(
           {
-            accountToken: input.accountToken,
+            clerkToken: input.clerkToken,
             target: dpopProofTargets.registerLiveActivity(),
           },
           (authorization) =>
@@ -1076,16 +1279,18 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         return yield* runDpopRequest(
           {
-            accountToken: input.accountToken,
+            clerkToken: input.clerkToken,
             scopes: [RelayEnvironmentConnectScope],
             target: dpopProofTargets.listSharedThreads(),
           },
           (authorization) =>
-            client.dpopClient.listSharedThreads({ headers: dpopHeaders(authorization) }).pipe(
-              Effect.map((response) => response.threads),
-              Effect.mapError(relayRequestError("list relay shared threads")),
-              timeoutRelayRequest("Relay shared thread listing"),
-            ),
+            fwaiClient.fwaiThreadShares
+              .listSharedThreads({ headers: dpopHeaders(authorization) })
+              .pipe(
+                Effect.map((response) => response.threads),
+                Effect.mapError(relayRequestError("list relay shared threads")),
+                timeoutRelayRequest("Relay shared thread listing"),
+              ),
         );
       },
       Effect.withSpan("clientRuntime.managedRelay.listSharedThreads"),
@@ -1095,7 +1300,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         const target = dpopProofTargets.sharedThreadEvents();
         const authorization = yield* authorize({
-          accountToken: input.accountToken,
+          clerkToken: input.clerkToken,
           scopes: [RelayEnvironmentConnectScope],
           target,
         });
@@ -1111,7 +1316,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     authorizeVoice: Effect.fnUntraced(
       function* (input) {
         return yield* authorize({
-          accountToken: input.accountToken,
+          clerkToken: input.clerkToken,
           scopes: [RelayEnvironmentConnectScope],
           target: { method: input.method, url: input.url },
         });
@@ -1121,8 +1326,8 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     listOrgShareRequests: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
-          .listOrgShareRequests({ headers: bearerHeaders(input.accountToken) })
+        return yield* fwaiClient.fwaiThreadShares
+          .listOrgShareRequests({ headers: bearerHeaders(input.clerkToken) })
           .pipe(
             Effect.map((response) => response.requests),
             Effect.mapError(relayRequestError("list relay organization share requests")),
@@ -1135,13 +1340,13 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     decideOrgShareRequest: Effect.fnUntraced(
       function* (input) {
         const request = {
-          headers: bearerHeaders(input.accountToken),
+          headers: bearerHeaders(input.clerkToken),
           params: { id: input.requestId },
         };
         return yield* (
           input.decision === "approve"
-            ? client.client.approveOrgShareRequest(request)
-            : client.client.rejectOrgShareRequest(request)
+            ? fwaiClient.fwaiThreadShares.approveOrgShareRequest(request)
+            : fwaiClient.fwaiThreadShares.rejectOrgShareRequest(request)
         ).pipe(
           Effect.mapError(relayRequestError("decide relay organization share request")),
           timeoutRelayRequest("Relay organization share decision"),
@@ -1152,9 +1357,9 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     previewThreadInvite: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        return yield* fwaiClient.fwaiThreadShares
           .previewThreadInvite({
-            headers: bearerHeaders(input.accountToken),
+            headers: bearerHeaders(input.clerkToken),
             params: { token: input.token },
           })
           .pipe(
@@ -1168,9 +1373,9 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     ),
     acceptThreadInvite: Effect.fnUntraced(
       function* (input) {
-        return yield* client.client
+        return yield* fwaiClient.fwaiThreadShares
           .acceptThreadInvite({
-            headers: bearerHeaders(input.accountToken),
+            headers: bearerHeaders(input.clerkToken),
             params: { token: input.token },
           })
           .pipe(
@@ -1185,12 +1390,12 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     getAgent: Effect.fnUntraced(
       function* (input) {
         return yield* agentCall(
-          input.accountToken,
+          input.clerkToken,
           {
             method: "GET",
-            url: urlBuilder.dpopClient.getAgent(),
+            url: fwaiUrlBuilder.fwaiPersonalAgent.getAgent(),
           },
-          (headers) => client.dpopClient.getAgent({ headers }),
+          (headers) => fwaiClient.fwaiPersonalAgent.getAgent({ headers }),
         );
       },
       Effect.withSpan("clientRuntime.managedRelay.getAgent"),
@@ -1199,12 +1404,12 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     disableAgent: Effect.fnUntraced(
       function* (input) {
         return yield* agentCall(
-          input.accountToken,
+          input.clerkToken,
           {
             method: "DELETE",
-            url: urlBuilder.dpopClient.disableAgent(),
+            url: fwaiUrlBuilder.fwaiPersonalAgent.disableAgent(),
           },
-          (headers) => client.dpopClient.disableAgent({ headers }),
+          (headers) => fwaiClient.fwaiPersonalAgent.disableAgent({ headers }),
         );
       },
       Effect.withSpan("clientRuntime.managedRelay.disableAgent"),
@@ -1215,20 +1420,20 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         const params = { accountId: input.accountId };
         return yield* input.blocked
           ? agentCall(
-              input.accountToken,
+              input.clerkToken,
               {
                 method: "PUT",
-                url: urlBuilder.dpopClient.blockAgentSender({ params }),
+                url: fwaiUrlBuilder.fwaiPersonalAgent.blockAgentSender({ params }),
               },
-              (headers) => client.dpopClient.blockAgentSender({ headers, params }),
+              (headers) => fwaiClient.fwaiPersonalAgent.blockAgentSender({ headers, params }),
             )
           : agentCall(
-              input.accountToken,
+              input.clerkToken,
               {
                 method: "DELETE",
-                url: urlBuilder.dpopClient.unblockAgentSender({ params }),
+                url: fwaiUrlBuilder.fwaiPersonalAgent.unblockAgentSender({ params }),
               },
-              (headers) => client.dpopClient.unblockAgentSender({ headers, params }),
+              (headers) => fwaiClient.fwaiPersonalAgent.unblockAgentSender({ headers, params }),
             );
       },
       Effect.withSpan("clientRuntime.managedRelay.setAgentBlocked"),
@@ -1237,13 +1442,13 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     agentAvailability: Effect.fnUntraced(
       function* (input) {
         const response = yield* agentCall(
-          input.accountToken,
+          input.clerkToken,
           {
             method: "POST",
-            url: urlBuilder.dpopClient.agentAvailability(),
+            url: fwaiUrlBuilder.fwaiPersonalAgent.agentAvailability(),
           },
           (headers) =>
-            client.dpopClient.agentAvailability({
+            fwaiClient.fwaiPersonalAgent.agentAvailability({
               headers,
               payload: { accountIds: [...input.accountIds] },
             }),
@@ -1256,12 +1461,12 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     listAgentRequests: Effect.fnUntraced(
       function* (input) {
         return yield* agentCall(
-          input.accountToken,
+          input.clerkToken,
           {
             method: "GET",
-            url: urlBuilder.dpopClient.listAgentRequests(),
+            url: fwaiUrlBuilder.fwaiPersonalAgent.listAgentRequests(),
           },
-          (headers) => client.dpopClient.listAgentRequests({ headers }),
+          (headers) => fwaiClient.fwaiPersonalAgent.listAgentRequests({ headers }),
         );
       },
       Effect.withSpan("clientRuntime.managedRelay.listAgentRequests"),
@@ -1271,13 +1476,13 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         const params = { id: AgentRequestId.make(input.requestId) };
         const response = yield* agentCall(
-          input.accountToken,
+          input.clerkToken,
           {
             method: "POST",
-            url: urlBuilder.dpopClient.decideAgentRequest({ params }),
+            url: fwaiUrlBuilder.fwaiPersonalAgent.decideAgentRequest({ params }),
           },
           (headers) =>
-            client.dpopClient.decideAgentRequest({
+            fwaiClient.fwaiPersonalAgent.decideAgentRequest({
               headers,
               params,
               payload: { decision: input.decision },
@@ -1292,12 +1497,12 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       function* (input) {
         const params = { id: AgentRequestId.make(input.requestId) };
         const response = yield* agentCall(
-          input.accountToken,
+          input.clerkToken,
           {
             method: "POST",
-            url: urlBuilder.dpopClient.cancelAgentRequest({ params }),
+            url: fwaiUrlBuilder.fwaiPersonalAgent.cancelAgentRequest({ params }),
           },
-          (headers) => client.dpopClient.cancelAgentRequest({ headers, params }),
+          (headers) => fwaiClient.fwaiPersonalAgent.cancelAgentRequest({ headers, params }),
         );
         return response.request;
       },
@@ -1313,4 +1518,4 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
 });
 
 export const layer = (options: ManagedRelayClientLayerOptions) =>
-  Layer.effect(ManagedRelayClient, make(options));
+  Layer.effect(ManagedRelayClient, make(options).pipe(Effect.map(withFwaiT3ChatOff))); // fwai: T3 Chat off

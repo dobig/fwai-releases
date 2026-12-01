@@ -1,0 +1,13 @@
+{
+  // fwai: the one list of upstream web files kept unregistered for porting (Clerk-only UI, T3 Chat
+  // linking). They need Clerk surfaces the clerkShim does not stand in for (UserButton, profile
+  // pages, CLI OAuth via the deleted cloud/connectCliAuth.ts). knip.jsonc's apps/web "ignore"
+  // mirrors it; scripts/lib/fwai-unregistered-web-files.test.ts keeps them in step.
+  "exclude": [
+    "src/components/clerk/T3ConnectAccountPages.tsx",
+    "src/components/clerk/T3ConnectSidebarSignIn.tsx",
+    "src/components/clerk/T3ChatUserProfilePage.tsx",
+    "src/components/clerk/useT3ChatLink.ts",
+    "src/components/cloud/ConnectCliAuthSurface.tsx"
+  ]
+}

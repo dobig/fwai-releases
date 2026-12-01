@@ -1,0 +1,161 @@
+import {
+  activeThreadShares,
+  linkTaskHeader,
+  type ThreadShare,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Command,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2Run,
+  type OrchestrationV2ServerCommand,
+  type ThreadId,
+} from "@t3tools/contracts";
+
+import { exceededDispatchModeLimit } from "../DispatchModeLimit.ts";
+import { isActiveRun } from "../CommandPolicy.ts";
+
+type MessageDispatchCommand = Extract<
+  OrchestrationV2Command,
+  { readonly type: "message.dispatch" }
+>;
+type MetadataUpdateCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "thread.metadata.update" }
+>;
+
+/** The account and runtime mode ceiling a run acts under (#20). */
+export interface RunAccount {
+  readonly actingAccountId?: OrchestrationV2Run["actingAccountId"];
+  readonly runtimeModeCeiling?: OrchestrationV2Run["runtimeModeCeiling"];
+}
+
+/** The collaborator who wrote a message, copied wherever upstream copies `senderThreadId`. */
+export const messageFields = (source: {
+  readonly authorAccountId?: OrchestrationV2ConversationMessage["authorAccountId"];
+}) => (source.authorAccountId === undefined ? {} : { authorAccountId: source.authorAccountId });
+
+export const runFields = (account: RunAccount) => ({
+  ...(account.runtimeModeCeiling === undefined
+    ? {}
+    : { runtimeModeCeiling: account.runtimeModeCeiling }),
+  ...(account.actingAccountId === undefined ? {} : { actingAccountId: account.actingAccountId }),
+});
+
+/** A worktree handoff's queued continuation acts for the account that asked for it. */
+export const continuationFields = (command: MetadataUpdateCommand) =>
+  command.continuationActingAccountId === undefined
+    ? {}
+    : { actingAccountId: command.continuationActingAccountId };
+
+export const metadataFields = (command: MetadataUpdateCommand) =>
+  command.fwaiGatewayProjectId === undefined
+    ? {}
+    : { fwaiGatewayProjectId: command.fwaiGatewayProjectId };
+
+/** Codex sends the quota project as a header fixed at launch, so a change restarts its session. */
+export const quotaProjectChanged = (
+  command: OrchestrationV2ServerCommand,
+  thread: Pick<OrchestrationV2AppThread, "fwaiGatewayProjectId">,
+) =>
+  command.type === "thread.metadata.update" &&
+  command.fwaiGatewayProjectId !== undefined &&
+  command.fwaiGatewayProjectId !== (thread.fwaiGatewayProjectId ?? null);
+
+/** The stop note of a metadata update that changed only the quota project. */
+export const metadataUpdateNote = (command: MetadataUpdateCommand) =>
+  command.worktreePath === undefined ? "Quota project changed." : undefined;
+
+export const commandThreadId = (
+  command: Extract<
+    OrchestrationV2ServerCommand,
+    { readonly type: "link_task.assign" | "link_task.mark-stopped" }
+  >,
+): ThreadId =>
+  command.type === "link_task.mark-stopped"
+    ? command.requesterThreadId
+    : command.remote === "requester"
+      ? command.assignee.threadId
+      : command.requester.threadId;
+
+/** A run the thread queues for itself also continues the link task of the run that sent it. */
+export const continuedRunFields = (
+  command: MessageDispatchCommand,
+  runs: ReadonlyArray<OrchestrationV2Run>,
+) => {
+  const linkTask = runs.find((run) =>
+    command.restartContinuationOfRunId === undefined
+      ? command.senderThreadId === command.threadId && isActiveRun(run)
+      : run.id === command.restartContinuationOfRunId,
+  )?.linkTask;
+  return linkTask === undefined ? {} : { linkTask };
+};
+
+/**
+ * A collaborator's message never joins a run that may act without the owner's approval (#20),
+ * nor one acting for another account: it queues instead.
+ */
+export const collaboratorDispatchMode = <
+  Mode extends { readonly type: string; readonly targetRunId?: OrchestrationV2Run["id"] },
+>(
+  dispatchMode: Mode,
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  account: RunAccount,
+): Mode | { readonly type: "queue_after_active" } => {
+  const { actingAccountId, runtimeModeCeiling: runCeiling } = account;
+  if (
+    (runCeiling === undefined && actingAccountId === undefined) ||
+    (dispatchMode.type !== "steer_active" && dispatchMode.type !== "restart_active")
+  ) {
+    return dispatchMode;
+  }
+  const target = runs.find((candidate) => candidate.id === dispatchMode.targetRunId);
+  if (
+    (actingAccountId !== undefined && target?.actingAccountId !== actingAccountId) ||
+    (runCeiling !== undefined &&
+      (dispatchMode.type === "restart_active" ||
+        target?.runtimeModeCeiling === undefined ||
+        exceededDispatchModeLimit(
+          { runtimeMode: runCeiling, interactionMode: "default" },
+          { runtimeMode: target.runtimeModeCeiling, interactionMode: "default" },
+        ) !== undefined))
+  ) {
+    return { type: "queue_after_active" };
+  }
+  return dispatchMode;
+};
+
+/** Why a queued message may not steer the target run, if it may not. */
+export const steerRefusal = (
+  queuedRun: OrchestrationV2Run,
+  targetRunId: OrchestrationV2Run["id"],
+  runs: ReadonlyArray<OrchestrationV2Run>,
+) =>
+  queuedRun.actingAccountId !== undefined &&
+  runs.find((run) => run.id === targetRunId)?.actingAccountId !== queuedRun.actingAccountId
+    ? "A message can steer only a run acting for the same account."
+    : undefined;
+
+/** A link task its requester stopped reports that instead of the assignee's last output. */
+export const linkStoppedResult = (task: {
+  readonly link?: { readonly stoppedBy?: string | undefined } | undefined;
+}) =>
+  task.link?.stoppedBy === undefined
+    ? undefined
+    : { text: `Stopped by ${task.link.stoppedBy}.`, turnItemId: null };
+
+/** A linked thread's task names its sender (#21). */
+export const withLinkTaskHeader = (run: Pick<OrchestrationV2Run, "linkTask">, text: string) =>
+  run.linkTask === undefined ? text : `${linkTaskHeader(run.linkTask.sender)}\n\n${text}`;
+
+/** A thread shell's share counts (#20). */
+export const shareCountFields = (shares: ReadonlyArray<ThreadShare> | undefined) => ({
+  shareCount: shares?.length ?? 0,
+  proposedShareCount: shares?.filter((share) => share.status === "proposed").length ?? 0,
+});
+
+export const activeShareFields = (shares: ReadonlyArray<ThreadShare> | undefined) => ({
+  activeShareCount: activeThreadShares(shares).length,
+});
+
+/** The account a run acts for, without its ceiling. */
+export const actingAccountFields = (run: Pick<OrchestrationV2Run, "actingAccountId">) =>
+  run.actingAccountId === undefined ? {} : { actingAccountId: run.actingAccountId };

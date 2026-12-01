@@ -5,7 +5,6 @@ import {
 } from "@t3tools/client-runtime/vault";
 import { type SubmitEvent, useState } from "react";
 
-import { APP_DISPLAY_NAME } from "../branding";
 import { VAULT_JOIN_ON_LINK_STORAGE_KEY, VaultJoinOnLinkSchema } from "../cloud/connectAutoEnable";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -65,12 +64,8 @@ export function FwaiSignInScreen({
   };
 
   return (
-    <StandalonePage tone="brand">
-      <StandalonePageHeader
-        eyebrow={APP_DISPLAY_NAME}
-        title="Sign in to fwai"
-        description="Use your fwai account."
-      />
+    <StandalonePage>
+      <StandalonePageHeader title="Sign in to fwai" description="Use your fwai account." />
       <form className="mt-6 space-y-4" onSubmit={submit}>
         <div className="space-y-2">
           <Label htmlFor="fwai-username">Username or email</Label>
@@ -142,9 +137,8 @@ export function FwaiSignInCodeScreen({
   };
 
   return (
-    <StandalonePage tone="brand">
+    <StandalonePage>
       <StandalonePageHeader
-        eyebrow={APP_DISPLAY_NAME}
         title="Check your email"
         description={
           codeSent
@@ -191,9 +185,9 @@ export function FwaiSubscriptionRequiredScreen({
   const [signingOut, runSignOut] = usePending();
 
   return (
-    <StandalonePage tone="brand">
+    <StandalonePage>
       <StandalonePageHeader
-        eyebrow={user.email ?? user.username}
+        context={user.email ?? user.username}
         title="Subscription required"
         description="This account does not have access to fwai. It needs an active plan or a licence from your organisation."
       />

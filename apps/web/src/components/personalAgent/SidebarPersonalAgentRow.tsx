@@ -104,48 +104,50 @@ function usePersonalAgentToggle() {
     void router.navigate({ to: "/settings/agent" });
   };
 
+  // No try/finally: the React Compiler cannot lower it, and atom commands report failures as values.
+  const apply = async (enabled: boolean) => {
+    if (!enabled) {
+      const result = await disable();
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        toastManager.add({
+          type: "error",
+          title: "Could not turn the agent off",
+          description: errorMessage(squashAtomCommandFailure(result)),
+        });
+      }
+      return;
+    }
+    if (environmentId === null) {
+      openSettings("Choose where the agent runs");
+      return;
+    }
+    const current = await getState({ environmentId, input: {} });
+    if (current._tag === "Failure") {
+      if (!isAtomCommandInterrupted(current)) {
+        openSettings("Set up the agent first", errorMessage(squashAtomCommandFailure(current)));
+      }
+      return;
+    }
+    if (!current.value.relayLinked || current.value.providerInstanceId === null) {
+      openSettings(
+        "Set up the agent first",
+        current.value.relayLinked
+          ? "Choose its provider and what it may read."
+          : "Link this environment to fwai Connect first.",
+      );
+      return;
+    }
+    const result = await setEnabled({ environmentId, input: { enabled: true } });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      openSettings("Could not turn the agent on", errorMessage(squashAtomCommandFailure(result)));
+    }
+  };
+
   const set = async (enabled: boolean) => {
     setBusy(true);
-    try {
-      if (!enabled) {
-        const result = await disable();
-        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-          toastManager.add({
-            type: "error",
-            title: "Could not turn the agent off",
-            description: errorMessage(squashAtomCommandFailure(result)),
-          });
-        }
-        return;
-      }
-      if (environmentId === null) {
-        openSettings("Choose where the agent runs");
-        return;
-      }
-      const current = await getState({ environmentId, input: {} });
-      if (current._tag === "Failure") {
-        if (!isAtomCommandInterrupted(current)) {
-          openSettings("Set up the agent first", errorMessage(squashAtomCommandFailure(current)));
-        }
-        return;
-      }
-      if (!current.value.relayLinked || current.value.providerInstanceId === null) {
-        openSettings(
-          "Set up the agent first",
-          current.value.relayLinked
-            ? "Choose its provider and what it may read."
-            : "Link this environment to fwai Connect first.",
-        );
-        return;
-      }
-      const result = await setEnabled({ environmentId, input: { enabled: true } });
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        openSettings("Could not turn the agent on", errorMessage(squashAtomCommandFailure(result)));
-      }
-    } finally {
-      await refresh();
-      setBusy(false);
-    }
+    await apply(enabled);
+    await refresh();
+    setBusy(false);
   };
 
   return { busy, set };

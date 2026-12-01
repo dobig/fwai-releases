@@ -3,13 +3,14 @@ import { resolveSelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeR
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { fwaiGatewayConfig } from "../cloud/publicConfig.ts";
+import { fwaiGatewayConfig } from "../fwai/fwaiPublicConfig.ts";
 import * as CodexManagedTokenBroker from "../provider/CodexManagedTokenBroker.ts";
 import { COMMAND_TIMEOUT_MS } from "../provider/CodexManagedTokenProtocol.ts";
 import {
   CODEX_GATEWAY_PROVIDER_ID,
   FWAI_GATEWAY_PROJECT_ENV,
   FWAI_GATEWAY_PROJECT_HEADER,
+  isFwaiGatewayRouted,
 } from "./routeEnv.ts";
 
 export interface FwaiGatewayRoute {
@@ -97,3 +98,43 @@ export const codexGatewayLaunchArgs = (route: FwaiGatewayRoute) =>
       route.tokenCommand,
     )},args=${JSON.stringify(route.tokenArgs)},timeout_ms=${COMMAND_TIMEOUT_MS},refresh_interval_ms=0}}`,
   )}`;
+
+/** Claude's `--settings` launch argument sits beneath the gateway's settings, env included. */
+export const withFwaiGatewayOverLaunchSettings = <S extends { readonly env?: unknown }>(
+  launchSettings: S | undefined,
+  gatewaySettings: S | undefined,
+): S | undefined =>
+  launchSettings === undefined || gatewaySettings === undefined
+    ? (gatewaySettings ?? launchSettings)
+    : {
+        ...launchSettings,
+        ...gatewaySettings,
+        env: {
+          ...(launchSettings.env as Record<string, unknown> | undefined),
+          ...(gatewaySettings.env as Record<string, unknown> | undefined),
+        },
+      };
+
+/** The Codex driver's config with the gateway provider defined, when a route resolves. */
+export const withCodexGatewayLaunchArgs = Effect.fn("FwaiGatewayRoute.codexLaunchArgs")(function* <
+  C extends { readonly launchArgs: string },
+>(config: C) {
+  return Option.match(yield* resolveFwaiGatewayRoute(), {
+    onNone: () => config,
+    onSome: (route): C => ({
+      ...config,
+      launchArgs: [codexGatewayLaunchArgs(route), config.launchArgs].join(" ").trim(),
+    }),
+  });
+});
+
+/** A routed Claude instance authenticates through the gateway, not the user's Claude sign-in. */
+export const claudeStatusEnvironment = Effect.fn("FwaiGatewayRoute.claudeStatusEnvironment")(
+  function* (processEnv: NodeJS.ProcessEnv) {
+    if (!isFwaiGatewayRouted(processEnv)) return processEnv;
+    return Option.match(yield* resolveFwaiGatewayRoute(), {
+      onNone: () => processEnv,
+      onSome: (route) => ({ ...processEnv, ANTHROPIC_BASE_URL: route.gatewayUrl }),
+    });
+  },
+);

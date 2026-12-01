@@ -12,7 +12,6 @@ import {
   verifyRelayJwt,
 } from "@t3tools/shared/relayJwt";
 import * as ByteSize from "effect/ByteSize";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -28,9 +27,8 @@ import { sha256Hex } from "../link/linkEnvelopeRoute.ts";
 import * as PersonalAgentService from "./PersonalAgentService.ts";
 
 const MAX_ENVELOPE_BYTES = 256 * 1024;
-const MAX_PROOF_AGE_SECONDS = 10 * 60;
+const MAX_PROOF_AGE = "10 minutes";
 
-const decodeProof = Schema.decodeUnknownOption(RelayLinkDeliveryProofPayload);
 const decodeDelivery = Schema.decodeUnknownOption(Schema.fromJsonString(RelayAgentDelivery));
 
 const readSecret = (secrets: ServerSecretStore.ServerSecretStore["Service"], name: string) =>
@@ -51,15 +49,14 @@ const verifyAgentDelivery = Effect.fn("personalAgent.verifyDelivery")(function* 
   const relayIssuer = Option.isSome(issuer) ? issuer : yield* readSecret(secrets, RELAY_URL_SECRET);
   if (Option.isNone(publicKey) || Option.isNone(relayIssuer)) return Option.none();
   const environmentId = yield* environment.getEnvironmentId;
-  const payload = yield* verifyRelayJwt({
+  const payload = yield* verifyRelayJwt(RelayLinkDeliveryProofPayload, {
     publicKey: publicKey.value,
     token: input.proof,
     typ: RELAY_LINK_DELIVERY_TYP,
     issuer: normalizeRelayIssuer(relayIssuer.value),
     audience: `t3-env:${environmentId}`,
-    nowEpochSeconds: Math.floor((yield* Clock.currentTimeMillis) / 1_000),
-    maxTokenAge: MAX_PROOF_AGE_SECONDS,
-  }).pipe(Effect.map(decodeProof), Effect.orElseSucceed(Option.none));
+    maxTokenAge: MAX_PROOF_AGE,
+  }).pipe(Effect.option);
   if (
     Option.isNone(payload) ||
     payload.value.environmentId !== environmentId ||

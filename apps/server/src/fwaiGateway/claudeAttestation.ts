@@ -4,7 +4,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import { fwaiGatewayConfig } from "../cloud/publicConfig.ts";
+import { fwaiGatewayConfig } from "../fwai/fwaiPublicConfig.ts";
 import { mergeCustomHeaderLines, renewableExpiry } from "./attestationHeaders.ts";
 import * as FwaiAttestation from "./FwaiAttestation.ts";
 

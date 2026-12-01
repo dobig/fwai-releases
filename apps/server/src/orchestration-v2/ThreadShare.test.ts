@@ -42,7 +42,7 @@ const layerTest = Layer.mergeAll(
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
-);
+).pipe(Layer.provide(NodeCrypto.layer));
 
 const threadId = ThreadId.make("thread:shared");
 const share = (id: string, targetId: string): ThreadShare => ({
@@ -305,4 +305,26 @@ it.effect("refuses to grant a link target directly", () =>
     );
     assert.equal(error.reason, "thread_unavailable");
   }).pipe(Effect.provide(layerService)),
+);
+
+it.effect("counts a thread's shares and the proposed ones on its shell", () =>
+  Effect.gen(function* () {
+    const { grant } = yield* setup;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* grant(share("share:count-a", "user-a"));
+    yield* grant({ ...share("share:count-b", "user-b"), status: "proposed" });
+    const shell = yield* projections.getThreadShell(threadId);
+    assert.equal(shell?.shareCount, 2);
+    assert.equal(shell?.proposedShareCount, 1);
+    const listed = (yield* projections.getShellSnapshot()).threads.find(
+      (thread) => thread.id === threadId,
+    );
+    assert.equal(listed?.shareCount, 2);
+    assert.equal(listed?.proposedShareCount, 1);
+    const fromProjection = ProjectionStore.threadShellFromProjection(
+      yield* projections.getThreadProjection(threadId),
+    );
+    assert.equal(fromProjection.shareCount, 2);
+    assert.equal(fromProjection.proposedShareCount, 1);
+  }).pipe(Effect.provide(layerTest)),
 );

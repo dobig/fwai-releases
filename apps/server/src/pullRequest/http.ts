@@ -4,6 +4,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import { annotateEnvironmentRequest, requireEnvironmentScope } from "../auth/http.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
+import { rejectCollaborator } from "../fwai/http/collaboratorAccess.ts";
 import * as PullRequestService from "./PullRequestService.ts";
 
 // Large patches benefit from HTTP compression and flow control.
@@ -17,6 +18,7 @@ export const layer = HttpApiBuilder.group(
       Effect.fn("environment.pullRequests.diff")(function* (args) {
         yield* annotateEnvironmentRequest(args.endpoint.name);
         yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+        yield* rejectCollaborator; // fwai: pull requests are the owner's
         return yield* pullRequests.diff(args.payload).pipe(traceLocalHandlerWork);
       }),
     );

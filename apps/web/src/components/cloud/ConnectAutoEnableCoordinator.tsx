@@ -17,6 +17,7 @@ import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { useFwaiAuth } from "~/fwaiAccount/useFwaiAccount";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { readEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -29,7 +30,9 @@ import { toastManager } from "../ui/toast";
  */
 export function ConnectAutoEnableCoordinator() {
   const { isSignedIn, userId } = useFwaiAuth();
-  const { linkState, linked, linkRevoked, reconcileCloudState } = useCloudLinkController();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const { linkState, linked, linkRevoked, reconcileCloudState } =
+    useCloudLinkController(primaryEnvironmentId);
   const [optOutState] = useLocalStorage(
     CONNECT_AUTO_ENABLE_OPT_OUT_STORAGE_KEY,
     EMPTY_CONNECT_AUTO_ENABLE_OPT_OUT_STATE,
@@ -52,7 +55,7 @@ export function ConnectAutoEnableCoordinator() {
     !linkRevoked &&
     !optedOut;
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- linking is an async relay call started when sign-in and link state become ready, not render-derived state.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- linking is an async relay call started when sign-in and link state become ready, not render-derived state.
   useEffect(() => {
     if (!ready || userId === null || environmentId === null) return;
     const id = EnvironmentId.make(environmentId);
@@ -88,7 +91,7 @@ function useJoinSecretSharingOnceLinked(linkedEnvironmentId: string | null) {
     linkedEnvironmentId === null ? null : EnvironmentId.make(linkedEnvironmentId);
   const canJoin = useAtomValue(serverEnvironment.joinVaultSync.permissionAtom(environmentId));
 
-  // oxlint-disable-next-line t3code/react-effect-budget -- joining is an async environment call started once the link the sign-in choice waited for exists.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- joining is an async environment call started once the link the sign-in choice waited for exists.
   useEffect(() => {
     if (!pendingJoin || environmentId === null || !canJoin) return;
     setPendingJoin(false);
