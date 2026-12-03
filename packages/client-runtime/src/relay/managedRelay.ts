@@ -24,6 +24,7 @@ import {
   type RelayOrgShareNotAuthorizedError,
   type RelayOrgShareRequestNotFoundError,
   type RelayOrgShareRequest,
+  type RelayManagedTunnelUsage,
   type RelaySharedThread,
   type RelayThreadInviteAcceptResponse,
   type RelayThreadInviteRateLimitedError,
@@ -128,6 +129,7 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "decide relay organization share request",
   "call relay personal agent",
   "open relay thread invite",
+  "read relay managed tunnel usage",
   "read linked T3 Chat account",
   "start T3 Chat linking",
   "unlink T3 Chat account",
@@ -152,6 +154,7 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay organization share decision",
   "Relay personal agent call",
   "Relay thread invite",
+  "Relay managed tunnel usage",
   "Relay T3 Chat link lookup",
   "Relay T3 Chat link request",
   "Relay T3 Chat unlinking",
@@ -171,7 +174,7 @@ const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
   "Relay mobile device unregistration": msg("Relay mobile device unregistration timed out."),
   "Relay Live Activity registration": msg("Relay Live Activity registration timed out."),
   "Relay agent activity snapshot": msg("Relay agent activity snapshot timed out."),
-  // fwai: shared threads, organization shares, personal agent and invites.
+  // fwai: shared threads, organization shares, personal agent, invites and tunnel usage.
   "Relay shared thread listing": msg("Relay shared thread listing timed out."),
   "Relay organization share request listing": msg(
     "Relay organization share request listing timed out.",
@@ -179,6 +182,7 @@ const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
   "Relay organization share decision": msg("Relay organization share decision timed out."),
   "Relay personal agent call": msg("Relay personal agent call timed out."),
   "Relay thread invite": msg("Relay thread invite timed out."),
+  "Relay managed tunnel usage": msg("Relay managed tunnel usage request timed out."),
   "Relay T3 Chat link lookup": msg("Relay T3 Chat link lookup timed out."),
   "Relay T3 Chat link request": msg("Relay T3 Chat link request timed out."),
   "Relay T3 Chat unlinking": msg("Relay T3 Chat unlinking timed out."),
@@ -260,7 +264,7 @@ const REQUEST_FAILED_TEXT: Record<
     failed: msg("Could not unregister relay mobile device."),
     failedWithDetail: msg("Could not unregister relay mobile device:"),
   },
-  // fwai: shared threads, organization shares, personal agent and invites.
+  // fwai: shared threads, organization shares, personal agent, invites and tunnel usage.
   "list relay shared threads": {
     failed: msg("Could not list relay shared threads."),
     failedWithDetail: msg("Could not list relay shared threads:"),
@@ -288,6 +292,10 @@ const REQUEST_FAILED_TEXT: Record<
   "read relay agent activity snapshot": {
     failed: msg("Could not read relay agent activity snapshot."),
     failedWithDetail: msg("Could not read relay agent activity snapshot:"),
+  },
+  "read relay managed tunnel usage": {
+    failed: msg("Could not read managed tunnel usage."),
+    failedWithDetail: msg("Could not read managed tunnel usage:"),
   },
   "read linked T3 Chat account": {
     failed: msg("Could not read linked T3 Chat account."),
@@ -513,6 +521,10 @@ export class ManagedRelayClient extends Context.Service<
       readonly method: "GET" | "POST";
       readonly url: string;
     }) => Effect.Effect<ManagedRelayAuthorization, ManagedRelayClientError>;
+    /** fwai: managed tunnels on the account against its cap; relays that predate it fail. */
+    readonly getManagedTunnelUsage: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<RelayManagedTunnelUsage, ManagedRelayClientError>;
     /** Whole-organization shares waiting for an org owner; fails with 403 for anyone else. */
     readonly listOrgShareRequests: (input: {
       readonly clerkToken: string;
@@ -699,6 +711,7 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
       "clientRuntime.managedRelay.authorizeSharedThreadEvents",
     ),
     authorizeVoice: unavailable("clientRuntime.managedRelay.authorizeVoice"),
+    getManagedTunnelUsage: unavailable("clientRuntime.managedRelay.getManagedTunnelUsage"),
     listOrgShareRequests: unavailable("clientRuntime.managedRelay.listOrgShareRequests"),
     previewThreadInvite: unavailable("clientRuntime.managedRelay.previewThreadInvite"),
     acceptThreadInvite: unavailable("clientRuntime.managedRelay.acceptThreadInvite"),
@@ -1322,6 +1335,18 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         });
       },
       Effect.withSpan("clientRuntime.managedRelay.authorizeVoice"),
+      withRelayClientTracing,
+    ),
+    getManagedTunnelUsage: Effect.fnUntraced(
+      function* (input) {
+        return yield* fwaiClient.fwaiTunnels
+          .getManagedTunnelUsage({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.mapError(relayRequestError("read relay managed tunnel usage")),
+            timeoutRelayRequest("Relay managed tunnel usage"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.getManagedTunnelUsage"),
       withRelayClientTracing,
     ),
     listOrgShareRequests: Effect.fnUntraced(

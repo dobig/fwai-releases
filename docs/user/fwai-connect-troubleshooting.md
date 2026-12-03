@@ -53,7 +53,7 @@ The issue is on the client device's network:
 - **Link not yet applied**: Restart fwai on the host (`fwai service restart` or restart desktop app).
 - **Expired session**: Sign out of fwai Connect and sign back in.
 - **Waiting for device approval**: Approve the displayed code from an existing device or run `fwai auth connect-device approve <code>` on the host ([Approve new devices](./remote-access.md#approve-new-devices)).
-- **Machine limit reached**: Deregister an unused host (`fwai connect unlink` on that host), then restart the host.
+- **Machine limit reached**: How many hosts can use fwai Connect tunnels at once depends on your fwai plan (or a limit set for your account). **Settings → Sharing & access → fwai Connect** shows how many are in use, as does the account page in the mobile app. Deregister an unused host (`fwai connect unlink` on that host) or upgrade your plan, then restart the host.
 
 ## The clock is off
 

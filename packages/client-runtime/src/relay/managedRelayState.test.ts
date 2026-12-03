@@ -85,6 +85,7 @@ function createClient(overrides?: Partial<ManagedRelay.ManagedRelayClient["Servi
     listSharedThreads: () => Effect.die("unused"),
     authorizeSharedThreadEvents: () => Effect.die("unused"),
     authorizeVoice: () => Effect.die("unused"),
+    getManagedTunnelUsage: () => Effect.die("unused"),
     listOrgShareRequests: () => Effect.die("unused"),
     decideOrgShareRequest: () => Effect.die("unused"),
     previewThreadInvite: () => Effect.die("unused"),

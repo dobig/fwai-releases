@@ -50,7 +50,7 @@ export interface ManagedRelaySnapshotState<A> {
 }
 
 export interface ManagedRelayQueryEvent {
-  readonly operation: "environments" | "devices" | "t3chat-link";
+  readonly operation: "environments" | "devices" | "t3chat-link" | "tunnel-usage"; // fwai: tunnel usage
   readonly stage: "clerk-token" | "relay-request";
   readonly phase: "start" | "success" | "failure";
   readonly accountId: string;
@@ -410,10 +410,35 @@ export function createManagedRelayQueryManager(
       ),
   );
 
+  // fwai: the relay's own count and the gateway's cap. Relays that predate it fail this query.
+  const tunnelUsageAtom = Atom.family((accountId: string) =>
+    runtime
+      .atom((get) =>
+        Effect.gen(function* () {
+          const base = { operation: "tunnel-usage" as const, accountId };
+          const clerkToken = yield* observe(
+            { ...base, stage: "clerk-token" },
+            requireClerkToken(get, accountId),
+          );
+          const relay = yield* ManagedRelay.ManagedRelayClient;
+          return yield* observe(
+            { ...base, stage: "relay-request" },
+            relay.getManagedTunnelUsage({ clerkToken }),
+          );
+        }),
+      )
+      .pipe(
+        Atom.swr({ staleTime, revalidateOnMount: true }),
+        Atom.setIdleTTL(idleTtl),
+        Atom.withLabel(`managed-relay:tunnel-usage:${accountId}`),
+      ),
+  );
+
   return {
     environmentsAtom,
     devicesAtom,
     t3ChatLinkAtom,
+    tunnelUsageAtom,
     refreshEnvironments(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(environmentsAtom(accountId));
     },
@@ -422,6 +447,9 @@ export function createManagedRelayQueryManager(
     },
     refreshT3ChatLink(registry: AtomRegistry.AtomRegistry, accountId: string): void {
       registry.refresh(t3ChatLinkAtom(accountId));
+    },
+    refreshTunnelUsage(registry: AtomRegistry.AtomRegistry, accountId: string): void {
+      registry.refresh(tunnelUsageAtom(accountId));
     },
   };
 }
