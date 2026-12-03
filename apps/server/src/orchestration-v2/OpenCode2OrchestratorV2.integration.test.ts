@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the rule builders below need a sync hash.
+import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -67,7 +69,11 @@ const labelled = (entry: ProviderReplayEntry, label: string): ProviderReplayEntr
 const mcpRules = (name: string) => [
   { action: "t3-code-*", resource: "*", effect: "deny" },
   { action: "fwai-code-*", resource: "*", effect: "deny" },
-  { action: `fwai-code-thread_${name}_*`, resource: "*", effect: "allow" },
+  {
+    action: `fwai-code-${NodeCrypto.createHash("sha256").update(`thread:${name}`).digest("hex").slice(0, 16)}_*`,
+    resource: "*",
+    effect: "allow",
+  },
   { action: "t3u-*", resource: "*", effect: "deny" },
 ];
 const FULL_ACCESS = [{ action: "*", resource: "*", effect: "allow" }];
@@ -475,7 +481,7 @@ describe("OpenCode 2 through the orchestrator", () => {
             reply("session.active", { data: { [sessionID]: { type: "running" } } }),
           ];
         }
-        if (entry.label === "message.list") {
+        if (entry.label === "session.message.get") {
           return [
             out("message.list", { sessionID, cursor: "after-turn-one", limit: "1" }),
             reply("message.list", {
@@ -492,7 +498,7 @@ describe("OpenCode 2 through the orchestrator", () => {
           ];
         }
         return entry.label === "session.prompt.response.2" ||
-          entry.label?.startsWith("message.list.")
+          entry.label === "session.message.get.response"
           ? []
           : [entry];
       });

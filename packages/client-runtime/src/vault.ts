@@ -19,7 +19,7 @@ import {
   type VaultEntryId,
 } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 import type { SecretRequestItem, SecretRequestReply } from "./secretRequest.ts";
 
@@ -452,7 +452,7 @@ export type VaultRequestDisplay =
 export function vaultRequestDisplay(
   item: Pick<SecretRequestItem, "secretStatus" | "delivery" | "vault">,
   visibility: "local" | "inherited" | "synthetic",
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): VaultRequestDisplay | null {
   const { vault } = item;
   if (vault === undefined) return null;
@@ -474,13 +474,13 @@ export function vaultRequestDisplay(
       return {
         kind: "done",
         outcome: "denied",
-        label: resolve(msg("Denied use of {name}", { name })),
+        label: resolve(msg`Denied use of ${{ name }}`),
       };
     case "cancelled":
       return {
         kind: "done",
         outcome: "expired",
-        label: resolve(msg("Request to use {name} expired", { name })),
+        label: resolve(msg`Request to use ${{ name }} expired`),
       };
     default:
       return {
@@ -488,8 +488,8 @@ export function vaultRequestDisplay(
         outcome: "used",
         label:
           item.delivery === "file"
-            ? resolve(msg("A command can read {name}", { name }))
-            : resolve(msg("Used {name}", { name })),
+            ? resolve(msg`A command can read ${{ name }}`)
+            : resolve(msg`Used ${{ name }}`),
       };
   }
 }

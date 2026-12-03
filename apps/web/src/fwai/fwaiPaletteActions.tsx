@@ -3,7 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, type GT } from "gt-react";
 import { BotMessageSquareIcon, Link2Icon, UsersIcon } from "lucide-react";
 
 import { openLinkThreadsDialog } from "../components/chat/linkGroupsDialogState";
@@ -64,7 +64,7 @@ export function useFwaiPaletteActions(input: {
 export function buildFwaiPaletteActions(input: {
   readonly activeThread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "lineage"> | null;
   readonly access: FwaiPaletteAccess;
-  readonly gt: (message: string) => string;
+  readonly gt: GT;
   readonly navigate: AnyRouter["navigate"];
 }): FwaiPaletteActions {
   const { activeThread, gt } = input;
@@ -81,7 +81,7 @@ export function buildFwaiPaletteActions(input: {
         kind: "action",
         value: "action:share-thread-with-organization",
         searchTerms: ["share", "organization", "team", "colleague", "project", "collaborator"],
-        title: gt("Share thread"),
+        title: gt`Share thread`,
         icon: <UsersIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           openThreadShareDialog(threadRef);
@@ -92,7 +92,7 @@ export function buildFwaiPaletteActions(input: {
       kind: "action",
       value: "action:toggle-team-panel",
       searchTerms: ["team", "organization", "members", "colleagues", "projects", "share"],
-      title: gt("Team"),
+      title: gt`Team`,
       icon: <UsersIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "team.toggle",
       run: async () => {
@@ -105,7 +105,7 @@ export function buildFwaiPaletteActions(input: {
         kind: "action",
         value: "action:ask-colleague-agent",
         searchTerms: ["ask", "colleague", "agent", "personal agent", "question", "team"],
-        title: gt("Ask a colleague's agent"),
+        title: gt`Ask a colleague's agent`,
         icon: <BotMessageSquareIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           useComposerDraftStore.getState().setPrompt(threadRef, "/ask ");
@@ -117,7 +117,7 @@ export function buildFwaiPaletteActions(input: {
         kind: "action",
         value: "action:link-threads",
         searchTerms: ["link", "threads", "group", "peer", "assign", "collaborate"],
-        title: gt("Link with…"),
+        title: gt`Link with…`,
         icon: <Link2Icon className={ITEM_ICON_CLASS} />,
         run: async () => {
           openLinkThreadsDialog(threadRef);
@@ -131,7 +131,7 @@ export function buildFwaiPaletteActions(input: {
       kind: "action",
       value: "action:personal-agent",
       searchTerms: ["personal agent", "agent", "ask", "requests", "inbox", "approve"],
-      title: gt("Open personal agent"),
+      title: gt`Open personal agent`,
       icon: <BotMessageSquareIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await openPersonalAgent({ navigate: input.navigate });

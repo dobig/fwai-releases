@@ -1,4 +1,4 @@
-import { decodeMsg } from "gt-react";
+import { mFallback } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -31,7 +31,7 @@ const everything = {
   hasSecretProvidersEnvironment: false,
 };
 
-const label = (path: keyof typeof SETTINGS_NAV_LABELS) => decodeMsg(SETTINGS_NAV_LABELS[path]);
+const label = (path: keyof typeof SETTINGS_NAV_LABELS) => mFallback(SETTINGS_NAV_LABELS[path]);
 
 describe("settings nav", () => {
   it.each([false, true])(

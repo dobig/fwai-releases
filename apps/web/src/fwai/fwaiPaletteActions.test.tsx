@@ -7,6 +7,9 @@ import {
   removeFwaiHiddenPaletteActions,
 } from "./fwaiPaletteActions";
 
+// GT's testing entry renders the English source with no provider and no React.
+const sourceGT = await (await import("gt-react/testing")).getGT();
+
 const thread = {
   environmentId: EnvironmentId.make("env-1"),
   id: ThreadId.make("thread-1"),
@@ -28,7 +31,7 @@ const values = (
   const actions = buildFwaiPaletteActions({
     activeThread,
     access: { ...allowed, ...access },
-    gt: (message) => message,
+    gt: sourceGT,
     navigate: (() => Promise.resolve()) as never,
   });
   return {

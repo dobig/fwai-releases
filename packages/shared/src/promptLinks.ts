@@ -232,7 +232,7 @@ export function promptLinkAppPath(
     return thread ? `/${thread[1]}/${thread[2]}${url.search}` : null;
   }
   if (url.origin !== parseUrl(hostedAppUrl)?.origin) return null;
-  if (url.pathname === "/new") return `/new${url.search}`;
+  if (url.pathname === "/new" || url.pathname === "/new/") return `/new${url.search}`;
   const invite = threadInviteTokenFromPath(url.pathname);
   if (invite !== null) return `${THREAD_INVITE_PATH_PREFIX}${invite}`;
   // The web app's own thread route is a link only with a prompt, so reloading a tab never asks.

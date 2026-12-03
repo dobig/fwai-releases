@@ -4,6 +4,7 @@
 // sync brings new translations; `--check` exits 1 when a file is stale.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 
 import {
   BRANDED_TRANSLATION_APPS,
@@ -24,7 +25,9 @@ for (const app of BRANDED_TRANSLATION_APPS) {
   const path = NodePath.join(repoRoot, app.dir, BRANDED_TRANSLATIONS_FILE);
   const next = formatBrandedTranslations(translations);
   const current = NodeFS.existsSync(path) ? NodeFS.readFileSync(path, "utf8") : null;
-  if (current === next) continue;
+  // The repo formatter reflows the file, so compare its data, not its text.
+  if (current !== null && NodeUtil.isDeepStrictEqual(JSON.parse(current), translations.catalogs))
+    continue;
   if (check) {
     console.error(
       `stale: ${NodePath.relative(repoRoot, path)} (run node scripts/fwai-brand-translations.ts)`,

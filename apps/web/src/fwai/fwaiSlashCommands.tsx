@@ -1,6 +1,6 @@
 import type { LinkCandidate } from "@t3tools/client-runtime/link-groups";
 import type { ThreadShareTarget } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, type GT } from "gt-react";
 import {
   Building2Icon,
   FolderIcon,
@@ -83,7 +83,7 @@ export function fwaiMenuItems(
 export function fwaiSlashCommandItems(
   commands: FwaiMenuCommands,
   trigger: Pick<ComposerTrigger, "rangeStart">,
-  gt: (message: string) => string,
+  gt: GT,
 ): SlashCommandItem[] {
   if (trigger.rangeStart !== 0) return [];
   const items: SlashCommandItem[] = [];
@@ -93,7 +93,7 @@ export function fwaiSlashCommandItems(
       type: "slash-command",
       command: "share",
       label: "/share",
-      description: gt("Share this thread with a colleague, project, or your organization"),
+      description: gt`Share this thread with a colleague, project, or your organization`,
     });
   }
   if (commands.askCommand.available) {
@@ -102,7 +102,7 @@ export function fwaiSlashCommandItems(
       type: "slash-command",
       command: "ask",
       label: "/ask",
-      description: gt("Ask a colleague's agent"),
+      description: gt`Ask a colleague's agent`,
     });
   }
   if (commands.teamCommands.linkAvailable) {
@@ -111,7 +111,7 @@ export function fwaiSlashCommandItems(
       type: "slash-command",
       command: "link",
       label: "/link",
-      description: gt("Link this thread with another thread"),
+      description: gt`Link this thread with another thread`,
     });
   }
   return items;
@@ -128,19 +128,19 @@ export function fwaiMenuLoading(kind: ComposerTriggerKind | null, commands: Fwai
 export function fwaiMenuEmptyState(
   kind: ComposerTriggerKind | null,
   commands: FwaiMenuCommands,
-  gt: (message: string) => string,
+  gt: GT,
 ): string | undefined {
-  if (isTeamTrigger(kind)) return commands.teamCommands.emptyState ?? gt("No matches.");
-  if (kind === "ask-target") return commands.askCommand.emptyState ?? gt("No matches.");
+  if (isTeamTrigger(kind)) return commands.teamCommands.emptyState ?? gt`No matches.`;
+  if (kind === "ask-target") return commands.askCommand.emptyState ?? gt`No matches.`;
   return undefined;
 }
 
 export function fwaiMenuSearchingLabel(
   kind: ComposerTriggerKind | null | undefined,
-  gt: (message: string) => string,
+  gt: GT,
 ): string | null {
   return kind === "share-target" || kind === "ask-target"
-    ? gt("Searching your organization...")
+    ? gt`Searching your organization...`
     : null;
 }
 

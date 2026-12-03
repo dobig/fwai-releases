@@ -20,7 +20,9 @@ export function fwaiActionMenu(
   return {
     canShareWithOrganization: readCanShareWithOrganization(thread.environmentId),
     canLinkThreads: canLinkThreads === true && thread.lineage.relationshipToParent !== "subagent",
-    ...(sharedEnvironment ? { canOperate: false, canTriage: false, canShareWithGuest: false } : {}),
+    ...(sharedEnvironment
+      ? { canOperate: false, canTriage: false, canShareWithGuest: false, canMoveWorkspace: false }
+      : {}),
   };
 }
 
