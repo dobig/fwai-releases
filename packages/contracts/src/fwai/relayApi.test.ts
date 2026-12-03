@@ -58,6 +58,7 @@ const expected = [
   ["fwaiVault", "DELETE", "/v1/environment/vault", "RelayEnvironmentAuth"],
   ["fwaiLinks", "POST", "/v1/environment/link-envelopes", "RelayEnvironmentAuth"],
   ["fwaiLinks", "POST", "/v1/environment/link-presence", "RelayEnvironmentAuth"],
+  ["fwaiTunnels", "GET", "/v1/client/managed-tunnels/usage", "RelayClientAuth"],
 ];
 
 describe("FwaiRelayApi", () => {

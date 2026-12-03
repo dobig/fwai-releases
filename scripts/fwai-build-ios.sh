@@ -2,7 +2,12 @@
 # Build the production iOS app against prod (deploy/stages/prod.env) and upload it
 # to App Store Connect for TestFlight.
 #
-#   ASC_KEY_ID=... ASC_ISSUER_ID=... scripts/fwai-build-ios.sh
+#   ASC_KEY_ID=... ASC_ISSUER_ID=... scripts/fwai-build-ios.sh [--tag]
+#
+# --tag: after the upload, tag the built commit ios/<build number> and push the
+# tag; scripts/fwai-ios-due.sh compares against the newest such tag. Needs a
+# clean checkout. Without ASC_KEY_ID, the key id and issuer come from
+# $FWAI_SIGNING_DIR/ios/asc.env (default ~/.fwai-signing).
 #
 # Signing goes through an App Store Connect API key (Admin, team key) at
 # ~/.appstoreconnect/private_keys/AuthKey_<ASC_KEY_ID>.p8 (or ASC_KEY_PATH):
@@ -12,6 +17,14 @@
 # Only production exists for now: preview/staging would need their own app record.
 set -euo pipefail
 
+tag=0
+[ "${1:-}" != --tag ] || tag=1
+asc_env="${FWAI_SIGNING_DIR:-$HOME/.fwai-signing}/ios/asc.env"
+if [ -z "${ASC_KEY_ID:-}" ] && [ -f "$asc_env" ]; then
+  while IFS= read -r line; do
+    case "$line" in ASC_KEY_ID=* | ASC_ISSUER_ID=*) export "${line%%=*}=${line#*=}" ;; esac
+  done <"$asc_env"
+fi
 : "${ASC_KEY_ID:?set ASC_KEY_ID}"
 : "${ASC_ISSUER_ID:?set ASC_ISSUER_ID}"
 key_path="${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8}"
@@ -41,6 +54,10 @@ fi
 
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
+commit="$(git rev-parse HEAD)"
+if [ "$tag" = 1 ] && [ -n "$(git status --porcelain)" ]; then
+  echo "--tag needs a clean checkout" >&2; exit 1
+fi
 . scripts/lib/fwai-stage.sh
 fwai_load_stage prod
 export APP_VARIANT=production EXPO_NO_GIT_STATUS=1
@@ -83,3 +100,8 @@ PLIST
 xcodebuild -exportArchive -archivePath "$out/fwai.xcarchive" \
   -exportOptionsPlist "$out/ExportOptions.plist" -exportPath "$out/export" "${auth[@]}"
 echo "==> uploaded build $build; it shows in TestFlight once App Store Connect has processed it"
+if [ "$tag" = 1 ]; then
+  git tag "ios/$build" "$commit"
+  git push --quiet origin "refs/tags/ios/$build"
+  echo "==> tagged ${commit:0:10} as ios/$build"
+fi
