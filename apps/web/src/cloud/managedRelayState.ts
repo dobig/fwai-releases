@@ -17,6 +17,7 @@ import {
   T3CHAT_PLAN_TUNNEL_LIMITS,
   type RelayClientDeviceRecord,
   type RelayClientEnvironmentRecord,
+  type RelayManagedTunnelUsage,
   type RelayT3ChatLinkResponse,
 } from "@t3tools/contracts/relay";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -177,26 +178,38 @@ export function refreshManagedTunnelUsage() {
   if (!accountId) return;
   managedRelayQueryManager.refreshEnvironments(appAtomRegistry, accountId);
   managedRelayQueryManager.refreshT3ChatLink(appAtomRegistry, accountId);
+  managedRelayQueryManager.refreshTunnelUsage(appAtomRegistry, accountId); // fwai: relay tunnel usage
 }
 
-/** Managed tunnels on this account and its cap. Null fields are still loading or failed. */
+// fwai: never read; signed out, `useManagedTunnelUsage` shows nothing.
+const EMPTY_TUNNEL_USAGE_ATOM = Atom.make(AsyncResult.initial<RelayManagedTunnelUsage>()).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("managed-relay:web:tunnel-usage:null"),
+);
+
+/**
+ * Managed tunnels on this account and its cap. Null fields are still loading or failed.
+ * fwai: both come from the relay, which counts as it does when admitting a tunnel and applies the
+ * gateway's cap; a relay that predates its usage endpoint, or none at all, leaves them null.
+ */
 export function useManagedTunnelUsage() {
-  const environments = useManagedRelayEnvironments();
+  const session = useAtomValue(managedRelaySessionAtom);
+  const accountId = session?.accountId ?? null;
+  const usage = readManagedRelaySnapshotState(
+    useAtomValue(
+      accountId ? managedRelayQueryManager.tunnelUsageAtom(accountId) : EMPTY_TUNNEL_USAGE_ATOM,
+    ),
+  );
   const t3Chat = useManagedRelayT3ChatLink();
-  const used =
-    environments.accountId === null
-      ? null
-      : (environments.data?.filter(
-          (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
-        ).length ?? null);
   const cap = t3Chat.accountId !== null && t3Chat.data ? managedTunnelCap(t3Chat.data) : null;
   const firstLoad = (query: { accountId: string | null; data: unknown; isPending: boolean }) =>
     query.accountId !== null && query.data === null && query.isPending;
+  const data = accountId === null ? null : usage.data;
   return {
-    used,
-    limit: cap?.limit ?? null,
+    used: data?.activeTunnels ?? null,
+    limit: data?.maxTunnels ?? null,
     upgrade: cap?.upgrade ?? null,
-    loading: firstLoad(environments) || firstLoad(t3Chat),
+    loading: firstLoad({ ...usage, accountId }) || firstLoad(t3Chat),
     refresh: refreshManagedTunnelUsage,
   };
 }

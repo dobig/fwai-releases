@@ -70,6 +70,7 @@ import {
   RelayThreadInviteToken,
   RelayThreadInviteUnavailableError,
 } from "./relayShares.ts";
+import { RelayManagedTunnelUsage } from "./relayTunnels.ts";
 
 // fwai: the relay endpoints fwai adds, as their own HttpApi so relay.ts does not import this file
 // (that would be an import cycle). The relay serves both APIs on one router; paths are unchanged.
@@ -391,12 +392,31 @@ const FwaiLinksGroup = HttpApiGroup.make("fwaiLinks")
   )
   .annotate(OpenApi.Description, "Envelopes between linked threads in different environments.");
 
+/** fwai Connect managed tunnels; their cap comes from the gateway. */
+const FwaiTunnelsGroup = HttpApiGroup.make("fwaiTunnels")
+  .add(
+    HttpApiEndpoint.get("getManagedTunnelUsage", "/v1/client/managed-tunnels/usage", {
+      headers: RelayBearerRequestHeaders,
+      success: RelayManagedTunnelUsage,
+      error: RelayAuthAndInternalErrors,
+    })
+      .annotate(OpenApi.Summary, "Count the account's managed tunnels against its cap")
+      .middleware(RelayClientAuth),
+  )
+  .annotate(OpenApi.Description, "The account's fwai Connect managed tunnels.");
+
 export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
-  .add(FwaiThreadSharesGroup, FwaiPersonalAgentGroup, FwaiVaultGroup, FwaiLinksGroup)
+  .add(
+    FwaiThreadSharesGroup,
+    FwaiPersonalAgentGroup,
+    FwaiVaultGroup,
+    FwaiLinksGroup,
+    FwaiTunnelsGroup,
+  )
   .annotate(OpenApi.Title, "fwai Relay API")
   .annotate(OpenApi.Version, "1.0.0")
   .annotate(
     OpenApi.Description,
-    "fwai's additions to the relay control plane: sharing, personal agents, vault sync and linked threads.",
+    "fwai's additions to the relay control plane: sharing, personal agents, vault sync, linked threads and tunnel usage.",
   );
 export type FwaiRelayApi = typeof FwaiRelayApi;

@@ -113,6 +113,7 @@ const makeHarness = Effect.fn("RelaySharedThreadsTest.makeHarness")(function* (
     authorizeSharedThreadEvents: () =>
       Effect.succeed("wss://relay.example.test/v1/shared-threads/events"),
     authorizeVoice: unused,
+    getManagedTunnelUsage: () => Effect.die("unused"),
     listOrgShareRequests: () =>
       Effect.gen(function* () {
         yield* Ref.update(requestReads, (count) => count + 1);

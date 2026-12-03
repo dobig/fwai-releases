@@ -23,6 +23,7 @@ import {
 export * from "./fwai/relayShares.ts";
 export * from "./fwai/relayLinks.ts";
 export * from "./fwai/relayAgent.ts";
+export * from "./fwai/relayTunnels.ts";
 export * from "./relayVault.ts";
 
 export const RelayAgentAwarenessPlatform = Schema.Literals(["ios", "android"]);

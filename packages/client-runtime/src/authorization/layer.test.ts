@@ -211,6 +211,7 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
     listSharedThreads: unexpected,
     authorizeSharedThreadEvents: unexpected,
     authorizeVoice: unexpected,
+    getManagedTunnelUsage: unexpected,
     listOrgShareRequests: unexpected,
     decideOrgShareRequest: unexpected,
     previewThreadInvite: unexpected,

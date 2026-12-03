@@ -110,8 +110,19 @@ export const FwaiGatewayIntrospection = Schema.Struct({
       }),
     ),
   ),
+  // Read only through `fwaiTunnelLimit`; Unknown so a malformed value cannot fail sign-in.
+  fwai_tunnel_limit: Schema.optional(Schema.Unknown),
 });
 export type FwaiGatewayIntrospection = typeof FwaiGatewayIntrospection.Type;
+
+/**
+ * The account's fwai Connect managed tunnel cap as the gateway computed it, or null when the
+ * gateway predates it or sends something that is not a non-negative integer.
+ */
+export function fwaiTunnelLimit(result: FwaiGatewayIntrospection): number | null {
+  const limit = result.fwai_tunnel_limit;
+  return typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 0 ? limit : null;
+}
 
 /**
  * `GET /v1/me/organization`. With a fwai token an org owner gets every project, and `member`

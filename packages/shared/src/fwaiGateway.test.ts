@@ -169,6 +169,27 @@ describe("fwaiGateway", () => {
     }),
   );
 
+  it.effect("reads the tunnel limit only when it is a non-negative integer", () =>
+    Effect.gen(function* () {
+      const limitFrom = (extra: Record<string, unknown>) =>
+        FwaiGateway.introspect(config, "access-1").pipe(
+          Effect.provide(
+            makeFakeFwaiGateway(() => ({
+              status: 200,
+              body: { active: true, sub: "user_1", fwai_access: { allowed: true }, ...extra },
+            })).layer,
+          ),
+          Effect.map(FwaiGateway.fwaiTunnelLimit),
+        );
+      expect(yield* limitFrom({})).toBeNull();
+      expect(yield* limitFrom({ fwai_tunnel_limit: 10 })).toBe(10);
+      expect(yield* limitFrom({ fwai_tunnel_limit: 0 })).toBe(0);
+      for (const malformed of [null, -1, 2.5, "5"]) {
+        expect(yield* limitFrom({ fwai_tunnel_limit: malformed })).toBeNull();
+      }
+    }),
+  );
+
   it.effect("decodes the organization, treating a missing project member flag as unknown", () =>
     Effect.gen(function* () {
       const gateway = makeFakeFwaiGateway(() => ({

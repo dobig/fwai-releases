@@ -2078,6 +2078,7 @@ describe("EnvironmentSupervisor", () => {
         listSharedThreads: unused,
         authorizeSharedThreadEvents: unused,
         authorizeVoice: unused,
+        getManagedTunnelUsage: unused,
         listOrgShareRequests: unused,
         decideOrgShareRequest: unused,
         previewThreadInvite: unused,
