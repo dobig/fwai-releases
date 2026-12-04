@@ -81,6 +81,15 @@ const agentFacingStrings = (value: unknown): unknown => {
   );
 };
 
+const FWAI_TOOL_DESCRIPTION_SUFFIXES: Readonly<Record<string, string>> = {
+  schedule_task:
+    " Use it for any timed or recurring request, not your own cron, loop or remote-trigger tools.",
+};
+
+/** fwai's additions to upstream tool descriptions (#scheduling: fwai's scheduler over the provider's). */
+export const withFwaiToolDescription = (tool: { name: string; description?: string | undefined }) =>
+  `${tool.description ?? ""}${FWAI_TOOL_DESCRIPTION_SUFFIXES[tool.name] ?? ""}`;
+
 /**
  * Agents see `t3_*` tools as `fwai_code_*`, in names, descriptions and error text
  * (see @t3tools/shared/fwaiMcpNames). Wraps the real server, so the gate and analytics
@@ -103,7 +112,7 @@ const withAgentFacingNames =
             name: agentMcpToolName(tool.name),
             ...(tool.description === undefined
               ? {}
-              : { description: agentFacingMcpText(tool.description) }),
+              : { description: agentFacingMcpText(withFwaiToolDescription(tool)) }),
             inputSchema: agentFacingDescriptions(tool.inputSchema) as typeof tool.inputSchema,
             ...(tool.outputSchema === undefined
               ? {}

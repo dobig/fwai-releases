@@ -1,6 +1,7 @@
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 import { agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
 import { withoutPeerLinkInstructions } from "@t3tools/shared/fwaiPeerLinks"; // fwai:
+import { withFwaiOrchestrationGuidance } from "./fwai/fwaiOrchestrationGuidance.ts"; // fwai:
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
@@ -31,7 +32,9 @@ Ordinary coding tasks need no fwai tools.
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
-  ].map((section) => agentFacingMcpText(withoutPeerLinkInstructions(section))); // fwai: peer links off
+  ].map((section) =>
+    agentFacingMcpText(withoutPeerLinkInstructions(withFwaiOrchestrationGuidance(section))),
+  ); // fwai: peer links off, fwai subagent/delegation/scheduling rules
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
 
