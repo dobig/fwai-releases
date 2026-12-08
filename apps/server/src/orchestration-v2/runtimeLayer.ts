@@ -2,6 +2,7 @@ import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as FwaiLayers from "./fwai/fwaiRuntimeLayer.ts"; // fwai:
 import * as LinkTurnContext from "../link/LinkTurnContext.ts"; // fwai:
+import * as ChatBotScheduleHook from "../chatBot/ChatBotScheduleHook.ts"; // fwai:
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Layer from "effect/Layer";
@@ -11,6 +12,7 @@ import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as McpAppRequests from "../mcpApps/McpAppRequests.ts";
+import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as McpSignIn from "../mcpApps/McpSignIn.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -170,6 +172,7 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
       layerProviderEventIngestorProvided,
       ProjectionStore.layer,
       ProviderInstallationGate.layer,
+      ThreadCommandExecutor.layer,
     ),
   ),
 );
@@ -368,6 +371,7 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
       layerThreadManagementProvided,
       layerManagedProjectFoldersProvided,
       layerSecretRequestsProvided,
+      ChatBotScheduleHook.layer, // fwai: group chat scheduled tasks
     ),
   ),
 );
@@ -445,11 +449,22 @@ const fwaiLayers = FwaiLayers.make({
   eventSink: layerEventSink, // fwai:
   stores: layerStores, // fwai:
   managedProjectFolders: layerManagedProjectFoldersProvided, // fwai:
+  threadManagement: layerThreadManagementProvided, // fwai:
+  scheduledTasks: layerScheduledTaskProvided, // fwai:
 }); // fwai:
 export const layerLinkService = fwaiLayers.linkService; // fwai:
 
 const layerMcpSignInProvided = McpSignIn.layer.pipe(
-  Layer.provide(Layer.merge(layerThreadManagementProvided, layerProviderSessionManagerProvided)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadManagementProvided,
+      layerProviderSessionManagerProvided,
+      ProjectionStore.layer,
+      McpSignInNotices.layer.pipe(
+        Layer.provide(Layer.mergeAll(ProjectionStore.layer, layerEventSink, IdAllocator.layer)),
+      ),
+    ),
+  ),
 );
 
 export const layer = Layer.mergeAll(

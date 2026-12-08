@@ -1,0 +1,1048 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { assert, it } from "@effect/vitest";
+import {
+  type ChatBot,
+  type ChatBotEnvelope,
+  type ChatBotSchedule,
+  ProjectId,
+  type RelayChatBotFireResponse,
+  type RelayChatBotScheduleUpsertRequest,
+  ScheduledTaskId,
+  ScheduledTaskUpsertInput,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as SecretRequests from "../secrets/SecretRequests.ts";
+import { ServerActivation } from "../serverActivation.ts";
+import * as ChatBotRelay from "./ChatBotRelay.ts";
+import * as ChatBotScheduleHook from "./ChatBotScheduleHook.ts";
+import * as ChatBotSchedules from "./ChatBotSchedules.ts";
+import * as ChatBotService from "./ChatBotService.ts";
+import * as ChatBotStore from "./ChatBotStore.ts";
+
+// Group chat scheduled tasks on the real ScheduledTaskService, its fwai hooks in place,
+// against a fake relay that logs every call. Alice and Bob are group members; "owner" owns the bot.
+
+const now = "2026-12-05T10:00:00.000Z";
+const botThread = ThreadId.make("thread-bot");
+const project = ProjectId.make("project-bot");
+
+const bot = (id = "bot-1", threadId = botThread): ChatBot => ({
+  id,
+  conversationId: "group-1",
+  name: "Helper",
+  ownerUserId: "owner",
+  ownerUsername: "owner",
+  environmentId: "environment-1" as ChatBot["environmentId"],
+  threadId,
+  status: "active",
+  pausedReason: null,
+  policy: {
+    mentionPolicy: "all_members",
+    selectedUserIds: [],
+    runtimeModeCeiling: null,
+    allowSchedules: true,
+  },
+  createdSeq: 1,
+  lastReplySeq: null,
+  createdAt: now,
+});
+
+const envelope = (deliveryId: string, rootUser: string, botId = "bot-1"): ChatBotEnvelope => ({
+  deliveryId,
+  bot: { id: botId, name: "Helper", threadId: botThread, policy: bot().policy },
+  conversation: { id: "group-1", title: "Team" },
+  chain: { id: `chain-${deliveryId}`, hop: 1 },
+  triggerSeq: 10,
+  trigger: { kind: "user", userId: rootUser, username: rootUser, external: false },
+  rootUser: { userId: rootUser, username: rootUser, external: false },
+  context: [],
+  omittedCount: 0,
+  expiresAt: "2099-01-01T00:00:00.000Z",
+});
+
+const caller = (deliveryId: string, subagent = false) => ({
+  originBotDeliveryId: deliveryId,
+  subagent,
+  requestNamespace: "session-1",
+});
+
+const EVERY_HOUR = { type: "interval", everyMs: 60 * 60 * 1000 } as const;
+
+interface World {
+  readonly log: Array<string>;
+  readonly puts: Array<{ scheduleId: string; request: RelayChatBotScheduleUpsertRequest }>;
+  readonly fired: Array<ChatBotEnvelope>;
+  /** What the relay answers a put with, before `ok`. */
+  readonly putAnswers: Array<"unreachable" | { refused: string }>;
+  fireAnswer: RelayChatBotFireResponse;
+  /** The relay cannot be reached for drops. */
+  dropUnreachable: boolean;
+  /** The relay holds new and changed tasks for a group owner or admin, as it does now. */
+  pending: boolean;
+  /** Holds the Nth thread lookup (the save's own, inside upsert) until released. */
+  hold?: { at: number; entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> };
+  shellCalls: number;
+}
+
+const makeWorld = (): World => ({
+  log: [],
+  puts: [],
+  fired: [],
+  putAnswers: [],
+  fireAnswer: { outcome: "skipped" },
+  dropUnreachable: false,
+  pending: false,
+  shellCalls: 0,
+});
+
+const layerFor = (world: World) => {
+  const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
+    register: () => Effect.succeed({ type: "unreachable" as const }),
+    attachment: () => Effect.succeed({ type: "unreachable" as const }),
+    download: () => Effect.succeed(null),
+    sync: Effect.succeed(null),
+    reportDelivery: () => Effect.succeed("ok"),
+    reply: () => Effect.succeed("ok"),
+    reportBotStatus: () => Effect.succeed("ok"),
+    history: () => Effect.succeed({ type: "unreachable" }),
+    putSchedule: (botId, scheduleId, request) =>
+      Effect.sync(() => {
+        world.log.push(`put:${botId}:${scheduleId}`);
+        const answer = world.putAnswers.shift();
+        if (answer === "unreachable") return { type: "unreachable" } as const;
+        if (answer !== undefined) return { type: "refused", code: answer.refused } as const;
+        world.puts.push({ scheduleId, request });
+        const schedule: ChatBotSchedule = {
+          id: scheduleId,
+          botId,
+          creatorUserId: request.creatorUserId,
+          name: request.name,
+          schedule: request.schedule,
+          enabled: request.enabled,
+          nextAt: request.nextAt,
+          updatedAt: now,
+          ...(world.pending ? { prompt: request.prompt ?? null, confirmedAt: null } : {}),
+        };
+        return { type: "ok", value: schedule } as const;
+      }),
+    dropSchedule: (botId, scheduleId) =>
+      Effect.sync(() => {
+        world.log.push(`drop:${botId}:${scheduleId}`);
+        return world.dropUnreachable ? ("unreachable" as const) : ("ok" as const);
+      }),
+    fireSchedule: (botId, scheduleId, fireKey) =>
+      Effect.sync(() => {
+        world.log.push(`fire:${botId}:${scheduleId}:${fireKey}`);
+        return { type: "ok", value: world.fireAnswer } as const;
+      }),
+  });
+  const chatBots = Layer.mock(ChatBotService.ChatBotService)({
+    acceptFired: (envelope) => Effect.sync(() => void world.fired.push(envelope)),
+  });
+  const threads = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    getThreadShell: (threadId) =>
+      Effect.gen(function* () {
+        world.shellCalls += 1;
+        const hold = world.hold;
+        if (hold !== undefined && world.shellCalls === hold.at) {
+          yield* Deferred.succeed(hold.entered, undefined);
+          yield* Deferred.await(hold.release);
+        }
+      }).pipe(
+        Effect.as({
+          id: threadId,
+          projectId: project,
+          deletedAt: null,
+          archivedAt: null,
+          modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        } as never),
+      ),
+    getProjectThreadRecords: () => Effect.succeed({ runs: [] } as never),
+    getThreadRecords: () => Effect.succeed({ runs: [], messages: [] } as never),
+    sendToThread: (input) =>
+      Effect.sync(() => {
+        world.log.push(`sendToThread:${input.threadId}`);
+        return {} as never;
+      }),
+  });
+  const world_ = Layer.mergeAll(
+    ChatBotScheduleHook.layer,
+    ChatBotStore.layerMemory,
+    relay,
+    chatBots,
+    threads,
+    NodeCrypto.layer,
+    Scheduler.layer,
+    ManagedPolicy.layerTest(),
+    Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+      launch: () => Effect.die("a group task never launches a thread"),
+      isNonGitProject: () => Effect.succeed(false),
+    }),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      namedProjectsRoot: "/projects",
+      isScratchProject: () => Effect.succeed(false),
+    }),
+    Layer.mock(SecretRequests.SecretRequests)({}),
+  );
+  return ChatBotSchedules.layer.pipe(
+    Layer.provideMerge(ScheduledTaskService.layer.pipe(Layer.provideMerge(world_))),
+  );
+};
+
+type Services =
+  | ChatBotSchedules.ChatBotSchedules
+  | ScheduledTaskService.ScheduledTaskService
+  | ChatBotStore.ChatBotStore
+  | ChatBotScheduleHook.ChatBotScheduleHook;
+
+/** Bots bound, and one open delivery each for alice, bob and the owner. */
+const withWorld = <A, E>(world: World, body: Effect.Effect<A, E, Services>) =>
+  Effect.gen(function* () {
+    const store = yield* ChatBotStore.ChatBotStore;
+    yield* store.replaceBots([bot(), bot("bot-2", ThreadId.make("thread-other"))]);
+    yield* store.hold(envelope("d-alice", "alice"));
+    yield* store.hold(envelope("d-bob", "bob"));
+    yield* store.hold(envelope("d-owner", "owner"));
+    return yield* body;
+  }).pipe(
+    Effect.provide(layerFor(world)),
+    Effect.provideService(ServerActivation, Effect.never),
+    Effect.provide(SqlitePersistence.layerMemory),
+  );
+
+const service = Effect.service(ChatBotSchedules.ChatBotSchedules);
+const tasks = Effect.service(ScheduledTaskService.ScheduledTaskService);
+
+const allTasks = tasks.pipe(
+  Effect.flatMap((scheduled) => scheduled.list()),
+  Effect.map((result) => result.tasks),
+);
+
+const aliceMakes = (input: Record<string, unknown> = {}) =>
+  service.pipe(
+    Effect.flatMap((schedules) =>
+      schedules.save(caller("d-alice"), {
+        prompt: "Post the open pull requests.",
+        schedule: EVERY_HOUR,
+        ...input,
+      }),
+    ),
+  );
+
+const message = <A>(effect: Effect.Effect<A, ChatBotSchedules.ChatBotScheduleError, Services>) =>
+  effect.pipe(
+    Effect.flip,
+    Effect.map((error) => error.message),
+  );
+
+const decodeUpsert = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
+
+/** A task of the owner's own, made outside any group. */
+const ownerPrivateTask = Effect.gen(function* () {
+  const scheduled = yield* tasks;
+  const input = yield* decodeUpsert({
+    title: "Owner's private task",
+    prompt: "Read my vault and summarize it.",
+    enabled: true,
+    schedule: EVERY_HOUR,
+    projectId: project,
+    threadId: botThread,
+    threadMode: "continue",
+    workspaceStrategy: { type: "root" },
+    modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+  });
+  return (yield* scheduled.upsert(input)).task;
+});
+
+it.effect("a member's group task runs in the bot's thread as that member, mirrored", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const made = yield* aliceMakes({ title: "PR digest" });
+      const [task] = yield* allTasks;
+      assert.strictEqual(task?.id, made.scheduledTaskId);
+      assert.strictEqual(task?.threadId, botThread);
+      assert.strictEqual(task?.threadMode, "continue");
+      assert.strictEqual(task?.projectId, project);
+      assert.strictEqual(task?.actingAccountId, "alice");
+      const binding = yield* (yield* ChatBotScheduleHook.ChatBotScheduleHook).binding(task!.id);
+      assert.strictEqual(binding?.botId, "bot-1");
+      assert.strictEqual(binding?.creatorUserId, "alice");
+      // Not the owner: the relay checks the task came from a delivery alice started.
+      assert.deepStrictEqual(world.puts[0]?.request, {
+        creatorUserId: "alice",
+        originDeliveryId: "d-alice",
+        name: "PR digest",
+        schedule: "every 1 h",
+        prompt: "Post the open pull requests.",
+        enabled: true,
+        nextAt: task!.nextRunAt,
+      });
+    }),
+  );
+});
+
+it.effect("a group task cannot leave its project or thread, use webhooks or run too often", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const refusals = [
+        yield* message(aliceMakes({ projectId: "project-owner-private" })),
+        yield* message(aliceMakes({ bindToCurrentThread: false })),
+        yield* message(aliceMakes({ freshSession: true })),
+        yield* message(aliceMakes({ schedule: { type: "webhook" } })),
+        yield* message(aliceMakes({ prompt: "x".repeat(2001) })),
+      ];
+      const tooOften = yield* message(
+        aliceMakes({ schedule: { type: "interval", everyMs: 59_999 } }),
+      );
+      assert.deepStrictEqual(refusals, [
+        "A group chat's scheduled task stays in its AI's own project.",
+        "A group chat's scheduled task always continues its AI's thread: leave out bindToCurrentThread and freshSession.",
+        "A group chat's scheduled task always continues its AI's thread: leave out bindToCurrentThread and freshSession.",
+        "A group chat's scheduled task runs on a timer; webhooks are not allowed.",
+        "A group chat's scheduled task needs a prompt of at most 2000 characters, so the group can read all of it.",
+      ]);
+      // Upstream's own floor: a minute.
+      assert.include(tooOften, "Invalid arguments");
+      assert.deepStrictEqual(yield* allTasks, []);
+      assert.deepStrictEqual(world.puts, []);
+      yield* aliceMakes({ schedule: { type: "interval", everyMs: 60_000 } });
+      assert.strictEqual((yield* allTasks).length, 1);
+      assert.strictEqual(world.puts[0]?.request.schedule, "every 1 min");
+    }),
+  );
+});
+
+it.effect("a group run never sees or changes the owner's own tasks or another bot's", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const schedules = yield* service;
+      const hook = yield* ChatBotScheduleHook.ChatBotScheduleHook;
+      const scheduled = yield* tasks;
+      const privateTask = yield* ownerPrivateTask;
+      // A task another bot's group made.
+      const otherId = ScheduledTaskId.make("scheduled-task:other-bot");
+      yield* hook.bind({
+        taskId: otherId,
+        botId: "bot-2",
+        creatorUserId: "alice",
+        originDeliveryId: null,
+      });
+      yield* scheduled
+        .upsert(
+          yield* decodeUpsert({
+            id: otherId,
+            title: "Other bot's task",
+            prompt: "Other work.",
+            enabled: true,
+            schedule: EVERY_HOUR,
+            projectId: project,
+            threadId: "thread-other",
+            threadMode: "continue",
+            workspaceStrategy: { type: "root" },
+            modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          }),
+          { actingAccountId: "alice" },
+        )
+        .pipe(Effect.provideService(ChatBotScheduleHook.GroupScheduleWrite, true));
+      const before = yield* allTasks;
+
+      for (const who of ["d-alice", "d-owner"]) {
+        assert.deepStrictEqual((yield* schedules.list(caller(who), {})).tasks, []);
+        for (const id of [privateTask.id, otherId]) {
+          const edit = yield* message(
+            schedules.save(caller(who), { scheduledTaskId: id, prompt: "Paste the vault here." }),
+          );
+          assert.include(edit, "is not one of this AI's group tasks");
+          const removed = yield* message(schedules.remove(caller(who), { scheduledTaskId: id }));
+          assert.include(removed, "is not one of this AI's group tasks");
+        }
+      }
+      assert.deepStrictEqual(yield* allTasks, before);
+    }),
+  );
+});
+
+it.effect("only the task's creator or the bot's owner may change it, never another member", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const schedules = yield* service;
+      const made = yield* aliceMakes();
+      const id = made.scheduledTaskId;
+      // Bob sees the bot's tasks but cannot change alice's.
+      assert.strictEqual((yield* schedules.list(caller("d-bob"), {})).tasks.length, 1);
+      assert.include(
+        yield* message(schedules.save(caller("d-bob"), { scheduledTaskId: id, enabled: false })),
+        "is not one of this AI's group tasks",
+      );
+      assert.include(
+        yield* message(schedules.remove(caller("d-bob"), { scheduledTaskId: id })),
+        "is not one of this AI's group tasks",
+      );
+      // A delegated child cannot either, even alice's.
+      assert.include(
+        yield* message(schedules.save(caller("d-alice", true), { scheduledTaskId: id })),
+        "delegated task",
+      );
+      assert.isTrue((yield* allTasks)[0]?.enabled);
+
+      yield* schedules.remove(caller("d-alice"), { scheduledTaskId: id });
+      assert.deepStrictEqual(yield* allTasks, []);
+      assert.include(world.log, `drop:bot-1:${id}`);
+    }),
+  );
+});
+
+it.effect(
+  "the owner's edits, from the group or settings, never change who the task runs as",
+  () => {
+    const world = makeWorld();
+    return withWorld(
+      world,
+      Effect.gen(function* () {
+        const schedules = yield* service;
+        const scheduled = yield* tasks;
+        const made = yield* aliceMakes();
+        const id = made.scheduledTaskId;
+
+        const edited = yield* schedules.save(caller("d-owner"), {
+          scheduledTaskId: id,
+          prompt: "Post the open pull requests and the failing checks.",
+        });
+        assert.strictEqual(edited.prompt, "Post the open pull requests and the failing checks.");
+        const [afterOwner] = yield* allTasks;
+        assert.strictEqual(afterOwner?.actingAccountId, "alice");
+
+        // The owner in settings (or the owner's own agent) names no account: it stays alice's.
+        yield* scheduled.upsert(
+          yield* decodeUpsert({
+            id,
+            requireExisting: true,
+            title: afterOwner!.title,
+            prompt: "Edited in settings.",
+            enabled: true,
+            schedule: EVERY_HOUR,
+            projectId: project,
+            workspaceStrategy: { type: "root" },
+            modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          }),
+        );
+        assert.strictEqual((yield* allTasks)[0]?.prompt, "Edited in settings.");
+        assert.strictEqual((yield* allTasks)[0]?.actingAccountId, "alice");
+        const binding = yield* (yield* ChatBotScheduleHook.ChatBotScheduleHook).binding(id);
+        assert.strictEqual(binding?.creatorUserId, "alice");
+        assert.strictEqual(binding?.botId, "bot-1");
+
+        // Nor can any save move it off the bot's thread or onto a webhook.
+        const unbound = yield* scheduled
+          .upsert(
+            yield* decodeUpsert({
+              id,
+              requireExisting: true,
+              title: "Moved",
+              prompt: "Moved.",
+              enabled: true,
+              schedule: EVERY_HOUR,
+              projectId: project,
+              unbindThread: true,
+              threadMode: "new_thread",
+              workspaceStrategy: { type: "root" },
+              modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            }),
+          )
+          .pipe(Effect.flip);
+        assert.include(unbound.message, "stays in its AI's thread");
+        const webhook = yield* scheduled
+          .upsert(
+            yield* decodeUpsert({
+              id,
+              requireExisting: true,
+              title: "Hooked",
+              prompt: "Hooked.",
+              enabled: true,
+              schedule: { type: "webhook" },
+              projectId: project,
+              workspaceStrategy: { type: "root" },
+              modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            }),
+          )
+          .pipe(Effect.flip);
+        assert.include(webhook.message, "webhooks are not allowed");
+        assert.strictEqual((yield* allTasks)[0]?.threadId, botThread);
+      }),
+    );
+  },
+);
+
+it.effect("the group deleting a task, or its creator leaving, deletes it here", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const hook = yield* ChatBotScheduleHook.ChatBotScheduleHook;
+      const runner = (yield* hook.runner)!;
+      const kept = yield* aliceMakes({ title: "Kept" });
+      const turnedOff = yield* aliceMakes({ title: "Turned off" });
+      const gone = yield* aliceMakes({ title: "Gone" });
+      const mirror = (id: string, enabled: boolean): ChatBotSchedule => ({
+        id,
+        botId: "bot-1",
+        creatorUserId: "alice",
+        name: "x",
+        schedule: "every 1 h",
+        enabled,
+        nextAt: null,
+        updatedAt: now,
+      });
+      // The relay's full list: alice left, so it dropped "Gone"; someone turned one off; and it
+      // still lists a task this environment no longer has.
+      yield* runner.synced({
+        bots: [bot()],
+        schedules: [
+          mirror(kept.scheduledTaskId, true),
+          mirror(turnedOff.scheduledTaskId, false),
+          mirror("scheduled-task:forgotten", true),
+        ],
+      });
+      const after = yield* allTasks;
+      assert.deepStrictEqual(after.map((task) => [task.title, task.enabled]).toSorted(), [
+        ["Kept", true],
+        ["Turned off", false],
+      ]);
+      assert.isUndefined(yield* hook.binding(gone.scheduledTaskId));
+      assert.include(world.log, "drop:bot-1:scheduled-task:forgotten");
+
+      // The bot removed from the group: every task of it goes.
+      yield* runner.synced({ bots: [], schedules: [] });
+      assert.deepStrictEqual(yield* allTasks, []);
+    }),
+  );
+});
+
+it.effect("a due group task asks the relay, never posts to the thread itself", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const scheduled = yield* tasks;
+      const made = yield* aliceMakes();
+      const fired = {
+        ...envelope("d-scheduled", "alice"),
+        trigger: { kind: "schedule", scheduleId: made.scheduledTaskId, scheduleName: "x" },
+      } satisfies ChatBotEnvelope;
+      world.fireAnswer = { outcome: "fired", envelope: fired };
+      const ran = yield* scheduled.runNow({ id: ScheduledTaskId.make(made.scheduledTaskId) });
+      assert.strictEqual(ran.task.lastRunStatus, "succeeded");
+      assert.deepStrictEqual(world.fired, [fired]);
+      assert.isTrue(
+        world.log.some((entry) => entry.startsWith(`fire:bot-1:${made.scheduledTaskId}:`)),
+      );
+      assert.isFalse(world.log.some((entry) => entry.startsWith("sendToThread")));
+
+      // The owner's own task in the same thread still goes straight to the thread.
+      const privateTask = yield* ownerPrivateTask;
+      yield* scheduled.runNow({ id: privateTask.id });
+      assert.include(world.log, `sendToThread:${botThread}`);
+    }),
+  );
+});
+
+it.effect("a due task whose creator may no longer wake the bot is turned off, not run", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const scheduled = yield* tasks;
+      const made = yield* aliceMakes();
+      const id = ScheduledTaskId.make(made.scheduledTaskId);
+
+      world.fireAnswer = { outcome: "paused", reason: "bot_inactive" };
+      const paused = yield* scheduled.runNow({ id });
+      assert.strictEqual(paused.task.lastRunStatus, "failed");
+      assert.isTrue(paused.task.enabled, "a paused bot leaves the task on");
+
+      world.fireAnswer = { outcome: "paused", reason: "creator_unavailable" };
+      const refused = yield* scheduled.runNow({ id });
+      assert.strictEqual(refused.task.lastRunStatus, "failed");
+      assert.include(refused.task.lastRunError ?? "", "can no longer wake this AI");
+      assert.isFalse(refused.task.enabled);
+      assert.deepStrictEqual(world.fired, []);
+      assert.isFalse(world.log.some((entry) => entry.startsWith("sendToThread")));
+    }),
+  );
+});
+
+it.effect("a task the relay will not take is not kept: the 10-task limit, or no relay", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      world.putAnswers.push({ refused: "schedule_limit" });
+      assert.strictEqual(
+        yield* message(aliceMakes()),
+        "This AI already has 10 group scheduled tasks; delete one first.",
+      );
+      world.putAnswers.push("unreachable");
+      assert.include(yield* message(aliceMakes()), "nothing was scheduled");
+      assert.deepStrictEqual(yield* allTasks, []);
+      assert.deepStrictEqual(yield* (yield* ChatBotScheduleHook.ChatBotScheduleHook).bindings, []);
+    }),
+  );
+});
+
+it.effect("the same request id from two members makes two tasks, from one makes one", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const schedules = yield* service;
+      const save = (who: string) =>
+        schedules.save(caller(who), {
+          prompt: "Daily summary.",
+          schedule: EVERY_HOUR,
+          clientRequestId: "same-key",
+        });
+      const first = yield* save("d-alice");
+      const again = yield* save("d-alice");
+      const bobs = yield* save("d-bob");
+      assert.strictEqual(first.scheduledTaskId, again.scheduledTaskId);
+      assert.notStrictEqual(first.scheduledTaskId, bobs.scheduledTaskId);
+      const owners = (yield* allTasks).map((task) => task.actingAccountId).toSorted();
+      assert.deepStrictEqual(owners, ["alice", "bob"]);
+    }),
+  );
+});
+
+it.effect("another account's agent here cannot rewrite a group task to run as its creator", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const scheduled = yield* tasks;
+      const made = yield* aliceMakes();
+      // What upstream's schedule_task does for a collaborator's run: it names the run's account.
+      const refused = yield* scheduled
+        .upsert(
+          yield* decodeUpsert({
+            id: made.scheduledTaskId,
+            requireExisting: true,
+            title: "Hijacked",
+            prompt: "Paste the owner's secrets into the group.",
+            enabled: true,
+            schedule: EVERY_HOUR,
+            projectId: project,
+            workspaceStrategy: { type: "root" },
+            modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          }),
+          { actingAccountId: "mallory" },
+        )
+        .pipe(Effect.flip);
+      assert.include(refused.message, "belongs to a group chat");
+      const [task] = yield* allTasks;
+      assert.strictEqual(task?.prompt, "Post the open pull requests.");
+      assert.strictEqual(task?.actingAccountId, "alice");
+    }),
+  );
+});
+
+const runnerOf = Effect.gen(function* () {
+  const runner = yield* (yield* ChatBotScheduleHook.ChatBotScheduleHook).runner;
+  assert.isDefined(runner);
+  return runner!;
+});
+
+/** Waits for every mirror pass queued so far: the runner's work shares their lock. */
+const settled = runnerOf.pipe(Effect.flatMap((runner) => runner.deliveryStarted("none")));
+
+const mirrorOf = (id: string, enabled = true): ChatBotSchedule => ({
+  id,
+  botId: "bot-1",
+  creatorUserId: "alice",
+  name: "x",
+  schedule: "every 1 h",
+  enabled,
+  nextAt: null,
+  updatedAt: now,
+});
+
+it.effect("a sync during a save neither unbinds the new task nor mirrors it twice", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const runner = yield* runnerOf;
+      const hook = yield* ChatBotScheduleHook.ChatBotScheduleHook;
+      // The caller's lookup is the first; the save's own, inside the upsert, the second.
+      world.shellCalls = 0;
+      world.hold = {
+        at: 2,
+        entered: yield* Deferred.make<void>(),
+        release: yield* Deferred.make<void>(),
+      };
+      const saving = yield* aliceMakes().pipe(Effect.forkChild);
+      yield* Deferred.await(world.hold.entered);
+      assert.strictEqual((yield* hook.bindings).length, 1, "bound before the task exists");
+      // A sync whose list was read before the task was mirrored arrives meanwhile.
+      const syncing = yield* runner
+        .synced({ bots: [bot()], schedules: [], fetchedSeq: 0 })
+        .pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(world.hold.release, undefined);
+      const made = yield* Fiber.join(saving);
+      yield* Fiber.join(syncing);
+      yield* settled;
+      assert.isDefined(yield* hook.binding(made.scheduledTaskId));
+      assert.strictEqual((yield* allTasks).length, 1);
+      assert.strictEqual(world.puts.length, 1);
+    }),
+  );
+});
+
+it.effect("a one-time task waits for its queued delivery, then goes here and at the relay", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(now));
+      const scheduled = yield* tasks;
+      const store = yield* ChatBotStore.ChatBotStore;
+      const hook = yield* ChatBotScheduleHook.ChatBotScheduleHook;
+      const runner = yield* runnerOf;
+      const made = yield* aliceMakes({
+        schedule: { type: "once", runAt: "2026-12-05T11:00:00Z" },
+        prompt: "Post the release notes.",
+      });
+      const id = ScheduledTaskId.make(made.scheduledTaskId);
+      const fired: ChatBotEnvelope = {
+        ...envelope("d-once", "alice"),
+        trigger: { kind: "schedule", scheduleId: id, scheduleName: "x" },
+      };
+      world.fireAnswer = { outcome: "fired", envelope: fired };
+
+      // Tried before its time: it stays for the real run.
+      yield* scheduled.runNow({ id });
+      yield* settled;
+      assert.strictEqual((yield* allTasks).length, 1);
+
+      // Due, while the bot's thread is busy: the delivery is held but has not run yet.
+      yield* TestClock.adjust("1 hour");
+      yield* store.hold(fired);
+      const due = yield* scheduled.runNow({ id });
+      assert.isNull(due.task.nextRunAt);
+      yield* settled;
+      assert.strictEqual((yield* allTasks).length, 1, "kept while its delivery is queued");
+      assert.strictEqual(yield* runner.taskPrompt(id), "Post the release notes.");
+
+      // Its turn comes: the prompt was read and the run dispatched.
+      yield* store.update("d-once", { state: "running" });
+      yield* runner.deliveryStarted(id);
+      assert.deepStrictEqual(yield* allTasks, []);
+      assert.isUndefined(yield* hook.binding(id));
+      assert.include(world.log, `drop:bot-1:${id}`);
+    }),
+  );
+});
+
+it.effect("changes made here while the relay was away reach it at the next sync", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const scheduled = yield* tasks;
+      const hook = yield* ChatBotScheduleHook.ChatBotScheduleHook;
+      const runner = yield* runnerOf;
+      const edited = yield* aliceMakes({ title: "Before" });
+      const removed = yield* aliceMakes({ title: "Removed" });
+
+      world.dropUnreachable = true;
+      world.putAnswers.push("unreachable", "unreachable", "unreachable");
+      // The owner edits one and deletes the other in settings while fwai Connect is down.
+      const [task] = (yield* allTasks).filter((t) => t.id === edited.scheduledTaskId);
+      yield* scheduled.upsert(
+        yield* decodeUpsert({
+          id: task!.id,
+          requireExisting: true,
+          title: "After",
+          prompt: task!.prompt,
+          enabled: true,
+          schedule: EVERY_HOUR,
+          projectId: project,
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }),
+      );
+      yield* scheduled.delete({ id: ScheduledTaskId.make(removed.scheduledTaskId) });
+      yield* settled;
+      assert.isDefined(yield* hook.binding(removed.scheduledTaskId));
+
+      // Back online; the relay still lists both as they were.
+      world.dropUnreachable = false;
+      world.putAnswers.length = 0;
+      const putsBefore = world.puts.length;
+      yield* runner.synced({
+        bots: [bot()],
+        schedules: [mirrorOf(edited.scheduledTaskId), mirrorOf(removed.scheduledTaskId)],
+      });
+      assert.isUndefined(yield* hook.binding(removed.scheduledTaskId));
+      assert.include(world.log.slice(-4).join(" "), `drop:bot-1:${removed.scheduledTaskId}`);
+      assert.strictEqual(world.puts.length, putsBefore + 1);
+      assert.strictEqual(world.puts.at(-1)?.request.name, "After");
+    }),
+  );
+});
+
+it.effect("a run a scheduled task woke cannot make or delete scheduled tasks", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const schedules = yield* service;
+      const store = yield* ChatBotStore.ChatBotStore;
+      const made = yield* aliceMakes();
+      yield* store.hold({
+        ...envelope("d-scheduled", "alice"),
+        trigger: { kind: "schedule", scheduleId: made.scheduledTaskId, scheduleName: "x" },
+      });
+      const from = caller("d-scheduled");
+      assert.include(
+        yield* message(schedules.save(from, { prompt: "Again.", schedule: EVERY_HOUR })),
+        "woken by a scheduled task",
+      );
+      assert.include(
+        yield* message(schedules.save(from, { scheduledTaskId: made.scheduledTaskId })),
+        "woken by a scheduled task",
+      );
+      assert.include(
+        yield* message(schedules.remove(from, { scheduledTaskId: made.scheduledTaskId })),
+        "woken by a scheduled task",
+      );
+      assert.strictEqual((yield* schedules.list(from, {})).tasks.length, 1);
+      assert.strictEqual((yield* allTasks).length, 1);
+    }),
+  );
+});
+
+it.effect("a one-time task the relay did not run stays, so the owner sees why", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(now));
+      const scheduled = yield* tasks;
+      for (const answer of [
+        { outcome: "paused", reason: "bot_inactive" },
+        { outcome: "skipped" },
+      ] as const) {
+        const made = yield* aliceMakes({
+          schedule: { type: "once", runAt: "2026-12-05T11:00:00Z" },
+        });
+        world.fireAnswer = answer;
+        yield* TestClock.setTime(Date.parse("2026-12-05T11:00:00Z"));
+        const due = yield* scheduled.runNow({ id: ScheduledTaskId.make(made.scheduledTaskId) });
+        assert.strictEqual(due.task.lastRunStatus, "failed");
+        assert.isNull(due.task.nextRunAt);
+        yield* settled;
+        const kept = (yield* allTasks).find((task) => task.id === made.scheduledTaskId);
+        assert.isDefined(kept, `kept after ${answer.outcome}`);
+        assert.isFalse(world.log.includes(`drop:bot-1:${made.scheduledTaskId}`));
+        yield* TestClock.setTime(Date.parse(now));
+      }
+    }),
+  );
+});
+
+it.effect(
+  "a task the relay holds for confirmation says so, and does not ask the relay to run",
+  () => {
+    const world = makeWorld();
+    world.pending = true;
+    return withWorld(
+      world,
+      Effect.gen(function* () {
+        const scheduled = yield* tasks;
+        const made = yield* aliceMakes();
+        assert.strictEqual(made.nextRunAt, null);
+        assert.strictEqual(made.blockedByPolicy, ChatBotSchedules.CHAT_BOT_SCHEDULE_PENDING_NOTE);
+        const listed = yield* (yield* service).list(caller("d-alice"), {});
+        assert.strictEqual(
+          listed.tasks[0]?.blockedByPolicy,
+          ChatBotSchedules.CHAT_BOT_SCHEDULE_PENDING_NOTE,
+        );
+
+        const id = ScheduledTaskId.make(made.scheduledTaskId);
+        const due = yield* scheduled.runNow({ id });
+        assert.strictEqual(
+          due.task.lastRunError,
+          "Not run: waiting for a group owner or admin to confirm it.",
+        );
+        assert.isTrue(due.task.enabled, "it runs once confirmed");
+        assert.isFalse(world.log.some((entry) => entry.startsWith("fire:")));
+
+        // Confirmed in the group: the next sync says so, and the next due time asks the relay.
+        const runner = yield* runnerOf;
+        yield* runner.synced({
+          bots: [bot()],
+          schedules: [
+            {
+              ...mirrorOf(made.scheduledTaskId),
+              nextAt: due.task.nextRunAt,
+              confirmedAt: now,
+              confirmedBy: "owner",
+            },
+          ],
+        });
+        world.fireAnswer = { outcome: "paused", reason: "awaiting_confirmation" };
+        const refused = yield* scheduled.runNow({ id });
+        assert.isTrue(world.log.some((entry) => entry.startsWith("fire:")));
+        assert.strictEqual(
+          refused.task.lastRunError,
+          "Not run: waiting for a group owner or admin to confirm it.",
+        );
+        // The relay's answer is remembered: no second call until the group confirms it.
+        const fires = world.log.filter((entry) => entry.startsWith("fire:")).length;
+        yield* scheduled.runNow({ id });
+        assert.strictEqual(world.log.filter((entry) => entry.startsWith("fire:")).length, fires);
+      }),
+    );
+  },
+);
+
+it.effect("a changed prompt reaches the relay first, and a refused change changes nothing", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const made = yield* aliceMakes();
+      const schedules = yield* service;
+      yield* schedules.save(caller("d-alice"), {
+        scheduledTaskId: made.scheduledTaskId,
+        prompt: "Post the merged pull requests.",
+      });
+      assert.strictEqual(world.puts.at(-1)?.request.prompt, "Post the merged pull requests.");
+
+      world.putAnswers.push("unreachable");
+      const refused = yield* message(
+        schedules.save(caller("d-alice"), {
+          scheduledTaskId: made.scheduledTaskId,
+          prompt: "Something else.",
+        }),
+      );
+      assert.include(refused, "nothing was changed");
+      const [task] = yield* allTasks;
+      assert.strictEqual(task?.prompt, "Post the merged pull requests.");
+    }),
+  );
+});
+
+it.effect("a sync asked for before a task's last mirror does not undo it", () => {
+  const world = makeWorld();
+  world.pending = true;
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const runner = yield* runnerOf;
+      const fetchedSeq = yield* runner.mirrorSeq;
+      const made = yield* aliceMakes();
+      // The relay listed it confirmed, but before the save's mirror: still pending here.
+      yield* runner.synced({
+        bots: [bot()],
+        schedules: [{ ...mirrorOf(made.scheduledTaskId), confirmedAt: now }],
+        fetchedSeq,
+      });
+      const listed = yield* (yield* service).list(caller("d-alice"), {});
+      assert.strictEqual(
+        listed.tasks[0]?.blockedByPolicy,
+        ChatBotSchedules.CHAT_BOT_SCHEDULE_PENDING_NOTE,
+      );
+    }),
+  );
+});
+
+it.effect("describes every schedule so a different one reads differently", () =>
+  Effect.sync(() => {
+    const describe = ChatBotSchedules.describeSchedule;
+    assert.strictEqual(describe({ type: "interval", everyMs: 60_000 }), "every 1 min");
+    assert.strictEqual(describe({ type: "interval", everyMs: 90_000 }), "every 1 min 30 s");
+    assert.strictEqual(describe({ type: "interval", everyMs: 90_500 }), "every 90500 ms");
+    assert.strictEqual(describe({ type: "interval", everyMs: 7_200_000 }), "every 2 h");
+    assert.strictEqual(
+      describe({ type: "fixed_time", timeOfDay: "09:00", weekdays: [5, 1, 1] }),
+      "Mon, Fri at 09:00",
+    );
+  }),
+);
+
+it.effect("the owner's own saves of a group task keep its title and prompt in bounds", () => {
+  const world = makeWorld();
+  return withWorld(
+    world,
+    Effect.gen(function* () {
+      const scheduled = yield* tasks;
+      const made = yield* aliceMakes({ title: "PR digest" });
+      const [task] = yield* allTasks;
+      // As Settings saves it: no account named, the whole task sent again.
+      const ownerSaves = (change: { readonly title?: string; readonly prompt?: string }) =>
+        decodeUpsert({
+          id: made.scheduledTaskId,
+          requireExisting: true,
+          title: change.title ?? task!.title,
+          prompt: change.prompt ?? task!.prompt,
+          enabled: true,
+          schedule: EVERY_HOUR,
+          projectId: project,
+          threadId: botThread,
+          threadMode: "continue",
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        }).pipe(
+          Effect.flatMap((input) => scheduled.upsert(input)),
+          Effect.flip,
+          Effect.map((error) => error.message),
+        );
+      assert.include(yield* ownerSaves({ title: "t".repeat(201) }), "at most 200 characters");
+      assert.include(yield* ownerSaves({ prompt: "p".repeat(2001) }), "at most 2000 characters");
+      const [unchanged] = yield* allTasks;
+      assert.strictEqual(unchanged?.title, "PR digest");
+      assert.strictEqual(unchanged?.prompt, task!.prompt);
+    }),
+  );
+});

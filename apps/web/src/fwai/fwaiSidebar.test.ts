@@ -1,6 +1,7 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { setGroupBotThreadReader } from "./chat/fwaiGroupBotThreads";
 import { fwaiActionMenu } from "./fwaiSidebar";
 import { fwaiSidebarThreads } from "./fwaiSidebarSections";
 
@@ -41,5 +42,25 @@ describe("fwaiActionMenu", () => {
     const subagent = { ...thread, lineage: { relationshipToParent: "subagent" } };
     expect(fwaiActionMenu(subagent, false, true).canLinkThreads).toBe(false);
     expect(fwaiActionMenu(thread, false, undefined).canLinkThreads).toBe(false);
+  });
+
+  it("offers no pin, settle or snooze on a group AI's thread", () => {
+    const botThread = { ...thread, id: "thread-bot" as ThreadId };
+    setGroupBotThreadReader((ref) => ref.threadId === "thread-bot");
+    expect(fwaiActionMenu(botThread, false, true, { titleRegeneration: true })).toMatchObject({
+      isPinned: false,
+      supports: {
+        settlement: false,
+        autoSettleOptOut: false,
+        snooze: false,
+        pinning: false,
+        titleRegeneration: true,
+      },
+    });
+    const other = { ...thread, id: "thread-other" as ThreadId };
+    expect(fwaiActionMenu(other, false, true, { titleRegeneration: true })).not.toHaveProperty(
+      "supports",
+    );
+    setGroupBotThreadReader(() => false);
   });
 });

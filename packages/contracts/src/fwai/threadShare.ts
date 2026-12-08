@@ -153,6 +153,7 @@ const THREAD_SHARE_MESSAGES = {
   not_proposed: "Only a share an agent proposed waits for your approval.",
   read_failed: "Failed to read the thread.",
   link_closed: "This link no longer works.",
+  chat_bot_bound: "This thread is a group chat's AI. Unbind it before sharing it.",
 } as const;
 
 export class ThreadShareError extends Schema.TaggedError<ThreadShareError>()("ThreadShareError", {
@@ -165,6 +166,8 @@ export class ThreadShareError extends Schema.TaggedError<ThreadShareError>()("Th
     "not_proposed",
     "read_failed",
     "link_closed",
+    /** The thread is a group chat's AI; unbind it before sharing. */
+    "chat_bot_bound",
   ]),
 }) {
   override get message(): string {

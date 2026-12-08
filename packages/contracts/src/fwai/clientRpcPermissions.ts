@@ -26,6 +26,9 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   [M.personalAgentSetPermissions]: AuthAccessWriteScope,
   [M.personalAgentConfigure]: AuthAccessWriteScope,
   [M.personalAgentAsk]: AuthOrchestrationOperateScope,
+  // Binding a thread to a group lets its members run work here, like a grant.
+  [M.chatBotsBind]: AuthAccessWriteScope,
+  [M.chatBotsUnbind]: AuthOrchestrationOperateScope,
   // The vault. Reads list names and domains, never values.
   [M.vaultList]: AuthOrchestrationReadScope,
   [M.vaultMatchesForRequest]: AuthOrchestrationReadScope,

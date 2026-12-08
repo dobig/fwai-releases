@@ -58,6 +58,7 @@ import { PeerLinks } from "../peer/PeerLinks.ts";
 import { RemoteDelegation } from "../peer/RemoteDelegation.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PersonalAgentService from "../personalAgent/PersonalAgentService.ts";
+import * as ChatBotService from "../chatBot/ChatBotService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { PreviewManager } from "../preview/Manager.ts";
 import { PreviewBrowser } from "../preview/PreviewBrowser.ts";
@@ -77,6 +78,8 @@ import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import { HostResources } from "../resourceTelemetry/HostResources.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { SecretRequests } from "../secrets/SecretRequests.ts";
+import { McpSignIn } from "../mcpApps/McpSignIn.ts";
+import { WorkspaceFolders } from "../workspace/WorkspaceFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { SourceControlRepositoryService } from "../sourceControl/SourceControlRepositoryService.ts";
 import { AnalyticsService } from "../telemetry/AnalyticsService.ts";
@@ -279,10 +282,13 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(RemoteDelegation)({}),
   Layer.mock(ScheduledTaskService)({}),
   Layer.mock(SecretRequests)({}),
+  Layer.mock(McpSignIn)({}),
+  Layer.mock(WorkspaceFolders)({}),
   Layer.mock(VaultService.VaultService)({}),
   Layer.mock(ThreadShareService.ThreadShareService)({}),
   Layer.mock(LinkService.LinkService)({}),
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
+  Layer.mock(ChatBotService.ChatBotService)({}),
   Layer.mock(FeedbackStore)({}),
   NodeSqliteClient.layer({ filename: ":memory:" }),
   ServerConfig.layerTest(process.cwd(), { prefix: "fwai-peer-links-tools-" }),

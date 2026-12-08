@@ -3,7 +3,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
+import { refuseGroupBotGuestShare } from "../chatBotGuestShare.ts";
 import { refusePeerLinkRpc } from "../peerLinksOff.ts";
 import { refuseSecretProviderRpc } from "../secretProvidersOff.ts";
 
@@ -36,12 +38,18 @@ export const guard = <A, E, R>(effect: Effect.Effect<A, E, R>, method: string, p
 export const provide =
   (principal: AuthAccountPrincipal | undefined) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.flatMap(ThreadAccessPolicy.ThreadAccessPolicy, (policy) =>
-      Effect.provideService(effect, FwaiCallAuthorization, {
-        authorize: (method, payload) =>
-          refusePeerLinkRpc(method).pipe(
-            Effect.andThen(refuseSecretProviderRpc(method, payload)),
-            Effect.andThen(policy.authorizeCall(principal, method, payload)),
-          ),
-      }),
+    Effect.flatMap(
+      Effect.all([
+        ThreadAccessPolicy.ThreadAccessPolicy,
+        Effect.serviceOption(ChatBotStore.ChatBotStore),
+      ]),
+      ([policy, chatBots]) =>
+        Effect.provideService(effect, FwaiCallAuthorization, {
+          authorize: (method, payload) =>
+            refusePeerLinkRpc(method).pipe(
+              Effect.andThen(refuseSecretProviderRpc(method, payload)),
+              Effect.andThen(refuseGroupBotGuestShare(chatBots, method, payload)),
+              Effect.andThen(policy.authorizeCall(principal, method, payload)),
+            ),
+        }),
     );

@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { requestCustomSnooze } from "../components/CustomSnoozeDialog";
+import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import * as FwaiSidebar from "../fwai/fwaiSidebar"; // fwai:
 import {
@@ -165,7 +165,7 @@ export function useThreadActionMenu(input: {
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-      ...FwaiSidebar.fwaiActionMenu(thread, sharedEnvironment, input.canLinkThreads), // fwai:
+      ...FwaiSidebar.fwaiActionMenu(thread, sharedEnvironment, input.canLinkThreads, supports), // fwai:
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();

@@ -41,12 +41,18 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetNpmRelease]: "server",
   [WS_METHODS.serverRefreshProviders]: "server",
   [WS_METHODS.toolsList]: "server",
+  [WS_METHODS.toolsAgentMcpServers]: "server",
   [WS_METHODS.serverUpdateProvider]: "server",
   [WS_METHODS.providerAuthStart]: "provider",
   [WS_METHODS.providerConsumeResetCredit]: "provider",
   [WS_METHODS.providerAuthComplete]: "provider",
   [WS_METHODS.providerMcpSignInStart]: "provider",
   [WS_METHODS.providerMcpSignInComplete]: "provider",
+  [WS_METHODS.mcpGatewayServers]: "provider",
+  [WS_METHODS.mcpServerIcons]: "provider",
+  [WS_METHODS.mcpGatewaySignInStart]: "provider",
+  [WS_METHODS.mcpGatewaySignInComplete]: "provider",
+  [WS_METHODS.mcpGatewaySignOut]: "provider",
   [WS_METHODS.chatGptReconnectProfile]: "provider",
   [WS_METHODS.chatGptImportProfile]: "provider",
   [WS_METHODS.chatGptHandoffSubscribe]: "provider",
@@ -130,6 +136,10 @@ const RPC_AGGREGATES = {
   [WS_METHODS.personalAgentSetPermissions]: "personalAgent",
   [WS_METHODS.personalAgentConfigure]: "personalAgent",
   [WS_METHODS.personalAgentAsk]: "personalAgent",
+  [WS_METHODS.chatBotsState]: "chatBots", // fwai: group AIs
+  [WS_METHODS.chatBotsBind]: "chatBots", // fwai: group AIs
+  [WS_METHODS.chatBotsUnbind]: "chatBots", // fwai: group AIs
+  [WS_METHODS.chatBotsSubscribe]: "chatBots", // fwai: group AIs
   [WS_METHODS.workflowsSubscribe]: "workflows",
   [WS_METHODS.workflowsCounts]: "workflows",
   [WS_METHODS.workflowsGet]: "workflows",

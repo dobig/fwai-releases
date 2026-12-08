@@ -27,7 +27,20 @@ export function capRuntimePolicy(
   return { ...rest, runtimeMode };
 }
 
+/**
+ * A run's policy under its ceiling. A group chat run also answers the provider's approval for the
+ * group's schedule tools itself: what they may do is checked server-side, and the relay runs no
+ * group task before a group owner or admin confirms it, so the bot's owner is not asked.
+ */
 export const capRunPolicy = (
   policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-  run: { readonly runtimeModeCeiling?: RuntimeMode | undefined },
-) => capRuntimePolicy(policy, run.runtimeModeCeiling);
+  run: {
+    readonly runtimeModeCeiling?: RuntimeMode | undefined;
+    readonly originBotDeliveryId?: string | undefined;
+  },
+): ProviderAdapter.ProviderAdapterV2RuntimePolicy => {
+  const capped = capRuntimePolicy(policy, run.runtimeModeCeiling);
+  return run.originBotDeliveryId === undefined
+    ? capped
+    : { ...capped, approveGroupScheduleTools: true };
+};

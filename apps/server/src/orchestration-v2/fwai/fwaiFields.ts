@@ -3,6 +3,7 @@ import {
   linkTaskHeader,
   type ThreadShare,
   type OrchestrationV2AppThread,
+  type RuntimeMode,
   type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
@@ -11,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 
 import { exceededDispatchModeLimit } from "../DispatchModeLimit.ts";
+import { narrowerRuntimeMode } from "./fwaiRuntimePolicy.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
 
 type MessageDispatchCommand = Extract<
@@ -22,10 +24,16 @@ type MetadataUpdateCommand = Extract<
   { readonly type: "thread.metadata.update" }
 >;
 
-/** The account and runtime mode ceiling a run acts under (#20). */
+/** The account and runtime mode ceiling a run acts under, and its group chat delivery. */
 export interface RunAccount {
   readonly actingAccountId?: OrchestrationV2Run["actingAccountId"];
   readonly runtimeModeCeiling?: OrchestrationV2Run["runtimeModeCeiling"];
+  readonly originBotDeliveryId?: OrchestrationV2Run["originBotDeliveryId"];
+  /**
+   * Only what `resolveActingAccountId` read for the same thread. A run's own `botDeliveryId` is
+   * never copied: a delegated child built from its parent run must not answer the group.
+   */
+  readonly sameThreadBotDeliveryId?: OrchestrationV2Run["botDeliveryId"];
 }
 
 /** The collaborator who wrote a message, copied wherever upstream copies `senderThreadId`. */
@@ -38,13 +46,73 @@ export const runFields = (account: RunAccount) => ({
     ? {}
     : { runtimeModeCeiling: account.runtimeModeCeiling }),
   ...(account.actingAccountId === undefined ? {} : { actingAccountId: account.actingAccountId }),
+  ...(account.originBotDeliveryId === undefined
+    ? {}
+    : { originBotDeliveryId: account.originBotDeliveryId }),
+  ...(account.sameThreadBotDeliveryId === undefined
+    ? {}
+    : { botDeliveryId: account.sameThreadBotDeliveryId }),
 });
 
+/**
+ * A delegated child's first run: its parent run's account, ceiling and group chat delivery, held
+ * also to what the delegating MCP request carried (the stricter ceiling). Never the parent's
+ * `botDeliveryId`: a child does not answer the group.
+ */
+export const delegatedRunFields = (
+  parentRun: RunAccount,
+  command: Pick<
+    Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
+    "actingAccountId" | "runtimeModeCeiling" | "originBotDeliveryId"
+  >,
+) => {
+  const ceilings = [parentRun.runtimeModeCeiling, command.runtimeModeCeiling].filter(
+    (mode): mode is RuntimeMode => mode !== undefined,
+  );
+  return runFields({
+    actingAccountId: parentRun.actingAccountId ?? command.actingAccountId,
+    runtimeModeCeiling:
+      ceilings.length === 0 ? undefined : ceilings.reduce((a, b) => narrowerRuntimeMode(a, b)),
+    originBotDeliveryId: parentRun.originBotDeliveryId ?? command.originBotDeliveryId,
+  });
+};
+
 /** A worktree handoff's queued continuation acts for the account that asked for it. */
-export const continuationFields = (command: MetadataUpdateCommand) =>
-  command.continuationActingAccountId === undefined
+export const continuationFields = (command: MetadataUpdateCommand) => ({
+  ...(command.continuationActingAccountId === undefined
     ? {}
-    : { actingAccountId: command.continuationActingAccountId };
+    : { actingAccountId: command.continuationActingAccountId }),
+  ...(command.continuationOriginBotDeliveryId === undefined
+    ? {}
+    : { originBotDeliveryId: command.continuationOriginBotDeliveryId }),
+  ...(command.continuationBotDeliveryId === undefined
+    ? {}
+    : { botDeliveryId: command.continuationBotDeliveryId }),
+  ...(command.continuationRuntimeModeCeiling === undefined
+    ? {}
+    : { runtimeModeCeiling: command.continuationRuntimeModeCeiling }),
+});
+
+/** What a worktree handoff's continuation keeps of the run that asked for it. */
+export const handoffContinuationFields = (
+  run:
+    | Pick<
+        OrchestrationV2Run,
+        "actingAccountId" | "originBotDeliveryId" | "botDeliveryId" | "runtimeModeCeiling"
+      >
+    | undefined,
+) => ({
+  ...(run?.runtimeModeCeiling === undefined
+    ? {}
+    : { continuationRuntimeModeCeiling: run.runtimeModeCeiling }),
+  ...(run?.actingAccountId === undefined
+    ? {}
+    : { continuationActingAccountId: run.actingAccountId }),
+  ...(run?.originBotDeliveryId === undefined
+    ? {}
+    : { continuationOriginBotDeliveryId: run.originBotDeliveryId }),
+  ...(run?.botDeliveryId === undefined ? {} : { continuationBotDeliveryId: run.botDeliveryId }),
+});
 
 export const metadataFields = (command: MetadataUpdateCommand) =>
   command.fwaiGatewayProjectId === undefined
@@ -159,3 +227,12 @@ export const activeShareFields = (shares: ReadonlyArray<ThreadShare> | undefined
 /** The account a run acts for, without its ceiling. */
 export const actingAccountFields = (run: Pick<OrchestrationV2Run, "actingAccountId">) =>
   run.actingAccountId === undefined ? {} : { actingAccountId: run.actingAccountId };
+
+/** An administrator's mode limit, no broader than the run's ceiling, for what runs on its behalf. */
+export const maxModeUnderRun = (
+  maxRuntimeMode: RuntimeMode | undefined,
+  run: Pick<OrchestrationV2Run, "runtimeModeCeiling"> | undefined,
+): RuntimeMode | undefined =>
+  run?.runtimeModeCeiling === undefined
+    ? maxRuntimeMode
+    : narrowerRuntimeMode(maxRuntimeMode ?? "full-access", run.runtimeModeCeiling);

@@ -37,7 +37,7 @@ describe("settings nav", () => {
   it.each([false, true])(
     "lists the vault and one sharing page (secret providers %s)",
     (hasSecretProviders) => {
-      const paths = settingsNavGroups(hasSecretProviders).flatMap((group) => group.paths);
+      const paths = settingsNavGroups(hasSecretProviders, false).flatMap((group) => group.paths);
       expect(new Set(paths).size).toBe(paths.length);
       expect(paths.filter((path) => path === "/settings/secrets")).toHaveLength(1);
       expect(paths).not.toContain("/settings/sharing");

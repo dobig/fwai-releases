@@ -1,5 +1,6 @@
 import {
   CommandId,
+  linkOriginIsFenced,
   MessageId,
   type ModelSelection,
   ThreadId,
@@ -46,6 +47,7 @@ import {
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as FwaiCallerRun from "../../fwai/callerRun.ts"; // fwai:
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
@@ -73,11 +75,14 @@ function worktreeCheckHint(
     | ThreadLaunch.ThreadLaunchBranchExistsError
     | ThreadLaunch.ThreadLaunchBranchConflictError
     | ThreadLaunch.ThreadLaunchNotRepositoryError
+    | ThreadLaunch.ThreadLaunchRepositoryUnusableError
     | TaskFolderError,
   strategy: { readonly startFromOrigin?: boolean | undefined },
 ) {
   if (error._tag === "TaskFolderError")
     return "Pass `repositories` paths from the project's tracked Git folders.";
+  if (error._tag === "ThreadLaunchRepositoryUnusableError")
+    return `Fix the repository's Git configuration, or use workspaceStrategy: {type: "root"}.`;
   if (error._tag === "ThreadLaunchNotRepositoryError")
     return `Use workspaceStrategy: {type: "root"}, or pass the projectId of a Git repository.`;
   if (error._tag === "ThreadLaunchBranchExistsError")
@@ -105,13 +110,13 @@ const projectWorktreePath = Effect.fn("mcp.assertProjectWorktree")(function* (
 ) {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
-  const real = (path: string) => fileSystem.realPath(path).pipe(Effect.orElseSucceed(() => path));
+  const real = (path: string) => fileSystem.realPath(path).pipe(Effect.orElseSucceed(() => null));
   const registered = yield* git
     .listWorktreePaths(workspaceRoot)
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
   const requested = yield* real(worktreePath);
   for (const candidate of registered) {
-    if ((yield* real(candidate)) === requested) return candidate;
+    if (requested !== null && (yield* real(candidate)) === requested) return candidate;
   }
   return yield* new OrchestratorMcpFailure({
     code: "invalid_request",
@@ -507,6 +512,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               }),
           createdBy: "agent",
           creationSource: "mcp",
+          ...FwaiCallerRun.callerRunAccount(undefined, scope), // fwai: first run as the calling one
           ...(linkOrigin === undefined ? {} : { linkOrigin }),
           // Kept only alongside linkOrigin: thread.create drops it otherwise.
           ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
@@ -557,7 +563,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     (input, { runtimeMode, interactionMode, linkOrigin }) =>
       Effect.gen(function* () {
         // The receiving half of a move, which only arrives over a link.
-        if ((yield* McpInvocationContext.McpInvocationContext).client?.linked !== true)
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (scope.client?.linked !== true)
           return yield* new OrchestratorMcpFailure({
             code: "capability_denied",
             message: "Only a linked environment moving a thread here can import one.",
@@ -617,9 +624,12 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           bundle === undefined
             ? undefined
             : handoffs.applyBundle({
+                projectId: input.projectId,
                 repoRoot: project.workspaceRoot,
                 handoffId: input.source.handoffId,
+                fenced: linkOrigin !== undefined && linkOriginIsFenced(linkOrigin),
                 bundle,
+                uploadOwner: McpInvocationContext.pendingUploadOwner(scope),
               });
         return yield* imports
           .importThread({

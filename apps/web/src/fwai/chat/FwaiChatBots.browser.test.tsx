@@ -1,0 +1,985 @@
+import type { ClientCapabilities as CapabilityTypes } from "@t3tools/client-runtime/platform";
+import type { Connectivity as ConnectivityTypes } from "@t3tools/client-runtime/connection";
+import type {
+  ManagedRelay as ManagedRelayTypes,
+  SharedThreads as SharedThreadsTypes,
+} from "@t3tools/client-runtime/relay";
+import type {
+  ChatBot,
+  ChatBotDeliverySummary,
+  ChatBotMentionOutcome,
+  ChatBotSchedule,
+  ChatConversationSummary,
+  ChatMention,
+  ChatMessage,
+  ChatParticipant,
+  FwaiChatBotsState,
+} from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { render } from "../../../test/render";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+
+/** With VITE_FWAI_CHAT_SHOTS=1, review screenshots land in the gitignored __screenshots__. */
+async function shot(name: string) {
+  if (import.meta.env.VITE_FWAI_CHAT_SHOTS !== "1") return;
+  await page.screenshot({ path: `__screenshots__/bots/${name}.png` });
+}
+
+/**
+ * The relay for usr_me, owner of "Launch review": alice is an admin, bob a member, carol from
+ * outside. The group has usr_me's Reviewer, alice's Builder and bob's Docs (paused).
+ */
+const relay = vi.hoisted(() => ({
+  group: undefined as unknown as ChatConversationSummary,
+  messages: [] as Array<ChatMessage>,
+  bots: [] as Array<ChatBot>,
+  deliveries: [] as Array<ChatBotDeliverySummary>,
+  schedules: [] as Array<ChatBotSchedule>,
+  sends: [] as Array<{ body: string; mentions: ReadonlyArray<ChatMention> }>,
+  calls: [] as Array<string>,
+  botMentions: [] as Array<ChatBotMentionOutcome>,
+}));
+
+const T0 = "2026-12-05T10:00:00.000Z";
+const at = (second: number) =>
+  `2026-12-05T10:${String(Math.floor(second / 60)).padStart(2, "0")}:${String(second % 60).padStart(2, "0")}.000Z`;
+
+function person(userId: string, role: ChatParticipant["role"] = "member"): ChatParticipant {
+  return { userId, username: userId.replace("usr_", ""), role, state: "active" };
+}
+
+function bot(
+  id: string,
+  name: string,
+  owner: string,
+  status: ChatBot["status"] = "active",
+): ChatBot {
+  return {
+    id,
+    conversationId: "g1",
+    name,
+    ownerUserId: owner,
+    ownerUsername: owner.replace("usr_", ""),
+    environmentId: "env-mbp" as ChatBot["environmentId"],
+    threadId: `thread-${id}` as ChatBot["threadId"],
+    status,
+    pausedReason: status === "paused" ? "owner" : null,
+    policy: {
+      mentionPolicy: "all_members",
+      selectedUserIds: [],
+      runtimeModeCeiling: null,
+      allowSchedules: true,
+    },
+    createdSeq: 2,
+    lastReplySeq: null,
+    createdAt: T0,
+  };
+}
+
+function seed() {
+  relay.group = {
+    id: "g1",
+    kind: "group",
+    title: "Launch review",
+    seq: 0,
+    lastReadSeq: 0,
+    unreadCount: 0,
+    lastMessage: null,
+    muted: false,
+    state: "active",
+    members: [
+      person("usr_me", "owner"),
+      person("usr_alice", "admin"),
+      person("usr_bob"),
+      person("usr_carol"),
+    ],
+    canSend: true,
+    readonlyReason: null,
+    updatedAt: T0,
+  };
+  const base = (seq: number, second: number): ChatMessage => ({
+    conversationId: "g1",
+    seq,
+    authorKind: "user",
+    authorId: "usr_me",
+    authorUsername: "me",
+    clientMessageId: null,
+    body: "",
+    mentions: [],
+    replyToSeq: null,
+    createdAt: at(second),
+  });
+  const system = (seq: number, event: NonNullable<ChatMessage["system"]>): ChatMessage => ({
+    ...base(seq, 0),
+    authorKind: "system",
+    authorId: "system",
+    authorUsername: null,
+    body: "(system)",
+    system: event,
+  });
+  const user = (
+    seq: number,
+    who: string,
+    body: string,
+    second: number,
+    mentions: Array<string>,
+  ) => ({
+    ...base(seq, second),
+    authorId: who,
+    authorUsername: who.replace("usr_", ""),
+    body,
+    mentions: mentions.map((id) => ({ kind: "bot" as const, id })),
+  });
+  const reply = (
+    seq: number,
+    botId: string,
+    replyTo: number,
+    body: string,
+    second: number,
+    woke: Array<string> = [],
+  ): ChatMessage => ({
+    ...base(seq, second),
+    authorKind: "bot",
+    authorId: botId,
+    authorUsername: null,
+    clientMessageId: `delivery-${seq}`,
+    body,
+    replyToSeq: replyTo,
+    mentions: woke.map((id) => ({ kind: "bot" as const, id })),
+  });
+  const me = { userId: "usr_me", username: "me" };
+  const alice = { userId: "usr_alice", username: "alice" };
+  relay.messages = [
+    system(1, { type: "created", actor: me, title: "Launch review" }),
+    system(2, { type: "bot_added", actor: me, bot: { id: "b1", name: "Reviewer" } }),
+    system(3, { type: "bot_added", actor: alice, bot: { id: "b2", name: "Builder" } }),
+    user(4, "usr_bob", "@Reviewer does #321 risk a regression?", 30, ["b1"]),
+    reply(
+      5,
+      "b1",
+      4,
+      "#321 only changes the skeleton's background token; dark mode lost a fallback, hence the flash. I asked Builder to run the visual checks.",
+      68,
+      ["b2"],
+    ),
+    reply(6, "b2", 5, "Visual checks done: 1 of 42 screenshots differs (dark/home-skeleton).", 192),
+    system(7, { type: "schedule_fired", actor: alice, scheduleName: "Daily PR sweep" }),
+    user(8, "usr_alice", "@Builder run the visual checks on main too", 300, ["b2"]),
+  ];
+  relay.group = { ...relay.group, seq: 8, lastReadSeq: 8 };
+  relay.bots = [
+    bot("b1", "Reviewer", "usr_me"),
+    bot("b2", "Builder", "usr_alice"),
+    bot("b3", "Docs", "usr_bob", "paused"),
+  ];
+  relay.deliveries = [
+    {
+      id: "d1",
+      botId: "b1",
+      chainId: "chain-2",
+      hop: 1,
+      triggerSeq: 7,
+      rootUserId: "usr_alice",
+      state: "running",
+      createdAt: at(310),
+      updatedAt: at(310),
+    },
+    {
+      id: "d2",
+      botId: "b2",
+      chainId: "chain-3",
+      hop: 1,
+      triggerSeq: 8,
+      rootUserId: "usr_alice",
+      state: "waiting_for_owner",
+      createdAt: at(320),
+      updatedAt: at(320),
+    },
+  ];
+  relay.schedules = [
+    {
+      id: "s1",
+      botId: "b1",
+      creatorUserId: "usr_alice",
+      name: "Daily PR sweep",
+      schedule: "Weekdays 09:30",
+      enabled: true,
+      nextAt: null,
+      updatedAt: T0,
+    },
+    {
+      id: "s2",
+      botId: "b2",
+      creatorUserId: "usr_bob",
+      name: "Nightly visual check",
+      schedule: "Every day 02:00",
+      enabled: false,
+      nextAt: null,
+      updatedAt: T0,
+    },
+  ];
+  relay.sends = [];
+  relay.calls = [];
+  relay.botMentions = [];
+}
+
+const botsState = vi.hoisted(() => ({
+  "env-mbp": {
+    relayLinked: true,
+    tunnel: true,
+    bots: [] as Array<unknown>,
+  },
+  "env-old": { relayLinked: false, tunnel: false, bots: [] as Array<unknown> },
+}));
+
+vi.mock(import("~/state/chat"), async () => {
+  const Effect = await import("effect/Effect");
+  const PubSub = await import("effect/PubSub");
+  const { createChatAtoms, RelayChat, RelayChatConversations } =
+    await import("@t3tools/client-runtime/state/chat");
+  const { ManagedRelay, SharedThreads } = await import("@t3tools/client-runtime/relay");
+  const { Connectivity } = await import("@t3tools/client-runtime/connection");
+  const { ClientCapabilities } = await import("@t3tools/client-runtime/platform");
+  const Layer = await import("effect/Layer");
+  const Stream = await import("effect/Stream");
+  const { Atom } = await import("effect/reactivity");
+  const list = () =>
+    Effect.sync(() => ({
+      bots: relay.bots,
+      deliveries: relay.deliveries,
+      schedules: relay.schedules,
+    }));
+  const fakeClient = {
+    getChatPreferences: () => Effect.succeed({ enabled: true, updatedAt: null }),
+    listChatConversations: () => Effect.sync(() => ({ conversations: [relay.group] })),
+    listChatContacts: () => Effect.succeed({ contacts: [] }),
+    listChatBlocks: () => Effect.succeed({ blocks: [] }),
+    listChatContactRequests: () => Effect.succeed({ incoming: [], outgoing: [] }),
+    listChatInvitations: () => Effect.succeed({ invitations: [] }),
+    listChatMessages: () =>
+      Effect.sync(() => ({ messages: relay.messages, hasMore: false, conversation: relay.group })),
+    markChatRead: ({ payload }: { readonly payload: { readonly seq: number } }) =>
+      Effect.succeed({ lastReadSeq: payload.seq }),
+    listChatGroupInvitations: () => Effect.succeed({ invitations: [] }),
+    listChatGroupLinks: () => Effect.succeed({ links: [] }),
+    sendChatMessage: ({
+      payload,
+    }: {
+      readonly payload: {
+        readonly clientMessageId: string;
+        readonly body: string;
+        readonly mentions?: ReadonlyArray<ChatMention>;
+      };
+    }) =>
+      Effect.sync(() => {
+        relay.sends.push({ body: payload.body, mentions: payload.mentions ?? [] });
+        const message: ChatMessage = {
+          conversationId: "g1",
+          seq: relay.messages.length + 1,
+          authorKind: "user",
+          authorId: "usr_me",
+          authorUsername: "me",
+          clientMessageId: payload.clientMessageId,
+          body: payload.body,
+          mentions: payload.mentions ?? [],
+          replyToSeq: null,
+          createdAt: at(400),
+        };
+        relay.messages = [...relay.messages, message];
+        relay.group = { ...relay.group, seq: message.seq, lastReadSeq: message.seq };
+        return { message, created: true, botMentions: relay.botMentions };
+      }),
+    listChatBots: list,
+    updateChatBot: ({
+      params,
+      payload,
+    }: {
+      readonly params: { readonly botId: string };
+      readonly payload: { readonly paused?: boolean; readonly policy?: ChatBot["policy"] };
+    }) =>
+      Effect.suspend(() => {
+        relay.calls.push(`update:${params.botId}:${JSON.stringify(payload)}`);
+        relay.bots = relay.bots.map((item) =>
+          item.id !== params.botId
+            ? item
+            : {
+                ...item,
+                ...(payload.policy === undefined ? {} : { policy: payload.policy }),
+                ...(payload.paused === undefined
+                  ? {}
+                  : { status: payload.paused ? ("paused" as const) : ("active" as const) }),
+              },
+        );
+        return list();
+      }),
+    removeChatBot: ({ params }: { readonly params: { readonly botId: string } }) =>
+      Effect.suspend(() => {
+        relay.calls.push(`remove:${params.botId}`);
+        relay.bots = relay.bots.map((item) =>
+          item.id === params.botId ? { ...item, status: "removed" as const } : item,
+        );
+        return list();
+      }),
+    cancelChatBotDelivery: ({ params }: { readonly params: { readonly deliveryId: string } }) =>
+      Effect.suspend(() => {
+        relay.calls.push(`cancel:${params.deliveryId}`);
+        relay.deliveries = relay.deliveries.filter((item) => item.id !== params.deliveryId);
+        return list();
+      }),
+    stopChatBotChain: ({ params }: { readonly params: { readonly chainId: string } }) =>
+      Effect.suspend(() => {
+        relay.calls.push(`stop:${params.chainId}`);
+        relay.deliveries = relay.deliveries.filter((item) => item.chainId !== params.chainId);
+        return list();
+      }),
+    setChatBotScheduleEnabled: ({
+      params,
+      payload,
+    }: {
+      readonly params: { readonly scheduleId: string };
+      readonly payload: { readonly enabled: boolean };
+    }) =>
+      Effect.suspend(() => {
+        relay.calls.push(`schedule:${params.scheduleId}:${payload.enabled}`);
+        relay.schedules = relay.schedules.map((item) =>
+          item.id === params.scheduleId ? { ...item, enabled: payload.enabled } : item,
+        );
+        return list();
+      }),
+    confirmChatBotSchedule: ({
+      params,
+      payload,
+    }: {
+      readonly params: { readonly scheduleId: string };
+      readonly payload: { readonly updatedAt: string };
+    }) =>
+      Effect.suspend(() => {
+        relay.calls.push(`confirm-schedule:${params.scheduleId}:${payload.updatedAt}`);
+        relay.schedules = relay.schedules.map((item) =>
+          item.id === params.scheduleId
+            ? { ...item, confirmedAt: at(400), confirmedBy: "usr_me" }
+            : item,
+        );
+        return list();
+      }),
+    deleteChatBotSchedule: ({ params }: { readonly params: { readonly scheduleId: string } }) =>
+      Effect.suspend(() => {
+        relay.calls.push(`delete-schedule:${params.scheduleId}`);
+        relay.schedules = relay.schedules.filter((item) => item.id !== params.scheduleId);
+        return list();
+      }),
+  };
+  const layer = Layer.effect(
+    RelayChatConversations.RelayChatConversations,
+    RelayChatConversations.make(),
+  ).pipe(
+    Layer.provideMerge(Layer.effect(RelayChat.RelayChat, RelayChat.make())),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(ManagedRelay.ManagedRelayClient, {
+          chatCall: (call: {
+            readonly request: { readonly call: (client: never, headers: unknown) => unknown };
+          }) => call.request.call(fakeClient as never, {}),
+        } as unknown as ManagedRelayTypes.ManagedRelayClient["Service"]),
+        Layer.effect(
+          SharedThreads.RelaySharedThreads,
+          PubSub.unbounded<SharedThreadsTypes.ChatChange>().pipe(
+            Effect.map(
+              (chatChanges) =>
+                ({ chatChanges }) as unknown as SharedThreadsTypes.RelaySharedThreads["Service"],
+            ),
+          ),
+        ),
+        Layer.succeed(ClientCapabilities.CloudSession, {
+          identity: Effect.succeedSome({ accountId: "usr_me" }),
+          clerkToken: Effect.succeed("token"),
+        } as unknown as CapabilityTypes.CloudSession["Service"]),
+        Layer.succeed(Connectivity.Connectivity, {
+          status: Effect.succeed("online"),
+          changes: Stream.empty,
+        } as unknown as ConnectivityTypes.Connectivity["Service"]),
+        Layer.succeed(RelayChat.ChatPreferencesCache, {
+          getItem: () => "1",
+          setItem: () => {},
+        }),
+      ),
+    ),
+  );
+  return {
+    chat: createChatAtoms(Atom.runtime(layer)),
+    chatBotsState: {
+      stateAtom: Atom.family((environmentId: string) =>
+        Atom.make(
+          (botsState as Record<string, FwaiChatBotsState | undefined>)[environmentId] ?? null,
+        ),
+      ),
+      versionAtom: Atom.family((_environmentId: string) => Atom.make(0).pipe(Atom.keepAlive)),
+    },
+  } as never;
+});
+
+vi.mock(import("~/state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironments: () =>
+    ({
+      isReady: true,
+      environments: [
+        { environmentId: "env-old", label: "Old Mac mini", entry: { target: { _tag: "Local" } } },
+        {
+          environmentId: "env-mbp",
+          label: "Lin's MacBook Pro",
+          entry: { target: { _tag: "Local" } },
+        },
+      ],
+    }) as never,
+}));
+
+/** This session may bind and operate on both environments; R103 gates on these scopes. */
+const sessionScopes = vi.hoisted(() => ({ operate: true }));
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentsWithScope: (environments: ReadonlyArray<{ readonly environmentId: string }>) =>
+    new Set(environments.map((environment) => environment.environmentId)) as never,
+  useEnvironmentScope: () => sessionScopes.operate,
+}));
+
+vi.mock(import("~/state/shell"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const plainThread = {
+    lineage: { relationshipToParent: null },
+    archivedAt: null,
+    deletedAt: null,
+  };
+  return {
+    ...(await original()),
+    environmentSnapshotAtom: Atom.family((_environmentId: string) =>
+      Atom.make({
+        projects: [{ id: "p1", title: "fwai_code" }],
+        threads: [
+          { id: "t0", projectId: "p1", title: "Shared plan", shareCount: 1, ...plainThread },
+          { id: "t1", projectId: "p1", title: "Fix relay reconnect", ...plainThread },
+          { id: "thread-b1", projectId: "p1", title: "Group AI · Reviewer", ...plainThread },
+          {
+            id: "t2",
+            projectId: "p1",
+            title: "Subagent task",
+            ...plainThread,
+            lineage: { relationshipToParent: "subagent" },
+          },
+        ],
+      }),
+    ) as never,
+  };
+});
+
+vi.mock(import("~/state/server"), async (original) => {
+  const actual = await original();
+  const Effect = await import("effect/Effect");
+  const Layer = await import("effect/Layer");
+  const { Atom } = await import("effect/reactivity");
+  const { createRuntimeCommand } = await import("@t3tools/client-runtime/state/runtime");
+  const runtime = Atom.runtime(Layer.empty);
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      bindChatBot: createRuntimeCommand(runtime, {
+        label: "test:bind-chat-bot",
+        execute: (input: { readonly environmentId: string; readonly input: unknown }) =>
+          Effect.sync(() => {
+            relay.calls.push(`bind:${input.environmentId}:${JSON.stringify(input.input)}`);
+            return {} as never;
+          }),
+      }) as never,
+      unbindChatBot: createRuntimeCommand(runtime, {
+        label: "test:unbind-chat-bot",
+        execute: (input: { readonly environmentId: string; readonly input: { botId: string } }) =>
+          Effect.sync(() => {
+            relay.calls.push(`unbind:${input.environmentId}:${input.input.botId}`);
+            return {} as never;
+          }),
+      }) as never,
+    },
+  };
+});
+
+const directory = vi.hoisted(() => ({
+  listAllMembers: async () =>
+    ["usr_me", "usr_alice", "usr_bob"].map((user_id) => ({
+      user_id,
+      username: user_id.replace("usr_", ""),
+      role: "member" as const,
+      project_ids: [],
+    })),
+}));
+
+vi.mock(import("../../components/sharing/colleagues"), async (original) => ({
+  ...(await original()),
+  useSignedInUserId: () => "usr_me",
+  useOrganizationDirectory: () => directory as never,
+}));
+
+seed();
+botsState["env-mbp"].bots = [relay.bots[0]!];
+const { FwaiChatConversationPage } = await import("./FwaiChatPages");
+const { FwaiChatBotShareGate, FwaiChatBotThreadChip } = await import("./FwaiChatBotThreadChip");
+const { appAtomRegistry } = await import("../../rpc/atomRegistry");
+const { chatBotsState } = await import("~/state/chat");
+
+const renderGroup = () =>
+  render(
+    <AppAtomRegistryProvider>
+      <FwaiChatConversationPage conversationId="g1" />
+    </AppAtomRegistryProvider>,
+  );
+
+describe("group AIs", () => {
+  it("shows replies with what woke them, chains, wake-ups and work in progress", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    const reply = screen.getByText(/only changes the skeleton/);
+    await expect.element(reply).toBeVisible();
+    await expect.element(screen.getByText(/took 38s/)).toBeVisible();
+    await expect.element(screen.getByText("bob mentioned it")).toBeVisible();
+    await expect.element(screen.getByText("Woke Builder")).toBeVisible();
+    await expect.element(screen.getByText(/took 2m 04s/)).toBeVisible();
+    await expect.element(screen.getByText("Woken by Reviewer · from bob")).toBeVisible();
+    await expect.element(screen.getByText("Chain 2/5")).toBeVisible();
+    // A scheduled task's run, and an approval that waits for alice.
+    await expect.element(screen.getByText("Scheduled: Daily PR sweep")).toBeVisible();
+    await expect.element(screen.getByText("Working")).toBeVisible();
+    await expect.element(screen.getByText("Waiting for alice to approve")).toBeVisible();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await expect.element(card.getByText("AI · 3")).toBeVisible();
+    await expect.element(card.getByText("Paused", { exact: true })).toBeVisible();
+    await expect.element(card.getByText("Scheduled tasks · 2")).toBeVisible();
+    await expect.element(card.getByText("Builder · Every day 02:00 · by bob")).toBeVisible();
+    await shot("web-ai-timeline");
+
+    // As the group's owner usr_me may cancel either; alice's approval wait is cancelled here.
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }).last());
+    await expect.poll(() => relay.calls).toContain("cancel:d2");
+    await expect.element(screen.getByText("Waiting for alice to approve")).not.toBeInTheDocument();
+  });
+
+  it("shows a reply's recorded run over what the timeline suggests", async () => {
+    seed();
+    // Builder's reply as a relay that records runs sends it: a longer chain than the page
+    // shows, started by carol, timed from when it began running with an approval wait left out.
+    relay.messages = relay.messages.map((message) =>
+      message.seq === 6
+        ? {
+            ...message,
+            botRun: {
+              deliveryId: "delivery-6",
+              hop: 3,
+              trigger: {
+                kind: "agent",
+                botId: "b1",
+                botName: "Reviewer",
+                ownerUserId: "usr_me",
+                ownerUsername: "me",
+              },
+              rootUserId: "usr_carol",
+              rootUsername: "carol",
+              startedAt: at(100),
+              finishedAt: at(190),
+              waitedMs: 45_000,
+            },
+          }
+        : message,
+    );
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText(/Visual checks done/)).toBeVisible();
+    await expect.element(screen.getByText(/took 45s/)).toBeVisible();
+    await expect.element(screen.getByText("Woken by Reviewer · from carol")).toBeVisible();
+    await expect.element(screen.getByText("Chain 3/5")).toBeVisible();
+    // Reviewer's reply has no record and is still read from the timeline.
+    await expect.element(screen.getByText(/took 38s/)).toBeVisible();
+    await expect.element(screen.getByText(/took 2m 04s/)).not.toBeInTheDocument();
+  });
+
+  it("names only the waking AI when who started the chain is not the reader's to know", async () => {
+    seed();
+    relay.messages = relay.messages.map((message) =>
+      message.seq === 6
+        ? {
+            ...message,
+            botRun: {
+              deliveryId: "delivery-6",
+              hop: 2,
+              trigger: {
+                kind: "agent",
+                botId: "b1",
+                botName: "Reviewer",
+                ownerUserId: "usr_me",
+                ownerUsername: "me",
+              },
+              finishedAt: at(190),
+            },
+          }
+        : message,
+    );
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText("Woken by Reviewer", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(/from …/)).not.toBeInTheDocument();
+  });
+
+  it("offers AIs first in the @ picker, greys a paused one, and tells the sender neutrally", async () => {
+    seed();
+    relay.botMentions = [
+      { botId: "b1", outcome: "queued" },
+      { botId: "b3", outcome: "paused" },
+    ];
+    await using screen = await renderGroup();
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.click(composer);
+    await userEvent.keyboard("@");
+    const picker = page.getByRole("listbox", { name: "Mention" });
+    await expect.element(picker.getByRole("option", { name: /Reviewer/ })).toBeVisible();
+    await expect
+      .element(picker.getByRole("option", { name: /Docs/ }))
+      .toHaveAttribute("aria-disabled", "true");
+    await shot("web-ai-mention");
+    await userEvent.keyboard("{Escape}");
+    // Typed by hand, case aside, still names the AIs.
+    await userEvent.keyboard("reviewer and @docs please look{Enter}");
+    await expect
+      .poll(() => relay.sends.at(-1))
+      .toEqual({
+        body: "@reviewer and @docs please look",
+        mentions: [
+          { kind: "bot", id: "b1" },
+          { kind: "bot", id: "b3" },
+        ],
+      });
+    await expect
+      .element(screen.getByText("Docs is paused and did not get this message."))
+      .toBeVisible();
+    await shot("web-ai-mention-notice");
+  });
+
+  it("adds an AI from an environment with fwai Connect, warning about outside members", async () => {
+    seed();
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Add AI" }).first());
+    const dialog = page.getByRole("dialog");
+    // The first environment has no tunnel: the dialog says so and will not add.
+    await expect
+      .element(dialog.getByText(/Turn on fwai Connect for this environment first/))
+      .toBeVisible();
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Name" }), "Planner");
+    await expect.element(dialog.getByRole("button", { name: "Add" })).toBeDisabled();
+    await userEvent.click(dialog.getByRole("combobox", { name: "Runs on" }));
+    await userEvent.click(page.getByRole("option", { name: "Lin's MacBook Pro" }));
+    await expect.element(dialog.getByText(/1 member of this group is outside/)).toBeVisible();
+    await userEvent.click(dialog.getByRole("radio", { name: /Use an existing thread/ }));
+    await expect
+      .element(dialog.getByText(/group limits then apply to your own messages/))
+      .toBeVisible();
+    // Shared, subagent and already bound threads are not offered; Fix relay reconnect is.
+    await userEvent.click(dialog.getByRole("combobox", { name: "Thread" }));
+    await expect.element(page.getByRole("option", { name: /Fix relay reconnect/ })).toBeVisible();
+    for (const hidden of [/Shared plan/, /Subagent task/, /Group AI · Reviewer/]) {
+      await expect.element(page.getByRole("option", { name: hidden })).not.toBeInTheDocument();
+    }
+    await userEvent.keyboard("{Escape}");
+    await shot("web-ai-add");
+    const versionBefore = appAtomRegistry.get(chatBotsState.versionAtom("env-mbp" as never));
+    await userEvent.click(dialog.getByRole("button", { name: "Add" }));
+    // The environment's AIs are read again at once, so its thread header shows the new AI.
+    await expect
+      .poll(() => appAtomRegistry.get(chatBotsState.versionAtom("env-mbp" as never)))
+      .toBe(versionBefore + 1);
+    await expect
+      .poll(() => relay.calls.at(-1))
+      .toBe(
+        `bind:env-mbp:${JSON.stringify({
+          conversationId: "g1",
+          name: "Planner",
+          thread: { kind: "existing", threadId: "t1" },
+        })}`,
+      );
+  });
+
+  it("lets the owner tune an AI, shows others' read-only, and removes after asking", async () => {
+    seed();
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("button", { name: "Approve all" }));
+    await expect
+      .poll(() => relay.calls.at(-1))
+      .toContain('"runtimeModeCeiling":"approval-required"');
+    await expect.element(dialog.getByText("Every command waits for your approval.")).toBeVisible();
+    await shot("web-ai-settings");
+    await userEvent.click(dialog.getByRole("button", { name: "Done" }));
+
+    await userEvent.click(card.getByRole("button", { name: "Settings: Builder" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "View settings" }));
+    const other = page.getByRole("dialog");
+    await expect.element(other.getByText(/Only its owner can change these settings/)).toBeVisible();
+    await expect.element(other.getByRole("switch").first()).toBeDisabled();
+    // usr_me runs the group, so removing is still offered.
+    await userEvent.click(other.getByRole("button", { name: "Remove from group" }));
+    const confirm = page.getByRole("alertdialog");
+    await expect.element(confirm.getByText("Remove Builder from the group?")).toBeVisible();
+    await shot("web-ai-remove");
+    await userEvent.click(confirm.getByRole("button", { name: "Remove" }));
+    await expect.poll(() => relay.calls).toContain("remove:b2");
+  });
+
+  it("reads in Chinese", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g1" />
+      </AppAtomRegistryProvider>,
+      { locale: "zh" },
+    );
+    await expect.element(screen.getByText(/用时 38s/)).toBeVisible();
+    await expect.element(screen.getByText("由 Reviewer 唤起 · 起因 bob")).toBeVisible();
+    await expect.element(screen.getByText("等待 alice 审批")).toBeVisible();
+    await shot("web-ai-timeline-zh");
+  });
+
+  it("stops a whole chain and pauses or deletes a scheduled task", async () => {
+    seed();
+    relay.deliveries = [{ ...relay.deliveries[0]!, chainId: "chain-1", triggerSeq: 6, hop: 3 }];
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText("Chain 3/5")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Stop chain" }).first());
+    await expect.poll(() => relay.calls).toContain("stop:chain-1");
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Pause" }).first());
+    await expect.poll(() => relay.calls).toContain("schedule:s1:false");
+    await userEvent.click(card.getByRole("button", { name: "Delete" }).last());
+    await expect.poll(() => relay.calls).toContain("delete-schedule:s2");
+  });
+
+  it("lets a group owner read a waiting task's whole prompt and confirm it", async () => {
+    seed();
+    const prompt =
+      "Every morning list the pull requests waiting for review.\nSkip drafts, and name who should look at each one.";
+    relay.schedules = [
+      {
+        id: "s3",
+        botId: "b2",
+        creatorUserId: "usr_bob",
+        name: "Review queue",
+        schedule: "every 1 min",
+        prompt,
+        enabled: true,
+        nextAt: at(60),
+        updatedAt: at(30),
+        confirmedAt: null,
+        confirmedBy: null,
+      },
+    ];
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await expect.element(card.getByText("Waiting for confirmation")).toBeVisible();
+    await expect.element(card.getByRole("button", { name: "Decline" })).toBeVisible();
+    await userEvent.click(card.getByRole("button", { name: "Confirm" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Confirm scheduled task?")).toBeVisible();
+    await expect
+      .poll(() => document.querySelector("[data-chat-schedule-prompt]")?.textContent)
+      .toBe(prompt);
+    await shot("web-ai-schedule-confirm");
+    await userEvent.click(dialog.getByRole("button", { name: "Confirm" }));
+    await expect.poll(() => relay.calls).toContain(`confirm-schedule:s3:${at(30)}`);
+    await expect.element(card.getByText("Review queue", { exact: true })).toBeVisible();
+    await expect.element(card.getByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("offers no Confirm to a plain member, even for their own waiting task", async () => {
+    seed();
+    relay.group = {
+      ...relay.group,
+      members: relay.group.members.map((member) =>
+        member.userId === "usr_me" ? { ...member, role: "member" } : member,
+      ),
+    };
+    relay.schedules = [
+      {
+        id: "s3",
+        botId: "b1",
+        creatorUserId: "usr_me",
+        name: "Review queue",
+        schedule: "every 1 min",
+        prompt: "List the pull requests waiting for review.",
+        enabled: true,
+        nextAt: at(60),
+        updatedAt: at(30),
+        confirmedAt: null,
+        confirmedBy: null,
+      },
+    ];
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await expect.element(card.getByText("Waiting for confirmation")).toBeVisible();
+    await expect.element(card.getByRole("button", { name: "Delete" })).toBeVisible();
+    await expect.element(card.getByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+  });
+
+  it("marks the owner's bound thread as the group's AI, with pause and unbind", async () => {
+    seed();
+    await page.viewport(900, 400);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <div className="flex justify-end p-4">
+          <FwaiChatBotThreadChip
+            threadRef={{ environmentId: "env-mbp", threadId: "thread-b1" } as never}
+          />
+        </div>
+      </AppAtomRegistryProvider>,
+    );
+    const chip = screen.getByRole("button", { name: "AI in Launch review" });
+    await expect.element(chip).toBeVisible();
+    await userEvent.click(chip);
+    await expect.element(page.getByRole("menuitem", { name: "Pause" })).toBeVisible();
+    await shot("web-ai-thread-chip");
+    await userEvent.click(page.getByRole("menuitem", { name: "Pause" }));
+    await expect.poll(() => relay.calls).toContain(`update:b1:${JSON.stringify({ paused: true })}`);
+    await userEvent.click(chip);
+    await userEvent.click(page.getByRole("menuitem", { name: "Unbind" }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Unbind" }));
+    await expect.poll(() => relay.calls).toContain("unbind:env-mbp:b1");
+  });
+});
+
+/** The colour as sRGB through a canvas, whatever space CSS gave it in (oklch for Tailwind). */
+function rgbOf(color: string): [number, number, number] {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+  return [r!, g!, b!];
+}
+
+function contrast(foreground: string, background: string) {
+  const luminance = ([r, g, b]: [number, number, number]) => {
+    const linear = (value: number) => {
+      const c = value / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  };
+  const [light, dark] = [luminance(rgbOf(foreground)), luminance(rgbOf(background))].sort(
+    (a, b) => b - a,
+  );
+  return (light! + 0.05) / (dark! + 0.05);
+}
+
+function alphaOf(color: string): number {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  return context.getImageData(0, 0, 1, 1).data[3]! / 255;
+}
+
+/** The first opaque background behind an element, the page's own at the end. */
+function backgroundBehind(element: Element): string {
+  for (let node: Element | null = element; node !== null; node = node.parentElement) {
+    const color = getComputedStyle(node).backgroundColor;
+    // Any notation (rgb, oklab, color-mix): a tint under 90% opacity is not what the text sits on.
+    if (color !== "transparent" && alphaOf(color) > 0.9) return color;
+  }
+  return getComputedStyle(document.body).backgroundColor;
+}
+
+describe("the External badge", () => {
+  it.each(["light", "dark"])("reads clearly in %s mode", async (mode) => {
+    seed();
+    await page.viewport(1280, 900);
+    document.documentElement.classList.toggle("dark", mode === "dark");
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    const badge = card.getByText("External", { exact: true });
+    await expect.element(badge).toBeVisible();
+    const element = badge.element();
+    const ratio = contrast(getComputedStyle(element).color, backgroundBehind(element));
+    document.documentElement.classList.remove("dark");
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("owner and group actions on AIs", () => {
+  it("opens an AI's actions from its name in the timeline, as the caller may use them", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    // alice's Builder: usr_me runs the group, so may read its settings and remove it, not pause it.
+    await userEvent.click(screen.getByRole("button", { name: "Settings: Builder" }).first());
+    await expect.element(page.getByRole("menuitem", { name: "View settings" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Remove from group" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Pause" })).not.toBeInTheDocument();
+    await shot("web-ai-name-menu");
+    await userEvent.keyboard("{Escape}");
+    // usr_me's own Reviewer can be paused, which re-reads its environment's AIs.
+    const before = appAtomRegistry.get(chatBotsState.versionAtom("env-mbp" as never));
+    await userEvent.click(screen.getByRole("button", { name: "Settings: Reviewer" }).first());
+    await userEvent.click(page.getByRole("menuitem", { name: "Pause" }));
+    await expect.poll(() => relay.calls).toContain(`update:b1:${JSON.stringify({ paused: true })}`);
+    await expect
+      .poll(() => appAtomRegistry.get(chatBotsState.versionAtom("env-mbp" as never)))
+      .toBe(before + 1);
+  });
+
+  it("offers no unbind to a session that may not operate the environment", async () => {
+    seed();
+    sessionScopes.operate = false;
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatBotThreadChip
+          threadRef={{ environmentId: "env-mbp", threadId: "thread-b1" } as never}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "AI in Launch review" }));
+    await expect.element(page.getByRole("menuitem", { name: "Pause" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Unbind" })).not.toBeInTheDocument();
+    sessionScopes.operate = true;
+    await userEvent.keyboard("{Escape}");
+  });
+
+  it("says to unbind first instead of opening the share dialog for a bound thread", async () => {
+    seed();
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatBotShareGate
+          threadRef={{ environmentId: "env-mbp", threadId: "thread-b1" } as never}
+          onClose={() => {}}
+        >
+          <p>share dialog</p>
+        </FwaiChatBotShareGate>
+        <FwaiChatBotShareGate
+          threadRef={{ environmentId: "env-mbp", threadId: "t1" } as never}
+          onClose={() => {}}
+        >
+          <p>other share dialog</p>
+        </FwaiChatBotShareGate>
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByText("This thread works for a group")).toBeVisible();
+    await expect.element(screen.getByText("share dialog", { exact: true })).not.toBeInTheDocument();
+    await expect.element(screen.getByText("other share dialog")).toBeInTheDocument();
+    await shot("web-ai-share-gate");
+  });
+});

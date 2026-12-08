@@ -23,6 +23,29 @@ const PACKAGE_ENTRY_CANDIDATES = [
   ["..", "Packages", "Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe", "claude.exe"],
 ] as const;
 
+/**
+ * pnpm installs global packages under a content-hashed directory, so only its launcher
+ * records where the package lives: a line `@"%~dp0\..\global\v11\<hash>\node_modules\...\claude.exe"  %*`.
+ */
+const PNPM_LAUNCHER_TARGET = /^@"%~dp0\\([^"%\r\n]+)"[ \t]+%\*[ \t]*\r?$/m;
+const CLAUDE_PACKAGE_EXECUTABLE_SUFFIX =
+  "\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe";
+
+function readLauncherTarget(shimPath: string): string | undefined {
+  let contents: string;
+  try {
+    contents = NodeFS.readFileSync(shimPath, "utf8");
+  } catch {
+    return undefined;
+  }
+  const target = PNPM_LAUNCHER_TARGET.exec(contents)?.[1];
+  if (target === undefined) return undefined;
+  const executable = NodePath.win32.join(NodePath.win32.dirname(shimPath), target);
+  return executable.toLowerCase().endsWith(CLAUDE_PACKAGE_EXECUTABLE_SUFFIX)
+    ? executable
+    : undefined;
+}
+
 export type ExecutableFileCheck = (filePath: string) => boolean;
 export type LauncherShimRead = (filePath: string) => string | undefined;
 
@@ -90,6 +113,7 @@ const resolveOnWindows = Effect.fn("resolveClaudeSdkExecutablePath.windows")(fun
   const shimDirectory = NodePath.win32.dirname(resolved);
   const candidates = [
     ...(shimContent === undefined ? [] : shimTargets(resolved, shimContent)),
+    ...[readLauncherTarget(resolved) ?? []].flat(), // fwai: upstream's pnpm global target
     ...PACKAGE_ENTRY_CANDIDATES.map((segments) => NodePath.win32.join(shimDirectory, ...segments)),
   ];
   const entry = candidates.find(isFile);

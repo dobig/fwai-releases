@@ -22,6 +22,7 @@ const allowed: FwaiPaletteAccess = {
   isShared: false,
   canOpenPersonalAgent: true,
   canLink: true,
+  canOpenMessages: false,
 };
 
 const values = (
@@ -42,6 +43,16 @@ const values = (
 };
 
 describe("buildFwaiPaletteActions", () => {
+  it("lists open and search messages only while messages and group chats are on", () => {
+    expect(values(null).personalAgent).toEqual(["action:personal-agent"]);
+    expect(values(null, { canOpenMessages: true }).personalAgent).toEqual([
+      "action:personal-agent",
+      "action:open-messages",
+      "action:search-messages",
+      "action:add-contact",
+    ]);
+  });
+
   it("lists share, team, ask, link and personal agent when everything is allowed", () => {
     expect(values(thread)).toEqual({
       sharing: [

@@ -1,0 +1,658 @@
+// fwai: group AIs as web and mobile both show them: who may do what, how a reply came about,
+// and the copy for it. Everything here is derived from the relay's group state and the
+// timeline; nothing is kept.
+import {
+  CHAT_BOT_CHAIN_HOPS_MAX,
+  type ChatBot,
+  type ChatBotDeliverySummary,
+  type ChatBotMentionOutcome,
+  type ChatBotMentionPolicy,
+  type ChatBotSchedule,
+  type ChatBotStatus,
+  type ChatMemberRole,
+  type ChatMessage,
+  chatScheduleIsPending,
+  type FwaiChatBotBindErrorReason,
+  fwaiChatBotThreadBlocker,
+  type RuntimeMode,
+} from "@t3tools/contracts";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
+
+export const CHAT_BOT_COPY = {
+  ai: msg({ context: "short badge, an AI member of a group chat" })`AI`,
+  ais: msg({ context: "section title, AI members of a group chat" })`AI`,
+  addAi: msg({ context: "button, add an AI to a group chat" })`Add AI`,
+  addAiTitle: msg({ context: "dialog title" })`Add AI`,
+  aiName: msg({ context: "field label, the AI's name in the group" })`Name`,
+  aiNamePlaceholder: msg({ context: "placeholder, an example AI name" })`e.g. Planner`,
+  runsOn: msg({ context: "field label, the computer an AI works on" })`Runs on`,
+  noTunnel: msg({ context: "option suffix" })`fwai Connect is off`,
+  noTunnelHint: msg(
+    "Turn on fwai Connect for this environment first: the group reaches the AI through it.",
+  ),
+  noOwnEnvironment: msg("Connect one of your own environments to add an AI."),
+  thread: msg({ context: "field label, the thread an AI works in" })`Thread`,
+  newThread: msg({ context: "option, start a new thread for the AI" })`New thread (recommended)`,
+  existingThread: msg({
+    context: "option, use one of your threads for the AI",
+  })`Use an existing thread`,
+  existingThreadDetail: msg(
+    "Group messages join this thread's history, and its group limits then apply to your own messages there too.",
+  ),
+  project: msg({ context: "field label" })`Project`,
+  noThreads: msg("No threads to use here."),
+  add: msg({ context: "button, add the AI" })`Add`,
+  adding: msg("Adding…"),
+  riskNote: msg(
+    "When someone in the group mentions it, it runs commands and edits files on your computer without asking you.",
+  ),
+  aiSettings: msg({ context: "dialog title" })`AI settings`,
+  viewSettings: msg({ context: "menu item, read an AI's settings" })`View settings`,
+  settings: msg({ context: "menu item" })`Settings`,
+  onlyOwnerChanges: msg("Only its owner can change these settings."),
+  commandsAndFiles: msg({
+    context: "setting label, how an AI runs commands and edits files",
+  })`Commands and files`,
+  ceilingOwner: msg({
+    context: "option, AI permissions same as its owner's thread",
+  })`Same as owner`,
+  ceilingOwnerDetail: msg("Runs commands and edits files without approval."),
+  ceilingAuto: msg({ context: "option, AI permissions" })`Auto`,
+  ceilingAutoDetail: msg("Risky actions wait for your approval."),
+  ceilingApproval: msg({ context: "option, AI permissions" })`Approve all`,
+  ceilingApprovalDetail: msg("Every command waits for your approval."),
+  whoCanMention: msg({ context: "setting label" })`Who can mention it`,
+  mentionAll: msg({ context: "option, who can mention an AI" })`Everyone`,
+  mentionOrg: msg({ context: "option, who can mention an AI" })`My organization`,
+  mentionSelected: msg({ context: "option, who can mention an AI" })`Chosen people`,
+  allowSchedules: msg("Allow scheduled tasks from the group"),
+  pause: msg({ context: "button or switch, stop an AI taking group messages for now" })`Pause`,
+  resume: msg({ context: "button, let a paused AI take group messages again" })`Resume`,
+  removeFromGroup: msg({ context: "button, take an AI out of a group" })`Remove from group`,
+  removeConfirm: msg({ context: "button, confirm taking an AI out of a group" })`Remove`,
+  removeDetail: msg(
+    "Work in progress stops and its scheduled tasks are deleted. Its earlier messages stay. The thread on its owner's computer is not touched. To use it again, add it again.",
+  ),
+  statusActive: msg({ context: "AI status" })`Online`,
+  statusPaused: msg({ context: "AI status" })`Paused`,
+  statusSuspended: msg({ context: "AI status, turned off by an organization setting" })`Turned off`,
+  statusOffline: msg({ context: "AI status" })`Offline`,
+  statusInvalid: msg({ context: "AI status, its thread is gone" })`Unavailable`,
+  statusRemoved: msg({ context: "AI status" })`Removed`,
+  done: msg({ context: "button, close a dialog" })`Done`,
+  working: msg({ context: "an AI is working on a request" })`Working`,
+  queued: msg({ context: "an AI request waits its turn" })`Waiting its turn`,
+  stop: msg({ context: "button, stop an AI's work" })`Stop`,
+  cancel: msg({ context: "button, cancel an AI's waiting request" })`Cancel`,
+  stopChain: msg({ context: "button, stop every AI in a chain of replies" })`Stop chain`,
+  chainStopped: msg("Stopped the chain. Its unfinished AI work is cancelled."),
+  schedules: msg({ context: "section title" })`Scheduled tasks`,
+  scheduleOff: msg({ context: "label, a scheduled task is paused" })`Paused`,
+  deleteSchedule: msg({ context: "button" })`Delete`,
+  scheduleWaiting: msg({
+    context: "label, a group scheduled task waits for a group owner or admin to confirm it",
+  })`Waiting for confirmation`,
+  confirmSchedule: msg({
+    context: "button, confirm a group scheduled task so it may run",
+  })`Confirm`,
+  declineSchedule: msg({
+    context: "button, refuse and delete a group scheduled task that waits for confirmation",
+  })`Decline`,
+  confirmScheduleTitle: msg({ context: "dialog title" })`Confirm scheduled task?`,
+  scheduleWhen: msg({ context: "field label, when a scheduled task runs" })`When`,
+  schedulePrompt: msg({ context: "field label, what a scheduled task asks the AI to do" })`Prompt`,
+  scheduleMadeBy: msg({ context: "field label, who made a scheduled task" })`Made by`,
+  pauseSchedule: msg({ context: "button, pause a scheduled task" })`Pause`,
+  resumeSchedule: msg({ context: "button, resume a scheduled task" })`Resume`,
+  scheduleTrigger: msg({ context: "chip, a reply started by a scheduled task" })`Scheduled task`,
+  unbind: msg({ context: "button, take this thread out of its group" })`Unbind`,
+  unbindDetail: msg(
+    "The AI leaves the group and its scheduled tasks are deleted. This thread stays as it is.",
+  ),
+  groupAi: msg({ context: "label, this thread is an AI in a group chat" })`Group AI`,
+  removed: msg({ context: "badge, an AI no longer in the group" })`Removed`,
+  partialMention: msg("Some mentioned AIs did not run."),
+  openThread: msg({ context: "menu item, open the thread an AI works in" })`Open its thread`,
+  shareBlockedTitle: msg("This thread works for a group"),
+  shareBlockedDetail: msg(
+    "It is a group chat's AI, so sharing it would let others read the group. Unbind it from the group first.",
+  ),
+  joinAiNote: msg("AIs in the group read its messages when someone mentions them."),
+  yourAi: msg({ context: "this AI belongs to the reader" })`Your AI`,
+  inYourThread: msg("In your thread"),
+  waitingForYou: msg({
+    context: "an AI waits for the reader to approve something",
+  })`Waiting for your approval`,
+};
+
+/** Whose AI this is, as the reader sees it: "Your AI" for their own. */
+export function chatBotOwnerText(
+  bot: Pick<ChatBot, "ownerUserId" | "ownerUsername">,
+  selfId: string | null,
+  resolve: M = mFallback,
+): string {
+  return bot.ownerUserId === selfId
+    ? resolve(CHAT_BOT_COPY.yourAi)
+    : chatBotCopy.ownersAi(bot.ownerUsername ?? resolve(msg("Someone")), resolve);
+}
+
+/** Copy that carries a value. */
+export const chatBotCopy = {
+  aiCount: (count: number, resolve: M = mFallback) =>
+    count === 1
+      ? resolve(msg({ context: "number of AIs in a group" })`1 AI`)
+      : resolve(msg({ context: "number of AIs in a group" })`${{ count }} AIs`),
+  addDetail: (group: string, resolve: M = mFallback) =>
+    resolve(msg`Mention it in ${{ group }} and it works on your computer.`),
+  externalMembers: (count: number, resolve: M = mFallback) =>
+    count === 1
+      ? resolve(msg`1 member of this group is outside your organization.`)
+      : resolve(msg`${{ count }} members of this group are outside your organization.`),
+  ownersAi: (owner: string, resolve: M = mFallback) =>
+    resolve(msg({ context: "whose AI this is" })`${{ owner }}'s AI`),
+  removeTitle: (name: string, resolve: M = mFallback) =>
+    resolve(msg`Remove ${{ name }} from the group?`),
+  groupAiOf: (group: string, resolve: M = mFallback) =>
+    resolve(msg({ context: "label on a thread bound to a group chat" })`AI in ${{ group }}`),
+  tookFor: (duration: string, resolve: M = mFallback) =>
+    resolve(msg({ context: "an AI reply, how long it took" })`took ${{ duration }}`),
+  workingIn: (owner: string, resolve: M = mFallback) => resolve(msg`In ${{ owner }}'s thread`),
+  waitingFor: (owner: string, resolve: M = mFallback) =>
+    resolve(
+      msg({
+        context: "an AI waits for its owner to approve something",
+      })`Waiting for ${{ owner }} to approve`,
+    ),
+  mentionedBy: (person: string, resolve: M = mFallback) =>
+    resolve(msg({ context: "chip, who woke an AI" })`${{ person }} mentioned it`),
+  wokenBy: (bot: string, root: string, resolve: M = mFallback) =>
+    resolve(
+      msg({
+        context: "chip, an AI woken by another AI, and who started it",
+      })`Woken by ${{ bot }} · from ${{ root }}`,
+    ),
+  wokenByBot: (bot: string, resolve: M = mFallback) =>
+    resolve(
+      msg({
+        context: "chip, an AI woken by another AI; who started it is not shown",
+      })`Woken by ${{ bot }}`,
+    ),
+  scheduledBy: (task: string, resolve: M = mFallback) =>
+    resolve(msg({ context: "chip, a reply started by a scheduled task" })`Scheduled: ${{ task }}`),
+  hop: (hop: number, resolve: M = mFallback) =>
+    resolve(
+      msg({
+        context: "chip, step in a chain of AI replies",
+      })`Chain ${{ hop }}/${{ max: CHAT_BOT_CHAIN_HOPS_MAX }}`,
+    ),
+  woke: (bot: string, resolve: M = mFallback) =>
+    resolve(msg({ context: "chip, this reply mentioned another AI" })`Woke ${{ bot }}`),
+  scheduleLine: (bot: string, when: string, creator: string, resolve: M = mFallback) =>
+    resolve(
+      msg({ context: "a scheduled task's details" })`${{ bot }} · ${{ when }} · by ${{ creator }}`,
+    ),
+};
+
+export function chatBotStatusText(status: ChatBotStatus, resolve: M = mFallback): string {
+  switch (status) {
+    case "active":
+      return resolve(CHAT_BOT_COPY.statusActive);
+    case "paused":
+      return resolve(CHAT_BOT_COPY.statusPaused);
+    case "suspended":
+      return resolve(CHAT_BOT_COPY.statusSuspended);
+    case "offline":
+      return resolve(CHAT_BOT_COPY.statusOffline);
+    case "invalid":
+      return resolve(CHAT_BOT_COPY.statusInvalid);
+    case "removed":
+      return resolve(CHAT_BOT_COPY.statusRemoved);
+  }
+}
+
+/**
+ * What the sender sees under a message that named an AI it did not wake. Neutral on purpose:
+ * `unavailable` covers blocks and "who can mention" alike (G37.3).
+ */
+export function chatBotMentionNoticeText(
+  outcome: ChatBotMentionOutcome["outcome"],
+  name: string,
+  resolve: M = mFallback,
+): string | null {
+  switch (outcome) {
+    case "queued":
+      return null;
+    case "paused":
+      return resolve(msg`${{ name }} is paused and did not get this message.`);
+    case "unavailable":
+      return resolve(msg`${{ name }} is not available to you right now.`);
+    case "limited":
+      return resolve(msg`${{ name }} is busy. Try again in a minute.`);
+  }
+}
+
+export function chatBindFailureText(
+  reason: FwaiChatBotBindErrorReason,
+  resolve: M = mFallback,
+): string {
+  switch (reason) {
+    case "relay_unavailable":
+      return resolve(msg("Could not reach fwai Connect from this environment."));
+    case "no_tunnel":
+      return resolve(CHAT_BOT_COPY.noTunnelHint);
+    case "name_taken":
+      return resolve(msg("Someone or an AI in this group already has this name."));
+    case "thread_bound":
+      return resolve(msg("This thread is already an AI in a group."));
+    case "bot_limit":
+      return resolve(msg("This group has as many AIs as it may."));
+    case "not_member":
+      return resolve(msg("You are not in this group."));
+    case "not_allowed":
+      return resolve(msg("You cannot add an AI to this group."));
+    case "external_not_allowed":
+      return resolve(
+        msg("Your organization does not allow its AIs in groups with outside members."),
+      );
+    case "dissolved":
+      return resolve(msg("This group was dissolved."));
+    case "thread_not_found":
+      return resolve(msg("This thread is gone."));
+    case "thread_archived":
+      return resolve(msg("This thread is archived."));
+    case "thread_shared":
+      return resolve(
+        msg(
+          "This thread is shared with others, who would read the group through it. Stop sharing it first.",
+        ),
+      );
+    case "subagent_thread":
+      return resolve(msg("Another agent runs this thread."));
+    case "personal_agent_thread":
+      return resolve(msg("The personal agent's threads cannot work for a group."));
+    case "thread_linked":
+      return resolve(
+        msg(
+          "This thread is in a link group, whose members would read the group. Remove it from the link group first.",
+        ),
+      );
+    case "project_not_found":
+      return resolve(msg("This project is gone."));
+    case "no_default_model":
+      return resolve(msg("Set a default model for this project first."));
+    case "bot_not_found":
+      return resolve(msg("This AI is no longer in the group."));
+    case "failed":
+      return resolve(msg("Could not add the AI. Try again."));
+  }
+}
+
+/** The "commands and files" choice: none keeps the thread's own mode. */
+export type ChatBotCeiling = "owner" | "auto" | "approval";
+export const CHAT_BOT_CEILINGS: ReadonlyArray<ChatBotCeiling> = ["owner", "auto", "approval"];
+
+export function chatBotCeiling(ceiling: RuntimeMode | null): ChatBotCeiling {
+  if (ceiling === null || ceiling === "full-access") return "owner";
+  return ceiling === "approval-required" ? "approval" : "auto";
+}
+
+export function chatBotCeilingMode(choice: ChatBotCeiling): RuntimeMode | null {
+  return choice === "owner" ? null : choice === "auto" ? "auto" : "approval-required";
+}
+
+export function chatBotCeilingText(
+  choice: ChatBotCeiling,
+  resolve: M = mFallback,
+): { readonly label: string; readonly detail: string } {
+  switch (choice) {
+    case "owner":
+      return {
+        label: resolve(CHAT_BOT_COPY.ceilingOwner),
+        detail: resolve(CHAT_BOT_COPY.ceilingOwnerDetail),
+      };
+    case "auto":
+      return {
+        label: resolve(CHAT_BOT_COPY.ceilingAuto),
+        detail: resolve(CHAT_BOT_COPY.ceilingAutoDetail),
+      };
+    case "approval":
+      return {
+        label: resolve(CHAT_BOT_COPY.ceilingApproval),
+        detail: resolve(CHAT_BOT_COPY.ceilingApprovalDetail),
+      };
+  }
+}
+
+export const CHAT_BOT_MENTION_POLICIES: ReadonlyArray<ChatBotMentionPolicy> = [
+  "all_members",
+  "org_members_only",
+  "selected",
+];
+
+export function chatBotMentionPolicyText(
+  policy: ChatBotMentionPolicy,
+  resolve: M = mFallback,
+): string {
+  switch (policy) {
+    case "all_members":
+      return resolve(CHAT_BOT_COPY.mentionAll);
+    case "org_members_only":
+      return resolve(CHAT_BOT_COPY.mentionOrg);
+    case "selected":
+      return resolve(CHAT_BOT_COPY.mentionSelected);
+  }
+}
+
+// Who may do what. The relay decides; these only keep controls off for people it would refuse.
+
+const manages = (role: ChatMemberRole | null) => role === "owner" || role === "admin";
+
+/** AIs still in the group, oldest first. */
+export function chatLiveBots(bots: ReadonlyArray<ChatBot>): ReadonlyArray<ChatBot> {
+  return bots.filter((bot) => bot.status !== "removed");
+}
+
+/** Only its owner changes how an AI works. */
+export function chatCanEditBot(bot: Pick<ChatBot, "ownerUserId">, selfId: string | null) {
+  return selfId !== null && bot.ownerUserId === selfId;
+}
+
+/** Its owner, or the group's owner and admins. */
+export function chatCanRemoveBot(
+  bot: Pick<ChatBot, "ownerUserId">,
+  selfId: string | null,
+  role: ChatMemberRole | null,
+) {
+  return chatCanEditBot(bot, selfId) || manages(role);
+}
+
+/** Its bot's owner, whoever started the chain, or the group's owner and admins. */
+export function chatCanCancelDelivery(
+  delivery: Pick<ChatBotDeliverySummary, "rootUserId">,
+  bot: Pick<ChatBot, "ownerUserId"> | undefined,
+  selfId: string | null,
+  role: ChatMemberRole | null,
+) {
+  if (selfId === null) return false;
+  return delivery.rootUserId === selfId || bot?.ownerUserId === selfId || manages(role);
+}
+
+/**
+ * Whoever started the chain, the owner of any AI in it, or the group's owner and admins, as the
+ * relay judges (G31.2). AIs earlier in the chain have finished, so they are read back from the
+ * loaded replies along `replyToSeq`; one outside the loaded page is not counted.
+ */
+export function chatCanStopChain(
+  chainId: string,
+  deliveries: ReadonlyArray<ChatBotDeliverySummary>,
+  bots: ReadonlyArray<ChatBot>,
+  selfId: string | null,
+  role: ChatMemberRole | null,
+  messages: ReadonlyMap<number, ChatMessage> = new Map(),
+) {
+  if (selfId === null) return false;
+  if (manages(role)) return true;
+  const ownerOf = (botId: string) => bots.find((bot) => bot.id === botId)?.ownerUserId;
+  for (const delivery of deliveries) {
+    if (delivery.chainId !== chainId) continue;
+    if (delivery.rootUserId === selfId || ownerOf(delivery.botId) === selfId) return true;
+    const seen = new Set<number>();
+    let step = messages.get(delivery.triggerSeq);
+    while (step !== undefined && step.authorKind === "bot" && !seen.has(step.seq)) {
+      seen.add(step.seq);
+      if (ownerOf(step.authorId) === selfId) return true;
+      step = step.replyToSeq === null ? undefined : messages.get(step.replyToSeq);
+    }
+  }
+  return false;
+}
+
+/** Its creator, its AI's owner, or the group's owner and admins. */
+export function chatCanManageSchedule(
+  schedule: Pick<ChatBotSchedule, "creatorUserId">,
+  bot: Pick<ChatBot, "ownerUserId"> | undefined,
+  selfId: string | null,
+  role: ChatMemberRole | null,
+) {
+  if (selfId === null) return false;
+  return schedule.creatorUserId === selfId || bot?.ownerUserId === selfId || manages(role);
+}
+
+/**
+ * The group's owner and admins confirm a waiting task, once it has a prompt to show and can
+ * still run (an enabled task with no next time is a one-time task whose time passed).
+ */
+export function chatCanConfirmSchedule(
+  schedule: Pick<ChatBotSchedule, "confirmedAt" | "prompt" | "enabled" | "nextAt">,
+  role: ChatMemberRole | null,
+) {
+  return (
+    manages(role) &&
+    chatScheduleIsPending(schedule) &&
+    schedule.prompt != null &&
+    schedule.prompt.trim().length > 0 &&
+    !(schedule.enabled && schedule.nextAt === null)
+  );
+}
+
+/** Other group members outside the caller's organization, for the add dialog's note. */
+export function chatExternalCount(
+  members: ReadonlyArray<{ readonly userId: string; readonly state: string }>,
+  selfId: string | null,
+  isExternal: (userId: string) => boolean | undefined,
+): number {
+  return members.filter(
+    (member) =>
+      member.state === "active" && member.userId !== selfId && isExternal(member.userId) === true,
+  ).length;
+}
+
+// How a reply came about, read from the timeline: a reply answers its trigger (`replyToSeq`),
+// which is a person's message, another AI's reply, or a scheduled task's system message.
+
+export type ChatBotTriggerView =
+  | { readonly kind: "user"; readonly userId: string; readonly username: string | null }
+  | {
+      readonly kind: "agent";
+      readonly botId: string;
+      readonly botName: string;
+      /** The person whose message started the chain, when it is still in the timeline. */
+      readonly root: { readonly userId: string; readonly username: string | null } | null;
+    }
+  | {
+      readonly kind: "schedule";
+      readonly scheduleName: string;
+      readonly creator: { readonly userId: string; readonly username: string | null };
+    };
+
+export interface ChatBotRunView {
+  readonly trigger: ChatBotTriggerView | null;
+  /** 1 for a reply to a person or a schedule; null when the chain's start is not loaded. */
+  readonly hop: number | null;
+}
+
+const botName = (bots: ReadonlyArray<ChatBot>, id: string) =>
+  bots.find((bot) => bot.id === id)?.name ?? null;
+
+/** Who or what woke a delivery or reply whose trigger is `triggerSeq`. */
+export function chatBotRunView(
+  triggerSeq: number | null,
+  messages: ReadonlyMap<number, ChatMessage>,
+  bots: ReadonlyArray<ChatBot>,
+): ChatBotRunView {
+  if (triggerSeq === null) return { trigger: null, hop: null };
+  const trigger = messages.get(triggerSeq);
+  if (trigger === undefined) return { trigger: null, hop: null };
+  if (trigger.authorKind === "user") {
+    return {
+      trigger: { kind: "user", userId: trigger.authorId, username: trigger.authorUsername },
+      hop: 1,
+    };
+  }
+  if (trigger.authorKind === "system") {
+    if (trigger.system?.type !== "schedule_fired") return { trigger: null, hop: null };
+    return {
+      trigger: {
+        kind: "schedule",
+        scheduleName: trigger.system.scheduleName ?? "",
+        creator: trigger.system.actor,
+      },
+      hop: 1,
+    };
+  }
+  // Another AI's reply: walk its own triggers back to the chain's start.
+  let hop = 2;
+  let current: ChatMessage | undefined = trigger;
+  let root: { readonly userId: string; readonly username: string | null } | null = null;
+  const seen = new Set<number>();
+  while (current !== undefined && current.authorKind === "bot" && !seen.has(current.seq)) {
+    seen.add(current.seq);
+    const next: ChatMessage | undefined =
+      current.replyToSeq === null ? undefined : messages.get(current.replyToSeq);
+    if (next === undefined) {
+      return {
+        trigger: {
+          kind: "agent",
+          botId: trigger.authorId,
+          botName: botName(bots, trigger.authorId) ?? trigger.authorUsername ?? "",
+          root: null,
+        },
+        hop: null,
+      };
+    }
+    if (next.authorKind === "user") root = { userId: next.authorId, username: next.authorUsername };
+    else if (next.system?.type === "schedule_fired") root = next.system.actor;
+    if (next.authorKind !== "bot") break;
+    hop++;
+    current = next;
+  }
+  return {
+    trigger: {
+      kind: "agent",
+      botId: trigger.authorId,
+      botName: botName(bots, trigger.authorId) ?? trigger.authorUsername ?? "",
+      root,
+    },
+    hop,
+  };
+}
+
+/**
+ * An AI reply's run: what the relay recorded on it, else read from the timeline as
+ * `chatBotRunView` does for replies from before the relay recorded runs.
+ */
+export function chatBotReplyRunView(
+  reply: Pick<ChatMessage, "replyToSeq" | "botRun">,
+  messages: ReadonlyMap<number, ChatMessage>,
+  bots: ReadonlyArray<ChatBot>,
+): ChatBotRunView {
+  const run = reply.botRun;
+  if (run === undefined) return chatBotRunView(reply.replyToSeq, messages, bots);
+  const root =
+    run.rootUserId === undefined
+      ? null
+      : { userId: run.rootUserId, username: run.rootUsername ?? null };
+  const trigger = run.trigger;
+  if (trigger === undefined) return { trigger: null, hop: run.hop };
+  if (trigger.kind === "user") {
+    return {
+      trigger: { kind: "user", userId: trigger.userId, username: trigger.username },
+      hop: run.hop,
+    };
+  }
+  if (trigger.kind === "agent") {
+    return {
+      trigger: {
+        kind: "agent",
+        botId: trigger.botId,
+        botName: botName(bots, trigger.botId) ?? trigger.botName,
+        root,
+      },
+      hop: run.hop,
+    };
+  }
+  return {
+    trigger:
+      root === null
+        ? null
+        : { kind: "schedule", scheduleName: trigger.scheduleName, creator: root },
+    hop: run.hop,
+  };
+}
+
+/**
+ * How long an AI took: from when it started running to its reply, approval waits left out.
+ * Replies from before the relay recorded runs are timed from their trigger.
+ */
+export function chatBotReplyDurationMs(
+  reply: Pick<ChatMessage, "createdAt" | "replyToSeq" | "botRun">,
+  messages: ReadonlyMap<number, ChatMessage>,
+): number | null {
+  const run = reply.botRun;
+  if (run !== undefined) {
+    if (run.startedAt === undefined) return null;
+    const ms = Date.parse(run.finishedAt) - Date.parse(run.startedAt) - (run.waitedMs ?? 0);
+    return Number.isFinite(ms) && ms >= 0 ? ms : null;
+  }
+  if (reply.replyToSeq === null) return null;
+  const trigger = messages.get(reply.replyToSeq);
+  if (trigger === undefined) return null;
+  const ms = Date.parse(reply.createdAt) - Date.parse(trigger.createdAt);
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
+}
+
+/** "38s", "2m 04s", "1h 05m": compact, like a stopwatch. */
+export function chatFormatDuration(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes}m ${String(total % 60).padStart(2, "0")}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+/** The chain an AI reply belongs to while its chain still has unfinished work it started. */
+export function chatBotOpenChainOf(
+  reply: Pick<ChatMessage, "seq">,
+  deliveries: ReadonlyArray<ChatBotDeliverySummary>,
+): string | null {
+  return deliveries.find((delivery) => delivery.triggerSeq === reply.seq)?.chainId ?? null;
+}
+
+export type ChatBotDeliveryPhase = "queued" | "working" | "waiting";
+
+export function chatBotDeliveryPhase(state: ChatBotDeliverySummary["state"]): ChatBotDeliveryPhase {
+  return state === "waiting_for_owner" ? "waiting" : state === "running" ? "working" : "queued";
+}
+
+/** A thread as the environment's shell lists it, enough to tell if it may become a group AI. */
+export interface ChatBotCandidateThread {
+  readonly id: string;
+  readonly archivedAt?: unknown;
+  readonly deletedAt?: unknown;
+  readonly lineage: { readonly relationshipToParent: "fork" | "subagent" | null };
+  readonly delegatedFrom?: unknown;
+  readonly shareCount?: number | undefined;
+}
+
+/**
+ * The threads the add sheets offer for an existing-thread AI: not gone, archived, shared, an
+ * agent's own, or already a group's AI. The environment refuses the rest the same way.
+ */
+export function chatBotCandidateThreads<T extends ChatBotCandidateThread>(
+  threads: ReadonlyArray<T>,
+  boundThreadIds: ReadonlySet<string>,
+): ReadonlyArray<T> {
+  return threads.filter(
+    (thread) =>
+      thread.deletedAt == null &&
+      !boundThreadIds.has(thread.id) &&
+      fwaiChatBotThreadBlocker({
+        id: thread.id,
+        archived: thread.archivedAt != null,
+        lineage: thread.lineage,
+        delegatedFrom: thread.delegatedFrom,
+        liveShareCount: thread.shareCount ?? 0,
+      }) === null,
+  );
+}

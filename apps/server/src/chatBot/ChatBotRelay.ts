@@ -1,0 +1,291 @@
+import {
+  type ChatBot,
+  ChatBotDeliveryId,
+  ChatBotId,
+  ChatBotScheduleId,
+  type ChatBotSchedule,
+  type RelayChatBotRegisterRequest,
+  type RelayChatBotDeliveryStateRequest,
+  type RelayChatBotFireResponse,
+  type RelayChatBotHistoryResponse,
+  type RelayChatBotAttachmentResponse,
+  CHAT_ATTACHMENT_FILE_MAX_BYTES,
+  type RelayChatBotReplyRequest,
+  type RelayChatBotScheduleUpsertRequest,
+  type RelayChatBotStatusRequest,
+  type RelayChatBotSyncResponse,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { readRelayConnection } from "../cloud/config.ts";
+import { makeFwaiRelayEnvironmentClient } from "../relay/fwaiRelayEnvironmentClient.ts";
+
+/**
+ * `ok`: the relay took it. `closed`: the delivery finished, was cancelled or expired there (or
+ * the bot is not this environment's): drop it. `unreachable`: try again at the next sync.
+ */
+export type ChatBotRelayOutcome = "ok" | "closed" | "unreachable";
+
+export type ChatBotHistoryOutcome =
+  | { readonly type: "ok"; readonly page: RelayChatBotHistoryResponse }
+  | { readonly type: "refused"; readonly code: string }
+  | { readonly type: "unreachable" };
+
+/** A refusal carries the relay's code (`chat_bot_not_found` when the mirror is gone). */
+export type ChatBotRelayCall<A> =
+  | { readonly type: "ok"; readonly value: A }
+  | { readonly type: "refused"; readonly code: string }
+  | { readonly type: "unreachable" };
+
+export type ChatBotRegisterOutcome =
+  | { readonly type: "ok"; readonly bot: ChatBot }
+  | { readonly type: "refused"; readonly code: string }
+  | { readonly type: "unreachable" };
+
+const originOf = (url: string) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The bytes behind an attachment link, fetched only from the relay this environment is linked
+ * to and never through a redirect, so a link cannot point the download anywhere else. Null when
+ * it is refused, gone or too large.
+ */
+export const downloadAttachment = Effect.fn("ChatBotRelay.downloadAttachment")(
+  function* (url: string, relayUrl: string) {
+    const origin = originOf(url);
+    if (origin === null || origin !== originOf(relayUrl)) return null;
+    const response = yield* HttpClient.get(url).pipe(Effect.timeout("2 minutes"));
+    if (response.status !== 200) return null;
+    const length = Number(response.headers["content-length"] ?? "0");
+    if (length > CHAT_ATTACHMENT_FILE_MAX_BYTES) return null;
+    const bytes = new Uint8Array(yield* response.arrayBuffer);
+    return bytes.length > CHAT_ATTACHMENT_FILE_MAX_BYTES ? null : bytes;
+  },
+  Effect.provide(FetchHttpClient.layer),
+  Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+  (effect) =>
+    effect.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Chat attachment download failed", { cause }).pipe(Effect.as(null)),
+      ),
+    ),
+);
+
+/** This environment's side of group chat bots, spoken with the environment credential. */
+export class ChatBotRelay extends Context.Service<
+  ChatBotRelay,
+  {
+    /** Null while fwai Connect is not linked or cannot be reached. */
+    readonly sync: Effect.Effect<RelayChatBotSyncResponse | null>;
+    readonly reportDelivery: (
+      deliveryId: string,
+      state: RelayChatBotDeliveryStateRequest["state"],
+    ) => Effect.Effect<ChatBotRelayOutcome>;
+    readonly reply: (
+      deliveryId: string,
+      reply: RelayChatBotReplyRequest,
+    ) => Effect.Effect<ChatBotRelayOutcome>;
+    readonly reportBotStatus: (
+      botId: string,
+      status: RelayChatBotStatusRequest["status"],
+    ) => Effect.Effect<ChatBotRelayOutcome>;
+    readonly history: (
+      deliveryId: string,
+      query: { readonly before?: number | undefined; readonly limit?: number | undefined },
+    ) => Effect.Effect<ChatBotHistoryOutcome>;
+    /** A download link for an attachment the delivery may read. */
+    readonly attachment: (
+      deliveryId: string,
+      attachmentId: string,
+    ) => Effect.Effect<ChatBotRelayCall<RelayChatBotAttachmentResponse>>;
+    /** The bytes behind a link; null when it no longer serves them or is too large. */
+    readonly download: (url: string) => Effect.Effect<Uint8Array | null>;
+    /** Mirrors a group scheduled task; the relay caps each bot at 10. */
+    readonly putSchedule: (
+      botId: string,
+      scheduleId: string,
+      request: RelayChatBotScheduleUpsertRequest,
+    ) => Effect.Effect<ChatBotRelayCall<ChatBotSchedule>>;
+    readonly dropSchedule: (
+      botId: string,
+      scheduleId: string,
+    ) => Effect.Effect<ChatBotRelayOutcome>;
+    /** A due group task: the relay checks it again and, if it may run, returns its delivery. */
+    readonly fireSchedule: (
+      botId: string,
+      scheduleId: string,
+      fireKey: string,
+    ) => Effect.Effect<ChatBotRelayCall<RelayChatBotFireResponse>>;
+    /** Binds a thread here to a group; refusals carry the relay's code. */
+    readonly register: (
+      request: RelayChatBotRegisterRequest,
+    ) => Effect.Effect<ChatBotRegisterOutcome>;
+  }
+>()("t3/chatBot/ChatBotRelay") {}
+
+const refusalCode = (error: unknown): string | undefined => {
+  if (typeof error !== "object" || error === null || !("_tag" in error)) return undefined;
+  if (error._tag === "RelayChatBotNotFoundError") return "chat_bot_not_found";
+  if (error._tag === "RelayChatBotRefusedError" && "code" in error) return String(error.code);
+  return undefined;
+};
+
+export const layer = Layer.effect(
+  ChatBotRelay,
+  Effect.gen(function* () {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const client = readRelayConnection.pipe(
+      Effect.flatMap((connection) =>
+        connection === null ? Effect.succeed(null) : makeFwaiRelayEnvironmentClient(connection),
+      ),
+      Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+    );
+    type Client = NonNullable<Effect.Success<typeof client>>;
+    type CallResult<A> = ChatBotRelayCall<A>;
+    const unreachable = { type: "unreachable" } as const;
+    /** A refusal is an answer; only a failure to ask at all is `unreachable`. */
+    const call = Effect.fn("ChatBotRelay.call")(
+      function* <A, E>(operation: string, run: (relay: Client) => Effect.Effect<A, E>) {
+        const relay = yield* client;
+        if (relay === null) return unreachable as CallResult<A>;
+        const result = yield* run(relay).pipe(Effect.timeout("15 seconds"), Effect.result);
+        if (result._tag === "Success")
+          return { type: "ok", value: result.success } as CallResult<A>;
+        const code = refusalCode(result.failure);
+        if (code !== undefined) return { type: "refused", code } as CallResult<A>;
+        yield* Effect.logWarning("fwai Connect did not take a chat bot call", {
+          operation,
+          error: result.failure,
+        });
+        return unreachable as CallResult<A>;
+      },
+      (effect, operation) =>
+        effect.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("fwai Connect did not take a chat bot call", {
+              operation,
+              cause,
+            }).pipe(Effect.as(unreachable)),
+          ),
+        ),
+    );
+    const outcome = (
+      result: { type: "ok" } | { type: "refused"; code: string } | { type: "unreachable" },
+    ): ChatBotRelayOutcome =>
+      result.type === "ok" ? "ok" : result.type === "refused" ? "closed" : "unreachable";
+
+    return ChatBotRelay.of({
+      sync: call("sync", (relay) => relay.fwaiChatBots.syncChatBots()).pipe(
+        Effect.map((result) => (result.type === "ok" ? result.value : null)),
+        Effect.withSpan("ChatBotRelay.sync"),
+      ),
+      reportDelivery: Effect.fn("ChatBotRelay.reportDelivery")(function* (deliveryId, state) {
+        return outcome(
+          yield* call("reportDelivery", (relay) =>
+            relay.fwaiChatBots.reportChatBotDelivery({
+              params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
+              payload: { state },
+            }),
+          ),
+        );
+      }),
+      reply: Effect.fn("ChatBotRelay.reply")(function* (deliveryId, payload) {
+        return outcome(
+          yield* call("reply", (relay) =>
+            relay.fwaiChatBots.replyChatBotDelivery({
+              params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
+              payload,
+            }),
+          ),
+        );
+      }),
+      reportBotStatus: Effect.fn("ChatBotRelay.reportBotStatus")(function* (botId, status) {
+        return outcome(
+          yield* call("reportBotStatus", (relay) =>
+            relay.fwaiChatBots.reportChatBotStatus({
+              params: { botId: ChatBotId.make(botId) },
+              payload: { status },
+            }),
+          ),
+        );
+      }),
+      history: Effect.fn("ChatBotRelay.history")(function* (deliveryId, query) {
+        const result = yield* call("history", (relay) =>
+          relay.fwaiChatBots.readChatBotHistory({
+            params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
+            query: {
+              ...(query.before === undefined ? {} : { before: query.before }),
+              ...(query.limit === undefined ? {} : { limit: query.limit }),
+            },
+          }),
+        );
+        return result.type === "ok" ? { type: "ok", page: result.value } : result;
+      }),
+      attachment: Effect.fn("ChatBotRelay.attachment")(function* (deliveryId, attachmentId) {
+        return yield* call("attachment", (relay) =>
+          relay.fwaiChatBots.linkChatBotAttachment({
+            params: { deliveryId: ChatBotDeliveryId.make(deliveryId), attachmentId },
+          }),
+        );
+      }),
+      download: Effect.fn("ChatBotRelay.download")(function* (url) {
+        const connection = yield* readRelayConnection.pipe(
+          Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+          Effect.orElseSucceed(() => null),
+        );
+        return connection === null ? null : yield* downloadAttachment(url, connection.url);
+      }),
+      putSchedule: Effect.fn("ChatBotRelay.putSchedule")(function* (botId, scheduleId, payload) {
+        const result = yield* call("putSchedule", (relay) =>
+          relay.fwaiChatBots.putChatBotSchedule({
+            params: {
+              botId: ChatBotId.make(botId),
+              scheduleId: ChatBotScheduleId.make(scheduleId),
+            },
+            payload,
+          }),
+        );
+        return result.type === "ok" ? { type: "ok", value: result.value.schedule } : result;
+      }),
+      dropSchedule: Effect.fn("ChatBotRelay.dropSchedule")(function* (botId, scheduleId) {
+        return outcome(
+          yield* call("dropSchedule", (relay) =>
+            relay.fwaiChatBots.dropChatBotSchedule({
+              params: {
+                botId: ChatBotId.make(botId),
+                scheduleId: ChatBotScheduleId.make(scheduleId),
+              },
+            }),
+          ),
+        );
+      }),
+      fireSchedule: Effect.fn("ChatBotRelay.fireSchedule")(function* (botId, scheduleId, fireKey) {
+        return yield* call("fireSchedule", (relay) =>
+          relay.fwaiChatBots.fireChatBotSchedule({
+            params: {
+              botId: ChatBotId.make(botId),
+              scheduleId: ChatBotScheduleId.make(scheduleId),
+            },
+            payload: { fireKey },
+          }),
+        );
+      }),
+      register: Effect.fn("ChatBotRelay.register")(function* (payload) {
+        const result = yield* call("register", (relay) =>
+          relay.fwaiChatBots.registerChatBot({ payload }),
+        );
+        return result.type === "ok" ? { type: "ok", bot: result.value.bot } : result;
+      }),
+    });
+  }),
+);

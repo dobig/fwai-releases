@@ -106,13 +106,25 @@ const queued = (id: string, text: string) => ({
 });
 
 // fwai: in someone else's shared thread, only the collaborator's own queued messages can be sent
-// now, and steering needs the running turn to be theirs too.
+// now, and steering needs the running turn to be theirs too. Upstream keeps the chord for a queued
+// head that cannot be sent yet, so it never falls through to the composer; a head that is someone
+// else's leaves the chord to the composer.
 it.each([
-  { case: "an owner", ownRunIds: undefined, offered: true },
-  { case: "the sender of both runs", ownRunIds: ["run:active", "run:mine"], offered: true },
-  { case: "the sender of the queued run only", ownRunIds: ["run:mine"], offered: false },
-  { case: "someone else", ownRunIds: ["run:active"], offered: false },
-])("offers Send now to $case: $offered", async ({ ownRunIds, offered }) => {
+  { case: "an owner", ownRunIds: undefined, offered: true, keepsChord: true },
+  {
+    case: "the sender of both runs",
+    ownRunIds: ["run:active", "run:mine"],
+    offered: true,
+    keepsChord: true,
+  },
+  {
+    case: "the sender of the queued run only",
+    ownRunIds: ["run:mine"],
+    offered: false,
+    keepsChord: true,
+  },
+  { case: "someone else", ownRunIds: ["run:active"], offered: false, keepsChord: false },
+])("offers Send now to $case: $offered", async ({ ownRunIds, offered, keepsChord }) => {
   setup();
   state.workflow = {
     activeRun: { id: "run:active" },
@@ -131,5 +143,5 @@ it.each([
   } else {
     await expect.element(page.getByRole("button", { name: "Send now" })).not.toBeInTheDocument();
   }
-  expect(ref.current?.steerNext(false)).toBe(offered);
+  expect(ref.current?.steerNext(false)).toBe(keepsChord);
 });

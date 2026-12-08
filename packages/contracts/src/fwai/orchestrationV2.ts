@@ -16,6 +16,17 @@ import { VaultEntryId, VaultEntryName } from "./vault.ts";
 
 /** Field packs and union members fwai adds to upstream's orchestration V2 schemas. */
 
+/**
+ * A run a group chat started. Set by the server only. `originBotDeliveryId` is the
+ * delivery's id on every run that comes of it: the thread's continuations, delegated children and
+ * their own runs; such runs get only the group tool allowlist. `botDeliveryId` stays on the bound
+ * thread's own runs (the delivery and its continuations), whose final answer goes back to the group.
+ */
+const FwaiChatBotRunFields = {
+  originBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
+  botDeliveryId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
 export const FwaiAppThreadFields = {
   /** Organization project whose quota this thread's fwai Gateway requests use; null follows the default. */
   fwaiGatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -32,6 +43,7 @@ export const FwaiRunFields = {
   runtimeModeCeiling: Schema.optional(RuntimeMode),
   /** The account the run acts for; absent for the environment owner. Set by the server only. */
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
+  ...FwaiChatBotRunFields,
 } as const;
 
 export const FwaiSubagentFields = {
@@ -60,6 +72,19 @@ export const FwaiMessageDispatchCommandFields = {
   runtimeModeCeiling: Schema.optional(RuntimeMode),
   /** Set by the server only: the account the new run acts for; absent for the owner. */
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
+  /** Set by the server only. */
+  ...FwaiChatBotRunFields,
+} as const;
+
+/**
+ * Set by the server only: what the calling MCP request was held to when it delegated, so a child
+ * started from a run that a group chat or another account reached stays under the same limits.
+ * Never `botDeliveryId`: a child does not answer the group.
+ */
+export const FwaiDelegatedTaskRequestFields = {
+  actingAccountId: Schema.optional(TrimmedNonEmptyString),
+  runtimeModeCeiling: Schema.optional(RuntimeMode),
+  originBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
 } as const;
 
 export const FwaiThreadShellFields = {
@@ -67,6 +92,12 @@ export const FwaiThreadShellFields = {
   shareCount: Schema.optional(NonNegativeInt),
   /** Shares an agent proposed that wait for the owner's approval. */
   proposedShareCount: Schema.optional(NonNegativeInt),
+} as const;
+
+/** Compact shell wire (`compactShell=1`): share counts always travel as they are. */
+export const FWAI_THREAD_SHELL_WIRE_POLICY = {
+  shareCount: "keep",
+  proposedShareCount: "keep",
 } as const;
 
 export const FwaiThreadCreateInitialMessageFields = {
@@ -81,6 +112,11 @@ export const FwaiThreadMetadataUpdateCommandFields = {
   fwaiGatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** Set by the server only: the account the `continuation` message's run acts for. */
   continuationActingAccountId: Schema.optional(TrimmedNonEmptyString),
+  /** Set by the server only: a group chat run's handoff continues as that delivery. */
+  continuationOriginBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
+  continuationBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
+  /** Set by the server only: the ceiling the `continuation` message's run keeps. */
+  continuationRuntimeModeCeiling: Schema.optional(RuntimeMode),
 } as const;
 
 /**

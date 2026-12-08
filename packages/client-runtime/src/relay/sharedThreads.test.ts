@@ -1,10 +1,11 @@
-import { EnvironmentId, ThreadId, ThreadShareId } from "@t3tools/contracts";
+import { ChatConversationId, EnvironmentId, ThreadId, ThreadShareId } from "@t3tools/contracts";
 import type { RelayOrgShareRequest, RelaySharedThread } from "@t3tools/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
 import * as Ref from "effect/Ref";
@@ -98,6 +99,9 @@ const makeHarness = Effect.fn("RelaySharedThreadsTest.makeHarness")(function* (
     listDevices: unused,
     getT3ChatLink: unused,
     createT3ChatLinkRequest: unused,
+    listHostRequests: unused,
+    approveHostRequest: unused,
+    rejectHostRequest: unused,
     unlinkT3Chat: unused,
     createEnvironmentLinkChallenge: unused,
     linkEnvironment: unused,
@@ -135,6 +139,7 @@ const makeHarness = Effect.fn("RelaySharedThreadsTest.makeHarness")(function* (
     listAgentRequests: unused,
     decideAgentRequest: unused,
     cancelAgentRequest: unused,
+    chatCall: unused, // fwai: chat
     resetTokenCache: Effect.void,
   });
   const layer = RelaySharedThreads.layer.pipe(
@@ -243,7 +248,7 @@ describe("RelaySharedThreads", () => {
         expect(yield* Ref.get(harness.reads)).toBe(1);
 
         yield* Ref.set(harness.listed, [sharedThread(OWNER_ENVIRONMENT)]);
-        yield* connection.handlers.onHint("shares-changed");
+        yield* connection.handlers.onHint({ type: "shares-changed" });
         expect(yield* Ref.get(harness.reads)).toBe(2);
         expect((yield* SubscriptionRef.get(service.state)).threads).toEqual([
           sharedThread(OWNER_ENVIRONMENT),
@@ -263,7 +268,7 @@ describe("RelaySharedThreads", () => {
 
         yield* Ref.set(harness.pendingRequests, [orgRequest("r1"), orgRequest("r2")]);
         const threadReads = yield* Ref.get(harness.reads);
-        yield* connection.handlers.onHint("org-share-requests-changed");
+        yield* connection.handlers.onHint({ type: "org-share-requests-changed" });
         expect((yield* SubscriptionRef.get(service.orgRequests)).requests).toHaveLength(2);
         // The shared-thread list did not change, so it is not read again.
         expect(yield* Ref.get(harness.reads)).toBe(threadReads);
@@ -283,11 +288,56 @@ describe("RelaySharedThreads", () => {
           expect(yield* SubscriptionRef.get(service.agentRevision)).toBe(1);
 
           const threadReads = yield* Ref.get(harness.reads);
-          yield* connection.handlers.onHint("agent-requests-changed");
+          yield* connection.handlers.onHint({ type: "agent-requests-changed" });
           expect(yield* SubscriptionRef.get(service.agentRevision)).toBe(2);
           expect(yield* Ref.get(harness.reads)).toBe(threadReads);
         }).pipe(Effect.provide(harness.layer));
       }),
+  );
+
+  it.effect("passes chat hints on, and a catch-up on open and when the app comes back", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([]);
+      yield* Effect.gen(function* () {
+        const service = yield* RelaySharedThreads.RelaySharedThreads;
+        const changes = yield* PubSub.subscribe(service.chatChanges);
+        const connection = yield* Queue.take(harness.connections);
+        yield* connection.handlers.onOpen;
+        expect(yield* PubSub.take(changes)).toEqual({
+          type: "catch-up",
+          reason: "opened",
+          socketOpen: true,
+        });
+
+        const threadReads = yield* Ref.get(harness.reads);
+        const hint = {
+          type: "chat-changed" as const,
+          conversationId: ChatConversationId.make("conv-1"),
+          seq: 2,
+        };
+        yield* connection.handlers.onHint(hint);
+        expect(yield* PubSub.take(changes)).toEqual(hint);
+        expect(yield* Ref.get(harness.reads)).toBe(threadReads);
+
+        yield* Queue.offer(harness.wakeups, "application-active");
+        expect(yield* PubSub.take(changes)).toEqual({
+          type: "catch-up",
+          reason: "woke",
+          socketOpen: true,
+        });
+
+        // The channel drops; a network kick reconnects, and the app comes back before it opens.
+        yield* Deferred.succeed(connection.close, undefined);
+        yield* Queue.offer(harness.wakeups, "network-changed");
+        yield* Queue.take(harness.connections);
+        yield* Queue.offer(harness.wakeups, "application-active");
+        expect(yield* PubSub.take(changes)).toEqual({
+          type: "catch-up",
+          reason: "woke",
+          socketOpen: false,
+        });
+      }).pipe(Effect.scoped, Effect.provide(harness.layer));
+    }),
   );
 
   it.effect("announces each new request once, not again after a reconnect", () =>
@@ -305,7 +355,7 @@ describe("RelaySharedThreads", () => {
         });
 
         yield* Ref.set(harness.pendingRequests, [orgRequest("old"), orgRequest("new")]);
-        yield* first.handlers.onHint("org-share-requests-changed");
+        yield* first.handlers.onHint({ type: "org-share-requests-changed" });
         expect((yield* SubscriptionRef.get(service.orgRequests)).arrived).toEqual([
           orgRequest("new"),
         ]);
@@ -336,7 +386,7 @@ describe("RelaySharedThreads", () => {
 
         // Promoted to owner: only owners' sockets get this hint.
         yield* Ref.set(harness.pendingRequests, [orgRequest("r1")]);
-        yield* connection.handlers.onHint("org-share-requests-changed");
+        yield* connection.handlers.onHint({ type: "org-share-requests-changed" });
         expect(yield* SubscriptionRef.get(service.orgRequests)).toEqual({
           requests: [orgRequest("r1")],
           arrived: [orgRequest("r1")],

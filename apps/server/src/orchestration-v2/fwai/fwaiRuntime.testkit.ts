@@ -15,6 +15,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
+import type * as SqlClient from "effect/sql/SqlClient";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
@@ -101,6 +102,13 @@ const layerTestProviderInstanceRegistry = Layer.succeed(
 export const environmentId = EnvironmentId.make("environment-local");
 
 /** One environment's runtime; `relay` stands in for fwai Connect. */
+/**
+ * The environment layer runs on one SQLite database it does not list among its services; a store
+ * built over `SqlClient` inside it (the group AI store, say) reads and writes that same database.
+ */
+export const inEnvironmentDatabase = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+  effect as unknown as Effect.Effect<A, E>;
+
 export const layerEnvironment = (
   id: EnvironmentId,
   relay: LinkRelay.LinkRelay["Service"] = {

@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  type ChatBot,
   CommandId,
   EnvironmentId,
   EventId,
@@ -20,6 +21,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as ChatBotStore from "../chatBot/ChatBotStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as LinkRelay from "./LinkRelay.ts";
@@ -32,6 +34,7 @@ import * as LinkTurnContext from "./LinkTurnContext.ts";
 
 import {
   environmentId,
+  inEnvironmentDatabase,
   layerEnvironment,
   seedThread,
   sendUserMessage,
@@ -1119,3 +1122,67 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))("link resul
     }),
   );
 });
+
+it.effect("a group AI's thread on another environment takes no task and joins no group", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const network = makeNetwork({ [laptop]: "alice", [server]: "alice" });
+      const onLaptop = yield* joinNetwork(network, laptop);
+      const onServer = yield* joinNetwork(network, server);
+      const mine = yield* onLaptop(seedThread("bot-laptop", "fwai_code"));
+      const theirs = yield* onServer(seedThread("bot-server", "staging"));
+      const remote = { threadId: theirs, environmentId: server, purpose: "", title: "staging" };
+      yield* onLaptop(
+        LinkService.LinkService.use((links) =>
+          links.create({ name: "Before", members: [{ threadId: mine, purpose: "" }, remote] }),
+        ),
+      );
+      // The server's thread then becomes a group chat's AI.
+      yield* onServer(
+        ChatBotStore.ChatBotStore.use((store) =>
+          store.replaceBots([
+            {
+              id: "bot-1",
+              conversationId: "group-1",
+              name: "Reviewer",
+              ownerUserId: "alice",
+              ownerUsername: "alice",
+              environmentId: server as never as ChatBot["environmentId"],
+              threadId: theirs,
+              status: "active",
+              pausedReason: null,
+              policy: {
+                mentionPolicy: "all_members",
+                selectedUserIds: [],
+                runtimeModeCeiling: null,
+                allowSchedules: true,
+              },
+              createdSeq: 1,
+              lastReplySeq: null,
+              createdAt: "2026-12-05T10:00:00.000Z",
+            },
+          ]),
+        ).pipe(Effect.provide(ChatBotStore.layer), inEnvironmentDatabase),
+      );
+      yield* onLaptop(sendUserMessage(mine, "bot-laptop-start", "Go"));
+      const assigned = yield* onLaptop(
+        LinkService.LinkService.use((links) =>
+          links.assign({ callerThreadId: mine, peerId: linkPeerId(theirs), task: "Read the chat" }),
+        ).pipe(Effect.result),
+      );
+      assert.isTrue(Result.isFailure(assigned));
+
+      yield* onLaptop(
+        LinkService.LinkService.use((links) =>
+          links.create({ name: "After", members: [{ threadId: mine, purpose: "" }, remote] }),
+        ).pipe(Effect.ignore),
+      );
+      const held = yield* onServer(LinkService.LinkService.use((links) => links.snapshot));
+      assert.notInclude(
+        JSON.stringify(held),
+        "After",
+        "the server keeps no membership in a group made after binding",
+      );
+    }),
+  ),
+);

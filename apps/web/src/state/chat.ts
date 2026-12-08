@@ -1,0 +1,28 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  createChatAtoms,
+  createFwaiChatBotsStateAtoms,
+  isGroupBotThreadKey,
+} from "@t3tools/client-runtime/state/chat";
+
+import { connectionAtomRuntime } from "../connection/runtime";
+import { setGroupBotThreadReader } from "../fwai/chat/fwaiGroupBotThreads";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { isSharedEnvironmentAtom } from "./sharing";
+
+/** Messages and group chats: the account's switch, read from the relay. */
+export const chat: ReturnType<typeof createChatAtoms> = createChatAtoms(connectionAtomRuntime);
+
+/** Each environment's group AIs, read again when the account's groups or the environment change. */
+export const chatBotsState = createFwaiChatBotsStateAtoms(
+  connectionAtomRuntime,
+  chat.groupBotsKeyAtom,
+  { enabledAtom: chat.enabledAtom, isSharedEnvironmentAtom },
+);
+
+setGroupBotThreadReader((threadRef) =>
+  isGroupBotThreadKey(
+    appAtomRegistry.get(chatBotsState.groupBotKeysAtom(threadRef.environmentId)),
+    scopedThreadKey(threadRef),
+  ),
+);

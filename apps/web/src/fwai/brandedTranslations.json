@@ -92,7 +92,6 @@
       ["host"],
       " ist nicht mit einer kompatiblen fwai-Code-Version zurückgekommen."
     ],
-    "7dd531a3696a6a30": "fwai Connect-Umgebungen können hier nicht umbenannt werden.",
     "9e6baffa0469ec16": "Dein DNS oder deine Firewall blockiert möglicherweise fwai Connect. Versuche ein anderes Netzwerk, etwa ein anderes WLAN oder mobile Daten.",
     "8c0571fd98606c6d": "Das Relay hat keine aktive Verknüpfung für diese Umgebung. Falls sie bei fwai Connect abgemeldet wurde, verknüpfe sie auf diesem Rechner erneut.",
     "a6d749d5a911c9ea": "Der fwai-Connect-Tunnel der Umgebung wird noch eingerichtet.",
@@ -379,6 +378,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "Feedback für das fwai-Team",
+    "61c7410bf0cf1e17": "Feedback für das fwai-Team",
     "0497047fef722cff": "Relay-Einstellungen ändern oder fwai Connect trennen.",
     "b1320384c3fe45dd": "fwai Connect einrichten oder ersetzen, einschließlich der vertrauenswürdigen Stelle, die Kopplungsdaten ausstellt.",
     "83152cb94d82b4b8": [
@@ -557,32 +558,6 @@
     "bd5af08642d162e0": "Öffne fwai in der Desktop-App, um die App-Vorschau zu nutzen.",
     "38e34275b9227427": "Der t3-Befehl ist nicht verfügbar.",
     "39831873cc86a178": "Der Status des t3-Befehls konnte nicht geladen werden.",
-    "862d3bf189513dad": "Installiere fwai auf deinem Smartphone und melde dich bei fwai Connect an, um Push-Benachrichtigungen und Live-Aktivitäten zu erhalten.",
-    "78c6ec5160582023": "Es ist nicht mehr in deinem fwai-Connect-Konto.",
-    "857b6abbf90b4634": "fwai-Connect-Einstellungen",
-    "85c238cf1ee73a3a": [
-      "Es bleibt in deinem fwai-Connect-Konto und belegt weiter seinen Host-Platz. Melde es unter",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " ab, um ihn freizugeben."
-    ],
-    "c96f931a4df374a5": [
-      "Dein fwai-Connect-Konto bleibt unverändert. Um es dort abzumelden, verwende",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      "."
-    ],
-    "7397f4b57590f7cf": "Der fwai-Connect-Zugriff wurde widerrufen, und ein Host-Platz ist jetzt frei.",
-    "48eca343c86b60e6": "Der fwai-Connect-Zugriff wird widerrufen, ein verwalteter Tunnel wird entfernt, und ein Host-Platz wird frei. Lokale Verbindungen auf deinen Geräten bleiben unverändert.",
-    "64a3358cd0d5e47e": "fwai-Connect-Umgebungen konnten nicht geladen werden",
-    "e70eb6092dda9105": "Keine fwai-Connect-Umgebungen",
-    "15fb31b449173a8d": "Verknüpfe eine Umgebung in ihren lokalen Einstellungen, um sie über fwai Connect verfügbar zu machen.",
     "0caf2690f5cf97c6": "Die fwai-Connect-Anmeldung wurde nicht geladen. Prüfe deine Verbindung und versuche es erneut.",
     "997d4f365d55e6dc": "Verbindung mit fwai Connect",
     "8cf334505742f8af": "Melde dich bei fwai Connect mit dem Konto an, mit dem diese Umgebung verknüpft ist.",
@@ -606,15 +581,34 @@
       },
       " auf diesem Rechner."
     ],
-    "40a7e6fe2f6fce24": "Feedback für das fwai-Team",
-    "61c7410bf0cf1e17": "Feedback für das fwai-Team",
     "4e0710d19dfc2e7e": "Diesen Bericht an das fwai-Team senden?",
     "52005ca0b28111ee": "Diesen Bericht an das fwai-Team senden?",
+    "6ba5c58d01515dda": [["server"], " braucht eine Anmeldung in fwai"],
     "bebeccd298a95a5d": "Von fwai gesendet",
     "1d832397081d7c30": "Aktualisiere den fwai-Code-Server dieser Umgebung, um Pull Requests zu durchsuchen.",
     "f342ae4606873f2e": "Aktualisiere den fwai-Code-Server dieser Umgebung, um Issues zu durchsuchen.",
-    "de30f543c6b34c47": "Wo fwai seine Daten und Worktrees speichert",
     "498c06e27b907c31": "Der Agent liest hier die Logs und den Quellcode von fwai und fragt nach, bevor er eine Korrektur anwendet oder etwas veröffentlicht.",
+    "862d3bf189513dad": "Installiere fwai auf deinem Smartphone und melde dich bei fwai Connect an, um Push-Benachrichtigungen und Live-Aktivitäten zu erhalten.",
+    "78c6ec5160582023": "Es ist nicht mehr in deinem fwai-Connect-Konto.",
+    "857b6abbf90b4634": "fwai-Connect-Einstellungen",
+    "85c238cf1ee73a3a": [
+      "Es bleibt in deinem fwai-Connect-Konto und belegt weiter seinen Host-Platz. Melde es unter",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ab, um ihn freizugeben."
+    ],
+    "c96f931a4df374a5": [
+      "Dein fwai-Connect-Konto bleibt unverändert. Um es dort abzumelden, verwende",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      "."
+    ],
     "db357f83f3fa5b99": [
       "Verknüpfe ein kostenpflichtiges fwai-Chat-Konto für mehr fwai-Connect-Tunnel: bis zu ",
       ["pro"],
@@ -657,6 +651,12 @@
     "ea43b7bd8f0a108f": "Dieser fwai-Connect-Server unterstützt keine fwai-Chat-Verknüpfung.",
     "975987f38bda3a5d": "fwai Connect erneut versuchen",
     "70d39254563d0234": "Bei fwai Connect anmelden",
+    "7397f4b57590f7cf": "Der fwai-Connect-Zugriff wurde widerrufen, und ein Host-Platz ist jetzt frei.",
+    "48eca343c86b60e6": "Der fwai-Connect-Zugriff wird widerrufen, ein verwalteter Tunnel wird entfernt, und ein Host-Platz wird frei. Lokale Verbindungen auf deinen Geräten bleiben unverändert.",
+    "883dab9b1a5212e1": "Auf Classic upgraden",
+    "64a3358cd0d5e47e": "fwai-Connect-Umgebungen konnten nicht geladen werden",
+    "e70eb6092dda9105": "Keine fwai-Connect-Umgebungen",
+    "15fb31b449173a8d": "Verknüpfe eine Umgebung in ihren lokalen Einstellungen, um sie über fwai Connect verfügbar zu machen.",
     "77271571002e94d0": "Verknüpfung mit Classic konnte nicht gelöst werden",
     "4ccdb23e70f60d4c": "fwai-Connect-Route hinzugefügt",
     "046854ae6c2e740d": [
@@ -706,7 +706,6 @@
     "a4e67f1fe1a9bf88": "Wechsle zu Tailscale oder hol dir mehr Tunnel, indem du dein fwai-Chat-Abo verknüpfst (sorry!)",
     "556ba16c8a773265": "Wechsle zu Tailscale oder hol dir mehr Tunnel mit einem Upgrade deines fwai-Chat-Abos (sorry!)",
     "c66de75879ee6704": "Classic verknüpfen",
-    "883dab9b1a5212e1": "Auf Classic upgraden",
     "4d6865126fcda119": [
       "Gib das Passwort oder den Verifizierungscode ein, den",
       " ",
@@ -755,7 +754,6 @@
     "49aa5ccb4c5156e0": "fwai-Code-App für iPhone und Android",
     "b35bc37ecd63e2f0": "fwai Connect prüfen",
     "ebe7b2d98d9b754b": "fwai Connect ist aktiv, aber die App kann diesen Computer nicht erreichen.",
-    "93a7188dd73906fb": "Willkommen bei fwai",
     "6727b5620d841510": [
       "fwai erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Wie du widersprichst, steht in der",
       " ",
@@ -766,7 +764,6 @@
       },
       "."
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "fwai kann deinen ",
       {
@@ -996,6 +993,7 @@
     "eb2e94f81eb33bb5": "Teile einen Thread mit einem Gast, der ihn live im Browser verfolgt und Nachrichten sendet, die du genehmigst. Melde dich bei fwai Connect an, um Gastlinks zu nutzen.",
     "612cd1682e2c6ea7": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des fwai-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
     "d6d3a7db38b8611c": "Führe mehrstufige Workflows aus Dateien im Ordner workflows des fwai-Home dieses Servers aus. Öffne sie über die Befehlspalette. Solange es aus ist, läuft nichts aus diesem Ordner; Läufe warten, bis es wieder an ist.",
+    "3e9d12b2e159bc0f": "Agenten erreichen HTTP-MCP-Server über fwai, das sie anmeldet und die Anmeldung aus der Konfiguration des Agenten heraushält. Anderswo angemeldete Server werden hier neu angemeldet. Offene Threads wechseln, sobald ihr Agent neu startet.",
     "852caba091be79ab": "Auf einem Mac neue Worktrees aus einem im fwai-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
     "c63158bcf0b5d615": "Auf einem Mac neue Worktrees aus einem im fwai-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
     "c499e397f3b50942": [
@@ -1037,6 +1035,13 @@
     "2eda31980aab85eb": "Agenten auf diesem Computer ausführen. Ausschalten, um fwai nur mit Remote-Umgebungen zu nutzen.",
     "82750ad567e59a69": "fwai startet neu, ohne einen Server auf diesem Computer auszuführen. Hier laufende Agenten und Terminals werden beendet, und andere Geräte können sich nicht mehr mit diesem Computer verbinden. Deine Projekte, dein Verlauf und deine Remote-Umgebungen sind nicht betroffen.",
     "bba15dbec5bfce71": "fwai startet neu und führt wieder einen Server auf diesem Computer aus.",
+    "72d55b16b388dde6": [["server"], " zu fwai hinzufügen"],
+    "9ddfa381f8e7c7f4": "Wie fwai ihn erreicht",
+    "c42c8056526ce427": ["Diese Einstellungen übernimmt fwai nicht: ", ["settings"], "."],
+    "e7145159654c3a7d": "Jeder Agent erhält ihn über fwai. Die eigene Konfiguration des Agenten bleibt unverändert.",
+    "33f0face4c3c3060": "Nutze einen Client, den du beim Server registriert hast, für Server wie die von Google, bei denen fwai keinen registrieren kann.",
+    "42fa4e128b52b38f": "fwai registriert selbst einen Client, wenn sich der Server per OAuth anmeldet und das erlaubt.",
+    "dcc3bc3ab1c95f2e": "fwai hat bereits einen Server mit diesem Namen.",
     "9b7b7fc569fc39e6": [
       "Wir raten davon ab, mehrere ",
       {
@@ -1053,6 +1058,8 @@
     ],
     "f07a0fd88ec8b850": "Systembenachrichtigungen, wenn ein Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet. Gilt für dieses Gerät, solange fwai geöffnet ist.",
     "fb62683762e14206": "Leer lassen, damit fwai den Server bei Bedarf startet.",
+    "6769751ded129cb1": "Diese Umgebung unterstützt diese Einstellung nicht. Aktualisiere fwai dort.",
+    "8b83ed3e78387abc": "Aktualisiere fwai in dieser Umgebung, um sie umzubenennen.",
     "82d18b1120d49c38": "fwai-Prozess",
     "9f688de7a86fec1e": "fwai-Prozess",
     "2b067fba95e3312b": "Systembedarf von fwai",
@@ -1085,7 +1092,6 @@
     "aeade050372ec529": "fwai Connect ist aktiv, aber andere Geräte erreichen diese Umgebung nicht.",
     "9d0b09c3878f2acc": "fwai Connect ist aktiv. Die Erreichbarkeit wurde noch nicht geprüft.",
     "2203040dbc61f059": "fwai Connect ist nicht synchron. Diese Umgebung ist nur zum Veröffentlichen der Agentenaktivität verknüpft, daher können sich andere Geräte nicht verbinden. Schalte fwai Connect ein, um das zu reparieren.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "Führe `fwai connect link` auf dem Host aus und starte fwai dort neu.",
     "b44029ae0d8396aa": "Führe `fwai connect link` auf dem Host aus und starte fwai dort neu.",
     "1daccaa8be907346": "Aktivität ohne fwai Connect an mobile Benachrichtigungen und Live-Aktivitäten senden.",
@@ -1113,9 +1119,17 @@
     "a075d846d0c9faef": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um den fwai-Home-Ordner zu verwenden.",
     "2aeb203f1d7ecf36": "Ordner, in dem neue Worktrees erstellt werden, auf einem beliebigen Laufwerk, etwa D:\\worktrees oder ~/worktrees. Bestehende Worktrees bleiben, wo sie sind. Leer lassen, um den fwai-Home-Ordner zu verwenden.",
     "08d3024958c4553c": "fwai-Code- oder VS-Code-.json-Dateien hier ablegen",
+    "aafce2ce14ba5c04": "Bereits in fwai.",
+    "ff622f59b3e12795": "Verwendet SSE, das fwai nicht unterstützt.",
+    "2f8d67d4cf407397": "In den Einstellungen deaktiviert. fwai ist weiterhin angemeldet.",
+    "17bffc96af531c2b": "Läuft auf diesem Rechner. fwai ist weiterhin angemeldet.",
+    "24bd90b8b15c74be": "Unverschlüsseltes HTTP zu einem anderen Rechner; fwai sendet keine Anmeldung dorthin. fwai ist weiterhin angemeldet.",
+    "13e336f4426867c7": "Unverschlüsseltes HTTP zu einem anderen Rechner; fwai sendet keine Anmeldung dorthin.",
+    "2f1012d2a00b87d7": "Agenten erhalten ihn nicht mehr über fwai, und fwai meldet sich von ihm ab.",
+    "2e6f3d3d5382e631": "Agenten erhalten ihn nicht mehr über fwai.",
+    "3e00b74918c27d5b": "Server aus den eigenen Konfigurationen deiner Agenten. Beim Hinzufügen wird ein Eintrag nach fwai kopiert, ohne ihre Dateien zu ändern.",
     "fa4b92b932a94443": "Falls sich fwai nach dem Neustart nicht wieder öffnet, öffne es erneut.",
     "bd87930a97c0c8fe": "Dieser Anbieter ist installiert, aber in fwai für neue Sitzungen deaktiviert.",
-    "6769751ded129cb1": "Diese Umgebung unterstützt diese Einstellung nicht. Aktualisiere fwai dort.",
     "88a0f175a2ee5030": "beta teilen gast einladen link teammitglied zuschauen fwai connect tunnel",
     "5cc2bff5264c62fa": "beta teilen gast einladen link teammitglied zuschauen fwai connect tunnel",
     "4b5b3aef506bb436": "t3-Befehl",
@@ -1145,7 +1159,28 @@
       " erneut über die Update-Schaltfläche."
     ],
     "3d6cfc76b7e19280": "fwai liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
-    "a9bca304e734750d": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du fwai gegeben hast."
+    "a9bca304e734750d": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du fwai gegeben hast.",
+    "71af6d31d2fce157": "Melde dich bei fwai Connect an, bevor du einen Rechner hinzufügst oder ablehnst.",
+    "58ffb5642d1c5e8a": [
+      "Gemeldet: ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      ", fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "Das ist fwai. Die Antwort Ihres Agenten kann jetzt vorgelesen werden.",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
   "es": {
     "66e2d6a7dca36f85": [["organization"], " gestiona las actualizaciones de fwai."],
@@ -1237,7 +1272,6 @@
       " manualmente; no puede actualizarse solo."
     ],
     "4b2368c200cdd896": [["host"], " no volvió con una versión compatible de fwai."],
-    "7dd531a3696a6a30": "No se puede cambiar el nombre de los entornos de fwai Connect aquí.",
     "9e6baffa0469ec16": "Puede que tu DNS o tu firewall estén bloqueando fwai Connect. Prueba con otra red, como otra Wi-Fi o datos móviles.",
     "8c0571fd98606c6d": "El relay no tiene ningún vínculo activo para este entorno. Si se dio de baja de fwai Connect, vuelve a vincularlo en esa máquina.",
     "a6d749d5a911c9ea": "El túnel de fwai Connect del entorno aún se está configurando.",
@@ -1524,6 +1558,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "Comentarios para el equipo de fwai",
+    "61c7410bf0cf1e17": "Comentarios para el equipo de fwai",
     "0497047fef722cff": "Cambia las preferencias del relé o desvincula fwai Connect.",
     "b1320384c3fe45dd": "Configura o reemplaza fwai Connect, incluido el emisor de confianza de credenciales de emparejamiento.",
     "83152cb94d82b4b8": [
@@ -1703,32 +1739,6 @@
     "148bdf408bc16284": "El comando fwai no está disponible.",
     "38e34275b9227427": "El comando fwai no está disponible.",
     "39831873cc86a178": "No se pudo cargar el estado del comando t3.",
-    "862d3bf189513dad": "Instala fwai en tu teléfono e inicia sesión en fwai Connect para recibir notificaciones push y Actividades en directo.",
-    "78c6ec5160582023": "Ya no está en tu cuenta de fwai Connect.",
-    "857b6abbf90b4634": "Ajustes de fwai Connect",
-    "85c238cf1ee73a3a": [
-      "Sigue en tu cuenta de fwai Connect y conserva su plaza de host. Dalo de baja en",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " para liberarla."
-    ],
-    "c96f931a4df374a5": [
-      "Esto no cambia tu cuenta de fwai Connect. Para darlo de baja allí, usa",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      "."
-    ],
-    "7397f4b57590f7cf": "Se revocó el acceso a fwai Connect y ahora hay una plaza de host disponible.",
-    "48eca343c86b60e6": "Se revocará el acceso a fwai Connect, se quitará cualquier túnel gestionado y quedará disponible una plaza de host. Las conexiones locales de tus dispositivos no cambian.",
-    "64a3358cd0d5e47e": "No se pudieron cargar los entornos de fwai Connect",
-    "e70eb6092dda9105": "No hay entornos de fwai Connect",
-    "15fb31b449173a8d": "Vincula un entorno desde sus ajustes locales para que esté disponible a través de fwai Connect.",
     "0caf2690f5cf97c6": "No se cargó el inicio de sesión de fwai Connect. Comprueba tu conexión y vuelve a intentarlo.",
     "997d4f365d55e6dc": "Conectando con fwai Connect",
     "8cf334505742f8af": "Inicia sesión en fwai Connect con la cuenta a la que está vinculado este entorno.",
@@ -1752,15 +1762,34 @@
       },
       " en esta máquina."
     ],
-    "40a7e6fe2f6fce24": "Comentarios para el equipo de fwai",
-    "61c7410bf0cf1e17": "Comentarios para el equipo de fwai",
     "4e0710d19dfc2e7e": "¿Enviar este informe al equipo de fwai?",
     "52005ca0b28111ee": "¿Enviar este informe al equipo de fwai?",
+    "6ba5c58d01515dda": [["server"], " necesita un inicio de sesión en fwai"],
     "bebeccd298a95a5d": "Enviado por fwai",
     "1d832397081d7c30": "Actualiza el servidor de fwai de este entorno para explorar pull requests.",
     "f342ae4606873f2e": "Actualiza el servidor de fwai de este entorno para explorar issues.",
-    "de30f543c6b34c47": "Donde fwai guarda sus datos y worktrees",
     "498c06e27b907c31": "Aquí el agente lee los registros y el código fuente de fwai, y pregunta antes de aplicar una corrección o publicar nada.",
+    "862d3bf189513dad": "Instala fwai en tu teléfono e inicia sesión en fwai Connect para recibir notificaciones push y Actividades en directo.",
+    "78c6ec5160582023": "Ya no está en tu cuenta de fwai Connect.",
+    "857b6abbf90b4634": "Ajustes de fwai Connect",
+    "85c238cf1ee73a3a": [
+      "Sigue en tu cuenta de fwai Connect y conserva su plaza de host. Dalo de baja en",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " para liberarla."
+    ],
+    "c96f931a4df374a5": [
+      "Esto no cambia tu cuenta de fwai Connect. Para darlo de baja allí, usa",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      "."
+    ],
     "db357f83f3fa5b99": [
       "Vincula una cuenta de pago de Classic para tener más túneles de fwai Connect: hasta ",
       ["pro"],
@@ -1803,6 +1832,12 @@
     "ea43b7bd8f0a108f": "Este servidor de fwai Connect no permite vincular Classic.",
     "975987f38bda3a5d": "Reintentar fwai Connect",
     "70d39254563d0234": "Iniciar sesión en fwai Connect",
+    "7397f4b57590f7cf": "Se revocó el acceso a fwai Connect y ahora hay una plaza de host disponible.",
+    "48eca343c86b60e6": "Se revocará el acceso a fwai Connect, se quitará cualquier túnel gestionado y quedará disponible una plaza de host. Las conexiones locales de tus dispositivos no cambian.",
+    "883dab9b1a5212e1": "Mejora en Classic",
+    "64a3358cd0d5e47e": "No se pudieron cargar los entornos de fwai Connect",
+    "e70eb6092dda9105": "No hay entornos de fwai Connect",
+    "15fb31b449173a8d": "Vincula un entorno desde sus ajustes locales para que esté disponible a través de fwai Connect.",
     "77271571002e94d0": "No se pudo desvincular Classic",
     "4ccdb23e70f60d4c": "Ruta de fwai Connect añadida",
     "046854ae6c2e740d": [
@@ -1852,7 +1887,6 @@
     "a4e67f1fe1a9bf88": "Cámbiate a Tailscale o consigue más túneles vinculando tu suscripción de Classic (¡lo sentimos!)",
     "556ba16c8a773265": "Cámbiate a Tailscale o consigue más túneles mejorando tu suscripción de Classic (¡lo sentimos!)",
     "c66de75879ee6704": "Vincular Classic",
-    "883dab9b1a5212e1": "Mejora en Classic",
     "4d6865126fcda119": [
       "Introduce la contraseña o el código de verificación que pide",
       " ",
@@ -1900,7 +1934,6 @@
     "49aa5ccb4c5156e0": "App de fwai para iPhone y Android",
     "b35bc37ecd63e2f0": "Comprobar fwai Connect",
     "ebe7b2d98d9b754b": "fwai Connect está activado, pero la app no puede acceder a este equipo.",
-    "93a7188dd73906fb": "Te damos la bienvenida a fwai",
     "6727b5620d841510": [
       "fwai recopila datos de uso del producto seudonimizados para mejorar la app. Para desactivarlo, consulta la",
       " ",
@@ -1911,7 +1944,6 @@
       },
       "."
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "fwai puede leer tu historial de sesiones de ",
       {
@@ -2132,6 +2164,7 @@
     "eb2e94f81eb33bb5": "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Inicia sesión en fwai Connect para usar enlaces de invitado.",
     "612cd1682e2c6ea7": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio fwai de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
     "d6d3a7db38b8611c": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio fwai de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
+    "3e9d12b2e159bc0f": "Los agentes acceden a los servidores MCP HTTP a través de fwai, que inicia sesión en ellos y mantiene la sesión fuera de la configuración del agente. Los servidores con sesión iniciada en otro lugar vuelven a iniciarla aquí. Los hilos abiertos cambian cuando su agente se reinicia.",
     "852caba091be79ab": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de fwai en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
     "c63158bcf0b5d615": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de fwai en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
     "c499e397f3b50942": [
@@ -2173,6 +2206,13 @@
     "2eda31980aab85eb": "Ejecuta agentes en este equipo. Desactívalo para usar fwai solo con entornos remotos.",
     "82750ad567e59a69": "fwai se reiniciará sin ejecutar un servidor en este equipo. Se detendrán los agentes y terminales que se ejecuten aquí, y otros dispositivos ya no podrán conectarse a este equipo. Tus proyectos, el historial y los entornos remotos no se ven afectados.",
     "bba15dbec5bfce71": "fwai se reiniciará y volverá a ejecutar un servidor en este equipo.",
+    "72d55b16b388dde6": ["Añadir ", ["server"], " a fwai"],
+    "9ddfa381f8e7c7f4": "Cómo lo alcanza fwai",
+    "c42c8056526ce427": ["fwai no conserva estos ajustes: ", ["settings"], "."],
+    "e7145159654c3a7d": "Todos los agentes lo reciben de fwai. La configuración propia del agente no cambia.",
+    "33f0face4c3c3060": "Usa un cliente que registraste con el servidor, para servidores como los de Google que no permiten que fwai registre uno.",
+    "42fa4e128b52b38f": "fwai registra un cliente por sí mismo cuando el servidor inicia sesión con OAuth y lo permite.",
+    "dcc3bc3ab1c95f2e": "fwai ya tiene un servidor con este nombre.",
     "9b7b7fc569fc39e6": [
       "No recomendamos gestionar varias cuentas de ",
       {
@@ -2189,6 +2229,8 @@
     ],
     "f07a0fd88ec8b850": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación. Se aplica a este dispositivo mientras fwai está abierto.",
     "fb62683762e14206": "Déjalo en blanco para que fwai inicie el servidor cuando haga falta.",
+    "6769751ded129cb1": "Este entorno no admite este ajuste. Actualiza fwai en él.",
+    "8b83ed3e78387abc": "Actualiza fwai en este entorno para cambiarle el nombre.",
     "82d18b1120d49c38": "Proceso de fwai",
     "9f688de7a86fec1e": "Proceso de fwai",
     "2b067fba95e3312b": "Huella del sistema de fwai",
@@ -2221,7 +2263,6 @@
     "aeade050372ec529": "fwai Connect está activado, pero otros dispositivos no pueden llegar a este entorno.",
     "9d0b09c3878f2acc": "fwai Connect está activado. Aún no se ha comprobado la accesibilidad.",
     "2203040dbc61f059": "fwai Connect no está sincronizado. Este entorno solo está vinculado para publicar la actividad de agentes, así que otros dispositivos no pueden conectarse. Activa fwai Connect para repararlo.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "Ejecuta `fwai connect link` en el host y después reinicia fwai allí.",
     "b44029ae0d8396aa": "Ejecuta `fwai connect link` en el host y después reinicia fwai allí.",
     "1daccaa8be907346": "Envía la actividad a las notificaciones móviles y a las Actividades en directo sin fwai Connect.",
@@ -2249,9 +2290,17 @@
     "a075d846d0c9faef": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para usar la carpeta de inicio de fwai.",
     "2aeb203f1d7ecf36": "Carpeta donde se crean los nuevos worktrees, en cualquier unidad, como D:\\worktrees o ~/worktrees. Los worktrees existentes se quedan donde están. Déjalo vacío para usar la carpeta de inicio de fwai.",
     "08d3024958c4553c": "Suelta archivos .json de fwai o VS Code",
+    "aafce2ce14ba5c04": "Ya está en fwai.",
+    "ff622f59b3e12795": "Usa SSE, que fwai no admite.",
+    "2f8d67d4cf407397": "Desactivado en la configuración. fwai mantiene su inicio de sesión.",
+    "17bffc96af531c2b": "Se ejecuta en esta máquina. fwai mantiene su inicio de sesión.",
+    "24bd90b8b15c74be": "HTTP sin cifrar a otra máquina; fwai no le enviará un inicio de sesión. fwai mantiene su inicio de sesión.",
+    "13e336f4426867c7": "HTTP sin cifrar a otra máquina; fwai no le enviará un inicio de sesión.",
+    "2f1012d2a00b87d7": "Los agentes dejan de recibirlo de fwai, y fwai cierra su sesión en él.",
+    "2e6f3d3d5382e631": "Los agentes dejan de recibirlo de fwai.",
+    "3e00b74918c27d5b": "Servidores de la configuración propia de tus agentes. Añadir uno lo copia a fwai sin cambiar sus archivos.",
     "fa4b92b932a94443": "Si fwai no se vuelve a abrir tras reiniciarse, ábrelo de nuevo.",
     "bd87930a97c0c8fe": "Este proveedor está instalado, pero desactivado para las nuevas sesiones de fwai.",
-    "6769751ded129cb1": "Este entorno no admite este ajuste. Actualiza fwai en él.",
     "88a0f175a2ee5030": "beta compartir invitado invitar enlace compañero ver fwai connect túnel",
     "5cc2bff5264c62fa": "beta compartir invitado invitar enlace compañero ver fwai connect túnel",
     "57e546f4a6e5972e": "Comando fwai",
@@ -2282,7 +2331,28 @@
       " desde el botón de actualizar."
     ],
     "3d6cfc76b7e19280": "fwai lee esto de cada agente en todo el sistema. Elige qué agentes permitir.",
-    "a9bca304e734750d": "Consulta a Grok Build el uso de tu cuenta con la clave de API que diste a fwai."
+    "a9bca304e734750d": "Consulta a Grok Build el uso de tu cuenta con la clave de API que diste a fwai.",
+    "71af6d31d2fce157": "Inicia sesión en fwai Connect antes de añadir o rechazar un equipo.",
+    "58ffb5642d1c5e8a": [
+      "Informado: ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      ", fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "Esto es fwai. La respuesta de tu agente está lista para leerse en voz alta.",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
   "fr": {
     "66e2d6a7dca36f85": [["organization"], " gère les mises à jour de fwai."],
@@ -2370,7 +2440,6 @@
       " manuellement ; il ne peut pas se mettre à jour seul."
     ],
     "4b2368c200cdd896": [["host"], " n’est pas revenu sur une version compatible de fwai."],
-    "7dd531a3696a6a30": "Les environnements fwai Connect ne peuvent pas être renommés ici.",
     "9e6baffa0469ec16": "Votre DNS ou votre pare-feu bloque peut-être fwai Connect. Essayez un autre réseau, comme un autre Wi-Fi ou les données mobiles.",
     "8c0571fd98606c6d": "Le relais n’a aucune association active pour cet environnement. S’il a été désinscrit de fwai Connect, associez-le à nouveau sur cette machine.",
     "a6d749d5a911c9ea": "Le tunnel fwai Connect de l’environnement est encore en cours de configuration.",
@@ -2657,6 +2726,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "Retour pour l'équipe fwai",
+    "61c7410bf0cf1e17": "Retour pour l'équipe fwai",
     "0497047fef722cff": "Modifier les préférences du relais ou dissocier fwai Connect.",
     "b1320384c3fe45dd": "Configurer ou remplacer fwai Connect, y compris son émetteur de confiance d’identifiants d’appairage.",
     "83152cb94d82b4b8": [
@@ -2836,32 +2907,6 @@
     "148bdf408bc16284": "La commande fwai n’est pas disponible.",
     "38e34275b9227427": "La commande fwai n’est pas disponible.",
     "39831873cc86a178": "Échec du chargement de l’état de la commande t3.",
-    "862d3bf189513dad": "Installez fwai sur votre téléphone et connectez-vous à fwai Connect pour recevoir les notifications push et les Activités en direct.",
-    "78c6ec5160582023": "Il ne figure plus sur votre compte fwai Connect.",
-    "857b6abbf90b4634": "Paramètres fwai Connect",
-    "85c238cf1ee73a3a": [
-      "Il reste sur votre compte fwai Connect et conserve son emplacement d’hôte. Désinscrivez-le dans",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " pour le libérer."
-    ],
-    "c96f931a4df374a5": [
-      "Cela ne modifie pas votre compte fwai Connect. Pour l’y désinscrire, utilisez",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      "."
-    ],
-    "7397f4b57590f7cf": "L’accès fwai Connect a été révoqué et un emplacement d’hôte est désormais disponible.",
-    "48eca343c86b60e6": "L’accès fwai Connect sera révoqué, tout tunnel géré sera supprimé et un emplacement d’hôte se libérera. Les connexions locales de vos appareils ne sont pas modifiées.",
-    "64a3358cd0d5e47e": "Impossible de charger les environnements fwai Connect",
-    "e70eb6092dda9105": "Aucun environnement fwai Connect",
-    "15fb31b449173a8d": "Associez un environnement depuis ses Paramètres locaux pour le rendre disponible via fwai Connect.",
     "0caf2690f5cf97c6": "La connexion fwai Connect ne s’est pas chargée. Vérifiez votre connexion, puis réessayez.",
     "997d4f365d55e6dc": "Connexion à fwai Connect",
     "8cf334505742f8af": "Connectez-vous à fwai Connect avec le compte auquel cet environnement est associé.",
@@ -2885,15 +2930,34 @@
       },
       " sur cette machine."
     ],
-    "40a7e6fe2f6fce24": "Retour pour l'équipe fwai",
-    "61c7410bf0cf1e17": "Retour pour l'équipe fwai",
     "4e0710d19dfc2e7e": "Envoyer ce rapport à l'équipe fwai ?",
     "52005ca0b28111ee": "Envoyer ce rapport à l'équipe fwai ?",
+    "6ba5c58d01515dda": [["server"], " nécessite une connexion dans fwai"],
     "bebeccd298a95a5d": "Envoyé par fwai",
     "1d832397081d7c30": "Mettez à jour le serveur fwai de cet environnement pour parcourir les pull requests.",
     "f342ae4606873f2e": "Mettez à jour le serveur fwai de cet environnement pour parcourir les tickets.",
-    "de30f543c6b34c47": "Là où fwai conserve ses données et ses worktrees",
     "498c06e27b907c31": "L’agent lit ici les journaux et le code source de fwai, et demande avant d’appliquer un correctif ou de publier quoi que ce soit.",
+    "862d3bf189513dad": "Installez fwai sur votre téléphone et connectez-vous à fwai Connect pour recevoir les notifications push et les Activités en direct.",
+    "78c6ec5160582023": "Il ne figure plus sur votre compte fwai Connect.",
+    "857b6abbf90b4634": "Paramètres fwai Connect",
+    "85c238cf1ee73a3a": [
+      "Il reste sur votre compte fwai Connect et conserve son emplacement d’hôte. Désinscrivez-le dans",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " pour le libérer."
+    ],
+    "c96f931a4df374a5": [
+      "Cela ne modifie pas votre compte fwai Connect. Pour l’y désinscrire, utilisez",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      "."
+    ],
     "db357f83f3fa5b99": [
       "Associez un compte Classic payant pour plus de tunnels fwai Connect : jusqu’à ",
       ["pro"],
@@ -2936,6 +3000,12 @@
     "ea43b7bd8f0a108f": "Ce serveur fwai Connect ne prend pas en charge l’association à Classic.",
     "975987f38bda3a5d": "Réessayer fwai Connect",
     "70d39254563d0234": "Se connecter à fwai Connect",
+    "7397f4b57590f7cf": "L’accès fwai Connect a été révoqué et un emplacement d’hôte est désormais disponible.",
+    "48eca343c86b60e6": "L’accès fwai Connect sera révoqué, tout tunnel géré sera supprimé et un emplacement d’hôte se libérera. Les connexions locales de vos appareils ne sont pas modifiées.",
+    "883dab9b1a5212e1": "Passer à l’offre supérieure sur Classic",
+    "64a3358cd0d5e47e": "Impossible de charger les environnements fwai Connect",
+    "e70eb6092dda9105": "Aucun environnement fwai Connect",
+    "15fb31b449173a8d": "Associez un environnement depuis ses Paramètres locaux pour le rendre disponible via fwai Connect.",
     "77271571002e94d0": "Impossible de dissocier Classic",
     "4ccdb23e70f60d4c": "Route fwai Connect ajoutée",
     "046854ae6c2e740d": [
@@ -2985,7 +3055,6 @@
     "a4e67f1fe1a9bf88": "Passez à Tailscale ou obtenez plus de tunnels en associant votre abonnement Classic (désolé !)",
     "556ba16c8a773265": "Passez à Tailscale ou obtenez plus de tunnels en améliorant votre abonnement Classic (désolé !)",
     "c66de75879ee6704": "Associer Classic",
-    "883dab9b1a5212e1": "Passer à l’offre supérieure sur Classic",
     "4d6865126fcda119": [
       "Saisissez le mot de passe ou le code de vérification demandé par",
       " ",
@@ -3033,7 +3102,6 @@
     "49aa5ccb4c5156e0": "App fwai pour iPhone et Android",
     "b35bc37ecd63e2f0": "Vérifier fwai Connect",
     "ebe7b2d98d9b754b": "fwai Connect est activé, mais l’app ne parvient pas à joindre cet ordinateur.",
-    "93a7188dd73906fb": "Bienvenue dans fwai",
     "6727b5620d841510": [
       "fwai collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
       " ",
@@ -3044,7 +3112,6 @@
       },
       "."
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "fwai peut lire votre historique de sessions ",
       {
@@ -3273,6 +3340,7 @@
     "eb2e94f81eb33bb5": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Connectez-vous à fwai Connect pour utiliser les liens invités.",
     "612cd1682e2c6ea7": "Exécutez des workflows en plusieurs étapes à partir des fichiers du dossier workflows du répertoire fwai de ce serveur. Ouvrez-les depuis la palette de commandes. Tant que c'est désactivé, rien dans ce dossier ne s'exécute ; les exécutions attendent sa réactivation.",
     "d6d3a7db38b8611c": "Exécutez des workflows en plusieurs étapes à partir des fichiers du dossier workflows du répertoire fwai de ce serveur. Ouvrez-les depuis la palette de commandes. Tant que c'est désactivé, rien dans ce dossier ne s'exécute ; les exécutions attendent sa réactivation.",
+    "3e9d12b2e159bc0f": "Les agents accèdent aux serveurs MCP HTTP via fwai, qui s'y connecte et garde la connexion hors de la configuration de l'agent. Les serveurs connectés ailleurs se reconnectent ici. Les fils ouverts basculent au redémarrage de leur agent.",
     "852caba091be79ab": "Sur Mac, clone les nouveaux worktrees depuis une copie en cache dans le dossier fwai home au lieu d’écrire chaque fichier. Utilise le checkout Git normal quand ce n’est pas possible. La désactivation supprime le cache.",
     "c63158bcf0b5d615": "Sur Mac, clone les nouveaux worktrees depuis une copie en cache dans le dossier fwai home au lieu d’écrire chaque fichier. Utilise le checkout Git normal quand ce n’est pas possible. La désactivation supprime le cache.",
     "c499e397f3b50942": [
@@ -3315,6 +3383,13 @@
     "2eda31980aab85eb": "Exécute des agents sur cet ordinateur. Désactivez l’option pour utiliser fwai uniquement avec des environnements distants.",
     "82750ad567e59a69": "fwai va redémarrer sans exécuter de serveur sur cet ordinateur. Les agents et terminaux en cours ici s’arrêteront, et les autres appareils ne pourront plus se connecter à cet ordinateur. Vos projets, votre historique et vos environnements distants ne sont pas affectés.",
     "bba15dbec5bfce71": "fwai va redémarrer et exécuter à nouveau un serveur sur cet ordinateur.",
+    "72d55b16b388dde6": ["Ajouter ", ["server"], " à fwai"],
+    "9ddfa381f8e7c7f4": "Comment fwai le joint",
+    "c42c8056526ce427": ["fwai ne conserve pas ces réglages : ", ["settings"], "."],
+    "e7145159654c3a7d": "Chaque agent le reçoit de fwai. La configuration propre de l’agent reste inchangée.",
+    "33f0face4c3c3060": "Utilisez un client enregistré auprès du serveur, pour les serveurs comme ceux de Google qui ne laissent pas fwai en enregistrer un.",
+    "42fa4e128b52b38f": "fwai enregistre lui-même un client quand le serveur se connecte avec OAuth et le permet.",
+    "dcc3bc3ab1c95f2e": "fwai a déjà un serveur portant ce nom.",
     "9b7b7fc569fc39e6": [
       "Nous déconseillons de gérer plusieurs comptes ",
       {
@@ -3331,6 +3406,8 @@
     ],
     "f07a0fd88ec8b850": "Alertes système quand un fil se termine, échoue ou attend une réponse ou une approbation. S’applique à cet appareil tant que fwai est ouvert.",
     "fb62683762e14206": "Laissez vide pour que fwai lance le serveur quand nécessaire.",
+    "6769751ded129cb1": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y fwai à jour.",
+    "8b83ed3e78387abc": "Mettez à jour fwai dans cet environnement pour le renommer.",
     "82d18b1120d49c38": "Processus fwai",
     "9f688de7a86fec1e": "Processus fwai",
     "2b067fba95e3312b": "Empreinte système de fwai",
@@ -3363,7 +3440,6 @@
     "aeade050372ec529": "fwai Connect est activé, mais les autres appareils ne peuvent pas joindre cet environnement.",
     "9d0b09c3878f2acc": "fwai Connect est activé. L’accessibilité n’a pas encore été vérifiée.",
     "2203040dbc61f059": "fwai Connect est désynchronisé. Cet environnement est associé uniquement pour publier l’activité des agents, les autres appareils ne peuvent donc pas se connecter. Activez fwai Connect pour le réparer.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "Lancez `fwai connect link` sur l’hôte, puis redémarrez fwai sur cette machine.",
     "b44029ae0d8396aa": "Lancez `fwai connect link` sur l’hôte, puis redémarrez fwai sur cette machine.",
     "1daccaa8be907346": "Envoie l’activité vers les notifications mobiles et les Live Activities sans fwai Connect.",
@@ -3391,9 +3467,17 @@
     "a075d846d0c9faef": "Dossier où les nouveaux worktrees sont créés, sur n’importe quel disque, comme D:\\worktrees ou ~/worktrees. Les worktrees existants restent où ils sont. Laissez vide pour utiliser le dossier fwai home.",
     "2aeb203f1d7ecf36": "Dossier où les nouveaux worktrees sont créés, sur n’importe quel disque, comme D:\\worktrees ou ~/worktrees. Les worktrees existants restent où ils sont. Laissez vide pour utiliser le dossier fwai home.",
     "08d3024958c4553c": "Déposez des fichiers .json fwai ou VS Code",
+    "aafce2ce14ba5c04": "Déjà dans fwai.",
+    "ff622f59b3e12795": "Utilise SSE, qui n'est pas pris en charge par fwai.",
+    "2f8d67d4cf407397": "Désactivé dans les paramètres. fwai conserve sa connexion.",
+    "17bffc96af531c2b": "S'exécute sur cette machine. fwai conserve sa connexion.",
+    "24bd90b8b15c74be": "HTTP non chiffré vers une autre machine ; fwai n'y enverra pas de connexion. fwai conserve sa connexion.",
+    "13e336f4426867c7": "HTTP non chiffré vers une autre machine ; fwai n'y enverra pas de connexion.",
+    "2f1012d2a00b87d7": "Les agents ne le reçoivent plus de fwai, et fwai s’y déconnecte.",
+    "2e6f3d3d5382e631": "Les agents ne le reçoivent plus de fwai.",
+    "3e00b74918c27d5b": "Serveurs issus des propres configurations de vos agents. En ajouter un le copie dans fwai sans modifier leurs fichiers.",
     "fa4b92b932a94443": "Si fwai ne se rouvre pas après le redémarrage, ouvrez-le à nouveau.",
     "bd87930a97c0c8fe": "Ce fournisseur est installé mais désactivé pour les nouvelles sessions dans fwai.",
-    "6769751ded129cb1": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y fwai à jour.",
     "88a0f175a2ee5030": "bêta partager invité invitation lien coéquipier regarder fwai connect tunnel",
     "5cc2bff5264c62fa": "bêta partager invité invitation lien coéquipier regarder fwai connect tunnel",
     "57e546f4a6e5972e": "Commande fwai",
@@ -3424,7 +3508,28 @@
       " depuis le bouton de mise à jour."
     ],
     "3d6cfc76b7e19280": "fwai lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
-    "a9bca304e734750d": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à fwai."
+    "a9bca304e734750d": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à fwai.",
+    "71af6d31d2fce157": "Connectez-vous à fwai Connect avant d'ajouter ou de refuser une machine.",
+    "58ffb5642d1c5e8a": [
+      "Indiqué : ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      ", fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "Voici fwai. La réponse de votre agent est prête à être lue à voix haute.",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
   "ja": {
     "66e2d6a7dca36f85": ["fwai の更新は ", ["organization"], " が管理しています。"],
@@ -3509,7 +3614,6 @@
     "e99529d193f1036e": [["host"], " の fwai はビジー状態で応答できませんでした。"],
     "251d89a07b2ec9d1": [["host"], " の fwai は自動で更新できないため、手動で更新してください。"],
     "4b2368c200cdd896": [["host"], " は互換性のある fwai のバージョンで復帰しませんでした。"],
-    "7dd531a3696a6a30": "fwai Connect の環境はここでは名前を変更できません。",
     "9e6baffa0469ec16": "DNS またはファイアウォールが fwai Connect をブロックしている可能性があります。別の Wi-Fi やモバイルデータなど、別のネットワークをお試しください。",
     "8c0571fd98606c6d": "リレーにこの環境の有効なリンクがありません。fwai Connect から登録解除された場合は、そのマシンで再度リンクしてください。",
     "a6d749d5a911c9ea": "この環境の fwai Connect トンネルはまだ設定中です。",
@@ -3796,6 +3900,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "fwai チームへのフィードバック",
+    "61c7410bf0cf1e17": "fwai チームへのフィードバック",
     "0497047fef722cff": "リレー設定を更新するか、fwai Connect のリンクを解除します。",
     "b1320384c3fe45dd": "fwai Connect と、信頼できるペアリング認証情報の発行元を設定または変更します。",
     "83152cb94d82b4b8": [
@@ -3970,32 +4076,6 @@
     "38e34275b9227427": "fwai コマンドを利用できません。",
     "1fd1fd941607f813": "fwai コマンドの状態を読み込めませんでした。",
     "39831873cc86a178": "fwai コマンドの状態を読み込めませんでした。",
-    "862d3bf189513dad": "プッシュ通知とライブアクティビティを受け取るには、スマートフォンに fwai をインストールして fwai Connect にサインインしてください。",
-    "78c6ec5160582023": "fwai Connect アカウントにはもう登録されていません。",
-    "857b6abbf90b4634": "fwai Connect の設定",
-    "85c238cf1ee73a3a": [
-      "fwai Connect アカウントには残り、ホストの枠も使用し続けます。枠を空けるには",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " で登録を解除してください。"
-    ],
-    "c96f931a4df374a5": [
-      "fwai Connect アカウントは変更されません。そちらで登録を解除するには",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " を使用してください。"
-    ],
-    "7397f4b57590f7cf": "fwai Connect のアクセスが取り消され、ホストの枠が 1 つ空きました。",
-    "48eca343c86b60e6": "fwai Connect のアクセスが取り消され、マネージドトンネルは削除され、ホストの枠が 1 つ空きます。デバイスのローカル接続は変更されません。",
-    "64a3358cd0d5e47e": "fwai Connect の環境を読み込めませんでした",
-    "e70eb6092dda9105": "fwai Connect の環境はありません",
-    "15fb31b449173a8d": "環境のローカルの設定からリンクすると、fwai Connect 経由で利用できるようになります。",
     "0caf2690f5cf97c6": "fwai Connect のサインインが読み込まれませんでした。接続を確認してから、もう一度お試しください。",
     "997d4f365d55e6dc": "fwai Connect に接続しています",
     "8cf334505742f8af": "この環境にリンクされているアカウントで fwai Connect にサインインしてください。",
@@ -4019,15 +4099,34 @@
       },
       " を実行して取得します。"
     ],
-    "40a7e6fe2f6fce24": "fwai チームへのフィードバック",
-    "61c7410bf0cf1e17": "fwai チームへのフィードバック",
     "4e0710d19dfc2e7e": "このレポートを fwai チームに送信しますか？",
     "52005ca0b28111ee": "このレポートを fwai チームに送信しますか？",
+    "6ba5c58d01515dda": [["server"], " は fwai でのサインインが必要です"],
     "bebeccd298a95a5d": "fwai から送信",
     "1d832397081d7c30": "プルリクエストを参照するには、この環境の fwai サーバーを更新してください。",
     "f342ae4606873f2e": "Issue を参照するには、この環境の fwai サーバーを更新してください。",
-    "de30f543c6b34c47": "fwai がデータとワークツリーを保存している場所",
     "498c06e27b907c31": "エージェントはここで fwai のログとソースを読み取り、修正の適用や投稿の前に確認します。",
+    "862d3bf189513dad": "プッシュ通知とライブアクティビティを受け取るには、スマートフォンに fwai をインストールして fwai Connect にサインインしてください。",
+    "78c6ec5160582023": "fwai Connect アカウントにはもう登録されていません。",
+    "857b6abbf90b4634": "fwai Connect の設定",
+    "85c238cf1ee73a3a": [
+      "fwai Connect アカウントには残り、ホストの枠も使用し続けます。枠を空けるには",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " で登録を解除してください。"
+    ],
+    "c96f931a4df374a5": [
+      "fwai Connect アカウントは変更されません。そちらで登録を解除するには",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " を使用してください。"
+    ],
     "db357f83f3fa5b99": [
       "有料の Classic アカウントをリンクすると、fwai Connect トンネルを増やせます (Pro で最大 ",
       ["pro"],
@@ -4070,6 +4169,12 @@
     "ea43b7bd8f0a108f": "この fwai Connect サーバーは Classic のリンクをサポートしていません。",
     "975987f38bda3a5d": "fwai Connect を再試行",
     "70d39254563d0234": "fwai Connect にサインイン",
+    "7397f4b57590f7cf": "fwai Connect のアクセスが取り消され、ホストの枠が 1 つ空きました。",
+    "48eca343c86b60e6": "fwai Connect のアクセスが取り消され、マネージドトンネルは削除され、ホストの枠が 1 つ空きます。デバイスのローカル接続は変更されません。",
+    "883dab9b1a5212e1": "Classic でアップグレード",
+    "64a3358cd0d5e47e": "fwai Connect の環境を読み込めませんでした",
+    "e70eb6092dda9105": "fwai Connect の環境はありません",
+    "15fb31b449173a8d": "環境のローカルの設定からリンクすると、fwai Connect 経由で利用できるようになります。",
     "77271571002e94d0": "Classic のリンクを解除できませんでした",
     "4ccdb23e70f60d4c": "fwai Connect のルートを追加しました",
     "046854ae6c2e740d": [
@@ -4123,7 +4228,6 @@
     "a4e67f1fe1a9bf88": "Tailscale に切り替えるか、Classic のサブスクリプションをリンクしてトンネルを増やしてください (ごめんなさい!)",
     "556ba16c8a773265": "Tailscale に切り替えるか、Classic のサブスクリプションをアップグレードしてトンネルを増やしてください (ごめんなさい!)",
     "c66de75879ee6704": "Classic をリンク",
-    "883dab9b1a5212e1": "Classic でアップグレード",
     "4d6865126fcda119": [
       {
         "t": "code",
@@ -4168,7 +4272,6 @@
     "49aa5ccb4c5156e0": "iPhone と Android 向けの fwai アプリ",
     "b35bc37ecd63e2f0": "fwai Connect を確認",
     "ebe7b2d98d9b754b": "fwai Connect はオンですが、アプリからこのコンピューターに接続できません。",
-    "93a7188dd73906fb": "fwai へようこそ",
     "6727b5620d841510": [
       "fwai はアプリの改善のために仮名化された製品の使用状況データを収集します。オプトアウトの方法は",
       " ",
@@ -4179,7 +4282,6 @@
       },
       " をご覧ください。"
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "fwai は、",
       {
@@ -4394,6 +4496,7 @@
     "eb2e94f81eb33bb5": "スレッドをゲストと共有します。ゲストはブラウザーでライブで閲覧し、あなたが承認したメッセージを送信できます。ゲストリンクを使うには fwai Connect にサインインしてください。",
     "612cd1682e2c6ea7": "このサーバーの fwai ホームにある workflows フォルダーのファイルから、複数ステップのワークフローを実行します。コマンドパレットから開けます。オフの間はそのフォルダーの内容は実行されず、実行はオンに戻るまで待機します。",
     "d6d3a7db38b8611c": "このサーバーの fwai ホームにある workflows フォルダーのファイルから、複数ステップのワークフローを実行します。コマンドパレットから開けます。オフの間はそのフォルダーの内容は実行されず、実行はオンに戻るまで待機します。",
+    "3e9d12b2e159bc0f": "エージェントは fwai を経由して HTTP MCP サーバーに接続します。fwai がサインインを行い、その情報をエージェントの設定に含めません。他の場所でサインインしたサーバーは、ここで改めてサインインします。開いているスレッドは、エージェントの再起動時に切り替わります。",
     "852caba091be79ab": "Mac では、すべてのファイルを書き込む代わりに、fwai ホームフォルダーにキャッシュしたチェックアウトから新しいワークツリーを複製します。できない場合は Git の通常のチェックアウトを使います。オフにするとキャッシュは削除されます。",
     "c63158bcf0b5d615": "Mac では、すべてのファイルを書き込む代わりに、fwai ホームフォルダーにキャッシュしたチェックアウトから新しいワークツリーを複製します。できない場合は Git の通常のチェックアウトを使います。オフにするとキャッシュは削除されます。",
     "c499e397f3b50942": [
@@ -4435,6 +4538,13 @@
     "2eda31980aab85eb": "このコンピューターでエージェントを実行します。オフにすると、fwai はリモート環境でのみ使用します。",
     "82750ad567e59a69": "fwai はこのコンピューターでサーバーを実行せずに再起動します。ここで実行中のエージェントとターミナルは停止し、他のデバイスはこのコンピューターに接続できなくなります。プロジェクト、履歴、リモート環境には影響しません。",
     "bba15dbec5bfce71": "fwai が再起動し、このコンピューターで再びサーバーを実行します。",
+    "72d55b16b388dde6": [["server"], " を fwai に追加"],
+    "9ddfa381f8e7c7f4": "fwai の接続方法",
+    "c42c8056526ce427": ["fwai はこれらの設定を引き継ぎません: ", ["settings"], "。"],
+    "e7145159654c3a7d": "すべてのエージェントが fwai から利用します。エージェント自身の設定は変わりません。",
+    "33f0face4c3c3060": "Google など、fwai によるクライアント登録を許可しないサーバー向けに、サーバーで登録したクライアントを使います。",
+    "42fa4e128b52b38f": "サーバーが OAuth でサインインし、許可している場合、fwai が自動でクライアントを登録します。",
+    "dcc3bc3ab1c95f2e": "fwai にはこの名前のサーバーがすでにあります。",
     "9b7b7fc569fc39e6": [
       "fwai で複数の ",
       {
@@ -4451,6 +4561,8 @@
     ],
     "f07a0fd88ec8b850": "スレッドが完了、失敗したとき、または入力や承認が必要なときにシステム通知を表示します。fwai を開いている間、このデバイスに適用されます。",
     "fb62683762e14206": "空欄にすると、必要に応じて fwai がサーバーを起動します。",
+    "6769751ded129cb1": "この環境はこの設定に対応していません。環境の fwai を更新してください。",
+    "8b83ed3e78387abc": "名前を変更するには、この環境の fwai を更新してください。",
     "82d18b1120d49c38": "fwai プロセス",
     "9f688de7a86fec1e": "fwai プロセス",
     "2b067fba95e3312b": "fwai のシステム使用量",
@@ -4483,7 +4595,6 @@
     "aeade050372ec529": "fwai Connect はオンですが、他のデバイスからこの環境に到達できません。",
     "9d0b09c3878f2acc": "fwai Connect はオンです。到達可能性はまだ確認されていません。",
     "2203040dbc61f059": "fwai Connect が同期していません。この環境はエージェントのアクティビティを公開するためだけにリンクされているため、他のデバイスは接続できません。修復するには fwai Connect をオンにしてください。",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "ホストで `fwai connect link` を実行してから、そこで fwai を再起動してください。",
     "b44029ae0d8396aa": "ホストで `fwai connect link` を実行してから、そこで fwai を再起動してください。",
     "1daccaa8be907346": "fwai Connect を使わずに、モバイルの通知とライブアクティビティにアクティビティを送信します。",
@@ -4511,9 +4622,17 @@
     "a075d846d0c9faef": "新しいワークツリーを作成するフォルダーです (D:\\worktrees や ~/worktrees など、どのドライブでも可)。既存のワークツリーは移動しません。空のままにすると fwai ホームフォルダーを使用します。",
     "2aeb203f1d7ecf36": "新しいワークツリーを作成するフォルダーです (D:\\worktrees や ~/worktrees など、どのドライブでも可)。既存のワークツリーは移動しません。空のままにすると fwai ホームフォルダーを使用します。",
     "08d3024958c4553c": "fwai または VS Code の .json ファイルをドロップ",
+    "aafce2ce14ba5c04": "fwai に追加済みです。",
+    "ff622f59b3e12795": "fwai で非対応の SSE を使っています。",
+    "2f8d67d4cf407397": "設定でオフになっています。fwai はサインインを保持しています。",
+    "17bffc96af531c2b": "このマシンで動作します。fwai はサインインを保持しています。",
+    "24bd90b8b15c74be": "別のマシンへの暗号化されていない HTTP のため、fwai はサインイン情報を送りません。fwai はサインインを保持しています。",
+    "13e336f4426867c7": "別のマシンへの暗号化されていない HTTP のため、fwai はサインイン情報を送りません。",
+    "2f1012d2a00b87d7": "エージェントは fwai から利用できなくなり、fwai はサインアウトします。",
+    "2e6f3d3d5382e631": "エージェントは fwai から利用できなくなります。",
+    "3e00b74918c27d5b": "各エージェントの設定ファイルにあるサーバーです。追加すると元のファイルを変えずに fwai へコピーします。",
     "fa4b92b932a94443": "再起動後に fwai が再び開かない場合は、もう一度開いてください。",
     "bd87930a97c0c8fe": "このプロバイダーはインストールされていますが、fwai の新しいセッションでは無効になっています。",
-    "6769751ded129cb1": "この環境はこの設定に対応していません。環境の fwai を更新してください。",
     "88a0f175a2ee5030": "ベータ 共有 ゲスト 招待 リンク チームメイト 閲覧 fwai Connect トンネル beta share guest",
     "5cc2bff5264c62fa": "ベータ 共有 ゲスト 招待 リンク チームメイト 閲覧 fwai Connect トンネル beta share guest",
     "57e546f4a6e5972e": "fwai コマンド",
@@ -4544,7 +4663,28 @@
       " をインストールしてください。"
     ],
     "3d6cfc76b7e19280": "fwai はシステム全体から各エージェントのこれらの情報を読み取ります。許可するエージェントを選んでください。",
-    "a9bca304e734750d": "fwai に設定した API キーを使って、Grok Build にアカウントの使用状況を問い合わせます。"
+    "a9bca304e734750d": "fwai に設定した API キーを使って、Grok Build にアカウントの使用状況を問い合わせます。",
+    "71af6d31d2fce157": "マシンを追加または拒否する前に fwai Connect にサインインしてください。",
+    "58ffb5642d1c5e8a": [
+      "申告: ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      "、fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "fwai です。エージェントの応答を読み上げる準備ができました。",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
   "ko": {
     "66e2d6a7dca36f85": [["organization"], "에서 fwai 업데이트를 관리합니다."],
@@ -4622,7 +4762,6 @@
     "e99529d193f1036e": [["host"], "의 fwai가 너무 바빠서 응답하지 못했습니다."],
     "251d89a07b2ec9d1": [["host"], "의 fwai는 스스로 업데이트할 수 없으니 직접 업데이트하세요."],
     "4b2368c200cdd896": [["host"], "이(가) 호환되는 fwai 버전으로 돌아오지 않았습니다."],
-    "7dd531a3696a6a30": "fwai Connect 환경은 여기에서 이름을 변경할 수 없습니다.",
     "9e6baffa0469ec16": "DNS 또는 방화벽이 fwai Connect를 차단하고 있을 수 있습니다. 다른 Wi-Fi나 모바일 데이터 같은 다른 네트워크를 사용해 보세요.",
     "8c0571fd98606c6d": "릴레이에 이 환경의 활성 연결이 없습니다. fwai Connect에서 등록 해제되었다면 해당 머신에서 다시 연결하세요.",
     "a6d749d5a911c9ea": "환경의 fwai Connect 터널을 아직 설정하는 중입니다.",
@@ -4909,6 +5048,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "fwai 팀에 보내는 피드백",
+    "61c7410bf0cf1e17": "fwai 팀에 보내는 피드백",
     "0497047fef722cff": "릴레이 환경설정을 변경하거나 fwai Connect 연결을 해제합니다.",
     "b1320384c3fe45dd": "fwai Connect와 신뢰할 수 있는 페어링 자격 증명 발급자를 설정하거나 교체합니다.",
     "83152cb94d82b4b8": ["이 프롬프트는 ", ["maxLength"], "자를 넘어 fwai에서 열지 않았습니다."],
@@ -5073,32 +5214,6 @@
     "38e34275b9227427": "fwai 명령을 사용할 수 없습니다.",
     "1fd1fd941607f813": "fwai 명령 상태를 불러오지 못했습니다.",
     "39831873cc86a178": "fwai 명령 상태를 불러오지 못했습니다.",
-    "862d3bf189513dad": "휴대폰에 fwai를 설치하고 fwai Connect에 로그인하면 푸시 알림과 실시간 현황을 받을 수 있습니다.",
-    "78c6ec5160582023": "더 이상 fwai Connect 계정에 없습니다.",
-    "857b6abbf90b4634": "fwai Connect 설정",
-    "85c238cf1ee73a3a": [
-      "fwai Connect 계정에는 남아 있으며 호스트 자리를 계속 차지합니다. 자리를 확보하려면",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      "에서 등록 해제하세요."
-    ],
-    "c96f931a4df374a5": [
-      "fwai Connect 계정은 변경되지 않습니다. 계정에서 등록 해제하려면",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      "을(를) 사용하세요."
-    ],
-    "7397f4b57590f7cf": "fwai Connect 액세스가 취소되었고 이제 호스트 자리를 사용할 수 있습니다.",
-    "48eca343c86b60e6": "fwai Connect 액세스가 취소되고, 관리형 터널이 제거되며, 호스트 자리를 사용할 수 있게 됩니다. 기기의 로컬 연결은 변경되지 않습니다.",
-    "64a3358cd0d5e47e": "fwai Connect 환경을 불러올 수 없습니다",
-    "e70eb6092dda9105": "fwai Connect 환경 없음",
-    "15fb31b449173a8d": "fwai Connect로 사용하려면 환경의 로컬 설정에서 환경을 연결하세요.",
     "0caf2690f5cf97c6": "fwai Connect 로그인을 불러오지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
     "997d4f365d55e6dc": "fwai Connect에 연결하는 중",
     "8cf334505742f8af": "이 환경이 연결된 계정으로 fwai Connect에 로그인하세요.",
@@ -5122,15 +5237,34 @@
       },
       "에서 받으세요."
     ],
-    "40a7e6fe2f6fce24": "fwai 팀에 보내는 피드백",
-    "61c7410bf0cf1e17": "fwai 팀에 보내는 피드백",
     "4e0710d19dfc2e7e": "이 보고서를 fwai 팀에 보낼까요?",
     "52005ca0b28111ee": "이 보고서를 fwai 팀에 보낼까요?",
+    "6ba5c58d01515dda": [["server"], " 서버는 fwai에서 로그인해야 합니다"],
     "bebeccd298a95a5d": "fwai에서 보냄",
     "1d832397081d7c30": "풀 리퀘스트를 탐색하려면 이 환경의 fwai 서버를 업데이트하세요.",
     "f342ae4606873f2e": "이슈를 탐색하려면 이 환경의 fwai 서버를 업데이트하세요.",
-    "de30f543c6b34c47": "fwai가 데이터와 워크트리를 보관하는 곳",
     "498c06e27b907c31": "에이전트가 이곳에서 fwai의 로그와 소스를 읽고, 수정 사항을 적용하거나 무언가를 게시하기 전에 확인을 요청합니다.",
+    "862d3bf189513dad": "휴대폰에 fwai를 설치하고 fwai Connect에 로그인하면 푸시 알림과 실시간 현황을 받을 수 있습니다.",
+    "78c6ec5160582023": "더 이상 fwai Connect 계정에 없습니다.",
+    "857b6abbf90b4634": "fwai Connect 설정",
+    "85c238cf1ee73a3a": [
+      "fwai Connect 계정에는 남아 있으며 호스트 자리를 계속 차지합니다. 자리를 확보하려면",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      "에서 등록 해제하세요."
+    ],
+    "c96f931a4df374a5": [
+      "fwai Connect 계정은 변경되지 않습니다. 계정에서 등록 해제하려면",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      "을(를) 사용하세요."
+    ],
     "db357f83f3fa5b99": [
       "fwai Connect 터널을 더 사용하려면 유료 Classic 계정을 연결하세요. Pro는 최대 ",
       ["pro"],
@@ -5172,6 +5306,12 @@
     "ea43b7bd8f0a108f": "이 fwai Connect 서버는 Classic 연결을 지원하지 않습니다.",
     "975987f38bda3a5d": "fwai Connect 다시 시도",
     "70d39254563d0234": "fwai Connect에 로그인",
+    "7397f4b57590f7cf": "fwai Connect 액세스가 취소되었고 이제 호스트 자리를 사용할 수 있습니다.",
+    "48eca343c86b60e6": "fwai Connect 액세스가 취소되고, 관리형 터널이 제거되며, 호스트 자리를 사용할 수 있게 됩니다. 기기의 로컬 연결은 변경되지 않습니다.",
+    "883dab9b1a5212e1": "Classic에서 업그레이드",
+    "64a3358cd0d5e47e": "fwai Connect 환경을 불러올 수 없습니다",
+    "e70eb6092dda9105": "fwai Connect 환경 없음",
+    "15fb31b449173a8d": "fwai Connect로 사용하려면 환경의 로컬 설정에서 환경을 연결하세요.",
     "77271571002e94d0": "Classic 연결을 해제할 수 없습니다",
     "4ccdb23e70f60d4c": "fwai Connect 경로 추가됨",
     "046854ae6c2e740d": [
@@ -5225,7 +5365,6 @@
     "a4e67f1fe1a9bf88": "Tailscale로 전환하거나 Classic 구독을 연결해 터널을 늘리세요(죄송합니다!)",
     "556ba16c8a773265": "Tailscale로 전환하거나 Classic 구독을 업그레이드해 터널을 늘리세요(죄송합니다!)",
     "c66de75879ee6704": "Classic 연결",
-    "883dab9b1a5212e1": "Classic에서 업그레이드",
     "4d6865126fcda119": [
       {
         "t": "code",
@@ -5268,7 +5407,6 @@
     "49aa5ccb4c5156e0": "iPhone 및 Android용 fwai 앱",
     "b35bc37ecd63e2f0": "fwai Connect 확인",
     "ebe7b2d98d9b754b": "fwai Connect가 켜져 있지만 앱이 이 컴퓨터에 연결할 수 없습니다.",
-    "93a7188dd73906fb": "fwai에 오신 것을 환영합니다",
     "6727b5620d841510": [
       "fwai는 앱 개선을 위해 가명 처리된 제품 사용 데이터를 수집합니다. 거부하려면",
       " ",
@@ -5279,7 +5417,6 @@
       },
       "을 확인하세요."
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "fwai는 ",
       {
@@ -5494,6 +5631,7 @@
     "eb2e94f81eb33bb5": "브라우저에서 실시간으로 지켜보고 승인한 메시지를 보낼 수 있는 게스트와 스레드를 공유합니다. 게스트 링크를 사용하려면 fwai Connect에 로그인하세요.",
     "612cd1682e2c6ea7": "이 서버 fwai 홈의 workflows 폴더에 있는 파일로 여러 단계의 워크플로를 실행합니다. 명령 팔레트에서 엽니다. 꺼져 있는 동안에는 그 폴더의 어떤 것도 실행되지 않으며, 실행은 다시 켤 때까지 기다립니다.",
     "d6d3a7db38b8611c": "이 서버 fwai 홈의 workflows 폴더에 있는 파일로 여러 단계의 워크플로를 실행합니다. 명령 팔레트에서 엽니다. 꺼져 있는 동안에는 그 폴더의 어떤 것도 실행되지 않으며, 실행은 다시 켤 때까지 기다립니다.",
+    "3e9d12b2e159bc0f": "에이전트가 fwai를 거쳐 HTTP MCP 서버에 연결합니다. fwai가 로그인하고 로그인 정보를 에이전트 설정에 남기지 않습니다. 다른 곳에서 로그인한 서버는 여기서 다시 로그인합니다. 열려 있는 스레드는 에이전트가 다시 시작될 때 전환됩니다.",
     "852caba091be79ab": "Mac에서 모든 파일을 쓰는 대신 fwai 홈 폴더에 캐시된 체크아웃에서 새 워크트리를 복제합니다. 불가능하면 Git의 일반 체크아웃을 사용합니다. 끄면 캐시가 삭제됩니다.",
     "c63158bcf0b5d615": "Mac에서 모든 파일을 쓰는 대신 fwai 홈 폴더에 캐시된 체크아웃에서 새 워크트리를 복제합니다. 불가능하면 Git의 일반 체크아웃을 사용합니다. 끄면 캐시가 삭제됩니다.",
     "c499e397f3b50942": [
@@ -5535,6 +5673,13 @@
     "2eda31980aab85eb": "이 컴퓨터에서 에이전트를 실행합니다. 끄면 원격 환경에서만 fwai를 사용합니다.",
     "82750ad567e59a69": "fwai가 이 컴퓨터에서 서버를 실행하지 않은 상태로 다시 시작됩니다. 여기서 실행 중인 에이전트와 터미널은 중지되고, 다른 기기는 더 이상 이 컴퓨터에 연결할 수 없습니다. 프로젝트, 기록, 원격 환경에는 영향이 없습니다.",
     "bba15dbec5bfce71": "fwai가 다시 시작되고 이 컴퓨터에서 서버를 다시 실행합니다.",
+    "72d55b16b388dde6": [["server"], "을(를) fwai에 추가"],
+    "9ddfa381f8e7c7f4": "fwai의 연결 방식",
+    "c42c8056526ce427": ["fwai는 다음 설정을 가져오지 않습니다: ", ["settings"], "."],
+    "e7145159654c3a7d": "모든 에이전트가 fwai에서 받습니다. 에이전트 자체 설정은 그대로 유지됩니다.",
+    "33f0face4c3c3060": "Google처럼 fwai가 클라이언트를 등록할 수 없는 서버에는 서버에 직접 등록한 클라이언트를 사용합니다.",
+    "42fa4e128b52b38f": "서버가 OAuth로 로그인하고 허용하면 fwai가 클라이언트를 직접 등록합니다.",
+    "dcc3bc3ab1c95f2e": "fwai에 이미 이 이름의 서버가 있습니다.",
     "9b7b7fc569fc39e6": [
       "fwai에서 여러 ",
       {
@@ -5551,6 +5696,8 @@
     ],
     "f07a0fd88ec8b850": "스레드가 완료되거나 실패하거나, 입력 또는 승인이 필요할 때 시스템 알림을 표시합니다. fwai가 열려 있는 동안 이 기기에 적용됩니다.",
     "fb62683762e14206": "비워 두면 필요할 때 fwai가 서버를 실행합니다.",
+    "6769751ded129cb1": "이 환경은 이 설정을 지원하지 않습니다. 해당 환경의 fwai를 업데이트하세요.",
+    "8b83ed3e78387abc": "이름을 바꾸려면 이 환경의 fwai를 업데이트하세요.",
     "82d18b1120d49c38": "fwai 프로세스",
     "9f688de7a86fec1e": "fwai 프로세스",
     "2b067fba95e3312b": "fwai 시스템 사용량",
@@ -5583,7 +5730,6 @@
     "aeade050372ec529": "fwai Connect가 켜져 있지만 다른 기기에서 이 환경에 연결할 수 없습니다.",
     "9d0b09c3878f2acc": "fwai Connect가 켜져 있습니다. 연결 가능 여부는 아직 확인하지 않았습니다.",
     "2203040dbc61f059": "fwai Connect가 동기화되지 않았습니다. 이 환경은 에이전트 활동 게시용으로만 연결되어 있어 다른 기기에서 연결할 수 없습니다. 복구하려면 fwai Connect를 켜세요.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "호스트에서 `fwai connect link`를 실행한 뒤 그곳에서 fwai를 다시 시작하세요.",
     "b44029ae0d8396aa": "호스트에서 `fwai connect link`를 실행한 뒤 그곳에서 fwai를 다시 시작하세요.",
     "1daccaa8be907346": "fwai Connect 없이 모바일 알림과 실시간 활동으로 활동을 보냅니다.",
@@ -5611,9 +5757,17 @@
     "a075d846d0c9faef": "새 워크트리가 만들어지는 폴더로, D:\\worktrees 또는 ~/worktrees처럼 어느 드라이브든 지정할 수 있습니다. 기존 워크트리는 그대로 유지됩니다. fwai 홈 폴더를 사용하려면 비워 두세요.",
     "2aeb203f1d7ecf36": "새 워크트리가 만들어지는 폴더로, D:\\worktrees 또는 ~/worktrees처럼 어느 드라이브든 지정할 수 있습니다. 기존 워크트리는 그대로 유지됩니다. fwai 홈 폴더를 사용하려면 비워 두세요.",
     "08d3024958c4553c": "fwai 또는 VS Code .json 파일을 끌어다 놓으세요",
+    "aafce2ce14ba5c04": "이미 fwai에 있습니다.",
+    "ff622f59b3e12795": "fwai에서 지원하지 않는 SSE를 사용합니다.",
+    "2f8d67d4cf407397": "설정에서 꺼져 있습니다. fwai가 로그인 정보를 계속 보관합니다.",
+    "17bffc96af531c2b": "이 컴퓨터에서 실행됩니다. fwai가 로그인 정보를 계속 보관합니다.",
+    "24bd90b8b15c74be": "다른 컴퓨터로 가는 암호화되지 않은 HTTP이므로 fwai가 로그인 정보를 보내지 않습니다. fwai가 로그인 정보를 계속 보관합니다.",
+    "13e336f4426867c7": "다른 컴퓨터로 가는 암호화되지 않은 HTTP이므로 fwai가 로그인 정보를 보내지 않습니다.",
+    "2f1012d2a00b87d7": "에이전트가 더 이상 fwai에서 받지 않으며, fwai는 로그아웃합니다.",
+    "2e6f3d3d5382e631": "에이전트가 더 이상 fwai에서 받지 않습니다.",
+    "3e00b74918c27d5b": "에이전트 자체 설정에 있는 서버입니다. 추가하면 원본 파일을 바꾸지 않고 fwai로 복사합니다.",
     "fa4b92b932a94443": "다시 시작한 후 fwai가 다시 열리지 않으면 직접 여세요.",
     "bd87930a97c0c8fe": "이 제공자는 설치되어 있지만 fwai의 새 세션에서는 사용 안 함으로 설정되어 있습니다.",
-    "6769751ded129cb1": "이 환경은 이 설정을 지원하지 않습니다. 해당 환경의 fwai를 업데이트하세요.",
     "88a0f175a2ee5030": "베타 공유 게스트 초대 링크 팀원 지켜보기 fwai Connect 터널",
     "5cc2bff5264c62fa": "베타 공유 게스트 초대 링크 팀원 지켜보기 fwai Connect 터널",
     "57e546f4a6e5972e": "fwai 명령",
@@ -5644,7 +5798,28 @@
       "을(를) 다시 설치하세요."
     ],
     "3d6cfc76b7e19280": "fwai는 시스템 전체에서 각 에이전트의 이 정보를 읽습니다. 허용할 에이전트를 선택하세요.",
-    "a9bca304e734750d": "fwai에 입력한 API 키로 Grok Build에 계정 사용량을 조회합니다."
+    "a9bca304e734750d": "fwai에 입력한 API 키로 Grok Build에 계정 사용량을 조회합니다.",
+    "71af6d31d2fce157": "컴퓨터를 추가하거나 거부하기 전에 fwai Connect에 로그인하세요.",
+    "58ffb5642d1c5e8a": [
+      "보고됨: ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      ", fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "fwai입니다. 에이전트의 응답을 소리 내어 읽을 준비가 되었습니다.",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
   "pl": {
     "66e2d6a7dca36f85": [["organization"], " zarządza aktualizacjami fwai."],
@@ -5732,7 +5907,6 @@
       " ręcznie; nie może zaktualizować się samodzielnie."
     ],
     "4b2368c200cdd896": [["host"], " nie wrócił na zgodną wersję fwai."],
-    "7dd531a3696a6a30": "Środowisk fwai Connect nie można tutaj zmienić nazwy.",
     "9e6baffa0469ec16": "Twoje DNS lub zapora sieciowa może blokować fwai Connect. Spróbuj innej sieci, na przykład innego Wi-Fi lub danych komórkowych.",
     "8c0571fd98606c6d": "Relay nie ma aktywnego powiązania dla tego środowiska. Jeśli zostało wyrejestrowane z fwai Connect, powiąż je ponownie na tej maszynie.",
     "a6d749d5a911c9ea": "Tunel fwai Connect tego środowiska jest nadal konfigurowany.",
@@ -6019,6 +6193,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "Opinia dla zespołu fwai",
+    "61c7410bf0cf1e17": "Opinia dla zespołu fwai",
     "0497047fef722cff": "Aktualizowanie preferencji Relay lub odwiązywanie fwai Connect.",
     "b1320384c3fe45dd": "Konfigurowanie lub zastępowanie fwai Connect, w tym zaufanego wystawcy poświadczeń parowania.",
     "83152cb94d82b4b8": [
@@ -6198,32 +6374,6 @@
     "148bdf408bc16284": "Polecenie fwai jest niedostępne.",
     "38e34275b9227427": "Polecenie fwai jest niedostępne.",
     "39831873cc86a178": "Nie udało się wczytać stanu polecenia t3.",
-    "862d3bf189513dad": "Zainstaluj fwai na telefonie i zaloguj się do fwai Connect, aby otrzymywać powiadomienia push i Live Activities.",
-    "78c6ec5160582023": "Nie ma go już na Twoim koncie fwai Connect.",
-    "857b6abbf90b4634": "Ustawienia fwai Connect",
-    "85c238cf1ee73a3a": [
-      "Pozostaje na Twoim koncie fwai Connect i zachowuje swoje miejsce hosta. Wyrejestruj go w",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " aby go zwolnić."
-    ],
-    "c96f931a4df374a5": [
-      "To nie zmienia Twojego konta fwai Connect. Aby wyrejestrować go tam, użyj",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      "."
-    ],
-    "7397f4b57590f7cf": "Dostęp fwai Connect został cofnięty, a miejsce hosta jest teraz dostępne.",
-    "48eca343c86b60e6": "Dostęp fwai Connect zostanie cofnięty, każdy zarządzany tunel zostanie usunięty, a miejsce hosta stanie się dostępne. Lokalne połączenia na Twoich urządzeniach nie zostaną zmienione.",
-    "64a3358cd0d5e47e": "Nie udało się wczytać środowisk fwai Connect",
-    "e70eb6092dda9105": "Brak środowisk fwai Connect",
-    "15fb31b449173a8d": "Powiąż środowisko z jego lokalnych Ustawień, aby było dostępne przez fwai Connect.",
     "0caf2690f5cf97c6": "Logowanie fwai Connect nie zostało wczytane. Sprawdź połączenie, a następnie spróbuj ponownie.",
     "997d4f365d55e6dc": "Łączenie z fwai Connect",
     "8cf334505742f8af": "Zaloguj się do fwai Connect kontem, z którym powiązane jest to środowisko.",
@@ -6247,15 +6397,34 @@
       },
       " na tym komputerze."
     ],
-    "40a7e6fe2f6fce24": "Opinia dla zespołu fwai",
-    "61c7410bf0cf1e17": "Opinia dla zespołu fwai",
     "4e0710d19dfc2e7e": "Wysłać ten raport zespołowi fwai?",
     "52005ca0b28111ee": "Wysłać ten raport zespołowi fwai?",
+    "6ba5c58d01515dda": [["server"], " wymaga zalogowania w fwai"],
     "bebeccd298a95a5d": "Wysłane przez fwai",
     "1d832397081d7c30": "Zaktualizuj serwer fwai tego środowiska, aby przeglądać pull requesty.",
     "f342ae4606873f2e": "Zaktualizuj serwer fwai tego środowiska, aby przeglądać zgłoszenia.",
-    "de30f543c6b34c47": "Miejsce, w którym fwai trzyma dane i worktree",
     "498c06e27b907c31": "Agent czyta tutaj logi i kod fwai i pyta, zanim zastosuje poprawkę albo coś opublikuje.",
+    "862d3bf189513dad": "Zainstaluj fwai na telefonie i zaloguj się do fwai Connect, aby otrzymywać powiadomienia push i Live Activities.",
+    "78c6ec5160582023": "Nie ma go już na Twoim koncie fwai Connect.",
+    "857b6abbf90b4634": "Ustawienia fwai Connect",
+    "85c238cf1ee73a3a": [
+      "Pozostaje na Twoim koncie fwai Connect i zachowuje swoje miejsce hosta. Wyrejestruj go w",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " aby go zwolnić."
+    ],
+    "c96f931a4df374a5": [
+      "To nie zmienia Twojego konta fwai Connect. Aby wyrejestrować go tam, użyj",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      "."
+    ],
     "db357f83f3fa5b99": [
       "Powiąż płatne konto Classic, aby mieć więcej tuneli fwai Connect: do ",
       ["pro"],
@@ -6298,6 +6467,12 @@
     "ea43b7bd8f0a108f": "Ten serwer fwai Connect nie obsługuje powiązania z Classic.",
     "975987f38bda3a5d": "Ponów fwai Connect",
     "70d39254563d0234": "Zaloguj się do fwai Connect",
+    "7397f4b57590f7cf": "Dostęp fwai Connect został cofnięty, a miejsce hosta jest teraz dostępne.",
+    "48eca343c86b60e6": "Dostęp fwai Connect zostanie cofnięty, każdy zarządzany tunel zostanie usunięty, a miejsce hosta stanie się dostępne. Lokalne połączenia na Twoich urządzeniach nie zostaną zmienione.",
+    "883dab9b1a5212e1": "Ulepsz w Classic",
+    "64a3358cd0d5e47e": "Nie udało się wczytać środowisk fwai Connect",
+    "e70eb6092dda9105": "Brak środowisk fwai Connect",
+    "15fb31b449173a8d": "Powiąż środowisko z jego lokalnych Ustawień, aby było dostępne przez fwai Connect.",
     "77271571002e94d0": "Nie udało się odwiązać Classic",
     "4ccdb23e70f60d4c": "Trasa fwai Connect dodana",
     "046854ae6c2e740d": [
@@ -6347,7 +6522,6 @@
     "a4e67f1fe1a9bf88": "Przejdź na Tailscale albo zdobądź więcej tuneli, powiązując swoją subskrypcję Classic (przepraszamy!)",
     "556ba16c8a773265": "Przejdź na Tailscale albo zdobądź więcej tuneli, ulepszając swoją subskrypcję Classic (przepraszamy!)",
     "c66de75879ee6704": "Powiąż Classic",
-    "883dab9b1a5212e1": "Ulepsz w Classic",
     "4d6865126fcda119": [
       "Wpisz hasło lub kod weryfikacyjny wymagany przez",
       " ",
@@ -6395,7 +6569,6 @@
     "49aa5ccb4c5156e0": "Aplikacja fwai na iPhone'a i Androida",
     "b35bc37ecd63e2f0": "Sprawdź fwai Connect",
     "ebe7b2d98d9b754b": "fwai Connect jest włączone, ale aplikacja nie może uzyskać dostępu do tego komputera.",
-    "93a7188dd73906fb": "Witamy w fwai",
     "6727b5620d841510": [
       "fwai zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
       " ",
@@ -6406,7 +6579,6 @@
       },
       "."
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "fwai może odczytać historię sesji ",
       {
@@ -6638,6 +6810,7 @@
     "eb2e94f81eb33bb5": "Udostępnij wątek gościowi, który ogląda go na żywo w przeglądarce i wysyła wiadomości przez Ciebie zatwierdzane. Zaloguj się do fwai Connect, aby korzystać z linków gości.",
     "612cd1682e2c6ea7": "Uruchamiaj wieloetapowe przepływy pracy z plików w folderze workflows w katalogu domowym fwai tego serwera. Otwieraj je z palety poleceń. Gdy wyłączone, nic w tym folderze się nie uruchamia; uruchomienia czekają, aż zostanie włączone ponownie.",
     "d6d3a7db38b8611c": "Uruchamiaj wieloetapowe przepływy pracy z plików w folderze workflows w katalogu domowym fwai tego serwera. Otwieraj je z palety poleceń. Gdy wyłączone, nic w tym folderze się nie uruchamia; uruchomienia czekają, aż zostanie włączone ponownie.",
+    "3e9d12b2e159bc0f": "Agenci łączą się z serwerami HTTP MCP przez fwai, który się na nich loguje i trzyma logowanie poza konfiguracją agenta. Serwery zalogowane gdzie indziej logują się tu ponownie. Otwarte wątki przełączają się po ponownym uruchomieniu agenta.",
     "852caba091be79ab": "Na Macu nowe worktree są klonowane z checkoutu przechowywanego w folderze katalogu domowego fwai, zamiast zapisywać każdy plik po kolei. Gdy nie jest to możliwe, używany jest zwykły checkout gita. Wyłączenie usuwa ten cache.",
     "c63158bcf0b5d615": "Na Macu nowe worktree są klonowane z checkoutu przechowywanego w folderze katalogu domowego fwai, zamiast zapisywać każdy plik po kolei. Gdy nie jest to możliwe, używany jest zwykły checkout gita. Wyłączenie usuwa ten cache.",
     "c499e397f3b50942": [
@@ -6679,6 +6852,13 @@
     "2eda31980aab85eb": "Uruchamiaj agentów na tym komputerze. Wyłącz, aby używać fwai tylko ze zdalnymi środowiskami.",
     "82750ad567e59a69": "fwai uruchomi się ponownie bez serwera na tym komputerze. Wszyscy agenci i terminale działające tutaj się zatrzymają, a inne urządzenia nie będą już mogły łączyć się z tym komputerem. Twoje projekty, historia i zdalne środowiska pozostają bez zmian.",
     "bba15dbec5bfce71": "fwai uruchomi się ponownie i zacznie znowu prowadzić serwer na tym komputerze.",
+    "72d55b16b388dde6": ["Dodaj ", ["server"], " do fwai"],
+    "9ddfa381f8e7c7f4": "Jak fwai się z nim łączy",
+    "c42c8056526ce427": ["fwai nie zachowuje tych ustawień: ", ["settings"], "."],
+    "e7145159654c3a7d": "Każdy agent dostaje go od fwai. Własna konfiguracja agenta pozostaje bez zmian.",
+    "33f0face4c3c3060": "Użyj klienta zarejestrowanego na serwerze, dla serwerów takich jak Google, które nie pozwalają fwai zarejestrować własnego.",
+    "42fa4e128b52b38f": "fwai sam rejestruje klienta, gdy serwer loguje przez OAuth i na to pozwala.",
+    "dcc3bc3ab1c95f2e": "fwai ma już serwer o tej nazwie.",
     "9b7b7fc569fc39e6": [
       "Nie zalecamy zarządzania wieloma kontami ",
       {
@@ -6695,6 +6875,8 @@
     ],
     "f07a0fd88ec8b850": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem albo wymaga danych lub zatwierdzenia. Dotyczy tego urządzenia, gdy fwai jest otwarty.",
     "fb62683762e14206": "Zostaw puste, aby fwai uruchamiało serwer w razie potrzeby.",
+    "6769751ded129cb1": "To środowisko nie obsługuje tego ustawienia. Zaktualizuj na nim fwai.",
+    "8b83ed3e78387abc": "Zaktualizuj fwai w tym środowisku, aby zmienić jego nazwę.",
     "82d18b1120d49c38": "Proces fwai",
     "9f688de7a86fec1e": "Proces fwai",
     "2b067fba95e3312b": "Ślad systemu fwai",
@@ -6721,7 +6903,6 @@
     "aeade050372ec529": "fwai Connect jest włączone, ale inne urządzenia nie mogą uzyskać dostępu do tego środowiska.",
     "9d0b09c3878f2acc": "fwai Connect jest włączone. Dostępność nie została jeszcze sprawdzona.",
     "2203040dbc61f059": "fwai Connect jest poza synchronizacją. To środowisko jest powiązane tylko w celu publikowania aktywności agenta, więc inne urządzenia nie mogą się połączyć. Włącz fwai Connect, aby to naprawić.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "Uruchom `fwai connect link` na hoście, a następnie uruchom tam ponownie fwai.",
     "b44029ae0d8396aa": "Uruchom `fwai connect link` na hoście, a następnie uruchom tam ponownie fwai.",
     "1daccaa8be907346": "Wysyła aktywność do powiadomień mobilnych i Live Activities bez fwai Connect.",
@@ -6749,9 +6930,17 @@
     "a075d846d0c9faef": "Folder, w którym tworzone są nowe worktree, na dowolnym dysku, np. D:\\worktrees lub ~/worktrees. Istniejące worktree zostają tam, gdzie są. Zostaw puste, aby użyć katalogu domowego fwai.",
     "2aeb203f1d7ecf36": "Folder, w którym tworzone są nowe worktree, na dowolnym dysku, np. D:\\worktrees lub ~/worktrees. Istniejące worktree zostają tam, gdzie są. Zostaw puste, aby użyć katalogu domowego fwai.",
     "08d3024958c4553c": "Upuść pliki .json fwai lub VS Code",
+    "aafce2ce14ba5c04": "Już w fwai.",
+    "ff622f59b3e12795": "Używa SSE, którego fwai nie obsługuje.",
+    "2f8d67d4cf407397": "Wyłączony w ustawieniach. fwai nadal przechowuje logowanie.",
+    "17bffc96af531c2b": "Działa na tym komputerze. fwai nadal przechowuje logowanie.",
+    "24bd90b8b15c74be": "Nieszyfrowane HTTP do innego komputera; fwai nie wyśle tam logowania. fwai nadal przechowuje logowanie.",
+    "13e336f4426867c7": "Nieszyfrowane HTTP do innego komputera; fwai nie wyśle tam logowania.",
+    "2f1012d2a00b87d7": "Agenci przestają go dostawać od fwai, a fwai się z niego wylogowuje.",
+    "2e6f3d3d5382e631": "Agenci przestają go dostawać od fwai.",
+    "3e00b74918c27d5b": "Serwery z własnych konfiguracji Twoich agentów. Dodanie kopiuje serwer do fwai bez zmieniania ich plików.",
     "fa4b92b932a94443": "Jeśli fwai nie otworzy się ponownie po restarcie, otwórz go jeszcze raz.",
     "bd87930a97c0c8fe": "Ten dostawca jest zainstalowany, ale wyłączony dla nowych sesji w fwai.",
-    "6769751ded129cb1": "To środowisko nie obsługuje tego ustawienia. Zaktualizuj na nim fwai.",
     "88a0f175a2ee5030": "beta udostępnianie gość zaproszenie link współpracownik oglądaj fwai connect tunel",
     "5cc2bff5264c62fa": "beta udostępnianie gość zaproszenie link współpracownik oglądaj fwai connect tunel",
     "57e546f4a6e5972e": "komenda fwai",
@@ -6782,7 +6971,28 @@
       " ponownie z przycisku aktualizacji."
     ],
     "3d6cfc76b7e19280": "fwai odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
-    "a9bca304e734750d": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w fwai."
+    "a9bca304e734750d": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w fwai.",
+    "71af6d31d2fce157": "Zaloguj się do fwai Connect, zanim dodasz lub odrzucisz komputer.",
+    "58ffb5642d1c5e8a": [
+      "Zgłoszone: ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      ", fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "To jest fwai. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
   "pt-BR": {
     "66e2d6a7dca36f85": [["organization"], " gerencia as atualizações do fwai."],
@@ -6870,7 +7080,6 @@
       " manualmente; ele não consegue se atualizar sozinho."
     ],
     "4b2368c200cdd896": [["host"], " não voltou em uma versão compatível do fwai."],
-    "7dd531a3696a6a30": "Ambientes do fwai Connect não podem ser renomeados aqui.",
     "9e6baffa0469ec16": "Seu DNS ou firewall pode estar bloqueando o fwai Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
     "8c0571fd98606c6d": "O relay não tem vínculo ativo para este ambiente. Se ele foi removido do fwai Connect, vincule-o novamente naquela máquina.",
     "a6d749d5a911c9ea": "O túnel do fwai Connect do ambiente ainda está sendo configurado.",
@@ -7157,6 +7366,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "Feedback para a equipe do fwai",
+    "61c7410bf0cf1e17": "Feedback para a equipe do fwai",
     "0497047fef722cff": "Atualize as preferências do relay ou desvincule o fwai Connect.",
     "b1320384c3fe45dd": "Configure ou substitua o fwai Connect, incluindo o emissor confiável de credenciais de pareamento.",
     "83152cb94d82b4b8": [
@@ -7336,32 +7547,6 @@
     "148bdf408bc16284": "O comando fwai não está disponível.",
     "38e34275b9227427": "O comando fwai não está disponível.",
     "39831873cc86a178": "Falha ao carregar o estado do comando t3.",
-    "862d3bf189513dad": "Instale o fwai no seu celular e entre no fwai Connect para receber notificações push e Live Activities.",
-    "78c6ec5160582023": "Ele não está mais na sua conta do fwai Connect.",
-    "857b6abbf90b4634": "Configurações do fwai Connect",
-    "85c238cf1ee73a3a": [
-      "Ele continua na sua conta do fwai Connect e mantém o espaço de host. Cancele o registro em",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " para liberá-lo."
-    ],
-    "c96f931a4df374a5": [
-      "Isso não altera sua conta do fwai Connect. Para cancelar o registro lá, use",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      "."
-    ],
-    "7397f4b57590f7cf": "O acesso ao fwai Connect foi revogado e um espaço de host está disponível agora.",
-    "48eca343c86b60e6": "O acesso ao fwai Connect será revogado, os túneis gerenciados serão removidos e um espaço de host ficará disponível. As conexões locais nos seus dispositivos não mudam.",
-    "64a3358cd0d5e47e": "Não foi possível carregar os ambientes do fwai Connect",
-    "e70eb6092dda9105": "Nenhum ambiente do fwai Connect",
-    "15fb31b449173a8d": "Vincule um ambiente pelas Configurações locais dele para disponibilizá-lo pelo fwai Connect.",
     "0caf2690f5cf97c6": "O login do fwai Connect não carregou. Verifique sua conexão e tente novamente.",
     "997d4f365d55e6dc": "Conectando ao fwai Connect",
     "8cf334505742f8af": "Entre no fwai Connect com a conta à qual este ambiente está vinculado.",
@@ -7385,15 +7570,34 @@
       },
       " nesta máquina."
     ],
-    "40a7e6fe2f6fce24": "Feedback para a equipe do fwai",
-    "61c7410bf0cf1e17": "Feedback para a equipe do fwai",
     "4e0710d19dfc2e7e": "Enviar este relatório para a equipe do fwai?",
     "52005ca0b28111ee": "Enviar este relatório para a equipe do fwai?",
+    "6ba5c58d01515dda": [["server"], " precisa de login no fwai"],
     "bebeccd298a95a5d": "Enviado pelo fwai",
     "1d832397081d7c30": "Atualize o servidor do fwai deste ambiente para navegar pelos pull requests.",
     "f342ae4606873f2e": "Atualize o servidor do fwai deste ambiente para navegar pelas issues.",
-    "de30f543c6b34c47": "Onde o fwai guarda seus dados e worktrees",
     "498c06e27b907c31": "O agente lê os logs e o código-fonte do fwai aqui e pergunta antes de aplicar uma correção ou publicar qualquer coisa.",
+    "862d3bf189513dad": "Instale o fwai no seu celular e entre no fwai Connect para receber notificações push e Live Activities.",
+    "78c6ec5160582023": "Ele não está mais na sua conta do fwai Connect.",
+    "857b6abbf90b4634": "Configurações do fwai Connect",
+    "85c238cf1ee73a3a": [
+      "Ele continua na sua conta do fwai Connect e mantém o espaço de host. Cancele o registro em",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " para liberá-lo."
+    ],
+    "c96f931a4df374a5": [
+      "Isso não altera sua conta do fwai Connect. Para cancelar o registro lá, use",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      "."
+    ],
     "db357f83f3fa5b99": [
       "Vincule uma conta paga do Classic para ter mais túneis do fwai Connect: até ",
       ["pro"],
@@ -7436,6 +7640,12 @@
     "ea43b7bd8f0a108f": "Este servidor do fwai Connect não permite vincular o Classic.",
     "975987f38bda3a5d": "Tentar o fwai Connect novamente",
     "70d39254563d0234": "Entrar no fwai Connect",
+    "7397f4b57590f7cf": "O acesso ao fwai Connect foi revogado e um espaço de host está disponível agora.",
+    "48eca343c86b60e6": "O acesso ao fwai Connect será revogado, os túneis gerenciados serão removidos e um espaço de host ficará disponível. As conexões locais nos seus dispositivos não mudam.",
+    "883dab9b1a5212e1": "Fazer upgrade no Classic",
+    "64a3358cd0d5e47e": "Não foi possível carregar os ambientes do fwai Connect",
+    "e70eb6092dda9105": "Nenhum ambiente do fwai Connect",
+    "15fb31b449173a8d": "Vincule um ambiente pelas Configurações locais dele para disponibilizá-lo pelo fwai Connect.",
     "77271571002e94d0": "Não foi possível desvincular o Classic",
     "4ccdb23e70f60d4c": "Rota do fwai Connect adicionada",
     "046854ae6c2e740d": [
@@ -7489,7 +7699,6 @@
     "a4e67f1fe1a9bf88": "Mude para o Tailscale ou ganhe mais túneis vinculando sua assinatura do Classic (desculpe!)",
     "556ba16c8a773265": "Mude para o Tailscale ou ganhe mais túneis fazendo upgrade da sua assinatura do Classic (desculpe!)",
     "c66de75879ee6704": "Vincular Classic",
-    "883dab9b1a5212e1": "Fazer upgrade no Classic",
     "4d6865126fcda119": [
       "Informe a senha ou o código de verificação exigido por",
       " ",
@@ -7537,7 +7746,6 @@
     "49aa5ccb4c5156e0": "App do fwai para iPhone e Android",
     "b35bc37ecd63e2f0": "Verificar o fwai Connect",
     "ebe7b2d98d9b754b": "O fwai Connect está ativado, mas o app não consegue acessar este computador.",
-    "93a7188dd73906fb": "Boas-vindas ao fwai",
     "6727b5620d841510": [
       "O fwai coleta dados de uso do produto pseudonimizados para melhorar o app. Para recusar, consulte a",
       " ",
@@ -7548,7 +7756,6 @@
       },
       "."
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "O fwai pode ler seu histórico de sessões do ",
       {
@@ -7781,6 +7988,7 @@
     "eb2e94f81eb33bb5": "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Entre no fwai Connect para usar links de convidado.",
     "612cd1682e2c6ea7": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta fwai deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
     "d6d3a7db38b8611c": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta fwai deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
+    "3e9d12b2e159bc0f": "Os agentes acessam servidores MCP HTTP pelo fwai, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
     "852caba091be79ab": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta fwai home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
     "c63158bcf0b5d615": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta fwai home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
     "c499e397f3b50942": [
@@ -7823,6 +8031,13 @@
     "2eda31980aab85eb": "Executa agentes neste computador. Desative para usar o fwai só com ambientes remotos.",
     "82750ad567e59a69": "O fwai vai reiniciar sem executar um servidor neste computador. Agentes e terminais em execução aqui vão parar, e outros dispositivos não poderão mais se conectar a este computador. Seus projetos, histórico e ambientes remotos não são afetados.",
     "bba15dbec5bfce71": "O fwai vai reiniciar e voltar a executar um servidor neste computador.",
+    "72d55b16b388dde6": ["Adicionar ", ["server"], " ao fwai"],
+    "9ddfa381f8e7c7f4": "Como o fwai o acessa",
+    "c42c8056526ce427": ["O fwai não mantém estas configurações: ", ["settings"], "."],
+    "e7145159654c3a7d": "Todo agente o recebe do fwai. A configuração do próprio agente continua como está.",
+    "33f0face4c3c3060": "Use um cliente que você registrou no servidor, para servidores como os do Google que não deixam o fwai registrar um.",
+    "42fa4e128b52b38f": "O fwai registra um cliente sozinho quando o servidor faz login com OAuth e permite isso.",
+    "dcc3bc3ab1c95f2e": "O fwai já tem um servidor com este nome.",
     "9b7b7fc569fc39e6": [
       "Não recomendamos gerenciar várias contas ",
       {
@@ -7839,6 +8054,8 @@
     ],
     "f07a0fd88ec8b850": "Alertas do sistema quando uma thread termina, falha ou precisa de uma resposta ou aprovação. Vale para este dispositivo enquanto o fwai está aberto.",
     "fb62683762e14206": "Deixe em branco para o fwai iniciar o servidor quando necessário.",
+    "6769751ded129cb1": "Este ambiente não suporta esta configuração. Atualize o fwai nele.",
+    "8b83ed3e78387abc": "Atualize o fwai neste ambiente para renomeá-lo.",
     "82d18b1120d49c38": "Processo do fwai",
     "9f688de7a86fec1e": "Processo do fwai",
     "2b067fba95e3312b": "Consumo do sistema fwai",
@@ -7871,7 +8088,6 @@
     "aeade050372ec529": "O fwai Connect está ativado, mas outros dispositivos não conseguem acessar este ambiente.",
     "9d0b09c3878f2acc": "O fwai Connect está ativado. A acessibilidade ainda não foi verificada.",
     "2203040dbc61f059": "O fwai Connect está dessincronizado. Este ambiente está vinculado só para publicar a atividade dos agentes, então outros dispositivos não podem se conectar. Ative o fwai Connect para corrigir.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "Execute `fwai connect link` no host e depois reinicie o fwai lá.",
     "b44029ae0d8396aa": "Execute `fwai connect link` no host e depois reinicie o fwai lá.",
     "1daccaa8be907346": "Envia a atividade às notificações móveis e às Live Activities sem o fwai Connect.",
@@ -7899,9 +8115,17 @@
     "a075d846d0c9faef": "Pasta onde os novos worktrees são criados, em qualquer unidade, como D:\\worktrees ou ~/worktrees. Os worktrees existentes ficam onde estão. Deixe vazio para usar a pasta fwai home.",
     "2aeb203f1d7ecf36": "Pasta onde os novos worktrees são criados, em qualquer unidade, como D:\\worktrees ou ~/worktrees. Os worktrees existentes ficam onde estão. Deixe vazio para usar a pasta fwai home.",
     "08d3024958c4553c": "Solte arquivos .json do fwai ou do VS Code",
+    "aafce2ce14ba5c04": "Já está no fwai.",
+    "ff622f59b3e12795": "Usa SSE, que o fwai não suporta.",
+    "2f8d67d4cf407397": "Desativado nas configurações. O fwai ainda mantém o login.",
+    "17bffc96af531c2b": "Roda nesta máquina. O fwai ainda mantém o login.",
+    "24bd90b8b15c74be": "HTTP sem criptografia para outra máquina; o fwai não envia login para ele. O fwai ainda mantém o login.",
+    "13e336f4426867c7": "HTTP sem criptografia para outra máquina; o fwai não envia login para ele.",
+    "2f1012d2a00b87d7": "Os agentes deixam de recebê-lo do fwai, e o fwai sai da conta nele.",
+    "2e6f3d3d5382e631": "Os agentes deixam de recebê-lo do fwai.",
+    "3e00b74918c27d5b": "Servidores das configurações dos seus agentes. Adicionar um copia para o fwai sem alterar os arquivos deles.",
     "fa4b92b932a94443": "Se o fwai não abrir novamente depois de reiniciar, abra-o de novo.",
     "bd87930a97c0c8fe": "Este provedor está instalado, mas desativado para novas sessões no fwai.",
-    "6769751ded129cb1": "Este ambiente não suporta esta configuração. Atualize o fwai nele.",
     "88a0f175a2ee5030": "beta compartilhar convidado convite link colega acompanhar fwai connect túnel",
     "5cc2bff5264c62fa": "beta compartilhar convidado convite link colega acompanhar fwai connect túnel",
     "57e546f4a6e5972e": "Comando fwai",
@@ -7932,7 +8156,28 @@
       " novamente pelo botão de atualização."
     ],
     "3d6cfc76b7e19280": "O fwai lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
-    "a9bca304e734750d": "Consulta no Grok Build o uso da sua conta com a chave de API que você deu ao fwai."
+    "a9bca304e734750d": "Consulta no Grok Build o uso da sua conta com a chave de API que você deu ao fwai.",
+    "71af6d31d2fce157": "Entre no fwai Connect antes de adicionar ou rejeitar uma máquina.",
+    "58ffb5642d1c5e8a": [
+      "Informado: ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      ", fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "Este é o fwai. A resposta do seu agente está pronta para ser lida em voz alta.",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
   "ru": {
     "66e2d6a7dca36f85": [["organization"], " управляет обновлениями fwai."],
@@ -8016,7 +8261,6 @@
     "e99529d193f1036e": ["fwai на ", ["host"], " был слишком занят, чтобы ответить."],
     "251d89a07b2ec9d1": ["Обновите fwai на ", ["host"], " вручную: он не может обновиться сам."],
     "4b2368c200cdd896": [["host"], " не вернулся с совместимой версией fwai."],
-    "7dd531a3696a6a30": "Окружения fwai Connect нельзя переименовать здесь.",
     "9e6baffa0469ec16": "Ваш DNS или файрвол может блокировать fwai Connect. Попробуйте другую сеть, например другой Wi-Fi или мобильный интернет.",
     "8c0571fd98606c6d": "У Relay нет активной привязки для этого окружения. Если его отвязали от fwai Connect, привяжите его снова на той машине.",
     "a6d749d5a911c9ea": "Туннель fwai Connect для этого окружения ещё настраивается.",
@@ -8303,6 +8547,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "Обратная связь для команды fwai",
+    "61c7410bf0cf1e17": "Обратная связь для команды fwai",
     "0497047fef722cff": "Изменение настроек ретранслятора или отключение fwai Connect.",
     "b1320384c3fe45dd": "Настройка или замена fwai Connect и доверенного издателя учётных данных для сопряжения.",
     "83152cb94d82b4b8": [
@@ -8484,32 +8730,6 @@
     "148bdf408bc16284": "Команда fwai недоступна.",
     "38e34275b9227427": "Команда fwai недоступна.",
     "39831873cc86a178": "Не удалось загрузить состояние команды t3.",
-    "862d3bf189513dad": "Установите fwai на телефон и войдите в fwai Connect, чтобы получать push-уведомления и Live Activities.",
-    "78c6ec5160582023": "Его больше нет в вашем аккаунте fwai Connect.",
-    "857b6abbf90b4634": "Настройки fwai Connect",
-    "85c238cf1ee73a3a": [
-      "Оно останется в вашем аккаунте fwai Connect и сохранит место хоста. Отмените регистрацию в",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      ", чтобы освободить его."
-    ],
-    "c96f931a4df374a5": [
-      "Ваш аккаунт fwai Connect не изменится. Чтобы отменить регистрацию там, используйте",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      "."
-    ],
-    "7397f4b57590f7cf": "Доступ fwai Connect отозван, место хоста освободилось.",
-    "48eca343c86b60e6": "Доступ fwai Connect будет отозван, управляемый туннель удалён, а место хоста освободится. Локальные подключения на ваших устройствах не изменятся.",
-    "64a3358cd0d5e47e": "Не удалось загрузить окружения fwai Connect",
-    "e70eb6092dda9105": "Нет окружений fwai Connect",
-    "15fb31b449173a8d": "Привяжите окружение в его локальных настройках, чтобы оно стало доступно через fwai Connect.",
     "0caf2690f5cf97c6": "Вход в fwai Connect не загрузился. Проверьте подключение и повторите попытку.",
     "997d4f365d55e6dc": "Подключение к fwai Connect",
     "8cf334505742f8af": "Войдите в fwai Connect с аккаунтом, к которому привязано это окружение.",
@@ -8533,15 +8753,34 @@
       },
       " на этой машине."
     ],
-    "40a7e6fe2f6fce24": "Обратная связь для команды fwai",
-    "61c7410bf0cf1e17": "Обратная связь для команды fwai",
     "4e0710d19dfc2e7e": "Отправить этот отчёт команде fwai?",
     "52005ca0b28111ee": "Отправить этот отчёт команде fwai?",
+    "6ba5c58d01515dda": [["server"], " требует входа в fwai"],
     "bebeccd298a95a5d": "Отправлено fwai",
     "1d832397081d7c30": "Обновите сервер fwai этого окружения, чтобы просматривать пул-реквесты.",
     "f342ae4606873f2e": "Обновите сервер fwai в этом окружении, чтобы просматривать issue.",
-    "de30f543c6b34c47": "Там, где fwai хранит данные и рабочие деревья",
     "498c06e27b907c31": "Агент читает здесь логи и исходный код fwai и спрашивает, прежде чем применить исправление или что-либо опубликовать.",
+    "862d3bf189513dad": "Установите fwai на телефон и войдите в fwai Connect, чтобы получать push-уведомления и Live Activities.",
+    "78c6ec5160582023": "Его больше нет в вашем аккаунте fwai Connect.",
+    "857b6abbf90b4634": "Настройки fwai Connect",
+    "85c238cf1ee73a3a": [
+      "Оно останется в вашем аккаунте fwai Connect и сохранит место хоста. Отмените регистрацию в",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      ", чтобы освободить его."
+    ],
+    "c96f931a4df374a5": [
+      "Ваш аккаунт fwai Connect не изменится. Чтобы отменить регистрацию там, используйте",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      "."
+    ],
     "db357f83f3fa5b99": [
       "Привяжите платный аккаунт Classic, чтобы получить больше туннелей fwai Connect: до ",
       ["pro"],
@@ -8584,6 +8823,12 @@
     "ea43b7bd8f0a108f": "Этот сервер fwai Connect не поддерживает привязку Classic.",
     "975987f38bda3a5d": "Повторить fwai Connect",
     "70d39254563d0234": "Войти в fwai Connect",
+    "7397f4b57590f7cf": "Доступ fwai Connect отозван, место хоста освободилось.",
+    "48eca343c86b60e6": "Доступ fwai Connect будет отозван, управляемый туннель удалён, а место хоста освободится. Локальные подключения на ваших устройствах не изменятся.",
+    "883dab9b1a5212e1": "Улучшить тариф в Classic",
+    "64a3358cd0d5e47e": "Не удалось загрузить окружения fwai Connect",
+    "e70eb6092dda9105": "Нет окружений fwai Connect",
+    "15fb31b449173a8d": "Привяжите окружение в его локальных настройках, чтобы оно стало доступно через fwai Connect.",
     "77271571002e94d0": "Не удалось отвязать Classic",
     "4ccdb23e70f60d4c": "Маршрут fwai Connect добавлен",
     "046854ae6c2e740d": [
@@ -8637,7 +8882,6 @@
     "a4e67f1fe1a9bf88": "Переключитесь на Tailscale или получите больше туннелей, привязав подписку Classic (простите!)",
     "556ba16c8a773265": "Переключитесь на Tailscale или получите больше туннелей, улучшив подписку Classic (простите!)",
     "c66de75879ee6704": "Привязать Classic",
-    "883dab9b1a5212e1": "Улучшить тариф в Classic",
     "4d6865126fcda119": [
       "Введите пароль или код проверки, который требует",
       " ",
@@ -8685,7 +8929,6 @@
     "49aa5ccb4c5156e0": "Приложение fwai для iPhone и Android",
     "b35bc37ecd63e2f0": "Проверить fwai Connect",
     "ebe7b2d98d9b754b": "fwai Connect включён, но приложение не может связаться с этим компьютером.",
-    "93a7188dd73906fb": "Добро пожаловать в fwai",
     "6727b5620d841510": [
       "fwai собирает псевдонимизированные данные об использовании продукта, чтобы улучшать приложение. Как отказаться — см.",
       " ",
@@ -8696,7 +8939,6 @@
       },
       "."
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "fwai может прочитать историю сеансов ",
       {
@@ -8935,6 +9177,7 @@
     "eb2e94f81eb33bb5": "Поделитесь тредом с гостем: он смотрит его в браузере в реальном времени и отправляет сообщения, которые вы одобряете. Войдите в fwai Connect, чтобы использовать гостевые ссылки.",
     "612cd1682e2c6ea7": "Запускайте многошаговые воркфлоу из файлов в папке workflows домашней папки fwai этого сервера. Открывайте их из палитры команд. Пока функция выключена, ничего из этой папки не выполняется; запуски ждут, пока её снова не включат.",
     "d6d3a7db38b8611c": "Запускайте многошаговые воркфлоу из файлов в папке workflows домашней папки fwai этого сервера. Открывайте их из палитры команд. Пока функция выключена, ничего из этой папки не выполняется; запуски ждут, пока её снова не включат.",
+    "3e9d12b2e159bc0f": "Агенты обращаются к HTTP MCP-серверам через fwai: он выполняет вход и не передаёт данные входа в конфигурацию агента. Для серверов, вход в которые выполнен в другом месте, нужно войти здесь заново. Открытые треды переключатся после перезапуска агента.",
     "852caba091be79ab": "На Mac клонировать новые рабочие деревья из копии, закешированной в домашней папке fwai, вместо записи каждого файла. Если это невозможно, используется обычный checkout Git. При выключении кеш удаляется.",
     "c63158bcf0b5d615": "На Mac клонировать новые рабочие деревья из копии, закешированной в домашней папке fwai, вместо записи каждого файла. Если это невозможно, используется обычный checkout Git. При выключении кеш удаляется.",
     "c499e397f3b50942": [
@@ -8976,6 +9219,13 @@
     "2eda31980aab85eb": "Запускать агентов на этом компьютере. Выключите, чтобы использовать fwai только с удалёнными окружениями.",
     "82750ad567e59a69": "fwai перезапустится без сервера на этом компьютере. Все агенты и терминалы, запущенные здесь, остановятся, а другие устройства больше не смогут подключаться к этому компьютеру. Ваши проекты, история и удалённые окружения не затрагиваются.",
     "bba15dbec5bfce71": "fwai перезапустится и снова запустит сервер на этом компьютере.",
+    "72d55b16b388dde6": ["Добавить ", ["server"], " в fwai"],
+    "9ddfa381f8e7c7f4": "Как fwai к нему подключается",
+    "c42c8056526ce427": ["fwai не сохраняет эти настройки: ", ["settings"], "."],
+    "e7145159654c3a7d": "Каждый агент получает его от fwai. Собственная конфигурация агента не меняется.",
+    "33f0face4c3c3060": "Используйте клиент, зарегистрированный на сервере, для серверов вроде Google, которые не дают fwai зарегистрировать свой.",
+    "42fa4e128b52b38f": "fwai сам регистрирует клиент, если сервер выполняет вход через OAuth и это разрешает.",
+    "dcc3bc3ab1c95f2e": "В fwai уже есть сервер с таким именем.",
     "9b7b7fc569fc39e6": [
       "Мы не рекомендуем управлять несколькими аккаунтами ",
       {
@@ -8992,6 +9242,8 @@
     ],
     "f07a0fd88ec8b850": "Системные оповещения, когда тред завершается, сталкивается с ошибкой или ждёт ввода либо подтверждения. Действует на этом устройстве, пока fwai открыт.",
     "fb62683762e14206": "Оставьте пустым, чтобы fwai запускал сервер при необходимости.",
+    "6769751ded129cb1": "Это окружение не поддерживает эту настройку. Обновите в нём fwai.",
+    "8b83ed3e78387abc": "Обновите fwai в этом окружении, чтобы переименовать его.",
     "82d18b1120d49c38": "Процесс fwai",
     "9f688de7a86fec1e": "Процесс fwai",
     "2b067fba95e3312b": "Ресурсы системы fwai",
@@ -9024,7 +9276,6 @@
     "aeade050372ec529": "fwai Connect включён, но другие устройства не могут достучаться до этого окружения.",
     "9d0b09c3878f2acc": "fwai Connect включён. Доступность ещё не проверена.",
     "2203040dbc61f059": "fwai Connect рассинхронизирован. Это окружение привязано только для публикации активности агентов, поэтому другие устройства не могут подключиться. Включите fwai Connect, чтобы это исправить.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "Выполните `fwai connect link` на хосте, затем перезапустите там fwai.",
     "b44029ae0d8396aa": "Выполните `fwai connect link` на хосте, затем перезапустите там fwai.",
     "1daccaa8be907346": "Отправлять активность в мобильные уведомления и Live Activities без fwai Connect.",
@@ -9052,9 +9303,17 @@
     "a075d846d0c9faef": "Папка, в которой создаются новые рабочие деревья, на любом диске, например D:\\worktrees или ~/worktrees. Существующие рабочие деревья остаются на месте. Оставьте пустым, чтобы использовать домашнюю папку fwai.",
     "2aeb203f1d7ecf36": "Папка, в которой создаются новые рабочие деревья, на любом диске, например D:\\worktrees или ~/worktrees. Существующие рабочие деревья остаются на месте. Оставьте пустым, чтобы использовать домашнюю папку fwai.",
     "08d3024958c4553c": "Перетащите файлы .json fwai или VS Code",
+    "aafce2ce14ba5c04": "Уже в fwai.",
+    "ff622f59b3e12795": "Использует SSE, который fwai не поддерживает.",
+    "2f8d67d4cf407397": "Отключён в настройках. fwai по-прежнему хранит данные входа.",
+    "17bffc96af531c2b": "Работает на этой машине. fwai по-прежнему хранит данные входа.",
+    "24bd90b8b15c74be": "Незашифрованный HTTP на другую машину; fwai не будет отправлять туда данные входа. fwai по-прежнему хранит данные входа.",
+    "13e336f4426867c7": "Незашифрованный HTTP на другую машину; fwai не будет отправлять туда данные входа.",
+    "2f1012d2a00b87d7": "Агенты перестанут получать его от fwai, а fwai выйдет из него.",
+    "2e6f3d3d5382e631": "Агенты перестанут получать его от fwai.",
+    "3e00b74918c27d5b": "Серверы из собственных конфигураций ваших агентов. Добавление копирует сервер в fwai, не меняя их файлы.",
     "fa4b92b932a94443": "Если fwai не откроется после перезапуска, откройте его снова.",
     "bd87930a97c0c8fe": "Этот провайдер установлен, но отключён для новых сеансов в fwai.",
-    "6769751ded129cb1": "Это окружение не поддерживает эту настройку. Обновите в нём fwai.",
     "88a0f175a2ee5030": "бета поделиться гость приглашение ссылка коллега наблюдать fwai connect туннель",
     "5cc2bff5264c62fa": "бета поделиться гость приглашение ссылка коллега наблюдать fwai connect туннель",
     "57e546f4a6e5972e": "Команда fwai",
@@ -9085,7 +9344,28 @@
       " снова с помощью кнопки обновления."
     ],
     "3d6cfc76b7e19280": "fwai читает это у каждого агента по всей системе. Выберите, каким агентам это разрешить.",
-    "a9bca304e734750d": "Запрашивает у Grok Build использование вашего аккаунта с API-ключом, который вы указали в fwai."
+    "a9bca304e734750d": "Запрашивает у Grok Build использование вашего аккаунта с API-ключом, который вы указали в fwai.",
+    "71af6d31d2fce157": "Войдите в fwai Connect, прежде чем добавлять или отклонять компьютер.",
+    "58ffb5642d1c5e8a": [
+      "Сообщено: ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      ", fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "Это fwai. Ответ вашего агента готов к чтению вслух.",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
   "sv": {
     "66e2d6a7dca36f85": [["organization"], " hanterar uppdateringar av fwai."],
@@ -9173,7 +9453,6 @@
       " manuellt; det kan inte uppdatera sig självt."
     ],
     "4b2368c200cdd896": [["host"], " kom inte tillbaka med en kompatibel version av fwai."],
-    "7dd531a3696a6a30": "fwai Connect-miljöer kan inte byta namn här.",
     "9e6baffa0469ec16": "Din DNS eller brandvägg kanske blockerar fwai Connect. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
     "8c0571fd98606c6d": "Reläet har ingen aktiv länk för den här miljön. Om den avregistrerades från fwai Connect, länka den igen på den datorn.",
     "a6d749d5a911c9ea": "Miljöns fwai Connect-tunnel håller fortfarande på att konfigureras.",
@@ -9460,6 +9739,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "Återkoppling till fwai-teamet",
+    "61c7410bf0cf1e17": "Återkoppling till fwai-teamet",
     "0497047fef722cff": "Ändra reläinställningar eller koppla från fwai Connect.",
     "b1320384c3fe45dd": "Konfigurera eller ersätt fwai Connect, inklusive dess betrodda utfärdare av parkopplingsuppgifter.",
     "83152cb94d82b4b8": [
@@ -9639,32 +9920,6 @@
     "148bdf408bc16284": "Kommandot fwai är inte tillgängligt.",
     "38e34275b9227427": "Kommandot fwai är inte tillgängligt.",
     "39831873cc86a178": "Det gick inte att läsa in statusen för kommandot t3.",
-    "862d3bf189513dad": "Installera fwai på telefonen och logga in på fwai Connect för att få push-aviseringar och liveaktiviteter.",
-    "78c6ec5160582023": "Den finns inte längre på ditt fwai Connect-konto.",
-    "857b6abbf90b4634": "fwai Connect-inställningar",
-    "85c238cf1ee73a3a": [
-      "Den finns kvar på ditt fwai Connect-konto och behåller sin värdplats. Avregistrera den under",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " för att frigöra den."
-    ],
-    "c96f931a4df374a5": [
-      "Det här ändrar inte ditt fwai Connect-konto. Använd",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " för att avregistrera den där."
-    ],
-    "7397f4b57590f7cf": "Åtkomsten till fwai Connect återkallades och en värdplats är nu ledig.",
-    "48eca343c86b60e6": "Åtkomsten till fwai Connect återkallas, eventuella hanterade tunnlar tas bort och en värdplats blir ledig. Lokala anslutningar på dina enheter ändras inte.",
-    "64a3358cd0d5e47e": "Kunde inte läsa in fwai Connect-miljöer",
-    "e70eb6092dda9105": "Inga fwai Connect-miljöer",
-    "15fb31b449173a8d": "Länka en miljö från dess lokala inställningar för att göra den tillgänglig via fwai Connect.",
     "0caf2690f5cf97c6": "fwai Connect-inloggningen lästes inte in. Kontrollera anslutningen och försök igen.",
     "997d4f365d55e6dc": "Ansluter till fwai Connect",
     "8cf334505742f8af": "Logga in på fwai Connect med kontot som den här miljön är länkad till.",
@@ -9688,15 +9943,34 @@
       },
       " på den här datorn."
     ],
-    "40a7e6fe2f6fce24": "Återkoppling till fwai-teamet",
-    "61c7410bf0cf1e17": "Återkoppling till fwai-teamet",
     "4e0710d19dfc2e7e": "Skicka den här rapporten till fwai-teamet?",
     "52005ca0b28111ee": "Skicka den här rapporten till fwai-teamet?",
+    "6ba5c58d01515dda": [["server"], " behöver en inloggning i fwai"],
     "bebeccd298a95a5d": "Skickat av fwai",
     "1d832397081d7c30": "Uppdatera den här miljöns fwai-server för att bläddra bland pull requests.",
     "f342ae4606873f2e": "Uppdatera fwai-servern i den här miljön för att bläddra bland ärenden.",
-    "de30f543c6b34c47": "Där fwai sparar sina data och worktrees",
     "498c06e27b907c31": "Agenten läser fwais loggar och källkod här och frågar innan den tillämpar en åtgärd eller publicerar något.",
+    "862d3bf189513dad": "Installera fwai på telefonen och logga in på fwai Connect för att få push-aviseringar och liveaktiviteter.",
+    "78c6ec5160582023": "Den finns inte längre på ditt fwai Connect-konto.",
+    "857b6abbf90b4634": "fwai Connect-inställningar",
+    "85c238cf1ee73a3a": [
+      "Den finns kvar på ditt fwai Connect-konto och behåller sin värdplats. Avregistrera den under",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " för att frigöra den."
+    ],
+    "c96f931a4df374a5": [
+      "Det här ändrar inte ditt fwai Connect-konto. Använd",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " för att avregistrera den där."
+    ],
     "db357f83f3fa5b99": [
       "Länka ett betalt Classic-konto för fler fwai Connect-tunnlar: upp till ",
       ["pro"],
@@ -9739,6 +10013,12 @@
     "ea43b7bd8f0a108f": "Den här fwai Connect-servern stöder inte länkning till Classic.",
     "975987f38bda3a5d": "Försök med fwai Connect igen",
     "70d39254563d0234": "Logga in på fwai Connect",
+    "7397f4b57590f7cf": "Åtkomsten till fwai Connect återkallades och en värdplats är nu ledig.",
+    "48eca343c86b60e6": "Åtkomsten till fwai Connect återkallas, eventuella hanterade tunnlar tas bort och en värdplats blir ledig. Lokala anslutningar på dina enheter ändras inte.",
+    "883dab9b1a5212e1": "Uppgradera på Classic",
+    "64a3358cd0d5e47e": "Kunde inte läsa in fwai Connect-miljöer",
+    "e70eb6092dda9105": "Inga fwai Connect-miljöer",
+    "15fb31b449173a8d": "Länka en miljö från dess lokala inställningar för att göra den tillgänglig via fwai Connect.",
     "77271571002e94d0": "Kunde inte ta bort länken till Classic",
     "4ccdb23e70f60d4c": "fwai Connect-rutt tillagd",
     "046854ae6c2e740d": [
@@ -9788,7 +10068,6 @@
     "a4e67f1fe1a9bf88": "Byt till Tailscale eller få fler tunnlar genom att länka ditt Classic-abonnemang (förlåt!)",
     "556ba16c8a773265": "Byt till Tailscale eller få fler tunnlar genom att uppgradera ditt Classic-abonnemang (förlåt!)",
     "c66de75879ee6704": "Länka Classic",
-    "883dab9b1a5212e1": "Uppgradera på Classic",
     "4d6865126fcda119": [
       "Ange lösenordet eller verifieringskoden som krävs av",
       " ",
@@ -9836,7 +10115,6 @@
     "49aa5ccb4c5156e0": "fwai-appen för iPhone och Android",
     "b35bc37ecd63e2f0": "Kontrollera fwai Connect",
     "ebe7b2d98d9b754b": "fwai Connect är på, men appen kan inte nå den här datorn.",
-    "93a7188dd73906fb": "Välkommen till fwai",
     "6727b5620d841510": [
       "fwai samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
       " ",
@@ -9847,7 +10125,6 @@
       },
       " för att välja bort det."
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "fwai kan läsa din sessionshistorik från ",
       {
@@ -10068,6 +10345,7 @@
     "eb2e94f81eb33bb5": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Logga in på fwai Connect för att använda gästlänkar.",
     "612cd1682e2c6ea7": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns fwai-hemkatalog. Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
     "d6d3a7db38b8611c": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns fwai-hemkatalog. Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
+    "3e9d12b2e159bc0f": "Agenter når HTTP MCP-servrar via fwai, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
     "852caba091be79ab": "På en Mac klonas nya worktrees från en utcheckning som cachas i fwai-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
     "c63158bcf0b5d615": "På en Mac klonas nya worktrees från en utcheckning som cachas i fwai-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
     "c499e397f3b50942": [
@@ -10109,6 +10387,13 @@
     "2eda31980aab85eb": "Kör agenter på den här datorn. Stäng av för att bara använda fwai med fjärrmiljöer.",
     "82750ad567e59a69": "fwai startar om utan att köra en server på den här datorn. Agenter och terminaler som körs här stoppas, och andra enheter kan inte längre ansluta till den här datorn. Dina projekt, din historik och dina fjärrmiljöer påverkas inte.",
     "bba15dbec5bfce71": "fwai startar om och börjar köra en server på den här datorn igen.",
+    "72d55b16b388dde6": ["Lägg till ", ["server"], " i fwai"],
+    "9ddfa381f8e7c7f4": "Hur fwai når den",
+    "c42c8056526ce427": ["fwai behåller inte de här inställningarna: ", ["settings"], "."],
+    "e7145159654c3a7d": "Alla agenter får den från fwai. Agentens egen konfiguration förblir som den är.",
+    "33f0face4c3c3060": "Använd en klient du registrerat hos servern, för servrar som Googles som inte låter fwai registrera en.",
+    "42fa4e128b52b38f": "fwai registrerar själv en klient när servern loggar in med OAuth och tillåter det.",
+    "dcc3bc3ab1c95f2e": "fwai har redan en server med det här namnet.",
     "9b7b7fc569fc39e6": [
       "Vi rekommenderar inte att du hanterar flera ",
       {
@@ -10125,6 +10410,8 @@
     ],
     "f07a0fd88ec8b850": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan fwai är öppen.",
     "fb62683762e14206": "Lämna tomt för att låta fwai starta servern vid behov.",
+    "6769751ded129cb1": "Miljön stöder inte den här inställningen. Uppdatera fwai där.",
+    "8b83ed3e78387abc": "Uppdatera fwai i den här miljön för att byta namn på den.",
     "82d18b1120d49c38": "fwai-process",
     "9f688de7a86fec1e": "fwai-process",
     "2b067fba95e3312b": "fwai:s systemavtryck",
@@ -10157,7 +10444,6 @@
     "aeade050372ec529": "fwai Connect är på, men andra enheter kan inte nå den här miljön.",
     "9d0b09c3878f2acc": "fwai Connect är på. Nåbarheten har inte kontrollerats än.",
     "2203040dbc61f059": "fwai Connect är inte synkroniserat. Miljön är bara länkad för att publicera agentaktivitet, så andra enheter kan inte ansluta. Slå på fwai Connect för att reparera det.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "Kör `fwai connect link` på värden och starta sedan om fwai där.",
     "b44029ae0d8396aa": "Kör `fwai connect link` på värden och starta sedan om fwai där.",
     "1daccaa8be907346": "Skicka aktivitet till mobilaviseringar och liveaktiviteter utan fwai Connect.",
@@ -10185,9 +10471,17 @@
     "a075d846d0c9faef": "Mapp där nya worktrees skapas, på valfri enhet, till exempel D:\\worktrees eller ~/worktrees. Befintliga worktrees ligger kvar där de är. Lämna tomt för att använda fwai-hemmappen.",
     "2aeb203f1d7ecf36": "Mapp där nya worktrees skapas, på valfri enhet, till exempel D:\\worktrees eller ~/worktrees. Befintliga worktrees ligger kvar där de är. Lämna tomt för att använda fwai-hemmappen.",
     "08d3024958c4553c": "Släpp .json-filer från fwai eller VS Code",
+    "aafce2ce14ba5c04": "Redan i fwai.",
+    "ff622f59b3e12795": "Använder SSE, som fwai inte stöder.",
+    "2f8d67d4cf407397": "Avstängd i inställningarna. fwai har kvar inloggningen.",
+    "17bffc96af531c2b": "Körs på den här datorn. fwai har kvar inloggningen.",
+    "24bd90b8b15c74be": "Okrypterad HTTP till en annan dator; fwai skickar ingen inloggning dit. fwai har kvar inloggningen.",
+    "13e336f4426867c7": "Okrypterad HTTP till en annan dator; fwai skickar ingen inloggning dit.",
+    "2f1012d2a00b87d7": "Agenterna slutar få den från fwai, och fwai loggar ut från den.",
+    "2e6f3d3d5382e631": "Agenterna slutar få den från fwai.",
+    "3e00b74918c27d5b": "Servrar från dina agenters egna konfigurationer. När du lägger till en kopieras den till fwai utan att ändra deras filer.",
     "fa4b92b932a94443": "Om fwai inte öppnas igen efter omstarten öppnar du det igen.",
     "bd87930a97c0c8fe": "Leverantören är installerad men inaktiverad för nya sessioner i fwai.",
-    "6769751ded129cb1": "Miljön stöder inte den här inställningen. Uppdatera fwai där.",
     "88a0f175a2ee5030": "beta dela gäst bjud in länk kollega titta fwai connect tunnel",
     "5cc2bff5264c62fa": "beta dela gäst bjud in länk kollega titta fwai connect tunnel",
     "57e546f4a6e5972e": "Kommandot fwai",
@@ -10217,7 +10511,28 @@
       " igen med uppdateringsknappen."
     ],
     "3d6cfc76b7e19280": "fwai läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
-    "a9bca304e734750d": "Frågar Grok Build om kontots användning med API-nyckeln du gav fwai."
+    "a9bca304e734750d": "Frågar Grok Build om kontots användning med API-nyckeln du gav fwai.",
+    "71af6d31d2fce157": "Logga in på fwai Connect innan du lägger till eller avvisar en dator.",
+    "58ffb5642d1c5e8a": [
+      "Rapporterat: ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      ", fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "Det här är fwai. Agentens svar är redo att läsas upp.",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
   "zh": {
     "66e2d6a7dca36f85": [["organization"], " 管理 fwai 更新。"],
@@ -10290,7 +10605,6 @@
     "e99529d193f1036e": [["host"], " 上的 fwai 太忙，未能响应。"],
     "251d89a07b2ec9d1": ["请手动更新 ", ["host"], " 上的 fwai；它无法自行更新。"],
     "4b2368c200cdd896": [["host"], " 重启后未运行兼容的 fwai 版本。"],
-    "7dd531a3696a6a30": "无法在此处重命名 fwai Connect 环境。",
     "9e6baffa0469ec16": "你的 DNS 或防火墙可能阻止了 fwai Connect。请尝试其他网络，例如其他 Wi-Fi 或移动数据网络。",
     "8c0571fd98606c6d": "中继没有此环境的有效关联。如果它已从 fwai Connect 注销，请在那台机器上重新关联。",
     "a6d749d5a911c9ea": "此环境的 fwai Connect 隧道仍在设置中。",
@@ -10569,6 +10883,8 @@
         }
       ]
     ],
+    "40a7e6fe2f6fce24": "给 fwai 团队的反馈",
+    "61c7410bf0cf1e17": "给 fwai 团队的反馈",
     "0497047fef722cff": "更新中继偏好设置或解除 fwai Connect 关联。",
     "b1320384c3fe45dd": "设置或替换 fwai Connect，包括其受信任的配对凭据签发方。",
     "83152cb94d82b4b8": ["此提示词超过 ", ["maxLength"], " 个字符，因此 fwai 未打开它。"],
@@ -10732,32 +11048,6 @@
     "38e34275b9227427": "fwai 命令不可用。",
     "1fd1fd941607f813": "无法加载 fwai 命令状态。",
     "39831873cc86a178": "无法加载 fwai 命令状态。",
-    "862d3bf189513dad": "在手机上安装 fwai 并登录 fwai Connect，即可收到推送通知和实时活动。",
-    "78c6ec5160582023": "它已不在你的 fwai Connect 账户中。",
-    "857b6abbf90b4634": "fwai Connect 设置",
-    "85c238cf1ee73a3a": [
-      "它仍保留在你的 fwai Connect 账户中并占用主机名额。请在",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      " 中注销以释放名额。"
-    ],
-    "c96f931a4df374a5": [
-      "这不会更改你的 fwai Connect 账户。如需在那里注销，请使用",
-      " ",
-      {
-        "i": 1,
-        "v": "v"
-      },
-      "。"
-    ],
-    "7397f4b57590f7cf": "已撤销 fwai Connect 访问权限，并释放了一个主机名额。",
-    "48eca343c86b60e6": "将撤销 fwai Connect 访问权限、移除托管隧道，并释放一个主机名额。你设备上的本地连接不受影响。",
-    "64a3358cd0d5e47e": "无法加载 fwai Connect 环境",
-    "e70eb6092dda9105": "没有 fwai Connect 环境",
-    "15fb31b449173a8d": "在环境本地的“设置”中关联它，即可通过 fwai Connect 访问。",
     "0caf2690f5cf97c6": "fwai Connect 登录页面未能加载。请检查连接后重试。",
     "997d4f365d55e6dc": "正在连接 fwai Connect",
     "8cf334505742f8af": "请使用此环境所关联的账号登录 fwai Connect。",
@@ -10781,15 +11071,34 @@
       },
       "。"
     ],
-    "40a7e6fe2f6fce24": "给 fwai 团队的反馈",
-    "61c7410bf0cf1e17": "给 fwai 团队的反馈",
     "4e0710d19dfc2e7e": "将这份报告发送给 fwai 团队？",
     "52005ca0b28111ee": "将这份报告发送给 fwai 团队？",
+    "6ba5c58d01515dda": [["server"], " 需要在 fwai 中登录"],
     "bebeccd298a95a5d": "由 fwai 发送",
     "1d832397081d7c30": "请更新此环境的 fwai 服务器后再浏览 pull request。",
     "f342ae4606873f2e": "请更新此环境的 fwai 服务器以浏览 issue。",
-    "de30f543c6b34c47": "fwai 存放数据和工作树的位置",
     "498c06e27b907c31": "智能体会在这里读取 fwai 的日志和源码，并在应用修复或发布任何内容前先询问你。",
+    "862d3bf189513dad": "在手机上安装 fwai 并登录 fwai Connect，即可收到推送通知和实时活动。",
+    "78c6ec5160582023": "它已不在你的 fwai Connect 账户中。",
+    "857b6abbf90b4634": "fwai Connect 设置",
+    "85c238cf1ee73a3a": [
+      "它仍保留在你的 fwai Connect 账户中并占用主机名额。请在",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " 中注销以释放名额。"
+    ],
+    "c96f931a4df374a5": [
+      "这不会更改你的 fwai Connect 账户。如需在那里注销，请使用",
+      " ",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      "。"
+    ],
     "db357f83f3fa5b99": [
       "关联付费 Classic 账户可获得更多 fwai Connect 隧道：Pro 最多 ",
       ["pro"],
@@ -10832,6 +11141,12 @@
     "ea43b7bd8f0a108f": "此 fwai Connect 服务器不支持关联 Classic。",
     "975987f38bda3a5d": "重试 fwai Connect",
     "70d39254563d0234": "登录 fwai Connect",
+    "7397f4b57590f7cf": "已撤销 fwai Connect 访问权限，并释放了一个主机名额。",
+    "48eca343c86b60e6": "将撤销 fwai Connect 访问权限、移除托管隧道，并释放一个主机名额。你设备上的本地连接不受影响。",
+    "883dab9b1a5212e1": "在 Classic 升级",
+    "64a3358cd0d5e47e": "无法加载 fwai Connect 环境",
+    "e70eb6092dda9105": "没有 fwai Connect 环境",
+    "15fb31b449173a8d": "在环境本地的“设置”中关联它，即可通过 fwai Connect 访问。",
     "77271571002e94d0": "无法取消关联 Classic",
     "4ccdb23e70f60d4c": "已添加 fwai Connect 线路",
     "046854ae6c2e740d": ["当其他线路无法访问时，", ["environment"], " 会改用 fwai Connect。"],
@@ -10878,7 +11193,6 @@
     "a4e67f1fe1a9bf88": "可以改用 Tailscale，或关联你的 Classic 订阅来获取更多隧道（抱歉！）",
     "556ba16c8a773265": "可以改用 Tailscale，或升级你的 Classic 订阅来获取更多隧道（抱歉！）",
     "c66de75879ee6704": "关联 Classic",
-    "883dab9b1a5212e1": "在 Classic 升级",
     "4d6865126fcda119": [
       "请输入",
       " ",
@@ -10921,7 +11235,6 @@
     "49aa5ccb4c5156e0": "适用于 iPhone 和 Android 的 fwai 应用",
     "b35bc37ecd63e2f0": "检查 fwai Connect",
     "ebe7b2d98d9b754b": "fwai Connect 已开启，但应用无法访问这台电脑。",
-    "93a7188dd73906fb": "欢迎使用 fwai",
     "6727b5620d841510": [
       "fwai 会收集假名化产品使用数据以改进应用。如需退出，请参阅",
       " ",
@@ -10932,7 +11245,6 @@
       },
       "。"
     ],
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "3e8b92016459ed2e": [
       "fwai 可以读取你的 ",
       {
@@ -11144,6 +11456,7 @@
     "eb2e94f81eb33bb5": "与访客共享会话，访客可在浏览器中实时查看，并发送需要你批准的消息。登录 fwai Connect 后即可使用访客链接。",
     "612cd1682e2c6ea7": "从此服务器 fwai 主目录下 workflows 文件夹中的文件运行多步骤工作流。可从命令面板打开。关闭期间，该文件夹中的内容都不会运行；运行会等到重新开启后继续。",
     "d6d3a7db38b8611c": "从此服务器 fwai 主目录下 workflows 文件夹中的文件运行多步骤工作流。可从命令面板打开。关闭期间，该文件夹中的内容都不会运行；运行会等到重新开启后继续。",
+    "3e9d12b2e159bc0f": "代理通过 fwai 访问 HTTP MCP 服务器，由 fwai 登录，并且不把登录信息放进代理的配置。在别处登录过的服务器需要在这里重新登录。已打开的会话会在其代理重启后切换。",
     "852caba091be79ab": "在 Mac 上，从缓存在 fwai 主目录中的工作副本克隆新的工作树，无需逐个写入每个文件。无法使用时改为 Git 的常规检出。关闭后会删除缓存。",
     "c63158bcf0b5d615": "在 Mac 上，从缓存在 fwai 主目录中的工作副本克隆新的工作树，无需逐个写入每个文件。无法使用时改为 Git 的常规检出。关闭后会删除缓存。",
     "c499e397f3b50942": [
@@ -11185,6 +11498,13 @@
     "2eda31980aab85eb": "在本机上运行智能体。关闭后，fwai 将仅使用远程环境。",
     "82750ad567e59a69": "fwai 将重启，不再在本机上运行服务器。本机上运行的智能体和终端将停止，其他设备也将无法连接本机。你的项目、历史记录和远程环境不受影响。",
     "bba15dbec5bfce71": "fwai 将重启，并重新在本机上运行服务器。",
+    "72d55b16b388dde6": ["将 ", ["server"], " 添加到 fwai"],
+    "9ddfa381f8e7c7f4": "fwai 的连接方式",
+    "c42c8056526ce427": ["fwai 不会保留这些设置：", ["settings"], "。"],
+    "e7145159654c3a7d": "每个智能体都从 fwai 获取它。智能体自己的配置保持不变。",
+    "33f0face4c3c3060": "对于 Google 等不允许 fwai 注册客户端的服务器，请使用你在服务器上注册的客户端。",
+    "42fa4e128b52b38f": "当服务器使用 OAuth 登录并允许时，fwai 会自行注册客户端。",
+    "dcc3bc3ab1c95f2e": "fwai 已有同名服务器。",
     "9b7b7fc569fc39e6": [
       "我们不建议在 fwai 中管理多个 ",
       {
@@ -11201,6 +11521,8 @@
     ],
     "f07a0fd88ec8b850": "会话完成、失败或需要输入或批准时发送系统提醒。仅在此设备上打开 fwai 时生效。",
     "fb62683762e14206": "留空则让 fwai 在需要时启动服务器。",
+    "6769751ded129cb1": "此环境不支持该设置，请更新该环境上的 fwai。",
+    "8b83ed3e78387abc": "在此环境中更新 fwai 后才能重命名它。",
     "82d18b1120d49c38": "fwai 进程",
     "9f688de7a86fec1e": "fwai 进程",
     "2b067fba95e3312b": "fwai 系统资源占用",
@@ -11227,7 +11549,6 @@
     "aeade050372ec529": "fwai Connect 已开启，但其他设备无法访问此环境。",
     "9d0b09c3878f2acc": "fwai Connect 已开启，尚未检查能否访问。",
     "2203040dbc61f059": "fwai Connect 状态不同步。此环境的关联仅用于发布智能体活动，其他设备无法连接。请开启 fwai Connect 修复。",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
     "23ca3d25e023f0f7": "请在主机上运行 `fwai connect link`，然后在那里重启 fwai。",
     "b44029ae0d8396aa": "请在主机上运行 `fwai connect link`，然后在那里重启 fwai。",
     "1daccaa8be907346": "无需 fwai Connect，即可将活动发送到手机通知和实时活动。",
@@ -11255,9 +11576,17 @@
     "a075d846d0c9faef": "新工作树的创建位置，可选择任意磁盘，例如 D:\\worktrees 或 ~/worktrees。现有工作树的位置不变。留空时使用 fwai 主目录。",
     "2aeb203f1d7ecf36": "新工作树的创建位置，可选择任意磁盘，例如 D:\\worktrees 或 ~/worktrees。现有工作树的位置不变。留空时使用 fwai 主目录。",
     "08d3024958c4553c": "拖入 fwai 或 VS Code .json 文件",
+    "aafce2ce14ba5c04": "已在 fwai 中。",
+    "ff622f59b3e12795": "使用 SSE，fwai 暂不支持。",
+    "2f8d67d4cf407397": "已在设置中关闭。fwai 仍保留其登录信息。",
+    "17bffc96af531c2b": "在本机运行。fwai 仍保留其登录信息。",
+    "24bd90b8b15c74be": "通往其他机器的未加密 HTTP，fwai 不会向其发送登录信息。fwai 仍保留其登录信息。",
+    "13e336f4426867c7": "通往其他机器的未加密 HTTP，fwai 不会向其发送登录信息。",
+    "2f1012d2a00b87d7": "智能体不再从 fwai 获取它，fwai 也会退出登录。",
+    "2e6f3d3d5382e631": "智能体不再从 fwai 获取它。",
+    "3e00b74918c27d5b": "来自代理自身配置的服务器。添加后会复制到 fwai，不会修改原文件。",
     "fa4b92b932a94443": "如果 fwai 重启后没有重新打开，请再次打开。",
     "bd87930a97c0c8fe": "此提供方已安装，但已停用，无法用于 fwai 的新会话。",
-    "6769751ded129cb1": "此环境不支持该设置，请更新该环境上的 fwai。",
     "88a0f175a2ee5030": "测试版 共享 访客 邀请 链接 队友 观看 fwai connect 隧道",
     "5cc2bff5264c62fa": "测试版 共享 访客 邀请 链接 队友 观看 fwai connect 隧道",
     "57e546f4a6e5972e": "fwai 命令",
@@ -11282,6 +11611,27 @@
     "3927d95ff6c4fa41": "请在该机器上更新 fwai",
     "17cf042b5187c1f5": ["fwai 仍为 ", ["current"], "。请通过更新按钮重新安装 ", ["version"], "。"],
     "3d6cfc76b7e19280": "fwai 会在整个系统范围内读取每个智能体的这些内容。请选择允许哪些智能体。",
-    "a9bca304e734750d": "使用你提供给 fwai 的 API 密钥，向 Grok Build 查询你账户的用量。"
+    "a9bca304e734750d": "使用你提供给 fwai 的 API 密钥，向 Grok Build 查询你账户的用量。",
+    "71af6d31d2fce157": "添加或拒绝机器前，请先登录 fwai Connect。",
+    "58ffb5642d1c5e8a": [
+      "自报：",
+      {
+        "i": 1,
+        "v": "v"
+      },
+      " ",
+      {
+        "i": 2,
+        "v": "v"
+      },
+      "，fwai ",
+      {
+        "i": 3,
+        "v": "v"
+      }
+    ],
+    "f0d539bd69fddbd9": "这里是 fwai。你的代理回复已可以朗读。",
+    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   }
 }

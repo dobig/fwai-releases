@@ -37,7 +37,9 @@ restart that environment's server. The receiver must be reachable from the serve
 
 `T3CODE_OTLP_*_URL` and standard `OTEL_EXPORTER_OTLP_*` environment variables override the saved
 settings. An overridden signal shows **Set by environment** and names the variable that set it.
-For endpoints saved here or set with `T3CODE_OTLP_*_URL`, set `T3CODE_OTLP_HEADERS` for receivers
-that need authentication and `T3CODE_OTLP_PROTOCOL=http/protobuf` for receivers that do not accept
-JSON. An endpoint set with `OTEL_EXPORTER_OTLP_*` takes its headers and protocol from
-`OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_PROTOCOL` instead.
+Saved endpoints are sent without headers (neither `T3CODE_OTLP_HEADERS` nor
+`OTEL_EXPORTER_OTLP_*HEADERS`). For a collector that needs auth headers, set its endpoint with
+`T3CODE_OTLP_*_URL` plus `T3CODE_OTLP_HEADERS`, or with `OTEL_EXPORTER_OTLP_ENDPOINT` /
+`OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` plus the matching `OTEL_EXPORTER_OTLP_[<SIGNAL>_]HEADERS`.
+Set `T3CODE_OTLP_PROTOCOL=http/protobuf` for receivers that do not accept JSON. An endpoint set
+with `OTEL_EXPORTER_OTLP_*` takes its protocol from `OTEL_EXPORTER_OTLP_PROTOCOL` instead.

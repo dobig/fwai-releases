@@ -57,6 +57,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ChatBotStore from "../chatBot/ChatBotStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
@@ -104,6 +105,12 @@ export interface LinkPeerActivity extends LinkActivityEntry {
   readonly linkName: string;
 }
 
+/** What the calling MCP request was held to, which an assignment acts under too. */
+export interface LinkAssignCallerRun {
+  readonly actingAccountId?: string;
+  readonly runtimeModeCeiling?: RuntimeMode;
+}
+
 /** What one assignment hands to the environment that owns the assignee. */
 export interface LinkAssignEnvelope {
   readonly commandId: CommandId;
@@ -114,6 +121,8 @@ export interface LinkAssignEnvelope {
   readonly requesterRuntimeMode: RuntimeMode;
   /** The account the requester's run acts for; a local assignee's run inherits it. */
   readonly requesterActingAccountId?: string;
+  /** The requester run's ceiling; a local assignee's run keeps it. */
+  readonly requesterRuntimeModeCeiling?: RuntimeMode;
   readonly assignee: LinkThreadRef;
   readonly task: string;
   readonly link: LinkTaskRecord;
@@ -166,6 +175,7 @@ export class LinkService extends Context.Service<
       readonly callerThreadId: ThreadId;
       readonly peerId: string;
       readonly task: string;
+      readonly callerRun?: LinkAssignCallerRun;
     }) => Effect.Effect<{ readonly taskId: NodeId; readonly peerId: string }, LinkError>;
     /** Stops the task and every task derived from it, and refuses its chain from now on. */
     readonly stopTask: (input: {
@@ -332,6 +342,30 @@ const make = Effect.gen(function* () {
   const crypto = yield* SecureRandom.SecureRandom;
   const eventSink = yield* EventSink.EventSinkV2;
   const environmentId: EnvironmentId = yield* environment.getEnvironmentId;
+  // Absent where group chat bots are not wired; then no thread is a group's AI.
+  const chatBots = yield* Effect.serviceOption(ChatBotStore.ChatBotStore);
+  /**
+   * A thread a group chat's AI runs in never joins a link group, takes or assigns tasks, or
+   * reports activity: its history holds group members' words.
+   */
+  const isGroupBotThread = (threadId: string) =>
+    Option.isNone(chatBots)
+      ? Effect.succeed(false)
+      : chatBots.value.bots.pipe(
+          Effect.map((bots) =>
+            bots.some((bot) => bot.threadId === threadId && bot.status !== "removed"),
+          ),
+        );
+  const refuseGroupBotThread = Effect.fn("LinkService.refuseGroupBotThread")(function* (
+    threadId: string,
+  ) {
+    if (yield* isGroupBotThread(threadId)) {
+      return yield* new LinkError({
+        code: "invalid_request",
+        message: "That thread is a group chat's AI and cannot be linked.",
+      });
+    }
+  });
   const changes = yield* PubSub.unbounded<void>();
   // Membership edits and assignments check state and then write it; one at a time keeps the
   // checks true when the write lands. Both are rare.
@@ -519,6 +553,7 @@ const make = Effect.gen(function* () {
         message: "Delegated child threads cannot join a link group.",
       });
     }
+    yield* refuseGroupBotThread(threadId);
     return shell;
   });
 
@@ -797,9 +832,15 @@ const make = Effect.gen(function* () {
     readonly callerThreadId: ThreadId;
     readonly peerId: string;
     readonly task: string;
+    /**
+     * What the calling MCP request was held to (`/mcp` auth's caller run): a run on a credential
+     * another account's run reached acts for that account, under the stricter ceiling.
+     */
+    readonly callerRun?: LinkAssignCallerRun;
   }) {
     return yield* writes.withPermits(1)(
       Effect.gen(function* () {
+        yield* refuseGroupBotThread(input.callerThreadId);
         const views = yield* callerViews(input.callerThreadId);
         const found = findPeer(views, input.callerThreadId, input.peerId);
         if (found === undefined)
@@ -807,6 +848,7 @@ const make = Effect.gen(function* () {
         if (isLocal(found.member) && (yield* threadShell(found.member.threadId)) === null) {
           return yield* notAPeer("That peer's thread is archived or deleted.");
         }
+        if (isLocal(found.member)) yield* refuseGroupBotThread(found.member.threadId);
         const caller = yield* orchestrator
           .getThreadRecords(input.callerThreadId, ["runs", "subagents", "messages"], {
             messageRoles: ["user"],
@@ -828,6 +870,14 @@ const make = Effect.gen(function* () {
           subagents: caller.subagents,
           messages: caller.messages,
         });
+        const actingAccountId = run.actingAccountId ?? input.callerRun?.actingAccountId;
+        const runCeilings = [run.runtimeModeCeiling, input.callerRun?.runtimeModeCeiling].filter(
+          (mode): mode is RuntimeMode => mode !== undefined,
+        );
+        const runtimeModeCeiling =
+          runCeilings.length === 0
+            ? undefined
+            : runCeilings.reduce((left, right) => narrowerRuntimeMode(left, right));
         const createdAtMs = yield* nowMs;
         const decided = decideLinkAssignment({
           group: found.view,
@@ -858,13 +908,11 @@ const make = Effect.gen(function* () {
           requester: local(input.callerThreadId),
           requesterRunId: run.id,
           requesterNodeId: run.rootNodeId,
-          requesterRuntimeMode: narrowerRuntimeMode(
-            caller.thread.runtimeMode,
-            run.runtimeModeCeiling,
-          ),
-          ...(run.actingAccountId === undefined
+          requesterRuntimeMode: narrowerRuntimeMode(caller.thread.runtimeMode, runtimeModeCeiling),
+          ...(actingAccountId === undefined ? {} : { requesterActingAccountId: actingAccountId }),
+          ...(runtimeModeCeiling === undefined
             ? {}
-            : { requesterActingAccountId: run.actingAccountId }),
+            : { requesterRuntimeModeCeiling: runtimeModeCeiling }),
           assignee,
           task: input.task,
           link: decided.success,
@@ -909,6 +957,9 @@ const make = Effect.gen(function* () {
         ...(envelope.requesterActingAccountId === undefined
           ? {}
           : { actingAccountId: envelope.requesterActingAccountId }),
+        ...(envelope.requesterRuntimeModeCeiling === undefined
+          ? {}
+          : { runtimeModeCeiling: envelope.requesterRuntimeModeCeiling }),
       })
       .pipe(
         Effect.mapError(orchestrationFailure),
@@ -1237,7 +1288,11 @@ const make = Effect.gen(function* () {
   ) {
     const targetThreadId = delivery.target.threadId;
     const shell = yield* threadShell(targetThreadId);
-    if (shell === null || shell.lineage.relationshipToParent === "subagent") {
+    if (
+      shell === null ||
+      shell.lineage.relationshipToParent === "subagent" ||
+      (yield* isGroupBotThread(targetThreadId))
+    ) {
       return yield* notAPeer("That thread cannot take tasks.");
     }
     const access = yield* remoteAccess(delivery, targetThreadId, "collaborator");
@@ -1391,7 +1446,11 @@ const make = Effect.gen(function* () {
       case "member-joined": {
         const targetThreadId = delivery.target.threadId;
         const shell = yield* threadShell(targetThreadId);
-        if (shell === null || shell.lineage.relationshipToParent === "subagent") {
+        if (
+          shell === null ||
+          shell.lineage.relationshipToParent === "subagent" ||
+          (yield* isGroupBotThread(targetThreadId))
+        ) {
           return yield* notAPeer("That thread cannot join a link group.");
         }
         if (!body.members.some((member) => sameThread(member, local(targetThreadId)))) {
@@ -1601,6 +1660,8 @@ const make = Effect.gen(function* () {
 
   const recordActivity = Effect.fn("LinkService.recordActivity")(
     function* (threadId: ThreadId, runId: OrchestrationV2Run["id"]) {
+      // A group AI's replies hold group members' words; they stay in the group.
+      if (yield* isGroupBotThread(threadId)) return;
       const views = yield* callerViews(threadId);
       if (views.length === 0) return;
       const records = yield* orchestrator.getThreadRecords(threadId, ["runs", "messages"], {

@@ -1,8 +1,10 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 
 import { openLinkThreadsDialog } from "../components/chat/linkGroupsDialogState";
 import { openThreadShareDialog } from "../components/sharing/threadShareDialogState";
 import { readCanShareWithOrganization, readIsSharedEnvironment } from "../state/sharing";
+import { groupBotMenuFlags, readIsGroupBotThread } from "./chat/fwaiGroupBotThreads";
 
 export interface MenuThread {
   readonly lineage: { readonly relationshipToParent: string | null };
@@ -13,11 +15,19 @@ export interface MenuThread {
  * lets a colleague send messages, never manage the owner's thread. Spread last, so it overrides.
  */
 export function fwaiActionMenu(
-  thread: MenuThread & { readonly environmentId: EnvironmentId },
+  thread: MenuThread & { readonly environmentId: EnvironmentId; readonly id?: ThreadId },
   sharedEnvironment: boolean,
   canLinkThreads: boolean | undefined,
+  supports?: { readonly titleRegeneration: boolean },
 ) {
   return {
+    // A group AI's thread lists by its binding: no pin, settle or snooze here either.
+    ...(supports === undefined || thread.id === undefined
+      ? {}
+      : groupBotMenuFlags(
+          readIsGroupBotThread(scopeThreadRef(thread.environmentId, thread.id)),
+          supports.titleRegeneration,
+        )),
     canShareWithOrganization: readCanShareWithOrganization(thread.environmentId),
     canLinkThreads: canLinkThreads === true && thread.lineage.relationshipToParent !== "subagent",
     ...(sharedEnvironment

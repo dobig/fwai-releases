@@ -20,6 +20,7 @@
         ".coderabbit.config.ts",
         ".github/scripts/thread-transfer-report.cjs",
         ".github/scripts/pr-limits.cjs",
+        ".github/scripts/test-delta.cjs",
       ],
       "vite": { "entry": [".github/**/*.test.cjs"] },
       "vitest": { "entry": [".github/**/*.test.cjs"] },
@@ -48,6 +49,7 @@
         "lib/fwai-brand-node-hooks.ts",
         "knip-schemas.ts",
         "linux-after-pack.ts",
+        "mobile-behavior/fake-fx.ts",
         "mobile-behavior/run.ts",
         "mobile-native-client.ts",
         // e2e loads its config and the scenarios by path, and starts the app script.
@@ -61,13 +63,8 @@
         "verify-windows-desktop-artifact.ts",
       ],
       "ignoreDependencies": ["esbuild"],
-      // knip-schemas.test.ts writes a throwaway project to .knip-test-*, which a
-      // knip run beside it in check:changed must not report.
-      "ignore": [
-        ".knip-test-*/**",
-        // fwai: no npm distribution; the launcher build is kept for porting and run by nothing.
-        "npm-launcher/**",
-      ],
+      // The `t3` npm package's files: copied into the package, never imported.
+      "ignore": ["npm-launcher/**"],
     },
     "apps/server": {
       // Vite+ pack entries and the launcher used by installed background services.
@@ -99,6 +96,8 @@
         "@effect/platform-node-shared",
         "@t3tools/web",
         "ffi-rs",
+        "koffi",
+        "speech-rule-engine",
         "transcribe-cpp",
       ],
     },
@@ -153,7 +152,10 @@
         "src/components/cloud/ConnectCliAuthSurface.tsx",
         // fwai: /settings/secrets is fwai's vault; upstream's secret provider page stays for porting.
         "src/components/settings/SecretsSettings.tsx",
+        "src/components/settings/SecretsSettings.logic.ts",
         "src/components/settings/SecretProviderDialog.tsx",
+        // fwai: host requests (`connect --for`) are off; upstream's approval list stays for porting.
+        "src/components/cloud/HostRequests.tsx",
       ],
       // fwai: unregistered providers keep their dependency so upstream stays easy to port.
       "ignoreDependencies": [
@@ -172,6 +174,10 @@
       // The build task in vite.config.ts depends on @t3tools/docs#build and copies its output.
       "ignoreDependencies": ["@astrojs/check", "@t3tools/docs"],
     },
+    "apps/mobile-nitro": {
+      // A ui primitive the trial's thread and PR screens adopt next; nothing renders it yet.
+      "ignore": ["src/ui/EnvironmentConnectionNotice.tsx"],
+    },
     "apps/mobile": {
       // Expo loads plugins and the fingerprint config by string; Metro embeds the browser entry in the native WebView.
       "entry": [
@@ -188,6 +194,8 @@
         "@t3tools/mobile-review-diff-native",
         "@t3tools/mobile-terminal-native",
       ],
+      // fwai: host requests (`connect --for`) are off; upstream's approval list stays for porting.
+      "ignore": ["src/features/cloud/HostRequestsSection.tsx"],
     },
     "apps/mobile/modules/t3-highlights": {
       // Nitrogen discovers HybridObject specifications by filename.

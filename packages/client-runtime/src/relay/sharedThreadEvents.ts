@@ -1,3 +1,4 @@
+import { RelayChatChangedEvent, RelayChatEvent } from "@t3tools/contracts";
 import {
   RelayAgentRequestsChangedEvent,
   RelaySharedThreadEvent,
@@ -46,14 +47,19 @@ export class SharedThreadEventsSocketError extends Schema.TaggedError<SharedThre
   }
 }
 
-/** Every hint the share push channel carries; the agent one is personal agent requests (#22). */
+/**
+ * Every hint the share push channel carries: shares (#20), personal agent requests (#22) and
+ * chat changes.
+ */
 export type SharedThreadEventsHint =
-  | RelaySharedThreadEvent["type"]
-  | RelayAgentRequestsChangedEvent["type"];
+  | RelaySharedThreadEvent
+  | RelayAgentRequestsChangedEvent
+  | RelayChatChangedEvent
+  | RelayChatEvent;
 
 export interface SharedThreadEventsHandlers {
   readonly onOpen: Effect.Effect<void>;
-  readonly onHint: (type: SharedThreadEventsHint) => Effect.Effect<void>;
+  readonly onHint: (hint: SharedThreadEventsHint) => Effect.Effect<void>;
 }
 
 /** One connection to the relay's share push channel; ends when the connection does. */
@@ -70,6 +76,9 @@ export class SharedThreadEventsSocket extends Context.Service<
 const decodeEvent = Schema.decodeUnknownOption(Schema.fromJsonString(RelaySharedThreadEvent));
 const decodeAgentEvent = Schema.decodeUnknownOption(
   Schema.fromJsonString(RelayAgentRequestsChangedEvent),
+);
+const decodeChatEvent = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Union([RelayChatChangedEvent, RelayChatEvent])),
 );
 const textDecoder = new TextDecoder();
 
@@ -100,8 +109,11 @@ export const layerWebSocket = Layer.effect(
             (frame) => {
               const text = typeof frame === "string" ? frame : textDecoder.decode(frame);
               if (text === RelaySharedThreadEventsPong) return Ref.set(awaitingPong, false);
-              const event = Option.orElse(decodeEvent(text), () => decodeAgentEvent(text));
-              return Option.isSome(event) ? handlers.onHint(event.value.type) : Effect.void;
+              const event = decodeEvent(text).pipe(
+                Option.orElse((): Option.Option<SharedThreadEventsHint> => decodeAgentEvent(text)),
+                Option.orElse(() => decodeChatEvent(text)),
+              );
+              return Option.isSome(event) ? handlers.onHint(event.value) : Effect.void;
             },
             { discard: true },
           ),
@@ -134,6 +146,8 @@ export const runSharedThreadEvents = Effect.fn("RelaySharedThreadEvents.run")(fu
   readonly refresh: Effect.Effect<void>;
   readonly onHint: SharedThreadEventsHandlers["onHint"];
   readonly kicks: Queue.Dequeue<void>;
+  /** Runs whenever a connection ends, opened or not. */
+  readonly onClose?: Effect.Effect<void>;
 }) {
   const socket = yield* SharedThreadEventsSocket;
   let attempt = 0;
@@ -165,6 +179,7 @@ export const runSharedThreadEvents = Effect.fn("RelaySharedThreadEvents.run")(fu
           Effect.catch((error) =>
             Effect.logInfo("Share push channel closed.", { reason: error.reason }),
           ),
+          Effect.ensuring(input.onClose ?? Effect.void),
         );
       if (opened) attempt = 0;
     }
