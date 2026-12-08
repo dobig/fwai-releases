@@ -6,7 +6,8 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 
-// fwai: where `t3_chat_attachment` saves a delivery's files, and their removal when it ends.
+// fwai: a delivery's own folder: where `t3_chat_attachment` saves the group's files and the run
+// writes files for its reply (`t3_chat_attach`), removed when the delivery ends.
 
 /** Delivery and attachment ids are the relay's UUIDs; nothing else becomes a path. */
 export const SAFE_CHAT_ID = /^[A-Za-z0-9_-]{1,36}$/u;
@@ -33,6 +34,8 @@ export class ChatBotAttachmentFiles extends Context.Service<
   {
     /** Removes what the delivery saved; never fails. */
     readonly forget: (deliveryId: string) => Effect.Effect<void>;
+    /** Makes the delivery's folder before its run starts; undefined when it cannot be made. */
+    readonly prepare: (deliveryId: string) => Effect.Effect<string | undefined>;
   }
 >()("t3/chatBot/ChatBotAttachmentFiles") {}
 
@@ -49,6 +52,14 @@ export const layer = Layer.effect(
         if (folder === null) return;
         if (!(yield* fs.exists(folder).pipe(Effect.orElseSucceed(() => false)))) return;
         yield* fs.remove(folder, { recursive: true }).pipe(Effect.ignore);
+      }),
+      prepare: Effect.fn("ChatBotAttachmentFiles.prepare")(function* (deliveryId) {
+        const folder = deliveryFolder(path, root, deliveryId);
+        if (folder === null) return undefined;
+        return yield* fs.makeDirectory(folder, { recursive: true, mode: 0o700 }).pipe(
+          Effect.as(folder),
+          Effect.orElseSucceed(() => undefined),
+        );
       }),
     });
   }),

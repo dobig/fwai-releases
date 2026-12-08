@@ -1,0 +1,79 @@
+import {
+  type ChatDraft,
+  type ChatDraftReply,
+  type ChatDraftStore,
+  EMPTY_CHAT_DRAFT,
+  makeChatDraftStore,
+} from "@t3tools/client-runtime/state/chat";
+import { useSyncExternalStore } from "react";
+
+import { useChatSelfId } from "./chatPeople";
+
+// fwai: chat composer drafts in localStorage, one entry per account (as a thread's drafts live
+// there too), so another account on this browser never sees them.
+
+const KEY_PREFIX = "fwai:chat-drafts:v1:";
+const stores = new Map<string, ChatDraftStore>();
+
+const storeFor = (accountId: string) => {
+  const held = stores.get(accountId);
+  if (held !== undefined) return held;
+  const key = `${KEY_PREFIX}${accountId}`;
+  const store = makeChatDraftStore({
+    read: async () => {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    write: async (raw) => {
+      try {
+        if (raw.length > 0) localStorage.setItem(key, raw);
+      } catch {
+        // Full or blocked storage: the draft lives until the page goes.
+      }
+    },
+  });
+  stores.set(accountId, store);
+  return store;
+};
+
+const noSubscription = () => () => {};
+
+/** Changes one draft from what it holds now, so two writers never undo each other. */
+const updateDraft = (
+  store: ChatDraftStore,
+  conversationId: string,
+  change: (draft: ChatDraft) => ChatDraft,
+) => store.set(conversationId, change(store.get(conversationId) ?? EMPTY_CHAT_DRAFT));
+
+/** Sets (or, with none, drops) the message a conversation's draft answers. */
+export function setChatDraftReply(
+  accountId: string,
+  conversationId: string,
+  reply: ChatDraftReply | undefined,
+) {
+  updateDraft(storeFor(accountId), conversationId, ({ replyTo: _drop, ...draft }) =>
+    reply === undefined ? draft : { ...draft, replyTo: reply },
+  );
+}
+
+/**
+ * The conversation's stored draft (undefined until it was read) and a way to keep a new one.
+ * Without a signed-in account nothing is kept.
+ */
+export function useChatDraft(conversationId: string) {
+  const accountId = useChatSelfId();
+  const store = accountId === null ? null : storeFor(accountId);
+  const draft = useSyncExternalStore(store?.subscribe ?? noSubscription, () =>
+    store === null ? null : store.get(conversationId),
+  );
+  return {
+    /** Null without an account; undefined while the stored drafts are read. */
+    draft,
+    update: (change: (draft: ChatDraft) => ChatDraft) => {
+      if (store !== null) updateDraft(store, conversationId, change);
+    },
+  };
+}

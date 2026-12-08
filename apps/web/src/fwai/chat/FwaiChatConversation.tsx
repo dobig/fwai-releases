@@ -21,6 +21,9 @@ import {
   chatTimelineEntries,
   CHAT_SEARCH_COPY,
   type RelayChatConversations,
+  EMPTY_CHAT_DRAFT,
+  type ChatDraft,
+  type ChatDraftReply,
 } from "@t3tools/client-runtime/state/chat";
 import type {
   ChatBot,
@@ -76,6 +79,8 @@ import {
   PendingAttachments,
   useAttachmentDrafts,
 } from "./FwaiChatAttachments";
+import { useChatDraft } from "./chatDrafts";
+import { ChatReplyChip, ChatReplyQuote } from "./FwaiChatReplies";
 import { chatJumpAtom } from "./chatSearchState";
 import { ConversationSearchCard } from "./FwaiChatSearch";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
@@ -167,6 +172,14 @@ function MessageRow(props: {
       focused={props.focused}
       data-chat-message={message.seq}
     >
+      {message.replyToSeq !== null ? (
+        <ChatReplyQuote
+          summary={props.summary}
+          seq={message.replyToSeq}
+          messages={props.messages}
+          bots={props.bots}
+        />
+      ) : null}
       {text ? (
         <ChatMessageText
           summary={props.summary}
@@ -354,12 +367,54 @@ function MentionPicker(props: {
   );
 }
 
+/** The composer, once the conversation's kept draft is read (a moment, from localStorage). */
 function ChatComposer(props: { readonly summary: ChatConversationSummary }) {
+  const stored = useChatDraft(props.summary.id);
+  if (stored.draft === undefined) return null;
+  return (
+    <ChatComposerForm
+      summary={props.summary}
+      initial={stored.draft ?? EMPTY_CHAT_DRAFT}
+      replyTo={stored.draft?.replyTo}
+      update={stored.update}
+    />
+  );
+}
+
+function ChatComposerForm(props: {
+  readonly summary: ChatConversationSummary;
+  readonly initial: ChatDraft;
+  /** The message this answers, as the kept draft holds it now (a message's menu sets it). */
+  readonly replyTo: ChatDraftReply | undefined;
+  readonly update: (change: (draft: ChatDraft) => ChatDraft) => void;
+}) {
   const m = useMessages();
   const selfId = useChatSelfId();
   const send = useAtomCommand(chat.send, { reportFailure: false });
-  const files = useAttachmentDrafts(props.summary.id);
-  const [draft, setDraft] = useState("");
+  const files = useAttachmentDrafts(
+    props.summary.id,
+    props.initial.uploads.map((upload) => upload.attachment),
+  );
+  const [draft, setDraft] = useState(props.initial.text);
+  // When each upload was made: a kept draft drops it before the relay does.
+  const uploadedAt = useRef(
+    new Map(props.initial.uploads.map((upload) => [upload.attachment.id, upload.uploadedAt])),
+  );
+  const ready = files.drafts.flatMap((item) => (item.attachment === null ? [] : [item.attachment]));
+  const readyKey = ready.map((attachment) => attachment.id).join(",");
+  const keep = useEffectEvent((text: string, readyIds: string) => {
+    const now = Date.now();
+    const uploads = ready
+      .filter((attachment) => readyIds.split(",").includes(attachment.id))
+      .map((attachment) => {
+        const at = uploadedAt.current.get(attachment.id) ?? now;
+        uploadedAt.current.set(attachment.id, at);
+        return { attachment, uploadedAt: at };
+      });
+    props.update((current) => ({ ...current, text, uploads }));
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the draft in localStorage as it changes, as a thread's composer does
+  useEffect(() => keep(draft, readyKey), [draft, readyKey]);
   const [caret, setCaret] = useState(0);
   const [highlighted, setHighlighted] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -419,13 +474,16 @@ function ChatComposer(props: { readonly summary: ChatConversationSummary }) {
     if (!canSubmit) return;
     const mentions: ReadonlyArray<ChatMention> = chatMentionsIn(body, members);
     const attachments = files.take();
+    const replyToSeq = props.replyTo?.seq;
     setDraft("");
     setCaret(0);
+    props.update(({ replyTo: _sent, ...rest }) => rest);
     void send({
       conversationId: props.summary.id,
       body,
       ...(mentions.length > 0 ? { mentions } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(replyToSeq === undefined ? {} : { replyToSeq }),
     });
     textareaRef.current?.focus();
   };
@@ -451,6 +509,13 @@ function ChatComposer(props: { readonly summary: ChatConversationSummary }) {
           <ChatComposerMain
             above={
               <>
+                {props.replyTo !== undefined ? (
+                  <ChatReplyChip
+                    conversationId={props.summary.id}
+                    reply={props.replyTo}
+                    onCancel={() => props.update(({ replyTo: _dropped, ...rest }) => rest)}
+                  />
+                ) : null}
                 <AttachmentDraftStrip drafts={files.drafts} onRemove={files.remove} />
                 {pickerOpen ? (
                   <MentionPicker

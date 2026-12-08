@@ -32,6 +32,7 @@ export * as FwaiChatStore from "../relay/fwaiChatStore.ts";
 export * from "./chatBots.ts";
 export * from "./chatContactRequests.ts";
 export { createFwaiChatBotsStateAtoms } from "./fwaiChatBotCommands.ts";
+export * from "./fwaiChatDrafts.ts";
 export * from "./fwaiGroupBotThreads.ts";
 export * from "./chatGroups.ts";
 export * from "./chatMarkdown.ts";
@@ -111,6 +112,12 @@ export const CHAT_COPY = {
   uploadFailed: msg({ context: "label, a file could not be uploaded" })`Upload failed`,
   openAttachment: msg({ context: "button, open or download a chat file" })`Open`,
   attachmentGone: msg("This file is no longer available."),
+  reply: msg({ context: "message action, answer this message" })`Reply`,
+  cancelReply: msg("Cancel reply"),
+  replyingTo: (name: string) => msg`Replying to ${{ name }}`,
+  goToRepliedMessage: (name: string) => msg`Go to the message from ${{ name }}`,
+  repliedMessageGone: msg("The original message is not available."),
+  repliedEarlierMessage: msg("An earlier message"),
   tooManyAttachments: msg("A message carries up to 10 files."),
   send: msg({ context: "button, send a chat message" })`Send`,
   sending: msg("Sending…"),
@@ -539,6 +546,18 @@ export function chatFileSizeText(sizeBytes: number): string {
   return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** One line of a message as a reply to it shows it: its text, else what it carries. */
+export function chatReplyPreviewText(
+  message: {
+    readonly body: string;
+    readonly attachments?: ReadonlyArray<ChatAttachmentPreview> | undefined;
+  },
+  resolve: M = mFallback,
+): string {
+  const text = message.body.replace(/\s+/g, " ").trim();
+  return text !== "" ? text : chatAttachmentsPreviewText(message.attachments ?? [], resolve);
+}
+
 /** What a message without text carries, for a list line: "[Image]", "[File] notes.md". */
 export function chatAttachmentsPreviewText(
   attachments: ReadonlyArray<ChatAttachmentPreview>,
@@ -859,8 +878,16 @@ export function createChatAtoms<R, E>(
           readonly body: string;
           readonly mentions?: ReadonlyArray<ChatMention>;
           readonly attachments?: ReadonlyArray<ChatMessageAttachment>;
+          readonly replyToSeq?: number;
         },
-      ) => service.send(input.conversationId, input.body, input.mentions, input.attachments),
+      ) =>
+        service.send(
+          input.conversationId,
+          input.body,
+          input.mentions,
+          input.attachments,
+          input.replyToSeq,
+        ),
     ),
     uploadAttachment: command(
       "upload-attachment",
@@ -972,8 +999,13 @@ export function createChatAtoms<R, E>(
           readonly conversationId: string;
           readonly seq: number;
           readonly attachment: ChatMessageAttachment;
+          /** False: only this device's copy, never fetched (a thumbnail before it is opened). */
+          readonly download?: boolean;
         },
-      ) => service.localAttachment(input.conversationId, input.seq, input.attachment),
+      ) =>
+        service.localAttachment(input.conversationId, input.seq, input.attachment, {
+          download: input.download ?? true,
+        }),
     ),
     setHidden: command(
       "set-hidden",

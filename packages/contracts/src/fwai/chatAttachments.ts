@@ -9,7 +9,7 @@ import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "../baseSchem
 const CHAT_ATTACHMENT_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const CHAT_ATTACHMENT_FILE_MAX_BYTES = 20 * 1024 * 1024;
 export const CHAT_ATTACHMENTS_PER_MESSAGE_MAX = 10;
-export const CHAT_ATTACHMENT_NAME_MAX_LENGTH = 200;
+const CHAT_ATTACHMENT_NAME_MAX_LENGTH = 200;
 /** A download link works this long; clients ask again after. */
 export const CHAT_ATTACHMENT_LINK_TTL_SECONDS = 10 * 60;
 /** Uploads no message has claimed are deleted after this. */
@@ -97,6 +97,24 @@ export const chatAttachmentNameAllowed = (name: string): boolean => {
     extension in CHAT_ATTACHMENT_DOCUMENT_TYPES ||
     (CHAT_ATTACHMENT_TEXT_EXTENSIONS as ReadonlyArray<string>).includes(extension)
   );
+};
+
+// Bidi overrides would let `photo\u202Egnp.exe` read as `photoexe.png`.
+const UNSAFE_NAME_CHARACTERS = /[\u0000-\u001F\u007F\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
+/**
+ * The name shown and downloaded as: no path, no control or direction characters, bounded. The
+ * relay cleans every upload's name; an environment cleans its own first, so a long one fits the
+ * upload's query.
+ */
+export const cleanAttachmentName = (raw: string): string | null => {
+  const base = raw.split(/[/\\]/u).at(-1) ?? "";
+  const cleaned = base.replace(UNSAFE_NAME_CHARACTERS, "").trim();
+  if (cleaned === "" || cleaned === "." || cleaned === "..") return null;
+  if (cleaned.length <= CHAT_ATTACHMENT_NAME_MAX_LENGTH) return cleaned;
+  const extension = chatAttachmentExtension(cleaned);
+  const suffix = extension === "" ? "" : `.${extension}`;
+  return `${cleaned.slice(0, CHAT_ATTACHMENT_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
 };
 
 /** The most a file by this name may weigh. */

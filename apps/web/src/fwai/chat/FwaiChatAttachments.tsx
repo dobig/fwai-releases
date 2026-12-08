@@ -12,15 +12,23 @@ import {
   type ChatAttachmentLink,
   type ChatMessageAttachment,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { FileTextIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { chat } from "~/state/chat";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { downloadUrl, useLocalAttachment, useLocalImage } from "./chatLocalFiles";
+import {
+  downloadUrl,
+  useKeptImage,
+  useLocalAttachment,
+  useLocalAttachmentReader,
+  useLocalImage,
+} from "./chatLocalFiles";
 import { ComposerAttachButton } from "../../components/chat/ComposerAttachmentStrip";
+import { ExpandedImageDialog } from "../../components/chat/ExpandedImageDialog";
+import type { ExpandedImagePreview } from "../../components/chat/ExpandedImagePreview";
 import { Button } from "../../components/ui/button";
 import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { Spinner } from "../../components/ui/spinner";
@@ -45,12 +53,28 @@ const nextDraftKey = () => {
   return `draft-${draftCounter}`;
 };
 
-/** The composer's files: each uploads as soon as it is added; sending names the ready ones. */
-export function useAttachmentDrafts(conversationId: string) {
+/**
+ * The composer's files: each uploads as soon as it is added; sending names the ready ones.
+ * `restored`: uploads a kept draft still names, ready again.
+ */
+export function useAttachmentDrafts(
+  conversationId: string,
+  restored: ReadonlyArray<ChatMessageAttachment> = [],
+) {
   const m = useMessages();
   const upload = useAtomCommand(chat.uploadAttachment, { reportFailure: false });
   const dropUpload = useAtomCommand(chat.dropUpload, { reportFailure: false });
-  const [drafts, setDrafts] = useState<ReadonlyArray<AttachmentDraft>>([]);
+  const [drafts, setDrafts] = useState<ReadonlyArray<AttachmentDraft>>(() =>
+    restored.map((attachment) => ({
+      key: nextDraftKey(),
+      name: attachment.name,
+      sizeBytes: attachment.sizeBytes,
+      previewUrl: null,
+      status: "ready",
+      attachment,
+      failure: null,
+    })),
+  );
   const previews = useRef(new Set<string>());
   // fwai: drafts removed while still uploading; their copy goes once the upload lands.
   const removed = useRef(new Set<string>());
@@ -288,12 +312,34 @@ export function MessageAttachments(props: {
   readonly attachments: ReadonlyArray<ChatMessageAttachment>;
   readonly mine: boolean;
 }) {
+  const m = useMessages();
   const links = useAttachmentLinks(
     props.conversationId,
     props.attachments.map((attachment) => attachment.id),
   );
   const images = props.attachments.filter((attachment) => attachment.kind === "image");
   const files = props.attachments.filter((attachment) => attachment.kind !== "image");
+  const [preview, setPreview] = useState<ExpandedImagePreview | null>(null);
+  const keep = useLocalAttachmentReader(props.conversationId, props.seq);
+  // Bumped once images were kept, so their thumbnails read this device's copies.
+  const [keptRound, setKeptRound] = useState(0);
+  // The thread's preview over the message's images, as a thread's gallery shows a message's: the
+  // viewer shows them all at once, so opening one opens them all, each kept on this device and
+  // shown from there (never a relay link, which expires and goes with the relay's copy).
+  const openPreview = async (attachmentId: string) => {
+    const kept = await Promise.all(images.map((image) => keep(image, true)));
+    const shown = images.flatMap((image, index) => {
+      const state = kept[index];
+      return state?.status === "saved" ? [{ id: image.id, src: state.url, name: image.name }] : [];
+    });
+    setKeptRound((round) => round + 1);
+    const index = shown.findIndex((image) => image.id === attachmentId);
+    if (index < 0) {
+      toastManager.add({ type: "error", title: m(CHAT_COPY.attachmentGone) });
+      return;
+    }
+    setPreview({ images: shown.map(({ src, name }) => ({ src, name })), index });
+  };
 
   return (
     <div
@@ -304,15 +350,19 @@ export function MessageAttachments(props: {
         <div className={cn("flex flex-wrap gap-1.5", props.mine && "justify-end")}>
           {images.map((image) => (
             <AttachmentImage
-              key={image.id}
+              key={`${image.id}:${keptRound}`}
               conversationId={props.conversationId}
               seq={props.seq}
               image={image}
               link={links?.get(image.id)}
               linksRead={links !== null}
+              onOpen={openPreview}
             />
           ))}
         </div>
+      ) : null}
+      {preview !== null ? (
+        <ExpandedImageDialog preview={preview} onClose={() => setPreview(null)} />
       ) : null}
       {files.map((file) => {
         const link = links?.get(file.id);
@@ -357,10 +407,14 @@ function AttachmentImage(props: {
   readonly image: ChatMessageAttachment;
   readonly link: ChatAttachmentLink | undefined;
   readonly linksRead: boolean;
+  readonly onOpen: (attachmentId: string) => Promise<void>;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const { image } = props;
-  const local = useLocalImage(props.conversationId, props.seq, image);
+  const local = useKeptImage(props.conversationId, props.seq, image);
+  const [opening, setOpening] = useState(false);
+  // Shown from the relay's link until it is opened and kept on this device.
   const src = local.status === "saved" ? local.url : props.link?.url;
   const ratio =
     image.width !== undefined && image.height !== undefined && image.height > 0
@@ -380,15 +434,26 @@ function AttachmentImage(props: {
       )}
     </div>
   ) : (
-    <a
-      href={src}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="block overflow-hidden rounded-xl border bg-muted"
+    <button
+      type="button"
+      className="block cursor-zoom-in overflow-hidden rounded-xl border bg-muted disabled:cursor-default"
       style={{ width, aspectRatio: String(ratio), maxHeight: 280 }}
+      aria-label={gt`Preview ${{ label: image.name }}`}
+      disabled={opening}
+      onClick={() => {
+        setOpening(true);
+        void props.onOpen(image.id).finally(() => setOpening(false));
+      }}
     >
-      <img src={src} alt={image.name} className="size-full object-cover" loading="lazy" />
-    </a>
+      <img
+        src={src}
+        alt={image.name}
+        className="size-full object-cover"
+        loading="lazy"
+        data-chat-image=""
+        data-chat-kept={local.status === "saved" ? local.url : undefined}
+      />
+    </button>
   );
 }
 

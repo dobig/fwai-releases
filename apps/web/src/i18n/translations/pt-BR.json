@@ -23536,5 +23536,10 @@
   "7546d1ddfae370fa": "Excluir também o histórico de conversas deste dispositivo",
   "0278603115668e13": "As mensagens anteriores expiraram e não estão salvas neste dispositivo. Seus outros dispositivos ainda podem tê-las.",
   "c88966540a81895d": "Este arquivo expirou. Seus outros dispositivos ainda podem tê-lo.",
-  "d3ccee936f1560bc": "Recarregue para continuar usando o histórico de conversas deste dispositivo."
+  "d3ccee936f1560bc": "Recarregue para continuar usando o histórico de conversas deste dispositivo.",
+  "5508885d6b4be71a": "Responder",
+  "844f581f32518746": ["Respondendo a ", ["name"]],
+  "d1ba572671e5b89c": ["Ir para a mensagem de ", ["name"]],
+  "3c1006c1b0561a6a": "A mensagem original não está disponível.",
+  "b9a93aac9a650346": "Uma mensagem anterior"
 }

@@ -114,6 +114,7 @@ const layerFor = (world: World) => {
     register: () => Effect.succeed({ type: "unreachable" as const }),
     attachment: () => Effect.succeed({ type: "unreachable" as const }),
     download: () => Effect.succeed(null),
+    uploadAttachment: () => Effect.succeed({ type: "unreachable" as const }),
     sync: Effect.succeed(null),
     reportDelivery: () => Effect.succeed("ok"),
     reply: () => Effect.succeed("ok"),

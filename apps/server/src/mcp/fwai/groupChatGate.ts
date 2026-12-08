@@ -17,6 +17,7 @@ import { McpSchema, type McpServer } from "effect/ai";
 
 import * as ChatBotContent from "../../chatBot/ChatBotContent.ts";
 import * as ChatBotSchedules from "../../chatBot/ChatBotSchedules.ts";
+import { rememberScreenshot } from "../../chatBot/chatBotScreenshots.ts";
 import { GROUP_SCHEDULE_TOOLS } from "../../chatBot/groupScheduleTools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
@@ -82,6 +83,7 @@ export const GROUP_CHAT_TOOLS: ReadonlySet<string> = new Set([
   "t3_chat_mention",
   "t3_chat_history",
   "t3_chat_attachment",
+  "t3_chat_attach",
   "schedule_task",
   "list_scheduled_tasks",
   "delete_scheduled_task",
@@ -118,6 +120,13 @@ const GROUP_CHAT_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "t3_chat_mention",
   "t3_chat_history",
   "t3_chat_attachment",
+  "t3_chat_attach",
+]);
+
+/** They shape the delivery's reply: only its own run in the bound thread, never a delegated task. */
+export const GROUP_CHAT_MAIN_RUN_ONLY: ReadonlySet<string> = new Set([
+  "t3_chat_mention",
+  "t3_chat_attach",
 ]);
 
 /** Issue tools whose project defaults to the thread's; set it explicitly for a group run. */
@@ -174,13 +183,21 @@ const groupChatAttachmentEnabled = (): boolean =>
   groupChatOffers("t3_chat_attachment", currentScope());
 /** `EnabledWhen` of `t3_chat_mention`: only the delivery's own run in its bound thread. */
 const groupChatMentionEnabled = (): boolean => groupChatOffers("t3_chat_mention", currentScope());
+/** `EnabledWhen` of `t3_chat_attach`: like `t3_chat_mention`. */
+const groupChatAttachEnabled = (): boolean => groupChatOffers("t3_chat_attach", currentScope());
+
+/** Each group chat tool's own `EnabledWhen`, kept by reference so budgets can leave them out. */
+const GROUP_CHAT_ENABLED_BY_TOOL: ReadonlyMap<string, () => boolean> = new Map([
+  ["t3_chat_history", groupChatHistoryEnabled],
+  ["t3_chat_attachment", groupChatAttachmentEnabled],
+  ["t3_chat_mention", groupChatMentionEnabled],
+  ["t3_chat_attach", groupChatAttachEnabled],
+]);
 
 /** The group chat tools' own `EnabledWhen`s: no agent outside a group chat run is offered them. */
-export const GROUP_CHAT_ONLY_ENABLED: ReadonlySet<unknown> = new Set([
-  groupChatHistoryEnabled,
-  groupChatAttachmentEnabled,
-  groupChatMentionEnabled,
-]);
+export const GROUP_CHAT_ONLY_ENABLED: ReadonlySet<unknown> = new Set(
+  GROUP_CHAT_ENABLED_BY_TOOL.values(),
+);
 
 /** For context budgets: a registered tool any agent outside a group chat run may be offered. */
 export const offeredOutsideGroupChatRuns = (entry: {
@@ -205,7 +222,7 @@ export const groupChatOffers = (
   if (FULL_ACCESS_ONLY.has(name) && scope?.fwaiRun?.groupChat?.runtimeMode !== "full-access") {
     return false;
   }
-  if (name === "t3_chat_mention") {
+  if (GROUP_CHAT_MAIN_RUN_ONLY.has(name)) {
     return scope?.thread?.subagent !== true && scope?.fwaiRun?.botDeliveryId !== undefined;
   }
   if (GROUP_SCHEDULE_TOOLS.has(name)) return scope?.thread?.subagent !== true;
@@ -249,6 +266,21 @@ const targetOf = (value: unknown) => {
   }
 };
 
+/** The group chat thread's checkout: its worktree, else its project's folder; none without one. */
+export const groupChatWorkspaceRoot = Effect.fn("groupChatGate.workspaceRoot")(function* (
+  scope: McpInvocationContext.McpInvocationScope | undefined,
+  projects: Option.Option<ProjectStore.ProjectStoreV2["Service"]>,
+) {
+  const thread = scope?.fwaiRun?.groupChat;
+  if (thread === undefined) return undefined;
+  if (thread.worktreePath !== null) return thread.worktreePath;
+  if (thread.projectId === null || Option.isNone(projects)) return undefined;
+  const project = yield* projects.value
+    .getShell(thread.projectId)
+    .pipe(Effect.orElseSucceed(() => Option.none()));
+  return Option.isNone(project) ? undefined : project.value.workspaceRoot;
+});
+
 /** Every upload path, resolved through links, must be inside the thread's checkout. */
 const uploadsInsideWorkspace = Effect.fn("groupChatGate.uploadsInsideWorkspace")(function* (
   paths: ReadonlyArray<unknown>,
@@ -266,15 +298,8 @@ const uploadsInsideWorkspace = Effect.fn("groupChatGate.uploadsInsideWorkspace")
   }
   const fs = services.fileSystem.value;
   const path = services.path.value;
-  let root = thread.worktreePath;
-  if (root === null) {
-    if (Option.isNone(services.projects)) return false;
-    const project = yield* services.projects.value
-      .getShell(thread.projectId)
-      .pipe(Effect.orElseSucceed(() => Option.none()));
-    if (Option.isNone(project)) return false;
-    root = project.value.workspaceRoot;
-  }
+  const root = yield* groupChatWorkspaceRoot(scope, services.projects);
+  if (root === undefined) return false;
   const realRoot = yield* fs.realPath(root).pipe(Effect.option);
   if (Option.isNone(realRoot)) return false;
   for (const candidate of paths) {
@@ -465,14 +490,8 @@ export const groupChatTool =
     )
       return options;
     const enabledWhen: typeof own =
-      name === "t3_chat_history"
-        ? groupChatHistoryEnabled
-        : name === "t3_chat_attachment"
-          ? groupChatAttachmentEnabled
-          : name === "t3_chat_mention"
-            ? groupChatMentionEnabled
-            : (client) =>
-                groupChatOffers(name, currentScope()) && (own === undefined || own(client));
+      GROUP_CHAT_ENABLED_BY_TOOL.get(name) ??
+      ((client) => groupChatOffers(name, currentScope()) && (own === undefined || own(client)));
     return {
       ...options,
       annotations: Context.add(options.annotations, McpSchema.EnabledWhen, enabledWhen),
@@ -500,6 +519,12 @@ export const groupChatTool =
         const result = yield* options.handle(checked.payload as typeof payload);
         const delivery = scope.fwaiRun?.originBotDeliveryId;
         if (name === "preview_open" && delivery !== undefined) rememberTab(delivery, result);
+        if (name === "preview_snapshot" && delivery !== undefined) {
+          const screenshotPath = record(record(result)?.structuredContent)?.screenshotPath;
+          if (record(result)?.isError !== true && typeof screenshotPath === "string") {
+            rememberScreenshot(delivery, screenshotPath);
+          }
+        }
         return result;
       }),
     };

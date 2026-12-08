@@ -196,10 +196,11 @@ describe("fwai migrations", () => {
       yield* runMigrations();
       assert.isFalse(yield* hasPendingMigrations());
 
-      yield* sql`DELETE FROM fwai_sql_migrations WHERE migration_id = 10`;
+      const [lastId, lastName] = fwaiMigrationManifest.at(-1)!;
+      yield* sql`DELETE FROM fwai_sql_migrations WHERE migration_id = ${lastId}`;
       assert.isTrue(yield* hasPendingMigrations(), "a fwai migration still to run");
       yield* sql`
-        INSERT INTO fwai_sql_migrations (migration_id, name) VALUES (10, 'ChatBotThreads')
+        INSERT INTO fwai_sql_migrations (migration_id, name) VALUES (${lastId}, ${lastName})
       `;
       assert.isFalse(yield* hasPendingMigrations());
 

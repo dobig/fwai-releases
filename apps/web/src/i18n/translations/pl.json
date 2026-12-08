@@ -25157,5 +25157,10 @@
   "7546d1ddfae370fa": "Usuń też historię czatu na tym urządzeniu",
   "0278603115668e13": "Wcześniejsze wiadomości wygasły i nie są zapisane na tym urządzeniu. Mogą jeszcze być na Twoich innych urządzeniach.",
   "c88966540a81895d": "Ten plik wygasł. Może jeszcze być na Twoich innych urządzeniach.",
-  "d3ccee936f1560bc": "Odśwież, aby dalej korzystać z historii czatu na tym urządzeniu."
+  "d3ccee936f1560bc": "Odśwież, aby dalej korzystać z historii czatu na tym urządzeniu.",
+  "5508885d6b4be71a": "Odpowiedz",
+  "844f581f32518746": ["Odpowiedź do ", ["name"]],
+  "d1ba572671e5b89c": ["Przejdź do wiadomości od ", ["name"]],
+  "3c1006c1b0561a6a": "Oryginalna wiadomość jest niedostępna.",
+  "b9a93aac9a650346": "Wcześniejsza wiadomość"
 }

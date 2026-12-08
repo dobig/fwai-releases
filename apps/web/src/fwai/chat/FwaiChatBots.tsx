@@ -100,6 +100,7 @@ import {
 } from "./chatPeople";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
 import { DialogShell } from "./FwaiChatGroupDialogs";
+import { MessageAttachments } from "./FwaiChatAttachments";
 import { FwaiChatMarkdown } from "./FwaiChatMarkdown";
 import { ChatAuthorName, ChatMessageLayout } from "./FwaiChatMessageRow";
 
@@ -267,6 +268,16 @@ export function BotReplyRow(props: {
       <div dir="auto" className="min-w-0 text-foreground">
         <FwaiChatMarkdown text={message.body} />
       </div>
+      {message.attachments !== undefined && message.attachments.length > 0 ? (
+        <div className="mt-1.5">
+          <MessageAttachments
+            conversationId={props.summary.id}
+            seq={message.seq}
+            attachments={message.attachments}
+            mine={false}
+          />
+        </div>
+      ) : null}
       {chips ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           {run.trigger !== null ? <TriggerChip trigger={run.trigger} selfId={selfId} /> : null}
