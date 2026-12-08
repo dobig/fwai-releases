@@ -278,7 +278,10 @@ const view = async (tx: ChatTx, meta: ChatLocalMeta): Promise<ChatLocalMetaView>
   oldestSeq: await tx.firstSeq(meta.id),
 });
 
-/** Image rows for a stored message: added as pending, an upload's own row only gains its seq. */
+/**
+ * Rows for a stored message's files: an upload's own row only gains its seq. Others get a row
+ * only once someone opens them, so nothing is fetched or kept unasked.
+ */
 async function syncFiles(tx: ChatTx, message: ChatMessage) {
   if (message.recalled !== undefined) {
     for (const file of await tx.filesOf(message.conversationId)) {
@@ -290,20 +293,7 @@ async function syncFiles(tx: ChatTx, message: ChatMessage) {
     const held = await tx.getFile(attachment.id);
     if (held !== undefined) {
       if (held.seq === null) await tx.putFile({ ...held, seq: message.seq });
-      continue;
     }
-    if (attachment.kind !== "image") continue;
-    await tx.putFile({
-      fileId: attachment.id,
-      conversationId: message.conversationId,
-      seq: message.seq,
-      kind: "image",
-      name: attachment.name,
-      mimeType: attachment.mimeType,
-      size: attachment.sizeBytes,
-      status: "pending",
-      attempts: 0,
-    });
   }
 }
 

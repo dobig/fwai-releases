@@ -282,8 +282,21 @@ describe("FwaiChatStore write rules (plan §11 R)", () => {
     });
     await store.write(ID, { type: "newest", page: page([withImages(1), withImages(2)], false, 2) });
     expect(await store.getFile("f1")).toMatchObject({ status: "saved", seq: 1 });
-    expect(await store.getFile("f2")).toMatchObject({ status: "pending", seq: 2 });
-    expect(await store.blockingSeq(ID)).toBe(2);
+    // A received image gets a row only once opened: nothing is fetched or holds back delivery.
+    expect(await store.getFile("f2")).toBeUndefined();
+    expect(await store.blockingSeq(ID)).toBeUndefined();
+    await store.putFile({
+      fileId: "f2",
+      conversationId: ID,
+      seq: 2,
+      kind: "image",
+      name: "a.png",
+      mimeType: "image/png",
+      size: 3,
+      status: "saved",
+      attempts: 0,
+      data: new Uint8Array([1, 2, 3]),
+    });
     await store.applyChanges(ID, [recalled(2, 1)], { after: 0, reached: 1 });
     expect(await store.getFile("f2")).toBeUndefined();
     expect(await store.blockingSeq(ID)).toBeUndefined();

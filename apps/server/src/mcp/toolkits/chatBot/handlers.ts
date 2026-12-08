@@ -1,7 +1,11 @@
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
-import { chatAttachmentsRoot } from "../../../chatBot/ChatBotAttachmentFiles.ts";
+import { chatAttachmentsRoot, deliveryFolder } from "../../../chatBot/ChatBotAttachmentFiles.ts";
+import { readReplyFiles } from "../../../chatBot/ChatBotReplyFiles.ts";
+import { deliveryScreenshots } from "../../../chatBot/chatBotScreenshots.ts";
+import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
+import { groupChatWorkspaceRoot } from "../../fwai/groupChatGate.ts";
 import { readChatAttachment } from "../../../chatBot/ChatBotAttachments.ts";
 import * as ChatBotService from "../../../chatBot/ChatBotService.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -45,6 +49,54 @@ const handlers = {
         attachmentId: input.id,
         directory: chatAttachmentsRoot(path, config.stateDir),
       });
+    }),
+  ),
+  // Recorded for the reply like a mention; the files are uploaded now so a bad one is said now.
+  t3_chat_attach: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const thread = yield* McpInvocationContext.requireThreadScope(scope, "t3_chat_attach");
+      const service = yield* ChatBotService.ChatBotService;
+      const config = yield* ServerConfig.ServerConfig;
+      const path = yield* Path.Path;
+      const deliveryId = scope.fwaiRun?.botDeliveryId;
+      const request = {
+        threadId: thread.thread.threadId,
+        botDeliveryId: deliveryId,
+        subagent: thread.thread.subagent === true,
+      };
+      // Refused before any file is read when the delivery is not this run's, or no longer open.
+      if (
+        deliveryId === undefined ||
+        request.subagent ||
+        !(yield* service.isDeliveryActive(deliveryId))
+      ) {
+        return yield* service.attach({ ...request, files: [] });
+      }
+      const checkout = yield* groupChatWorkspaceRoot(
+        scope,
+        yield* Effect.serviceOption(ProjectStore.ProjectStoreV2),
+      );
+      const folder = deliveryFolder(path, chatAttachmentsRoot(path, config.stateDir), deliveryId);
+      const worktrees = yield* service.deliveryWorktrees(thread.thread.threadId, deliveryId);
+      const files = yield* readReplyFiles(input.paths, {
+        directories: [
+          ...(checkout === undefined ? [] : [checkout]),
+          ...(folder === null ? [] : [folder]),
+          ...worktrees,
+        ],
+        files: deliveryScreenshots(deliveryId),
+      });
+      const result = yield* service.attach({ ...request, files });
+      return {
+        attached: result.attached.map((file) => ({
+          name: file.name,
+          kind: file.kind,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+        })),
+        uploadsLeft: result.uploadsLeft,
+      };
     }),
   ),
 } satisfies McpToolAccess.Handlers<typeof ChatBotToolkit.tools>;

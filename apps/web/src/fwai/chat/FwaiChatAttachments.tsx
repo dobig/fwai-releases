@@ -12,15 +12,17 @@ import {
   type ChatAttachmentLink,
   type ChatMessageAttachment,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { FileTextIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { chat } from "~/state/chat";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { downloadUrl, useLocalAttachment, useLocalImage } from "./chatLocalFiles";
+import { downloadUrl, useKeptImage, useLocalAttachment, useLocalImage } from "./chatLocalFiles";
 import { ComposerAttachButton } from "../../components/chat/ComposerAttachmentStrip";
+import { ExpandedImageDialog } from "../../components/chat/ExpandedImageDialog";
+import type { ExpandedImagePreview } from "../../components/chat/ExpandedImagePreview";
 import { Button } from "../../components/ui/button";
 import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { Spinner } from "../../components/ui/spinner";
@@ -294,6 +296,25 @@ export function MessageAttachments(props: {
   );
   const images = props.attachments.filter((attachment) => attachment.kind === "image");
   const files = props.attachments.filter((attachment) => attachment.kind !== "image");
+  const [preview, setPreview] = useState<ExpandedImagePreview | null>(null);
+  // The thread's preview, over this device's copies only (a relay link expires and goes with
+  // the relay's copy): the opened image, kept now, and the message's others kept before.
+  const openPreview = (target: HTMLElement, url: string) => {
+    const shown = [
+      ...(target
+        .closest("[data-chat-attachments]")
+        ?.querySelectorAll<HTMLImageElement>("img[data-chat-image]") ?? []),
+    ].flatMap((image) => {
+      const own = target.contains(image);
+      const kept = image.dataset.chatKept;
+      return own || kept !== undefined
+        ? [{ own, src: own ? url : (kept ?? ""), name: image.alt }]
+        : [];
+    });
+    const index = shown.findIndex((image) => image.own);
+    if (index < 0) return;
+    setPreview({ images: shown.map(({ src, name }) => ({ src, name })), index });
+  };
 
   return (
     <div
@@ -310,9 +331,13 @@ export function MessageAttachments(props: {
               image={image}
               link={links?.get(image.id)}
               linksRead={links !== null}
+              onOpen={openPreview}
             />
           ))}
         </div>
+      ) : null}
+      {preview !== null ? (
+        <ExpandedImageDialog preview={preview} onClose={() => setPreview(null)} />
       ) : null}
       {files.map((file) => {
         const link = links?.get(file.id);
@@ -357,10 +382,14 @@ function AttachmentImage(props: {
   readonly image: ChatMessageAttachment;
   readonly link: ChatAttachmentLink | undefined;
   readonly linksRead: boolean;
+  readonly onOpen: (target: HTMLElement, url: string) => void;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const { image } = props;
-  const local = useLocalImage(props.conversationId, props.seq, image);
+  const { state: local, open } = useKeptImage(props.conversationId, props.seq, image);
+  const [opening, setOpening] = useState(false);
+  // Shown from the relay's link until it is opened and kept on this device.
   const src = local.status === "saved" ? local.url : props.link?.url;
   const ratio =
     image.width !== undefined && image.height !== undefined && image.height > 0
@@ -380,15 +409,32 @@ function AttachmentImage(props: {
       )}
     </div>
   ) : (
-    <a
-      href={src}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="block overflow-hidden rounded-xl border bg-muted"
+    <button
+      type="button"
+      className="block cursor-zoom-in overflow-hidden rounded-xl border bg-muted disabled:cursor-default"
       style={{ width, aspectRatio: String(ratio), maxHeight: 280 }}
+      aria-label={gt`Preview ${{ label: image.name }}`}
+      disabled={opening}
+      onClick={(event) => {
+        const target = event.currentTarget;
+        setOpening(true);
+        void open()
+          .then((kept) => {
+            if (kept.status === "saved") props.onOpen(target, kept.url);
+            else toastManager.add({ type: "error", title: m(CHAT_COPY.attachmentGone) });
+          })
+          .finally(() => setOpening(false));
+      }}
     >
-      <img src={src} alt={image.name} className="size-full object-cover" loading="lazy" />
-    </a>
+      <img
+        src={src}
+        alt={image.name}
+        className="size-full object-cover"
+        loading="lazy"
+        data-chat-image=""
+        data-chat-kept={local.status === "saved" ? local.url : undefined}
+      />
+    </button>
   );
 }
 

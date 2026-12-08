@@ -13,19 +13,22 @@ export type LocalAttachmentState =
   | { readonly status: "expired" }
   | { readonly status: "unavailable" };
 
-/** Reads one attachment from this device, keeping it there when it came from the relay. */
+/**
+ * Reads one attachment from this device; `download` (opening it) fetches one not here yet from
+ * the relay and keeps it. Nothing is kept unless it is opened.
+ */
 export function useLocalAttachment(
   conversationId: string,
   seq: number,
   attachment: ChatMessageAttachment,
 ) {
   const read = useAtomCommand(chat.localAttachment, { reportFailure: false });
-  return async (): Promise<LocalAttachmentState> => {
-    const result = await read({ conversationId, seq, attachment });
+  return async (download = true): Promise<LocalAttachmentState> => {
+    const result = await read({ conversationId, seq, attachment, download });
     if (result._tag !== "Success") return { status: "unavailable" };
     const value = result.value;
     if (value.status === "expired") return { status: "expired" };
-    if (value.status === "gone") return { status: "unavailable" };
+    if (value.status === "gone" || value.status === "remote") return { status: "unavailable" };
     const data = value.data;
     const blob =
       data instanceof Blob
@@ -65,6 +68,40 @@ export function useLocalImage(
     };
   }, []);
   return state;
+}
+
+/**
+ * An image shown in a message: this device's copy when it was opened before (never fetched just
+ * to show it), and `open` to fetch and keep it when someone opens it.
+ */
+export function useKeptImage(
+  conversationId: string,
+  seq: number,
+  attachment: ChatMessageAttachment,
+) {
+  const read = useLocalAttachment(conversationId, seq, attachment);
+  const [state, setState] = useState<LocalAttachmentState>({ status: "loading" });
+  const look = useEffectEvent((done: (next: LocalAttachmentState) => void) => {
+    void read(false).then(done);
+  });
+  // Keyed by its attachment where it is used, so one image looks once.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- looks in the device's store for the image shown
+  useEffect(() => {
+    let live = true;
+    look((next) => {
+      if (live) setState(next);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const open = async () => {
+    if (state.status === "saved") return state;
+    const next = await read(true);
+    setState(next);
+    return next;
+  };
+  return { state, open };
 }
 
 /** Saves a blob URL to disk under the file's name. */

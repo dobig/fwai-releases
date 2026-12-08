@@ -58,6 +58,7 @@ vi.mock(import("~/state/chat"), async () => {
   const { createChatAtoms, RelayChat, RelayChatConversations } =
     await import("@t3tools/client-runtime/state/chat");
   const { ManagedRelay, SharedThreads } = await import("@t3tools/client-runtime/relay");
+  const { layerWebChatStore } = await import("./chatLocalStore");
   const { Connectivity } = await import("@t3tools/client-runtime/connection");
   const { ClientCapabilities } = await import("@t3tools/client-runtime/platform");
   const Layer = await import("effect/Layer");
@@ -184,6 +185,8 @@ vi.mock(import("~/state/chat"), async () => {
           getItem: () => "1",
           setItem: () => {},
         }),
+        // The page's own store (in memory under test), whose copies have blob URLs.
+        layerWebChatStore,
       ),
     ),
   );
@@ -284,5 +287,55 @@ describe("chat attachments", () => {
     await expect.element(screen.getByRole("button", { name: "Open notes.md" })).toBeVisible();
     expect(document.querySelector("[data-chat-attachment-draft]")).toBeNull();
     await shot("sent");
+  });
+
+  it("opens an image in the thread's preview, keeping only what was opened on this device", async () => {
+    const image = (id: string, name: string): ChatMessageAttachment => ({
+      id,
+      kind: "image",
+      name,
+      mimeType: "image/png",
+      sizeBytes: 64_000,
+      width: 640,
+      height: 360,
+    });
+    relay.messages = [
+      fromAlice(1, "Before and after", [
+        image("img-before", "before.png"),
+        image("img-after", "after.png"),
+      ]),
+    ];
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="d1" />
+      </AppAtomRegistryProvider>,
+    );
+    const thumbnail = (name: string) =>
+      document.querySelector<HTMLImageElement>(`img[alt="${name}"]`)?.getAttribute("src") ?? "";
+    // Never opened: shown from the relay's link, not kept here.
+    await vi.waitFor(() => expect(thumbnail("before.png")).toMatch(/^data:image\/png/));
+    expect(thumbnail("after.png")).toMatch(/^data:image\/png/);
+
+    const shown = () =>
+      document.querySelector<HTMLImageElement>('[role="dialog"] img')?.getAttribute("src") ?? "";
+    await userEvent.click(screen.getByRole("button", { name: "Preview before.png" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    // Opened: kept on this device and shown from there, in the dialog and in the message.
+    await vi.waitFor(() => expect(shown()).toMatch(/^blob:/));
+    await vi.waitFor(() => expect(thumbnail("before.png")).toMatch(/^blob:/));
+    expect(thumbnail("after.png")).toMatch(/^data:image\/png/);
+    await shot("preview");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+
+    // Opening the other keeps it too; the preview moves between the ones this device has.
+    await userEvent.click(screen.getByRole("button", { name: "Preview after.png" }));
+    await vi.waitFor(() => expect(shown()).toMatch(/^blob:/));
+    const after = shown();
+    await userEvent.keyboard("{ArrowLeft}");
+    await vi.waitFor(() => expect(shown()).not.toBe(after));
+    expect(shown()).toMatch(/^blob:/);
+    await userEvent.keyboard("{Escape}");
   });
 });

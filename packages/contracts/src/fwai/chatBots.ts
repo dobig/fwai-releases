@@ -17,7 +17,11 @@ import {
   ChatSystemEvent,
   ChatUserId,
 } from "./chat.ts";
-import { ChatMessageAttachment } from "./chatAttachments.ts";
+import {
+  CHAT_ATTACHMENTS_PER_MESSAGE_MAX,
+  ChatFileId,
+  ChatMessageAttachment,
+} from "./chatAttachments.ts";
 
 // fwai: AI members of group chats. A bot is a thread on its owner's environment.
 // The relay keeps bots, deliveries and chains; it posts a signed delivery through the owner's
@@ -46,6 +50,10 @@ export const CHAT_BOT_HISTORY_PAGE_MAX_BYTES = 32 * 1024;
 export const CHAT_BOT_HISTORY_CALLS_MAX = 10;
 /** Group schedules per bot. */
 export const CHAT_BOT_SCHEDULES_MAX = 10;
+/** Files one delivery may upload for its reply, replaced ones included. */
+export const CHAT_BOT_REPLY_UPLOADS_MAX = 20;
+/** A bot's unclaimed upload lives this long, past the longest a delivery may run. */
+export const CHAT_BOT_ATTACHMENT_PENDING_TTL_SECONDS = 48 * 60 * 60;
 /** A group task's name and prompt, as the relay mirrors and admins confirm them. */
 export const CHAT_BOT_SCHEDULE_NAME_MAX_LENGTH = 200;
 export const CHAT_BOT_SCHEDULE_PROMPT_MAX_LENGTH = 2000;
@@ -338,6 +346,10 @@ export const RelayChatBotReplyRequest = Schema.Struct({
   body: NonBlankString.check(Schema.isMaxLength(CHAT_MESSAGE_BODY_MAX_BYTES)),
   /** From `t3_chat_mention`; the relay drops the bot itself and bots it may not wake. */
   mentionBotIds: Schema.Array(ChatBotId).check(Schema.isMaxLength(CHAT_BOT_MENTIONS_MAX)),
+  /** From `t3_chat_attach`: this delivery's own unclaimed uploads, in the order shown. */
+  attachmentIds: Schema.optional(
+    Schema.Array(ChatFileId).check(Schema.isMaxLength(CHAT_ATTACHMENTS_PER_MESSAGE_MAX)),
+  ),
 });
 export type RelayChatBotReplyRequest = typeof RelayChatBotReplyRequest.Type;
 
@@ -347,6 +359,16 @@ export const RelayChatBotReplyResponse = Schema.Struct({
   created: Schema.Boolean,
 });
 export type RelayChatBotReplyResponse = typeof RelayChatBotReplyResponse.Type;
+
+/** `POST …/chat-bot-deliveries/:id/attachments?name=…`: a file for the delivery's reply. */
+export const RelayChatBotAttachmentUploadResponse = Schema.Struct({
+  attachment: ChatMessageAttachment,
+  /** Deleted then, or once its delivery ends, unless the reply names it first. */
+  expiresAt: IsoDateTime,
+  /** Uploads this delivery has left. */
+  uploadsLeft: NonNegativeInt,
+});
+export type RelayChatBotAttachmentUploadResponse = typeof RelayChatBotAttachmentUploadResponse.Type;
 
 export const RelayChatBotDeliveryStateRequest = Schema.Struct({
   /** `delivered`: the environment holds it (from a sync, or a post it answered late). */
@@ -480,6 +502,13 @@ export const RelayChatBotRefusedCode = Schema.Literals([
   "schedules_off",
   /** It cannot be done for these people now; deliberately does not say why. */
   "unavailable",
+  /** An upload whose bytes are not what its name says, or a type chats do not take. */
+  "attachment_type",
+  "attachment_too_large",
+  /** The delivery has used `CHAT_BOT_REPLY_UPLOADS_MAX` uploads. */
+  "attachment_limit",
+  /** A reply named an upload that is not this delivery's, already used, or gone. */
+  "attachment_unavailable",
 ]);
 export type RelayChatBotRefusedCode = typeof RelayChatBotRefusedCode.Type;
 

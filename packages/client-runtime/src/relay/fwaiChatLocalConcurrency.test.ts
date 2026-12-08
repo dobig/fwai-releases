@@ -631,6 +631,19 @@ describe("fifth review follow-ups", () => {
       type: "newest",
       page: { messages: [msg(1), image], hasMore: false, conversation: summary(2, 2) },
     });
+    // Opened here, so kept.
+    await store.putFile({
+      fileId: "img-2",
+      conversationId: ID,
+      seq: 2,
+      kind: "image",
+      name: "a.png",
+      mimeType: "image/png",
+      size: 1,
+      status: "saved",
+      attempts: 0,
+      data: new Uint8Array(1),
+    });
     await store.applyChanges(
       ID,
       [

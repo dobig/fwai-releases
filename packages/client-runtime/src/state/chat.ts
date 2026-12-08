@@ -972,8 +972,13 @@ export function createChatAtoms<R, E>(
           readonly conversationId: string;
           readonly seq: number;
           readonly attachment: ChatMessageAttachment;
+          /** False: only this device's copy, never fetched (a thumbnail before it is opened). */
+          readonly download?: boolean;
         },
-      ) => service.localAttachment(input.conversationId, input.seq, input.attachment),
+      ) =>
+        service.localAttachment(input.conversationId, input.seq, input.attachment, {
+          download: input.download ?? true,
+        }),
     ),
     setHidden: command(
       "set-hidden",

@@ -68,9 +68,7 @@ const TIMELINE_CATCH_UP_MAX = 200;
 const PULL_CONCURRENCY = 2;
 /** Delivery cursors per request. */
 const DELIVERED_PER_REQUEST = 100;
-/** Tries per image download in one pass before it is marked failed. */
-const IMAGE_ATTEMPTS = 3;
-/** Images read per store query in a download pass. */
+/** Download placeholders dropped per store query. */
 const IMAGE_BATCH = 50;
 /** Signing out after deleting this device's history gives up after this long. */
 const SIGN_OUT_TIMEOUT = Duration.seconds(15);
@@ -136,7 +134,9 @@ export type ChatLocalAttachment =
     }
   /** Recalled or deleted on this side meanwhile: show and save nothing. */
   | { readonly status: "gone" }
-  | { readonly status: "expired" };
+  | { readonly status: "expired" }
+  /** Not on this device, and not fetched: it was never opened here. */
+  | { readonly status: "remote" };
 
 export type ChatError =
   | ManagedRelay.ManagedRelayClientError
@@ -722,11 +722,15 @@ export class RelayChatConversations extends Context.Service<
     readonly deleteLocalHistory: (options?: {
       readonly signOut?: Effect.Effect<void, ChatSignOutError>;
     }) => Effect.Effect<void, ChatLocalHistoryError>;
-    /** The attachment from this device, read from the relay and kept when it is not here yet. */
+    /**
+     * The attachment from this device; with `download`, read from the relay and kept when it is
+     * not here yet. Only what a person opens is kept: nothing downloads on its own.
+     */
     readonly localAttachment: (
       conversationId: string,
       seq: number,
       attachment: ChatMessageAttachment,
+      options?: { readonly download?: boolean },
     ) => Effect.Effect<ChatLocalAttachment, ChatError>;
   }
 >()("@t3tools/client-runtime/relay/chatConversations/RelayChatConversations") {}
@@ -1813,16 +1817,14 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   });
 
   /**
-   * Downloads images the store marked pending (and, when asked, failed ones again). An image
-   * holds back delivery until it is saved, or the relay says it is gone (plan §5).
+   * Images are kept only once someone opens them (`localAttachment`). Placeholders an earlier
+   * version queued for download go, so they neither download nor hold back delivery.
    */
   const downloadImages = Effect.fn("RelayChatConversations.downloadImages")(function* (
     retryFailed: boolean,
   ) {
     const started = yield* opEpoch;
-    // Failed ones once per pass; pending ones until none is left (a page may bring hundreds).
-    const tried = new Set<string>();
-    for (let round = 0; ; round++) {
+    for (;;) {
       const queued = yield* withStore((opened) =>
         Effect.all([
           promise(() => opened.files({ status: "pending", limit: IMAGE_BATCH })),
@@ -1832,49 +1834,15 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         ]),
       );
       if (Option.isNone(queued)) return;
-      const files = [...queued.value[0], ...queued.value[1]].filter(
-        (file) => !tried.has(file.fileId),
-      );
+      const files = [...queued.value[0], ...queued.value[1]];
       if (files.length === 0) break;
-      for (const file of files) tried.add(file.fileId);
-      const byConversation = new Map<string, Array<(typeof files)[number]>>();
-      for (const file of files) {
-        const list = byConversation.get(file.conversationId) ?? [];
-        list.push(file);
-        byConversation.set(file.conversationId, list);
-      }
-      for (const [conversationId, list] of byConversation) {
-        const linked = yield* Effect.result(
-          attachmentLinks(
-            conversationId,
-            list.map((file) => file.fileId),
-          ),
-        );
-        if (linked._tag === "Failure") {
-          if (linked.failure._tag === "ChatStaleError") return;
-          // Offline or refused: tried again on the next trigger, never marked expired for it.
-          continue;
-        }
-        for (const file of list) {
-          const link = linked.success.get(file.fileId);
-          let next: typeof file;
-          if (link === undefined) next = { ...file, status: "expired" };
-          else {
-            const bytes = yield* fetchBytes(link.url).pipe(
-              Effect.retry({ times: IMAGE_ATTEMPTS - 1 }),
-              Effect.option,
-            );
-            next = Option.isSome(bytes)
-              ? { ...file, status: "saved", data: bytes.value }
-              : { ...file, status: "failed", attempts: file.attempts + 1 };
-          }
-          const saved = yield* commit(started, (opened) =>
-            promise(() => opened.updateFile(next)),
-          ).pipe(Effect.result);
-          if (saved._tag === "Failure") return;
-          if (saved.success && next.status !== "failed") ackDirty.add(conversationId);
-        }
-      }
+      const dropped = yield* commit(started, (opened) =>
+        promise(async () => {
+          for (const file of files) await opened.deleteFile(file.fileId);
+        }),
+      ).pipe(Effect.result);
+      if (dropped._tag === "Failure") return;
+      for (const file of files) ackDirty.add(file.conversationId);
     }
     if (ackDirty.size > 0) yield* kick;
   });
@@ -3269,14 +3237,16 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     );
 
   /**
-   * Plan §5: this device's copy first; else read it from the relay and keep it, only while the
-   * message is still held (a recall or a clear deletes it with the message). A switch of account
-   * or store meanwhile fails it as stale, so no caller caches bytes for the wrong generation.
+   * Plan §5: this device's copy first; else, when asked to (it is being opened), read it from the
+   * relay and keep it, only while the message is still held (a recall or a clear deletes it with
+   * the message). A switch of account or store meanwhile fails it as stale, so no caller caches
+   * bytes for the wrong generation.
    */
   const localAttachment = Effect.fn("RelayChatConversations.localAttachment")(function* (
     id: string,
     seq: number,
     attachment: ChatMessageAttachment,
+    options?: { readonly download?: boolean },
   ) {
     const started = yield* opEpoch;
     const held = yield* commit(started, (opened) =>
@@ -3287,6 +3257,11 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         status: "saved",
         data: held.file.data,
         scope: held.scope,
+      } satisfies ChatLocalAttachment;
+    }
+    if (options?.download === false) {
+      return {
+        status: held.file?.status === "expired" ? "expired" : "remote",
       } satisfies ChatLocalAttachment;
     }
     const row = {
