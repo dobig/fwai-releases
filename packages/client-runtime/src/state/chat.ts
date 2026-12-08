@@ -32,6 +32,7 @@ export * as FwaiChatStore from "../relay/fwaiChatStore.ts";
 export * from "./chatBots.ts";
 export * from "./chatContactRequests.ts";
 export { createFwaiChatBotsStateAtoms } from "./fwaiChatBotCommands.ts";
+export * from "./fwaiChatAttachmentLinks.ts";
 export * from "./fwaiChatDrafts.ts";
 export * from "./fwaiGroupBotThreads.ts";
 export * from "./chatGroups.ts";

@@ -183,7 +183,27 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   const messagesGate = yield* Ref.make<Option.Option<Deferred.Deferred<void>>>(Option.none());
   /** The relay's `retainedFrom`, when it dropped a prefix. */
   const retainedFrom = yield* Ref.make(1);
+  /** Attachments the relay no longer serves (expired, recalled, deleted). */
+  const goneAttachments = yield* Ref.make<ReadonlySet<string>>(new Set());
   const fakeChatClient = {
+    linkChatAttachments: ({
+      payload,
+    }: {
+      readonly payload: { readonly ids: ReadonlyArray<string> };
+    }) =>
+      Effect.gen(function* () {
+        yield* record(`links:${payload.ids.join(",")}`);
+        const gone = yield* Ref.get(goneAttachments);
+        return {
+          links: payload.ids
+            .filter((id) => !gone.has(id))
+            .map((id) => ({
+              id,
+              url: `https://relay.test/v1/chat/files/${id}`,
+              expiresAt: "2999-01-01T00:00:00.000Z",
+            })),
+        };
+      }),
     markChatDelivered: ({
       payload,
     }: {
@@ -497,6 +517,7 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     layer,
     delivered,
     retainedFrom,
+    goneAttachments,
     messagesGate,
     messages,
     revision,

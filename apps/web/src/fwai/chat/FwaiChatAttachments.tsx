@@ -1,6 +1,9 @@
 import {
+  CHAT_ATTACHMENT_LINKS_LOADING,
   CHAT_COPY,
+  type ChatAttachmentLinksRead,
   chatAttachmentRefusal,
+  chatAttachmentRelayState,
   chatFailureText,
   chatFileSizeText,
   RelayChatConversations,
@@ -9,11 +12,10 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   CHAT_ATTACHMENT_ACCEPT,
   CHAT_ATTACHMENTS_PER_MESSAGE_MAX,
-  type ChatAttachmentLink,
   type ChatMessageAttachment,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { FileTextIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { FileTextIcon, ImageIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -276,32 +278,37 @@ export function AttachmentDraftStrip(props: {
   );
 }
 
-/** Links for a message's files, asked for once it shows; the relay leaves out what is gone. */
+/**
+ * Links for a message's files, asked for once it shows; the relay leaves out what is gone. A
+ * failed request is not an answer (`chatAttachmentRelayState`).
+ */
 function useAttachmentLinks(conversationId: string, ids: ReadonlyArray<string>) {
   const links = useAtomCommand(chat.attachmentLinks, { reportFailure: false });
   const [state, setState] = useState<{
     readonly key: string;
-    readonly links: ReadonlyMap<string, ChatAttachmentLink> | null;
-  }>({ key: "", links: null });
+    readonly read: ChatAttachmentLinksRead;
+  }>({ key: "", read: CHAT_ATTACHMENT_LINKS_LOADING });
   const key = `${conversationId}:${ids.join(",")}`;
-  const request = useEffectEvent(
-    (done: (found: ReadonlyMap<string, ChatAttachmentLink>) => void) => {
-      void links({ conversationId, ids }).then((result) =>
-        done(result._tag === "Success" ? result.value : new Map()),
-      );
-    },
-  );
+  const request = useEffectEvent((done: (read: ChatAttachmentLinksRead) => void) => {
+    void links({ conversationId, ids }).then((result) =>
+      done(
+        result._tag === "Success"
+          ? { links: result.value, failed: false }
+          : { links: null, failed: true },
+      ),
+    );
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the relay for links when the files shown change
   useEffect(() => {
     let live = true;
-    request((found) => {
-      if (live) setState({ key, links: found });
+    request((read) => {
+      if (live) setState({ key, read });
     });
     return () => {
       live = false;
     };
   }, [key]);
-  return state.key === key ? state.links : null;
+  return state.key === key ? state.read : CHAT_ATTACHMENT_LINKS_LOADING;
 }
 
 /** A message's images, shown inline, then its other files as cards. */
@@ -354,8 +361,7 @@ export function MessageAttachments(props: {
               conversationId={props.conversationId}
               seq={props.seq}
               image={image}
-              link={links?.get(image.id)}
-              linksRead={links !== null}
+              relay={chatAttachmentRelayState(links, image.id)}
               onOpen={openPreview}
             />
           ))}
@@ -365,7 +371,7 @@ export function MessageAttachments(props: {
         <ExpandedImageDialog preview={preview} onClose={() => setPreview(null)} />
       ) : null}
       {files.map((file) => {
-        const link = links?.get(file.id);
+        const relayGone = chatAttachmentRelayState(links, file.id).status === "gone";
         const body = (
           <>
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background">
@@ -385,12 +391,12 @@ export function MessageAttachments(props: {
         return (
           <LocalFileCard
             // Read again once the links say whether the relay still has it.
-            key={`${file.id}:${links !== null && link === undefined}`}
+            key={`${file.id}:${relayGone}`}
             conversationId={props.conversationId}
             seq={props.seq}
             file={file}
             className={className}
-            relayGone={links !== null && link === undefined}
+            relayGone={relayGone}
           >
             {body}
           </LocalFileCard>
@@ -405,8 +411,7 @@ function AttachmentImage(props: {
   readonly conversationId: string;
   readonly seq: number;
   readonly image: ChatMessageAttachment;
-  readonly link: ChatAttachmentLink | undefined;
-  readonly linksRead: boolean;
+  readonly relay: ReturnType<typeof chatAttachmentRelayState>;
   readonly onOpen: (attachmentId: string) => Promise<void>;
 }) {
   const m = useMessages();
@@ -415,19 +420,43 @@ function AttachmentImage(props: {
   const local = useKeptImage(props.conversationId, props.seq, image);
   const [opening, setOpening] = useState(false);
   // Shown from the relay's link until it is opened and kept on this device.
-  const src = local.status === "saved" ? local.url : props.link?.url;
+  const src =
+    local.status === "saved"
+      ? local.url
+      : props.relay.status === "linked"
+        ? props.relay.link.url
+        : undefined;
+  const open = () => {
+    setOpening(true);
+    void props.onOpen(image.id).finally(() => setOpening(false));
+  };
   const ratio =
     image.width !== undefined && image.height !== undefined && image.height > 0
       ? image.width / image.height
       : 4 / 3;
   const width = Math.round(Math.min(280, Math.max(96, 200 * ratio)));
+  // fwai: the relay could not be asked for a link: opening asks it again and keeps the image.
+  if (src === undefined && props.relay.status === "unknown" && local.status !== "loading") {
+    return (
+      <button
+        type="button"
+        className="flex cursor-zoom-in items-center justify-center rounded-xl border bg-muted text-muted-foreground disabled:cursor-default"
+        style={{ width, aspectRatio: String(ratio), maxHeight: 280 }}
+        aria-label={gt`Preview ${{ label: image.name }}`}
+        disabled={opening}
+        onClick={open}
+      >
+        {opening ? <Spinner className="size-4" /> : <ImageIcon className="size-5" />}
+      </button>
+    );
+  }
   return src === undefined ? (
     <div
       className="flex items-center justify-center rounded-xl bg-muted text-2xs text-muted-foreground"
       style={{ width, aspectRatio: String(ratio), maxHeight: 280 }}
       aria-label={image.name}
     >
-      {!props.linksRead || local.status === "loading" ? (
+      {props.relay.status === "loading" || local.status === "loading" ? (
         <Spinner className="size-4" />
       ) : (
         m(CHAT_COPY.attachmentGone)
@@ -440,10 +469,7 @@ function AttachmentImage(props: {
       style={{ width, aspectRatio: String(ratio), maxHeight: 280 }}
       aria-label={gt`Preview ${{ label: image.name }}`}
       disabled={opening}
-      onClick={() => {
-        setOpening(true);
-        void props.onOpen(image.id).finally(() => setOpening(false));
-      }}
+      onClick={open}
     >
       <img
         src={src}

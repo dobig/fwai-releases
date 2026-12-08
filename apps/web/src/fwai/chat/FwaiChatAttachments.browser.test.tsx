@@ -31,6 +31,8 @@ const relay = vi.hoisted(() => ({
   linkRequests: [] as Array<ReadonlyArray<string>>,
   /** Attachment ids the relay will not link: taken back, or out of reach. */
   gone: new Set<string>(),
+  /** Link requests that fail before the relay answers (offline, an account switch meanwhile). */
+  failLinks: 0,
 }));
 
 const T0 = "2026-12-05T09:00:00.000Z";
@@ -83,6 +85,15 @@ vi.mock(import("~/state/chat"), async () => {
     updatedAt: T0,
   });
   let uploaded = 0;
+  const linksFor = (ids: ReadonlyArray<string>) => ({
+    links: ids
+      .filter((id) => !relay.gone.has(id))
+      .map((id) => ({
+        id,
+        url: id.startsWith("img") ? picture(640, 360) : `https://relay.test/files/${id}`,
+        expiresAt: "2999-01-01T00:00:00.000Z",
+      })),
+  });
   const fakeChatClient = {
     getChatPreferences: () => Effect.succeed({ enabled: true, updatedAt: null }),
     listChatConversations: () => Effect.sync(() => ({ conversations: [summary()] })),
@@ -114,17 +125,19 @@ vi.mock(import("~/state/chat"), async () => {
         return { attachment, expiresAt: "2999-01-01T00:00:00.000Z" };
       }),
     linkChatAttachments: ({ payload }: { readonly payload: { readonly ids: Array<string> } }) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         relay.linkRequests.push(payload.ids);
-        return {
-          links: payload.ids
-            .filter((id) => !relay.gone.has(id))
-            .map((id) => ({
-              id,
-              url: id.startsWith("img") ? picture(640, 360) : `https://relay.test/files/${id}`,
-              expiresAt: "2999-01-01T00:00:00.000Z",
-            })),
-        };
+        if (relay.failLinks > 0) {
+          relay.failLinks -= 1;
+          return Effect.fail(
+            new ManagedRelay.ManagedRelayRequestFailedError({
+              action: "call relay chat",
+              cause: null,
+              status: 503,
+            }),
+          );
+        }
+        return Effect.succeed(linksFor(payload.ids));
       }),
     sendChatMessage: ({ payload }: { readonly payload: RelayChatSendRequest }) =>
       Effect.sync(() => {
@@ -336,5 +349,76 @@ describe("chat attachments", () => {
     await vi.waitFor(() => expect(thumbnail("before.png")).toMatch(/^blob:/));
     await vi.waitFor(() => expect(thumbnail("after.png")).toMatch(/^blob:/));
     expect(thumbnail("other.png")).toMatch(/^data:image\/png/);
+  });
+
+  it("opens an image never kept here from the relay when its link could not be read", async () => {
+    const image = (id: string, name: string): ChatMessageAttachment => ({
+      id,
+      kind: "image",
+      name,
+      mimeType: "image/png",
+      sizeBytes: 64_000,
+      width: 640,
+      height: 360,
+    });
+    relay.messages = [
+      fromAlice(1, "Fresh", [image("img-fresh", "fresh.png")]),
+      fromAlice(2, "Old", [image("img-expired", "expired.png")]),
+    ];
+    relay.gone.add("img-expired");
+    // Each message's link request fails once, as one does while the account settles.
+    relay.failLinks = 2;
+    const fetched: Array<string> = [];
+    const realFetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      fetched.push(String(input));
+      return realFetch(input, init);
+    });
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <FwaiChatConversationPage conversationId="d1" />
+        </AppAtomRegistryProvider>,
+      );
+      // Not on this device and no link yet: still openable, nothing fetched.
+      const fresh = screen.getByRole("button", { name: "Preview fresh.png" });
+      await expect.element(fresh).toBeEnabled();
+      expect(fetched).toEqual([]);
+
+      await userEvent.click(fresh);
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog).toBeVisible();
+      const shown = () =>
+        document.querySelector<HTMLImageElement>('[role="dialog"] img')?.getAttribute("src") ?? "";
+      // Fetched from the relay, kept, and shown from this device's copy.
+      await vi.waitFor(() => expect(shown()).toMatch(/^blob:/));
+      expect(fetched.filter((url) => url.startsWith("data:image/png"))).toHaveLength(1);
+      await userEvent.keyboard("{Escape}");
+      await expect.element(dialog).not.toBeInTheDocument();
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector<HTMLImageElement>('img[alt="fresh.png"]')?.getAttribute("src"),
+        ).toMatch(/^blob:/),
+      );
+
+      // The relay no longer has this one: opening asks it again, then shows nothing.
+      const asked = relay.linkRequests.filter((ids) => ids.includes("img-expired")).length;
+      const before = fetched.length;
+      await userEvent.click(screen.getByRole("button", { name: "Preview expired.png" }));
+      await vi.waitFor(() =>
+        expect(relay.linkRequests.filter((ids) => ids.includes("img-expired")).length).toBe(
+          asked + 1,
+        ),
+      );
+      await expect
+        .element(screen.getByRole("button", { name: "Preview expired.png" }))
+        .toBeEnabled();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(fetched).toHaveLength(before);
+      expect(document.querySelector('img[alt="expired.png"]')).toBeNull();
+    } finally {
+      spy.mockRestore();
+      relay.failLinks = 0;
+    }
   });
 });
