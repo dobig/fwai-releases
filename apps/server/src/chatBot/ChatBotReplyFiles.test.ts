@@ -8,12 +8,22 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { type ReplyFileRoots, readReplyFiles } from "./ChatBotReplyFiles.ts";
+import { type ReplyFileRoots, checkReplyFiles, readCheckedReplyFile } from "./ChatBotReplyFiles.ts";
 
 // fwai: which files a group chat reply may carry, and that reading them never hangs or follows a
 // link out of where they may come from.
 
 const text = (value: string) => new TextEncoder().encode(value);
+
+/** Both passes back to back, as the tool does when nothing changes in between. */
+const readReplyFiles = (paths: ReadonlyArray<string>, roots: ReplyFileRoots) =>
+  checkReplyFiles(paths, roots).pipe(
+    Effect.flatMap((checked) =>
+      Effect.forEach(checked, (file) =>
+        readCheckedReplyFile(file).pipe(Effect.map((bytes) => ({ name: file.name, bytes }))),
+      ),
+    ),
+  );
 
 /** A checkout, the delivery's folder and a shared screenshot folder, next to an outside one. */
 const world = Effect.gen(function* () {
@@ -132,6 +142,58 @@ describe("the files a group chat reply may carry", () => {
       const [file] = yield* readReplyFiles([long], roots);
       expect(file?.name).toHaveLength(200);
       expect(file?.name.endsWith(".txt")).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("takes videos up to 50 MB, checked without reading them", () =>
+    Effect.gen(function* () {
+      const { fs, path, dirs, write, roots, refusal } = yield* world;
+      const clip = yield* write(path.join(dirs.checkout, "demo.mp4"), text("x"));
+      yield* fs.truncate(clip, 50 * 1024 * 1024);
+      const [checked] = yield* checkReplyFiles([clip], roots);
+      expect(checked?.name).toBe("demo.mp4");
+      expect(checked?.limit).toBe(50 * 1024 * 1024);
+      const big = yield* write(path.join(dirs.checkout, "big.mov"), text("x"));
+      yield* fs.truncate(big, 50 * 1024 * 1024 + 1);
+      expect((yield* refusal([big])).message).toContain("too large");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("refuses a file changed between the check and the upload", () =>
+    Effect.gen(function* () {
+      const { fs, path, dirs, write, roots } = yield* world;
+      const secret = yield* write(path.join(dirs.outside, "secret.txt"), text("key"));
+      const checkedAs = (name: string) =>
+        write(path.join(dirs.checkout, name), text("ok")).pipe(
+          Effect.flatMap((file) => checkReplyFiles([file], roots)),
+          Effect.map(([checked]) => checked!),
+        );
+      const readRefusal = (file: Effect.Success<ReturnType<typeof checkedAs>>) =>
+        readCheckedReplyFile(file).pipe(
+          Effect.flip,
+          Effect.map((error) => error.message),
+        );
+
+      // Swapped for a link out of the checkout.
+      const linked = yield* checkedAs("linked.txt");
+      yield* fs.remove(linked.resolved);
+      yield* fs.symlink(secret, linked.resolved);
+      expect(yield* readRefusal(linked)).toContain("replaced");
+
+      // Swapped for another file under the same name.
+      const swapped = yield* checkedAs("swapped.txt");
+      const other = yield* write(path.join(dirs.checkout, "other.txt"), text("other"));
+      yield* fs.rename(other, swapped.resolved);
+      expect(yield* readRefusal(swapped)).toContain("replaced");
+
+      // Grown past its type's limit.
+      const grown = yield* checkedAs("grown.png");
+      yield* fs.truncate(grown.resolved, 10 * 1024 * 1024 + 1);
+      expect(yield* readRefusal(grown)).toContain("too large");
+
+      const emptied = yield* checkedAs("emptied.txt");
+      yield* fs.truncate(emptied.resolved, 0);
+      expect(yield* readRefusal(emptied)).toContain("empty");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

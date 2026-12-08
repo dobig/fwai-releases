@@ -93,7 +93,7 @@ const ChatAttachmentTool = Tool.make("t3_chat_attachment", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ChatAttachTool = Tool.make("t3_chat_attach", {
-  description: `Group chat runs only. Attach files to your group reply: \`paths\` takes absolute paths, at most ${CHAT_ATTACHMENTS_PER_MESSAGE_MAX}, from this thread's checkout, your request folder or a worktree of a task you delegated. Images show inline; pdf, office and text files download. Read and uploaded now, posted with your final reply; each call replaces the previous choice, \`[]\` attaches none. Group members, maybe from outside your owner's organization, can download them: never attach secrets.`,
+  description: `Group chat runs only. Attach files to your group reply: \`paths\` takes absolute paths, at most ${CHAT_ATTACHMENTS_PER_MESSAGE_MAX}, from this thread's checkout, your request folder or a worktree of a task you delegated. Images show inline and mp4/mov videos play in the app; pdf, office and text files download. Read and uploaded now, posted with your final reply; each call replaces the previous choice, \`[]\` attaches none. Group members, maybe from outside your owner's organization, can download them: never attach secrets.`,
   parameters: Schema.Struct({
     paths: Schema.Array(Schema.String.check(Schema.isMaxLength(4096))).check(
       Schema.isMaxLength(CHAT_ATTACHMENTS_PER_MESSAGE_MAX),
