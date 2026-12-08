@@ -525,8 +525,8 @@ const RelayChatInvitationErrors = [
 ] as const;
 
 /**
- * Caps an upload's body before anything reads it: a declared length over the largest file is
- * refused at once, and a streamed body stops at that size.
+ * Refuses an upload declaring more than the largest file of any type before anything reads it;
+ * the handler reads the body itself, capped by its type.
  */
 export class RelayChatAttachmentBodyLimit extends HttpApiMiddleware.Service<RelayChatAttachmentBodyLimit>()(
   "RelayChatAttachmentBodyLimit",
