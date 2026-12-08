@@ -317,6 +317,8 @@ export interface ChatPendingMessage {
   readonly mentions: ReadonlyArray<ChatMention>;
   /** Uploaded already; the send names them. */
   readonly attachments?: ReadonlyArray<ChatMessageAttachment>;
+  /** The message it answers. */
+  readonly replyToSeq?: number;
   readonly createdAt: string;
   readonly status: "sending" | "failed";
   readonly failure: ChatFailure | null;
@@ -542,6 +544,7 @@ export class RelayChatConversations extends Context.Service<
       body: string,
       mentions?: ReadonlyArray<ChatMention>,
       attachments?: ReadonlyArray<ChatMessageAttachment>,
+      replyToSeq?: number,
     ) => Effect.Effect<void>;
     /**
      * Uploads an image or file for a message about to be sent here; the relay checks its type and
@@ -2304,6 +2307,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
           clientMessageId,
           body: item.body,
           ...(item.mentions.length > 0 ? { mentions: item.mentions } : {}),
+          ...(item.replyToSeq === undefined ? {} : { replyToSeq: item.replyToSeq }),
           ...((item.attachments?.length ?? 0) > 0
             ? { attachmentIds: item.attachments!.map((attachment) => attachment.id) }
             : {}),
@@ -2394,6 +2398,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     body: string,
     mentions: ReadonlyArray<ChatMention> = [],
     attachments: ReadonlyArray<ChatMessageAttachment> = [],
+    replyToSeq?: number,
   ) {
     const clientMessageId = yield* newClientMessageId;
     const createdAt = DateTime.formatIso(yield* DateTime.now);
@@ -2408,6 +2413,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
           body,
           mentions,
           ...(attachments.length > 0 ? { attachments } : {}),
+          ...(replyToSeq === undefined ? {} : { replyToSeq }),
           createdAt,
           status: "sending",
           failure: null,

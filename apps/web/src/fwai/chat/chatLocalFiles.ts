@@ -14,16 +14,15 @@ export type LocalAttachmentState =
   | { readonly status: "unavailable" };
 
 /**
- * Reads one attachment from this device; `download` (opening it) fetches one not here yet from
- * the relay and keeps it. Nothing is kept unless it is opened.
+ * Reads a message's attachments from this device; `download` (opening it) fetches one not here
+ * yet from the relay and keeps it. Nothing is kept unless it is opened.
  */
-export function useLocalAttachment(
-  conversationId: string,
-  seq: number,
-  attachment: ChatMessageAttachment,
-) {
+export function useLocalAttachmentReader(conversationId: string, seq: number) {
   const read = useAtomCommand(chat.localAttachment, { reportFailure: false });
-  return async (download = true): Promise<LocalAttachmentState> => {
+  return async (
+    attachment: ChatMessageAttachment,
+    download = true,
+  ): Promise<LocalAttachmentState> => {
     const result = await read({ conversationId, seq, attachment, download });
     if (result._tag !== "Success") return { status: "unavailable" };
     const value = result.value;
@@ -39,6 +38,16 @@ export function useLocalAttachment(
     const url = blob === null ? null : blobUrl(value.scope, attachment.id, blob);
     return url === null ? { status: "unavailable" } : { status: "saved", url };
   };
+}
+
+/** One attachment's reader; see `useLocalAttachmentReader`. */
+export function useLocalAttachment(
+  conversationId: string,
+  seq: number,
+  attachment: ChatMessageAttachment,
+) {
+  const read = useLocalAttachmentReader(conversationId, seq);
+  return (download = true) => read(attachment, download);
 }
 
 /** An image as this device has it, read once it shows. */
@@ -71,8 +80,8 @@ export function useLocalImage(
 }
 
 /**
- * An image shown in a message: this device's copy when it was opened before (never fetched just
- * to show it), and `open` to fetch and keep it when someone opens it.
+ * An image shown in a message: this device's copy when it was opened before, never fetched just
+ * to show it (opening the preview keeps it, `useLocalAttachmentReader`).
  */
 export function useKeptImage(
   conversationId: string,
@@ -95,13 +104,7 @@ export function useKeptImage(
       live = false;
     };
   }, []);
-  const open = async () => {
-    if (state.status === "saved") return state;
-    const next = await read(true);
-    setState(next);
-    return next;
-  };
-  return { state, open };
+  return state;
 }
 
 /** Saves a blob URL to disk under the file's name. */

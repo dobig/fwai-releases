@@ -289,7 +289,7 @@ describe("chat attachments", () => {
     await shot("sent");
   });
 
-  it("opens an image in the thread's preview, keeping only what was opened on this device", async () => {
+  it("opens a message's images in the thread's gallery, keeping only what was opened", async () => {
     const image = (id: string, name: string): ChatMessageAttachment => ({
       id,
       kind: "image",
@@ -304,6 +304,7 @@ describe("chat attachments", () => {
         image("img-before", "before.png"),
         image("img-after", "after.png"),
       ]),
+      fromAlice(2, "Unrelated", [image("img-other", "other.png")]),
     ];
     await using screen = await render(
       <AppAtomRegistryProvider>
@@ -315,27 +316,25 @@ describe("chat attachments", () => {
     // Never opened: shown from the relay's link, not kept here.
     await vi.waitFor(() => expect(thumbnail("before.png")).toMatch(/^data:image\/png/));
     expect(thumbnail("after.png")).toMatch(/^data:image\/png/);
+    expect(thumbnail("other.png")).toMatch(/^data:image\/png/);
 
     const shown = () =>
       document.querySelector<HTMLImageElement>('[role="dialog"] img')?.getAttribute("src") ?? "";
     await userEvent.click(screen.getByRole("button", { name: "Preview before.png" }));
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
-    // Opened: kept on this device and shown from there, in the dialog and in the message.
+    // The thread's gallery over the message's images, each kept on this device and shown from it.
     await vi.waitFor(() => expect(shown()).toMatch(/^blob:/));
-    await vi.waitFor(() => expect(thumbnail("before.png")).toMatch(/^blob:/));
-    expect(thumbnail("after.png")).toMatch(/^data:image\/png/);
+    const first = shown();
+    await userEvent.keyboard("{ArrowRight}");
+    await vi.waitFor(() => expect(shown()).not.toBe(first));
+    expect(shown()).toMatch(/^blob:/);
     await shot("preview");
     await userEvent.keyboard("{Escape}");
     await expect.element(dialog).not.toBeInTheDocument();
-
-    // Opening the other keeps it too; the preview moves between the ones this device has.
-    await userEvent.click(screen.getByRole("button", { name: "Preview after.png" }));
-    await vi.waitFor(() => expect(shown()).toMatch(/^blob:/));
-    const after = shown();
-    await userEvent.keyboard("{ArrowLeft}");
-    await vi.waitFor(() => expect(shown()).not.toBe(after));
-    expect(shown()).toMatch(/^blob:/);
-    await userEvent.keyboard("{Escape}");
+    // The message's thumbnails now read the kept copies; another message's were never fetched.
+    await vi.waitFor(() => expect(thumbnail("before.png")).toMatch(/^blob:/));
+    await vi.waitFor(() => expect(thumbnail("after.png")).toMatch(/^blob:/));
+    expect(thumbnail("other.png")).toMatch(/^data:image\/png/);
   });
 });
