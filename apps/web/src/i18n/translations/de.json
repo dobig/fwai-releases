@@ -23384,8 +23384,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Schreib eine Nachricht oder füge eine Datei hinzu.",
   "c45f0e15cafca052": "Ein Anhang ist abgelaufen oder wurde schon gesendet. Füge ihn erneut hinzu.",
-  "a2ffd5103af17cdf": "Dieser Dateityp kann nicht gesendet werden. Möglich sind Bilder, PDF, Office-Dokumente und Textdateien.",
-  "79846ad8ecde8164": "Diese Datei ist zu groß. Bilder bis 10 MB, andere Dateien bis 20 MB.",
+  "cd18fa557a51aeac": "Dieser Dateityp kann nicht gesendet werden. Bilder, Videos (MP4, MOV), PDF, Office-Dokumente und Textdateien schon.",
+  "ac4f8c163e15392e": "Diese Datei ist zu groß. Bilder bis 10 MB, Videos bis 50 MB, andere Dateien bis 20 MB.",
   "214696f66c6ad95f": "Zu viele Dateien warten auf den Versand. Sende oder entferne zuerst einige.",
   "8e13542126e7aa09": "Zu viele Nachrichten passen. Grenzen Sie die Suche ein.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -23612,5 +23612,6 @@
   "3c1006c1b0561a6a": "Die ursprüngliche Nachricht ist nicht verfügbar.",
   "b9a93aac9a650346": "Eine frühere Nachricht",
   "9cbfb8fc9be6b579": ["Pull Requests ", ["references"], " werden beobachtet"],
-  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung."
+  "8aa9ad39cfb09049": "Das Relay begrenzt Agentenaktivitäts-Updates von dieser Umgebung.",
+  "6f8d9c7d381f8bbc": "[Video]"
 }

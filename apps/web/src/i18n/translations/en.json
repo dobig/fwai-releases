@@ -23023,8 +23023,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Write a message or add a file.",
   "c45f0e15cafca052": "An attachment expired or was already sent. Add it again.",
-  "a2ffd5103af17cdf": "This file type cannot be sent. Images, PDF, Office documents and text files can.",
-  "79846ad8ecde8164": "This file is too large. Images up to 10 MB, other files up to 20 MB.",
+  "cd18fa557a51aeac": "This file type cannot be sent. Images, videos (MP4, MOV), PDF, Office documents and text files can.",
+  "ac4f8c163e15392e": "This file is too large. Images up to 10 MB, videos up to 50 MB, other files up to 20 MB.",
   "214696f66c6ad95f": "Too many files waiting to be sent. Send or remove some first.",
   "8e13542126e7aa09": "Too many messages match. Narrow your search.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -23239,5 +23239,6 @@
   "3c1006c1b0561a6a": "The original message is not available.",
   "b9a93aac9a650346": "An earlier message",
   "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment."
+  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
+  "6f8d9c7d381f8bbc": "[Video]"
 }

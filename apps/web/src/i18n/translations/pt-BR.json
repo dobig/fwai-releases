@@ -23325,8 +23325,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Escreva uma mensagem ou adicione um arquivo.",
   "c45f0e15cafca052": "Um anexo expirou ou já foi enviado. Adicione-o novamente.",
-  "a2ffd5103af17cdf": "Este tipo de arquivo não pode ser enviado. Imagens, PDF, documentos do Office e arquivos de texto podem.",
-  "79846ad8ecde8164": "Este arquivo é grande demais. Imagens até 10 MB, outros arquivos até 20 MB.",
+  "cd18fa557a51aeac": "Este tipo de arquivo não pode ser enviado. Imagens, vídeos (MP4, MOV), PDF, documentos do Office e arquivos de texto podem.",
+  "ac4f8c163e15392e": "Este arquivo é grande demais. Imagens até 10 MB, vídeos até 50 MB e outros arquivos até 20 MB.",
   "214696f66c6ad95f": "Há arquivos demais aguardando envio. Envie ou remova alguns primeiro.",
   "8e13542126e7aa09": "Muitas mensagens correspondem. Refine a pesquisa.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -23545,5 +23545,6 @@
   "3c1006c1b0561a6a": "A mensagem original não está disponível.",
   "b9a93aac9a650346": "Uma mensagem anterior",
   "9cbfb8fc9be6b579": ["Monitorando os pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "O relay está limitando as atualizações de atividade do agente deste ambiente."
+  "8aa9ad39cfb09049": "O relay está limitando as atualizações de atividade do agente deste ambiente.",
+  "6f8d9c7d381f8bbc": "[Vídeo]"
 }

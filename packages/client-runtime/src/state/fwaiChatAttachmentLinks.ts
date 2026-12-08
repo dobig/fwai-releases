@@ -33,3 +33,9 @@ export function chatAttachmentRelayState(
   const link = read.links.get(id);
   return link === undefined ? { status: "gone" } : { status: "linked", link };
 }
+
+/**
+ * How long a link must still last when a player opens a video or a save starts: a player reads
+ * ranges again as it seeks, and an expired link ends playback (plan §4.1).
+ */
+export const CHAT_VIDEO_LINK_MIN_REMAINING_MS = 30 * 60_000;

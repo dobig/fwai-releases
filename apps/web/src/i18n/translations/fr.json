@@ -23420,8 +23420,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Écrivez un message ou ajoutez un fichier.",
   "c45f0e15cafca052": "Une pièce jointe a expiré ou a déjà été envoyée. Ajoutez-la à nouveau.",
-  "a2ffd5103af17cdf": "Ce type de fichier ne peut pas être envoyé. Images, PDF, documents Office et fichiers texte sont acceptés.",
-  "79846ad8ecde8164": "Ce fichier est trop volumineux. Images jusqu’à 10 Mo, autres fichiers jusqu’à 20 Mo.",
+  "cd18fa557a51aeac": "Ce type de fichier ne peut pas être envoyé. Les images, vidéos (MP4, MOV), PDF, documents Office et fichiers texte le peuvent.",
+  "ac4f8c163e15392e": "Ce fichier est trop volumineux. Images jusqu’à 10 Mo, vidéos jusqu’à 50 Mo, autres fichiers jusqu’à 20 Mo.",
   "214696f66c6ad95f": "Trop de fichiers en attente d’envoi. Envoyez-en ou retirez-en d’abord quelques-uns.",
   "8e13542126e7aa09": "Trop de messages correspondent. Affinez votre recherche.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -23648,5 +23648,6 @@
   "3c1006c1b0561a6a": "Le message d’origine n’est pas disponible.",
   "b9a93aac9a650346": "Un message précédent",
   "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
-  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement."
+  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
+  "6f8d9c7d381f8bbc": "[Vidéo]"
 }

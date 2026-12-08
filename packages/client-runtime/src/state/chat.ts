@@ -12,7 +12,11 @@ import type {
   ChatSystemEvent,
   RelayChatPreferencesUpdate,
 } from "@t3tools/contracts";
-import { chatAttachmentMaxBytes, chatAttachmentNameAllowed } from "@t3tools/contracts";
+import {
+  chatAttachmentMaxBytes,
+  chatAttachmentNameAllowed,
+  chatAttachmentNameIsVideo,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -408,10 +412,16 @@ export function chatFailureText(
       return resolve(msg("An attachment expired or was already sent. Add it again."));
     case "attachment_type":
       return resolve(
-        msg("This file type cannot be sent. Images, PDF, Office documents and text files can."),
+        msg(
+          "This file type cannot be sent. Images, videos (MP4, MOV), PDF, Office documents and text files can.",
+        ),
       );
     case "attachment_too_large":
-      return resolve(msg("This file is too large. Images up to 10 MB, other files up to 20 MB."));
+      return resolve(
+        msg(
+          "This file is too large. Images up to 10 MB, videos up to 50 MB, other files up to 20 MB.",
+        ),
+      );
     case "attachment_limit":
       return resolve(msg("Too many files waiting to be sent. Send or remove some first."));
     case "search_too_broad":
@@ -559,7 +569,7 @@ export function chatReplyPreviewText(
   return text !== "" ? text : chatAttachmentsPreviewText(message.attachments ?? [], resolve);
 }
 
-/** What a message without text carries, for a list line: "[Image]", "[File] notes.md". */
+/** What a message without text carries, for a list line: "[Image]", "[Video]", "[File] notes.md". */
 export function chatAttachmentsPreviewText(
   attachments: ReadonlyArray<ChatAttachmentPreview>,
   resolve: M = mFallback,
@@ -570,8 +580,9 @@ export function chatAttachmentsPreviewText(
     const count = attachments.length;
     return resolve(msg`[${{ count }} files]`);
   }
-  return first.kind === "image"
-    ? resolve(msg("[Image]"))
+  if (first.kind === "image") return resolve(msg("[Image]"));
+  return chatAttachmentNameIsVideo(first.name)
+    ? resolve(msg("[Video]"))
     : resolve(msg`[File] ${{ name: first.name }}`);
 }
 
@@ -897,14 +908,34 @@ export function createChatAtoms<R, E>(
         input: {
           readonly conversationId: string;
           readonly name: string;
-          readonly bytes: Uint8Array;
-        },
-      ) => service.uploadAttachment(input.conversationId, input.name, input.bytes),
+        } & (
+          | { readonly bytes: Uint8Array }
+          /** A Blob the platform holds (mobile's videos), sent without reading it into JS. */
+          | { readonly body: Blob }
+        ),
+      ) =>
+        service.uploadAttachment(
+          input.conversationId,
+          input.name,
+          "body" in input ? input.body : input.bytes,
+        ),
     ),
     attachmentLinks: command(
       "attachment-links",
-      (service, input: { readonly conversationId: string; readonly ids: ReadonlyArray<string> }) =>
-        service.attachmentLinks(input.conversationId, input.ids),
+      (
+        service,
+        input: {
+          readonly conversationId: string;
+          readonly ids: ReadonlyArray<string>;
+          /** A player or a save asks for a link that lasts this long (plan §4.1). */
+          readonly minRemainingMs?: number;
+        },
+      ) =>
+        service.attachmentLinks(
+          input.conversationId,
+          input.ids,
+          input.minRemainingMs === undefined ? undefined : { minRemainingMs: input.minRemainingMs },
+        ),
     ),
     retry: command(
       "retry",

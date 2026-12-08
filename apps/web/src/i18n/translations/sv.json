@@ -23158,8 +23158,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Skriv ett meddelande eller lägg till en fil.",
   "c45f0e15cafca052": "En bilaga har gått ut eller redan skickats. Lägg till den igen.",
-  "a2ffd5103af17cdf": "Den här filtypen kan inte skickas. Bilder, PDF, Office-dokument och textfiler kan skickas.",
-  "79846ad8ecde8164": "Filen är för stor. Bilder upp till 10 MB, andra filer upp till 20 MB.",
+  "cd18fa557a51aeac": "Den här filtypen kan inte skickas. Bilder, videor (MP4, MOV), PDF, Office-dokument och textfiler kan skickas.",
+  "ac4f8c163e15392e": "Filen är för stor. Bilder upp till 10 MB, videor upp till 50 MB, andra filer upp till 20 MB.",
   "214696f66c6ad95f": "För många filer väntar på att skickas. Skicka eller ta bort några först.",
   "8e13542126e7aa09": "För många meddelanden matchar. Begränsa sökningen.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -23382,5 +23382,6 @@
   "3c1006c1b0561a6a": "Det ursprungliga meddelandet är inte tillgängligt.",
   "b9a93aac9a650346": "Ett tidigare meddelande",
   "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön."
+  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
+  "6f8d9c7d381f8bbc": "[Video]"
 }

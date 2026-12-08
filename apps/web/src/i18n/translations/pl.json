@@ -24950,8 +24950,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Napisz wiadomość lub dodaj plik.",
   "c45f0e15cafca052": "Załącznik wygasł lub został już wysłany. Dodaj go ponownie.",
-  "a2ffd5103af17cdf": "Nie można wysłać tego typu pliku. Można wysyłać obrazy, pliki PDF, dokumenty Office i pliki tekstowe.",
-  "79846ad8ecde8164": "Ten plik jest za duży. Obrazy do 10 MB, inne pliki do 20 MB.",
+  "cd18fa557a51aeac": "Nie można wysłać tego typu pliku. Można wysyłać obrazy, filmy (MP4, MOV), pliki PDF, dokumenty Office i pliki tekstowe.",
+  "ac4f8c163e15392e": "Ten plik jest za duży. Obrazy do 10 MB, filmy do 50 MB, inne pliki do 20 MB.",
   "214696f66c6ad95f": "Za dużo plików czeka na wysłanie. Najpierw wyślij lub usuń kilka.",
   "8e13542126e7aa09": "Pasuje zbyt wiele wiadomości. Zawęź wyszukiwanie.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -25166,5 +25166,6 @@
   "3c1006c1b0561a6a": "Oryginalna wiadomość jest niedostępna.",
   "b9a93aac9a650346": "Wcześniejsza wiadomość",
   "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
-  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska."
+  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska.",
+  "6f8d9c7d381f8bbc": "[Wideo]"
 }

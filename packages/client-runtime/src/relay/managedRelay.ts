@@ -788,7 +788,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
   }
   const signer = yield* ManagedRelayDpopSigner;
   const client = yield* HttpApiClient.make(RelayApi, { baseUrl: relayUrl });
-  const fwaiClient = yield* HttpApiClient.make(FwaiRelayApi, { baseUrl: relayUrl }); // fwai
+  const fwaiClient = yield* HttpApiClient.make(FwaiRelayApi, FwaiChatRelay.apiOptions(relayUrl)); // fwai
   const initialTokens = options.accessTokenStore ? yield* options.accessTokenStore.load : [];
   const cachedTokens = yield* SynchronizedRef.make<
     ReadonlyArray<ManagedRelayAccessTokenCacheEntry>

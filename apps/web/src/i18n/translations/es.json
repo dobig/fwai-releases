@@ -23309,8 +23309,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Escribe un mensaje o añade un archivo.",
   "c45f0e15cafca052": "Un adjunto caducó o ya se envió. Vuelve a añadirlo.",
-  "a2ffd5103af17cdf": "Este tipo de archivo no se puede enviar. Se pueden enviar imágenes, PDF, documentos de Office y archivos de texto.",
-  "79846ad8ecde8164": "Este archivo es demasiado grande. Imágenes hasta 10 MB, otros archivos hasta 20 MB.",
+  "cd18fa557a51aeac": "Este tipo de archivo no se puede enviar. Se pueden enviar imágenes, vídeos (MP4, MOV), PDF, documentos de Office y archivos de texto.",
+  "ac4f8c163e15392e": "Este archivo es demasiado grande. Imágenes hasta 10 MB, vídeos hasta 50 MB y otros archivos hasta 20 MB.",
   "214696f66c6ad95f": "Hay demasiados archivos pendientes de enviar. Envía o quita algunos primero.",
   "8e13542126e7aa09": "Demasiados mensajes coinciden. Acota la búsqueda.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -23529,5 +23529,6 @@
   "3c1006c1b0561a6a": "El mensaje original no está disponible.",
   "b9a93aac9a650346": "Un mensaje anterior",
   "9cbfb8fc9be6b579": ["Siguiendo las solicitudes de incorporación ", ["references"]],
-  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno."
+  "8aa9ad39cfb09049": "El relay está limitando las actualizaciones de actividad del agente de este entorno.",
+  "6f8d9c7d381f8bbc": "[Vídeo]"
 }
