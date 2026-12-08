@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { GT } from "gt-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runsStartedBy } from "@t3tools/client-runtime/sharing/shared-threads";
 import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
@@ -139,11 +140,11 @@ export function fwaiGatewayThreadOf(
 
 export function fwaiSendDisabledReason(
   access: Pick<FwaiThreadAccess, "canOperateEnvironment">,
-  gt: (message: string) => string,
+  gt: GT,
 ): string {
   return access.canOperateEnvironment
-    ? gt("You can view this shared thread.")
-    : gt("This connection cannot change threads.");
+    ? gt`You can view this shared thread.`
+    : gt`This connection cannot change threads.`;
 }
 
 export function fwaiRightPanelWidthProps(

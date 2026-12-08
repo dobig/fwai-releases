@@ -1,10 +1,12 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import type { RelayChatChangedEvent, RelayChatEvent } from "@t3tools/contracts";
 import type { RelayOrgShareRequest, RelaySharedThread } from "@t3tools/contracts/relay";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
@@ -22,6 +24,22 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import type * as Persistence from "../platform/persistence.ts";
+
+/**
+ * What the chat clients follow: a whole chat event applied as it comes, a `chat-changed` hint to
+ * re-read on, or a catch-up when the push channel opens or the app comes back, since anything
+ * missed meanwhile is never resent.
+ */
+export type ChatChange =
+  | RelayChatChangedEvent
+  | RelayChatEvent
+  | {
+      readonly type: "catch-up";
+      /** `opened`: the push channel (re)connected; `woke`: the app came back or the account changed. */
+      readonly reason: "opened" | "woke";
+      /** Whether the push channel was open, so no hint can have been missed. */
+      readonly socketOpen: boolean;
+    };
 
 export interface RelaySharedThreadsState {
   readonly threads: ReadonlyArray<RelaySharedThread>;
@@ -74,6 +92,7 @@ export class RelaySharedThreads extends Context.Service<
     readonly refreshOrgRequests: Effect.Effect<void, ManagedRelay.ManagedRelayClientError>;
     /** Grows when the push channel opens or hints that agent requests changed (#22). */
     readonly agentRevision: SubscriptionRef.SubscriptionRef<number>;
+    readonly chatChanges: PubSub.PubSub<ChatChange>;
     readonly open: (input: {
       readonly environmentId: EnvironmentId;
       readonly label: string;
@@ -96,6 +115,14 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   const seenRequestIds = yield* Ref.make<ReadonlySet<string>>(new Set());
   const agentRevision = yield* SubscriptionRef.make(0);
   const bumpAgentRevision = SubscriptionRef.update(agentRevision, (value) => value + 1);
+  const chatChanges = yield* PubSub.unbounded<ChatChange>();
+  const socketOpen = yield* Ref.make(false);
+  const chatCatchUp = (reason: "opened" | "woke") =>
+    Ref.get(socketOpen).pipe(
+      Effect.flatMap((open) =>
+        PubSub.publish(chatChanges, { type: "catch-up", reason, socketOpen: open }),
+      ),
+    );
 
   const removeEndedEnvironments = Effect.fn("RelaySharedThreads.removeEndedEnvironments")(
     function* (threads: ReadonlyArray<RelaySharedThread>) {
@@ -225,15 +252,31 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   const scope = yield* Effect.scope;
   const startEvents = SharedThreadEvents.runSharedThreadEvents({
     authorize: authorizeEvents,
-    refresh: Effect.andThen(refreshAll, bumpAgentRevision),
-    onHint: (type) => {
-      switch (type) {
+    refresh: Effect.all(
+      [Ref.set(socketOpen, true), refreshAll, bumpAgentRevision, chatCatchUp("opened")],
+      {
+        discard: true,
+      },
+    ),
+    onClose: Ref.set(socketOpen, false),
+    onHint: (hint) => {
+      switch (hint.type) {
         case "org-share-requests-changed":
           return readOrgRequestsQuietly(true);
         case "agent-requests-changed":
           return bumpAgentRevision;
         case "shares-changed":
           return refresh;
+        case "chat-changed":
+        case "chat-message":
+        case "chat-message-changed":
+        case "chat-read":
+        case "chat-conversation":
+        case "chat-group-part":
+        case "chat-bot-delivery":
+        case "chat-contacts":
+        case "chat-preferences":
+          return PubSub.publish(chatChanges, hint);
       }
     },
     kicks,
@@ -258,8 +301,10 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
         }
         if (reason !== "network-changed") {
           yield* refreshAll.pipe(Effect.forkScoped);
-          // Agent requests catch up with shares: a hint missed while away is never resent.
+          // Agent requests and chat catch up with shares: a hint missed while away is never resent.
           yield* bumpAgentRevision;
+          // A new account starts from scratch, whatever the socket says.
+          yield* reason === "credentials-changed" ? chatCatchUp("opened") : chatCatchUp("woke");
         }
       }),
     ),
@@ -283,6 +328,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
     orgRequests,
     refreshOrgRequests,
     agentRevision,
+    chatChanges,
     open,
   });
 });

@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ChatBotBindings from "../../chatBot/ChatBotBindings.ts";
 import * as FwaiAttestation from "../../fwaiGateway/FwaiAttestation.ts";
 import * as FwaiGatewayAuth from "../../fwaiGateway/FwaiGatewayAuth.ts";
 import * as LinkService from "../../link/LinkService.ts";
@@ -14,6 +15,7 @@ import * as VaultSyncKeys from "../../vault/sync/VaultSyncKeys.ts";
 /** Stand-ins for the services fwai's ws handlers need, for tests that do not call them. */
 export const layerUnusedFwaiWsServices = Layer.mergeAll(
   Layer.mock(FwaiGatewayAuth.FwaiGatewayAuth)({}),
+  Layer.mock(ChatBotBindings.ChatBotBindings)({}),
   Layer.mock(FwaiAttestation.FwaiAttestation)({}),
   Layer.mock(LinkService.LinkService)({}),
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),

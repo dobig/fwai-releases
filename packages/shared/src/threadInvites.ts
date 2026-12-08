@@ -41,3 +41,38 @@ export function threadInviteTokenFromPath(pathname: string): string | null {
   const token = pathname.slice(THREAD_INVITE_PATH_PREFIX.length).replace(/\/$/, "");
   return isThreadInviteToken(token) ? token : null;
 }
+
+/**
+ * Chat invite links: `<hosted app>/chat/invite/<token>`, or `fwai://chat/invite/<token>` in the
+ * apps. The relay mints their tokens like thread invite tokens.
+ */
+export const CHAT_INVITE_PATH_PREFIX = "/chat/invite/";
+
+export function chatInviteUrl(origin: string, token: string): string {
+  return new URL(`${CHAT_INVITE_PATH_PREFIX}${token}`, origin).toString();
+}
+
+/** The token in an app path such as `/chat/invite/<token>`, or null. */
+export function chatInviteTokenFromPath(pathname: string): string | null {
+  if (!pathname.startsWith(CHAT_INVITE_PATH_PREFIX)) return null;
+  const token = pathname.slice(CHAT_INVITE_PATH_PREFIX.length).replace(/\/$/, "");
+  return isThreadInviteToken(token) ? token : null;
+}
+
+/** The app path for `fwai://chat/invite/<token>`: undefined when it is no chat link at all. */
+export function chatInviteAppPathFromDeepLink(url: URL): string | null | undefined {
+  if (url.host !== "chat") return undefined;
+  const token = chatInviteTokenFromPath(`/chat${url.pathname}`);
+  return token === null ? null : `${CHAT_INVITE_PATH_PREFIX}${token}`;
+}
+
+export function chatInviteDeepLink(token: string, scheme: string): string {
+  return `${scheme}://chat/invite/${token}`;
+}
+
+/** Invite pages work in a browser without an environment, so no "open in app" landing first. */
+export function isInviteAppPath(appPath: string): boolean {
+  return (
+    appPath.startsWith(THREAD_INVITE_PATH_PREFIX) || appPath.startsWith(CHAT_INVITE_PATH_PREFIX)
+  );
+}

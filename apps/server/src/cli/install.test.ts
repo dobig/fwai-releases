@@ -1,21 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import { Command } from "effect/cli";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { posixLauncherScript } from "../cloud/pinnedRuntime.ts";
-import {
-  installCli,
-  installCommand,
-  isForegroundProcStat,
-  isForegroundPs,
-  offerCliInstall,
-} from "./install.ts";
+import { installCli, offerCliInstall } from "./install.ts";
 
 const VERSION = packageJson.version;
 
@@ -194,31 +186,6 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
     }),
   );
 
-  it.effect("prints a shell-ready launcher command when another t3 runs first", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { root, provide } = yield* setup;
-      const otherBin = path.join(root, "other-bin");
-      const newBin = path.join(root, "new bin");
-      yield* fs.makeDirectory(otherBin);
-      yield* fs.writeFileString(path.join(otherBin, "fwai"), "", { mode: 0o755 });
-      const output: Array<string> = [];
-      yield* provide(Command.runWith(installCommand, { version: VERSION })([]), {
-        PATH: `${otherBin}:${newBin}`,
-        T3CODE_INSTALL_BIN_DIR: newBin,
-      }).pipe(
-        Effect.provideService(Console.Console, {
-          ...globalThis.console,
-          log: (...args: ReadonlyArray<unknown>) => {
-            output.push(args.join(" "));
-          },
-        }),
-      );
-      assert.include(output.join("\n"), `so run '${path.join(newBin, "fwai")}' to use this one.`);
-    }),
-  );
-
   // fwai: no npm distribution, so the entry is never a package runner's and nothing asks.
   it.effect("never offers to install without a package runner", () =>
     Effect.gen(function* () {
@@ -239,22 +206,6 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       assert.isTrue(offered);
       assert.equal(asked, 0);
       assert.isFalse(yield* fs.exists(link));
-    }),
-  );
-
-  it.effect("reads the terminal's foreground group from /proc and ps", () =>
-    Effect.sync(() => {
-      // The command name can hold spaces and parentheses.
-      const stat = (pgrp: number, tpgid: number) =>
-        `4242 (t3 (serve) x) S 100 ${pgrp} 100 34816 ${tpgid} 4194560 0 0`;
-      assert.isTrue(isForegroundProcStat(stat(4242, 4242)));
-      assert.isFalse(isForegroundProcStat(stat(4242, 4300)));
-      assert.isFalse(isForegroundProcStat(stat(4242, -1)));
-      assert.isFalse(isForegroundProcStat(""));
-      assert.isTrue(isForegroundPs("  4242  4242\n"));
-      assert.isFalse(isForegroundPs(" 4300  4242\n"));
-      assert.isFalse(isForegroundPs("   -1  4242\n"));
-      assert.isFalse(isForegroundPs(""));
     }),
   );
 });

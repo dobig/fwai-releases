@@ -61,12 +61,18 @@ vi.mock("../state/entities", () => ({
     worktreePath: null,
     runtime: null,
     latestRun: state.latestRun,
+    lineage: { relationshipToParent: null },
+    handoff: null,
   }),
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
 vi.mock("../state/threadHandoff", () => ({
   openThreadHandoffDialog: () => {},
   readCanMoveThreads: () => false,
+}));
+vi.mock("../state/threadWorkspace", () => ({
+  openThreadWorkspaceDialog: vi.fn(),
+  readCanMoveThreadWorkspace: () => false,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../state/sharing", () => ({

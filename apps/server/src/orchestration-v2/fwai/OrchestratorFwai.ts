@@ -165,14 +165,27 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     runs: ReadonlyArray<OrchestrationV2Run>,
   ) {
-    const from = (run: OrchestrationV2Run | undefined) => ({
+    // A group chat's delivery goes wherever the account goes, also when the server put it on the
+    // command for an owner's run (no account); only the bound thread's own continuations keep
+    // `sameThreadBotDeliveryId`, so only they answer the group.
+    const from = (run: OrchestrationV2Run | undefined, sameThread = false) => ({
       actingAccountId: run?.actingAccountId,
       runtimeModeCeiling: command.runtimeModeCeiling ?? run?.runtimeModeCeiling,
+      originBotDeliveryId: command.originBotDeliveryId ?? run?.originBotDeliveryId,
+      sameThreadBotDeliveryId:
+        command.botDeliveryId ?? (sameThread ? run?.botDeliveryId : undefined),
     });
     if (command.actingAccountId !== undefined) {
+      // A command that names no ceiling keeps the one of the same account's live run here, so a
+      // continuation it queues (a worktree handoff's) never runs broader than the run that asked.
+      const sameAccount = runs.find(
+        (run) => isActiveRun(run) && run.actingAccountId === command.actingAccountId,
+      );
       return {
         actingAccountId: command.actingAccountId,
-        runtimeModeCeiling: command.runtimeModeCeiling,
+        runtimeModeCeiling: command.runtimeModeCeiling ?? sameAccount?.runtimeModeCeiling,
+        originBotDeliveryId: command.originBotDeliveryId,
+        sameThreadBotDeliveryId: command.botDeliveryId,
       };
     }
     const continuedRunId =
@@ -181,7 +194,10 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
       command.manualContinuationOfRunId ??
       command.delegatedCompletion?.parentRunId;
     if (continuedRunId !== undefined) {
-      return from(runs.find((run) => run.id === continuedRunId));
+      return from(
+        runs.find((run) => run.id === continuedRunId),
+        true,
+      );
     }
     // A caller that already read the sender's run passed its account and ceiling on the command.
     if (command.senderThreadId === undefined || senderRunResolved.has(command))

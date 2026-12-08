@@ -1,5 +1,13 @@
 import * as Layer from "effect/Layer";
 
+import * as ChatBotAttachmentFiles from "../../chatBot/ChatBotAttachmentFiles.ts";
+import * as ChatBotRelay from "../../chatBot/ChatBotRelay.ts";
+import * as ChatBotBindings from "../../chatBot/ChatBotBindings.ts";
+import * as ChatBotContent from "../../chatBot/ChatBotContent.ts";
+import * as ChatBotScheduleHook from "../../chatBot/ChatBotScheduleHook.ts";
+import * as ChatBotSchedules from "../../chatBot/ChatBotSchedules.ts";
+import * as ChatBotService from "../../chatBot/ChatBotService.ts";
+import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
 import * as LinkRelay from "../../link/LinkRelay.ts";
 import * as LinkService from "../../link/LinkService.ts";
 import * as LinkStore from "../../link/LinkStore.ts";
@@ -23,28 +31,62 @@ export const personalAgentPolicy = <E, R>(
   PersonalAgentRuntimePolicy.layer.pipe(
     Layer.provide(projectPolicy),
     Layer.provide(PersonalAgentStore.layer),
-    Layer.provide(PersonalAgentScope.layer.pipe(Layer.provide(ProjectStore.layer))),
+    Layer.provide(
+      PersonalAgentScope.layer.pipe(
+        Layer.provide(Layer.merge(ProjectStore.layer, ChatBotContent.layer)),
+      ),
+    ),
   );
 
 /**
- * Linked threads (#21), thread shares (#20) and the personal agent (#22), built over the
+ * Linked threads, thread shares, the personal agent and group chat bots, built over the
  * orchestration layers runtimeLayer.ts already has.
  */
-export const make = <OA, OE, OR, EA, EE, ER, SA, SE, SR, MA, ME, MR>(layers: {
+export const make = <
+  OA,
+  OE,
+  OR,
+  EA,
+  EE,
+  ER,
+  SA,
+  SE,
+  SR,
+  MA,
+  ME,
+  MR,
+  TA,
+  TE,
+  TR,
+  QA,
+  QE,
+  QR,
+>(layers: {
   readonly orchestrator: Layer.Layer<OA, OE, OR>;
   readonly eventSink: Layer.Layer<EA, EE, ER>;
   readonly stores: Layer.Layer<SA, SE, SR>;
   readonly managedProjectFolders: Layer.Layer<MA, ME, MR>;
+  readonly threadManagement: Layer.Layer<TA, TE, TR>;
+  readonly scheduledTasks: Layer.Layer<QA, QE, QR>;
 }) => {
   const linkService = LinkService.layer.pipe(
     // The same layer reference as RunExecutionService's, so both share one binding.
     Layer.provideMerge(LinkTurnContext.layer),
     Layer.provide(
-      Layer.mergeAll(layers.orchestrator, layers.eventSink, layers.stores, LinkStore.layer),
+      Layer.mergeAll(
+        layers.orchestrator,
+        layers.eventSink,
+        layers.stores,
+        LinkStore.layer,
+        ChatBotStore.layer,
+      ),
     ),
   );
 
-  const threadShare = ThreadShareService.layer.pipe(Layer.provide(layers.orchestrator));
+  // The bound group AIs, so a thread a group chat runs in is never shared.
+  const threadShare = ThreadShareService.layer.pipe(
+    Layer.provide(Layer.merge(layers.orchestrator, ChatBotStore.layer)),
+  );
 
   const personalAgent = Layer.provideMerge(
     PersonalAgentService.layerWatchers,
@@ -55,7 +97,9 @@ export const make = <OA, OE, OR, EA, EE, ER, SA, SE, SR, MA, ME, MR>(layers: {
           threadShare,
           PersonalAgentStore.layer,
           PersonalAgentRelay.layer,
-          PersonalAgentScope.layer.pipe(Layer.provide(ProjectStore.layer)),
+          PersonalAgentScope.layer.pipe(
+            Layer.provide(Layer.merge(ProjectStore.layer, ChatBotContent.layer)),
+          ),
           PersonalAgentWorkspace.layer.pipe(
             Layer.provide(Layer.merge(layers.managedProjectFolders, ProjectStore.layer)),
           ),
@@ -64,12 +108,40 @@ export const make = <OA, OE, OR, EA, EE, ER, SA, SE, SR, MA, ME, MR>(layers: {
     ),
   ).pipe(Layer.provide(layers.eventSink));
 
+  // Group chat bots: the service, its watchers and the store, over thread management. The
+  // schedule hook is the same layer ScheduledTaskService gets in runtimeLayer.ts, so one instance.
+  // Bindings answer the owner's clients from the same store and relay client as the service.
+  const chatBotDeps = Layer.mergeAll(
+    layers.threadManagement,
+    ChatBotStore.layer,
+    ChatBotRelay.layer,
+    ChatBotScheduleHook.layer,
+    ChatBotAttachmentFiles.layer,
+  );
+  // The schedules register with the hook before the watchers' first sync, which they follow.
+  const chatBotCore = Layer.provideMerge(
+    ChatBotSchedules.layer.pipe(Layer.provide(Layer.merge(chatBotDeps, layers.scheduledTasks))),
+    ChatBotService.layer.pipe(Layer.provide(chatBotDeps)),
+  );
+  const chatBots = Layer.provideMerge(
+    Layer.mergeAll(
+      ChatBotService.layerWatchers,
+      ChatBotBindings.layer.pipe(Layer.provide(Layer.merge(chatBotDeps, LinkStore.layer))),
+    ),
+    chatBotCore,
+  ).pipe(Layer.provide(layers.eventSink));
+
   return {
     linkService,
     production: Layer.mergeAll(
       linkService.pipe(Layer.provide(LinkRelay.layer)),
       threadShare,
       personalAgent,
+      chatBots,
+      // The bound group AIs, for the per-call guest link check in FwaiCallAuthorization, and the
+      // threads holding group chat content, for the MCP gate on collaborators' runs.
+      ChatBotStore.layer,
+      ChatBotContent.layer,
       ThreadAccessPolicy.layer.pipe(
         Layer.provide(Layer.merge(ProjectionStore.layer, ProjectStore.layer)),
       ),

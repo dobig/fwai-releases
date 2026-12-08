@@ -21,6 +21,11 @@ export const ALLOWED_UPSTREAM_HOSTS: ReadonlyArray<AllowedUpstreamHost> = [
     reason: "t3.json schema description text",
   },
   {
+    pattern:
+      /^URL of the JSON Schema for this file, typically "https:\/\/t3\.codes\/schema\/t3\.json"\.$/,
+    reason: "t3.json schema description text naming the schema $id",
+  },
+  {
     pattern: /^Outside MCP clients get app\.t3\.codes thread links$/,
     reason: "log text; the fallback link is DEFAULT_HOSTED_APP_URL (fwai's hosted app)",
   },

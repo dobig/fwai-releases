@@ -1,11 +1,17 @@
 // fwai: what CodexAdapterV2 does differently in fwai — the fwai Gateway model provider, the quota
 // project and X-FWAI-Attestation on every thread start, resume and fork, and the `fwai-code` MCP
 // names. The adapter only calls in here (`// fwai:` hooks); see docs/fwai/upstream.md.
-import { FWAI_MCP_SERVER_NAME, agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
+import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+import {
+  FWAI_MCP_SERVER_NAME,
+  agentMcpToolName,
+  internalMcpToolName,
+} from "@t3tools/shared/fwaiMcpNames";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
+import { GROUP_SCHEDULE_TOOLS } from "../../../chatBot/groupScheduleTools.ts";
 import { attestationRenewalDue } from "../../../fwaiGateway/attestationHeaders.ts";
 import { attestCodexThreadConfig } from "../../../fwaiGateway/codexAttestation.ts";
 import {
@@ -19,7 +25,10 @@ export const MCP_SERVER_NAME = FWAI_MCP_SERVER_NAME;
 export const DIRECT_MCP_SERVER_NAME = `${FWAI_MCP_SERVER_NAME}-direct`;
 
 /** Tool names as Codex sees them: agent-facing `fwai_code_*`. */
-export const agentToolNames = (tools: ReadonlyArray<string>) => tools.map(agentMcpToolName);
+const agentToolNames = (tools: ReadonlyArray<string>) => tools.map(agentMcpToolName);
+
+/** Upstream's direct-only tools under their agent-facing names. */
+export const directOnlyToolNames = agentToolNames(McpProviderSession.CODEX_DIRECT_ONLY_T3_TOOLS);
 
 /**
  * The app-server's environment, with the thread's quota project for the fwai Gateway provider's
@@ -111,3 +120,31 @@ export const attestation = Effect.fnUntraced(function* <E1, E2>(
     }),
   };
 });
+
+const OWN_SERVERS: ReadonlySet<string> = new Set([MCP_SERVER_NAME, DIRECT_MCP_SERVER_NAME]);
+
+/**
+ * Codex's approval of one of fwai's group schedule tools in a group chat run: accepted once,
+ * without asking the bot's owner. Only Codex's own MCP tool-call approval on fwai's server
+ * qualifies; a question a T3 tool itself asks (`askApproval`) never comes here.
+ */
+export const answersItself = (
+  ownRequest: unknown,
+  turn: {
+    readonly runtimePolicy: { readonly approveGroupScheduleTools?: boolean | undefined };
+  },
+  payload: { readonly mode: string; readonly serverName: string; readonly _meta?: unknown },
+): boolean => {
+  if (ownRequest !== undefined || turn.runtimePolicy.approveGroupScheduleTools !== true) {
+    return false;
+  }
+  if (payload.mode !== "form" || !OWN_SERVERS.has(payload.serverName)) return false;
+  const meta = payload._meta;
+  if (typeof meta !== "object" || meta === null || Array.isArray(meta)) return false;
+  const { codex_approval_kind: kind, tool_name: tool } = meta as Record<string, unknown>;
+  return (
+    kind === "mcp_tool_call" &&
+    typeof tool === "string" &&
+    GROUP_SCHEDULE_TOOLS.has(internalMcpToolName(tool))
+  );
+};

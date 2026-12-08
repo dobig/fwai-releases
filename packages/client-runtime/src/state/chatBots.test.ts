@@ -1,0 +1,363 @@
+import type { ChatBot, ChatBotDeliverySummary, ChatMessage } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  chatBotCandidateThreads,
+  chatBotCeiling,
+  chatBotCeilingMode,
+  chatBotMentionNoticeText,
+  chatBotOpenChainOf,
+  chatBotReplyDurationMs,
+  chatBotReplyRunView,
+  chatBotRunView,
+  chatCanCancelDelivery,
+  chatCanConfirmSchedule,
+  chatCanManageSchedule,
+  chatCanRemoveBot,
+  chatCanStopChain,
+  chatExternalCount,
+  chatFormatDuration,
+} from "./chatBots.ts";
+
+const at = (second: number) =>
+  `2026-12-05T10:${String(Math.floor(second / 60)).padStart(2, "0")}:${String(second % 60).padStart(2, "0")}.000Z`;
+
+function bot(id: string, ownerUserId: string, name: string): ChatBot {
+  return {
+    id,
+    conversationId: "g1",
+    name,
+    ownerUserId,
+    ownerUsername: ownerUserId.replace("usr_", ""),
+    environmentId: "env" as ChatBot["environmentId"],
+    threadId: `t-${id}` as ChatBot["threadId"],
+    status: "active",
+    pausedReason: null,
+    policy: {
+      mentionPolicy: "all_members",
+      selectedUserIds: [],
+      runtimeModeCeiling: null,
+      allowSchedules: true,
+    },
+    createdSeq: 1,
+    lastReplySeq: null,
+    createdAt: at(0),
+  };
+}
+
+function message(
+  seq: number,
+  authorKind: ChatMessage["authorKind"],
+  authorId: string,
+  replyToSeq: number | null,
+  second: number,
+  extra: Partial<ChatMessage> = {},
+): ChatMessage {
+  return {
+    conversationId: "g1",
+    seq,
+    authorKind,
+    authorId,
+    authorUsername: authorKind === "user" ? authorId.replace("usr_", "") : null,
+    clientMessageId: null,
+    body: "",
+    mentions: [],
+    replyToSeq,
+    createdAt: at(second),
+    ...extra,
+  };
+}
+
+function delivery(extra: Partial<ChatBotDeliverySummary>): ChatBotDeliverySummary {
+  return {
+    id: "d1",
+    botId: "b2",
+    chainId: "c1",
+    hop: 2,
+    triggerSeq: 2,
+    rootUserId: "usr_bob",
+    state: "running",
+    createdAt: at(0),
+    updatedAt: at(0),
+    ...extra,
+  };
+}
+
+const bots = [bot("b1", "usr_lin", "Reviewer"), bot("b2", "usr_lin", "Builder")];
+
+describe("chatBotRunView", () => {
+  // bob mentions Reviewer, whose reply wakes Builder, whose reply wakes Reviewer again.
+  const messages = new Map(
+    [
+      message(1, "user", "usr_bob", null, 0),
+      message(2, "bot", "b1", 1, 38),
+      message(3, "bot", "b2", 2, 160),
+      message(4, "bot", "b1", 3, 200),
+    ].map((it) => [it.seq, it]),
+  );
+
+  it("names the person who mentioned it, at hop 1", () => {
+    expect(chatBotRunView(1, messages, bots)).toEqual({
+      trigger: { kind: "user", userId: "usr_bob", username: "bob" },
+      hop: 1,
+    });
+  });
+
+  it("names the AI that woke it and the person who started the chain", () => {
+    expect(chatBotRunView(3, messages, bots)).toEqual({
+      trigger: {
+        kind: "agent",
+        botId: "b2",
+        botName: "Builder",
+        root: { userId: "usr_bob", username: "bob" },
+      },
+      hop: 3,
+    });
+  });
+
+  it("says nothing it cannot see: a trigger or chain start outside the loaded page", () => {
+    expect(chatBotRunView(9, messages, bots)).toEqual({ trigger: null, hop: null });
+    const partial = new Map([[3, messages.get(3)!]]);
+    expect(chatBotRunView(3, partial, bots)).toEqual({
+      trigger: { kind: "agent", botId: "b2", botName: "Builder", root: null },
+      hop: null,
+    });
+  });
+
+  it("names a scheduled task and its creator", () => {
+    const fired = message(5, "system", "system", null, 0, {
+      system: {
+        type: "schedule_fired",
+        actor: { userId: "usr_alice", username: "alice" },
+        scheduleName: "Daily PR sweep",
+      },
+    });
+    expect(chatBotRunView(5, new Map([[5, fired]]), bots)).toEqual({
+      trigger: {
+        kind: "schedule",
+        scheduleName: "Daily PR sweep",
+        creator: { userId: "usr_alice", username: "alice" },
+      },
+      hop: 1,
+    });
+  });
+
+  it("times a reply from its trigger", () => {
+    expect(chatBotReplyDurationMs(messages.get(2)!, messages)).toBe(38_000);
+    expect(chatBotReplyDurationMs(messages.get(3)!, messages)).toBe(122_000);
+  });
+});
+
+describe("chatBotReplyRunView", () => {
+  const messages = new Map(
+    [message(1, "user", "usr_bob", null, 0), message(2, "bot", "b1", 1, 38)].map((it) => [
+      it.seq,
+      it,
+    ]),
+  );
+  const recorded = (botRun: NonNullable<ChatMessage["botRun"]>) =>
+    message(9, "bot", "b2", 2, 600, { botRun });
+
+  it("takes hop and trigger from the relay's record over the timeline", () => {
+    const reply = recorded({
+      deliveryId: "d9",
+      hop: 4,
+      trigger: {
+        kind: "agent",
+        botId: "b1",
+        botName: "Old name",
+        ownerUserId: "usr_lin",
+        ownerUsername: "lin",
+      },
+      rootUserId: "usr_amy",
+      rootUsername: "amy",
+      finishedAt: at(600),
+    });
+    expect(chatBotReplyRunView(reply, messages, bots)).toEqual({
+      trigger: {
+        kind: "agent",
+        botId: "b1",
+        botName: "Reviewer",
+        root: { userId: "usr_amy", username: "amy" },
+      },
+      hop: 4,
+    });
+  });
+
+  it("shows the hop alone when the relay keeps who started it from this reader", () => {
+    const reply = recorded({ deliveryId: "d9", hop: 3, finishedAt: at(600) });
+    expect(chatBotReplyRunView(reply, messages, bots)).toEqual({ trigger: null, hop: 3 });
+  });
+
+  it("names a scheduled task's creator from the chain's start", () => {
+    const reply = recorded({
+      deliveryId: "d9",
+      hop: 1,
+      trigger: { kind: "schedule", scheduleId: "t1", scheduleName: "Standup" },
+      rootUserId: "usr_alice",
+      rootUsername: "alice",
+      finishedAt: at(600),
+    });
+    expect(chatBotReplyRunView(reply, messages, bots).trigger).toEqual({
+      kind: "schedule",
+      scheduleName: "Standup",
+      creator: { userId: "usr_alice", username: "alice" },
+    });
+  });
+
+  it("reads older replies from the timeline", () => {
+    expect(chatBotReplyRunView(messages.get(2)!, messages, bots)).toEqual(
+      chatBotRunView(1, messages, bots),
+    );
+  });
+
+  it("times a recorded run from its start, approval waits left out, not from its trigger", () => {
+    const reply = recorded({
+      deliveryId: "d9",
+      hop: 2,
+      startedAt: at(300),
+      finishedAt: at(500),
+      waitedMs: 50_000,
+    });
+    expect(chatBotReplyDurationMs(reply, messages)).toBe(150_000);
+    // No reported start: no time rather than one with the queue in it.
+    expect(
+      chatBotReplyDurationMs(recorded({ deliveryId: "d9", hop: 2, finishedAt: at(500) }), messages),
+    ).toBeNull();
+    expect(chatBotReplyDurationMs(messages.get(2)!, messages)).toBe(38_000);
+  });
+});
+
+describe("chatFormatDuration", () => {
+  it("reads like a stopwatch", () => {
+    expect(chatFormatDuration(38_000)).toBe("38s");
+    expect(chatFormatDuration(124_000)).toBe("2m 04s");
+    expect(chatFormatDuration(3_900_000)).toBe("1h 05m");
+  });
+});
+
+describe("who may act on group AIs", () => {
+  it("lets the bot's owner, the chain's starter and group managers cancel a delivery", () => {
+    const owned = bots[1];
+    expect(chatCanCancelDelivery(delivery({}), owned, "usr_lin", "member")).toBe(true);
+    expect(chatCanCancelDelivery(delivery({}), owned, "usr_bob", "member")).toBe(true);
+    expect(chatCanCancelDelivery(delivery({}), owned, "usr_carol", "admin")).toBe(true);
+    expect(chatCanCancelDelivery(delivery({}), owned, "usr_carol", "member")).toBe(false);
+  });
+
+  it("lets anyone whose AI is on the chain stop it", () => {
+    const deliveries = [delivery({})];
+    expect(chatCanStopChain("c1", deliveries, bots, "usr_lin", "member")).toBe(true);
+    expect(chatCanStopChain("c1", deliveries, bots, "usr_carol", "member")).toBe(false);
+    expect(chatCanStopChain("c1", deliveries, bots, "usr_carol", "owner")).toBe(true);
+  });
+
+  it("lets the owner or managers remove, and creators manage their schedules", () => {
+    expect(chatCanRemoveBot(bots[0]!, "usr_lin", "member")).toBe(true);
+    expect(chatCanRemoveBot(bots[0]!, "usr_bob", "admin")).toBe(true);
+    expect(chatCanRemoveBot(bots[0]!, "usr_bob", "member")).toBe(false);
+    const schedule = { creatorUserId: "usr_alice" };
+    expect(chatCanManageSchedule(schedule, bots[0], "usr_alice", "member")).toBe(true);
+    expect(chatCanManageSchedule(schedule, bots[0], "usr_bob", "member")).toBe(false);
+  });
+
+  it("lets only the group's owner and admins confirm a waiting task that can run", () => {
+    const waiting = {
+      confirmedAt: null,
+      prompt: "Post the summary.",
+      enabled: true,
+      nextAt: at(60),
+    };
+    expect(chatCanConfirmSchedule(waiting, "admin")).toBe(true);
+    expect(chatCanConfirmSchedule(waiting, "owner")).toBe(true);
+    expect(chatCanConfirmSchedule(waiting, "member")).toBe(false);
+    // Confirmed already, or from an older relay that does not say.
+    expect(chatCanConfirmSchedule({ ...waiting, confirmedAt: at(1) }, "admin")).toBe(false);
+    expect(chatCanConfirmSchedule({ prompt: "x", enabled: true, nextAt: at(60) }, "admin")).toBe(
+      false,
+    );
+    // Nothing to show yet, or a one-time task whose time passed; a paused one may be confirmed.
+    expect(chatCanConfirmSchedule({ ...waiting, prompt: null }, "admin")).toBe(false);
+    expect(chatCanConfirmSchedule({ ...waiting, prompt: " \n" }, "admin")).toBe(false);
+    expect(chatCanConfirmSchedule({ ...waiting, nextAt: null }, "admin")).toBe(false);
+    expect(chatCanConfirmSchedule({ ...waiting, enabled: false, nextAt: null }, "admin")).toBe(
+      true,
+    );
+  });
+
+  it("finds the open chain a reply started", () => {
+    expect(chatBotOpenChainOf({ seq: 2 }, [delivery({})])).toBe("c1");
+    expect(chatBotOpenChainOf({ seq: 3 }, [delivery({})])).toBeNull();
+  });
+});
+
+describe("settings and notices", () => {
+  it("maps the three command choices to a runtime ceiling and back", () => {
+    expect(chatBotCeilingMode("owner")).toBeNull();
+    expect(chatBotCeilingMode("auto")).toBe("auto");
+    expect(chatBotCeilingMode("approval")).toBe("approval-required");
+    expect(chatBotCeiling(null)).toBe("owner");
+    expect(chatBotCeiling("approval-required")).toBe("approval");
+    expect(chatBotCeiling("auto-accept-edits")).toBe("auto");
+  });
+
+  it("says nothing for a queued AI and never why one was refused", () => {
+    expect(chatBotMentionNoticeText("queued", "Reviewer")).toBeNull();
+    expect(chatBotMentionNoticeText("paused", "Reviewer")).toBe(
+      "Reviewer is paused and did not get this message.",
+    );
+    expect(chatBotMentionNoticeText("unavailable", "Reviewer")).toBe(
+      "Reviewer is not available to you right now.",
+    );
+  });
+});
+
+describe("chatExternalCount", () => {
+  it("counts other active members from outside, never the reader", () => {
+    const members = [
+      { userId: "usr_me", state: "active" },
+      { userId: "usr_carol", state: "active" },
+      { userId: "usr_dan", state: "left" },
+    ];
+    expect(chatExternalCount(members, "usr_me", () => true)).toBe(1);
+  });
+});
+
+describe("chatBotCandidateThreads", () => {
+  it("leaves out shared, subagent, delegated, personal agent (work too), archived and bound threads", () => {
+    const plain = { lineage: { relationshipToParent: null } } as const;
+    const threads = [
+      { ...plain, id: "ok" },
+      { ...plain, id: "fork", lineage: { relationshipToParent: "fork" as const } },
+      { ...plain, id: "shared", shareCount: 1 },
+      { ...plain, id: "subagent", lineage: { relationshipToParent: "subagent" as const } },
+      { ...plain, id: "delegated", delegatedFrom: { environmentId: "e" } },
+      { ...plain, id: "personal-agent-1" },
+      { ...plain, id: "personal-agent-work-1" },
+      { ...plain, id: "archived", archivedAt: "2026-12-05T10:00:00.000Z" },
+      { ...plain, id: "bound" },
+    ];
+    // Work threads a colleague's request started report back to that colleague: left out too.
+    expect(chatBotCandidateThreads(threads, new Set(["bound"])).map((it) => it.id)).toEqual([
+      "ok",
+      "fork",
+    ]);
+  });
+});
+
+describe("chatCanStopChain along the chain", () => {
+  it("counts the owners of AIs earlier in the chain, read back from the loaded replies", () => {
+    // bob woke lin's Reviewer, whose reply woke carol's Builder, now working.
+    const chainBots = [bot("b1", "usr_lin", "Reviewer"), bot("b2", "usr_carol", "Builder")];
+    const messages = new Map(
+      [message(1, "user", "usr_bob", null, 0), message(2, "bot", "b1", 1, 30)].map((it) => [
+        it.seq,
+        it,
+      ]),
+    );
+    const open = [delivery({ botId: "b2", triggerSeq: 2, rootUserId: "usr_bob" })];
+    expect(chatCanStopChain("c1", open, chainBots, "usr_lin", "member")).toBe(false);
+    expect(chatCanStopChain("c1", open, chainBots, "usr_lin", "member", messages)).toBe(true);
+    expect(chatCanStopChain("c1", open, chainBots, "usr_dan", "member", messages)).toBe(false);
+  });
+});

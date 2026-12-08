@@ -17,5 +17,7 @@ export const FWAI_RPC_REQUIRED_SCOPES = {
   [M.linksSubscribe]: AuthOrchestrationReadScope,
   [M.linksGetChain]: AuthOrchestrationReadScope,
   [M.personalAgentGetState]: AuthOrchestrationReadScope,
+  [M.chatBotsState]: AuthOrchestrationReadScope,
+  [M.chatBotsSubscribe]: AuthOrchestrationReadScope,
   [M.secretsAnswerVaultApproval]: AuthOrchestrationOperateScope,
 } as const satisfies Readonly<Partial<Record<(typeof M)[keyof typeof M], AuthEnvironmentScope>>>;

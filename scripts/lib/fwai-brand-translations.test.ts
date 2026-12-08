@@ -8,7 +8,7 @@ import {
   BRANDED_TRANSLATION_APPS,
   BRANDED_TRANSLATIONS_FILE,
   brandedTranslations,
-  formatBrandedTranslations,
+  catalogDataFormat,
   loadHashSource,
   mapJsxText,
 } from "./fwai-brand-translations.ts";
@@ -20,9 +20,11 @@ describe("fwai branded translations", () => {
     const translations = brandedTranslations(repoRoot, app);
     expect(translations.unsupported).toEqual([]);
     expect(
-      NodeFS.readFileSync(NodePath.join(repoRoot, app.dir, BRANDED_TRANSLATIONS_FILE), "utf8"),
+      JSON.parse(
+        NodeFS.readFileSync(NodePath.join(repoRoot, app.dir, BRANDED_TRANSLATIONS_FILE), "utf8"),
+      ),
       "run node scripts/fwai-brand-translations.ts",
-    ).toBe(formatBrandedTranslations(translations));
+    ).toEqual(translations.catalogs);
   });
 
   it.each(BRANDED_TRANSLATION_APPS)("$dir files its brand-bearing translations branded", (app) => {
@@ -64,9 +66,9 @@ describe("fwai branded translations", () => {
         const upstream = read(file);
         const catalog = withAliases(locale, upstream);
         for (const [key, source] of Object.entries(english)) {
-          const dataFormat = typeof source === "string" ? "ICU" : "JSX";
           // Only entries the catalog keys by source alone; entries with a context keep upstream's key.
-          if (hashSource({ source, dataFormat }) !== key) continue;
+          const dataFormat = catalogDataFormat(hashSource, key, source);
+          if (dataFormat === null) continue;
           for (const identity of [false, true]) {
             const shown = mapJsxText(source, (text) => fwaiBrandCopy(text, { identity }));
             const found = catalog[hashSource({ source: shown, dataFormat })];

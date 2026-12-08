@@ -249,6 +249,14 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
+  // A run a group chat started asks only its owner, never a collaborator who could skip
+  // approvals; a thread runs one run at a time, so the request is that run's. Unreadable is yes.
+  const groupChatRunWaits = (threadId: ThreadId) =>
+    projections.getThreadRecords(threadId, ["runs"], { runStatuses: ["running", "waiting"] }).pipe(
+      Effect.map(({ runs }) => runs.some((run) => run.originBotDeliveryId !== undefined)),
+      Effect.orElseSucceed(() => true),
+    );
+
   // Shared sessions never hold the owner's scopes, so name the one an owner session carries.
   const denied = (message: string) =>
     Effect.fail(
@@ -335,7 +343,11 @@ const make = Effect.gen(function* () {
               .getRuntimeRequest(threadId, fields.requestId as RuntimeRequestId)
               .pipe(Effect.orElseSucceed(() => undefined))
           : undefined;
-      if (request !== undefined && collaboratorMayAnswer(principal, thread?.shares, request.kind)) {
+      if (
+        request !== undefined &&
+        collaboratorMayAnswer(principal, thread?.shares, request.kind) &&
+        !(yield* groupChatRunWaits(threadId))
+      ) {
         return;
       }
       return yield* denied("Only the owner can answer this request.");
@@ -444,6 +456,28 @@ const make = Effect.gen(function* () {
             case "thread.removed":
               if (!sentThreads.delete(item.threadId)) return [];
               return [{ ...item, location: "active" as const }];
+            case "cursor":
+              return [item];
+            case "thread.patched": {
+              const sent = sentThreads.has(item.threadId);
+              if (item.location === "active" && (yield* visible(item.threadId))) {
+                // A patch needs the full shell underneath; a thread this session never got reloads.
+                if (!sent) return [{ kind: "snapshot-required" as const }];
+                const projectId = item.patch.projectId;
+                if (projectId === undefined || sentProjects.has(projectId)) return [item];
+                sentThreads.set(item.threadId, projectId);
+                return [...(yield* projectItem(projectId, item.sequence)), item];
+              }
+              if (!sentThreads.delete(item.threadId)) return [];
+              return [
+                {
+                  kind: "thread.removed" as const,
+                  sequence: item.sequence,
+                  location: "active" as const,
+                  threadId: item.threadId,
+                },
+              ];
+            }
           }
         }),
       ),

@@ -46,6 +46,7 @@ import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { ColleagueAvatar, useOrganizationDirectory, useSignedInUserId } from "./colleagues";
 import { threadShareDialogThreadAtom } from "./threadShareDialogState";
+import { FwaiChatBotShareGate } from "../../fwai/chat/FwaiChatBotThreadChip";
 
 const SEARCH_DELAY_MS = 200;
 const MEMBER_PAGE_SIZE = 20;
@@ -53,12 +54,15 @@ const MEMBER_PAGE_SIZE = 20;
 export function ThreadShareDialogHost() {
   const threadRef = useAtomValue(threadShareDialogThreadAtom);
   if (threadRef === null) return null;
+  const close = () => appAtomRegistry.set(threadShareDialogThreadAtom, null);
   return (
-    <ThreadShareDialog
-      key={`${threadRef.environmentId}:${threadRef.threadId}`}
-      threadRef={threadRef}
-      onClose={() => appAtomRegistry.set(threadShareDialogThreadAtom, null)}
-    />
+    <FwaiChatBotShareGate threadRef={threadRef} onClose={close}>
+      <ThreadShareDialog
+        key={`${threadRef.environmentId}:${threadRef.threadId}`}
+        threadRef={threadRef}
+        onClose={close}
+      />
+    </FwaiChatBotShareGate>
   );
 }
 

@@ -46,9 +46,13 @@ import {
   RelayProtectedError,
   type RelayProtectedError as RelayProtectedErrorType,
   RelayUnregisterDeviceEndpoint,
+  type RelayHostRequest,
+  type RelayHostRequestId,
 } from "@t3tools/contracts/relay";
 import { FwaiRelayApi, RelayListSharedThreadsEndpoint } from "@t3tools/contracts/fwai/relayApi"; // fwai
 import { withFwaiT3ChatOff } from "./fwaiT3ChatOff.ts"; // fwai: T3 Chat off
+import * as FwaiChatRelay from "./fwaiChatRelay.ts"; // fwai: chat
+import { RELAY_CHAT_EVENTS_PARAM, RELAY_CHAT_EVENTS_VERSION } from "@t3tools/contracts"; // fwai: chat events
 import { AgentRequestId, type AgentDecision, type AgentRequest } from "@t3tools/contracts";
 import { encodeOAuthScope, oauthScopeSetEquals } from "@t3tools/shared/oauthScope";
 import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
@@ -130,9 +134,13 @@ export const ManagedRelayRequestAction = Schema.Literals([
   "call relay personal agent",
   "open relay thread invite",
   "read relay managed tunnel usage",
+  "call relay chat", // fwai: chat
   "read linked T3 Chat account",
   "start T3 Chat linking",
   "unlink T3 Chat account",
+  "list relay host requests",
+  "approve relay host request",
+  "reject relay host request",
 ]);
 export type ManagedRelayRequestAction = typeof ManagedRelayRequestAction.Type;
 
@@ -155,9 +163,13 @@ export const ManagedRelayRequestActivity = Schema.Literals([
   "Relay personal agent call",
   "Relay thread invite",
   "Relay managed tunnel usage",
+  "Relay chat call", // fwai: chat
   "Relay T3 Chat link lookup",
   "Relay T3 Chat link request",
   "Relay T3 Chat unlinking",
+  "Relay host request listing",
+  "Relay host request approval",
+  "Relay host request rejection",
 ]);
 export type ManagedRelayRequestActivity = typeof ManagedRelayRequestActivity.Type;
 
@@ -183,9 +195,13 @@ const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
   "Relay personal agent call": msg("Relay personal agent call timed out."),
   "Relay thread invite": msg("Relay thread invite timed out."),
   "Relay managed tunnel usage": msg("Relay managed tunnel usage request timed out."),
+  "Relay chat call": msg("Relay chat call timed out."), // fwai: chat
   "Relay T3 Chat link lookup": msg("Relay T3 Chat link lookup timed out."),
   "Relay T3 Chat link request": msg("Relay T3 Chat link request timed out."),
   "Relay T3 Chat unlinking": msg("Relay T3 Chat unlinking timed out."),
+  "Relay host request listing": msg("Loading machine requests timed out."),
+  "Relay host request approval": msg("Adding the machine timed out."),
+  "Relay host request rejection": msg("Rejecting the machine timed out."),
 };
 
 export class ManagedRelayRequestTimeoutError extends Schema.TaggedError<ManagedRelayRequestTimeoutError>()(
@@ -297,6 +313,7 @@ const REQUEST_FAILED_TEXT: Record<
     failed: msg("Could not read managed tunnel usage."),
     failedWithDetail: msg("Could not read managed tunnel usage:"),
   },
+  "call relay chat": FwaiChatRelay.FWAI_CHAT_REQUEST_FAILED_TEXT, // fwai: chat
   "read linked T3 Chat account": {
     failed: msg("Could not read linked T3 Chat account."),
     failedWithDetail: msg("Could not read linked T3 Chat account:"),
@@ -308,6 +325,18 @@ const REQUEST_FAILED_TEXT: Record<
   "unlink T3 Chat account": {
     failed: msg("Could not unlink T3 Chat account."),
     failedWithDetail: msg("Could not unlink T3 Chat account:"),
+  },
+  "list relay host requests": {
+    failed: msg("Could not load machine requests."),
+    failedWithDetail: msg("Could not load machine requests:"),
+  },
+  "approve relay host request": {
+    failed: msg("Could not add the machine."),
+    failedWithDetail: msg("Could not add the machine:"),
+  },
+  "reject relay host request": {
+    failed: msg("Could not reject the machine."),
+    failedWithDetail: msg("Could not reject the machine:"),
   },
 };
 
@@ -401,6 +430,7 @@ type RelayHttpRequestError =
   | RelayOrgShareRequestNotFoundError
   | RelayAgentRequestError
   | RelayThreadInviteRateLimitedError
+  | FwaiChatRelay.FwaiChatRelayError // fwai: chat
   | HttpClientError.HttpClientError
   | Schema.SchemaError;
 
@@ -469,6 +499,20 @@ export class ManagedRelayClient extends Context.Service<
     readonly getT3ChatLink: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<RelayT3ChatLinkResponse, ManagedRelayClientError>;
+    /** Pending and approved requests addressed to the signed-in account. */
+    readonly listHostRequests: (input: {
+      readonly clerkToken: string;
+    }) => Effect.Effect<ReadonlyArray<RelayHostRequest>, ManagedRelayClientError>;
+    /** Approves only while pending and only for the key the approver was shown. */
+    readonly approveHostRequest: (input: {
+      readonly clerkToken: string;
+      readonly requestId: RelayHostRequestId;
+      readonly hostKeyThumbprint: string;
+    }) => Effect.Effect<RelayHostRequest, ManagedRelayClientError>;
+    readonly rejectHostRequest: (input: {
+      readonly clerkToken: string;
+      readonly requestId: RelayHostRequestId;
+    }) => Effect.Effect<RelayHostRequest, ManagedRelayClientError>;
     readonly createT3ChatLinkRequest: (input: {
       readonly clerkToken: string;
     }) => Effect.Effect<RelayT3ChatLinkRequestResponse, ManagedRelayClientError>;
@@ -571,6 +615,7 @@ export class ManagedRelayClient extends Context.Service<
       readonly clerkToken: string;
       readonly requestId: string;
     }) => Effect.Effect<AgentRequest, ManagedRelayClientError>;
+    readonly chatCall: FwaiChatRelay.FwaiChatCall; // fwai: chat
     readonly resetTokenCache: Effect.Effect<void>;
   }
 >()("@t3tools/client-runtime/relay/managedRelay/ManagedRelayClient") {}
@@ -698,6 +743,9 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     linkEnvironment: unavailable("clientRuntime.managedRelay.linkEnvironment"),
     unlinkEnvironment: unavailable("clientRuntime.managedRelay.unlinkEnvironment"),
     getT3ChatLink: unavailable("clientRuntime.managedRelay.getT3ChatLink"),
+    listHostRequests: unavailable("clientRuntime.managedRelay.listHostRequests"),
+    approveHostRequest: unavailable("clientRuntime.managedRelay.approveHostRequest"),
+    rejectHostRequest: unavailable("clientRuntime.managedRelay.rejectHostRequest"),
     createT3ChatLinkRequest: unavailable("clientRuntime.managedRelay.createT3ChatLinkRequest"),
     unlinkT3Chat: unavailable("clientRuntime.managedRelay.unlinkT3Chat"),
     getEnvironmentStatus: unavailable("clientRuntime.managedRelay.getEnvironmentStatus"),
@@ -723,6 +771,7 @@ function disabledManagedRelayClient(relayUrl: string): ManagedRelayClient["Servi
     listAgentRequests: unavailable("clientRuntime.managedRelay.listAgentRequests"),
     decideAgentRequest: unavailable("clientRuntime.managedRelay.decideAgentRequest"),
     cancelAgentRequest: unavailable("clientRuntime.managedRelay.cancelAgentRequest"),
+    chatCall: unavailable("clientRuntime.managedRelay.chatCall"), // fwai: chat
     resetTokenCache: Effect.void.pipe(
       Effect.withSpan("clientRuntime.managedRelay.resetTokenCache"),
     ),
@@ -1032,6 +1081,10 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         ),
     );
 
+  const fwaiChatTimedOut = ManagedRelayRequestTimeoutError; // fwai: chat uploads time out later
+  const fwaiChat = { runDpopRequest, dpopHeaders, fwaiClient, fwaiUrlBuilder, fwaiChatTimedOut }; // fwai: what chatCall borrows
+  const fwaiChatMapError = relayRequestError("call relay chat"); // fwai: messages
+  const fwaiChatTimeout = timeoutRelayRequest("Relay chat call"); // fwai: messages
   return ManagedRelayClient.of({
     relayUrl,
     listEnvironments: Effect.fnUntraced(
@@ -1105,6 +1158,50 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           );
       },
       Effect.withSpan("clientRuntime.managedRelay.unlinkEnvironment"),
+      withRelayClientTracing,
+    ),
+    listHostRequests: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .listHostRequests({ headers: bearerHeaders(input.clerkToken) })
+          .pipe(
+            Effect.map((response) => response.requests),
+            Effect.mapError(relayRequestError("list relay host requests")),
+            timeoutRelayRequest("Relay host request listing"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.listHostRequests"),
+      withRelayClientTracing,
+    ),
+    approveHostRequest: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .approveHostRequest({
+            headers: bearerHeaders(input.clerkToken),
+            params: { requestId: input.requestId },
+            payload: { hostKeyThumbprint: input.hostKeyThumbprint },
+          })
+          .pipe(
+            Effect.mapError(relayRequestError("approve relay host request")),
+            timeoutRelayRequest("Relay host request approval"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.approveHostRequest"),
+      withRelayClientTracing,
+    ),
+    rejectHostRequest: Effect.fnUntraced(
+      function* (input) {
+        return yield* client.client
+          .rejectHostRequest({
+            headers: bearerHeaders(input.clerkToken),
+            params: { requestId: input.requestId },
+          })
+          .pipe(
+            Effect.mapError(relayRequestError("reject relay host request")),
+            timeoutRelayRequest("Relay host request rejection"),
+          );
+      },
+      Effect.withSpan("clientRuntime.managedRelay.rejectHostRequest"),
       withRelayClientTracing,
     ),
     getT3ChatLink: Effect.fnUntraced(
@@ -1321,6 +1418,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         url.protocol = "wss:";
         url.searchParams.set(RelaySharedThreadEventsTokenParam, authorization.accessToken);
         url.searchParams.set(RelaySharedThreadEventsProofParam, authorization.proof);
+        url.searchParams.set(RELAY_CHAT_EVENTS_PARAM, String(RELAY_CHAT_EVENTS_VERSION)); // fwai: whole chat events
         return url.href;
       },
       Effect.withSpan("clientRuntime.managedRelay.authorizeSharedThreadEvents"),
@@ -1534,6 +1632,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       Effect.withSpan("clientRuntime.managedRelay.cancelAgentRequest"),
       withRelayClientTracing,
     ),
+    chatCall: FwaiChatRelay.makeFwaiChatCall(fwaiChat, fwaiChatMapError, fwaiChatTimeout), // fwai: chat
     resetTokenCache: SynchronizedRef.set(cachedTokens, []).pipe(
       Effect.andThen(options.accessTokenStore ? options.accessTokenStore.clear : Effect.void),
       Effect.withSpan("clientRuntime.managedRelay.resetTokenCache"),

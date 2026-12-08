@@ -1,0 +1,27 @@
+import { describe, expect, it } from "@effect/vitest";
+import type { Command } from "effect/cli";
+
+import { makeCli } from "../binCli.ts";
+import { resolveFeedbackSubject } from "./FeedbackReport.ts";
+
+const listedPaths = (command: Command.Command.Any, prefix: string): ReadonlyArray<string> => {
+  const path = prefix === "" ? command.name : `${prefix} ${command.name}`;
+  return [
+    path,
+    ...command.subcommands.flatMap((group) =>
+      group.commands
+        .filter((child) => !child.unlisted)
+        .flatMap((child) => listedPaths(child, path)),
+    ),
+  ];
+};
+
+describe("resolveFeedbackSubject", () => {
+  it("keeps every listed t3 command as the subject", () => {
+    const paths = listedPaths(makeCli({ cloudEnabled: true }), "").map(
+      (path) => path.replace(/^fwai\b/, "t3"), // fwai: the CLI is named fwai; subjects keep t3's
+    );
+    expect(paths).toContain("t3 thread send");
+    expect(paths.filter((path) => resolveFeedbackSubject(path, []) !== path)).toEqual([]);
+  });
+});

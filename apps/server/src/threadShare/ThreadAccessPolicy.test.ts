@@ -469,6 +469,50 @@ describe("ThreadAccessPolicy.filterShell on resume", () => {
       }).pipe(Effect.provide(layerPolicy)),
   );
 
+  // Compact shells send thread.patched over a shell the client already holds.
+  it.effect(
+    "passes a shared thread's patch, drops others, and reloads for a patch it cannot apply",
+    () =>
+      Effect.gen(function* () {
+        const policy = yield* ThreadAccessPolicy.ThreadAccessPolicy;
+        sharesByThread.set(sharedThread, [
+          share({ target: { kind: "account", id: "user-bob", label: "bob" } }),
+        ]);
+        const snapshot = (threads: ReadonlyArray<ThreadId>): OrchestrationV2ShellStreamItem => ({
+          kind: "snapshot",
+          snapshot: {
+            snapshotSequence: 1,
+            threads: threads.map((id) => ({ id, projectId: "p1" })),
+            archivedThreads: [],
+            projects: [{ id: "p1", scripts: [] }],
+          } as never,
+        });
+        const patched = (threadId: ThreadId, sequence: number): OrchestrationV2ShellStreamItem => ({
+          kind: "thread.patched",
+          sequence,
+          location: "active",
+          threadId,
+          patch: { title: "renamed" },
+        });
+        const run = (items: ReadonlyArray<OrchestrationV2ShellStreamItem>) =>
+          Stream.runCollect(policy.filterShell(bob, Stream.fromIterable(items))).pipe(
+            Effect.map((out) => Array.from(out).slice(1)),
+          );
+        assert.deepEqual(
+          yield* run([
+            snapshot([sharedThread, privateThread]),
+            patched(sharedThread, 2),
+            patched(privateThread, 3),
+            { kind: "cursor", sequence: 4 },
+          ]),
+          [patched(sharedThread, 2), { kind: "cursor", sequence: 4 }],
+        );
+        assert.deepEqual(yield* run([snapshot([]), patched(sharedThread, 2)]), [
+          { kind: "snapshot-required" },
+        ]);
+      }).pipe(Effect.provide(layerPolicy)),
+  );
+
   // Below upstream's pruned boundary a shell resume answers with snapshot-required; the client
   // then subscribes again from scratch, which this filter sees as a snapshot.
   it.effect("passes snapshot-required through to a collaborator", () =>
@@ -481,5 +525,57 @@ describe("ThreadAccessPolicy.filterShell on resume", () => {
       );
       assert.deepEqual(out, [{ kind: "snapshot-required" }]);
     }).pipe(Effect.provide(layerPolicy)),
+  );
+});
+
+describe("ThreadAccessPolicy.authorizeCall for group chat runs (#243)", () => {
+  // trustedThread lets bob answer approvals, but its running run was started from a group chat.
+  const layerGroupRun = ThreadAccessPolicy.layer.pipe(
+    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provide(Layer.mock(ProjectStore.ProjectStoreV2)({})),
+    Layer.provide(
+      Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        getThreadRecords: ((threadId: ThreadId) =>
+          Effect.succeed({
+            thread: { id: threadId, deletedAt: null, shares: sharesByThread.get(threadId) ?? [] },
+            runs:
+              threadId === trustedThread
+                ? [{ id: "run:group", status: "waiting", originBotDeliveryId: "delivery-1" }]
+                : [],
+            messages: [],
+          })) as never,
+        getRuntimeRequest: ((_threadId: ThreadId, requestId: string) =>
+          Effect.succeed({
+            id: requestId,
+            kind: runtimeRequestKinds.get(requestId),
+            status: "pending",
+          })) as never,
+      }),
+    ),
+  );
+  const respond = (threadId: ThreadId, requestId: string, principal: AuthAccountPrincipal) =>
+    Effect.flatMap(ThreadAccessPolicy.ThreadAccessPolicy, (policy) =>
+      Effect.exit(
+        policy.authorizeCall(principal, ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
+          type: "runtime-request.respond",
+          threadId,
+          requestId,
+          decision: "accept",
+        }),
+      ),
+    ).pipe(Effect.map(Exit.isSuccess));
+
+  it.effect(
+    "only the owner answers what a group chat run asks, even a collaborator trusted with approvals",
+    () =>
+      Effect.gen(function* () {
+        assert.isFalse(yield* respond(trustedThread, "request:command", bob));
+        assert.isFalse(yield* respond(trustedThread, "request:question", bob));
+        assert.isTrue(yield* respond(trustedThread, "request:command", owner));
+        assert.isTrue(
+          yield* respond(sharedThread, "request:question", bob),
+          "other threads as before",
+        );
+      }).pipe(Effect.provide(layerGroupRun)),
   );
 });

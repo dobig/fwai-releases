@@ -19,10 +19,12 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import type { RelayThreadShareClaim } from "@t3tools/contracts/relay";
 import { createThreadInviteToken } from "@t3tools/shared/threadInvites";
 
+import * as ChatBotStore from "../chatBot/ChatBotStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { THREAD_SHARE_FAILURE } from "../orchestration-v2/ThreadShareDecider.ts";
 
@@ -82,6 +84,19 @@ const toShareError = (error: unknown) => {
 const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const crypto = yield* SecureRandom.SecureRandom;
+  // Absent where group chat bots are not wired (unit tests); then nothing is bound.
+  const chatBots = yield* Effect.serviceOption(ChatBotStore.ChatBotStore);
+
+  /** A thread a group chat's AI runs in is never shared: its sharees would read the group. */
+  const refuseChatBotThread = Effect.fn("ThreadShareService.refuseChatBotThread")(function* (
+    threadId: ThreadId,
+  ) {
+    if (Option.isNone(chatBots)) return;
+    const bots = yield* chatBots.value.bots;
+    if (bots.some((bot) => bot.threadId === threadId && bot.status !== "removed")) {
+      return yield* new ThreadShareError({ reason: "chat_bot_bound" });
+    }
+  });
 
   const uuid = crypto.uuidV4().pipe(Effect.orDie);
   const commandId = (label: string) =>
@@ -104,6 +119,7 @@ const make = Effect.gen(function* () {
     if (input.target.kind === "link") {
       return yield* new ThreadShareError({ reason: "thread_unavailable" });
     }
+    yield* refuseChatBotThread(input.threadId);
     const now = yield* DateTime.now;
     const share: ThreadShare = {
       id: ThreadShareId.make(`share:${yield* uuid}`),
@@ -151,6 +167,7 @@ const make = Effect.gen(function* () {
   const createLink = Effect.fn("ThreadShareService.createLink")(function* (
     input: ThreadShareLinkCreateInput,
   ) {
+    yield* refuseChatBotThread(input.threadId);
     const now = yield* DateTime.now;
     const { token, hash } = yield* createThreadInviteToken().pipe(
       Effect.provideService(SecureRandom.SecureRandom, crypto),
@@ -187,6 +204,7 @@ const make = Effect.gen(function* () {
   ) {
     const { shares } = yield* list(claim.threadId);
     if (shares.some((share) => share.id === claim.shareId)) return;
+    yield* refuseChatBotThread(claim.threadId);
     const link = shares.find((share) => share.id === claim.linkShareId);
     if (link === undefined) return yield* new ThreadShareError({ reason: "link_closed" });
     yield* orchestrator
@@ -220,6 +238,7 @@ const make = Effect.gen(function* () {
     if (share === undefined) return yield* new ThreadShareError({ reason: "not_found" });
     if (share.status !== "proposed") return yield* new ThreadShareError({ reason: "not_proposed" });
     if (!input.approve) return yield* revoke({ threadId: input.threadId, shareId: share.id });
+    yield* refuseChatBotThread(input.threadId);
     yield* setStatus({
       threadId: input.threadId,
       shareId: share.id,
@@ -231,6 +250,7 @@ const make = Effect.gen(function* () {
   const setStatus: ThreadShareService["Service"]["setStatus"] = Effect.fn(
     "ThreadShareService.setStatus",
   )(function* (input) {
+    if (input.status === "active") yield* refuseChatBotThread(input.threadId);
     yield* orchestrator
       .dispatch({
         type: "thread.share.status.set",

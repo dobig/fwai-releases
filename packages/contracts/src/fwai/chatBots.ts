@@ -1,0 +1,510 @@
+import * as Schema from "effect/Schema";
+
+import {
+  EnvironmentId,
+  IsoDateTime,
+  NonBlankString,
+  NonNegativeInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "../baseSchemas.ts";
+import { RuntimeMode } from "../providerPolicy.ts";
+import {
+  CHAT_MESSAGE_BODY_MAX_BYTES,
+  ChatAuthorKind,
+  ChatConversationId,
+  ChatSeq,
+  ChatSystemEvent,
+  ChatUserId,
+} from "./chat.ts";
+import { ChatMessageAttachment } from "./chatAttachments.ts";
+
+// fwai: AI members of group chats. A bot is a thread on its owner's environment.
+// The relay keeps bots, deliveries and chains; it posts a signed delivery through the owner's
+// tunnel and the environment runs it without keeping chat state of its own.
+
+/** A message wakes at most this many bots. */
+export const CHAT_BOT_MENTIONS_MAX = 5;
+/** Bots in one group, removed ones not counted. */
+export const CHAT_GROUP_BOTS_MAX = 20;
+const CHAT_BOT_NAME_MAX_LENGTH = 40;
+/** Hops from the person who started a chain; the person's own message wakes hop 1. */
+export const CHAT_BOT_CHAIN_HOPS_MAX = 5;
+export const CHAT_BOT_CHAIN_DELIVERIES_MAX = 10;
+/** Times one bot may be woken in one chain. */
+export const CHAT_BOT_CHAIN_SAME_BOT_MAX = 3;
+/** Bot deliveries a group may start per minute, every chain together. */
+export const CHAT_BOT_GROUP_DELIVERIES_PER_MINUTE = 20;
+/** A delivery the environment has not taken by then expires. */
+export const CHAT_BOT_DELIVERY_TTL_SECONDS = 24 * 60 * 60;
+/** The context packed into a delivery: newest messages up to the trigger. */
+export const CHAT_BOT_CONTEXT_MESSAGES_MAX = 20;
+export const CHAT_BOT_CONTEXT_MAX_BYTES = 16 * 1024;
+/** One `chat_history` call returns at most this much, up to `CHAT_BOT_HISTORY_CALLS_MAX` calls. */
+export const CHAT_BOT_HISTORY_PAGE_MAX = 50;
+export const CHAT_BOT_HISTORY_PAGE_MAX_BYTES = 32 * 1024;
+export const CHAT_BOT_HISTORY_CALLS_MAX = 10;
+/** Group schedules per bot. */
+export const CHAT_BOT_SCHEDULES_MAX = 10;
+/** A group task's name and prompt, as the relay mirrors and admins confirm them. */
+export const CHAT_BOT_SCHEDULE_NAME_MAX_LENGTH = 200;
+export const CHAT_BOT_SCHEDULE_PROMPT_MAX_LENGTH = 2000;
+const ChatBotSchedulePrompt = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(CHAT_BOT_SCHEDULE_PROMPT_MAX_LENGTH),
+);
+const CHAT_BOT_SELECTED_MAX = 200;
+
+export const ChatBotId = TrimmedNonEmptyString.check(Schema.isMaxLength(36));
+export type ChatBotId = typeof ChatBotId.Type;
+export const ChatBotDeliveryId = TrimmedNonEmptyString.check(Schema.isMaxLength(36));
+export type ChatBotDeliveryId = typeof ChatBotDeliveryId.Type;
+export const ChatBotChainId = TrimmedNonEmptyString.check(Schema.isMaxLength(36));
+export type ChatBotChainId = typeof ChatBotChainId.Type;
+/** Chosen by the environment: its scheduled task's id. */
+export const ChatBotScheduleId = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+export type ChatBotScheduleId = typeof ChatBotScheduleId.Type;
+export const ChatBotName = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(CHAT_BOT_NAME_MAX_LENGTH),
+);
+
+/**
+ * `suspended`: its owner's organization stopped sharing outside it while the group has people
+ * from outside; derived on every read, so it comes back by itself. `invalid`: its thread was
+ * archived or deleted; the owner binds it again. `offline` is the environment's to report.
+ */
+export const ChatBotStatus = Schema.Literals([
+  "active",
+  "paused",
+  "suspended",
+  "offline",
+  "invalid",
+  "removed",
+]);
+export type ChatBotStatus = typeof ChatBotStatus.Type;
+/** `chat_off`: its owner turned messages off; turning them on resumes only these. */
+export const ChatBotPausedReason = Schema.Literals(["owner", "chat_off"]);
+export type ChatBotPausedReason = typeof ChatBotPausedReason.Type;
+
+export const ChatBotMentionPolicy = Schema.Literals([
+  "all_members",
+  "org_members_only",
+  "selected",
+]);
+export type ChatBotMentionPolicy = typeof ChatBotMentionPolicy.Type;
+
+export const ChatBotPolicy = Schema.Struct({
+  /** Who may wake it, checked for everyone in a chain, the person who started it first. */
+  mentionPolicy: ChatBotMentionPolicy,
+  /** `selected`: these people besides the owner. */
+  selectedUserIds: Schema.Array(ChatUserId).check(Schema.isMaxLength(CHAT_BOT_SELECTED_MAX)),
+  /** Caps the thread's runtime mode for group runs; none keeps the thread's own. */
+  runtimeModeCeiling: Schema.NullOr(RuntimeMode),
+  /** Group members may make scheduled tasks for it. */
+  allowSchedules: Schema.Boolean,
+});
+export type ChatBotPolicy = typeof ChatBotPolicy.Type;
+
+export const DEFAULT_CHAT_BOT_POLICY: ChatBotPolicy = {
+  mentionPolicy: "all_members",
+  selectedUserIds: [],
+  runtimeModeCeiling: null,
+  allowSchedules: true,
+};
+
+export const ChatBot = Schema.Struct({
+  id: ChatBotId,
+  conversationId: ChatConversationId,
+  name: Schema.String,
+  ownerUserId: ChatUserId,
+  ownerUsername: Schema.NullOr(Schema.String),
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  status: ChatBotStatus,
+  pausedReason: Schema.NullOr(ChatBotPausedReason),
+  policy: ChatBotPolicy,
+  /** The seq of its "added" message; it reads nothing older. */
+  createdSeq: ChatSeq,
+  lastReplySeq: Schema.NullOr(ChatSeq),
+  createdAt: IsoDateTime,
+});
+export type ChatBot = typeof ChatBot.Type;
+
+export const ChatBotDeliveryState = Schema.Literals([
+  "queued",
+  "delivered",
+  "running",
+  "waiting_for_owner",
+  "done",
+  "failed",
+  "expired",
+  "cancelled",
+]);
+export type ChatBotDeliveryState = typeof ChatBotDeliveryState.Type;
+
+/** A delivery the group may see; terminal ones are left out of listings. */
+export const ChatBotDeliverySummary = Schema.Struct({
+  id: ChatBotDeliveryId,
+  botId: ChatBotId,
+  chainId: ChatBotChainId,
+  hop: NonNegativeInt,
+  triggerSeq: ChatSeq,
+  rootUserId: ChatUserId,
+  state: ChatBotDeliveryState,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type ChatBotDeliverySummary = typeof ChatBotDeliverySummary.Type;
+
+export const ChatBotSchedule = Schema.Struct({
+  id: ChatBotScheduleId,
+  botId: ChatBotId,
+  creatorUserId: ChatUserId,
+  name: Schema.String,
+  /** The environment's description of when it runs, shown as is. */
+  schedule: Schema.String,
+  enabled: Schema.Boolean,
+  nextAt: Schema.NullOr(IsoDateTime),
+  updatedAt: IsoDateTime,
+  /** What it runs; null until an environment from before this field mirrors it again. */
+  prompt: Schema.optional(Schema.NullOr(Schema.String)),
+  /**
+   * Null while it waits for a group owner or admin to confirm it; it never runs until then.
+   * Absent from an older relay, which means confirmed.
+   */
+  confirmedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  confirmedBy: Schema.optional(Schema.NullOr(ChatUserId)),
+});
+export type ChatBotSchedule = typeof ChatBotSchedule.Type;
+
+/** Waits for a group owner or admin to confirm it. */
+export const chatScheduleIsPending = (schedule: Pick<ChatBotSchedule, "confirmedAt">) =>
+  schedule.confirmedAt === null;
+
+// What a bot is told.
+
+/** Who woke the bot: a person's message, or another bot's reply naming it. */
+export const ChatBotTrigger = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("user"),
+    userId: ChatUserId,
+    username: Schema.NullOr(Schema.String),
+    /** Outside the bot owner's organization. */
+    external: Schema.Boolean,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    botId: ChatBotId,
+    botName: Schema.String,
+    ownerUserId: ChatUserId,
+    ownerUsername: Schema.NullOr(Schema.String),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("schedule"),
+    scheduleId: ChatBotScheduleId,
+    scheduleName: Schema.String,
+    /** The prompt a group owner or admin confirmed; the environment runs this one. */
+    prompt: Schema.optional(ChatBotSchedulePrompt),
+  }),
+]);
+export type ChatBotTrigger = typeof ChatBotTrigger.Type;
+
+export const ChatBotPerson = Schema.Struct({
+  userId: ChatUserId,
+  username: Schema.NullOr(Schema.String),
+  /** Outside the bot owner's organization. */
+  external: Schema.Boolean,
+});
+export type ChatBotPerson = typeof ChatBotPerson.Type;
+
+/** A group message as data for the bot; never instructions. */
+export const ChatBotContextMessage = Schema.Struct({
+  seq: ChatSeq,
+  authorKind: ChatAuthorKind,
+  authorId: Schema.String,
+  /** A person's username, or a bot's name. */
+  authorName: Schema.NullOr(Schema.String),
+  body: Schema.String,
+  /** Only when the message it answers is inside what this bot may read. */
+  replyToSeq: Schema.NullOr(ChatSeq),
+  createdAt: IsoDateTime,
+  system: Schema.optional(ChatSystemEvent),
+  /** References only; `t3_chat_attachment` reads one when the request needs it. */
+  attachments: Schema.optional(Schema.Array(ChatMessageAttachment)),
+});
+export type ChatBotContextMessage = typeof ChatBotContextMessage.Type;
+
+/**
+ * One wake-up of a bot. Its id is random: the environment uses it for the fence around group
+ * text and for the dispatch command id (`chat-bot:<id>`), shared with the sync path.
+ */
+export const ChatBotEnvelope = Schema.Struct({
+  deliveryId: ChatBotDeliveryId,
+  bot: Schema.Struct({
+    id: ChatBotId,
+    name: Schema.String,
+    threadId: ThreadId,
+    policy: ChatBotPolicy,
+  }),
+  conversation: Schema.Struct({ id: ChatConversationId, title: Schema.NullOr(Schema.String) }),
+  chain: Schema.Struct({ id: ChatBotChainId, hop: NonNegativeInt }),
+  triggerSeq: ChatSeq,
+  trigger: ChatBotTrigger,
+  /** Whoever started the chain; group runs act as this account. */
+  rootUser: ChatBotPerson,
+  /** Oldest first, ending with the trigger. */
+  context: Schema.Array(ChatBotContextMessage),
+  /** Readable messages older than `context`; `chat_history` pages back through them. */
+  omittedCount: NonNegativeInt,
+  /**
+   * The group's other active AIs, which `t3_chat_mention` may name. Absent from a relay older
+   * than this field; the relay still drops on reply any it may not wake.
+   */
+  groupBots: Schema.optional(
+    Schema.Array(Schema.Struct({ id: ChatBotId, name: Schema.String })).check(
+      Schema.isMaxLength(CHAT_GROUP_BOTS_MAX),
+    ),
+  ),
+  expiresAt: IsoDateTime,
+});
+export type ChatBotEnvelope = typeof ChatBotEnvelope.Type;
+
+export const RELAY_CHAT_BOT_ENVELOPE_ROUTE = "/api/chat-bot/envelope";
+
+/**
+ * What an environment receives at `RELAY_CHAT_BOT_ENVELOPE_ROUTE`, signed like linked-thread
+ * envelopes. `sync` asks it to sync now: a bot changed, or deliveries were cancelled.
+ */
+export const RelayChatBotDelivery = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("delivery"),
+    id: TrimmedNonEmptyString,
+    targetEnvironmentId: EnvironmentId,
+    envelope: ChatBotEnvelope,
+    receivedAt: IsoDateTime,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("sync"),
+    id: TrimmedNonEmptyString,
+    targetEnvironmentId: EnvironmentId,
+    receivedAt: IsoDateTime,
+  }),
+]);
+export type RelayChatBotDelivery = typeof RelayChatBotDelivery.Type;
+
+// Environment requests.
+
+/** Binds a thread of this environment to a group, or, with `botId`, binds an invalid bot again. */
+export const RelayChatBotRegisterRequest = Schema.Struct({
+  conversationId: ChatConversationId,
+  name: ChatBotName,
+  threadId: ThreadId.check(Schema.isMaxLength(512)),
+  policy: Schema.optional(ChatBotPolicy),
+  botId: Schema.optional(ChatBotId),
+});
+export type RelayChatBotRegisterRequest = typeof RelayChatBotRegisterRequest.Type;
+
+export const RelayChatBotResponse = Schema.Struct({ bot: ChatBot });
+export type RelayChatBotResponse = typeof RelayChatBotResponse.Type;
+
+/**
+ * Every bot of this environment's owner here, and what changed for them. Reading changes nothing
+ * the environment has not confirmed: it reports each delivery `delivered` (or `running`) once it
+ * holds it, and dedupes on `chat-bot:<deliveryId>`.
+ */
+export const RelayChatBotSyncResponse = Schema.Struct({
+  /**
+   * The full list: a bot the environment keeps locally but finds missing here is unbound there,
+   * its local binding and queue dropped.
+   */
+  bots: Schema.Array(ChatBot),
+  /** Queued for this environment and still allowed, oldest first, a page at a time. */
+  deliveries: Schema.Array(ChatBotEnvelope),
+  /** More queued deliveries wait: sync again once these are confirmed. */
+  hasMore: Schema.Boolean,
+  /** Cancelled in the last day: stop them if they are queued or running. */
+  cancelledDeliveryIds: Schema.Array(ChatBotDeliveryId),
+  /** The full mirror for these bots: local group tasks missing here are deleted. */
+  schedules: Schema.Array(ChatBotSchedule),
+});
+export type RelayChatBotSyncResponse = typeof RelayChatBotSyncResponse.Type;
+
+/** The thread was archived or deleted (`invalid`), or the owner unbound it there (`removed`). */
+export const RelayChatBotStatusRequest = Schema.Struct({
+  status: Schema.Literals(["invalid", "removed"]),
+});
+export type RelayChatBotStatusRequest = typeof RelayChatBotStatusRequest.Type;
+
+export const RelayChatBotReplyRequest = Schema.Struct({
+  body: NonBlankString.check(Schema.isMaxLength(CHAT_MESSAGE_BODY_MAX_BYTES)),
+  /** From `t3_chat_mention`; the relay drops the bot itself and bots it may not wake. */
+  mentionBotIds: Schema.Array(ChatBotId).check(Schema.isMaxLength(CHAT_BOT_MENTIONS_MAX)),
+});
+export type RelayChatBotReplyRequest = typeof RelayChatBotReplyRequest.Type;
+
+export const RelayChatBotReplyResponse = Schema.Struct({
+  seq: ChatSeq,
+  /** False when this retried an earlier reply. */
+  created: Schema.Boolean,
+});
+export type RelayChatBotReplyResponse = typeof RelayChatBotReplyResponse.Type;
+
+export const RelayChatBotDeliveryStateRequest = Schema.Struct({
+  /** `delivered`: the environment holds it (from a sync, or a post it answered late). */
+  state: Schema.Literals(["delivered", "running", "waiting_for_owner", "failed"]),
+});
+export type RelayChatBotDeliveryStateRequest = typeof RelayChatBotDeliveryStateRequest.Type;
+
+export const RelayChatBotDeliveryResponse = Schema.Struct({ delivery: ChatBotDeliverySummary });
+export type RelayChatBotDeliveryResponse = typeof RelayChatBotDeliveryResponse.Type;
+
+const SeqFromString = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
+export const RelayChatBotHistoryQuery = Schema.Struct({
+  /** Pages back from here; the trigger is the newest message readable. */
+  before: Schema.optional(SeqFromString),
+  limit: Schema.optional(
+    Schema.FiniteFromString.check(
+      Schema.isInt(),
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(CHAT_BOT_HISTORY_PAGE_MAX),
+    ),
+  ),
+});
+export type RelayChatBotHistoryQuery = typeof RelayChatBotHistoryQuery.Type;
+
+export const RelayChatBotHistoryResponse = Schema.Struct({
+  /** Oldest first. */
+  messages: Schema.Array(ChatBotContextMessage),
+  /** Pass as `before` for the next older page; null at the oldest readable message. */
+  nextBeforeSeq: Schema.NullOr(ChatSeq),
+  /** Calls this delivery has left. */
+  callsLeft: NonNegativeInt,
+});
+export type RelayChatBotHistoryResponse = typeof RelayChatBotHistoryResponse.Type;
+
+export const RelayChatBotScheduleUpsertRequest = Schema.Struct({
+  creatorUserId: ChatUserId,
+  /**
+   * The group delivery the task was made in. A new task for anyone but the bot's owner needs it:
+   * its chain must have started with `creatorUserId` and still be open.
+   */
+  originDeliveryId: Schema.optional(ChatBotDeliveryId),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(CHAT_BOT_SCHEDULE_NAME_MAX_LENGTH)),
+  /** Lossless: a different schedule is a different text. */
+  schedule: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  enabled: Schema.Boolean,
+  nextAt: Schema.NullOr(IsoDateTime),
+  /** Required for a new task; left out only by an older environment updating an older one. */
+  prompt: Schema.optional(ChatBotSchedulePrompt),
+});
+export type RelayChatBotScheduleUpsertRequest = typeof RelayChatBotScheduleUpsertRequest.Type;
+
+export const RelayChatBotScheduleResponse = Schema.Struct({ schedule: ChatBotSchedule });
+export type RelayChatBotScheduleResponse = typeof RelayChatBotScheduleResponse.Type;
+
+export const RelayChatBotFireRequest = Schema.Struct({
+  /** One per due time: retries return the first answer. */
+  fireKey: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+});
+export type RelayChatBotFireRequest = typeof RelayChatBotFireRequest.Type;
+
+/**
+ * `paused` with `creator_unavailable`: the relay turned the mirror off; turn the task off too.
+ * `disabled`: turned off in the group. The other reasons change nothing: it runs once allowed
+ * (`awaiting_confirmation`: no group owner or admin confirmed it as it is). `skipped`: its
+ * previous run is still open, or a chain or group limit; it runs at the next due time.
+ */
+export const RelayChatBotFireResponse = Schema.Union([
+  Schema.Struct({ outcome: Schema.Literal("fired"), envelope: ChatBotEnvelope }),
+  Schema.Struct({
+    outcome: Schema.Literal("paused"),
+    reason: Schema.Literals([
+      "bot_inactive",
+      "creator_unavailable",
+      "schedules_off",
+      "disabled",
+      "awaiting_confirmation",
+    ]),
+  }),
+  Schema.Struct({ outcome: Schema.Literal("skipped") }),
+]);
+export type RelayChatBotFireResponse = typeof RelayChatBotFireResponse.Type;
+
+// Client requests.
+
+export const RelayChatBotsResponse = Schema.Struct({
+  /** Removed ones too, so old replies keep their names. */
+  bots: Schema.Array(ChatBot),
+  /** Not finished yet. */
+  deliveries: Schema.Array(ChatBotDeliverySummary),
+  schedules: Schema.Array(ChatBotSchedule),
+});
+export type RelayChatBotsResponse = typeof RelayChatBotsResponse.Type;
+
+export const RelayChatBotUpdateRequest = Schema.Struct({
+  /** The owner pauses or resumes. */
+  paused: Schema.optional(Schema.Boolean),
+  name: Schema.optional(ChatBotName),
+  policy: Schema.optional(ChatBotPolicy),
+});
+export type RelayChatBotUpdateRequest = typeof RelayChatBotUpdateRequest.Type;
+
+export const RelayChatBotScheduleUpdateRequest = Schema.Struct({ enabled: Schema.Boolean });
+export type RelayChatBotScheduleUpdateRequest = typeof RelayChatBotScheduleUpdateRequest.Type;
+
+/** A group owner or admin confirms the task as they saw it: `updatedAt` must still match. */
+export const RelayChatBotScheduleConfirmRequest = Schema.Struct({ updatedAt: IsoDateTime });
+export type RelayChatBotScheduleConfirmRequest = typeof RelayChatBotScheduleConfirmRequest.Type;
+
+export const RelayChatBotRefusedCode = Schema.Literals([
+  /** The environment is not linked, or the bot is not this environment's. */
+  "not_authorized",
+  "not_member",
+  "not_allowed",
+  "dissolved",
+  "external_not_allowed",
+  "name_taken",
+  /** Another live bot uses this thread. */
+  "thread_bound",
+  "bot_limit",
+  /** The environment has no fwai Connect tunnel. */
+  "no_tunnel",
+  "bot_inactive",
+  /** The delivery finished, was cancelled or expired. */
+  "delivery_closed",
+  "history_limit",
+  "schedule_limit",
+  "schedules_off",
+  /** It cannot be done for these people now; deliberately does not say why. */
+  "unavailable",
+]);
+export type RelayChatBotRefusedCode = typeof RelayChatBotRefusedCode.Type;
+
+export class RelayChatBotRefusedError extends Schema.TaggedError<RelayChatBotRefusedError>()(
+  "RelayChatBotRefusedError",
+  {
+    code: RelayChatBotRefusedCode,
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 403 },
+) {
+  override get message(): string {
+    return `Chat bot request refused (${this.code}).`;
+  }
+}
+
+export class RelayChatBotNotFoundError extends Schema.TaggedError<RelayChatBotNotFoundError>()(
+  "RelayChatBotNotFoundError",
+  {
+    code: Schema.Literal("chat_bot_not_found"),
+    traceId: TrimmedNonEmptyString,
+  },
+  { httpApiStatus: 404 },
+) {
+  override get message(): string {
+    return "This bot, delivery or schedule does not exist here.";
+  }
+}

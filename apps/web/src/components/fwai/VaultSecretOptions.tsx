@@ -267,7 +267,7 @@ export function VaultSecretMatches(props: {
   const { projectId, projectTitle } = props.vault;
   if (matches.length === 0) return null;
   return (
-    <ul aria-label={gt("Matching vault entries")} className="flex min-w-0 flex-col gap-1.5">
+    <ul aria-label={gt`Matching vault entries`} className="flex min-w-0 flex-col gap-1.5">
       {matches.map((match) => (
         <VaultMatchRow
           key={match.entry.id}
@@ -311,7 +311,7 @@ export function VaultSaveToVault(props: { readonly vault: VaultSecretOptions }) 
       {saveDraft !== null ? (
         <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-3">
           <ToggleGroup
-            aria-label={gt("Kind", { $context: "vault entry kind" })}
+            aria-label={gt({ context: "vault entry kind" })`Kind`}
             value={[saveDraft.kind]}
             onValueChange={(values) => {
               const kind = KINDS.find((candidate) => candidate === values[0]);
@@ -363,7 +363,7 @@ export function VaultSaveToVault(props: { readonly vault: VaultSecretOptions }) 
           </div>
           {projectId === null ? null : (
             <ToggleGroup
-              aria-label={gt("Available in")}
+              aria-label={gt`Available in`}
               value={[saveDraft.scope === "global" ? "global" : "project"]}
               onValueChange={(values) => {
                 if (values[0] === "global") editSave({ scope: "global" });
@@ -373,7 +373,7 @@ export function VaultSaveToVault(props: { readonly vault: VaultSecretOptions }) 
               <Toggle value="global">
                 <T>All projects</T>
               </Toggle>
-              <Toggle value="project">{projectTitle(projectId) ?? gt("This project")}</Toggle>
+              <Toggle value="project">{projectTitle(projectId) ?? gt`This project`}</Toggle>
             </ToggleGroup>
           )}
           {saveIssue?.kind === "invalid" ? (
@@ -420,10 +420,10 @@ function VaultMatchRow(props: {
         onClick={() => props.onUse(!inScope)}
       >
         {inScope
-          ? gt("Use", { $context: "verb, use this vault entry" })
-          : gt("Also allow in {project}", {
-              project: props.currentProjectTitle ?? gt("this project"),
-            })}
+          ? gt({ context: "verb, use this vault entry" })`Use`
+          : props.currentProjectTitle
+            ? gt`Also allow in ${{ project: props.currentProjectTitle }}`
+            : gt`Also allow in this project`}
       </Button>
     </li>
   );

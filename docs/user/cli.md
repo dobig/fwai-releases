@@ -34,11 +34,12 @@ See [Install fwai](./install.md#command-line) for installation.
 
 ## Auth, themes, and policy
 
-| Command       | Description                                                                                                                                              |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fwai auth`   | Manage pairing codes, sessions, and fwai Connect device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`). |
-| `fwai theme`  | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                      |
-| `fwai policy` | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                |
+| Command            | Description                                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fwai environment` | Name this environment on every device (`fwai environment name "Big Box"`, `--reset`).                                                                    |
+| `fwai auth`        | Manage pairing codes, sessions, and fwai Connect device approvals (`pairing create`, `session list/revoke/issue`, `connect-device list/approve/revoke`). |
+| `fwai theme`       | Manage server-published themes (`set <id>`, `clear`, `show`). See [Appearance](./appearance.md#environment-themes).                                      |
+| `fwai policy`      | Validate, inspect, and generate MDM/GPO templates for [managed policies](./managed-policy.md) (`check`, `show`, `settings`, `templates`).                |
 
 ## Diagnostics and maintenance
 

@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import { RpcGroup } from "effect/rpc";
 
+import * as ChatBotBindings from "../../chatBot/ChatBotBindings.ts";
 import * as FwaiAttestation from "../../fwaiGateway/FwaiAttestation.ts";
 import * as FwaiGatewayAuth from "../../fwaiGateway/FwaiGatewayAuth.ts";
 import * as LinkService from "../../link/LinkService.ts";
@@ -39,6 +40,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (
 ) {
   const links = yield* LinkService.LinkService;
   const personalAgent = yield* PersonalAgentService.PersonalAgentService;
+  const chatBots = yield* ChatBotBindings.ChatBotBindings;
   const secretRequests = yield* SecretRequests.SecretRequests;
   const vault = yield* VaultService.VaultService;
   const vaultSyncKeys = yield* VaultSyncKeys.VaultSyncKeys;
@@ -79,6 +81,10 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (
     [M.personalAgentConfigure]: (input) => personalAgent.configure(input),
     [M.personalAgentAsk]: (input) =>
       personalAgent.ask(input).pipe(Effect.map((request) => ({ request }))),
+    [M.chatBotsState]: (_input) => chatBots.state,
+    [M.chatBotsBind]: (input) => chatBots.bind(input),
+    [M.chatBotsUnbind]: (input) => chatBots.unbind(input),
+    [M.chatBotsSubscribe]: (_input) => chatBots.changes,
     [M.threadShareGrant]: (input) =>
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
         Effect.andThen(threadShares.grant(input)),

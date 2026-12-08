@@ -30,6 +30,8 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import { handoffContinuationFields, maxModeUnderRun } from "../orchestration-v2/fwai/fwaiFields.ts"; // fwai:
+import { callerHandoffRun } from "./fwai/callerRun.ts"; // fwai:
 import type { McpInvocationScope, McpThreadInvocationScope } from "./McpInvocationContext.ts";
 
 export class WorktreeMcpService extends Context.Service<
@@ -80,6 +82,7 @@ const make = Effect.gen(function* () {
   const taskFolders = yield* TaskFolders.TaskFolders;
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
+  const adminMaxRuntimeMode = maxRuntimeMode; // fwai: narrowed per run in a handoff
 
   // Serialize handoffs per thread to avoid creating two worktrees and orphaning one.
   const handoffThreadsInFlight = new Set<string>();
@@ -179,7 +182,8 @@ const make = Effect.gen(function* () {
       );
     }
 
-    const actingAccountId = ThreadManagementService.latestActiveRun(projection)?.actingAccountId;
+    const actingRun = callerHandoffRun(ThreadManagementService.latestActiveRun(projection), scope); // fwai:
+    const maxRuntimeMode = maxModeUnderRun(adminMaxRuntimeMode, actingRun); // fwai: run's ceiling
     const project = yield* loadProject(scope, projection.thread.projectId);
     const projectCwd = project.workspaceRoot;
     // The agent asks, so its thread's modes decide what of the project's own code runs for it:
@@ -197,6 +201,9 @@ const make = Effect.gen(function* () {
     const taskPlan = yield* taskFolders
       .plan({ projectId: project.id })
       .pipe(asOperationFailed("Unable to read the project's repositories"));
+    yield* TaskFolders.requireSomeRepository(taskPlan).pipe(
+      Effect.mapError((error) => failure("invalid_request", error.detail)),
+    );
     const projectIsRepository = taskPlan === null || taskPlan.projectIsRepository;
     const localStatus = yield* gitWorkflow
       .localStatus({ cwd: projectCwd })
@@ -379,10 +386,8 @@ const make = Effect.gen(function* () {
                       messageId: ids.continuationMessageId,
                       text: input.continuationPrompt,
                     },
-                    // fwai: a collaborator's handoff continues under its own account (#20).
-                    ...(actingAccountId === undefined
-                      ? {}
-                      : { continuationActingAccountId: actingAccountId }),
+                    // fwai: a collaborator's or group chat's handoff continues as its run.
+                    ...handoffContinuationFields(actingRun), // fwai:
                   }),
             })
             .pipe(
@@ -422,17 +427,17 @@ const make = Effect.gen(function* () {
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach);
 
         let setupScript: WorktreeMcpSetupScriptStatus = { status: "skipped" };
-        // The saved setup script is the project's code too: below Full access it waits for a person.
-        const setupWaitsForFullAccess =
-          (input.runSetupScript ?? true) &&
-          (yield* projectCommandsNow) === "agent-below-full-access";
-        if ((input.runSetupScript ?? true) && !setupWaitsForFullAccess) {
+        const setupPermission = input.runSetupScript === false ? null : yield* projectCommandsNow;
+        if (setupPermission === "permitted") {
           setupScript = yield* setupScriptRunner
             .runForThread({
               threadId: scope.thread.threadId,
               projectId: projection.thread.projectId,
               projectCwd,
               worktreePath,
+              canWriteCommand: projectCommandsNow.pipe(
+                Effect.map((policy) => policy === "permitted"),
+              ),
               project: {
                 id: project.id,
                 workspaceRoot: project.workspaceRoot,
@@ -467,7 +472,7 @@ const make = Effect.gen(function* () {
               ? "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the queued continuation prompt then starts the next turn inside the worktree with the conversation preserved. The worktree is not removed automatically when the thread is deleted."
               : "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the conversation continues inside the worktree when the thread receives its next message. Pass continuationPrompt to resume automatically. The worktree is not removed automatically when the thread is deleted."
           }${
-            setupWaitsForFullAccess
+            setupPermission === "agent-below-full-access"
               ? " Project setup scripts do not run for a handoff from a thread below Full access."
               : ""
           }`,

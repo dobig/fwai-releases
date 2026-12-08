@@ -7,6 +7,9 @@ import {
   removeFwaiHiddenPaletteActions,
 } from "./fwaiPaletteActions";
 
+// GT's testing entry renders the English source with no provider and no React.
+const sourceGT = await (await import("gt-react/testing")).getGT();
+
 const thread = {
   environmentId: EnvironmentId.make("env-1"),
   id: ThreadId.make("thread-1"),
@@ -19,6 +22,7 @@ const allowed: FwaiPaletteAccess = {
   isShared: false,
   canOpenPersonalAgent: true,
   canLink: true,
+  canOpenMessages: false,
 };
 
 const values = (
@@ -28,7 +32,7 @@ const values = (
   const actions = buildFwaiPaletteActions({
     activeThread,
     access: { ...allowed, ...access },
-    gt: (message) => message,
+    gt: sourceGT,
     navigate: (() => Promise.resolve()) as never,
   });
   return {
@@ -39,6 +43,16 @@ const values = (
 };
 
 describe("buildFwaiPaletteActions", () => {
+  it("lists open and search messages only while messages and group chats are on", () => {
+    expect(values(null).personalAgent).toEqual(["action:personal-agent"]);
+    expect(values(null, { canOpenMessages: true }).personalAgent).toEqual([
+      "action:personal-agent",
+      "action:open-messages",
+      "action:search-messages",
+      "action:add-contact",
+    ]);
+  });
+
   it("lists share, team, ask, link and personal agent when everything is allowed", () => {
     expect(values(thread)).toEqual({
       sharing: [

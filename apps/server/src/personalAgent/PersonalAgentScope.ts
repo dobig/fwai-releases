@@ -7,8 +7,10 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ChatBotContent from "../chatBot/ChatBotContent.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import {
   AGENT_THREAD_PREFIX,
@@ -53,6 +55,18 @@ export const layer = Layer.effect(
     const projects = yield* ProjectStore.ProjectStoreV2;
     const sql = yield* SqlClient.SqlClient;
     const liveProjects = projects.list().pipe(Effect.orElseSucceed(() => []));
+    // Absent where group chat bots are not wired; then no thread holds group chat content.
+    const chatContent = yield* Effect.serviceOption(ChatBotContent.ChatBotContent);
+    /**
+     * Threads holding group chat content (a bot's, live or removed, and a group run's children):
+     * their history holds group members' words, which a colleague's request never reads or sends
+     * work into.
+     */
+    const groupContentAmong = (threadIds: ReadonlyArray<string>) =>
+      Option.match(chatContent, {
+        onNone: () => Effect.succeed(new Set<string>() as ReadonlySet<string>),
+        onSome: (content) => content.among(threadIds),
+      });
 
     const threadsOf = (projectIds: ReadonlyArray<string>, limit: number) =>
       projectIds.length === 0
@@ -61,6 +75,8 @@ export const layer = Layer.effect(
             SELECT thread_id, project_id, title FROM orchestration_v2_projection_threads
             WHERE project_id IN ${sql.in(projectIds)} AND archived_at IS NULL
               AND deleted_at IS NULL
+              AND COALESCE(json_extract(payload_json, '$.lineage.relationshipToParent'), '')
+                <> 'subagent'
               AND (thread_id NOT LIKE ${`${AGENT_THREAD_PREFIX}%`}
                 OR thread_id LIKE ${`${WORK_THREAD_PREFIX}%`})
             ORDER BY updated_at DESC LIMIT ${limit}
@@ -73,6 +89,11 @@ export const layer = Layer.effect(
               })),
             ),
             Effect.orElseSucceed((): ReadonlyArray<ScopedThread> => []),
+            Effect.flatMap((threads) =>
+              groupContentAmong(threads.map((thread) => thread.id)).pipe(
+                Effect.map((held) => threads.filter((thread) => !held.has(thread.id))),
+              ),
+            ),
           );
 
     const readableRoots = Effect.fn("PersonalAgentScope.readableRoots")(function* (
@@ -133,9 +154,13 @@ export const layer = Layer.effect(
       threadId: string,
     ) {
       if (isAgentOwnThreadId(threadId)) return null;
+      // Outside every grant: reads, sends and proposals to it are refused as not permitted.
+      if ((yield* groupContentAmong([threadId])).has(threadId.trim())) return null;
       const rows = yield* sql<{ readonly project_id: string }>`
         SELECT project_id FROM orchestration_v2_projection_threads
         WHERE thread_id = ${threadId} AND archived_at IS NULL AND deleted_at IS NULL
+          AND COALESCE(json_extract(payload_json, '$.lineage.relationshipToParent'), '')
+            <> 'subagent'
       `.pipe(Effect.orElseSucceed(() => []));
       return rows[0]?.project_id ?? null;
     });
