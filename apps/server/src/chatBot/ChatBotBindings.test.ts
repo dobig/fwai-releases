@@ -1,0 +1,365 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  type ChatBot,
+  DEFAULT_SERVER_SETTINGS,
+  type ModelSelection,
+  type OrchestrationV2ServerCommand,
+  ProjectId,
+  type RelayChatBotRegisterRequest,
+  type ServerProvider,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
+import { RELAY_ENVIRONMENT_CREDENTIAL_SECRET, RELAY_URL_SECRET } from "../cloud/config.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as LinkStore from "../link/LinkStore.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ChatBotBindings from "./ChatBotBindings.ts";
+import * as ChatBotRelay from "./ChatBotRelay.ts";
+import * as ChatBotService from "./ChatBotService.ts";
+import * as ChatBotStore from "./ChatBotStore.ts";
+
+// Binding a thread here to a group: what the environment asks the relay, the thread it makes, and
+// how the relay's refusals reach the client.
+
+const projectId = ProjectId.make("project-1");
+const existing = ThreadId.make("thread-existing");
+const model = { instanceId: "codex", model: "gpt-5" } as never;
+
+const botFor = (request: RelayChatBotRegisterRequest): ChatBot => ({
+  id: "bot-1",
+  conversationId: request.conversationId,
+  name: request.name,
+  ownerUserId: "owner",
+  ownerUsername: "owner",
+  environmentId: "environment-1" as ChatBot["environmentId"],
+  threadId: request.threadId,
+  status: "active",
+  pausedReason: null,
+  policy: {
+    mentionPolicy: "all_members",
+    selectedUserIds: [],
+    runtimeModeCeiling: null,
+    allowSchedules: true,
+  },
+  createdSeq: 3,
+  lastReplySeq: null,
+  createdAt: "2026-12-05T10:00:00.000Z",
+});
+
+const makeLayer = (input: {
+  readonly linked?: boolean;
+  readonly tunnel?: boolean;
+  readonly refuse?: string;
+  readonly log: Array<string>;
+  readonly commands: Array<OrchestrationV2ServerCommand>;
+  /** Threads that exist here, by id, with what differs from a plain one. */
+  readonly threads?: Record<string, object>;
+  /** Wires linked threads: `linked-here` in a group here, `linked-there` in another's. */
+  readonly links?: boolean;
+}) => {
+  const secrets = new Map<string, Uint8Array>(
+    input.linked === false
+      ? []
+      : [
+          [RELAY_URL_SECRET, new TextEncoder().encode("https://relay.example")],
+          [RELAY_ENVIRONMENT_CREDENTIAL_SECRET, new TextEncoder().encode("credential")],
+        ],
+  );
+  return ChatBotBindings.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ChatBotStore.layerMemory,
+        Layer.mock(ChatBotRelay.ChatBotRelay)({
+          register: (request) =>
+            Effect.sync(() => {
+              input.log.push(`register:${request.name}:${request.threadId}`);
+              return input.refuse === undefined
+                ? { type: "ok" as const, bot: botFor(request) }
+                : { type: "refused" as const, code: input.refuse };
+            }),
+          reportBotStatus: (botId, status) =>
+            Effect.sync(() => {
+              input.log.push(`status:${botId}:${status}`);
+              return "ok" as const;
+            }),
+        }),
+        Layer.mock(ChatBotService.ChatBotService)({
+          sync: Effect.sync(() => void input.log.push("sync")),
+        }),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadRecords: (threadId) => {
+            const thread = (input.threads ?? { [existing]: {} })[threadId];
+            return thread === undefined
+              ? Effect.fail(new Error("no such thread") as never)
+              : Effect.succeed({
+                  thread: {
+                    id: threadId,
+                    deletedAt: null,
+                    archivedAt: null,
+                    lineage: { relationshipToParent: null },
+                    shares: [],
+                    ...thread,
+                  },
+                } as never);
+          },
+          dispatch: (command) =>
+            Effect.sync(() => {
+              input.commands.push(command as OrchestrationV2ServerCommand);
+              return {} as never;
+            }),
+        }),
+        Layer.mock(ProjectService.ProjectService)({
+          getById: (id) =>
+            Effect.succeed(
+              id === projectId
+                ? Option.some({ id: projectId, defaultModelSelection: model } as never)
+                : Option.none(),
+            ),
+        }),
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Effect.succeed({
+            ...DEFAULT_SERVER_SETTINGS,
+            defaultModelSelection: model,
+            defaultRuntimeMode: "auto-accept-edits",
+          }),
+        }),
+        input.links === true
+          ? Layer.mock(LinkStore.LinkStore)({
+              listGroups: Effect.succeed([{ members: [{ threadId: "linked-here" }] }] as never),
+              listRemoteMemberships: Effect.succeed([{ threadId: "linked-there" }] as never),
+            })
+          : Layer.empty,
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed([]),
+        }),
+        Layer.mock(CloudManagedEndpointRuntime.CloudManagedEndpointRuntime)({
+          inspectConnector: Effect.succeed(input.tunnel === false ? null : ({} as never)),
+        }),
+        Layer.mock(ServerSecretStore.ServerSecretStore)({
+          get: (name) => Effect.succeed(Option.fromNullishOr(secrets.get(name))),
+        }),
+        Layer.succeed(SecureRandom.SecureRandom, {
+          uuidV4: () => Effect.succeed("uuid-1"),
+        } as never),
+      ),
+    ),
+  );
+};
+
+it.effect("binds a new thread on the project's default model, then syncs before answering", () => {
+  const log: Array<string> = [];
+  const commands: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const bindings = yield* ChatBotBindings.ChatBotBindings;
+    const bot = yield* bindings.bind({
+      conversationId: "group-1",
+      name: "Planner",
+      thread: { kind: "new", projectId },
+    });
+    assert.strictEqual(bot.threadId, "chat-bot-uuid-1");
+    assert.deepStrictEqual(log, ["register:Planner:chat-bot-uuid-1", "sync"]);
+    const created = commands[0] as Extract<OrchestrationV2ServerCommand, { type: "thread.create" }>;
+    assert.strictEqual(created.type, "thread.create");
+    assert.strictEqual(created.projectId, projectId);
+    // The owner's own default: "same as the owner" until a ceiling narrows it.
+    assert.strictEqual(created.runtimeMode, "auto-accept-edits");
+  }).pipe(Effect.provide(makeLayer({ log, commands })));
+});
+
+it.effect("binds an existing thread without making one", () => {
+  const log: Array<string> = [];
+  const commands: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const bindings = yield* ChatBotBindings.ChatBotBindings;
+    yield* bindings.bind({
+      conversationId: "group-1",
+      name: "Reviewer",
+      thread: { kind: "existing", threadId: existing },
+    });
+    assert.deepStrictEqual(commands, []);
+    assert.deepStrictEqual(log, ["register:Reviewer:thread-existing", "sync"]);
+  }).pipe(Effect.provide(makeLayer({ log, commands })));
+});
+
+it.effect("passes the relay's refusal on, and a gone thread never reaches the relay", () => {
+  const log: Array<string> = [];
+  const commands: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const bindings = yield* ChatBotBindings.ChatBotBindings;
+    const taken = yield* bindings
+      .bind({
+        conversationId: "group-1",
+        name: "Reviewer",
+        thread: { kind: "existing", threadId: existing },
+      })
+      .pipe(Effect.flip);
+    assert.strictEqual(taken.reason, "name_taken");
+    const gone = yield* bindings
+      .bind({
+        conversationId: "group-1",
+        name: "Reviewer",
+        thread: { kind: "existing", threadId: ThreadId.make("thread-gone") },
+      })
+      .pipe(Effect.flip);
+    assert.strictEqual(gone.reason, "thread_not_found");
+    assert.deepStrictEqual(log, ["register:Reviewer:thread-existing"]);
+  }).pipe(Effect.provide(makeLayer({ log, commands, refuse: "name_taken" })));
+});
+
+it.effect("reports fwai Connect and its tunnel, and unbinds through the relay", () => {
+  const log: Array<string> = [];
+  const commands: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const bindings = yield* ChatBotBindings.ChatBotBindings;
+    const state = yield* bindings.state;
+    assert.deepStrictEqual(
+      { relayLinked: state.relayLinked, tunnel: state.tunnel },
+      { relayLinked: true, tunnel: false },
+    );
+    yield* bindings.unbind({ botId: "bot-1" });
+    assert.deepStrictEqual(log, ["status:bot-1:removed", "sync"]);
+  }).pipe(Effect.provide(makeLayer({ log, commands, tunnel: false })));
+});
+
+it("maps relay codes for the client", () => {
+  assert.strictEqual(ChatBotBindings.bindRefusal("no_tunnel"), "no_tunnel");
+  assert.strictEqual(ChatBotBindings.bindRefusal("not_authorized"), "relay_unavailable");
+  assert.strictEqual(ChatBotBindings.bindRefusal("chat_bot_not_found"), "bot_not_found");
+  assert.strictEqual(ChatBotBindings.bindRefusal("history_limit"), "failed");
+});
+
+it.effect("never binds a thread others could read the group through, or another agent's", () => {
+  const log: Array<string> = [];
+  const commands: Array<OrchestrationV2ServerCommand> = [];
+  const share = { id: "share:1", status: "active" };
+  return Effect.gen(function* () {
+    const bindings = yield* ChatBotBindings.ChatBotBindings;
+    const reasonFor = (threadId: string) =>
+      bindings
+        .bind({
+          conversationId: "group-1",
+          name: "Reviewer",
+          thread: { kind: "existing", threadId: ThreadId.make(threadId) },
+        })
+        .pipe(
+          Effect.flip,
+          Effect.map((error) => error.reason),
+        );
+    assert.strictEqual(yield* reasonFor("shared"), "thread_shared");
+    assert.strictEqual(yield* reasonFor("subagent"), "subagent_thread");
+    assert.strictEqual(yield* reasonFor("delegated"), "subagent_thread");
+    assert.strictEqual(yield* reasonFor("personal-agent-window"), "personal_agent_thread");
+    // A work thread a colleague's request started reports back to that colleague.
+    assert.strictEqual(yield* reasonFor("personal-agent-work-1"), "personal_agent_thread");
+    assert.strictEqual(yield* reasonFor("guest-linked"), "thread_shared");
+    assert.strictEqual(yield* reasonFor("linked-here"), "thread_linked");
+    assert.strictEqual(yield* reasonFor("linked-there"), "thread_linked");
+    assert.strictEqual(yield* reasonFor("archived"), "thread_archived");
+    assert.strictEqual(yield* reasonFor("missing"), "thread_not_found");
+    // A rejected share gives nobody access.
+    yield* bindings.bind({
+      conversationId: "group-1",
+      name: "Reviewer",
+      thread: { kind: "existing", threadId: ThreadId.make("rejected") },
+    });
+    assert.deepStrictEqual(log, ["register:Reviewer:rejected", "sync"]);
+  }).pipe(
+    Effect.provide(
+      makeLayer({
+        log,
+        commands,
+        threads: {
+          shared: { shares: [share] },
+          rejected: { shares: [{ ...share, status: "rejected" }] },
+          subagent: { lineage: { relationshipToParent: "subagent" } },
+          delegated: { delegatedFrom: { environmentId: "env-2" } },
+          "personal-agent-window": {},
+          "personal-agent-work-1": {},
+          "guest-linked": { guestShare: { id: "guest-1" } },
+          "linked-here": {},
+          "linked-there": {},
+          archived: { archivedAt: "2026-12-05T10:00:00.000Z" },
+        },
+        links: true,
+      }),
+    ),
+  );
+});
+
+it.effect("archives the thread it made when the relay refuses the bot", () => {
+  const log: Array<string> = [];
+  const commands: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const bindings = yield* ChatBotBindings.ChatBotBindings;
+    yield* bindings
+      .bind({ conversationId: "group-1", name: "Planner", thread: { kind: "new", projectId } })
+      .pipe(Effect.flip);
+    assert.deepStrictEqual(
+      commands.map((command) => command.type),
+      ["thread.create", "thread.archive"],
+    );
+  }).pipe(Effect.provide(makeLayer({ log, commands, refuse: "name_taken" })));
+});
+
+describe("chatBotModelSelection", () => {
+  const codex = { instanceId: "codex", model: "gpt-5" } as never as ModelSelection;
+  const claude = { instanceId: "claudeAgent", model: "claude-opus-5-5" } as never as ModelSelection;
+  const project = { id: projectId } as never;
+  const ready = (instanceId: string, models: Array<{ slug: string; isDefault?: boolean }>) =>
+    ({
+      instanceId,
+      enabled: true,
+      status: "ready",
+      models: models.map((m) => ({ ...m, name: m.slug, isCustom: false, capabilities: null })),
+    }) as never as ServerProvider;
+
+  it("takes the project's default first", () => {
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      defaultModelSelection: claude,
+      projectSettingsOverrides: { [projectId]: { defaultModelSelection: codex } },
+    } as never;
+    assert.deepStrictEqual(ChatBotBindings.chatBotModelSelection(settings, project, []), codex);
+  });
+
+  it("falls back to the environment's default when the project clears its own", () => {
+    // A project override of null hides the environment's default from the project settings.
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      defaultModelSelection: claude,
+      projectSettingsOverrides: { [projectId]: { defaultModelSelection: null } },
+    } as never;
+    assert.deepStrictEqual(ChatBotBindings.chatBotModelSelection(settings, project, []), claude);
+  });
+
+  it("falls back to a ready provider's default, then its first visible model", () => {
+    const settings = { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: null } as never;
+    assert.deepStrictEqual(
+      ChatBotBindings.chatBotModelSelection(settings, project, [
+        ready("codex", [{ slug: "gpt-5-mini" }, { slug: "gpt-5", isDefault: true }]),
+      ]),
+      { instanceId: "codex", model: "gpt-5" } as never,
+    );
+    const hiding = {
+      ...DEFAULT_SERVER_SETTINGS,
+      defaultModelSelection: null,
+      providerModelPreferences: { codex: { hiddenModels: ["gpt-5"] } },
+    } as never;
+    assert.deepStrictEqual(
+      ChatBotBindings.chatBotModelSelection(hiding, project, [
+        ready("codex", [{ slug: "gpt-5", isDefault: true }, { slug: "gpt-5-mini" }]),
+      ]),
+      { instanceId: "codex", model: "gpt-5-mini" } as never,
+    );
+    assert.strictEqual(ChatBotBindings.chatBotModelSelection(settings, project, []), null);
+  });
+});

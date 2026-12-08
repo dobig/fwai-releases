@@ -12,6 +12,7 @@ import { useState, useSyncExternalStore } from "react";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { getFwaiAccountSession } from "../../fwaiAccount/session";
 import { useFwaiAccount } from "../../fwaiAccount/useFwaiAccount";
+import { FwaiSignOutConfirm } from "../../fwai/chat/FwaiSignOutConfirm";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { type AccountPageId, AccountPagesDialog } from "./AccountPagesDialog";
@@ -24,14 +25,15 @@ export function AccountSidebarMenu() {
 function SignedInAccountSidebarMenu() {
   const state = useFwaiAccount();
   const [page, setPage] = useState<AccountPageId | null>(null);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const signInAgain = useSyncExternalStore(
     fwaiSignInAgainNotice.subscribe,
     fwaiSignInAgainNotice.get,
   );
   if (state.status !== "signedIn") return null;
-  const signOut = () => {
+  const signOut = async () => {
     fwaiSignInAgainNotice.clear();
-    void getFwaiAccountSession()?.signOut();
+    await getFwaiAccountSession()?.signOut();
   };
 
   return (
@@ -62,13 +64,13 @@ function SignedInAccountSidebarMenu() {
                   <div className="max-w-64 px-2 py-1 text-xs text-muted-foreground">
                     Sign in again so fwai can recognize this app.
                   </div>
-                  <MenuItem onClick={signOut}>
+                  <MenuItem onClick={() => void signOut()}>
                     <LogInIcon />
                     Sign in again
                   </MenuItem>
                 </>
               ) : null}
-              <MenuItem onClick={signOut}>
+              <MenuItem onClick={() => setConfirmSignOut(true)}>
                 <LogOutIcon />
                 Sign out
               </MenuItem>
@@ -77,6 +79,9 @@ function SignedInAccountSidebarMenu() {
         </SidebarMenuItem>
       </SidebarMenu>
       <AccountPagesDialog page={page} onPageChange={setPage} onClose={() => setPage(null)} />
+      {confirmSignOut ? (
+        <FwaiSignOutConfirm signOut={signOut} onClose={() => setConfirmSignOut(false)} />
+      ) : null}
     </>
   );
 }

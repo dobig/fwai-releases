@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  type ChatBot,
   CommandId,
   ProjectId,
   ProviderDriverKind,
@@ -22,6 +23,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ChatBotStore from "../chatBot/ChatBotStore.ts";
 import * as ThreadShareService from "../threadShare/ThreadShareService.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -328,3 +330,74 @@ it.effect("counts a thread's shares and the proposed ones on its shell", () =>
     assert.equal(fromProjection.proposedShareCount, 1);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("refuses to share, link or accept into a thread a group chat's AI runs in", () => {
+  const bound = {
+    id: "bot-1",
+    threadId,
+    status: "active",
+  } as never as ChatBot;
+  const layerBound = ThreadShareService.layer.pipe(
+    Layer.provideMerge(layerTest),
+    Layer.provide(NodeCrypto.layer),
+    Layer.provide(
+      Layer.effect(
+        ChatBotStore.ChatBotStore,
+        Effect.gen(function* () {
+          const store = yield* ChatBotStore.ChatBotStore;
+          yield* store.replaceBots([bound]);
+          return store;
+        }).pipe(Effect.provide(ChatBotStore.layerMemory)),
+      ),
+    ),
+  );
+  return Effect.gen(function* () {
+    yield* setup;
+    const service = yield* ThreadShareService.ThreadShareService;
+    const granted = yield* Effect.flip(
+      service.grant({
+        threadId,
+        target: { kind: "account", id: "user-a", label: "a" },
+        role: "viewer",
+      }),
+    );
+    assert.equal(granted.reason, "chat_bot_bound");
+    const linked = yield* Effect.flip(
+      service.createLink({ threadId, mode: "single", role: "viewer", expiresIn: "7d" }),
+    );
+    assert.equal(linked.reason, "chat_bot_bound");
+    assert.deepEqual((yield* service.list(threadId)).shares, []);
+    // The relay's later decision cannot make a share live either.
+    const activated = yield* Effect.flip(
+      service.setStatus({ threadId, shareId: ThreadShareId.make("share:late"), status: "active" }),
+    );
+    assert.equal(activated.reason, "chat_bot_bound");
+  }).pipe(Effect.provide(layerBound));
+});
+
+it.effect("shares a thread whose group AI was removed", () => {
+  const layerRemoved = ThreadShareService.layer.pipe(
+    Layer.provideMerge(layerTest),
+    Layer.provide(NodeCrypto.layer),
+    Layer.provide(
+      Layer.effect(
+        ChatBotStore.ChatBotStore,
+        Effect.gen(function* () {
+          const store = yield* ChatBotStore.ChatBotStore;
+          yield* store.replaceBots([{ id: "bot-1", threadId, status: "removed" } as never]);
+          return store;
+        }).pipe(Effect.provide(ChatBotStore.layerMemory)),
+      ),
+    ),
+  );
+  return Effect.gen(function* () {
+    yield* setup;
+    const service = yield* ThreadShareService.ThreadShareService;
+    const result = yield* service.grant({
+      threadId,
+      target: { kind: "account", id: "user-a", label: "a" },
+      role: "viewer",
+    });
+    assert.equal(result.shares.length, 1);
+  }).pipe(Effect.provide(layerRemoved));
+});

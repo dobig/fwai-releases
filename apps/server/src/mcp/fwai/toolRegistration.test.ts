@@ -12,6 +12,7 @@ import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccess from "../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
+import * as FwaiToolRegistration from "./toolRegistration.ts";
 
 // Upstream's tool_search and tool_call reach every tool by name. They must see fwai's
 // agent-facing names, and calls through them must pass the personal-agent gate.
@@ -154,4 +155,15 @@ it.effect("tool_call and tool_search keep a colleague request's thread to the ag
     yield* call(requestThreadId, "tool_call", { name: "fwai_code_agent_propose", arguments: {} });
     expect(calls).toEqual(["t3_agent_propose"]);
   }).pipe(Effect.provide(layerProbe(calls)));
+});
+
+it("schedule_task's description claims timed requests from the provider's own scheduler", () => {
+  const description = FwaiToolRegistration.withFwaiToolDescription({
+    name: "schedule_task",
+    description: "Create scheduled work.",
+  });
+  expect(description).toMatch(/^Create scheduled work\. Use it for any timed or recurring request/);
+  expect(
+    FwaiToolRegistration.withFwaiToolDescription({ name: "t3_probe", description: "Probe." }),
+  ).toBe("Probe.");
 });

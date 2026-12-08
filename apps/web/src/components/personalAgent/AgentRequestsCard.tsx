@@ -22,11 +22,7 @@ import { selectThreadPanelOpen, useRightPanelStore } from "~/rightPanelStore";
 import { personalAgent } from "~/state/personalAgent";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useChatCanvas } from "../chat/ChatCanvasContext";
-import {
-  THREAD_DETAILS_CARD_GAP,
-  requestsCardMaxHeight,
-  resolveThreadDetailsCardLayout,
-} from "../chat/threadDetailsCardLayout";
+import { THREAD_DETAILS_CARD_GAP, requestsCardMaxHeight } from "../chat/threadDetailsCardLayout";
 import { Colleague, useIsTeamEdition, useOrganizationDirectory } from "../sharing/colleagues";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -155,14 +151,8 @@ export function AgentRequestsCard({ threadRef }: { readonly threadRef: ScopedThr
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
   );
-  const column = canvas
-    ? resolveThreadDetailsCardLayout({
-        container: canvas.container,
-        lane: canvas.lane,
-        frame: null,
-        topInset: canvas.detailsCardTopInset,
-      })
-    : null;
+  // The same column the thread details card would take, preview or not.
+  const column = canvas ? canvas.preferredDetailsCard : null;
   const visible = open && signedIn && (column !== null || !detailsPopover);
   const inline = visible && column !== null && canvas !== null;
   const report = canvas?.reportRequestsCard;

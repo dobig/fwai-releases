@@ -14,6 +14,13 @@ export function colleagueAvatarColor(userId: string): string {
     hash ^= userId.charCodeAt(index);
     hash = Math.imul(hash, 0x01000193);
   }
+  // FNV-1a's multiplier is 179 mod 360, so ids one character apart land on two hues; murmur3's
+  // finalizer mixes every bit into the low ones first.
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x85ebca6b);
+  hash ^= hash >>> 13;
+  hash = Math.imul(hash, 0xc2b2ae35);
+  hash ^= hash >>> 16;
   return `hsl(${(hash >>> 0) % 360}, 45%, 45%)`;
 }
 

@@ -1,4 +1,5 @@
 // fwai: fwai's settings pages, their search rows and where they sit in upstream's settings nav.
+import { CHAT_COPY } from "@t3tools/client-runtime/state/chat";
 import { msg } from "gt-react";
 
 import type { SettingsPath, SettingsSearchItem, SettingsSearchScope } from "../settingsSearch";
@@ -83,6 +84,16 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
     title: msg("Sync secrets"),
     to: "/settings/secrets",
     searchTerms: ["vault sync machines devices encrypted rotate key revoke join"],
+    cloudOnly: true,
+  },
+  {
+    id: "messages-and-group-chats",
+    title: CHAT_COPY.switchTitle,
+    to: "/settings/general",
+    searchTerms: [
+      "messages chat group direct contacts colleagues conversations on off",
+      "discoverable find me by email username add contact",
+    ],
     cloudOnly: true,
   },
   {

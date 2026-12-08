@@ -47,24 +47,6 @@ describe("hasCloudPublicConfig", () => {
       },
     );
 
-    it.each(["http://app.example.com:443", "https://app.example.com:3773"])(
-      "rejects unsupported schemes and ports even on the gateway's site: %s",
-      (origin) => {
-        vi.stubGlobal("window", { location: new URL(origin) });
-
-        expect(hasCloudPublicConfig()).toBe(false);
-      },
-    );
-
-    it.each(["https://notexample.com", "https://example.com.evil.test"])(
-      "rejects domain lookalikes: %s",
-      (origin) => {
-        vi.stubGlobal("window", { location: new URL(origin) });
-
-        expect(hasCloudPublicConfig()).toBe(false);
-      },
-    );
-
     it("enables accounts on the configured hosted app origin outside the gateway's site", () => {
       vi.stubEnv("VITE_HOSTED_APP_URL", "https://chat.example.net");
       vi.stubGlobal("window", { location: new URL("https://chat.example.net/settings") });

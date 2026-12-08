@@ -35,6 +35,7 @@ const FWAI_TABLES = [
   "link_outbox",
   "link_activity",
   "personal_agent",
+  "fwai_chat_bot_tasks",
 ];
 
 const ledger = (table: string) =>
@@ -53,6 +54,10 @@ const assertFwaiSchema = Effect.gen(function* () {
   `;
   const tableNames = new Set(tables.map((row) => row.name));
   for (const table of FWAI_TABLES) assert.isTrue(tableNames.has(table), table);
+  const indexes = yield* sql<{ readonly name: string }>`
+    SELECT name FROM sqlite_master WHERE type = 'index'
+  `;
+  assert.isTrue(indexes.some((row) => row.name === "fwai_chat_bot_deliveries_thread"));
   for (const [table, column] of [
     ["auth_sessions", "principal"],
     ["auth_pairing_links", "principal"],
@@ -191,10 +196,10 @@ describe("fwai migrations", () => {
       yield* runMigrations();
       assert.isFalse(yield* hasPendingMigrations());
 
-      yield* sql`DELETE FROM fwai_sql_migrations WHERE migration_id = 6`;
+      yield* sql`DELETE FROM fwai_sql_migrations WHERE migration_id = 10`;
       assert.isTrue(yield* hasPendingMigrations(), "a fwai migration still to run");
       yield* sql`
-        INSERT INTO fwai_sql_migrations (migration_id, name) VALUES (6, 'ScheduledTaskActingAccount')
+        INSERT INTO fwai_sql_migrations (migration_id, name) VALUES (10, 'ChatBotThreads')
       `;
       assert.isFalse(yield* hasPendingMigrations());
 

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as LinkService from "../../../link/LinkService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { callerRunAccount } from "../../fwai/callerRun.ts";
 import { assertTargetWithinLimits, loadCaller, unavailable } from "../../threadAccess.ts";
 import { LinkToolkit } from "./tools.ts";
 
@@ -42,6 +43,8 @@ const handlers = {
         callerThreadId: threadId,
         peerId: input.peerId,
         task: input.task,
+        // The active run is read there; this is what `/mcp` auth held the request to.
+        callerRun: callerRunAccount(undefined, caller.scope),
       });
     }),
   ),

@@ -4,7 +4,7 @@ import {
   PUSH_HOOKS_APPROVAL_LABEL,
   PUSH_HOOKS_APPROVAL_QUESTION,
 } from "@t3tools/client-runtime/state/thread-requests";
-import { msg, T, useMessages } from "gt-react";
+import { msg, T, useMessages, type Msg } from "gt-react";
 import { ShieldIcon } from "lucide-react";
 import { memo, use } from "react";
 import { type PendingApproval } from "../../session-logic";
@@ -23,7 +23,7 @@ const APPROVAL_PRESENTATION = {
   command: {
     icon: "terminal",
     label: msg("Command approval"),
-    detailLabel: msg("Command", { $context: "noun, shell command awaiting approval" }),
+    detailLabel: msg({ context: "noun, shell command awaiting approval" })`Command`,
   },
   "file-change": {
     icon: "square-pen",
@@ -43,7 +43,7 @@ const APPROVAL_PRESENTATION = {
   },
 } satisfies Record<
   PendingApproval["requestKind"],
-  { icon: WorkEntryIconName; label: string; detailLabel: string }
+  { icon: WorkEntryIconName; label: string; detailLabel: string | Msg }
 >;
 
 export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalRow({
@@ -110,12 +110,8 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
                 </span>
               ) : null}
               {onRespondToApproval ? (
-                <>
-                  <span aria-hidden className="text-muted-foreground">
-                    ·
-                  </span>
+                <div className="flex flex-wrap items-center gap-2">
                   <ComposerPendingApprovalActions
-                    presentation="inline"
                     requestId={approval.requestId}
                     disabled={!fwaiAccess.canRespond}
                     isResponding={respondingRequestIds.includes(approval.requestId)}
@@ -123,7 +119,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
                     options={approval.options}
                     onRespondToApproval={onRespondToApproval}
                   />
-                </>
+                </div>
               ) : null}
             </>
           ) : (

@@ -3,8 +3,15 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
-import { BotMessageSquareIcon, Link2Icon, UsersIcon } from "lucide-react";
+import { useGT, type GT } from "gt-react";
+import {
+  BotMessageSquareIcon,
+  Link2Icon,
+  MessagesSquareIcon,
+  SearchIcon,
+  UserPlusIcon,
+  UsersIcon,
+} from "lucide-react";
 
 import { openLinkThreadsDialog } from "../components/chat/linkGroupsDialogState";
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "../components/CommandPalette.logic";
@@ -14,6 +21,10 @@ import { useOrganizationDirectory } from "../components/sharing/colleagues";
 import { openThreadShareDialog } from "../components/sharing/threadShareDialogState";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { FWAI_CONNECT_MCP_ACCESS } from "../fwaiFeatures";
+import { CHAT_CONTACTS_PATH, CHAT_HOME_PATH, isChatPath } from "./chat/chatRoutes";
+import { requestAddContactDialog } from "./chat/FwaiChatContactRequests";
+import { focusChatSearch } from "./chat/chatSearchState";
+import { chat } from "../state/chat";
 import { serverEnvironment } from "../state/server";
 import { canShareWithOrganizationAtom, isSharedEnvironmentAtom } from "../state/sharing";
 
@@ -22,7 +33,7 @@ export interface FwaiPaletteActions {
   readonly sharing: ReadonlyArray<CommandPaletteActionItem>;
   /** Link with…, listed after upstream's guest share. */
   readonly links: ReadonlyArray<CommandPaletteActionItem>;
-  /** Open personal agent, listed before upstream's issues entry. */
+  /** Open personal agent and, while messages are on, open messages; before upstream's issues. */
   readonly personalAgent: ReadonlyArray<CommandPaletteActionItem>;
 }
 
@@ -32,6 +43,8 @@ export interface FwaiPaletteAccess {
   readonly isShared: boolean;
   readonly canOpenPersonalAgent: boolean;
   readonly canLink: boolean;
+  /** The account turned messages and group chats on. */
+  readonly canOpenMessages: boolean;
 }
 
 export function useFwaiPaletteActions(input: {
@@ -47,6 +60,7 @@ export function useFwaiPaletteActions(input: {
   const isShared = useAtomValue(isSharedEnvironmentAtom(environmentId));
   const canOpenPersonalAgent = useOrganizationDirectory() !== null;
   const canLink = useAtomValue(serverEnvironment.createLinkGroup.permissionAtom(environmentId));
+  const canOpenMessages = useAtomValue(chat.enabledAtom);
   return buildFwaiPaletteActions({
     activeThread: input.activeThread,
     access: {
@@ -55,6 +69,7 @@ export function useFwaiPaletteActions(input: {
       isShared,
       canOpenPersonalAgent,
       canLink,
+      canOpenMessages,
     },
     gt,
     navigate: input.navigate,
@@ -64,7 +79,7 @@ export function useFwaiPaletteActions(input: {
 export function buildFwaiPaletteActions(input: {
   readonly activeThread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "lineage"> | null;
   readonly access: FwaiPaletteAccess;
-  readonly gt: (message: string) => string;
+  readonly gt: GT;
   readonly navigate: AnyRouter["navigate"];
 }): FwaiPaletteActions {
   const { activeThread, gt } = input;
@@ -81,7 +96,7 @@ export function buildFwaiPaletteActions(input: {
         kind: "action",
         value: "action:share-thread-with-organization",
         searchTerms: ["share", "organization", "team", "colleague", "project", "collaborator"],
-        title: gt("Share thread"),
+        title: gt`Share thread`,
         icon: <UsersIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           openThreadShareDialog(threadRef);
@@ -92,7 +107,7 @@ export function buildFwaiPaletteActions(input: {
       kind: "action",
       value: "action:toggle-team-panel",
       searchTerms: ["team", "organization", "members", "colleagues", "projects", "share"],
-      title: gt("Team"),
+      title: gt`Team`,
       icon: <UsersIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "team.toggle",
       run: async () => {
@@ -105,7 +120,7 @@ export function buildFwaiPaletteActions(input: {
         kind: "action",
         value: "action:ask-colleague-agent",
         searchTerms: ["ask", "colleague", "agent", "personal agent", "question", "team"],
-        title: gt("Ask a colleague's agent"),
+        title: gt`Ask a colleague's agent`,
         icon: <BotMessageSquareIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           useComposerDraftStore.getState().setPrompt(threadRef, "/ask ");
@@ -117,7 +132,7 @@ export function buildFwaiPaletteActions(input: {
         kind: "action",
         value: "action:link-threads",
         searchTerms: ["link", "threads", "group", "peer", "assign", "collaborate"],
-        title: gt("Link with…"),
+        title: gt`Link with…`,
         icon: <Link2Icon className={ITEM_ICON_CLASS} />,
         run: async () => {
           openLinkThreadsDialog(threadRef);
@@ -131,10 +146,48 @@ export function buildFwaiPaletteActions(input: {
       kind: "action",
       value: "action:personal-agent",
       searchTerms: ["personal agent", "agent", "ask", "requests", "inbox", "approve"],
-      title: gt("Open personal agent"),
+      title: gt`Open personal agent`,
       icon: <BotMessageSquareIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await openPersonalAgent({ navigate: input.navigate });
+      },
+    });
+  }
+
+  if (input.access.canOpenMessages) {
+    personalAgent.push({
+      kind: "action",
+      value: "action:open-messages",
+      searchTerms: ["messages", "chat", "group", "direct", "contacts", "conversations"],
+      title: gt`Open messages`,
+      icon: <MessagesSquareIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await input.navigate({ to: CHAT_HOME_PATH });
+      },
+    });
+    personalAgent.push({
+      kind: "action",
+      value: "action:search-messages",
+      searchTerms: ["search", "find", "messages", "chat", "conversations"],
+      title: gt({ context: "button or field, search chat messages" })`Search messages`,
+      icon: <SearchIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        // The chat sidebar, and so its search field, shows on chat pages only.
+        if (!isChatPath(window.location.pathname)) await input.navigate({ to: CHAT_HOME_PATH });
+        focusChatSearch();
+      },
+    });
+    personalAgent.push({
+      kind: "action",
+      value: "action:add-contact",
+      searchTerms: ["add", "contact", "friend", "username", "email", "request"],
+      title: gt({
+        context: "button, ask someone by username or email to be a contact",
+      })`Add contact`,
+      icon: <UserPlusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await input.navigate({ to: CHAT_CONTACTS_PATH });
+        requestAddContactDialog();
       },
     });
   }

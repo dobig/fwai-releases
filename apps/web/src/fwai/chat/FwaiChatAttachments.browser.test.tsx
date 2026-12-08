@@ -1,0 +1,288 @@
+import type { ClientCapabilities as CapabilityTypes } from "@t3tools/client-runtime/platform";
+import type { Connectivity as ConnectivityTypes } from "@t3tools/client-runtime/connection";
+import type {
+  ManagedRelay as ManagedRelayTypes,
+  SharedThreads as SharedThreadsTypes,
+} from "@t3tools/client-runtime/relay";
+import type {
+  ChatConversationSummary,
+  ChatMessage,
+  ChatMessageAttachment,
+  RelayChatSendRequest,
+} from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { render } from "../../../test/render";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+
+/** With VITE_FWAI_CHAT_SHOTS=1, review screenshots land in the gitignored __screenshots__. */
+async function shot(name: string) {
+  if (import.meta.env.VITE_FWAI_CHAT_SHOTS !== "1") return;
+  await page.screenshot({ path: `__screenshots__/attachments/${name}.png` });
+}
+
+/** A direct conversation between usr_me and alice, with what the relay was sent and asked. */
+const relay = vi.hoisted(() => ({
+  messages: [] as Array<ChatMessage>,
+  sends: [] as Array<RelayChatSendRequest>,
+  uploads: [] as Array<string>,
+  linkRequests: [] as Array<ReadonlyArray<string>>,
+  /** Attachment ids the relay will not link: taken back, or out of reach. */
+  gone: new Set<string>(),
+}));
+
+const T0 = "2026-12-05T09:00:00.000Z";
+
+/** A picture to show inline, drawn here so the test needs no network. */
+function picture(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d")!;
+  const gradient = context.createLinearGradient(0, 0, width, height);
+  gradient.addColorStop(0, "#6366f1");
+  gradient.addColorStop(1, "#22d3ee");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = "#ffffff";
+  context.font = "bold 28px sans-serif";
+  context.fillText("build #482 ✓", 24, height / 2);
+  return canvas.toDataURL("image/png");
+}
+
+vi.mock(import("~/state/chat"), async () => {
+  const Effect = await import("effect/Effect");
+  const PubSub = await import("effect/PubSub");
+  const { createChatAtoms, RelayChat, RelayChatConversations } =
+    await import("@t3tools/client-runtime/state/chat");
+  const { ManagedRelay, SharedThreads } = await import("@t3tools/client-runtime/relay");
+  const { Connectivity } = await import("@t3tools/client-runtime/connection");
+  const { ClientCapabilities } = await import("@t3tools/client-runtime/platform");
+  const Layer = await import("effect/Layer");
+  const Stream = await import("effect/Stream");
+  const { Atom } = await import("effect/reactivity");
+  const summary = (): ChatConversationSummary => ({
+    id: "d1",
+    kind: "dm",
+    title: null,
+    seq: relay.messages.at(-1)?.seq ?? 0,
+    lastReadSeq: relay.messages.at(-1)?.seq ?? 0,
+    unreadCount: 0,
+    lastMessage: null,
+    muted: false,
+    state: "active",
+    members: [
+      { userId: "usr_me", username: "me", role: "member", state: "active" },
+      { userId: "usr_alice", username: "alice", role: "member", state: "active" },
+    ],
+    canSend: true,
+    readonlyReason: null,
+    updatedAt: T0,
+  });
+  let uploaded = 0;
+  const fakeChatClient = {
+    getChatPreferences: () => Effect.succeed({ enabled: true, updatedAt: null }),
+    listChatConversations: () => Effect.sync(() => ({ conversations: [summary()] })),
+    listChatContacts: () => Effect.succeed({ contacts: [] }),
+    listChatContactRequests: () => Effect.succeed({ incoming: [], outgoing: [] }),
+    listChatInvitations: () => Effect.succeed({ invitations: [] }),
+    listChatBlocks: () => Effect.succeed({ blocks: [] }),
+    listChatMessages: () =>
+      Effect.sync(() => ({ messages: relay.messages, hasMore: false, conversation: summary() })),
+    markChatRead: ({ payload }: { readonly payload: { readonly seq: number } }) =>
+      Effect.succeed({ lastReadSeq: payload.seq }),
+    uploadChatAttachment: ({
+      query,
+      payload,
+    }: {
+      readonly query: { readonly name: string };
+      readonly payload: Uint8Array;
+    }) =>
+      Effect.sync(() => {
+        relay.uploads.push(query.name);
+        uploaded += 1;
+        const attachment: ChatMessageAttachment = {
+          id: `up-${uploaded}`,
+          kind: query.name.endsWith(".png") ? "image" : "file",
+          name: query.name,
+          mimeType: query.name.endsWith(".png") ? "image/png" : "text/plain",
+          sizeBytes: payload.length,
+        };
+        return { attachment, expiresAt: "2999-01-01T00:00:00.000Z" };
+      }),
+    linkChatAttachments: ({ payload }: { readonly payload: { readonly ids: Array<string> } }) =>
+      Effect.sync(() => {
+        relay.linkRequests.push(payload.ids);
+        return {
+          links: payload.ids
+            .filter((id) => !relay.gone.has(id))
+            .map((id) => ({
+              id,
+              url: id.startsWith("img") ? picture(640, 360) : `https://relay.test/files/${id}`,
+              expiresAt: "2999-01-01T00:00:00.000Z",
+            })),
+        };
+      }),
+    sendChatMessage: ({ payload }: { readonly payload: RelayChatSendRequest }) =>
+      Effect.sync(() => {
+        relay.sends.push(payload);
+        const message: ChatMessage = {
+          conversationId: "d1",
+          seq: relay.messages.length + 1,
+          authorKind: "user",
+          authorId: "usr_me",
+          authorUsername: "me",
+          clientMessageId: payload.clientMessageId,
+          body: payload.body,
+          mentions: [],
+          replyToSeq: null,
+          createdAt: T0,
+          attachments: (payload.attachmentIds ?? []).map((id) => ({
+            id,
+            kind: "file",
+            name: "notes.md",
+            mimeType: "text/plain",
+            sizeBytes: 12,
+          })),
+        };
+        relay.messages = [...relay.messages, message];
+        return { message, created: true };
+      }),
+  };
+  const layer = Layer.effect(
+    RelayChatConversations.RelayChatConversations,
+    RelayChatConversations.make(),
+  ).pipe(
+    Layer.provideMerge(Layer.effect(RelayChat.RelayChat, RelayChat.make())),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(ManagedRelay.ManagedRelayClient, {
+          chatCall: (call: {
+            readonly request: { readonly call: (client: never, headers: unknown) => unknown };
+          }) => call.request.call(fakeChatClient as never, {}),
+        } as unknown as ManagedRelayTypes.ManagedRelayClient["Service"]),
+        Layer.effect(
+          SharedThreads.RelaySharedThreads,
+          PubSub.unbounded<SharedThreadsTypes.ChatChange>().pipe(
+            Effect.map(
+              (chatChanges) =>
+                ({ chatChanges }) as unknown as SharedThreadsTypes.RelaySharedThreads["Service"],
+            ),
+          ),
+        ),
+        Layer.succeed(ClientCapabilities.CloudSession, {
+          identity: Effect.succeedSome({ accountId: "usr_me" }),
+          clerkToken: Effect.succeed("token"),
+        } as unknown as CapabilityTypes.CloudSession["Service"]),
+        Layer.succeed(Connectivity.Connectivity, {
+          status: Effect.succeed("online"),
+          changes: Stream.empty,
+        } as unknown as ConnectivityTypes.Connectivity["Service"]),
+        Layer.succeed(RelayChat.ChatPreferencesCache, {
+          getItem: () => "1",
+          setItem: () => {},
+        }),
+      ),
+    ),
+  );
+  return { chat: createChatAtoms(Atom.runtime(layer)) };
+});
+
+vi.mock(import("../../components/sharing/colleagues"), async (original) => ({
+  ...(await original()),
+  useSignedInUserId: () => "usr_me",
+  useOrganizationDirectory: () => null,
+}));
+
+const { FwaiChatConversationPage } = await import("./FwaiChatPages");
+
+const fromAlice = (seq: number, body: string, attachments: Array<ChatMessageAttachment>) =>
+  ({
+    conversationId: "d1",
+    seq,
+    authorKind: "user",
+    authorId: "usr_alice",
+    authorUsername: "alice",
+    clientMessageId: null,
+    body,
+    mentions: [],
+    replyToSeq: null,
+    createdAt: T0,
+    attachments,
+  }) satisfies ChatMessage;
+
+describe("chat attachments", () => {
+  it("shows images inline and files as links, and sends picked files with the message", async () => {
+    relay.messages = [
+      fromAlice(1, "The deploy passed, screenshot attached", [
+        {
+          id: "img-1",
+          kind: "image",
+          name: "deploy.png",
+          mimeType: "image/png",
+          sizeBytes: 182_000,
+          width: 640,
+          height: 360,
+        },
+      ]),
+      fromAlice(2, "", [
+        {
+          id: "file-1",
+          kind: "file",
+          name: "release-notes.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 2_400_000,
+        },
+        {
+          id: "file-gone",
+          kind: "file",
+          name: "old.log",
+          mimeType: "text/plain",
+          sizeBytes: 900,
+        },
+      ]),
+    ];
+    relay.gone.add("file-gone");
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="d1" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByRole("img", { name: "deploy.png" })).toBeVisible();
+    const pdf = screen.getByRole("button", { name: "Open release-notes.pdf" });
+    // Opened from this device's copy, kept there first (plan §5).
+    await expect.element(pdf).toBeVisible();
+    await expect.element(screen.getByText("2.3 MB")).toBeVisible();
+    // The relay left this one out and this device never kept it: expired.
+    await expect
+      .element(screen.getByText("This file has expired. Your other devices may still have it."))
+      .toBeVisible();
+    expect(relay.linkRequests.flat()).toEqual(
+      expect.arrayContaining(["img-1", "file-1", "file-gone"]),
+    );
+    await shot("timeline");
+
+    const input = document.querySelector<HTMLInputElement>('[data-testid="chat-attach-input"]')!;
+    await userEvent.upload(input, [
+      new File(["# Notes\n- ship"], "notes.md", { type: "text/markdown" }),
+      new File(["MZ"], "setup.exe", { type: "application/octet-stream" }),
+    ]);
+    await expect.element(screen.getByText("notes.md")).toBeVisible();
+    // Refused before upload: not on the relay's list.
+    // The upload starts once the account is in line, after the draft shows.
+    await vi.waitFor(() => expect(relay.uploads).toEqual(["notes.md"]));
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-chat-attachment-draft="ready"]')).not.toBeNull(),
+    );
+    await shot("composer-draft");
+
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await vi.waitFor(() => expect(relay.sends).toHaveLength(1));
+    expect(relay.sends[0]).toMatchObject({ body: "", attachmentIds: ["up-1"] });
+    await expect.element(screen.getByRole("button", { name: "Open notes.md" })).toBeVisible();
+    expect(document.querySelector("[data-chat-attachment-draft]")).toBeNull();
+    await shot("sent");
+  });
+});

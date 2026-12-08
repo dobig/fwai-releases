@@ -1,7 +1,10 @@
 // fwai: what ClaudeAdapterV2 does differently in fwai — gateway routing and attestation, restart
 // after a 400, the `fwai-code` MCP names and the personal agent's read rules. The adapter only
 // calls in here (`// fwai:` hooks); see docs/fwai/upstream.md.
-import type { Settings as ClaudeSdkSettings } from "@anthropic-ai/claude-agent-sdk";
+import type {
+  Settings as ClaudeSdkSettings,
+  PermissionResult,
+} from "@anthropic-ai/claude-agent-sdk";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { FWAI_MCP_SERVER_NAME, agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -198,3 +201,37 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
     }),
   };
 });
+
+/**
+ * The group schedule tools that change something, as Claude names them. In a group chat run they
+ * need no approval from the bot's owner; `list_scheduled_tasks` is read-only and allowed anyway.
+ */
+const GROUP_SCHEDULE_WRITE_TOOLS: ReadonlyArray<string> = [
+  agentFacingMcpText("mcp__t3-code__schedule_task"),
+  agentFacingMcpText("mcp__t3-code__delete_scheduled_task"),
+];
+
+/** A read-only sandbox's pre-approved T3 tools, plus the group schedule tools in a group run. */
+export const withGroupScheduleTools = (
+  allowed: ReadonlyArray<string>,
+  input: { readonly approveGroupScheduleTools?: boolean | undefined },
+): ReadonlyArray<string> =>
+  input.approveGroupScheduleTools === true ? [...allowed, ...GROUP_SCHEDULE_WRITE_TOOLS] : allowed;
+
+/**
+ * Plan mode and approval modes ask through `canUseTool`: a group run's schedule tools are allowed
+ * there unless one of the user's own ask rules names them.
+ */
+export const allows = (
+  turn: {
+    readonly runtimePolicy: { readonly approveGroupScheduleTools?: boolean | undefined };
+  },
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  options: { readonly matchedAskRule?: unknown; readonly toolUseID: string },
+): PermissionResult | undefined =>
+  turn.runtimePolicy.approveGroupScheduleTools === true &&
+  options.matchedAskRule === undefined &&
+  GROUP_SCHEDULE_WRITE_TOOLS.includes(toolName)
+    ? { behavior: "allow", updatedInput: toolInput, toolUseID: options.toolUseID }
+    : undefined;

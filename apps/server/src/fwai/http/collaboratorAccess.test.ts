@@ -42,6 +42,10 @@ import { ProjectEnrichmentService } from "../../project/ProjectEnrichmentService
 import * as ProjectHttp from "../../project/http.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as CloudSpeech from "../../speech/CloudSpeech.ts";
+import * as LocalSpeechSynthesis from "../../speech/LocalSpeechSynthesis.ts";
+import * as MathSpeech from "../../speech/MathSpeech.ts";
+import * as OpenRouterSignIn from "../../speech/OpenRouterSignIn.ts";
+import * as SpeechSynthesisStreams from "../../speech/synthesisStreams.ts";
 import * as SpeechHttp from "../../speech/http.ts";
 import * as SpeechService from "../../speech/SpeechService.ts";
 import { speechStreamRouteLayer } from "../../speech/stream.ts";
@@ -151,6 +155,11 @@ const serve = (principal: () => AuthAccountPrincipal | undefined) =>
           Layer.provide(Layer.mock(SpeechService.SpeechService)({})),
           Layer.provide(Layer.mock(CloudSpeech.CloudSpeech)({})),
           Layer.provide(Layer.mock(TextGeneration.TextGeneration)({})),
+          Layer.provide(Layer.mock(OpenRouterSignIn.OpenRouterSignIn)({})),
+          Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
+          Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),
+          Layer.provide(Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({})),
+          Layer.provide(Layer.mock(SpeechSynthesisStreams.SpeechSynthesisStreams)({})),
           Layer.provide(ServerSettings.layerTest({})),
         ),
       ),
@@ -244,6 +253,8 @@ it.effect("hides unshared threads from a collaborator's HTTP snapshots", () =>
     expect(yield* shellThreadIds(shell)).toEqual([sharedThread.id]);
     expect((yield* get("/api/projects")).status).toBe(403);
     expect((yield* get("/api/voice/status")).status).toBe(403);
+    // Read aloud runs on the owner's models and cloud keys too.
+    expect((yield* get("/api/voice/synthesis/local/models")).status).toBe(403);
   }),
 );
 

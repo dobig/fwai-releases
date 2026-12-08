@@ -83,6 +83,8 @@ apps/server/src/triage/TriageService.ts
 apps/server/src/triage/triagePrompt.ts
 apps/web/src/cloud/linkEnvironment.test.ts
 apps/web/src/components/BranchToolbar.logic.test.ts
+apps/web/src/components/GitHubStarPrompt.test.ts
+apps/web/src/components/GitHubStarPrompt.tsx
 apps/web/src/components/ServerUpdateAction.tsx
 apps/web/src/components/auth/ConnectAgentSurface.tsx
 apps/web/src/components/chat/McpAppFrame.tsx
@@ -91,14 +93,13 @@ apps/web/src/components/desktopUpdate.logic.ts
 apps/web/src/components/settings/AcpSessionManagementSection.tsx
 apps/web/src/components/settings/CliCommandSettingsRow.tsx
 apps/web/src/components/settings/CodexSetupSection.tsx
-apps/web/src/components/settings/sidebarRowPreviewThreads.ts
 apps/web/src/components/settings/DiagnosticsSettings.tsx
 apps/web/src/components/settings/MultipleAccountsNote.tsx
 apps/web/src/components/settings/ResourceTelemetryDiagnostics.tsx
 apps/web/src/components/settings/StorageSettings.tsx
 apps/web/src/components/settings/settingsSearch.ts
 apps/web/src/components/sidebar/SidebarChrome.tsx
-apps/web/src/components/workflows/WorkflowRunsView.tsx
+apps/web/src/components/workflows/WorkflowInbox.tsx
 apps/web/src/connection/platform.ts
 apps/web/src/environments/primary/httpLayer.test.ts
 apps/web/src/state/desktopCliCommand.ts
@@ -106,6 +107,7 @@ apps/web/test/fakeEnvironment.ts
 packages/client-runtime/src/connection/diagnosis.ts
 packages/client-runtime/src/state/device.ts
 packages/client-runtime/src/state/server.ts
+packages/client-runtime/src/threadRowPreviewThreads.ts
 packages/contracts/src/relay.ts
 packages/contracts/src/t3ProjectFile.ts
 packages/provider-acp/src/server/AcpSessionRuntime.ts

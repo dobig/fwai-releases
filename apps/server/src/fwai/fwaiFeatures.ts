@@ -24,3 +24,11 @@ export const FWAI_PEER_LINKS = false;
  * secrets in its own vault (/settings/secrets), so no driver runs and the provider RPCs refuse.
  */
 export const FWAI_SECRET_PROVIDERS = false;
+
+/**
+ * Upstream lets a headless host ask to join a T3 account (`t3 connect --for <email>`), approved
+ * from a signed-in device. The relay matches the request against the account's Clerk-verified
+ * addresses, which fwai's gateway accounts do not have, so the CLI refuses it and the relay can
+ * neither list nor approve one.
+ */
+export const FWAI_HOST_REQUESTS = false;

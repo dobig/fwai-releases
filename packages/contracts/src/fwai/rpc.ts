@@ -5,6 +5,13 @@ import { EnvironmentAuthorizationError } from "../auth.ts";
 import { ThreadId } from "../baseSchemas.ts";
 import { SecretRequestError } from "../secretRequest.ts";
 import {
+  FwaiChatBotBindError,
+  FwaiChatBotBindInput,
+  FwaiChatBotUnbindInput,
+  FwaiChatBotsState,
+} from "./chatBotBinding.ts";
+import { ChatBot } from "./chatBots.ts";
+import {
   FwaiAttestationRegistration,
   FwaiAttestationReport,
   FwaiGatewayConnectResult,
@@ -96,6 +103,10 @@ export const FWAI_WS_METHODS = {
   personalAgentSetPermissions: "personalAgent.setPermissions",
   personalAgentConfigure: "personalAgent.configure",
   personalAgentAsk: "personalAgent.ask",
+  chatBotsState: "chatBots.state",
+  chatBotsBind: "chatBots.bind",
+  chatBotsUnbind: "chatBots.unbind",
+  chatBotsSubscribe: "chatBots.subscribe",
 } as const;
 
 const WsFwaiGatewaySubscribeRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewaySubscribe, {
@@ -286,6 +297,31 @@ const WsVaultSyncRevokeRpc = Rpc.make(FWAI_WS_METHODS.vaultSyncRevoke, {
 });
 
 /** fwai's RPCs; spread into upstream's `WsRpcGroup` so they share its middleware. */
+const chatBotsError = Schema.Union([FwaiChatBotBindError, EnvironmentAuthorizationError]);
+const WsChatBotsStateRpc = Rpc.make(FWAI_WS_METHODS.chatBotsState, {
+  payload: Schema.Struct({}),
+  success: FwaiChatBotsState,
+  error: chatBotsError,
+});
+const WsChatBotsBindRpc = Rpc.make(FWAI_WS_METHODS.chatBotsBind, {
+  payload: FwaiChatBotBindInput,
+  success: ChatBot,
+  error: chatBotsError,
+});
+const WsChatBotsUnbindRpc = Rpc.make(FWAI_WS_METHODS.chatBotsUnbind, {
+  payload: FwaiChatBotUnbindInput,
+  success: FwaiChatBotsState,
+  error: chatBotsError,
+});
+
+/** A revision that moves whenever this environment's bound or retired group AIs change. */
+const WsChatBotsSubscribeRpc = Rpc.make(FWAI_WS_METHODS.chatBotsSubscribe, {
+  payload: Schema.Struct({}),
+  success: Schema.Number,
+  error: chatBotsError,
+  stream: true,
+});
+
 export const FWAI_WS_RPCS = [
   WsThreadShareGrantRpc,
   WsThreadShareRevokeRpc,
@@ -306,6 +342,10 @@ export const FWAI_WS_RPCS = [
   WsPersonalAgentSetPermissionsRpc,
   WsPersonalAgentConfigureRpc,
   WsPersonalAgentAskRpc,
+  WsChatBotsStateRpc,
+  WsChatBotsBindRpc,
+  WsChatBotsUnbindRpc,
+  WsChatBotsSubscribeRpc,
   WsFwaiGatewaySubscribeRpc,
   WsFwaiGatewayConnectRpc,
   WsFwaiGatewayDisconnectRpc,

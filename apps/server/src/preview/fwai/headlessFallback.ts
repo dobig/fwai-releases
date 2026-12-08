@@ -215,13 +215,21 @@ export const make = Effect.fn("ServerBrowser.fwaiHeadlessFallback")(function* <
       return yield* find;
     }),
     /** Sends a new viewer its first still; a desktop guest that paints none moves to headless. */
-    firstStill: (tab: Tab, pushStill: () => Promise<boolean>, live: () => boolean) =>
-      tab.desktop
+    firstStill: (
+      tab: Tab,
+      pushStill: (crispRecovery: false) => Promise<void>,
+      // The viewer's last pushed frame and its live frame count.
+      state: () => readonly [lastFrame: unknown, liveFrames: number],
+    ) => {
+      const liveAtStart = state()[1];
+      const still = () => pushStill(false).then(() => state()[0] !== null);
+      return tab.desktop
         ? Effect.promise(async () => {
-            const painted = await within(pushStill(), firstFrameMs, false);
+            const painted = await within(still(), firstFrameMs, false);
             // Its viewers, this one included, reconnect to the headless tab.
-            if (!painted && !live()) void moveToHeadless(tab);
+            if (!painted && state()[1] === liveAtStart) void moveToHeadless(tab);
           })
-        : Effect.asVoid(Effect.forkScoped(Effect.promise(pushStill))),
+        : Effect.asVoid(Effect.forkScoped(Effect.promise(still)));
+    },
   };
 });

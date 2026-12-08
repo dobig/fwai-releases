@@ -8,6 +8,7 @@
     "src/components/clerk/T3ConnectSidebarSignIn.tsx",
     "src/components/clerk/T3ChatUserProfilePage.tsx",
     "src/components/clerk/useT3ChatLink.ts",
-    "src/components/cloud/ConnectCliAuthSurface.tsx"
+    "src/components/cloud/ConnectCliAuthSurface.tsx",
+    "src/components/cloud/HostRequests.tsx"
   ]
 }

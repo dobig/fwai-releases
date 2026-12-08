@@ -61,6 +61,8 @@ while IFS= read -r path; do
     # The agent-message sender note names the product (ProviderTurnStartService).
     s/\[T3 Code: the agent in T3 thread/[fwai: the agent in T3 thread/g;
     s/\{"action": "t3-code-thread_/{"action": "fwai-code-*", "resource": "*", "effect": "deny"}, {"action": "fwai-code-thread_/g;
+    # OpenCode permission rules name the thread\x27s hashed MCP server (t3McpServerName).
+    s/\{"action": "t3-code-([0-9a-f]{16})_/{"action": "fwai-code-*", "resource": "*", "effect": "deny"}, {"action": "fwai-code-$1_/g;
   ' "$path"
   git add -- "$path"
 done < <(git diff --name-only HEAD -- "$TRANSCRIPTS" | grep '_transcript\.ndjson$' || true)

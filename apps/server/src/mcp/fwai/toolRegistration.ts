@@ -11,6 +11,8 @@ import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
+import * as ChatBotHandlers from "../toolkits/chatBot/handlers.ts";
+import { ChatBotToolkit } from "../toolkits/chatBot/tools.ts";
 import * as LinkHandlers from "../toolkits/link/handlers.ts";
 import { LinkToolkit } from "../toolkits/link/tools.ts";
 import * as PersonalAgentHandlers from "../toolkits/personalAgent/handlers.ts";
@@ -18,6 +20,11 @@ import {
   PERSONAL_AGENT_THREAD_TOOLS,
   PersonalAgentToolkit,
 } from "../toolkits/personalAgent/tools.ts";
+
+import * as GroupChatGate from "./groupChatGate.ts";
+
+export { callerLookup, callerRunFields } from "./callerRun.ts";
+export { GROUP_CHAT_TOOLS } from "./groupChatGate.ts";
 
 const isCallToolResult = Schema.is(McpSchema.CallToolResult);
 
@@ -27,17 +34,28 @@ const PERSONAL_AGENT_REFUSAL =
 /**
  * #22, #45: a colleague request's thread may call only the agent tools. Everything else is
  * refused here, before any handler, whatever the provider allowed. The agent window is unlocked.
- * Sits inside upstream's spans, result capture and analytics, so a refusal is still recorded.
+ * The group chat allowlist hangs here too. Sits inside upstream's spans, result capture and
+ * analytics, so a refusal is still recorded.
  */
 export const withPersonalAgentGate =
   /* Request instrumentation already owns the span; keep this helper in that context. */
   Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
     const server = yield* McpServer.McpServer;
     const agents = yield* Effect.serviceOption(PersonalAgentService.PersonalAgentService);
-    if (Option.isNone(agents)) return yield* registration;
+    const groupChatTool = GroupChatGate.groupChatTool(yield* GroupChatGate.groupChatGateServices);
+    if (Option.isNone(agents)) {
+      const groupGated = McpServer.McpServer.of({
+        ...server,
+        addTool: Effect.fn("McpServer.addTool")(function (options) {
+          return server.addTool(groupChatTool(options));
+        }),
+      });
+      return yield* registration.pipe(Effect.provideService(McpServer.McpServer, groupGated));
+    }
     const gated = McpServer.McpServer.of({
       ...server,
-      addTool: Effect.fn("McpServer.addTool")(function (options) {
+      addTool: Effect.fn("McpServer.addTool")(function (unguarded) {
+        const options = groupChatTool(unguarded);
         if (PERSONAL_AGENT_THREAD_TOOLS.has(options.tool.name)) return server.addTool(options);
         return server.addTool({
           ...options,
@@ -81,6 +99,15 @@ const agentFacingStrings = (value: unknown): unknown => {
   );
 };
 
+const FWAI_TOOL_DESCRIPTION_SUFFIXES: Readonly<Record<string, string>> = {
+  schedule_task:
+    " Use it for any timed or recurring request, not your own cron, loop or remote-trigger tools.",
+};
+
+/** fwai's additions to upstream tool descriptions (#scheduling: fwai's scheduler over the provider's). */
+export const withFwaiToolDescription = (tool: { name: string; description?: string | undefined }) =>
+  `${tool.description ?? ""}${FWAI_TOOL_DESCRIPTION_SUFFIXES[tool.name] ?? ""}`;
+
 /**
  * Agents see `t3_*` tools as `fwai_code_*`, in names, descriptions and error text
  * (see @t3tools/shared/fwaiMcpNames). Wraps the real server, so the gate and analytics
@@ -103,7 +130,7 @@ const withAgentFacingNames =
             name: agentMcpToolName(tool.name),
             ...(tool.description === undefined
               ? {}
-              : { description: agentFacingMcpText(tool.description) }),
+              : { description: agentFacingMcpText(withFwaiToolDescription(tool)) }),
             inputSchema: agentFacingDescriptions(tool.inputSchema) as typeof tool.inputSchema,
             ...(tool.outputSchema === undefined
               ? {}
@@ -141,11 +168,12 @@ const withAgentFacingNames =
 export const layer = <A, E, R>(registration: Effect.Effect<A, E, R>) =>
   Layer.effectDiscard(withAgentFacingNames(registration));
 
-/** fwai's toolkits (#21 links, #22 personal agent), registered like upstream's. */
+/** fwai's toolkits (links, personal agent, group chat), registered like upstream's. */
 export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration) =>
   [
     register(LinkToolkit, LinkHandlers.layer),
     register(PersonalAgentToolkit, PersonalAgentHandlers.layer),
+    register(ChatBotToolkit, ChatBotHandlers.layer),
   ] as const;
 
 export const layerDisabledMcpTools = FwaiPeerLinksOff.layerDisabledMcpTools;

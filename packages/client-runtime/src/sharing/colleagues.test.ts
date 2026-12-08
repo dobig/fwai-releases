@@ -176,6 +176,16 @@ describe("colleague avatars", () => {
       /^hsl\((\d|[1-9]\d|[12]\d\d|3[0-5]\d), 45%, 45%\)$/,
     );
   });
+
+  it("spreads ids one character apart around the wheel, not over two hues", () => {
+    const sectors = new Set(
+      Array.from({ length: 10 }, (_, index) => {
+        const hue = Number(/^hsl\((\d+)/.exec(colleagueAvatarColor(`usr_${index}`))![1]);
+        return Math.floor(hue / 30);
+      }),
+    );
+    expect(sectors.size).toBeGreaterThanOrEqual(4);
+  });
 });
 
 describe("awaitUsername", () => {

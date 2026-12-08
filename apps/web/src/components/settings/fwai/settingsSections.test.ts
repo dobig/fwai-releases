@@ -1,4 +1,4 @@
-import { decodeMsg } from "gt-react";
+import { mFallback } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -31,13 +31,13 @@ const everything = {
   hasSecretProvidersEnvironment: false,
 };
 
-const label = (path: keyof typeof SETTINGS_NAV_LABELS) => decodeMsg(SETTINGS_NAV_LABELS[path]);
+const label = (path: keyof typeof SETTINGS_NAV_LABELS) => mFallback(SETTINGS_NAV_LABELS[path]);
 
 describe("settings nav", () => {
   it.each([false, true])(
     "lists the vault and one sharing page (secret providers %s)",
     (hasSecretProviders) => {
-      const paths = settingsNavGroups(hasSecretProviders).flatMap((group) => group.paths);
+      const paths = settingsNavGroups(hasSecretProviders, false).flatMap((group) => group.paths);
       expect(new Set(paths).size).toBe(paths.length);
       expect(paths.filter((path) => path === "/settings/secrets")).toHaveLength(1);
       expect(paths).not.toContain("/settings/sharing");

@@ -8,7 +8,11 @@ fwai Connect links your host to your other devices without router port-forwardin
 
 - **Desktop host**: The desktop app turns on **fwai Connect** once you sign in to your fwai account; turn it off or on again in **Settings → Sharing & access** (note: closing the desktop app's last window stops its local server—use the [background service](./background-service.md) for unattended access).
 - **CLI / headless host**: Run `fwai up` (or `fwai connect` / `fwai up --connect --lan --yes` for non-interactive scripts), then open the printed browser link on any device, confirm the short code matches, and sign in with your fwai account. Check status with `fwai status [--json]`.
-- **Other devices**: Sign in to the same fwai account and pick the environment. On the [chat.fwaii.com](https://chat.fwaii.com) home page with no computer added yet, signing in adds compatible computers linked to your account.
+- **Other devices**: Sign in to the same fwai account. Every environment on the account is added and connects by itself. To leave one out on a device, switch it off or remove it in **Settings → Environments**. A removed environment stays removed on that device until you add it again or sign out.
+
+### Name your environments
+
+Environments use their machine's name. To rename one on every device, choose **Rename…** from its menu in **Settings → Environments**, run `fwai environment name "Big Box"` on the host, or set `"environmentName"` in its `userdata/settings.json`. Connected devices show the new name right away.
 
 ### Approve new devices
 
@@ -29,12 +33,16 @@ A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, fwai Conn
 
 Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
 
-- **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**.
+- **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
 - **CLI**: Run `fwai serve --tailscale-serve` or `fwai pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
 ### Balance new threads across machines
 
 On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.
+
+### Machines that are often offline
+
+fwai learns which machines stay online. A machine that is online less than 22 hours on most days, such as a laptop, counts as often offline after two days of use. While another machine is connected or connecting, mobile loads without waiting for it and does not report it as failing to connect. Load balancing picks it only when no other machine can take the thread, also while it is online. There is no setting.
 
 ## Desktop-managed SSH
 

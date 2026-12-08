@@ -25,14 +25,31 @@ export function withMessageAuthor(
     return { ...command, initialMessage };
   }
   if (command.type === "thread.metadata.update") {
-    const { continuationActingAccountId: _claimedContinuation, ...metadata } = command;
+    const {
+      continuationActingAccountId: _claimedContinuation,
+      continuationOriginBotDeliveryId: _claimedOrigin,
+      continuationBotDeliveryId: _claimedDelivery,
+      continuationRuntimeModeCeiling: _claimedContinuationCeiling,
+      ...metadata
+    } = command;
     return metadata;
+  }
+  if (command.type === "delegated_task.request") {
+    const {
+      actingAccountId: _claimedActing,
+      runtimeModeCeiling: _claimedCeiling,
+      originBotDeliveryId: _claimedOrigin,
+      ...delegated
+    } = command;
+    return delegated;
   }
   if (command.type !== "message.dispatch") return command;
   const {
     authorAccountId: _claimedAuthor,
     runtimeModeCeiling: _claimedCeiling,
     actingAccountId: _claimedActing,
+    originBotDeliveryId: _claimedOrigin,
+    botDeliveryId: _claimedDelivery,
     ...rest
   } = command;
   return {

@@ -25,10 +25,19 @@ export const BRANDED_TRANSLATION_APPS: ReadonlyArray<BrandedTranslationApp> = [
 export const BRANDED_TRANSLATIONS_FILE = "src/fwai/brandedTranslations.json";
 const CATALOG_DIR = "src/i18n/translations";
 
-type HashSource = (input: {
-  readonly source: unknown;
-  readonly dataFormat: "ICU" | "JSX";
-}) => string;
+type DataFormat = "MESSAGE_TREE" | "JSX";
+
+type HashSource = (input: { readonly source: unknown; readonly dataFormat: DataFormat }) => string;
+
+/** GT v12 keys a template message by its tree and a `<T>` block by its JSX; context-keyed entries match neither. */
+export const catalogDataFormat = (
+  hashSource: HashSource,
+  key: string,
+  source: unknown,
+): DataFormat | null =>
+  (["MESSAGE_TREE", "JSX"] as const).find(
+    (dataFormat) => hashSource({ source, dataFormat }) === key,
+  ) ?? null;
 
 export function loadHashSource(appDir: string, gtPackage: string): HashSource {
   const fromApp = NodeModule.createRequire(NodePath.join(appDir, "package.json"));
@@ -42,19 +51,26 @@ const readCatalog = (path: string): Catalog => JSON.parse(NodeFS.readFileSync(pa
 export const brandTranslation = (text: string) =>
   fwaiBrandCopy(text, { identity: true }).replace(/(?<![\w.\-/])T3(?![\w.])/g, "fwai");
 
-/** A `<T>` entry's text is its strings and each element's `c` children; tags and ids are not. */
+/**
+ * A `<T>` entry's text is its strings and each element's `c` children; tags and ids are not. A
+ * message tree's text is its strings, including each plural or select branch.
+ */
 export const mapJsxText = (node: unknown, text: (value: string) => string): unknown => {
   if (typeof node === "string") return text(node);
   if (Array.isArray(node)) return node.map((child) => mapJsxText(child, text));
-  if (node !== null && typeof node === "object" && "c" in node) {
-    return { ...node, c: mapJsxText((node as { readonly c: unknown }).c, text) };
+  if (node !== null && typeof node === "object") {
+    if ("c" in node) return { ...node, c: mapJsxText((node as { readonly c: unknown }).c, text) };
+    if (!("t" in node))
+      return Object.fromEntries(
+        Object.entries(node).map(([branch, value]) => [branch, mapJsxText(value, text)]),
+      );
   }
   return node;
 };
 
 export interface BrandedTranslations {
   readonly catalogs: Record<string, Record<string, unknown>>;
-  /** Brand-bearing entries that are not plain strings (JSX); these are not aliased. */
+  /** Brand-bearing entries keyed with a context, which cannot be re-keyed. */
   readonly unsupported: ReadonlyArray<string>;
 }
 
@@ -73,37 +89,26 @@ export function brandedTranslations(repoRoot: string, app: BrandedTranslationApp
     const translated = readCatalog(NodePath.join(catalogDir, `${locale}.json`));
     const aliases: Record<string, unknown> = {};
     for (const [key, source] of Object.entries(english)) {
-      if (typeof source !== "string") {
-        // A `<T>` block: GT hashes its minified JSX, so alias it under its branded text the same way.
-        if (hashSource({ source, dataFormat: "JSX" }) !== key) {
-          if (fwaiBrandCopy(JSON.stringify(source), { identity: true }) !== JSON.stringify(source))
-            unsupported.push(`${app.dir} ${key}`);
-          continue;
-        }
-        const jsxTranslation = translated[key];
-        if (jsxTranslation === undefined) continue;
-        const brandedJsx = mapJsxText(jsxTranslation, brandTranslation);
-        for (const identity of [false, true]) {
-          const branded = mapJsxText(source, (text) => fwaiBrandCopy(text, { identity }));
-          // An unbranded source keeps its key; it is re-filed only when its translation names us.
-          if (
-            JSON.stringify(branded) === JSON.stringify(source) &&
-            JSON.stringify(brandedJsx) === JSON.stringify(jsxTranslation)
-          )
-            continue;
-          aliases[hashSource({ source: branded, dataFormat: "JSX" })] = brandedJsx;
-        }
+      const dataFormat = catalogDataFormat(hashSource, key, source);
+      if (dataFormat === null) {
+        // A context is part of the key but not of the catalog, so such an entry cannot be re-keyed.
+        if (fwaiBrandCopy(JSON.stringify(source), { identity: true }) !== JSON.stringify(source))
+          unsupported.push(`${app.dir} ${key}`);
         continue;
       }
       const translation = translated[key];
-      if (typeof translation !== "string") continue;
+      if (translation === undefined) continue;
       // A file on the identity list brands more than the product names; alias both spellings.
-      const brandedTranslation = brandTranslation(translation);
+      const brandedTranslation = mapJsxText(translation, brandTranslation);
       for (const identity of [false, true]) {
-        const branded = fwaiBrandCopy(source, { identity });
+        const branded = mapJsxText(source, (text) => fwaiBrandCopy(text, { identity }));
         // An unbranded source keeps its key; it is re-filed only when its translation names us.
-        if (branded === source && brandedTranslation === translation) continue;
-        aliases[hashSource({ source: branded, dataFormat: "ICU" })] = brandedTranslation;
+        if (
+          JSON.stringify(branded) === JSON.stringify(source) &&
+          JSON.stringify(brandedTranslation) === JSON.stringify(translation)
+        )
+          continue;
+        aliases[hashSource({ source: branded, dataFormat })] = brandedTranslation;
       }
     }
     if (Object.keys(aliases).length > 0) catalogs[locale] = aliases;
