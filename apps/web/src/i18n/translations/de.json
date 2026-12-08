@@ -23603,5 +23603,10 @@
   "7546d1ddfae370fa": "Auch den Chatverlauf auf diesem Gerät löschen",
   "0278603115668e13": "Ältere Nachrichten sind abgelaufen und auf diesem Gerät nicht gespeichert. Auf deinen anderen Geräten gibt es sie vielleicht noch.",
   "c88966540a81895d": "Diese Datei ist abgelaufen. Auf deinen anderen Geräten gibt es sie vielleicht noch.",
-  "d3ccee936f1560bc": "Lade neu, um den Chatverlauf auf diesem Gerät weiter zu nutzen."
+  "d3ccee936f1560bc": "Lade neu, um den Chatverlauf auf diesem Gerät weiter zu nutzen.",
+  "5508885d6b4be71a": "Antworten",
+  "844f581f32518746": ["Antwort an ", ["name"]],
+  "d1ba572671e5b89c": ["Zur Nachricht von ", ["name"]],
+  "3c1006c1b0561a6a": "Die ursprüngliche Nachricht ist nicht verfügbar.",
+  "b9a93aac9a650346": "Eine frühere Nachricht"
 }

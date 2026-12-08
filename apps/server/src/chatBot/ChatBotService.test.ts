@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CHAT_MESSAGE_BODY_MAX_BYTES,
   type ChatBot,
   type ChatBotEnvelope,
   type OrchestrationV2Run,
@@ -105,7 +106,10 @@ interface World {
   readonly subagents: Array<{ id: string; childThreadId: ThreadId; result: string | null }>;
   readonly childRuns: Map<string, ReadonlyArray<OrchestrationV2Run>>;
   /** Answers the relay gives, in order, before it answers `ok`. */
-  readonly replies: Array<"ok" | "closed" | "unreachable">;
+  readonly replies: Array<ChatBotRelay.ChatBotReplyOutcome>;
+  /** Answers to uploads, in order, before the relay takes them. */
+  readonly uploads: Array<ChatBotRelay.ChatBotRelayCall<never>>;
+  uploadCount: number;
   /** `<state>:<deliveryId>` reports the relay does not hear once. */
   readonly unheard: Set<string>;
   readonly pendingRequests: Array<string>;
@@ -124,6 +128,8 @@ const makeWorld = Effect.gen(function* () {
     subagents: [],
     childRuns: new Map(),
     replies: [],
+    uploads: [],
+    uploadCount: 0,
     unheard: new Set(),
     pendingRequests: [],
     prompts: new Map(),
@@ -142,6 +148,27 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
     register: () => Effect.succeed({ type: "unreachable" as const }),
     attachment: () => Effect.succeed({ type: "unreachable" as const }),
     download: () => Effect.succeed(null),
+    uploadAttachment: (deliveryId, name, bytes) =>
+      Effect.sync(() => {
+        say(`relay:upload:${deliveryId}:${name}:${bytes.length}`);
+        const answer = world.uploads.shift();
+        if (answer !== undefined) return answer;
+        const taken = world.uploadCount++;
+        return {
+          type: "ok" as const,
+          value: {
+            attachment: {
+              id: `up-${taken}`,
+              kind: name.endsWith(".png") ? ("image" as const) : ("file" as const),
+              name,
+              mimeType: "text/plain",
+              sizeBytes: bytes.length,
+            },
+            expiresAt: "2099-01-01T00:00:00.000Z",
+            uploadsLeft: 19 - taken,
+          },
+        };
+      }),
     sync: Effect.sync(() => {
       say("relay:sync");
       return world.syncs.shift() ?? syncResponse();
@@ -154,6 +181,9 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
       }),
     reply: (deliveryId, reply) =>
       Effect.sync(() => {
+        if (reply.attachmentIds !== undefined) {
+          say(`relay:reply-files:${deliveryId}:[${reply.attachmentIds.join(",")}]`);
+        }
         say(`relay:reply:${deliveryId}:${reply.body}:[${reply.mentionBotIds.join(",")}]`);
         return world.replies.shift() ?? "ok";
       }),
@@ -760,6 +790,7 @@ it.effect("a delivery's saved attachments go when it ends or is cancelled (R144)
     const files = Layer.succeed(ChatBotAttachmentFiles.ChatBotAttachmentFiles, {
       forget: (deliveryId) =>
         Effect.sync(() => Queue.offerUnsafe(world.log, `files:forget:${deliveryId}`)),
+      prepare: () => Effect.undefined,
     });
     yield* withService(
       world,
@@ -790,3 +821,137 @@ it.effect("a delivery's saved attachments go when it ends or is cancelled (R144)
     );
   }),
 );
+
+const file = (name: string) => ({ name, bytes: new TextEncoder().encode(name) });
+
+it.effect("t3_chat_attach uploads now and its last choice goes with the reply", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const caller = { threadId, botDeliveryId: "d1", subagent: false };
+        const first = yield* service.attach({
+          ...caller,
+          files: [file("a.txt"), file("chart.png")],
+        });
+        assert.deepStrictEqual(
+          first.attached.map((attached) => attached.id),
+          ["up-0", "up-1"],
+        );
+        assert.strictEqual(first.uploadsLeft, 18);
+        // Each call replaces the choice; a file the relay refuses changes nothing.
+        const second = yield* service.attach({ ...caller, files: [file("b.md")] });
+        assert.deepStrictEqual(
+          second.attached.map((attached) => attached.id),
+          ["up-2"],
+        );
+        world.uploads.push({ type: "refused", code: "attachment_type" });
+        const refused = yield* service
+          .attach({ ...caller, files: [file("fake.png")] })
+          .pipe(Effect.flip);
+        assert.strictEqual(refused.code, "attachment_rejected");
+        // Not for a delegated task, nor for another delivery.
+        assert.strictEqual(
+          (yield* service.attach({ ...caller, subagent: true, files: [] }).pipe(Effect.flip)).code,
+          "not_group_chat_run",
+        );
+        assert.strictEqual(
+          (yield* service.attach({ ...caller, botDeliveryId: "d9", files: [] }).pipe(Effect.flip))
+            .code,
+          "delivery_closed",
+        );
+        yield* finishRun(world, "d1", "Here.");
+        const seen = yield* until(world, "relay:reply:d1:Here.:[]");
+        assert.include(seen, "relay:reply-files:d1:[up-2]");
+        // Ended: nothing more may be attached.
+        assert.strictEqual(
+          (yield* service.attach({ ...caller, files: [file("late.txt")] }).pipe(Effect.flip)).code,
+          "delivery_closed",
+        );
+      }),
+    );
+  }),
+);
+
+it.effect("an upload allowance used up is remembered, and the choice so far stays", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const caller = { threadId, botDeliveryId: "d1", subagent: false };
+        yield* service.attach({ ...caller, files: [file("a.txt")] });
+        world.uploads.push({ type: "refused", code: "attachment_limit" });
+        const limited = yield* service
+          .attach({ ...caller, files: [file("b.txt")] })
+          .pipe(Effect.flip);
+        assert.strictEqual(limited.code, "attachment_limit");
+        const row = yield* ChatBotStore.ChatBotStore.pipe(
+          Effect.flatMap((store) => store.get("d1")),
+        );
+        assert.strictEqual(row?.uploadsLeft, 0);
+        assert.deepStrictEqual(
+          row?.attachments?.map((attached) => attached.id),
+          ["up-0"],
+        );
+        // An empty choice attaches none and reports what is left without uploading.
+        const cleared = yield* service.attach({ ...caller, files: [] });
+        assert.deepStrictEqual(cleared, { attached: [], uploadsLeft: 0 });
+      }),
+    );
+  }),
+);
+
+it.effect("files gone by the time the reply posts: the answer still goes, saying so", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        yield* service.attach({
+          threadId,
+          botDeliveryId: "d1",
+          subagent: false,
+          files: [file("a.txt")],
+        });
+        world.replies.push("attachments_gone", "unreachable");
+        yield* finishRun(world, "d1", "Done.");
+        const seen = yield* until(
+          world,
+          "relay:reply:d1:Done.\n\n[files not attached: they are no longer available]:[]",
+        );
+        // The first try named the file; the retry after one unreachable answer names none.
+        assert.include(seen, "relay:reply-files:d1:[up-0]");
+        assert.strictEqual(seen.filter((entry) => entry.startsWith("relay:reply-files")).length, 1);
+        // That retry backs off like any reply, then posts.
+        yield* TestClock.adjust("1 minute");
+        yield* until(
+          world,
+          "relay:reply:d1:Done.\n\n[files not attached: they are no longer available]:[]",
+        );
+        yield* service.idle;
+        const row = yield* ChatBotStore.ChatBotStore.pipe(
+          Effect.flatMap((store) => store.get("d1")),
+        );
+        assert.strictEqual(row?.state, "done");
+      }),
+    );
+  }),
+);
+
+it("the note about lost files survives a reply cut to the limit", () => {
+  const note = "\n\n[files not attached: they are no longer available]";
+  const body = "界".repeat(20_000);
+  const posted = ChatBotService.appendReplyNote(body, note);
+  assert.isTrue(posted.endsWith(note));
+  assert.isAtMost(new TextEncoder().encode(posted).length, CHAT_MESSAGE_BODY_MAX_BYTES);
+  assert.strictEqual(posted.split("[cut:").length - 1, 1);
+  assert.strictEqual(ChatBotService.appendReplyNote("short", note), `short${note}`);
+});

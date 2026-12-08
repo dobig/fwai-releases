@@ -23373,5 +23373,10 @@
   "7546d1ddfae370fa": "Radera även chatthistoriken på den här enheten",
   "0278603115668e13": "Tidigare meddelanden har gått ut och är inte sparade på den här enheten. Dina andra enheter kan fortfarande ha dem.",
   "c88966540a81895d": "Filen har gått ut. Dina andra enheter kan fortfarande ha den.",
-  "d3ccee936f1560bc": "Ladda om för att fortsätta använda chatthistoriken på den här enheten."
+  "d3ccee936f1560bc": "Ladda om för att fortsätta använda chatthistoriken på den här enheten.",
+  "5508885d6b4be71a": "Svara",
+  "844f581f32518746": ["Svarar ", ["name"]],
+  "d1ba572671e5b89c": ["Gå till meddelandet från ", ["name"]],
+  "3c1006c1b0561a6a": "Det ursprungliga meddelandet är inte tillgängligt.",
+  "b9a93aac9a650346": "Ett tidigare meddelande"
 }

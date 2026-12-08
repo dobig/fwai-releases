@@ -1,4 +1,5 @@
 import {
+  CHAT_ATTACHMENTS_PER_MESSAGE_MAX,
   CHAT_BOT_HISTORY_PAGE_MAX,
   CHAT_BOT_MENTIONS_MAX,
   OrchestratorMcpFailure,
@@ -91,4 +92,38 @@ const ChatAttachmentTool = Tool.make("t3_chat_attachment", {
   // Acts as its calling thread, so outside clients are not offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const ChatBotToolkit = Toolkit.make(ChatMentionTool, ChatHistoryTool, ChatAttachmentTool);
+const ChatAttachTool = Tool.make("t3_chat_attach", {
+  description: `Group chat runs only. Attach files to your group reply: \`paths\` takes absolute paths, at most ${CHAT_ATTACHMENTS_PER_MESSAGE_MAX}, from this thread's checkout, your request folder or a worktree of a task you delegated. Images show inline; pdf, office and text files download. Read and uploaded now, posted with your final reply; each call replaces the previous choice, \`[]\` attaches none. Group members, maybe from outside your owner's organization, can download them: never attach secrets.`,
+  parameters: Schema.Struct({
+    paths: Schema.Array(Schema.String.check(Schema.isMaxLength(4096))).check(
+      Schema.isMaxLength(CHAT_ATTACHMENTS_PER_MESSAGE_MAX),
+    ),
+  }),
+  success: Schema.Struct({
+    attached: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        kind: Schema.Literals(["image", "file"]),
+        mimeType: Schema.String,
+        sizeBytes: Schema.Number,
+      }),
+    ),
+    uploadsLeft: Schema.Number,
+  }),
+  failure,
+  failureMode: "return",
+  dependencies: [...dependencies, ServerConfig.ServerConfig, FileSystem.FileSystem, Path.Path],
+})
+  .annotate(Tool.Title, "Attach files to your group reply")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const ChatBotToolkit = Toolkit.make(
+  ChatMentionTool,
+  ChatHistoryTool,
+  ChatAttachmentTool,
+  ChatAttachTool,
+);

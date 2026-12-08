@@ -138,6 +138,7 @@ import {
   ChatBotDeliveryId,
   ChatBotId,
   ChatBotScheduleId,
+  RelayChatBotAttachmentUploadResponse,
   RelayChatBotDeliveryResponse,
   RelayChatBotDeliveryStateRequest,
   RelayChatBotFireRequest,
@@ -974,6 +975,12 @@ const RelayChatBotErrors = [
   RelayInternalError,
 ] as const;
 const RelayChatBotParams = Schema.Struct({ botId: ChatBotId });
+
+/** `RelayChatAttachmentBodyLimit` for a group AI's uploads, refused as a bot error. */
+export class RelayChatBotAttachmentBodyLimit extends HttpApiMiddleware.Service<RelayChatBotAttachmentBodyLimit>()(
+  "RelayChatBotAttachmentBodyLimit",
+  { error: RelayChatBotRefusedError },
+) {}
 const RelayChatBotDeliveryParams = Schema.Struct({ deliveryId: ChatBotDeliveryId });
 const RelayChatBotScheduleParams = Schema.Struct({
   botId: ChatBotId,
@@ -1056,6 +1063,20 @@ const FwaiChatBotsGroup = HttpApiGroup.make("fwaiChatBots")
       },
     )
       .annotate(OpenApi.Summary, "A download link for an attachment a delivery may read")
+      .middleware(RelayEnvironmentAuth),
+    HttpApiEndpoint.post(
+      "uploadChatBotAttachment",
+      "/v1/environment/chat-bot-deliveries/:deliveryId/attachments",
+      {
+        params: RelayChatBotDeliveryParams,
+        query: RelayChatAttachmentUploadQuery,
+        payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
+        success: RelayChatBotAttachmentUploadResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Upload an image or file for a delivery's reply")
+      .middleware(RelayChatBotAttachmentBodyLimit)
       .middleware(RelayEnvironmentAuth),
     HttpApiEndpoint.put(
       "putChatBotSchedule",

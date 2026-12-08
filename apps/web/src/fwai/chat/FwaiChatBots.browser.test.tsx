@@ -293,6 +293,14 @@ vi.mock(import("~/state/chat"), async () => {
         return { message, created: true, botMentions: relay.botMentions };
       }),
     listChatBots: list,
+    linkChatAttachments: ({ payload }: { readonly payload: { readonly ids: Array<string> } }) =>
+      Effect.succeed({
+        links: payload.ids.map((id) => ({
+          id,
+          url: `https://relay.test/files/${id}`,
+          expiresAt: "2099-01-01T00:00:00.000Z",
+        })),
+      }),
     updateChatBot: ({
       params,
       payload,
@@ -564,6 +572,35 @@ describe("group AIs", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }).last());
     await expect.poll(() => relay.calls).toContain("cancel:d2");
     await expect.element(screen.getByText("Waiting for alice to approve")).not.toBeInTheDocument();
+  });
+
+  it("shows the files an AI's reply carries, like a person's", async () => {
+    seed();
+    relay.messages = relay.messages.map((message) =>
+      message.seq === 6
+        ? {
+            ...message,
+            attachments: [
+              {
+                id: "file-diff",
+                kind: "file",
+                name: "home-skeleton-diff.pdf",
+                mimeType: "application/pdf",
+                sizeBytes: 48_000,
+              },
+            ],
+          }
+        : message.seq === 5
+          ? { ...message, attachments: [] }
+          : message,
+    );
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText("home-skeleton-diff.pdf")).toBeVisible();
+    const withFiles = document.querySelector('[data-chat-bot-reply="6"] [data-chat-attachments]');
+    expect(withFiles?.getAttribute("data-chat-attachments")).toBe("1");
+    // An empty list draws nothing under the reply.
+    expect(document.querySelector('[data-chat-bot-reply="5"] [data-chat-attachments]')).toBeNull();
+    await shot("web-ai-reply-files");
   });
 
   it("shows a reply's recorded run over what the timeline suggests", async () => {

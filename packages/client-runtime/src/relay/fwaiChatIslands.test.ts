@@ -107,10 +107,13 @@ const upload = (id: string) => ({
 });
 
 describe("a tombstone written by any path takes its files (plan §11 R12, v3.7 #2)", () => {
-  it("a page that brings a tombstone over a held row deletes its pending image at once", async () => {
+  it("a page that brings a tombstone over a held row deletes its opened image at once", async () => {
     const [a, b] = await twoTabs();
     await a.write(ID, { type: "newest", page: page([msg(1), image(2, "img-2")], false, 2) });
-    expect(await a.blockingSeq(ID)).toBe(2);
+    // Received images are kept only once opened; nothing waits for them.
+    expect(await a.getFile("img-2")).toBeUndefined();
+    expect(await a.blockingSeq(ID)).toBeUndefined();
+    await a.putFile({ ...upload("img-2"), seq: 2 });
     // Another tab's page brings the tombstone; no change has been applied here.
     await b.write(ID, { type: "forward", after: 1, page: page([tombstone(2)], false, 2) });
     expect(await a.getFile("img-2")).toBeUndefined();
@@ -122,6 +125,7 @@ describe("a tombstone written by any path takes its files (plan §11 R12, v3.7 #
     const { memoryChatStore } = await import("./fwaiChatStore.ts");
     const store = memoryChatStore("usr_me", { onFileRemoved: (fileId) => removed.push(fileId) });
     await store.write(ID, { type: "newest", page: page([msg(1), image(2, "img-2")], false, 2) });
+    await store.putFile({ ...upload("img-2"), seq: 2 });
     await store.write(ID, { type: "forward", after: 1, page: page([tombstone(2)], false, 2) });
     expect(removed).toEqual(["img-2"]);
   });

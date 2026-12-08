@@ -260,9 +260,13 @@ describe("editing and taking back messages", () => {
     );
     await expect.element(screen.getByText("alice recalled a message")).toBeVisible();
     await expect.element(screen.getByText("(edited)")).toBeVisible();
-    // The owner's message offers an admin nothing; a member's and one's own do.
+    // The owner's message offers an admin only a reply; a member's and one's own more.
     const owners = document.querySelector('[data-chat-message="2"]');
-    expect(owners?.querySelector('[aria-label="Message actions"]')).toBeNull();
+    await userEvent.click(owners!.querySelector<HTMLElement>('[aria-label="Message actions"]')!);
+    await expect.element(page.getByRole("menuitem", { name: "Reply" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Edit" }).query()).toBeNull();
+    expect(page.getByRole("menuitem", { name: "Delete" }).query()).toBeNull();
+    await userEvent.keyboard("{Escape}");
 
     await userEvent.hover(screen.getByText("Lets aim for Thursday"));
     await shot("hover");

@@ -9,6 +9,7 @@ import {
   type RelayChatBotFireResponse,
   type RelayChatBotHistoryResponse,
   type RelayChatBotAttachmentResponse,
+  type RelayChatBotAttachmentUploadResponse,
   CHAT_ATTACHMENT_FILE_MAX_BYTES,
   type RelayChatBotReplyRequest,
   type RelayChatBotScheduleUpsertRequest,
@@ -16,6 +17,7 @@ import {
   type RelayChatBotSyncResponse,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -30,6 +32,9 @@ import { makeFwaiRelayEnvironmentClient } from "../relay/fwaiRelayEnvironmentCli
  * the bot is not this environment's): drop it. `unreachable`: try again at the next sync.
  */
 export type ChatBotRelayOutcome = "ok" | "closed" | "unreachable";
+
+/** A reply's outcome; `attachments_gone`: a file it named is no longer there, nothing posted. */
+export type ChatBotReplyOutcome = ChatBotRelayOutcome | "attachments_gone";
 
 export type ChatBotHistoryOutcome =
   | { readonly type: "ok"; readonly page: RelayChatBotHistoryResponse }
@@ -94,7 +99,13 @@ export class ChatBotRelay extends Context.Service<
     readonly reply: (
       deliveryId: string,
       reply: RelayChatBotReplyRequest,
-    ) => Effect.Effect<ChatBotRelayOutcome>;
+    ) => Effect.Effect<ChatBotReplyOutcome>;
+    /** A file for the delivery's reply; the relay decides its type and counts the upload. */
+    readonly uploadAttachment: (
+      deliveryId: string,
+      name: string,
+      bytes: Uint8Array,
+    ) => Effect.Effect<ChatBotRelayCall<RelayChatBotAttachmentUploadResponse>>;
     readonly reportBotStatus: (
       botId: string,
       status: RelayChatBotStatusRequest["status"],
@@ -155,10 +166,14 @@ export const layer = Layer.effect(
     const unreachable = { type: "unreachable" } as const;
     /** A refusal is an answer; only a failure to ask at all is `unreachable`. */
     const call = Effect.fn("ChatBotRelay.call")(
-      function* <A, E>(operation: string, run: (relay: Client) => Effect.Effect<A, E>) {
+      function* <A, E>(
+        operation: string,
+        run: (relay: Client) => Effect.Effect<A, E>,
+        timeout: Duration.Input = "15 seconds",
+      ) {
         const relay = yield* client;
         if (relay === null) return unreachable as CallResult<A>;
-        const result = yield* run(relay).pipe(Effect.timeout("15 seconds"), Effect.result);
+        const result = yield* run(relay).pipe(Effect.timeout(timeout), Effect.result);
         if (result._tag === "Success")
           return { type: "ok", value: result.success } as CallResult<A>;
         const code = refusalCode(result.failure);
@@ -200,15 +215,31 @@ export const layer = Layer.effect(
         );
       }),
       reply: Effect.fn("ChatBotRelay.reply")(function* (deliveryId, payload) {
-        return outcome(
-          yield* call("reply", (relay) =>
-            relay.fwaiChatBots.replyChatBotDelivery({
-              params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
-              payload,
-            }),
-          ),
+        const result = yield* call("reply", (relay) =>
+          relay.fwaiChatBots.replyChatBotDelivery({
+            params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
+            payload,
+          }),
         );
+        return result.type === "refused" && result.code === "attachment_unavailable"
+          ? "attachments_gone"
+          : outcome(result);
       }),
+      uploadAttachment: Effect.fn("ChatBotRelay.uploadAttachment")(
+        function* (deliveryId, name, bytes) {
+          return yield* call(
+            "uploadAttachment",
+            (relay) =>
+              relay.fwaiChatBots.uploadChatBotAttachment({
+                params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
+                query: { name },
+                payload: bytes,
+              }),
+            // As a person's upload from a client: files may be large.
+            "2 minutes",
+          );
+        },
+      ),
       reportBotStatus: Effect.fn("ChatBotRelay.reportBotStatus")(function* (botId, status) {
         return outcome(
           yield* call("reportBotStatus", (relay) =>

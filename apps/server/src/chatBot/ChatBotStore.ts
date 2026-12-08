@@ -1,4 +1,4 @@
-import { ChatBot, ChatBotEnvelope } from "@t3tools/contracts";
+import { ChatBot, ChatBotEnvelope, ChatMessageAttachment } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -38,6 +38,10 @@ export interface StoredDelivery {
   readonly envelope: ChatBotEnvelope;
   /** What `t3_chat_mention` last set for this delivery; null when it never ran. */
   readonly mentionBotIds: ReadonlyArray<string> | null;
+  /** The relay's uploads `t3_chat_attach` last chose for the reply; null when it never ran. */
+  readonly attachments: ReadonlyArray<ChatMessageAttachment> | null;
+  /** Uploads the relay last said this delivery has left; null before the first. */
+  readonly uploadsLeft: number | null;
   readonly runId: string | null;
   /** When its state last changed. */
   readonly updatedAt: string;
@@ -47,6 +51,8 @@ export interface DeliveryPatch {
   readonly state?: ChatBotLocalState;
   readonly runId?: string;
   readonly mentionBotIds?: ReadonlyArray<string>;
+  readonly attachments?: ReadonlyArray<ChatMessageAttachment>;
+  readonly uploadsLeft?: number;
 }
 
 export class ChatBotStore extends Context.Service<
@@ -76,6 +82,12 @@ const encodeEnvelope = Schema.encodeSync(Schema.fromJsonString(ChatBotEnvelope))
 const decodeEnvelope = Schema.decodeUnknownOption(Schema.fromJsonString(ChatBotEnvelope));
 const decodeIds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const decodeAttachments = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(ChatMessageAttachment)),
+);
+const encodeAttachments = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Array(ChatMessageAttachment)),
+);
 
 interface DeliveryRow {
   readonly delivery_id: string;
@@ -84,6 +96,8 @@ interface DeliveryRow {
   readonly state: string;
   readonly envelope_json: string;
   readonly mention_bot_ids_json: string | null;
+  readonly attachments_json: string | null;
+  readonly reply_uploads_left: number | null;
   readonly run_id: string | null;
   readonly updated_at: string;
 }
@@ -101,6 +115,11 @@ const fromRow = (row: DeliveryRow): StoredDelivery | undefined => {
       row.mention_bot_ids_json === null
         ? null
         : Option.getOrElse(decodeIds(row.mention_bot_ids_json), () => []),
+    attachments:
+      row.attachments_json === null
+        ? null
+        : Option.getOrElse(decodeAttachments(row.attachments_json), () => []),
+    uploadsLeft: row.reply_uploads_left,
     runId: row.run_id,
     updatedAt: row.updated_at,
   };
@@ -193,6 +212,10 @@ export const layer = Layer.effect(
             mention_bot_ids_json = COALESCE(${
               patch.mentionBotIds === undefined ? null : encodeIds(patch.mentionBotIds)
             }, mention_bot_ids_json),
+            attachments_json = COALESCE(${
+              patch.attachments === undefined ? null : encodeAttachments(patch.attachments)
+            }, attachments_json),
+            reply_uploads_left = COALESCE(${patch.uploadsLeft ?? null}, reply_uploads_left),
             updated_at = ${at}
           WHERE delivery_id = ${deliveryId}
         `.pipe(Effect.orDie);
@@ -265,6 +288,8 @@ export const layerMemory = Layer.effect(
                     state: "queued" as const,
                     envelope,
                     mentionBotIds: null,
+                    attachments: null,
+                    uploadsLeft: null,
                     runId: null,
                     updatedAt: at,
                   },

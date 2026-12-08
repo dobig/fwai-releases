@@ -129,6 +129,7 @@ it.effect(
         register: () => Effect.succeed({ type: "unreachable" as const }),
         attachment: () => Effect.succeed({ type: "unreachable" as const }),
         download: () => Effect.succeed(null),
+        uploadAttachment: () => Effect.succeed({ type: "unreachable" as const }),
         sync: Effect.succeed({
           bots: [bot],
           deliveries: [envelope],

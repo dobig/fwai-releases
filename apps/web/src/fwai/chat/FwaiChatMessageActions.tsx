@@ -9,7 +9,14 @@ import {
 } from "@t3tools/client-runtime/state/chat";
 import type { ChatConversationSummary, ChatMessage } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
-import { CheckIcon, EllipsisIcon, PencilIcon, Trash2Icon, Undo2Icon } from "lucide-react";
+import {
+  CheckIcon,
+  EllipsisIcon,
+  PencilIcon,
+  ReplyIcon,
+  Trash2Icon,
+  Undo2Icon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 
 import { chat } from "~/state/chat";
@@ -23,7 +30,9 @@ import {
   ChatComposerMain,
   ChatSendButton,
 } from "./chatComposerParts";
+import { setChatDraftReply } from "./chatDrafts";
 import { reportChatResult } from "./chatPeople";
+import { chatDraftReplyOf } from "./FwaiChatReplies";
 import { useChatGroupBots } from "./FwaiChatBots";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
 
@@ -58,6 +67,8 @@ export function MessageActionsMenu(props: {
   const remove = useAtomCommand(chat.deleteMessage, { reportFailure: false });
   const [openedAt, setOpenedAt] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Set by Reply: the closing menu hands focus to the composer instead of its button.
+  const replied = useRef(false);
   const { summary, message, selfId } = props;
   // Removed AIs are listed too, so an owner still deletes what one wrote.
   const groupBots = useChatGroupBots(summary).bots;
@@ -72,13 +83,20 @@ export function MessageActionsMenu(props: {
     nowMs: Date.parse(message.createdAt),
     botOwnerId,
   });
-  if (!ever.edit && !ever.recall && !ever.delete) return null;
+  // Any message may be answered where one can write; a person or an AI's, never a system note.
+  const canReply = summary.canSend && selfId !== null && message.authorKind !== "system";
+  if (!canReply && !ever.edit && !ever.recall && !ever.delete) return null;
   const now =
     openedAt === null
       ? ever
       : chatMessageActions({ message, summary, selfUserId: selfId, nowMs: openedAt, botOwnerId });
   const input = { conversationId: summary.id, seq: message.seq };
-  const none = !now.edit && !now.recall && !now.delete;
+  const none = !canReply && !now.edit && !now.recall && !now.delete;
+  const reply = () => {
+    if (selfId === null) return;
+    setChatDraftReply(selfId, summary.id, chatDraftReplyOf(message, groupBots, m));
+    replied.current = true;
+  };
   return (
     <>
       <Menu onOpenChange={(open) => setOpenedAt(open ? Date.now() : null)}>
@@ -88,7 +106,25 @@ export function MessageActionsMenu(props: {
         >
           <EllipsisIcon />
         </MenuTrigger>
-        <MenuPopup side="bottom" align="end">
+        <MenuPopup
+          side="bottom"
+          align="end"
+          finalFocus={() => {
+            // Nothing returned: the menu's own choice (its button, or where an action moved it).
+            if (!replied.current) return;
+            replied.current = false;
+            // As choosing a passage to quote in a thread: typing goes on in the composer.
+            return document.querySelector<HTMLTextAreaElement>(
+              "[data-chat-composer-body] textarea",
+            );
+          }}
+        >
+          {canReply ? (
+            <MenuItem onClick={reply}>
+              <ReplyIcon />
+              {m(CHAT_COPY.reply)}
+            </MenuItem>
+          ) : null}
           {now.edit ? (
             <MenuItem onClick={() => props.onEdit(message)}>
               <PencilIcon />

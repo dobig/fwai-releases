@@ -23639,5 +23639,10 @@
   "7546d1ddfae370fa": "Supprimer aussi l’historique des discussions sur cet appareil",
   "0278603115668e13": "Les messages plus anciens ont expiré et ne sont pas enregistrés sur cet appareil. Vos autres appareils les ont peut-être encore.",
   "c88966540a81895d": "Ce fichier a expiré. Vos autres appareils l’ont peut-être encore.",
-  "d3ccee936f1560bc": "Rechargez pour continuer à utiliser l’historique des discussions de cet appareil."
+  "d3ccee936f1560bc": "Rechargez pour continuer à utiliser l’historique des discussions de cet appareil.",
+  "5508885d6b4be71a": "Répondre",
+  "844f581f32518746": ["Réponse à ", ["name"]],
+  "d1ba572671e5b89c": ["Aller au message de ", ["name"]],
+  "3c1006c1b0561a6a": "Le message d’origine n’est pas disponible.",
+  "b9a93aac9a650346": "Un message précédent"
 }

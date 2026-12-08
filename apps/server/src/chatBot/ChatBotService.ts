@@ -1,6 +1,9 @@
 import {
+  CHAT_ATTACHMENTS_PER_MESSAGE_MAX,
   CHAT_BOT_MENTIONS_MAX,
+  CHAT_BOT_REPLY_UPLOADS_MAX,
   CHAT_MESSAGE_BODY_MAX_BYTES,
+  type ChatMessageAttachment,
   type ChatBot,
   type ChatBotEnvelope,
   CommandId,
@@ -34,6 +37,7 @@ import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotScheduleHook from "./ChatBotScheduleHook.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
 import { chatBotPrompt, formatGroupMessages } from "./chatBotPrompt.ts";
+import { forgetScreenshots } from "./chatBotScreenshots.ts";
 
 // fwai: group chat bots on this environment. The relay holds bots, deliveries and chains;
 // this runs each delivery in its bot's thread, one at a time per bot, and posts the answer back.
@@ -58,6 +62,8 @@ export class ChatBotToolError extends Schema.TaggedError<ChatBotToolError>()("Ch
     "history_limit",
     "relay_unavailable",
     "attachment_unavailable",
+    "attachment_rejected",
+    "attachment_limit",
   ]),
   message: Schema.String,
 }) {}
@@ -68,6 +74,15 @@ export interface MentionInput {
   readonly botDeliveryId: string | undefined;
   readonly subagent: boolean;
   readonly bots: ReadonlyArray<string>;
+}
+
+export interface AttachInput {
+  readonly threadId: ThreadId;
+  /** The calling run's same-thread delivery; absent for a delegated child or another run. */
+  readonly botDeliveryId: string | undefined;
+  readonly subagent: boolean;
+  /** Read and checked by the caller, in the order the reply shows them; empty attaches none. */
+  readonly files: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
 }
 
 export interface HistoryInput {
@@ -91,6 +106,19 @@ export class ChatBotService extends Context.Service<
       { readonly mentioned: ReadonlyArray<{ readonly id: string; readonly name: string }> },
       ChatBotToolError
     >;
+    /** `t3_chat_attach`: uploads the files now and replaces what the delivery's reply carries. */
+    readonly attach: (input: AttachInput) => Effect.Effect<
+      {
+        readonly attached: ReadonlyArray<ChatMessageAttachment>;
+        readonly uploadsLeft: number;
+      },
+      ChatBotToolError
+    >;
+    /** Worktrees of the tasks this delivery delegated, whose files its reply may carry. */
+    readonly deliveryWorktrees: (
+      threadId: ThreadId,
+      deliveryId: string,
+    ) => Effect.Effect<ReadonlyArray<string>>;
     /** `t3_chat_history`: older group messages the delivery may read, fenced as data. */
     readonly history: (input: HistoryInput) => Effect.Effect<
       {
@@ -124,6 +152,8 @@ interface ActiveDelivery {
   readonly stop: Deferred.Deferred<StopReason>;
   readonly waiting: Set<string>;
   timer: Fiber.Fiber<void> | undefined;
+  /** One `t3_chat_attach` at a time, so the stored choice is the last call's. */
+  readonly attachLock: Semaphore.Semaphore;
 }
 
 interface Lane {
@@ -138,21 +168,27 @@ const OPEN_RUN_STATUSES = [
 
 const commandIdFor = (deliveryId: string) => CommandId.make(`chat-bot:${deliveryId}`);
 
-/** UTF-8 safe cut to the relay's body limit. */
-const fitReplyBody = (text: string): string => {
+/** UTF-8 safe cut to `max` bytes, marked as cut. */
+const fitBody = (text: string, max: number): string => {
   const encoder = new TextEncoder();
-  if (encoder.encode(text).length <= CHAT_MESSAGE_BODY_MAX_BYTES) return text;
+  if (encoder.encode(text).length <= max) return text;
   const marker = "\n\n[cut: the reply was too long for the group]";
-  let end = Math.min(text.length, CHAT_MESSAGE_BODY_MAX_BYTES);
-  while (
-    end > 0 &&
-    encoder.encode(text.slice(0, end) + marker).length > CHAT_MESSAGE_BODY_MAX_BYTES
-  )
-    end -= 256;
+  let end = Math.min(text.length, max);
+  while (end > 0 && encoder.encode(text.slice(0, end) + marker).length > max) end -= 256;
   const code = text.charCodeAt(end - 1);
   if (code >= 0xd800 && code <= 0xdbff) end -= 1;
   return text.slice(0, Math.max(0, end)) + marker;
 };
+
+/** UTF-8 safe cut to the relay's body limit. */
+const fitReplyBody = (text: string): string => fitBody(text, CHAT_MESSAGE_BODY_MAX_BYTES);
+
+/** Said in the reply when its files were gone by the time it was posted. */
+const FILES_LOST_NOTE = "\n\n[files not attached: they are no longer available]";
+
+/** The body with `note` at its end, the body cut first so the note always fits. */
+export const appendReplyNote = (body: string, note: string): string =>
+  fitBody(body, CHAT_MESSAGE_BODY_MAX_BYTES - new TextEncoder().encode(note).length) + note;
 
 /**
  * Bots a delivery's run may name: the group's other active AIs as the relay listed them, or, from
@@ -440,16 +476,28 @@ const make = Effect.gen(function* () {
     if (row === undefined || !ChatBotStore.OPEN_STATES.includes(row.state)) return;
     const body = yield* answerOf(threadId, deliveryId, resultRun);
     if (body === undefined) return yield* reportFailed(deliveryId);
-    const posted = yield* relay
-      .reply(deliveryId, {
-        body,
-        mentionBotIds: (row.mentionBotIds ?? []).slice(0, CHAT_BOT_MENTIONS_MAX),
-      })
-      .pipe(
+    const mentionBotIds = (row.mentionBotIds ?? []).slice(0, CHAT_BOT_MENTIONS_MAX);
+    const attachmentIds = (row.attachments ?? [])
+      .map((file) => file.id)
+      .slice(0, CHAT_ATTACHMENTS_PER_MESSAGE_MAX);
+    const postReply = (reply: Parameters<typeof relay.reply>[1]) =>
+      relay.reply(deliveryId, reply).pipe(
         Effect.filterOrFail((outcome) => outcome !== "unreachable"),
         Effect.retry({ schedule: Schedule.exponential("2 seconds"), times: 4 }),
         Effect.orElseSucceed(() => "unreachable" as const),
       );
+    let posted = yield* postReply({
+      body,
+      mentionBotIds,
+      ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
+    });
+    // Files kept past their time: the answer still goes, saying so at its end.
+    if (posted === "attachments_gone") {
+      posted = yield* postReply({
+        body: appendReplyNote(body, FILES_LOST_NOTE),
+        mentionBotIds,
+      });
+    }
     // Left running: the next sync posts it again (`resumeUnfinished`).
     if (posted === "unreachable") return;
     yield* store.update(deliveryId, { state: posted === "ok" ? "done" : "cancelled" });
@@ -501,6 +549,7 @@ const make = Effect.gen(function* () {
       stop: yield* Deferred.make<StopReason>(),
       waiting: new Set(),
       timer: undefined,
+      attachLock: Semaphore.makeUnsafe(1),
     };
     active.set(deliveryId, current);
     return current;
@@ -510,6 +559,7 @@ const make = Effect.gen(function* () {
     active.delete(current.deliveryId);
     if (current.timer !== undefined) yield* Fiber.interrupt(current.timer);
     yield* forgetFiles(current.deliveryId);
+    forgetScreenshots(current.deliveryId);
   });
 
   /** One delivery, holding its bot's lock until it is answered, failed or stopped. */
@@ -558,13 +608,17 @@ const make = Effect.gen(function* () {
           : Effect.void;
       const current = yield* activate(deliveryId, row.botId, threadId);
       yield* Effect.gen(function* () {
+        // Made before the run starts: the prompt tells it to write its reply's files there.
+        const folder = Option.isNone(attachmentFiles)
+          ? undefined
+          : yield* attachmentFiles.value.prepare(deliveryId);
         const dispatched = yield* threads
           .dispatch({
             type: "message.dispatch",
             commandId: commandIdFor(deliveryId),
             messageId: MessageId.make(`chat-bot:${deliveryId}`),
             threadId,
-            text: chatBotPrompt(envelope, taskPrompt),
+            text: chatBotPrompt(envelope, taskPrompt, folder),
             attachments: [],
             createdBy: "agent",
             creationSource: "server",
@@ -864,6 +918,114 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** The running delivery a tool call speaks for, if it is still running here. */
+  const ownActive = Effect.fn("ChatBotService.ownActive")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly botDeliveryId: string | undefined;
+    readonly subagent: boolean;
+  }) {
+    if (input.subagent || input.botDeliveryId === undefined) {
+      return yield* new ChatBotToolError({
+        code: "not_group_chat_run",
+        message:
+          "Only the group chat's own run in its bound thread can attach files; a delegated task cannot.",
+      });
+    }
+    const current = active.get(input.botDeliveryId);
+    const row = yield* store.get(input.botDeliveryId);
+    if (
+      current === undefined ||
+      cancelled.has(input.botDeliveryId) ||
+      row === undefined ||
+      row.threadId !== input.threadId ||
+      !ChatBotStore.OPEN_STATES.includes(row.state)
+    ) {
+      return yield* new ChatBotToolError({
+        code: "delivery_closed",
+        message: "This group chat request is no longer open.",
+      });
+    }
+    return { current, row };
+  });
+
+  const attach: ChatBotService["Service"]["attach"] = Effect.fn("ChatBotService.attach")(
+    function* (input) {
+      const { current } = yield* ownActive(input);
+      return yield* current.attachLock.withPermits(1)(
+        Effect.gen(function* () {
+          // Checked again: the delivery may have ended while an earlier call held the lock.
+          const { row } = yield* ownActive(input);
+          const deliveryId = row.deliveryId;
+          let uploadsLeft = row.uploadsLeft ?? CHAT_BOT_REPLY_UPLOADS_MAX;
+          const attached: Array<ChatMessageAttachment> = [];
+          for (const file of input.files) {
+            const result = yield* relay.uploadAttachment(deliveryId, file.name, file.bytes);
+            if (result.type === "ok") {
+              attached.push(result.value.attachment);
+              uploadsLeft = result.value.uploadsLeft;
+              continue;
+            }
+            yield* store.update(deliveryId, { uploadsLeft });
+            if (result.type === "unreachable") {
+              return yield* new ChatBotToolError({
+                code: "relay_unavailable",
+                message:
+                  "fwai Connect cannot be reached right now; no files were attached. Try again, or answer without them.",
+              });
+            }
+            switch (result.code) {
+              case "attachment_type":
+                return yield* new ChatBotToolError({
+                  code: "attachment_rejected",
+                  message: `"${file.name}" was not attached: its contents are not what its name says, or chats do not take this type. Nothing changed.`,
+                });
+              case "attachment_too_large":
+                return yield* new ChatBotToolError({
+                  code: "attachment_rejected",
+                  message: `"${file.name}" was not attached: it is too large. Nothing changed.`,
+                });
+              case "attachment_limit":
+                yield* store.update(deliveryId, { uploadsLeft: 0 });
+                return yield* new ChatBotToolError({
+                  code: "attachment_limit",
+                  message:
+                    "This request has uploaded all the files it may; the files chosen before stay attached.",
+                });
+              default:
+                return yield* new ChatBotToolError({
+                  code: "delivery_closed",
+                  message: "This group chat request is no longer open.",
+                });
+            }
+          }
+          // Uploads can take minutes; a delivery stopped meanwhile keeps nothing.
+          yield* ownActive(input);
+          yield* store.update(deliveryId, { attachments: attached, uploadsLeft });
+          return { attached, uploadsLeft };
+        }),
+      );
+    },
+  );
+
+  const deliveryWorktrees: ChatBotService["Service"]["deliveryWorktrees"] = Effect.fn(
+    "ChatBotService.deliveryWorktrees",
+  )(function* (threadId, deliveryId) {
+    const { subagents } = yield* threads
+      .getThreadRecords(threadId, ["subagents"])
+      .pipe(Effect.orElseSucceed(() => ({ subagents: [] as const })));
+    const paths: Array<string> = [];
+    for (const task of subagents) {
+      if (task.childThreadId === null) continue;
+      const childRuns = yield* threadRuns(task.childThreadId);
+      if (!childRuns.some((run) => run.originBotDeliveryId === deliveryId)) continue;
+      const shell = yield* threads
+        .getThreadShell(task.childThreadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (shell?.worktreePath != null) paths.push(shell.worktreePath);
+    }
+    return paths;
+  });
+
   const history: ChatBotService["Service"]["history"] = Effect.fn("ChatBotService.history")(
     function* (input) {
       if (input.originBotDeliveryId === undefined) {
@@ -956,6 +1118,8 @@ const make = Effect.gen(function* () {
     sync: syncNow,
     acceptFired,
     mention,
+    attach,
+    deliveryWorktrees,
     history,
     attachmentLink: relay.attachment,
     isDeliveryActive: Effect.fn("ChatBotService.isDeliveryActive")(function* (deliveryId) {

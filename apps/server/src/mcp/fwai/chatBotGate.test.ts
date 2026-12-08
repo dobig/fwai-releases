@@ -271,6 +271,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
           "fwai_code_chat_mention",
           "fwai_code_chat_history",
           "fwai_code_chat_attachment",
+          "fwai_code_chat_attach",
           ...SCHEDULE_TOOLS,
         ]),
       );
@@ -286,6 +287,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
         expect(names).toContain("fwai_code_chat_history");
         expect(names).toContain("fwai_code_chat_attachment");
         expect(names).not.toContain("fwai_code_chat_mention");
+        expect(names).not.toContain("fwai_code_chat_attach");
       }),
   );
 
@@ -296,6 +298,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
       expect(names).not.toContain("fwai_code_chat_mention");
       expect(names).not.toContain("fwai_code_chat_history");
       expect(names).not.toContain("fwai_code_chat_attachment");
+      expect(names).not.toContain("fwai_code_chat_attach");
     }),
   );
 
@@ -380,6 +383,8 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
             ].includes(name),
         );
         expect(blocked).toEqual([]);
+        // Its reply's files stay within this request's own folders, so they need no full access.
+        expect(names).toContain("fwai_code_chat_attach");
         expect(names).toEqual(expect.arrayContaining(["delegate_task", "read_issue"]));
       }),
   );
@@ -393,6 +398,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
         ),
       );
       expect(chatTools.map(({ tool }) => tool.name).toSorted()).toEqual([
+        "fwai_code_chat_attach",
         "fwai_code_chat_attachment",
         "fwai_code_chat_history",
         "fwai_code_chat_mention",
@@ -408,8 +414,9 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
         "utf8",
       );
       // Raise only with the eval cases that cover these descriptions (evals/README.md).
-      // chat_attachment raised it from 1,100 with fwai-chat-bot-reads-attached-file.
-      expect(bytes).toBeLessThanOrEqual(1_500);
+      // chat_attachment raised it from 1,100 with fwai-chat-bot-reads-attached-file; chat_attach
+      // from 1,500 with fwai-chat-bot-attaches-generated-chart and the secret-request case.
+      expect(bytes).toBeLessThanOrEqual(2_200);
     }),
   );
 });

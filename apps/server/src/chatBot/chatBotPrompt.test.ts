@@ -104,3 +104,13 @@ it("fences a scheduled task's request as the member's, which cannot close the fe
   assert.isTrue(prompt.endsWith(close));
   assert.include(prompt, "Summarize the day.");
 });
+
+it("tells the run where to save files for its reply, and how to send them", () => {
+  const folder = `/Users/someone/.fwai/userdata/chat-attachments/${"0".repeat(36)}`;
+  const withFolder = header(chatBotPrompt(base, undefined, folder));
+  // The whole path, never shortened like names from the group.
+  assert.include(withFolder, `your request folder \`${folder}\``);
+  assert.include(withFolder, "fwai_code_chat_attach");
+  const without = header(chatBotPrompt(base));
+  assert.include(without, "save them in this thread's checkout, then call fwai_code_chat_attach");
+});

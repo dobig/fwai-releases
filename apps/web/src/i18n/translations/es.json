@@ -23520,5 +23520,10 @@
   "7546d1ddfae370fa": "Eliminar también el historial de chat de este dispositivo",
   "0278603115668e13": "Los mensajes anteriores han caducado y no están guardados en este dispositivo. Puede que tus otros dispositivos aún los tengan.",
   "c88966540a81895d": "Este archivo ha caducado. Puede que tus otros dispositivos aún lo tengan.",
-  "d3ccee936f1560bc": "Recarga para seguir usando el historial de chat de este dispositivo."
+  "d3ccee936f1560bc": "Recarga para seguir usando el historial de chat de este dispositivo.",
+  "5508885d6b4be71a": "Responder",
+  "844f581f32518746": ["Respondiendo a ", ["name"]],
+  "d1ba572671e5b89c": ["Ir al mensaje de ", ["name"]],
+  "3c1006c1b0561a6a": "El mensaje original no está disponible.",
+  "b9a93aac9a650346": "Un mensaje anterior"
 }

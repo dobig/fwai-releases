@@ -23230,5 +23230,10 @@
   "7546d1ddfae370fa": "Also delete chat history on this device",
   "0278603115668e13": "Earlier messages have expired and aren't saved on this device. Your other devices may still have them.",
   "c88966540a81895d": "This file has expired. Your other devices may still have it.",
-  "d3ccee936f1560bc": "Reload to keep using this device's chat history."
+  "d3ccee936f1560bc": "Reload to keep using this device's chat history.",
+  "5508885d6b4be71a": "Reply",
+  "844f581f32518746": ["Replying to ", ["name"]],
+  "d1ba572671e5b89c": ["Go to the message from ", ["name"]],
+  "3c1006c1b0561a6a": "The original message is not available.",
+  "b9a93aac9a650346": "An earlier message"
 }

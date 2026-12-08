@@ -21,6 +21,8 @@ const relay = vi.hoisted(() => ({
   blocks: [] as Array<{ userId: string; username: string | null; createdAt: string }>,
   failSends: false,
   sends: [] as Array<string>,
+  /** Each send's `replyToSeq`, null when it answers nothing. */
+  replies: [] as Array<number | null>,
   reads: [] as Array<number>,
   muted: false,
   mutes: [] as Array<boolean>,
@@ -74,10 +76,15 @@ vi.mock(import("~/state/chat"), async () => {
     sendChatMessage: ({
       payload,
     }: {
-      readonly payload: { readonly clientMessageId: string; readonly body: string };
+      readonly payload: {
+        readonly clientMessageId: string;
+        readonly body: string;
+        readonly replyToSeq?: number;
+      };
     }) =>
       Effect.suspend(() => {
         relay.sends.push(payload.body);
+        relay.replies.push(payload.replyToSeq ?? null);
         if (relay.failSends) {
           return Effect.fail(
             new ManagedRelay.ManagedRelayRequestFailedError({
@@ -96,7 +103,7 @@ vi.mock(import("~/state/chat"), async () => {
           clientMessageId: payload.clientMessageId,
           body: payload.body,
           mentions: [],
-          replyToSeq: null,
+          replyToSeq: payload.replyToSeq ?? null,
           createdAt: T0,
         };
         relay.messages.push(message);
@@ -203,6 +210,77 @@ describe("direct conversation", () => {
     await userEvent.keyboard("{Enter}");
     await expect.element(screen.getByText("Sure, 4 works")).toBeVisible();
     expect(relay.sends).toEqual(["Sure, 4 works"]);
+  });
+
+  it("keeps an unsent draft per account across a reload, and clears it once sent", async () => {
+    relay.sends = [];
+    // Another account's draft on this browser is never shown here.
+    localStorage.setItem(
+      "fwai:chat-drafts:v1:usr_other",
+      JSON.stringify({ version: 1, drafts: { c1: { text: "not yours", uploads: [] } } }),
+    );
+    const page = () =>
+      render(
+        <AppAtomRegistryProvider>
+          <FwaiChatConversationPage conversationId="c1" />
+        </AppAtomRegistryProvider>,
+      );
+    {
+      await using screen = await page();
+      const composer = screen.getByRole("textbox", { name: "Message" });
+      await expect.element(composer).toHaveValue("");
+      await userEvent.fill(composer, "half a thought");
+      await vi.waitFor(() =>
+        expect(localStorage.getItem("fwai:chat-drafts:v1:usr_me")).toContain("half a thought"),
+      );
+    }
+    // Left and opened again (a reload reads the same storage).
+    await using screen = await page();
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    await expect.element(composer).toHaveValue("half a thought");
+    await userEvent.click(composer);
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(relay.sends).toEqual(["half a thought"]));
+    await expect.element(composer).toHaveValue("");
+    await vi.waitFor(() =>
+      expect(localStorage.getItem("fwai:chat-drafts:v1:usr_me")).not.toContain("half a thought"),
+    );
+    localStorage.removeItem("fwai:chat-drafts:v1:usr_other");
+  });
+
+  it("answers a message from its menu, then shows what the answer is to", async () => {
+    relay.sends = [];
+    relay.replies = [];
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="c1" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText("Can we move the review to 4?")).toBeVisible();
+    const row = document.querySelector<HTMLElement>('[data-chat-message="1"]')!;
+    const trigger = row.querySelector<HTMLButtonElement>('button[aria-label="Message actions"]')!;
+    await userEvent.click(trigger);
+    await userEvent.click(page.getByRole("menuitem", { name: "Reply" }));
+    // The thread's citation chip, over the composer; typing goes on there.
+    await expect
+      .element(screen.getByText("Replying to alice: Can we move the review to 4?"))
+      .toBeVisible();
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    await expect.element(composer).toHaveFocus();
+    await userEvent.keyboard("Yes, 4 is fine");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(relay.replies).toEqual([1]));
+    await expect.element(screen.getByText(/Replying to alice/)).not.toBeInTheDocument();
+    // The sent answer carries a card that goes to the message it answers.
+    const quote = screen.getByRole("button", { name: "Go to the message from alice" }).last();
+    await expect.element(quote).toBeVisible();
+    await userEvent.click(quote);
+    // Marked as a search hit is (the same jump).
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-chat-message="1"]')?.className).toContain(
+        "bg-warning/12",
+      ),
+    );
   });
 
   // The tests share one chat service, as the app does, so the conversation only grows.
