@@ -29,6 +29,7 @@ vi.mock("./DesktopStartupRecovery.ts", () => ({ listen: Effect.void }));
 import * as DesktopApp from "./DesktopApp.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
+import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 import * as DesktopFwaiAccount from "./DesktopFwaiAccount.ts";
 import * as DesktopLaunchLinks from "./DesktopLaunchLinks.ts"; // fwai: DesktopClerk without Clerk
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -211,6 +212,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
     return yield* runApp.pipe(
       Effect.provide(
         Layer.mergeAll(
+          Layer.mock(DesktopCustomFrontend.DesktopCustomFrontend, {
+            current: () => undefined,
+            start: Effect.void,
+          }),
           Layer.mock(BrowserImport.BrowserImport, {}),
           Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {}),
           Layer.mock(DesktopBackendConfiguration.DesktopBackendConfiguration, {}),

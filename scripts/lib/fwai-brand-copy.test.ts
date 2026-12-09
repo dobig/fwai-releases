@@ -49,6 +49,18 @@ describe("fwaiBrandCopy", () => {
     expect(fwaiBrandCopy("pingdotgg/t3code", identity)).toBe("dobig/fwai-releases");
   });
 
+  it("points the custom frontend picker at fwai's guide and license", () => {
+    expect(fwaiBrandCopy("https://t3.codes/docs/custom-frontends")).toBe(
+      "https://github.com/dobig/fwai-releases/blob/prod/docs/user/custom-frontends.md",
+    );
+    expect(fwaiBrandCopy("https://t3.codes/terms-of-service#liability")).toBe(
+      "https://github.com/dobig/fwai-releases/blob/prod/LICENSE",
+    );
+    expect(fwaiBrandCopy("Use at your own risk. T3 Tools’ liability is limited.")).toBe(
+      "Use at your own risk. fwai’s liability is limited.",
+    );
+  });
+
   it("never touches ids that keep upstream's spelling", () => {
     for (const text of [
       "@t3tools/shared",

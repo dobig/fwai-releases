@@ -20,6 +20,8 @@ import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
+import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
+import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { ThreadShareDialogHost } from "../components/sharing/ThreadShareDialog";
 import { LinkGroupsDialogHost } from "../components/chat/LinkGroupsDialogs";
@@ -207,6 +209,7 @@ function RootRouteBranch() {
       <ConfirmDialogHost />
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
+      <ThreadGroupDialogHost />
       <GuestShareDialogHost />
       <ThreadShareDialogHost />
       <LinkGroupsDialogHost />
@@ -224,6 +227,7 @@ function RootRouteBranch() {
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
       <AppSidebarLayout showSidebar={!isWelcome}>
         <Outlet />
+        <ThreadPopoutHost />
       </AppSidebarLayout>
     </CommandPalette>
   );
@@ -261,6 +265,9 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
   // Router pathname rather than window.location: desktop uses hash history, where the window path is always "/".
   const pathname = useLocation({ select: (location) => location.pathname });
   const report = errorReport(error, pathname);
+  const restoreBundledFrontend = window.desktopBridge?.isCustomFrontend?.()
+    ? window.desktopBridge.restoreBundledFrontend
+    : undefined;
 
   return (
     <StandalonePage>
@@ -278,6 +285,11 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
         <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
           <T>Reload app</T>
         </Button>
+        {restoreBundledFrontend ? (
+          <Button size="sm" variant="outline" onClick={() => void restoreBundledFrontend()}>
+            <T>Use bundled frontend</T>
+          </Button>
+        ) : null}
         <CopyErrorButton report={report} />
       </div>
 

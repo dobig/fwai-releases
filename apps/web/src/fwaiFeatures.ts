@@ -16,3 +16,6 @@ export const FWAI_CONNECT_MCP_ACCESS = false;
 
 /** fwai publishes only stable releases, so About offers no Nightly update track. */
 export const FWAI_UPDATE_TRACK = false;
+
+/** Upstream's Labs thread groups, next to fwai's link groups; the server holds the setting off. */
+export const FWAI_THREAD_GROUPS = false;

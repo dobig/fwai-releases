@@ -106,15 +106,15 @@ export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
   const href = useLocation({ select: (location) => location.href });
   const { environments, isReady } = useEnvironments();
   const [opener, setOpener] = useLocalStorage(OPENER_STORAGE_KEY, null, Opener);
-  const [continuedHref, setContinuedHref] = useState<string | null>(null);
+  const [continued, setContinued] = useState(false);
   const appPath =
     enabled && isHostedStaticApp()
       ? promptLinkAppPath(new URL(href, window.location.origin).href, window.location.origin)
       : null;
+  // Continue here holds until the link leaves the URL: the /threads/ redirect re-encodes it.
+  if (appPath === null && continued) setContinued(false);
   // The invite page offers the app itself, and works in a browser without an environment.
-  if (appPath === null || continuedHref === href || isInviteAppPath(appPath) /* fwai: invites */) {
-    return null;
-  }
+  if (appPath === null || continued || isInviteAppPath(appPath) /* fwai: invites */) return null;
   const canContinue = isReady && environments.length > 0;
   if (opener === "browser") {
     if (canContinue) return null;
@@ -127,7 +127,7 @@ export function useHostedPromptLinkLanding(enabled: boolean): ReactNode | null {
       openInAppRemembered={opener === "app"}
       onChoose={(choice, remember) => {
         if (remember) setOpener(choice);
-        if (choice === "browser") setContinuedHref(href);
+        if (choice === "browser") setContinued(true);
       }}
     />
   );

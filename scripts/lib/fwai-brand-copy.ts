@@ -19,6 +19,17 @@ const PRODUCT_RULES: ReadonlyArray<readonly [RegExp, string]> = [
     /https:\/\/t3\.codes\/install\.(sh|ps1)\b/g,
     "https://raw.githubusercontent.com/dobig/fwai-releases/prod/scripts/install.$1",
   ],
+  // The desktop custom frontend picker links upstream's guide and terms; fwai publishes its guide
+  // and the MIT license (its liability terms) in the release repository.
+  [
+    /https:\/\/t3\.codes\/docs\/custom-frontends\b/g,
+    "https://github.com/dobig/fwai-releases/blob/prod/docs/user/custom-frontends.md",
+  ],
+  [
+    /https:\/\/t3\.codes\/terms-of-service#liability\b/g,
+    "https://github.com/dobig/fwai-releases/blob/prod/LICENSE",
+  ],
+  [/T3 Tools’ liability/g, "fwai’s liability"],
 ];
 
 // Bare "T3", the `t3` command, `.t3`, scheme and bundle ids also spell storage keys and fixtures

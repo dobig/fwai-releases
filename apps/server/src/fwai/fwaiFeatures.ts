@@ -32,3 +32,10 @@ export const FWAI_SECRET_PROVIDERS = false;
  * neither list nor approve one.
  */
 export const FWAI_HOST_REQUESTS = false;
+
+/**
+ * Upstream's Labs beta that groups related threads in the sidebar, across projects and linked
+ * machines, and lets agents group the threads they start. fwai's link groups already gather
+ * threads the user chose, and linked machines are peer links, so the setting stays off.
+ */
+export const FWAI_THREAD_GROUPS = false;

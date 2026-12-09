@@ -1178,7 +1178,32 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": ["fwai auf ", ["host"], " hat die Anmeldung dieses Geräts nicht erhalten"],
+    "61b58e3298f65f1b": "fwai Connect hat den Anmeldenachweis dieses Geräts abgelehnt",
+    "acf2f0a7777a1b99": ["fwai auf ", ["host"], " hat den Anmeldenachweis dieses Geräts abgelehnt"],
+    "8545fbb85e5f95ac": [
+      "Die Sitzung dieses Geräts auf ",
+      ["host"],
+      " ist abgelaufen. Versuche es erneut oder melde dich bei fwai Connect ab und wieder an."
+    ],
+    "e8be923fe9ecc242": "Versuche es erneut. Wenn es weiterhin fehlschlägt, melde dich bei fwai Connect ab und wieder an.",
+    "c1144b18cc43f108": [
+      "Die Anmeldung dieses Geräts bei ",
+      ["host"],
+      " gewährt nicht den erforderlichen Zugriff. Versuche es erneut oder melde dich bei fwai Connect ab und wieder an."
+    ],
+    "e55534f6dac67ccd": [
+      "fwai auf ",
+      ["host"],
+      " hat die Anmeldung dieses Geräts nicht akzeptiert. Versuche es erneut oder melde dich bei fwai Connect ab und wieder an."
+    ],
     "f0d539bd69fddbd9": "Das ist fwai. Die Antwort Ihres Agenten kann jetzt vorgelesen werden.",
+    "51e0c607384be577": "Nur eine Adresse, die fwai Connect gefunden hat, kann direkt gekoppelt werden.",
+    "49542871424046d6": "Aktualisiere fwai in dieser Umgebung, um direkt zu koppeln.",
+    "533ca5ec991d0651": "Kopple diese Adresse, damit sie ohne fwai Connect weiter funktioniert. Der Host listet dieses Gerät unter „Freigabe & Zugriff“.",
+    "3286e4bf70e9ac62": "Verbinde dich über fwai Connect mit dieser Umgebung, bevor du direkt koppelst.",
+    "b24d7071b22ff0bd": "Du hast dich während der Kopplung von fwai Connect abgemeldet.",
+    "9d1cd1671445ee15": "Wird entfernt, wenn du dich von fwai Connect abmeldest oder das Konto wechselst.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
@@ -2350,7 +2375,40 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": [
+      "fwai en ",
+      ["host"],
+      " no recibió el inicio de sesión de este dispositivo"
+    ],
+    "61b58e3298f65f1b": "fwai Connect rechazó la prueba de inicio de sesión de este dispositivo",
+    "acf2f0a7777a1b99": [
+      "fwai en ",
+      ["host"],
+      " rechazó la prueba de inicio de sesión de este dispositivo"
+    ],
+    "8545fbb85e5f95ac": [
+      "La sesión de este dispositivo en ",
+      ["host"],
+      " caducó. Reintenta o cierra sesión en fwai Connect y vuelve a iniciar sesión."
+    ],
+    "e8be923fe9ecc242": "Reintenta. Si sigue fallando, cierra sesión en fwai Connect y vuelve a iniciar sesión.",
+    "c1144b18cc43f108": [
+      "El inicio de sesión de este dispositivo en ",
+      ["host"],
+      " no concede el acceso necesario. Reintenta o cierra sesión en fwai Connect y vuelve a iniciar sesión."
+    ],
+    "e55534f6dac67ccd": [
+      "fwai en ",
+      ["host"],
+      " no aceptó el inicio de sesión de este dispositivo. Reintenta o cierra sesión en fwai Connect y vuelve a iniciar sesión."
+    ],
     "f0d539bd69fddbd9": "Esto es fwai. La respuesta de tu agente está lista para leerse en voz alta.",
+    "51e0c607384be577": "Solo se puede emparejar directamente una dirección que haya encontrado fwai Connect.",
+    "49542871424046d6": "Actualiza fwai en este entorno para emparejar directamente.",
+    "533ca5ec991d0651": "Empareja esta dirección para que siga funcionando sin fwai Connect. El host muestra este dispositivo en Compartir y acceso.",
+    "3286e4bf70e9ac62": "Conéctate a este entorno mediante fwai Connect antes de emparejar directamente.",
+    "b24d7071b22ff0bd": "Cerraste sesión en fwai Connect durante el emparejamiento.",
+    "9d1cd1671445ee15": "Se elimina cuando cierras sesión en fwai Connect o cambias de cuenta.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
@@ -3527,7 +3585,32 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": ["fwai sur ", ["host"], " n’a pas reçu la connexion de cet appareil"],
+    "61b58e3298f65f1b": "fwai Connect a rejeté la preuve de connexion de cet appareil",
+    "acf2f0a7777a1b99": ["fwai sur ", ["host"], " a rejeté la preuve de connexion de cet appareil"],
+    "8545fbb85e5f95ac": [
+      "La session de cet appareil sur ",
+      ["host"],
+      " a expiré. Réessayez, ou déconnectez-vous de fwai Connect puis reconnectez-vous."
+    ],
+    "e8be923fe9ecc242": "Réessayez. Si l’échec persiste, déconnectez-vous de fwai Connect puis reconnectez-vous.",
+    "c1144b18cc43f108": [
+      "La connexion de cet appareil à ",
+      ["host"],
+      " n’accorde pas l’accès requis. Réessayez, ou déconnectez-vous de fwai Connect puis reconnectez-vous."
+    ],
+    "e55534f6dac67ccd": [
+      "fwai sur ",
+      ["host"],
+      " n’a pas accepté la connexion de cet appareil. Réessayez, ou déconnectez-vous de fwai Connect puis reconnectez-vous."
+    ],
     "f0d539bd69fddbd9": "Voici fwai. La réponse de votre agent est prête à être lue à voix haute.",
+    "51e0c607384be577": "Seule une adresse trouvée par fwai Connect peut être associée directement.",
+    "49542871424046d6": "Mettez à jour fwai sur cet environnement pour l’associer directement.",
+    "533ca5ec991d0651": "Associez cette adresse pour qu’elle continue de fonctionner sans fwai Connect. L’hôte affiche cet appareil dans Partage et accès.",
+    "3286e4bf70e9ac62": "Connectez-vous à cet environnement via fwai Connect avant de l’associer directement.",
+    "b24d7071b22ff0bd": "Vous vous êtes déconnecté de fwai Connect pendant l’association.",
+    "9d1cd1671445ee15": "Supprimé lorsque vous vous déconnectez de fwai Connect ou changez de compte.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
@@ -4682,7 +4765,31 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": [["host"], " の fwai がこのデバイスのサインインを受け取れませんでした"],
+    "61b58e3298f65f1b": "fwai Connect がこのデバイスのサインイン証明を拒否しました",
+    "acf2f0a7777a1b99": [["host"], " の fwai がこのデバイスのサインイン証明を拒否しました"],
+    "8545fbb85e5f95ac": [
+      "このデバイスの ",
+      ["host"],
+      " でのセッションが期限切れになりました。再試行するか、fwai Connect からサインアウトして再度サインインしてください。"
+    ],
+    "e8be923fe9ecc242": "再試行してください。失敗が続く場合は、fwai Connect からサインアウトして再度サインインしてください。",
+    "c1144b18cc43f108": [
+      "このデバイスの ",
+      ["host"],
+      " へのサインインに必要なアクセス権がありません。再試行するか、fwai Connect からサインアウトして再度サインインしてください。"
+    ],
+    "e55534f6dac67ccd": [
+      ["host"],
+      " の fwai がこのデバイスのサインインを受け付けませんでした。再試行するか、fwai Connect からサインアウトして再度サインインしてください。"
+    ],
     "f0d539bd69fddbd9": "fwai です。エージェントの応答を読み上げる準備ができました。",
+    "51e0c607384be577": "直接ペアリングできるのは fwai Connect が見つけたアドレスだけです。",
+    "49542871424046d6": "直接ペアリングするには、この環境の fwai を更新してください。",
+    "533ca5ec991d0651": "このアドレスをペアリングすると、fwai Connect がなくても使い続けられます。ホストでは「共有とアクセス」にこのデバイスが表示されます。",
+    "3286e4bf70e9ac62": "直接ペアリングする前に、fwai Connect 経由でこの環境に接続してください。",
+    "b24d7071b22ff0bd": "ペアリング中に fwai Connect からサインアウトしました。",
+    "9d1cd1671445ee15": "fwai Connect からサインアウトするか、アカウントを切り替えると削除されます。",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
@@ -5817,7 +5924,31 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": [["host"], "의 fwai가 이 기기의 로그인 정보를 받지 못했습니다"],
+    "61b58e3298f65f1b": "fwai Connect가 이 기기의 로그인 증명을 거부했습니다",
+    "acf2f0a7777a1b99": [["host"], "의 fwai가 이 기기의 로그인 증명을 거부했습니다"],
+    "8545fbb85e5f95ac": [
+      "이 기기의 ",
+      ["host"],
+      " 세션이 만료되었습니다. 다시 시도하거나 fwai Connect에서 로그아웃한 후 다시 로그인하세요."
+    ],
+    "e8be923fe9ecc242": "다시 시도하세요. 계속 실패하면 fwai Connect에서 로그아웃한 후 다시 로그인하세요.",
+    "c1144b18cc43f108": [
+      "이 기기의 ",
+      ["host"],
+      " 로그인에 필요한 액세스 권한이 없습니다. 다시 시도하거나 fwai Connect에서 로그아웃한 후 다시 로그인하세요."
+    ],
+    "e55534f6dac67ccd": [
+      ["host"],
+      "의 fwai가 이 기기의 로그인을 수락하지 않았습니다. 다시 시도하거나 fwai Connect에서 로그아웃한 후 다시 로그인하세요."
+    ],
     "f0d539bd69fddbd9": "fwai입니다. 에이전트의 응답을 소리 내어 읽을 준비가 되었습니다.",
+    "51e0c607384be577": "fwai Connect가 찾은 주소만 직접 페어링할 수 있습니다.",
+    "49542871424046d6": "직접 페어링하려면 이 환경의 fwai를 업데이트하세요.",
+    "533ca5ec991d0651": "이 주소를 페어링하면 fwai Connect 없이도 계속 작동합니다. 호스트의 공유 및 액세스에 이 기기가 표시됩니다.",
+    "3286e4bf70e9ac62": "직접 페어링하기 전에 fwai Connect로 이 환경에 연결하세요.",
+    "b24d7071b22ff0bd": "페어링 중에 fwai Connect에서 로그아웃했습니다.",
+    "9d1cd1671445ee15": "fwai Connect에서 로그아웃하거나 계정을 전환하면 제거됩니다.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
@@ -6990,7 +7121,32 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": ["fwai na ", ["host"], " nie otrzymał logowania tego urządzenia"],
+    "61b58e3298f65f1b": "fwai Connect odrzuciło dowód logowania tego urządzenia",
+    "acf2f0a7777a1b99": ["fwai na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
+    "8545fbb85e5f95ac": [
+      "Sesja tego urządzenia na ",
+      ["host"],
+      " wygasła. Spróbuj ponownie albo wyloguj się z fwai Connect i zaloguj się ponownie."
+    ],
+    "e8be923fe9ecc242": "Spróbuj ponownie. Jeśli błąd nadal występuje, wyloguj się z fwai Connect i zaloguj się ponownie.",
+    "c1144b18cc43f108": [
+      "Logowanie tego urządzenia do ",
+      ["host"],
+      " nie przyznaje wymaganego dostępu. Spróbuj ponownie albo wyloguj się z fwai Connect i zaloguj się ponownie."
+    ],
+    "e55534f6dac67ccd": [
+      "fwai na ",
+      ["host"],
+      " nie zaakceptował logowania tego urządzenia. Spróbuj ponownie albo wyloguj się z fwai Connect i zaloguj się ponownie."
+    ],
     "f0d539bd69fddbd9": "To jest fwai. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
+    "51e0c607384be577": "Bezpośrednio można sparować tylko adres znaleziony przez fwai Connect.",
+    "49542871424046d6": "Zaktualizuj fwai w tym środowisku, aby sparować bezpośrednio.",
+    "533ca5ec991d0651": "Sparuj ten adres, aby działał także bez fwai Connect. Host pokaże to urządzenie w sekcji Udostępnianie i dostęp.",
+    "3286e4bf70e9ac62": "Połącz się z tym środowiskiem przez fwai Connect przed bezpośrednim parowaniem.",
+    "b24d7071b22ff0bd": "Wylogowano z fwai Connect podczas parowania.",
+    "9d1cd1671445ee15": "Usuwane po wylogowaniu z fwai Connect lub zmianie konta.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
@@ -8175,7 +8331,32 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": ["O fwai em ", ["host"], " não recebeu o login deste dispositivo"],
+    "61b58e3298f65f1b": "O fwai Connect rejeitou a prova de login deste dispositivo",
+    "acf2f0a7777a1b99": ["O fwai em ", ["host"], " rejeitou a prova de login deste dispositivo"],
+    "8545fbb85e5f95ac": [
+      "A sessão deste dispositivo em ",
+      ["host"],
+      " expirou. Tente novamente ou saia do fwai Connect e faça login novamente."
+    ],
+    "e8be923fe9ecc242": "Tente novamente. Se continuar falhando, saia do fwai Connect e faça login novamente.",
+    "c1144b18cc43f108": [
+      "O login deste dispositivo em ",
+      ["host"],
+      " não concede o acesso necessário. Tente novamente ou saia do fwai Connect e faça login novamente."
+    ],
+    "e55534f6dac67ccd": [
+      "O fwai em ",
+      ["host"],
+      " não aceitou o login deste dispositivo. Tente novamente ou saia do fwai Connect e faça login novamente."
+    ],
     "f0d539bd69fddbd9": "Este é o fwai. A resposta do seu agente está pronta para ser lida em voz alta.",
+    "51e0c607384be577": "Só é possível parear diretamente um endereço encontrado pelo fwai Connect.",
+    "49542871424046d6": "Atualize o fwai neste ambiente para parear diretamente.",
+    "533ca5ec991d0651": "Pareie este endereço para que ele continue funcionando sem o fwai Connect. O host lista este dispositivo em Compartilhamento e acesso.",
+    "3286e4bf70e9ac62": "Conecte-se a este ambiente pelo fwai Connect antes de parear diretamente.",
+    "b24d7071b22ff0bd": "Você saiu do fwai Connect durante o pareamento.",
+    "9d1cd1671445ee15": "Removido quando você sai do fwai Connect ou troca de conta.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
@@ -9363,7 +9544,32 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": ["fwai на ", ["host"], " не получил данные входа этого устройства"],
+    "61b58e3298f65f1b": "fwai Connect отклонил подтверждение входа этого устройства",
+    "acf2f0a7777a1b99": ["fwai на ", ["host"], " отклонил подтверждение входа этого устройства"],
+    "8545fbb85e5f95ac": [
+      "Сеанс этого устройства на ",
+      ["host"],
+      " истёк. Повторите попытку или выйдите из fwai Connect и войдите снова."
+    ],
+    "e8be923fe9ecc242": "Повторите попытку. Если ошибка сохраняется, выйдите из fwai Connect и войдите снова.",
+    "c1144b18cc43f108": [
+      "Вход этого устройства на ",
+      ["host"],
+      " не даёт нужного доступа. Повторите попытку или выйдите из fwai Connect и войдите снова."
+    ],
+    "e55534f6dac67ccd": [
+      "fwai на ",
+      ["host"],
+      " не принял вход этого устройства. Повторите попытку или выйдите из fwai Connect и войдите снова."
+    ],
     "f0d539bd69fddbd9": "Это fwai. Ответ вашего агента готов к чтению вслух.",
+    "51e0c607384be577": "Напрямую можно сопрячь только адрес, найденный fwai Connect.",
+    "49542871424046d6": "Обновите fwai в этом окружении, чтобы выполнить прямое сопряжение.",
+    "533ca5ec991d0651": "Выполните сопряжение с этим адресом, чтобы он работал и без fwai Connect. Хост покажет это устройство в разделе «Общий доступ».",
+    "3286e4bf70e9ac62": "Подключитесь к этому окружению через fwai Connect, прежде чем выполнять прямое сопряжение.",
+    "b24d7071b22ff0bd": "Вы вышли из fwai Connect во время сопряжения.",
+    "9d1cd1671445ee15": "Удаляется при выходе из fwai Connect или смене аккаунта.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
@@ -10530,7 +10736,32 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": ["fwai på ", ["host"], " tog inte emot den här enhetens inloggning"],
+    "61b58e3298f65f1b": "fwai Connect avvisade den här enhetens inloggningsbevis",
+    "acf2f0a7777a1b99": ["fwai på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
+    "8545fbb85e5f95ac": [
+      "Den här enhetens session på ",
+      ["host"],
+      " har gått ut. Försök igen, eller logga ut från fwai Connect och logga in igen."
+    ],
+    "e8be923fe9ecc242": "Försök igen. Om det fortsätter att misslyckas, logga ut från fwai Connect och logga in igen.",
+    "c1144b18cc43f108": [
+      "Den här enhetens inloggning till ",
+      ["host"],
+      " ger inte den åtkomst som krävs. Försök igen, eller logga ut från fwai Connect och logga in igen."
+    ],
+    "e55534f6dac67ccd": [
+      "fwai på ",
+      ["host"],
+      " godtog inte den här enhetens inloggning. Försök igen, eller logga ut från fwai Connect och logga in igen."
+    ],
     "f0d539bd69fddbd9": "Det här är fwai. Agentens svar är redo att läsas upp.",
+    "51e0c607384be577": "Bara en adress som fwai Connect hittat kan parkopplas direkt.",
+    "49542871424046d6": "Uppdatera fwai i den här miljön för att parkoppla direkt.",
+    "533ca5ec991d0651": "Parkoppla adressen så att den fortsätter fungera utan fwai Connect. Värden listar enheten under Delning och åtkomst.",
+    "3286e4bf70e9ac62": "Anslut till den här miljön via fwai Connect innan du parkopplar direkt.",
+    "b24d7071b22ff0bd": "Du loggade ut från fwai Connect under parkopplingen.",
+    "9d1cd1671445ee15": "Tas bort när du loggar ut från fwai Connect eller byter konto.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   },
@@ -11630,7 +11861,31 @@
         "v": "v"
       }
     ],
+    "a917497cddc2eac1": [["host"], " 上的 fwai 未收到此设备的登录信息"],
+    "61b58e3298f65f1b": "fwai Connect 拒绝了此设备的登录证明",
+    "acf2f0a7777a1b99": [["host"], " 上的 fwai 拒绝了此设备的登录证明"],
+    "8545fbb85e5f95ac": [
+      "此设备在 ",
+      ["host"],
+      " 上的会话已过期。请重试，或退出 fwai Connect 后重新登录。"
+    ],
+    "e8be923fe9ecc242": "请重试。如果仍然失败，请退出 fwai Connect 后重新登录。",
+    "c1144b18cc43f108": [
+      "此设备在 ",
+      ["host"],
+      " 上的登录未授予所需的访问权限。请重试，或退出 fwai Connect 后重新登录。"
+    ],
+    "e55534f6dac67ccd": [
+      ["host"],
+      " 上的 fwai 未接受此设备的登录。请重试，或退出 fwai Connect 后重新登录。"
+    ],
     "f0d539bd69fddbd9": "这里是 fwai。你的代理回复已可以朗读。",
+    "51e0c607384be577": "只有 fwai Connect 找到的地址才能直接配对。",
+    "49542871424046d6": "请在此环境中更新 fwai 以直接配对。",
+    "533ca5ec991d0651": "配对此地址后，即使没有 fwai Connect 也能继续使用。主机会在“共享与访问”中列出此设备。",
+    "3286e4bf70e9ac62": "请先通过 fwai Connect 连接到此环境，再进行直接配对。",
+    "b24d7071b22ff0bd": "你在配对过程中退出了 fwai Connect。",
+    "9d1cd1671445ee15": "退出 fwai Connect 或切换账号时会被移除。",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
   }

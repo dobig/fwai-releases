@@ -246,6 +246,18 @@ describe("peer link setting", () => {
       expect((yield* service.getSettings).linkedEnvironmentsEnabled).toBe(false);
     }).pipe(Effect.provide(layerServerSettings)),
   );
+
+  it.effect("holds upstream Thread groups off too", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(config.settingsPath, `{ "threadGroupsEnabled": true }`);
+      const service = yield* ServerSettings.ServerSettingsService;
+      expect((yield* service.getSettings).threadGroupsEnabled).toBe(false);
+      yield* service.updateSettings({ threadGroupsEnabled: true });
+      expect((yield* service.getSettings).threadGroupsEnabled).toBe(false);
+    }).pipe(Effect.provide(layerServerSettings)),
+  );
 });
 
 // Registration only stores tool definitions, so the handlers' services are never called.
@@ -357,7 +369,12 @@ describe("agent instructions", () => {
       ...codex,
       t3AcpPromptWithInstructions({
         prompt: "hi",
-        state: { interactionMode: "default", hasT3Mcp: true, hasDeviceTools: true },
+        state: {
+          interactionMode: "default",
+          hasT3Mcp: true,
+          hasDeviceTools: true,
+          hasBrowserTools: true,
+        },
       }),
     ];
     expect(texts.filter(mentionsPeerLinkTool)).toEqual([]);

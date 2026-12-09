@@ -1,7 +1,7 @@
 import { HAS_MOBILE_APP_STORE_LINKS, HOSTED_APP_CHANNEL } from "~/branding"; // fwai:
 import { PRIVACY_POLICY_URL } from "~/legalLinks"; // fwai:
 import { isElectron } from "~/env";
-import { FWAI_PEER_LINKS, FWAI_UPDATE_TRACK } from "~/fwaiFeatures"; // fwai:
+import { FWAI_PEER_LINKS, FWAI_THREAD_GROUPS, FWAI_UPDATE_TRACK } from "~/fwaiFeatures"; // fwai:
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import * as FwaiSettings from "./fwai/settingsSections"; // fwai:
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
@@ -559,12 +559,27 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
+    id: "thread-groups",
+    title: msg("Thread groups"),
+    hidden: !FWAI_THREAD_GROUPS, // fwai: thread groups are off
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("beta group related threads sidebar machines")],
+  },
+  {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
     to: "/settings/labs",
     // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
     targetId: "boring-sidebar",
     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
+  },
+  {
+    id: "thread-popout-windows",
+    title: msg("Thread pop-out windows"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta popout pop out detach floating standalone thread window")],
+    desktopOnly: true,
   },
 
   {
@@ -880,10 +895,12 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "proactive-panels",
-    title: msg("Open pull requests and changes panels proactively"),
+    title: msg("Open subagents, pull requests, and changes panels proactively"),
     to: "/settings/diffs",
     searchTerms: [
-      msg("proactive automatically open diff pull request pr right panel agent completion"),
+      msg(
+        "proactive automatically open subagents agents diff pull request pr right panel agent completion",
+      ),
     ],
   },
   {
