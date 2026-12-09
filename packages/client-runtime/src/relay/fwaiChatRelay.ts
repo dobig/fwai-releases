@@ -41,8 +41,12 @@ import {
   type RelayDpopAccessTokenScope,
 } from "@t3tools/contracts/relay";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
+import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { msg } from "gt-i18n";
 import type * as HttpApiClient from "effect/http-api/HttpApiClient";
 import type * as HttpMethod from "effect/http/HttpMethod";
@@ -310,21 +314,72 @@ export const deleteMessage = (
   call: (client, headers) => client.deleteChatMessage({ headers, params: { id, seq } }),
 });
 
-/** Uploads can take minutes on a phone; the relay caps a file at 20 MB. */
+/** The least an upload may take before it times out; the relay caps a video at 50 MB. */
 export const CHAT_ATTACHMENT_UPLOAD_TIMEOUT_MS = 120_000;
+/** The slowest upload rate a large file is given time for: 50 MB in about 13 minutes. */
+const CHAT_ATTACHMENT_UPLOAD_MIN_BYTES_PER_SECOND = 64 * 1024;
 
+/** How long an upload of this many bytes may take: two minutes, more for large files. */
+export const chatAttachmentUploadTimeoutMs = (sizeBytes: number): number =>
+  Math.max(
+    CHAT_ATTACHMENT_UPLOAD_TIMEOUT_MS,
+    Math.ceil((sizeBytes / CHAT_ATTACHMENT_UPLOAD_MIN_BYTES_PER_SECOND) * 1000),
+  );
+
+/**
+ * A body the platform holds (React Native's native Blob), sent in place of the typed client's
+ * encoded payload while set. React Native turns a byte array body into base64 in JS; a Blob goes
+ * to the native side as it is.
+ */
+export class FwaiUploadBody extends Context.Reference<Blob | null>(
+  "@t3tools/client-runtime/relay/fwaiChatRelay/FwaiUploadBody",
+  { defaultValue: () => null },
+) {}
+
+/**
+ * The relay API client's `transformClient`: swaps in `FwaiUploadBody` while a call sets it, and
+ * leaves every other request alone. It runs per attempt, so a DPoP retry sends the Blob again.
+ */
+export const fwaiUploadBodyClient = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
+  HttpClient.mapRequestEffect(client, (request) =>
+    Effect.map(FwaiUploadBody, (body) =>
+      body === null
+        ? request
+        : HttpClientRequest.setBody(
+            request,
+            HttpBody.raw(body, {
+              contentType: "application/octet-stream",
+              contentLength: body.size,
+            }),
+          ),
+    ),
+  );
+
+/** ManagedRelayClient's options for the fwai API client: its base URL and the body swap. */
+export const apiOptions = (baseUrl: string) => ({ baseUrl, transformClient: fwaiUploadBodyClient });
+
+/** Bytes (web, environment) go as the typed payload; a Blob is swapped in by the transform. */
 export const uploadAttachment = (
   id: string,
   name: string,
-  bytes: Uint8Array,
+  body: Uint8Array | Blob,
 ): ChatRequestOf<"uploadChatAttachment", RelayChatAttachmentUploadResponse> => ({
   target: (urls) => ({
     method: "POST",
     url: urls.uploadChatAttachment({ params: { id }, query: { name } }),
   }),
   call: (client, headers) =>
-    client.uploadChatAttachment({ headers, params: { id }, query: { name }, payload: bytes }),
-  timeoutMs: CHAT_ATTACHMENT_UPLOAD_TIMEOUT_MS,
+    body instanceof Uint8Array
+      ? client.uploadChatAttachment({ headers, params: { id }, query: { name }, payload: body })
+      : client
+          .uploadChatAttachment({
+            headers,
+            params: { id },
+            query: { name },
+            payload: new Uint8Array(0),
+          })
+          .pipe(Effect.provideService(FwaiUploadBody, body)),
+  timeoutMs: chatAttachmentUploadTimeoutMs(body instanceof Uint8Array ? body.length : body.size),
 });
 
 export const linkAttachments = (

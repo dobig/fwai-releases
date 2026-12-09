@@ -10317,6 +10317,7 @@
   "9e1e62e0dcb6c4a6": "Zacytuj zaznaczenie w kompozytorze",
   "3f14c9a413fb5094": "Skróć zaznaczenie",
   "66181bbbc33b88fc": "Zacytuj",
+  "b6b373dd217d8ca9": "Zapytaj w czacie bocznym",
   "b4e94c16db1d9373": "subagent",
   "a296bc3c238859b9": "polecenie",
   "b6ef047cb7b6c0dd": "monitor",
@@ -13558,6 +13559,7 @@
   ],
   "8b66f7a0e87bdd36": "Dopasuj szerokość",
   "7a7a8dede71dc0db": "Znajdź w pliku PDF",
+  "00599d4c3d46849e": "Znajdź w pliku",
   "c1c52ebba3cc943a": "Następna pasująca strona",
   "b2c0f3e7631946a4": "Wczytywanie obrazu…",
   "d97b3b273277772c": "Dopasuj obraz",
@@ -24948,8 +24950,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Napisz wiadomość lub dodaj plik.",
   "c45f0e15cafca052": "Załącznik wygasł lub został już wysłany. Dodaj go ponownie.",
-  "a2ffd5103af17cdf": "Nie można wysłać tego typu pliku. Można wysyłać obrazy, pliki PDF, dokumenty Office i pliki tekstowe.",
-  "79846ad8ecde8164": "Ten plik jest za duży. Obrazy do 10 MB, inne pliki do 20 MB.",
+  "cd18fa557a51aeac": "Nie można wysłać tego typu pliku. Można wysyłać obrazy, filmy (MP4, MOV), pliki PDF, dokumenty Office i pliki tekstowe.",
+  "ac4f8c163e15392e": "Ten plik jest za duży. Obrazy do 10 MB, filmy do 50 MB, inne pliki do 20 MB.",
   "214696f66c6ad95f": "Za dużo plików czeka na wysłanie. Najpierw wyślij lub usuń kilka.",
   "8e13542126e7aa09": "Pasuje zbyt wiele wiadomości. Zawęź wyszukiwanie.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -25162,5 +25164,8 @@
   "844f581f32518746": ["Odpowiedź do ", ["name"]],
   "d1ba572671e5b89c": ["Przejdź do wiadomości od ", ["name"]],
   "3c1006c1b0561a6a": "Oryginalna wiadomość jest niedostępna.",
-  "b9a93aac9a650346": "Wcześniejsza wiadomość"
+  "b9a93aac9a650346": "Wcześniejsza wiadomość",
+  "9cbfb8fc9be6b579": ["Obserwowanie pull requestów ", ["references"]],
+  "8aa9ad39cfb09049": "Relay ogranicza aktualizacje aktywności agenta z tego środowiska.",
+  "6f8d9c7d381f8bbc": "[Wideo]"
 }

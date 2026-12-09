@@ -9420,6 +9420,7 @@
   "9e1e62e0dcb6c4a6": "Citer la sélection dans la zone de saisie",
   "3f14c9a413fb5094": "Raccourcir la sélection",
   "66181bbbc33b88fc": "Citer",
+  "b6b373dd217d8ca9": "Demander en discussion annexe",
   "b4e94c16db1d9373": "sous-agent",
   "a296bc3c238859b9": "commande",
   "b6ef047cb7b6c0dd": "moniteur",
@@ -12554,6 +12555,7 @@
   ],
   "8b66f7a0e87bdd36": "Ajuster à la largeur",
   "7a7a8dede71dc0db": "Rechercher dans le PDF",
+  "00599d4c3d46849e": "Rechercher dans le fichier",
   "c1c52ebba3cc943a": "Page correspondante suivante",
   "b2c0f3e7631946a4": "Chargement de l’image…",
   "d97b3b273277772c": "Ajuster l’image",
@@ -23418,8 +23420,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Écrivez un message ou ajoutez un fichier.",
   "c45f0e15cafca052": "Une pièce jointe a expiré ou a déjà été envoyée. Ajoutez-la à nouveau.",
-  "a2ffd5103af17cdf": "Ce type de fichier ne peut pas être envoyé. Images, PDF, documents Office et fichiers texte sont acceptés.",
-  "79846ad8ecde8164": "Ce fichier est trop volumineux. Images jusqu’à 10 Mo, autres fichiers jusqu’à 20 Mo.",
+  "cd18fa557a51aeac": "Ce type de fichier ne peut pas être envoyé. Les images, vidéos (MP4, MOV), PDF, documents Office et fichiers texte le peuvent.",
+  "ac4f8c163e15392e": "Ce fichier est trop volumineux. Images jusqu’à 10 Mo, vidéos jusqu’à 50 Mo, autres fichiers jusqu’à 20 Mo.",
   "214696f66c6ad95f": "Trop de fichiers en attente d’envoi. Envoyez-en ou retirez-en d’abord quelques-uns.",
   "8e13542126e7aa09": "Trop de messages correspondent. Affinez votre recherche.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -23644,5 +23646,8 @@
   "844f581f32518746": ["Réponse à ", ["name"]],
   "d1ba572671e5b89c": ["Aller au message de ", ["name"]],
   "3c1006c1b0561a6a": "Le message d’origine n’est pas disponible.",
-  "b9a93aac9a650346": "Un message précédent"
+  "b9a93aac9a650346": "Un message précédent",
+  "9cbfb8fc9be6b579": ["Suivi des demandes de fusion ", ["references"]],
+  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
+  "6f8d9c7d381f8bbc": "[Vidéo]"
 }

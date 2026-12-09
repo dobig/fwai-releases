@@ -183,7 +183,52 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   const messagesGate = yield* Ref.make<Option.Option<Deferred.Deferred<void>>>(Option.none());
   /** The relay's `retainedFrom`, when it dropped a prefix. */
   const retainedFrom = yield* Ref.make(1);
+  /** Attachments the relay no longer serves (expired, recalled, deleted). */
+  const goneAttachments = yield* Ref.make<ReadonlySet<string>>(new Set());
+  /** When the relay's next attachment links expire. */
+  const linkExpiresAt = yield* Ref.make("2999-01-01T00:00:00.000Z");
   const fakeChatClient = {
+    uploadChatAttachment: ({
+      query,
+      payload,
+    }: {
+      readonly query: { readonly name: string };
+      readonly payload: Uint8Array;
+    }) =>
+      Effect.gen(function* () {
+        yield* record(`upload:${query.name}`);
+        const video = query.name.endsWith(".mp4");
+        const image = query.name.endsWith(".png");
+        return {
+          attachment: {
+            id: `up-${query.name}`,
+            kind: image ? ("image" as const) : ("file" as const),
+            name: query.name,
+            mimeType: video ? "video/mp4" : image ? "image/png" : "text/plain",
+            sizeBytes: payload.length,
+          },
+          expiresAt: "2999-01-01T00:00:00.000Z",
+        };
+      }),
+    linkChatAttachments: ({
+      payload,
+    }: {
+      readonly payload: { readonly ids: ReadonlyArray<string> };
+    }) =>
+      Effect.gen(function* () {
+        yield* record(`links:${payload.ids.join(",")}`);
+        const gone = yield* Ref.get(goneAttachments);
+        const expiresAt = yield* Ref.get(linkExpiresAt);
+        return {
+          links: payload.ids
+            .filter((id) => !gone.has(id))
+            .map((id) => ({
+              id,
+              url: `https://relay.test/v1/chat/files/${id}`,
+              expiresAt,
+            })),
+        };
+      }),
     markChatDelivered: ({
       payload,
     }: {
@@ -497,6 +542,8 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     layer,
     delivered,
     retainedFrom,
+    goneAttachments,
+    linkExpiresAt,
     messagesGate,
     messages,
     revision,
