@@ -25,11 +25,8 @@ import { ComposerBanner } from "../../components/chat/ComposerBanner";
 import { ComposerSurface } from "../../components/chat/ComposerSurface";
 import { Button } from "../../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
-import {
-  CHAT_COMPOSER_TEXTAREA_CLASS_NAME,
-  ChatComposerMain,
-  ChatSendButton,
-} from "./chatComposerParts";
+import { ChatComposerMain, ChatSendButton } from "./chatComposerParts";
+import { ChatComposerDraft } from "./ChatComposerDraft";
 import { setChatDraftReply } from "./chatDrafts";
 import { reportChatResult } from "./chatPeople";
 import { chatDraftReplyOf } from "./FwaiChatReplies";
@@ -223,13 +220,13 @@ export function EditComposer(props: {
           </ComposerBanner.Dock>
           <ChatComposerMain
             editor={
-              <textarea
-                ref={textareaRef}
+              <ChatComposerDraft
+                textareaRef={textareaRef}
+                candidates={props.candidates}
                 rows={1}
                 autoFocus
                 aria-label={m(CHAT_MESSAGE_ACTION_COPY.editingMessage)}
                 placeholder={m(CHAT_COPY.composerPlaceholder)}
-                className={CHAT_COMPOSER_TEXTAREA_CLASS_NAME}
                 value={draft}
                 onFocus={(event) => {
                   const end = event.target.value.length;

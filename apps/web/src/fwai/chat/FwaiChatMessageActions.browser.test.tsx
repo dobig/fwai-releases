@@ -353,3 +353,34 @@ describe("editing and taking back messages", () => {
     await shot("after-recall-notes");
   });
 });
+
+describe("mentions in the edit draft", () => {
+  it("marks a member's @name a sent message ends with, and keeps it aligned when scrolled", async () => {
+    const long = `${"line\n".repeat(30)}thanks @alice`;
+    // Earlier tests leave g1 read up to its last seq: a later one arrives as new.
+    relay.revision += 1;
+    relay.messages = [
+      ...relay.messages,
+      message(50, "usr_me", long, { createdAt: SENT, revision: relay.revision }),
+    ];
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g1" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.poll(() => document.querySelector('[data-chat-message="50"]')).not.toBeNull();
+    await userEvent.click(actionsOf(screen, 50));
+    await userEvent.click(page.getByRole("menuitem", { name: "Edit" }));
+    const editor = screen.getByRole("textbox", { name: "Editing message" });
+    await expect.element(editor).toHaveValue(long);
+    const mirror = () => document.querySelector<HTMLElement>("[data-chat-composer-mirror]");
+    await expect
+      .poll(() => mirror()?.querySelector("[data-chat-mention]")?.textContent)
+      .toBe("@alice");
+    const textarea = editor.element() as HTMLTextAreaElement;
+    expect(textarea.selectionStart).toBe(long.length);
+    textarea.scrollTop = textarea.scrollHeight;
+    await expect.poll(() => textarea.scrollTop).toBeGreaterThan(0);
+    await expect.poll(() => mirror()?.scrollTop).toBe(textarea.scrollTop);
+  });
+});
