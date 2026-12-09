@@ -26,7 +26,11 @@ import type {
   RelayChatSearchResponse,
   RelayChatEvent,
 } from "@t3tools/contracts";
-import { CHAT_MESSAGE_PREVIEW_MAX_LENGTH, chatSearchQueryReady } from "@t3tools/contracts";
+import {
+  CHAT_MESSAGE_PREVIEW_MAX_LENGTH,
+  chatAttachmentIsVideo,
+  chatSearchQueryReady,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
@@ -547,21 +551,24 @@ export class RelayChatConversations extends Context.Service<
       replyToSeq?: number,
     ) => Effect.Effect<void>;
     /**
-     * Uploads an image or file for a message about to be sent here; the relay checks its type and
-     * size. Unsent uploads are deleted after a day.
+     * Uploads an image, video or file for a message about to be sent here; the relay checks its
+     * type and size. Unsent uploads are deleted after a day. A Blob is a body the platform holds
+     * (mobile's videos), sent without reading it into JS.
      */
     readonly uploadAttachment: (
       conversationId: string,
       name: string,
-      bytes: Uint8Array,
+      body: Uint8Array | Blob,
     ) => Effect.Effect<ChatMessageAttachment, ChatError>;
     /**
      * Download links for attachments the person may read, by id; reused until shortly before
-     * they expire. Ids the relay leaves out are not readable (any more).
+     * they expire, or until `minRemainingMs` before (a player that seeks for a while). Ids the
+     * relay leaves out are not readable (any more).
      */
     readonly attachmentLinks: (
       conversationId: string,
       ids: ReadonlyArray<string>,
+      options?: { readonly minRemainingMs?: number },
     ) => Effect.Effect<ReadonlyMap<string, ChatAttachmentLink>, ChatError>;
     readonly retry: (conversationId: string, clientMessageId: string) => Effect.Effect<void>;
     /** An upload removed from the composer before sending: this device's copy goes (plan §5). */
@@ -2491,10 +2498,12 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const uploadAttachment = Effect.fn("RelayChatConversations.uploadAttachment")(function* (
     id: string,
     name: string,
-    bytes: Uint8Array,
+    body: Uint8Array | Blob,
   ) {
     const started = yield* opEpoch;
-    const { attachment } = yield* request(FwaiChatRelay.uploadAttachment(id, name, bytes));
+    const { attachment } = yield* request(FwaiChatRelay.uploadAttachment(id, name, body));
+    // A video plays from the relay and is kept only when saved, the sender's too.
+    if (chatAttachmentIsVideo(attachment) || !(body instanceof Uint8Array)) return attachment;
     // The sender keeps its own bytes: nothing to download once the message is sent.
     yield* commit(started, (opened) =>
       promise(() =>
@@ -2508,7 +2517,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
           size: attachment.sizeBytes,
           status: "saved",
           attempts: 0,
-          data: bytes,
+          data: body,
         }),
       ),
     ).pipe(Effect.ignore);
@@ -2518,23 +2527,33 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const attachmentLinks = Effect.fn("RelayChatConversations.attachmentLinks")(function* (
     id: string,
     ids: ReadonlyArray<string>,
+    options?: { readonly minRemainingMs?: number },
   ) {
     const now = yield* Clock.currentTimeMillis;
-    const fresh = (link: ChatAttachmentLink | undefined) =>
-      link !== undefined && Date.parse(link.expiresAt) - LINK_REUSE_MARGIN_MS > now;
-    const missing = [...new Set(ids)].filter((attachmentId) => !fresh(links.get(attachmentId)));
+    const lastsFor = (link: ChatAttachmentLink | undefined, margin: number) =>
+      link !== undefined && Date.parse(link.expiresAt) - margin > now;
+    // Three checks: what is reused asks the caller's margin, what stays cached the usual one (so
+    // a video opening never evicts another message's image links), and what the relay just
+    // handed back is returned while it lives at all (an older relay's 10-minute video link too).
+    const reuseMargin = options?.minRemainingMs ?? LINK_REUSE_MARGIN_MS;
+    const found = new Map<string, ChatAttachmentLink>();
+    for (const attachmentId of new Set(ids)) {
+      const cached = links.get(attachmentId);
+      if (lastsFor(cached, reuseMargin)) found.set(attachmentId, cached!);
+    }
+    const missing = [...new Set(ids)].filter((attachmentId) => !found.has(attachmentId));
     if (missing.length > 0) {
       const started = yield* opEpoch;
       const answer = yield* request(FwaiChatRelay.linkAttachments(id, missing));
       // Links are the account's: another account's state never gets them.
       if (started !== epoch) return yield* new ChatStaleError();
-      for (const link of answer.links) links.set(link.id, link);
-      for (const [key, link] of links) if (!fresh(link)) links.delete(key);
-    }
-    const found = new Map<string, ChatAttachmentLink>();
-    for (const attachmentId of ids) {
-      const link = links.get(attachmentId);
-      if (fresh(link)) found.set(attachmentId, link!);
+      // What the relay no longer links is gone; an older cached link must not outlive that.
+      for (const attachmentId of missing) links.delete(attachmentId);
+      for (const link of answer.links) {
+        links.set(link.id, link);
+        if (missing.includes(link.id) && lastsFor(link, 0)) found.set(link.id, link);
+      }
+      for (const [key, link] of links) if (!lastsFor(link, LINK_REUSE_MARGIN_MS)) links.delete(key);
     }
     return found as ReadonlyMap<string, ChatAttachmentLink>;
   });

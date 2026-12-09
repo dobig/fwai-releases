@@ -14,6 +14,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+// A one-second VP9 clip (ffmpeg gradients), so the poster and the player load a real video.
+import clipUrl from "../../../test/fixtures/chat-clip.webm?url";
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 
@@ -31,6 +33,12 @@ const relay = vi.hoisted(() => ({
   linkRequests: [] as Array<ReadonlyArray<string>>,
   /** Attachment ids the relay will not link: taken back, or out of reach. */
   gone: new Set<string>(),
+  /** Link requests that fail before the relay answers (offline, an account switch meanwhile). */
+  failLinks: 0,
+  /** A playable clip the relay's video links point at. */
+  videoUrl: "",
+  /** The conversation is read-only (the other side cannot take messages). */
+  readonly: false,
 }));
 
 const T0 = "2026-12-05T09:00:00.000Z";
@@ -78,11 +86,27 @@ vi.mock(import("~/state/chat"), async () => {
       { userId: "usr_me", username: "me", role: "member", state: "active" },
       { userId: "usr_alice", username: "alice", role: "member", state: "active" },
     ],
-    canSend: true,
-    readonlyReason: null,
+    canSend: !relay.readonly,
+    readonlyReason: relay.readonly ? "unavailable" : null,
     updatedAt: T0,
   });
   let uploaded = 0;
+  const linksFor = (ids: ReadonlyArray<string>) => ({
+    links: ids
+      .filter((id) => !relay.gone.has(id))
+      .map((id) => ({
+        id,
+        url: id.startsWith("img")
+          ? picture(640, 360)
+          : id.startsWith("vid")
+            ? relay.videoUrl
+            : `https://relay.test/files/${id}`,
+        // An older relay's 10-minute video link: a player asks for one that lasts longer.
+        expiresAt: id.startsWith("vid")
+          ? new Date(Date.now() + 10 * 60_000).toISOString()
+          : "2999-01-01T00:00:00.000Z",
+      })),
+  });
   const fakeChatClient = {
     getChatPreferences: () => Effect.succeed({ enabled: true, updatedAt: null }),
     listChatConversations: () => Effect.sync(() => ({ conversations: [summary()] })),
@@ -108,23 +132,29 @@ vi.mock(import("~/state/chat"), async () => {
           id: `up-${uploaded}`,
           kind: query.name.endsWith(".png") ? "image" : "file",
           name: query.name,
-          mimeType: query.name.endsWith(".png") ? "image/png" : "text/plain",
+          mimeType: query.name.endsWith(".png")
+            ? "image/png"
+            : query.name.endsWith(".mov")
+              ? "video/quicktime"
+              : "text/plain",
           sizeBytes: payload.length,
         };
         return { attachment, expiresAt: "2999-01-01T00:00:00.000Z" };
       }),
     linkChatAttachments: ({ payload }: { readonly payload: { readonly ids: Array<string> } }) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         relay.linkRequests.push(payload.ids);
-        return {
-          links: payload.ids
-            .filter((id) => !relay.gone.has(id))
-            .map((id) => ({
-              id,
-              url: id.startsWith("img") ? picture(640, 360) : `https://relay.test/files/${id}`,
-              expiresAt: "2999-01-01T00:00:00.000Z",
-            })),
-        };
+        if (relay.failLinks > 0) {
+          relay.failLinks -= 1;
+          return Effect.fail(
+            new ManagedRelay.ManagedRelayRequestFailedError({
+              action: "call relay chat",
+              cause: null,
+              status: 503,
+            }),
+          );
+        }
+        return Effect.succeed(linksFor(payload.ids));
       }),
     sendChatMessage: ({ payload }: { readonly payload: RelayChatSendRequest }) =>
       Effect.sync(() => {
@@ -336,5 +366,172 @@ describe("chat attachments", () => {
     await vi.waitFor(() => expect(thumbnail("before.png")).toMatch(/^blob:/));
     await vi.waitFor(() => expect(thumbnail("after.png")).toMatch(/^blob:/));
     expect(thumbnail("other.png")).toMatch(/^data:image\/png/);
+  });
+
+  it("opens an image never kept here from the relay when its link could not be read", async () => {
+    const image = (id: string, name: string): ChatMessageAttachment => ({
+      id,
+      kind: "image",
+      name,
+      mimeType: "image/png",
+      sizeBytes: 64_000,
+      width: 640,
+      height: 360,
+    });
+    relay.messages = [
+      fromAlice(1, "Fresh", [image("img-fresh", "fresh.png")]),
+      fromAlice(2, "Old", [image("img-expired", "expired.png")]),
+    ];
+    relay.gone.add("img-expired");
+    // Each message's link request fails once, as one does while the account settles.
+    relay.failLinks = 2;
+    const fetched: Array<string> = [];
+    const realFetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      fetched.push(String(input));
+      return realFetch(input, init);
+    });
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <FwaiChatConversationPage conversationId="d1" />
+        </AppAtomRegistryProvider>,
+      );
+      // Not on this device and no link yet: still openable, nothing fetched.
+      const fresh = screen.getByRole("button", { name: "Preview fresh.png" });
+      await expect.element(fresh).toBeEnabled();
+      expect(fetched).toEqual([]);
+
+      await userEvent.click(fresh);
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog).toBeVisible();
+      const shown = () =>
+        document.querySelector<HTMLImageElement>('[role="dialog"] img')?.getAttribute("src") ?? "";
+      // Fetched from the relay, kept, and shown from this device's copy.
+      await vi.waitFor(() => expect(shown()).toMatch(/^blob:/));
+      expect(fetched.filter((url) => url.startsWith("data:image/png"))).toHaveLength(1);
+      await userEvent.keyboard("{Escape}");
+      await expect.element(dialog).not.toBeInTheDocument();
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector<HTMLImageElement>('img[alt="fresh.png"]')?.getAttribute("src"),
+        ).toMatch(/^blob:/),
+      );
+
+      // The relay no longer has this one: opening asks it again, then shows nothing.
+      const asked = relay.linkRequests.filter((ids) => ids.includes("img-expired")).length;
+      const before = fetched.length;
+      await userEvent.click(screen.getByRole("button", { name: "Preview expired.png" }));
+      await vi.waitFor(() =>
+        expect(relay.linkRequests.filter((ids) => ids.includes("img-expired")).length).toBe(
+          asked + 1,
+        ),
+      );
+      await expect
+        .element(screen.getByRole("button", { name: "Preview expired.png" }))
+        .toBeEnabled();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(fetched).toHaveLength(before);
+      expect(document.querySelector('img[alt="expired.png"]')).toBeNull();
+    } finally {
+      spy.mockRestore();
+      relay.failLinks = 0;
+    }
+  });
+
+  it("shows videos as first frames that open the player, each with its own save", async () => {
+    relay.videoUrl = new URL(clipUrl, location.href).href;
+    relay.readonly = true;
+    relay.linkRequests = [];
+    const video = (id: string, name: string, mimeType: string): ChatMessageAttachment => ({
+      id,
+      kind: "file",
+      name,
+      mimeType,
+      sizeBytes: 12_300_000,
+    });
+    relay.messages = [
+      fromAlice(1, "Two takes", [
+        video("vid-1", "clip.mp4", "video/mp4"),
+        video("vid-2", "take2.mov", "video/quicktime"),
+      ]),
+      fromAlice(2, "", [video("vid-gone", "old.mp4", "video/mp4")]),
+    ];
+    relay.gone.add("vid-gone");
+    const downloads: Array<string> = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <FwaiChatConversationPage conversationId="d1" />
+        </AppAtomRegistryProvider>,
+      );
+      // First frames from the relay's link, not file cards.
+      await vi.waitFor(() =>
+        expect(document.querySelectorAll("[data-chat-video] video[preload]")).toHaveLength(2),
+      );
+      expect(document.querySelector('[data-chat-file="clip.mp4"]')).toBeNull();
+      await expect.element(screen.getByText("This file is no longer available.")).toBeVisible();
+      // One save per video, in a read-only conversation too; none for the gone one.
+      const saves = () =>
+        document.querySelectorAll<HTMLButtonElement>('button[aria-label="Save video"]');
+      await vi.waitFor(() => expect(saves()).toHaveLength(2));
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector<HTMLVideoElement>('[data-chat-video="clip.mp4"] video')
+            ?.readyState,
+        ).toBeGreaterThan(0),
+      );
+      await shot("videos");
+
+      const asked = relay.linkRequests.length;
+      saves()[1]!.click();
+      await vi.waitFor(() => expect(downloads).toEqual(["take2.mov"]));
+      // A link that lasts: the timeline's 10-minute one is asked for again.
+      expect(relay.linkRequests.slice(asked)).toEqual([["vid-2"]]);
+
+      await userEvent.click(screen.getByRole("button", { name: "Play clip.mp4" }));
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog).toBeVisible();
+      const player = () => document.querySelector<HTMLVideoElement>('[role="dialog"] video');
+      await vi.waitFor(() => expect(player()?.src).toBe(relay.videoUrl));
+      // The browser's own controls: a seek bar, volume and full screen.
+      expect(player()?.controls).toBe(true);
+      expect(relay.linkRequests.slice(asked)).toEqual([["vid-2"], ["vid-1"]]);
+      await shot("video-player");
+      await userEvent.keyboard("{Escape}");
+      await expect.element(dialog).not.toBeInTheDocument();
+    } finally {
+      click.mockRestore();
+      relay.readonly = false;
+    }
+  });
+
+  it("previews a picked video by its name, even with no type", async () => {
+    relay.videoUrl = new URL(clipUrl, location.href).href;
+    relay.messages = [];
+    relay.uploads = [];
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="d1" />
+      </AppAtomRegistryProvider>,
+    );
+    const clip = await (await fetch(relay.videoUrl)).blob();
+    const input = document.querySelector<HTMLInputElement>('[data-testid="chat-attach-input"]')!;
+    await userEvent.upload(input, [new File([clip], "screen.mov", { type: "" })]);
+    await expect.element(screen.getByText("screen.mov")).toBeVisible();
+    await vi.waitFor(() =>
+      expect(
+        document
+          .querySelector<HTMLVideoElement>("[data-chat-attachment-draft] video")
+          ?.src.startsWith("blob:"),
+      ).toBe(true),
+    );
+    await vi.waitFor(() => expect(relay.uploads).toEqual(["screen.mov"]));
+    await shot("video-draft");
   });
 });

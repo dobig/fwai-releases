@@ -299,6 +299,62 @@ describe("attachment downloads (R144)", () => {
   );
 });
 
+/** A relay that answers every request with `headers` and then sends `body` (or stalls). */
+const serveRaw = (headers: Record<string, string>, body: Uint8Array | null) =>
+  Effect.acquireRelease(
+    Effect.promise(
+      () =>
+        new Promise<{ readonly origin: string; readonly server: NodeHttp.Server }>((resolve) => {
+          const server = NodeHttp.createServer((_request, response) => {
+            response.writeHead(200, headers);
+            if (body === null) response.flushHeaders();
+            else response.end(body);
+          });
+          server.listen(0, "127.0.0.1", () => {
+            const { port } = server.address() as NodeNet.AddressInfo;
+            resolve({ origin: `http://127.0.0.1:${port}`, server });
+          });
+        }),
+    ),
+    ({ server }) =>
+      Effect.sync(() => {
+        server.closeAllConnections();
+        server.close();
+      }),
+  );
+
+describe("attachment downloads of videos", () => {
+  it.live("reads files up to 50 MB and refuses larger ones", () =>
+    Effect.gen(function* () {
+      const video = new Uint8Array(30 * 1024 * 1024).fill(7);
+      const relay = yield* serveRaw({ "content-length": String(video.length) }, video);
+      const bytes = yield* ChatBotRelay.downloadAttachment(
+        `${relay.origin}/v1/chat/files/v`,
+        relay.origin,
+      );
+      expect(bytes?.length).toBe(video.length);
+      // Refused from its declared length, before its body is read.
+      const large = yield* serveRaw({ "content-length": String(50 * 1024 * 1024 + 1) }, null);
+      expect(
+        yield* ChatBotRelay.downloadAttachment(`${large.origin}/v1/chat/files/v`, large.origin),
+      ).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("gives up on a body that stalls after its headers", () =>
+    Effect.gen(function* () {
+      const relay = yield* serveRaw({ "content-length": "1024" }, null);
+      expect(
+        yield* ChatBotRelay.downloadAttachment(
+          `${relay.origin}/v1/chat/files/v`,
+          relay.origin,
+          "300 millis",
+        ),
+      ).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("t3_chat_attachment after a cancel (R151)", () => {
   const ok = { type: "ok", value: link("text/plain", "a.txt") } as const;
   const readWhile = (active: () => boolean) =>

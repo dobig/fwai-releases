@@ -1,4 +1,9 @@
-import { assert, it } from "@effect/vitest";
+// @effect-diagnostics nodeBuiltinImport:off -- t3_chat_attach reads real files it was handed.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { afterAll, assert, it } from "@effect/vitest";
 import {
   CHAT_MESSAGE_BODY_MAX_BYTES,
   type ChatBot,
@@ -24,6 +29,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ChatBotAttachmentFiles from "./ChatBotAttachmentFiles.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotScheduleHook from "./ChatBotScheduleHook.ts";
+import * as ReplyFiles from "./ChatBotReplyFiles.ts";
 import * as ChatBotService from "./ChatBotService.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
 
@@ -110,6 +116,8 @@ interface World {
   /** Answers to uploads, in order, before the relay takes them. */
   readonly uploads: Array<ChatBotRelay.ChatBotRelayCall<never>>;
   uploadCount: number;
+  /** Runs as the relay takes each upload, before it answers. */
+  onUpload: ((name: string) => void) | undefined;
   /** `<state>:<deliveryId>` reports the relay does not hear once. */
   readonly unheard: Set<string>;
   readonly pendingRequests: Array<string>;
@@ -130,6 +138,7 @@ const makeWorld = Effect.gen(function* () {
     replies: [],
     uploads: [],
     uploadCount: 0,
+    onUpload: undefined,
     unheard: new Set(),
     pendingRequests: [],
     prompts: new Map(),
@@ -151,6 +160,7 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
     uploadAttachment: (deliveryId, name, bytes) =>
       Effect.sync(() => {
         say(`relay:upload:${deliveryId}:${name}:${bytes.length}`);
+        world.onUpload?.(name);
         const answer = world.uploads.shift();
         if (answer !== undefined) return answer;
         const taken = world.uploadCount++;
@@ -822,7 +832,24 @@ it.effect("a delivery's saved attachments go when it ends or is cancelled (R144)
   }),
 );
 
-const file = (name: string) => ({ name, bytes: new TextEncoder().encode(name) });
+const filesDir = NodeFS.realpathSync(
+  NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "chat-bot-attach-")),
+);
+afterAll(() => NodeFS.rmSync(filesDir, { recursive: true, force: true }));
+let filesWritten = 0;
+
+/** A file on disk, as the tool's check pass hands it over; it holds its own name. */
+const file = (name: string): ReplyFiles.CheckedReplyFile => {
+  const resolved = NodePath.join(filesDir, `${filesWritten++}-${name}`);
+  NodeFS.writeFileSync(resolved, name);
+  const info = NodeFS.statSync(resolved, { bigint: true });
+  return {
+    name,
+    resolved,
+    limit: 1024,
+    identity: { device: info.dev.toString(), inode: info.ino.toString() },
+  };
+};
 
 it.effect("t3_chat_attach uploads now and its last choice goes with the reply", () =>
   Effect.gen(function* () {
@@ -902,6 +929,38 @@ it.effect("an upload allowance used up is remembered, and the choice so far stay
         // An empty choice attaches none and reports what is left without uploading.
         const cleared = yield* service.attach({ ...caller, files: [] });
         assert.deepStrictEqual(cleared, { attached: [], uploadsLeft: 0 });
+      }),
+    );
+  }),
+);
+
+it.effect("t3_chat_attach reads each file only when it uploads it", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const caller = { threadId, botDeliveryId: "d1", subagent: false };
+        const files = [file("a.txt"), file("b.txt"), file("c.txt")];
+        // While the first uploads, the second grows past its limit: it is read only after.
+        world.onUpload = (name) => {
+          if (name === "a.txt") NodeFS.truncateSync(files[1]!.resolved, 2048);
+        };
+        const refused = yield* service.attach({ ...caller, files }).pipe(Effect.flip);
+        world.onUpload = undefined;
+        assert.strictEqual(refused.code, "attachment_rejected");
+        assert.include(refused.message, "too large");
+        yield* until(world, "relay:upload:d1:a.txt:5");
+        const after = yield* Queue.clear(world.log);
+        assert.isFalse(after.some((entry) => entry.startsWith("relay:upload:")));
+        // The choice before stays; the upload the relay counted is remembered.
+        const row = yield* ChatBotStore.ChatBotStore.pipe(
+          Effect.flatMap((store) => store.get("d1")),
+        );
+        assert.deepStrictEqual(row?.attachments ?? [], []);
+        assert.strictEqual(row?.uploadsLeft, 19);
       }),
     );
   }),

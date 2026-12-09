@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
 import { chatAttachmentsRoot, deliveryFolder } from "../../../chatBot/ChatBotAttachmentFiles.ts";
-import { readReplyFiles } from "../../../chatBot/ChatBotReplyFiles.ts";
+import { checkReplyFiles } from "../../../chatBot/ChatBotReplyFiles.ts";
 import { deliveryScreenshots } from "../../../chatBot/chatBotScreenshots.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import { groupChatWorkspaceRoot } from "../../fwai/groupChatGate.ts";
@@ -51,7 +51,8 @@ const handlers = {
       });
     }),
   ),
-  // Recorded for the reply like a mention; the files are uploaded now so a bad one is said now.
+  // Recorded for the reply like a mention; the files are checked here, then read and uploaded one
+  // at a time under the delivery's lock, so a bad one is said now.
   t3_chat_attach: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -79,7 +80,7 @@ const handlers = {
       );
       const folder = deliveryFolder(path, chatAttachmentsRoot(path, config.stateDir), deliveryId);
       const worktrees = yield* service.deliveryWorktrees(thread.thread.threadId, deliveryId);
-      const files = yield* readReplyFiles(input.paths, {
+      const files = yield* checkReplyFiles(input.paths, {
         directories: [
           ...(checkout === undefined ? [] : [checkout]),
           ...(folder === null ? [] : [folder]),

@@ -2,16 +2,26 @@ import * as Schema from "effect/Schema";
 
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
 
-// fwai: images and files on chat messages. The relay keeps the bytes in R2 and decides
+// fwai: images, videos and files on chat messages. The relay keeps the bytes in R2 and decides
 // each file's type from its contents; clients upload first, then send the message naming them.
 
 /** Images are shown inline, so they stay smaller than other files. */
 const CHAT_ATTACHMENT_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const CHAT_ATTACHMENT_FILE_MAX_BYTES = 20 * 1024 * 1024;
+/** Played from the relay's link, never kept unless saved; same cap as a thread's files. */
+export const CHAT_ATTACHMENT_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+/** The largest upload of any type: the relay's declared-length check. */
+export const CHAT_ATTACHMENT_UPLOAD_MAX_BYTES = Math.max(
+  CHAT_ATTACHMENT_IMAGE_MAX_BYTES,
+  CHAT_ATTACHMENT_FILE_MAX_BYTES,
+  CHAT_ATTACHMENT_VIDEO_MAX_BYTES,
+);
 export const CHAT_ATTACHMENTS_PER_MESSAGE_MAX = 10;
 const CHAT_ATTACHMENT_NAME_MAX_LENGTH = 200;
 /** A download link works this long; clients ask again after. */
 export const CHAT_ATTACHMENT_LINK_TTL_SECONDS = 10 * 60;
+/** A video's link outlives a viewing: a player re-reads ranges as it seeks. */
+export const CHAT_ATTACHMENT_VIDEO_LINK_TTL_SECONDS = 60 * 60;
 /** Uploads no message has claimed are deleted after this. */
 export const CHAT_ATTACHMENT_PENDING_TTL_SECONDS = 24 * 60 * 60;
 /** Uploads one account may hold unsent at once. */
@@ -26,6 +36,16 @@ export const CHAT_ATTACHMENT_IMAGE_TYPES = {
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+} as const;
+
+/**
+ * Played in the app; still `kind: "file"` on the wire, so older clients, which decode `kind`
+ * strictly, show a file.
+ */
+export const CHAT_ATTACHMENT_VIDEO_TYPES = {
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
 } as const;
 
 /**
@@ -79,6 +99,7 @@ export const CHAT_ATTACHMENT_TEXT_EXTENSIONS = [
 /** For file pickers: every extension the relay takes, dotted. */
 export const CHAT_ATTACHMENT_ACCEPT = [
   ...Object.keys(CHAT_ATTACHMENT_IMAGE_TYPES),
+  ...Object.keys(CHAT_ATTACHMENT_VIDEO_TYPES),
   ...Object.keys(CHAT_ATTACHMENT_DOCUMENT_TYPES),
   ...CHAT_ATTACHMENT_TEXT_EXTENSIONS,
 ].map((extension) => `.${extension}`);
@@ -94,6 +115,7 @@ export const chatAttachmentNameAllowed = (name: string): boolean => {
   const extension = chatAttachmentExtension(name);
   return (
     extension in CHAT_ATTACHMENT_IMAGE_TYPES ||
+    extension in CHAT_ATTACHMENT_VIDEO_TYPES ||
     extension in CHAT_ATTACHMENT_DOCUMENT_TYPES ||
     (CHAT_ATTACHMENT_TEXT_EXTENSIONS as ReadonlyArray<string>).includes(extension)
   );
@@ -117,11 +139,23 @@ export const cleanAttachmentName = (raw: string): string | null => {
   return `${cleaned.slice(0, CHAT_ATTACHMENT_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
 };
 
+/** For list lines, which carry only kind and name. */
+export const chatAttachmentNameIsVideo = (name: string): boolean =>
+  chatAttachmentExtension(name) in CHAT_ATTACHMENT_VIDEO_TYPES;
+
+/** A video the relay recognized: a file whose stored type is video. */
+export const chatAttachmentIsVideo = (attachment: {
+  readonly kind: string;
+  readonly mimeType: string;
+}): boolean => attachment.kind === "file" && attachment.mimeType.startsWith("video/");
+
 /** The most a file by this name may weigh. */
-export const chatAttachmentMaxBytes = (name: string): number =>
-  chatAttachmentExtension(name) in CHAT_ATTACHMENT_IMAGE_TYPES
-    ? CHAT_ATTACHMENT_IMAGE_MAX_BYTES
-    : CHAT_ATTACHMENT_FILE_MAX_BYTES;
+export const chatAttachmentMaxBytes = (name: string): number => {
+  const extension = chatAttachmentExtension(name);
+  if (extension in CHAT_ATTACHMENT_IMAGE_TYPES) return CHAT_ATTACHMENT_IMAGE_MAX_BYTES;
+  if (extension in CHAT_ATTACHMENT_VIDEO_TYPES) return CHAT_ATTACHMENT_VIDEO_MAX_BYTES;
+  return CHAT_ATTACHMENT_FILE_MAX_BYTES;
+};
 
 export const ChatFileId = TrimmedNonEmptyString.check(Schema.isMaxLength(36));
 export type ChatFileId = typeof ChatFileId.Type;

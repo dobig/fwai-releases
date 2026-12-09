@@ -10,14 +10,14 @@ import {
   type RelayChatBotHistoryResponse,
   type RelayChatBotAttachmentResponse,
   type RelayChatBotAttachmentUploadResponse,
-  CHAT_ATTACHMENT_FILE_MAX_BYTES,
+  CHAT_ATTACHMENT_UPLOAD_MAX_BYTES,
   type RelayChatBotReplyRequest,
   type RelayChatBotScheduleUpsertRequest,
   type RelayChatBotStatusRequest,
   type RelayChatBotSyncResponse,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import type * as Duration from "effect/Duration";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -60,21 +60,31 @@ const originOf = (url: string) => {
   }
 };
 
+/** At least two minutes, and long enough for 64 KB/s, as a person's upload from a client. */
+const transferTimeout = (bytes: number) =>
+  Duration.millis(Math.max(2 * 60 * 1000, Math.ceil(bytes / (64 * 1024)) * 1000));
+
 /**
  * The bytes behind an attachment link, fetched only from the relay this environment is linked
  * to and never through a redirect, so a link cannot point the download anywhere else. Null when
- * it is refused, gone or too large.
+ * it is refused, gone, too large, or not read in time (the timeout covers the body too).
  */
 export const downloadAttachment = Effect.fn("ChatBotRelay.downloadAttachment")(
-  function* (url: string, relayUrl: string) {
+  function* (
+    url: string,
+    relayUrl: string,
+    timeout: Duration.Input = transferTimeout(CHAT_ATTACHMENT_UPLOAD_MAX_BYTES),
+  ) {
     const origin = originOf(url);
     if (origin === null || origin !== originOf(relayUrl)) return null;
-    const response = yield* HttpClient.get(url).pipe(Effect.timeout("2 minutes"));
-    if (response.status !== 200) return null;
-    const length = Number(response.headers["content-length"] ?? "0");
-    if (length > CHAT_ATTACHMENT_FILE_MAX_BYTES) return null;
-    const bytes = new Uint8Array(yield* response.arrayBuffer);
-    return bytes.length > CHAT_ATTACHMENT_FILE_MAX_BYTES ? null : bytes;
+    return yield* Effect.gen(function* () {
+      const response = yield* HttpClient.get(url);
+      if (response.status !== 200) return null;
+      const length = Number(response.headers["content-length"] ?? "0");
+      if (length > CHAT_ATTACHMENT_UPLOAD_MAX_BYTES) return null;
+      const bytes = new Uint8Array(yield* response.arrayBuffer);
+      return bytes.length > CHAT_ATTACHMENT_UPLOAD_MAX_BYTES ? null : bytes;
+    }).pipe(Effect.timeout(timeout));
   },
   Effect.provide(FetchHttpClient.layer),
   Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
@@ -235,8 +245,7 @@ export const layer = Layer.effect(
                 query: { name },
                 payload: bytes,
               }),
-            // As a person's upload from a client: files may be large.
-            "2 minutes",
+            transferTimeout(bytes.length),
           );
         },
       ),

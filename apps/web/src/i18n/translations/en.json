@@ -9215,6 +9215,7 @@
   "9e1e62e0dcb6c4a6": "Cite selection in composer",
   "3f14c9a413fb5094": "Shorten selection",
   "66181bbbc33b88fc": "Cite",
+  "b6b373dd217d8ca9": "Ask in side chat",
   "b4e94c16db1d9373": "subagent",
   "a296bc3c238859b9": "command",
   "b6ef047cb7b6c0dd": "monitor",
@@ -12281,6 +12282,7 @@
   ],
   "8b66f7a0e87bdd36": "Fit width",
   "7a7a8dede71dc0db": "Find in PDF",
+  "00599d4c3d46849e": "Find in file",
   "c1c52ebba3cc943a": "Next matching page",
   "b2c0f3e7631946a4": "Loading image…",
   "d97b3b273277772c": "Fit image",
@@ -23021,8 +23023,8 @@
   "fdad15164b6362a7": "This message can no longer be changed.",
   "59e3f7fb7ffaa8c2": "Write a message or add a file.",
   "c45f0e15cafca052": "An attachment expired or was already sent. Add it again.",
-  "a2ffd5103af17cdf": "This file type cannot be sent. Images, PDF, Office documents and text files can.",
-  "79846ad8ecde8164": "This file is too large. Images up to 10 MB, other files up to 20 MB.",
+  "cd18fa557a51aeac": "This file type cannot be sent. Images, videos (MP4, MOV), PDF, Office documents and text files can.",
+  "ac4f8c163e15392e": "This file is too large. Images up to 10 MB, videos up to 50 MB, other files up to 20 MB.",
   "214696f66c6ad95f": "Too many files waiting to be sent. Send or remove some first.",
   "8e13542126e7aa09": "Too many messages match. Narrow your search.",
   "fe952020e437f526": "This AI is not available right now.",
@@ -23235,5 +23237,8 @@
   "844f581f32518746": ["Replying to ", ["name"]],
   "d1ba572671e5b89c": ["Go to the message from ", ["name"]],
   "3c1006c1b0561a6a": "The original message is not available.",
-  "b9a93aac9a650346": "An earlier message"
+  "b9a93aac9a650346": "An earlier message",
+  "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
+  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
+  "6f8d9c7d381f8bbc": "[Video]"
 }

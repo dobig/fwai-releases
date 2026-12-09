@@ -24,9 +24,12 @@ export interface ReplyFileRoots {
   readonly files: ReadonlySet<string>;
 }
 
-export interface ReplyFile {
+/** A path that may go, checked but not read: the upload reads it again by this identity. */
+export interface CheckedReplyFile {
   readonly name: string;
-  readonly bytes: Uint8Array;
+  readonly resolved: string;
+  readonly limit: number;
+  readonly identity: { readonly device: string; readonly inode: string };
 }
 
 const rejected = (message: string) =>
@@ -69,11 +72,14 @@ const readAll = (
     catch: () => rejected("A file could not be read."),
   });
 
+const tooLarge = (shown: string, limit: number) =>
+  rejected(`${shown} is too large: at most ${Math.floor(limit / (1024 * 1024))} MB for this type.`);
+
 /**
- * Every path checked and read, in order; the first that may not go fails the whole call, so a
- * caller never half-replaces what the reply carries.
+ * Every path checked, in order, without reading it; the first that may not go fails the whole
+ * call, so a caller never half-replaces what the reply carries.
  */
-export const readReplyFiles = Effect.fn("ChatBotReplyFiles.read")(function* (
+export const checkReplyFiles = Effect.fn("ChatBotReplyFiles.check")(function* (
   paths: ReadonlyArray<string>,
   roots: ReplyFileRoots,
 ) {
@@ -90,7 +96,7 @@ export const readReplyFiles = Effect.fn("ChatBotReplyFiles.read")(function* (
       (file): file is string => file !== undefined,
     ),
   );
-  const read: Array<ReplyFile> = [];
+  const checked: Array<CheckedReplyFile> = [];
   for (const candidate of paths) {
     const shown = `"${candidate}"`;
     if (!path.isAbsolute(candidate)) {
@@ -108,7 +114,7 @@ export const readReplyFiles = Effect.fn("ChatBotReplyFiles.read")(function* (
       return yield* rejected(`${shown} is not a type the group chat takes. ${KINDS}`);
     }
     const limit = chatAttachmentMaxBytes(name);
-    const bytes = yield* Effect.scoped(
+    const identity = yield* Effect.scoped(
       Effect.gen(function* () {
         const opened = yield* openMediaFile(resolved).pipe(
           Effect.mapError(() => rejected(`${shown} could not be opened.`)),
@@ -120,21 +126,41 @@ export const readReplyFiles = Effect.fn("ChatBotReplyFiles.read")(function* (
         }
         const size = Number(opened.info.size);
         if (size === 0) return yield* rejected(`${shown} is empty.`);
-        if (size > limit) {
-          return yield* rejected(
-            `${shown} is too large: at most ${Math.floor(limit / (1024 * 1024))} MB for this type.`,
-          );
-        }
-        const content = yield* readAll(opened.handle, size);
-        if (content.length !== size) {
-          return yield* rejected(
-            `${shown} changed while it was read; try again once it is finished.`,
-          );
-        }
-        return content;
+        if (size > limit) return yield* tooLarge(shown, limit);
+        return { device: opened.info.dev.toString(), inode: opened.info.ino.toString() };
       }),
     );
-    read.push({ name, bytes });
+    checked.push({ name, resolved, limit, identity });
   }
-  return read;
+  return checked;
+});
+
+/**
+ * The bytes of a checked file, read when it is uploaded so only one is held at a time. It must
+ * still be the file that was checked, within its limit and unchanged while read.
+ */
+export const readCheckedReplyFile = Effect.fn("ChatBotReplyFiles.read")(function* (
+  file: CheckedReplyFile,
+) {
+  const shown = `"${file.name}"`;
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const opened = yield* openMediaFile(file.resolved, file.identity).pipe(
+        Effect.mapError(() => rejected(`${shown} could not be opened.`)),
+      );
+      if (opened === null) {
+        return yield* rejected(`${shown} was replaced after it was checked; nothing changed.`);
+      }
+      const size = Number(opened.info.size);
+      if (size === 0) return yield* rejected(`${shown} is empty.`);
+      if (size > file.limit) return yield* tooLarge(shown, file.limit);
+      const content = yield* readAll(opened.handle, size);
+      if (content.length !== size) {
+        return yield* rejected(
+          `${shown} changed while it was read; try again once it is finished.`,
+        );
+      }
+      return content;
+    }),
+  );
 });

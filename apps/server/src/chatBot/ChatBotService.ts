@@ -36,6 +36,7 @@ import * as ChatBotAttachmentFiles from "./ChatBotAttachmentFiles.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotScheduleHook from "./ChatBotScheduleHook.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
+import { type CheckedReplyFile, readCheckedReplyFile } from "./ChatBotReplyFiles.ts";
 import { chatBotPrompt, formatGroupMessages } from "./chatBotPrompt.ts";
 import { forgetScreenshots } from "./chatBotScreenshots.ts";
 
@@ -81,8 +82,8 @@ export interface AttachInput {
   /** The calling run's same-thread delivery; absent for a delegated child or another run. */
   readonly botDeliveryId: string | undefined;
   readonly subagent: boolean;
-  /** Read and checked by the caller, in the order the reply shows them; empty attaches none. */
-  readonly files: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
+  /** Checked by the caller, in the order the reply shows them; empty attaches none. */
+  readonly files: ReadonlyArray<CheckedReplyFile>;
 }
 
 export interface HistoryInput {
@@ -958,8 +959,12 @@ const make = Effect.gen(function* () {
           const deliveryId = row.deliveryId;
           let uploadsLeft = row.uploadsLeft ?? CHAT_BOT_REPLY_UPLOADS_MAX;
           const attached: Array<ChatMessageAttachment> = [];
+          // One file read and held at a time: a reply may carry ten videos.
           for (const file of input.files) {
-            const result = yield* relay.uploadAttachment(deliveryId, file.name, file.bytes);
+            const bytes = yield* readCheckedReplyFile(file).pipe(
+              Effect.tapError(() => store.update(deliveryId, { uploadsLeft })),
+            );
+            const result = yield* relay.uploadAttachment(deliveryId, file.name, bytes);
             if (result.type === "ok") {
               attached.push(result.value.attachment);
               uploadsLeft = result.value.uploadsLeft;
