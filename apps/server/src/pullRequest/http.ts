@@ -16,7 +16,7 @@ export const layer = HttpApiBuilder.group(
     return handlers.handle(
       "diff",
       Effect.fn("environment.pullRequests.diff")(function* (args) {
-        yield* annotateEnvironmentRequest(args.endpoint.name);
+        yield* annotateEnvironmentRequest(args.endpoint.identifier);
         yield* requireEnvironmentScope(AuthOrchestrationReadScope);
         yield* rejectCollaborator; // fwai: pull requests are the owner's
         return yield* pullRequests.diff(args.payload).pipe(traceLocalHandlerWork);

@@ -217,7 +217,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "shellSnapshot",
         Effect.fn("environment.orchestration.shellSnapshot")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           return yield* answerShellSnapshot(args.query).pipe(
             traceLocalHandlerWork,
@@ -230,7 +230,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "threadSnapshot",
         Effect.fn("environment.orchestration.threadSnapshot")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           yield* FwaiCollaboratorAccess.authorizeThreadRead(args.params.threadId); // fwai: shared threads only
           const body = yield* loadThreadSnapshot(
@@ -256,7 +256,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "threadTranscript",
         Effect.fn("environment.orchestration.threadTranscript")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           yield* FwaiCollaboratorAccess.authorizeThreadRead(args.params.threadId); // fwai: shared threads only
           return yield* threadManagement.getThreadTranscript(args.params.threadId).pipe(
@@ -282,7 +282,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "threadBoundedSnapshot",
         Effect.fn("environment.orchestration.threadBoundedSnapshot")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           yield* FwaiCollaboratorAccess.authorizeThreadRead(args.params.threadId); // fwai: shared threads only
           const deferWork = args.query.deferWork === "1";
@@ -340,7 +340,7 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "threadHistoryPage",
         Effect.fn("environment.orchestration.threadHistoryPage")(function* (args) {
-          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* annotateEnvironmentRequest(args.endpoint.identifier);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           yield* FwaiCollaboratorAccess.authorizeThreadRead(args.params.threadId); // fwai: shared threads only
           const decoded = Result.try(() => decodeThreadHistoryCursor(args.query.cursor));

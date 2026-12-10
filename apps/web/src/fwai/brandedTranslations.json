@@ -1160,6 +1160,7 @@
     ],
     "3d6cfc76b7e19280": "fwai liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
     "a9bca304e734750d": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du fwai gegeben hast.",
+    "e68cf8e69ab02e27": "fwai kann für ChatGPT-Verbindungen keine Limits anzeigen. Sieh dir deine Nutzung in ChatGPT an oder verwende ein Codex-CLI-Abo-Login, um die Limits hier zu sehen.",
     "71af6d31d2fce157": "Melde dich bei fwai Connect an, bevor du einen Rechner hinzufügst oder ablehnst.",
     "58ffb5642d1c5e8a": [
       "Gemeldet: ",
@@ -2357,6 +2358,7 @@
     ],
     "3d6cfc76b7e19280": "fwai lee esto de cada agente en todo el sistema. Elige qué agentes permitir.",
     "a9bca304e734750d": "Consulta a Grok Build el uso de tu cuenta con la clave de API que diste a fwai.",
+    "e68cf8e69ab02e27": "fwai no puede mostrar los límites de las conexiones de ChatGPT. Consulta tu uso en ChatGPT o usa un inicio de sesión con suscripción de Codex CLI para ver los límites aquí.",
     "71af6d31d2fce157": "Inicia sesión en fwai Connect antes de añadir o rechazar un equipo.",
     "58ffb5642d1c5e8a": [
       "Informado: ",
@@ -3567,6 +3569,7 @@
     ],
     "3d6cfc76b7e19280": "fwai lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
     "a9bca304e734750d": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à fwai.",
+    "e68cf8e69ab02e27": "fwai ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
     "71af6d31d2fce157": "Connectez-vous à fwai Connect avant d'ajouter ou de refuser une machine.",
     "58ffb5642d1c5e8a": [
       "Indiqué : ",
@@ -4747,6 +4750,7 @@
     ],
     "3d6cfc76b7e19280": "fwai はシステム全体から各エージェントのこれらの情報を読み取ります。許可するエージェントを選んでください。",
     "a9bca304e734750d": "fwai に設定した API キーを使って、Grok Build にアカウントの使用状況を問い合わせます。",
+    "e68cf8e69ab02e27": "fwai では ChatGPT 接続の上限を表示できません。使用量は ChatGPT で確認するか、Codex CLI のサブスクリプションログインを使用するとここに上限が表示されます。",
     "71af6d31d2fce157": "マシンを追加または拒否する前に fwai Connect にサインインしてください。",
     "58ffb5642d1c5e8a": [
       "申告: ",
@@ -5906,6 +5910,7 @@
     ],
     "3d6cfc76b7e19280": "fwai는 시스템 전체에서 각 에이전트의 이 정보를 읽습니다. 허용할 에이전트를 선택하세요.",
     "a9bca304e734750d": "fwai에 입력한 API 키로 Grok Build에 계정 사용량을 조회합니다.",
+    "e68cf8e69ab02e27": "fwai에서는 ChatGPT 연결의 한도를 표시할 수 없습니다. ChatGPT에서 사용량을 확인하거나, Codex CLI 구독 로그인을 사용하면 여기에서 한도를 볼 수 있습니다.",
     "71af6d31d2fce157": "컴퓨터를 추가하거나 거부하기 전에 fwai Connect에 로그인하세요.",
     "58ffb5642d1c5e8a": [
       "보고됨: ",
@@ -7103,6 +7108,7 @@
     ],
     "3d6cfc76b7e19280": "fwai odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
     "a9bca304e734750d": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w fwai.",
+    "e68cf8e69ab02e27": "fwai nie może pokazać limitów dla połączeń ChatGPT. Sprawdź użycie w ChatGPT albo użyj logowania subskrypcją Codex CLI, aby zobaczyć limity tutaj.",
     "71af6d31d2fce157": "Zaloguj się do fwai Connect, zanim dodasz lub odrzucisz komputer.",
     "58ffb5642d1c5e8a": [
       "Zgłoszone: ",
@@ -8313,6 +8319,7 @@
     ],
     "3d6cfc76b7e19280": "O fwai lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
     "a9bca304e734750d": "Consulta no Grok Build o uso da sua conta com a chave de API que você deu ao fwai.",
+    "e68cf8e69ab02e27": "O fwai não consegue mostrar os limites das conexões do ChatGPT. Veja seu uso no ChatGPT ou use um login de assinatura do Codex CLI para ver os limites aqui.",
     "71af6d31d2fce157": "Entre no fwai Connect antes de adicionar ou rejeitar uma máquina.",
     "58ffb5642d1c5e8a": [
       "Informado: ",
@@ -9526,6 +9533,7 @@
     ],
     "3d6cfc76b7e19280": "fwai читает это у каждого агента по всей системе. Выберите, каким агентам это разрешить.",
     "a9bca304e734750d": "Запрашивает у Grok Build использование вашего аккаунта с API-ключом, который вы указали в fwai.",
+    "e68cf8e69ab02e27": "fwai не может показать лимиты для подключений ChatGPT. Смотрите использование в ChatGPT или используйте вход по подписке в Codex CLI, чтобы видеть лимиты здесь.",
     "71af6d31d2fce157": "Войдите в fwai Connect, прежде чем добавлять или отклонять компьютер.",
     "58ffb5642d1c5e8a": [
       "Сообщено: ",
@@ -10718,6 +10726,7 @@
     ],
     "3d6cfc76b7e19280": "fwai läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
     "a9bca304e734750d": "Frågar Grok Build om kontots användning med API-nyckeln du gav fwai.",
+    "e68cf8e69ab02e27": "fwai kan inte visa gränser för ChatGPT-anslutningar. Visa din användning i ChatGPT eller använd en prenumerationsinloggning i Codex CLI för att se gränserna här.",
     "71af6d31d2fce157": "Logga in på fwai Connect innan du lägger till eller avvisar en dator.",
     "58ffb5642d1c5e8a": [
       "Rapporterat: ",
@@ -11687,7 +11696,7 @@
     "eb2e94f81eb33bb5": "与访客共享会话，访客可在浏览器中实时查看，并发送需要你批准的消息。登录 fwai Connect 后即可使用访客链接。",
     "612cd1682e2c6ea7": "从此服务器 fwai 主目录下 workflows 文件夹中的文件运行多步骤工作流。可从命令面板打开。关闭期间，该文件夹中的内容都不会运行；运行会等到重新开启后继续。",
     "d6d3a7db38b8611c": "从此服务器 fwai 主目录下 workflows 文件夹中的文件运行多步骤工作流。可从命令面板打开。关闭期间，该文件夹中的内容都不会运行；运行会等到重新开启后继续。",
-    "3e9d12b2e159bc0f": "代理通过 fwai 访问 HTTP MCP 服务器，由 fwai 登录，并且不把登录信息放进代理的配置。在别处登录过的服务器需要在这里重新登录。已打开的会话会在其代理重启后切换。",
+    "3e9d12b2e159bc0f": "智能体通过 fwai 访问 HTTP MCP 服务器，由 fwai 登录，并且不把登录信息放进智能体的配置。在别处登录过的服务器需要在这里重新登录。已打开的会话会在其智能体重启后切换。",
     "852caba091be79ab": "在 Mac 上，从缓存在 fwai 主目录中的工作副本克隆新的工作树，无需逐个写入每个文件。无法使用时改为 Git 的常规检出。关闭后会删除缓存。",
     "c63158bcf0b5d615": "在 Mac 上，从缓存在 fwai 主目录中的工作副本克隆新的工作树，无需逐个写入每个文件。无法使用时改为 Git 的常规检出。关闭后会删除缓存。",
     "c499e397f3b50942": [
@@ -11764,7 +11773,7 @@
     "1c2db511899e1153": ["将其添加到智能体，例如 claude mcp add --transport http fwai ", ["url"]],
     "bf06b00638f07611": ["将其添加到智能体，例如 claude mcp add --transport http fwai ", ["url"]],
     "728a758c8d3c0300": [
-      "fwai Connect 目前无法访问。隧道恢复后，托管代理即可使用此 URL：",
+      "fwai Connect 目前无法访问。隧道恢复后，托管智能体即可使用此 URL：",
       ["url"]
     ],
     "5d2e39c11fae8642": "启用 fwai Connect",
@@ -11815,7 +11824,7 @@
     "13e336f4426867c7": "通往其他机器的未加密 HTTP，fwai 不会向其发送登录信息。",
     "2f1012d2a00b87d7": "智能体不再从 fwai 获取它，fwai 也会退出登录。",
     "2e6f3d3d5382e631": "智能体不再从 fwai 获取它。",
-    "3e00b74918c27d5b": "来自代理自身配置的服务器。添加后会复制到 fwai，不会修改原文件。",
+    "3e00b74918c27d5b": "来自智能体自身配置的服务器。添加后会复制到 fwai，不会修改原文件。",
     "fa4b92b932a94443": "如果 fwai 重启后没有重新打开，请再次打开。",
     "bd87930a97c0c8fe": "此提供方已安装，但已停用，无法用于 fwai 的新会话。",
     "88a0f175a2ee5030": "测试版 共享 访客 邀请 链接 队友 观看 fwai connect 隧道",
@@ -11843,6 +11852,7 @@
     "17cf042b5187c1f5": ["fwai 仍为 ", ["current"], "。请通过更新按钮重新安装 ", ["version"], "。"],
     "3d6cfc76b7e19280": "fwai 会在整个系统范围内读取每个智能体的这些内容。请选择允许哪些智能体。",
     "a9bca304e734750d": "使用你提供给 fwai 的 API 密钥，向 Grok Build 查询你账户的用量。",
+    "e68cf8e69ab02e27": "fwai 无法显示 ChatGPT 连接的限制。请在 ChatGPT 中查看用量，或改用 Codex CLI 订阅登录以在这里查看限制。",
     "71af6d31d2fce157": "添加或拒绝机器前，请先登录 fwai Connect。",
     "58ffb5642d1c5e8a": [
       "自报：",
@@ -11867,7 +11877,7 @@
     "8545fbb85e5f95ac": [
       "此设备在 ",
       ["host"],
-      " 上的会话已过期。请重试，或退出 fwai Connect 后重新登录。"
+      " 上的登录状态已过期。请重试，或退出 fwai Connect 后重新登录。"
     ],
     "e8be923fe9ecc242": "请重试。如果仍然失败，请退出 fwai Connect 后重新登录。",
     "c1144b18cc43f108": [
@@ -11879,7 +11889,7 @@
       ["host"],
       " 上的 fwai 未接受此设备的登录。请重试，或退出 fwai Connect 后重新登录。"
     ],
-    "f0d539bd69fddbd9": "这里是 fwai。你的代理回复已可以朗读。",
+    "f0d539bd69fddbd9": "这里是 fwai。你的智能体回复已可以朗读。",
     "51e0c607384be577": "只有 fwai Connect 找到的地址才能直接配对。",
     "49542871424046d6": "请在此环境中更新 fwai 以直接配对。",
     "533ca5ec991d0651": "配对此地址后，即使没有 fwai Connect 也能继续使用。主机会在“共享与访问”中列出此设备。",
