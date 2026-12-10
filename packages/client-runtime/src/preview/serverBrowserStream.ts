@@ -7,8 +7,10 @@ import {
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
+import { fwaiPreviewResumeId } from "./fwaiPreviewResume.ts"; // fwai: viewer resume
 import type { M } from "gt-i18n";
 
+export { fwaiPreviewResumeId } from "./fwaiPreviewResume.ts"; // fwai: for the mobile WebView
 export const PREVIEW_STREAM_BASE_PATH = "/api/preview-stream";
 
 export interface PreviewStreamViewport {
@@ -224,6 +226,7 @@ export interface PreviewStreamTarget {
   readonly claim?: boolean;
   /** Starts with frame streaming paused while keeping viewer presence attached. */
   readonly paused?: boolean;
+  readonly resumeId?: string | undefined; // fwai: defaults to one per tab (fwaiPreviewResumeId)
 }
 
 export interface PreviewStreamEvents {
@@ -271,6 +274,7 @@ export function createPreviewStreamClient(
     if (target.interactive === false) query.set("interactive", "false");
     if (target.claim === false) query.set("claim", "false"); // fwai: headless fallback viewers
     if (paused) query.set("paused", "true");
+    query.set("resumeId", target.resumeId ?? fwaiPreviewResumeId(target.threadId, target.tabId)); // fwai:
     return withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
   };
   let stopped = false;
