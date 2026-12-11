@@ -5,6 +5,7 @@ import { CHAT_BOT_COPY, chatBotCopy, chatBotStatusText } from "@t3tools/client-r
 import {
   AuthOrchestrationOperateScope,
   type ChatBot,
+  isFwaiChatBotDeliveryThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -193,16 +194,21 @@ export function FwaiChatBotShareGate(props: {
   const m = useMessages();
   const shared = useAtomValue(isSharedEnvironmentAtom(props.threadRef.environmentId));
   const state = useAtomValue(chatBotsState.stateAtom(props.threadRef.environmentId));
+  // A group request's side chat is known by its id, whatever the bots' state.
+  const request = !shared && isFwaiChatBotDeliveryThreadId(props.threadRef.threadId);
   const bound =
-    !shared &&
-    state?.bots.some(
-      (bot) => bot.threadId === props.threadRef.threadId && bot.status !== "removed",
-    ) === true;
+    request ||
+    (!shared &&
+      state?.bots.some(
+        (bot) => bot.threadId === props.threadRef.threadId && bot.status !== "removed",
+      ) === true);
   if (!bound) return props.children;
   return (
     <DialogShell
       title={m(CHAT_BOT_COPY.shareBlockedTitle)}
-      description={m(CHAT_BOT_COPY.shareBlockedDetail)}
+      description={m(
+        request ? CHAT_BOT_COPY.requestShareBlockedDetail : CHAT_BOT_COPY.shareBlockedDetail,
+      )}
       onClose={props.onClose}
       footer={
         <Button size="sm" onClick={props.onClose}>

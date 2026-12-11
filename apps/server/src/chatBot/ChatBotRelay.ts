@@ -142,10 +142,12 @@ export class ChatBotRelay extends Context.Service<
       scheduleId: string,
     ) => Effect.Effect<ChatBotRelayOutcome>;
     /** A due group task: the relay checks it again and, if it may run, returns its delivery. */
+    /** `queue`: a webhook request, which the relay keeps in order rather than skips. */
     readonly fireSchedule: (
       botId: string,
       scheduleId: string,
       fireKey: string,
+      options?: { readonly queue?: boolean },
     ) => Effect.Effect<ChatBotRelayCall<RelayChatBotFireResponse>>;
     /** Binds a thread here to a group; refusals carry the relay's code. */
     readonly register: (
@@ -309,17 +311,19 @@ export const layer = Layer.effect(
           ),
         );
       }),
-      fireSchedule: Effect.fn("ChatBotRelay.fireSchedule")(function* (botId, scheduleId, fireKey) {
-        return yield* call("fireSchedule", (relay) =>
-          relay.fwaiChatBots.fireChatBotSchedule({
-            params: {
-              botId: ChatBotId.make(botId),
-              scheduleId: ChatBotScheduleId.make(scheduleId),
-            },
-            payload: { fireKey },
-          }),
-        );
-      }),
+      fireSchedule: Effect.fn("ChatBotRelay.fireSchedule")(
+        function* (botId, scheduleId, fireKey, options) {
+          return yield* call("fireSchedule", (relay) =>
+            relay.fwaiChatBots.fireChatBotSchedule({
+              params: {
+                botId: ChatBotId.make(botId),
+                scheduleId: ChatBotScheduleId.make(scheduleId),
+              },
+              payload: { fireKey, ...(options?.queue === true ? { queue: true } : {}) },
+            }),
+          );
+        },
+      ),
       register: Effect.fn("ChatBotRelay.register")(function* (payload) {
         const result = yield* call("register", (relay) =>
           relay.fwaiChatBots.registerChatBot({ payload }),

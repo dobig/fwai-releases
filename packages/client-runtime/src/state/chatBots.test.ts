@@ -280,6 +280,10 @@ describe("who may act on group AIs", () => {
     expect(chatCanConfirmSchedule({ ...waiting, prompt: null }, "admin")).toBe(false);
     expect(chatCanConfirmSchedule({ ...waiting, prompt: " \n" }, "admin")).toBe(false);
     expect(chatCanConfirmSchedule({ ...waiting, nextAt: null }, "admin")).toBe(false);
+    // A webhook task never has a next time.
+    expect(chatCanConfirmSchedule({ ...waiting, nextAt: null, schedule: "webhook" }, "admin")).toBe(
+      true,
+    );
     expect(chatCanConfirmSchedule({ ...waiting, enabled: false, nextAt: null }, "admin")).toBe(
       true,
     );
@@ -324,7 +328,7 @@ describe("chatExternalCount", () => {
 });
 
 describe("chatBotCandidateThreads", () => {
-  it("leaves out shared, subagent, delegated, personal agent (work too), archived and bound threads", () => {
+  it("leaves out shared, subagent, side chat, workflow step, delegated, personal agent (work too), archived and bound threads", () => {
     const plain = { lineage: { relationshipToParent: null } } as const;
     const threads = [
       { ...plain, id: "ok" },
@@ -336,6 +340,15 @@ describe("chatBotCandidateThreads", () => {
       { ...plain, id: "personal-agent-work-1" },
       { ...plain, id: "archived", archivedAt: "2026-12-05T10:00:00.000Z" },
       { ...plain, id: "bound" },
+      // Side chats (a group request's above all) and workflow steps live inside other threads.
+      { ...plain, id: "side", lineage: { relationshipToParent: "fork" as const, sideChat: true } },
+      {
+        ...plain,
+        id: "chat-bot-delivery-d1",
+        lineage: { relationshipToParent: "fork" as const, sideChat: true },
+      },
+      { ...plain, id: "chat-bot-delivery-bare" },
+      { ...plain, id: "step", lineage: { relationshipToParent: null, workflowStep: true } },
     ];
     // Work threads a colleague's request started report back to that colleague: left out too.
     expect(chatBotCandidateThreads(threads, new Set(["bound"])).map((it) => it.id)).toEqual([

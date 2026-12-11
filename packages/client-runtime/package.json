@@ -188,6 +188,10 @@
       "types": "./src/account/fwaiGateway.ts",
       "default": "./src/account/fwaiGateway.ts"
     },
+    "./state/fwai-automation-threads": {
+      "types": "./src/state/fwaiAutomationThreads.ts",
+      "default": "./src/state/fwaiAutomationThreads.ts"
+    },
     "./authorization": {
       "types": "./src/authorization/index.ts",
       "default": "./src/authorization/index.ts"
@@ -508,6 +512,10 @@
       "types": "./src/state/shell.ts",
       "default": "./src/state/shell.ts"
     },
+    "./state/unstarted-thread-model": {
+      "types": "./src/state/unstartedThreadModel.ts",
+      "default": "./src/state/unstartedThreadModel.ts"
+    },
     "./state/issue-trackers": {
       "types": "./src/state/issueTrackers.ts",
       "default": "./src/state/issueTrackers.ts"
@@ -547,6 +555,10 @@
     "./state/workspace": {
       "types": "./src/state/workspace.ts",
       "default": "./src/state/workspace.ts"
+    },
+    "./state/thread-groups": {
+      "types": "./src/state/threadGroups.ts",
+      "default": "./src/state/threadGroups.ts"
     },
     "./state/thread-list": {
       "types": "./src/state/threadList.ts",
@@ -843,6 +855,10 @@
     "./provider-instance-ids": {
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"
+    },
+    "./fwai-provider-instance-form": {
+      "types": "./src/fwaiProviderInstanceForm.ts",
+      "default": "./src/fwaiProviderInstanceForm.ts"
     },
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",

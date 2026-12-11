@@ -17,6 +17,7 @@ import { McpSchema, type McpServer } from "effect/ai";
 
 import * as ChatBotContent from "../../chatBot/ChatBotContent.ts";
 import * as ChatBotSchedules from "../../chatBot/ChatBotSchedules.ts";
+import { deliveryTabIds, rememberDeliveryTab } from "../../chatBot/chatBotDeliveryTabs.ts";
 import { rememberScreenshot } from "../../chatBot/chatBotScreenshots.ts";
 import { GROUP_SCHEDULE_TOOLS } from "../../chatBot/groupScheduleTools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
@@ -145,10 +146,6 @@ const FOREIGN_TARGET_KEYS = ["url", "urls", "repository", "host"] as const;
 const isForgeTool = (name: string) =>
   name.includes("pull_request") || name.includes("issue") || name.startsWith("ci_");
 
-const TAB_LIMIT = 2_000;
-/** Preview tabs each delivery opened itself; it may reuse those, never the owner's. */
-const deliveryTabs = new Map<string, Set<string>>();
-
 /**
  * Tools that act on one tab, which falls back to the thread's latest (maybe the owner's) when none
  * is named: a group run names one it opened, or has exactly one to fall back to.
@@ -158,19 +155,13 @@ const TAB_TOOLS: ReadonlySet<string> = new Set([
   "t3_preview_close",
 ]);
 
-const rememberTab = (deliveryId: string, result: unknown) => {
-  if (record(result)?.isError === true) return;
+/** Preview tabs each delivery opened itself; it may reuse those, never the owner's. */
+const rememberTab = (deliveryId: string, threadId: string | undefined, result: unknown) => {
+  if (record(result)?.isError === true || threadId === undefined) return;
   const structured = record(record(result)?.structuredContent);
   const tabId = structured?.tabId;
   if (typeof tabId !== "string") return;
-  const tabs = deliveryTabs.get(deliveryId) ?? new Set<string>();
-  tabs.add(tabId);
-  deliveryTabs.delete(deliveryId);
-  deliveryTabs.set(deliveryId, tabs);
-  for (const oldest of deliveryTabs.keys()) {
-    if (deliveryTabs.size <= TAB_LIMIT) break;
-    deliveryTabs.delete(oldest);
-  }
+  rememberDeliveryTab(deliveryId, tabId, threadId);
 };
 
 const GROUP_CHAT_REFUSAL =
@@ -360,7 +351,7 @@ const checkGroupChatArguments = Effect.fn("groupChatGate.checkArguments")(functi
     if (args.tabId === undefined)
       return { payload: { ...args, reuseExistingTab: false } } as Checked;
     const delivery = scope.fwaiRun?.originBotDeliveryId;
-    const own = delivery === undefined ? undefined : deliveryTabs.get(delivery);
+    const own = delivery === undefined ? undefined : deliveryTabIds(delivery);
     if (typeof args.tabId !== "string" || own?.has(args.tabId) !== true) {
       return refuse(
         "A run started from a group chat may only reuse preview tabs it opened: omit tabId to open a new one, then use preview_navigate on it.",
@@ -369,7 +360,7 @@ const checkGroupChatArguments = Effect.fn("groupChatGate.checkArguments")(functi
   }
   if (TAB_TOOLS.has(name)) {
     const delivery = scope.fwaiRun?.originBotDeliveryId;
-    const own = (delivery === undefined ? undefined : deliveryTabs.get(delivery)) ?? new Set();
+    const own = delivery === undefined ? new Set<string>() : deliveryTabIds(delivery);
     if (args.tabId !== undefined) {
       if (typeof args.tabId === "string" && own.has(args.tabId)) return { payload } as Checked;
       return refuse(
@@ -518,7 +509,9 @@ export const groupChatTool =
         }
         const result = yield* options.handle(checked.payload as typeof payload);
         const delivery = scope.fwaiRun?.originBotDeliveryId;
-        if (name === "preview_open" && delivery !== undefined) rememberTab(delivery, result);
+        if (name === "preview_open" && delivery !== undefined) {
+          rememberTab(delivery, scope.thread?.threadId, result);
+        }
         if (name === "preview_snapshot" && delivery !== undefined) {
           const screenshotPath = record(record(result)?.structuredContent)?.screenshotPath;
           if (record(result)?.isError !== true && typeof screenshotPath === "string") {

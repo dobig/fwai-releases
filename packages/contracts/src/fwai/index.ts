@@ -1,4 +1,5 @@
 export * from "./auth.ts";
+export * from "./automationLane.ts";
 export * from "./chat.ts";
 export * from "./chatAttachments.ts";
 export * from "./chatBotBinding.ts";
@@ -12,6 +13,7 @@ export * from "./linkGroups.ts";
 export * from "./orchestrationV2.ts";
 export * from "./orchestratorMcp.ts";
 export * from "./personalAgent.ts";
+export * from "./previewStream.ts";
 export * from "./rpc.ts";
 export * from "./secretRequest.ts";
 export * from "./threadShare.ts";

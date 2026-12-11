@@ -101,7 +101,7 @@ const agentFacingStrings = (value: unknown): unknown => {
 
 const FWAI_TOOL_DESCRIPTION_SUFFIXES: Readonly<Record<string, string>> = {
   schedule_task:
-    " Use it for any timed or recurring request, not your own cron, loop or remote-trigger tools.",
+    " Use it for any timed or recurring request, not your own cron, loop or remote-trigger tools. In a group chat the whole group sees a webhook URL, and anyone with it can run the task: never put a secret there.",
 };
 
 /** fwai's additions to upstream tool descriptions (#scheduling: fwai's scheduler over the provider's). */

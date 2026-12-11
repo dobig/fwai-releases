@@ -1079,3 +1079,61 @@ describe("group chats", () => {
     relay.groups.set("g3", weekly);
   });
 });
+
+describe("mentions in the group draft", () => {
+  const mirror = () => document.querySelector<HTMLElement>("[data-chat-composer-mirror]");
+
+  it("marks a member's @name, leaves any other @word as text, and keeps the textarea", async () => {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g1" />
+      </AppAtomRegistryProvider>,
+    );
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.fill(composer, "@nobody hi");
+    await expect.element(composer).toHaveValue("@nobody hi");
+    expect(mirror()).toBeNull();
+
+    await userEvent.fill(composer, "@bo hi");
+    const textarea = composer.element() as HTMLTextAreaElement;
+    textarea.focus();
+    textarea.setSelectionRange(3, 3);
+    await userEvent.keyboard("b");
+    await expect.poll(() => mirror()?.querySelectorAll("[data-chat-mention]").length).toBe(1);
+    expect(mirror()!.querySelector("[data-chat-mention]")!.textContent).toBe("@bob");
+    expect(composer.element()).toBe(textarea);
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(4);
+
+    textarea.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    await expect.poll(mirror).toBeNull();
+    expect(composer.element()).toBe(textarea);
+    textarea.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+    await expect.poll(mirror).not.toBeNull();
+    expect(composer.element()).toBe(textarea);
+    expect(document.activeElement).toBe(textarea);
+  });
+
+  it("keeps the marks aligned with a draft scrolled to its end, also after a pick", async () => {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g1" />
+      </AppAtomRegistryProvider>,
+    );
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.fill(composer, `@bob hi${"\nline".repeat(30)}\n`);
+    const textarea = composer.element() as HTMLTextAreaElement;
+    textarea.scrollTop = textarea.scrollHeight;
+    await expect.poll(() => textarea.scrollTop).toBeGreaterThan(0);
+    await expect.poll(() => mirror()?.scrollTop).toBe(textarea.scrollTop);
+
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    await userEvent.keyboard("@al");
+    await expect.element(page.getByRole("option", { name: "alice" })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => textarea.value.endsWith("@alice ")).toBe(true);
+    await expect.poll(() => mirror()?.querySelectorAll("[data-chat-mention]").length).toBe(2);
+    await expect.poll(() => mirror()?.scrollTop).toBe(textarea.scrollTop);
+    expect(textarea.scrollTop).toBeGreaterThan(0);
+  });
+});

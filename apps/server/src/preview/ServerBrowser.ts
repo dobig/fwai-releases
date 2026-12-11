@@ -100,6 +100,7 @@ import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 import * as FwaiHeadless from "./fwai/headlessFallback.ts"; // fwai: desktop tabs that cannot paint
 import * as FwaiVaultFill from "./fwai/vaultFill.ts"; // fwai: vault form fill
+import * as FwaiViewerResume from "./fwai/viewerResume.ts"; // fwai: viewers take back their control
 
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
 // Each client's report is capped, but the saved catalog is their union, so it has no cap.
@@ -383,6 +384,8 @@ export interface ServerBrowserViewer {
   readonly output: Queue.Dequeue<ServerBrowserViewerOutput>;
   readonly input: (message: unknown) => Effect.Effect<void>;
   readonly setPaused: (paused: boolean) => Effect.Effect<void>;
+  /** Changes the frame size cap without detaching, so control stays with this viewer. */
+  readonly setFrameCap: (maxWidth: number, maxHeight: number) => Effect.Effect<void>;
 }
 
 export type ProfileReporter = (input: PreviewReportProfilesInput) => Effect.Effect<void>;
@@ -398,6 +401,7 @@ export class ServerBrowser extends Context.Service<
       readonly quality: number;
       readonly canOperate: boolean;
       readonly claim?: boolean; // fwai: false leaves an unclaimed tab unclaimed (headless fallback)
+      readonly resumeKey?: string; // fwai: the viewer's earlier connections share it
       readonly paused?: boolean;
     }) => Effect.Effect<
       ServerBrowserViewer,
@@ -796,6 +800,7 @@ const make = Effect.gen(function* () {
     keyOf: tabKey,
     latestThreadTab: (threadId, agentSessionId) => latestThreadTab(threadId, agentSessionId),
   });
+  const fwaiResume = yield* FwaiViewerResume.make(() => releaseViewerInput); // fwai: viewer resume
 
   const contexts = new ServerBrowserContexts({
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
@@ -904,6 +909,7 @@ const make = Effect.gen(function* () {
   };
 
   const broadcastControl = (tab: ServerTab) => {
+    fwaiResume.controlChanged(tab); // fwai: control held for a reconnecting viewer ends
     updateFileChooserInterception(tab);
     for (const viewer of tab.viewers)
       viewer.push({
@@ -1298,6 +1304,7 @@ const make = Effect.gen(function* () {
       (tab.desktop || reopening) && !closeSession && sessionOpen(tab) ? "reconnect" : "gone";
     for (const viewer of tab.viewers) viewer.push({ _tag: end });
     void tab.control.close().catch(constVoid);
+    fwaiResume.controlChanged(tab); // fwai: agent actions waiting on held control fail now
     if (tab.desktop) void tab.desktop.close().catch(constVoid);
     else {
       const page = tab.page;
@@ -1528,7 +1535,10 @@ const make = Effect.gen(function* () {
       cdp.on("Page.loadEventFired", remeasure);
       // Closing a dialog resizes nothing, and the host can close it without us.
       cdp.on("Page.javascriptDialogClosed", () => {
+        const shown = tab.dialog !== null;
         tab.dialog = null;
+        // A viewer keeps showing the dialog until it hears the dialog is gone.
+        if (shown) broadcastControl(tab);
         return remeasure();
       });
       await cdp.send("Page.enable");
@@ -1701,8 +1711,9 @@ const make = Effect.gen(function* () {
     page.on("crash", () => reopenCrashedTab(tab));
     tabs.set(key, tab);
     reportLiveTabs();
-    // A desktop page navigates on its own and can finish loading before these listeners attach.
-    if (desktop) void page.waitForLoadState("load").then(() => reportLoaded(tab), constVoid);
+    // Desktop pages and popups navigate on their own and can finish loading before these listeners attach.
+    if (desktop || adopted)
+      void page.waitForLoadState("load").then(() => reportLoaded(tab), constVoid);
     // Existing desktop and popup PDFs can start loading before interception attaches.
     if (
       snapshot.navStatus._tag === "Loading" &&
@@ -2866,7 +2877,7 @@ const make = Effect.gen(function* () {
               { phase: next, x, y },
             ),
           );
-        void encoder
+        return encoder
           ?.evaluate(
             ([px, py, click]) =>
               (globalThis as unknown as EncoderWindow).__t3Recorder?.cursor(px, py, click),
@@ -2874,10 +2885,14 @@ const make = Effect.gen(function* () {
           )
           .catch(constVoid);
       };
-      show("move");
-      await sleepUntil(Date.now() + AGENT_CURSOR_MOVE_MS);
+      // A recording dispatches only once its cursor glide lands, so the video and the page agree.
+      // The glide starts when the encoder page runs the call, so the wait starts after it has.
+      // A closing or stalled encoder never answers, so that wait is capped at one glide.
+      const glideMs = encoder ? ServerBrowserPage.RECORDING_CURSOR_GLIDE_MS : AGENT_CURSOR_MOVE_MS;
+      await Promise.race([show("move"), sleepUntil(Date.now() + glideMs)]);
+      await sleepUntil(Date.now() + glideMs);
       if (phase !== "click") return;
-      show("click");
+      void show("click");
       await sleepUntil(Date.now() + AGENT_CURSOR_CLICK_LEAD_MS);
     };
 
@@ -3018,6 +3033,7 @@ const make = Effect.gen(function* () {
           found && (request.tabIdExplicit || found.control.agentId === request.agentSessionId)
             ? found
             : undefined;
+        if (existing) await fwaiResume.agentTurn(existing, false, deadlineMs); // fwai: held control
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
         const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
         if (!existing) closeIdleAgentTabs();
@@ -3137,11 +3153,13 @@ const make = Effect.gen(function* () {
         }
         // A stop cannot act twice (a retry finds no recording);
         // dropping a late one would leave capture running.
+        await fwaiResume.agentTurn(tab, false, deadlineMs); // fwai: waits while control is held
         return tab.control.agent(request.agentSessionId ?? "", () => stopRecording(tab));
       }
     }
     if (request.operation === "typeVaultSecret") await fwaiVault.refuseUnhostedTab(request); // fwai
     const tab = await requireTab(request);
+    await fwaiResume.agentTurn(tab, READ_OPERATIONS.has(request.operation), deadlineMs); // fwai: waits while a viewer's control is held
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
     if (request.operation === "close") {
       if (tab.control.agentId === null)
@@ -3790,8 +3808,8 @@ const make = Effect.gen(function* () {
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
     let viewerClosed = false;
     let liveFrameGeneration = 0;
-    const maxWidth = Math.max(1, Math.round(input.maxWidth));
-    const maxHeight = Math.max(1, Math.round(input.maxHeight));
+    let maxWidth = Math.max(1, Math.round(input.maxWidth));
+    let maxHeight = Math.max(1, Math.round(input.maxHeight));
     const startScreencast = (scale: number) => {
       screencastScale = scale;
       screencastParams = screencastParams.then(async () => {
@@ -3952,6 +3970,7 @@ const make = Effect.gen(function* () {
       }),
       () =>
         Effect.promise(async () => {
+          fwaiResume.detach(tab, viewer.id); // fwai: hold its control for a reconnect
           await tab.control.disconnect(viewer.id, async () => {
             await releaseViewerInput(viewer, session);
             viewer.requestedSize = null;
@@ -3962,7 +3981,9 @@ const make = Effect.gen(function* () {
           reportLiveTabs();
         }),
     );
+    const fwaiResumed = yield* fwaiResume.attach(tab, viewer, input); // fwai: takes back control
     if (
+      !fwaiResumed && // fwai:
       input.canOperate &&
       input.claim !== false && // fwai
       tab.control.agentId === null &&
@@ -4077,9 +4098,32 @@ const make = Effect.gen(function* () {
           }
         }),
     );
+    const setFrameCap: ServerBrowserViewer["setFrameCap"] = Effect.fn("ServerBrowser.setFrameCap")(
+      (nextWidth: number, nextHeight: number) =>
+        Effect.promise(async () => {
+          nextWidth = Math.max(1, Math.round(nextWidth));
+          nextHeight = Math.max(1, Math.round(nextHeight));
+          if (viewerClosed || (nextWidth === maxWidth && nextHeight === maxHeight)) return;
+          maxWidth = nextWidth;
+          maxHeight = nextHeight;
+          if (streamPaused) return;
+          const currentStreamGeneration = streamGeneration;
+          const generationBeforeStart = liveFrameGeneration;
+          await startScreencast(screencastScale);
+          if (
+            !viewerClosed &&
+            !streamPaused &&
+            streamGeneration === currentStreamGeneration &&
+            liveFrameGeneration === generationBeforeStart
+          ) {
+            void pushStill(false);
+          }
+        }),
+    );
     return {
       output,
       setPaused,
+      setFrameCap,
       input: (raw: unknown) =>
         Effect.promise(async () => {
           if (!viewer.canOperate) return;

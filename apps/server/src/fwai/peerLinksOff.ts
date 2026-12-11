@@ -10,7 +10,6 @@ import {
   PEER_LINK_THREAD_HISTORY_ROUTE,
   PEER_LINK_THREAD_ITEM_ROUTE,
   PEER_LINK_THREAD_STREAM_ROUTE,
-  type ServerSettings,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { PEER_LINK_MCP_TOOLS } from "@t3tools/shared/fwaiPeerLinks";
@@ -59,13 +58,19 @@ export const refusePeerLinkRpc = (
 
 /**
  * Upstream gates every peer link path (link sessions on `/mcp`, MCP OAuth for links, pairing,
- * thread reads over a link, remote targets) on this setting; fwai holds it off whatever
- * settings.json says.
+ * linking) on a managed policy's `linkedEnvironments` limit; fwai adds this denial after each
+ * of those checks. The CLI runtime (server and `fwai environment`) provides it; tests that build
+ * the peer layers directly see links on, as upstream's do.
  */
-export const withoutPeerLinks = (settings: ServerSettings): ServerSettings =>
-  FWAI_PEER_LINKS || !settings.linkedEnvironmentsEnabled
-    ? settings
-    : { ...settings, linkedEnvironmentsEnabled: false };
+export const LinkDenial = Context.Reference<string | undefined>("t3/fwai/peerLinksOff/LinkDenial", {
+  defaultValue: () => undefined,
+});
+
+/** Holds peer links off for everything `effect` builds. */
+export const provideLinkDenial = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  FWAI_PEER_LINKS
+    ? effect
+    : Effect.provideService(effect, LinkDenial, PEER_LINKS_NOT_ENABLED_MESSAGE);
 
 const PEER_LINK_HTTP_PATHS: ReadonlySet<string> = new Set([
   "/api/peer-link/client-pairing",

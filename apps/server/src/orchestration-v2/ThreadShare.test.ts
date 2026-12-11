@@ -24,6 +24,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ChatBotStore from "../chatBot/ChatBotStore.ts";
+import { deliveryThreadIdFor } from "../chatBot/chatBotLanes.ts";
 import * as ThreadShareService from "../threadShare/ThreadShareService.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -372,6 +373,15 @@ it.effect("refuses to share, link or accept into a thread a group chat's AI runs
       service.setStatus({ threadId, shareId: ThreadShareId.make("share:late"), status: "active" }),
     );
     assert.equal(activated.reason, "chat_bot_bound");
+    // Nor a side chat one of its group requests ran in.
+    const side = yield* Effect.flip(
+      service.grant({
+        threadId: deliveryThreadIdFor("delivery-1"),
+        target: { kind: "account", id: "user-a", label: "a" },
+        role: "viewer",
+      }),
+    );
+    assert.equal(side.reason, "chat_bot_bound");
   }).pipe(Effect.provide(layerBound));
 });
 

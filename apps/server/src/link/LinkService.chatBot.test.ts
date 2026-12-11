@@ -4,7 +4,7 @@ import {
   EventId,
   MessageId,
   type OrchestrationV2Run,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as DateTime from "effect/DateTime";
@@ -125,6 +125,28 @@ it.layer(Layer.merge(layerEnvironment(environmentId), ProviderContinuationReques
             name: "With a group AI",
             members: [
               { threadId: bot, purpose: "" },
+              { threadId: other, purpose: "" },
+            ],
+          }),
+        );
+        assert.equal(code, "invalid_request");
+      }),
+    );
+
+    it.effect("refuses a group request's side chat as a link group member, bound or not", () =>
+      Effect.gen(function* () {
+        const links = yield* LinkService.LinkService;
+        const side = yield* seedThread(
+          "delivery-side",
+          "side",
+          ThreadId.make("chat-bot-delivery-d1"),
+        );
+        const other = yield* seedThread("delivery-other", "other");
+        const code = yield* failureCode(
+          links.create({
+            name: "With a group request",
+            members: [
+              { threadId: side, purpose: "" },
               { threadId: other, purpose: "" },
             ],
           }),

@@ -3,6 +3,7 @@
     "61d5a4c4c2044f1e": "fwai konnte nicht gestartet werden",
     "eb7a98801da6a8d7": "Dieses fwai-Home ist nicht verfügbar",
     "0275270c6b7e109f": "Dieses fwai-Home ist nicht verfügbar",
+    "a0ef42d7a88a068e": "Gib die Basis-URL eines laufenden fwai-Entwicklungsservers auf diesem Gerät, im LAN oder im Tailnet ein.",
     "232233da6a6c9707": [
       ["version"],
       " wird heruntergeladen. fwai startet neu, wenn der Download fertig ist."
@@ -104,12 +105,15 @@
     "aee5c688f769d5b7": ["fwai ", ["version"], " wird bereits heruntergeladen."],
     "94cdc4bd11770023": "Eine neue Version von fwai ist bereit zur Installation.",
     "a317af85ab26ad44": ["fwai ", ["version"], " ist bereit zur Installation."],
-    "5e88859db4063e79": "fwai startet zur Installation neu. Laufende Aufgaben werden unterbrochen."
+    "5e88859db4063e79": "fwai startet zur Installation neu. Laufende Aufgaben werden unterbrochen.",
+    "9e98fe445d497978": "fwai lädt dieses Frontend beim Start. Über „Ansicht“ kannst du jederzeit zurückwechseln.",
+    "61a3be11d4d29c10": "Nutzung auf eigene Gefahr. Die Haftung von fwai Tools ist beschränkt."
   },
   "es": {
     "61d5a4c4c2044f1e": "fwai no pudo iniciarse",
     "eb7a98801da6a8d7": "Este directorio de fwai no está disponible",
     "0275270c6b7e109f": "Este directorio de fwai no está disponible",
+    "a0ef42d7a88a068e": "Introduce la URL raíz de un servidor de desarrollo de fwai activo en este dispositivo, en tu LAN o en tu tailnet.",
     "232233da6a6c9707": [
       "Descargando ",
       ["version"],
@@ -213,12 +217,15 @@
     "aee5c688f769d5b7": ["Ya se está descargando fwai ", ["version"], "."],
     "94cdc4bd11770023": "Una nueva versión de fwai está lista para instalarse.",
     "a317af85ab26ad44": ["fwai ", ["version"], " está listo para instalarse."],
-    "5e88859db4063e79": "fwai se reiniciará para instalarla. Las tareas en ejecución se interrumpirán."
+    "5e88859db4063e79": "fwai se reiniciará para instalarla. Las tareas en ejecución se interrumpirán.",
+    "9e98fe445d497978": "fwai cargará esta interfaz al iniciarse. Puedes volver a la anterior desde Ver.",
+    "61a3be11d4d29c10": "Úsala bajo tu responsabilidad. La responsabilidad de fwai Tools es limitada."
   },
   "fr": {
     "61d5a4c4c2044f1e": "Échec du démarrage de fwai",
     "eb7a98801da6a8d7": "Ce home fwai n’est pas disponible",
     "0275270c6b7e109f": "Ce home fwai n’est pas disponible",
+    "a0ef42d7a88a068e": "Saisissez l’URL racine d’un serveur de développement fwai actif sur cet appareil, votre réseau local ou votre tailnet.",
     "232233da6a6c9707": [
       "Téléchargement de ",
       ["version"],
@@ -322,12 +329,15 @@
     "aee5c688f769d5b7": ["fwai ", ["version"], " est déjà en cours de téléchargement."],
     "94cdc4bd11770023": "Une nouvelle version de fwai est prête à être installée.",
     "a317af85ab26ad44": ["fwai ", ["version"], " est prêt à être installé."],
-    "5e88859db4063e79": "fwai va redémarrer pour l’installer. Les tâches en cours seront interrompues."
+    "5e88859db4063e79": "fwai va redémarrer pour l’installer. Les tâches en cours seront interrompues.",
+    "9e98fe445d497978": "fwai chargera cette interface au démarrage. Revenez à l’originale via Affichage.",
+    "61a3be11d4d29c10": "Utilisation à vos risques et périls. La responsabilité de fwai Tools est limitée."
   },
   "ja": {
     "61d5a4c4c2044f1e": "fwai の起動に失敗しました",
     "eb7a98801da6a8d7": "この fwai ホームは利用できません",
     "0275270c6b7e109f": "この fwai ホームは利用できません",
+    "a0ef42d7a88a068e": "このデバイス、LAN、または Tailnet で実行中の fwai 開発サーバーのルート URL を入力してください。",
     "232233da6a6c9707": [
       ["version"],
       " をダウンロードしています。ダウンロードが完了すると fwai が再起動します。"
@@ -429,12 +439,15 @@
     "aee5c688f769d5b7": ["fwai ", ["version"], " はすでにダウンロード中です。"],
     "94cdc4bd11770023": "fwai の新しいバージョンをインストールする準備ができました。",
     "a317af85ab26ad44": ["fwai ", ["version"], " をインストールする準備ができました。"],
-    "5e88859db4063e79": "インストールするために fwai が再起動します。実行中のタスクは中断されます。"
+    "5e88859db4063e79": "インストールするために fwai が再起動します。実行中のタスクは中断されます。",
+    "9e98fe445d497978": "起動時にこのフロントエンドを読み込みます。「表示」からいつでも元に戻せます。",
+    "61a3be11d4d29c10": "ご自身の責任でご使用ください。fwai Tools の責任には制限があります。"
   },
   "ko": {
     "61d5a4c4c2044f1e": "fwai를 시작하지 못했습니다",
     "eb7a98801da6a8d7": "이 fwai 홈을 사용할 수 없습니다",
     "0275270c6b7e109f": "이 fwai 홈을 사용할 수 없습니다",
+    "a0ef42d7a88a068e": "이 기기, LAN 또는 테일넷에서 실행 중인 fwai 개발 서버의 루트 URL을 입력하세요.",
     "232233da6a6c9707": [
       ["version"],
       "을(를) 다운로드하는 중입니다. 다운로드가 끝나면 fwai가 다시 시작됩니다."
@@ -536,12 +549,15 @@
     "aee5c688f769d5b7": ["fwai ", ["version"], "을(를) 이미 다운로드하고 있습니다."],
     "94cdc4bd11770023": "새 버전의 fwai를 설치할 준비가 되었습니다.",
     "a317af85ab26ad44": ["fwai ", ["version"], "을(를) 설치할 준비가 되었습니다."],
-    "5e88859db4063e79": "설치하려면 fwai가 다시 시작됩니다. 실행 중인 작업은 중단됩니다."
+    "5e88859db4063e79": "설치하려면 fwai가 다시 시작됩니다. 실행 중인 작업은 중단됩니다.",
+    "9e98fe445d497978": "시작할 때 이 프런트엔드를 불러옵니다. 보기 메뉴에서 언제든지 되돌릴 수 있습니다.",
+    "61a3be11d4d29c10": "사용에 따른 위험은 사용자가 부담합니다. fwai Tools의 책임은 제한됩니다."
   },
   "pl": {
     "61d5a4c4c2044f1e": "Nie udało się uruchomić fwai",
     "eb7a98801da6a8d7": "Ten katalog domowy fwai jest niedostępny",
     "0275270c6b7e109f": "Ten katalog domowy fwai jest niedostępny",
+    "a0ef42d7a88a068e": "Podaj główny adres URL działającego serwera deweloperskiego fwai na tym urządzeniu, w sieci LAN lub w sieci Tailscale.",
     "232233da6a6c9707": [
       "Pobieranie wersji ",
       ["version"],
@@ -645,12 +661,15 @@
     "aee5c688f769d5b7": ["fwai ", ["version"], " już się pobiera."],
     "94cdc4bd11770023": "Nowa wersja fwai jest gotowa do instalacji.",
     "a317af85ab26ad44": ["fwai ", ["version"], " jest gotowy do instalacji."],
-    "5e88859db4063e79": "fwai uruchomi się ponownie, aby ją zainstalować. Wszystkie uruchomione zadania zostaną przerwane."
+    "5e88859db4063e79": "fwai uruchomi się ponownie, aby ją zainstalować. Wszystkie uruchomione zadania zostaną przerwane.",
+    "9e98fe445d497978": "fwai wczyta ten interfejs przy uruchomieniu. W każdej chwili możesz wrócić do wbudowanego interfejsu w menu Widok.",
+    "61a3be11d4d29c10": "Używasz na własne ryzyko. Odpowiedzialność fwai Tools jest ograniczona."
   },
   "pt-BR": {
     "61d5a4c4c2044f1e": "O fwai não conseguiu iniciar",
     "eb7a98801da6a8d7": "Este fwai home não está disponível",
     "0275270c6b7e109f": "Este fwai home não está disponível",
+    "a0ef42d7a88a068e": "Digite a URL raiz de um servidor de desenvolvimento do fwai ativo neste dispositivo, na sua rede local ou na sua tailnet.",
     "232233da6a6c9707": ["Baixando ", ["version"], ". O fwai reinicia quando o download terminar."],
     "93f034d74ea58f9e": [
       "Baixando ",
@@ -750,12 +769,15 @@
     "aee5c688f769d5b7": ["O fwai ", ["version"], " já está sendo baixado."],
     "94cdc4bd11770023": "Uma nova versão do fwai está pronta para instalar.",
     "a317af85ab26ad44": ["O fwai ", ["version"], " está pronto para instalar."],
-    "5e88859db4063e79": "O fwai será reiniciado para instalá-la. As tarefas em execução serão interrompidas."
+    "5e88859db4063e79": "O fwai será reiniciado para instalá-la. As tarefas em execução serão interrompidas.",
+    "9e98fe445d497978": "O fwai carregará esta interface ao iniciar. Você pode voltar à anterior em Exibir.",
+    "61a3be11d4d29c10": "Use por sua conta e risco. A responsabilidade da fwai Tools é limitada."
   },
   "ru": {
     "61d5a4c4c2044f1e": "Не удалось запустить fwai",
     "eb7a98801da6a8d7": "Этот домашний каталог fwai недоступен",
     "0275270c6b7e109f": "Этот домашний каталог fwai недоступен",
+    "a0ef42d7a88a068e": "Введите корневой URL работающего сервера разработки fwai на этом устройстве, в локальной сети или в сети Tailscale.",
     "232233da6a6c9707": [
       "Загрузка ",
       ["version"],
@@ -859,12 +881,15 @@
     "aee5c688f769d5b7": ["fwai ", ["version"], " уже загружается."],
     "94cdc4bd11770023": "Новая версия fwai готова к установке.",
     "a317af85ab26ad44": ["fwai ", ["version"], " готов к установке."],
-    "5e88859db4063e79": "fwai перезапустится для установки. Все выполняющиеся задачи будут прерваны."
+    "5e88859db4063e79": "fwai перезапустится для установки. Все выполняющиеся задачи будут прерваны.",
+    "9e98fe445d497978": "fwai загрузит этот интерфейс при запуске. Вернуться к прежнему можно в меню «Вид».",
+    "61a3be11d4d29c10": "Вы действуете на свой риск. Ответственность fwai Tools ограничена."
   },
   "sv": {
     "61d5a4c4c2044f1e": "fwai kunde inte starta",
     "eb7a98801da6a8d7": "Den här fwai-hemkatalogen är inte tillgänglig",
     "0275270c6b7e109f": "Den här fwai-hemkatalogen är inte tillgänglig",
+    "a0ef42d7a88a068e": "Ange rotadressen till en aktiv fwai-utvecklingsserver på den här enheten, i ditt lokala nätverk eller i ditt tailnet.",
     "232233da6a6c9707": [
       "Laddar ner ",
       ["version"],
@@ -968,12 +993,15 @@
     "aee5c688f769d5b7": ["fwai ", ["version"], " laddas redan ner."],
     "94cdc4bd11770023": "En ny version av fwai är redo att installeras.",
     "a317af85ab26ad44": ["fwai ", ["version"], " är redo att installeras."],
-    "5e88859db4063e79": "fwai startar om för att installera den. Uppgifter som körs avbryts."
+    "5e88859db4063e79": "fwai startar om för att installera den. Uppgifter som körs avbryts.",
+    "9e98fe445d497978": "fwai läser in gränssnittet vid start. Du kan byta tillbaka när som helst via Visa.",
+    "61a3be11d4d29c10": "Använd på egen risk. fwai Tools har begränsat ansvar."
   },
   "zh": {
     "61d5a4c4c2044f1e": "fwai 启动失败",
     "eb7a98801da6a8d7": "此 fwai 主目录不可用",
     "0275270c6b7e109f": "此 fwai 主目录不可用",
+    "a0ef42d7a88a068e": "请输入正在此设备、局域网或 Tailscale 网络上运行的 fwai 开发服务器的根 URL。",
     "232233da6a6c9707": ["正在下载 ", ["version"], "。下载完成后 fwai 将重启。"],
     "93f034d74ea58f9e": [
       "正在下载 ",
@@ -1068,6 +1096,8 @@
     "aee5c688f769d5b7": ["fwai ", ["version"], " 已在下载中。"],
     "94cdc4bd11770023": "fwai 的新版本已准备好安装。",
     "a317af85ab26ad44": ["fwai ", ["version"], " 已准备好安装。"],
-    "5e88859db4063e79": "fwai 将重启以安装更新，正在运行的任务会被中断。"
+    "5e88859db4063e79": "fwai 将重启以安装更新，正在运行的任务会被中断。",
+    "9e98fe445d497978": "fwai 将在启动时加载此前端。你可以随时通过“视图”菜单切换回来。",
+    "61a3be11d4d29c10": "使用风险由你自行承担。fwai Tools 的责任有限。"
   }
 }

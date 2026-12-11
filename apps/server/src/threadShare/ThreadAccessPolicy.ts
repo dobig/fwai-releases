@@ -26,6 +26,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { withoutLaneCut } from "../orchestration-v2/fwai/automationThreads.ts"; // fwai:
 
 /**
  * Per-thread access for sessions of accounts other than the owner (#20). The owner's own sessions
@@ -414,7 +415,7 @@ const make = Effect.gen(function* () {
                 .filter((project) => allowed.has(project.id))
                 .map(redactProject);
               for (const project of projectsInSnapshot) sentProjects.add(project.id);
-              const { olderSettled: _olderSettled, ...snapshot } = item.snapshot;
+              const { olderSettled: _olderSettled, ...snapshot } = withoutLaneCut(item.snapshot); // fwai:
               return [
                 {
                   ...item,
