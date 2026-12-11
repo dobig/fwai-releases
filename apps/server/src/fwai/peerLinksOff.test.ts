@@ -21,6 +21,7 @@ import {
 import { agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 import { mentionsPeerLinkTool, PEER_LINK_MCP_TOOLS } from "@t3tools/shared/fwaiPeerLinks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -91,6 +92,8 @@ import { VcsStatusBroadcaster } from "../vcs/VcsStatusBroadcaster.ts";
 import { Workflows } from "../workflows/Workflows.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
 import * as PeerLinksOff from "./peerLinksOff.ts";
+import { NodeHttpServer } from "@effect/platform-node";
+import * as PeerLinksTestkit from "../peer/PeerLinks.testkit.ts";
 import * as FwaiCallAuthorization from "./ws/FwaiCallAuthorization.ts";
 
 describe("peer link RPCs", () => {
@@ -224,7 +227,7 @@ describe("peer link HTTP routes", () => {
   });
 });
 
-describe("peer link setting", () => {
+describe("thread groups setting", () => {
   const layerServerSettings = ServerSettings.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(ManagedPolicy.layerTest()),
@@ -233,18 +236,6 @@ describe("peer link setting", () => {
       Layer.fresh(ServerConfig.layerTest(process.cwd(), { prefix: "fwai-peer-links-off-" })),
     ),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  );
-
-  it.effect("stays off when settings.json turns Linked environments on", () =>
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      yield* fs.writeFileString(config.settingsPath, `{ "linkedEnvironmentsEnabled": true }`);
-      const service = yield* ServerSettings.ServerSettingsService;
-      expect((yield* service.getSettings).linkedEnvironmentsEnabled).toBe(false);
-      yield* service.updateSettings({ linkedEnvironmentsEnabled: true });
-      expect((yield* service.getSettings).linkedEnvironmentsEnabled).toBe(false);
-    }).pipe(Effect.provide(layerServerSettings)),
   );
 
   it.effect("holds upstream Thread groups off too", () =>
@@ -381,4 +372,40 @@ describe("agent instructions", () => {
     // The rest of the guidance is still there.
     expect(T3_CODE_ORCHESTRATION_INSTRUCTIONS).toContain("fwai_code_thread_read");
   });
+});
+
+describe("peer link denial", () => {
+  const laptop = PeerLinksTestkit.descriptorOf("environment-laptop", "Laptop");
+  const box = PeerLinksTestkit.descriptorOf("environment-box", "Box");
+  // Each box on a socket of its own.
+  const serveBox = Layer.build(Layer.fresh(NodeHttpServer.layerTest)).pipe(
+    Effect.flatMap((server) =>
+      PeerLinksTestkit.servePeer(box, Layer.empty).pipe(Effect.provideContext(server)),
+    ),
+  );
+  const linking = Layer.build(PeerLinksTestkit.layerLinkingEnvironment(laptop)).pipe(
+    Effect.map((context) => Context.get(context, PeerLinks)),
+  );
+
+  it.effect("refuses linking here and pairing there while the runtime holds links off", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const offBox = yield* PeerLinksOff.provideLinkDenial(serveBox);
+        const offLinks = yield* PeerLinksOff.provideLinkDenial(linking);
+        const onLinks = yield* linking;
+
+        expect(yield* PeerLinksTestkit.linkTo(offLinks, offBox).pipe(Effect.flip)).toMatchObject({
+          reason: "disabled",
+          message: PeerLinksOff.PEER_LINKS_NOT_ENABLED_MESSAGE,
+        });
+        const refusedThere = yield* PeerLinksTestkit.linkTo(onLinks, offBox).pipe(Effect.flip);
+        expect(refusedThere.message).toContain(PeerLinksOff.PEER_LINKS_NOT_ENABLED_MESSAGE);
+        expect(yield* offBox.linkedSessions).toEqual([]);
+
+        const onBox = yield* serveBox;
+        yield* PeerLinksTestkit.linkTo(onLinks, onBox);
+        expect(yield* onBox.linkedSessions).toHaveLength(1);
+      }),
+    ),
+  );
 });

@@ -330,6 +330,9 @@ describe("hosted thread links", () => {
         [
           "See https://chat.fwaii.com/threads/there/t1.",
           "See https://chat.fwaii.com/threads/local/task.foo.",
+          "Did you check https://chat.fwaii.com/threads/there/t1?",
+          "(https://chat.fwaii.com/threads/there/t1?)",
+          "https://chat.fwaii.com/threads/there/t1?.x",
           "[old](https://chat.fwaii.com/threads/there/t1)",
           "<https://chat.fwaii.com/threads/there/t1>",
           "`https://chat.fwaii.com/threads/there/t1`",
@@ -344,6 +347,9 @@ describe("hosted thread links", () => {
       [
         "See [There](t3-thread://v2/there/t1).",
         "See [Dotted](t3-thread://v2/local/task.foo).",
+        "Did you check [There](t3-thread://v2/there/t1)?",
+        "([There](t3-thread://v2/there/t1)?)",
+        "https://chat.fwaii.com/threads/there/t1?.x",
         "[There](t3-thread://v2/there/t1)",
         "[There](t3-thread://v2/there/t1)",
         "`https://chat.fwaii.com/threads/there/t1`",

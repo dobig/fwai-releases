@@ -22,6 +22,7 @@ import { pairCommand } from "./cli/pair.ts";
 // fwai: hasCloudPublicConfig without upstream's Clerk keys.
 import { fwaiHasCloudPublicConfig as hasCloudPublicConfig } from "./fwai/fwaiPublicConfig.ts";
 import { fwaiListed } from "./fwai/fwaiCli.ts"; // fwai:
+import * as FwaiPeerLinksOff from "./fwai/peerLinksOff.ts"; // fwai:
 import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "./outboundHttp.ts";
 import { sharedServerCommandFlags } from "./cli/config.ts";
 import { projectCommand } from "./cli/project.ts";
@@ -147,6 +148,7 @@ export function runCli() {
     ),
     Effect.scoped,
     Effect.provide(layerCliRuntime),
+    FwaiPeerLinksOff.provideLinkDenial, // fwai: upstream peer links stay off
     // runMain reports a fatal error with console.log, which corrupts `--json` output on stdout.
     Effect.tapCause((cause) =>
       Cause.hasInterruptsOnly(cause) || !Runtime.getErrorReported(Cause.squash(cause))

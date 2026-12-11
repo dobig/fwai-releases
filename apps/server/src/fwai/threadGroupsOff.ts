@@ -2,7 +2,6 @@
 import type { ServerSettings } from "@t3tools/contracts";
 
 import { FWAI_THREAD_GROUPS } from "./fwaiFeatures.ts";
-import { withoutPeerLinks } from "./peerLinksOff.ts";
 
 /**
  * Upstream gates every thread group path (`thread.group.set`, groups on new and forked threads,
@@ -16,4 +15,4 @@ const withoutThreadGroups = (settings: ServerSettings): ServerSettings =>
 
 /** Every upstream setting fwai holds off, applied where the server reads its settings. */
 export const withoutFwaiOffFeatures = (settings: ServerSettings): ServerSettings =>
-  withoutThreadGroups(withoutPeerLinks(settings));
+  withoutThreadGroups(settings);
