@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { isDeliveryThreadId } from "./chatBotLanes.ts";
+
 // fwai: which threads hold group chat content. A bot's thread keeps the group's words after the
 // bot is removed or unbound, and a group run's delegated children carry them too, so this reads
 // history, not the live bots. Who may read or drive a thread (the personal agent, a collaborator's
@@ -34,8 +36,11 @@ export const layer = Layer.effect(
           AND json_extract(payload_json, '$.originBotDeliveryId') IS NOT NULL
       `.pipe(Effect.map((rows) => rows.map((row) => row.thread_id)));
     const among = Effect.fn("ChatBotContent.among")(function* (threadIds: ReadonlyArray<string>) {
-      const ids = [...new Set(threadIds.map((id) => id.trim()))].filter((id) => id.length > 0);
-      if (ids.length === 0) return new Set<string>();
+      const all = [...new Set(threadIds.map((id) => id.trim()))].filter((id) => id.length > 0);
+      // A request's side chat holds group words from its fork on, before any run records them.
+      const sideChats = all.filter(isDeliveryThreadId);
+      const ids = all.filter((id) => !isDeliveryThreadId(id));
+      if (ids.length === 0) return new Set<string>(sideChats);
       const chunks: Array<ReadonlyArray<string>> = [];
       for (let start = 0; start < ids.length; start += CHUNK) {
         chunks.push(ids.slice(start, start + CHUNK));
@@ -45,6 +50,7 @@ export const layer = Layer.effect(
         // Unreadable counts as group content: a reader gets less, never more.
         Effect.orElseSucceed(() => new Set(ids)),
       );
+      for (const id of sideChats) found.add(id);
       return found;
     });
     return ChatBotContent.of({ among });

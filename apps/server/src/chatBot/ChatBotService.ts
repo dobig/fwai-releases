@@ -1,14 +1,17 @@
 import {
   CHAT_ATTACHMENTS_PER_MESSAGE_MAX,
+  CHAT_BOT_CONCURRENT_DELIVERIES_DEFAULT,
   CHAT_BOT_MENTIONS_MAX,
   CHAT_BOT_REPLY_UPLOADS_MAX,
   CHAT_MESSAGE_BODY_MAX_BYTES,
   type ChatMessageAttachment,
   type ChatBot,
   type ChatBotEnvelope,
+  chatBotConcurrentDeliveries,
   CommandId,
   MessageId,
   type OrchestrationV2Run,
+  PreviewTabId,
   type OrchestrationV2StoredEvent,
   type RelayChatBotDelivery,
   type RelayChatBotSyncResponse,
@@ -31,19 +34,28 @@ import * as Stream from "effect/Stream";
 
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ResourceCleanupService from "../orchestration-v2/ResourceCleanupService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as PreviewManager from "../preview/Manager.ts";
 import * as ChatBotAttachmentFiles from "./ChatBotAttachmentFiles.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotScheduleHook from "./ChatBotScheduleHook.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
+import { takeDeliveryTabs } from "./chatBotDeliveryTabs.ts";
+import {
+  DELIVERY_THREAD_PREFIX,
+  deliveryThreadIdFor,
+  deliveryThreadTitle,
+  serialKeysOf,
+} from "./chatBotLanes.ts";
 import { type CheckedReplyFile, readCheckedReplyFile } from "./ChatBotReplyFiles.ts";
 import { chatBotPrompt, formatGroupMessages } from "./chatBotPrompt.ts";
 import { forgetScreenshots } from "./chatBotScreenshots.ts";
 
-// fwai: group chat bots on this environment. The relay holds bots, deliveries and chains;
-// this runs each delivery in its bot's thread, one at a time per bot, and posts the answer back.
-// It syncs only when the server starts with bots bound, when fwai Connect reconnects and when the
-// relay nudges it: never on a timer.
+// fwai: group chat bots on this environment. The relay holds bots, deliveries and chains; this
+// runs each delivery in a side chat of its bot's thread, several at once, and posts the answer.
+// It syncs only when the server starts with bots bound, when fwai Connect reconnects and when
+// the relay nudges it: never on a timer.
 
 /** An approval or question unanswered this long fails the delivery and frees its bot (G38.2). */
 const WAITING_FOR_OWNER_MS = 60 * 60 * 1000;
@@ -52,6 +64,8 @@ const DELIVERY_MAX_MS = 24 * 60 * 60 * 1000;
 /** Sync pages in one go; the relay sends 20 a page. */
 const SYNC_PAGES_MAX = 25;
 const CANCELLED_REMEMBERED = 2_000;
+/** Finished deliveries' side chats left unarchived per bound thread, for the owner to read. */
+const DELIVERY_THREADS_KEPT = 10;
 
 export class ChatBotToolError extends Schema.TaggedError<ChatBotToolError>()("ChatBotToolError", {
   code: Schema.Literals([
@@ -149,7 +163,9 @@ type StopReason = "cancelled" | "timeout";
 interface ActiveDelivery {
   readonly deliveryId: string;
   readonly botId: string;
-  readonly threadId: ThreadId;
+  readonly boundThreadId: ThreadId;
+  /** Where its runs are: its side chat, or the bound thread when it could not open one. */
+  threadId: ThreadId;
   readonly stop: Deferred.Deferred<StopReason>;
   readonly waiting: Set<string>;
   timer: Fiber.Fiber<void> | undefined;
@@ -157,9 +173,15 @@ interface ActiveDelivery {
   readonly attachLock: Semaphore.Semaphore;
 }
 
+interface Waiting {
+  readonly deliveryId: string;
+  readonly keys: ReadonlyArray<string>;
+}
+
+/** A bot's deliveries: waiting in arrival order, and those it works on with their serial keys. */
 interface Lane {
-  readonly queue: Array<string>;
-  readonly semaphore: Semaphore.Semaphore;
+  readonly waiting: Array<Waiting>;
+  readonly running: Map<string, ReadonlyArray<string>>;
 }
 
 const OPEN_RUN_STATUSES = [
@@ -168,6 +190,10 @@ const OPEN_RUN_STATUSES = [
 ] as const satisfies ReadonlyArray<OrchestrationV2Run["status"]>;
 
 const commandIdFor = (deliveryId: string) => CommandId.make(`chat-bot:${deliveryId}`);
+
+/** The thread a delivery's own run calls from: its side chat, or the bound thread. */
+const isDeliveryThread = (row: ChatBotStore.StoredDelivery, threadId: ThreadId) =>
+  threadId === deliveryThreadIdFor(row.deliveryId) || threadId === row.threadId;
 
 /** UTF-8 safe cut to `max` bytes, marked as cut. */
 const fitBody = (text: string, max: number): string => {
@@ -227,6 +253,9 @@ const make = Effect.gen(function* () {
   const attachmentFiles = yield* Effect.serviceOption(
     ChatBotAttachmentFiles.ChatBotAttachmentFiles,
   );
+  // The per-thread teardown archive and delete use; absent in tests, which then release nothing.
+  const resources = yield* ResourceCleanupService.ResourceCleanupService;
+  const previews = yield* Effect.serviceOption(PreviewManager.PreviewManager);
   /** Files `t3_chat_attachment` saved for the delivery go when it does. */
   const forgetFiles = (deliveryId: string) =>
     Option.isNone(attachmentFiles) ? Effect.void : attachmentFiles.value.forget(deliveryId);
@@ -237,6 +266,16 @@ const make = Effect.gen(function* () {
   const autoSettleOff = new Set<string>();
   const running = new Set<Fiber.Fiber<unknown>>();
   const syncLock = yield* Semaphore.make(1);
+
+  /** Delivery side chats already archived, so pruning reads each once. */
+  const archivedThreads = new Set<string>();
+  const rememberArchived = (threadId: string) => {
+    archivedThreads.add(threadId);
+    if (archivedThreads.size > CANCELLED_REMEMBERED) {
+      const oldest = archivedThreads.values().next().value;
+      if (oldest !== undefined) archivedThreads.delete(oldest);
+    }
+  };
 
   const remember = (deliveryId: string) => {
     cancelled.add(deliveryId);
@@ -255,12 +294,11 @@ const make = Effect.gen(function* () {
     fiber.addObserver(() => running.delete(fiber));
   });
 
-  /** One lane per bound thread: a thread runs one delivery at a time, whichever bot it serves. */
-  const laneOf = (threadId: string) => {
-    const existing = lanes.get(threadId);
+  const laneOf = (botId: string) => {
+    const existing = lanes.get(botId);
     if (existing !== undefined) return existing;
-    const lane: Lane = { queue: [], semaphore: Semaphore.makeUnsafe(1) };
-    lanes.set(threadId, lane);
+    const lane: Lane = { waiting: [], running: new Map() };
+    lanes.set(botId, lane);
     return lane;
   };
   const resuming = new Set<string>();
@@ -333,8 +371,22 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Cancelled at the relay, unbound, or out of time: dropped from its bot's queue without the
-   * lock; a running one is interrupted beside the lock, which it then gives up. Its mentions go.
+   * Where a delivery's runs are: its side chat, or the bound thread for one that could not open
+   * a side chat (or ran before deliveries had their own).
+   */
+  const runThreadOf = Effect.fn("ChatBotService.runThreadOf")(function* (
+    row: ChatBotStore.StoredDelivery,
+  ) {
+    const current = active.get(row.deliveryId);
+    if (current !== undefined) return current.threadId;
+    const child = deliveryThreadIdFor(row.deliveryId);
+    if ((yield* deliveryRuns(child, row.deliveryId)).length > 0) return child;
+    return ThreadId.make(row.threadId);
+  });
+
+  /**
+   * Cancelled at the relay, unbound, or out of time: dropped from its bot's queue; a running one
+   * is interrupted, then gives up its place. The bot's other deliveries run on. Its mentions go.
    */
   const stopDelivery = Effect.fn("ChatBotService.stopDelivery")(function* (
     deliveryId: string,
@@ -342,22 +394,22 @@ const make = Effect.gen(function* () {
   ) {
     remember(deliveryId);
     for (const lane of lanes.values()) {
-      const index = lane.queue.indexOf(deliveryId);
-      if (index !== -1) lane.queue.splice(index, 1);
+      const index = lane.waiting.findIndex((entry) => entry.deliveryId === deliveryId);
+      if (index !== -1) lane.waiting.splice(index, 1);
     }
     const row = yield* store.get(deliveryId);
     if (row === undefined || !ChatBotStore.OPEN_STATES.includes(row.state)) return;
     yield* store.update(deliveryId, { state: reason === "timeout" ? "failing" : "cancelled" });
     if (row.state !== "queued" || active.has(deliveryId)) {
       yield* stopDeliveryRuns(
-        ThreadId.make(row.threadId),
+        yield* runThreadOf(row),
         deliveryId,
         reason === "timeout"
           ? "Nobody answered the owner's approval for an hour."
           : "The group chat cancelled this request.",
       );
     }
-    // Told before the bot's lock goes to its next delivery.
+    // Told before its place goes to the bot's next delivery.
     if (reason === "timeout") yield* reportFailed(deliveryId);
     const current = active.get(deliveryId);
     if (current !== undefined) yield* Deferred.succeed(current.stop, reason);
@@ -376,21 +428,63 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const enqueue = Effect.fn("ChatBotService.enqueue")(function* (
-    threadId: string,
-    deliveryId: string,
+  /** Gives up the delivery's place and lets the bot's next waiting ones start. */
+  const release = (botId: string, deliveryId: string) =>
+    Effect.suspend(() => {
+      lanes.get(botId)?.running.delete(deliveryId);
+      return pump(botId);
+    });
+
+  /**
+   * Starts waiting deliveries in arrival order while the bot has room. One that shares a key with
+   * a running one, or with an earlier one still waiting, waits on, so a chain or a person's
+   * requests never overtake each other; unrelated ones behind it may start.
+   */
+  const pump: (botId: string) => Effect.Effect<void> = Effect.fn("ChatBotService.pump")(function* (
+    botId: string,
   ) {
-    const lane = laneOf(threadId);
-    if (lane.queue.includes(deliveryId) || active.has(deliveryId)) return;
-    lane.queue.push(deliveryId);
-    yield* fork(
-      lane.semaphore.withPermits(1)(
-        Effect.suspend(() => {
-          const next = lane.queue.shift();
-          return next === undefined ? Effect.void : runDelivery(next);
-        }),
-      ),
-    );
+    const lane = lanes.get(botId);
+    if (lane === undefined || lane.waiting.length === 0) return;
+    const bot = (yield* store.bots).find((candidate) => candidate.id === botId);
+    const limit =
+      bot === undefined
+        ? CHAT_BOT_CONCURRENT_DELIVERIES_DEFAULT
+        : chatBotConcurrentDeliveries(bot.policy);
+    const busy = new Set([...lane.running.values()].flat());
+    const started: Array<string> = [];
+    let index = 0;
+    while (index < lane.waiting.length && lane.running.size < limit) {
+      const next = lane.waiting[index]!;
+      if (next.keys.some((key) => busy.has(key))) {
+        for (const key of next.keys) busy.add(key);
+        index += 1;
+        continue;
+      }
+      lane.waiting.splice(index, 1);
+      lane.running.set(next.deliveryId, next.keys);
+      for (const key of next.keys) busy.add(key);
+      started.push(next.deliveryId);
+    }
+    for (const deliveryId of started) {
+      yield* fork(runDelivery(deliveryId).pipe(Effect.ensuring(release(botId, deliveryId))));
+    }
+  });
+
+  const enqueue = Effect.fn("ChatBotService.enqueue")(function* (
+    botId: string,
+    deliveryId: string,
+    envelope: ChatBotEnvelope,
+  ) {
+    const lane = laneOf(botId);
+    if (
+      lane.running.has(deliveryId) ||
+      lane.waiting.some((entry) => entry.deliveryId === deliveryId) ||
+      active.has(deliveryId)
+    ) {
+      return;
+    }
+    lane.waiting.push({ deliveryId, keys: serialKeysOf(envelope) });
+    yield* pump(botId);
   });
 
   /**
@@ -423,12 +517,13 @@ const make = Effect.gen(function* () {
         yield* store.update(envelope.deliveryId, { state: "cancelled" });
         return;
       }
-      yield* enqueue(row.threadId, envelope.deliveryId);
+      yield* enqueue(row.botId, envelope.deliveryId, row.envelope);
       return;
     }
     if (yield* threads.hasReceipt(commandIdFor(envelope.deliveryId))) {
       yield* store.update(envelope.deliveryId, { state: "running" });
-      yield* resume(envelope.deliveryId);
+      const row = yield* store.get(envelope.deliveryId);
+      if (row !== undefined) yield* resume(row);
       return;
     }
     const confirmed = yield* relay.reportDelivery(envelope.deliveryId, "delivered");
@@ -437,10 +532,10 @@ const make = Effect.gen(function* () {
       yield* store.update(envelope.deliveryId, { state: "cancelled" });
       return;
     }
-    yield* enqueue(bot.threadId, envelope.deliveryId);
+    yield* enqueue(bot.id, envelope.deliveryId, envelope);
   });
 
-  /** The delivery's final answer: the last of its own runs in the bot's thread. */
+  /** The delivery's final answer: the last of its own runs in its thread. */
   const answerOf = Effect.fn("ChatBotService.answerOf")(function* (
     threadId: ThreadId,
     deliveryId: string,
@@ -541,11 +636,13 @@ const make = Effect.gen(function* () {
   const activate = Effect.fn("ChatBotService.activate")(function* (
     deliveryId: string,
     botId: string,
+    boundThreadId: ThreadId,
     threadId: ThreadId,
   ) {
     const current: ActiveDelivery = {
       deliveryId,
       botId,
+      boundThreadId,
       threadId,
       stop: yield* Deferred.make<StopReason>(),
       waiting: new Set(),
@@ -556,21 +653,163 @@ const make = Effect.gen(function* () {
     return current;
   });
 
+  /**
+   * Archives the bound thread's delivery side chats past the newest few, once their deliveries
+   * are over, so a busy bot does not grow every client's thread snapshot. Every older one is
+   * checked, so one missed before (a restart, a failed archive) goes at the next end; those
+   * archived here are remembered, so each is read once.
+   */
+  const pruneDeliveryThreads = Effect.fn("ChatBotService.pruneDeliveryThreads")(function* (
+    boundThreadId: ThreadId,
+  ) {
+    const { contextTransfers } = yield* threads
+      .getThreadRecords(boundThreadId, ["contextTransfers"])
+      .pipe(Effect.orElseSucceed(() => ({ contextTransfers: [] as const })));
+    const children = contextTransfers
+      .filter(
+        (transfer) =>
+          transfer.type === "fork" &&
+          transfer.sourceThreadId === boundThreadId &&
+          transfer.targetThreadId.startsWith(DELIVERY_THREAD_PREFIX),
+      )
+      .toSorted(
+        (left, right) =>
+          DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
+      )
+      .map((transfer) => transfer.targetThreadId);
+    for (const child of children.slice(DELIVERY_THREADS_KEPT)) {
+      if (archivedThreads.has(child)) continue;
+      const deliveryId = child.slice(DELIVERY_THREAD_PREFIX.length);
+      if (active.has(deliveryId)) continue;
+      const row = yield* store.get(deliveryId);
+      if (row !== undefined && ChatBotStore.OPEN_STATES.includes(row.state)) continue;
+      const shell = yield* threads.getThreadShell(child).pipe(Effect.orElseSucceed(() => null));
+      if (shell === null) continue;
+      if (shell.archivedAt !== null || shell.deletedAt !== null) {
+        rememberArchived(child);
+        continue;
+      }
+      const archived = yield* threads
+        .dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make(`chat-bot:archive:${deliveryId}`),
+          threadId: child,
+        })
+        .pipe(Effect.result);
+      if (archived._tag === "Success") rememberArchived(child);
+    }
+  });
+
+  /** Threads the tasks a delivery delegated from `threadId` run in. */
+  const delegatedThreads = Effect.fn("ChatBotService.delegatedThreads")(function* (
+    threadId: ThreadId,
+    deliveryId: string,
+  ) {
+    const { subagents } = yield* threads
+      .getThreadRecords(threadId, ["subagents"])
+      .pipe(Effect.orElseSucceed(() => ({ subagents: [] as const })));
+    const children: Array<ThreadId> = [];
+    for (const task of subagents) {
+      if (task.childThreadId === null) continue;
+      const childRuns = yield* threadRuns(task.childThreadId);
+      if (childRuns.some((run) => run.originBotDeliveryId === deliveryId)) {
+        children.push(task.childThreadId);
+      }
+    }
+    return children;
+  });
+
+  /**
+   * What the delivery left open goes when it ends: in its side chat, that thread's and its
+   * delegated tasks' tabs, terminals and devices, as archiving would; in the bound thread, only
+   * the tabs it opened there. The owner's own never go.
+   */
+  const releaseResources = Effect.fn("ChatBotService.releaseResources")(function* (
+    current: ActiveDelivery,
+  ) {
+    const tabs = takeDeliveryTabs(current.deliveryId);
+    for (const tab of tabs) {
+      if (tab.threadId !== current.boundThreadId || Option.isNone(previews)) continue;
+      yield* previews.value
+        .close({ threadId: ThreadId.make(tab.threadId), tabId: PreviewTabId.make(tab.tabId) })
+        .pipe(Effect.ignore);
+    }
+    if (current.threadId === current.boundThreadId) return;
+    const owned = new Set<ThreadId>([
+      current.threadId,
+      ...(yield* delegatedThreads(current.threadId, current.deliveryId)),
+      ...tabs.map((tab) => ThreadId.make(tab.threadId)),
+    ]);
+    owned.delete(current.boundThreadId);
+    for (const threadId of owned) {
+      yield* resources.cleanupPreviews(threadId).pipe(Effect.ignore);
+      yield* resources.cleanupTerminals(threadId).pipe(Effect.ignore);
+      yield* resources.cleanupDevices(threadId).pipe(Effect.ignore);
+    }
+  });
+
   const deactivate = Effect.fn("ChatBotService.deactivate")(function* (current: ActiveDelivery) {
     active.delete(current.deliveryId);
     if (current.timer !== undefined) yield* Fiber.interrupt(current.timer);
     yield* forgetFiles(current.deliveryId);
     forgetScreenshots(current.deliveryId);
+    yield* releaseResources(current).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not release a group chat delivery's tabs", { cause }),
+      ),
+    );
+    if (current.threadId !== current.boundThreadId) {
+      yield* pruneDeliveryThreads(current.boundThreadId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not archive group chat side chats", { cause }),
+        ),
+      );
+    }
   });
 
-  /** One delivery, holding its bot's lock until it is answered, failed or stopped. */
+  /**
+   * Opens the delivery's side chat of the bound thread: hidden from thread lists, it inherits the
+   * thread's provider, model, modes and checkout, and starts from its conversation, which is how
+   * what the owner told the bot there reaches it. Bound threads that cannot have one (a worktree
+   * still being prepared) run the delivery in place, queued behind their own runs.
+   */
+  const openRunThread = Effect.fn("ChatBotService.openRunThread")(function* (
+    deliveryId: string,
+    boundThreadId: ThreadId,
+    envelope: ChatBotEnvelope,
+  ) {
+    const child = deliveryThreadIdFor(deliveryId);
+    const commandId = CommandId.make(`chat-bot:fork:${deliveryId}`);
+    if (yield* threads.hasReceipt(commandId)) return child;
+    const forked = yield* threads
+      .dispatch({
+        type: "thread.fork",
+        commandId,
+        sourceThreadId: boundThreadId,
+        targetThreadId: child,
+        sourcePoint: { type: "latest_stable" },
+        title: deliveryThreadTitle(envelope),
+        sideChat: true,
+        createdBy: "agent",
+        creationSource: "server",
+      })
+      .pipe(Effect.result);
+    if (forked._tag === "Success") return child;
+    yield* Effect.logWarning("A group chat delivery runs in its bot's thread", {
+      deliveryId,
+      error: forked.failure,
+    });
+    return boundThreadId;
+  });
+
+  /** One delivery, holding its place in its bot's lane until it is answered, failed or stopped. */
   const runDelivery: (deliveryId: string) => Effect.Effect<void> = Effect.fn(
     "ChatBotService.runDelivery",
   )(
     function* (deliveryId: string) {
       const row = yield* store.get(deliveryId);
       if (row === undefined || row.state !== "queued" || cancelled.has(deliveryId)) return;
-      const threadId = ThreadId.make(row.threadId);
+      const boundThreadId = ThreadId.make(row.threadId);
       const bot = (yield* store.bots).find((candidate) => candidate.id === row.botId);
       if (bot === undefined || bot.status !== "active" || bot.threadId !== row.threadId) {
         yield* store.update(deliveryId, { state: "cancelled" });
@@ -607,8 +846,15 @@ const make = Effect.gen(function* () {
               ),
             )
           : Effect.void;
-      const current = yield* activate(deliveryId, row.botId, threadId);
+      const current = yield* activate(
+        deliveryId,
+        row.botId,
+        boundThreadId,
+        deliveryThreadIdFor(deliveryId),
+      );
       yield* Effect.gen(function* () {
+        const threadId = yield* openRunThread(deliveryId, boundThreadId, envelope);
+        current.threadId = threadId;
         // Made before the run starts: the prompt tells it to write its reply's files there.
         const folder = Option.isNone(attachmentFiles)
           ? undefined
@@ -619,11 +865,11 @@ const make = Effect.gen(function* () {
             commandId: commandIdFor(deliveryId),
             messageId: MessageId.make(`chat-bot:${deliveryId}`),
             threadId,
-            text: chatBotPrompt(envelope, taskPrompt, folder),
+            text: chatBotPrompt(envelope, taskPrompt, folder, threadId !== boundThreadId),
             attachments: [],
             createdBy: "agent",
             creationSource: "server",
-            // Never steers the owner's own run.
+            // Never steers the owner's own run, when it runs in the bound thread.
             dispatchMode: { type: "queue_after_active" },
             actingAccountId: envelope.rootUser.userId,
             originBotDeliveryId: deliveryId,
@@ -664,54 +910,52 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  /** A delivery already dispatched (a retry, or before a restart): follow it under its bot's lock. */
+  /** A delivery already dispatched (a retry, or before a restart): follow it in its place. */
   const finishLater: (deliveryId: string) => Effect.Effect<void> = Effect.fn(
     "ChatBotService.finishLater",
   )(
     function* (deliveryId: string) {
-      const row = yield* store.get(deliveryId);
-      if (row === undefined) return;
-      const lane = laneOf(row.threadId);
-      yield* lane.semaphore.withPermits(1)(
-        Effect.gen(function* () {
-          const latest = yield* store.get(deliveryId);
-          if (latest === undefined || !ChatBotStore.OPEN_STATES.includes(latest.state)) return;
-          const threadId = ThreadId.make(latest.threadId);
-          const runs = yield* deliveryRuns(threadId, deliveryId);
-          const first = runs[0];
-          if (first === undefined) {
-            // Reported running but never dispatched: start it as if just confirmed.
-            yield* store.update(deliveryId, { state: "queued" });
-            return yield* runDelivery(deliveryId);
-          }
-          // Waiting before the restart: the hour runs from when it started waiting.
-          let remaining = WAITING_FOR_OWNER_MS;
-          if (latest.state === "waiting") {
-            const since = DateTime.make(latest.updatedAt);
-            const now = yield* DateTime.now;
-            remaining =
-              since._tag === "Some"
-                ? WAITING_FOR_OWNER_MS -
-                  (DateTime.toEpochMillis(now) - DateTime.toEpochMillis(since.value))
-                : 0;
-            if (remaining <= 0) return yield* stopDelivery(deliveryId, "timeout");
-          }
-          const current = yield* activate(deliveryId, latest.botId, threadId);
-          yield* Effect.gen(function* () {
-            if (latest.state === "waiting") {
-              const { runtimeRequests } = yield* threads
-                .getThreadRecords(threadId, ["runtimeRequests"], {
-                  runtimeRequestStatuses: ["pending"],
-                })
-                .pipe(Effect.orElseSucceed(() => ({ runtimeRequests: [] as const })));
-              for (const request of runtimeRequests) current.waiting.add(request.id);
-              if (current.waiting.size > 0) yield* startWaitingTimer(current, remaining);
-              else yield* markRunning(current);
-            }
-            yield* follow(current, first.id);
-          }).pipe(Effect.ensuring(deactivate(current)));
-        }),
+      const latest = yield* store.get(deliveryId);
+      if (latest === undefined || !ChatBotStore.OPEN_STATES.includes(latest.state)) return;
+      const threadId = yield* runThreadOf(latest);
+      const runs = yield* deliveryRuns(threadId, deliveryId);
+      const first = runs[0];
+      if (first === undefined) {
+        // Reported running but never dispatched: start it as if just confirmed.
+        yield* store.update(deliveryId, { state: "queued" });
+        return yield* runDelivery(deliveryId);
+      }
+      // Waiting before the restart: the hour runs from when it started waiting.
+      let remaining = WAITING_FOR_OWNER_MS;
+      if (latest.state === "waiting") {
+        const since = DateTime.make(latest.updatedAt);
+        const now = yield* DateTime.now;
+        remaining =
+          since._tag === "Some"
+            ? WAITING_FOR_OWNER_MS -
+              (DateTime.toEpochMillis(now) - DateTime.toEpochMillis(since.value))
+            : 0;
+        if (remaining <= 0) return yield* stopDelivery(deliveryId, "timeout");
+      }
+      const current = yield* activate(
+        deliveryId,
+        latest.botId,
+        ThreadId.make(latest.threadId),
+        threadId,
       );
+      yield* Effect.gen(function* () {
+        if (latest.state === "waiting") {
+          const { runtimeRequests } = yield* threads
+            .getThreadRecords(threadId, ["runtimeRequests"], {
+              runtimeRequestStatuses: ["pending"],
+            })
+            .pipe(Effect.orElseSucceed(() => ({ runtimeRequests: [] as const })));
+          for (const request of runtimeRequests) current.waiting.add(request.id);
+          if (current.waiting.size > 0) yield* startWaitingTimer(current, remaining);
+          else yield* markRunning(current);
+        }
+        yield* follow(current, first.id);
+      }).pipe(Effect.ensuring(deactivate(current)));
     },
     (effect, deliveryId) =>
       effect.pipe(
@@ -722,11 +966,19 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  /** Follows a dispatched delivery nobody follows now, once. */
-  const resume = Effect.fn("ChatBotService.resume")(function* (deliveryId: string) {
-    if (active.has(deliveryId) || resuming.has(deliveryId)) return;
+  /**
+   * Follows a dispatched delivery nobody follows now, once. It already runs, so it takes its place
+   * in the bot's lane whatever the limit; new ones wait for room.
+   */
+  const resume = Effect.fn("ChatBotService.resume")(function* (row: ChatBotStore.StoredDelivery) {
+    const { deliveryId, botId } = row;
+    const lane = laneOf(botId);
+    if (active.has(deliveryId) || resuming.has(deliveryId) || lane.running.has(deliveryId)) return;
+    const index = lane.waiting.findIndex((entry) => entry.deliveryId === deliveryId);
+    if (index !== -1) lane.waiting.splice(index, 1);
     resuming.add(deliveryId);
-    yield* fork(finishLater(deliveryId));
+    lane.running.set(deliveryId, serialKeysOf(row.envelope));
+    yield* fork(finishLater(deliveryId).pipe(Effect.ensuring(release(botId, deliveryId))));
   });
 
   const startWaitingTimer = Effect.fn("ChatBotService.startWaitingTimer")(function* (
@@ -802,12 +1054,17 @@ const make = Effect.gen(function* () {
 
   /** What a sync owes besides new deliveries: held ones, unposted answers, unheard failures. */
   const resumeUnfinished = Effect.gen(function* () {
-    for (const row of yield* store.open) {
-      if (cancelled.has(row.deliveryId)) continue;
-      if (row.state === "queued") yield* enqueue(row.threadId, row.deliveryId);
-      else if (row.state === "failing") yield* reportFailed(row.deliveryId);
-      else yield* resume(row.deliveryId);
+    const rows = (yield* store.open).filter((row) => !cancelled.has(row.deliveryId));
+    // Those already running take their places before any queued one starts.
+    for (const row of rows) {
+      if (row.state === "failing") yield* reportFailed(row.deliveryId);
+      else if (row.state !== "queued") yield* resume(row);
     }
+    for (const row of rows) {
+      if (row.state === "queued") yield* enqueue(row.botId, row.deliveryId, row.envelope);
+    }
+    // A limit the owner raised since lets requests already waiting start now.
+    for (const botId of lanes.keys()) yield* pump(botId);
   });
 
   const syncOnce = Effect.gen(function* () {
@@ -869,13 +1126,13 @@ const make = Effect.gen(function* () {
         return yield* new ChatBotToolError({
           code: "not_group_chat_run",
           message:
-            "Only the group chat's own run in its bound thread can mention other AIs; a delegated task cannot.",
+            "Only the group chat request's own run can mention other AIs; a delegated task cannot.",
         });
       }
       const row = yield* store.get(input.botDeliveryId);
       if (
         row === undefined ||
-        row.threadId !== input.threadId ||
+        !isDeliveryThread(row, input.threadId) ||
         !ChatBotStore.OPEN_STATES.includes(row.state)
       ) {
         return yield* new ChatBotToolError({
@@ -928,8 +1185,7 @@ const make = Effect.gen(function* () {
     if (input.subagent || input.botDeliveryId === undefined) {
       return yield* new ChatBotToolError({
         code: "not_group_chat_run",
-        message:
-          "Only the group chat's own run in its bound thread can attach files; a delegated task cannot.",
+        message: "Only the group chat request's own run can attach files; a delegated task cannot.",
       });
     }
     const current = active.get(input.botDeliveryId);
@@ -938,7 +1194,7 @@ const make = Effect.gen(function* () {
       current === undefined ||
       cancelled.has(input.botDeliveryId) ||
       row === undefined ||
-      row.threadId !== input.threadId ||
+      !isDeliveryThread(row, input.threadId) ||
       !ChatBotStore.OPEN_STATES.includes(row.state)
     ) {
       return yield* new ChatBotToolError({

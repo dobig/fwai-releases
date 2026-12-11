@@ -25,6 +25,7 @@ import type { RelayThreadShareClaim } from "@t3tools/contracts/relay";
 import { createThreadInviteToken } from "@t3tools/shared/threadInvites";
 
 import * as ChatBotStore from "../chatBot/ChatBotStore.ts";
+import { isDeliveryThreadId } from "../chatBot/chatBotLanes.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { THREAD_SHARE_FAILURE } from "../orchestration-v2/ThreadShareDecider.ts";
 
@@ -91,6 +92,8 @@ const make = Effect.gen(function* () {
   const refuseChatBotThread = Effect.fn("ThreadShareService.refuseChatBotThread")(function* (
     threadId: ThreadId,
   ) {
+    if (isDeliveryThreadId(threadId))
+      return yield* new ThreadShareError({ reason: "chat_bot_bound" });
     if (Option.isNone(chatBots)) return;
     const bots = yield* chatBots.value.bots;
     if (bots.some((bot) => bot.threadId === threadId && bot.status !== "removed")) {

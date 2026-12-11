@@ -1,4 +1,5 @@
 import {
+  isFwaiChatBotDeliveryThreadId,
   type AuthAccountPrincipal,
   CommandId,
   type EnvironmentId,
@@ -349,13 +350,15 @@ const make = Effect.gen(function* () {
    * reports activity: its history holds group members' words.
    */
   const isGroupBotThread = (threadId: string) =>
-    Option.isNone(chatBots)
-      ? Effect.succeed(false)
-      : chatBots.value.bots.pipe(
-          Effect.map((bots) =>
-            bots.some((bot) => bot.threadId === threadId && bot.status !== "removed"),
-          ),
-        );
+    isFwaiChatBotDeliveryThreadId(threadId)
+      ? Effect.succeed(true)
+      : Option.isNone(chatBots)
+        ? Effect.succeed(false)
+        : chatBots.value.bots.pipe(
+            Effect.map((bots) =>
+              bots.some((bot) => bot.threadId === threadId && bot.status !== "removed"),
+            ),
+          );
   const refuseGroupBotThread = Effect.fn("LinkService.refuseGroupBotThread")(function* (
     threadId: string,
   ) {
@@ -547,7 +550,8 @@ const make = Effect.gen(function* () {
       });
     }
     // Delegated children answer to their parent; linking one would give it a second owner.
-    if (shell.lineage.relationshipToParent === "subagent") {
+    // A side chat lives inside its parent the same way.
+    if (shell.lineage.relationshipToParent === "subagent" || shell.lineage.sideChat === true) {
       return yield* new LinkError({
         code: "invalid_request",
         message: "Delegated child threads cannot join a link group.",

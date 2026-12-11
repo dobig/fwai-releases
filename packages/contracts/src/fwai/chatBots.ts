@@ -37,6 +37,9 @@ export const CHAT_BOT_CHAIN_HOPS_MAX = 5;
 export const CHAT_BOT_CHAIN_DELIVERIES_MAX = 10;
 /** Times one bot may be woken in one chain. */
 export const CHAT_BOT_CHAIN_SAME_BOT_MAX = 3;
+/** Requests one bot works on at once unless its owner chose otherwise, and the most it may. */
+export const CHAT_BOT_CONCURRENT_DELIVERIES_DEFAULT = 3;
+export const CHAT_BOT_CONCURRENT_DELIVERIES_MAX = 5;
 /** Bot deliveries a group may start per minute, every chain together. */
 export const CHAT_BOT_GROUP_DELIVERIES_PER_MINUTE = 20;
 /** A delivery the environment has not taken by then expires. */
@@ -109,8 +112,22 @@ export const ChatBotPolicy = Schema.Struct({
   runtimeModeCeiling: Schema.NullOr(RuntimeMode),
   /** Group members may make scheduled tasks for it. */
   allowSchedules: Schema.Boolean,
+  /** Requests it works on at once; absent from older clients and relays, which means the default. */
+  concurrentDeliveries: Schema.optional(
+    Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(CHAT_BOT_CONCURRENT_DELIVERIES_MAX),
+    ),
+  ),
 });
 export type ChatBotPolicy = typeof ChatBotPolicy.Type;
+
+/** How many requests the bot works on at once. */
+export const chatBotConcurrentDeliveries = (policy: ChatBotPolicy): number =>
+  Math.min(
+    CHAT_BOT_CONCURRENT_DELIVERIES_MAX,
+    Math.max(1, policy.concurrentDeliveries ?? CHAT_BOT_CONCURRENT_DELIVERIES_DEFAULT),
+  );
 
 export const DEFAULT_CHAT_BOT_POLICY: ChatBotPolicy = {
   mentionPolicy: "all_members",

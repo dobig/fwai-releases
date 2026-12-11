@@ -35,6 +35,8 @@ const policy = Layer.mock(ThreadAccessPolicy.ThreadAccessPolicy)({
 it.effect("refuses a guest link on a live group AI's thread, and allows the rest", () =>
   Effect.gen(function* () {
     assert.strictEqual(yield* authorize("thread-bot"), GROUP_AI_GUEST_LINK_MESSAGE);
+    // A request's side chat holds the group's words too.
+    assert.strictEqual(yield* authorize("chat-bot-delivery-d1"), GROUP_AI_GUEST_LINK_MESSAGE);
     assert.strictEqual(yield* authorize("thread-removed"), "allowed");
     assert.strictEqual(yield* authorize("thread-plain"), "allowed");
   }).pipe(
@@ -50,9 +52,13 @@ it.effect("refuses a guest link on a live group AI's thread, and allows the rest
   ),
 );
 
-it.effect("allows guest links where no chat bot store is wired", () =>
-  Effect.gen(function* () {
-    assert.strictEqual(yield* authorize("thread-bot"), "allowed");
-    assert.isTrue(Option.isNone(yield* Effect.serviceOption(ChatBotStore.ChatBotStore)));
-  }).pipe(Effect.provide(policy)),
+it.effect(
+  "allows guest links where no chat bot store is wired, except on a request's side chat",
+  () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* authorize("thread-bot"), "allowed");
+      // A request's side chat is known by its id alone.
+      assert.strictEqual(yield* authorize("chat-bot-delivery-d1"), GROUP_AI_GUEST_LINK_MESSAGE);
+      assert.isTrue(Option.isNone(yield* Effect.serviceOption(ChatBotStore.ChatBotStore)));
+    }).pipe(Effect.provide(policy)),
 );
