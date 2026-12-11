@@ -8,7 +8,6 @@ import {
   GROUP_BOT_FOLDER_LABEL,
   type GroupBotThreadKeys,
   groupBotEnvironmentsKey,
-  groupBotThreadOverride,
   isGroupBotThreadKey,
   sortGroupBotThreads,
 } from "@t3tools/client-runtime/state/chat";
@@ -47,23 +46,6 @@ export function useFwaiGroupBotKeys(
   threads: ReadonlyArray<{ readonly environmentId: EnvironmentId }>,
 ): GroupBotThreadKeys {
   return useAtomValue(chatBotsState.groupBotKeysAtom(groupBotEnvironmentsKey(threads)));
-}
-
-/**
- * The sidebar's partition override for group AI threads, asked before the optimistic drop's, so a
- * drop never moves one.
- */
-export function fwaiGroupBotOverride<T extends EnvironmentThreadShell>(
-  input: {
-    readonly fwaiGroupBotKeys?: GroupBotThreadKeys | undefined;
-    readonly workingShelfEnabled: boolean;
-  },
-  isWorking: (thread: T) => boolean,
-) {
-  return groupBotThreadOverride<T>(input.fwaiGroupBotKeys ?? EMPTY_GROUP_BOT_THREAD_KEYS, {
-    workingShelfEnabled: input.workingShelfEnabled,
-    isWorking,
-  });
 }
 
 export interface FwaiGroupBotFolderState {
@@ -127,7 +109,10 @@ export function useFwaiGroupBotSidebarThreads<S extends SidebarThreadsShape>(
       },
     };
   }
-  const all = sortGroupBotThreads(sidebar.omittedThreads);
+  // The rest of the omitted threads are the Automations folder's.
+  const all = sortGroupBotThreads(
+    sidebar.omittedThreads.filter((thread) => isGroupBot(keyOf(thread))),
+  );
   const threads = expanded ? all : all.filter((thread) => keyOf(thread) === routeThreadKey);
   const visibleKeys = threads.map(keyOf);
   return {
@@ -214,9 +199,15 @@ export interface FwaiGroupBotRowContext extends Pick<
 
 const EMPTY_PROVIDER_ENTRIES: RowProps["providerEntryByInstanceId"] = new Map();
 
-function FwaiGroupBotRow(props: {
+/**
+ * A row in a fwai folder. `triage`: the row offers pin, settle and snooze (Automations); a group
+ * AI's row offers none.
+ */
+export function FwaiFolderThreadRow(props: {
   readonly thread: EnvironmentThreadShell;
   readonly context: FwaiGroupBotRowContext;
+  readonly navigationParent: string;
+  readonly triage: boolean;
 }) {
   const { context } = props;
   // The list arranges quiet shells; the live one re-renders only this row while it streams.
@@ -229,16 +220,17 @@ function FwaiGroupBotRow(props: {
         : liveThread;
   const threadKey = keyOf(thread);
   const projectKey = `${thread.environmentId}:${thread.projectId}`;
+  const triage = props.triage && context.serverConfigs.has(thread.environmentId);
   return (
     <SidebarThreadRow
       thread={thread}
       variant={context.multiline ? "folder-multiline" : "folder"}
       layout={context.layout}
-      navigationParent="shelf:group-bot"
-      variantAction="settle"
-      settlementSupported={false}
-      snoozeSupported={false}
-      pinningSupported={false}
+      navigationParent={props.navigationParent}
+      variantAction={props.triage && thread.settledOverride === "settled" ? "unsettle" : "settle"}
+      settlementSupported={triage}
+      snoozeSupported={triage}
+      pinningSupported={triage}
       multiplePullRequestsSupported={context.serverConfigs.has(thread.environmentId)}
       isPinned={false}
       dropVerb={null}
@@ -311,7 +303,13 @@ export function FwaiGroupBotFolder(
         </CollapsibleSectionHeader>
       </li>
       {folder.threads.map((thread) => (
-        <FwaiGroupBotRow key={keyOf(thread)} thread={thread} context={context} />
+        <FwaiFolderThreadRow
+          key={keyOf(thread)}
+          thread={thread}
+          context={context}
+          navigationParent="shelf:group-bot"
+          triage={false}
+        />
       ))}
     </>
   );

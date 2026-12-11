@@ -51,6 +51,7 @@ import { encodeThreadSnapshotBody } from "./threadSnapshotBody.ts";
 import { boundedSnapshotResponseFields } from "./ThreadStream.ts";
 import { compactHistoryPageForWire, projectThreadProjectionForWire } from "./WireProjection.ts";
 import * as FwaiShellKeep from "../chatBot/fwaiShellKeep.ts"; // fwai: group bot folder
+import { withAutomationLane } from "./fwai/automationThreads.ts"; // fwai:
 
 const isInvalidThreadHistoryCursorError = Schema.is(InvalidThreadHistoryCursorError);
 
@@ -105,7 +106,7 @@ export const layer = HttpApiBuilder.group(
         readonly compactShell: boolean;
         readonly compactIds: boolean;
       }) {
-        const { snapshot } = yield* loadSubscriberShellSnapshot({
+        const { snapshot } = yield* /* fwai: */ withAutomationLane(loadSubscriberShellSnapshot)({
           sql,
           listShellIndex: threadManagement.listActiveShellIndex(),
           readThreads: (threadIds) =>

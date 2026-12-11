@@ -114,6 +114,9 @@ import {
   FwaiThreadShellFields,
 } from "./fwai/orchestrationV2.ts"; // fwai:
 import { FwaiDelegatedTaskRequestFields } from "./fwai/orchestrationV2.ts"; // fwai:
+import { FwaiOlderSettledThreadsInputFields } from "./fwai/orchestrationV2.ts"; // fwai:
+import type { FwaiAutomationLaneRow } from "./fwai/orchestrationV2.ts"; // fwai:
+import { FwaiSearchThreadsInputFields, FwaiShellSnapshotFields } from "./fwai/orchestrationV2.ts"; // fwai:
 
 export const OrchestrationV2Actor = Schema.Literals(["user", "agent", "system"]);
 export type OrchestrationV2Actor = typeof OrchestrationV2Actor.Type;
@@ -2875,6 +2878,7 @@ export function isOlderSettledThreadShell(
 ): boolean {
   return (
     isListedThreadLineage(thread.lineage) &&
+    (thread as FwaiAutomationLaneRow).fwaiScheduledTaskId == null && // fwai: own lane
     thread.delegatedFrom == null &&
     thread.settledOverride === "settled" &&
     thread.settledAt !== null &&
@@ -2912,6 +2916,7 @@ export const OrchestrationV2ShellSnapshot = Schema.Struct({
   ...OrchestrationV2ThreadShellSnapshot.fields,
   projects: Schema.Array(OrchestrationProjectShell),
   olderSettled: Schema.optionalKey(OrchestrationV2OlderSettledThreads),
+  ...FwaiShellSnapshotFields, // fwai: the Automations lane's cut
 });
 export type OrchestrationV2ShellSnapshot = typeof OrchestrationV2ShellSnapshot.Type;
 
@@ -4845,6 +4850,7 @@ export const OrchestrationV2SearchThreadsInput = Schema.Struct({
   environmentLabel: Schema.optionalKey(Schema.String),
   /** Skips message search, for pickers that match titles only. */
   titlesOnly: Schema.optionalKey(Schema.Boolean),
+  ...FwaiSearchThreadsInputFields, // fwai: the Automations lane's cut
 });
 export type OrchestrationV2SearchThreadsInput = typeof OrchestrationV2SearchThreadsInput.Type;
 
@@ -4870,6 +4876,7 @@ export const OrchestrationV2GetOlderSettledThreadsInput = Schema.Struct({
   limit: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 50 })),
   compactShell: Schema.optionalKey(Schema.Boolean),
   compactIds: Schema.optionalKey(Schema.Boolean),
+  ...FwaiOlderSettledThreadsInputFields, // fwai: the Automations lane
 });
 export type OrchestrationV2GetOlderSettledThreadsInput =
   typeof OrchestrationV2GetOlderSettledThreadsInput.Type;

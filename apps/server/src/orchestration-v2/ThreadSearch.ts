@@ -45,6 +45,7 @@ import {
 } from "./messageSearchIndex.ts";
 import { loadOlderSettledThreadsPage } from "./ShellStream.ts";
 import { withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
+import { FwaiLaneCutRequest, laneCut, olderSettledSearchSql } from "./fwai/automationThreads.ts"; // fwai:
 
 // When the user last wrote in the thread aliased `threads`, as the clients
 // rank recency; agent notices and scheduled task prompts in the user role do not count.
@@ -527,6 +528,7 @@ export class ThreadSearch extends Context.Service<
       /** The caller's name for this environment, which its palette also matches. */
       readonly environmentLabel?: string | undefined;
       readonly messageThreadIds: ReadonlyArray<ThreadId>;
+      readonly fwaiOlderAutomationsBefore?: string | undefined; // fwai: the Automations lane's cut
     }) => Effect.Effect<ReadonlyArray<ThreadId>, ThreadSearchError>;
   }
 >()("t3/orchestration-v2/ThreadSearch") {}
@@ -623,9 +625,10 @@ export const make = Effect.gen(function* () {
     Request: Schema.Struct({
       before: Schema.String,
       projectIds: Schema.NullOr(TokenList),
+      ...FwaiLaneCutRequest, // fwai:
     }),
     Result: OlderSettledTitleRow,
-    execute: ({ before, projectIds }) => sql`
+    execute: ({ before, projectIds, ...fwai /* fwai: */ }) => sql`
       SELECT
         threads.thread_id AS id,
         json_extract(threads.payload_json, '$.title') AS title,
@@ -645,7 +648,7 @@ export const make = Effect.gen(function* () {
       WHERE ${searchableThreadCondition(sql, "threads")}
         AND projects.deleted_at IS NULL
         AND json_extract(threads.payload_json, '$.settledOverride') = 'settled'
-        AND json_extract(threads.payload_json, '$.settledAt') < ${before}
+        AND ${olderSettledSearchSql(sql, before, fwai)} -- fwai: each lane below its own cut
         AND (${projectIds} IS NULL
           OR threads.project_id IN (SELECT value FROM json_each(${projectIds})))
     `,
@@ -656,15 +659,16 @@ export const make = Effect.gen(function* () {
       before: Schema.String,
       threadIds: TokenList,
       projectIds: Schema.NullOr(TokenList),
+      ...FwaiLaneCutRequest, // fwai:
     }),
     Result: Schema.Struct({ id: ThreadId }),
-    execute: ({ before, threadIds, projectIds }) => sql`
+    execute: ({ before, threadIds, projectIds, ...fwai /* fwai: */ }) => sql`
       SELECT threads.thread_id AS id
       FROM orchestration_v2_projection_threads AS threads
       WHERE threads.thread_id IN (SELECT value FROM json_each(${threadIds}))
         AND ${searchableThreadCondition(sql, "threads")}
         AND json_extract(threads.payload_json, '$.settledOverride') = 'settled'
-        AND json_extract(threads.payload_json, '$.settledAt') < ${before}
+        AND ${olderSettledSearchSql(sql, before, fwai)} -- fwai: each lane below its own cut
         AND (${projectIds} IS NULL
           OR threads.project_id IN (SELECT value FROM json_each(${projectIds})))
     `,
@@ -914,11 +918,12 @@ export const make = Effect.gen(function* () {
 
   const searchOlderSettled: ThreadSearch["Service"]["searchOlderSettled"] = Effect.fn(
     "ThreadSearch.searchOlderSettled",
-  )(function* ({ query, before, projectIds, environmentLabel, messageThreadIds }) {
+  )(function* (input /* fwai: */) {
+    const { query, before, projectIds, environmentLabel, messageThreadIds } = input; // fwai:
     const normalizedQuery = foldSearchQuery(query);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const candidates = yield* read(
-      olderSettledTitleCandidates({ before, projectIds: projectIds ?? null }),
+      olderSettledTitleCandidates({ before, projectIds: projectIds ?? null, ...laneCut(input) }), // fwai:
     );
     const ranked = yield* rankTitles({
       candidates,
@@ -966,6 +971,7 @@ export const make = Effect.gen(function* () {
                 before,
                 threadIds: messageCandidates,
                 projectIds: projectIds ?? null,
+                ...laneCut(input), // fwai:
               }),
             )).map((row) => row.id),
           );
@@ -1008,6 +1014,7 @@ export const searchThreadsWithOlderSettledRows = Effect.fn(
     projectIds: request.projectIds,
     environmentLabel,
     messageThreadIds: messages.matches.map((match) => match.threadId),
+    fwaiOlderAutomationsBefore: request.fwaiOlderAutomationsBefore, // fwai:
   });
   const older = yield* loadOlderSettledThreadsPage({
     sql: input.sql,

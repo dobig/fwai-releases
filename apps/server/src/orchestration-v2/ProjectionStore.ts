@@ -5,7 +5,8 @@ import {
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
 } from "@t3tools/contracts";
-import { activeShareFields, shareCountFields } from "./fwai/fwaiFields.ts"; // fwai:
+import { activeShareFields, threadShellFields } from "./fwai/fwaiFields.ts"; // fwai:
+import { automationLaneSql } from "./fwai/automationThreads.ts"; // fwai:
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -650,6 +651,7 @@ export interface OlderSettledThreadsQuery {
   readonly before: OrchestrationV2OlderSettledCursor;
   readonly projectIds?: ReadonlyArray<ProjectId> | undefined;
   readonly limit: number;
+  readonly fwaiAutomations?: boolean | undefined; // fwai: the Automations lane
 }
 
 export interface OlderSettledThreadsListing {
@@ -2233,7 +2235,7 @@ export function threadShellFromProjection(
     ),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
-    ...shareCountFields(projection.thread.shares), // fwai:
+    ...threadShellFields(projection.thread), // fwai:
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -2561,7 +2563,7 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
-    ...shareCountFields(input.state.thread.shares), // fwai:
+    ...threadShellFields(input.state.thread), // fwai:
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
@@ -12115,7 +12117,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const listOlderSettledThreads: ProjectionStoreV2Shape["listOlderSettledThreads"] = Effect.fn(
       "ProjectionStore.listOlderSettledThreads",
-    )(function* ({ before, projectIds, limit }) {
+    )(function* ({ before, projectIds, limit, ...fwai /* fwai: */ }) {
       // ISO strings in one format, so string order is time order.
       const older = sql`
         SELECT t.thread_id, t.project_id,
@@ -12127,6 +12129,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
           AND json_type(t.payload_json, '$.delegatedFrom') IS NOT 'object'
           AND json_extract(t.payload_json, '$.settledOverride') = 'settled'
+          AND ${automationLaneSql(sql, fwai)} -- fwai: a lane of its own
           AND json_extract(t.payload_json, '$.settledAt') IS NOT NULL${
             projectIds === undefined ? sql`` : sql` AND t.project_id IN ${sql.in(projectIds)}`
           }

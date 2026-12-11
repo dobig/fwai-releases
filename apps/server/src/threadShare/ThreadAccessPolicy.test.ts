@@ -371,6 +371,12 @@ describe("ThreadAccessPolicy.filterShell", () => {
             threads: [thread(sharedThread, "p1"), thread(privateThread, "p2")],
             archivedThreads: [thread(privateThread, "p2")],
             projects: [project("p1"), project("p2")],
+            olderSettled: { before: "2026-01-01T00:00:00.000Z", asOfSequence: 1, counts: [] },
+            fwaiOlderSettledAutomations: {
+              before: "2026-01-01T00:00:00.000Z",
+              asOfSequence: 1,
+              counts: [{ projectId: "p2", count: 3 }],
+            },
           } as never,
         },
         {
@@ -398,6 +404,11 @@ describe("ThreadAccessPolicy.filterShell", () => {
         assert.deepEqual(
           snapshot.snapshot.projects.map((item) => ({ id: item.id, scripts: item.scripts.length })),
           [{ id: "p1", scripts: 0 }],
+        );
+        assert.deepEqual(
+          ["olderSettled" in snapshot.snapshot, "fwaiOlderSettledAutomations" in snapshot.snapshot],
+          [false, false],
+          "a collaborator never pages older settled threads or the Automations lane",
         );
       }
       assert.deepEqual(rest, [], "an update to a thread never shared is not sent");

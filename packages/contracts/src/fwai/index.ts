@@ -1,4 +1,5 @@
 export * from "./auth.ts";
+export * from "./automationLane.ts";
 export * from "./chat.ts";
 export * from "./chatAttachments.ts";
 export * from "./chatBotBinding.ts";

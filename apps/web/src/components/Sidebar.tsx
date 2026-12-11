@@ -182,7 +182,7 @@ import * as FwaiSections from "../fwai/fwaiSidebarSections"; // fwai:
 import { SharedThreadsSidebarSection } from "./sharing/SharedThreadsSidebarSection"; // fwai:
 import { SidebarPersonalAgentRow } from "./personalAgent/SidebarPersonalAgentRow"; // fwai:
 import { FwaiChatSidebarToggle } from "../fwai/chat/FwaiChatSidebarToggle"; // fwai: chat
-import * as FwaiGroupBot from "../fwai/chat/FwaiGroupBotSidebarFolder"; // fwai: group bot folder
+import * as FwaiGroupBot from "../fwai/fwaiSidebarFolders"; // fwai: group bot and Automations folders
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -642,6 +642,7 @@ function useSidebarThreads(input: {
   return /* fwai: */ FwaiGroupBot.useFwaiGroupBotSidebarThreads(shelfRouteThreadKey, {
     ...partition,
     threads,
+    fwaiScopes: FwaiGroupBot.automationScopes(serverConfigs, scopedProjectKeys), // fwai:
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,

@@ -170,6 +170,7 @@ import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as FwaiWsHandlers from "./fwai/ws/FwaiWsHandlers.ts"; // fwai:
 import * as FwaiShellKeep from "./chatBot/fwaiShellKeep.ts"; // fwai: group bot folder
+import { withAutomationLane } from "./orchestration-v2/fwai/automationThreads.ts"; // fwai:
 import * as FwaiCallAuthorization from "./fwai/ws/FwaiCallAuthorization.ts"; // fwai:
 import { FWAI_SECRET_REQUEST_REFERENCES } from "./fwai/secretProvidersOff.ts"; // fwai:
 import {
@@ -1766,7 +1767,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       },
     );
     const loadSnapshot = Effect.fn("ws.orchestrationV2.loadShellSnapshot")(function* () {
-      const forSubscriber = yield* loadSubscriberShellSnapshot({
+      const forSubscriber = yield* /* fwai: */ withAutomationLane(loadSubscriberShellSnapshot)({
         sql,
         listShellIndex: threadManagement.listActiveShellIndex(),
         readThreads: (threadIds) =>

@@ -25,6 +25,7 @@ import { mFallback, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
+import { fwaiThreadShellFields } from "./fwaiThreadShellFields.ts"; // fwai:
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 
 export interface EnvironmentProject extends OrchestrationProjectShell {
@@ -230,6 +231,7 @@ export interface EnvironmentThreadShell {
   readonly shareCount?: number;
   /** Agent-proposed shares waiting for the owner. */
   readonly proposedShareCount?: number;
+  readonly fwaiScheduledTaskId?: OrchestrationV2ThreadShell["fwaiScheduledTaskId"]; // fwai: Automations
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: ReadonlyArray<
     NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>[number]
@@ -419,6 +421,7 @@ export function presentThreadShell(
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
     shareCount: thread.shareCount ?? 0,
     proposedShareCount: thread.proposedShareCount ?? 0,
+    ...fwaiThreadShellFields(thread), // fwai: Automations
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     runningSubagentCount:

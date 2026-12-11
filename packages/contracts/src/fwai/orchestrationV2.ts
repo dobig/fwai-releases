@@ -2,9 +2,12 @@ import * as Schema from "effect/Schema";
 
 import {
   CommandId,
+  IsoDateTime,
   NodeId,
   NonNegativeInt,
+  ProjectId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   ThreadShareId,
   TrimmedNonEmptyString,
@@ -32,6 +35,8 @@ export const FwaiAppThreadFields = {
   fwaiGatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** People in the owner's organization this thread is shared with (#20). */
   shares: Schema.optional(Schema.Array(ThreadShare)),
+  /** Set by the server only: the scheduled task whose run opened this thread. */
+  fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
 } as const;
 
 export const FWAI_APP_THREAD_EVENT_TYPES = ["thread.shares-updated"] as const;
@@ -92,12 +97,49 @@ export const FwaiThreadShellFields = {
   shareCount: Schema.optional(NonNegativeInt),
   /** Shares an agent proposed that wait for the owner's approval. */
   proposedShareCount: Schema.optional(NonNegativeInt),
+  /** The scheduled task whose run opened this thread; lists keep it in Automations. */
+  fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
+} as const;
+
+/**
+ * A row's lane: a thread a scheduled task's run opened is never an older settled thread. Its own
+ * lane keeps the newest settled ones in snapshots and pages the rest (`fwaiAutomations`).
+ */
+export type FwaiAutomationLaneRow = {
+  readonly fwaiScheduledTaskId?: ScheduledTaskId | undefined;
+};
+
+/** `orchestration.getOlderSettledThreads` reads the Automations lane instead of Settled's. */
+export const FwaiOlderSettledThreadsInputFields = {
+  fwaiAutomations: Schema.optionalKey(Schema.Boolean),
+} as const;
+
+/**
+ * The Automations lane's cut in a snapshot that omits older settled threads, as `olderSettled` is
+ * Settled's: the lane keeps its threads settled at or after `before` and counts, per project, the
+ * ones `isOlderSettledAutomationShell` matches, sent or not.
+ */
+export const FwaiOlderSettledAutomations = Schema.Struct({
+  before: IsoDateTime,
+  asOfSequence: NonNegativeInt,
+  counts: Schema.Array(Schema.Struct({ projectId: ProjectId, count: NonNegativeInt })),
+});
+export type FwaiOlderSettledAutomations = typeof FwaiOlderSettledAutomations.Type;
+
+export const FwaiShellSnapshotFields = {
+  fwaiOlderSettledAutomations: Schema.optionalKey(FwaiOlderSettledAutomations),
+} as const;
+
+export const FwaiSearchThreadsInputFields = {
+  /** The lane's `before`: with `olderSettledBefore`, its threads match against this cut instead. */
+  fwaiOlderAutomationsBefore: Schema.optionalKey(IsoDateTime),
 } as const;
 
 /** Compact shell wire (`compactShell=1`): share counts always travel as they are. */
 export const FWAI_THREAD_SHELL_WIRE_POLICY = {
   shareCount: "keep",
   proposedShareCount: "keep",
+  fwaiScheduledTaskId: "keep",
 } as const;
 
 export const FwaiThreadCreateInitialMessageFields = {
