@@ -3,6 +3,7 @@ import {
   CHAT_BOT_SCHEDULE_PROMPT_MAX_LENGTH,
   type ChatBot,
   type ChatBotSchedule,
+  type ChatBotTrigger,
   ScheduledTaskError,
   type ScheduledTask,
   type ScheduledTaskThreadMode,
@@ -66,11 +67,19 @@ export interface ChatBotScheduleRunner {
   }) => Effect.Effect<void>;
   /** Counts successful mirrors; read right before a sync asks for the list. */
   readonly mirrorSeq: Effect.Effect<number>;
-  /** The prompt of the task a scheduled delivery runs; undefined once it is deleted. */
-  readonly taskPrompt: (taskId: string) => Effect.Effect<string | undefined>;
+  /**
+   * What a scheduled delivery runs: the prompt a group owner or admin confirmed, or for a webhook
+   * request the prompt filled in from it. Undefined once the task is deleted.
+   */
+  readonly taskPrompt: (trigger: ScheduleTrigger) => Effect.Effect<string | undefined>;
   /** A scheduled delivery read its task's prompt and was dispatched: a spent one-time task goes. */
-  readonly deliveryStarted: (taskId: string) => Effect.Effect<void>;
+  readonly deliveryStarted: (trigger: ScheduleTrigger) => Effect.Effect<void>;
 }
+
+export type ScheduleTrigger = Pick<
+  Extract<ChatBotTrigger, { readonly kind: "schedule" }>,
+  "scheduleId" | "prompt" | "fireKey"
+>;
 
 export class ChatBotScheduleHook extends Context.Service<
   ChatBotScheduleHook,
@@ -88,6 +97,9 @@ export class ChatBotScheduleHook extends Context.Service<
     readonly unbind: (taskId: string) => Effect.Effect<void>;
     readonly register: (runner: ChatBotScheduleRunner) => Effect.Effect<void>;
     readonly runner: Effect.Effect<ChatBotScheduleRunner | undefined>;
+    /** Tells ScheduledTaskService's list subscribers about a write made here, once it is set. */
+    readonly notifyChanged: Effect.Effect<void>;
+    readonly setNotifyChanged: (notify: Effect.Effect<void>) => Effect.Effect<void>;
   }
 >()("t3/chatBot/ChatBotScheduleHook") {}
 
@@ -114,6 +126,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const runner = yield* Ref.make<ChatBotScheduleRunner | undefined>(undefined);
+    const notify = yield* Ref.make<Effect.Effect<void>>(Effect.void);
     return ChatBotScheduleHook.of({
       binding: Effect.fn("ChatBotScheduleHook.binding")(function* (taskId) {
         const rows = yield* sql<BindingRow>`
@@ -152,6 +165,10 @@ export const layer = Layer.effect(
         Ref.set(runner, next),
       ),
       runner: Ref.get(runner),
+      notifyChanged: Effect.flatten(Ref.get(notify)),
+      setNotifyChanged: Effect.fn("ChatBotScheduleHook.setNotifyChanged")(function* (next) {
+        yield* Ref.set(notify, next);
+      }),
     });
   }),
 );
@@ -160,8 +177,8 @@ const refused = (message: string, taskId: string) =>
   new ScheduledTaskError({ message, taskId: taskId as ScheduledTask["id"] });
 
 /**
- * Why a group task may not be saved like this: it stays on its bot's thread and runs on a timer
- * (upstream's own floor of one minute), and the group sees its whole name and prompt.
+ * Why a group task may not be saved like this: it stays on its bot's thread, and the group sees
+ * its whole name and prompt. Timers keep upstream's own floor of one minute; webhooks may run.
  */
 export const groupTaskShapeDenial = (task: {
   readonly threadId: string | null;
@@ -170,9 +187,6 @@ export const groupTaskShapeDenial = (task: {
   readonly title?: string | undefined;
   readonly prompt?: string | undefined;
 }): string | undefined => {
-  if (task.schedule.type === "webhook") {
-    return "A group chat's scheduled task runs on a timer; webhooks are not allowed.";
-  }
   if (task.title !== undefined && task.title.length > CHAT_BOT_SCHEDULE_NAME_MAX_LENGTH) {
     return `A group chat's scheduled task needs a title of at most ${CHAT_BOT_SCHEDULE_NAME_MAX_LENGTH} characters.`;
   }
@@ -211,6 +225,9 @@ export const hooks = Effect.gen(function* () {
               }
               return yield* runner.fire(task, binding, fireKey);
             }),
+    /** ScheduledTaskService's own change notification, for writes ChatBotSchedules makes. */
+    changed: (notify: Effect.Effect<void>) =>
+      Option.isNone(hook) ? Effect.void : hook.value.setNotifyChanged(notify),
     /**
      * The account a save runs as. A group task keeps the one it was made for, whoever edits it,
      * and stays on its bot's thread; anything else keeps the service's own rule.

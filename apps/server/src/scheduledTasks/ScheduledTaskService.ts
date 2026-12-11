@@ -588,6 +588,7 @@ export const layer = Layer.effect(
       Effect.andThen(PubSub.publish(changesPubSub, undefined)),
       Effect.asVoid,
     );
+    yield* fwaiChat.changed(notifyChanged); // fwai: a dropped group webhook request's reason
 
     const selectAllRows = () =>
       sql<ScheduledTaskRow>`
@@ -1316,7 +1317,7 @@ export const layer = Layer.effect(
                 // The stored selection only seeds fresh threads. A bound run
                 // follows the thread's current provider, so it passes none.
                 sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
-                  fwaiChat.instead(active, fireKey), // fwai: a group task asks the relay
+                  fwaiChat.instead({ ...active, prompt }, fireKey), // fwai: a group task asks the relay
                   Effect.as(ThreadId.make(active.threadId)),
                 ),
               );

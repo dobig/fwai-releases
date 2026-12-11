@@ -787,8 +787,15 @@ it.effect("a scheduled delivery runs like any group delivery, with its task's re
         fire: () => Effect.void,
         synced: () => Effect.void,
         mirrorSeq: Effect.succeed(0),
-        taskPrompt: (taskId: string) => Effect.succeed(prompts.get(taskId)),
-        deliveryStarted: (taskId: string) => Effect.sync(() => void started.push(taskId)),
+        // As ChatBotSchedules answers: the confirmed prompt, while the task is here.
+        taskPrompt: (trigger: ChatBotScheduleHook.ScheduleTrigger) =>
+          Effect.succeed(
+            prompts.has(trigger.scheduleId)
+              ? (trigger.prompt ?? prompts.get(trigger.scheduleId))
+              : undefined,
+          ),
+        deliveryStarted: (trigger: ChatBotScheduleHook.ScheduleTrigger) =>
+          Effect.sync(() => void started.push(trigger.scheduleId)),
       }),
     });
     const scheduled = (deliveryId: string, scheduleId: string): ChatBotEnvelope => ({

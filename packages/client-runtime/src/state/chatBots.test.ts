@@ -280,6 +280,10 @@ describe("who may act on group AIs", () => {
     expect(chatCanConfirmSchedule({ ...waiting, prompt: null }, "admin")).toBe(false);
     expect(chatCanConfirmSchedule({ ...waiting, prompt: " \n" }, "admin")).toBe(false);
     expect(chatCanConfirmSchedule({ ...waiting, nextAt: null }, "admin")).toBe(false);
+    // A webhook task never has a next time.
+    expect(chatCanConfirmSchedule({ ...waiting, nextAt: null, schedule: "webhook" }, "admin")).toBe(
+      true,
+    );
     expect(chatCanConfirmSchedule({ ...waiting, enabled: false, nextAt: null }, "admin")).toBe(
       true,
     );

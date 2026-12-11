@@ -825,16 +825,14 @@ const make = Effect.gen(function* () {
       if (started === "unreachable") return;
       if (cancelled.has(deliveryId)) return;
       const envelope = row.envelope;
-      // A scheduled delivery carries the task's own prompt, read now: a task deleted since it fired
-      // does not run.
+      // A scheduled delivery's prompt is read now: a task deleted since it fired does not run. It
+      // is the one a group owner or admin confirmed (or a webhook request filled in from it), not
+      // a later local edit.
       let taskPrompt: string | undefined;
       if (envelope.trigger.kind === "schedule") {
         const runner = yield* scheduleRunner;
-        taskPrompt =
-          runner === undefined ? undefined : yield* runner.taskPrompt(envelope.trigger.scheduleId);
+        taskPrompt = runner === undefined ? undefined : yield* runner.taskPrompt(envelope.trigger);
         if (taskPrompt === undefined) return yield* reportFailed(deliveryId);
-        // The prompt a group owner or admin confirmed, not a later local edit.
-        taskPrompt = envelope.trigger.prompt ?? taskPrompt;
       }
       // Once the prompt is read and the delivery has left `queued`, a spent one-time task may go.
       const trigger = envelope.trigger;
@@ -842,7 +840,7 @@ const make = Effect.gen(function* () {
         trigger.kind === "schedule"
           ? scheduleRunner.pipe(
               Effect.flatMap((runner) =>
-                runner === undefined ? Effect.void : runner.deliveryStarted(trigger.scheduleId),
+                runner === undefined ? Effect.void : runner.deliveryStarted(trigger),
               ),
             )
           : Effect.void;

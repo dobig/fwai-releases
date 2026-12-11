@@ -12,6 +12,7 @@ import {
   type ChatBotStatus,
   type ChatMemberRole,
   type ChatMessage,
+  CHAT_BOT_WEBHOOK_SCHEDULE,
   chatScheduleIsPending,
   type FwaiChatBotBindErrorReason,
   type FwaiChatBotCandidateLineage,
@@ -435,10 +436,12 @@ export function chatCanManageSchedule(
 
 /**
  * The group's owner and admins confirm a waiting task, once it has a prompt to show and can
- * still run (an enabled task with no next time is a one-time task whose time passed).
+ * still run (an enabled task with no next time is a one-time task whose time passed; a webhook
+ * task never has one).
  */
 export function chatCanConfirmSchedule(
-  schedule: Pick<ChatBotSchedule, "confirmedAt" | "prompt" | "enabled" | "nextAt">,
+  schedule: Pick<ChatBotSchedule, "confirmedAt" | "prompt" | "enabled" | "nextAt"> &
+    Partial<Pick<ChatBotSchedule, "schedule">>,
   role: ChatMemberRole | null,
 ) {
   return (
@@ -446,7 +449,11 @@ export function chatCanConfirmSchedule(
     chatScheduleIsPending(schedule) &&
     schedule.prompt != null &&
     schedule.prompt.trim().length > 0 &&
-    !(schedule.enabled && schedule.nextAt === null)
+    !(
+      schedule.enabled &&
+      schedule.nextAt === null &&
+      schedule.schedule !== CHAT_BOT_WEBHOOK_SCHEDULE
+    )
   );
 }
 
