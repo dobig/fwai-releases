@@ -3,6 +3,7 @@
 // timeline; nothing is kept.
 import {
   CHAT_BOT_CHAIN_HOPS_MAX,
+  CHAT_BOT_CONCURRENT_DELIVERIES_MAX,
   type ChatBot,
   type ChatBotDeliverySummary,
   type ChatBotMentionOutcome,
@@ -11,8 +12,10 @@ import {
   type ChatBotStatus,
   type ChatMemberRole,
   type ChatMessage,
+  CHAT_BOT_WEBHOOK_SCHEDULE,
   chatScheduleIsPending,
   type FwaiChatBotBindErrorReason,
+  type FwaiChatBotCandidateLineage,
   fwaiChatBotThreadBlocker,
   type RuntimeMode,
 } from "@t3tools/contracts";
@@ -38,7 +41,7 @@ export const CHAT_BOT_COPY = {
     context: "option, use one of your threads for the AI",
   })`Use an existing thread`,
   existingThreadDetail: msg(
-    "Group messages join this thread's history, and its group limits then apply to your own messages there too.",
+    "Each group request runs in its own side chat of this thread, which starts from the thread's history.",
   ),
   project: msg({ context: "field label" })`Project`,
   noThreads: msg("No threads to use here."),
@@ -67,6 +70,9 @@ export const CHAT_BOT_COPY = {
   mentionOrg: msg({ context: "option, who can mention an AI" })`My organization`,
   mentionSelected: msg({ context: "option, who can mention an AI" })`Chosen people`,
   allowSchedules: msg("Allow scheduled tasks from the group"),
+  concurrentDeliveries: msg({
+    context: "setting label, how many group requests an AI works on at the same time",
+  })`Requests at once`,
   pause: msg({ context: "button or switch, stop an AI taking group messages for now" })`Pause`,
   resume: msg({ context: "button, let a paused AI take group messages again" })`Resume`,
   removeFromGroup: msg({ context: "button, take an AI out of a group" })`Remove from group`,
@@ -115,6 +121,9 @@ export const CHAT_BOT_COPY = {
   partialMention: msg("Some mentioned AIs did not run."),
   openThread: msg({ context: "menu item, open the thread an AI works in" })`Open its thread`,
   shareBlockedTitle: msg("This thread works for a group"),
+  requestShareBlockedDetail: msg(
+    "It ran a group chat request, so sharing it would let others read the group.",
+  ),
   shareBlockedDetail: msg(
     "It is a group chat's AI, so sharing it would let others read the group. Unbind it from the group first.",
   ),
@@ -330,6 +339,12 @@ export const CHAT_BOT_MENTION_POLICIES: ReadonlyArray<ChatBotMentionPolicy> = [
   "selected",
 ];
 
+/** The choices for how many requests an AI works on at once, as their labels. */
+export const CHAT_BOT_CONCURRENCY_CHOICES: ReadonlyArray<string> = Array.from(
+  { length: CHAT_BOT_CONCURRENT_DELIVERIES_MAX },
+  (_, index) => String(index + 1),
+);
+
 export function chatBotMentionPolicyText(
   policy: ChatBotMentionPolicy,
   resolve: M = mFallback,
@@ -421,10 +436,12 @@ export function chatCanManageSchedule(
 
 /**
  * The group's owner and admins confirm a waiting task, once it has a prompt to show and can
- * still run (an enabled task with no next time is a one-time task whose time passed).
+ * still run (an enabled task with no next time is a one-time task whose time passed; a webhook
+ * task never has one).
  */
 export function chatCanConfirmSchedule(
-  schedule: Pick<ChatBotSchedule, "confirmedAt" | "prompt" | "enabled" | "nextAt">,
+  schedule: Pick<ChatBotSchedule, "confirmedAt" | "prompt" | "enabled" | "nextAt"> &
+    Partial<Pick<ChatBotSchedule, "schedule">>,
   role: ChatMemberRole | null,
 ) {
   return (
@@ -432,7 +449,11 @@ export function chatCanConfirmSchedule(
     chatScheduleIsPending(schedule) &&
     schedule.prompt != null &&
     schedule.prompt.trim().length > 0 &&
-    !(schedule.enabled && schedule.nextAt === null)
+    !(
+      schedule.enabled &&
+      schedule.nextAt === null &&
+      schedule.schedule !== CHAT_BOT_WEBHOOK_SCHEDULE
+    )
   );
 }
 
@@ -630,7 +651,7 @@ export interface ChatBotCandidateThread {
   readonly id: string;
   readonly archivedAt?: unknown;
   readonly deletedAt?: unknown;
-  readonly lineage: { readonly relationshipToParent: "fork" | "subagent" | null };
+  readonly lineage: FwaiChatBotCandidateLineage;
   readonly delegatedFrom?: unknown;
   readonly shareCount?: number | undefined;
 }

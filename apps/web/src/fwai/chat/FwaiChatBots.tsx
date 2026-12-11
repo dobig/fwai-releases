@@ -5,6 +5,7 @@ import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
 import {
   CHAT_BOT_CEILINGS,
   CHAT_BOT_COPY,
+  CHAT_BOT_CONCURRENCY_CHOICES,
   CHAT_BOT_MENTION_POLICIES,
   CHAT_COPY,
   chatBindFailureText,
@@ -48,6 +49,7 @@ import {
   type ChatMemberRole,
   type ChatMessage,
   AuthAccessWriteScope,
+  chatBotConcurrentDeliveries,
   chatScheduleIsPending,
   DEFAULT_CHAT_BOT_POLICY,
   type EnvironmentId,
@@ -918,6 +920,25 @@ function BotSettingsDialog(props: {
               })}
             </ul>
           ) : null}
+        </SettingRow>
+        <SettingRow label={m(CHAT_BOT_COPY.concurrentDeliveries)}>
+          <ToggleGroup
+            aria-label={m(CHAT_BOT_COPY.concurrentDeliveries)}
+            value={[String(chatBotConcurrentDeliveries(bot.policy))]}
+            disabled={!editable}
+            onValueChange={(next) => {
+              const picked = Number(next[0]);
+              if (Number.isInteger(picked) && picked !== chatBotConcurrentDeliveries(bot.policy)) {
+                setPolicy({ concurrentDeliveries: picked });
+              }
+            }}
+          >
+            {CHAT_BOT_CONCURRENCY_CHOICES.map((option) => (
+              <Toggle key={option} value={option}>
+                {option}
+              </Toggle>
+            ))}
+          </ToggleGroup>
         </SettingRow>
         <label className="flex items-center justify-between gap-3 text-sm">
           {m(CHAT_BOT_COPY.allowSchedules)}

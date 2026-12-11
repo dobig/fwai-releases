@@ -37,6 +37,9 @@ export const CHAT_BOT_CHAIN_HOPS_MAX = 5;
 export const CHAT_BOT_CHAIN_DELIVERIES_MAX = 10;
 /** Times one bot may be woken in one chain. */
 export const CHAT_BOT_CHAIN_SAME_BOT_MAX = 3;
+/** Requests one bot works on at once unless its owner chose otherwise, and the most it may. */
+export const CHAT_BOT_CONCURRENT_DELIVERIES_DEFAULT = 3;
+export const CHAT_BOT_CONCURRENT_DELIVERIES_MAX = 5;
 /** Bot deliveries a group may start per minute, every chain together. */
 export const CHAT_BOT_GROUP_DELIVERIES_PER_MINUTE = 20;
 /** A delivery the environment has not taken by then expires. */
@@ -60,6 +63,9 @@ export const CHAT_BOT_SCHEDULE_PROMPT_MAX_LENGTH = 2000;
 const ChatBotSchedulePrompt = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CHAT_BOT_SCHEDULE_PROMPT_MAX_LENGTH),
 );
+/** How a webhook task's schedule reads: it has no next time, yet runs on each request. */
+export const CHAT_BOT_WEBHOOK_SCHEDULE = "webhook";
+const ChatBotFireKey = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 const CHAT_BOT_SELECTED_MAX = 200;
 
 export const ChatBotId = TrimmedNonEmptyString.check(Schema.isMaxLength(36));
@@ -109,8 +115,22 @@ export const ChatBotPolicy = Schema.Struct({
   runtimeModeCeiling: Schema.NullOr(RuntimeMode),
   /** Group members may make scheduled tasks for it. */
   allowSchedules: Schema.Boolean,
+  /** Requests it works on at once; absent from older clients and relays, which means the default. */
+  concurrentDeliveries: Schema.optional(
+    Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(CHAT_BOT_CONCURRENT_DELIVERIES_MAX),
+    ),
+  ),
 });
 export type ChatBotPolicy = typeof ChatBotPolicy.Type;
+
+/** How many requests the bot works on at once. */
+export const chatBotConcurrentDeliveries = (policy: ChatBotPolicy): number =>
+  Math.min(
+    CHAT_BOT_CONCURRENT_DELIVERIES_MAX,
+    Math.max(1, policy.concurrentDeliveries ?? CHAT_BOT_CONCURRENT_DELIVERIES_DEFAULT),
+  );
 
 export const DEFAULT_CHAT_BOT_POLICY: ChatBotPolicy = {
   mentionPolicy: "all_members",
@@ -212,6 +232,8 @@ export const ChatBotTrigger = Schema.Union([
     scheduleName: Schema.String,
     /** The prompt a group owner or admin confirmed; the environment runs this one. */
     prompt: Schema.optional(ChatBotSchedulePrompt),
+    /** The fire it came from: a webhook run reads its request's filled-in prompt by it. */
+    fireKey: Schema.optional(ChatBotFireKey),
   }),
 ]);
 export type ChatBotTrigger = typeof ChatBotTrigger.Type;
@@ -429,7 +451,12 @@ export type RelayChatBotScheduleResponse = typeof RelayChatBotScheduleResponse.T
 
 export const RelayChatBotFireRequest = Schema.Struct({
   /** One per due time: retries return the first answer. */
-  fireKey: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  fireKey: ChatBotFireKey,
+  /**
+   * An event that must not be lost (a webhook request): while the schedule's previous run is
+   * open or a group limit holds, the relay keeps it and runs it in order later (`accepted`).
+   */
+  queue: Schema.optional(Schema.Boolean),
 });
 export type RelayChatBotFireRequest = typeof RelayChatBotFireRequest.Type;
 
@@ -452,6 +479,8 @@ export const RelayChatBotFireResponse = Schema.Union([
     ]),
   }),
   Schema.Struct({ outcome: Schema.Literal("skipped") }),
+  /** Only for `queue`: the relay holds it; it ran, runs now, or runs in order once allowed. */
+  Schema.Struct({ outcome: Schema.Literal("accepted") }),
 ]);
 export type RelayChatBotFireResponse = typeof RelayChatBotFireResponse.Type;
 

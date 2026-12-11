@@ -482,6 +482,12 @@ const sentFrom = async (caller: "background work" | "the owner's tainted run") =
       interactionMode: "default",
       archivedAt: null,
       deletedAt: null,
+      creationSource: "web",
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: supervisedTargetId,
+      },
     },
     runs: [],
   } as unknown as OrchestrationV2ThreadProjection;

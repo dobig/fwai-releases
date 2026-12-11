@@ -717,7 +717,7 @@ describe("group AIs", () => {
     await expect.element(dialog.getByText(/1 member of this group is outside/)).toBeVisible();
     await userEvent.click(dialog.getByRole("radio", { name: /Use an existing thread/ }));
     await expect
-      .element(dialog.getByText(/group limits then apply to your own messages/))
+      .element(dialog.getByText(/runs in its own side chat of this thread/))
       .toBeVisible();
     // Shared, subagent and already bound threads are not offered; Fix relay reconnect is.
     await userEvent.click(dialog.getByRole("combobox", { name: "Thread" }));
@@ -756,6 +756,13 @@ describe("group AIs", () => {
       .poll(() => relay.calls.at(-1))
       .toContain('"runtimeModeCeiling":"approval-required"');
     await expect.element(dialog.getByText("Every command waits for your approval.")).toBeVisible();
+    // Three requests at once unless the owner picks another number.
+    const atOnce = dialog.getByRole("group", { name: "Requests at once" });
+    await expect
+      .element(atOnce.getByRole("button", { name: "3" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(atOnce.getByRole("button", { name: "2" }));
+    await expect.poll(() => relay.calls.at(-1)).toContain('"concurrentDeliveries":2');
     await shot("web-ai-settings");
     await userEvent.click(dialog.getByRole("button", { name: "Done" }));
 

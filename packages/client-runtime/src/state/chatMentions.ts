@@ -124,6 +124,44 @@ export function chatMentionsIn(
   return mentions;
 }
 
+/** A `@name` in a draft that will mention someone when sent; `source` is its text. */
+export interface ChatMentionRange {
+  readonly start: number;
+  readonly end: number;
+  readonly source: string;
+  readonly candidate: ChatMentionCandidate;
+}
+
+/** Where the draft names those it will mention when sent, so it marks no more than it sends. */
+export function chatMentionRanges(
+  body: string,
+  candidates: ReadonlyArray<ChatMentionCandidate>,
+): ReadonlyArray<ChatMentionRange> {
+  const sent = new Set(chatMentionsIn(body, candidates).map((it) => `${it.kind}:${it.id}`));
+  return mentionRanges(body, candidates)
+    .filter((range) => sent.has(`${range.candidate.kind ?? "user"}:${range.candidate.userId}`))
+    .map((range) => ({ ...range, source: body.slice(range.start, range.end) }));
+}
+
+/**
+ * The ranges a composer draws as mentions. One at the very end is still being typed (`@Ali`
+ * may become `@Alice` or `@Alicex`), so it counts only once `confirmed` held it, as when the
+ * picker's trailing space was deleted again.
+ */
+export function chatComposerMentionRanges(
+  body: string,
+  candidates: ReadonlyArray<ChatMentionCandidate>,
+  confirmed: ReadonlyArray<ChatMentionRange>,
+): ReadonlyArray<ChatMentionRange> {
+  return chatMentionRanges(body, candidates).filter(
+    (range) =>
+      range.end < body.length ||
+      confirmed.some(
+        (it) => it.start === range.start && it.end === range.end && it.source === range.source,
+      ),
+  );
+}
+
 /** A piece of a message's text: plain, or someone it mentions, marked when that is the reader. */
 export type ChatMentionSpan =
   | { readonly kind: "text"; readonly text: string }

@@ -67,11 +67,8 @@ import {
   useIsExternal,
 } from "./chatPeople";
 import { chatInviteAfterCreateAtom } from "./chatGroupState";
-import {
-  CHAT_COMPOSER_TEXTAREA_CLASS_NAME,
-  ChatComposerMain,
-  ChatSendButton,
-} from "./chatComposerParts";
+import { ChatComposerMain, ChatSendButton } from "./chatComposerParts";
+import { ChatComposerDraft } from "./ChatComposerDraft";
 import {
   AttachButton,
   AttachmentDraftStrip,
@@ -553,8 +550,9 @@ function ChatComposerForm(props: {
               </ChatSendButton>
             }
             editor={
-              <textarea
-                ref={textareaRef}
+              <ChatComposerDraft
+                textareaRef={textareaRef}
+                candidates={members}
                 rows={1}
                 aria-label={m(CHAT_COPY.composerPlaceholder)}
                 placeholder={
@@ -562,7 +560,6 @@ function ChatComposerForm(props: {
                     ? m(CHAT_COPY.groupComposerPlaceholder)
                     : chatCopy.messageTo(chatConversationTitle(props.summary, selfId, m), m)
                 }
-                className={CHAT_COMPOSER_TEXTAREA_CLASS_NAME}
                 value={draft}
                 onChange={(event) => {
                   setDraft(event.target.value);

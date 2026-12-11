@@ -13,7 +13,7 @@ import { useEnvironmentScope } from "../state/session";
 /** Sweeping a sidebar row left settles, unsettles or wakes it, as on mobile. */
 export function useFwaiRowSwipe(
   props: {
-    readonly variant: "card" | "slim" | "folder" | "folder-multiline";
+    readonly variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
     readonly variantAction: SidebarSweepAction;
     readonly settlementSupported: boolean;
     readonly snoozeSupported: boolean;

@@ -25,14 +25,15 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
 import { environmentPresentations } from "./presentation";
+import { withAutomationLaneSearch } from "@t3tools/client-runtime/state/fwai-automation-threads"; // fwai:
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
 );
-export const olderSettledThreads = createOlderSettledThreadAtoms(
-  connectionAtomRuntime,
-  environmentShell.stateAtom,
+export const olderSettledThreads = /* fwai: the Automations lane's cut */ withAutomationLaneSearch(
+  createOlderSettledThreadAtoms(connectionAtomRuntime, environmentShell.stateAtom), // fwai:
+  environmentShell.stateAtom, // fwai:
 );
 export const threadEnvironment = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
@@ -50,6 +51,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
+  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

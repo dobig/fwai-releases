@@ -118,6 +118,7 @@ const savedAccount = async (
             return Effect.succeed({
               task: {
                 ...input,
+                gateScript: input.gateScript ?? undefined,
                 id: ScheduledTaskId.make("task-fwai-caller"),
                 threadId: input.threadId ?? null,
                 schedule: { type: "interval", everyMs: 3_600_000 },

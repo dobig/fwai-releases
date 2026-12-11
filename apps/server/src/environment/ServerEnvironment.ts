@@ -30,7 +30,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
-import { FWAI_AGENT_FEEDBACK } from "../fwai/fwaiFeatures.ts"; // fwai:
+import { FWAI_AGENT_FEEDBACK, FWAI_THREAD_GROUPS } from "../fwai/fwaiFeatures.ts"; // fwai:
 
 export class ServerEnvironmentIdPersistenceError extends Schema.TaggedError<ServerEnvironmentIdPersistenceError>()(
   "ServerEnvironmentIdPersistenceError",
@@ -230,6 +230,7 @@ export const make = Effect.gen(function* () {
       connectionProbe: true,
       attachmentUploads: true,
       accessTokenRenewal: true,
+      sessionKeyPairing: true,
       questionAttachments: true,
       fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },
       pullRequests: true,
@@ -248,6 +249,7 @@ export const make = Effect.gen(function* () {
       storageCleanupRun: true,
       databaseStorage: true,
       otlpEndpointCheck: true,
+      textGeneratorUpdates: true,
       secretSourceCheck: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
@@ -293,9 +295,11 @@ export const make = Effect.gen(function* () {
       oneTimeSchedules: true,
       freshContext: true,
       scheduledTaskThreadModes: true,
+      scheduledTaskGateScripts: true,
       npmReleaseLookup: true,
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
+      voicePcm16: true,
       ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
       ...(serverSelfUpdate === "boot-service" || desktopAppUpdate
         ? { serverSelfUpdateProgress: true }
@@ -305,12 +309,14 @@ export const make = Effect.gen(function* () {
       serverBrowser: true,
       // fwai: upstream peer links stay off; clients hide them without this capability.
       peerLinks: false,
+      threadGroups: FWAI_THREAD_GROUPS, // fwai: thread groups stay off
       mcpModeLimitHeader: true,
       linkFence: true,
       linkThreadStream: true,
       linkClientPairing: true,
       linkPairingForLink: true,
       threadImport: true,
+      runScopedThreadWait: true,
       mcpApprovalCodes: true,
       peerLinkPairingCodes: true,
       mcpHostedApproval: true,

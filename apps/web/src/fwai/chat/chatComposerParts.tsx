@@ -6,13 +6,6 @@ import { cn } from "../../lib/utils";
 // fwai: the chat composer's inside, laid out as the thread composer's (ChatComposer.tsx): the
 // main surface, the body that holds the draft, and the footer row with controls and send.
 
-/**
- * The thread editor's typography and box (ComposerPromptEditorTiptap and the grid around it),
- * on a plain textarea: chat drafts carry no skills, contexts or slash commands.
- */
-export const CHAT_COMPOSER_TEXTAREA_CLASS_NAME =
-  "-m-1 block field-sizing-content max-h-52 min-h-[calc(2lh+--spacing(2))] w-[calc(100%+--spacing(2))] resize-none overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,var(--text-sm)) leading-relaxed text-foreground outline-none placeholder:text-placeholder max-sm:pointer-coarse:text-(length:--font-size-prompt-touch)";
-
 export function ChatComposerMain(props: {
   readonly editor: ReactNode;
   /** Above the draft, inside the body: attachment strip, mention picker. */

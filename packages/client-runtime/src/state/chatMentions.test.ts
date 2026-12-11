@@ -2,8 +2,10 @@ import { CHAT_MENTIONS_MAX } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  chatComposerMentionRanges,
   chatInsertMention,
   chatMentionMatches,
+  chatMentionRanges,
   chatMentionQueryAt,
   chatMentionsIn,
 } from "./chatMentions.ts";
@@ -109,4 +111,52 @@ describe("chatMentionsIn with overlapping names", () => {
       { kind: "bot", id: "b2" },
     ]);
   });
+});
+
+describe("chatMentionRanges", () => {
+  const offsets = (ranges: ReadonlyArray<{ start: number; end: number; source: string }>) =>
+    ranges.map(({ start, end, source }) => ({ start, end, source }));
+
+  it("finds where each mention stands, with its text as typed", () => {
+    expect(offsets(chatMentionRanges("hi @Alice and @al", people))).toEqual([
+      { start: 3, end: 9, source: "@Alice" },
+      { start: 14, end: 17, source: "@al" },
+    ]);
+  });
+
+  it("marks only as many people as one message may carry", () => {
+    const many = Array.from({ length: CHAT_MENTIONS_MAX + 5 }, (_, index) => ({
+      userId: `u${index}`,
+      username: `p${index}`,
+    }));
+    const body = many.map((person) => `@${person.username}`).join(" ");
+    const ranges = chatMentionRanges(body, many);
+    expect(ranges).toHaveLength(CHAT_MENTIONS_MAX);
+    expect(ranges.map((range) => range.candidate.userId)).toEqual(
+      chatMentionsIn(body, many).map((mention) => mention.id),
+    );
+  });
+});
+
+describe("chatComposerMentionRanges", () => {
+  it("waits for a name at the very end until it is confirmed", () => {
+    expect(chatComposerMentionRanges("hi @alice", people, [])).toEqual([]);
+    const confirmed = chatComposerMentionRanges("hi @alice ", people, []);
+    expect(offsets(confirmed)).toEqual([{ start: 3, end: 9, source: "@alice" }]);
+    expect(offsets(chatComposerMentionRanges("hi @alice", people, confirmed))).toEqual([
+      { start: 3, end: 9, source: "@alice" },
+    ]);
+    expect(chatComposerMentionRanges("hi @alicex", people, confirmed)).toEqual([]);
+  });
+
+  it("leaves anything that is not a member or AI of the group as text", () => {
+    for (const body of ["@bob ", "@src/a.ts ", "[a.md](a.md) ", "$skill ", "mail@alice "]) {
+      expect(chatComposerMentionRanges(body, people, [])).toEqual([]);
+    }
+    expect(chatComposerMentionRanges("@alice ", [], [])).toEqual([]);
+  });
+
+  function offsets(ranges: ReadonlyArray<{ start: number; end: number; source: string }>) {
+    return ranges.map(({ start, end, source }) => ({ start, end, source }));
+  }
 });

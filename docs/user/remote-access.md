@@ -29,6 +29,8 @@ By default, any device signed into your fwai account can connect. Turn on **Requ
 
 A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH, fwai Connect). fwai automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. Reorder or add routes in **Settings → Environments** (**Add route**).
 
+Routes fwai finds for a machine you added through fwai Connect still sign in through fwai Connect, so they stop working if fwai Connect is unreachable. To make one independent, choose **Pair directly** on that route while you are connected through fwai Connect. The button appears only when the machine runs a fwai version that supports it; update the machine if you don't see it. The host then lists this device under **Sharing & access** like any paired device, and you can revoke it there. Signing out of fwai Connect, or switching accounts, removes these routes from the device.
+
 ### Tailscale HTTPS
 
 Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
@@ -51,6 +53,7 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 - Provider CLIs must be on a non-interactive login shell's `PATH` (check with `ssh user@example.com 'sh -lc "command -v claude codex"'`).
 - For 2FA/Duo hosts on macOS/Linux, enable SSH `ControlMaster` in `~/.ssh/config` and open a terminal SSH session first.
 - Revoke unused SSH sessions in **Settings → Sharing & access** or `fwai auth session revoke <id>`.
+- If you open the fwai app on the host itself while a server started over SSH uses the host's default fwai home, the app stops that server and uses the home, and the SSH environment reconnects to the app's server. This interrupts work running on that server. A server from a newer fwai version is left running, and the app explains how to stop it.
 
 ## Browser on a remote environment
 

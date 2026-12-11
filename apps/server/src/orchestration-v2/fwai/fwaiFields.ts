@@ -214,6 +214,27 @@ export const linkStoppedResult = (task: {
 export const withLinkTaskHeader = (run: Pick<OrchestrationV2Run, "linkTask">, text: string) =>
   run.linkTask === undefined ? text : `${linkTaskHeader(run.linkTask.sender)}\n\n${text}`;
 
+/** A thread a scheduled task's run opens keeps the task's id, so lists keep it in Automations. */
+export const scheduledTaskThreadFields = (
+  command: Pick<
+    Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
+    "initialMessage"
+  >,
+) =>
+  command.initialMessage?.scheduledTaskId === undefined
+    ? {}
+    : { fwaiScheduledTaskId: command.initialMessage.scheduledTaskId };
+
+/** What fwai adds to a thread shell: share counts and the task that opened it. */
+export const threadShellFields = (
+  thread: Pick<OrchestrationV2AppThread, "shares" | "fwaiScheduledTaskId">,
+) => ({
+  ...shareCountFields(thread.shares),
+  ...(thread.fwaiScheduledTaskId === undefined
+    ? {}
+    : { fwaiScheduledTaskId: thread.fwaiScheduledTaskId }),
+});
+
 /** A thread shell's share counts (#20). */
 export const shareCountFields = (shares: ReadonlyArray<ThreadShare> | undefined) => ({
   shareCount: shares?.length ?? 0,

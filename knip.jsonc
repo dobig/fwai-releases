@@ -156,6 +156,8 @@
         "src/components/settings/SecretProviderDialog.tsx",
         // fwai: host requests (`connect --for`) are off; upstream's approval list stays for porting.
         "src/components/cloud/HostRequests.tsx",
+        // fwai: the first-run T3 Connect sign-in step is off (Clerk); kept for porting.
+        "src/components/onboarding/DesktopSignInStep.tsx",
       ],
       // fwai: unregistered providers keep their dependency so upstream stays easy to port.
       "ignoreDependencies": [
@@ -166,8 +168,8 @@
       ],
     },
     "apps/docs": {
-      // The blume CLI loads its config by file name.
-      "entry": ["blume.config.ts!"],
+      // The blume CLI loads its config and component overrides by file name.
+      "entry": ["blume.config.ts!", "components.ts!"],
     },
     "apps/marketing": {
       // `astro check` runs from the typecheck task in vite.config.ts, which knip does not read.

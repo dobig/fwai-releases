@@ -85,6 +85,20 @@ export class FwaiChatBotBindError extends Schema.TaggedError<FwaiChatBotBindErro
  */
 const PERSONAL_AGENT_THREAD_PREFIX = "personal-agent-";
 
+/** The side chat a group request ran in (`chat-bot-delivery-<deliveryId>`). */
+export const FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX = "chat-bot-delivery-";
+
+/** A group request's side chat: it holds group members' words like its bot's thread. */
+export const isFwaiChatBotDeliveryThreadId = (threadId: string): boolean =>
+  threadId.startsWith(FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX);
+
+/** The lineage fields that decide whether a thread is listed on its own. */
+export interface FwaiChatBotCandidateLineage {
+  readonly relationshipToParent: "fork" | "subagent" | null;
+  readonly sideChat?: boolean | undefined;
+  readonly workflowStep?: boolean | undefined;
+}
+
 /**
  * Why a thread cannot become a group's AI, or null when it can. Server and clients ask the same:
  * the server refuses the bind, the add sheets leave the thread out.
@@ -92,13 +106,21 @@ const PERSONAL_AGENT_THREAD_PREFIX = "personal-agent-";
 export function fwaiChatBotThreadBlocker(thread: {
   readonly id: string;
   readonly archived: boolean;
-  readonly lineage: { readonly relationshipToParent: "fork" | "subagent" | null };
+  readonly lineage: FwaiChatBotCandidateLineage;
   readonly delegatedFrom?: unknown;
   /** Shares not rejected (revoked ones are gone from the list), and an open guest link. */
   readonly liveShareCount: number;
 }): FwaiChatBotBindErrorReason | null {
   if (thread.archived) return "thread_archived";
-  if (thread.lineage.relationshipToParent === "subagent" || thread.delegatedFrom != null) {
+  // Only a thread the user lists can serve a group: not a subagent, side chat (a group request's
+  // included) or workflow step, which live inside another thread and could not fork their own.
+  if (
+    thread.lineage.relationshipToParent === "subagent" ||
+    thread.lineage.sideChat === true ||
+    thread.lineage.workflowStep === true ||
+    thread.delegatedFrom != null ||
+    isFwaiChatBotDeliveryThreadId(thread.id)
+  ) {
     return "subagent_thread";
   }
   if (thread.id.startsWith(PERSONAL_AGENT_THREAD_PREFIX)) return "personal_agent_thread";

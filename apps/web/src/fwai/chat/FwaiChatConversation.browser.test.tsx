@@ -368,4 +368,16 @@ describe("direct conversation", () => {
     await userEvent.click(screen.getByRole("status").getByRole("button", { name: "Unblock" }));
     await expect.element(screen.getByRole("textbox", { name: "Message" })).toBeVisible();
   });
+
+  it("marks no @name in a direct conversation's draft, not even the other person's", async () => {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="c1" />
+      </AppAtomRegistryProvider>,
+    );
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.fill(composer, "@alice hi");
+    await expect.element(composer).toHaveValue("@alice hi");
+    expect(document.querySelector("[data-chat-composer-mirror]")).toBeNull();
+  });
 });

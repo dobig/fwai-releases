@@ -7,6 +7,7 @@ fwai negotiates ACP v2 preview when supported and falls back to ACP v1 automatic
 ## Add an agent
 
 - **From the ACP Registry**: Open **Settings → Providers → Add provider → Show more**, search for an agent compatible with your server, click **Add**, and complete sign-in. Registry agents are third-party code—review an agent's source and license before adding it.
+- **On the mobile app**: Open **Settings → Providers → Add provider**, search the ACP Registry, and tap an agent. Local ACP commands are added from web or desktop.
 - **Local ACP command**: Under **Show more → Local ACP command**, enter the executable path/name, literal arguments (one per row—no shell expansion; e.g., `dsh` with `--profile` and `acp`), and a display name.
 
 ## Installation and updates

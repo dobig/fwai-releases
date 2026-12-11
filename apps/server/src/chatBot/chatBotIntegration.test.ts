@@ -13,6 +13,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
+  isListedThreadLineage,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -37,6 +38,7 @@ import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderRepl
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotService from "./ChatBotService.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
+import { deliveryThreadIdFor } from "./chatBotLanes.ts";
 
 // End to end on this environment: a signed delivery's envelope reaches the real service, which
 // dispatches into the real orchestrator; the run it starts, the child that run delegates and the
@@ -179,7 +181,9 @@ it.effect(
         while ((yield* Queue.take(dispatched)).type !== "message.dispatch") {
           // auto-settle off comes first
         }
-        const run = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+        // The delivery runs in its own side chat of the bound thread.
+        const sideThreadId = deliveryThreadIdFor("delivery-int");
+        const run = (yield* orchestrator.getThreadProjection(sideThreadId)).runs.at(-1)!;
         assert.deepStrictEqual(
           {
             actingAccountId: run.actingAccountId,
@@ -225,7 +229,7 @@ it.effect(
             (name) => groupChatOffers(name, scope),
           );
 
-        const parentScope = yield* callerOf(threadId);
+        const parentScope = yield* callerOf(sideThreadId);
         assert.strictEqual(parentScope.fwaiRun?.groupChat?.runtimeMode, "approval-required");
         const parentTools = offered(parentScope);
         for (const name of ["secret_list", "request_secret", "t3_thread_launch", "preview_open"]) {
@@ -234,11 +238,11 @@ it.effect(
         assert.include(parentTools, "t3_chat_mention");
 
         // The run delegates; its child is read the same way.
-        const parentRun = (yield* orchestrator.getThreadProjection(threadId)).runs.at(-1)!;
+        const parentRun = (yield* orchestrator.getThreadProjection(sideThreadId)).runs.at(-1)!;
         yield* orchestrator.dispatch({
           type: "delegated_task.request",
           commandId: CommandId.make("delegate:integration"),
-          parentThreadId: threadId,
+          parentThreadId: sideThreadId,
           parentRunId: parentRun.id,
           parentNodeId: parentRun.rootNodeId!,
           task: "look around",
@@ -249,7 +253,7 @@ it.effect(
           createdBy: "agent",
           creationSource: "mcp",
         });
-        const childThreadId = (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!
+        const childThreadId = (yield* orchestrator.getThreadProjection(sideThreadId)).subagents[0]!
           .childThreadId!;
         const childScope = yield* callerOf(childThreadId, true);
         assert.strictEqual(childScope.fwaiRun?.originBotDeliveryId, "delivery-int");
@@ -375,5 +379,154 @@ it.effect(
       // A later credential resumes the same conversation without a /clear: still the group's (R87).
       const later = yield* caller("session-2", DateTime.toEpochMillis(now) + 1);
       assert.strictEqual(later.fwaiRun?.originBotDeliveryId, "delivery-session");
+    }).pipe(Effect.provide(layerRuntime)),
+);
+
+it.effect(
+  "in the real runtime, three people's requests run at once, each in a hidden side chat of the bot's thread",
+  () =>
+    Effect.gen(function* () {
+      const asked = (deliveryId: string, user: string, seq: number): ChatBotEnvelope => ({
+        ...envelope,
+        deliveryId,
+        chain: { id: `chain-${deliveryId}`, hop: 1 },
+        triggerSeq: seq,
+        trigger: { kind: "user", userId: user, username: user, external: false },
+        rootUser: { userId: user, username: user, external: false },
+        context: [{ ...envelope.context[0]!, seq, authorId: user, authorName: user }],
+      });
+      const deliveries = [asked("p1", "alice", 3), asked("p2", "bob", 4), asked("p3", "carol", 5)];
+      const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
+        register: () => Effect.succeed({ type: "unreachable" as const }),
+        attachment: () => Effect.succeed({ type: "unreachable" as const }),
+        download: () => Effect.succeed(null),
+        uploadAttachment: () => Effect.succeed({ type: "unreachable" as const }),
+        sync: Effect.succeed({
+          bots: [bot],
+          deliveries,
+          hasMore: false,
+          cancelledDeliveryIds: [],
+          schedules: [],
+        }),
+        reportDelivery: () => Effect.succeed("ok"),
+        reply: () => Effect.succeed("ok"),
+        reportBotStatus: () => Effect.succeed("ok"),
+        history: () => Effect.succeed({ type: "unreachable" }),
+        putSchedule: () => Effect.succeed({ type: "unreachable" }),
+        dropSchedule: () => Effect.succeed("unreachable"),
+        fireSchedule: () => Effect.succeed({ type: "unreachable" }),
+      });
+      // A delivery waits on its run once it is dispatched and recorded as running.
+      const following = yield* Queue.unbounded<ThreadId>();
+      const observedThreads = Layer.effect(
+        ThreadManagementService.ThreadManagementService,
+        Effect.map(ThreadManagementService.ThreadManagementService, (threads) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...threads,
+            waitForThread: (input) =>
+              Queue.offer(following, input.threadId).pipe(
+                Effect.andThen(threads.waitForThread(input)),
+              ),
+          }),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const lookup = yield* callerLookup;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create:integration-parallel"),
+          threadId,
+          projectId: ProjectId.make("project:integration"),
+          title: "Bot",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const service = yield* ChatBotService.ChatBotService;
+        const store = yield* ChatBotStore.ChatBotStore;
+        yield* service.sync;
+        const followed = new Set<ThreadId>();
+        while (followed.size < deliveries.length) followed.add(yield* Queue.take(following));
+        assert.deepStrictEqual(
+          [...followed].toSorted(),
+          deliveries.map((delivery) => deliveryThreadIdFor(delivery.deliveryId)),
+        );
+        for (const delivery of deliveries) {
+          // Running together: none has answered, and none waits for another.
+          const row = (yield* store.get(delivery.deliveryId))!;
+          assert.strictEqual(row.state, "running");
+          const side = yield* orchestrator.getThreadProjection(
+            deliveryThreadIdFor(delivery.deliveryId),
+          );
+          assert.deepStrictEqual(
+            {
+              sideChat: side.thread.lineage.sideChat,
+              parent: side.thread.lineage.parentThreadId,
+              listed: isListedThreadLineage(side.thread.lineage),
+              runtimeMode: side.thread.runtimeMode,
+              model: side.thread.modelSelection.model,
+              worktreePath: side.thread.worktreePath,
+            },
+            {
+              sideChat: true,
+              parent: threadId,
+              listed: false,
+              runtimeMode: "full-access",
+              model: modelSelection.model,
+              worktreePath: null,
+            },
+          );
+          const run = side.runs.at(-1)!;
+          assert.strictEqual(run.id, row.runId);
+          assert.deepStrictEqual(
+            [
+              run.botDeliveryId,
+              run.originBotDeliveryId,
+              run.actingAccountId,
+              run.runtimeModeCeiling,
+            ],
+            [
+              delivery.deliveryId,
+              delivery.deliveryId,
+              delivery.rootUser.userId,
+              "approval-required",
+            ],
+          );
+          // Its own run may shape its reply: it is the group run of that side chat, not a task.
+          const scope = {
+            thread: {
+              threadId: side.thread.id,
+              providerSessionId: `session:${side.thread.id}`,
+              providerInstanceId: instanceId,
+            },
+            ...(yield* callerRunFields(lookup, {
+              thread: {
+                threadId: side.thread.id,
+                providerSessionId: `session:${side.thread.id}`,
+                providerInstanceId: instanceId,
+              },
+              issuedAt: 0,
+            })),
+          } as unknown as McpInvocationScope;
+          assert.strictEqual(scope.fwaiRun?.botDeliveryId, delivery.deliveryId);
+          assert.isTrue(groupChatOffers("t3_chat_mention", scope));
+          assert.isTrue(groupChatOffers("t3_chat_attach", scope));
+        }
+        // The bot's thread itself runs nothing for the group.
+        assert.deepStrictEqual((yield* orchestrator.getThreadProjection(threadId)).runs, []);
+      }).pipe(
+        Effect.provide(
+          ChatBotService.layer.pipe(
+            Layer.provide(relay),
+            Layer.provideMerge(ChatBotStore.layerMemory),
+            Layer.provideMerge(observedThreads),
+          ),
+        ),
+      );
     }).pipe(Effect.provide(layerRuntime)),
 );

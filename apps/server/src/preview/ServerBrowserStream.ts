@@ -3,6 +3,7 @@ import {
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+  PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   PreviewStreamHostSetup,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -25,9 +26,11 @@ import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.
 import * as SessionStore from "../auth/SessionStore.ts";
 import { rejectCollaboratorSession } from "../fwai/http/collaboratorAccess.ts";
 import { assetResponseHeaders } from "../http.ts";
+import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { makePreviewFrameWindow } from "./PreviewFrameWindow.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
+import * as FwaiPreviewStream from "./fwai/previewStream.ts"; // fwai: viewer resume key
 import { requestUrl } from "../requestUrl.ts";
 
 const PREVIEW_STREAM_ROUTE_PREFIX = "/api/preview-stream";
@@ -38,10 +41,17 @@ const MAX_SOCKET_BUFFER_BYTES = 8 * 1024 * 1024;
 const LATENCY_PROBE = new Uint8Array(0);
 const textDecoder = new TextDecoder();
 
-const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) => {
-  const value = Number(params.get(name));
+const MAX_FRAME_WIDTH = 7680;
+const MAX_FRAME_HEIGHT = 4320;
+const FRAME_CAP_SUPPORTED = JSON.stringify({ type: "frameCapSupported" });
+
+const intValue = (raw: unknown, fallback: number, max: number) => {
+  const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), max) : fallback;
 };
+
+const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) =>
+  intValue(params.get(name), fallback, max);
 
 type Frame = Extract<ServerBrowser.ServerBrowserViewerOutput, { readonly _tag: "frame" }>;
 
@@ -53,6 +63,19 @@ const isPause = (message: unknown) =>
 
 const isResume = (message: unknown) =>
   typeof message === "object" && message !== null && "type" in message && message.type === "resume";
+
+const asFrameCap = (message: unknown) =>
+  typeof message === "object" &&
+  message !== null &&
+  "type" in message &&
+  message.type === "frameCap" &&
+  "maxWidth" in message &&
+  "maxHeight" in message
+    ? {
+        maxWidth: intValue(message.maxWidth, 0, MAX_FRAME_WIDTH),
+        maxHeight: intValue(message.maxHeight, 0, MAX_FRAME_HEIGHT),
+      }
+    : null;
 
 const parseMessage = (chunk: Uint8Array | string): unknown => {
   try {
@@ -103,9 +126,10 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           tabId,
           canOperate,
           claim,
-          maxWidth: intParam(params, "maxWidth", 1280, 7680),
-          maxHeight: intParam(params, "maxHeight", 800, 4320),
+          maxWidth: intParam(params, "maxWidth", 1280, MAX_FRAME_WIDTH),
+          maxHeight: intParam(params, "maxHeight", 800, MAX_FRAME_HEIGHT),
           quality: intParam(params, "quality", DEFAULT_QUALITY, 100),
+          ...FwaiPreviewStream.resumeInput(session, params, canOperate), // fwai: resume key
           ...(paused ? { paused: true } : {}),
         })
         .pipe(
@@ -114,9 +138,10 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             ServerBrowserTabNotFoundError: () => Effect.succeed({ _tag: "gone" as const }),
             ServerBrowserLaunchError: (error) => {
               const setup = hostSetup(error.cause);
-              return setup === undefined
-                ? Effect.fail(error)
-                : Effect.succeed({ _tag: "hostSetup" as const, setup });
+              if (setup !== undefined) return Effect.succeed({ _tag: "hostSetup" as const, setup });
+              return isBrowserUnavailable(error.cause)
+                ? Effect.succeed({ _tag: "unavailable" as const, message: error.cause.message })
+                : Effect.fail(error);
             },
           }),
         );
@@ -139,6 +164,18 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         yield* writer.write(encodeJson({ type: "hostSetup", ...attached.setup }));
         yield* writer.write(
           new Socket.CloseEvent(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE, closeReason(attached.setup)),
+        );
+        return HttpServerResponse.empty();
+      }
+      if (attached._tag === "unavailable") {
+        yield* writer.write(encodeJson({ type: "unavailable", message: attached.message }));
+        yield* writer.write(
+          new Socket.CloseEvent(
+            PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
+            Buffer.byteLength(attached.message) <= 123
+              ? attached.message
+              : "T3's headless browser is not available.",
+          ),
         );
         return HttpServerResponse.empty();
       }
@@ -167,6 +204,8 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           return writer.writeAll(messages);
         });
       const write = (data: Uint8Array | string) => writeAll([data]);
+      // Clients older servers never told this keep reconnecting to change the cap.
+      yield* write(FRAME_CAP_SUPPORTED);
       // Frames are frequent and share the session span.
       const sendFrame = Effect.fnUntraced(function* (frame: Frame, now: number) {
         // Viewers ack every binary message and cannot decode an empty one, so it paints
@@ -235,6 +274,13 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             viewer.setPaused(nextPaused).pipe(Effect.forkScoped, Effect.asVoid),
           );
         }
+        const frameCap = asFrameCap(message);
+        if (frameCap !== null) {
+          if (frameCap.maxWidth === 0 || frameCap.maxHeight === 0) return;
+          return yield* viewer
+            .setFrameCap(frameCap.maxWidth, frameCap.maxHeight)
+            .pipe(Effect.forkScoped, Effect.asVoid);
+        }
         // Ownership serializes actions in the service. Keep reading so dialog
         // replies and takeover can unblock an action already waiting on the page.
         if (!isAck(message))
@@ -287,6 +333,13 @@ const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
       : undefined;
 const isSandboxError = Schema.is(PreviewBrowserHost.PreviewBrowserSandboxError);
 const isLibrariesError = Schema.is(PreviewBrowserHost.PreviewBrowserLibrariesError);
+const isBrowserUnavailable = Schema.is(
+  Schema.Union([
+    PreviewBrowser.PreviewBrowserInstallError,
+    PreviewBrowser.PreviewBrowserInstallingError,
+    PreviewBrowser.PreviewBrowserUnsupportedError,
+  ]),
+);
 const encodeHostSetup = Schema.encodeSync(Schema.fromJsonString(PreviewStreamHostSetup));
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 // ws throws on a close reason over 123 bytes; the full command goes ahead as a message.
