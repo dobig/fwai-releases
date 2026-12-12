@@ -6,6 +6,7 @@ import { personalAgent } from "../state/personalAgent";
 import { serverEnvironment } from "../state/server";
 import { readCanShareWithOrganization } from "../state/sharing";
 import type { MenuThread } from "./fwaiSidebar";
+import { readCanCopyThread } from "./threadCopy/threadCopyDialogState";
 import { SharedThreadsSidebarSection } from "../components/sharing/SharedThreadsSidebarSection";
 import { cn } from "../lib/utils";
 
@@ -24,13 +25,14 @@ export function FwaiSharedThreadsListItem(props: {
   );
 }
 
-/** Share with the organization and Link with… in a thread's menu (#20, #21). */
+/** Share with the organization, Link with… and Copy to… in a thread's menu. */
 export function fwaiThreadMenuFlags(thread: MenuThread, environmentId: EnvironmentId) {
   return {
     canShareWithOrganization: readCanShareWithOrganization(environmentId),
     canLinkThreads:
       thread.lineage.relationshipToParent !== "subagent" &&
       appAtomRegistry.get(serverEnvironment.createLinkGroup.permissionAtom(environmentId)),
+    canCopyToEnvironment: readCanCopyThread(environmentId),
   };
 }
 

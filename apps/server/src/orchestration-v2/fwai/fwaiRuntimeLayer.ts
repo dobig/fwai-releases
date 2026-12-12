@@ -18,6 +18,7 @@ import * as PersonalAgentScope from "../../personalAgent/PersonalAgentScope.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as PersonalAgentStore from "../../personalAgent/PersonalAgentStore.ts";
 import * as PersonalAgentWorkspace from "../../personalAgent/PersonalAgentWorkspace.ts";
+import * as ThreadCopy from "../../fwai/threadCopy/ThreadCopy.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
@@ -61,6 +62,9 @@ export const make = <
   QA,
   QE,
   QR,
+  IA,
+  IE,
+  IR,
 >(layers: {
   readonly orchestrator: Layer.Layer<OA, OE, OR>;
   readonly eventSink: Layer.Layer<EA, EE, ER>;
@@ -68,6 +72,7 @@ export const make = <
   readonly managedProjectFolders: Layer.Layer<MA, ME, MR>;
   readonly threadManagement: Layer.Layer<TA, TE, TR>;
   readonly scheduledTasks: Layer.Layer<QA, QE, QR>;
+  readonly threadImport: Layer.Layer<IA, IE, IR>;
 }) => {
   const linkService = LinkService.layer.pipe(
     // The same layer reference as RunExecutionService's, so both share one binding.
@@ -144,6 +149,10 @@ export const make = <
       ChatBotContent.layer,
       ThreadAccessPolicy.layer.pipe(
         Layer.provide(Layer.merge(ProjectionStore.layer, ProjectStore.layer)),
+      ),
+      // Copying a thread to another environment of the same account.
+      ThreadCopy.layer.pipe(
+        Layer.provide(Layer.merge(layers.threadManagement, layers.threadImport)),
       ),
     ),
   };

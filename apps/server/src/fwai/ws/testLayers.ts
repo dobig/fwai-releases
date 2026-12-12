@@ -7,6 +7,7 @@ import * as FwaiGatewayAuth from "../../fwaiGateway/FwaiGatewayAuth.ts";
 import * as LinkService from "../../link/LinkService.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
+import * as ThreadCopy from "../threadCopy/ThreadCopy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultService from "../../vault/VaultService.ts";
 import * as VaultEntrySync from "../../vault/sync/VaultEntrySync.ts";
@@ -23,6 +24,7 @@ export const layerUnusedFwaiWsServices = Layer.mergeAll(
   Layer.mock(VaultSyncKeys.VaultSyncKeys)({}),
   Layer.mock(VaultEntrySync.VaultEntrySync)({}),
   Layer.mock(ThreadShareService.ThreadShareService)({}),
+  Layer.mock(ThreadCopy.ThreadCopy)({}),
   Layer.mock(ThreadAccessPolicy.ThreadAccessPolicy)({
     authorizeCall: () => Effect.void,
     runCeiling: () => Effect.succeed(null),

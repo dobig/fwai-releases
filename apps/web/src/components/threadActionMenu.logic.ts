@@ -3,6 +3,7 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
+import { fwaiCopyToEnvironmentItems } from "../fwai/threadCopy/threadCopyMenu"; // fwai:
 
 export type ThreadActionMenuId =
   | "find"
@@ -28,6 +29,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "share-organization"
   | "link-threads"
+  | "copy-to-environment" // fwai:
   | "move-workspace"
   | "continue-elsewhere"
   | "copy"
@@ -144,6 +146,7 @@ export interface ThreadActionMenuState {
   readonly canShareWithOrganization?: boolean;
   /** Link groups need their own grant and a top-level thread, so the caller decides. */
   readonly canLinkThreads?: boolean;
+  readonly canCopyToEnvironment?: boolean; // fwai:
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
   readonly canMoveWorkspace?: boolean;
@@ -343,6 +346,7 @@ export function buildThreadActionMenuItems(
     ...(state.canLinkThreads
       ? [{ id: "link-threads" as const, label: resolve(msg("Link with…")), icon: "link" }]
       : []),
+    ...(state.canCopyToEnvironment ? fwaiCopyToEnvironmentItems(resolve) : []), // fwai:
     ...(state.canMoveWorkspace
       ? [
           {

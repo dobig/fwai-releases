@@ -21,6 +21,7 @@ import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.
 import type * as PreviewManager from "../../preview/Manager.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
+import * as ThreadCopy from "../threadCopy/ThreadCopy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultRequestMatches from "../../vault/VaultRequestMatches.ts";
 import * as VaultService from "../../vault/VaultService.ts";
@@ -59,6 +60,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (
   const threadAccess = yield* ThreadAccessPolicy.ThreadAccessPolicy;
   const fwaiGatewayAuth = yield* FwaiGatewayAuth.FwaiGatewayAuth;
   const fwaiAttestation = yield* FwaiAttestation.FwaiAttestation;
+  const threadCopy = yield* ThreadCopy.ThreadCopy;
 
   const handlers = FwaiWsRpcGroup.of({
     [M.linksSubscribe]: (_input) => links.subscribe,
@@ -105,6 +107,11 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
         Effect.andThen(threadShares.list(input.threadId)),
       ),
+    [M.threadCopyExport]: (input) =>
+      Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+        Effect.andThen(threadCopy.exportThread(principal, input)),
+      ),
+    [M.threadCopyImport]: (input) => threadCopy.importThread(principal, input),
     [M.secretsAnswerVaultApproval]: (input) =>
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
         Effect.andThen(secretRequests.answerVaultApproval(input)),

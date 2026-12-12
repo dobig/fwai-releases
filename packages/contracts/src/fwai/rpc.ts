@@ -41,6 +41,13 @@ import {
 } from "./personalAgent.ts";
 import { SecretVaultApprovalInput } from "./secretRequest.ts";
 import {
+  ThreadCopyError,
+  ThreadCopyExportInput,
+  ThreadCopyExportResult,
+  ThreadCopyImportInput,
+  ThreadCopyImportResult,
+} from "./threadCopy.ts";
+import {
   ThreadShareDecideInput,
   ThreadShareError,
   ThreadShareGrantInput,
@@ -89,6 +96,8 @@ export const FWAI_WS_METHODS = {
   threadShareList: "threadShare.list",
   threadShareDecide: "threadShare.decide",
   threadShareCreateLink: "threadShare.createLink",
+  threadCopyExport: "fwai.threadCopy.export",
+  threadCopyImport: "fwai.threadCopy.import",
   linksSubscribe: "links.subscribe",
   linksCreate: "links.create",
   linksSetMember: "links.setMember",
@@ -163,6 +172,18 @@ const WsThreadShareListRpc = Rpc.make(FWAI_WS_METHODS.threadShareList, {
   payload: Schema.Struct({ threadId: ThreadId }),
   success: ThreadShareResult,
   error: Schema.Union([ThreadShareError, EnvironmentAuthorizationError]),
+});
+
+const threadCopyError = Schema.Union([ThreadCopyError, EnvironmentAuthorizationError]);
+const WsThreadCopyExportRpc = Rpc.make(FWAI_WS_METHODS.threadCopyExport, {
+  payload: ThreadCopyExportInput,
+  success: ThreadCopyExportResult,
+  error: threadCopyError,
+});
+const WsThreadCopyImportRpc = Rpc.make(FWAI_WS_METHODS.threadCopyImport, {
+  payload: ThreadCopyImportInput,
+  success: ThreadCopyImportResult,
+  error: threadCopyError,
 });
 
 const linkError = Schema.Union([LinkError, EnvironmentAuthorizationError]);
@@ -328,6 +349,8 @@ export const FWAI_WS_RPCS = [
   WsThreadShareListRpc,
   WsThreadShareCreateLinkRpc,
   WsThreadShareDecideRpc,
+  WsThreadCopyExportRpc,
+  WsThreadCopyImportRpc,
   WsLinksSubscribeRpc,
   WsLinksCreateRpc,
   WsLinksSetMemberRpc,

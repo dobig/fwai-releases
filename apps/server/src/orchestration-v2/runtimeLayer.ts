@@ -453,6 +453,7 @@ const fwaiLayers = FwaiLayers.make({
   managedProjectFolders: layerManagedProjectFoldersProvided, // fwai:
   threadManagement: layerThreadManagementProvided, // fwai:
   scheduledTasks: layerScheduledTaskProvided, // fwai:
+  threadImport: layerThreadImportProvided, // fwai: thread copies
 }); // fwai:
 export const layerLinkService = fwaiLayers.linkService; // fwai:
 

@@ -26,6 +26,9 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   [M.personalAgentSetPermissions]: AuthAccessWriteScope,
   [M.personalAgentConfigure]: AuthAccessWriteScope,
   [M.personalAgentAsk]: AuthOrchestrationOperateScope,
+  // Copying a thread reads its conversation and checkout, and creates a thread and worktree.
+  [M.threadCopyExport]: AuthOrchestrationOperateScope,
+  [M.threadCopyImport]: AuthOrchestrationOperateScope,
   // Binding a thread to a group lets its members run work here, like a grant.
   [M.chatBotsBind]: AuthAccessWriteScope,
   [M.chatBotsUnbind]: AuthOrchestrationOperateScope,

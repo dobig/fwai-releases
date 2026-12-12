@@ -24,6 +24,7 @@ import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { ThreadShareDialogHost } from "../components/sharing/ThreadShareDialog";
+import { ThreadCopyDialogHost } from "../fwai/threadCopy/ThreadCopyDialog"; // fwai:
 import { LinkGroupsDialogHost } from "../components/chat/LinkGroupsDialogs";
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
@@ -217,6 +218,7 @@ function RootRouteBranch() {
       <GuestShareDialogHost />
       <ThreadShareDialogHost />
       <LinkGroupsDialogHost />
+      <ThreadCopyDialogHost /* fwai: */ />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />

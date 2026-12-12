@@ -19,6 +19,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Etag from "effect/http/Etag";
@@ -59,6 +60,8 @@ import {
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
   SPEECH_STREAM_PATH,
+  THREAD_COPY_BUNDLE_ROUTE_PREFIX,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
@@ -66,6 +69,8 @@ import { ProjectService } from "../../project/ProjectService.ts";
 import { ServerRuntimeStartup } from "../../serverRuntimeStartup.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
+import * as ThreadCopyBundleRoute from "../threadCopy/threadCopyBundleRoute.ts";
+import * as ThreadCopyBundles from "../threadCopy/ThreadCopyBundles.ts";
 
 class CollaboratorTestApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.orchestration)
@@ -331,3 +336,73 @@ it("grants collaborator sessions only the orchestration scopes", () => {
     expect(ThreadAccessPolicy.COLLABORATOR_SCOPES).not.toContain(scope);
   }
 });
+
+// Thread copies: the bundle download asks for operate scope and a valid signed URL, and a
+// collaborator session is refused before the URL is even read.
+const bundleDownload = (principal: AuthAccountPrincipal | undefined) =>
+  Effect.gen(function* () {
+    let resolved = false;
+    const services = yield* Layer.build(
+      HttpRouter.serve(
+        ThreadCopyBundleRoute.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+                authenticateWebSocketUpgrade: () =>
+                  Effect.succeed({
+                    sessionId: AuthSessionId.make("session-copy"),
+                    scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+                    ...(principal === undefined ? {} : { principal }),
+                  } as never),
+              }),
+              Layer.mock(ThreadCopyBundles.ThreadCopyBundles)({
+                resolve: () => Effect.sync(() => (resolved = true)).pipe(Effect.as(null)),
+              }),
+            ),
+          ),
+        ),
+        { disableListenLog: true, disableLogger: true },
+      ).pipe(Layer.provideMerge(NodeHttpServer.layerTest)),
+    );
+    const response = yield* Context.get(services, HttpClient.HttpClient).get(
+      `${THREAD_COPY_BUNDLE_ROUTE_PREFIX}/payload.signature`,
+    );
+    return { status: response.status, resolved };
+  });
+
+it.effect("refuses a thread copy's bundle download to a collaborator", () =>
+  Effect.gen(function* () {
+    expect(yield* bundleDownload(bob)).toEqual({ status: 403, resolved: false });
+    // The owner gets to the signed URL check; this one names no bundle.
+    expect(yield* bundleDownload(owner)).toEqual({ status: 404, resolved: true });
+  }),
+);
+
+it.effect("keeps a collaborator off both thread copy RPCs, even on a thread shared with them", () =>
+  Effect.gen(function* () {
+    const policy = yield* ThreadAccessPolicy.ThreadAccessPolicy;
+    const calls = [
+      [WS_METHODS.threadCopyExport, { threadId: "thread-shared", withCode: true }],
+      [WS_METHODS.threadCopyImport, { projectId: "project-1", copyId: "copy-1" }],
+    ] as const;
+    for (const [method, payload] of calls) {
+      expect(Exit.isFailure(yield* Effect.exit(policy.authorizeCall(bob, method, payload)))).toBe(
+        true,
+      );
+      expect(Exit.isSuccess(yield* Effect.exit(policy.authorizeCall(owner, method, payload)))).toBe(
+        true,
+      );
+    }
+  }).pipe(
+    Effect.provide(
+      ThreadAccessPolicy.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer).pipe(
+            Layer.provideMerge(SqlitePersistence.layerMemory),
+          ),
+        ),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  ),
+);

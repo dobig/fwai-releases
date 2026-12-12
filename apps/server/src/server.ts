@@ -223,6 +223,7 @@ import * as ChatBotEnvelopeRoute from "./chatBot/chatBotEnvelopeRoute.ts"; // fw
 import * as VaultChangedRoute from "./vault/sync/vaultChangedRoute.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as FwaiPeerLinksOff from "./fwai/peerLinksOff.ts"; // fwai:
+import * as FwaiThreadCopyRoute from "./fwai/threadCopy/threadCopyBundleRoute.ts"; // fwai:
 import * as FwaiSecretProvidersOff from "./fwai/secretProvidersOff.ts"; // fwai:
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
@@ -978,6 +979,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ChatBotEnvelopeRoute.layer, // fwai: group chat bot deliveries from the relay
     // fwai: `vault.changed` hints from the relay.
     VaultChangedRoute.layer,
+    FwaiThreadCopyRoute.layer, // fwai: thread copy bundles
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
