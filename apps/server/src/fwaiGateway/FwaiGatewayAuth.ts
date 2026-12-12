@@ -217,6 +217,7 @@ const make = Effect.gen(function* () {
     yield* settings.updateSettings({ fwaiGatewayEnabled: false });
     yield* SubscriptionRef.set(state, { status: "signed-out" });
   }).pipe(
+    Effect.tapError((cause) => Effect.logWarning("fwai Gateway disconnect failed", cause)),
     Effect.mapError(
       () => new FwaiGatewayRpcError({ message: "Could not disconnect fwai Gateway." }),
     ),

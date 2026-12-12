@@ -91,7 +91,7 @@ export interface FwaiAccountSession extends CloudAccountSource {
 }
 
 export function createFwaiAccountSession(options: FwaiAccountSessionOptions): FwaiAccountSession {
-  // @effect-diagnostics-next-line globalDate:off
+  // oxlint-disable-next-line effecttsgo/global-date -- the session runs on plain promises in the clients
   const now = options.now ?? (() => Date.now());
   const reportBackground = options.onBackgroundError ?? (() => undefined);
   const run = <A>(effect: Effect.Effect<A, FwaiGateway.FwaiGatewayError, HttpClient.HttpClient>) =>

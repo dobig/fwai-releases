@@ -18,19 +18,20 @@ See [Install fwai](./install.md#command-line) for installation.
 
 ## Background service and updates
 
-| Command                           | Description                                                                                                                                         |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fwai service`                    | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
-| `fwai update [version]`           | Update `fwai` and the service (`--allow-downgrade`, `--yes`).                                                                                       |
-| `fwai install` / `fwai uninstall` | Install or remove the `fwai` launcher and background service (keeps `~/.fwai/userdata`).                                                            |
+| Command                 | Description                                                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fwai service`          | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
+| `fwai update [version]` | Update `fwai` and the service (`--allow-downgrade`, `--yes`).                                                                                       |
+| `fwai install`          | Install this version as the `fwai` command. To install the background service, run `fwai service install`.                                          |
+| `fwai uninstall`        | Remove the launcher, background service, and downloaded versions (keeps `~/.fwai/userdata` and `service.env`).                                      |
 
 ## Threads, projects, and workflows
 
-| Command         | Description                                                                                                                                                                                                     |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fwai thread`   | Script threads on the host (`start`, `send`, `show`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-fwai-thread). |
-| `fwai project`  | Manage projects on the host (e.g. `fwai project add <path> --track <folder>`).                                                                                                                                  |
-| `fwai workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                          |
+| Command         | Description                                                                                                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fwai thread`   | Script threads on the host (`start`, `send`, `show`, `configure`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-fwai-thread). |
+| `fwai project`  | Manage projects on the host (e.g. `fwai project add <path> --track <folder>`).                                                                                                                                               |
+| `fwai workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                                       |
 
 ## Auth, themes, and policy
 

@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
@@ -326,12 +327,13 @@ const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input:
 
 const MacSigningConfig = Config.all({
   identity: Config.String("T3CODE_CLI_MAC_SIGN_IDENTITY").pipe(Config.option),
+  // oxlint-disable-next-line t3code/prefer-redacted-config -- not the key: notarytool's --key takes the path of the .p8 file
   appleApiKey: Config.String("APPLE_API_KEY").pipe(Config.option),
   appleApiKeyId: Config.String("APPLE_API_KEY_ID").pipe(Config.option),
   appleApiIssuer: Config.String("APPLE_API_ISSUER").pipe(Config.option),
   // fwai notarizes with an Apple ID, as electron-builder does for the desktop app.
   appleId: Config.String("APPLE_ID").pipe(Config.option),
-  appleIdPassword: Config.String("APPLE_APP_SPECIFIC_PASSWORD").pipe(Config.option),
+  appleIdPassword: Config.Redacted("APPLE_APP_SPECIFIC_PASSWORD").pipe(Config.option),
   appleTeamId: Config.String("APPLE_TEAM_ID").pipe(Config.option),
 });
 
@@ -361,7 +363,9 @@ const resolveNotaryCredentials = Effect.fn("resolveNotaryCredentials")(function*
   const issuer = Option.getOrUndefined(signing.appleApiIssuer);
   // fwai notarizes with an Apple ID, as electron-builder does for the desktop app.
   const appleId = Option.getOrUndefined(signing.appleId);
-  const appleIdPassword = Option.getOrUndefined(signing.appleIdPassword);
+  const appleIdPassword = Option.getOrUndefined(
+    Option.map(signing.appleIdPassword, Redacted.value),
+  );
   const appleTeamId = Option.getOrUndefined(signing.appleTeamId);
   const credentials =
     identity !== "-" && key && keyId && issuer

@@ -106,9 +106,10 @@ const make = Effect.gen(function* () {
     Effect.map(uuid, (id) => CommandId.make(`server:thread-share:${label}:${id}`));
 
   const list = Effect.fn("ThreadShareService.list")(function* (threadId: ThreadId) {
-    const { thread } = yield* orchestrator
-      .getThreadRecords(threadId, [])
-      .pipe(Effect.mapError(() => new ThreadShareError({ reason: "read_failed" })));
+    const { thread } = yield* orchestrator.getThreadRecords(threadId, []).pipe(
+      Effect.tapError((cause) => Effect.logWarning("thread share list read failed", cause)),
+      Effect.mapError(() => new ThreadShareError({ reason: "read_failed" })),
+    );
     if (thread.deletedAt !== null) {
       return yield* new ThreadShareError({ reason: "thread_unavailable" });
     }

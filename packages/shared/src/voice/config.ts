@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - plain-TS voice core, tested without an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- plain-TS voice core, tested without an Effect runtime.
 /** Voice assistant settings, shared by the environment server and the mobile app. */
 
 export const ASR_SAMPLE_RATE = 16_000;

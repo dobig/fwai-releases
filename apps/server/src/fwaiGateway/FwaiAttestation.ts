@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Effect's Crypto has no Ed25519 keys or signatures.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's Crypto has no Ed25519 keys or signatures.
 import * as NodeCrypto from "node:crypto";
 
 import type { FwaiAttestationRegistration, FwaiAttestationReport } from "@t3tools/contracts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalJsonInEffect:off - fakes the relay, which answers plain JSON.
+// oxlint-disable effecttsgo/global-json-in-effect -- fakes the relay, which answers plain JSON.
 // The relay and push channel the conversation service runs against in tests.
 import type {
   ChatBot,

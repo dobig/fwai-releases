@@ -1,6 +1,6 @@
 import * as NodeEvents from "node:events";
 import * as NodeVM from "node:vm";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Playwright download mocks perform real file operations outside the Effect runtime.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Playwright download mocks perform real file operations outside the Effect runtime.
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -129,7 +129,7 @@ const makeJpeg = (width: number, height: number) => {
 function makeSession(
   frame: ReturnType<typeof makeFrame> | undefined,
   viewport: { width: number; height: number },
-  desktop: { readonly closed: boolean } | undefined = undefined,
+  desktop?: { readonly closed: boolean },
 ) {
   const events = new NodeEvents.EventEmitter();
   return {
@@ -171,9 +171,9 @@ function makeSession(
           executionContextId: worldContexts[(input as { worldName: string }).worldName] ?? 7,
         };
       }
-      // A title watch settles only when the document's title changes.
+      // A title watch answers at once and reports a change through its binding.
       if (method === "Runtime.evaluate" && (input as { contextId?: number }).contextId === 11)
-        return new Promise(() => {});
+        return { result: { type: "undefined" } };
       if (method === "Runtime.evaluate" && (input as { contextId?: number }).contextId === 1) {
         return { result: { value: [] } };
       }

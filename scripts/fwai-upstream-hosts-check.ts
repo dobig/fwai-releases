@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - maintainer script.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- maintainer script.
 // fwai: fails when built web, desktop or server output holds an upstream account or hosted-service
 // host (Clerk, T3 Chat, t3.codes) in a string literal that scripts/lib/fwai-upstream-hosts.ts does
 // not allow. Comments and source maps do not count. Build first; pass directories to scan others.

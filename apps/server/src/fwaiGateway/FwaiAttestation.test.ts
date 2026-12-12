@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - verifies Ed25519 signatures the service produced.
+// oxlint-disable effecttsgo/node-builtin-import -- verifies Ed25519 signatures the service produced.
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeCrypto from "node:crypto";
 

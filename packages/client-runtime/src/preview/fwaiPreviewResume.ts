@@ -1,4 +1,4 @@
-// @effect-diagnostics cryptoRandomUUID:off globalDate:off globalRandom:off - This browser and WebView transport runs without an Effect runtime.
+// oxlint-disable effecttsgo/crypto-random-uuid, effecttsgo/global-date, effecttsgo/global-random -- This browser and WebView transport runs without an Effect runtime.
 const resumeIds = new Map<string, string>();
 
 // randomUUID is missing outside secure contexts, such as a server reached over plain http.

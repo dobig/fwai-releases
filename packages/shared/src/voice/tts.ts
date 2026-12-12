@@ -1,4 +1,3 @@
-// @effect-diagnostics globalFetch:off - plain-TS voice core, tested without an Effect runtime.
 /**
  * Doubao TTS 2.0 over the HTTP chunked streaming endpoint: the response is a run of
  * JSON objects, each carrying a base64 chunk of 24 kHz mono s16le PCM in `data`, so
@@ -8,7 +7,7 @@ import { doubaoAccess, timeoutSignal, TTS_SAMPLE_RATE, type VoiceConfig } from "
 
 const FINISHED_CODE = 20_000_000;
 
-// @effect-diagnostics-next-line extendsNativeError:off - voice runs on plain promises, not Effect.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- voice runs on plain promises, not Effect.
 class TtsError extends Error {}
 
 export type Synthesize = (config: VoiceConfig, text: string) => AsyncIterable<Uint8Array>;

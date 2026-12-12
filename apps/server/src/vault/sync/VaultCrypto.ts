@@ -1,7 +1,7 @@
 // Vault sync cryptography. Only environments run this; the relay and clients never do.
 // Entries: AES-256-GCM under the vault key, bound to entry id and key generation.
 // Sealing the vault key to an environment: ephemeral X25519 + HKDF-SHA256 + AES-256-GCM.
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no X25519 or HKDF.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no X25519 or HKDF.
 import * as NodeCrypto from "node:crypto";
 
 const NONCE_BYTES = 12;

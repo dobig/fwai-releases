@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Local calendar days for timeline rows, read in render outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Local calendar days for timeline rows, read in render outside an Effect runtime.
 import type { ChatMessage } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

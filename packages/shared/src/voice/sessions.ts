@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - plain-TS voice core, tested without an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- plain-TS voice core, tested without an Effect runtime.
 /**
  * The voice assistant's brain: tracks threads, announces when one finishes or needs
  * an answer, and turns what the user says into commands. Plain TypeScript behind small
@@ -59,7 +59,7 @@ export interface VoiceT3 {
   ): Promise<{ readonly threadId: string | null }>;
 }
 
-// @effect-diagnostics-next-line extendsNativeError:off - voice runs on plain promises, not Effect.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- voice runs on plain promises, not Effect.
 export class T3Error extends Error {}
 
 export interface VoiceState {
@@ -494,7 +494,7 @@ export class Sessions {
     const tracked = this.tracked.get(threadId);
     const request = tracked?.thread.pendingRequest;
     if (!tracked || !request) return;
-    const key = `${request.id}`;
+    const key = request.id;
     if (tracked.announcedRequest === key) return;
     tracked.announcedRequest = key;
     if (request.kind !== "user_input") {

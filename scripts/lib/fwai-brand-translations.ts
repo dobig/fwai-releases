@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - maintainer script helper, run by Node and Vitest.
+// oxlint-disable effecttsgo/node-builtin-import -- maintainer script helper, run by Node and Vitest.
 // fwai: GT looks a translation up by a hash of its English source text, and the builds brand that
 // text (fwai-brand-copy.ts), so a branded string would miss its catalog entry. These catalogs hold
 // each brand-bearing entry again under the branded text's hash, with the translation branded too.

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 // fwai: the link block (#37) on provider turns.
 import { assert, it } from "@effect/vitest";
 import {
@@ -131,7 +132,7 @@ const startWithLinkContext = (input: {
               }),
               layerTurnItemPositionsTest,
               Layer.mock(EventSink.EventSinkV2)({}),
-              IdAllocator.layer,
+              IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
               ThreadCommandExecutor.layer,
               Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
                 ingestNormalized: () => Effect.succeed([]),

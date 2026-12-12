@@ -17,6 +17,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 import * as Layer from "effect/Layer";
+import { FetchHttpClient } from "effect/http";
 import * as Stream from "effect/Stream";
 
 import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
@@ -40,7 +41,7 @@ import * as ProviderTurnStartServiceTestkit from "../ProviderTurnStartService.te
 import * as RuntimeLayer from "../runtimeLayer.ts";
 
 const layerPlatformTest = Layer.merge(
-  Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer),
+  Layer.mergeAll(NodeServices.layer, NodeCryptoLayer.layer, FetchHttpClient.layer),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
   }),
@@ -117,10 +118,11 @@ export const layerEnvironment = (
   },
 ) =>
   Layer.mergeAll(
-    RuntimeLayer.layer,
     RuntimeLayer.layerEventSink,
     RuntimeLayer.layerLinkService.pipe(Layer.provide(Layer.succeed(LinkRelay.LinkRelay, relay))),
   ).pipe(
+    // The link service runs over the same orchestration graph and the leaves it reads.
+    Layer.provideMerge(RuntimeLayer.layer),
     Layer.provide(
       Layer.mock(ServerEnvironment.ServerEnvironment)({
         getEnvironmentId: Effect.succeed(id),

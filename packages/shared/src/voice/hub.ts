@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalDate:off - plain-TS voice core, tested without an Effect runtime.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- plain-TS voice core, tested without an Effect runtime.
 /**
  * The connected voice pages and apps and the spoken turns they start, transport-free.
  * The VoicePilot app speaks this protocol too: see docs/fwai/voice.md before changing it.

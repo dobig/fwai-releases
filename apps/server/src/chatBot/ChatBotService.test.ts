@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- t3_chat_attach reads real files it was handed.
+// oxlint-disable effecttsgo/node-builtin-import -- t3_chat_attach reads real files it was handed.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

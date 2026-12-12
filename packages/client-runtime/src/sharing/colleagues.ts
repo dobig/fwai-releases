@@ -69,7 +69,7 @@ export function createUsernameCache(options: {
   const scheduleRetry =
     options.scheduleRetry ??
     ((retry, delayMs) => {
-      // @effect-diagnostics-next-line globalTimers:off - React-facing cache, outside an Effect runtime.
+      // oxlint-disable-next-line effecttsgo/global-timers -- React-facing cache, outside an Effect runtime.
       setTimeout(retry, delayMs);
     });
   let retryDelayMs = RETRY_DELAY_MS;
@@ -161,7 +161,7 @@ export function awaitUsername(
       const name = cache.get(userId);
       if (name !== undefined) finish(name);
     });
-    // @effect-diagnostics-next-line globalTimers:off - React-facing cache, outside an Effect runtime.
+    // oxlint-disable-next-line effecttsgo/global-timers -- React-facing cache, outside an Effect runtime.
     const timer = setTimeout(() => finish(null), timeoutMs);
     cache.request([userId]);
   });

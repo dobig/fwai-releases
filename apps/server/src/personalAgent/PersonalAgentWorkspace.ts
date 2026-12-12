@@ -31,6 +31,9 @@ export const layer = Layer.effect(
         );
         return { projectId: created.projectId, directory: created.workspaceRoot };
       }).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("personal agent project create failed", cause),
+        ),
         Effect.mapError(
           () =>
             new PersonalAgentError({

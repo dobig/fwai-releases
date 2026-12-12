@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Vite loads this config plugin before any Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Vite loads this config plugin before any Effect runtime.
 // fwai: brands upstream copy at build time (web, desktop and server bundles, every Vitest run).
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

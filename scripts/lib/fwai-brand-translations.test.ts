@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the committed catalogs.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the committed catalogs.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
