@@ -31,7 +31,14 @@ import type { Project } from "../../types";
 // in Settled, and neither offers pin, settle or snooze.
 
 const keysAtom = vi.hoisted(() => ({ current: null as unknown }));
+// Set by the first-frame test: the real keys, filed from what the last run remembered.
+const realKeys = vi.hoisted(() => ({ enabled: false }));
+const accountSession = vi.hoisted(() => ({ current: null as unknown }));
 
+vi.mock(import("../../fwaiAccount/session"), async (original) => ({
+  ...(await original()),
+  getFwaiAccountSession: () => accountSession.current as never,
+}));
 vi.mock(import("../../state/chat"), async (original) => {
   const actual = await original();
   const { Atom: A } = await import("effect/reactivity");
@@ -40,7 +47,11 @@ vi.mock(import("../../state/chat"), async (original) => {
   keysAtom.current = atom;
   return {
     ...actual,
-    chatBotsState: { ...actual.chatBotsState, groupBotKeysAtom: () => atom },
+    chatBotsState: {
+      ...actual.chatBotsState,
+      groupBotKeysAtom: (environmentsKey: string) =>
+        realKeys.enabled ? actual.chatBotsState.groupBotKeysAtom(environmentsKey) : atom,
+    },
   };
 });
 vi.mock("../../state/entities", { spy: true });
@@ -276,5 +287,45 @@ describe("Group bot folder", () => {
     await expect
       .element(screen.getByRole("listbox", { name: "Thread search results" }).getByRole("option"))
       .toHaveLength(1);
+  });
+
+  it("files a remembered group AI's thread from the first frame, never under Active", async () => {
+    // What the last run left: the account's switch and its group AI threads.
+    localStorage.setItem("fwai.chat.enabled.account-1", "1");
+    localStorage.setItem(
+      "fwai.chat.groupBots",
+      JSON.stringify({
+        accountId: "account-1",
+        environments: { [environmentId]: { live: [BOT], retired: [RETIRED] } },
+      }),
+    );
+    const account = { status: "signedIn", user: { id: "account-1" }, access: "granted" };
+    accountSession.current = {
+      getState: () => account,
+      subscribe: () => () => undefined,
+      getAccessToken: async () => null,
+    };
+    realKeys.enabled = true;
+    const unfiled: Array<string | null> = [];
+    const observer = new MutationObserver(() => {
+      const row = rowOf("Group bot thread");
+      if (row !== undefined) unfiled.push(row.getAttribute("data-sidebar-parent"));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      await using screen = await renderSidebar();
+      await expect
+        .element(screen.getByTestId("sidebar-group-bot-shelf-toggle"))
+        .toHaveTextContent("Group bot1");
+      await expect
+        .element(screen.getByTestId("sidebar-settled-shelf-toggle"))
+        .toHaveTextContent("Settled2");
+      expect(unfiled).toEqual([]);
+    } finally {
+      observer.disconnect();
+      realKeys.enabled = false;
+      accountSession.current = null;
+      localStorage.clear();
+    }
   });
 });

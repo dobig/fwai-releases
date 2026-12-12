@@ -5,6 +5,7 @@ import type { ChatBot, EnvironmentId, FwaiChatBotsState } from "@t3tools/contrac
 import { Atom } from "effect/reactivity";
 
 import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
+import type { GroupBotThreadIds } from "./fwaiGroupBotMemory.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { ThreadListSection } from "./threadList.ts";
 import { resolveThreadActivityTimestamp, toSortableTimestamp } from "./threadSort.ts";
@@ -32,20 +33,39 @@ export const EMPTY_GROUP_BOT_THREAD_KEYS: GroupBotThreadKeys = {
   signature: "",
 };
 
+/** A state's live and retired thread ids, as `groupBotThreadKeys` files them. */
+export function groupBotThreadIds(state: FwaiChatBotsState): GroupBotThreadIds {
+  const live = new Set<string>();
+  const retired = new Set<string>();
+  for (const bot of state.bots) (isLiveGroupBot(bot) ? live : retired).add(bot.threadId);
+  // An older server lists no retired threads; its invalid bots still say which ones are.
+  for (const threadId of state.retiredThreadIds ?? []) retired.add(threadId);
+  for (const threadId of live) retired.delete(threadId);
+  return { live: [...live].sort(), retired: [...retired].sort() };
+}
+
 /** Live and retired group AI threads across the given environments' states. */
 export function groupBotThreadKeys(
   states: Iterable<readonly [EnvironmentId, FwaiChatBotsState | null]>,
 ): GroupBotThreadKeys {
+  const ids: Array<readonly [EnvironmentId, GroupBotThreadIds | null]> = [];
+  for (const [environmentId, state] of states) {
+    ids.push([environmentId, state === null ? null : groupBotThreadIds(state)]);
+  }
+  return groupBotThreadKeysFromIds(ids);
+}
+
+function groupBotThreadKeysFromIds(
+  environments: Iterable<readonly [EnvironmentId, GroupBotThreadIds | null]>,
+): GroupBotThreadKeys {
   const live = new Set<string>();
   const retired = new Set<string>();
-  for (const [environmentId, state] of states) {
-    if (state === null) continue;
+  for (const [environmentId, ids] of environments) {
+    if (ids === null) continue;
     const key = (threadId: string) =>
       scopedThreadKey(scopeThreadRef(environmentId, threadId as EnvironmentThreadShell["id"]));
-    for (const bot of state.bots) if (isLiveGroupBot(bot)) live.add(key(bot.threadId));
-    // An older server lists no retired threads; its invalid bots still say which ones are.
-    for (const bot of state.bots) if (!isLiveGroupBot(bot)) retired.add(key(bot.threadId));
-    for (const threadId of state.retiredThreadIds ?? []) retired.add(key(threadId));
+    for (const threadId of ids.live) live.add(key(threadId));
+    for (const threadId of ids.retired) retired.add(key(threadId));
   }
   for (const key of live) retired.delete(key);
   if (live.size === 0 && retired.size === 0) return EMPTY_GROUP_BOT_THREAD_KEYS;
@@ -113,23 +133,33 @@ export function groupBotEnvironmentsKey(
 
 /**
  * Group AI thread keys for the environments in `groupBotEnvironmentsKey`, while messages are on.
+ * An environment that has not answered yet is filed by `rememberedAtom` (the last answer's ids).
  * Someone else's (shared) environment never contributes, and its state is never read.
  */
 export function createFwaiGroupBotKeysAtom(options: {
   readonly enabledAtom: Atom.Atom<boolean>;
   readonly isSharedEnvironmentAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>;
   readonly stateAtom: (environmentId: EnvironmentId) => Atom.Atom<FwaiChatBotsState | null>;
+  readonly rememberedAtom?: (environmentId: EnvironmentId) => Atom.Atom<GroupBotThreadIds | null>;
 }) {
   return Atom.family((environmentsKey: string) => {
     let last = EMPTY_GROUP_BOT_THREAD_KEYS;
     return Atom.make((get) => {
       if (environmentsKey === "" || !get(options.enabledAtom)) return EMPTY_GROUP_BOT_THREAD_KEYS;
-      const states: Array<readonly [EnvironmentId, FwaiChatBotsState | null]> = [];
+      const environments: Array<readonly [EnvironmentId, GroupBotThreadIds | null]> = [];
       for (const id of environmentsKey.split("\n") as EnvironmentId[]) {
         if (get(options.isSharedEnvironmentAtom(id))) continue;
-        states.push([id, get(options.stateAtom(id))]);
+        const state = get(options.stateAtom(id));
+        environments.push([
+          id,
+          state !== null
+            ? groupBotThreadIds(state)
+            : options.rememberedAtom === undefined
+              ? null
+              : get(options.rememberedAtom(id)),
+        ]);
       }
-      const next = groupBotThreadKeys(states);
+      const next = groupBotThreadKeysFromIds(environments);
       // The same sets keep their identity, so lists that read them are not rebuilt.
       if (next.signature !== last.signature) last = next;
       return last;

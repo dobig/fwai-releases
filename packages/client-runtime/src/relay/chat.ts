@@ -88,6 +88,19 @@ export class ChatPreferencesCache extends Context.Reference<ChatPreferencesStora
 
 const cacheKey = (accountId: string) => `fwai.chat.enabled.${accountId}`;
 
+/** The switch's last value for `accountId` in `storage`, read synchronously; undefined if none. */
+export function cachedChatEnabled(
+  storage: ChatPreferencesStorage,
+  accountId: string,
+): boolean | undefined {
+  try {
+    const raw = storage.getItem(cacheKey(accountId));
+    return raw === null ? undefined : raw === "1";
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Messages and group chats as this account sees them. For now the per-account switch,
  * read from `GET /v1/chat/preferences` and re-read on `chat-changed` hints without a

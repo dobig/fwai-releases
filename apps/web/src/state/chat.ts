@@ -7,6 +7,7 @@ import {
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { setGroupBotThreadReader } from "../fwai/chat/fwaiGroupBotThreads";
+import { getFwaiAccountSession } from "../fwaiAccount/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { isSharedEnvironmentAtom } from "./sharing";
 
@@ -17,7 +18,13 @@ export const chat: ReturnType<typeof createChatAtoms> = createChatAtoms(connecti
 export const chatBotsState = createFwaiChatBotsStateAtoms(
   connectionAtomRuntime,
   chat.groupBotsKeyAtom,
-  { enabledAtom: chat.enabledAtom, isSharedEnvironmentAtom },
+  {
+    preferencesAtom: chat.preferencesValueAtom,
+    session: getFwaiAccountSession,
+    // Where `ChatPreferencesCache` keeps the switch in browsers and desktop.
+    storage: window.localStorage,
+    isSharedEnvironmentAtom,
+  },
 );
 
 setGroupBotThreadReader((threadRef) =>
