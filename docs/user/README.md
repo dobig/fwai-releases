@@ -96,6 +96,7 @@ fwai is a control plane for coding agents. It gives the coding agents already in
 - [Sharing threads](./thread-sharing.md) — Sharing a thread with colleagues in your fwai organization or through an invite link.
 - [Linked threads](./linked-threads.md) — Letting threads' agents assign work to each other and get replies back.
 - [Personal agent](./personal-agent.md) — Answering colleagues' `/ask` requests with your approval.
+- [AIs in group chats](./group-chat-ai.md) — Adding your thread to a group as an AI and telling it what it is for.
 - [Secrets vault](./secrets-vault.md) — Saving passwords, tokens, and keys once for agents on this machine, optionally synced between your machines.
 - [Outside agents](./outside-agents.md) — Connecting Claude Code, Codex, ChatGPT, or bots to fwai over MCP, plus `fwai thread` host scripting.
 

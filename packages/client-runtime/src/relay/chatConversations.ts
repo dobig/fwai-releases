@@ -693,6 +693,8 @@ export class RelayChatConversations extends Context.Service<
         readonly paused?: boolean;
         readonly name?: string;
         readonly policy?: ChatBotPolicy;
+        readonly instructions?: string;
+        readonly instructionsPublic?: boolean;
       },
     ) => Effect.Effect<void, ChatError>;
     /** Its owner, or the group's owner or admins, take an AI out of the group. */

@@ -7,6 +7,7 @@ import {
   NonNegativeInt,
   ThreadId,
   TrimmedNonEmptyString,
+  TrimmedString,
 } from "../baseSchemas.ts";
 import { RuntimeMode } from "../providerPolicy.ts";
 import {
@@ -67,6 +68,21 @@ const ChatBotSchedulePrompt = TrimmedNonEmptyString.check(
 export const CHAT_BOT_WEBHOOK_SCHEDULE = "webhook";
 const ChatBotFireKey = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 const CHAT_BOT_SELECTED_MAX = 200;
+/** What its owner tells a bot it is for, as long as a group task's prompt. */
+export const CHAT_BOT_INSTRUCTIONS_MAX_LENGTH = 2000;
+/** Empty clears them. */
+export const ChatBotInstructions = TrimmedString.check(
+  Schema.isMaxLength(CHAT_BOT_INSTRUCTIONS_MAX_LENGTH),
+);
+
+/**
+ * The owner's instructions, where a bot is made or changed. Absent leaves them as they are;
+ * `instructionsPublic` absent means public.
+ */
+export const ChatBotInstructionsFields = {
+  instructions: Schema.optional(ChatBotInstructions),
+  instructionsPublic: Schema.optional(Schema.Boolean),
+};
 
 export const ChatBotId = TrimmedNonEmptyString.check(Schema.isMaxLength(36));
 export type ChatBotId = typeof ChatBotId.Type;
@@ -154,6 +170,13 @@ export const ChatBot = Schema.Struct({
   createdSeq: ChatSeq,
   lastReplySeq: Schema.NullOr(ChatSeq),
   createdAt: IsoDateTime,
+  /**
+   * Its owner's instructions: role, purpose and how to use it. Absent when there are none, from a
+   * relay older than this field, or for members when the owner keeps them private.
+   */
+  instructions: Schema.optional(Schema.String),
+  /** Members read the instructions too; absent means public. */
+  instructionsPublic: Schema.optional(Schema.Boolean),
 });
 export type ChatBot = typeof ChatBot.Type;
 
@@ -274,6 +297,8 @@ export const ChatBotEnvelope = Schema.Struct({
     name: Schema.String,
     threadId: ThreadId,
     policy: ChatBotPolicy,
+    /** Its owner's instructions as they are now; absent when there are none. */
+    instructions: Schema.optional(Schema.String),
   }),
   conversation: Schema.Struct({ id: ChatConversationId, title: Schema.NullOr(Schema.String) }),
   chain: Schema.Struct({ id: ChatBotChainId, hop: NonNegativeInt }),
@@ -330,6 +355,7 @@ export const RelayChatBotRegisterRequest = Schema.Struct({
   threadId: ThreadId.check(Schema.isMaxLength(512)),
   policy: Schema.optional(ChatBotPolicy),
   botId: Schema.optional(ChatBotId),
+  ...ChatBotInstructionsFields,
 });
 export type RelayChatBotRegisterRequest = typeof RelayChatBotRegisterRequest.Type;
 
@@ -500,6 +526,7 @@ export const RelayChatBotUpdateRequest = Schema.Struct({
   paused: Schema.optional(Schema.Boolean),
   name: Schema.optional(ChatBotName),
   policy: Schema.optional(ChatBotPolicy),
+  ...ChatBotInstructionsFields,
 });
 export type RelayChatBotUpdateRequest = typeof RelayChatBotUpdateRequest.Type;
 

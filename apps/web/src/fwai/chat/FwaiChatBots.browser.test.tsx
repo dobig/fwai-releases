@@ -172,7 +172,7 @@ function seed() {
   relay.group = { ...relay.group, seq: 8, lastReadSeq: 8 };
   relay.bots = [
     bot("b1", "Reviewer", "usr_me"),
-    bot("b2", "Builder", "usr_alice"),
+    { ...bot("b2", "Builder", "usr_alice"), instructions: "Runs the visual checks on request." },
     bot("b3", "Docs", "usr_bob", "paused"),
   ];
   relay.deliveries = [
@@ -306,7 +306,11 @@ vi.mock(import("~/state/chat"), async () => {
       payload,
     }: {
       readonly params: { readonly botId: string };
-      readonly payload: { readonly paused?: boolean; readonly policy?: ChatBot["policy"] };
+      readonly payload: {
+        readonly paused?: boolean;
+        readonly policy?: ChatBot["policy"];
+        readonly instructions?: string;
+      };
     }) =>
       Effect.suspend(() => {
         relay.calls.push(`update:${params.botId}:${JSON.stringify(payload)}`);
@@ -316,6 +320,9 @@ vi.mock(import("~/state/chat"), async () => {
             : {
                 ...item,
                 ...(payload.policy === undefined ? {} : { policy: payload.policy }),
+                ...(payload.instructions === undefined
+                  ? {}
+                  : { instructions: payload.instructions }),
                 ...(payload.paused === undefined
                   ? {}
                   : { status: payload.paused ? ("paused" as const) : ("active" as const) }),
@@ -711,6 +718,11 @@ describe("group AIs", () => {
       .element(dialog.getByText(/Turn on fwai Connect for this environment first/))
       .toBeVisible();
     await userEvent.fill(dialog.getByRole("textbox", { name: "Name" }), "Planner");
+    await userEvent.fill(
+      dialog.getByRole("textbox", { name: "Instructions" }),
+      " Plan releases only. ",
+    );
+    await expect.element(dialog.getByText("21/2000")).toBeVisible();
     await expect.element(dialog.getByRole("button", { name: "Add" })).toBeDisabled();
     await userEvent.click(dialog.getByRole("combobox", { name: "Runs on" }));
     await userEvent.click(page.getByRole("option", { name: "Lin's MacBook Pro" }));
@@ -740,6 +752,7 @@ describe("group AIs", () => {
           conversationId: "g1",
           name: "Planner",
           thread: { kind: "existing", threadId: "t1" },
+          instructions: "Plan releases only.",
         })}`,
       );
   });
@@ -756,6 +769,15 @@ describe("group AIs", () => {
       .poll(() => relay.calls.at(-1))
       .toContain('"runtimeModeCeiling":"approval-required"');
     await expect.element(dialog.getByText("Every command waits for your approval.")).toBeVisible();
+    await userEvent.fill(
+      dialog.getByRole("textbox", { name: "Instructions" }),
+      "Review pull requests only.",
+    );
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await expect
+      .poll(() => relay.calls.at(-1))
+      .toBe('update:b1:{"instructions":"Review pull requests only."}');
+    await expect.element(dialog.getByRole("button", { name: "Save" })).not.toBeInTheDocument();
     // Three requests at once unless the owner picks another number.
     const atOnce = dialog.getByRole("group", { name: "Requests at once" });
     await expect
@@ -770,6 +792,10 @@ describe("group AIs", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "View settings" }));
     const other = page.getByRole("dialog");
     await expect.element(other.getByText(/Only its owner can change these settings/)).toBeVisible();
+    await expect.element(other.getByText("Runs the visual checks on request.")).toBeVisible();
+    await expect
+      .element(other.getByRole("textbox", { name: "Instructions" }))
+      .not.toBeInTheDocument();
     await expect.element(other.getByRole("switch").first()).toBeDisabled();
     // usr_me runs the group, so removing is still offered.
     await userEvent.click(other.getByRole("button", { name: "Remove from group" }));
