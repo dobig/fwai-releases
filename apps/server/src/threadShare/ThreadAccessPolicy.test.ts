@@ -590,3 +590,42 @@ describe("ThreadAccessPolicy.authorizeCall for group chat runs (#243)", () => {
       }).pipe(Effect.provide(layerGroupRun)),
   );
 });
+
+describe("ThreadAccessPolicy.filterShell and group AIs", () => {
+  it.effect("never tells a collaborator that a shared thread was a group AI's", () =>
+    Effect.gen(function* () {
+      const policy = yield* ThreadAccessPolicy.ThreadAccessPolicy;
+      const thread = { id: viewedThread, projectId: "prj-a", fwaiGroupBot: "retired" } as never;
+      const sent = yield* Stream.runCollect(
+        policy.filterShell(
+          bob,
+          Stream.make(
+            {
+              kind: "snapshot",
+              snapshot: { snapshotSequence: 1, threads: [thread], projects: [] } as never,
+            },
+            { kind: "thread.updated", sequence: 2, location: "active", thread },
+            {
+              kind: "thread.patched",
+              sequence: 3,
+              location: "active",
+              threadId: viewedThread,
+              patch: { fwaiGroupBot: "retired" },
+            } as never,
+          ),
+        ),
+      );
+      const shells = Array.from(sent).flatMap((item): ReadonlyArray<object> =>
+        item.kind === "snapshot"
+          ? item.snapshot.threads
+          : item.kind === "thread.updated"
+            ? [item.thread]
+            : item.kind === "thread.patched"
+              ? [item.patch]
+              : [],
+      );
+      assert.lengthOf(shells, 3);
+      for (const shell of shells) assert.notProperty(shell, "fwaiGroupBot");
+    }).pipe(Effect.provide(layerPolicy)),
+  );
+});

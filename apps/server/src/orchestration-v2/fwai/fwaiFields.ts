@@ -114,10 +114,12 @@ export const handoffContinuationFields = (
   ...(run?.botDeliveryId === undefined ? {} : { continuationBotDeliveryId: run.botDeliveryId }),
 });
 
-export const metadataFields = (command: MetadataUpdateCommand) =>
-  command.fwaiGatewayProjectId === undefined
+export const metadataFields = (command: MetadataUpdateCommand) => ({
+  ...(command.fwaiGatewayProjectId === undefined
     ? {}
-    : { fwaiGatewayProjectId: command.fwaiGatewayProjectId };
+    : { fwaiGatewayProjectId: command.fwaiGatewayProjectId }),
+  ...(command.fwaiGroupBot === undefined ? {} : { fwaiGroupBot: command.fwaiGroupBot }),
+});
 
 /** Codex sends the quota project as a header fixed at launch, so a change restarts its session. */
 export const quotaProjectChanged = (
@@ -225,14 +227,15 @@ export const scheduledTaskThreadFields = (
     ? {}
     : { fwaiScheduledTaskId: command.initialMessage.scheduledTaskId };
 
-/** What fwai adds to a thread shell: share counts and the task that opened it. */
+/** What fwai adds to a thread shell: share counts, the task that opened it, its group AI. */
 export const threadShellFields = (
-  thread: Pick<OrchestrationV2AppThread, "shares" | "fwaiScheduledTaskId">,
+  thread: Pick<OrchestrationV2AppThread, "shares" | "fwaiScheduledTaskId" | "fwaiGroupBot">,
 ) => ({
   ...shareCountFields(thread.shares),
   ...(thread.fwaiScheduledTaskId === undefined
     ? {}
     : { fwaiScheduledTaskId: thread.fwaiScheduledTaskId }),
+  ...(thread.fwaiGroupBot === undefined ? {} : { fwaiGroupBot: thread.fwaiGroupBot }),
 });
 
 /** A thread shell's share counts (#20). */

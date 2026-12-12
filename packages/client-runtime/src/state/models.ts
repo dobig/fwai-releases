@@ -232,6 +232,7 @@ export interface EnvironmentThreadShell {
   /** Agent-proposed shares waiting for the owner. */
   readonly proposedShareCount?: number;
   readonly fwaiScheduledTaskId?: OrchestrationV2ThreadShell["fwaiScheduledTaskId"]; // fwai: Automations
+  readonly fwaiGroupBot?: OrchestrationV2ThreadShell["fwaiGroupBot"]; // fwai: group bot folder
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: ReadonlyArray<
     NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>[number]
@@ -422,7 +423,7 @@ export function presentThreadShell(
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
     shareCount: thread.shareCount ?? 0,
     proposedShareCount: thread.proposedShareCount ?? 0,
-    ...fwaiThreadShellFields(thread), // fwai: Automations
+    ...fwaiThreadShellFields(thread), // fwai: Automations, group bot folder
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     runningSubagentCount:

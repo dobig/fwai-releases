@@ -8,6 +8,7 @@ import * as ChatBotScheduleHook from "../../chatBot/ChatBotScheduleHook.ts";
 import * as ChatBotSchedules from "../../chatBot/ChatBotSchedules.ts";
 import * as ChatBotService from "../../chatBot/ChatBotService.ts";
 import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
+import * as FwaiGroupBotShells from "../../chatBot/fwaiGroupBotShells.ts";
 import * as LinkRelay from "../../link/LinkRelay.ts";
 import * as LinkService from "../../link/LinkService.ts";
 import * as LinkStore from "../../link/LinkStore.ts";
@@ -132,6 +133,8 @@ export const make = <
     Layer.mergeAll(
       ChatBotService.layerWatchers,
       ChatBotBindings.layer.pipe(Layer.provide(Layer.merge(chatBotDeps, LinkStore.layer))),
+      // Each bound thread's shell says it is a group AI's, so lists file it from the shell.
+      FwaiGroupBotShells.layer.pipe(Layer.provide(Layer.merge(layers.orchestrator, chatBotDeps))),
     ),
     chatBotCore,
   ).pipe(Layer.provide(layers.eventSink));
