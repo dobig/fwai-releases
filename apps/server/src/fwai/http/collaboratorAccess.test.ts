@@ -55,6 +55,7 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as HttpClient from "effect/http/HttpClient";
 import {
   AuthAccessWriteScope,
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -337,8 +338,8 @@ it("grants collaborator sessions only the orchestration scopes", () => {
   }
 });
 
-// Thread copies: the bundle download asks for operate scope and a valid signed URL, and a
-// collaborator session is refused before the URL is even read.
+// Thread copies: the bundle download asks for filesystem read and a signed URL bound to the
+// session, and a collaborator session is refused before the URL is even read.
 const bundleDownload = (principal: AuthAccountPrincipal | undefined) =>
   Effect.gen(function* () {
     let resolved = false;
@@ -351,12 +352,16 @@ const bundleDownload = (principal: AuthAccountPrincipal | undefined) =>
                 authenticateWebSocketUpgrade: () =>
                   Effect.succeed({
                     sessionId: AuthSessionId.make("session-copy"),
-                    scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+                    scopes: [
+                      AuthOrchestrationReadScope,
+                      AuthOrchestrationOperateScope,
+                      AuthFilesystemReadScope,
+                    ],
                     ...(principal === undefined ? {} : { principal }),
                   } as never),
               }),
               Layer.mock(ThreadCopyBundles.ThreadCopyBundles)({
-                resolve: () => Effect.sync(() => (resolved = true)).pipe(Effect.as(null)),
+                take: () => Effect.sync(() => (resolved = true)).pipe(Effect.as(null)),
               }),
             ),
           ),

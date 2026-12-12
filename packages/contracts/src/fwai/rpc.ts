@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
+import { AttachmentCreateUploadUrlResult } from "../assets.ts";
 import { EnvironmentAuthorizationError } from "../auth.ts";
 import { ThreadId } from "../baseSchemas.ts";
 import { SecretRequestError } from "../secretRequest.ts";
@@ -46,6 +47,7 @@ import {
   ThreadCopyExportResult,
   ThreadCopyImportInput,
   ThreadCopyImportResult,
+  ThreadCopyPrepareUploadInput,
 } from "./threadCopy.ts";
 import {
   ThreadShareDecideInput,
@@ -98,6 +100,7 @@ export const FWAI_WS_METHODS = {
   threadShareCreateLink: "threadShare.createLink",
   threadCopyExport: "fwai.threadCopy.export",
   threadCopyImport: "fwai.threadCopy.import",
+  threadCopyPrepareUpload: "fwai.threadCopy.prepareUpload",
   linksSubscribe: "links.subscribe",
   linksCreate: "links.create",
   linksSetMember: "links.setMember",
@@ -183,6 +186,11 @@ const WsThreadCopyExportRpc = Rpc.make(FWAI_WS_METHODS.threadCopyExport, {
 const WsThreadCopyImportRpc = Rpc.make(FWAI_WS_METHODS.threadCopyImport, {
   payload: ThreadCopyImportInput,
   success: ThreadCopyImportResult,
+  error: threadCopyError,
+});
+const WsThreadCopyPrepareUploadRpc = Rpc.make(FWAI_WS_METHODS.threadCopyPrepareUpload, {
+  payload: ThreadCopyPrepareUploadInput,
+  success: AttachmentCreateUploadUrlResult,
   error: threadCopyError,
 });
 
@@ -351,6 +359,7 @@ export const FWAI_WS_RPCS = [
   WsThreadShareDecideRpc,
   WsThreadCopyExportRpc,
   WsThreadCopyImportRpc,
+  WsThreadCopyPrepareUploadRpc,
   WsLinksSubscribeRpc,
   WsLinksCreateRpc,
   WsLinksSetMemberRpc,

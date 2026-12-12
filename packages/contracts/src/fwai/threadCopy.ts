@@ -8,6 +8,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "../baseSchemas.ts";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "../chatAttachment.ts";
 import { ModelSelection } from "../modelSelection.ts";
 import { OrchestratorMcpImportedMessage } from "../orchestratorMcp.ts";
 import { ProviderInteractionMode, RuntimeMode } from "../providerPolicy.ts";
@@ -67,13 +68,29 @@ export const ThreadCopyExportResult = Schema.Struct({
 });
 export type ThreadCopyExportResult = typeof ThreadCopyExportResult.Type;
 
+/** A copy's own copy id; its retries reuse it and the import checks the upload against it. */
+const CopyId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+
+/**
+ * An upload slot for a copy's bundle on the target. The upload belongs to this session and copy
+ * id, and only an import of that copy from this session can apply it.
+ */
+export const ThreadCopyPrepareUploadInput = Schema.Struct({
+  copyId: CopyId,
+  sizeBytes: NonNegativeInt.check(
+    Schema.isGreaterThanOrEqualTo(1),
+    Schema.isLessThanOrEqualTo(PROVIDER_SEND_TURN_MAX_FILE_BYTES),
+  ),
+});
+export type ThreadCopyPrepareUploadInput = typeof ThreadCopyPrepareUploadInput.Type;
+
 export const ThreadCopyImportInput = Schema.Struct({
   source: ThreadCopySource,
   /** New for every copy, so a retry lands on the same thread and a second copy on a new one. */
-  copyId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  copyId: CopyId,
   projectId: ProjectId,
   ...ThreadCopyConversation,
-  /** The bundle, uploaded to this environment as a pending attachment. */
+  /** The bundle, uploaded to this environment through this copy's own upload slot. */
   bundle: Schema.optional(
     Schema.Struct({
       attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),

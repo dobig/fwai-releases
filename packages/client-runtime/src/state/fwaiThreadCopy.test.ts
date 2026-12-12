@@ -1,5 +1,10 @@
 import { assert, it } from "@effect/vitest";
 import {
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  clientRpcRequiredScopes,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
@@ -7,11 +12,14 @@ import {
   type ThreadCopyExportResult,
   type ThreadCopyImportInput,
   ThreadId,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import {
   runThreadCopy,
+  THREAD_COPY_CODE_EXPORT_INPUT,
+  THREAD_COPY_CODE_IMPORT_INPUT,
   threadCopyMaxUploadBytes,
   type ThreadCopySteps,
   toThreadCopyFailure,
@@ -112,4 +120,28 @@ it("keeps the server's reason and calls everything else unavailable", () => {
     "project_mismatch",
   );
   assert.equal(toThreadCopyFailure(new Error("socket closed")).reason, "unavailable");
+});
+
+// The dialog and sheet grey out "Include code changes" from these: the server checks the same scopes.
+it("asks more of both ends when the copy carries code", () => {
+  assert.deepEqual(clientRpcRequiredScopes(WS_METHODS.threadCopyExport, { withCode: false }), [
+    AuthOrchestrationOperateScope,
+  ]);
+  assert.deepEqual(
+    clientRpcRequiredScopes(WS_METHODS.threadCopyExport, THREAD_COPY_CODE_EXPORT_INPUT),
+    [AuthOrchestrationOperateScope, AuthFilesystemReadScope],
+  );
+  assert.deepEqual(clientRpcRequiredScopes(WS_METHODS.threadCopyImport, {}), [
+    AuthOrchestrationOperateScope,
+  ]);
+  for (const [method, input] of [
+    [WS_METHODS.threadCopyImport, THREAD_COPY_CODE_IMPORT_INPUT],
+    [WS_METHODS.threadCopyPrepareUpload, undefined],
+  ] as const) {
+    assert.deepEqual(clientRpcRequiredScopes(method, input), [
+      AuthOrchestrationOperateScope,
+      AuthFilesystemWriteScope,
+      AuthSourceControlWriteScope,
+    ]);
+  }
 });

@@ -1,5 +1,6 @@
 import {
   type AuthAccountPrincipal,
+  type AuthSessionId,
   FWAI_WS_METHODS,
   FWAI_WS_RPCS,
   type OrchestrationV2ShellStreamItem,
@@ -36,9 +37,12 @@ const FwaiWsRpcGroup = RpcGroup.make(...FWAI_WS_RPCS)
 const M = FWAI_WS_METHODS;
 
 /** fwai's WebSocket handlers and the hooks ws.ts applies to upstream handlers. */
-export const make = Effect.fn("FwaiWsHandlers.make")(function* (
-  principal: AuthAccountPrincipal | undefined,
-) {
+export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
+  readonly principal?: AuthAccountPrincipal | undefined;
+  readonly sessionId: AuthSessionId;
+}) {
+  const principal = session.principal;
+  const caller = { principal, sessionId: session.sessionId };
   const links = yield* LinkService.LinkService;
   const personalAgent = yield* PersonalAgentService.PersonalAgentService;
   const chatBots = yield* ChatBotBindings.ChatBotBindings;
@@ -109,9 +113,10 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (
       ),
     [M.threadCopyExport]: (input) =>
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-        Effect.andThen(threadCopy.exportThread(principal, input)),
+        Effect.andThen(threadCopy.exportThread(caller, input)),
       ),
-    [M.threadCopyImport]: (input) => threadCopy.importThread(principal, input),
+    [M.threadCopyPrepareUpload]: (input) => threadCopy.prepareUpload(caller, input),
+    [M.threadCopyImport]: (input) => threadCopy.importThread(caller, input),
     [M.secretsAnswerVaultApproval]: (input) =>
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
         Effect.andThen(secretRequests.answerVaultApproval(input)),

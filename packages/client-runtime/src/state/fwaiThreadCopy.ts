@@ -3,7 +3,6 @@
 // environments (direct or fwai Connect), and imports on the target. The source is left as it was.
 import {
   type AttachmentCreateUploadUrlInput,
-  type AttachmentCreateUploadUrlResult,
   type AttachmentDeleteInput,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type EnvironmentId,
@@ -22,7 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import type { PreparedConnection } from "../connection/model.ts";
@@ -165,12 +164,7 @@ export const runThreadCopy = Effect.fn("ThreadCopy.run")(function* <R>(
   } satisfies ThreadCopyResult;
 });
 
-interface AttachmentCommands<UE, RE> {
-  readonly createUploadUrl: AtomCommand<
-    { readonly environmentId: EnvironmentId; readonly input: AttachmentCreateUploadUrlInput },
-    AttachmentCreateUploadUrlResult,
-    UE
-  >;
+interface AttachmentCommands<RE> {
   readonly remove: AtomCommand<
     { readonly environmentId: EnvironmentId; readonly input: AttachmentDeleteInput },
     unknown,
@@ -179,6 +173,11 @@ interface AttachmentCommands<UE, RE> {
 }
 
 const BUNDLE_MIME_TYPE = "application/x-git-bundle";
+
+interface UploadUrlRequest {
+  readonly environmentId: EnvironmentId;
+  readonly input: AttachmentCreateUploadUrlInput;
+}
 
 /**
  * The bundle's bytes from the source: its session cookie (credentialed, as cross-origin cookie
@@ -204,16 +203,24 @@ const downloadBundle = Effect.fn("ThreadCopy.downloadBundle")(function* (
   return new Uint8Array(yield* response.arrayBuffer);
 }, Effect.mapError(toThreadCopyFailure));
 
+/**
+ * Partial inputs for `permissionAtom`: copying code needs more than copying the conversation, on
+ * the source (reading the checkout) and on the target (writing a worktree and branch).
+ */
+export const THREAD_COPY_CODE_EXPORT_INPUT = { withCode: true } as const;
+export const THREAD_COPY_CODE_IMPORT_INPUT = { bundle: {} } as const;
+
 /** The target's limit for this client: what it advertises, within what a send may reference. */
 export const threadCopyMaxUploadBytes = (advertised: number | undefined): number =>
   advertised === undefined
     ? PROVIDER_SEND_TURN_MAX_FILE_BYTES
     : clampFileAttachmentUploadBytes(advertised);
 
-export function createThreadCopyAtoms<R, ER, UE, RE>(
+export function createThreadCopyAtoms<R, ER, RE>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, ER>,
   options: {
-    readonly attachments: AttachmentCommands<UE, RE>;
+    /** Discards an upload that did not finish. */
+    readonly attachments: AttachmentCommands<RE>;
     readonly readPreparedConnection: (environmentId: EnvironmentId) => PreparedConnection | null;
     /** `capabilities.fileAttachments.maxUploadBytes` from the environment's server config. */
     readonly readAdvertisedMaxUploadBytes: (environmentId: EnvironmentId) => number | undefined;
@@ -227,6 +234,10 @@ export function createThreadCopyAtoms<R, ER, UE, RE>(
     label: "environment-command:thread-copy:import",
     tag: WS_METHODS.threadCopyImport,
   });
+  const prepareUpload = createEnvironmentRpcCommand(runtime, {
+    label: "environment-command:thread-copy:prepare-upload",
+    tag: WS_METHODS.threadCopyPrepareUpload,
+  });
 
   const carryBundle = (registry: AtomRegistry.AtomRegistry) =>
     Effect.fn("ThreadCopy.carryBundle")(function* (
@@ -239,7 +250,15 @@ export function createThreadCopyAtoms<R, ER, UE, RE>(
       const client = yield* HttpClient.HttpClient;
       const uploaded = yield* runAttachmentUploadCycle({
         registry,
-        createUploadUrl: options.attachments.createUploadUrl,
+        // The copy's own slot: only an import of this copy, from this session, can apply it.
+        createUploadUrl: {
+          label: prepareUpload.label,
+          run: (registry, { environmentId, input }: UploadUrlRequest) =>
+            prepareUpload.run(registry, {
+              environmentId,
+              input: { copyId: request.copyId, sizeBytes: input.sizeBytes },
+            }),
+        },
         remove: options.attachments.remove,
         environmentId: request.targetEnvironmentId,
         upload: {
@@ -306,5 +325,21 @@ export function createThreadCopyAtoms<R, ER, UE, RE>(
       ),
   });
 
-  return { exportThread, importThread, copy };
+  return {
+    exportThread,
+    importThread,
+    prepareUpload,
+    copy,
+    /** `canCopyCodeAtom(source)(target)`: whether this client may copy code between them. */
+    canCopyCodeAtom: Atom.family((source: EnvironmentId) =>
+      Atom.family((target: EnvironmentId | null) =>
+        Atom.make(
+          (get) =>
+            get(exportThread.permissionAtom(source, THREAD_COPY_CODE_EXPORT_INPUT)) &&
+            get(importThread.permissionAtom(target, THREAD_COPY_CODE_IMPORT_INPUT)) &&
+            get(prepareUpload.permissionAtom(target)),
+        ).pipe(Atom.withLabel(`thread-copy:can-copy-code:${source}:${target}`)),
+      ),
+    ),
+  };
 }

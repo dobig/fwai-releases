@@ -181,6 +181,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.threadShareCreateLink]: "thread-share",
   [WS_METHODS.threadCopyExport]: "thread-copy", // fwai:
   [WS_METHODS.threadCopyImport]: "thread-copy", // fwai:
+  [WS_METHODS.threadCopyPrepareUpload]: "thread-copy", // fwai:
   [WS_METHODS.cloudGetRelayClientStatus]: "cloud",
   [WS_METHODS.cloudInstallRelayClient]: "cloud",
   [WS_METHODS.pullRequestsList]: "pull-requests",

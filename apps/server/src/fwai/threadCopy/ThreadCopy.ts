@@ -1,5 +1,7 @@
 import {
+  type AttachmentCreateUploadUrlResult,
   type AuthAccountPrincipal,
+  type AuthSessionId,
   OrchestratorMcpImportedMessage,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ThreadCopyError,
@@ -8,6 +10,7 @@ import {
   type ThreadCopyExportResult,
   type ThreadCopyImportInput,
   type ThreadCopyImportResult,
+  type ThreadCopyPrepareUploadInput,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -17,7 +20,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { deletePendingAttachment } from "../../assets/AttachmentUpload.ts";
+import * as AssetSigner from "../../assets/AssetSigner.ts";
+import {
+  deletePendingAttachment,
+  issueAttachmentUploadUrl,
+} from "../../assets/AttachmentUpload.ts";
 import * as PendingUploadOwners from "../../assets/PendingUploadOwners.ts";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
@@ -49,24 +56,41 @@ const importedMessageBytes = (message: OrchestratorMcpImportedMessage) =>
 const hasValidTimestamps = (messages: ReadonlyArray<OrchestratorMcpImportedMessage>) =>
   messages.every((message) => Option.isSome(DateTime.make(message.createdAt)));
 
+/** The client session a call comes from. */
+export interface ThreadCopyCaller {
+  readonly principal: AuthAccountPrincipal | undefined;
+  readonly sessionId: AuthSessionId;
+}
+
 /** Copies are the owner's: a collaborator session on a shared thread never reaches them. */
-const requireOwner = (principal: AuthAccountPrincipal | undefined) =>
-  isCollaboratorPrincipal(principal) ? fail("not_owner") : Effect.void;
+const requireOwner = (caller: ThreadCopyCaller) =>
+  isCollaboratorPrincipal(caller.principal) ? fail("not_owner") : Effect.void;
+
+/** A bundle upload belongs to the session that prepared it, for one copy. */
+const uploadOwnerOf = (caller: ThreadCopyCaller, copyId: string) =>
+  `fwai-thread-copy:${caller.sessionId}:${copyId}`;
+
+const BUNDLE_UPLOAD_MIME_TYPE = "application/x-git-bundle";
 
 /**
  * Copies a thread to another environment of the same account. `exportThread` reads the
- * source without changing it; `importThread` lands the copy through upstream's thread import, as
- * an ordinary thread (no link origin) that waits for the user's first message.
+ * source without changing it; `prepareUpload` gives the target's upload slot for the bundle;
+ * `importThread` lands the copy through upstream's thread import, as an ordinary thread (no link
+ * origin) that waits for the user's first message.
  */
 export class ThreadCopy extends Context.Service<
   ThreadCopy,
   {
     readonly exportThread: (
-      principal: AuthAccountPrincipal | undefined,
+      caller: ThreadCopyCaller,
       input: ThreadCopyExportInput,
     ) => Effect.Effect<ThreadCopyExportResult, ThreadCopyError>;
+    readonly prepareUpload: (
+      caller: ThreadCopyCaller,
+      input: ThreadCopyPrepareUploadInput,
+    ) => Effect.Effect<AttachmentCreateUploadUrlResult, ThreadCopyError>;
     readonly importThread: (
-      principal: AuthAccountPrincipal | undefined,
+      caller: ThreadCopyCaller,
       input: ThreadCopyImportInput,
     ) => Effect.Effect<ThreadCopyImportResult, ThreadCopyError>;
   }
@@ -82,6 +106,7 @@ const make = Effect.gen(function* () {
   const uploadOwners = yield* PendingUploadOwners.PendingUploadOwners;
   const bundles = yield* ThreadCopyBundles.ThreadCopyBundles;
   const config = yield* ServerConfig.ServerConfig;
+  const signer = yield* AssetSigner.AssetSigner;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const environmentId = yield* ServerEnvironment.ServerEnvironment.pipe(
@@ -98,8 +123,8 @@ const make = Effect.gen(function* () {
     repositories.resolve(cwd).pipe(Effect.map((identity) => identity?.canonicalKey ?? null));
 
   const exportThread: ThreadCopy["Service"]["exportThread"] = Effect.fn("ThreadCopy.exportThread")(
-    function* (principal, input) {
-      yield* requireOwner(principal);
+    function* (caller, input) {
+      yield* requireOwner(caller);
       const records = yield* threads
         .getThreadRecords(input.threadId, ["messages"], {
           messageRoles: ["user", "assistant"],
@@ -148,7 +173,7 @@ const make = Effect.gen(function* () {
       }
       const exportId = (yield* random.uuidV4()).replaceAll("-", "");
       const packed = yield* bundles
-        .create(exportId, (outDir) =>
+        .create(exportId, caller.sessionId, (outDir) =>
           git
             .pack({ cwd, handoffId: exportId, outDir })
             .pipe(Effect.map((pack) => ({ file: pack.bundlePath, value: pack }))),
@@ -182,10 +207,33 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const prepareUpload: ThreadCopy["Service"]["prepareUpload"] = Effect.fn(
+    "ThreadCopy.prepareUpload",
+  )(function* (caller, input) {
+    yield* requireOwner(caller);
+    const issued = yield* issueAttachmentUploadUrl({
+      type: "file",
+      name: "thread-copy.bundle",
+      mimeType: BUNDLE_UPLOAD_MIME_TYPE,
+      sizeBytes: input.sizeBytes,
+    }).pipe(
+      Effect.provideService(ServerConfig.ServerConfig, config),
+      Effect.provideService(AssetSigner.AssetSigner, signer),
+      Effect.catch(failLogged("failed", "thread-copy.upload-url-failed")),
+    );
+    yield* uploadOwners.record(issued.attachmentId, uploadOwnerOf(caller, input.copyId));
+    return issued;
+  });
+
   const importThread: ThreadCopy["Service"]["importThread"] = Effect.fn("ThreadCopy.importThread")(
-    function* (principal, input) {
-      yield* requireOwner(principal);
+    function* (caller, input) {
+      yield* requireOwner(caller);
       const bundle = input.bundle;
+      const uploadOwner = uploadOwnerOf(caller, input.copyId);
+      // Only this copy's own upload, prepared by this session, can be applied (or discarded) here.
+      if (bundle !== undefined && !uploadOwners.owns(bundle.attachmentId, uploadOwner)) {
+        return yield* fail("bundle_apply_failed");
+      }
       // The upload is spent whatever happens, including a retry that finds the thread already made.
       const cleanupUpload =
         bundle === undefined
@@ -224,8 +272,6 @@ const make = Effect.gen(function* () {
           if (size !== undefined && size > PROVIDER_SEND_TURN_MAX_FILE_BYTES) {
             return yield* fail("bundle_too_large");
           }
-          const uploadOwner = `fwai-thread-copy:${input.copyId}`;
-          yield* uploadOwners.record(bundle.attachmentId, uploadOwner);
           workspace = handoffImport
             .applyBundle({
               projectId: input.projectId,
@@ -273,7 +319,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return ThreadCopy.of({ exportThread, importThread });
+  return ThreadCopy.of({ exportThread, prepareUpload, importThread });
 });
 
 /**

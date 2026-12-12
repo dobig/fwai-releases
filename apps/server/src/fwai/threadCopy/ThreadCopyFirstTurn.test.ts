@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  type AuthAccountPrincipal,
+  AuthSessionId,
   CommandId,
   EnvironmentId,
   MessageId,
@@ -44,7 +44,10 @@ import * as ThreadCopy from "./ThreadCopy.ts";
 // A copy's first turn on a Codex-shaped provider gets the copied conversation, through the real
 // orchestrator: run-less imported history, as upstream's handoff import writes it.
 
-const owner: AuthAccountPrincipal = { accountId: "user-alice", organization: null };
+const owner = {
+  principal: { accountId: "user-alice", organization: null },
+  sessionId: AuthSessionId.make("session-alice"),
+};
 const source = ThreadId.make("thread:source");
 const sourceProject = ProjectId.make("project:source");
 const targetProject = ProjectId.make("project:target");

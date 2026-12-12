@@ -14,6 +14,7 @@ The option is listed only while another of your environments is connected. Threa
 ## When code changes cannot come along
 
 - **Include code changes** is off when the project there is not a checkout of the same repository.
+- **Include code changes** is also off when this device's access to either environment does not cover reading files there (source) or writing files and branches (target).
 - A thread outside a Git repository copies only its conversation.
 - Code changes over 50 MB are too large to copy. Push the branch first, or choose **Copy conversation only**.
 - Commits the other environment lacks are fetched from the repository's remote, so push your base branch if it only exists locally.

@@ -2,12 +2,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
-  type AuthAccountPrincipal,
+  AuthSessionId,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ThreadCopyError,
   type ThreadCopyExportResult,
+  type ThreadCopyImportInput,
   ThreadId,
   ThreadShareId,
 } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import { resolveAttachmentRelativePath } from "../../attachmentPaths.ts";
@@ -43,11 +45,22 @@ import * as ThreadCopyBundles from "./ThreadCopyBundles.ts";
 // thread, as when the client carries an export from another machine.
 
 const laptopEnvironment = EnvironmentId.make("environment:laptop");
-const owner: AuthAccountPrincipal = { accountId: "user-alice", organization: null };
-const collaborator: AuthAccountPrincipal = {
-  accountId: "user-bob",
-  organization: null,
-  shareIds: [ThreadShareId.make("share:bob")],
+const owner: ThreadCopy.ThreadCopyCaller = {
+  principal: { accountId: "user-alice", organization: null },
+  sessionId: AuthSessionId.make("session:alice-laptop"),
+};
+/** The same account on another device: its own session. */
+const ownerElsewhere: ThreadCopy.ThreadCopyCaller = {
+  ...owner,
+  sessionId: AuthSessionId.make("session:alice-phone"),
+};
+const collaborator: ThreadCopy.ThreadCopyCaller = {
+  principal: {
+    accountId: "user-bob",
+    organization: null,
+    shareIds: [ThreadShareId.make("share:bob")],
+  },
+  sessionId: AuthSessionId.make("session:bob"),
 };
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 const history = [
@@ -240,27 +253,51 @@ const layerFor = (
 
 const base = VcsProcess.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
-/** What the client does between the two ends: download the bundle, upload it as pending. */
-const carryBundle = (exported: ThreadCopyExportResult) =>
+/** Where an upload of `attachmentId` lands, as the upload route stores a `.bundle` file. */
+const pendingPathOf = (attachmentId: string) =>
   Effect.gen(function* () {
-    const bundle = exported.bundle;
-    assert.isDefined(bundle);
-    const bundles = yield* ThreadCopyBundles.ThreadCopyBundles;
     const config = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const file = yield* bundles.resolve(bundle!.downloadUrl.split("/").at(-1)!);
-    assert.isNotNull(file);
-    const attachmentId = createPendingAttachmentId(".bundle");
     const pending = resolveAttachmentRelativePath({
       attachmentsDir: config.attachmentsDir,
       relativePath: `${attachmentId}.bundle`,
     })!;
     yield* fileSystem.makeDirectory(path.dirname(pending), { recursive: true });
-    yield* fileSystem.copyFile(file!, pending);
+    return pending;
+  });
+
+/**
+ * What the client does between the two ends: download the bundle as the exporting session, and
+ * upload it through the target's slot for this copy, as `uploader`.
+ */
+const carryBundle = (
+  exported: ThreadCopyExportResult,
+  copyId: string,
+  uploader: ThreadCopy.ThreadCopyCaller = owner,
+) =>
+  Effect.gen(function* () {
+    const bundle = exported.bundle;
+    assert.isDefined(bundle);
+    const bundles = yield* ThreadCopyBundles.ThreadCopyBundles;
+    const copies = yield* ThreadCopy.ThreadCopy;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const taken = yield* bundles.take(bundle!.downloadUrl.split("/").at(-1)!, owner.sessionId);
+    assert.isNotNull(taken);
+    const bytes = Buffer.concat(yield* Stream.runCollect(taken!.bytes));
+    const slot = yield* copies.prepareUpload(uploader, { copyId, sizeBytes: bytes.byteLength });
+    const pending = yield* pendingPathOf(slot.attachmentId);
+    yield* fileSystem.writeFile(pending, bytes);
     const { downloadUrl: _url, sizeBytes: _size, ...ref } = bundle!;
-    return { pending, bundle: { attachmentId, ...ref } };
+    return { pending, bundle: { attachmentId: slot.attachmentId, ...ref } };
   }).pipe(Effect.orDie);
+
+/** A fresh export with code: each bundle downloads once. */
+const exportWithCode = ThreadCopy.ThreadCopy.pipe(
+  Effect.flatMap((copies) =>
+    copies.exportThread(owner, { threadId: threadIn.laptop, withCode: true }),
+  ),
+);
 
 const conversationOf = (exported: ThreadCopyExportResult) => ({
   source: exported.source,
@@ -351,7 +388,7 @@ it.layer(base)("ThreadCopy", (it) => {
           assert.equal(yield* sh(repos.laptop, ["rev-parse", "HEAD"]), sourceHead);
           assert.equal(yield* sh(repos.laptop, ["for-each-ref", "refs/t3code"]), "");
 
-          const carried = yield* carryBundle(exported);
+          const carried = yield* carryBundle(exported, "copy-code");
           const imported = yield* copies.importThread(owner, {
             ...conversationOf(exported),
             copyId: "copy-code",
@@ -377,7 +414,7 @@ it.layer(base)("ThreadCopy", (it) => {
           assert.isFalse(yield* fileSystem.exists(carried.pending), "the upload is spent");
 
           // A retry under the same copy id finds the thread; its fresh upload is still discarded.
-          const again = yield* carryBundle(exported);
+          const again = yield* carryBundle(yield* exportWithCode, "copy-code");
           const retried = yield* copies.importThread(owner, {
             ...conversationOf(exported),
             copyId: "copy-code",
@@ -401,7 +438,7 @@ it.layer(base)("ThreadCopy", (it) => {
           withCode: true,
         });
 
-        const mismatched = yield* carryBundle(exported);
+        const mismatched = yield* carryBundle(exported, "copy-other");
         const mismatch = yield* copies
           .importThread(owner, {
             ...conversationOf(exported),
@@ -419,7 +456,7 @@ it.layer(base)("ThreadCopy", (it) => {
           projectId: projectIds.other,
         });
 
-        const oversized = yield* carryBundle(exported);
+        const oversized = yield* carryBundle(yield* exportWithCode, "copy-large");
         yield* fileSystem.truncate(oversized.pending, 60 * 1024 * 1024);
         const tooLarge = yield* copies
           .importThread(owner, {
@@ -445,7 +482,7 @@ it.layer(base)("ThreadCopy", (it) => {
           threadId: threadIn.laptop,
           withCode: true,
         });
-        const carried = yield* carryBundle(exported);
+        const carried = yield* carryBundle(exported, "copy-broken");
         const branchesBefore = yield* sh(repos.box, ["branch", "--list"]);
         const worktreesBefore = yield* sh(repos.box, ["worktree", "list", "--porcelain"]);
 
@@ -462,7 +499,7 @@ it.layer(base)("ThreadCopy", (it) => {
         assert.equal(yield* sh(repos.box, ["worktree", "list", "--porcelain"]), worktreesBefore);
 
         // A message without a valid timestamp is refused before the bundle makes anything.
-        const badDates = yield* carryBundle(exported);
+        const badDates = yield* carryBundle(yield* exportWithCode, "copy-bad-dates");
         const invalid = yield* copies
           .importThread(owner, {
             ...conversationOf(exported),
@@ -489,6 +526,72 @@ it.layer(base)("ThreadCopy", (it) => {
     }),
   );
 
+  it.effect("applies only the upload this session prepared for this copy", () =>
+    Effect.gen(function* () {
+      const repos = yield* workspace;
+      yield* Effect.gen(function* () {
+        const copies = yield* ThreadCopy.ThreadCopy;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const exported = yield* exportWithCode;
+        const importWith = (
+          bundle: NonNullable<ThreadCopyImportInput["bundle"]>,
+          copyId: string,
+          caller: ThreadCopy.ThreadCopyCaller = owner,
+        ) =>
+          copies
+            .importThread(caller, {
+              ...conversationOf(exported),
+              copyId,
+              projectId: projectIds.box,
+              bundle,
+            })
+            .pipe(Effect.flip);
+
+        // An ordinary pending attachment, as anyone with an upload URL could leave behind.
+        const carried = yield* carryBundle(exported, "copy-real");
+        const stranger = createPendingAttachmentId(".bundle");
+        const strangerPath = yield* pendingPathOf(stranger);
+        yield* fileSystem.copyFile(carried.pending, strangerPath);
+        const unprepared = yield* importWith(
+          { ...carried.bundle, attachmentId: stranger },
+          "copy-stranger",
+        );
+        assert.equal(reasonOf(unprepared), "bundle_apply_failed");
+        assert.isTrue(
+          yield* fileSystem.exists(strangerPath),
+          "someone else's upload is left alone",
+        );
+
+        // This copy's upload, named by another copy or another session of the same account.
+        assert.equal(
+          reasonOf(yield* importWith(carried.bundle, "copy-other")),
+          "bundle_apply_failed",
+        );
+        assert.equal(
+          reasonOf(yield* importWith(carried.bundle, "copy-real", ownerElsewhere)),
+          "bundle_apply_failed",
+        );
+        assert.isTrue(yield* fileSystem.exists(carried.pending));
+        assert.isEmpty(
+          (yield* projections.getShellSnapshot()).threads.filter(
+            (thread) => thread.projectId === projectIds.box,
+          ),
+          "no thread was made",
+        );
+
+        const imported = yield* copies.importThread(owner, {
+          ...conversationOf(exported),
+          copyId: "copy-real",
+          projectId: projectIds.box,
+          bundle: carried.bundle,
+        });
+        const thread = (yield* projections.getThreadProjection(imported.threadId)).thread;
+        assert.equal(thread.branch, "fix/login");
+      }).pipe(Effect.provide(layerFor(repos)));
+    }),
+  );
+
   it.effect("refuses collaborator sessions at both ends", () =>
     Effect.gen(function* () {
       const repos = yield* workspace;
@@ -511,6 +614,10 @@ it.layer(base)("ThreadCopy", (it) => {
           })
           .pipe(Effect.flip);
         assert.equal(reasonOf(imported), "not_owner");
+        const upload = yield* copies
+          .prepareUpload(collaborator, { copyId: "copy-bob", sizeBytes: 10 })
+          .pipe(Effect.flip);
+        assert.equal(reasonOf(upload), "not_owner");
       }).pipe(Effect.provide(layerFor(repos)));
     }),
   );

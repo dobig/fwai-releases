@@ -113,7 +113,10 @@ function ThreadCopyDialog({
     null;
   const sameRepository =
     sourceKey !== null && project?.repositoryIdentity?.canonicalKey === sourceKey;
-  const includeCode = withCode && sameRepository;
+  const codeAllowed = useAtomValue(
+    threadCopy.canCopyCodeAtom(threadRef.environmentId)(environmentId),
+  );
+  const includeCode = withCode && sameRepository && codeAllowed;
 
   const run = async (code: boolean) => {
     if (environmentId === null || project === null) return;
@@ -242,12 +245,16 @@ function ThreadCopyDialog({
                       <p className="text-muted-foreground text-xs">
                         <T>This project is not the same repository.</T>
                       </p>
+                    ) : !codeAllowed ? (
+                      <p className="text-muted-foreground text-xs">
+                        <T>This connection can't copy code changes.</T>
+                      </p>
                     ) : null}
                   </div>
                   <Switch
                     id="thread-copy-code"
                     checked={includeCode}
-                    disabled={busy || !sameRepository}
+                    disabled={busy || !sameRepository || !codeAllowed}
                     onCheckedChange={(checked) => setWithCode(Boolean(checked))}
                   />
                 </div>
