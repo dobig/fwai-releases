@@ -188,6 +188,7 @@ export type FwaiGatewayDeviceCode = typeof FwaiGatewayDeviceCode.Type;
 const FwaiGatewayErrorBody = Schema.Struct({
   error: Schema.String,
   retry_after: Schema.optional(Schema.Number),
+  blockers: Schema.optional(Schema.Array(Schema.String)),
 });
 const decodeErrorBody = Schema.decodeUnknownOption(FwaiGatewayErrorBody);
 
@@ -205,6 +206,9 @@ export const FwaiGatewayOperation = Schema.Literals([
   "organization",
   "organizationMembers",
   "environmentKeyRegister",
+  "accountDeletion",
+  "accountDeletionCode",
+  "accountDelete",
 ]);
 export type FwaiGatewayOperation = typeof FwaiGatewayOperation.Type;
 
@@ -215,6 +219,8 @@ export class FwaiGatewayError extends Schema.TaggedError<FwaiGatewayError>()("Fw
   /** The gateway's `error` code, e.g. `invalid_credentials`. */
   code: Schema.optional(Schema.String),
   retryAfterSeconds: Schema.optional(Schema.Number),
+  /** Why the account cannot be deleted, with `deletion_blocked`. */
+  blockers: Schema.optional(Schema.Array(Schema.String)),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
@@ -272,6 +278,7 @@ const failWithResponse = Effect.fn("fwaiGateway.failWithResponse")(function* (
           ...(decoded.value.retry_after === undefined
             ? {}
             : { retryAfterSeconds: decoded.value.retry_after }),
+          ...(decoded.value.blockers === undefined ? {} : { blockers: decoded.value.blockers }),
         }
       : {}),
   });
@@ -372,6 +379,71 @@ export const logout = Effect.fn("fwaiGateway.logout")(function* (
     return;
   }
   return yield* failWithResponse("logout", response);
+});
+
+/**
+ * llm_gateway#808. Blockers today: `org_owner_with_members`, `balance_remaining`,
+ * `enterprise_licence`; kept as strings so a reason added later still reaches the client.
+ */
+export const FwaiGatewayAccountDeletion = Schema.Struct({
+  eligible: Schema.Boolean,
+  blockers: Schema.Array(Schema.String),
+});
+export type FwaiGatewayAccountDeletion = typeof FwaiGatewayAccountDeletion.Type;
+
+/** `GET /v1/account/deletion`: whether the account may be deleted, and what stops it. */
+export const getAccountDeletion = Effect.fn("fwaiGateway.getAccountDeletion")(function* (
+  config: FwaiGatewayConfig,
+  accessToken: string,
+) {
+  const response = yield* execute(
+    "accountDeletion",
+    HttpClientRequest.get(gatewayUrl(config, "/v1/account/deletion")).pipe(
+      HttpClientRequest.bearerToken(accessToken),
+    ),
+  );
+  if (isOk(response)) {
+    return yield* decodeBody("accountDeletion", response, FwaiGatewayAccountDeletion);
+  }
+  return yield* failWithResponse("accountDeletion", response);
+});
+
+/** `POST /v1/account/deletion/code`: mails a deletion code to the account's own address. */
+export const sendAccountDeletionCode = Effect.fn("fwaiGateway.sendAccountDeletionCode")(function* (
+  config: FwaiGatewayConfig,
+  accessToken: string,
+) {
+  const response = yield* execute(
+    "accountDeletionCode",
+    HttpClientRequest.post(gatewayUrl(config, "/v1/account/deletion/code")).pipe(
+      HttpClientRequest.bearerToken(accessToken),
+    ),
+  );
+  if (isOk(response)) {
+    yield* Effect.ignore(response.text);
+    return;
+  }
+  return yield* failWithResponse("accountDeletionCode", response);
+});
+
+/** `POST /v1/account/delete`: deletes the account for good and revokes every session. */
+export const deleteAccount = Effect.fn("fwaiGateway.deleteAccount")(function* (
+  config: FwaiGatewayConfig,
+  accessToken: string,
+  code: string,
+) {
+  const response = yield* execute(
+    "accountDelete",
+    HttpClientRequest.post(gatewayUrl(config, "/v1/account/delete")).pipe(
+      HttpClientRequest.bearerToken(accessToken),
+      HttpClientRequest.bodyJsonUnsafe({ code }),
+    ),
+  );
+  if (isOk(response)) {
+    yield* Effect.ignore(response.text);
+    return;
+  }
+  return yield* failWithResponse("accountDelete", response);
 });
 
 /** `GET /v1/auth/introspect` (llm_gateway#514). */
@@ -682,6 +754,8 @@ export function describeFwaiSignInError(error: FwaiGatewayError): string {
       return "Enter your username and password.";
     case "account_disabled":
       return "This account is disabled.";
+    case "account_deleted":
+      return "This account has been deleted.";
     case "too_many_attempts":
       return error.operation === "verifyLogin"
         ? "Too many incorrect codes. Sign in again."

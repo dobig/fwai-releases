@@ -360,3 +360,170 @@ describe("createFwaiAccountSession", () => {
     expect(await t.session.getAccessToken()).toBeNull();
   });
 });
+
+describe("fwai account deletion", () => {
+  async function signedIn(
+    handle: (request: FakeFwaiGatewayRequest) => FakeFwaiGatewayReply | undefined,
+  ) {
+    const t = setup(
+      (request) =>
+        handle(request) ??
+        (request.path === "/v1/auth/login"
+          ? { status: 200, body: loginBody(1) }
+          : { status: 200, body: allowed }),
+    );
+    await t.session.start();
+    await t.session.signIn({ username: "ada", password: "pw" });
+    await t.session.checkAccess();
+    return t;
+  }
+
+  it("deletes with the code, then signs out locally without a logout call", async () => {
+    const order: Array<string> = [];
+    const t = await signedIn((request) => {
+      if (request.path === "/v1/account/deletion") {
+        return { status: 200, body: { eligible: true, blockers: [] } };
+      }
+      if (request.path === "/v1/account/deletion/code")
+        return { status: 202, body: { sent: true } };
+      if (request.path === "/v1/account/delete") {
+        order.push("delete");
+        return { status: 204 };
+      }
+      return undefined;
+    });
+
+    expect(await t.session.deletionStatus()).toEqual({ _tag: "eligible" });
+    expect(await t.session.sendDeletionCode()).toEqual({ _tag: "sent" });
+    const result = await t.session.deleteAccount(" 123456 ", {
+      signOut: async (signOutLocally) => {
+        order.push(`cleanup while ${t.session.getState().status}`);
+        await signOutLocally();
+        order.push(`then ${t.session.getState().status}`);
+      },
+    });
+
+    expect(result).toEqual({ _tag: "deleted" });
+    expect(order).toEqual(["delete", "cleanup while signedIn", "then signedOut"]);
+    expect(t.gateway.requests.at(-1)).toMatchObject({
+      method: "POST",
+      path: "/v1/account/delete",
+      authorization: "Bearer access-1",
+      body: { code: "123456" },
+    });
+    expect(t.paths()).not.toContain("/v1/account/logout");
+    expect(t.memory.read()).toBeNull();
+    expect(t.session.getState()).toEqual({ status: "signedOut", error: null });
+  });
+
+  it("still signs out when the caller's cleanup fails before signing out", async () => {
+    const t = await signedIn((request) =>
+      request.path === "/v1/account/delete" ? { status: 204 } : undefined,
+    );
+
+    const result = await t.session.deleteAccount("123456", {
+      signOut: async () => {
+        throw new Error("chat store busy");
+      },
+    });
+
+    expect(result).toEqual({ _tag: "deleted" });
+    expect(t.memory.read()).toBeNull();
+    expect(t.session.getState()).toEqual({ status: "signedOut", error: null });
+  });
+
+  it("refreshes once and retries when the access token was revoked", async () => {
+    const t = await signedIn((request) => {
+      if (request.path === "/oauth/token") return { status: 200, body: loginBody(2) };
+      if (request.path === "/v1/account/deletion") {
+        return request.authorization === "Bearer access-1"
+          ? { status: 401, body: { error: "invalid_access_token" } }
+          : { status: 200, body: { eligible: true, blockers: [] } };
+      }
+      return undefined;
+    });
+
+    expect(await t.session.deletionStatus()).toEqual({ _tag: "eligible" });
+    expect(
+      t.gateway.requests
+        .filter((request) => request.path === "/v1/account/deletion")
+        .map((request) => request.authorization),
+    ).toEqual(["Bearer access-1", "Bearer access-2"]);
+    expect(t.session.getState()).toMatchObject({ status: "signedIn" });
+  });
+
+  it("signs out when the session cannot be refreshed or stays refused", async () => {
+    const dead = await signedIn((request) =>
+      request.path === "/oauth/token"
+        ? { status: 401, body: { error: "invalid_refresh_token" } }
+        : request.path === "/v1/account/deletion/code"
+          ? { status: 401, body: { error: "invalid_access_token" } }
+          : undefined,
+    );
+    expect(await dead.session.sendDeletionCode()).toMatchObject({ _tag: "failed" });
+    expect(dead.session.getState()).toEqual({
+      status: "signedOut",
+      error: "Your session ended. Sign in again.",
+    });
+
+    const refused = await signedIn((request) =>
+      request.path === "/oauth/token"
+        ? { status: 200, body: loginBody(2) }
+        : request.path === "/v1/account/delete"
+          ? { status: 401, body: { error: "invalid_access_token" } }
+          : undefined,
+    );
+    expect(await refused.session.deleteAccount("123456")).toMatchObject({ _tag: "failed" });
+    expect(refused.paths().filter((path) => path === "/v1/account/delete")).toHaveLength(2);
+    expect(refused.session.getState()).toEqual({
+      status: "signedOut",
+      error: "Your session ended. Sign in again.",
+    });
+    expect(refused.memory.read()).toBeNull();
+  });
+
+  it("reports the blockers from the status, the code and the delete", async () => {
+    const blockers = ["org_owner_with_members", "balance_remaining"];
+    const t = await signedIn((request) =>
+      request.path === "/v1/account/deletion"
+        ? { status: 200, body: { eligible: false, blockers } }
+        : request.path === "/v1/account/deletion/code" || request.path === "/v1/account/delete"
+          ? { status: 409, body: { error: "deletion_blocked", blockers } }
+          : undefined,
+    );
+
+    expect(await t.session.deletionStatus()).toEqual({ _tag: "blocked", blockers });
+    expect(await t.session.sendDeletionCode()).toEqual({ _tag: "blocked", blockers });
+    expect(await t.session.deleteAccount("123456")).toEqual({ _tag: "blocked", blockers });
+    expect(t.session.getState()).toMatchObject({ status: "signedIn" });
+  });
+
+  it("keeps the session on a wrong code, a cooldown or a missing address", async () => {
+    let codeReply: FakeFwaiGatewayReply = { status: 429, body: { error: "code_send_cooldown" } };
+    const t = await signedIn((request) =>
+      request.path === "/v1/account/deletion/code"
+        ? codeReply
+        : request.path === "/v1/account/delete"
+          ? { status: 400, body: { error: "invalid_code" } }
+          : undefined,
+    );
+
+    expect(await t.session.sendDeletionCode()).toEqual({ _tag: "cooldown" });
+    codeReply = { status: 409, body: { error: "no_email" } };
+    expect(await t.session.sendDeletionCode()).toEqual({ _tag: "noEmail" });
+    expect(await t.session.deleteAccount("000000")).toEqual({ _tag: "invalidCode" });
+    expect(t.session.getState()).toMatchObject({ status: "signedIn" });
+    expect(t.memory.read()).not.toBeNull();
+  });
+
+  it("says so when a deleted account tries to sign in", async () => {
+    const t = setup(() => ({ status: 403, body: { error: "account_deleted" } }));
+    await t.session.start();
+    await t.session.signIn({ username: "ada", password: "pw" });
+
+    expect(t.session.getState()).toEqual({
+      status: "signedOut",
+      error: "This account has been deleted.",
+    });
+  });
+});
