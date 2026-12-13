@@ -15,6 +15,7 @@
       " %). fwai startet neu, wenn der Download fertig ist."
     ],
     "0037e7852782c724": "Die verwaltete Richtlinie deiner Organisation hat den Start von fwai verhindert. Sende die folgenden Details an deinen IT-Administrator.",
+    "2dae9638d33171a1": "Diese Version von fwai unterstützt den Migrationsverlauf der Datenbank nicht. Verwende den Build, der zuletzt in die Datenbank geschrieben hat, oder installiere ein kompatibles Update.",
     "a0cd67272bf8a0ab": "fwai konnte nicht starten",
     "8a740508387967c2": [
       "Version ",
@@ -127,6 +128,7 @@
       " %). fwai se reiniciará cuando termine la descarga."
     ],
     "0037e7852782c724": "La política gestionada de tu organización impidió que fwai se iniciara. Envía los detalles de abajo a tu administrador de TI.",
+    "2dae9638d33171a1": "Esta versión de fwai no admite el historial de migraciones de la base de datos. Usa la compilación que escribió por última vez en la base de datos o instala una actualización compatible.",
     "a0cd67272bf8a0ab": "fwai no pudo iniciarse",
     "8a740508387967c2": [
       "Versión ",
@@ -239,6 +241,7 @@
       " %). fwai redémarrera une fois le téléchargement terminé."
     ],
     "0037e7852782c724": "La politique gérée de votre organisation a empêché fwai de démarrer. Envoyez les détails ci-dessous à votre administrateur informatique.",
+    "2dae9638d33171a1": "Cette version de fwai ne prend pas en charge l’historique des migrations de la base de données. Utilisez la version qui a écrit en dernier dans la base ou installez une mise à jour compatible.",
     "a0cd67272bf8a0ab": "fwai n’a pas pu démarrer",
     "8a740508387967c2": [
       "Version ",
@@ -349,6 +352,7 @@
       "%)。ダウンロードが完了すると fwai が再起動します。"
     ],
     "0037e7852782c724": "組織の管理ポリシーにより fwai の起動が停止されました。以下の詳細を IT 管理者に送ってください。",
+    "2dae9638d33171a1": "このバージョンの fwai は、データベースのマイグレーション履歴に対応していません。最後にデータベースに書き込んだビルドを使用するか、互換性のある更新版をインストールしてください。",
     "a0cd67272bf8a0ab": "fwai を起動できませんでした",
     "8a740508387967c2": [
       "バージョン ",
@@ -459,6 +463,7 @@
       "%). 다운로드가 끝나면 fwai가 다시 시작됩니다."
     ],
     "0037e7852782c724": "조직의 관리 정책 때문에 fwai를 시작하지 못했습니다. 아래 세부 정보를 IT 관리자에게 보내세요.",
+    "2dae9638d33171a1": "이 버전의 fwai는 데이터베이스의 마이그레이션 기록을 지원하지 않습니다. 데이터베이스에 마지막으로 데이터를 쓴 빌드를 사용하거나 호환되는 업데이트를 설치하세요.",
     "a0cd67272bf8a0ab": "fwai를 시작할 수 없습니다",
     "8a740508387967c2": [
       "버전 ",
@@ -571,6 +576,7 @@
       "%). fwai uruchomi się ponownie po zakończeniu pobierania."
     ],
     "0037e7852782c724": "Zarządzana zasada Twojej organizacji zablokowała uruchomienie fwai. Przekaż poniższe szczegóły administratorowi IT.",
+    "2dae9638d33171a1": "Ta wersja fwai nie obsługuje historii migracji bazy danych. Użyj wersji, która ostatnio zapisała dane w tej bazie, lub zainstaluj zgodną aktualizację.",
     "a0cd67272bf8a0ab": "Nie udało się uruchomić fwai",
     "8a740508387967c2": [
       "Wersja ",
@@ -679,6 +685,7 @@
       "%). O fwai reinicia quando o download terminar."
     ],
     "0037e7852782c724": "A política gerenciada da sua organização impediu o fwai de iniciar. Envie os detalhes abaixo para o administrador de TI.",
+    "2dae9638d33171a1": "Esta versão do fwai não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível.",
     "a0cd67272bf8a0ab": "O fwai não pôde iniciar",
     "8a740508387967c2": [
       "Versão ",
@@ -791,6 +798,7 @@
       "%). fwai перезапустится после завершения загрузки."
     ],
     "0037e7852782c724": "Управляемая политика вашей организации не дала запустить fwai. Отправьте сведения ниже вашему ИТ-администратору.",
+    "2dae9638d33171a1": "Эта версия fwai не поддерживает историю миграций базы данных. Используйте сборку, которая последней записывала данные в базу, или установите совместимое обновление.",
     "a0cd67272bf8a0ab": "fwai не удалось запустить",
     "8a740508387967c2": [
       "Версия ",
@@ -903,6 +911,7 @@
       " %). fwai startar om när nedladdningen är klar."
     ],
     "0037e7852782c724": "Din organisations hanterade policy hindrade fwai från att starta. Skicka informationen nedan till din IT-administratör.",
+    "2dae9638d33171a1": "Den här versionen av fwai stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering.",
     "a0cd67272bf8a0ab": "fwai kunde inte starta",
     "8a740508387967c2": [
       "Version ",
@@ -1011,6 +1020,7 @@
       "%）。下载完成后 fwai 将重启。"
     ],
     "0037e7852782c724": "你的组织托管策略阻止了 fwai 启动。请将以下详细信息发送给你的 IT 管理员。",
+    "2dae9638d33171a1": "此版本的 fwai 不支持该数据库的迁移历史记录。请使用上次向此数据库写入数据的版本，或安装兼容的更新。",
     "a0cd67272bf8a0ab": "fwai 无法启动",
     "8a740508387967c2": ["版本 ", ["version"], "。fwai 会在后台重试。日志：", ["logDir"]],
     "9f0ea8cd6f821140": "本次启动 fwai 将使用 Windows 后端，并在下次启动应用时重试 WSL。",

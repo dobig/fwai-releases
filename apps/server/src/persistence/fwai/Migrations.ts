@@ -102,7 +102,7 @@ export const reconcileFwaiMigrations = Effect.fn("reconcileFwaiMigrations")(func
 });
 
 /** Whether startup still has fwai work: rows to move out of upstream's ledger or migrations to run.
- * Upstream's hasPendingMigrations asks this, so CLI starts take the ownership lock for them too. */
+ * Sqlite setup asks this, so CLI starts take the ownership lock for them too. */
 export const hasPendingFwaiMigrations = Effect.fn("hasPendingFwaiMigrations")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql<{ readonly name: string }>`

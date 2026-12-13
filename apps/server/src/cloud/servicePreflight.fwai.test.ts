@@ -6,12 +6,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import {
-  BUILD_MIGRATION_HEAD,
-  databaseMigrationHead,
-} from "../persistence/databaseMigrationHead.ts";
+import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import { fwaiMigrationManifest } from "../persistence/fwai/Migrations.ts";
-import { migrationManifest } from "../persistence/Migrations.ts";
+import { BUILD_MIGRATION_HEAD, migrationManifest } from "../persistence/Migrations.ts";
 
 import { runServicePreflight } from "./servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
