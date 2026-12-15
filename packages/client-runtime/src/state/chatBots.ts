@@ -19,7 +19,7 @@ import {
   fwaiChatBotThreadBlocker,
   type RuntimeMode,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export const CHAT_BOT_COPY = {
@@ -148,7 +148,7 @@ export const CHAT_BOT_COPY = {
 export function chatBotOwnerText(
   bot: Pick<ChatBot, "ownerUserId" | "ownerUsername">,
   selfId: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   return bot.ownerUserId === selfId
     ? resolve(CHAT_BOT_COPY.yourAi)
@@ -157,62 +157,62 @@ export function chatBotOwnerText(
 
 /** Copy that carries a value. */
 export const chatBotCopy = {
-  aiCount: (count: number, resolve: M = mFallback) =>
+  aiCount: (count: number, resolve: M = mSource) =>
     count === 1
       ? resolve(msg({ context: "number of AIs in a group" })`1 AI`)
       : resolve(msg({ context: "number of AIs in a group" })`${{ count }} AIs`),
-  addDetail: (group: string, resolve: M = mFallback) =>
+  addDetail: (group: string, resolve: M = mSource) =>
     resolve(msg`Mention it in ${{ group }} and it works on your computer.`),
-  externalMembers: (count: number, resolve: M = mFallback) =>
+  externalMembers: (count: number, resolve: M = mSource) =>
     count === 1
       ? resolve(msg`1 member of this group is outside your organization.`)
       : resolve(msg`${{ count }} members of this group are outside your organization.`),
-  ownersAi: (owner: string, resolve: M = mFallback) =>
+  ownersAi: (owner: string, resolve: M = mSource) =>
     resolve(msg({ context: "whose AI this is" })`${{ owner }}'s AI`),
-  removeTitle: (name: string, resolve: M = mFallback) =>
+  removeTitle: (name: string, resolve: M = mSource) =>
     resolve(msg`Remove ${{ name }} from the group?`),
-  groupAiOf: (group: string, resolve: M = mFallback) =>
+  groupAiOf: (group: string, resolve: M = mSource) =>
     resolve(msg({ context: "label on a thread bound to a group chat" })`AI in ${{ group }}`),
-  tookFor: (duration: string, resolve: M = mFallback) =>
+  tookFor: (duration: string, resolve: M = mSource) =>
     resolve(msg({ context: "an AI reply, how long it took" })`took ${{ duration }}`),
-  workingIn: (owner: string, resolve: M = mFallback) => resolve(msg`In ${{ owner }}'s thread`),
-  waitingFor: (owner: string, resolve: M = mFallback) =>
+  workingIn: (owner: string, resolve: M = mSource) => resolve(msg`In ${{ owner }}'s thread`),
+  waitingFor: (owner: string, resolve: M = mSource) =>
     resolve(
       msg({
         context: "an AI waits for its owner to approve something",
       })`Waiting for ${{ owner }} to approve`,
     ),
-  mentionedBy: (person: string, resolve: M = mFallback) =>
+  mentionedBy: (person: string, resolve: M = mSource) =>
     resolve(msg({ context: "chip, who woke an AI" })`${{ person }} mentioned it`),
-  wokenBy: (bot: string, root: string, resolve: M = mFallback) =>
+  wokenBy: (bot: string, root: string, resolve: M = mSource) =>
     resolve(
       msg({
         context: "chip, an AI woken by another AI, and who started it",
       })`Woken by ${{ bot }} · from ${{ root }}`,
     ),
-  wokenByBot: (bot: string, resolve: M = mFallback) =>
+  wokenByBot: (bot: string, resolve: M = mSource) =>
     resolve(
       msg({
         context: "chip, an AI woken by another AI; who started it is not shown",
       })`Woken by ${{ bot }}`,
     ),
-  scheduledBy: (task: string, resolve: M = mFallback) =>
+  scheduledBy: (task: string, resolve: M = mSource) =>
     resolve(msg({ context: "chip, a reply started by a scheduled task" })`Scheduled: ${{ task }}`),
-  hop: (hop: number, resolve: M = mFallback) =>
+  hop: (hop: number, resolve: M = mSource) =>
     resolve(
       msg({
         context: "chip, step in a chain of AI replies",
       })`Chain ${{ hop }}/${{ max: CHAT_BOT_CHAIN_HOPS_MAX }}`,
     ),
-  woke: (bot: string, resolve: M = mFallback) =>
+  woke: (bot: string, resolve: M = mSource) =>
     resolve(msg({ context: "chip, this reply mentioned another AI" })`Woke ${{ bot }}`),
-  scheduleLine: (bot: string, when: string, creator: string, resolve: M = mFallback) =>
+  scheduleLine: (bot: string, when: string, creator: string, resolve: M = mSource) =>
     resolve(
       msg({ context: "a scheduled task's details" })`${{ bot }} · ${{ when }} · by ${{ creator }}`,
     ),
 };
 
-export function chatBotStatusText(status: ChatBotStatus, resolve: M = mFallback): string {
+export function chatBotStatusText(status: ChatBotStatus, resolve: M = mSource): string {
   switch (status) {
     case "active":
       return resolve(CHAT_BOT_COPY.statusActive);
@@ -236,7 +236,7 @@ export function chatBotStatusText(status: ChatBotStatus, resolve: M = mFallback)
 export function chatBotMentionNoticeText(
   outcome: ChatBotMentionOutcome["outcome"],
   name: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   switch (outcome) {
     case "queued":
@@ -252,7 +252,7 @@ export function chatBotMentionNoticeText(
 
 export function chatBindFailureText(
   reason: FwaiChatBotBindErrorReason,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   switch (reason) {
     case "relay_unavailable":
@@ -321,7 +321,7 @@ export function chatBotCeilingMode(choice: ChatBotCeiling): RuntimeMode | null {
 
 export function chatBotCeilingText(
   choice: ChatBotCeiling,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly label: string; readonly detail: string } {
   switch (choice) {
     case "owner":
@@ -356,7 +356,7 @@ export const CHAT_BOT_CONCURRENCY_CHOICES: ReadonlyArray<string> = Array.from(
 
 export function chatBotMentionPolicyText(
   policy: ChatBotMentionPolicy,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   switch (policy) {
     case "all_members":

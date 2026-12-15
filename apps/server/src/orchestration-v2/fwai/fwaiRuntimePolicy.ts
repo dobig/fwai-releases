@@ -18,9 +18,9 @@ export function narrowerRuntimeMode(mode: RuntimeMode, ceiling: RuntimeMode | un
  * can be broader than the ceiling's own defaults.
  */
 export function capRuntimePolicy(
-  policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   ceiling: RuntimeMode | undefined,
-): ProviderAdapter.ProviderAdapterV2RuntimePolicy {
+): ProviderAdapter.ProviderAdapterRuntimePolicy {
   const runtimeMode = narrowerRuntimeMode(policy.runtimeMode, ceiling);
   if (runtimeMode === policy.runtimeMode) return policy;
   const { approvalPolicy: _approval, sandboxPolicy: _sandbox, ...rest } = policy;
@@ -33,12 +33,12 @@ export function capRuntimePolicy(
  * group task before a group owner or admin confirms it, so the bot's owner is not asked.
  */
 export const capRunPolicy = (
-  policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   run: {
     readonly runtimeModeCeiling?: RuntimeMode | undefined;
     readonly originBotDeliveryId?: string | undefined;
   },
-): ProviderAdapter.ProviderAdapterV2RuntimePolicy => {
+): ProviderAdapter.ProviderAdapterRuntimePolicy => {
   const capped = capRuntimePolicy(policy, run.runtimeModeCeiling);
   return run.originBotDeliveryId === undefined
     ? capped

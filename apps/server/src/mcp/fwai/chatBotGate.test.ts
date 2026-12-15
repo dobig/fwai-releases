@@ -19,7 +19,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as HandoffTestkit from "../../peer/handoff/ThreadHandoff.testkit.ts";
+import * as HandoffTestkit from "../../../testkit/fwai/FwaiMcpToolkitSupport.ts";
 import { McpSchema, McpServer } from "effect/ai";
 import * as FwaiToolRegistration from "./toolRegistration.ts";
 import * as GroupChatGate from "./groupChatGate.ts";

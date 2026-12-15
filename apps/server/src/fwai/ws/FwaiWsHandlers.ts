@@ -8,7 +8,8 @@ import {
   type VaultSyncStatus,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import type * as Stream from "effect/Stream";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import { RpcGroup } from "effect/rpc";
 
 import * as ChatBotBindings from "../../chatBot/ChatBotBindings.ts";
@@ -21,13 +22,13 @@ import * as ThreadMessageIntake from "../../orchestration-v2/ThreadMessageIntake
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as PreviewManager from "../../preview/Manager.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
-import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadCopy from "../threadCopy/ThreadCopy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultRequestMatches from "../../vault/VaultRequestMatches.ts";
 import * as VaultService from "../../vault/VaultService.ts";
 import * as VaultEntrySync from "../../vault/sync/VaultEntrySync.ts";
 import * as VaultSyncKeys from "../../vault/sync/VaultSyncKeys.ts";
+import { FwaiCallAuthorization } from "./FwaiCallAuthorization.ts";
 
 // Same middleware as ws.ts's ServerWsRpcGroup, so these handlers spread into its `of`.
 const FwaiWsRpcGroup = RpcGroup.make(...FWAI_WS_RPCS)
@@ -36,7 +37,7 @@ const FwaiWsRpcGroup = RpcGroup.make(...FWAI_WS_RPCS)
 
 const M = FWAI_WS_METHODS;
 
-/** fwai's WebSocket handlers and the hooks ws.ts applies to upstream handlers. */
+/** fwai's WebSocket handlers. */
 export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   readonly principal?: AuthAccountPrincipal | undefined;
   readonly sessionId: AuthSessionId;
@@ -61,7 +62,6 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     | PreviewManager.PreviewManager
   >();
   const threadShares = yield* ThreadShareService.ThreadShareService;
-  const threadAccess = yield* ThreadAccessPolicy.ThreadAccessPolicy;
   const fwaiGatewayAuth = yield* FwaiGatewayAuth.FwaiGatewayAuth;
   const fwaiAttestation = yield* FwaiAttestation.FwaiAttestation;
   const threadCopy = yield* ThreadCopy.ThreadCopy;
@@ -141,31 +141,45 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.fwaiAttestationReport]: (input) => fwaiAttestation.report(input),
   });
 
-  /** Stamps the session's account as a message's author, capped by a collaborator's run ceiling. */
-  const dispatchCommand = (
-    ...[command, ...rest]: Parameters<typeof ThreadMessageIntake.dispatchCommand>
-  ) =>
-    (command.type === "message.dispatch"
-      ? threadAccess.runCeiling(principal, command.threadId)
-      : Effect.succeed(null)
-    ).pipe(
-      Effect.flatMap((runtimeModeCeiling) =>
-        ThreadMessageIntake.dispatchCommand(
-          ThreadManagementService.withMessageAuthor(
-            command,
-            principal,
-            runtimeModeCeiling ?? undefined,
-          ),
-          ...rest,
-        ),
-      ),
-    );
-
-  /** A collaborator sees only the threads and projects shared with them. */
-  const filterShell = <E, R>(shell: Stream.Stream<OrchestrationV2ShellStreamItem, E, R>) =>
-    ThreadAccessPolicy.isCollaboratorPrincipal(principal)
-      ? threadAccess.filterShell(principal, shell)
-      : shell;
-
-  return { handlers, dispatchCommand, filterShell };
+  return { handlers };
 });
+
+/**
+ * `filterShell` for a handler built without the session (upstream's shared orchestration read
+ * layer): the connection's FwaiCallAuthorization filters it.
+ */
+export const filterShellForCaller = <E, R>(
+  shell: Stream.Stream<OrchestrationV2ShellStreamItem, E, R>,
+) =>
+  Stream.unwrap(
+    Effect.map(Effect.serviceOption(FwaiCallAuthorization), (authorization) =>
+      Option.isSome(authorization) ? authorization.value.filterShell(shell) : shell,
+    ),
+  );
+
+/**
+ * `dispatchCommand` for a handler built without the session (upstream's dispatch layer): stamps the
+ * connection's account and a collaborator's run ceiling. Claimed fields are stripped either way.
+ */
+export const dispatchCommandForCaller = (
+  ...[command, ...rest]: Parameters<typeof ThreadMessageIntake.dispatchCommand>
+) =>
+  Effect.serviceOption(FwaiCallAuthorization).pipe(
+    Effect.flatMap((authorization) =>
+      Option.isNone(authorization)
+        ? Effect.succeed(ThreadManagementService.withMessageAuthor(command, undefined, undefined))
+        : (command.type === "message.dispatch"
+            ? authorization.value.runCeiling(command.threadId)
+            : Effect.succeed(null)
+          ).pipe(
+            Effect.map((runtimeModeCeiling) =>
+              ThreadManagementService.withMessageAuthor(
+                command,
+                authorization.value.principal,
+                runtimeModeCeiling ?? undefined,
+              ),
+            ),
+          ),
+    ),
+    Effect.flatMap((stamped) => ThreadMessageIntake.dispatchCommand(stamped, ...rest)),
+  );

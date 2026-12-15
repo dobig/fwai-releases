@@ -4,7 +4,7 @@ import {
   type ChatAddContactOutcome,
   type ChatContactRequest,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export const CHAT_CONTACT_REQUEST_COPY = {
@@ -35,10 +35,10 @@ export const CHAT_CONTACT_REQUEST_COPY = {
 };
 
 export const chatContactRequestCopy = {
-  accepted: (name: string, resolve: M = mFallback) => resolve(msg`${{ name }} is now a contact.`),
-  ignored: (name: string, resolve: M = mFallback) =>
+  accepted: (name: string, resolve: M = mSource) => resolve(msg`${{ name }} is now a contact.`),
+  ignored: (name: string, resolve: M = mSource) =>
     resolve(msg`Request ignored. ${{ name }} is not told.`),
-  blocked: (name: string, resolve: M = mFallback) =>
+  blocked: (name: string, resolve: M = mSource) =>
     resolve(msg`${{ name }} is blocked. Unblock them in contacts.`),
 };
 
@@ -46,7 +46,7 @@ export const chatContactRequestCopy = {
 export function chatAddContactOutcomeText(
   outcome: ChatAddContactOutcome,
   name: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const person = name ?? resolve(msg("Someone"));
   switch (outcome) {
@@ -93,7 +93,7 @@ export interface ChatContactRequestCard {
 
 export function chatContactRequestCard(
   request: ChatContactRequest,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ChatContactRequestCard {
   const name = request.username ?? resolve(msg("Someone"));
   return request.direction === "incoming"

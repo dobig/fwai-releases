@@ -9,7 +9,7 @@ import {
   type PersonalAgentPermissions,
   type ProviderDriverKind,
 } from "@t3tools/contracts";
-import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 
 /**
  * Providers whose runtime can hold triage read-only (#22, #23 section 8). Codex runs in its
@@ -118,7 +118,7 @@ export function personalAgentRuntimePolicy(input: {
   readonly agentDirectory: string;
   readonly readableRoots: ReadonlyArray<string>;
   readonly homeDirectory: string;
-}): ProviderAdapterV2RuntimePolicy | null {
+}): ProviderAdapterRuntimePolicy | null {
   const base = {
     runtimeMode: "approval-required" as const,
     interactionMode: "default" as const,

@@ -30,6 +30,7 @@ import * as ServerConfig from "../config.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as RelayClientLedger from "./RelayClientLedger.ts";
+import * as FwaiCnEdgeTunnel from "../fwai/cnEdgeTunnel.ts"; // fwai:
 
 export type CloudManagedEndpointRuntimeStatus =
   | {
@@ -87,8 +88,11 @@ export class CloudManagedEndpointRuntime extends Context.Service<
       stillDead: Effect.Effect<boolean>,
     ) => Effect.Effect<boolean>;
     readonly tunnelConnected: Stream.Stream<void>;
-    /** fwai: every registration to every subscriber; `tunnelConnected` hands each to one. */
-    readonly tunnelConnectedBroadcast: Stream.Stream<void>;
+    /**
+     * fwai: every registration to every subscriber; `tunnelConnected` hands each to one. Optional so
+     * upstream's test stubs need no fwai field; absent means no registrations.
+     */
+    readonly tunnelConnectedBroadcast?: Stream.Stream<void>;
     readonly withLinkStateLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   }
 >()("t3/cloud/ManagedEndpointRuntime/CloudManagedEndpointRuntime") {}
@@ -293,6 +297,7 @@ export const make = Effect.gen(function* () {
   );
   // An explicit cloudflared transport in the environment is the user's choice.
   const env = yield* HostProcess.Environment;
+  const cnEdgeTunnel = FwaiCnEdgeTunnel.make(env); // fwai: cloudflared through the China edge
   const transportChosenByUser = Option.isSome(
     yield* Config.String("TUNNEL_TRANSPORT_PROTOCOL").pipe(Config.option),
   );
@@ -940,6 +945,7 @@ export const make = Effect.gen(function* () {
     }
 
     const http2 = yield* Ref.get(http2Ref);
+    const cnEdgeEnv = yield* cnEdgeTunnel.nextEnv; // fwai:
     const connectorScope = yield* Scope.make("sequential");
     // Added before the spawn so it runs after the spawner's finalizer has stopped the client.
     let forgetRelayClient: Effect.Effect<void> = Effect.void;
@@ -974,6 +980,7 @@ export const make = Effect.gen(function* () {
                   // user's own value wins; reading it finds any spelling on Windows, where a second
                   // spelling of the name would lose to this one.
                   ...(env.TUNNEL_POST_QUANTUM?.trim() ? {} : { TUNNEL_POST_QUANTUM: "true" }),
+                  ...cnEdgeEnv, // fwai:
                   TUNNEL_TOKEN: config.connectorToken,
                 },
                 shell: false,
@@ -1042,6 +1049,7 @@ export const make = Effect.gen(function* () {
                   connectorScope,
                 );
                 yield* Effect.forkIn(restore(watchConnectorReadiness(connector)), connectorScope);
+                yield* Effect.forkIn(restore(cnEdgeTunnel.watch(connector)), connectorScope); // fwai:
               }),
         ),
       ),

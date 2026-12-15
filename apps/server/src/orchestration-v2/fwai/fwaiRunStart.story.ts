@@ -13,9 +13,9 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
-import { Provider, Story, Thread } from "../story/Story.ts";
-import type { Step } from "../story/Step.ts";
-import type { CommandBuilder } from "../story/ThreadCommands.ts";
+import { Provider, Story, Thread } from "../../../testkit/story/Story.ts";
+import type { Step } from "../../../testkit/story/Step.ts";
+import type { CommandBuilder } from "../../../testkit/story/ThreadCommands.ts";
 
 const environmentId = EnvironmentId.make("environment-local");
 
@@ -65,7 +65,7 @@ const assignLinkTask = (threadId: ThreadId, task: string): CommandBuilder => ({
 });
 
 /** Answers the next startTurn and keeps what the provider was handed. */
-const startTurnInto = (seen: Array<ProviderAdapter.ProviderAdapterV2TurnInput>): Step => ({
+const startTurnInto = (seen: Array<ProviderAdapter.ProviderAdapterTurnInput>): Step => ({
   _tag: "Answer",
   op: Provider.startTurn,
   summary: "ok",
@@ -81,7 +81,7 @@ describe("fwai: run start", () => {
 
   it.effect("starts a run no broader than its runtime ceiling", () => {
     const thread = Thread.ref("ceiling");
-    const seen: Array<ProviderAdapter.ProviderAdapterV2TurnInput> = [];
+    const seen: Array<ProviderAdapter.ProviderAdapterTurnInput> = [];
     return story(
       Story.when(Thread.create(thread, { runtimeMode: "full-access" })),
       Story.when(

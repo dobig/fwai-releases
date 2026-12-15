@@ -15,11 +15,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
+import { getMessages, useMessages } from "gt-react";
 import { BotIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
-import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { chat } from "~/state/chat";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -187,12 +186,14 @@ export function AiBadge() {
   );
 }
 
-function toastChatFailure(error: unknown, title = m(CHAT_COPY.actionFailed)) {
-  toastManager.add({
-    type: "error",
-    title,
-    description: chatFailureText(RelayChatConversations.chatFailure(error), m),
-  });
+function toastChatFailure(error: unknown, title?: string) {
+  void getMessages().then((m) =>
+    toastManager.add({
+      type: "error",
+      title: title ?? m(CHAT_COPY.actionFailed),
+      description: chatFailureText(RelayChatConversations.chatFailure(error), m),
+    }),
+  );
 }
 
 /**

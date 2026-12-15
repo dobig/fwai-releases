@@ -12,10 +12,10 @@ import * as DesktopBrowserChannel from "../DesktopBrowserChannel.ts";
 import * as PreviewManager from "../Manager.ts";
 import {
   DEFAULT_TIMEOUT_MS,
-  focusTextTarget,
   pageAnswer,
   ServerBrowserOperationError,
   targetLocator,
+  textTarget,
 } from "../ServerBrowserPage.ts";
 
 type TypeTarget = Omit<PreviewAutomationTypeVaultSecretInput, "entryId" | "tabId">;
@@ -24,7 +24,7 @@ type TypeTarget = Omit<PreviewAutomationTypeVaultSecretInput, "entryId" | "tabId
 const prepareTyping = async (page: Page, input: TypeTarget) => {
   const timeout = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const locator = targetLocator(page, input);
-  // The document holding the field; focusTextTarget refuses a focus inside a frame.
+  // The document holding the field; textTarget refuses a focus inside a frame.
   const frameUrl = (): Promise<string> =>
     locator === null
       ? page.evaluate(() => (globalThis as unknown as { document: { URL: string } }).document.URL)
@@ -32,12 +32,14 @@ const prepareTyping = async (page: Page, input: TypeTarget) => {
   if (locator !== null && input.clear) {
     return { frameUrl, insert: (text: string) => locator.fill(text, { timeout }) };
   }
-  const focused =
+  const target =
     locator === null
       ? // A `*:focus` locator needs Playwright's utility world, which some desktop tabs never get.
-        await pageAnswer(page.evaluate(focusTextTarget, null), timeout)
-      : await locator.evaluate(focusTextTarget, undefined, { timeout });
-  if (focused !== true) {
+        await pageAnswer(page.evaluateHandle(textTarget, null), timeout)
+      : await locator.evaluateHandle(textTarget, false, { timeout });
+  const focused = target.asElement() !== null;
+  await target.dispose();
+  if (!focused) {
     throw new ServerBrowserOperationError({
       tag: "PreviewAutomationTargetNotEditableError",
       message: "The target is not an enabled text field, so no text was typed.",

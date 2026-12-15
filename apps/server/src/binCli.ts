@@ -25,6 +25,7 @@ import { fwaiHasCloudPublicConfig as hasCloudPublicConfig } from "./fwai/fwaiPub
 import { fwaiListed } from "./fwai/fwaiCli.ts"; // fwai:
 import * as FwaiPeerLinksOff from "./fwai/peerLinksOff.ts"; // fwai:
 import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "./outboundHttp.ts";
+import { installCnEdgeFetch } from "./fwai/cnEdgeFetch.ts"; // fwai:
 import { sharedServerCommandFlags } from "./cli/config.ts";
 import { projectCommand } from "./cli/project.ts";
 import { feedbackCommand } from "./cli/feedback.ts";
@@ -136,6 +137,7 @@ export const cli = makeCli();
 export function runCli() {
   extendConnectionAttemptTimeout();
   keepOutboundFetchOnHttp1();
+  installCnEdgeFetch(process.env); // fwai: relay and Connect requests through the China edge
   offerCliInstall({
     args: process.argv.slice(2),
     // A child started over IPC (a service launcher) has no one to answer.

@@ -18,7 +18,7 @@ import {
   type SecretRequestAnswerInput,
   type VaultEntryId,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import type { SecretRequestItem, SecretRequestReply } from "./secretRequest.ts";
@@ -452,7 +452,7 @@ export type VaultRequestDisplay =
 export function vaultRequestDisplay(
   item: Pick<SecretRequestItem, "secretStatus" | "delivery" | "vault">,
   visibility: "local" | "inherited" | "synthetic",
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): VaultRequestDisplay | null {
   const { vault } = item;
   if (vault === undefined) return null;

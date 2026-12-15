@@ -118,6 +118,7 @@ const savedAccount = async (
             return Effect.succeed({
               task: {
                 ...input,
+                sendMode: input.sendMode ?? "queue",
                 gateScript: input.gateScript ?? undefined,
                 id: ScheduledTaskId.make("task-fwai-caller"),
                 threadId: input.threadId ?? null,

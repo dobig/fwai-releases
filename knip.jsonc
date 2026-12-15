@@ -192,6 +192,7 @@
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",
         "src/features/browser/preview-stream.browser.ts!",
+        "src/fwai/expoFetch.ts!", // fwai: Metro resolves the app's `expo/fetch` imports to it.
       ],
       // Fonts are configured as asset paths; Expo autolinks the native packages.
       "ignoreDependencies": [

@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-date -- Local calendar days for timeline rows, read in render outside an Effect runtime.
 import type { ChatMessage } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /** How far apart two messages of one person may be and still read as one run. */
@@ -102,7 +102,7 @@ export function chatTimelineEntries<T extends RunMessage>(
 export function chatDayLabel(
   iso: string,
   nowMs: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   locale?: string,
 ): string {
   const date = new Date(iso);

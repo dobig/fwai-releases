@@ -12,8 +12,8 @@ import * as Schema from "effect/Schema";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 
 import * as FwaiAttestation from "../../../fwaiGateway/FwaiAttestation.ts";
-import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import * as CodexAdapterV2 from "../CodexAdapterV2.ts";
+import * as ProviderReplayHarness from "../../../../testkit/ProviderReplayHarness.ts";
+import * as CodexAdapter from "../CodexAdapter.ts";
 import {
   codexRpcError,
   makeFakeCodexClient,
@@ -25,8 +25,8 @@ const ATTESTATION_KEY = `model_providers.fwai_gateway.http_headers.${FWAI_ATTEST
 const GATEWAY_CONFIG = {
   model_providers: { fwai_gateway: { base_url: "https://api.fwai.space/v1" } },
 };
-const MODEL_SELECTION = { instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID, model: "gpt-5.4" };
-const RUNTIME_POLICY = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+const MODEL_SELECTION = { instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID, model: "gpt-5.4" };
+const RUNTIME_POLICY = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: "/workspace",
@@ -46,12 +46,13 @@ const openGatewayHarness = Effect.fn("FwaiCodexAdapter.test.open")(function* (in
   readonly client: FakeCodexClientOptions;
 }) {
   const fake = yield* makeFakeCodexClient(input.client);
-  const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
-    instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+  const adapter = yield* CodexAdapter.makeCodexAdapter({
+    instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID,
     settings: DEFAULT_CODEX_SETTINGS,
     environment: {},
     clientFactory: { open: () => Effect.succeed(fake.client) },
     digest: yield* Digest.Digest,
+    sampleUsage: { record: () => Effect.void }, // fwai: no prompt suggestions here
     fileSystem: yield* FileSystem.FileSystem,
     idAllocator: yield* IdAllocator.IdAllocatorV2,
     serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig(input.scenario).pipe(
@@ -77,7 +78,7 @@ const configOf = (params: unknown): Record<string, unknown> =>
     ? { ...params.config }
     : {};
 
-describe("CodexAdapterV2 on the fwai Gateway", () => {
+describe("CodexAdapter on the fwai Gateway", () => {
   // The reload after a stdio MCP server is removed keeps sending the gateway attestation.
   it.effect(
     "reloads a thread whose stdio MCP server was removed with the fwai Gateway attestation",

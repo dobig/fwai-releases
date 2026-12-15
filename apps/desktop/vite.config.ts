@@ -34,6 +34,7 @@ const publicConfigDefine = {
   __T3CODE_BUILD_FWAI_GATEWAY_URL__: JSON.stringify(repoEnv.T3CODE_FWAI_GATEWAY_URL?.trim() ?? ""),
   // fwai: read by src/app/DesktopStage.ts; a staging build installs beside prod.
   __T3CODE_BUILD_FWAI_STAGE__: JSON.stringify(repoEnv.T3CODE_FWAI_STAGE?.trim() ?? ""),
+  __T3CODE_BUILD_FWAI_CN_EDGE__: JSON.stringify(repoEnv.T3CODE_FWAI_CN_EDGE?.trim() ?? ""), // fwai:
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
 };
 

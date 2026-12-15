@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 
-import * as ClaudeAdapterV2 from "../ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "../ClaudeAdapter.ts";
 
 import * as FwaiClaude from "./claudeAdapter.ts";
 import * as FwaiCodex from "./codexAdapter.ts";
@@ -95,7 +95,7 @@ it("lets Claude run the group schedule tools in a group run, unless an ask rule 
 it("pre-approves exactly the group schedule writes in a group run's read-only Claude sandbox", () => {
   const threadId = ThreadId.make("thread-group-bot");
   const overrides = (approveGroupScheduleTools: boolean | undefined) =>
-    ClaudeAdapterV2.claudeMcpQueryOverrides({
+    ClaudeAdapter.claudeMcpQueryOverrides({
       mcpSession: {
         environmentId: EnvironmentId.make("environment-group-bot"),
         threadId,
@@ -112,7 +112,7 @@ it("pre-approves exactly the group schedule writes in a group run's read-only Cl
   assert.include(group, "mcp__fwai-code__schedule_task");
   assert.include(group, "mcp__fwai-code__delete_scheduled_task");
   assert.notInclude(group, "mcp__fwai-code__fwai_code_thread_send");
-  assert.notInclude(group, ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD);
+  assert.notInclude(group, ClaudeAdapter.CLAUDE_T3_MCP_TOOL_WILDCARD);
   for (const plain of [overrides(false), overrides(undefined)]) {
     assert.notInclude(plain, "mcp__fwai-code__schedule_task");
     assert.notInclude(plain, "mcp__fwai-code__delete_scheduled_task");
