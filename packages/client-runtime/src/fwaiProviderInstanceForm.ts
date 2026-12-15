@@ -26,7 +26,7 @@ import {
 import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { mFallback, msg, type M, type Msg } from "gt-i18n";
+import { mSource, msg, type M, type Msg } from "gt-i18n";
 
 import { providerClients } from "./providerClients.ts";
 import { deriveAvailableInstanceId, deriveInstanceId } from "./providerInstanceIds.ts";
@@ -110,7 +110,7 @@ export function suggestProviderInstanceId(
 export function providerInstanceIdError(
   id: string,
   existing: ReadonlySet<string>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   if (id.length === 0) return resolve(msg("Instance ID is required."));
   if (id.length > 64) return resolve(msg("Instance ID must be 64 characters or fewer."));
@@ -319,7 +319,7 @@ function hasConfiguredValue(config: unknown, key: string): boolean {
 export function providerInstanceFields(
   definition: ProviderClientDefinition,
   value: unknown,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<ProviderInstanceFieldModel> {
   const isLocalAcp =
     definition.driverKind === ACP_REGISTRY_DRIVER &&

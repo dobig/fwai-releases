@@ -22,7 +22,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import * as RelayChat from "../relay/chat.ts";
@@ -272,34 +272,34 @@ export const CHAT_COPY = {
 
 /** "Group · 3 members" style counts and other copy that carries a value. */
 export const chatCopy = {
-  messageTo: (name: string, resolve: M = mFallback) =>
+  messageTo: (name: string, resolve: M = mSource) =>
     resolve(msg({ context: "composer placeholder in a direct conversation" })`Message ${{ name }}`),
-  pendingCount: (count: number, resolve: M = mFallback) =>
+  pendingCount: (count: number, resolve: M = mSource) =>
     resolve(msg({ context: "section title, requests waiting for you" })`Waiting · ${{ count }}`),
-  memberCount: (count: number, resolve: M = mFallback) =>
+  memberCount: (count: number, resolve: M = mSource) =>
     count === 1
       ? resolve(msg({ context: "number of people in a group" })`1 member`)
       : resolve(msg({ context: "number of people in a group" })`${{ count }} members`),
-  linkExpires: (date: string, resolve: M = mFallback) =>
+  linkExpires: (date: string, resolve: M = mSource) =>
     resolve(msg({ context: "when a link stops working" })`Expires ${{ date }}`),
-  invitedBy: (inviter: string, resolve: M = mFallback) => resolve(msg`${{ inviter }} invited you`),
-  inviteCount: (count: number, resolve: M = mFallback) =>
+  invitedBy: (inviter: string, resolve: M = mSource) => resolve(msg`${{ inviter }} invited you`),
+  inviteCount: (count: number, resolve: M = mSource) =>
     count === 0
       ? resolve(msg({ context: "button, send group invitations" })`Invite`)
       : resolve(msg({ context: "button, send group invitations" })`Invite ${{ count }}`),
-  invitedCount: (count: number, resolve: M = mFallback) =>
+  invitedCount: (count: number, resolve: M = mSource) =>
     resolve(msg`Invited ${{ count }}. They join once they accept.`),
-  inviteContactsDetail: (group: string, resolve: M = mFallback) =>
+  inviteContactsDetail: (group: string, resolve: M = mSource) =>
     resolve(msg`They join ${{ group }} once they accept.`),
-  groupLinkDetail: (group: string, resolve: M = mFallback) =>
+  groupLinkDetail: (group: string, resolve: M = mSource) =>
     resolve(
       msg`Anyone with the link can join ${{ group }}. They will not see messages from before they join.`,
     ),
-  linkUsage: (used: number, max: number, resolve: M = mFallback) =>
+  linkUsage: (used: number, max: number, resolve: M = mSource) =>
     resolve(msg({ context: "how many times a link was used" })`${{ used }} of ${{ max }} used`),
-  ignoredInvitation: (inviter: string, resolve: M = mFallback) =>
+  ignoredInvitation: (inviter: string, resolve: M = mSource) =>
     resolve(msg`Invitation ignored. ${{ inviter }} is not told.`),
-  usesOption: (count: number, resolve: M = mFallback) =>
+  usesOption: (count: number, resolve: M = mSource) =>
     count === 1
       ? resolve(msg({ context: "a link works for this many people" })`1 person`)
       : resolve(msg({ context: "a link works for this many people" })`${{ count }} people`),
@@ -308,7 +308,7 @@ export const chatCopy = {
 /** Why one person could not be invited, for the outcomes other than `invited`. */
 export function chatInvitationOutcomeText(
   outcome: ChatInvitationOutcome["outcome"],
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   switch (outcome) {
     case "invited":
@@ -328,7 +328,7 @@ export function chatInvitationOutcomeText(
   }
 }
 
-export function chatRoleText(role: ChatMemberRole, resolve: M = mFallback): string {
+export function chatRoleText(role: ChatMemberRole, resolve: M = mSource): string {
   switch (role) {
     case "owner":
       return resolve(CHAT_COPY.owner);
@@ -339,7 +339,7 @@ export function chatRoleText(role: ChatMemberRole, resolve: M = mFallback): stri
   }
 }
 
-export function chatReadonlyText(reason: ChatReadonlyReason, resolve: M = mFallback): string {
+export function chatReadonlyText(reason: ChatReadonlyReason, resolve: M = mSource): string {
   switch (reason) {
     case "not_contact":
       return resolve(
@@ -365,7 +365,7 @@ export function chatReadonlyText(reason: ChatReadonlyReason, resolve: M = mFallb
 /** What went wrong with a chat request, in the person's words. */
 export function chatFailureText(
   failure: RelayChatConversations.ChatFailure,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   switch (failure) {
     case "not_contact":
@@ -460,7 +460,7 @@ export function chatPeer(
   return summary.members.find((member) => member.userId !== selfUserId) ?? summary.members[0];
 }
 
-export function chatPersonName(username: string | null, resolve: M = mFallback): string {
+export function chatPersonName(username: string | null, resolve: M = mSource): string {
   return username ?? resolve(CHAT_COPY.unknownPerson);
 }
 
@@ -468,7 +468,7 @@ export function chatPersonName(username: string | null, resolve: M = mFallback):
 export function chatPersonLabel(
   person: { readonly userId: string; readonly username: string | null },
   selfUserId: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   return person.userId === selfUserId
     ? resolve(CHAT_COPY.you)
@@ -478,7 +478,7 @@ export function chatPersonLabel(
 export function chatConversationTitle(
   summary: ChatConversationSummary,
   selfUserId: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (summary.kind === "group") return summary.title ?? resolve(msg("Group"));
   return chatPersonName(chatPeer(summary, selfUserId)?.username ?? null, resolve);
@@ -491,7 +491,7 @@ export function chatConversationTitle(
 export function chatSystemText(
   event: ChatSystemEvent,
   selfUserId: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const actor =
     event.actor.userId === selfUserId
@@ -563,7 +563,7 @@ export function chatReplyPreviewText(
     readonly body: string;
     readonly attachments?: ReadonlyArray<ChatAttachmentPreview> | undefined;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const text = message.body.replace(/\s+/g, " ").trim();
   return text !== "" ? text : chatAttachmentsPreviewText(message.attachments ?? [], resolve);
@@ -572,7 +572,7 @@ export function chatReplyPreviewText(
 /** What a message without text carries, for a list line: "[Image]", "[Video]", "[File] notes.md". */
 export function chatAttachmentsPreviewText(
   attachments: ReadonlyArray<ChatAttachmentPreview>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const [first] = attachments;
   if (first === undefined) return "";
@@ -590,7 +590,7 @@ export function chatAttachmentsPreviewText(
 export function chatPreviewText(
   summary: Pick<ChatConversationSummary, "kind" | "lastMessage">,
   selfUserId: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const last: ChatMessagePreview | null = summary.lastMessage;
   if (last === null) return "";

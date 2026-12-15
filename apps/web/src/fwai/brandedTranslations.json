@@ -6,6 +6,13 @@
       " verwaltet die Updates von fwai. Nur stabile Versionen können installiert werden."
     ],
     "16fcc75297cc1db0": ["Die Richtlinie von ", ["organization"], " erlaubt fwai Connect nicht."],
+    "eb1dfe2d886f6d09": [
+      "Kontext vorbereiten, während der Agent mit ",
+      ["providers"],
+      " arbeitet. Für ",
+      ["openCode"],
+      " werden Änderungen beim nächsten Start des Servers durch fwai wirksam. In Codex-Tests sanken Pausen von 7–8 Sekunden auf etwa 20 ms. Codex benötigt Remote-Kompaktierung v2 und übernimmt Änderungen im nächsten Zug."
+    ],
     "33aae728d5719962": "Gib fwai in Systemeinstellungen → Datenschutz & Sicherheit den Festplattenvollzugriff und versuche es dann erneut.",
     "e183125b9cc85562": "macOS kann lokale Agenten und ihre Tools zum Speicherverbrauch von fwai zählen.",
     "d1aef476bb199b5d": [
@@ -1222,7 +1229,143 @@
     "78e1da379631b57a": "Starte fwai dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
-    "2d1561197aebfb7d": ["Aktualisiere fwai auf diesem Computer manuell auf ", ["version"], "."]
+    "2d1561197aebfb7d": ["Aktualisiere fwai auf diesem Computer manuell auf ", ["version"], "."],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "one": [["count"], " fwai-Feedbackbericht verfasst"],
+          "other": [["count"], " fwai-Feedbackberichte verfasst"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "one": [["count"], " fwai-Feedbackbericht verfasst"],
+          "other": [["count"], " fwai-Feedbackberichte verfasst"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Versucht, ", ["count"], " fwai-Feedbackbericht zu verfassen"],
+          "other": ["Versucht, ", ["count"], " fwai-Feedbackberichte zu verfassen"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Versucht, ", ["count"], " fwai-Feedbackbericht zu verfassen"],
+          "other": ["Versucht, ", ["count"], " fwai-Feedbackberichte zu verfassen"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai-Feedback verfasst",
+          "declined": "Verfassen von fwai-Feedback abgelehnt",
+          "failed": "fwai-Feedback konnte nicht verfasst werden",
+          "inProgress": "fwai-Feedback wird verfasst",
+          "other": "fwai-Feedback wird verfasst",
+          "stopped": "Verfassen von fwai-Feedback abgebrochen"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai-Feedback verfasst",
+          "declined": "Verfassen von fwai-Feedback abgelehnt",
+          "failed": "fwai-Feedback konnte nicht verfasst werden",
+          "inProgress": "fwai-Feedback wird verfasst",
+          "other": "fwai-Feedback wird verfasst",
+          "stopped": "Verfassen von fwai-Feedback abgebrochen"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["fwai-Tools ", ["count"], "-mal durchsucht"],
+          "other": ["fwai-Tools ", ["count"], "-mal durchsucht"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["fwai-Tools ", ["count"], "-mal durchsucht"],
+          "other": ["fwai-Tools ", ["count"], "-mal durchsucht"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Versucht, fwai-Tools ", ["count"], "-mal zu durchsuchen"],
+          "other": ["Versucht, fwai-Tools ", ["count"], "-mal zu durchsuchen"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Versucht, fwai-Tools ", ["count"], "-mal zu durchsuchen"],
+          "other": ["Versucht, fwai-Tools ", ["count"], "-mal zu durchsuchen"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai-Tools durchsucht",
+          "declined": "Durchsuchen von fwai-Tools abgelehnt",
+          "failed": "fwai-Tools konnten nicht durchsucht werden",
+          "inProgress": "fwai-Tools werden durchsucht",
+          "other": "fwai-Tools werden durchsucht",
+          "stopped": "Durchsuchen von fwai-Tools abgebrochen"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai-Tools durchsucht",
+          "declined": "Durchsuchen von fwai-Tools abgelehnt",
+          "failed": "fwai-Tools konnten nicht durchsucht werden",
+          "inProgress": "fwai-Tools werden durchsucht",
+          "other": "fwai-Tools werden durchsucht",
+          "stopped": "Durchsuchen von fwai-Tools abgebrochen"
+        }
+      ]
+    ]
   },
   "es": {
     "66e2d6a7dca36f85": [["organization"], " gestiona las actualizaciones de fwai."],
@@ -1231,6 +1374,13 @@
       " gestiona las actualizaciones de fwai. Solo se pueden instalar versiones estables."
     ],
     "16fcc75297cc1db0": ["La política de ", ["organization"], " no permite fwai Connect."],
+    "eb1dfe2d886f6d09": [
+      "Prepara el contexto mientras el agente trabaja con ",
+      ["providers"],
+      ". En ",
+      ["openCode"],
+      ", los cambios se aplican la próxima vez que fwai inicia el servidor. En pruebas con Codex, las pausas pasaron de 7–8 segundos a unos 20 ms. Codex necesita compactación remota v2 y aplica los cambios en el siguiente turno."
+    ],
     "33aae728d5719962": "Concede a fwai acceso total al disco en Ajustes del Sistema → Privacidad y seguridad y vuelve a intentarlo.",
     "e183125b9cc85562": "macOS puede incluir los agentes locales y sus herramientas en el consumo de memoria de fwai.",
     "d1aef476bb199b5d": [
@@ -2447,6 +2597,142 @@
       "Actualiza fwai a la versión ",
       ["version"],
       " manualmente en este equipo."
+    ],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Redactó ", ["count"], " informe de comentarios de fwai"],
+          "other": ["Redactó ", ["count"], " informes de comentarios de fwai"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Redactó ", ["count"], " informe de comentarios de fwai"],
+          "other": ["Redactó ", ["count"], " informes de comentarios de fwai"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Intentó redactar ", ["count"], " informe de comentarios de fwai"],
+          "other": ["Intentó redactar ", ["count"], " informes de comentarios de fwai"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Intentó redactar ", ["count"], " informe de comentarios de fwai"],
+          "other": ["Intentó redactar ", ["count"], " informes de comentarios de fwai"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Redactó comentarios de fwai",
+          "declined": "Se rechazó redactar comentarios de fwai",
+          "failed": "No se pudieron redactar comentarios de fwai",
+          "inProgress": "Redactando comentarios de fwai",
+          "other": "Redactando comentarios de fwai",
+          "stopped": "Se dejó de redactar comentarios de fwai"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Redactó comentarios de fwai",
+          "declined": "Se rechazó redactar comentarios de fwai",
+          "failed": "No se pudieron redactar comentarios de fwai",
+          "inProgress": "Redactando comentarios de fwai",
+          "other": "Redactando comentarios de fwai",
+          "stopped": "Se dejó de redactar comentarios de fwai"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Buscó herramientas de fwai ", ["count"], " vez"],
+          "other": ["Buscó herramientas de fwai ", ["count"], " veces"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Buscó herramientas de fwai ", ["count"], " vez"],
+          "other": ["Buscó herramientas de fwai ", ["count"], " veces"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Intentó buscar herramientas de fwai ", ["count"], " vez"],
+          "other": ["Intentó buscar herramientas de fwai ", ["count"], " veces"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Intentó buscar herramientas de fwai ", ["count"], " vez"],
+          "other": ["Intentó buscar herramientas de fwai ", ["count"], " veces"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Buscó herramientas de fwai",
+          "declined": "Se rechazó buscar herramientas de fwai",
+          "failed": "No se pudieron buscar herramientas de fwai",
+          "inProgress": "Buscando herramientas de fwai",
+          "other": "Buscando herramientas de fwai",
+          "stopped": "Se dejó de buscar herramientas de fwai"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Buscó herramientas de fwai",
+          "declined": "Se rechazó buscar herramientas de fwai",
+          "failed": "No se pudieron buscar herramientas de fwai",
+          "inProgress": "Buscando herramientas de fwai",
+          "other": "Buscando herramientas de fwai",
+          "stopped": "Se dejó de buscar herramientas de fwai"
+        }
+      ]
     ]
   },
   "fr": {
@@ -2456,6 +2742,13 @@
       " gère les mises à jour de fwai. Seules les versions stables peuvent être installées."
     ],
     "16fcc75297cc1db0": ["La politique de ", ["organization"], " n’autorise pas fwai Connect."],
+    "eb1dfe2d886f6d09": [
+      "Prépare le contexte pendant que l’agent travaille avec ",
+      ["providers"],
+      ". Pour ",
+      ["openCode"],
+      ", les changements prennent effet au prochain démarrage du serveur par fwai. Lors des tests avec Codex, les pauses sont passées de 7 à 8 secondes à environ 20 ms. Codex nécessite la compaction à distance v2 et applique les changements au tour suivant."
+    ],
     "33aae728d5719962": "Accordez à fwai l’accès complet au disque dans Réglages Système → Confidentialité et sécurité, puis réessayez.",
     "e183125b9cc85562": "macOS peut inclure la mémoire des agents locaux et de leurs outils dans le total de fwai.",
     "d1aef476bb199b5d": [
@@ -3669,6 +3962,142 @@
       "Sur cette machine, mettez fwai à jour manuellement vers la version ",
       ["version"],
       "."
+    ],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "one": [["count"], " rapport de retour fwai rédigé"],
+          "other": [["count"], " rapports de retour fwai rédigés"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "one": [["count"], " rapport de retour fwai rédigé"],
+          "other": [["count"], " rapports de retour fwai rédigés"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Tentative de rédaction de ", ["count"], " rapport de retour fwai"],
+          "other": ["Tentative de rédaction de ", ["count"], " rapports de retour fwai"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Tentative de rédaction de ", ["count"], " rapport de retour fwai"],
+          "other": ["Tentative de rédaction de ", ["count"], " rapports de retour fwai"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Retour fwai rédigé",
+          "declined": "Refus de rédiger un retour fwai",
+          "failed": "Impossible de rédiger un retour fwai",
+          "inProgress": "Rédaction d’un retour fwai",
+          "other": "Rédaction d’un retour fwai",
+          "stopped": "Arrêt de la rédaction d’un retour fwai"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Retour fwai rédigé",
+          "declined": "Refus de rédiger un retour fwai",
+          "failed": "Impossible de rédiger un retour fwai",
+          "inProgress": "Rédaction d’un retour fwai",
+          "other": "Rédaction d’un retour fwai",
+          "stopped": "Arrêt de la rédaction d’un retour fwai"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Outils fwai recherchés ", ["count"], " fois"],
+          "other": ["Outils fwai recherchés ", ["count"], " fois"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Outils fwai recherchés ", ["count"], " fois"],
+          "other": ["Outils fwai recherchés ", ["count"], " fois"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Tentative de recherche d’outils fwai ", ["count"], " fois"],
+          "other": ["Tentative de recherche d’outils fwai ", ["count"], " fois"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Tentative de recherche d’outils fwai ", ["count"], " fois"],
+          "other": ["Tentative de recherche d’outils fwai ", ["count"], " fois"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Outils fwai recherchés",
+          "declined": "Refus de rechercher des outils fwai",
+          "failed": "Impossible de rechercher des outils fwai",
+          "inProgress": "Recherche d’outils fwai",
+          "other": "Recherche d’outils fwai",
+          "stopped": "Arrêt de la recherche d’outils fwai"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Outils fwai recherchés",
+          "declined": "Refus de rechercher des outils fwai",
+          "failed": "Impossible de rechercher des outils fwai",
+          "inProgress": "Recherche d’outils fwai",
+          "other": "Recherche d’outils fwai",
+          "stopped": "Arrêt de la recherche d’outils fwai"
+        }
+      ]
     ]
   },
   "ja": {
@@ -3679,6 +4108,13 @@
       " が管理しています。インストールできるのは安定版のみです。"
     ],
     "16fcc75297cc1db0": [["organization"], " のポリシーでは、fwai Connect は許可されていません。"],
+    "eb1dfe2d886f6d09": [
+      "エージェントが ",
+      ["providers"],
+      " で作業中にコンテキストを準備します。",
+      ["openCode"],
+      " では、次に fwai がサーバーを起動したときに変更が反映されます。Codex のテストでは待ち時間が 7～8 秒から 約 20 ミリ秒に短縮されました。Codex にはリモート圧縮 v2 が必要で、変更は次のターンで反映されます。"
+    ],
     "33aae728d5719962": "システム設定 → プライバシーとセキュリティで fwai にフルディスクアクセスを許可してから、再試行してください。",
     "e183125b9cc85562": "macOS では、ローカルエージェントとそのツールのメモリ使用量が fwai の合計に含まれることがあります。",
     "d1aef476bb199b5d": [
@@ -4864,7 +5300,135 @@
     "78e1da379631b57a": "そちらで fwai を起動して再接続すると、ペアリングコードなしでリンクできます。",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
-    "2d1561197aebfb7d": ["このマシンで fwai を手動で ", ["version"], " に更新してください。"]
+    "2d1561197aebfb7d": ["このマシンで fwai を手動で ", ["version"], " に更新してください。"],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "other": [["count"], " 件の fwai フィードバックを作成しました"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "other": [["count"], " 件の fwai フィードバックを作成しました"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "other": [["count"], " 件の fwai フィードバックの作成を試みました"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "other": [["count"], " 件の fwai フィードバックの作成を試みました"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai フィードバックを作成しました",
+          "declined": "fwai フィードバックの作成は拒否されました",
+          "failed": "fwai フィードバックを作成できませんでした",
+          "inProgress": "fwai フィードバックを作成しています",
+          "other": "fwai フィードバックを作成しています",
+          "stopped": "fwai フィードバックの作成を中止しました"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai フィードバックを作成しました",
+          "declined": "fwai フィードバックの作成は拒否されました",
+          "failed": "fwai フィードバックを作成できませんでした",
+          "inProgress": "fwai フィードバックを作成しています",
+          "other": "fwai フィードバックを作成しています",
+          "stopped": "fwai フィードバックの作成を中止しました"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai ツールを ", ["count"], " 回検索しました"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai ツールを ", ["count"], " 回検索しました"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai ツールの検索を ", ["count"], " 回試みました"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai ツールの検索を ", ["count"], " 回試みました"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai ツールを検索しました",
+          "declined": "fwai ツールの検索は拒否されました",
+          "failed": "fwai ツールを検索できませんでした",
+          "inProgress": "fwai ツールを検索しています",
+          "other": "fwai ツールを検索しています",
+          "stopped": "fwai ツールの検索を中止しました"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai ツールを検索しました",
+          "declined": "fwai ツールの検索は拒否されました",
+          "failed": "fwai ツールを検索できませんでした",
+          "inProgress": "fwai ツールを検索しています",
+          "other": "fwai ツールを検索しています",
+          "stopped": "fwai ツールの検索を中止しました"
+        }
+      ]
+    ]
   },
   "ko": {
     "66e2d6a7dca36f85": [["organization"], "에서 fwai 업데이트를 관리합니다."],
@@ -4873,6 +5437,13 @@
       "에서 fwai 업데이트를 관리합니다. 안정 버전만 설치할 수 있습니다."
     ],
     "16fcc75297cc1db0": [["organization"], "의 정책상 fwai Connect를 사용할 수 없습니다."],
+    "eb1dfe2d886f6d09": [
+      "에이전트가 ",
+      ["providers"],
+      " 사용 중에 컨텍스트를 준비합니다. ",
+      ["openCode"],
+      "에서는 다음에 fwai가 서버를 시작할 때 변경 사항이 적용됩니다. Codex 테스트에서 대기 시간이 7~8초에서 약 20ms으로 줄었습니다. Codex는 원격 압축 v2가 필요하며 다음 턴에 변경 사항을 적용합니다."
+    ],
     "33aae728d5719962": "시스템 설정 → 개인정보 보호 및 보안에서 fwai에 전체 디스크 접근 권한을 준 후 다시 시도하세요.",
     "e183125b9cc85562": "macOS는 로컬 에이전트와 도구의 메모리 사용량을 fwai의 총 사용량에 포함할 수 있습니다.",
     "d1aef476bb199b5d": [
@@ -6039,7 +6610,135 @@
     "78e1da379631b57a": "해당 기기에서 fwai를 시작한 뒤 다시 연결하면 페어링 코드 없이 연결할 수 있습니다.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
-    "2d1561197aebfb7d": ["이 컴퓨터에서 fwai를 ", ["version"], " 버전으로 수동 업데이트하세요."]
+    "2d1561197aebfb7d": ["이 컴퓨터에서 fwai를 ", ["version"], " 버전으로 수동 업데이트하세요."],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai 피드백 ", ["count"], "건을 작성함"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai 피드백 ", ["count"], "건을 작성함"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai 피드백 ", ["count"], "건 작성 시도"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai 피드백 ", ["count"], "건 작성 시도"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai 피드백 작성 완료",
+          "declined": "fwai 피드백 작성 거부됨",
+          "failed": "fwai 피드백 작성 실패",
+          "inProgress": "fwai 피드백 작성 중",
+          "other": "fwai 피드백 작성 중",
+          "stopped": "fwai 피드백 작성 중지됨"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai 피드백 작성 완료",
+          "declined": "fwai 피드백 작성 거부됨",
+          "failed": "fwai 피드백 작성 실패",
+          "inProgress": "fwai 피드백 작성 중",
+          "other": "fwai 피드백 작성 중",
+          "stopped": "fwai 피드백 작성 중지됨"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai 도구 ", ["count"], "회 검색함"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai 도구 ", ["count"], "회 검색함"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai 도구 검색 ", ["count"], "회 시도"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["fwai 도구 검색 ", ["count"], "회 시도"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai 도구 검색 완료",
+          "declined": "fwai 도구 검색 거부됨",
+          "failed": "fwai 도구 검색 실패",
+          "inProgress": "fwai 도구 검색 중",
+          "other": "fwai 도구 검색 중",
+          "stopped": "fwai 도구 검색 중지됨"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "fwai 도구 검색 완료",
+          "declined": "fwai 도구 검색 거부됨",
+          "failed": "fwai 도구 검색 실패",
+          "inProgress": "fwai 도구 검색 중",
+          "other": "fwai 도구 검색 중",
+          "stopped": "fwai 도구 검색 중지됨"
+        }
+      ]
+    ]
   },
   "pl": {
     "66e2d6a7dca36f85": [["organization"], " zarządza aktualizacjami fwai."],
@@ -6048,6 +6747,13 @@
       " zarządza aktualizacjami fwai. Instalować można tylko wersje stabilne."
     ],
     "16fcc75297cc1db0": ["Zasady ", ["organization"], " nie zezwalają na fwai Connect."],
+    "eb1dfe2d886f6d09": [
+      "Przygotowuj kontekst, gdy agent pracuje z ",
+      ["providers"],
+      ". W przypadku ",
+      ["openCode"],
+      " zmiany zaczną obowiązywać przy następnym uruchomieniu serwera przez fwai. W testach Codex przerwy skróciły się z 7–8 sekund do około 20 ms. Codex wymaga zdalnej kompakcji v2 i stosuje zmiany od następnej tury."
+    ],
     "33aae728d5719962": "Nadaj fwai pełny dostęp do dysku w Ustawienia systemowe → Prywatność i ochrona, a następnie spróbuj ponownie.",
     "e183125b9cc85562": "macOS może wliczać pamięć lokalnych agentów i ich narzędzi do pamięci używanej przez fwai.",
     "d1aef476bb199b5d": [
@@ -7253,7 +7959,159 @@
     "78e1da379631b57a": "Uruchom tam fwai, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
-    "2d1561197aebfb7d": ["Zaktualizuj ręcznie fwai do wersji ", ["version"], " na tym komputerze."]
+    "2d1561197aebfb7d": ["Zaktualizuj ręcznie fwai do wersji ", ["version"], " na tym komputerze."],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Napisano ", ["count"], " raport opinii fwai"],
+          "few": ["Napisano ", ["count"], " raporty opinii fwai"],
+          "many": ["Napisano ", ["count"], " raportów opinii fwai"],
+          "other": ["Napisano ", ["count"], " raportu opinii fwai"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Napisano ", ["count"], " raport opinii fwai"],
+          "few": ["Napisano ", ["count"], " raporty opinii fwai"],
+          "many": ["Napisano ", ["count"], " raportów opinii fwai"],
+          "other": ["Napisano ", ["count"], " raportu opinii fwai"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Próbowano napisać ", ["count"], " raport opinii fwai"],
+          "few": ["Próbowano napisać ", ["count"], " raporty opinii fwai"],
+          "many": ["Próbowano napisać ", ["count"], " raportów opinii fwai"],
+          "other": ["Próbowano napisać ", ["count"], " raportu opinii fwai"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Próbowano napisać ", ["count"], " raport opinii fwai"],
+          "few": ["Próbowano napisać ", ["count"], " raporty opinii fwai"],
+          "many": ["Próbowano napisać ", ["count"], " raportów opinii fwai"],
+          "other": ["Próbowano napisać ", ["count"], " raportu opinii fwai"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Napisano opinię fwai",
+          "declined": "Odrzucono pisanie opinii fwai",
+          "failed": "Nie udało się napisać opinii fwai",
+          "inProgress": "Pisanie opinii fwai",
+          "other": "Pisanie opinii fwai",
+          "stopped": "Zatrzymano pisanie opinii fwai"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Napisano opinię fwai",
+          "declined": "Odrzucono pisanie opinii fwai",
+          "failed": "Nie udało się napisać opinii fwai",
+          "inProgress": "Pisanie opinii fwai",
+          "other": "Pisanie opinii fwai",
+          "stopped": "Zatrzymano pisanie opinii fwai"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Przeszukano narzędzia fwai ", ["count"], " raz"],
+          "few": ["Przeszukano narzędzia fwai ", ["count"], " razy"],
+          "many": ["Przeszukano narzędzia fwai ", ["count"], " razy"],
+          "other": ["Przeszukano narzędzia fwai ", ["count"], " razy"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Przeszukano narzędzia fwai ", ["count"], " raz"],
+          "few": ["Przeszukano narzędzia fwai ", ["count"], " razy"],
+          "many": ["Przeszukano narzędzia fwai ", ["count"], " razy"],
+          "other": ["Przeszukano narzędzia fwai ", ["count"], " razy"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Próbowano przeszukać narzędzia fwai ", ["count"], " raz"],
+          "few": ["Próbowano przeszukać narzędzia fwai ", ["count"], " razy"],
+          "many": ["Próbowano przeszukać narzędzia fwai ", ["count"], " razy"],
+          "other": ["Próbowano przeszukać narzędzia fwai ", ["count"], " razy"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Próbowano przeszukać narzędzia fwai ", ["count"], " raz"],
+          "few": ["Próbowano przeszukać narzędzia fwai ", ["count"], " razy"],
+          "many": ["Próbowano przeszukać narzędzia fwai ", ["count"], " razy"],
+          "other": ["Próbowano przeszukać narzędzia fwai ", ["count"], " razy"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Przeszukano narzędzia fwai",
+          "declined": "Odrzucono przeszukiwanie narzędzi fwai",
+          "failed": "Nie udało się przeszukać narzędzi fwai",
+          "inProgress": "Przeszukiwanie narzędzi fwai",
+          "other": "Przeszukiwanie narzędzi fwai",
+          "stopped": "Zatrzymano przeszukiwanie narzędzi fwai"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Przeszukano narzędzia fwai",
+          "declined": "Odrzucono przeszukiwanie narzędzi fwai",
+          "failed": "Nie udało się przeszukać narzędzi fwai",
+          "inProgress": "Przeszukiwanie narzędzi fwai",
+          "other": "Przeszukiwanie narzędzi fwai",
+          "stopped": "Zatrzymano przeszukiwanie narzędzi fwai"
+        }
+      ]
+    ]
   },
   "pt-BR": {
     "66e2d6a7dca36f85": [["organization"], " gerencia as atualizações do fwai."],
@@ -7262,6 +8120,13 @@
       " gerencia as atualizações do fwai. Só é possível instalar versões estáveis."
     ],
     "16fcc75297cc1db0": ["A política de ", ["organization"], " não permite o fwai Connect."],
+    "eb1dfe2d886f6d09": [
+      "Prepara o contexto enquanto o agente trabalha com ",
+      ["providers"],
+      ". No ",
+      ["openCode"],
+      ", as alterações entram em vigor na próxima vez que o fwai iniciar o servidor. Nos testes com o Codex, as pausas caíram de 7–8 segundos para cerca de 20 ms. O Codex requer compactação remota v2 e aplica as alterações no próximo turno."
+    ],
     "33aae728d5719962": "Dê ao fwai Acesso Total ao Disco em Ajustes do Sistema → Privacidade e Segurança e tente novamente.",
     "e183125b9cc85562": "O macOS pode incluir os agentes locais e suas ferramentas no uso de memória do fwai.",
     "d1aef476bb199b5d": [
@@ -8483,6 +9348,142 @@
       "Atualize o fwai manualmente para a versão ",
       ["version"],
       " nesta máquina."
+    ],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Escreveu ", ["count"], " relatório de feedback do fwai"],
+          "other": ["Escreveu ", ["count"], " relatórios de feedback do fwai"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Escreveu ", ["count"], " relatório de feedback do fwai"],
+          "other": ["Escreveu ", ["count"], " relatórios de feedback do fwai"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Tentou escrever ", ["count"], " relatório de feedback do fwai"],
+          "other": ["Tentou escrever ", ["count"], " relatórios de feedback do fwai"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Tentou escrever ", ["count"], " relatório de feedback do fwai"],
+          "other": ["Tentou escrever ", ["count"], " relatórios de feedback do fwai"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Escreveu feedback do fwai",
+          "declined": "Recusou-se a escrever feedback do fwai",
+          "failed": "Falha ao escrever feedback do fwai",
+          "inProgress": "Escrevendo feedback do fwai",
+          "other": "Escrevendo feedback do fwai",
+          "stopped": "Parou de escrever feedback do fwai"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Escreveu feedback do fwai",
+          "declined": "Recusou-se a escrever feedback do fwai",
+          "failed": "Falha ao escrever feedback do fwai",
+          "inProgress": "Escrevendo feedback do fwai",
+          "other": "Escrevendo feedback do fwai",
+          "stopped": "Parou de escrever feedback do fwai"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Pesquisou ferramentas do fwai ", ["count"], " vez"],
+          "other": ["Pesquisou ferramentas do fwai ", ["count"], " vezes"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Pesquisou ferramentas do fwai ", ["count"], " vez"],
+          "other": ["Pesquisou ferramentas do fwai ", ["count"], " vezes"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Tentou pesquisar ferramentas do fwai ", ["count"], " vez"],
+          "other": ["Tentou pesquisar ferramentas do fwai ", ["count"], " vezes"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Tentou pesquisar ferramentas do fwai ", ["count"], " vez"],
+          "other": ["Tentou pesquisar ferramentas do fwai ", ["count"], " vezes"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Pesquisou ferramentas do fwai",
+          "declined": "Recusou-se a pesquisar ferramentas do fwai",
+          "failed": "Falha ao pesquisar ferramentas do fwai",
+          "inProgress": "Pesquisando ferramentas do fwai",
+          "other": "Pesquisando ferramentas do fwai",
+          "stopped": "Parou de pesquisar ferramentas do fwai"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Pesquisou ferramentas do fwai",
+          "declined": "Recusou-se a pesquisar ferramentas do fwai",
+          "failed": "Falha ao pesquisar ferramentas do fwai",
+          "inProgress": "Pesquisando ferramentas do fwai",
+          "other": "Pesquisando ferramentas do fwai",
+          "stopped": "Parou de pesquisar ferramentas do fwai"
+        }
+      ]
     ]
   },
   "ru": {
@@ -8492,6 +9493,13 @@
       " управляет обновлениями fwai. Можно установить только стабильные версии."
     ],
     "16fcc75297cc1db0": ["Политика ", ["organization"], " запрещает fwai Connect."],
+    "eb1dfe2d886f6d09": [
+      "Подготовка контекста во время работы агента с ",
+      ["providers"],
+      ". Для ",
+      ["openCode"],
+      " изменения вступят в силу при следующем запуске сервера через fwai. В тестах Codex паузы сократились с 7–8 секунд до примерно 20 мс. Codex требует удалённого сжатия v2 и применяет изменения со следующего хода."
+    ],
     "33aae728d5719962": "Предоставьте fwai полный доступ к диску в Системных настройках → Конфиденциальность и безопасность, затем повторите попытку.",
     "e183125b9cc85562": "macOS может учитывать память локальных агентов и их инструментов в общем объёме памяти fwai.",
     "d1aef476bb199b5d": [
@@ -9712,7 +10720,159 @@
     "78e1da379631b57a": "Запустите там fwai, затем переподключитесь, чтобы привязать без кода сопряжения.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
-    "2d1561197aebfb7d": ["Обновите fwai до версии ", ["version"], " на этом компьютере вручную."]
+    "2d1561197aebfb7d": ["Обновите fwai до версии ", ["version"], " на этом компьютере вручную."],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Составлен ", ["count"], " отзыв о fwai"],
+          "few": ["Составлено ", ["count"], " отзыва о fwai"],
+          "many": ["Составлено ", ["count"], " отзывов о fwai"],
+          "other": ["Составлено ", ["count"], " отзыва о fwai"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Составлен ", ["count"], " отзыв о fwai"],
+          "few": ["Составлено ", ["count"], " отзыва о fwai"],
+          "many": ["Составлено ", ["count"], " отзывов о fwai"],
+          "other": ["Составлено ", ["count"], " отзыва о fwai"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Попытка составить ", ["count"], " отзыв о fwai"],
+          "few": ["Попытка составить ", ["count"], " отзыва о fwai"],
+          "many": ["Попытка составить ", ["count"], " отзывов о fwai"],
+          "other": ["Попытка составить ", ["count"], " отзыва о fwai"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Попытка составить ", ["count"], " отзыв о fwai"],
+          "few": ["Попытка составить ", ["count"], " отзыва о fwai"],
+          "many": ["Попытка составить ", ["count"], " отзывов о fwai"],
+          "other": ["Попытка составить ", ["count"], " отзыва о fwai"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Отзыв о fwai составлен",
+          "declined": "Отклонено: составление отзыва о fwai",
+          "failed": "Не удалось составить отзыв о fwai",
+          "inProgress": "Составление отзыва о fwai",
+          "other": "Составление отзыва о fwai",
+          "stopped": "Остановлено: составление отзыва о fwai"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Отзыв о fwai составлен",
+          "declined": "Отклонено: составление отзыва о fwai",
+          "failed": "Не удалось составить отзыв о fwai",
+          "inProgress": "Составление отзыва о fwai",
+          "other": "Составление отзыва о fwai",
+          "stopped": "Остановлено: составление отзыва о fwai"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Поиск инструментов fwai: ", ["count"], " раз"],
+          "few": ["Поиск инструментов fwai: ", ["count"], " раза"],
+          "many": ["Поиск инструментов fwai: ", ["count"], " раз"],
+          "other": ["Поиск инструментов fwai: ", ["count"], " раза"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Поиск инструментов fwai: ", ["count"], " раз"],
+          "few": ["Поиск инструментов fwai: ", ["count"], " раза"],
+          "many": ["Поиск инструментов fwai: ", ["count"], " раз"],
+          "other": ["Поиск инструментов fwai: ", ["count"], " раза"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Попытка поиска инструментов fwai: ", ["count"], " раз"],
+          "few": ["Попытка поиска инструментов fwai: ", ["count"], " раза"],
+          "many": ["Попытка поиска инструментов fwai: ", ["count"], " раз"],
+          "other": ["Попытка поиска инструментов fwai: ", ["count"], " раза"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Попытка поиска инструментов fwai: ", ["count"], " раз"],
+          "few": ["Попытка поиска инструментов fwai: ", ["count"], " раза"],
+          "many": ["Попытка поиска инструментов fwai: ", ["count"], " раз"],
+          "other": ["Попытка поиска инструментов fwai: ", ["count"], " раза"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Выполнен поиск инструментов fwai",
+          "declined": "Отклонено: поиск инструментов fwai",
+          "failed": "Не удалось выполнить поиск инструментов fwai",
+          "inProgress": "Поиск инструментов fwai",
+          "other": "Поиск инструментов fwai",
+          "stopped": "Остановлено: поиск инструментов fwai"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Выполнен поиск инструментов fwai",
+          "declined": "Отклонено: поиск инструментов fwai",
+          "failed": "Не удалось выполнить поиск инструментов fwai",
+          "inProgress": "Поиск инструментов fwai",
+          "other": "Поиск инструментов fwai",
+          "stopped": "Остановлено: поиск инструментов fwai"
+        }
+      ]
+    ]
   },
   "sv": {
     "66e2d6a7dca36f85": [["organization"], " hanterar uppdateringar av fwai."],
@@ -9721,6 +10881,13 @@
       " hanterar uppdateringar av fwai. Bara stabila versioner kan installeras."
     ],
     "16fcc75297cc1db0": ["Policyn för ", ["organization"], " tillåter inte fwai Connect."],
+    "eb1dfe2d886f6d09": [
+      "Förbered kontexten medan agenten arbetar med ",
+      ["providers"],
+      ". För ",
+      ["openCode"],
+      " börjar ändringarna gälla nästa gång fwai startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
+    ],
     "33aae728d5719962": "Ge fwai Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
     "e183125b9cc85562": "macOS kan räkna in lokala agenter och deras verktyg i minnesanvändningen för fwai.",
     "d1aef476bb199b5d": [
@@ -10920,12 +12087,155 @@
     "78e1da379631b57a": "Starta fwai där och återanslut sedan för att länka utan parkopplingskod.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
-    "2d1561197aebfb7d": ["Uppdatera fwai till ", ["version"], " manuellt på den här datorn."]
+    "2d1561197aebfb7d": ["Uppdatera fwai till ", ["version"], " manuellt på den här datorn."],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Skrev ", ["count"], " fwai-feedbackrapport"],
+          "other": ["Skrev ", ["count"], " fwai-feedbackrapporter"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Skrev ", ["count"], " fwai-feedbackrapport"],
+          "other": ["Skrev ", ["count"], " fwai-feedbackrapporter"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Försökte skriva ", ["count"], " fwai-feedbackrapport"],
+          "other": ["Försökte skriva ", ["count"], " fwai-feedbackrapporter"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Försökte skriva ", ["count"], " fwai-feedbackrapport"],
+          "other": ["Försökte skriva ", ["count"], " fwai-feedbackrapporter"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Skrev fwai-feedback",
+          "declined": "Avböjde att skriva fwai-feedback",
+          "failed": "Kunde inte skriva fwai-feedback",
+          "inProgress": "Skriver fwai-feedback",
+          "other": "Skriver fwai-feedback",
+          "stopped": "Slutade skriva fwai-feedback"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Skrev fwai-feedback",
+          "declined": "Avböjde att skriva fwai-feedback",
+          "failed": "Kunde inte skriva fwai-feedback",
+          "inProgress": "Skriver fwai-feedback",
+          "other": "Skriver fwai-feedback",
+          "stopped": "Slutade skriva fwai-feedback"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Sökte bland fwai-verktyg ", ["count"], " gång"],
+          "other": ["Sökte bland fwai-verktyg ", ["count"], " gånger"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Sökte bland fwai-verktyg ", ["count"], " gång"],
+          "other": ["Sökte bland fwai-verktyg ", ["count"], " gånger"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Försökte söka bland fwai-verktyg ", ["count"], " gång"],
+          "other": ["Försökte söka bland fwai-verktyg ", ["count"], " gånger"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "one": ["Försökte söka bland fwai-verktyg ", ["count"], " gång"],
+          "other": ["Försökte söka bland fwai-verktyg ", ["count"], " gånger"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Sökte bland fwai-verktyg",
+          "declined": "Avböjde att söka bland fwai-verktyg",
+          "failed": "Kunde inte söka bland fwai-verktyg",
+          "inProgress": "Söker bland fwai-verktyg",
+          "other": "Söker bland fwai-verktyg",
+          "stopped": "Slutade söka bland fwai-verktyg"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "Sökte bland fwai-verktyg",
+          "declined": "Avböjde att söka bland fwai-verktyg",
+          "failed": "Kunde inte söka bland fwai-verktyg",
+          "inProgress": "Söker bland fwai-verktyg",
+          "other": "Söker bland fwai-verktyg",
+          "stopped": "Slutade söka bland fwai-verktyg"
+        }
+      ]
+    ]
   },
   "zh": {
     "66e2d6a7dca36f85": [["organization"], " 管理 fwai 更新。"],
     "850bdae82b94b7ae": [["organization"], " 管理 fwai 更新。只能安装稳定版。"],
     "16fcc75297cc1db0": [["organization"], " 的策略不允许使用 fwai Connect。"],
+    "eb1dfe2d886f6d09": [
+      "当智能体使用 ",
+      ["providers"],
+      " 工作时准备上下文。对于 ",
+      ["openCode"],
+      "，更改将在 fwai 下次启动服务器时生效。在 Codex 测试中，暂停时间从 7–8 秒缩短至约 20 毫秒。Codex 需要远程压缩 v2，更改从下一轮生效。"
+    ],
     "33aae728d5719962": "请在“系统设置”→“隐私与安全性”中授予 fwai 完全磁盘访问权限，然后重试。",
     "e183125b9cc85562": "macOS 可能会将本地智能体及其工具占用的内存计入 fwai 的内存总量。",
     "d1aef476bb199b5d": [
@@ -12060,6 +13370,134 @@
     "78e1da379631b57a": "请在那里启动 fwai，然后重新连接，即可无需配对码直接关联。",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
     "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
-    "2d1561197aebfb7d": ["请在这台设备上手动将 fwai 更新到 ", ["version"], " 版本。"]
+    "2d1561197aebfb7d": ["请在这台设备上手动将 fwai 更新到 ", ["version"], " 版本。"],
+    "d181b3bad4079daa": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["已撰写 ", ["count"], " 份 fwai 反馈"]
+        }
+      ]
+    ],
+    "2dbb636a89e161ec": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["已撰写 ", ["count"], " 份 fwai 反馈"]
+        }
+      ]
+    ],
+    "e7c9da1231bedb7a": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["尝试撰写 ", ["count"], " 份 fwai 反馈"]
+        }
+      ]
+    ],
+    "03d79ba6bf4ab18d": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["尝试撰写 ", ["count"], " 份 fwai 反馈"]
+        }
+      ]
+    ],
+    "99d5c1ebf7b55fa5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "已撰写 fwai 反馈",
+          "declined": "已拒绝撰写 fwai 反馈",
+          "failed": "撰写 fwai 反馈失败",
+          "inProgress": "正在撰写 fwai 反馈",
+          "other": "正在撰写 fwai 反馈",
+          "stopped": "已停止撰写 fwai 反馈"
+        }
+      ]
+    ],
+    "92b6b39529e4ead8": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "已撰写 fwai 反馈",
+          "declined": "已拒绝撰写 fwai 反馈",
+          "failed": "撰写 fwai 反馈失败",
+          "inProgress": "正在撰写 fwai 反馈",
+          "other": "正在撰写 fwai 反馈",
+          "stopped": "已停止撰写 fwai 反馈"
+        }
+      ]
+    ],
+    "7691b8f075264bbf": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["已搜索 fwai 工具 ", ["count"], " 次"]
+        }
+      ]
+    ],
+    "b39ee7537a4f2ddd": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["已搜索 fwai 工具 ", ["count"], " 次"]
+        }
+      ]
+    ],
+    "8da6d26f2524bdc3": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["尝试搜索 fwai 工具 ", ["count"], " 次"]
+        }
+      ]
+    ],
+    "6cd21270a7ebaec0": [
+      [
+        "count",
+        "plural",
+        {
+          "other": ["尝试搜索 fwai 工具 ", ["count"], " 次"]
+        }
+      ]
+    ],
+    "0bbbf11cb77ddc50": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "已搜索 fwai 工具",
+          "declined": "已拒绝搜索 fwai 工具",
+          "failed": "搜索 fwai 工具失败",
+          "inProgress": "正在搜索 fwai 工具",
+          "other": "正在搜索 fwai 工具",
+          "stopped": "已停止搜索 fwai 工具"
+        }
+      ]
+    ],
+    "412f878b7f4c4ac5": [
+      [
+        "status",
+        "select",
+        {
+          "completed": "已搜索 fwai 工具",
+          "declined": "已拒绝搜索 fwai 工具",
+          "failed": "搜索 fwai 工具失败",
+          "inProgress": "正在搜索 fwai 工具",
+          "other": "正在搜索 fwai 工具",
+          "stopped": "已停止搜索 fwai 工具"
+        }
+      ]
+    ]
   }
 }

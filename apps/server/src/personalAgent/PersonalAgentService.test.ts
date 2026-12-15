@@ -26,8 +26,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
-import { claudeRuntimeQueryPolicyForRuntimePolicy } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import { claudeRuntimeQueryPolicyForRuntimePolicy } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { RuntimePolicyV2 } from "../orchestration-v2/RuntimePolicy.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -349,7 +349,7 @@ describe("personal agent runtime policy", () => {
       const params = yield* buildCodexTurnStartParams({
         nativeThreadId: "native",
         codexInput: [],
-        runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make(policy),
+        runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy),
         modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
       });
       expect(params.sandboxPolicy).toEqual({ type: "readOnly", networkAccess: false });
@@ -365,7 +365,7 @@ describe("personal agent runtime policy", () => {
       homeDirectory: "/home/alice",
     })!;
     const query = claudeRuntimeQueryPolicyForRuntimePolicy(
-      ProviderAdapter.ProviderAdapterV2RuntimePolicy.make(policy),
+      ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy),
     );
     expect(query).toMatchObject({
       permissionMode: "dontAsk",

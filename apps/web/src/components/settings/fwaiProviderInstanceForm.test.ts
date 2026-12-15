@@ -6,7 +6,8 @@ import {
 } from "@t3tools/client-runtime/fwai-provider-instance-form";
 import { describe, expect, it } from "vite-plus/test";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { mSource } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
 import { providerClients } from "./providerDriverMeta";
 import {
   deriveProviderSettingsFields,
@@ -15,7 +16,8 @@ import {
 
 // Tags every translated string, so a field text web translates and the copy leaves as plain
 // English (or the reverse) differs.
-const tagged = ((message: Parameters<MessageResolver>[0]) => `tr:${m(message)}`) as MessageResolver;
+const tagged = ((message: Parameters<MessageResolver>[0]) =>
+  `tr:${mSource(message)}`) as MessageResolver;
 
 const CONFIGS: ReadonlyArray<Record<string, unknown>> = [
   {},

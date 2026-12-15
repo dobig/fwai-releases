@@ -15,7 +15,7 @@ import {
   type ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -81,7 +81,7 @@ export function toThreadCopyFailure(error: unknown): ThreadCopyFailure {
 /** What the dialog and sheet show for a failure; apps pass their resolver. */
 export function threadCopyFailureMessage(
   value: Pick<ThreadCopyFailure, "reason" | "httpStatus">,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   switch (value.reason) {
     case "not_found":

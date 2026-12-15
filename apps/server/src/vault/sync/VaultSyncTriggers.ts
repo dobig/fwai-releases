@@ -47,7 +47,10 @@ const make = Effect.gen(function* () {
     yield* Effect.sleep(Duration.millis(millis));
     yield* Queue.offer(requests, undefined);
   });
-  yield* Stream.concat(Stream.make(undefined), runtime.tunnelConnectedBroadcast).pipe(
+  yield* Stream.concat(
+    Stream.make(undefined),
+    runtime.tunnelConnectedBroadcast ?? Stream.empty,
+  ).pipe(
     // cloudflared registers several connections per reconnect.
     Stream.debounce("3 seconds"),
     Stream.runForEach(() => afterJitter),

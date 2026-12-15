@@ -5,7 +5,7 @@ import {
   type ChatMessage,
   type ChatMessageRecall,
 } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 /** Copy for editing and taking back messages, the same on every client. */
@@ -87,7 +87,7 @@ export function chatRecallText(
   recalled: ChatMessageRecall,
   authorId: string,
   selfUserId: string | null,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   const byAuthor = recalled.userId === authorId;
   if (recalled.userId === selfUserId) {

@@ -201,14 +201,21 @@ export const laneCut = (input: { readonly fwaiOlderAutomationsBefore?: string | 
   automationsBefore: input.fwaiOlderAutomationsBefore ?? null,
 });
 
-/** `threads` settled before its lane's cut: Settled's `before`, or the lane's own. */
-export const olderSettledSearchSql = (
-  sql: SqlClient.SqlClient,
-  before: string,
-  cut: { readonly automationsBefore: string | null },
-) =>
-  cut.automationsBefore === null
-    ? sql`json_extract(threads.payload_json, '$.settledAt') < ${before}`
+export interface FwaiLaneCut {
+  readonly automationsBefore?: string | null | undefined;
+}
+
+/** The later of both lanes' cuts: upstream's indexed `settledAt` bound, narrowed per lane below. */
+export const outerCut = (before: string, cut: FwaiLaneCut) =>
+  cut.automationsBefore != null && cut.automationsBefore > before ? cut.automationsBefore : before;
+
+/**
+ * `threads` settled before its lane's cut: Settled's `before`, or the lane's own. Without an
+ * Automations cut upstream's indexed `settledAt < before` already says it, so this adds nothing.
+ */
+export const olderSettledSearchSql = (sql: SqlClient.SqlClient, before: string, cut: FwaiLaneCut) =>
+  cut.automationsBefore == null
+    ? sql`1`
     : sql`json_extract(threads.payload_json, '$.settledAt') < (CASE
         WHEN json_type(threads.payload_json, '$.fwaiScheduledTaskId') = 'text'
         THEN ${cut.automationsBefore} ELSE ${before} END)`;

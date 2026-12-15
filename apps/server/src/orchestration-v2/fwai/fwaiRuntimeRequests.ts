@@ -10,7 +10,7 @@ export const withRequester = Effect.fn("ProviderEventIngestor.withRequester")(fu
   input: {
     readonly threadId: ThreadId;
     readonly runId?: RunId;
-    readonly event: ProviderAdapter.ProviderAdapterV2Event;
+    readonly event: ProviderAdapter.ProviderAdapterEvent;
   },
   request: OrchestrationV2RuntimeRequest,
 ) {

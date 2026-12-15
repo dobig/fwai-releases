@@ -1412,7 +1412,7 @@ export const layerWatchers = Layer.effectDiscard(
     yield* follow("runtime-request.updated");
     yield* follow("thread.archived");
     yield* follow("thread.deleted");
-    yield* endpoints.tunnelConnectedBroadcast.pipe(
+    yield* (endpoints.tunnelConnectedBroadcast ?? Stream.empty).pipe(
       // cloudflared opens several connections per reconnect; one sync covers them.
       Stream.debounce("3 seconds"),
       Stream.runForEach(() => service.sync),

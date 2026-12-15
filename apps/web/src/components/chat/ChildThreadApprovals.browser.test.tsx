@@ -8,7 +8,10 @@ import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({ respond: vi.fn(), approvalsAtom: null as unknown }));
 
-vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
+vi.mock("../../state/session", async (original) => ({
+  ...(await original<typeof import("../../state/session")>()),
+  useEnvironmentScope: () => true,
+}));
 // fwai: shared-thread approval access reads the session; an owner's thread answers by scope.
 vi.mock("./useFwaiApprovalAccess", () => ({
   useFwaiApprovalAccess: (_thread: unknown, canOperate: boolean) => ({ canRespond: canOperate }),

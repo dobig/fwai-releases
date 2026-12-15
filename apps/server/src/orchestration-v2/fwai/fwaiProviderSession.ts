@@ -1,4 +1,4 @@
-import type { ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import type { ProviderSessionId, ProviderThreadId, ThreadId } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 
@@ -11,7 +11,7 @@ import type { ProjectionStoreV2 } from "../ProjectionStore.ts";
 interface RenewableSession {
   readonly busyTurns: { readonly size: number };
   readonly runtime: Pick<
-    ProviderAdapter.ProviderAdapterV2SessionRuntime,
+    ProviderAdapter.ProviderAdapterSessionRuntime,
     "attestationRenewalDue" | "hasPendingBackgroundWork" | "providerSessionId"
   >;
 }
@@ -33,12 +33,15 @@ const attestationRenewalDue = Effect.fn("ProviderSessionManager.attestationRenew
 
 /** Releases a live session whose attestation is due, so the caller opens a fresh one. */
 export const renew = Effect.fnUntraced(function* <E, R>(
-  existing: (RenewableSession & { readonly idleGeneration: number }) | undefined,
+  existing: RenewableSession | undefined,
   releaseEntry: (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly reason: "idle_timeout";
     readonly detail: string;
-    readonly onlyIfIdleGeneration: number;
+    readonly keepIfBusyOtherThan: {
+      readonly providerThreadIds: ReadonlyArray<ProviderThreadId>;
+      readonly throughRunOrdinal: number;
+    };
   }) => Effect.Effect<unknown, E, R>,
 ) {
   if (existing === undefined || !(yield* attestationRenewalDue(existing))) return;
@@ -46,7 +49,8 @@ export const renew = Effect.fnUntraced(function* <E, R>(
     providerSessionId: existing.runtime.providerSessionId,
     reason: "idle_timeout",
     detail: "Provider session restarted to renew its fwai attestation.",
-    onlyIfIdleGeneration: existing.idleGeneration,
+    // No turn is ours: a turn that started since the check keeps the session.
+    keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: -1 },
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("orchestration-v2.driver-session.attestation-renewal-failed", {

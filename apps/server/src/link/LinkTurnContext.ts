@@ -50,7 +50,7 @@ export const layer = Layer.sync(LinkTurnContext, () => {
   };
 });
 
-type TurnAppContext = NonNullable<ProviderAdapter.ProviderAdapterV2TurnInput["appContext"]>;
+type TurnAppContext = NonNullable<ProviderAdapter.ProviderAdapterTurnInput["appContext"]>;
 
 /**
  * A provider turn's message and app context carrying the link block (#37). Codex takes the block
@@ -64,7 +64,7 @@ export const forProviderTurn = Effect.fnUntraced(function* (
     readonly session: { readonly driver: string };
     readonly run: { readonly threadId: ThreadId };
     readonly nativeThreadHasTurns?: boolean | undefined;
-    readonly message: ProviderAdapter.ProviderAdapterV2TurnMessage;
+    readonly message: ProviderAdapter.ProviderAdapterTurnMessage;
   },
   turnAppContext: TurnAppContext,
 ) {
