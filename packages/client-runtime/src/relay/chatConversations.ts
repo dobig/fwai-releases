@@ -693,6 +693,8 @@ export class RelayChatConversations extends Context.Service<
         readonly paused?: boolean;
         readonly name?: string;
         readonly policy?: ChatBotPolicy;
+        readonly instructions?: string;
+        readonly instructionsPublic?: boolean;
       },
     ) => Effect.Effect<void, ChatError>;
     /** Its owner, or the group's owner or admins, take an AI out of the group. */
@@ -1182,6 +1184,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       current === started ? f(opened) : Effect.fail(new ChatStaleError()),
     ).pipe(
       Effect.flatMap((result) =>
+        // oxlint-disable-next-line t3code/require-error-cause -- an empty Option carries no failure to keep
         Effect.fromOption(result).pipe(Effect.mapError(() => new ChatStaleError())),
       ),
     );
@@ -3426,7 +3429,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         ? (...args: ReadonlyArray<unknown>) => {
             const result = (value as (...args: ReadonlyArray<unknown>) => unknown)(...args);
             // Each member keeps its own type; only the epoch it runs under is added.
-            // @effect-diagnostics-next-line anyUnknownInErrorContext:off
+            // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- the wrapper is generic over every member
             return Effect.isEffect(result) ? entry(result) : result;
           }
         : value,
@@ -3510,7 +3513,7 @@ const fetchBytes = (url: string) =>
   Effect.tryPromise({
     try: async () => {
       // Signed links to the relay's file route; no relay client is involved.
-      // @effect-diagnostics-next-line globalFetchInEffect:off
+      // oxlint-disable-next-line effecttsgo/global-fetch-in-effect -- signed relay file links need no relay client
       const response = await fetch(url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return new Uint8Array(await response.arrayBuffer());

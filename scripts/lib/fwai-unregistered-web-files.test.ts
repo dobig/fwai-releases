@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- reads the committed tsconfig and knip lists
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
+import { AttachmentCreateUploadUrlResult } from "../assets.ts";
 import { EnvironmentAuthorizationError } from "../auth.ts";
 import { ThreadId } from "../baseSchemas.ts";
 import { SecretRequestError } from "../secretRequest.ts";
@@ -40,6 +41,14 @@ import {
   PersonalAgentState,
 } from "./personalAgent.ts";
 import { SecretVaultApprovalInput } from "./secretRequest.ts";
+import {
+  ThreadCopyError,
+  ThreadCopyExportInput,
+  ThreadCopyExportResult,
+  ThreadCopyImportInput,
+  ThreadCopyImportResult,
+  ThreadCopyPrepareUploadInput,
+} from "./threadCopy.ts";
 import {
   ThreadShareDecideInput,
   ThreadShareError,
@@ -89,6 +98,9 @@ export const FWAI_WS_METHODS = {
   threadShareList: "threadShare.list",
   threadShareDecide: "threadShare.decide",
   threadShareCreateLink: "threadShare.createLink",
+  threadCopyExport: "fwai.threadCopy.export",
+  threadCopyImport: "fwai.threadCopy.import",
+  threadCopyPrepareUpload: "fwai.threadCopy.prepareUpload",
   linksSubscribe: "links.subscribe",
   linksCreate: "links.create",
   linksSetMember: "links.setMember",
@@ -163,6 +175,23 @@ const WsThreadShareListRpc = Rpc.make(FWAI_WS_METHODS.threadShareList, {
   payload: Schema.Struct({ threadId: ThreadId }),
   success: ThreadShareResult,
   error: Schema.Union([ThreadShareError, EnvironmentAuthorizationError]),
+});
+
+const threadCopyError = Schema.Union([ThreadCopyError, EnvironmentAuthorizationError]);
+const WsThreadCopyExportRpc = Rpc.make(FWAI_WS_METHODS.threadCopyExport, {
+  payload: ThreadCopyExportInput,
+  success: ThreadCopyExportResult,
+  error: threadCopyError,
+});
+const WsThreadCopyImportRpc = Rpc.make(FWAI_WS_METHODS.threadCopyImport, {
+  payload: ThreadCopyImportInput,
+  success: ThreadCopyImportResult,
+  error: threadCopyError,
+});
+const WsThreadCopyPrepareUploadRpc = Rpc.make(FWAI_WS_METHODS.threadCopyPrepareUpload, {
+  payload: ThreadCopyPrepareUploadInput,
+  success: AttachmentCreateUploadUrlResult,
+  error: threadCopyError,
 });
 
 const linkError = Schema.Union([LinkError, EnvironmentAuthorizationError]);
@@ -328,6 +357,9 @@ export const FWAI_WS_RPCS = [
   WsThreadShareListRpc,
   WsThreadShareCreateLinkRpc,
   WsThreadShareDecideRpc,
+  WsThreadCopyExportRpc,
+  WsThreadCopyImportRpc,
+  WsThreadCopyPrepareUploadRpc,
   WsLinksSubscribeRpc,
   WsLinksCreateRpc,
   WsLinksSetMemberRpc,

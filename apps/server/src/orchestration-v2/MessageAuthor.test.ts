@@ -23,6 +23,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
+import { layerProviderEventIngestor } from "./fwai/fwaiIngestor.testkit.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import { isOwnerRun, withMessageAuthor } from "./ThreadManagementService.ts";
 
@@ -45,6 +46,9 @@ const layerTest = Layer.mergeAll(
     { databaseLayer: layerDatabase, runEffectWorker: false },
   ),
 ).pipe(Layer.provide(NodeCrypto.layer));
+const layerIngestorTest = layerProviderEventIngestor("message-author").pipe(
+  Layer.provideMerge(layerTest),
+);
 
 const threadId = ThreadId.make("thread:message-author");
 
@@ -204,7 +208,7 @@ it.effect("names the collaborator whose message started the run on its pending a
         );
     assert.equal(yield* approvalFor(runOf("collaborator")), "gateway-user-1");
     assert.isUndefined(yield* approvalFor(runOf("owner")));
-  }).pipe(Effect.provide(layerTest)),
+  }).pipe(Effect.provide(layerIngestorTest)),
 );
 
 const createThread = (

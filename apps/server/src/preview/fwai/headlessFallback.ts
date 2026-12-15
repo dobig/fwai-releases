@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - Playwright callbacks run outside the Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- Playwright callbacks run outside the Effect runtime.
 import type { PreviewSessionSnapshot } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

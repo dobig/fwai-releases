@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - maintainer script.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- maintainer script.
 // fwai: fails when built web, desktop or server output shows upstream's brand in a string users
 // can see (not comments or source maps). Build first. `--literals` prints every brand-bearing
 // string instead, to diff two builds.

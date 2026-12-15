@@ -207,9 +207,7 @@ const testLayer = Layer.mergeAll(
   IdAllocator.layer,
   McpProviderSessions.layer,
   ProviderInstallationGate.layer,
-  NodeServices.layer,
-  NodeCrypto.layer,
-);
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 // fwai: the gateway's settings go over the --settings launch argument, which upstream now merges
 // with the thread's skill switches; all three reach the Claude query.

@@ -49,6 +49,7 @@ import {
   type ChatMemberRole,
   type ChatMessage,
   AuthAccessWriteScope,
+  CHAT_BOT_INSTRUCTIONS_MAX_LENGTH,
   chatBotConcurrentDeliveries,
   chatScheduleIsPending,
   DEFAULT_CHAT_BOT_POLICY,
@@ -91,6 +92,7 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
+import { Textarea } from "../../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import {
   AiBadge,
@@ -524,6 +526,41 @@ function Field(props: { readonly label: string; readonly children: React.ReactNo
   );
 }
 
+/** What the owner tells the AI it is for, with its length, and whether members read it. */
+function InstructionsField(props: {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly visible: boolean;
+  readonly onVisibleChange: (visible: boolean) => void;
+  readonly action?: React.ReactNode;
+}) {
+  const m = useMessages();
+  return (
+    <Field label={m(CHAT_BOT_COPY.instructions)}>
+      <Textarea
+        aria-label={m(CHAT_BOT_COPY.instructions)}
+        placeholder={m(CHAT_BOT_COPY.instructionsPlaceholder)}
+        maxLength={CHAT_BOT_INSTRUCTIONS_MAX_LENGTH}
+        rows={3}
+        value={props.value}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+      <div className="flex items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Switch size="sm" checked={props.visible} onCheckedChange={props.onVisibleChange} />
+          {m(CHAT_BOT_COPY.instructionsPublic)}
+        </label>
+        <span className="flex items-center gap-2">
+          <span className="text-2xs text-muted-foreground tabular-nums">
+            {props.value.length}/{CHAT_BOT_INSTRUCTIONS_MAX_LENGTH}
+          </span>
+          {props.action}
+        </span>
+      </div>
+    </Field>
+  );
+}
+
 /** Name it, choose the environment it runs on and its thread; registered by that environment. */
 function AddBotDialog(props: {
   readonly summary: ChatConversationSummary;
@@ -561,6 +598,8 @@ function AddBotForm(props: {
   const selfId = useChatSelfId();
   const bind = useAtomCommand(serverEnvironment.bindChatBot, { reportFailure: false });
   const [name, setName] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [instructionsPublic, setInstructionsPublic] = useState(true);
   const [environmentId, setEnvironmentId] = useState<EnvironmentId>(props.initialEnvironmentId);
   const [mode, setMode] = useState<"new" | "existing">("new");
   const [projectChoice, setProjectChoice] = useState<ProjectId | null>(null);
@@ -591,6 +630,8 @@ function AddBotForm(props: {
           mode === "new"
             ? { kind: "new", projectId: projectId! }
             : { kind: "existing", threadId: threadId! },
+        ...(instructions.trim().length === 0 ? {} : { instructions: instructions.trim() }),
+        ...(instructionsPublic ? {} : { instructionsPublic: false }),
       },
     });
     setBusy(false);
@@ -644,6 +685,12 @@ function AddBotForm(props: {
             onChange={(event) => setName(event.target.value)}
           />
         </Field>
+        <InstructionsField
+          value={instructions}
+          onChange={setInstructions}
+          visible={instructionsPublic}
+          onVisibleChange={setInstructionsPublic}
+        />
         <Field label={m(CHAT_BOT_COPY.runsOn)}>
           {
             <Select
@@ -817,6 +864,20 @@ function BotSettingsDialog(props: {
   const activeMembers = props.summary.members.filter(
     (member) => member.state === "active" && member.userId !== bot.ownerUserId,
   );
+  const [instructions, setInstructions] = useState(bot.instructions ?? "");
+  const [savingInstructions, setSavingInstructions] = useState(false);
+  const instructionsChanged = instructions.trim() !== (bot.instructions ?? "");
+  const saveInstructions = async () => {
+    setSavingInstructions(true);
+    const result = await update({
+      conversationId: props.summary.id,
+      botId: bot.id,
+      instructions: instructions.trim(),
+    });
+    setSavingInstructions(false);
+    reportChatResult(result);
+    if (result._tag === "Success") setInstructions(instructions.trim());
+  };
   return (
     <DialogShell
       title={
@@ -853,6 +914,40 @@ function BotSettingsDialog(props: {
       }
     >
       <div className="flex flex-col gap-4" data-chat-bot-settings={bot.id}>
+        {editable ? (
+          <InstructionsField
+            value={instructions}
+            onChange={setInstructions}
+            visible={bot.instructionsPublic !== false}
+            onVisibleChange={(visible) =>
+              void update({
+                conversationId: props.summary.id,
+                botId: bot.id,
+                instructionsPublic: visible,
+              }).then(reportChatResult)
+            }
+            action={
+              instructionsChanged ? (
+                <Button
+                  size="xs"
+                  disabled={savingInstructions}
+                  onClick={() => void saveInstructions()}
+                >
+                  {m(CHAT_COPY.save)}
+                </Button>
+              ) : null
+            }
+          />
+        ) : bot.instructions ? (
+          <SettingRow label={m(CHAT_BOT_COPY.instructions)}>
+            <p
+              className="max-h-48 overflow-y-auto text-sm break-words whitespace-pre-wrap"
+              data-chat-bot-instructions=""
+            >
+              {bot.instructions}
+            </p>
+          </SettingRow>
+        ) : null}
         <SettingRow label={m(CHAT_BOT_COPY.commandsAndFiles)}>
           <ToggleGroup
             aria-label={m(CHAT_BOT_COPY.commandsAndFiles)}

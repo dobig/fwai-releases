@@ -173,12 +173,8 @@ const signing = Layer.succeed(FwaiAttestation.FwaiAttestation, {
   report: () => Effect.void,
   sign: () => Effect.succeedSome({ token: "signed", expiresAtMs: HOUR_MS }),
 });
-const testLayer = Layer.mergeAll(
-  IdAllocator.layer,
-  McpProviderSessions.layer,
-  NodeServices.layer,
-  NodeCrypto.layer,
-  signing,
+const testLayer = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, signing).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
 it.effect("starts a routed thread on the gateway with its quota project and attestation", () =>

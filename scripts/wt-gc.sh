@@ -7,6 +7,8 @@
 #   - the branch has no commit newer than that merge (a reused branch name
 #     carrying new work is left alone), and
 #   - for a worktree: nothing uncommitted (it may be another session's work).
+# A branch on no worktree also goes when it has no PR and no commit missing
+# from origin: the scratch branch a reclaimed agent worktree leaves behind.
 #
 #   scripts/wt-gc.sh           # dry run: list what would go
 #   scripts/wt-gc.sh --apply   # remove it
@@ -65,11 +67,15 @@ n=0
 while IFS= read -r b; do
   grep -qxF "$b" <<<"$handled" && continue
   case "$b" in main) continue ;; esac
-  [ -z "$(keep_reason "$b")" ] || continue
+  if [ -n "$(keep_reason "$b")" ]; then
+    grep -qxF "$b" <<<"$open" && continue
+    awk -F'\t' -v b="$b" '$1 == b { f = 1 } END { exit !f }' <<<"$merged" && continue
+    [ "$(git rev-list --count "refs/heads/$b" --not --remotes=origin)" = 0 ] || continue
+  fi
   n=$((n + 1))
   run git branch -D "$b"
 done < <(git for-each-ref --format='%(refname:short)' refs/heads)
-echo "$n 个已合并分支$([ "$APPLY" = 1 ] && echo " 已删除" || echo " 可删除")"
+echo "$n 个已合并或无独有提交的分支$([ "$APPLY" = 1 ] && echo " 已删除" || echo " 可删除")"
 
 current="$(git -C "$main_checkout" branch --show-current)"
 if [ "$current" != main ]; then

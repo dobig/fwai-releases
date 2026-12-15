@@ -38,6 +38,18 @@ export type FwaiAccountState =
     }
   | { readonly status: "signedIn"; readonly user: FwaiAccountUser; readonly access: FwaiAccess };
 
+/**
+ * Why deleting the account (llm_gateway#808) did not go ahead. `blocked` lists the gateway's
+ * reasons (`org_owner_with_members`, `balance_remaining`, `enterprise_licence`, or one added later);
+ * `failed` is signed out, unreachable, or an answer with no case here.
+ */
+export type FwaiAccountDeletionFailure =
+  | { readonly _tag: "blocked"; readonly blockers: ReadonlyArray<string> }
+  | { readonly _tag: "invalidCode" }
+  | { readonly _tag: "cooldown" }
+  | { readonly _tag: "noEmail" }
+  | { readonly _tag: "failed"; readonly error: unknown };
+
 /** Where the session is kept: the keychain on desktop and mobile, browser storage on web. */
 export interface FwaiAccountStorage {
   readonly load: () => Promise<string | null>;
@@ -88,10 +100,29 @@ export interface FwaiAccountSession extends CloudAccountSource {
   readonly getAccessToken: () => Promise<string | null>;
   /** Asks the gateway whether this account may use fwai. Throttled unless `force`. */
   readonly checkAccess: (options?: { readonly force?: boolean }) => Promise<void>;
+  /** Whether the account may be deleted, asked before a code is mailed. */
+  readonly deletionStatus: () => Promise<
+    { readonly _tag: "eligible" } | FwaiAccountDeletionFailure
+  >;
+  /** Mails a deletion code to the account's address. */
+  readonly sendDeletionCode: () => Promise<{ readonly _tag: "sent" } | FwaiAccountDeletionFailure>;
+  /**
+   * Deletes the account for good. On success the gateway has revoked every session, so this signs
+   * out locally only. `signOut` receives that local sign-out to run itself, so it can clear this
+   * device's data first under its own lock; it runs anyway if `signOut` fails or never calls it.
+   */
+  readonly deleteAccount: (
+    code: string,
+    options?: { readonly signOut?: (signOutLocally: () => Promise<void>) => Promise<void> },
+  ) => Promise<{ readonly _tag: "deleted" } | FwaiAccountDeletionFailure>;
+}
+
+function isUnauthorized(exit: Exit.Exit<unknown, FwaiGateway.FwaiGatewayError>): boolean {
+  return Exit.isFailure(exit) && Option.getOrUndefined(Exit.findErrorOption(exit))?.status === 401;
 }
 
 export function createFwaiAccountSession(options: FwaiAccountSessionOptions): FwaiAccountSession {
-  // @effect-diagnostics-next-line globalDate:off
+  // oxlint-disable-next-line effecttsgo/global-date -- the session runs on plain promises in the clients
   const now = options.now ?? (() => Date.now());
   const reportBackground = options.onBackgroundError ?? (() => undefined);
   const run = <A>(effect: Effect.Effect<A, FwaiGateway.FwaiGatewayError, HttpClient.HttpClient>) =>
@@ -378,6 +409,106 @@ export function createFwaiAccountSession(options: FwaiAccountSessionOptions): Fw
       reportBackground("sign out of fwai gateway", Cause.squash(exit.cause));
   };
 
+  const deletionFailure = (
+    exit: Exit.Failure<unknown, FwaiGateway.FwaiGatewayError>,
+  ): FwaiAccountDeletionFailure => {
+    const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+    switch (error?.code) {
+      case "deletion_blocked":
+        return { _tag: "blocked", blockers: error.blockers ?? [] };
+      case "invalid_code":
+        return { _tag: "invalidCode" };
+      case "code_send_cooldown":
+        return { _tag: "cooldown" };
+      case "no_email":
+        return { _tag: "noEmail" };
+      default:
+        return { _tag: "failed", error: error ?? Cause.squash(exit.cause) };
+    }
+  };
+
+  const signedOutFailure = (): FwaiAccountDeletionFailure => ({
+    _tag: "failed",
+    error: new Error("Signed out of fwai."),
+  });
+
+  /** One account request, retried once after a refresh when the gateway answers 401. */
+  const withSession = async <A>(
+    request: (
+      token: string,
+    ) => Effect.Effect<A, FwaiGateway.FwaiGatewayError, HttpClient.HttpClient>,
+  ): Promise<Exit.Exit<A, FwaiGateway.FwaiGatewayError> | FwaiAccountDeletionFailure> => {
+    let token: string | null;
+    try {
+      token = await getAccessToken();
+    } catch (error) {
+      return { _tag: "failed", error };
+    }
+    if (token === null) return signedOutFailure();
+    const exit = await run(request(token));
+    if (!isUnauthorized(exit)) return exit;
+    // The access token was revoked or rotated elsewhere; one refresh decides.
+    let refreshed: PersistedSession | null;
+    try {
+      refreshed = await refreshNow();
+    } catch (error) {
+      return { _tag: "failed", error };
+    }
+    if (!refreshed) return signedOutFailure();
+    const retried = await run(request(refreshed.accessToken));
+    if (isUnauthorized(retried)) {
+      await clearLocal("Your session ended. Sign in again.");
+      return signedOutFailure();
+    }
+    return retried;
+  };
+
+  const deletionStatus = async () => {
+    const exit = await withSession((token) =>
+      FwaiGateway.getAccountDeletion(options.gateway, token),
+    );
+    if (!Exit.isExit(exit)) return exit;
+    if (Exit.isFailure(exit)) return deletionFailure(exit);
+    return exit.value.eligible
+      ? { _tag: "eligible" as const }
+      : { _tag: "blocked" as const, blockers: exit.value.blockers };
+  };
+
+  const sendDeletionCode = async () => {
+    const exit = await withSession((token) =>
+      FwaiGateway.sendAccountDeletionCode(options.gateway, token),
+    );
+    if (!Exit.isExit(exit)) return exit;
+    return Exit.isSuccess(exit) ? { _tag: "sent" as const } : deletionFailure(exit);
+  };
+
+  const deleteAccount = async (
+    code: string,
+    deleteOptions?: {
+      readonly signOut?: (signOutLocally: () => Promise<void>) => Promise<void>;
+    },
+  ) => {
+    const exit = await withSession((token) =>
+      FwaiGateway.deleteAccount(options.gateway, token, code.trim()),
+    );
+    if (!Exit.isExit(exit)) return exit;
+    if (Exit.isFailure(exit)) return deletionFailure(exit);
+    // No logout call: the gateway already revoked this session with the account.
+    let signedOut = false;
+    const signOutLocally = async () => {
+      if (signedOut) return;
+      signedOut = true;
+      await clearLocal();
+    };
+    try {
+      await deleteOptions?.signOut?.(signOutLocally);
+    } catch (error) {
+      reportBackground("clean up after deleting the fwai account", error);
+    }
+    await signOutLocally();
+    return { _tag: "deleted" as const };
+  };
+
   const accountResources = () => ({
     user:
       state.status === "loading"
@@ -406,6 +537,9 @@ export function createFwaiAccountSession(options: FwaiAccountSessionOptions): Fw
     signOut,
     getAccessToken,
     checkAccess,
+    deletionStatus,
+    sendDeletionCode,
+    deleteAccount,
   };
 }
 

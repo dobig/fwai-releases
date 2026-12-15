@@ -253,6 +253,10 @@ const make = Effect.gen(function* () {
         name: input.name,
         threadId,
         ...(input.policy === undefined ? {} : { policy: input.policy }),
+        ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+        ...(input.instructionsPublic === undefined
+          ? {}
+          : { instructionsPublic: input.instructionsPublic }),
       });
       if (registered.type === "unreachable") {
         yield* discardCreated;

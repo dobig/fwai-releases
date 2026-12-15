@@ -17,6 +17,7 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 import { FWAI_CLIENT_GUARDED_RPC_SCOPES } from "./fwai/clientRpcPermissions.ts"; // fwai:
+import { fwaiClientRpcRequiredScopes } from "./fwai/clientRpcPermissions.ts"; // fwai:
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
@@ -126,6 +127,8 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  const fwai = fwaiClientRpcRequiredScopes(method, input); // fwai:
+  if (fwai !== undefined) return fwai; // fwai:
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

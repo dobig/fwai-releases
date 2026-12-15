@@ -30,6 +30,7 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { layerProviderEventIngestor } from "./fwai/fwaiIngestor.testkit.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -113,13 +114,16 @@ const layerTest = Layer.mergeAll(
         layerReceipts,
         layerOrchestrator,
         ProjectionStore.layer.pipe(Layer.provide(Layer.merge(layerDatabase, NodeCrypto.layer))),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+        layerProviderEventIngestor("thread-launch-acting").pipe(
+          Layer.provide(Layer.merge(layerOrchestrator, layerDatabase)),
+        ),
         NodeServices.layer,
       ),
     ),
   ),
   layerThreads,
-);
+).pipe(Layer.provideMerge(NodeCrypto.layer));
 
 const launch = (thread: string, acting: Partial<ThreadLaunch.ThreadLaunchInput>) =>
   Effect.gen(function* () {

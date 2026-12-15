@@ -14,7 +14,9 @@ export const useTeamPanelWidthStore = create<{
 }>((set) => ({ width: null, setWidth: (width) => set({ width }) }));
 
 export function toggleTeamPanel(threadRef: ScopedThreadRef): void {
-  useRightPanelStore.getState().toggle(threadRef, "team");
+  const store = useRightPanelStore.getState();
+  if (selectActiveRightPanel(store.byThreadKey, threadRef) === "team") store.close(threadRef);
+  else store.open(threadRef, "team");
 }
 
 /** The header's Team panel toggle, shown only in the team edition. */

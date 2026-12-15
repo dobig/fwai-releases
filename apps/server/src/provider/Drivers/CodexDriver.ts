@@ -26,6 +26,7 @@ import * as ServerConfig from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import {
+  codexViewedIdlePolicy,
   createCodexAdapterV2,
   type CodexAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
@@ -79,7 +80,10 @@ import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { withCodexGatewayLaunchArgs } from "../../fwaiGateway/FwaiGatewayRoute.ts"; // fwai:
+import {
+  codexGatewayStatus,
+  withCodexGatewayLaunchArgs,
+} from "../../fwaiGateway/FwaiGatewayRoute.ts"; // fwai:
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("codex");
@@ -213,6 +217,7 @@ export const CodexDriver: ProviderDriver<
         ? { ...config, homePath: environmentHome }
         : config;
     const homeLayout = yield* resolveCodexHomeLayout(homeConfig);
+    let loginChanged = Deferred.makeUnsafe<void>();
     const continuationIdentity = codexContinuationIdentity(homeLayout);
     const stampInstance = withInstanceIdentity({
       instanceId,
@@ -274,6 +279,7 @@ export const CodexDriver: ProviderDriver<
         environment,
         enabled,
         config: yield* withCodexGatewayLaunchArgs(homeConfig), // fwai: gateway provider
+        viewedIdlePolicy: () => codexViewedIdlePolicy(Deferred.await(loginChanged)),
       },
       {
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
@@ -296,12 +302,16 @@ export const CodexDriver: ProviderDriver<
 
     // Kick the TTL-gated manifest refresh in the background and classify with the in-memory
     // manifest, so a slow or hung fetch never delays the provider check.
+    const gatewayStatus = yield* codexGatewayStatus(effectiveConfig, processEnv); // fwai:
     const checkProvider = modelCatalog.refreshInBackground.pipe(
       Effect.andThen(
         Effect.zipWith(
-          checkCodexProviderStatus(effectiveConfig, undefined, processEnv).pipe(
-            Effect.provideService(Scope.Scope, providerScope),
-          ),
+          checkCodexProviderStatus(
+            gatewayStatus.config, // fwai:
+            undefined,
+            processEnv,
+            gatewayStatus.auth, // fwai:
+          ).pipe(Effect.provideService(Scope.Scope, providerScope)),
           currentCatalog,
           (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
           { concurrent: true },
@@ -493,6 +503,14 @@ export const CodexDriver: ProviderDriver<
     );
     if (effectiveConfig.enabled) {
       yield* homeChanges.pipe(
+        // A running app-server can keep using the previous login after auth.json changes.
+        Stream.tap(() =>
+          Effect.sync(() => {
+            const previous = loginChanged;
+            loginChanged = Deferred.makeUnsafe<void>();
+            Deferred.doneUnsafe(previous, Exit.void);
+          }),
+        ),
         Stream.debounce(Duration.millis(250)),
         Stream.runForEach(() =>
           codexHelper.invalidateAll.pipe(

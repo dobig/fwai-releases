@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the suite seeds and grows real
+// oxlint-disable effecttsgo/node-builtin-import -- the suite seeds and grows real
 // transcript trees on disk, outside the service's Effect FileSystem.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -119,7 +119,7 @@ function claudeLine(
 }
 
 /** One content-block line of message `msg_1`; Claude Code writes several per message. */
-function claudeCopy(usage: Readonly<Record<string, number>>): string {
+function claudeCopy(usage: Readonly<Record<string, unknown>>): string {
   return `${JSON.stringify({
     type: "assistant",
     timestamp: "2026-08-01T10:00:00Z",
@@ -136,7 +136,11 @@ const PARTIAL_USAGE = {
   cache_read_input_tokens: 67934,
   output_tokens: 3,
 };
-const COMPLETE_USAGE = { ...PARTIAL_USAGE, output_tokens: 264 };
+const COMPLETE_USAGE = {
+  ...PARTIAL_USAGE,
+  output_tokens: 264,
+  output_tokens_details: { thinking_tokens: 120 },
+};
 const COPY_RATES = {
   "claude-fable-5": {
     input_cost_per_token: 1e-5,
@@ -151,7 +155,7 @@ const COMPLETE_TOTALS = {
   cachedInputTokens: 67934,
   cacheCreationTokens: 1097,
   outputTokens: 264,
-  reasoningTokens: 0,
+  reasoningTokens: 120,
 };
 
 const WINDOW: UsageSummaryInput = {
@@ -2186,6 +2190,7 @@ describe("UsageService", () => {
           );
           const replaced = yield* restarted.readSummary(WINDOW);
           assert.strictEqual(totalOutputTokens(replaced), 3 + 7 + 5);
+          assert.strictEqual(replaced.buckets[0]?.totals.reasoningTokens, 0);
           assert.strictEqual(replaced.buckets[0]?.records, 3);
 
           yield* Effect.promise(() => NodeFSP.appendFile(transcript, complete.trimEnd()));
@@ -2318,7 +2323,7 @@ describe("UsageService", () => {
             60 + 20 * (version === 4 ? 1 : 2),
           );
           yield* upgraded.awaitPersisted;
-          assert.strictEqual(SCAN_CACHE_FILE_NAME, "usage-scan-cache-v18.json");
+          assert.strictEqual(SCAN_CACHE_FILE_NAME, "usage-scan-cache-v19.json");
           assert.deepStrictEqual(
             (yield* Effect.promise(() => NodeFSP.readdir(stateDir)))
               .filter((name) => name.startsWith("usage-scan-cache"))
@@ -2478,7 +2483,10 @@ describe("UsageService", () => {
           const first = yield* service.readSummary(window);
           assert.strictEqual(totalOutputTokens(first), 15);
           yield* service.awaitPersisted;
-          yield* Effect.promise(() => Promise.all(files.map((file) => NodeFSP.rm(file.path))));
+          yield* Effect.forEach(files, (file) => Effect.promise(() => NodeFSP.rm(file.path)), {
+            concurrency: "unbounded",
+            discard: true,
+          });
           const restarted = yield* UsageService.make;
           const saved = yield* restarted.readSummary(window);
           assert.strictEqual(totalOutputTokens(saved), expected);

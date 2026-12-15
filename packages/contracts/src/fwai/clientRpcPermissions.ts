@@ -1,9 +1,13 @@
 import {
   AuthAccessWriteScope,
+  type AuthEnvironmentScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
 } from "../auth.ts";
 import { FWAI_WS_METHODS as M } from "./rpc.ts";
 
@@ -26,6 +30,10 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   [M.personalAgentSetPermissions]: AuthAccessWriteScope,
   [M.personalAgentConfigure]: AuthAccessWriteScope,
   [M.personalAgentAsk]: AuthOrchestrationOperateScope,
+  // Copying a thread reads its conversation and creates a thread; code adds scopes, see below.
+  [M.threadCopyExport]: AuthOrchestrationOperateScope,
+  [M.threadCopyImport]: AuthOrchestrationOperateScope,
+  [M.threadCopyPrepareUpload]: AuthSourceControlWriteScope,
   // Binding a thread to a group lets its members run work here, like a grant.
   [M.chatBotsBind]: AuthAccessWriteScope,
   [M.chatBotsUnbind]: AuthOrchestrationOperateScope,
@@ -47,3 +55,36 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   [M.fwaiAttestationRegistration]: AuthProvidersManageScope,
   [M.fwaiAttestationReport]: AuthProvidersManageScope,
 } as const;
+
+const field = (input: unknown, key: string): unknown =>
+  typeof input === "object" && input !== null ? (input as Record<string, unknown>)[key] : undefined;
+
+/** Applying a copy's bundle makes a worktree and a branch and writes its files there. */
+const THREAD_COPY_APPLY_SCOPES = [
+  AuthOrchestrationOperateScope,
+  AuthFilesystemWriteScope,
+  AuthSourceControlWriteScope,
+] as const;
+
+/**
+ * Scopes that depend on the call's input, checked before upstream's table. Clients pass a partial
+ * input to `permissionAtom` (`{ withCode: true }`, `{ bundle }`), so only the deciding field is read.
+ */
+export function fwaiClientRpcRequiredScopes(
+  method: string,
+  input: unknown,
+): readonly AuthEnvironmentScope[] | undefined {
+  switch (method) {
+    // A bundle carries the checkout's untracked files too, as reading the file system would.
+    case M.threadCopyExport:
+      return field(input, "withCode") === true
+        ? [AuthOrchestrationOperateScope, AuthFilesystemReadScope]
+        : undefined;
+    case M.threadCopyImport:
+      return field(input, "bundle") === undefined ? undefined : THREAD_COPY_APPLY_SCOPES;
+    case M.threadCopyPrepareUpload:
+      return THREAD_COPY_APPLY_SCOPES;
+    default:
+      return undefined;
+  }
+}

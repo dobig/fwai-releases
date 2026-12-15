@@ -2,12 +2,15 @@
 # Build the production iOS app against prod (deploy/stages/prod.env) and upload it
 # to App Store Connect for TestFlight.
 #
-#   ASC_KEY_ID=... ASC_ISSUER_ID=... scripts/fwai-build-ios.sh [--tag]
+#   ASC_KEY_ID=... ASC_ISSUER_ID=... scripts/fwai-build-ios.sh [--cn] [--tag]
 #
-# --tag: after the upload, tag the built commit ios/<build number> and push the
-# tag; scripts/fwai-ios-due.sh compares against the newest such tag. Needs a
-# clean checkout. Without ASC_KEY_ID, the key id and issuer come from
-# $FWAI_SIGNING_DIR/ios/asc.env (default ~/.fwai-signing).
+# --cn: the China mainland app, com.fwaii.code-cn on Apple team J5684F7M8G (the
+# id our ICP filing names), signed with that team's key from
+# $FWAI_SIGNING_DIR/ios-cn/asc.env; its builds go to ../build/testflight-cn.
+# --tag: after the upload, tag the built commit ios/<build number> (ios-cn/ with
+# --cn) and push the tag; scripts/fwai-ios-due.sh compares against the newest
+# ios/ tag. Needs a clean checkout. Without ASC_KEY_ID, the key id and issuer
+# come from $FWAI_SIGNING_DIR/ios/asc.env (default ~/.fwai-signing).
 #
 # Signing goes through an App Store Connect API key (Admin, team key) at
 # ~/.appstoreconnect/private_keys/AuthKey_<ASC_KEY_ID>.p8 (or ASC_KEY_PATH):
@@ -18,8 +21,22 @@
 set -euo pipefail
 
 tag=0
-[ "${1:-}" != --tag ] || tag=1
-asc_env="${FWAI_SIGNING_DIR:-$HOME/.fwai-signing}/ios/asc.env"
+cn=0
+for arg in "$@"; do
+  case "$arg" in
+    --tag) tag=1 ;;
+    --cn) cn=1 ;;
+    *) echo "usage: scripts/fwai-build-ios.sh [--cn] [--tag]" >&2; exit 2 ;;
+  esac
+done
+signing="ios"
+tag_prefix="ios"
+if [ "$cn" = 1 ]; then
+  export T3CODE_FWAI_IOS_TEAM_ID=J5684F7M8G T3CODE_FWAI_IOS_BUNDLE_ID=com.fwaii.code-cn
+  signing="ios-cn"
+  tag_prefix="ios-cn"
+fi
+asc_env="${FWAI_SIGNING_DIR:-$HOME/.fwai-signing}/$signing/asc.env"
 if [ -z "${ASC_KEY_ID:-}" ] && [ -f "$asc_env" ]; then
   while IFS= read -r line; do
     case "$line" in ASC_KEY_ID=* | ASC_ISSUER_ID=*) export "${line%%=*}=${line#*=}" ;; esac
@@ -65,7 +82,7 @@ team_id="${T3CODE_FWAI_IOS_TEAM_ID:-3MYY669SXY}"
 
 # Upload time as build number: App Store Connect rejects a number it has seen.
 build="${FWAI_IOS_BUILD_NUMBER:-$(date -u +%y%m%d%H%M)}"
-out="${FWAI_IOS_OUT:-$root/apps/mobile/build/testflight}"
+out="${FWAI_IOS_OUT:-$root/apps/mobile/build/testflight$([ "$cn" = 1 ] && echo -cn)}"
 rm -rf "$out"
 mkdir -p "$out"
 
@@ -101,7 +118,7 @@ xcodebuild -exportArchive -archivePath "$out/fwai.xcarchive" \
   -exportOptionsPlist "$out/ExportOptions.plist" -exportPath "$out/export" "${auth[@]}"
 echo "==> uploaded build $build; it shows in TestFlight once App Store Connect has processed it"
 if [ "$tag" = 1 ]; then
-  git tag "ios/$build" "$commit"
-  git push --quiet origin "refs/tags/ios/$build"
-  echo "==> tagged ${commit:0:10} as ios/$build"
+  git tag "$tag_prefix/$build" "$commit"
+  git push --quiet origin "refs/tags/$tag_prefix/$build"
+  echo "==> tagged ${commit:0:10} as $tag_prefix/$build"
 fi

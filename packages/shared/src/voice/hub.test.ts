@@ -64,8 +64,8 @@ function setup(heard: string, prime?: number) {
   const sessions = new Sessions({ config: () => DEFAULT_VOICE_CONFIG, t3, llm, speaker });
   sessions.initialized = true;
   const original = sessions.handle.bind(sessions);
-  sessions.handle = async (text, followup = null) => {
-    handled.push([text, followup]);
+  sessions.handle = async (text, followup) => {
+    handled.push([text, followup ?? null]);
     return original(text, followup);
   };
   const history: Array<HistoryEvent> = [];

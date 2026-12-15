@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Local wall-clock fixtures, so the tests hold in any time zone.
+// oxlint-disable effecttsgo/global-date -- Local wall-clock fixtures, so the tests hold in any time zone.
 import type { ChatMessage } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 

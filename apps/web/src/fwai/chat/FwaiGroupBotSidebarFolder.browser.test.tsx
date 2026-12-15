@@ -117,7 +117,10 @@ const threads = [
   thread(RETIRED, "Retired bot thread"),
 ];
 
-async function renderSidebar(routeThreadId = "thread-plain") {
+async function renderSidebar(
+  routeThreadId = "thread-plain",
+  shells: ReadonlyArray<EnvironmentThreadShell> = threads,
+) {
   const routeThreadRef: ScopedThreadRef = {
     environmentId,
     threadId: ThreadId.make(routeThreadId),
@@ -126,7 +129,7 @@ async function renderSidebar(routeThreadId = "thread-plain") {
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
   vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
   vi.mocked(useProjects).mockReturnValue([project]);
-  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useQuietThreadShells).mockReturnValue([...shells]);
   vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
   vi.mocked(useServerConfigs).mockReturnValue(
     new Map([
@@ -266,6 +269,28 @@ describe("Group bot folder", () => {
     await expect
       .element(screen.getByTestId("sidebar-settled-shelf-toggle"))
       .toHaveTextContent("Settled3");
+    expect(document.querySelector('[data-testid="sidebar-group-bot-shelf-toggle"]')).toBeNull();
+  });
+
+  it("files threads by their shells' binding alone, before chatBots.state answers", async () => {
+    using _bots = groupBots([]);
+    const bound = (binding: "live" | "retired") => [
+      thread(BOT, "Group bot thread", { fwaiGroupBot: binding }),
+      thread("thread-plain", "Plain thread"),
+    ];
+    {
+      await using screen = await renderSidebar("thread-plain", bound("live"));
+      await expect
+        .element(screen.getByTestId("sidebar-group-bot-shelf-toggle"))
+        .toHaveTextContent("Group bot1");
+      expect(rowOf("Group bot thread")).toBeUndefined();
+    }
+    localStorage.setItem("t3code:sidebar:settled-expanded", "true");
+    await using screen = await renderSidebar("thread-plain", bound("retired"));
+    await expect
+      .element(screen.getByTestId("sidebar-settled-shelf-toggle"))
+      .toHaveTextContent("Settled1");
+    expect(rowOf("Group bot thread")?.getAttribute("data-sidebar-parent")).toBe("shelf:settled");
     expect(document.querySelector('[data-testid="sidebar-group-bot-shelf-toggle"]')).toBeNull();
   });
 

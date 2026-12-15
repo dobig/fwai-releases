@@ -48,6 +48,14 @@ export function* listedEnvironmentIds(
   }
 }
 
+/** The user switched this environment off; an environment the catalog lacks is not off. */
+export function environmentTurnedOff(
+  catalog: EnvironmentCatalogState,
+  environmentId: EnvironmentIdType,
+): boolean {
+  return catalog.entries.get(environmentId)?.enabled === false;
+}
+
 const EMPTY_ENVIRONMENT_CATALOG_STATE: EnvironmentCatalogState = Object.freeze({
   isReady: false,
   entries: new Map(),

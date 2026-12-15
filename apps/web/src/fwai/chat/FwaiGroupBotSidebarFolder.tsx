@@ -1,13 +1,17 @@
 // fwai: the "Group bot" folder below Settled (fwai_code#236). A live group AI's thread lists
 // only there (or in Working while it works); a retired one in Settled. Membership comes from the
-// group binding, so rows are not dragged in or out and offer no pin, settle or snooze.
+// group binding on the thread shell, so rows are not dragged in or out and offer no pin, settle
+// or snooze.
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  createStableGroupBotKeys,
   EMPTY_GROUP_BOT_THREAD_KEYS,
   GROUP_BOT_FOLDER_LABEL,
   type GroupBotThreadKeys,
   groupBotEnvironmentsKey,
+  groupBotShellKeys,
+  isGroupBotShell,
   isGroupBotThreadKey,
   sortGroupBotThreads,
 } from "@t3tools/client-runtime/state/chat";
@@ -15,12 +19,12 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 
 import { CollapsibleSectionHeader } from "../../components/ui/collapsible-section-header";
 import { SidebarThreadRow } from "../../components/sidebar/SidebarThreadRow";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { useThreadShell } from "../../state/entities";
+import { useQuietThreadShell, useThreadShell } from "../../state/entities";
 import { chatBotsState } from "../../state/chat";
 import { groupBotMenuFlags } from "./fwaiGroupBotThreads";
 import { FwaiSharedThreadsListItem } from "../fwaiSidebarSections";
@@ -37,15 +41,18 @@ export { readIsGroupBotThread } from "./fwaiGroupBotThreads";
 
 /** Whether the thread is a group AI's (live or retired): its view shows no lifecycle state. */
 export function useIsGroupBotThread(threadRef: ScopedThreadRef | null): boolean {
-  const keys = useAtomValue(chatBotsState.groupBotKeysAtom(threadRef?.environmentId ?? ""));
-  return threadRef !== null && isGroupBotThreadKey(keys, scopedThreadKey(threadRef));
+  const shell = useQuietThreadShell(threadRef);
+  const fallback = useAtomValue(chatBotsState.groupBotKeysAtom(threadRef?.environmentId ?? ""));
+  return threadRef !== null && isGroupBotShell(shell, scopedThreadKey(threadRef), fallback);
 }
 
-/** Group AI thread keys for the environments `threads` come from. */
+/** Group AI thread keys among `threads`, by their shells. */
 export function useFwaiGroupBotKeys(
-  threads: ReadonlyArray<{ readonly environmentId: EnvironmentId }>,
+  threads: ReadonlyArray<Pick<EnvironmentThreadShell, "environmentId" | "id" | "fwaiGroupBot">>,
 ): GroupBotThreadKeys {
-  return useAtomValue(chatBotsState.groupBotKeysAtom(groupBotEnvironmentsKey(threads)));
+  const [stable] = useState(createStableGroupBotKeys);
+  const fallback = useAtomValue(chatBotsState.groupBotKeysAtom(groupBotEnvironmentsKey(threads)));
+  return stable(groupBotShellKeys(threads, fallback));
 }
 
 export interface FwaiGroupBotFolderState {

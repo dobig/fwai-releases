@@ -1,6 +1,7 @@
-// fwai: where a group AI's thread lists. A live bot's thread is in Working while it works and in
-// the "Group bot" folder below Settled otherwise; a retired one (its bots removed or invalid) is in
-// Working or Settled. Display only: the thread's own pin, snooze and settle state is never changed.
+// fwai: where a group AI's thread lists, by its shell's `fwaiGroupBot` (`chatBots.state` only for
+// shells without it). A live bot's thread is in Working while it works, else the "Group bot" folder
+// below Settled; a retired one (its bots removed or invalid) is in Working or Settled. Display only:
+// the thread's own pin, snooze and settle state is never changed.
 import type { ChatBot, EnvironmentId, FwaiChatBotsState } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
@@ -60,6 +61,56 @@ export function isGroupBotThreadKey(keys: GroupBotThreadKeys, threadKey: string)
   return keys.live.has(threadKey) || keys.retired.has(threadKey);
 }
 
+type GroupBotShell = Pick<EnvironmentThreadShell, "environmentId" | "id" | "fwaiGroupBot">;
+
+/**
+ * Live and retired group AI threads among `threads`, by each shell's `fwaiGroupBot`. A thread
+ * whose shell has none (an older server) keeps what `fallback` (`chatBots.state`) says.
+ */
+export function groupBotShellKeys(
+  threads: ReadonlyArray<GroupBotShell>,
+  fallback: GroupBotThreadKeys = EMPTY_GROUP_BOT_THREAD_KEYS,
+): GroupBotThreadKeys {
+  let live: Set<string> | null = null;
+  let retired: Set<string> | null = null;
+  for (const thread of threads) {
+    if (thread.fwaiGroupBot === undefined) continue;
+    live ??= new Set(fallback.live);
+    retired ??= new Set(fallback.retired);
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    (thread.fwaiGroupBot === "live" ? retired : live).delete(key);
+    (thread.fwaiGroupBot === "live" ? live : retired).add(key);
+  }
+  if (live === null || retired === null) return fallback;
+  if (live.size === 0 && retired.size === 0) return EMPTY_GROUP_BOT_THREAD_KEYS;
+  return {
+    live,
+    retired,
+    signature: `${[...live].sort().join(",")}|${[...retired].sort().join(",")}`,
+  };
+}
+
+/** Whether a thread is a group AI's (live or retired): its shell says so, else `fallback`. */
+export function isGroupBotShell(
+  thread: Pick<EnvironmentThreadShell, "fwaiGroupBot"> | null,
+  threadKey: string,
+  fallback: GroupBotThreadKeys,
+): boolean {
+  return thread?.fwaiGroupBot !== undefined || isGroupBotThreadKey(fallback, threadKey);
+}
+
+/**
+ * Returns the last keys while their signature holds, so lists that compare them by identity are
+ * not rebuilt when a shell changes something else.
+ */
+export function createStableGroupBotKeys(): (next: GroupBotThreadKeys) => GroupBotThreadKeys {
+  let last = EMPTY_GROUP_BOT_THREAD_KEYS;
+  return (next) => {
+    if (next.signature !== last.signature) last = next;
+    return last;
+  };
+}
+
 type ThreadOverride<T> = (
   thread: T,
   threadKey: string,
@@ -80,8 +131,11 @@ export function groupBotThreadOverride<T>(
 ): ThreadOverride<T> | undefined {
   if (keys === EMPTY_GROUP_BOT_THREAD_KEYS) return fallback;
   return (thread, threadKey) => {
-    const live = keys.live.has(threadKey);
-    if (!live && !keys.retired.has(threadKey)) return fallback?.(thread, threadKey) ?? null;
+    const binding = (thread as Partial<Pick<EnvironmentThreadShell, "fwaiGroupBot">>).fwaiGroupBot;
+    const live = binding === undefined ? keys.live.has(threadKey) : binding === "live";
+    if (!live && binding === undefined && !keys.retired.has(threadKey)) {
+      return fallback?.(thread, threadKey) ?? null;
+    }
     if (options.workingShelfEnabled && options.isWorking(thread)) {
       return { section: "working", thread };
     }
@@ -112,8 +166,9 @@ export function groupBotEnvironmentsKey(
 }
 
 /**
- * Group AI thread keys for the environments in `groupBotEnvironmentsKey`, while messages are on.
- * Someone else's (shared) environment never contributes, and its state is never read.
+ * `chatBots.state`'s group AI thread keys for the environments in `groupBotEnvironmentsKey`, while
+ * messages are on: the fallback for shells without `fwaiGroupBot`. Someone else's (shared)
+ * environment never contributes, and its state is never read.
  */
 export function createFwaiGroupBotKeysAtom(options: {
   readonly enabledAtom: Atom.Atom<boolean>;

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Real HTTP servers stand in for the relay and a redirect target.
+// oxlint-disable effecttsgo/node-builtin-import -- Real HTTP servers stand in for the relay and a redirect target.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import type { ChatBotEnvelope, RelayChatBotAttachmentResponse } from "@t3tools/contracts";

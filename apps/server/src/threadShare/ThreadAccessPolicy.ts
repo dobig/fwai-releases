@@ -194,6 +194,13 @@ const decodeSharedThread = (payloadJson: string) => {
   }
 };
 
+/** Whether a thread is a group AI's is the owner's to know; a shared thread never says. */
+const withoutGroupBot = <T extends { readonly fwaiGroupBot?: unknown }>(thread: T): T => {
+  if (thread.fwaiGroupBot === undefined) return thread;
+  const { fwaiGroupBot: _ownerOnly, ...rest } = thread;
+  return rest as T;
+};
+
 const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -405,7 +412,7 @@ const make = Effect.gen(function* () {
               const threads = [];
               for (const thread of item.snapshot.threads) {
                 if (yield* visible(thread.id)) {
-                  threads.push(thread);
+                  threads.push(withoutGroupBot(thread));
                   sentThreads.set(thread.id, thread.projectId);
                 }
               }
@@ -442,7 +449,10 @@ const make = Effect.gen(function* () {
                   ? []
                   : yield* projectItem(item.thread.projectId, item.sequence);
                 sentThreads.set(item.thread.id, item.thread.projectId);
-                return [...before, { ...item, location: "active" as const }];
+                return [
+                  ...before,
+                  { ...item, thread: withoutGroupBot(item.thread), location: "active" as const },
+                ];
               }
               if (!sentThreads.delete(item.thread.id)) return [];
               return [
@@ -464,10 +474,11 @@ const make = Effect.gen(function* () {
               if (item.location === "active" && (yield* visible(item.threadId))) {
                 // A patch needs the full shell underneath; a thread this session never got reloads.
                 if (!sent) return [{ kind: "snapshot-required" as const }];
+                const patched = { ...item, patch: withoutGroupBot(item.patch) };
                 const projectId = item.patch.projectId;
-                if (projectId === undefined || sentProjects.has(projectId)) return [item];
+                if (projectId === undefined || sentProjects.has(projectId)) return [patched];
                 sentThreads.set(item.threadId, projectId);
-                return [...(yield* projectItem(projectId, item.sequence)), item];
+                return [...(yield* projectItem(projectId, item.sequence)), patched];
               }
               if (!sentThreads.delete(item.threadId)) return [];
               return [

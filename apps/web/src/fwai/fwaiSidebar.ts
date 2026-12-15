@@ -3,6 +3,7 @@ import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contract
 
 import { openLinkThreadsDialog } from "../components/chat/linkGroupsDialogState";
 import { openThreadShareDialog } from "../components/sharing/threadShareDialogState";
+import { openThreadCopyDialog, readCanCopyThread } from "./threadCopy/threadCopyDialogState";
 import { readCanShareWithOrganization, readIsSharedEnvironment } from "../state/sharing";
 import { groupBotMenuFlags, readIsGroupBotThread } from "./chat/fwaiGroupBotThreads";
 
@@ -30,6 +31,7 @@ export function fwaiActionMenu(
         )),
     canShareWithOrganization: readCanShareWithOrganization(thread.environmentId),
     canLinkThreads: canLinkThreads === true && thread.lineage.relationshipToParent !== "subagent",
+    canCopyToEnvironment: readCanCopyThread(thread.environmentId),
     ...(sharedEnvironment
       ? { canOperate: false, canTriage: false, canShareWithGuest: false, canMoveWorkspace: false }
       : {}),
@@ -44,6 +46,9 @@ export function runFwaiThreadMenuAction(action: string, threadRef: ScopedThreadR
       return true;
     case "link-threads":
       openLinkThreadsDialog(threadRef);
+      return true;
+    case "copy-to-environment":
+      openThreadCopyDialog(threadRef);
       return true;
     default:
       return false;

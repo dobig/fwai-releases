@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import * as NetService from "@t3tools/shared/Net";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { FetchHttpClient } from "effect/http";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
 
@@ -19,6 +20,7 @@ const help = Command.runWith(makeCli({ cloudEnabled: true }), { version: "0.0.0"
     Layer.mergeAll(
       NodeServices.layer,
       NodeCrypto.layer,
+      FetchHttpClient.layer,
       NetService.layer,
       Layer.fresh(TestConsole.layer),
     ),

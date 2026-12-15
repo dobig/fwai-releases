@@ -128,6 +128,39 @@ export const withCodexGatewayLaunchArgs = Effect.fn("FwaiGatewayRoute.codexLaunc
   });
 });
 
+/**
+ * A routed Codex instance is probed on the gateway provider and signed in through it: without
+ * this the probe asks the default OpenAI provider and a host with no `codex login` (a cloud
+ * container) reads as signed out, with no models.
+ */
+export const codexGatewayStatus = Effect.fn("FwaiGatewayRoute.codexStatus")(function* <
+  C extends { readonly launchArgs: string },
+>(config: C, processEnv: NodeJS.ProcessEnv) {
+  const unrouted = { config, auth: undefined };
+  if (!isFwaiGatewayRouted(processEnv)) return unrouted;
+  return Option.match(yield* resolveFwaiGatewayRoute(), {
+    onNone: () => unrouted,
+    onSome: (route) => ({
+      config: {
+        ...config,
+        launchArgs: [
+          codexGatewayLaunchArgs(route),
+          `-c ${JSON.stringify(`model_provider=${JSON.stringify(CODEX_GATEWAY_PROVIDER_ID)}`)}`,
+          config.launchArgs,
+        ]
+          .join(" ")
+          .trim(),
+      },
+      auth: {
+        status: "authenticated" as const,
+        type: "customEndpoint",
+        label: "Custom API endpoint",
+        endpoint: new URL(route.gatewayUrl).origin,
+      },
+    }),
+  });
+});
+
 /** A routed Claude instance authenticates through the gateway, not the user's Claude sign-in. */
 export const claudeStatusEnvironment = Effect.fn("FwaiGatewayRoute.claudeStatusEnvironment")(
   function* (processEnv: NodeJS.ProcessEnv) {
