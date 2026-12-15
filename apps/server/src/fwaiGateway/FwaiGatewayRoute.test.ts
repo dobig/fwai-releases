@@ -12,12 +12,14 @@ import * as CodexManagedTokenBroker from "../provider/CodexManagedTokenBroker.ts
 import {
   claudeGatewaySettings,
   claudeStatusEnvironment,
+  codexGatewayStatus,
   withCodexGatewayLaunchArgs,
   codexGatewayLaunchArgs,
   withFwaiGatewayProject,
 } from "./FwaiGatewayRoute.ts";
 import { FWAI_GATEWAY_ROUTE_ENV, fwaiGatewayProjectFor } from "./routeEnv.ts";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
+import { checkCodexProviderStatus } from "../provider/CodexProvider.ts";
 
 const route = {
   gatewayUrl: "https://api-staging.fwai.space",
@@ -73,6 +75,58 @@ describe("FwaiGatewayRoute", () => {
       expect(
         yield* withCodexGatewayLaunchArgs(config).pipe(Effect.provide(NodeServices.layer)),
       ).toBe(config);
+    }),
+  );
+
+  it.effect("checks a routed Codex instance on the gateway provider, signed in through it", () =>
+    Effect.gen(function* () {
+      const settings = {
+        enabled: true,
+        binaryPath: "codex",
+        homePath: "",
+        shadowHomePath: "",
+        launchArgs: "-c model=gpt-5.4",
+        customModels: [],
+      };
+      const routedEnv = { [FWAI_GATEWAY_ROUTE_ENV]: "1" };
+      const routed = yield* codexGatewayStatus(settings, routedEnv).pipe(
+        Effect.provide(routeServices),
+      );
+      expect(tokenizeCliArgs(routed.config.launchArgs).slice(2)).toEqual([
+        "-c",
+        'model_provider="fwai_gateway"',
+        "-c",
+        "model=gpt-5.4",
+      ]);
+      const unrouted = yield* codexGatewayStatus(settings, {}).pipe(Effect.provide(routeServices));
+      expect(unrouted).toEqual({ config: settings, auth: undefined });
+
+      // Codex with no login: OpenAI asks for one, a provider with requires_openai_auth=false not.
+      const probe = (input: { readonly launchArgs?: string }) =>
+        Effect.succeed({
+          account: {
+            account: null,
+            requiresOpenaiAuth: !tokenizeCliArgs(input.launchArgs).includes(
+              'model_provider="fwai_gateway"',
+            ),
+          },
+          version: "0.177.4",
+          models: [],
+          skills: [],
+        });
+      const check = (status: typeof routed) =>
+        checkCodexProviderStatus(status.config, probe, routedEnv, status.auth).pipe(
+          Effect.scoped,
+          Effect.provide(NodeServices.layer),
+        );
+      const signedIn = yield* check(routed);
+      expect(signedIn.status).toBe("ready");
+      expect(signedIn.auth).toMatchObject({
+        status: "authenticated",
+        type: "customEndpoint",
+        endpoint: "https://api-staging.fwai.space",
+      });
+      expect((yield* check(unrouted)).auth.status).toBe("unauthenticated");
     }),
   );
 

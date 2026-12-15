@@ -103,6 +103,11 @@ export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
 }
 
+export function desktopDownloadPage(channel: "latest" | "nightly"): string {
+  // fwai: downloads are dobig/fwai-releases' release pages
+  return channel === "nightly" ? CLI_RELEASES_PAGE_URL : `${CLI_RELEASES_PAGE_URL}/latest`;
+}
+
 /**
  * The update feed file a desktop app on this platform reads, which an update mirror publishes at
  * its root beside the release's CLI archives.

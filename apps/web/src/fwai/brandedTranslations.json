@@ -7,6 +7,12 @@
     ],
     "16fcc75297cc1db0": ["Die Richtlinie von ", ["organization"], " erlaubt fwai Connect nicht."],
     "33aae728d5719962": "Gib fwai in Systemeinstellungen → Datenschutz & Sicherheit den Festplattenvollzugriff und versuche es dann erneut.",
+    "e183125b9cc85562": "macOS kann lokale Agenten und ihre Tools zum Speicherverbrauch von fwai zählen.",
+    "d1aef476bb199b5d": [
+      "Lokale Agenten und ihre Tools nutzen etwa ",
+      ["usage"],
+      ". macOS kann diesen Speicher zu fwai zählen."
+    ],
     "30af9b7c27ab4b19": "Verknüpfe diese Umgebung mit fwai Connect, um eine öffentliche URL zu erhalten.",
     "5d48d8c904435804": "Nur dieser Computer kann diese Adresse aufrufen. Verknüpfe fwai Connect für eine öffentliche URL.",
     "5ee8846a8bf8d79c": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy. Verknüpfe fwai Connect für eine öffentliche URL.",
@@ -1061,6 +1067,7 @@
     "f07a0fd88ec8b850": "Systembenachrichtigungen, wenn ein Thread fertig ist, fehlschlägt oder auf Eingabe oder Genehmigung wartet. Gilt für dieses Gerät, solange fwai geöffnet ist.",
     "fb62683762e14206": "Leer lassen, damit fwai den Server bei Bedarf startet.",
     "6769751ded129cb1": "Diese Umgebung unterstützt diese Einstellung nicht. Aktualisiere fwai dort.",
+    "b6ba2e7c01231a25": "Diese Einstellung gibt es in der fwai-Version dieser Umgebung nicht mehr.",
     "8b83ed3e78387abc": "Aktualisiere fwai in dieser Umgebung, um sie umzubenennen.",
     "82d18b1120d49c38": "fwai-Prozess",
     "9f688de7a86fec1e": "fwai-Prozess",
@@ -1214,7 +1221,8 @@
     "87749fa1ca1312ca": [["target"], " ist in fwai nicht online."],
     "78e1da379631b57a": "Starte fwai dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": ["Aktualisiere fwai auf diesem Computer manuell auf ", ["version"], "."]
   },
   "es": {
     "66e2d6a7dca36f85": [["organization"], " gestiona las actualizaciones de fwai."],
@@ -1224,6 +1232,12 @@
     ],
     "16fcc75297cc1db0": ["La política de ", ["organization"], " no permite fwai Connect."],
     "33aae728d5719962": "Concede a fwai acceso total al disco en Ajustes del Sistema → Privacidad y seguridad y vuelve a intentarlo.",
+    "e183125b9cc85562": "macOS puede incluir los agentes locales y sus herramientas en el consumo de memoria de fwai.",
+    "d1aef476bb199b5d": [
+      "Los agentes locales y sus herramientas usan unos ",
+      ["usage"],
+      ". macOS puede incluirlos en el consumo de memoria de fwai."
+    ],
     "30af9b7c27ab4b19": "Vincula este entorno a fwai Connect para tener una URL pública.",
     "5d48d8c904435804": "Solo este equipo puede llamar a esta dirección. Vincula fwai Connect para tener una URL pública.",
     "5ee8846a8bf8d79c": "Funciona donde se pueda acceder a la dirección de este entorno, por ejemplo a través de Tailscale o de tu propio proxy. Vincula fwai Connect para tener una URL pública.",
@@ -2266,6 +2280,7 @@
     "f07a0fd88ec8b850": "Alertas del sistema cuando un hilo termina, falla o necesita una respuesta o aprobación. Se aplica a este dispositivo mientras fwai está abierto.",
     "fb62683762e14206": "Déjalo en blanco para que fwai inicie el servidor cuando haga falta.",
     "6769751ded129cb1": "Este entorno no admite este ajuste. Actualiza fwai en él.",
+    "b6ba2e7c01231a25": "Este ajuste ya no existe en la versión de fwai que ejecuta este entorno.",
     "8b83ed3e78387abc": "Actualiza fwai en este entorno para cambiarle el nombre.",
     "82d18b1120d49c38": "Proceso de fwai",
     "9f688de7a86fec1e": "Proceso de fwai",
@@ -2427,7 +2442,12 @@
     "87749fa1ca1312ca": [["target"], " no está en línea en fwai."],
     "78e1da379631b57a": "Inicia fwai allí y vuelve a conectar para vincular sin un código de emparejamiento.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": [
+      "Actualiza fwai a la versión ",
+      ["version"],
+      " manualmente en este equipo."
+    ]
   },
   "fr": {
     "66e2d6a7dca36f85": [["organization"], " gère les mises à jour de fwai."],
@@ -2437,6 +2457,12 @@
     ],
     "16fcc75297cc1db0": ["La politique de ", ["organization"], " n’autorise pas fwai Connect."],
     "33aae728d5719962": "Accordez à fwai l’accès complet au disque dans Réglages Système → Confidentialité et sécurité, puis réessayez.",
+    "e183125b9cc85562": "macOS peut inclure la mémoire des agents locaux et de leurs outils dans le total de fwai.",
+    "d1aef476bb199b5d": [
+      "Les agents locaux et leurs outils utilisent environ ",
+      ["usage"],
+      ". macOS peut inclure cette mémoire dans le total de fwai."
+    ],
     "30af9b7c27ab4b19": "Associez cet environnement à fwai Connect pour obtenir une URL publique.",
     "5d48d8c904435804": "Seul cet ordinateur peut appeler cette adresse. Associez fwai Connect pour obtenir une URL publique.",
     "5ee8846a8bf8d79c": "Fonctionne partout où l’adresse de cet environnement est joignable, par exemple via Tailscale ou votre propre proxy. Associez fwai Connect pour obtenir une URL publique.",
@@ -3484,6 +3510,7 @@
     "f07a0fd88ec8b850": "Alertes système quand un fil se termine, échoue ou attend une réponse ou une approbation. S’applique à cet appareil tant que fwai est ouvert.",
     "fb62683762e14206": "Laissez vide pour que fwai lance le serveur quand nécessaire.",
     "6769751ded129cb1": "Cet environnement ne prend pas en charge ce paramètre. Mettez-y fwai à jour.",
+    "b6ba2e7c01231a25": "Ce paramètre n'existe plus dans la version de fwai de cet environnement.",
     "8b83ed3e78387abc": "Mettez à jour fwai dans cet environnement pour le renommer.",
     "82d18b1120d49c38": "Processus fwai",
     "9f688de7a86fec1e": "Processus fwai",
@@ -3637,7 +3664,12 @@
     "87749fa1ca1312ca": [["target"], " n’est pas en ligne dans fwai."],
     "78e1da379631b57a": "Lancez fwai dessus, puis reconnectez-vous pour associer sans code d’appairage.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": [
+      "Sur cette machine, mettez fwai à jour manuellement vers la version ",
+      ["version"],
+      "."
+    ]
   },
   "ja": {
     "66e2d6a7dca36f85": ["fwai の更新は ", ["organization"], " が管理しています。"],
@@ -3648,6 +3680,12 @@
     ],
     "16fcc75297cc1db0": [["organization"], " のポリシーでは、fwai Connect は許可されていません。"],
     "33aae728d5719962": "システム設定 → プライバシーとセキュリティで fwai にフルディスクアクセスを許可してから、再試行してください。",
+    "e183125b9cc85562": "macOS では、ローカルエージェントとそのツールのメモリ使用量が fwai の合計に含まれることがあります。",
+    "d1aef476bb199b5d": [
+      "ローカルエージェントとそのツールは約 ",
+      ["usage"],
+      " を使用しています。macOS では、この使用量が fwai の合計に含まれることがあります。"
+    ],
     "30af9b7c27ab4b19": "公開 URL を使うには、この環境を fwai Connect にリンクしてください。",
     "5d48d8c904435804": "このアドレスを呼び出せるのはこのコンピューターだけです。公開 URL を使うには fwai Connect をリンクしてください。",
     "5ee8846a8bf8d79c": "この環境のアドレスに到達できる場所ならどこでも動作します (Tailscale や独自のプロキシ経由など)。公開 URL を使うには fwai Connect をリンクしてください。",
@@ -4672,6 +4710,7 @@
     "f07a0fd88ec8b850": "スレッドが完了、失敗したとき、または入力や承認が必要なときにシステム通知を表示します。fwai を開いている間、このデバイスに適用されます。",
     "fb62683762e14206": "空欄にすると、必要に応じて fwai がサーバーを起動します。",
     "6769751ded129cb1": "この環境はこの設定に対応していません。環境の fwai を更新してください。",
+    "b6ba2e7c01231a25": "この設定は、この環境で動作している fwai のバージョンには存在しません。",
     "8b83ed3e78387abc": "名前を変更するには、この環境の fwai を更新してください。",
     "82d18b1120d49c38": "fwai プロセス",
     "9f688de7a86fec1e": "fwai プロセス",
@@ -4824,7 +4863,8 @@
     "87749fa1ca1312ca": [["target"], " は fwai でオンラインではありません。"],
     "78e1da379631b57a": "そちらで fwai を起動して再接続すると、ペアリングコードなしでリンクできます。",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": ["このマシンで fwai を手動で ", ["version"], " に更新してください。"]
   },
   "ko": {
     "66e2d6a7dca36f85": [["organization"], "에서 fwai 업데이트를 관리합니다."],
@@ -4834,6 +4874,12 @@
     ],
     "16fcc75297cc1db0": [["organization"], "의 정책상 fwai Connect를 사용할 수 없습니다."],
     "33aae728d5719962": "시스템 설정 → 개인정보 보호 및 보안에서 fwai에 전체 디스크 접근 권한을 준 후 다시 시도하세요.",
+    "e183125b9cc85562": "macOS는 로컬 에이전트와 도구의 메모리 사용량을 fwai의 총 사용량에 포함할 수 있습니다.",
+    "d1aef476bb199b5d": [
+      "로컬 에이전트와 도구가 약 ",
+      ["usage"],
+      "의 메모리를 사용합니다. macOS는 이를 fwai의 총 사용량에 포함할 수 있습니다."
+    ],
     "30af9b7c27ab4b19": "공개 URL을 사용하려면 이 환경을 fwai Connect에 연결하세요.",
     "5d48d8c904435804": "이 컴퓨터에서만 이 주소를 호출할 수 있습니다. 공개 URL을 사용하려면 fwai Connect를 연결하세요.",
     "5ee8846a8bf8d79c": "Tailscale이나 자체 프록시처럼 이 환경의 주소에 접근할 수 있는 곳이면 어디서든 작동합니다. 공개 URL을 사용하려면 fwai Connect를 연결하세요.",
@@ -5839,6 +5885,7 @@
     "f07a0fd88ec8b850": "스레드가 완료되거나 실패하거나, 입력 또는 승인이 필요할 때 시스템 알림을 표시합니다. fwai가 열려 있는 동안 이 기기에 적용됩니다.",
     "fb62683762e14206": "비워 두면 필요할 때 fwai가 서버를 실행합니다.",
     "6769751ded129cb1": "이 환경은 이 설정을 지원하지 않습니다. 해당 환경의 fwai를 업데이트하세요.",
+    "b6ba2e7c01231a25": "이 설정은 이 환경에서 실행 중인 fwai 버전에 더 이상 없습니다.",
     "8b83ed3e78387abc": "이름을 바꾸려면 이 환경의 fwai를 업데이트하세요.",
     "82d18b1120d49c38": "fwai 프로세스",
     "9f688de7a86fec1e": "fwai 프로세스",
@@ -5991,7 +6038,8 @@
     "87749fa1ca1312ca": [["target"], "이(가) fwai에서 온라인 상태가 아닙니다."],
     "78e1da379631b57a": "해당 기기에서 fwai를 시작한 뒤 다시 연결하면 페어링 코드 없이 연결할 수 있습니다.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": ["이 컴퓨터에서 fwai를 ", ["version"], " 버전으로 수동 업데이트하세요."]
   },
   "pl": {
     "66e2d6a7dca36f85": [["organization"], " zarządza aktualizacjami fwai."],
@@ -6001,6 +6049,12 @@
     ],
     "16fcc75297cc1db0": ["Zasady ", ["organization"], " nie zezwalają na fwai Connect."],
     "33aae728d5719962": "Nadaj fwai pełny dostęp do dysku w Ustawienia systemowe → Prywatność i ochrona, a następnie spróbuj ponownie.",
+    "e183125b9cc85562": "macOS może wliczać pamięć lokalnych agentów i ich narzędzi do pamięci używanej przez fwai.",
+    "d1aef476bb199b5d": [
+      "Lokalni agenci i ich narzędzia używają około ",
+      ["usage"],
+      ". macOS może wliczać tę pamięć do zużycia fwai."
+    ],
     "30af9b7c27ab4b19": "Powiąż to środowisko z fwai Connect, aby uzyskać publiczny adres URL.",
     "5d48d8c904435804": "Tylko ten komputer może wywołać ten adres. Powiąż środowisko z fwai Connect, aby uzyskać publiczny adres URL.",
     "5ee8846a8bf8d79c": "Działa wszędzie tam, gdzie dostępny jest adres tego środowiska, na przykład przez Tailscale lub własne proxy. Powiąż środowisko z fwai Connect, aby uzyskać publiczny adres URL.",
@@ -7050,6 +7104,7 @@
     "f07a0fd88ec8b850": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem albo wymaga danych lub zatwierdzenia. Dotyczy tego urządzenia, gdy fwai jest otwarty.",
     "fb62683762e14206": "Zostaw puste, aby fwai uruchamiało serwer w razie potrzeby.",
     "6769751ded129cb1": "To środowisko nie obsługuje tego ustawienia. Zaktualizuj na nim fwai.",
+    "b6ba2e7c01231a25": "To ustawienie nie istnieje już w wersji fwai działającej w tym środowisku.",
     "8b83ed3e78387abc": "Zaktualizuj fwai w tym środowisku, aby zmienić jego nazwę.",
     "82d18b1120d49c38": "Proces fwai",
     "9f688de7a86fec1e": "Proces fwai",
@@ -7197,7 +7252,8 @@
     "87749fa1ca1312ca": [["target"], " nie jest online w fwai."],
     "78e1da379631b57a": "Uruchom tam fwai, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": ["Zaktualizuj ręcznie fwai do wersji ", ["version"], " na tym komputerze."]
   },
   "pt-BR": {
     "66e2d6a7dca36f85": [["organization"], " gerencia as atualizações do fwai."],
@@ -7207,6 +7263,12 @@
     ],
     "16fcc75297cc1db0": ["A política de ", ["organization"], " não permite o fwai Connect."],
     "33aae728d5719962": "Dê ao fwai Acesso Total ao Disco em Ajustes do Sistema → Privacidade e Segurança e tente novamente.",
+    "e183125b9cc85562": "O macOS pode incluir os agentes locais e suas ferramentas no uso de memória do fwai.",
+    "d1aef476bb199b5d": [
+      "Os agentes locais e suas ferramentas usam cerca de ",
+      ["usage"],
+      ". O macOS pode incluir essa memória no total do fwai."
+    ],
     "30af9b7c27ab4b19": "Vincule este ambiente ao fwai Connect para ter uma URL pública.",
     "5d48d8c904435804": "Só este computador pode acessar este endereço. Vincule o fwai Connect para ter uma URL pública.",
     "5ee8846a8bf8d79c": "Funciona onde o endereço deste ambiente for acessível, por exemplo pelo Tailscale ou pelo seu próprio proxy. Vincule o fwai Connect para ter uma URL pública.",
@@ -8262,6 +8324,7 @@
     "f07a0fd88ec8b850": "Alertas do sistema quando uma thread termina, falha ou precisa de uma resposta ou aprovação. Vale para este dispositivo enquanto o fwai está aberto.",
     "fb62683762e14206": "Deixe em branco para o fwai iniciar o servidor quando necessário.",
     "6769751ded129cb1": "Este ambiente não suporta esta configuração. Atualize o fwai nele.",
+    "b6ba2e7c01231a25": "Esta configuração não existe mais na versão do fwai que este ambiente executa.",
     "8b83ed3e78387abc": "Atualize o fwai neste ambiente para renomeá-lo.",
     "82d18b1120d49c38": "Processo do fwai",
     "9f688de7a86fec1e": "Processo do fwai",
@@ -8415,7 +8478,12 @@
     "87749fa1ca1312ca": [["target"], " não está online no fwai."],
     "78e1da379631b57a": "Inicie o fwai lá e reconecte para vincular sem um código de pareamento.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": [
+      "Atualize o fwai manualmente para a versão ",
+      ["version"],
+      " nesta máquina."
+    ]
   },
   "ru": {
     "66e2d6a7dca36f85": [["organization"], " управляет обновлениями fwai."],
@@ -8425,6 +8493,12 @@
     ],
     "16fcc75297cc1db0": ["Политика ", ["organization"], " запрещает fwai Connect."],
     "33aae728d5719962": "Предоставьте fwai полный доступ к диску в Системных настройках → Конфиденциальность и безопасность, затем повторите попытку.",
+    "e183125b9cc85562": "macOS может учитывать память локальных агентов и их инструментов в общем объёме памяти fwai.",
+    "d1aef476bb199b5d": [
+      "Локальные агенты и их инструменты используют около ",
+      ["usage"],
+      ". macOS может включать эту память в общий объём памяти fwai."
+    ],
     "30af9b7c27ab4b19": "Привяжите это окружение к fwai Connect, чтобы получить публичный URL.",
     "5d48d8c904435804": "Обращаться к этому адресу может только этот компьютер. Привяжите fwai Connect, чтобы получить публичный URL.",
     "5ee8846a8bf8d79c": "Работает везде, где доступен адрес этого окружения, например через Tailscale или ваш прокси. Привяжите fwai Connect, чтобы получить публичный URL.",
@@ -9483,6 +9557,7 @@
     "f07a0fd88ec8b850": "Системные оповещения, когда тред завершается, сталкивается с ошибкой или ждёт ввода либо подтверждения. Действует на этом устройстве, пока fwai открыт.",
     "fb62683762e14206": "Оставьте пустым, чтобы fwai запускал сервер при необходимости.",
     "6769751ded129cb1": "Это окружение не поддерживает эту настройку. Обновите в нём fwai.",
+    "b6ba2e7c01231a25": "Этой настройки больше нет в версии fwai, которая работает в этой среде.",
     "8b83ed3e78387abc": "Обновите fwai в этом окружении, чтобы переименовать его.",
     "82d18b1120d49c38": "Процесс fwai",
     "9f688de7a86fec1e": "Процесс fwai",
@@ -9636,7 +9711,8 @@
     "87749fa1ca1312ca": [["target"], " не в сети в fwai."],
     "78e1da379631b57a": "Запустите там fwai, затем переподключитесь, чтобы привязать без кода сопряжения.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": ["Обновите fwai до версии ", ["version"], " на этом компьютере вручную."]
   },
   "sv": {
     "66e2d6a7dca36f85": [["organization"], " hanterar uppdateringar av fwai."],
@@ -9646,6 +9722,12 @@
     ],
     "16fcc75297cc1db0": ["Policyn för ", ["organization"], " tillåter inte fwai Connect."],
     "33aae728d5719962": "Ge fwai Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
+    "e183125b9cc85562": "macOS kan räkna in lokala agenter och deras verktyg i minnesanvändningen för fwai.",
+    "d1aef476bb199b5d": [
+      "Lokala agenter och deras verktyg använder cirka ",
+      ["usage"],
+      ". macOS kan räkna in detta i minnesanvändningen för fwai."
+    ],
     "30af9b7c27ab4b19": "Länka den här miljön till fwai Connect för en publik URL.",
     "5d48d8c904435804": "Bara den här datorn kan anropa den här adressen. Länka fwai Connect för en publik URL.",
     "5ee8846a8bf8d79c": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy. Länka fwai Connect för en publik URL.",
@@ -10684,6 +10766,7 @@
     "f07a0fd88ec8b850": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan fwai är öppen.",
     "fb62683762e14206": "Lämna tomt för att låta fwai starta servern vid behov.",
     "6769751ded129cb1": "Miljön stöder inte den här inställningen. Uppdatera fwai där.",
+    "b6ba2e7c01231a25": "Den här inställningen finns inte längre i den fwai-version som den här miljön kör.",
     "8b83ed3e78387abc": "Uppdatera fwai i den här miljön för att byta namn på den.",
     "82d18b1120d49c38": "fwai-process",
     "9f688de7a86fec1e": "fwai-process",
@@ -10836,13 +10919,20 @@
     "87749fa1ca1312ca": [["target"], " är inte online i fwai."],
     "78e1da379631b57a": "Starta fwai där och återanslut sedan för att länka utan parkopplingskod.",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": ["Uppdatera fwai till ", ["version"], " manuellt på den här datorn."]
   },
   "zh": {
     "66e2d6a7dca36f85": [["organization"], " 管理 fwai 更新。"],
     "850bdae82b94b7ae": [["organization"], " 管理 fwai 更新。只能安装稳定版。"],
     "16fcc75297cc1db0": [["organization"], " 的策略不允许使用 fwai Connect。"],
     "33aae728d5719962": "请在“系统设置”→“隐私与安全性”中授予 fwai 完全磁盘访问权限，然后重试。",
+    "e183125b9cc85562": "macOS 可能会将本地智能体及其工具占用的内存计入 fwai 的内存总量。",
+    "d1aef476bb199b5d": [
+      "本地智能体及其工具约占用 ",
+      ["usage"],
+      " 内存。macOS 可能会将其计入 fwai 的内存总量。"
+    ],
     "30af9b7c27ab4b19": "将此环境关联到 fwai Connect，获取公网 URL。",
     "5d48d8c904435804": "只有本机可以访问此地址。关联 fwai Connect 可获取公网 URL。",
     "5ee8846a8bf8d79c": "只要能连接此环境的地址（例如通过 Tailscale 或你自己的代理）即可使用。关联 fwai Connect 可获取公网 URL。",
@@ -11828,6 +11918,7 @@
     "f07a0fd88ec8b850": "会话完成、失败或需要输入或批准时发送系统提醒。仅在此设备上打开 fwai 时生效。",
     "fb62683762e14206": "留空则让 fwai 在需要时启动服务器。",
     "6769751ded129cb1": "此环境不支持该设置，请更新该环境上的 fwai。",
+    "b6ba2e7c01231a25": "此环境运行的 fwai 版本中已不再有此设置。",
     "8b83ed3e78387abc": "在此环境中更新 fwai 后才能重命名它。",
     "82d18b1120d49c38": "fwai 进程",
     "9f688de7a86fec1e": "fwai 进程",
@@ -11968,6 +12059,7 @@
     "87749fa1ca1312ca": [["target"], " 在 fwai 中不在线。"],
     "78e1da379631b57a": "请在那里启动 fwai，然后重新连接，即可无需配对码直接关联。",
     "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again."
+    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "2d1561197aebfb7d": ["请在这台设备上手动将 fwai 更新到 ", ["version"], " 版本。"]
   }
 }

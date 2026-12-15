@@ -37,6 +37,7 @@ import * as EventSink from "../EventSink.ts";
 import * as ProviderEventIngestor from "../ProviderEventIngestor.ts";
 import * as RunExecutionService from "../RunExecutionService.ts";
 import * as ThreadCommandExecutor from "../ThreadCommandExecutor.ts";
+import * as ThreadViewers from "../ThreadViewers.ts";
 import * as TurnItemPositionStore from "../TurnItemPositionStore.ts";
 
 const rootAppThread = (id: ThreadId) =>
@@ -134,6 +135,7 @@ const startWithLinkContext = (input: {
               Layer.mock(EventSink.EventSinkV2)({}),
               IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
               ThreadCommandExecutor.layer,
+              ThreadViewers.layer,
               Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
                 ingestNormalized: () => Effect.succeed([]),
               }),

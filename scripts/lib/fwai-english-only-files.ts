@@ -6,7 +6,6 @@ export const FWAI_ENGLISH_ONLY_FILES: ReadonlyArray<string> = [
   "apps/mobile/src/features/cloud/useFwaiGatewayRouting.ts",
   "apps/mobile/src/features/personalAgent/PersonalAgentHomeRow.tsx",
   "apps/mobile/src/features/personalAgent/personalAgentActions.ts",
-  "apps/mobile/src/features/settings/FwaiGatewaySettingsSection.tsx",
   "apps/mobile/src/features/settings/SettingsAgentRouteScreen.tsx",
   "apps/mobile/src/features/settings/SettingsSecretsRouteScreen.tsx",
   "apps/mobile/src/features/settings/SettingsSecretsSyncSection.tsx",
