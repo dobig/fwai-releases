@@ -139,7 +139,9 @@ export interface OrchestratorFwaiDeps<
     parentRunId: RunId,
   ) => Effect.Effect<unknown, EOffer>;
   readonly finalizeAppOwnedSubagentTask: (
-    childControls: ProjectionRecords<"runs" | "messages" | "subagents" | "providerThreads">,
+    childControls: ProjectionRecords<
+      "runs" | "messages" | "subagents" | "providerThreads" | "turnItems"
+    >,
     options: {
       readonly task: OrchestrationV2Subagent;
       readonly syncRunId?: RunId;
@@ -571,7 +573,15 @@ export const makeOrchestratorFwai = <
   ) {
     const assignee = yield* projectionStore.getThreadRecords(
       assigneeThreadId,
-      ["runs", "messages", "subagents", "providerThreads", "providerTurns", "attempts"],
+      [
+        "runs",
+        "messages",
+        "subagents",
+        "providerThreads",
+        "providerTurns",
+        "attempts",
+        "turnItems",
+      ],
       { messageRoles: ["user"] },
     );
     const linkTask = assignee.runs.find((run) => run.id === runId)?.linkTask;

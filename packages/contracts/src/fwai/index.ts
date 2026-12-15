@@ -16,5 +16,6 @@ export * from "./personalAgent.ts";
 export * from "./previewStream.ts";
 export * from "./rpc.ts";
 export * from "./secretRequest.ts";
+export * from "./threadCopy.ts";
 export * from "./threadShare.ts";
 export * from "./vault.ts";

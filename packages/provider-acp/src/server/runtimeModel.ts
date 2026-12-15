@@ -1180,7 +1180,9 @@ function unwrapT3ToolCallProxy(
       ? rawInput
       : isRecord(rawInput?.arguments)
         ? rawInput.arguments
-        : undefined;
+        : isRecord(rawInput?.tool_input)
+          ? rawInput.tool_input
+          : undefined;
   const delegated = typeof innerRaw?.name === "string" ? innerRaw.name.trim() : "";
   if (
     delegated.length === 0 ||
@@ -1298,6 +1300,7 @@ export function extractMcpToolCallIdentity(
     }
   }
   const candidates = [
+    toolCall.data.name,
     meta?.toolName,
     claudeCode?.toolName,
     gooseToolCall?.toolName,

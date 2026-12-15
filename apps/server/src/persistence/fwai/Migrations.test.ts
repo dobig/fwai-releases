@@ -4,14 +4,29 @@ import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { hasPendingMigrations, migrationManifest, runMigrations } from "../Migrations.ts";
+import {
+  BUILD_MIGRATION_HEAD,
+  checkMigrations,
+  migrationManifest,
+  runMigrations,
+} from "../Migrations.ts";
 import AuthAccountPrincipal from "./Migrations/001_AuthAccountPrincipal.ts";
 import LinkGroups from "./Migrations/002_LinkGroups.ts";
 import LinkRemote from "./Migrations/003_LinkRemote.ts";
 import LinkActivity from "./Migrations/004_LinkActivity.ts";
 import PersonalAgent from "./Migrations/005_PersonalAgent.ts";
 import ScheduledTaskActingAccount from "./Migrations/006_ScheduledTaskActingAccount.ts";
-import { fwaiMigrationManifest, withoutFwaiMigrations } from "./Migrations.ts";
+import {
+  fwaiMigrationManifest,
+  hasPendingFwaiMigrations,
+  withoutFwaiMigrations,
+} from "./Migrations.ts";
+
+// The gate Sqlite setup runs migrations behind (its `fwai:` hook).
+const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* () {
+  const { latest } = yield* checkMigrations();
+  return latest < BUILD_MIGRATION_HEAD || (yield* hasPendingFwaiMigrations());
+});
 
 const upstreamHead = Math.max(...migrationManifest.map(([id]) => id));
 // Upstream's head when fwai recorded its own migrations as 70–75 in upstream's ledger.

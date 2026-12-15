@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the CLI with isolated executable fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the CLI with isolated executable fixtures.
 import * as NodeStream from "node:stream";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

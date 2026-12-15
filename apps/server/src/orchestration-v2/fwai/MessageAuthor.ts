@@ -30,6 +30,7 @@ export function withMessageAuthor(
       continuationOriginBotDeliveryId: _claimedOrigin,
       continuationBotDeliveryId: _claimedDelivery,
       continuationRuntimeModeCeiling: _claimedContinuationCeiling,
+      fwaiGroupBot: _claimedGroupBot,
       ...metadata
     } = command;
     return metadata;

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - plain-TS voice core, tested without an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- plain-TS voice core, tested without an Effect runtime.
 /**
  * Doubao streaming ASR over its v3 binary WebSocket protocol. `bigmodel_nostream` answers
  * after the last packet: more accurate, and measured faster than the two-pass endpoint
@@ -45,7 +45,7 @@ export interface DecodedFrame {
   readonly error?: { readonly code: number; readonly message: string };
 }
 
-// @effect-diagnostics-next-line extendsNativeError:off - voice runs on plain promises, not Effect.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- voice runs on plain promises, not Effect.
 class AsrError extends Error {}
 
 const utf8 = new TextDecoder();

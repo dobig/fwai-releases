@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - maintainer script.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- maintainer script.
 // fwai: rewrites each app's src/fwai/brandedTranslations.json from its GT catalogs. Run after a
 // sync brings new translations; `--check` exits 1 when a file is stale.
 import * as NodeFS from "node:fs";

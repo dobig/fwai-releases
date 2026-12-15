@@ -57,6 +57,8 @@ Download the desktop app from [GitHub Releases](https://github.com/dobig/fwai-re
 | Linux, x64 or arm64   | `.AppImage`        |
 | Windows, x64 or arm64 | `.exe`             |
 
+On Linux, make the AppImage executable and run it directly (`chmod +x ./fwai-*.AppImage && ./fwai-*.AppImage`). Extracted copies cannot update themselves: if you extracted the app, point your shortcut to the original AppImage.
+
 The Windows installer is not signed, so Windows SmartScreen may warn before it runs. Choose **More info**, then **Run anyway**.
 
 ### The `fwai` command

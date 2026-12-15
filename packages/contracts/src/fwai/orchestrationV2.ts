@@ -30,6 +30,13 @@ const FwaiChatBotRunFields = {
   botDeliveryId: Schema.optional(TrimmedNonEmptyString),
 } as const;
 
+/**
+ * Set by the server only: a group AI's thread. `live` while a bot that is not removed or invalid
+ * is bound to it, `retired` once none is; absent for any other thread. Lists file it by this alone.
+ */
+export const FwaiGroupBotBinding = Schema.Literals(["live", "retired"]);
+export type FwaiGroupBotBinding = typeof FwaiGroupBotBinding.Type;
+
 export const FwaiAppThreadFields = {
   /** Organization project whose quota this thread's fwai Gateway requests use; null follows the default. */
   fwaiGatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -37,6 +44,7 @@ export const FwaiAppThreadFields = {
   shares: Schema.optional(Schema.Array(ThreadShare)),
   /** Set by the server only: the scheduled task whose run opened this thread. */
   fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
+  fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
 } as const;
 
 export const FWAI_APP_THREAD_EVENT_TYPES = ["thread.shares-updated"] as const;
@@ -99,6 +107,8 @@ export const FwaiThreadShellFields = {
   proposedShareCount: Schema.optional(NonNegativeInt),
   /** The scheduled task whose run opened this thread; lists keep it in Automations. */
   fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
+  /** A group AI's thread: lists keep a live one in the "Group bot" folder, a retired one settled. */
+  fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
 } as const;
 
 /**
@@ -140,6 +150,7 @@ export const FWAI_THREAD_SHELL_WIRE_POLICY = {
   shareCount: "keep",
   proposedShareCount: "keep",
   fwaiScheduledTaskId: "keep",
+  fwaiGroupBot: "keep",
 } as const;
 
 export const FwaiThreadCreateInitialMessageFields = {
@@ -159,6 +170,8 @@ export const FwaiThreadMetadataUpdateCommandFields = {
   continuationBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only: the ceiling the `continuation` message's run keeps. */
   continuationRuntimeModeCeiling: Schema.optional(RuntimeMode),
+  /** Set by the server only, from the bound group AIs. */
+  fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
 } as const;
 
 /**

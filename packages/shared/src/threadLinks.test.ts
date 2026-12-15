@@ -278,6 +278,20 @@ describe("thread links", () => {
 });
 
 describe("hosted thread links", () => {
+  it("reads either thread route on an app origin, and nothing else there", () => {
+    const origins = ["https://t3.example.com:8443"];
+    const thread = { environmentId: "env-1", threadId: "thread-1", hosted: true };
+    for (const path of ["/threads/env-1/thread-1", "/env-1/thread-1"]) {
+      expect(parseThreadLinkHref(`https://t3.example.com:8443${path}`, origins)).toEqual(thread);
+      expect(parseThreadLinkHref(`https://t3.example.com:8443${path}`)).toBeNull();
+      expect(parseThreadLinkHref(`https://t3.example.com:9443${path}`, origins)).toBeNull();
+      expect(parseThreadLinkHref(`https://t3.example.com:8443${path}?x=1`, origins)).toBeNull();
+    }
+    for (const path of ["/api/environment", "/settings/about", "/draft/draft-1", "/a/b/c"]) {
+      expect(parseThreadLinkHref(`https://t3.example.com:8443${path}`, origins)).toBeNull();
+    }
+  });
+
   it("escapes every id character a sentence or path could claim, and reads it back", () => {
     const thread = ref("env.1", "thread:delegated/mcp%3A1.");
     const link = hostedThreadLink(thread);
@@ -339,6 +353,12 @@ describe("hosted thread links", () => {
           "https://chat.fwaii.com/threads/there/t1?prompt=go",
           "https://chat.fwaii.com/threads/local/task.foo?prompt=go",
           "https://chat.fwaii.com/threads/local/task.foo/extra",
+          "https://chat.fwaii.com/threads/local/mcp:launch:1234",
+          "https://chat.fwaii.com/threads/there/t1+extra https://chat.fwaii.com/threads/there/t1&a=1",
+          "https://chat.fwaii.com/threads/there/t1;v=2 https://chat.fwaii.com/threads/there/t1!v2",
+          "[https://chat.fwaii.com/threads/there/t1] https://chat.fwaii.com/threads/there/t1。",
+          'https://chat.fwaii.com/threads/there/t1&amp; https://chat.fwaii.com/threads/there/t1<a title="https://chat.fwaii.com/threads/there/t1">x</a>',
+          "“https://chat.fwaii.com/threads/there/t1” https://chat.fwaii.com/threads/there/t1’s https://chat.fwaii.com/threads/there/t1… https://chat.fwaii.com/threads/there/t1🎉",
         ].join("\n"),
         local,
         title,
@@ -356,6 +376,12 @@ describe("hosted thread links", () => {
         "https://chat.fwaii.com/threads/there/t1?prompt=go",
         "https://chat.fwaii.com/threads/local/task.foo?prompt=go",
         "https://chat.fwaii.com/threads/local/task.foo/extra",
+        "https://chat.fwaii.com/threads/local/mcp:launch:1234",
+        "https://chat.fwaii.com/threads/there/t1+extra https://chat.fwaii.com/threads/there/t1&a=1",
+        "https://chat.fwaii.com/threads/there/t1;v=2 https://chat.fwaii.com/threads/there/t1!v2",
+        "[[There](t3-thread://v2/there/t1)] [There](t3-thread://v2/there/t1)。",
+        '[There](t3-thread://v2/there/t1)&amp; [There](t3-thread://v2/there/t1)<a title="https://chat.fwaii.com/threads/there/t1">x</a>',
+        "“[There](t3-thread://v2/there/t1)” [There](t3-thread://v2/there/t1)’s [There](t3-thread://v2/there/t1)… [There](t3-thread://v2/there/t1)🎉",
       ].join("\n"),
     );
     expect(
@@ -366,6 +392,9 @@ describe("hosted thread links", () => {
     ]);
     expect(threadLinkRefs("https://chat.fwaii.com/threads/local/task.foo", local)).toEqual([
       ref("local", "task.foo"),
+    ]);
+    expect(threadLinkRefs("|a|\n|-|\n|https://chat.fwaii.com/threads/local/t1|", local)).toEqual([
+      ref("local", "t1"),
     ]);
     expect(
       threadLinkRefs("https://chat.fwaii.com/threads/local/task.foo?prompt=go", local),

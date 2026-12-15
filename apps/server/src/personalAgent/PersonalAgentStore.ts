@@ -171,7 +171,8 @@ export const layer = Layer.effect(
     const initial = Option.isSome(current)
       ? current.value
       : Option.isSome(legacy)
-        ? yield* Effect.gen(function* () {
+        ? // oxlint-disable-next-line effecttsgo/nested-effect-gen-yield -- only a legacy payload reads the owners
+          yield* Effect.gen(function* () {
             const legacyPermissions = legacy.value.permissions;
             const threadIds =
               "actThreadIds" in legacyPermissions ? legacyPermissions.actThreadIds : [];

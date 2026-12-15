@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - build tooling: Vite configs and node --import load it.
+// oxlint-disable effecttsgo/node-builtin-import -- build tooling: Vite configs and node --import load it.
 // fwai: applies `fwaiBrandCopy` to a module's string literals, template chunks, regex literals and
 // JSX text, never to identifiers, comments or module specifiers.
 import * as NodeFS from "node:fs";

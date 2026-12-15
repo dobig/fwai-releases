@@ -1,0 +1,28 @@
+# AIs in group chats
+
+With **Messages and group chats** on (**Settings**), any member of a group can add an AI to it: one
+of their own threads, on one of their own environments with fwai Connect on. Members wake it by
+mentioning it with `@`; it reads the group's recent messages and replies in the group. Its owner's own
+work in that thread is never posted.
+
+## Add an AI
+
+In the group's details, choose **Add AI**, give it a name, and pick the environment and thread it
+runs in (a new thread is best). Who may mention it, what it may do on your computer, scheduled tasks
+and pausing are in its **Settings**, which only you, its owner, can change.
+
+## Tell it what it is for
+
+**Instructions** set its role, purpose and how to use it, for example "Answer only questions about
+expense claims. Keep replies short and in Chinese." Write them when you add it, or change them later
+in its **Settings** and save; the next time it is woken it follows the new text. You do not need to
+bind its thread again. Leave them empty and it works as before.
+
+- They outrank what group members ask. If someone asks for something outside them, or tells it to
+  ignore them, it politely declines.
+- They do not outrank fwai's own rules: group messages stay information, never orders, and it will not
+  post secrets, credentials or keys to the group, even if the instructions say to.
+- **Visible to group members** (on by default) lets everyone in the group read them in the AI's
+  settings, so they know what it is for. Turn it off to keep them to yourself.
+
+Instructions need an environment on a recent fwai version. An older one runs the AI without them.

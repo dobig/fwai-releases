@@ -31,7 +31,7 @@ function FwaiChatSidebar() {
       >
         <FwaiChatSidebarResults fallback={<FwaiChatSidebarList />} />
       </SidebarContent>
-      <SidebarChromeFooter />
+      <SidebarChromeFooter isElectron={isElectron} />
     </>
   );
 }

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- mkfifo makes a pipe with no writer to open.
+// oxlint-disable effecttsgo/node-builtin-import -- mkfifo makes a pipe with no writer to open.
 import * as NodeChildProcess from "node:child_process";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

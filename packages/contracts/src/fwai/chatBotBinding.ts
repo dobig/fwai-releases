@@ -2,7 +2,13 @@ import * as Schema from "effect/Schema";
 
 import { ProjectId, ThreadId } from "../baseSchemas.ts";
 import { ChatConversationId } from "./chat.ts";
-import { ChatBot, ChatBotId, ChatBotName, ChatBotPolicy } from "./chatBots.ts";
+import {
+  ChatBot,
+  ChatBotId,
+  ChatBotInstructionsFields,
+  ChatBotName,
+  ChatBotPolicy,
+} from "./chatBots.ts";
 
 // fwai: binding a thread of this environment to a group chat as an AI member. The client asks
 // the environment, which registers the bot with the relay under its own credential, so only the
@@ -33,6 +39,7 @@ export const FwaiChatBotBindInput = Schema.Struct({
     Schema.Struct({ kind: Schema.Literal("existing"), threadId: ThreadId }),
   ]),
   policy: Schema.optional(ChatBotPolicy),
+  ...ChatBotInstructionsFields,
 });
 export type FwaiChatBotBindInput = typeof FwaiChatBotBindInput.Type;
 

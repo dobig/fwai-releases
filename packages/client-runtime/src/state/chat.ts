@@ -1151,6 +1151,8 @@ export function createChatAtoms<R, E>(
           readonly paused?: boolean;
           readonly name?: string;
           readonly policy?: ChatBotPolicy;
+          readonly instructions?: string;
+          readonly instructionsPublic?: boolean;
         },
       ) => {
         const { conversationId, botId, ...change } = input;

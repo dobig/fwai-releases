@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
+    "./mobile-thread-title": "./src/mobileThreadTitle.ts",
     "./read-aloud": "./src/readAloud.ts",
+    "./welcome-motion": "./src/welcomeMotion.ts",
     "./navigation-entries": {
       "types": "./src/navigationEntries.ts",
       "default": "./src/navigationEntries.ts"
@@ -152,6 +155,10 @@
       "types": "./src/linkRequest.ts",
       "default": "./src/linkRequest.ts"
     },
+    "./scheduled-task-destination": {
+      "types": "./src/scheduledTaskDestination.ts",
+      "default": "./src/scheduledTaskDestination.ts"
+    },
     "./linked-thread": {
       "types": "./src/linkedThread.ts",
       "default": "./src/linkedThread.ts"
@@ -187,6 +194,10 @@
     "./fwai-gateway": {
       "types": "./src/account/fwaiGateway.ts",
       "default": "./src/account/fwaiGateway.ts"
+    },
+    "./state/fwai-thread-copy": {
+      "types": "./src/state/fwaiThreadCopy.ts",
+      "default": "./src/state/fwaiThreadCopy.ts"
     },
     "./state/fwai-automation-threads": {
       "types": "./src/state/fwaiAutomationThreads.ts",
@@ -866,7 +877,6 @@
     }
   },
   "scripts": {
-    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run"
   },
   "dependencies": {

@@ -148,7 +148,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           {} as DesktopFwaiAccount.DesktopFwaiAccountStore["Service"],
         ),
         Effect.provideService(DesktopLaunchLinks.DesktopLaunchLinks, {
-          configure: Effect.void,
+          configure: () => Effect.void,
         } as DesktopLaunchLinks.DesktopLaunchLinks["Service"]),
         Effect.provideService(ElectronSafeStorage.ElectronSafeStorage, {
           selectedStorageBackend: Effect.succeedNone,

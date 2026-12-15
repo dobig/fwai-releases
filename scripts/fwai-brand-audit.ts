@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - maintainer script.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- maintainer script.
 // fwai: no args lists every upstream string the builds rebrand (review it at each sync);
 // `--revertable <base> <ref> files…` lists files that can return to <base> (upstream) unchanged in
 // the build; `--verify <ref> files…` fails on files that no longer build as <ref> has them.

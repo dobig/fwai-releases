@@ -122,6 +122,7 @@ export const fetchFwaiGateway = Effect.fn("desktop.fwaiGateway.fetch")(function*
       ),
     ),
     Effect.timeout(GATEWAY_FETCH_TIMEOUT),
+    Effect.tapError((cause) => Effect.logWarning("fwai Gateway unreachable", cause)),
     Effect.mapError(() => new DesktopFwaiGatewayFetchError({ reason: "unreachable" })),
   );
 });

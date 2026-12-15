@@ -123,6 +123,21 @@ const awaitReturnedTask = (threadId: ThreadId, taskId: NodeId, afterSequence: nu
     ),
   );
 
+/** The completion message the continuation worker queues on the requester when a result wakes it. */
+const awaitWakeMessage = (threadId: ThreadId) =>
+  EventSink.EventSinkV2.use((sink) =>
+    sink.stream({ threadId, afterSequence: 0, eventType: "message.updated" }).pipe(
+      Stream.flatMap((stored) =>
+        stored.event.type === "message.updated" &&
+        stored.event.payload.delegatedCompletion !== undefined
+          ? Stream.make(stored.event.payload.delegatedCompletion)
+          : Stream.empty,
+      ),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    ),
+  );
+
 const assignWithoutReturning = (key: string) =>
   Effect.gen(function* () {
     const links = yield* LinkService.LinkService;
@@ -157,7 +172,6 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))("link group
   it.effect("returns a peer's final reply to the requester and wakes it", () =>
     Effect.gen(function* () {
       const links = yield* LinkService.LinkService;
-      const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
       const fwai = yield* seedThread("wake-fwai", "fwai_code");
       const gateway = yield* seedThread("wake-gateway", "llm_gateway");
       const requesterRun = yield* sendUserMessage(fwai, "wake-start", "Wire the new endpoint");
@@ -208,9 +222,8 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))("link group
       const finished = yield* requesterTask(fwai, taskId);
       assert.equal(finished.status, "completed");
       assert.equal(finished.result, "Added /v1/scopes with tests.");
-      const wake = yield* requests.take;
-      assert.equal(wake.threadId, fwai);
-      assert.equal(wake.delegatedCompletion?.parentRunId, requesterRun.id);
+      const wake = yield* awaitWakeMessage(fwai);
+      assert.equal(wake.parentRunId, requesterRun.id);
     }),
   );
 
@@ -740,10 +753,7 @@ it.effect("links one account's laptop and server without a share, both ways", ()
       const finished = yield* onLaptop(requesterTask(mine, taskId));
       assert.equal(finished.status, "completed");
       assert.equal(finished.result, "Deployed 1.4.2 to staging.");
-      const wake = yield* onLaptop(
-        ProviderContinuationRequests.ProviderContinuationRequests.use((requests) => requests.take),
-      );
-      assert.equal(wake.threadId, mine);
+      yield* onLaptop(awaitWakeMessage(mine));
 
       // The server's agent assigns back; the result returns the same way.
       const serverRun = yield* onServer(sendUserMessage(theirs, "server-start", "Check it"));

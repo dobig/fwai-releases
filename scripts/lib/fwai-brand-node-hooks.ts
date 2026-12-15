@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - loaded with node --import before the server starts.
 // fwai: `node --import` this to run server source with the build's branding (the server's `dev`
 // script). Child processes do not inherit it.
 import * as NodeModule from "node:module";

@@ -693,6 +693,8 @@ export const updateBot = (
     readonly paused?: boolean;
     readonly name?: string;
     readonly policy?: ChatBotPolicy;
+    readonly instructions?: string;
+    readonly instructionsPublic?: boolean;
   },
 ): BotsRequest => ({
   group: "fwaiChatBots",

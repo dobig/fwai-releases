@@ -29,6 +29,15 @@ export const CHAT_BOT_COPY = {
   addAiTitle: msg({ context: "dialog title" })`Add AI`,
   aiName: msg({ context: "field label, the AI's name in the group" })`Name`,
   aiNamePlaceholder: msg({ context: "placeholder, an example AI name" })`e.g. Planner`,
+  instructions: msg({
+    context: "field label, what an AI's owner tells it: its role, purpose and how to use it",
+  })`Instructions`,
+  instructionsPlaceholder: msg(
+    "e.g. Answer only questions about expense claims. Keep replies short and friendly.",
+  ),
+  instructionsPublic: msg({
+    context: "switch, group members can read an AI's instructions",
+  })`Visible to group members`,
   runsOn: msg({ context: "field label, the computer an AI works on" })`Runs on`,
   noTunnel: msg({ context: "option suffix" })`fwai Connect is off`,
   noTunnelHint: msg(

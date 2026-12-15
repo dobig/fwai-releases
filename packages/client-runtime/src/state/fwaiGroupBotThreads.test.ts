@@ -12,10 +12,13 @@ import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
 import { previewThreads } from "../threadRowPreviewThreads.ts";
 import {
   createFwaiGroupBotKeysAtom,
+  createStableGroupBotKeys,
   EMPTY_GROUP_BOT_THREAD_KEYS,
   groupBotEnvironmentsKey,
+  groupBotShellKeys,
   groupBotThreadKeys,
   groupBotThreadOverride,
+  isGroupBotShell,
   sortGroupBotThreads,
 } from "./fwaiGroupBotThreads.ts";
 import { partitionThreadList } from "./threadList.ts";
@@ -156,6 +159,65 @@ describe("partitionThreadList with the group bot override", () => {
         isWorking: () => false,
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("groupBotShellKeys", () => {
+  const live = { ...botThread!, fwaiGroupBot: "live" as const };
+  const retired = { ...retiredThread!, fwaiGroupBot: "retired" as const };
+
+  it("files threads from their shells alone, before any chatBots.state answer", () => {
+    const threads = [live, plain!, retired];
+    const keys = groupBotShellKeys(threads);
+    expect([...keys.live]).toEqual([key(live)]);
+    expect([...keys.retired]).toEqual([key(retired)]);
+    const result = partitionThreadList({
+      threads,
+      now: NOW,
+      workingShelfEnabled: true,
+      isWorking: () => false,
+      fwaiOverrideThread: groupBotThreadOverride<(typeof threads)[number]>(keys, {
+        workingShelfEnabled: true,
+        isWorking: () => false,
+      }),
+    });
+    expect(result.omittedThreads.map((thread) => thread.id)).toEqual([live.id]);
+    expect(result.settledThreads.map((thread) => thread.id)).toEqual([retired.id]);
+    expect(result.activeThreads.map((thread) => thread.id)).toEqual([plain!.id]);
+  });
+
+  it("follows the shell over chatBots.state, which files only shells without the field", () => {
+    // chatBots.state already says retired while the shell still says live, and an older
+    // server's thread (no field) is filed by chatBots.state as before.
+    const fallback = groupBotThreadKeys([
+      [env, state([bot(botThread!.id, "removed"), bot(workingBot!.id)])],
+    ]);
+    const keys = groupBotShellKeys([live, workingBot!], fallback);
+    expect([...keys.live].toSorted()).toEqual([key(live), key(workingBot!)].toSorted());
+    expect([...keys.retired]).toEqual([]);
+    expect(groupBotShellKeys([plain!], fallback)).toBe(fallback);
+    expect(isGroupBotShell(retired, key(retired), EMPTY_GROUP_BOT_THREAD_KEYS)).toBe(true);
+    expect(isGroupBotShell(plain!, key(plain!), EMPTY_GROUP_BOT_THREAD_KEYS)).toBe(false);
+    expect(isGroupBotShell(null, key(workingBot!), fallback)).toBe(true);
+  });
+
+  it("files a shell by its field even when the keys were read from other threads", () => {
+    const override = groupBotThreadOverride(groupBotShellKeys([live]), {
+      workingShelfEnabled: false,
+      isWorking: () => false,
+    })!;
+    expect(override(retired, key(retired))?.section).toBe("settled");
+    expect(override(plain!, key(plain!))).toBeNull();
+  });
+
+  it("keeps the same keys while the same threads are group AIs'", () => {
+    const stable = createStableGroupBotKeys();
+    const first = stable(groupBotShellKeys([live, retired]));
+    const renamed = { ...live, title: "Renamed" };
+    expect(stable(groupBotShellKeys([renamed, retired]))).toBe(first);
+    expect(stable(groupBotShellKeys([{ ...live, fwaiGroupBot: "retired" }, retired]))).not.toBe(
+      first,
+    );
   });
 });
 
