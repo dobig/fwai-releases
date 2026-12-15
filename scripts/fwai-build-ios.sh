@@ -82,7 +82,7 @@ team_id="${T3CODE_FWAI_IOS_TEAM_ID:-3MYY669SXY}"
 
 # Upload time as build number: App Store Connect rejects a number it has seen.
 build="${FWAI_IOS_BUILD_NUMBER:-$(date -u +%y%m%d%H%M)}"
-out="${FWAI_IOS_OUT:-$root/apps/mobile/build/testflight$([ "$cn" = 1 ] && echo -cn)}"
+out="${FWAI_IOS_OUT:-$root/apps/mobile/build/testflight$([ "$cn" = 1 ] && echo -cn || true)}"
 rm -rf "$out"
 mkdir -p "$out"
 
