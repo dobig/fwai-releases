@@ -97,7 +97,7 @@ const buildCloudManagedEndpointRuntime = (
       Effect.provide(context),
     );
   }).pipe(
-    Effect.provideService(HostProcess.Environment, env),
+    Effect.provideService(HostProcess.Environment, { T3CODE_FWAI_CN_EDGE: "off", ...env }), // fwai:
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
   );
 

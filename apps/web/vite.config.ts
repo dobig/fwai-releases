@@ -460,6 +460,7 @@ export default defineConfig(({ command, mode }) => {
       "import.meta.env.VITE_T3CODE_FWAI_GATEWAY_URL": JSON.stringify(configuredFwaiGatewayUrl),
       "import.meta.env.VITE_T3CODE_FWAI_CLIENT_ID": JSON.stringify(configuredFwaiClientId),
       "import.meta.env.VITE_T3CODE_FWAI_STAGE": JSON.stringify(configuredFwaiStage),
+      "import.meta.env.VITE_T3CODE_FWAI_CN_EDGE": JSON.stringify(repoEnv.T3CODE_FWAI_CN_EDGE ?? ""), // fwai:
       "import.meta.env.VITE_RELAY_OTLP_TRACES_URL": JSON.stringify(configuredRelayTracingUrl),
       "import.meta.env.VITE_RELAY_OTLP_TRACES_DATASET": JSON.stringify(
         configuredRelayTracingDataset,

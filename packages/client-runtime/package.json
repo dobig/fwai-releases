@@ -195,6 +195,10 @@
       "types": "./src/account/fwaiGateway.ts",
       "default": "./src/account/fwaiGateway.ts"
     },
+    "./fwai/cn-edge": {
+      "types": "./src/fwai/cnEdge.ts",
+      "default": "./src/fwai/cnEdge.ts"
+    },
     "./state/fwai-thread-copy": {
       "types": "./src/state/fwaiThreadCopy.ts",
       "default": "./src/state/fwaiThreadCopy.ts"

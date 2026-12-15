@@ -560,6 +560,10 @@
       "types": "./src/fwaiPeerLinks.ts",
       "import": "./src/fwaiPeerLinks.ts"
     },
+    "./fwaiCnEdge": {
+      "types": "./src/fwaiCnEdge.ts",
+      "import": "./src/fwaiCnEdge.ts"
+    },
     "./brand": {
       "types": "./src/brand.ts",
       "import": "./src/brand.ts"
