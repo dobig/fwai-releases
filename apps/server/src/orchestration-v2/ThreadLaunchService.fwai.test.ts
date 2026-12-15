@@ -27,11 +27,11 @@ import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMoc
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { layerProviderEventIngestor } from "./fwai/fwaiIngestor.testkit.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -59,10 +59,10 @@ const project = {
 const adapter = {
   instanceId: modelSelection.instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(

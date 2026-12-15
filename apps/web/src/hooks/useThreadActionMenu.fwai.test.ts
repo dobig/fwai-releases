@@ -36,6 +36,11 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
+// The menu reads GT's message hook; outside a provider it resolves the English source.
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
 vi.mock("../components/ThreadGroupDialog", () => ({
   joinableGroups: () => [],

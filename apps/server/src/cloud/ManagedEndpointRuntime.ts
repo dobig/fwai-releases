@@ -88,8 +88,11 @@ export class CloudManagedEndpointRuntime extends Context.Service<
       stillDead: Effect.Effect<boolean>,
     ) => Effect.Effect<boolean>;
     readonly tunnelConnected: Stream.Stream<void>;
-    /** fwai: every registration to every subscriber; `tunnelConnected` hands each to one. */
-    readonly tunnelConnectedBroadcast: Stream.Stream<void>;
+    /**
+     * fwai: every registration to every subscriber; `tunnelConnected` hands each to one. Optional so
+     * upstream's test stubs need no fwai field; absent means no registrations.
+     */
+    readonly tunnelConnectedBroadcast?: Stream.Stream<void>;
     readonly withLinkStateLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   }
 >()("t3/cloud/ManagedEndpointRuntime/CloudManagedEndpointRuntime") {}

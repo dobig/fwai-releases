@@ -9,7 +9,7 @@ import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegist
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as ProviderEventIngestor from "../ProviderEventIngestor.ts";
 import * as RuntimeLayer from "../runtimeLayer.ts";
-import { makeReplayServerConfig } from "../testkit/ProviderReplayHarness.ts";
+import { makeReplayServerConfig } from "../../../testkit/ProviderReplayHarness.ts";
 import * as ThreadCommandExecutor from "../ThreadCommandExecutor.ts";
 
 /**

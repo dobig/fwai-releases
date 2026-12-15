@@ -12,6 +12,7 @@ import {
   ScheduledTaskId,
   type ScheduledTaskUpsertSchedule,
   ThreadId,
+  scheduledTaskEffectiveSendMode,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -154,6 +155,8 @@ export const chatBotScheduleSummary = (
     | "lastRunStatus"
     | "webhook"
     | "blockedByPolicy"
+    | "threadMode"
+    | "sendMode"
   >,
   options: { readonly pending: boolean; readonly created?: boolean },
 ): OrchestratorMcpScheduledTask => ({
@@ -164,6 +167,7 @@ export const chatBotScheduleSummary = (
   projectId: task.projectId,
   boundThreadId: task.threadId,
   freshSession: false,
+  sendMode: scheduledTaskEffectiveSendMode(task),
   schedule: task.schedule,
   nextRunAt: options.pending ? null : task.nextRunAt,
   lastRunStatus: task.lastRunStatus,

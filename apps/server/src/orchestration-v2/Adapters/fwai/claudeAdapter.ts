@@ -1,4 +1,4 @@
-// fwai: what ClaudeAdapterV2 does differently in fwai — gateway routing and attestation, restart
+// fwai: what ClaudeAdapter does differently in fwai — gateway routing and attestation, restart
 // after a 400, the `fwai-code` MCP names and the personal agent's read rules. The adapter only
 // calls in here (`// fwai:` hooks); see docs/fwai/upstream.md.
 import type {
@@ -61,7 +61,7 @@ const isReadOnlyRootsSandboxPolicy = Schema.is(ReadOnlyRootsSandboxPolicy);
  * follow Read rules. Only for a read-only sandbox that does not allow global reads.
  */
 export function readRulesForRoots(
-  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   readOnlyTools: ReadonlyArray<string> | undefined,
 ): ReadonlyArray<string> | undefined {
   const sandbox = runtimePolicy.sandboxPolicy;
@@ -75,7 +75,7 @@ export function readRulesForRoots(
 
 /** Deny rules for the personal agent's refused globs; deny beats allow in Claude Code. */
 export function deniedReadRules(
-  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   readOnlyTools: ReadonlyArray<string> | undefined,
 ): { readonly disallowedTools?: ReadonlyArray<string> } {
   const sandbox = runtimePolicy.sandboxPolicy;
@@ -159,7 +159,7 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
   };
   const expiresAt = yield* Ref.make<number | null>(null);
   // The same files in the same order decide Claude's base URL and key helper.
-  const attest = Effect.fn("ClaudeAdapterV2.attestQuerySettings")(function* (
+  const attest = Effect.fn("ClaudeAdapter.attestQuerySettings")(function* (
     sdkSettings: ClaudeSdkSettings | undefined,
     turn: {
       readonly threadId: string;

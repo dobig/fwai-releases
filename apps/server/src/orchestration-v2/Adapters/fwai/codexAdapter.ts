@@ -1,4 +1,4 @@
-// fwai: what CodexAdapterV2 does differently in fwai — the fwai Gateway model provider, the quota
+// fwai: what CodexAdapter does differently in fwai — the fwai Gateway model provider, the quota
 // project and X-FWAI-Attestation on every thread start, resume and fork, and the `fwai-code` MCP
 // names. The adapter only calls in here (`// fwai:` hooks); see docs/fwai/upstream.md.
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";

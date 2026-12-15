@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 // fwai: the link block (#37) on provider turns.
 import { assert, it } from "@effect/vitest";
@@ -58,7 +59,7 @@ const startWithLinkContext = (input: {
   readonly block: string | null;
 }) =>
   Effect.gen(function* () {
-    const started = yield* Deferred.make<ProviderAdapter.ProviderAdapterV2TurnInput>();
+    const started = yield* Deferred.make<ProviderAdapter.ProviderAdapterTurnInput>();
     const asked = yield* Ref.make(0);
     const committed = yield* Ref.make(0);
     const threadId = ThreadId.make(`thread:${input.key}`);
@@ -67,9 +68,9 @@ const startWithLinkContext = (input: {
     const session = {
       driver: ProviderDriverKind.make(input.driver),
       events: Stream.never,
-      startTurn: (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+      startTurn: (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
         Deferred.succeed(started, turn),
-    } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+    } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
     yield* RunExecutionService.RunExecutionServiceV2.use((runExecution) =>
       runExecution.startRootRun({
         commandId: CommandId.make(`command:${input.key}`),
@@ -140,6 +141,7 @@ const startWithLinkContext = (input: {
                 ingestNormalized: () => Effect.succeed([]),
               }),
               ServerSettings.layerTest(),
+              NodeServices.layer,
             ),
           ),
         ),

@@ -120,13 +120,10 @@ describe("secret provider switches", () => {
     Effect.gen(function* () {
       const flags = yield* Effect.service(FeatureFlags.FeatureFlags).pipe(
         Effect.provide(
-          SecretProvidersOff.withFeatureFlags(
-            FeatureFlags.layerTest({ secretProviders: true, tanstackSource: true }),
-          ),
+          SecretProvidersOff.withFeatureFlags(FeatureFlags.layerTest({ secretProviders: true })),
         ),
       );
       expect(flags.secretProviders).toBe(false);
-      expect(flags.tanstackSource).toBe(true);
     }),
   );
 
