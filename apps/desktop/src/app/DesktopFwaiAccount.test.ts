@@ -12,7 +12,7 @@ import * as DesktopConfig from "./DesktopConfig.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopFwaiAccount from "./DesktopFwaiAccount.ts";
 
-const gateway = "https://api.fwai.space";
+const gateway = "https://api.fwaii.com";
 const textDecoder = new TextDecoder();
 const textEncoder = new TextEncoder();
 
@@ -32,9 +32,9 @@ describe("allowedFwaiGatewayUrl", () => {
     assert.isFalse(allowed(`${gateway}/v1/auth/login/../../admin`));
     assert.isFalse(allowed(`${gateway}/oauth/token?redirect=1`));
     assert.isFalse(allowed("https://evil.example/v1/auth/login"));
-    assert.isFalse(allowed("https://api.fwai.space.evil.example/v1/auth/login"));
-    assert.isFalse(allowed("http://api.fwai.space/v1/auth/login"));
-    assert.isFalse(allowed("https://user:pass@api.fwai.space/v1/auth/login"));
+    assert.isFalse(allowed("https://api.fwaii.com.evil.example/v1/auth/login"));
+    assert.isFalse(allowed("http://api.fwaii.com/v1/auth/login"));
+    assert.isFalse(allowed("https://user:pass@api.fwaii.com/v1/auth/login"));
     assert.isFalse(allowed(`${gateway}/oauth/token`, "DELETE"));
     assert.isFalse(allowed("not a url"));
   });

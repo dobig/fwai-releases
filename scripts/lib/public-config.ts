@@ -18,7 +18,7 @@ export interface T3CodePublicConfig {
 }
 
 // Mirrors @t3tools/shared/fwaiGateway; build bootstrap cannot import workspace packages.
-const FWAI_DEFAULT_GATEWAY_URL = "https://api.fwai.space";
+const FWAI_DEFAULT_GATEWAY_URL = "https://api.fwaii.com";
 const FWAI_DEFAULT_CLIENT_ID = "fwai";
 
 type Environment = Readonly<Record<string, string | undefined>>;

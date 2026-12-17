@@ -838,6 +838,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
       return command.threadId;
     case "link_task.assign": // fwai:
     case "link_task.mark-stopped": // fwai:
+    case "delegated_task.worktree-kept": // fwai:
       return FwaiFields.commandThreadId(command); // fwai:
     case "thread.fork":
     case "thread.merge_back":
@@ -18348,6 +18349,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.share.status.set": // fwai:
       case "link_task.assign": // fwai:
       case "link_task.mark-stopped": // fwai:
+      case "delegated_task.worktree-kept": // fwai:
         yield* fwai.dispatch(command, events, effects); // fwai:
         break; // fwai:
       case "provider-session.detach":

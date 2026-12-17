@@ -90,9 +90,17 @@ const make = Effect.gen(function* () {
   const read = Effect.fn("FwaiGatewayAuth.read")(function* () {
     const config = yield* fwaiGatewayConfig;
     const bytes = yield* secrets.get(TOKEN_SECRET).pipe(Effect.orElseSucceed(() => Option.none()));
-    return Option.flatMap(bytes, (value) => decodeToken(new TextDecoder().decode(value))).pipe(
-      Option.filter((token) => token.gatewayUrl === config.gatewayUrl),
+    const token = Option.flatMap(bytes, (value) =>
+      decodeToken(new TextDecoder().decode(value)),
+    ).pipe(
+      Option.filter((token) => FwaiGateway.isSameFwaiGateway(token.gatewayUrl, config.gatewayUrl)),
     );
+    if (Option.isNone(token) || token.value.gatewayUrl === config.gatewayUrl) return token;
+    // Sessions that never expire are never refreshed, so move one stored under the
+    // gateway's old domain now; it must outlive that domain.
+    const moved = { ...token.value, gatewayUrl: config.gatewayUrl };
+    yield* persist(moved).pipe(Effect.ignore);
+    return Option.some(moved);
   });
 
   const persist = (token: PersistedToken) =>

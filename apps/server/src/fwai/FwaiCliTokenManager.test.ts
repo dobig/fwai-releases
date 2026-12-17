@@ -106,6 +106,7 @@ const provideManager =
     gateway: Layer.Layer<HttpClient.HttpClient>,
     secrets: Layer.Layer<ServerSecretStore.ServerSecretStore>,
     console = captureConsole().console,
+    gatewayUrl = GATEWAY_URL,
   ) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
@@ -115,7 +116,7 @@ const provideManager =
           Layer.provideMerge(
             ConfigProvider.layer(
               ConfigProvider.fromEnv({
-                env: { T3CODE_FWAI_GATEWAY_URL: GATEWAY_URL, T3CODE_FWAI_CLIENT_ID: "fwai" },
+                env: { T3CODE_FWAI_GATEWAY_URL: gatewayUrl, T3CODE_FWAI_CLIENT_ID: "fwai" },
               }),
             ),
           ),
@@ -349,6 +350,21 @@ it.effect("never refreshes a non-expiring token", () => {
     assert.lengthOf(gateway.requests, 0);
   }).pipe(
     provideManager(gateway.layer, makeSecrets(storedToken({ expiresAtEpochMs: null })).layer),
+  );
+});
+
+it.effect("moves a non-expiring credential stored under the old gateway domain", () => {
+  const gateway = makeGateway({});
+  const secrets = makeSecrets(
+    storedToken({ gatewayUrl: "https://api.fwai.space", expiresAtEpochMs: null }),
+  );
+  return Effect.gen(function* () {
+    const manager = yield* CliTokenManager.CloudCliTokenManager;
+    assert.equal(Option.getOrThrow(yield* manager.getExisting).accessToken, "access-0");
+    assert.equal(secrets.stored().gatewayUrl, "https://api.fwaii.com");
+    assert.lengthOf(gateway.requests, 0);
+  }).pipe(
+    provideManager(gateway.layer, secrets.layer, captureConsole().console, "https://api.fwaii.com"),
   );
 });
 

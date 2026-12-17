@@ -244,4 +244,13 @@ export const FwaiOrchestrationV2InternalCommands = [
     taskId: NodeId,
     stoppedBy: TrimmedNonEmptyString,
   }),
+  /** A finished delegated task's own worktree was kept; the reason is added to the task. */
+  Schema.Struct({
+    type: Schema.Literal("delegated_task.worktree-kept"),
+    commandId: CommandId,
+    /** The parent thread that owns the task. */
+    threadId: ThreadId,
+    taskId: NodeId,
+    reason: TrimmedNonEmptyString,
+  }),
 ] as const;

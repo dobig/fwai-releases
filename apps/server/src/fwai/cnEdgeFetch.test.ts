@@ -60,11 +60,11 @@ describe("makeCnEdgeConnector", () => {
     const fixture = makeFixture(() => false);
     await fixture.connect("prod-0123456789abcdef.fwaii-tunnel.com");
     await fixture.connect("relay-db-staging.fwaii-tunnel.com");
-    await fixture.connect("api.fwai.space");
+    await fixture.connect("api.fwaii.com");
     expect(fixture.attempts).toEqual([
       { route: "edge", hostname: "prod-0123456789abcdef.fwaii-tunnel.com" },
       { route: "direct", hostname: "relay-db-staging.fwaii-tunnel.com" },
-      { route: "direct", hostname: "api.fwai.space" },
+      { route: "direct", hostname: "api.fwaii.com" },
     ]);
     // The TLS name stays the tunnel host; only the address lookup asks for the edge.
     expect(fixture.resolved).toEqual(["edge.cn.fwaii.com"]);

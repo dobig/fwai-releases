@@ -1,0 +1,549 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Checks signatures and certificates with node:crypto, independently of the code under test.
+import * as NodeCrypto from "node:crypto";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import {
+  initRoot,
+  issueLeaf,
+  loadSigner,
+  rollback,
+  rotate,
+  Settings,
+  signLeaf,
+  withdraw,
+  writeLeaf,
+} from "./fwai-mobile-update.ts";
+import {
+  buildManifest,
+  chainProblem,
+  CODE_SIGNING_EKU,
+  contentIdOf,
+  decodeMultipart,
+  decodeReleaseNotes,
+  describeFile,
+  encodeManifest,
+  encodeMeta,
+  encodeReleaseNotes,
+  encodeSignedResponse,
+  groupHistories,
+  keyMatchesCertificate,
+  leafStatus,
+  manifestAsset,
+  OTA_BOUNDARY,
+  otaTag,
+  type OtaRelease,
+  partName,
+  publishDecision,
+  type ReleaseRecord,
+  type Signer,
+  withdrawTarget,
+} from "./lib/fwai-mobile-update.ts";
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+describe("mobile update release format", () => {
+  it("builds a manifest whose files point at ota.fwaii.com by content hash", () => {
+    const bundle = describeFile(bytes("bundle"));
+    const icon = describeFile(bytes("icon"));
+    const manifest = buildManifest({
+      id: "8f3c7a1e-0000-4000-8000-000000000000",
+      createdAt: "2026-12-16T10:00:00.000Z",
+      runtimeVersion: "abc123",
+      launchAsset: manifestAsset(bundle, "bundlemd5", undefined),
+      assets: [manifestAsset(icon, "iconmd5", "png")],
+      expoClient: { name: "fwai", extra: { fwai: { cnEdge: null } } },
+    });
+
+    expect(bundle.name).toBe(NodeCrypto.createHash("sha256").update("bundle").digest("base64url"));
+    expect(manifest).toEqual({
+      id: "8f3c7a1e-0000-4000-8000-000000000000",
+      createdAt: "2026-12-16T10:00:00.000Z",
+      runtimeVersion: "abc123",
+      launchAsset: {
+        hash: bundle.name,
+        key: "bundlemd5",
+        contentType: "application/javascript",
+        url: `https://ota.fwaii.com/assets/${bundle.name}`,
+      },
+      assets: [
+        {
+          hash: icon.name,
+          key: "iconmd5",
+          contentType: "image/png",
+          fileExtension: ".png",
+          url: `https://ota.fwaii.com/assets/${icon.name}`,
+        },
+      ],
+      metadata: {},
+      extra: { expoClient: { name: "fwai", extra: { fwai: { cnEdge: null } } } },
+    });
+  });
+
+  it("writes meta.json with each file's sha256 and size", () => {
+    const content = bytes("x".repeat(1000));
+    const file = describeFile(content);
+    const meta = JSON.parse(
+      encodeMeta({
+        channel: "preview",
+        platform: "ios",
+        runtimeVersion: "abc123",
+        createdAt: "2026-12-16T10:00:00.000Z",
+        files: [file],
+      }),
+    );
+    expect(meta).toEqual({
+      channel: "preview",
+      platform: "ios",
+      runtimeVersion: "abc123",
+      createdAt: "2026-12-16T10:00:00.000Z",
+      files: [
+        {
+          name: NodeCrypto.createHash("sha256").update(content).digest("base64url"),
+          sha256: NodeCrypto.createHash("sha256").update(content).digest("hex"),
+          size: 1000,
+        },
+      ],
+    });
+    expect(file.name).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+  });
+
+  it("tags a release ota-<channel>-<platform>-<runtime, 12>-<UTC time>", () => {
+    expect(
+      otaTag({
+        channel: "production",
+        platform: "android",
+        runtimeVersion: "bdd5c5fa6ef6c4c5223b28e19181aa394a16a86f",
+        createdAt: "2026-12-16T09:05:03.042Z",
+      }),
+    ).toBe("ota-production-android-bdd5c5fa6ef6-20261216T090503Z");
+  });
+
+  it("does not republish live or withdrawn content, and withdraws past withdrawn content", () => {
+    const release = (id: number, record: Partial<ReleaseRecord>): OtaRelease => ({
+      tag: `t${id}`,
+      id,
+      record: {
+        kind: "publish",
+        type: "manifest",
+        channel: "preview",
+        platform: "ios",
+        runtimeVersion: "rv",
+        createdAt: `2026-12-1${id}T00:00:00.000Z`,
+        contentId: null,
+        withdrawn: null,
+        commit: null,
+        ...record,
+      },
+    });
+    const a = release(1, { contentId: "A" });
+    const b = release(2, { contentId: "B" });
+    const backToA = release(3, { kind: "withdraw", contentId: "A", withdrawn: "B" });
+    const history = groupHistories([a, backToA, b]).get("preview/ios/rv") ?? [];
+
+    expect(history.map((each) => each.tag)).toEqual(["t3", "t2", "t1"]);
+    expect(publishDecision(history, "A")).toBe("live");
+    expect(publishDecision(history, "B")).toBe("withdrawn");
+    expect(publishDecision(history, "C")).toBe("publish");
+    expect(withdrawTarget([b, a])?.tag).toBe("t1");
+    // A is live again and B was pulled: nothing earlier is left to go back to.
+    expect(withdrawTarget(history)).toBeUndefined();
+    const rolledBack = release(4, {
+      kind: "rollback",
+      type: "directive",
+      withdrawn: "A",
+    });
+    expect(withdrawTarget([rolledBack, ...history])).toBeUndefined();
+    expect(publishDecision([rolledBack, ...history], "A")).toBe("withdrawn");
+  });
+
+  it("warns under 30 days of signing certificate validity and refuses under 14", () => {
+    expect([30, 29, 14, 13].map(leafStatus)).toEqual(["ok", "warn", "warn", "refuse"]);
+  });
+});
+
+/** Every signed part of a response checked against the certificate it carries. */
+const checkResponse = (response: string) => {
+  expect(response.endsWith(`--${OTA_BOUNDARY}--\r\n`)).toBe(true);
+  const parts = decodeMultipart(response);
+  assert(parts, "response is not a multipart body");
+  const signed = parts.find((part) => ["manifest", "directive"].includes(partName(part) ?? ""));
+  const chain = parts.find((part) => partName(part) === "certificate_chain")?.body;
+  assert(signed && chain, "response lacks a signed part or certificate_chain");
+  const header = signed.headers["expo-signature"] ?? "";
+  expect(header).toMatch(/^sig="[^"]+", keyid="main", alg="rsa-v1_5-sha256"$/);
+  const verified = NodeCrypto.verify(
+    "sha256",
+    Buffer.from(signed.body, "utf8"),
+    new NodeCrypto.X509Certificate(chain).publicKey,
+    Buffer.from(/sig="([^"]+)"/.exec(header)?.[1] ?? "", "base64"),
+  );
+  expect(verified).toBe(true);
+  return { name: partName(signed), body: JSON.parse(signed.body), chain };
+};
+
+/** A stand-in `gh` keeping releases in $FAKE_GH_DIR; only the calls the tool makes. */
+const FAKE_GH = String.raw`import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+const root = process.env.FAKE_GH_DIR;
+const args = process.argv.slice(2);
+const flag = (name) => {
+  const at = args.indexOf(name);
+  return at < 0 ? undefined : args[at + 1];
+};
+const releaseDir = (tag) => NodePath.join(root, "releases", tag);
+const readRelease = (tag) =>
+  JSON.parse(NodeFS.readFileSync(NodePath.join(releaseDir(tag), "release.json"), "utf8"));
+const writeRelease = (release) =>
+  NodeFS.writeFileSync(NodePath.join(releaseDir(release.tag_name), "release.json"), JSON.stringify(release));
+const allReleases = () =>
+  NodeFS.existsSync(NodePath.join(root, "releases"))
+    ? NodeFS.readdirSync(NodePath.join(root, "releases")).map(readRelease).toSorted((a, b) => b.id - a.id)
+    : [];
+
+if (args[0] === "api") {
+  // Pages of 2, not GitHub's 100, so a test's few releases already span several pages.
+  const pages = [];
+  const releases = allReleases();
+  for (let at = 0; at < releases.length; at += 2) pages.push(releases.slice(at, at + 2));
+  const first = pages[0] ?? [];
+  process.stdout.write(
+    JSON.stringify(args.includes("--paginate") && args.includes("--slurp") ? pages : first),
+  );
+} else if (args[0] === "release" && args[1] === "create") {
+  const tag = args[2];
+  const id = allReleases().length + 1;
+  const files = [];
+  for (let i = 3; i < args.length && !args[i].startsWith("-"); i++) files.push(args[i]);
+  NodeFS.mkdirSync(NodePath.join(releaseDir(tag), "assets"), { recursive: true });
+  for (const file of files) {
+    NodeFS.copyFileSync(file, NodePath.join(releaseDir(tag), "assets", NodePath.basename(file)));
+  }
+  writeRelease({
+    id,
+    tag_name: tag,
+    draft: args.includes("--draft"),
+    body: flag("--notes"),
+    target: flag("--target"),
+    latest: args.includes("--latest=false") ? false : undefined,
+  });
+} else if (args[0] === "release" && args[1] === "edit") {
+  const release = readRelease(args[2]);
+  writeRelease({
+    ...release,
+    draft: args.includes("--draft=false") ? false : release.draft,
+    latest: args.includes("--latest=false") ? false : release.latest,
+  });
+} else if (args[0] === "release" && args[1] === "download") {
+  const dir = flag("-D");
+  NodeFS.mkdirSync(dir, { recursive: true });
+  const assets = NodePath.join(releaseDir(args[2]), "assets");
+  for (const name of NodeFS.readdirSync(assets)) {
+    NodeFS.copyFileSync(NodePath.join(assets, name), NodePath.join(dir, name));
+  }
+} else {
+  process.stderr.write("fake gh: unsupported " + args.join(" ") + "\n");
+  process.exit(2);
+}
+`;
+
+const TestLayer = Layer.mergeAll(NodeServices.layer, SecureRandom.layerWebCrypto);
+
+describe("mobile update signing and releases", () => {
+  /** A sandbox for ~/.fwai-signing, the offline key and the root certificate, plus a fake `gh`. */
+  const sandbox = Effect.fn("test.sandbox")(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "fwai-mobile-update-test-" });
+    const env = {
+      HOME: dir,
+      FWAI_SIGNING_DIR: path.join(dir, "signing"),
+      FWAI_OTA_ROOT_CERT: path.join(dir, "certs", "root.pem"),
+      FWAI_RELEASE_REPO: "test/fwai-releases",
+    };
+    const offline = path.join(dir, "offline");
+    yield* fs.makeDirectory(offline);
+    const identity = path.join(offline, "id.txt");
+    const real = yield* ChildProcessSpawner.ChildProcessSpawner;
+    yield* real.string(ChildProcess.make("age-keygen", ["-o", identity]));
+    const recipient = (yield* real.string(
+      ChildProcess.make("age-keygen", ["-y", identity]),
+    )).trim();
+    const ghDir = path.join(dir, "gh");
+    const ghScript = path.join(dir, "gh.mjs");
+    yield* fs.writeFileString(ghScript, FAKE_GH);
+    const spawner = ChildProcessSpawner.make((command) =>
+      real.spawn(
+        ChildProcess.isStandardCommand(command) && command.command === "gh"
+          ? ChildProcess.make("node", [ghScript, ...command.args.map(String)], {
+              ...command.options,
+              env: { FAKE_GH_DIR: ghDir },
+              extendEnv: true,
+            })
+          : command,
+      ),
+    );
+    const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+      );
+    return { dir, env, offline, identity, recipient, ghDir, provide };
+  });
+
+  /** Every file under a directory that holds a private key belonging to the root certificate. */
+  const rootKeyCopies = Effect.fn("test.rootKeyCopies")(function* (dir: string, rootPem: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const found: Array<string> = [];
+    for (const name of yield* fs.readDirectory(dir, { recursive: true })) {
+      const file = path.join(dir, name);
+      if ((yield* fs.stat(file)).type !== "File") continue;
+      const text = yield* fs.readFileString(file);
+      for (const pem of text.match(
+        /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----/g,
+      ) ?? []) {
+        if (keyMatchesCertificate(pem, rootPem)) found.push(file);
+      }
+    }
+    return found;
+  });
+
+  it.live("init-root keeps the root key only in its age file; issue-leaf chains to the root", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const box = yield* sandbox();
+        const repoRoot = path.resolve(import.meta.dirname, "..");
+
+        const insideRepo = yield* box
+          .provide(initRoot(path.join(repoRoot, "root-key.age"), Option.some(box.recipient)))
+          .pipe(Effect.flip);
+        expect(insideRepo.message).toContain("outside the repository");
+        expect(yield* fs.exists(path.join(repoRoot, "root-key.age"))).toBe(false);
+
+        const keyFile = path.join(box.offline, "root-key.age");
+        yield* box.provide(initRoot(keyFile, Option.some(box.recipient)));
+        const rootPem = yield* fs.readFileString(box.env.FWAI_OTA_ROOT_CERT);
+        const root = new NodeCrypto.X509Certificate(rootPem);
+        expect(root.ca).toBe(true);
+        expect(root.subject).toBe(root.issuer);
+        expect(root.validToDate.getUTCFullYear() - root.validFromDate.getUTCFullYear()).toBe(20);
+        expect(yield* fs.readFileString(keyFile)).toContain("age-encryption.org");
+        expect(yield* rootKeyCopies(box.dir, rootPem)).toEqual([]);
+        expect(
+          yield* box
+            .provide(initRoot(path.join(box.offline, "again.age"), Option.none()))
+            .pipe(Effect.flip),
+        ).toHaveProperty("message", expect.stringContaining("already exists"));
+
+        yield* box.provide(issueLeaf(keyFile, Option.some(box.identity)));
+        const leafDir = path.join(box.env.FWAI_SIGNING_DIR, "mobile-updates");
+        const certPem = yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem"));
+        const leaf = new NodeCrypto.X509Certificate(certPem);
+        expect(chainProblem(certPem, rootPem, leaf.validFromDate)).toBeUndefined();
+        expect(leaf.ca).toBe(false);
+        expect(leaf.keyUsage).toContain(CODE_SIGNING_EKU);
+        expect(leaf.verify(root.publicKey)).toBe(true);
+        expect((leaf.validToDate.getTime() - leaf.validFromDate.getTime()) / 86_400_000).toBe(180);
+        expect((yield* fs.stat(leafDir)).mode & 0o777).toBe(0o700);
+        for (const name of ["leaf-key.pem", "leaf-cert.pem"]) {
+          expect((yield* fs.stat(path.join(leafDir, name))).mode & 0o777).toBe(0o600);
+        }
+        expect(yield* rootKeyCopies(box.dir, rootPem)).toEqual([]);
+        // The app checks these bits (expo-updates CertificateChain); Node only reports extended usage.
+        const text = (key: string) =>
+          ChildProcessSpawner.ChildProcessSpawner.pipe(
+            Effect.flatMap((spawner) =>
+              spawner.string(ChildProcess.make("openssl", ["x509", "-noout", "-text", "-in", key])),
+            ),
+          );
+        expect(yield* text(box.env.FWAI_OTA_ROOT_CERT)).toMatch(
+          /Key Usage: critical\s+Certificate Sign/,
+        );
+        expect(yield* text(path.join(leafDir, "leaf-cert.pem"))).toMatch(
+          /Key Usage: critical\s+Digital Signature/,
+        );
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("publishing warns under 30 days of certificate validity and stops under 14", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const box = yield* sandbox();
+        const keyFile = path.join(box.offline, "root-key.age");
+        yield* box.provide(initRoot(keyFile, Option.some(box.recipient)));
+        const rootKeyPem = yield* ChildProcessSpawner.ChildProcessSpawner.pipe(
+          Effect.flatMap((spawner) =>
+            spawner.string(ChildProcess.make("age", ["-d", "-i", box.identity, keyFile])),
+          ),
+        );
+        const leafDir = path.join(box.env.FWAI_SIGNING_DIR, "mobile-updates");
+        const load = box.provide(Effect.flatMap(Settings, loadSigner));
+
+        yield* writeLeaf(leafDir, yield* signLeaf(box.env.FWAI_OTA_ROOT_CERT, rootKeyPem, 20));
+        const signer = yield* load;
+        expect(signer.certPem).toBe(yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem")));
+
+        yield* writeLeaf(leafDir, yield* signLeaf(box.env.FWAI_OTA_ROOT_CERT, rootKeyPem, 10));
+        expect((yield* Effect.flip(load)).message).toMatch(/expires in 9 day\(s\); run rotate/);
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("withdraw, rollback and rotate publish signed releases the site takes as newest", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const box = yield* sandbox();
+        const keyFile = path.join(box.offline, "root-key.age");
+        yield* box.provide(initRoot(keyFile, Option.some(box.recipient)));
+        yield* box.provide(issueLeaf(keyFile, Option.some(box.identity)));
+        const leafDir = path.join(box.env.FWAI_SIGNING_DIR, "mobile-updates");
+        const firstSigner: Signer = {
+          keyPem: yield* fs.readFileString(path.join(leafDir, "leaf-key.pem")),
+          certPem: yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem")),
+        };
+
+        let nextId = 0;
+        /** Writes a published release straight into the fake gh's store. */
+        const seed = Effect.fn("test.seed")(function* (
+          group: Pick<ReleaseRecord, "channel" | "platform" | "runtimeVersion">,
+          createdAt: string,
+          content: string,
+        ) {
+          const file = describeFile(bytes(content));
+          const manifest = buildManifest({
+            id: NodeCrypto.randomUUID(),
+            createdAt,
+            runtimeVersion: group.runtimeVersion,
+            launchAsset: manifestAsset(file, "key", undefined),
+            assets: [],
+            expoClient: {},
+          });
+          const record: ReleaseRecord = {
+            ...group,
+            kind: "publish",
+            type: "manifest",
+            createdAt,
+            contentId: contentIdOf({ bundleFile: content, assets: [], expoClient: {} }),
+            withdrawn: null,
+            commit: null,
+          };
+          const tag = otaTag(record);
+          const assets = path.join(box.ghDir, "releases", tag, "assets");
+          yield* fs.makeDirectory(assets, { recursive: true });
+          yield* fs.writeFileString(path.join(assets, file.name), content);
+          yield* fs.writeFileString(
+            path.join(assets, "manifest"),
+            encodeSignedResponse({ type: "manifest", json: encodeManifest(manifest) }, firstSigner),
+          );
+          yield* fs.writeFileString(
+            path.join(assets, "meta.json"),
+            encodeMeta({ ...record, files: [file] }),
+          );
+          yield* fs.writeFileString(
+            path.join(box.ghDir, "releases", tag, "release.json"),
+            JSON.stringify({
+              id: ++nextId,
+              tag_name: tag,
+              draft: false,
+              body: encodeReleaseNotes(record),
+            }),
+          );
+          return { tag, manifest, file, contentId: record.contentId };
+        });
+
+        /** The release the site would serve for a group, as the fake gh holds it. */
+        const live = Effect.fn("test.live")(function* (group: string) {
+          const releases = [];
+          for (const tag of yield* fs.readDirectory(path.join(box.ghDir, "releases"))) {
+            const dir = path.join(box.ghDir, "releases", tag);
+            const release = JSON.parse(yield* fs.readFileString(path.join(dir, "release.json")));
+            const record = decodeReleaseNotes(release.body);
+            if (record && !release.draft)
+              releases.push({ tag, id: release.id, record, release, dir });
+          }
+          const newest = groupHistories(releases).get(group)?.[0];
+          assert(newest, `nothing live for ${group}`);
+          const found = releases.find((each) => each.tag === newest.tag);
+          assert(found);
+          const assets = path.join(found.dir, "assets");
+          return {
+            ...found,
+            response: yield* fs.readFileString(path.join(assets, "manifest")),
+            meta: JSON.parse(yield* fs.readFileString(path.join(assets, "meta.json"))),
+            assets: (yield* fs.readDirectory(assets)).toSorted(),
+          };
+        });
+
+        const ios = { channel: "preview", platform: "ios", runtimeVersion: "rv-ios" } as const;
+        const android = {
+          channel: "production",
+          platform: "android",
+          runtimeVersion: "rv-android",
+        } as const;
+        const a = yield* seed(ios, "2026-12-01T00:00:00.000Z", "bundle A");
+        yield* seed(ios, "2026-12-02T00:00:00.000Z", "bundle B");
+        const androidLive = yield* seed(android, "2026-12-02T00:00:00.000Z", "bundle Z");
+
+        yield* box.provide(withdraw("staging", "ios", "rv-ios"));
+        const withdrawn = yield* live("preview/ios/rv-ios");
+        const back = checkResponse(withdrawn.response);
+        expect(back.name).toBe("manifest");
+        expect(back.body.launchAsset).toEqual(a.manifest.launchAsset);
+        expect(back.body.id).not.toBe(a.manifest.id);
+        expect(back.body.createdAt > "2026-12-02T00:00:00.000Z").toBe(true);
+        expect(withdrawn.meta.createdAt).toBe(back.body.createdAt);
+        expect(withdrawn.meta.files).toEqual([a.file]);
+        expect(withdrawn.assets).toEqual([a.file.name, "manifest", "meta.json"].toSorted());
+        expect(withdrawn.record).toMatchObject({
+          kind: "withdraw",
+          contentId: a.contentId,
+        });
+        expect(withdrawn.release).toMatchObject({ draft: false, latest: false, target: "prod" });
+        expect(withdrawn.tag).toMatch(/^ota-preview-ios-rv-ios-\d{8}T\d{6}Z$/);
+
+        yield* box.provide(rollback("staging", "ios", "rv-ios"));
+        const rolledBack = yield* live("preview/ios/rv-ios");
+        const directive = checkResponse(rolledBack.response);
+        expect(directive.name).toBe("directive");
+        expect(directive.body).toEqual({
+          type: "rollBackToEmbedded",
+          parameters: { commitTime: rolledBack.record.createdAt },
+        });
+        expect(rolledBack.meta.files).toEqual([]);
+        expect(rolledBack.record.withdrawn).toBe(a.contentId);
+
+        yield* box.provide(rotate(keyFile, Option.some(box.identity)));
+        const newCert = yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem"));
+        expect(newCert).not.toBe(firstSigner.certPem);
+        const rotatedIos = yield* live("preview/ios/rv-ios");
+        const rotatedAndroid = yield* live("production/android/rv-android");
+        for (const rotated of [rotatedIos, rotatedAndroid]) {
+          expect(rotated.record.kind).toBe("rotate");
+          expect(checkResponse(rotated.response).chain).toBe(newCert.trim());
+        }
+        expect(checkResponse(rotatedIos.response).body).toEqual(directive.body);
+        expect(checkResponse(rotatedAndroid.response).body).toEqual(androidLive.manifest);
+        expect(rotatedAndroid.meta.files).toEqual([androidLive.file]);
+        expect(rotatedAndroid.assets).toContain(androidLive.file.name);
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+});

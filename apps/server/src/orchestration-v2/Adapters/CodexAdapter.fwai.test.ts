@@ -90,7 +90,7 @@ const fakeClient = (requests: Array<Recorded>) => {
         };
       case "config/read":
         return {
-          config: { model_providers: { fwai_gateway: { base_url: "https://api.fwai.space/v1" } } },
+          config: { model_providers: { fwai_gateway: { base_url: "https://api.fwaii.com/v1" } } },
           origins: {},
         };
       case "thread/start":

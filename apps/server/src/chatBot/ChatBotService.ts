@@ -6,6 +6,7 @@ import {
   CHAT_MESSAGE_BODY_MAX_BYTES,
   type ChatMessageAttachment,
   type ChatBot,
+  type ChatBotDeliveryFailure,
   type ChatBotEnvelope,
   chatBotConcurrentDeliveries,
   CommandId,
@@ -48,6 +49,7 @@ import {
   deliveryThreadTitle,
   serialKeysOf,
 } from "./chatBotLanes.ts";
+import { runFailure } from "./chatBotFailure.ts";
 import { type CheckedReplyFile, readCheckedReplyFile } from "./ChatBotReplyFiles.ts";
 import { chatBotPrompt, formatGroupMessages } from "./chatBotPrompt.ts";
 import { forgetScreenshots } from "./chatBotScreenshots.ts";
@@ -303,9 +305,17 @@ const make = Effect.gen(function* () {
   };
   const resuming = new Set<string>();
 
+  /** Why each `failing` delivery failed, told with it again; after a restart, `unknown`. */
+  const failures = new Map<string, ChatBotDeliveryFailure>();
+
   /** `failed` the relay did not hear stays `failing` and is told again at the next sync. */
-  const reportFailed = Effect.fn("ChatBotService.reportFailed")(function* (deliveryId: string) {
-    const outcome = yield* relay.reportDelivery(deliveryId, "failed");
+  const reportFailed = Effect.fn("ChatBotService.reportFailed")(function* (
+    deliveryId: string,
+    failure: ChatBotDeliveryFailure,
+  ) {
+    const outcome = yield* relay.reportDelivery(deliveryId, "failed", failure);
+    if (outcome === "unreachable") failures.set(deliveryId, failure);
+    else failures.delete(deliveryId);
     yield* store.update(deliveryId, { state: outcome === "unreachable" ? "failing" : "failed" });
   });
 
@@ -393,6 +403,8 @@ const make = Effect.gen(function* () {
     reason: StopReason,
   ) {
     remember(deliveryId);
+    // A failure still owed to the relay is not owed once the relay cancelled it.
+    if (reason !== "timeout") failures.delete(deliveryId);
     for (const lane of lanes.values()) {
       const index = lane.waiting.findIndex((entry) => entry.deliveryId === deliveryId);
       if (index !== -1) lane.waiting.splice(index, 1);
@@ -410,7 +422,7 @@ const make = Effect.gen(function* () {
       );
     }
     // Told before its place goes to the bot's next delivery.
-    if (reason === "timeout") yield* reportFailed(deliveryId);
+    if (reason === "timeout") yield* reportFailed(deliveryId, { reason: "timeout" });
     const current = active.get(deliveryId);
     if (current !== undefined) yield* Deferred.succeed(current.stop, reason);
     else yield* forgetFiles(deliveryId);
@@ -562,6 +574,28 @@ const make = Effect.gen(function* () {
     return text.length === 0 ? undefined : fitReplyBody(text);
   });
 
+  /** Why the delivery's run gave no answer, read from its last run's error. */
+  const failureOf = Effect.fn("ChatBotService.failureOf")(function* (
+    threadId: ThreadId,
+    deliveryId: string,
+    resultRun: OrchestrationV2Run | undefined,
+  ) {
+    const run =
+      resultRun !== undefined && resultRun.botDeliveryId === deliveryId
+        ? resultRun
+        : (yield* deliveryRuns(threadId, deliveryId)).findLast((candidate) =>
+            ThreadManagementService.isTerminalRunStatus(candidate.status),
+          );
+    if (run === undefined || run.status !== "failed") return runFailure(run, []);
+    const { turnItems } = yield* threads
+      .getThreadRecords(threadId, ["turnItems"], {
+        turnItemRunId: run.id,
+        turnItemTypes: ["error"],
+      })
+      .pipe(Effect.orElseSucceed(() => ({ turnItems: [] as const })));
+    return runFailure(run, turnItems);
+  });
+
   /** Posts the answer, or reports the delivery failed. A missed post is tried again on recovery. */
   const finish = Effect.fn("ChatBotService.finish")(function* (
     deliveryId: string,
@@ -571,7 +605,8 @@ const make = Effect.gen(function* () {
     const row = yield* store.get(deliveryId);
     if (row === undefined || !ChatBotStore.OPEN_STATES.includes(row.state)) return;
     const body = yield* answerOf(threadId, deliveryId, resultRun);
-    if (body === undefined) return yield* reportFailed(deliveryId);
+    if (body === undefined)
+      return yield* reportFailed(deliveryId, yield* failureOf(threadId, deliveryId, resultRun));
     const mentionBotIds = (row.mentionBotIds ?? []).slice(0, CHAT_BOT_MENTIONS_MAX);
     const attachmentIds = (row.attachments ?? [])
       .map((file) => file.id)
@@ -607,7 +642,7 @@ const make = Effect.gen(function* () {
     const shell = yield* threads
       .getThreadShell(current.threadId)
       .pipe(Effect.orElseSucceed(() => null));
-    if (shell === null) return yield* reportFailed(current.deliveryId);
+    if (shell === null) return yield* reportFailed(current.deliveryId, { reason: "thread_gone" });
     const settled = threads
       .waitForThread({
         projectId: shell.projectId,
@@ -832,7 +867,9 @@ const make = Effect.gen(function* () {
       if (envelope.trigger.kind === "schedule") {
         const runner = yield* scheduleRunner;
         taskPrompt = runner === undefined ? undefined : yield* runner.taskPrompt(envelope.trigger);
-        if (taskPrompt === undefined) return yield* reportFailed(deliveryId);
+        if (taskPrompt === undefined) {
+          return yield* reportFailed(deliveryId, { reason: "task_gone" });
+        }
       }
       // Once the prompt is read and the delivery has left `queued`, a spent one-time task may go.
       const trigger = envelope.trigger;
@@ -882,12 +919,12 @@ const make = Effect.gen(function* () {
             deliveryId,
             error: dispatched.failure,
           });
-          yield* reportFailed(deliveryId);
+          yield* reportFailed(deliveryId, { reason: "unknown" });
           return yield* promptUsed;
         }
         const run = (yield* deliveryRuns(threadId, deliveryId))[0];
         if (run === undefined) {
-          yield* reportFailed(deliveryId);
+          yield* reportFailed(deliveryId, { reason: "unknown" });
           return yield* promptUsed;
         }
         yield* store.update(deliveryId, { state: "running", runId: run.id });
@@ -1055,8 +1092,9 @@ const make = Effect.gen(function* () {
     const rows = (yield* store.open).filter((row) => !cancelled.has(row.deliveryId));
     // Those already running take their places before any queued one starts.
     for (const row of rows) {
-      if (row.state === "failing") yield* reportFailed(row.deliveryId);
-      else if (row.state !== "queued") yield* resume(row);
+      if (row.state === "failing") {
+        yield* reportFailed(row.deliveryId, failures.get(row.deliveryId) ?? { reason: "unknown" });
+      } else if (row.state !== "queued") yield* resume(row);
     }
     for (const row of rows) {
       if (row.state === "queued") yield* enqueue(row.botId, row.deliveryId, row.envelope);

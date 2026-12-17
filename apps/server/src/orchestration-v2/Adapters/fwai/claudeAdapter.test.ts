@@ -6,10 +6,15 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ServerConfig from "../../../config.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import { FWAI_GATEWAY_ROUTE_ENV } from "../../../fwaiGateway/routeEnv.ts";
 import * as CodexManagedTokenBroker from "../../../provider/CodexManagedTokenBroker.ts";
 import * as FwaiClaude from "./claudeAdapter.ts";
+
+const hostServices = ServerConfig.layerTest(process.cwd(), { prefix: "fwai-claude-adapter-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
 
 const routeServices = Layer.mergeAll(
   Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
@@ -19,16 +24,16 @@ const routeServices = Layer.mergeAll(
     getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-claude-gateway")),
   }),
   Layer.succeed(HostProcess.Platform, "darwin"),
-  NodeServices.layer,
+  hostServices,
   ConfigProvider.layer(
-    ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwai.space" }),
+    ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwaii.com" }),
   ),
 );
 
 it.effect("gives a routed Claude instance the gateway's endpoint and key helper", () =>
   Effect.gen(function* () {
     const options = yield* FwaiClaude.gatewayOptions({ [FWAI_GATEWAY_ROUTE_ENV]: "1" });
-    assert.equal(options.sdkSettings?.env.ANTHROPIC_BASE_URL, "https://api-staging.fwai.space");
+    assert.equal(options.sdkSettings?.env.ANTHROPIC_BASE_URL, "https://api-staging.fwaii.com");
     assert.include(options.sdkSettings?.apiKeyHelper, "__fwai-gateway-token");
     assert.deepEqual(yield* FwaiClaude.gatewayOptions({}), {});
   }).pipe(Effect.provide(routeServices)),
@@ -37,7 +42,7 @@ it.effect("gives a routed Claude instance the gateway's endpoint and key helper"
 it.effect("leaves a routed instance unrouted when the token listener is unavailable", () =>
   Effect.gen(function* () {
     assert.deepEqual(yield* FwaiClaude.gatewayOptions({ [FWAI_GATEWAY_ROUTE_ENV]: "1" }), {});
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(hostServices)),
 );
 
 it.effect("restarts a live query after an API 400 unless it runs background work", () =>

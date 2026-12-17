@@ -137,14 +137,18 @@ export const metadataUpdateNote = (command: MetadataUpdateCommand) =>
 export const commandThreadId = (
   command: Extract<
     OrchestrationV2ServerCommand,
-    { readonly type: "link_task.assign" | "link_task.mark-stopped" }
+    {
+      readonly type: "link_task.assign" | "link_task.mark-stopped" | "delegated_task.worktree-kept";
+    }
   >,
 ): ThreadId =>
-  command.type === "link_task.mark-stopped"
-    ? command.requesterThreadId
-    : command.remote === "requester"
-      ? command.assignee.threadId
-      : command.requester.threadId;
+  command.type === "delegated_task.worktree-kept"
+    ? command.threadId
+    : command.type === "link_task.mark-stopped"
+      ? command.requesterThreadId
+      : command.remote === "requester"
+        ? command.assignee.threadId
+        : command.requester.threadId;
 
 /** A run the thread queues for itself also continues the link task of the run that sent it. */
 export const continuedRunFields = (

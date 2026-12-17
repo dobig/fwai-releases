@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
 import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as McpHttpServer from "../McpHttpServer.ts";
@@ -22,6 +23,7 @@ import {
 } from "../toolkits/personalAgent/tools.ts";
 
 import * as GroupChatGate from "./groupChatGate.ts";
+import * as ReclaimedSendGate from "./reclaimedSendGate.ts";
 
 export { callerLookup, callerRunFields } from "./callerRun.ts";
 export { GROUP_CHAT_TOOLS } from "./groupChatGate.ts";
@@ -42,7 +44,11 @@ export const withPersonalAgentGate =
   Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
     const server = yield* McpServer.McpServer;
     const agents = yield* Effect.serviceOption(PersonalAgentService.PersonalAgentService);
-    const groupChatTool = GroupChatGate.groupChatTool(yield* GroupChatGate.groupChatGateServices);
+    const chatGate = GroupChatGate.groupChatTool(yield* GroupChatGate.groupChatGateServices);
+    const sendGate = ReclaimedSendGate.reclaimedSendGate(
+      yield* Effect.serviceOption(DelegatedWorktreeReclaim.DelegatedWorktreeReclaim),
+    );
+    const groupChatTool = (options: Parameters<typeof chatGate>[0]) => sendGate(chatGate(options));
     if (Option.isNone(agents)) {
       const groupGated = McpServer.McpServer.of({
         ...server,

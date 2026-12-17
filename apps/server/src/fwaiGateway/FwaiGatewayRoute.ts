@@ -12,6 +12,7 @@ import {
   FWAI_GATEWAY_PROJECT_HEADER,
   isFwaiGatewayRouted,
 } from "./routeEnv.ts";
+import { ensureFwaiGatewayTokenShim } from "./fwaiGatewayTokenShim.ts";
 
 export interface FwaiGatewayRoute {
   readonly gatewayUrl: string;
@@ -54,12 +55,14 @@ const quoteWindows = (value: string) => `"${value.replaceAll('"', '""')}"`;
 export const claudeGatewaySettings = Effect.fn("FwaiGatewayRoute.claudeSettings")(function* (
   route: FwaiGatewayRoute,
 ) {
-  const windows = (yield* HostProcess.Platform) === "win32";
-  const quote = windows ? quoteWindows : quotePosix;
-  const command = [route.tokenCommand, ...route.tokenArgs].map(quote).join(" ");
+  // Claude runs the helper through a shell and no longer inherits ELECTRON_RUN_AS_NODE, so under
+  // Electron the helper sets it; cmd.exe cannot parse `VAR=1 command`, hence a batch file there.
+  const apiKeyHelper =
+    (yield* HostProcess.Platform) === "win32"
+      ? quoteWindows(yield* ensureFwaiGatewayTokenShim(route.tokenCommand, route.tokenArgs))
+      : `ELECTRON_RUN_AS_NODE=1 ${[route.tokenCommand, ...route.tokenArgs].map(quotePosix).join(" ")}`;
   return {
-    // Claude runs the helper through a shell; under Electron the binary must start as Node.
-    apiKeyHelper: windows ? command : `ELECTRON_RUN_AS_NODE=1 ${command}`,
+    apiKeyHelper,
     env: {
       ANTHROPIC_BASE_URL: route.gatewayUrl,
       ANTHROPIC_AUTH_TOKEN: "",

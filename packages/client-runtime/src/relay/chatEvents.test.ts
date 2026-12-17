@@ -314,4 +314,64 @@ describe("RelayChatConversations push events", () => {
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );
+
+  it.effect("keeps a failed AI delivery apart from open work until the group's list drops it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      yield* Ref.set(harness.groups, [groupSummary("member")]);
+      yield* Effect.gen(function* () {
+        const chat = yield* service;
+        yield* until(chat.conversations, (state) => state.conversations.length === 2);
+        const group = yield* SubscriptionRef.make(RelayChatConversations.EMPTY_CHAT_GROUP_STATE);
+        yield* chat.group("g1").pipe(
+          Stream.runForEach((state) => SubscriptionRef.set(group, state)),
+          Effect.forkScoped,
+        );
+        yield* until(group, (state) => state.loaded);
+        const summary = {
+          id: "d1",
+          botId: "b1",
+          chainId: "chain-1",
+          hop: 1,
+          triggerSeq: 2,
+          rootUserId: "usr_me",
+          createdAt: T0,
+        } as const;
+        yield* PubSub.publish(harness.chatChanges, {
+          type: "chat-bot-delivery",
+          v: 1,
+          conversationId: "g1",
+          delivery: { ...summary, state: "running", updatedAt: "2026-12-05T10:00:01.000Z" },
+        });
+        yield* until(group, (state) => state.deliveries.length === 1);
+        yield* PubSub.publish(harness.chatChanges, {
+          type: "chat-bot-delivery",
+          v: 1,
+          conversationId: "g1",
+          delivery: {
+            ...summary,
+            state: "failed",
+            updatedAt: "2026-12-05T10:00:02.000Z",
+            failure: { reason: "model_error", detail: "boom" },
+          },
+        });
+        yield* until(group, (state) => state.failedDeliveries.length === 1);
+        const failed = yield* SubscriptionRef.get(group);
+        expect(failed.deliveries).toEqual([]);
+        expect(failed.failedDeliveries[0]!.failure).toEqual({
+          reason: "model_error",
+          detail: "boom",
+        });
+        // Retried: the group's list comes without it.
+        yield* PubSub.publish(harness.chatChanges, {
+          type: "chat-group-part",
+          v: 1,
+          conversationId: "g1",
+          metaRevision: 99,
+          bots: { bots: [], deliveries: [], schedules: [], failedDeliveries: [] },
+        });
+        yield* until(group, (state) => state.failedDeliveries.length === 0);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
 });

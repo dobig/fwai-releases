@@ -3,6 +3,7 @@ import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
@@ -15,14 +16,14 @@ import * as FwaiGatewayAuth from "./FwaiGatewayAuth.ts";
 
 const SECRET = "fwai-gateway-routing-token";
 
-const storeToken = (expiresAtEpochMs: number | null) =>
+const storeToken = (expiresAtEpochMs: number | null, gatewayUrl = "https://api.fwaii.com") =>
   Effect.gen(function* () {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     yield* secrets.set(
       SECRET,
       new TextEncoder().encode(
         JSON.stringify({
-          gatewayUrl: "https://api.fwai.space",
+          gatewayUrl,
           accessToken: "old-access",
           refreshToken: "single-use-refresh",
           expiresAtEpochMs,
@@ -36,7 +37,7 @@ const harness = (respond: (refreshToken: string) => Response) => {
   const refreshTokens: string[] = [];
   const http = HttpClient.make((request) =>
     Effect.sync(() => {
-      assert.equal(request.url, "https://api.fwai.space/oauth/token");
+      assert.equal(request.url, "https://api.fwaii.com/oauth/token");
       if (request.body._tag !== "Uint8Array") throw new Error("Missing refresh body");
       const body = JSON.parse(new TextDecoder().decode(request.body.body));
       refreshTokens.push(body.refresh_token);
@@ -89,6 +90,26 @@ it.effect("refreshes a token close to expiry and keeps the rotated refresh token
   ),
 );
 
+it.effect("moves a non-expiring session stored under the old gateway domain", () =>
+  provideStore(
+    Effect.gen(function* () {
+      yield* storeToken(null, "https://api.fwai.space");
+      const h = harness(() => new Response(null, { status: 500 }));
+      const auth = yield* Effect.service(FwaiGatewayAuth.FwaiGatewayAuth).pipe(
+        Effect.provide(h.layer),
+      );
+      assert.equal(yield* auth.accessToken, "old-access");
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      const stored = yield* secrets.get(SECRET);
+      assert.equal(
+        JSON.parse(new TextDecoder().decode(stored.pipe(Option.getOrThrow))).gatewayUrl,
+        "https://api.fwaii.com",
+      );
+      assert.deepEqual(h.refreshTokens, []);
+    }),
+  ),
+);
+
 it.effect("connects as the fwai_environment client, not the account client", () =>
   provideStore(
     Effect.gen(function* () {
@@ -106,7 +127,7 @@ it.effect("connects as the fwai_environment client, not the account client", () 
               ? Response.json({
                   device_code: "device-1",
                   user_code: "ABCD-EFGH",
-                  verification_uri: "https://api.fwai.space/device",
+                  verification_uri: "https://api.fwaii.com/device",
                   expires_in: 600,
                   interval: 1,
                 })

@@ -16,6 +16,11 @@ import {
   chatBotCeilingText,
   chatBotCopy,
   chatBotDeliveryPhase,
+  chatBotDeliveryThreadOf,
+  type ChatBotFailureNotice,
+  chatBotFailureNoteText,
+  chatBotWorkDeliveries,
+  chatBotFailureReasonText,
   chatBotMentionNoticeText,
   chatBotMentionPolicyText,
   chatBotOpenChainOf,
@@ -60,6 +65,7 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import {
+  AlertCircleIcon,
   AlertTriangleIcon,
   AtSignIcon,
   BotIcon,
@@ -68,6 +74,7 @@ import {
   EllipsisIcon,
   PauseIcon,
   PlayIcon,
+  RotateCwIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useState } from "react";
@@ -420,8 +427,9 @@ export function BotDeliveries(props: {
   readonly messages: ReadonlyMap<number, ChatMessage>;
 }) {
   const group = useChatGroupBots(props.summary);
-  if (group.deliveries.length === 0) return null;
-  const ordered = [...group.deliveries].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const work = chatBotWorkDeliveries(group.deliveries, props.messages);
+  if (work.length === 0) return null;
+  const ordered = [...work].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   return (
     <>
       {ordered.map((delivery) => (
@@ -435,6 +443,128 @@ export function BotDeliveries(props: {
         />
       ))}
     </>
+  );
+}
+
+/** For the AI's owner: the side chat the request ran in, or the AI's thread when it ran there. */
+function OpenRequestButton(props: { readonly bot: ChatBot; readonly deliveryId: string }) {
+  const m = useMessages();
+  const navigate = useNavigate();
+  const snapshot = useAtomValue(environmentSnapshotAtom(props.bot.environmentId));
+  const onOpen = () => {
+    const target = chatBotDeliveryThreadOf(props.bot, props.deliveryId, (threadId) =>
+      (snapshot?.threads ?? []).some((thread) => thread.id === threadId),
+    );
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: target.environmentId, threadId: target.threadId },
+    });
+  };
+  return (
+    <Button size="micro" variant="ghost-muted" onClick={onOpen}>
+      {m(CHAT_BOT_COPY.openRequest)}
+    </Button>
+  );
+}
+
+/** One AI request that failed under the message that woke it, or its retry while it runs. */
+function BotFailureNote(props: {
+  readonly summary: ChatConversationSummary;
+  readonly notice: ChatBotFailureNotice;
+}) {
+  const m = useMessages();
+  const selfId = useChatSelfId();
+  const role = useSelfRole(props.summary);
+  const group = useChatGroupBots(props.summary);
+  const connected = useConnectedEnvironmentIds();
+  const retry = useAtomCommand(chat.retryBotDelivery, { reportFailure: false });
+  const cancel = useAtomCommand(chat.cancelBotDelivery, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const { notice } = props;
+  const { delivery, failure } = notice;
+  const bot = group.bots.find((item) => item.id === delivery.botId);
+  const failed = notice.phase === "failed";
+  const { text, waiting } = chatBotFailureNoteText(notice, bot, selfId, m);
+  const onRetry = () => {
+    setBusy(true);
+    void retry({ conversationId: props.summary.id, deliveryId: delivery.id }).then((result) => {
+      setBusy(false);
+      reportChatResult(result);
+    });
+  };
+  return (
+    <div
+      role="status"
+      className="inline-flex max-w-full flex-col gap-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground"
+      data-chat-bot-failure={delivery.id}
+      data-phase={notice.phase}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {failed ? (
+          <AlertCircleIcon aria-hidden className="size-3.5 text-destructive" />
+        ) : waiting ? (
+          <AlertTriangleIcon aria-hidden className="size-3.5 text-warning-foreground" />
+        ) : (
+          <RotateCwIcon aria-hidden className="size-3.5" />
+        )}
+        <span className="font-medium text-foreground">{text}</span>
+        {notice.canRetry ? (
+          <Button size="micro" variant="outline" disabled={busy} onClick={onRetry}>
+            {m(CHAT_BOT_COPY.retry)}
+          </Button>
+        ) : null}
+        {/* The retry's own work row is left out of the timeline's end: stopping it is here. */}
+        {!failed && chatCanCancelDelivery(delivery, bot, selfId, role) ? (
+          <Button
+            size="micro"
+            variant="outline"
+            onClick={() =>
+              void cancel({ conversationId: props.summary.id, deliveryId: delivery.id }).then(
+                reportChatResult,
+              )
+            }
+          >
+            {m(waiting ? CHAT_BOT_COPY.cancel : CHAT_BOT_COPY.stop)}
+          </Button>
+        ) : null}
+        {notice.canOpen && bot !== undefined && connected.includes(bot.environmentId) ? (
+          <OpenRequestButton bot={bot} deliveryId={delivery.id} />
+        ) : null}
+      </div>
+      {failure !== undefined ? (
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-pretty">{chatBotFailureReasonText(failure.reason, m)}</span>
+          {failure.detail !== undefined ? (
+            <span className="font-mono text-2xs break-all">{failure.detail}</span>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Under the message that woke them: AI requests that failed, with why, retry and open for whoever
+ * may; and a retry while it runs. Drawn from the group's deliveries, never a message.
+ */
+export function BotFailureNotices(props: {
+  readonly summary: ChatConversationSummary;
+  readonly notices: ReadonlyArray<ChatBotFailureNotice> | undefined;
+  readonly centered?: boolean;
+}) {
+  if (props.notices === undefined || props.notices.length === 0) return null;
+  return (
+    <div
+      className={cn(
+        "mt-1 flex flex-col gap-1",
+        props.centered === true ? "items-center self-center" : "items-start pl-11",
+      )}
+      data-chat-bot-failures=""
+    >
+      {props.notices.map((notice) => (
+        <BotFailureNote key={notice.delivery.id} summary={props.summary} notice={notice} />
+      ))}
+    </div>
   );
 }
 

@@ -192,7 +192,34 @@ export const ChatBotDeliveryState = Schema.Literals([
 ]);
 export type ChatBotDeliveryState = typeof ChatBotDeliveryState.Type;
 
-/** A delivery the group may see; terminal ones are left out of listings. */
+/** The provider's error text a failed delivery keeps, cut to this and cleared of paths and keys. */
+export const CHAT_BOT_FAILURE_DETAIL_MAX_LENGTH = 300;
+
+/**
+ * Why a delivery failed. `model_error`: its run failed, `detail` the provider's error; `task_gone`:
+ * the scheduled task it ran was deleted; `thread_gone`: its thread went away.
+ */
+export const ChatBotDeliveryFailureReason = Schema.Literals([
+  "model_error",
+  "timeout",
+  "task_gone",
+  "thread_gone",
+  "unknown",
+]);
+export type ChatBotDeliveryFailureReason = typeof ChatBotDeliveryFailureReason.Type;
+
+export const ChatBotDeliveryFailure = Schema.Struct({
+  reason: ChatBotDeliveryFailureReason,
+  detail: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(CHAT_BOT_FAILURE_DETAIL_MAX_LENGTH)),
+  ),
+});
+export type ChatBotDeliveryFailure = typeof ChatBotDeliveryFailure.Type;
+
+/**
+ * A delivery the group may see. `deliveries` lists open ones; a failed one is listed apart, in
+ * `failedDeliveries`, until it expires or is retried.
+ */
 export const ChatBotDeliverySummary = Schema.Struct({
   id: ChatBotDeliveryId,
   botId: ChatBotId,
@@ -203,6 +230,15 @@ export const ChatBotDeliverySummary = Schema.Struct({
   state: ChatBotDeliveryState,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
+  /** A failed one's reason, sent only to whoever started it and the bot's owner. */
+  failure: Schema.optional(ChatBotDeliveryFailure),
+  /** The failed delivery this one retries. */
+  retryOf: Schema.optional(ChatBotDeliveryId),
+  /**
+   * The scheduled task that started it: nobody but the bot's owner reads why it failed or retries
+   * it, and not once the task is gone.
+   */
+  scheduleId: Schema.optional(ChatBotScheduleId),
 });
 export type ChatBotDeliverySummary = typeof ChatBotDeliverySummary.Type;
 
@@ -421,6 +457,8 @@ export type RelayChatBotAttachmentUploadResponse = typeof RelayChatBotAttachment
 export const RelayChatBotDeliveryStateRequest = Schema.Struct({
   /** `delivered`: the environment holds it (from a sync, or a post it answered late). */
   state: Schema.Literals(["delivered", "running", "waiting_for_owner", "failed"]),
+  /** With `failed`: why. An older environment leaves it out, which reads as `unknown`. */
+  failure: Schema.optional(ChatBotDeliveryFailure),
 });
 export type RelayChatBotDeliveryStateRequest = typeof RelayChatBotDeliveryStateRequest.Type;
 
@@ -518,6 +556,11 @@ export const RelayChatBotsResponse = Schema.Struct({
   /** Not finished yet. */
   deliveries: Schema.Array(ChatBotDeliverySummary),
   schedules: Schema.Array(ChatBotSchedule),
+  /**
+   * Failed and not retried, until they expire. Apart from `deliveries`, which older clients show
+   * as work in progress; absent from an older relay.
+   */
+  failedDeliveries: Schema.optional(Schema.Array(ChatBotDeliverySummary)),
 });
 export type RelayChatBotsResponse = typeof RelayChatBotsResponse.Type;
 
@@ -565,6 +608,8 @@ export const RelayChatBotRefusedCode = Schema.Literals([
   "attachment_limit",
   /** A reply named an upload that is not this delivery's, already used, or gone. */
   "attachment_unavailable",
+  /** A retry the group's or the chain's limits hold back for now. */
+  "limited",
 ]);
 export type RelayChatBotRefusedCode = typeof RelayChatBotRefusedCode.Type;
 

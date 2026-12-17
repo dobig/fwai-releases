@@ -26,7 +26,7 @@ describe("cnEdgeUrl", () => {
       "https://relay.fwaii-tunnel.com:8443/",
       "http://relay.fwaii-tunnel.com/",
       "ws://relay.fwaii-tunnel.com/",
-      "https://api.fwai.space/",
+      "https://api.fwaii.com/",
       "https://chat.fwaii.com/",
       "https://relay.cn.fwaii.com/",
     ]) {

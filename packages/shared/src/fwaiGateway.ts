@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http";
 
-export const FWAI_DEFAULT_GATEWAY_URL = "https://api.fwai.space";
+export const FWAI_DEFAULT_GATEWAY_URL = "https://api.fwaii.com";
 export const FWAI_DEFAULT_CLIENT_ID = "fwai";
 /**
  * The gateway client of an environment's model-forwarding session (llm_gateway#758). Fixed:
@@ -20,7 +20,7 @@ export const FWAI_DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:dev
 const GATEWAY_REQUEST_TIMEOUT = Duration.seconds(15);
 
 export interface FwaiGatewayConfig {
-  /** Origin of the gateway, e.g. `https://api.fwai.space`. */
+  /** Origin of the gateway, e.g. `https://api.fwaii.com`. */
   readonly gatewayUrl: string;
   readonly clientId: string;
 }
@@ -594,7 +594,31 @@ export const listOrganizationMembers = Effect.fn("fwaiGateway.listOrganizationMe
  * only sent to these gateway origins and the configured one, never to a provider's own API.
  */
 export const FWAI_ATTESTATION_HEADER = "X-FWAI-Attestation";
-const FWAI_ATTESTATION_ORIGINS = ["https://api.fwai.space", "https://api-staging.fwai.space"];
+const FWAI_ATTESTATION_ORIGINS = [
+  "https://api.fwai.space",
+  "https://api-staging.fwai.space",
+  "https://api.fwaii.com",
+  "https://api-staging.fwaii.com",
+];
+
+/** fwai.space gateway origins and the fwaii.com ones that now serve the same gateway. */
+const FWAI_RENAMED_GATEWAY_ORIGINS: Readonly<Record<string, string>> = {
+  "https://api.fwai.space": "https://api.fwaii.com",
+  "https://api-staging.fwai.space": "https://api-staging.fwaii.com",
+};
+
+/**
+ * Whether two gateway URLs are one gateway, so a session stored under the old domain survives
+ * the default moving to fwaii.com. An invalid URL matches nothing.
+ */
+export function isSameFwaiGateway(a: string, b: string): boolean {
+  const canonical = (url: string) => {
+    const origin = normalizeFwaiGatewayUrl(url);
+    return origin === null ? null : (FWAI_RENAMED_GATEWAY_ORIGINS[origin] ?? origin);
+  };
+  const left = canonical(a);
+  return left !== null && left === canonical(b);
+}
 
 export function isFwaiGatewayOrigin(
   url: string | undefined | null,

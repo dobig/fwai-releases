@@ -225,9 +225,17 @@ const make = Effect.gen(function* () {
 
   const read = Effect.fn("fwai.cli_token.read")(function* (config: FwaiGateway.FwaiGatewayConfig) {
     const encoded = yield* secrets.get(CLOUD_CLI_OAUTH_TOKEN_SECRET);
-    return Option.flatMap(encoded, (value) =>
+    const token = Option.flatMap(encoded, (value) =>
       decodeStoredToken(new TextDecoder().decode(value)),
-    ).pipe(Option.filter((token) => token.gatewayUrl === config.gatewayUrl));
+    ).pipe(
+      Option.filter((token) => FwaiGateway.isSameFwaiGateway(token.gatewayUrl, config.gatewayUrl)),
+    );
+    if (Option.isNone(token) || token.value.gatewayUrl === config.gatewayUrl) return token;
+    // Credentials that never expire are never refreshed, so move one stored under the
+    // gateway's old domain now; it must outlive that domain. Callers hold the semaphore.
+    const moved = { ...token.value, gatewayUrl: config.gatewayUrl };
+    yield* persist(moved).pipe(Effect.ignore);
+    return Option.some(moved);
   });
 
   const refresh = Effect.fn("fwai.cli_token.refresh")(function* (

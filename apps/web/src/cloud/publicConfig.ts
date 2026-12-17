@@ -104,9 +104,9 @@ function isHostedAppOrigin(location: Pick<Location, "origin">): boolean {
 }
 
 /**
- * The gateway's CORS allowlist covers its own site (gateway `api.fwai.space`
- * serves `fwai.space` and its subdomains). Other origins, such as the web app
- * served by a local server on a LAN address, keep account features off.
+ * The gateway's CORS allowlist is an exact list of its own sites, which share
+ * its domain; this approximates it by the configured gateway's domain. Other
+ * origins, such as the web app served by a LAN address, keep account features off.
  */
 function isGatewayAllowedOrigin(
   gatewayUrl: string,

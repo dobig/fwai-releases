@@ -1150,6 +1150,21 @@ const FwaiChatBotsGroup = HttpApiGroup.make("fwaiChatBots")
       .annotate(OpenApi.Summary, "Cancel one bot delivery")
       .middleware(RelayDpopClientAuth),
     HttpApiEndpoint.post(
+      "retryChatBotDelivery",
+      "/v1/chat/conversations/:id/bot-deliveries/:deliveryId/retry",
+      {
+        headers: RelayDpopRequestHeaders,
+        params: Schema.Struct({ id: ChatConversationId, deliveryId: ChatBotDeliveryId }),
+        success: RelayChatBotsResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(
+        OpenApi.Summary,
+        "Run a failed bot delivery again as a new one (whoever started it, or the bot's owner)",
+      )
+      .middleware(RelayDpopClientAuth),
+    HttpApiEndpoint.post(
       "stopChatBotChain",
       "/v1/chat/conversations/:id/bot-chains/:chainId/stop",
       {
