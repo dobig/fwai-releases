@@ -37,7 +37,7 @@ describe("Claude attestation", () => {
   it.effect("adds the header only when the effective base URL is an fwai gateway", () =>
     Effect.gen(function* () {
       const toGateway = yield* claude({
-        layers: [{ env: { ANTHROPIC_BASE_URL: "https://api.fwai.space" } }],
+        layers: [{ env: { ANTHROPIC_BASE_URL: "https://api.fwaii.com" } }],
       });
       assert.deepEqual(toGateway.sdkSettings, {
         env: { ANTHROPIC_CUSTOM_HEADERS: "X-FWAI-Attestation: signed-jwt" },
@@ -45,21 +45,27 @@ describe("Claude attestation", () => {
       assert.equal(toGateway.expiresAtMs, FOUR_HOURS_MS);
 
       const staging = yield* claude({
-        processEnv: { ANTHROPIC_BASE_URL: "https://api-staging.fwai.space/" },
+        processEnv: { ANTHROPIC_BASE_URL: "https://api-staging.fwaii.com/" },
       });
       assert.isDefined(staging.sdkSettings);
+
+      // The old gateway domain stays accepted until it shuts down.
+      for (const legacyUrl of ["https://api.fwai.space", "https://api-staging.fwai.space"]) {
+        const legacy = yield* claude({ processEnv: { ANTHROPIC_BASE_URL: legacyUrl } });
+        assert.isDefined(legacy.sdkSettings);
+      }
 
       // A project file pointing at Anthropic outranks the user's gateway setting.
       const direct = yield* claude({
         layers: [
           { env: { ANTHROPIC_BASE_URL: "https://api.anthropic.com" } },
-          { env: { ANTHROPIC_BASE_URL: "https://api.fwai.space" } },
+          { env: { ANTHROPIC_BASE_URL: "https://api.fwaii.com" } },
         ],
       });
       assert.deepEqual(direct, { sdkSettings: undefined, expiresAtMs: null });
       assert.deepEqual(yield* claude({}), { sdkSettings: undefined, expiresAtMs: null });
       assert.deepEqual(
-        yield* claude({ processEnv: { ANTHROPIC_BASE_URL: "https://api.fwai.space.evil.test" } }),
+        yield* claude({ processEnv: { ANTHROPIC_BASE_URL: "https://api.fwaii.com.evil.test" } }),
         { sdkSettings: undefined, expiresAtMs: null },
       );
     }).pipe(Effect.provide(signed)),
@@ -71,7 +77,7 @@ describe("Claude attestation", () => {
         sdkSettings: {
           apiKeyHelper: "fwai __fwai-gateway-token",
           env: {
-            ANTHROPIC_BASE_URL: "https://api.fwai.space",
+            ANTHROPIC_BASE_URL: "https://api.fwaii.com",
             ANTHROPIC_AUTH_TOKEN: "",
             ANTHROPIC_CUSTOM_HEADERS: "X-FWAI-Project: p1",
           },
@@ -81,7 +87,7 @@ describe("Claude attestation", () => {
       assert.deepEqual(routed.sdkSettings, {
         apiKeyHelper: "fwai __fwai-gateway-token",
         env: {
-          ANTHROPIC_BASE_URL: "https://api.fwai.space",
+          ANTHROPIC_BASE_URL: "https://api.fwaii.com",
           ANTHROPIC_AUTH_TOKEN: "",
           ANTHROPIC_CUSTOM_HEADERS: "X-Team: a\nX-FWAI-Project: p1\nX-FWAI-Attestation: signed-jwt",
         },
@@ -94,7 +100,7 @@ describe("Claude attestation", () => {
       const result = yield* claude({
         layers: [
           {
-            env: { ANTHROPIC_BASE_URL: "https://api.fwai.space" },
+            env: { ANTHROPIC_BASE_URL: "https://api.fwaii.com" },
             apiKeyHelper: "my-token-script",
           },
         ],
@@ -106,7 +112,7 @@ describe("Claude attestation", () => {
   it.effect("adds nothing until the key is registered", () =>
     Effect.gen(function* () {
       const result = yield* claude({
-        processEnv: { ANTHROPIC_BASE_URL: "https://api.fwai.space" },
+        processEnv: { ANTHROPIC_BASE_URL: "https://api.fwaii.com" },
       });
       assert.deepEqual(result, { sdkSettings: undefined, expiresAtMs: null });
     }).pipe(Effect.provide(unregistered)),
@@ -117,10 +123,10 @@ describe("Codex attestation", () => {
   const effectiveConfig = Effect.succeed({
     model_provider: "llm_gateway",
     model_providers: {
-      llm_gateway: { name: "llm_gateway", base_url: "https://api.fwai.space/v1" },
-      fwai_gateway: { name: "fwai Gateway", base_url: "https://api.fwai.space/v1" },
+      llm_gateway: { name: "llm_gateway", base_url: "https://api.fwaii.com/v1" },
+      fwai_gateway: { name: "fwai Gateway", base_url: "https://api.fwaii.com/v1" },
       other: { base_url: "https://api.openai.com/v1" },
-      "dotted.id": { base_url: "https://api.fwai.space/v1" },
+      "dotted.id": { base_url: "https://api.fwaii.com/v1" },
     },
   });
 

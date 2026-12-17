@@ -6,10 +6,15 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ServerConfig from "../../../config.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import { FWAI_GATEWAY_ROUTE_ENV } from "../../../fwaiGateway/routeEnv.ts";
 import * as CodexManagedTokenBroker from "../../../provider/CodexManagedTokenBroker.ts";
 import * as FwaiClaude from "./claudeAdapter.ts";
+
+const hostServices = ServerConfig.layerTest(process.cwd(), { prefix: "fwai-claude-adapter-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
 
 const routeServices = Layer.mergeAll(
   Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
@@ -19,16 +24,16 @@ const routeServices = Layer.mergeAll(
     getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-claude-gateway")),
   }),
   Layer.succeed(HostProcess.Platform, "darwin"),
-  NodeServices.layer,
+  hostServices,
   ConfigProvider.layer(
-    ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwai.space" }),
+    ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwaii.com" }),
   ),
 );
 
 it.effect("gives a routed Claude instance the gateway's endpoint and key helper", () =>
   Effect.gen(function* () {
     const options = yield* FwaiClaude.gatewayOptions({ [FWAI_GATEWAY_ROUTE_ENV]: "1" });
-    assert.equal(options.sdkSettings?.env.ANTHROPIC_BASE_URL, "https://api-staging.fwai.space");
+    assert.equal(options.sdkSettings?.env.ANTHROPIC_BASE_URL, "https://api-staging.fwaii.com");
     assert.include(options.sdkSettings?.apiKeyHelper, "__fwai-gateway-token");
     assert.deepEqual(yield* FwaiClaude.gatewayOptions({}), {});
   }).pipe(Effect.provide(routeServices)),
@@ -37,7 +42,7 @@ it.effect("gives a routed Claude instance the gateway's endpoint and key helper"
 it.effect("leaves a routed instance unrouted when the token listener is unavailable", () =>
   Effect.gen(function* () {
     assert.deepEqual(yield* FwaiClaude.gatewayOptions({ [FWAI_GATEWAY_ROUTE_ENV]: "1" }), {});
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.provide(hostServices)),
 );
 
 it.effect("restarts a live query after an API 400 unless it runs background work", () =>
@@ -54,3 +59,65 @@ it.effect("restarts a live query after an API 400 unless it runs background work
     assert.isFalse(FwaiClaude.replacePending(null));
   }),
 );
+
+// LocalExecService asks for each run_on_local command, so Claude does not ask first.
+const runOnLocalOptions = { toolUseID: "tool-1" };
+const allowed = {
+  behavior: "allow",
+  updatedInput: { command: "ls" },
+  toolUseID: "tool-1",
+} as const;
+const runOnLocal = "mcp__fwai-code__run_on_local";
+
+it("lets Claude call run_on_local without its own prompt where fwai's gate asks", () => {
+  for (const runtimePolicy of [
+    { runtimeMode: "approval-required" },
+    { runtimeMode: "auto-accept-edits" },
+    { runtimeMode: "approval-required", approvalPolicy: "on-request" },
+  ]) {
+    assert.deepEqual(
+      FwaiClaude.allows({ runtimePolicy }, runOnLocal, { command: "ls" }, runOnLocalOptions),
+      allowed,
+      JSON.stringify(runtimePolicy),
+    );
+  }
+});
+
+it("leaves run_on_local to Claude in full access, with approvals off, and under an ask rule", () => {
+  const ask = (runtimePolicy: object, extra: object = {}) =>
+    FwaiClaude.allows(
+      { runtimePolicy },
+      runOnLocal,
+      { command: "ls" },
+      { ...runOnLocalOptions, ...extra },
+    );
+  // fwai's gate does not ask in full access, so Claude's own handling is the only one left.
+  assert.isUndefined(ask({ runtimeMode: "full-access" }), "full access");
+  assert.isUndefined(
+    ask({ runtimeMode: "approval-required", approvalPolicy: "never" }),
+    "approvals off",
+  );
+  assert.isUndefined(
+    ask({ runtimeMode: "approval-required" }, { matchedAskRule: { toolName: runOnLocal } }),
+    "the user's ask rule",
+  );
+});
+
+it("does not let Claude skip its prompt for any other fwai tool", () => {
+  for (const tool of [
+    "mcp__fwai-code__fwai_code_thread_send",
+    "mcp__fwai-code__schedule_task",
+    "mcp__someone-else__run_on_local",
+    "Bash",
+  ]) {
+    assert.isUndefined(
+      FwaiClaude.allows(
+        { runtimePolicy: { runtimeMode: "approval-required" } },
+        tool,
+        {},
+        runOnLocalOptions,
+      ),
+      tool,
+    );
+  }
+});

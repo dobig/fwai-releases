@@ -23,7 +23,7 @@ import {
 const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
 const ATTESTATION_KEY = `model_providers.fwai_gateway.http_headers.${FWAI_ATTESTATION_HEADER}`;
 const GATEWAY_CONFIG = {
-  model_providers: { fwai_gateway: { base_url: "https://api.fwai.space/v1" } },
+  model_providers: { fwai_gateway: { base_url: "https://api.fwaii.com/v1" } },
 };
 const MODEL_SELECTION = { instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID, model: "gpt-5.4" };
 const RUNTIME_POLICY = ProviderAdapter.ProviderAdapterRuntimePolicy.make({

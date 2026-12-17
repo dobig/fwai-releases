@@ -1,7 +1,8 @@
 # AIs in group chats
 
-With **Messages and group chats** on (**Settings**), any member of a group can add an AI to it: one
-of their own threads, on one of their own environments with fwai Connect on. Members wake it by
+With **Messages and group chats** on (the default; it can be turned off in **Settings**), any member
+of a group can add an AI to it: one of their own threads, on one of their own environments with fwai
+Connect on. Members wake it by
 mentioning it with `@`; it reads the group's recent messages and replies in the group. Its owner's own
 work in that thread is never posted.
 

@@ -3,7 +3,9 @@ import {
   CHAT_BOT_COPY,
   CHAT_COPY,
   chatBotCopy,
+  chatBotFailureNotices,
   chatBotStatusText,
+  chatBotWorkDeliveries,
   chatConversationTitle,
   chatLiveBots,
   chatInsertMention,
@@ -95,6 +97,7 @@ import {
 import {
   BotAvatar,
   BotDeliveries,
+  BotFailureNotices,
   BotMentionNotices,
   BotReplyRow,
   useBotMentionCandidates,
@@ -821,11 +824,20 @@ function Timeline(props: {
   // Where the relay had dropped what this device missed; not in a search window.
   const gaps = new Set(around === null ? timeline.gapAt : []);
   const gapAtEnd = gaps.has(timeline.syncedSeq + 1);
+  const selfMember = summary.members.find((member) => member.userId === selfId);
   const groupState = useChatGroupBots(summary);
   const groupBots = groupState.bots;
+  const failureNotices =
+    summary.kind === "group"
+      ? chatBotFailureNotices(
+          groupState,
+          selfId,
+          selfMember?.state === "active" && summary.readonlyReason !== "dissolved",
+        )
+      : null;
   // AI work shows between the messages and unsent ones, so those start a run of their own.
-  const afterWork = summary.kind === "group" && groupState.deliveries.length > 0;
-  const selfMember = summary.members.find((member) => member.userId === selfId);
+  const afterWork =
+    summary.kind === "group" && chatBotWorkDeliveries(groupState.deliveries, bySeq).length > 0;
   const selfName = selfMember?.username ?? m(CHAT_COPY.you);
   // Unsent messages continue the reader's run like sent ones would.
   const pendingRuns = chatMessageRuns([
@@ -890,6 +902,14 @@ function Timeline(props: {
               <div key={first} className="contents">
                 {gaps.has(first) ? <ChatExpiredBanner text={m(CHAT_COPY.expiredBanner)} /> : null}
                 <SystemRow messages={entry.messages} selfId={selfId} />
+                {entry.messages.map((message) => (
+                  <BotFailureNotices
+                    key={message.seq}
+                    summary={summary}
+                    notices={failureNotices?.get(message.seq)}
+                    centered
+                  />
+                ))}
               </div>
             );
           }
@@ -918,6 +938,9 @@ function Timeline(props: {
                 focused={focused}
                 onEdit={props.onEdit}
               />
+              {message.recalled === undefined ? (
+                <BotFailureNotices summary={summary} notices={failureNotices?.get(message.seq)} />
+              ) : null}
             </div>
           );
         })}

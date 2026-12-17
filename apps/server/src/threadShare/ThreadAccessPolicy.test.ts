@@ -209,6 +209,15 @@ describe("ThreadAccessPolicy.authorizeCall", () => {
         assert.isTrue(yield* respond(privateThread, "request:command", owner));
       }).pipe(Effect.provide(layerPolicy)),
   );
+
+  it.effect("keeps cloud sync's desktop channel to the owner", () =>
+    Effect.gen(function* () {
+      for (const method of [WS_METHODS.fwaiSyncServe, WS_METHODS.fwaiSyncReportFlush]) {
+        assert.isFalse(yield* allowed(method, { threadId: sharedThread, bindings: [] }));
+        assert.isTrue(yield* allowed(method, { bindings: [] }, owner));
+      }
+    }).pipe(Effect.provide(layerPolicy)),
+  );
 });
 
 describe("ThreadAccessPolicy.authorizeCall for the vault", () => {

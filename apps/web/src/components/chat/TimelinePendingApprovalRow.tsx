@@ -36,7 +36,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }) {
   const { respondingRequestIds, canOperateThread, onRespondToApproval, threadRef } =
     use(TimelineRowCtx);
-  const fwaiAccess = useFwaiApprovalAccess(threadRef, canOperateThread); // fwai: shared threads
+  const fwaiAccess = useFwaiApprovalAccess(threadRef, canOperateThread, approval.requestId); // fwai: shared threads
   const m = useMessages();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.

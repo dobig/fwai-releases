@@ -216,12 +216,12 @@ it.effect("sends gateway settings over the launch settings and the thread's skil
     Effect.gen(function* () {
       const { opened } = yield* startTurn({
         launchArgs: `--settings '{"skillOverrides":{"lint":"off"},"env":{"FROM_LAUNCH":"1"}}'`,
-        sdkSettings: { env: { ANTHROPIC_BASE_URL: "https://api.fwai.space" } },
+        sdkSettings: { env: { ANTHROPIC_BASE_URL: "https://api.fwaii.com" } },
       });
       assert.lengthOf(opened, 1);
       assert.deepInclude(opened[0]!.settings, {
         skillOverrides: { lint: "off", "grill-me": "off" },
-        env: { FROM_LAUNCH: "1", ANTHROPIC_BASE_URL: "https://api.fwai.space" },
+        env: { FROM_LAUNCH: "1", ANTHROPIC_BASE_URL: "https://api.fwaii.com" },
       });
     }).pipe(Effect.provide(testLayer)),
   ),
@@ -241,7 +241,7 @@ it.effect("attests a query bound for the gateway and asks to renew it before it 
   Effect.scoped(
     Effect.gen(function* () {
       const { opened, runtime } = yield* startTurn({
-        projectSettings: { env: { ANTHROPIC_BASE_URL: "https://api.fwai.space" } },
+        projectSettings: { env: { ANTHROPIC_BASE_URL: "https://api.fwaii.com" } },
       });
       assert.lengthOf(opened, 1);
       const env = (opened[0]!.settings as { env?: Record<string, string> } | undefined)?.env;
@@ -279,7 +279,7 @@ it.effect("routes a Claude instance built by the driver through the gateway", ()
       const settings = opened[0]!.settings as
         | { apiKeyHelper?: string; env?: Record<string, string> }
         | undefined;
-      assert.equal(settings?.env?.ANTHROPIC_BASE_URL, "https://api-staging.fwai.space");
+      assert.equal(settings?.env?.ANTHROPIC_BASE_URL, "https://api-staging.fwaii.com");
       assert.include(settings?.apiKeyHelper, "__fwai-gateway-token");
     }).pipe(
       Effect.provide(
@@ -293,7 +293,7 @@ it.effect("routes a Claude instance built by the driver through the gateway", ()
           }),
           ConfigProvider.layer(
             ConfigProvider.fromUnknown({
-              T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwai.space",
+              T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwaii.com",
             }),
           ),
         ),

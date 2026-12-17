@@ -112,6 +112,7 @@ import {
   FwaiSecretRequestFields,
   FwaiSubagentFields,
   FwaiThreadCreateInitialMessageFields,
+  FwaiThreadLaunchInitialMessageFields,
   FwaiThreadMetadataUpdateCommandFields,
   FwaiThreadShellFields,
 } from "./fwai/orchestrationV2.ts"; // fwai:
@@ -4544,6 +4545,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
       text: Schema.String,
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
+      ...FwaiThreadLaunchInitialMessageFields, // fwai:
     }),
   ),
 });

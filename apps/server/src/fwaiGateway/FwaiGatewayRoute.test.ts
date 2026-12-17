@@ -4,8 +4,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as CodexManagedTokenBroker from "../provider/CodexManagedTokenBroker.ts";
 
@@ -22,7 +24,7 @@ import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { checkCodexProviderStatus } from "../provider/CodexProvider.ts";
 
 const route = {
-  gatewayUrl: "https://api-staging.fwai.space",
+  gatewayUrl: "https://api-staging.fwaii.com",
   tokenCommand: "/Applications/fwai's app/fwai",
   tokenArgs: ["/srv/bin.mjs", "__fwai-gateway-token", "/tmp/t3-token-x/s", "env-1"],
 };
@@ -32,9 +34,10 @@ describe("FwaiGatewayRoute", () => {
     Effect.gen(function* () {
       const settings = yield* claudeGatewaySettings(route).pipe(
         Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provide(shimServices),
       );
       expect(settings.env).toEqual({
-        ANTHROPIC_BASE_URL: "https://api-staging.fwai.space",
+        ANTHROPIC_BASE_URL: "https://api-staging.fwaii.com",
         ANTHROPIC_AUTH_TOKEN: "",
         ANTHROPIC_API_KEY: "",
       });
@@ -44,12 +47,52 @@ describe("FwaiGatewayRoute", () => {
     }),
   );
 
+  it.effect("gives Claude on Windows a batch shim that starts the token command as Node", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const windowsRoute = {
+        ...route,
+        tokenCommand: "C:\\Program Files\\fwai\\fwai.exe",
+        tokenArgs: ["C:\\fwai\\100%\\bin.mjs", "__fwai-gateway-token", "\\\\.\\pipe\\t3", "env-1"],
+      };
+      const settings = yield* claudeGatewaySettings(windowsRoute).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+      );
+      const shimPath = settings.apiKeyHelper.slice(1, -1);
+      expect(settings.apiKeyHelper).toBe(`"${shimPath}"`);
+      expect(shimPath).toMatch(/fwai-gateway-token\.cmd$/);
+      const shim = yield* fs.readFileString(shimPath);
+      expect(shim).toBe(
+        [
+          "@echo off",
+          "setlocal EnableExtensions DisableDelayedExpansion",
+          'set "ELECTRON_RUN_AS_NODE=1"',
+          '"C:\\Program Files\\fwai\\fwai.exe" "C:\\fwai\\100%%\\bin.mjs" "__fwai-gateway-token" "\\\\.\\pipe\\t3" "env-1"',
+          "",
+        ].join("\r\n"),
+      );
+      const before = yield* fs.stat(shimPath);
+      yield* claudeGatewaySettings(windowsRoute).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+      );
+      expect((yield* fs.stat(shimPath)).mtime).toEqual(before.mtime);
+      const moved = {
+        ...windowsRoute,
+        tokenArgs: [...windowsRoute.tokenArgs.slice(0, 3), "env-2"],
+      };
+      yield* claudeGatewaySettings(moved).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+      );
+      expect(yield* fs.readFileString(shimPath)).toContain('"env-2"');
+    }).pipe(Effect.provide(shimServices)),
+  );
+
   it("defines the Codex gateway provider as one -c override without the WebSocket", () => {
     const args = codexGatewayLaunchArgs(route);
     const [flag, value] = tokenizeCliArgs(args);
     expect(flag).toBe("-c");
     expect(value).toBe(
-      `model_providers.fwai_gateway={name="fwai Gateway",base_url="https://api-staging.fwai.space/v1",wire_api="responses",requires_openai_auth=false,supports_websockets=false,env_http_headers={"X-FWAI-Project"="T3CODE_FWAI_GATEWAY_PROJECT"},auth={command="/Applications/fwai's app/fwai",args=["/srv/bin.mjs","__fwai-gateway-token","/tmp/t3-token-x/s","env-1"],timeout_ms=80000,refresh_interval_ms=0}}`,
+      `model_providers.fwai_gateway={name="fwai Gateway",base_url="https://api-staging.fwaii.com/v1",wire_api="responses",requires_openai_auth=false,supports_websockets=false,env_http_headers={"X-FWAI-Project"="T3CODE_FWAI_GATEWAY_PROJECT"},auth={command="/Applications/fwai's app/fwai",args=["/srv/bin.mjs","__fwai-gateway-token","/tmp/t3-token-x/s","env-1"],timeout_ms=80000,refresh_interval_ms=0}}`,
     );
   });
 
@@ -124,7 +167,7 @@ describe("FwaiGatewayRoute", () => {
       expect(signedIn.auth).toMatchObject({
         status: "authenticated",
         type: "customEndpoint",
-        endpoint: "https://api-staging.fwai.space",
+        endpoint: "https://api-staging.fwaii.com",
       });
       expect((yield* check(unrouted)).auth.status).toBe("unauthenticated");
     }),
@@ -137,7 +180,7 @@ describe("FwaiGatewayRoute", () => {
         ANTHROPIC_BASE_URL: "https://api.anthropic.com",
       };
       const status = yield* claudeStatusEnvironment(routed).pipe(Effect.provide(routeServices));
-      expect(status.ANTHROPIC_BASE_URL).toBe("https://api-staging.fwai.space");
+      expect(status.ANTHROPIC_BASE_URL).toBe("https://api-staging.fwaii.com");
       const unrouted = { ANTHROPIC_BASE_URL: "https://api.anthropic.com" };
       expect(yield* claudeStatusEnvironment(unrouted).pipe(Effect.provide(routeServices))).toBe(
         unrouted,
@@ -145,6 +188,10 @@ describe("FwaiGatewayRoute", () => {
     }),
   );
 });
+
+const shimServices = ServerConfig.layerTest(process.cwd(), { prefix: "fwai-gateway-shim-" }).pipe(
+  Layer.provideMerge(NodeServices.layer),
+);
 
 const routeServices = Layer.mergeAll(
   Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
@@ -156,6 +203,6 @@ const routeServices = Layer.mergeAll(
   Layer.succeed(HostProcess.Platform, "darwin"),
   NodeServices.layer,
   ConfigProvider.layer(
-    ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwai.space" }),
+    ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwaii.com" }),
   ),
 );

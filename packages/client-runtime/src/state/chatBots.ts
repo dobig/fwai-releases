@@ -5,6 +5,7 @@ import {
   CHAT_BOT_CHAIN_HOPS_MAX,
   CHAT_BOT_CONCURRENT_DELIVERIES_MAX,
   type ChatBot,
+  type ChatBotDeliveryFailure,
   type ChatBotDeliverySummary,
   type ChatBotMentionOutcome,
   type ChatBotMentionPolicy,
@@ -16,6 +17,7 @@ import {
   chatScheduleIsPending,
   type FwaiChatBotBindErrorReason,
   type FwaiChatBotCandidateLineage,
+  FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX,
   fwaiChatBotThreadBlocker,
   type RuntimeMode,
 } from "@t3tools/contracts";
@@ -142,6 +144,10 @@ export const CHAT_BOT_COPY = {
   waitingForYou: msg({
     context: "an AI waits for the reader to approve something",
   })`Waiting for your approval`,
+  retry: msg({ context: "button, run a failed AI request again" })`Retry`,
+  openRequest: msg({
+    context: "button, open the thread where a failed AI request ran, for the AI's owner",
+  })`Open`,
 };
 
 /** Whose AI this is, as the reader sees it: "Your AI" for their own. */
@@ -210,7 +216,38 @@ export const chatBotCopy = {
     resolve(
       msg({ context: "a scheduled task's details" })`${{ bot }} · ${{ when }} · by ${{ creator }}`,
     ),
+  failed: (bot: string, resolve: M = mSource) =>
+    resolve(
+      msg({
+        context: "note under a group message: the AI it asked did not answer, its request failed",
+      })`${{ bot }} couldn't reply this time`,
+    ),
+  retrying: (bot: string, resolve: M = mSource) =>
+    resolve(
+      msg({
+        context: "note under a group message: a failed AI request is being run again",
+      })`${{ bot }} is trying again`,
+    ),
 };
+
+/** Why an AI request failed, for whoever started it and the AI's owner. */
+export function chatBotFailureReasonText(
+  reason: ChatBotDeliveryFailure["reason"],
+  resolve: M = mSource,
+): string {
+  switch (reason) {
+    case "model_error":
+      return resolve(msg("The model returned an error."));
+    case "timeout":
+      return resolve(msg("It ran out of time, or waited too long for approval."));
+    case "task_gone":
+      return resolve(msg("Its scheduled task was deleted."));
+    case "thread_gone":
+      return resolve(msg("Its thread is gone."));
+    case "unknown":
+      return resolve(msg("Something went wrong."));
+  }
+}
 
 export function chatBotStatusText(status: ChatBotStatus, resolve: M = mSource): string {
   switch (status) {
@@ -647,6 +684,134 @@ export function chatBotOpenChainOf(
   deliveries: ReadonlyArray<ChatBotDeliverySummary>,
 ): string | null {
   return deliveries.find((delivery) => delivery.triggerSeq === reply.seq)?.chainId ?? null;
+}
+
+/**
+ * Under a message whose AI request failed: that it failed, or that its retry runs. Not a
+ * message: it comes from the group's deliveries, so it never reaches the timeline or a bot.
+ */
+export interface ChatBotFailureNotice {
+  readonly delivery: ChatBotDeliverySummary;
+  readonly botName: string;
+  /** `retrying`: its retry is queued or running; that delivery is `delivery`. */
+  readonly phase: "failed" | "retrying";
+  /** Why, when the reader may know: whoever started it and the AI's owner. */
+  readonly failure: ChatBotDeliveryFailure | undefined;
+  /**
+   * Whoever started it (not a scheduled task's) and the AI's owner, while the AI is active and
+   * a scheduled one's task is still there.
+   */
+  readonly canRetry: boolean;
+  /** The AI's owner opens the thread it ran in. */
+  readonly canOpen: boolean;
+}
+
+/** Failure notes keyed by the message that woke the AI, oldest delivery first. */
+export function chatBotFailureNotices(
+  group: {
+    readonly bots: ReadonlyArray<ChatBot>;
+    readonly deliveries: ReadonlyArray<ChatBotDeliverySummary>;
+    readonly failedDeliveries: ReadonlyArray<ChatBotDeliverySummary>;
+    readonly schedules: ReadonlyArray<Pick<ChatBotSchedule, "id" | "botId">>;
+  },
+  selfId: string | null,
+  /** An active member of a group that is not dissolved; nobody else retries. */
+  member: boolean,
+): ReadonlyMap<number, ReadonlyArray<ChatBotFailureNotice>> {
+  const notices = new Map<number, Array<ChatBotFailureNotice>>();
+  const add = (notice: ChatBotFailureNotice) => {
+    const list = notices.get(notice.delivery.triggerSeq) ?? [];
+    list.push(notice);
+    notices.set(notice.delivery.triggerSeq, list);
+  };
+  const retries = group.deliveries.filter((delivery) => delivery.retryOf !== undefined);
+  const sorted = [...group.failedDeliveries, ...retries].sort((a, b) =>
+    a.createdAt.localeCompare(b.createdAt),
+  );
+  for (const delivery of sorted) {
+    const bot = group.bots.find((item) => item.id === delivery.botId);
+    const owner = selfId !== null && bot?.ownerUserId === selfId;
+    const scheduled = delivery.scheduleId !== undefined;
+    const starter = selfId !== null && !scheduled && delivery.rootUserId === selfId;
+    const failed = delivery.state === "failed";
+    // A spent one-time task deletes itself once its run starts; running it again cannot work.
+    const runnable =
+      delivery.failure?.reason !== "task_gone" &&
+      (!scheduled ||
+        group.schedules.some(
+          (schedule) => schedule.botId === delivery.botId && schedule.id === delivery.scheduleId,
+        ));
+    // A retry that started after the push of this failure: the retry speaks for both.
+    if (
+      failed &&
+      retries.some(
+        (retry) => retry.triggerSeq === delivery.triggerSeq && retry.botId === delivery.botId,
+      )
+    ) {
+      continue;
+    }
+    add({
+      delivery,
+      botName: bot?.name ?? "AI",
+      phase: failed ? "failed" : "retrying",
+      failure: failed && (owner || starter) ? delivery.failure : undefined,
+      canRetry: failed && member && runnable && bot?.status === "active" && (owner || starter),
+      canOpen: failed && owner && bot.status !== "removed",
+    });
+  }
+  return notices;
+}
+
+/**
+ * What a failure note says: that the request failed, that its retry runs, or, while the retry
+ * waits for an approval, whose approval, as the work row says it (`waiting`: Cancel, not Stop).
+ */
+export function chatBotFailureNoteText(
+  notice: Pick<ChatBotFailureNotice, "phase" | "botName" | "delivery">,
+  bot: Pick<ChatBot, "ownerUserId" | "ownerUsername"> | undefined,
+  selfId: string | null,
+  resolve: M = mSource,
+): { readonly text: string; readonly waiting: boolean } {
+  if (notice.phase === "failed") {
+    return { text: chatBotCopy.failed(notice.botName, resolve), waiting: false };
+  }
+  if (notice.delivery.state !== "waiting_for_owner") {
+    return { text: chatBotCopy.retrying(notice.botName, resolve), waiting: false };
+  }
+  const waitingText =
+    bot !== undefined && bot.ownerUserId === selfId
+      ? resolve(CHAT_BOT_COPY.waitingForYou)
+      : chatBotCopy.waitingFor(bot?.ownerUsername ?? resolve(msg("Someone")), resolve);
+  return { text: `${notice.botName} · ${waitingText}`, waiting: true };
+}
+
+/**
+ * Unfinished AI work shown at the timeline's end. A retry shows under its trigger instead, so it
+ * is left out here only while that trigger is in `shown` and not taken back; otherwise its note
+ * is not drawn and this row is the only place to see and stop it.
+ */
+export function chatBotWorkDeliveries(
+  deliveries: ReadonlyArray<ChatBotDeliverySummary>,
+  shown: ReadonlyMap<number, Pick<ChatMessage, "recalled">>,
+): ReadonlyArray<ChatBotDeliverySummary> {
+  return deliveries.filter((delivery) => {
+    if (delivery.retryOf === undefined) return true;
+    const trigger = shown.get(delivery.triggerSeq);
+    return trigger === undefined || trigger.recalled !== undefined;
+  });
+}
+
+/**
+ * Where the AI's owner reads a failed request: its side chat, or the AI's thread when it ran
+ * there (`hasThread` says whether the side chat exists on the environment).
+ */
+export function chatBotDeliveryThreadOf(
+  bot: Pick<ChatBot, "environmentId" | "threadId">,
+  deliveryId: string,
+  hasThread: (threadId: string) => boolean,
+): { readonly environmentId: ChatBot["environmentId"]; readonly threadId: string } {
+  const side = `${FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX}${deliveryId}`;
+  return { environmentId: bot.environmentId, threadId: hasThread(side) ? side : bot.threadId };
 }
 
 export type ChatBotDeliveryPhase = "queued" | "working" | "waiting";

@@ -105,6 +105,8 @@ export class ChatBotRelay extends Context.Service<
     readonly reportDelivery: (
       deliveryId: string,
       state: RelayChatBotDeliveryStateRequest["state"],
+      /** With `failed`: why, for the group's starter and the bot's owner. */
+      failure?: RelayChatBotDeliveryStateRequest["failure"],
     ) => Effect.Effect<ChatBotRelayOutcome>;
     readonly reply: (
       deliveryId: string,
@@ -216,16 +218,18 @@ export const layer = Layer.effect(
         Effect.map((result) => (result.type === "ok" ? result.value : null)),
         Effect.withSpan("ChatBotRelay.sync"),
       ),
-      reportDelivery: Effect.fn("ChatBotRelay.reportDelivery")(function* (deliveryId, state) {
-        return outcome(
-          yield* call("reportDelivery", (relay) =>
-            relay.fwaiChatBots.reportChatBotDelivery({
-              params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
-              payload: { state },
-            }),
-          ),
-        );
-      }),
+      reportDelivery: Effect.fn("ChatBotRelay.reportDelivery")(
+        function* (deliveryId, state, failure) {
+          return outcome(
+            yield* call("reportDelivery", (relay) =>
+              relay.fwaiChatBots.reportChatBotDelivery({
+                params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
+                payload: { state, ...(failure === undefined ? {} : { failure }) },
+              }),
+            ),
+          );
+        },
+      ),
       reply: Effect.fn("ChatBotRelay.reply")(function* (deliveryId, payload) {
         const result = yield* call("reply", (relay) =>
           relay.fwaiChatBots.replyChatBotDelivery({

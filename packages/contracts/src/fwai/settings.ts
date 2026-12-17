@@ -14,6 +14,8 @@ export const FwaiServerSettingsFields = {
   fwaiGatewayProjectId: Schema.NullOr(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  /** "Allow cloud environments to run commands on this computer" (local execution). */
+  fwaiLocalExecEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 } as const;
 
 /** Spread into upstream's `ServerSettingsPatch`. */
@@ -22,4 +24,5 @@ export const FwaiServerSettingsPatchFields = {
   fwaiGatewayClaude: Schema.optionalKey(Schema.Boolean),
   fwaiGatewayCodex: Schema.optionalKey(Schema.Boolean),
   fwaiGatewayProjectId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  fwaiLocalExecEnabled: Schema.optionalKey(Schema.Boolean),
 } as const;

@@ -53,8 +53,8 @@ describe("loadRepoEnv", () => {
 
   it("defaults the fwai gateway and client id", () => {
     expect(loadRepoEnv({ baseEnv: {}, repoRoot: makeTemporaryDirectory() })).toMatchObject({
-      T3CODE_FWAI_GATEWAY_URL: "https://api.fwai.space",
-      VITE_T3CODE_FWAI_GATEWAY_URL: "https://api.fwai.space",
+      T3CODE_FWAI_GATEWAY_URL: "https://api.fwaii.com",
+      VITE_T3CODE_FWAI_GATEWAY_URL: "https://api.fwaii.com",
       T3CODE_FWAI_CLIENT_ID: "fwai",
     });
   });

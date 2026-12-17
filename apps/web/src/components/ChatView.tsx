@@ -4367,6 +4367,11 @@ export default function ChatView(props: ChatViewProps) {
                               environmentId={environmentId}
                               threadId={isServerThread ? activeThreadId : null}
                             />
+                            {/* fwai: the computer that runs local commands */}
+                            <Fwai.FwaiLocalTargetBar
+                              {...{ environmentId, threadId, fwaiView, envMode }}
+                              {...{ activeProject, activeThread, serverProjection }}
+                            />
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={fwaiView.canSendMessages} // fwai: collaborators may send

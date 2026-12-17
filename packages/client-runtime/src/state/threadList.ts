@@ -17,6 +17,7 @@ import {
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
+import { fwaiUnreadFirstSort } from "./fwai/fwaiUnreadFirst.ts"; // fwai: unread rows first
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
   sortActiveThreadsByOrderKey,
@@ -191,6 +192,7 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
       ) => { readonly section: ThreadListSection | null; readonly thread: T } | null) // fwai: null omits it
     | undefined;
   readonly fwaiOverrideThread?: PartitionThreadListInput<T>["overrideThread"]; // fwai: asked first
+  readonly fwaiNeedsYou?: ((thread: T) => boolean) | undefined; // fwai: lists first in Active
 }
 
 export interface ThreadListPartition<T> {
@@ -271,7 +273,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     ? sortWorkingThreadsBySend(active)
     : adjacentGroupMembers(
         workingShelfEnabled
-          ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
+          ? fwaiUnreadFirstSort(sortInboxThreadsByReturn, active, input, visibleThreads) // fwai:
           : sortActiveThreadsByOrderKey(active, undefined, visibleThreads),
         true,
       );
@@ -518,3 +520,4 @@ export function resolveOlderSettledScopes(input: {
 }
 
 export * from "./threadListLayout.ts";
+export * from "./fwai/fwaiUnreadFirst.ts"; // fwai: unread rows first

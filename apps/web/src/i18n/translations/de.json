@@ -23836,6 +23836,7 @@
   "740ba46fbe317eca": "This AI request already finished.",
   "73306a0a296ebdad": "This AI has reached its limit.",
   "3fed317d3194afab": "Scheduled tasks are off for this AI.",
+  "508b0ec83984b860": "Gerade zu viele KI-Anfragen in dieser Gruppe. Versuche es in einer Minute erneut.",
   "5e4ba6ce03a0548c": "Group",
   "fc1b865b5863ae4b": [["actor"], " created the group"],
   "efd7ef73ccb1f77e": [["actor"], " joined with a group link"],
@@ -23930,6 +23931,8 @@
   "6e4a2a5a65f60eab": "Your AI",
   "59e774d2377ef647": "In your thread",
   "1a9dcf5c5dd4172a": "Waiting for your approval",
+  "2b6a8db31b440019": "Erneut versuchen",
+  "763de1efd5f24d2d": "Öffnen",
   "778e4f9ee9763388": "1 AI",
   "4098847cbddb076c": [["count"], " AIs"],
   "1d8036d4bb97ac16": ["Mention it in ", ["group"], " and it works on your computer."],
@@ -23948,6 +23951,12 @@
   "8da7ffcde1d4b322": ["Chain ", ["hop"], "/", ["max"]],
   "2ad8fec835745602": ["Woke ", ["bot"]],
   "3c7ecb36b09dbf02": [["bot"], " · ", ["when"], " · by ", ["creator"]],
+  "95dac53adf9af556": [["bot"], " konnte diesmal nicht antworten"],
+  "58cdf487ab2a9693": [["bot"], " versucht es erneut"],
+  "32881f5908474cc6": "Das Modell hat einen Fehler zurückgegeben.",
+  "a3be007efb838ded": "Die Zeit ist abgelaufen, oder es wurde zu lange auf eine Freigabe gewartet.",
+  "44c7f5eb34246ae7": "Die geplante Aufgabe wurde gelöscht.",
+  "700afb6a3be7cdee": "Der Thread existiert nicht mehr.",
   "2f392e2316261a5d": [["name"], " is paused and did not get this message."],
   "079836945f9d98ff": [["name"], " is not available to you right now."],
   "cb741a8cee4148b1": [["name"], " is busy. Try again in a minute."],
@@ -24223,5 +24232,440 @@
         "stopped": "Durchsuchen von T3-Tools abgebrochen"
       }
     ]
-  ]
+  ],
+  "48a8562f8e86f990": "Sync error",
+  "6f04c33527b483b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " deletion to confirm"],
+        "other": [["count"], " deletions to confirm"]
+      }
+    ]
+  ],
+  "e9aaa2da352882a2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " conflict"],
+        "other": [["count"], " conflicts"]
+      }
+    ]
+  ],
+  "f6a752ade9d085de": "Sync paused",
+  "3263e3efe88f4792": "Waiting for git",
+  "a79567fb697f924a": "Reconnecting",
+  "a51d4b2d8a920b6e": ["First upload ", ["percent"], "%"],
+  "615139e1e3221999": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file to upload"],
+        "other": [["count"], " files to upload"]
+      }
+    ]
+  ],
+  "dd5c0ae73372c134": "Syncing",
+  "6babc29f921add0e": "Synced",
+  "ad386c6ab6e5fc9a": "Sync unavailable",
+  "11c1bc3837218ef3": "Desktop offline",
+  "1c9d335f543594e2": "Local changes may be unsynced",
+  "eb726f51eea162c4": ["Syncing ", ["folder"], " to ", ["environment"]],
+  "ef2cfed59fc6e38c": "The first upload runs in the background.",
+  "4aaf0f0db6b9e247": "No folder chosen",
+  "74e71146f16bc6b4": "Cloud environment",
+  "d4159bb2f32975bc": "Cloud project",
+  "ef28c4dd7e2e8a3a": "Sync a local folder to a cloud environment",
+  "73e832840ef1e9a9": "The folder and its cloud copy stay in step while this desktop app runs, so agents can keep working in the cloud when your computer sleeps.",
+  "a8d78bdbfe6e44d1": "Local folder",
+  "eae58180a746ce5a": "Choose…",
+  "9045af096a0b55bd": "No cloud environment of yours is connected.",
+  "be85481cfb87c06d": "Cloud environment",
+  "6394435680baae99": "Cloud project",
+  "ce9a4284583ec40b": "New project",
+  "46f3058009fb6244": "Folder in the cloud",
+  "581f242ac3c6478d": "Files already in this folder are merged with yours; nothing is overwritten without a copy.",
+  "34434e2a473ac385": "node_modules, virtual environments and build output are not synced; each side installs its own.",
+  "b3b7baafe515fed5": "Start syncing",
+  "2c7642f531483171": [
+    "Stop syncing ",
+    ["localPath"],
+    " with ",
+    ["environment"],
+    "? Both folders keep their files; you can bind them again later."
+  ],
+  "ae2c2f7b1b695b70": "Could not stop syncing",
+  "3f9aa19cd11d434e": "Sync stopped",
+  "933a816882ffc7b6": "Cloud sync sections",
+  "b5af90817754ce4c": ["Conflicts (", ["count"], ")"],
+  "53d93dfa83841820": "Conflicts",
+  "e8a0f7e3be210532": "Could not resume sync",
+  "87e0bc0f208e028f": "Could not pause sync",
+  "4c6ca2782a11ff1f": [["received"], " of ", ["expected"], " files, ", ["bytes"]],
+  "1ecd3bb1303b4c87": [["deletions"], " of ", ["total"], " files deleted on this computer"],
+  "c5956bf2b0db4188": [
+    "Delete these ",
+    ["count"],
+    " files in the cloud too? Cloud history keeps a copy."
+  ],
+  "8cfbad997070a8c0": "Could not confirm the deletions",
+  "ff020a729908bdbb": "Could not bring the files back",
+  "7f69677d1b370475": "Could not show the file",
+  "abeffba257be54f1": "Mark as open",
+  "5e1d358b28b9d770": "Mark as handled",
+  "cc84de5aae856d4e": "No limit",
+  "78c45740060bef13": [["rate"], "/s"],
+  "a56ed07279bc3279": "Could not change the upload limit",
+  "c6c607d57f057c95": "Upload limit",
+  "0cc2c714dc0503ab": "Could not save deletion protection",
+  "d7e40b35034bddd0": "Could not reset deletion protection",
+  "c3f1e4ce45564050": "Cloud sync",
+  "dd9617d3109940d3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ↔ ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ":",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "204167c06dc9fb6e": "Status",
+  "1634284963571239": "History",
+  "8a135e63b19b5636": "Settings",
+  "d2142baf4030d02d": "Stop syncing",
+  "6848686ec40ee487": "Pause",
+  "2be83c704095d235": "This computer",
+  "914d0a2b0cfc73e9": "Cloud",
+  "54cfd39a41b63c3f": "First upload",
+  "75ade58780c96043": "To upload",
+  "0d1a1ba1ccc80bb4": "Last updated",
+  "bc78ff29841f9aa1": "Delete in the cloud too",
+  "c67ac3260caca5f1": "Bring the files back",
+  "df72a93a856053c0": "Not syncing",
+  "b134f0b607456aad": "Recent activity",
+  "d3904b635270a4b5": "No conflicts. When both sides change the same file, the cloud version is kept and yours is saved next to it.",
+  "b0f138d493c637c5": "Changed on both sides; settling now.",
+  "21a800c5067be66a": "Show your copy",
+  "9e2f21109adc0654": "Show the cloud version",
+  "f52a93c7232fdd60": "Versions",
+  "e02f7e5db808e21d": "Upload limit",
+  "04e401ce222f370f": "Caps how fast this folder uploads to the cloud.",
+  "7be9893f6b993492": "Deletion protection",
+  "16bd7e1c6f686b87": "Sync waits for you when one batch deletes more than the maximum, or at least the minimum that is also more than the share of the folder.",
+  "cbc11a7de9bbde11": "Maximum files",
+  "9c2299a2587da47a": "Share of the folder (%)",
+  "3a8d46af391bb819": "Minimum files",
+  "ad29e646d7d6ace9": "Use defaults",
+  "34a73e9635f88c08": "Not synced",
+  "56cbd01cc81f5dc6": "Cloud sync…",
+  "48c1f2050ce202ac": "Sync to a cloud environment…",
+  "6e901f45c2757a24": "Close",
+  "59f6090cda560011": "Cloud sync",
+  "c6034f79d0ddec31": "Sync a local folder to a cloud environment",
+  "9d950dcbd61d5f0c": "Keep a folder on this computer in step with a cloud project, so agents can work on it while your computer is off.",
+  "c44a93afe9763983": "This folder is no longer synced.",
+  "45653f9590e79cb6": "The desktop that syncs this folder is connected.",
+  "8b46f926a127b910": [
+    "The desktop that syncs this folder was last connected",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Changes made on it since then reach the cloud when it is back."
+  ],
+  "d00c3ddf58cbf97d": "Before the last agent turn, the desktop could not confirm that every local change had reached the cloud.",
+  "c9ab0f7124ea2af7": "Pause, conflicts and history are managed in the desktop app that syncs this folder.",
+  "be530daf1ebb05c1": [
+    "Synced with ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "95be1b53ede2e56b": "Synced from a desktop",
+  "6a109b934993d413": "Before an agent turn",
+  "abee79d29377b103": "Scheduled",
+  "d8b40c66f499deaa": "Taken by you",
+  "8c58981aef178b97": "Before a restore",
+  "7fab9b8dfc99f678": "Could not read the file's versions",
+  "fab5fd6918236683": "Could not read the folder's history",
+  "1777a21735799419": "Could not take a snapshot",
+  "e77db4350e0d0631": "Snapshot taken",
+  "fe6c095ca567e998": "Could not restore",
+  "e77628b16b240545": "Restored",
+  "8ae00e3382731dd3": [
+    ["restored"],
+    " files restored, ",
+    ["removed"],
+    " removed. They reach this computer with the next sync."
+  ],
+  "9b48ae2642d45e2c": [
+    "Restore ",
+    ["path"],
+    " as it was at ",
+    ["when"],
+    "? The current version stays in history."
+  ],
+  "f26643d3acf88bc0": [
+    "Restore the whole folder as it was at ",
+    ["when"],
+    "? Files added since then are removed. The current state stays in history, so you can undo this."
+  ],
+  "8db147b71eee402c": "Path in the folder, e.g. src/index.ts",
+  "1ef4302e1362fe50": "Show snapshots",
+  "77160d499a814870": [["count"], " files"],
+  "50baf8e46b5e0de8": "A file's versions",
+  "5707689f21239d31": "Show versions",
+  "8bca5deb50d874a0": "No saved versions of this file.",
+  "4fc630d6b2bf647f": "Restore",
+  "9e729e4bb960ed8f": "The folder at a point in time",
+  "fa8b04fbd3c49379": "Take a snapshot now",
+  "fb3c49b8c1fe8036": "No snapshots yet.",
+  "3c0708d061923345": "Restore folder",
+  "e446b8335ca07dcb": "Names differ only in case",
+  "587eeff781b05c60": "Symlink to an absolute path",
+  "829a550dd795943b": "Permission denied",
+  "aefa1a2e1bebf032": "Other",
+  "0c8ecf3ed7fb1b6f": "Many files were deleted at once. Sync waits until you confirm or undo the deletions.",
+  "63da56d501cbae7d": "A git command is running in this folder. Sync resumes when it ends.",
+  "bde2d27d07fdab7c": [
+    "A git command is running in ",
+    ["repo"],
+    " on this computer. Sync resumes when it ends."
+  ],
+  "4e3c8b69ef9fa6b3": "A git command is running in the cloud environment. Sync resumes when it ends.",
+  "bafd71de973415e1": [["path"], " changed on both sides; the cloud version was kept."],
+  "38f0dfe74346d701": [
+    ["path"],
+    " changed on both sides; the cloud version was kept and yours saved as ",
+    ["savedAs"],
+    "."
+  ],
+  "7a5c35a31e3a4633": [
+    "Git history diverged; the cloud's was kept and your branch tips saved as ",
+    ["branches"],
+    "."
+  ],
+  "e2098fdb8d0beec5": [
+    "Git history diverged in ",
+    ["repo"],
+    "; the cloud's was kept and your branch tips saved as ",
+    ["branches"],
+    "."
+  ],
+  "dc8e4eaed20e9487": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " deletion held for you to confirm."],
+        "other": [["count"], " deletions held for you to confirm."]
+      }
+    ]
+  ],
+  "d3e8f37b10fe0e50": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " deletion sent to the cloud."],
+        "other": [["count"], " deletions sent to the cloud."]
+      }
+    ]
+  ],
+  "ba870bbcd1020aea": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " deleted file brought back."],
+        "other": [["count"], " deleted files brought back."]
+      }
+    ]
+  ],
+  "7d31c73aa2a86a0f": [["path"], " does not sync: ", ["message"]],
+  "1c2a33ddd751c0b8": "your cloud environment",
+  "d85cdeca2359db20": "Your account is not allowed a cloud environment. Ask an administrator.",
+  "d221b94ea4a902c7": "The cloud is full right now. Try again later.",
+  "fd4e0c67db5067f6": "The cloud environment could not start.",
+  "421831962e192c4c": "Sign in to fwai again, then retry.",
+  "d5a7c24bb9f75036": "Could not reach the cloud environment service.",
+  "f660604d9d1c033a": "Needs an administrator to turn this on for your account.",
+  "656f3bb7da37f331": ["Starting ", ["name"], ". The first start takes a few minutes."],
+  "62ab2227a7124a3f": ["Connecting to ", ["name"], "…"],
+  "6fb566e4b024f92c": ["Connected to ", ["name"], ". Agents there use your fwai plan."],
+  "fc26fea9ed9ac931": ["Stopping ", ["name"], "…"],
+  "f657bb7198ea852d": "A cloud computer for your account that keeps working when this one sleeps. Turning it off stops it and keeps its files.",
+  "4716f72361bbeff2": "Connected",
+  "e38ac6f6b03708d2": "Starting",
+  "c81a863cb66b2467": "Connecting",
+  "6b8b3524c6976ede": "Stopping",
+  "07a5a30db538cfa5": "Error",
+  "0410ef8ae94b849c": "Connect to cloud environment",
+  "4b827fee1190ab86": "Retry",
+  "103b62515c15d57b": "Choose a local folder (synced to the cloud)",
+  "96c671f084e677e1": "Make a cloud project from a folder on this computer and keep the two in step",
+  "ff2285becfbcadb7": "Sync and commands on this computer",
+  "e4e2bf9798874911": "Unavailable while this computer's local environment is off. Folder sync and running cloud commands here both need it; turn it on under Environments.",
+  "dd366ee448123d6a": "Unavailable",
+  "0dee81fb9e175b80": "Installiere fwai auf einem Computer, um dort lokale Befehle auszuführen.",
+  "5d286adcc07de80a": "Kein Computer ist online, um lokale Befehle auszuführen.",
+  "99ca7fb043d3df21": "Alle Computer, die online sind, haben Befehle aus der Cloud ausgeschaltet.",
+  "2e4a830b47d46d51": "Lokale Befehle laufen auf diesem Computer.",
+  "4361f8160f98b819": "Dieser Computer hat Befehle aus der Cloud ausgeschaltet, daher schlagen lokale Befehle fehl.",
+  "a02f873ebfe7cad5": "Dieser Computer ist nicht mit der Cloud-Umgebung verbunden, daher schlagen lokale Befehle fehl.",
+  "e65876bfcdda0f41": "Die lokale Umgebung ist aus, daher können auf diesem Computer keine lokalen Befehle laufen.",
+  "7031abf32c10c13c": "Synchronisiert",
+  "8f32f434bbe841a9": "Nicht mit diesem Projekt synchronisiert",
+  "66af32d7ebf2216b": ["Lokale Befehle: ", ["name"]],
+  "ee9a2b2b6735d744": "Computer für lokale Befehle",
+  "8de6015a9d850484": "Dieser Computer synchronisiert dieses Projekt nicht.",
+  "41df54b4ecf66196": ["Läuft auf ", ["device"], " in ", ["folder"], "."],
+  "9114df02415ad331": ["Läuft auf ", ["device"], "."],
+  "00d63cc81ce93058": "Genehmigen",
+  "38451b140a7c27e5": "Ablehnen",
+  "52bc47ab815d221e": ["Auf ", ["name"]],
+  "32dc92a6b3e6252d": "Läuft",
+  "55ca95c4e09ad6ac": "Der Computer war offline.",
+  "37d0f1e612d268ba": "Auf diesem Computer ist das Ausführen von Cloud-Befehlen ausgeschaltet.",
+  "52f974960106af9a": "Es wurde kein Computer zum Ausführen gewählt.",
+  "7a81a522ee825f73": "Dieser Computer kann noch keine Befehle ausführen.",
+  "9079bc683bd230d6": "Nur der Eigentümer kann Befehle auf seinem Computer ausführen.",
+  "bdb40895195fc054": "Der Befehl wurde abgelehnt.",
+  "ac07010076d00041": "Niemand hat rechtzeitig genehmigt.",
+  "91c63cd20c5f8f31": "Der Befehl hat das Zeitlimit überschritten.",
+  "033da93ae5d16e21": "Der Befehl wurde gestoppt.",
+  "af044089fb8480f5": "Der Befehl wurde beendet, als sein Durchlauf endete.",
+  "f77d1f868793da59": "Die Synchronisierung des Projekts rund um den Befehl ist fehlgeschlagen.",
+  "148e1092be9e0576": "Der Befehl konnte nicht starten.",
+  "5ba544d51b60838a": ["Synchronisierungskonflikte vor dem Befehl: ", ["count"]],
+  "836b28b5e4993825": ["Synchronisierungskonflikte nach dem Befehl: ", ["count"]],
+  "7bcd9725e9193308": "Der Befehl hat viele Dateien gelöscht; die Synchronisierung ist pausiert, bis du sie prüfst.",
+  "670829453a2006c6": ["Synchronisierungsprobleme: ", ["count"]],
+  "474af46d0136e13e": "Cloud-Umgebungen erlauben, Befehle auf diesem Computer auszuführen",
+  "c8e3d6984e8bfce7": "Diese Einstellung konnte nicht geändert werden.",
+  "edb653801ec37800": "Die Protokolldatei konnte nicht geöffnet werden.",
+  "e12759115cf39b69": "Auf diesem Computer wurden noch keine Cloud-Befehle ausgeführt.",
+  "7aebe9eea93a2b9e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Gerade läuft hier ein Befehl aus deiner Cloud-Umgebung.",
+        "other": ["Gerade laufen hier ", ["count"], " Befehle aus deiner Cloud-Umgebung."]
+      }
+    ]
+  ],
+  "e393d06e2003fc2f": "Die Agenten deiner Cloud-Umgebung können hier Befehle ausführen, etwa lokale Tests. Du genehmigst jeden einzeln, außer der Thread läuft mit vollem Zugriff.",
+  "50620aacdad411d6": "Protokoll lokaler Befehle",
+  "9a8c832ec7036521": "Jeder Befehl, den eine Cloud-Umgebung hier ausführt, wird auf diesem Computer protokolliert, wo die Cloud ihn nicht ändern kann.",
+  "0470b781243ada14": "Protokolldatei zeigen",
+  "53975e3318770004": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Ein Cloud-Befehl läuft auf diesem Computer",
+        "other": [["count"], " Cloud-Befehle laufen auf diesem Computer"]
+      }
+    ]
+  ],
+  "aeb3cbe9660bfac2": "Quit fwai when its window closes",
+  "16f0bdccece4a795": "When off, fwai keeps running in the system tray after you close its window, so folder sync and commands from your cloud environment carry on. Quit it from the tray icon.",
+  "d295e4a92a1ba975": [["appName"], " kann deine Anmeldung nicht speichern"],
+  "489eb22edc4d8f9c": [
+    "Dieser Computer hat keinen System-Schlüsselbund, daher kann ",
+    ["appName"],
+    " deine Anmeldung und Verbindungen nicht speichern. Installiere gnome-keyring (oder KWallet), melde dich von der Desktop-Sitzung ab und wieder an und starte ",
+    ["appName"],
+    " dann neu."
+  ],
+  "3ec5fb24a1d31358": "Clear",
+  "bd064debe441b3a5": [
+    ["folder"],
+    ": ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file deleted at once, sync paused"],
+        "other": [["count"], " files deleted at once, sync paused"]
+      }
+    ]
+  ],
+  "66bbc52d9d80e04f": [["folder"], ": sync stopped with an error"],
+  "a9a3ed2b8bec9514": [
+    ["folder"],
+    ": ",
+    ["path"],
+    " changed on both sides; the cloud version was kept."
+  ],
+  "b4430191320f4f8a": [
+    ["folder"],
+    ": ",
+    ["path"],
+    " changed on both sides; yours was saved as ",
+    ["savedAs"],
+    "."
+  ],
+  "26402c954de32396": [
+    ["folder"],
+    ": git history diverged; your branch tips were saved as ",
+    ["branches"],
+    "."
+  ],
+  "c20f365eb8671b08": [
+    ["folder"],
+    ": ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " deletion sent to the cloud."],
+        "other": [["count"], " deletions sent to the cloud."]
+      }
+    ]
+  ],
+  "7a3a62504611fa06": [
+    ["folder"],
+    ": ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " deleted file brought back."],
+        "other": [["count"], " deleted files brought back."]
+      }
+    ]
+  ],
+  "87ff2a59e13f8485": "Notifications",
+  "7f485d3cbfd284c9": "Clear all",
+  "d64754d601a19e8f": "Nothing needs your attention.",
+  "51c97e2f33f2436d": "Cloud sync details",
+  "ff71090dfd7954c4": [["computer"], " · ", ["time"]],
+  "117b0f15182664bf": [["computer"], " (offline) · ", ["time"]],
+  "dd35c89ee182c52f": "Benachrichtigungen werden geladen…",
+  "a832c1d59413a698": "Benachrichtigungen deiner Computer erscheinen hier, sobald deine Cloud-Umgebung verbunden ist.",
+  "0c236806d782ad10": "Noch kein Computer synchronisiert einen Ordner mit deiner Cloud-Umgebung.",
+  "1590ebf5ba1f68ae": "Dieser Computer ist offline. Öffne fwai darauf, um mit seinen Ordnern zu arbeiten.",
+  "f9d5643c6d2bf26b": "The cloud environment is taking longer than expected to stop. Retry to check again.",
+  "33e94124e10b53fb": "The cloud environment is taking longer than expected. It keeps starting in the background; retry to check again.",
+  "1dc64392927b9847": "Choosing a computer…",
+  "8a81355440ebe09c": "Creating your environment… The first start takes a few minutes.",
+  "1599751736a9273d": ["Starting ", ["name"], "…"],
+  "f4a411a403743659": "Waiting for sign-in approval…",
+  "b8923b9425591bdf": "Signing in to fwai Connect…",
+  "56945e7080513fbb": "Your cloud environment is ready"
 }

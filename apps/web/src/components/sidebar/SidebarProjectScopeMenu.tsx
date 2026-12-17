@@ -38,6 +38,7 @@ import {
 } from "../ui/combobox";
 import { TooltipScrollDismissArea } from "../ui/tooltip";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
+import * as FwaiSync from "../../fwai/sync/FwaiSyncEntryPoints"; // fwai: cloud sync
 
 const ALL_PROJECTS_SCOPE_VALUE = "all";
 
@@ -376,7 +377,7 @@ export function SidebarProjectScopeMenu({
                 // The icon badge marks selection; Base UI's single value would shade one row.
                 data-selected={undefined}
                 onContextMenu={(event) => {
-                  if (project) handleProjectSettings(event, project);
+                  if (project) FwaiSync.pickerMenu(event, project, handleProjectSettings); // fwai:
                 }}
               >
                 <ProjectScopeRowIcon isSelected={isSelected}>
@@ -397,6 +398,7 @@ export function SidebarProjectScopeMenu({
                 >
                   {label}
                 </span>
+                <FwaiSync.FwaiSyncProjectRowBadge group={project} /* fwai: cloud sync */ />
                 {project && showProjectEnvironments ? (
                   <ProjectEnvironmentBadge
                     group={project}

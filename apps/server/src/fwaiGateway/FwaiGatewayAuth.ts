@@ -68,6 +68,14 @@ export class FwaiGatewayAuth extends Context.Service<
     readonly disconnect: Effect.Effect<void, FwaiGatewayRpcError>;
     /** A valid access token for the CLIs, refreshed when close to expiry. */
     readonly accessToken: Effect.Effect<string, FwaiGatewayTokenUnavailableError>;
+    /**
+     * After a 401 for `stale`: refreshes once and returns the new token, or the current one when
+     * another caller already refreshed. A refresh rotates the session and ends every earlier
+     * access token, so callers never refresh on their own.
+     */
+    readonly refreshAfterUnauthorized: (
+      stale: string,
+    ) => Effect.Effect<string, FwaiGatewayTokenUnavailableError>;
   }
 >()("t3/fwaiGateway/FwaiGatewayAuth") {}
 
@@ -75,8 +83,12 @@ const isGatewayError = Schema.is(FwaiGateway.FwaiGatewayError);
 const isTokenUnavailable = Schema.is(FwaiGatewayTokenUnavailableError);
 const describe = (cause: unknown) =>
   isGatewayError(cause)
-    ? FwaiGateway.describeFwaiSignInError(cause)
+    ? cause.operation === "deviceToken" && cause.code === "expired_token"
+      ? "The fwai Gateway sign-in expired before it finished. Turn it on to try again."
+      : FwaiGateway.describeFwaiSignInError(cause)
     : "Could not reach fwai Gateway. Try again.";
+const SIGNED_OUT_MESSAGE =
+  "fwai Gateway was signed out on this computer. Turn it on to sign in again.";
 
 const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
@@ -90,9 +102,17 @@ const make = Effect.gen(function* () {
   const read = Effect.fn("FwaiGatewayAuth.read")(function* () {
     const config = yield* fwaiGatewayConfig;
     const bytes = yield* secrets.get(TOKEN_SECRET).pipe(Effect.orElseSucceed(() => Option.none()));
-    return Option.flatMap(bytes, (value) => decodeToken(new TextDecoder().decode(value))).pipe(
-      Option.filter((token) => token.gatewayUrl === config.gatewayUrl),
+    const token = Option.flatMap(bytes, (value) =>
+      decodeToken(new TextDecoder().decode(value)),
+    ).pipe(
+      Option.filter((token) => FwaiGateway.isSameFwaiGateway(token.gatewayUrl, config.gatewayUrl)),
     );
+    if (Option.isNone(token) || token.value.gatewayUrl === config.gatewayUrl) return token;
+    // Sessions that never expire are never refreshed, so move one stored under the
+    // gateway's old domain now; it must outlive that domain.
+    const moved = { ...token.value, gatewayUrl: config.gatewayUrl };
+    yield* persist(moved).pipe(Effect.ignore);
+    return Option.some(moved);
   });
 
   const persist = (token: PersistedToken) =>
@@ -119,6 +139,33 @@ const make = Effect.gen(function* () {
       onNone: () => ({ status: "signed-out" }),
       onSome: (token) => ({ status: "connected", username: token.username }),
     }),
+  );
+
+  // The routing setting is on only while a session exists: CLIs routed without one fail, and
+  // clients show the switch from it.
+  const routingOffWithoutToken = Effect.fn("FwaiGatewayAuth.routingOffWithoutToken")(
+    function* (next: FwaiGatewayConnectionState) {
+      if (Option.isSome(yield* read())) return;
+      const current = yield* settings.getSettings;
+      if (current.fwaiGatewayEnabled) yield* settings.updateSettings({ fwaiGatewayEnabled: false });
+      yield* SubscriptionRef.set(state, next);
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.tapError((cause) => Effect.logWarning("fwai Gateway routing reset failed", cause)),
+        Effect.ignore,
+      ),
+  );
+
+  yield* settings.ready.pipe(
+    Effect.andThen(settings.getSettings),
+    Effect.flatMap((current) =>
+      current.fwaiGatewayEnabled
+        ? routingOffWithoutToken({ status: "error", message: SIGNED_OUT_MESSAGE })
+        : Effect.void,
+    ),
+    Effect.ignore,
+    Effect.forkScoped,
   );
 
   const awaitApproval = Effect.fn("FwaiGatewayAuth.awaitApproval")(function* (
@@ -164,6 +211,7 @@ const make = Effect.gen(function* () {
     );
     const token = yield* toPersisted(config.gatewayUrl, response, username);
     yield* lock.withPermits(1)(persist(token));
+    yield* settings.updateSettings({ fwaiGatewayEnabled: true });
     yield* SubscriptionRef.set(state, { status: "connected", username });
   });
 
@@ -191,7 +239,7 @@ const make = Effect.gen(function* () {
       awaitApproval(config, device).pipe(
         withHttp,
         Effect.catch((cause) =>
-          SubscriptionRef.set(state, { status: "error", message: describe(cause) }),
+          routingOffWithoutToken({ status: "error", message: describe(cause) }),
         ),
       ),
     );
@@ -224,55 +272,77 @@ const make = Effect.gen(function* () {
     Effect.withSpan("FwaiGatewayAuth.disconnect"),
   );
 
+  const refreshStored = Effect.fn("FwaiGatewayAuth.refreshStored")(function* (
+    config: FwaiGateway.FwaiGatewayConfig,
+    token: PersistedToken,
+  ) {
+    const refreshed = yield* FwaiGateway.refresh(config, token.refreshToken).pipe(
+      withHttp,
+      Effect.tapError((cause) =>
+        FwaiGateway.isPermanentFwaiRefreshFailure(cause)
+          ? secrets.remove(TOKEN_SECRET).pipe(
+              Effect.ignore,
+              Effect.andThen(
+                routingOffWithoutToken({
+                  status: "error",
+                  message: "The fwai Gateway session ended. Turn it on to sign in again.",
+                }),
+              ),
+            )
+          : Effect.void,
+      ),
+    );
+    const next = yield* toPersisted(config.gatewayUrl, refreshed, token.username);
+    // The refresh token rotates on use; keep the new one even if we are interrupted.
+    yield* persist(next).pipe(Effect.uninterruptible);
+    return next.accessToken;
+  });
+
+  const readStored = Effect.gen(function* () {
+    const config = yield* fwaiGatewayConfig;
+    const stored = yield* read();
+    if (Option.isNone(stored)) {
+      return yield* new FwaiGatewayTokenUnavailableError({ reason: "signed-out" });
+    }
+    return { config, token: stored.value };
+  });
+
+  const toUnavailable = Effect.mapError((cause: unknown) =>
+    isTokenUnavailable(cause)
+      ? cause
+      : new FwaiGatewayTokenUnavailableError({ reason: "refresh-failed", cause }),
+  );
+
   const accessToken = lock
     .withPermits(1)(
       Effect.gen(function* () {
-        const config = yield* fwaiGatewayConfig;
-        const stored = yield* read();
-        if (Option.isNone(stored)) {
-          return yield* new FwaiGatewayTokenUnavailableError({ reason: "signed-out" });
-        }
-        const token = stored.value;
+        const { config, token } = yield* readStored;
         const now = yield* Clock.currentTimeMillis;
         if (token.expiresAtEpochMs === null || token.expiresAtEpochMs - REFRESH_EARLY_MS > now) {
           return token.accessToken;
         }
-        const refreshed = yield* FwaiGateway.refresh(config, token.refreshToken).pipe(
-          withHttp,
-          Effect.tapError((cause) =>
-            FwaiGateway.isPermanentFwaiRefreshFailure(cause)
-              ? secrets.remove(TOKEN_SECRET).pipe(
-                  Effect.ignore,
-                  Effect.andThen(
-                    SubscriptionRef.set(state, {
-                      status: "error",
-                      message: "The fwai Gateway session ended. Connect again.",
-                    }),
-                  ),
-                )
-              : Effect.void,
-          ),
-        );
-        const next = yield* toPersisted(config.gatewayUrl, refreshed, token.username);
-        // The refresh token rotates on use; keep the new one even if we are interrupted.
-        yield* persist(next).pipe(Effect.uninterruptible);
-        return next.accessToken;
+        return yield* refreshStored(config, token);
       }),
     )
-    .pipe(
-      Effect.mapError((cause) =>
-        isTokenUnavailable(cause)
-          ? cause
-          : new FwaiGatewayTokenUnavailableError({ reason: "refresh-failed", cause }),
-      ),
-      Effect.withSpan("FwaiGatewayAuth.accessToken"),
-    );
+    .pipe(toUnavailable, Effect.withSpan("FwaiGatewayAuth.accessToken"));
+
+  const refreshAfterUnauthorized = (stale: string) =>
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const { config, token } = yield* readStored;
+          if (token.accessToken !== stale) return token.accessToken;
+          return yield* refreshStored(config, token);
+        }),
+      )
+      .pipe(toUnavailable, Effect.withSpan("FwaiGatewayAuth.refreshAfterUnauthorized"));
 
   return FwaiGatewayAuth.of({
     state: SubscriptionRef.changes(state),
     connect,
     disconnect,
     accessToken,
+    refreshAfterUnauthorized,
   });
 });
 

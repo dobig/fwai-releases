@@ -4,6 +4,7 @@
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import {
   FWAI_MCP_SERVER_NAME,
+  FWAI_RUN_ON_LOCAL_TOOL,
   agentMcpToolName,
   internalMcpToolName,
 } from "@t3tools/shared/fwaiMcpNames";
@@ -23,6 +24,16 @@ import {
 /** The names the adapter registers the built-in MCP server under. */
 export const MCP_SERVER_NAME = FWAI_MCP_SERVER_NAME;
 export const DIRECT_MCP_SERVER_NAME = `${FWAI_MCP_SERVER_NAME}-direct`;
+
+/**
+ * Per-tool approval modes for both registrations of fwai's server. `run_on_local` is approved on
+ * Codex's side: LocalExecService asks the user itself, showing the command and the computer.
+ * Codex reads `mcp_servers.<name>.tools.<tool>.approval_mode` ("approve" skips its MCP tool-call
+ * approval); every other tool keeps Codex's default.
+ */
+export const OWN_TOOL_APPROVALS = {
+  tools: { [FWAI_RUN_ON_LOCAL_TOOL]: { approval_mode: "approve" } },
+} as const;
 
 /** Tool names as Codex sees them: agent-facing `fwai_code_*`. */
 const agentToolNames = (tools: ReadonlyArray<string>) => tools.map(agentMcpToolName);

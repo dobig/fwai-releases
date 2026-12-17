@@ -35,7 +35,13 @@ function Toggle({ environmentId }: { readonly environmentId: EnvironmentId }) {
           }
         >
           <span className="block text-foreground">fwai Gateway</span>
-          <span className="block truncate">{routing.enabled ? "On" : "Off"}</span>
+          {routing.busy ? (
+            <span className="block truncate">{routing.status}</span>
+          ) : routing.failed ? (
+            <span className="block truncate text-destructive">Off · {routing.status}</span>
+          ) : (
+            <span className="block truncate">{routing.enabled ? "On" : "Off"}</span>
+          )}
         </TooltipTrigger>
         <TooltipPopup side="top">{detail}</TooltipPopup>
       </Tooltip>

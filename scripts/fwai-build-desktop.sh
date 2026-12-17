@@ -49,5 +49,10 @@ case " $* " in
     ;;
 esac
 
+# Cloud file sync needs Mutagen in every stage's app, built here from pinned source.
+T3CODE_FWAI_MUTAGEN_DIR="$(scripts/fwai-desktop-mutagen.sh "$@")"
+export T3CODE_FWAI_MUTAGEN_DIR
+echo "==> Mutagen from $T3CODE_FWAI_MUTAGEN_DIR"
+
 echo "==> desktop $stage (gateway $T3CODE_FWAI_GATEWAY_URL, relay $T3CODE_RELAY_URL)"
 exec node scripts/build-desktop-artifact.ts "$@"

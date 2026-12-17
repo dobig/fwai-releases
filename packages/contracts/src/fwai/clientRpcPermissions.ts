@@ -9,6 +9,9 @@ import {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
 } from "../auth.ts";
+import { FWAI_LOCAL_EXEC_RPC_SCOPES } from "./localExecRpc.ts";
+import { FWAI_LOCAL_SYNC_RPC_SCOPES } from "./localSyncRpc.ts";
+import { FWAI_NOTIFICATION_RPC_SCOPES } from "./notificationCenter.ts";
 import { FWAI_WS_METHODS as M } from "./rpc.ts";
 
 /** Spread into upstream's `CLIENT_GUARDED_RPC_SCOPES`. */
@@ -54,6 +57,23 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   // Registers the environment's attestation key under the client's own fwai account.
   [M.fwaiAttestationRegistration]: AuthProvidersManageScope,
   [M.fwaiAttestationReport]: AuthProvidersManageScope,
+  // Cloud history copies and restores workspace files.
+  [M.syncSnapshotsList]: AuthFilesystemReadScope,
+  [M.syncSnapshotsFileVersions]: AuthFilesystemReadScope,
+  [M.syncSnapshotsCreate]: AuthFilesystemWriteScope,
+  [M.syncSnapshotsRestore]: AuthFilesystemWriteScope,
+  // "Allow cloud environments to run commands on this computer".
+  [M.localDeviceSetEnabled]: AuthSettingsWriteScope,
+  // Approving or stopping a command on the owner's computer (`run_on_local`).
+  [M.localExecDecide]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecDecide],
+  [M.localExecAbort]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecAbort],
+  // Cloud sync run by the local server: this computer's folders.
+  ...FWAI_LOCAL_SYNC_RPC_SCOPES,
+  // The notification center in the cloud environment: reading, marking, and acting on a computer.
+  [M.notificationsSubscribe]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsSubscribe],
+  [M.notificationsMarkRead]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsMarkRead],
+  [M.notificationsClear]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsClear],
+  [M.notificationsAct]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsAct],
 } as const;
 
 const field = (input: unknown, key: string): unknown =>

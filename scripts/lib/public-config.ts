@@ -8,6 +8,8 @@ export interface T3CodePublicConfig {
   /** fwai: the llm_gateway origin that owns accounts. */
   readonly fwaiGatewayUrl: string;
   readonly fwaiClientId: string;
+  /** fwai: the cloud environment control plane; unset hides the switch. */
+  readonly fwaiCloudUrl: string | undefined;
   readonly relayUrl: string | undefined;
   readonly mobileOtlpTracesUrl: string | undefined;
   readonly mobileOtlpTracesDataset: string | undefined;
@@ -18,7 +20,7 @@ export interface T3CodePublicConfig {
 }
 
 // Mirrors @t3tools/shared/fwaiGateway; build bootstrap cannot import workspace packages.
-const FWAI_DEFAULT_GATEWAY_URL = "https://api.fwai.space";
+const FWAI_DEFAULT_GATEWAY_URL = "https://api.fwaii.com";
 const FWAI_DEFAULT_CLIENT_ID = "fwai";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -46,6 +48,13 @@ export function loadRepoEnv({
     T3CODE_FWAI_CLIENT_ID: config.fwaiClientId,
     VITE_T3CODE_FWAI_CLIENT_ID: config.fwaiClientId,
     EXPO_PUBLIC_T3CODE_FWAI_CLIENT_ID: config.fwaiClientId,
+    ...(config.fwaiCloudUrl
+      ? {
+          T3CODE_FWAI_CLOUD_URL: config.fwaiCloudUrl,
+          VITE_T3CODE_FWAI_CLOUD_URL: config.fwaiCloudUrl,
+          EXPO_PUBLIC_T3CODE_FWAI_CLOUD_URL: config.fwaiCloudUrl,
+        }
+      : {}),
     ...(config.relayUrl
       ? {
           T3CODE_RELAY_URL: config.relayUrl,
@@ -107,6 +116,12 @@ function resolvePublicConfig(...sources: readonly Environment[]): T3CodePublicCo
         "VITE_T3CODE_FWAI_CLIENT_ID",
         "EXPO_PUBLIC_T3CODE_FWAI_CLIENT_ID",
       ) ?? FWAI_DEFAULT_CLIENT_ID,
+    fwaiCloudUrl: firstNonEmpty(
+      sources,
+      "T3CODE_FWAI_CLOUD_URL",
+      "VITE_T3CODE_FWAI_CLOUD_URL",
+      "EXPO_PUBLIC_T3CODE_FWAI_CLOUD_URL",
+    ),
     relayUrl: firstNonEmpty(sources, "T3CODE_RELAY_URL", "VITE_T3CODE_RELAY_URL"),
     mobileOtlpTracesUrl: firstNonEmpty(
       sources,

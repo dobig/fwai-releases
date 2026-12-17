@@ -448,6 +448,8 @@ export function chatFailureText(
       return resolve(msg("This AI has reached its limit."));
     case "schedules_off":
       return resolve(msg("Scheduled tasks are off for this AI."));
+    case "limited":
+      return resolve(msg("Too many AI requests in this group right now. Try again in a minute."));
   }
 }
 
@@ -649,7 +651,7 @@ export function createChatAtoms<R, E>(
       () => RelayChat.EMPTY_RELAY_CHAT_PREFERENCES_STATE,
     ),
   ).pipe(Atom.withLabel("chat-preferences"));
-  /** Whether any chat entry point shows; off until the account turns it on. */
+  /** Whether any chat entry point shows; on unless the account turned it off. */
   const enabledAtom = Atom.make((get) => get(preferencesValueAtom).enabled).pipe(
     Atom.withLabel("chat-enabled"),
   );
@@ -1168,6 +1170,11 @@ export function createChatAtoms<R, E>(
       "cancel-bot-delivery",
       (service, input: { readonly conversationId: string; readonly deliveryId: string }) =>
         service.cancelBotDelivery(input.conversationId, input.deliveryId),
+    ),
+    retryBotDelivery: command(
+      "retry-bot-delivery",
+      (service, input: { readonly conversationId: string; readonly deliveryId: string }) =>
+        service.retryBotDelivery(input.conversationId, input.deliveryId),
     ),
     stopBotChain: command(
       "stop-bot-chain",

@@ -1,5 +1,6 @@
 import {
   activeThreadShares,
+  type FwaiLocalDeviceId,
   linkTaskHeader,
   type ThreadShare,
   type OrchestrationV2AppThread,
@@ -8,6 +9,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2ThreadLaunchInput,
   type ThreadId,
 } from "@t3tools/contracts";
 
@@ -34,6 +36,8 @@ export interface RunAccount {
    * never copied: a delegated child built from its parent run must not answer the group.
    */
   readonly sameThreadBotDeliveryId?: OrchestrationV2Run["botDeliveryId"];
+  /** The computer the run's `run_on_local` commands go to. */
+  readonly localTarget?: OrchestrationV2Run["localTarget"];
 }
 
 /** The collaborator who wrote a message, copied wherever upstream copies `senderThreadId`. */
@@ -52,6 +56,7 @@ export const runFields = (account: RunAccount) => ({
   ...(account.sameThreadBotDeliveryId === undefined
     ? {}
     : { botDeliveryId: account.sameThreadBotDeliveryId }),
+  ...(account.localTarget === undefined ? {} : { localTarget: account.localTarget }),
 });
 
 /**
@@ -74,6 +79,7 @@ export const delegatedRunFields = (
     runtimeModeCeiling:
       ceilings.length === 0 ? undefined : ceilings.reduce((a, b) => narrowerRuntimeMode(a, b)),
     originBotDeliveryId: parentRun.originBotDeliveryId ?? command.originBotDeliveryId,
+    localTarget: parentRun.localTarget,
   });
 };
 
@@ -91,6 +97,9 @@ export const continuationFields = (command: MetadataUpdateCommand) => ({
   ...(command.continuationRuntimeModeCeiling === undefined
     ? {}
     : { runtimeModeCeiling: command.continuationRuntimeModeCeiling }),
+  ...(command.continuationLocalTarget === undefined
+    ? {}
+    : { localTarget: command.continuationLocalTarget }),
 });
 
 /** What a worktree handoff's continuation keeps of the run that asked for it. */
@@ -98,7 +107,11 @@ export const handoffContinuationFields = (
   run:
     | Pick<
         OrchestrationV2Run,
-        "actingAccountId" | "originBotDeliveryId" | "botDeliveryId" | "runtimeModeCeiling"
+        | "actingAccountId"
+        | "originBotDeliveryId"
+        | "botDeliveryId"
+        | "runtimeModeCeiling"
+        | "localTarget"
       >
     | undefined,
 ) => ({
@@ -112,6 +125,7 @@ export const handoffContinuationFields = (
     ? {}
     : { continuationOriginBotDeliveryId: run.originBotDeliveryId }),
   ...(run?.botDeliveryId === undefined ? {} : { continuationBotDeliveryId: run.botDeliveryId }),
+  ...(run?.localTarget === undefined ? {} : { continuationLocalTarget: run.localTarget }),
 });
 
 export const metadataFields = (command: MetadataUpdateCommand) => ({
@@ -119,6 +133,7 @@ export const metadataFields = (command: MetadataUpdateCommand) => ({
     ? {}
     : { fwaiGatewayProjectId: command.fwaiGatewayProjectId }),
   ...(command.fwaiGroupBot === undefined ? {} : { fwaiGroupBot: command.fwaiGroupBot }),
+  ...(command.fwaiLocalTarget === undefined ? {} : { fwaiLocalTarget: command.fwaiLocalTarget }),
 });
 
 /** Codex sends the quota project as a header fixed at launch, so a change restarts its session. */
@@ -137,14 +152,18 @@ export const metadataUpdateNote = (command: MetadataUpdateCommand) =>
 export const commandThreadId = (
   command: Extract<
     OrchestrationV2ServerCommand,
-    { readonly type: "link_task.assign" | "link_task.mark-stopped" }
+    {
+      readonly type: "link_task.assign" | "link_task.mark-stopped" | "delegated_task.worktree-kept";
+    }
   >,
 ): ThreadId =>
-  command.type === "link_task.mark-stopped"
-    ? command.requesterThreadId
-    : command.remote === "requester"
-      ? command.assignee.threadId
-      : command.requester.threadId;
+  command.type === "delegated_task.worktree-kept"
+    ? command.threadId
+    : command.type === "link_task.mark-stopped"
+      ? command.requesterThreadId
+      : command.remote === "requester"
+        ? command.assignee.threadId
+        : command.requester.threadId;
 
 /** A run the thread queues for itself also continues the link task of the run that sent it. */
 export const continuedRunFields = (
@@ -216,16 +235,36 @@ export const linkStoppedResult = (task: {
 export const withLinkTaskHeader = (run: Pick<OrchestrationV2Run, "linkTask">, text: string) =>
   run.linkTask === undefined ? text : `${linkTaskHeader(run.linkTask.sender)}\n\n${text}`;
 
-/** A thread a scheduled task's run opens keeps the task's id, so lists keep it in Automations. */
-export const scheduledTaskThreadFields = (
+/**
+ * A thread a scheduled task's run opens keeps the task's id, so lists keep it in Automations; one
+ * whose first message named a computer remembers it, as a later message's pick is remembered.
+ */
+export const createdThreadFields = (
   command: Pick<
     Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
     "initialMessage"
   >,
-) =>
-  command.initialMessage?.scheduledTaskId === undefined
+) => ({
+  ...(command.initialMessage?.scheduledTaskId === undefined
     ? {}
-    : { fwaiScheduledTaskId: command.initialMessage.scheduledTaskId };
+    : { fwaiScheduledTaskId: command.initialMessage.scheduledTaskId }),
+  ...(command.initialMessage?.localTarget === undefined
+    ? {}
+    : { fwaiLocalTarget: command.initialMessage.localTarget }),
+});
+
+/** A client's launch: the computer its first message names, for that run and the thread. */
+export const launchLocalTargetFields = (
+  input: Pick<OrchestrationV2ThreadLaunchInput, "initialMessage">,
+) =>
+  input.initialMessage?.localTarget === undefined
+    ? {}
+    : { localTarget: input.initialMessage.localTarget };
+
+/** A launch into an existing empty thread remembers its first message's computer there too. */
+export const rememberedLocalTargetFields = (input: {
+  readonly localTarget?: FwaiLocalDeviceId | undefined;
+}) => (input.localTarget === undefined ? {} : { fwaiLocalTarget: input.localTarget });
 
 /** What fwai adds to a thread shell: share counts, the task that opened it, its group AI. */
 export const threadShellFields = (

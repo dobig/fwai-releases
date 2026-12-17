@@ -37,7 +37,10 @@ const relay = vi.hoisted(() => ({
   messages: [] as Array<ChatMessage>,
   bots: [] as Array<ChatBot>,
   deliveries: [] as Array<ChatBotDeliverySummary>,
+  failedDeliveries: [] as Array<ChatBotDeliverySummary>,
   schedules: [] as Array<ChatBotSchedule>,
+  /** The relay's push channel, to land a reply the way the relay sends it. */
+  changes: undefined as unknown as { readonly publish: (event: unknown) => Promise<void> },
   sends: [] as Array<{ body: string; mentions: ReadonlyArray<ChatMention> }>,
   calls: [] as Array<string>,
   botMentions: [] as Array<ChatBotMentionOutcome>,
@@ -221,6 +224,7 @@ function seed() {
       updatedAt: T0,
     },
   ];
+  relay.failedDeliveries = [];
   relay.sends = [];
   relay.calls = [];
   relay.botMentions = [];
@@ -251,6 +255,7 @@ vi.mock(import("~/state/chat"), async () => {
       bots: relay.bots,
       deliveries: relay.deliveries,
       schedules: relay.schedules,
+      failedDeliveries: relay.failedDeliveries,
     }));
   const fakeClient = {
     getChatPreferences: () => Effect.succeed({ enabled: true, updatedAt: null }),
@@ -344,6 +349,18 @@ vi.mock(import("~/state/chat"), async () => {
         relay.deliveries = relay.deliveries.filter((item) => item.id !== params.deliveryId);
         return list();
       }),
+    retryChatBotDelivery: ({ params }: { readonly params: { readonly deliveryId: string } }) =>
+      Effect.suspend(() => {
+        relay.calls.push(`retry:${params.deliveryId}`);
+        const failed = relay.failedDeliveries.find((item) => item.id === params.deliveryId)!;
+        relay.failedDeliveries = relay.failedDeliveries.filter((item) => item !== failed);
+        const { failure: _failure, ...rest } = failed;
+        relay.deliveries = [
+          ...relay.deliveries,
+          { ...rest, id: `retry-${failed.id}`, retryOf: failed.id, state: "running" },
+        ];
+        return list();
+      }),
     stopChatBotChain: ({ params }: { readonly params: { readonly chainId: string } }) =>
       Effect.suspend(() => {
         relay.calls.push(`stop:${params.chainId}`);
@@ -402,10 +419,14 @@ vi.mock(import("~/state/chat"), async () => {
         Layer.effect(
           SharedThreads.RelaySharedThreads,
           PubSub.unbounded<SharedThreadsTypes.ChatChange>().pipe(
-            Effect.map(
-              (chatChanges) =>
-                ({ chatChanges }) as unknown as SharedThreadsTypes.RelaySharedThreads["Service"],
-            ),
+            Effect.map((chatChanges) => {
+              relay.changes = {
+                publish: async (event) => {
+                  PubSub.publishUnsafe(chatChanges, event as SharedThreadsTypes.ChatChange);
+                },
+              };
+              return { chatChanges } as unknown as SharedThreadsTypes.RelaySharedThreads["Service"];
+            }),
           ),
         ),
         Layer.succeed(ClientCapabilities.CloudSession, {
@@ -438,6 +459,7 @@ vi.mock(import("~/state/chat"), async () => {
 
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
+  useConnectedEnvironmentIds: () => ["env-mbp"] as never,
   useEnvironments: () =>
     ({
       isReady: true,
@@ -579,6 +601,149 @@ describe("group AIs", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }).last());
     await expect.poll(() => relay.calls).toContain("cancel:d2");
     await expect.element(screen.getByText("Waiting for alice to approve")).not.toBeInTheDocument();
+  });
+
+  it("shows a failed request under its trigger, retries it, and the reply replaces the note", async () => {
+    seed();
+    const ask: ChatMessage = {
+      ...relay.messages[3]!,
+      seq: 9,
+      body: "@Reviewer summarise the release notes",
+      createdAt: at(330),
+    };
+    relay.messages = [...relay.messages, ask];
+    relay.group = { ...relay.group, seq: 9, lastReadSeq: 9 };
+    relay.deliveries = [];
+    const failed = (id: string, botId: string, triggerSeq: number) =>
+      ({
+        id,
+        botId,
+        chainId: `chain-${id}`,
+        hop: 1,
+        triggerSeq,
+        rootUserId: "usr_bob",
+        state: "failed",
+        createdAt: at(331),
+        updatedAt: at(340),
+      }) satisfies ChatBotDeliverySummary;
+    relay.failedDeliveries = [
+      // usr_me owns Reviewer: the reason, Retry and Open.
+      {
+        ...failed("f1", "b1", 9),
+        failure: { reason: "model_error", detail: "unknown provider for model gpt-6-astra" },
+      },
+      // alice's Builder, started by bob: usr_me sees only that it failed.
+      failed("f2", "b2", 4),
+    ];
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    const mine = screen
+      .getByRole("status")
+      .filter({ hasText: "Reviewer couldn't reply this time" });
+    await expect.element(mine).toBeVisible();
+    await expect.element(mine.getByText("The model returned an error.")).toBeVisible();
+    await expect.element(mine.getByText("unknown provider for model gpt-6-astra")).toBeVisible();
+    await expect.element(mine.getByRole("button", { name: "Open" })).toBeVisible();
+    const theirs = screen
+      .getByRole("status")
+      .filter({ hasText: "Builder couldn't reply this time" });
+    await expect.element(theirs).toBeVisible();
+    await expect.element(theirs.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    await expect.element(theirs.getByText("The model returned an error.")).not.toBeInTheDocument();
+    await shot("web-ai-failed");
+
+    await userEvent.click(mine.getByRole("button", { name: "Retry" }));
+    await expect.poll(() => relay.calls).toContain("retry:f1");
+    const retrying = screen.getByRole("status").filter({ hasText: "Reviewer is trying again" });
+    await expect.element(retrying).toBeVisible();
+    // One indicator: the retry's work row stays out, and stopping it is in the note.
+    await expect.element(retrying.getByRole("button", { name: "Stop" })).toBeVisible();
+    await expect.element(screen.getByText("Working")).not.toBeInTheDocument();
+    await shot("web-ai-retrying");
+
+    // The retry answers: the relay sends its reply and the group without the delivery.
+    const answer: ChatMessage = {
+      ...relay.messages[4]!,
+      seq: 10,
+      body: "Release notes: dark-mode skeleton fix, relay reconnect.",
+      replyToSeq: 9,
+      mentions: [],
+      createdAt: at(360),
+    };
+    relay.messages = [...relay.messages, answer];
+    relay.deliveries = [];
+    await relay.changes.publish({
+      type: "chat-message",
+      v: 1,
+      conversationId: "g1",
+      messages: [answer],
+      lastMessage: null,
+      updatedAt: at(360),
+      revision: 0,
+    });
+    await relay.changes.publish({
+      type: "chat-group-part",
+      v: 1,
+      conversationId: "g1",
+      metaRevision: 50,
+      bots: {
+        bots: relay.bots,
+        deliveries: [],
+        schedules: relay.schedules,
+        failedDeliveries: relay.failedDeliveries,
+      },
+    });
+    await expect.element(screen.getByText(/Release notes: dark-mode skeleton fix/)).toBeVisible();
+    await expect.element(screen.getByText("Reviewer is trying again")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByText("Reviewer couldn't reply this time"))
+      .not.toBeInTheDocument();
+    await shot("web-ai-retried");
+  });
+
+  it("shows a retry waiting for approval in its note, and keeps its work row once the trigger is gone", async () => {
+    seed();
+    const retry = (id: string, triggerSeq: number) =>
+      ({
+        id,
+        botId: "b2",
+        chainId: `chain-${id}`,
+        hop: 1,
+        triggerSeq,
+        rootUserId: "usr_bob",
+        state: "waiting_for_owner",
+        createdAt: at(331),
+        updatedAt: at(340),
+        retryOf: `failed-${id}`,
+      }) satisfies ChatBotDeliverySummary;
+    relay.deliveries = [retry("r1", 4)];
+    await page.viewport(1280, 900);
+    {
+      await using screen = await renderGroup();
+      const note = screen
+        .getByRole("status")
+        .filter({ hasText: "Builder · Waiting for alice to approve" });
+      await expect.element(note).toBeVisible();
+      await expect.element(note.getByRole("button", { name: "Cancel" })).toBeVisible();
+      // One indicator: the work row at the end is left out while the note shows.
+      await expect
+        .element(screen.getByText("Waiting for alice to approve", { exact: true }))
+        .not.toBeInTheDocument();
+      await shot("web-ai-retry-waiting");
+    }
+    // Its trigger taken back while it runs: no note, so the work row shows and can be stopped.
+    relay.messages = relay.messages.map((message) =>
+      message.seq === 4
+        ? { ...message, body: "", recalled: { userId: "usr_bob", username: "bob", at: at(335) } }
+        : message,
+    );
+    await using screen = await renderGroup();
+    await expect
+      .element(screen.getByText("Waiting for alice to approve", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByText("Builder · Waiting for alice to approve"))
+      .not.toBeInTheDocument();
   });
 
   it("shows the files an AI's reply carries, like a person's", async () => {

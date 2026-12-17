@@ -3,6 +3,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as DesktopFwaiAccount from "../../app/DesktopFwaiAccount.ts";
+import * as ElectronSafeStorage from "../../electron/ElectronSafeStorage.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
@@ -35,6 +36,16 @@ export const clearFwaiAccountSession = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.fwaiAccountSession.clear")(function* () {
     const store = yield* DesktopFwaiAccount.DesktopFwaiAccountStore;
     yield* store.clear;
+  }),
+});
+
+export const getFwaiSecureStorageAvailable = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.FWAI_SECURE_STORAGE_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.fwaiSecureStorage.available")(function* () {
+    const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
+    return yield* safeStorage.isEncryptionAvailable.pipe(Effect.orElseSucceed(() => false));
   }),
 });
 

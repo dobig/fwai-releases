@@ -8,6 +8,12 @@ import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
+import {
+  type FwaiGatewayFlip,
+  flipFwaiGateway,
+  fwaiGatewaySwitchView,
+  switchFwaiGateway,
+} from "./fwaiGatewaySwitch";
 
 const COMMAND_OPTIONS = { reportFailure: false, reportDefect: true };
 
@@ -19,7 +25,10 @@ const COMMAND_OPTIONS = { reportFailure: false, reportDefect: true };
 export function useFwaiGatewayRouting(environmentId: EnvironmentId) {
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const account = useFwaiAccount();
-  const enabled = useEnvironmentSettings(environmentId, (settings) => settings.fwaiGatewayEnabled);
+  const routingSetting = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.fwaiGatewayEnabled,
+  );
   const claude = useEnvironmentSettings(environmentId, (settings) => settings.fwaiGatewayClaude);
   const codex = useEnvironmentSettings(environmentId, (settings) => settings.fwaiGatewayCodex);
   const defaultProjectId = useEnvironmentSettings(
@@ -32,10 +41,12 @@ export function useFwaiGatewayRouting(environmentId: EnvironmentId) {
   );
   const connect = useAtomCommand(serverEnvironment.fwaiGatewayConnect, COMMAND_OPTIONS);
   const disconnect = useAtomCommand(serverEnvironment.fwaiGatewayDisconnect, COMMAND_OPTIONS);
-  const [busy, setBusy] = useState(false);
+  const [flipping, setFlipping] = useState<FwaiGatewayFlip | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const state = stateQuery.data;
+  const view = fwaiGatewaySwitchView({ enabled: routingSetting, state, flipping });
+  const enabled = view.on;
   const signedIn = account.status === "signedIn";
   const request = { environmentId, input: {} };
   // Turning it off must stay possible even after the account signs out.
@@ -46,26 +57,34 @@ export function useFwaiGatewayRouting(environmentId: EnvironmentId) {
       : null;
 
   const setEnabled = async (next: boolean) => {
-    if (busy || unavailableReason) return;
-    setBusy(true);
+    if (view.pending || unavailableReason) return;
+    setFlipping(next ? "on" : "off");
     setError(null);
-    const failure = await switchFwaiGateway({
-      next,
-      connected: state?.status === "connected",
-      connect: () => connect(request),
-      disconnect: () => disconnect(request),
-      updateSettings,
-    });
-    setError(failure);
-    setBusy(false);
+    const outcome = await flipFwaiGateway(environmentId, () =>
+      switchFwaiGateway({
+        next,
+        connected: state?.status === "connected",
+        connect: () => connect(request),
+        disconnect: () => disconnect(request),
+        approve: approveFwaiDeviceCode,
+        updateSettings,
+      }).catch((cause: unknown) =>
+        cause instanceof Error ? cause.message : "Could not turn on fwai Gateway.",
+      ),
+    );
+    if (outcome.ran) setError(outcome.error);
+    setFlipping(null);
   };
 
   const status = (() => {
-    if (busy) return enabled ? "Turning off…" : "Connecting with your fwai account…";
+    if (flipping === "off") return "Turning off…";
+    if (view.pending) return "Connecting with your fwai account…";
     if (error) return error;
     if (unavailableReason) return unavailableReason;
     if (state?.status === "error") return state.message;
-    if (enabled && state?.status === "pending") return "Connecting with your fwai account…";
+    if (view.reconnect) {
+      return "fwai Gateway is signed out on this computer. Turn it on to sign in again.";
+    }
     if (enabled && state?.status === "connected") {
       return state.username ? `Using ${state.username}'s fwai plan.` : "Using your fwai plan.";
     }
@@ -102,39 +121,11 @@ export function useFwaiGatewayRouting(environmentId: EnvironmentId) {
     setProviderEnabled,
     routesDriver,
     connected: state?.status === "connected",
-    busy,
+    busy: view.pending,
+    /** The last flip or the server's sign-in failed; the switch is back where it was. */
+    failed: error !== null || state?.status === "error" || view.reconnect,
     unavailableReason,
     status,
     setEnabled,
   };
-}
-
-// Outside the hook: the React Compiler cannot lower try/finally or a throw inside try.
-async function switchFwaiGateway(input: {
-  readonly next: boolean;
-  readonly connected: boolean;
-  readonly connect: () => Promise<
-    | { readonly _tag: "Success"; readonly value: { readonly userCode: string } }
-    | { readonly _tag: "Failure" }
-  >;
-  readonly disconnect: () => Promise<{ readonly _tag: string }>;
-  readonly updateSettings: (patch: { readonly fwaiGatewayEnabled: boolean }) => void;
-}): Promise<string | null> {
-  try {
-    if (!input.next) {
-      // The server signs its gateway session out and clears the setting in one step.
-      const result = await input.disconnect();
-      if (result._tag === "Failure") input.updateSettings({ fwaiGatewayEnabled: false });
-      return null;
-    }
-    if (!input.connected) {
-      const result = await input.connect();
-      if (result._tag === "Failure") return "Could not start fwai Gateway sign-in.";
-      await approveFwaiDeviceCode(result.value.userCode);
-    }
-    input.updateSettings({ fwaiGatewayEnabled: true });
-    return null;
-  } catch (cause) {
-    return cause instanceof Error ? cause.message : "Could not turn on fwai Gateway.";
-  }
 }

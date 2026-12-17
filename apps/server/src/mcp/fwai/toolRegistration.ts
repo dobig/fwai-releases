@@ -1,12 +1,18 @@
 // fwai: the wrappers fwai adds to upstream's MCP tool registration chain (McpHttpServer.ts),
 // and the toolkits fwai registers next to upstream's.
-import { agentFacingMcpText, agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
+import {
+  FWAI_RUN_ON_LOCAL_TOOL,
+  agentFacingMcpText,
+  agentMcpToolName,
+} from "@t3tools/shared/fwaiMcpNames";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
+import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as McpHttpServer from "../McpHttpServer.ts";
@@ -14,6 +20,8 @@ import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as ChatBotHandlers from "../toolkits/chatBot/handlers.ts";
 import { ChatBotToolkit } from "../toolkits/chatBot/tools.ts";
 import * as LinkHandlers from "../toolkits/link/handlers.ts";
+import * as LocalExecHandlers from "../toolkits/localExec/handlers.ts";
+import { LocalExecToolkit } from "../toolkits/localExec/tools.ts";
 import { LinkToolkit } from "../toolkits/link/tools.ts";
 import * as PersonalAgentHandlers from "../toolkits/personalAgent/handlers.ts";
 import {
@@ -22,6 +30,7 @@ import {
 } from "../toolkits/personalAgent/tools.ts";
 
 import * as GroupChatGate from "./groupChatGate.ts";
+import * as ReclaimedSendGate from "./reclaimedSendGate.ts";
 
 export { callerLookup, callerRunFields } from "./callerRun.ts";
 export { GROUP_CHAT_TOOLS } from "./groupChatGate.ts";
@@ -42,7 +51,11 @@ export const withPersonalAgentGate =
   Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
     const server = yield* McpServer.McpServer;
     const agents = yield* Effect.serviceOption(PersonalAgentService.PersonalAgentService);
-    const groupChatTool = GroupChatGate.groupChatTool(yield* GroupChatGate.groupChatGateServices);
+    const chatGate = GroupChatGate.groupChatTool(yield* GroupChatGate.groupChatGateServices);
+    const sendGate = ReclaimedSendGate.reclaimedSendGate(
+      yield* Effect.serviceOption(DelegatedWorktreeReclaim.DelegatedWorktreeReclaim),
+    );
+    const groupChatTool = (options: Parameters<typeof chatGate>[0]) => sendGate(chatGate(options));
     if (Option.isNone(agents)) {
       const groupGated = McpServer.McpServer.of({
         ...server,
@@ -168,12 +181,21 @@ const withAgentFacingNames =
 export const layer = <A, E, R>(registration: Effect.Effect<A, E, R>) =>
   Layer.effectDiscard(withAgentFacingNames(registration));
 
-/** fwai's toolkits (links, personal agent, group chat), registered like upstream's. */
+/** fwai's toolkits (links, personal agent, group chat, local execution), registered like upstream's. */
 export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration) =>
   [
     register(LinkToolkit, LinkHandlers.layer),
     register(PersonalAgentToolkit, PersonalAgentHandlers.layer),
     register(ChatBotToolkit, ChatBotHandlers.layer),
+    register(LocalExecToolkit, LocalExecHandlers.layer),
   ] as const;
 
-export const layerDisabledMcpTools = FwaiPeerLinksOff.layerDisabledMcpTools;
+/** Peer link tools while peer links are off, and `run_on_local` outside a cloud environment. */
+export const layerDisabledMcpTools = Layer.effect(
+  FwaiPeerLinksOff.DisabledMcpTools,
+  Effect.gen(function* () {
+    const disabled = yield* FwaiPeerLinksOff.DisabledMcpTools;
+    const cloud = yield* LocalExecService.isCloudEnvironment.pipe(Effect.orDie);
+    return cloud ? disabled : new Set([...disabled, FWAI_RUN_ON_LOCAL_TOOL]);
+  }),
+).pipe(Layer.provide(FwaiPeerLinksOff.layerDisabledMcpTools));

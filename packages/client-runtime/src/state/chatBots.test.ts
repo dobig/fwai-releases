@@ -5,11 +5,15 @@ import {
   chatBotCandidateThreads,
   chatBotCeiling,
   chatBotCeilingMode,
+  chatBotDeliveryThreadOf,
+  chatBotFailureNoteText,
+  chatBotFailureNotices,
   chatBotMentionNoticeText,
   chatBotOpenChainOf,
   chatBotReplyDurationMs,
   chatBotReplyRunView,
   chatBotRunView,
+  chatBotWorkDeliveries,
   chatCanCancelDelivery,
   chatCanConfirmSchedule,
   chatCanManageSchedule,
@@ -372,5 +376,111 @@ describe("chatCanStopChain along the chain", () => {
     expect(chatCanStopChain("c1", open, chainBots, "usr_lin", "member")).toBe(false);
     expect(chatCanStopChain("c1", open, chainBots, "usr_lin", "member", messages)).toBe(true);
     expect(chatCanStopChain("c1", open, chainBots, "usr_dan", "member", messages)).toBe(false);
+  });
+});
+
+describe("failed AI requests", () => {
+  const failed = delivery({
+    state: "failed",
+    hop: 1,
+    failure: { reason: "model_error", detail: "unknown provider for model gpt-6-astra" },
+  });
+  const group = (extra: Partial<Parameters<typeof chatBotFailureNotices>[0]> = {}) => ({
+    bots,
+    deliveries: [],
+    failedDeliveries: [failed],
+    schedules: [{ id: "s1", botId: "b2" }],
+    ...extra,
+  });
+
+  it("shows the reason, retry and open only to whoever may have them", () => {
+    const [ownerNote] = chatBotFailureNotices(group(), "usr_lin", true).get(2)!;
+    expect(ownerNote).toMatchObject({
+      phase: "failed",
+      botName: "Builder",
+      failure: failed.failure,
+      canRetry: true,
+      canOpen: true,
+    });
+    const [starterNote] = chatBotFailureNotices(group(), "usr_bob", true).get(2)!;
+    expect(starterNote).toMatchObject({ canRetry: true, canOpen: false });
+    expect(starterNote!.failure?.reason).toBe("model_error");
+    const [otherNote] = chatBotFailureNotices(group(), "usr_carol", true).get(2)!;
+    expect(otherNote).toMatchObject({ phase: "failed", canRetry: false, canOpen: false });
+    expect(otherNote!.failure).toBeUndefined();
+    // Someone who left the group, or a dissolved one, retries nothing.
+    expect(chatBotFailureNotices(group(), "usr_bob", false).get(2)![0]!.canRetry).toBe(false);
+  });
+
+  it("hides retry once the AI is paused or removed, and for a scheduled task's starter", () => {
+    const paused = bots.map((item) => ({ ...item, status: "paused" as const }));
+    expect(
+      chatBotFailureNotices(group({ bots: paused }), "usr_lin", true).get(2)![0]!.canRetry,
+    ).toBe(false);
+    const removed = bots.map((item) => ({ ...item, status: "removed" as const }));
+    const note = chatBotFailureNotices(group({ bots: removed }), "usr_lin", true).get(2)![0]!;
+    expect(note).toMatchObject({ canRetry: false, canOpen: false });
+    const scheduled = group({ failedDeliveries: [{ ...failed, scheduleId: "s1" }] });
+    expect(chatBotFailureNotices(scheduled, "usr_bob", true).get(2)![0]).toMatchObject({
+      canRetry: false,
+      failure: undefined,
+    });
+    expect(chatBotFailureNotices(scheduled, "usr_lin", true).get(2)![0]!.canRetry).toBe(true);
+    // A spent one-time task is gone, or its run found it gone: nothing to run again.
+    const spent = group({ ...scheduled, schedules: [] });
+    expect(chatBotFailureNotices(spent, "usr_lin", true).get(2)![0]!.canRetry).toBe(false);
+    const gone = group({
+      failedDeliveries: [{ ...failed, failure: { reason: "task_gone" } }],
+    });
+    expect(chatBotFailureNotices(gone, "usr_lin", true).get(2)![0]!.canRetry).toBe(false);
+  });
+
+  it("turns into a retrying note while the retry runs, and goes when it is done", () => {
+    const retry = delivery({ id: "d2", hop: 1, state: "running", retryOf: "d1", createdAt: at(5) });
+    // The failure's own push may still be held when the retry's arrives: the retry wins.
+    const running = chatBotFailureNotices(group({ deliveries: [retry] }), "usr_bob", true).get(2)!;
+    expect(running).toHaveLength(1);
+    expect(running[0]).toMatchObject({ phase: "retrying", canRetry: false });
+    expect(chatBotFailureNotices(group({ failedDeliveries: [] }), "usr_bob", true).size).toBe(0);
+  });
+
+  it("keeps a retry's work row unless its trigger is shown and not taken back", () => {
+    const retry = delivery({ id: "d2", triggerSeq: 2, retryOf: "d1" });
+    const plain = delivery({ id: "d3", triggerSeq: 3 });
+    const shown = new Map([[2, {}]]);
+    expect(chatBotWorkDeliveries([retry, plain], shown).map((item) => item.id)).toEqual(["d3"]);
+    // Its trigger outside the loaded page, or recalled: its note is not drawn, so the row stays.
+    expect(chatBotWorkDeliveries([retry], new Map()).map((item) => item.id)).toEqual(["d2"]);
+    const recalled = new Map([
+      [2, { recalled: { userId: "usr_bob", username: "bob", at: at(9) } }],
+    ]);
+    expect(chatBotWorkDeliveries([retry], recalled).map((item) => item.id)).toEqual(["d2"]);
+  });
+
+  it("says whose approval a waiting retry needs, as the work row does", () => {
+    const owned = bots[1]!;
+    const note = (state: ChatBotDeliverySummary["state"]) => ({
+      phase: "retrying" as const,
+      botName: "Builder",
+      delivery: delivery({ state, retryOf: "d0" }),
+    });
+    expect(chatBotFailureNoteText(note("running"), owned, "usr_lin")).toEqual({
+      text: "Builder is trying again",
+      waiting: false,
+    });
+    expect(chatBotFailureNoteText(note("waiting_for_owner"), owned, "usr_lin")).toEqual({
+      text: "Builder · Waiting for your approval",
+      waiting: true,
+    });
+    expect(chatBotFailureNoteText(note("waiting_for_owner"), owned, "usr_bob").text).toBe(
+      "Builder · Waiting for lin to approve",
+    );
+  });
+
+  it("opens the side chat a request ran in, else the AI's thread", () => {
+    expect(chatBotDeliveryThreadOf(bots[1]!, "d1", () => true).threadId).toBe(
+      "chat-bot-delivery-d1",
+    );
+    expect(chatBotDeliveryThreadOf(bots[1]!, "d1", () => false).threadId).toBe("t-b2");
   });
 });

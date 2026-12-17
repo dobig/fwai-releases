@@ -20,6 +20,17 @@ import {
   FwaiGatewayRpcError,
 } from "./fwaiGateway.ts";
 import {
+  FWAI_LOCAL_DEVICE_RPCS,
+  FWAI_LOCAL_EXEC_AUDIT_RPCS,
+  FWAI_LOCAL_EXEC_CARD_RPCS,
+  FWAI_LOCAL_EXEC_CARD_WS_METHODS,
+  FWAI_LOCAL_EXEC_CHANNEL_RPCS,
+  FWAI_LOCAL_EXEC_CHANNEL_WS_METHODS,
+  FWAI_LOCAL_EXEC_WS_METHODS,
+} from "./localExecRpc.ts";
+import { FWAI_LOCAL_SYNC_RPCS, FWAI_LOCAL_SYNC_WS_METHODS } from "./localSyncRpc.ts";
+import { FWAI_NOTIFICATION_RPCS, FWAI_NOTIFICATION_WS_METHODS } from "./notificationCenter.ts";
+import {
   LinkChain,
   LinkCreateInput,
   LinkCreateResult,
@@ -42,6 +53,14 @@ import {
 } from "./personalAgent.ts";
 import { SecretVaultApprovalInput } from "./secretRequest.ts";
 import {
+  FwaiSyncBindingSummary,
+  FwaiSyncFlushReport,
+  FwaiSyncFlushRequest,
+  FwaiSyncListBindingsInput,
+  FwaiSyncRpcError,
+  FwaiSyncServeInput,
+} from "./sync.ts";
+import {
   ThreadCopyError,
   ThreadCopyExportInput,
   ThreadCopyExportResult,
@@ -49,6 +68,16 @@ import {
   ThreadCopyImportResult,
   ThreadCopyPrepareUploadInput,
 } from "./threadCopy.ts";
+import {
+  FwaiSyncSnapshot,
+  FwaiSyncSnapshotCreateInput,
+  FwaiSyncSnapshotError,
+  FwaiSyncSnapshotFileVersion,
+  FwaiSyncSnapshotFileVersionsInput,
+  FwaiSyncSnapshotListInput,
+  FwaiSyncSnapshotRestoreInput,
+  FwaiSyncSnapshotRestoreResult,
+} from "./syncSnapshots.ts";
 import {
   ThreadShareDecideInput,
   ThreadShareError,
@@ -119,6 +148,25 @@ export const FWAI_WS_METHODS = {
   chatBotsBind: "chatBots.bind",
   chatBotsUnbind: "chatBots.unbind",
   chatBotsSubscribe: "chatBots.subscribe",
+  fwaiSyncServe: "fwai.sync.serve",
+  fwaiSyncReportFlush: "fwai.sync.reportFlush",
+  fwaiSyncListBindings: "fwai.sync.listBindings",
+  syncSnapshotsList: "fwai.syncSnapshots.list",
+  syncSnapshotsCreate: "fwai.syncSnapshots.create",
+  syncSnapshotsFileVersions: "fwai.syncSnapshots.fileVersions",
+  syncSnapshotsRestore: "fwai.syncSnapshots.restore",
+  // The local server's own device and cloud link, for its desktop UI.
+  localDeviceGetState: FWAI_LOCAL_EXEC_WS_METHODS.localDeviceGetState,
+  localDeviceSubscribe: FWAI_LOCAL_EXEC_WS_METHODS.localDeviceSubscribe,
+  localDeviceSetEnabled: FWAI_LOCAL_EXEC_WS_METHODS.localDeviceSetEnabled,
+  localDeviceAuditList: FWAI_LOCAL_EXEC_WS_METHODS.localDeviceAuditList,
+  ...FWAI_LOCAL_EXEC_CARD_WS_METHODS,
+  // Cloud sync run by the local server, for its desktop UI.
+  ...FWAI_LOCAL_SYNC_WS_METHODS,
+  // The channel a local server serves its computer on, and the computers the cloud knows.
+  ...FWAI_LOCAL_EXEC_CHANNEL_WS_METHODS,
+  // The notification center, kept in the cloud environment for every computer.
+  ...FWAI_NOTIFICATION_WS_METHODS,
 } as const;
 
 const WsFwaiGatewaySubscribeRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewaySubscribe, {
@@ -351,7 +399,54 @@ const WsChatBotsSubscribeRpc = Rpc.make(FWAI_WS_METHODS.chatBotsSubscribe, {
   stream: true,
 });
 
+const syncError = Schema.Union([FwaiSyncRpcError, EnvironmentAuthorizationError]);
+/** A desktop's cloud sync channel: registers its bindings, then receives flush requests. */
+const WsFwaiSyncServeRpc = Rpc.make(FWAI_WS_METHODS.fwaiSyncServe, {
+  payload: FwaiSyncServeInput,
+  success: FwaiSyncFlushRequest,
+  error: syncError,
+  stream: true,
+});
+const WsFwaiSyncReportFlushRpc = Rpc.make(FWAI_WS_METHODS.fwaiSyncReportFlush, {
+  payload: FwaiSyncFlushReport,
+  error: syncError,
+});
+/** The bindings desktops registered here, for clients that cannot see the desktop's own state. */
+const WsFwaiSyncListBindingsRpc = Rpc.make(FWAI_WS_METHODS.fwaiSyncListBindings, {
+  payload: FwaiSyncListBindingsInput,
+  success: Schema.Array(FwaiSyncBindingSummary),
+  error: syncError,
+});
+
+// Cloud history: owner-only, like the file system they read and write.
+const syncSnapshotsError = Schema.Union([FwaiSyncSnapshotError, EnvironmentAuthorizationError]);
+const WsSyncSnapshotsListRpc = Rpc.make(FWAI_WS_METHODS.syncSnapshotsList, {
+  payload: FwaiSyncSnapshotListInput,
+  success: Schema.Array(FwaiSyncSnapshot),
+  error: syncSnapshotsError,
+});
+const WsSyncSnapshotsCreateRpc = Rpc.make(FWAI_WS_METHODS.syncSnapshotsCreate, {
+  payload: FwaiSyncSnapshotCreateInput,
+  success: FwaiSyncSnapshot,
+  error: syncSnapshotsError,
+});
+const WsSyncSnapshotsFileVersionsRpc = Rpc.make(FWAI_WS_METHODS.syncSnapshotsFileVersions, {
+  payload: FwaiSyncSnapshotFileVersionsInput,
+  success: Schema.Array(FwaiSyncSnapshotFileVersion),
+  error: syncSnapshotsError,
+});
+const WsSyncSnapshotsRestoreRpc = Rpc.make(FWAI_WS_METHODS.syncSnapshotsRestore, {
+  payload: FwaiSyncSnapshotRestoreInput,
+  success: FwaiSyncSnapshotRestoreResult,
+  error: syncSnapshotsError,
+});
+
+/** The sync methods a local fwai server calls on its cloud environment over its link. */
+export const FWAI_SYNC_CHANNEL_RPCS = [WsFwaiSyncServeRpc, WsFwaiSyncReportFlushRpc] as const;
+
 export const FWAI_WS_RPCS = [
+  ...FWAI_LOCAL_DEVICE_RPCS,
+  ...FWAI_LOCAL_SYNC_RPCS,
   WsThreadShareGrantRpc,
   WsThreadShareRevokeRpc,
   WsThreadShareListRpc,
@@ -396,4 +491,15 @@ export const FWAI_WS_RPCS = [
   WsVaultSyncTurnOffRpc,
   WsVaultSyncRotateRpc,
   WsVaultSyncRevokeRpc,
+  WsFwaiSyncServeRpc,
+  WsFwaiSyncReportFlushRpc,
+  WsFwaiSyncListBindingsRpc,
+  WsSyncSnapshotsListRpc,
+  WsSyncSnapshotsCreateRpc,
+  WsSyncSnapshotsFileVersionsRpc,
+  WsSyncSnapshotsRestoreRpc,
+  ...FWAI_LOCAL_EXEC_CARD_RPCS,
+  ...FWAI_LOCAL_EXEC_CHANNEL_RPCS,
+  ...FWAI_LOCAL_EXEC_AUDIT_RPCS,
+  ...FWAI_NOTIFICATION_RPCS,
 ] as const;

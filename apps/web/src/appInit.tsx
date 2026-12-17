@@ -12,6 +12,7 @@ import { getMessages, msg, onLocaleChange } from "gt-react";
 import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
+import { startFwaiDesktopSyncHost } from "./fwai/sync/desktopSyncHost"; // fwai:
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
 import { setServerRelayTelemetry } from "./cloud/publicConfig";
@@ -300,6 +301,7 @@ export function startAppServices(): AppRouter {
   if (FWAI_GITHUB_STAR_PROMPT) startGitHubStarPromptSync(); // fwai: off
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();
+  if (isElectron) startFwaiDesktopSyncHost(); // fwai: cloud sync agent URLs
   startPreviewTitleRecording();
   startBrowserProfileReporting();
   registerOpenFavoriteEditorCommand();

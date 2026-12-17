@@ -14,6 +14,8 @@ import { FetchHttpClient } from "effect/http";
 
 import { APP_VERSION } from "../branding";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "../cloud/publicConfig";
+import { toastManager } from "../components/ui/toast";
+import { noticeFwaiSessionNotPersisted } from "../fwai/keyring/fwaiKeyring";
 import { clientPresentationMetadata } from "../connection/clientMetadata";
 import { makeDesktopGatewayFetch } from "./desktopGatewayFetch";
 
@@ -27,7 +29,12 @@ function selectFwaiAccountStorage(
   if (getFwaiAccountSession && setFwaiAccountSession && clearFwaiAccountSession) {
     return {
       load: () => getFwaiAccountSession(),
-      save: (value) => setFwaiAccountSession(value),
+      save: async (value) => {
+        await setFwaiAccountSession(value);
+        void noticeFwaiSessionNotPersisted(bridge, (notice) =>
+          toastManager.add({ type: "warning", timeout: 0, ...notice }),
+        );
+      },
       clear: () => clearFwaiAccountSession(),
     };
   }
@@ -38,7 +45,8 @@ function selectFwaiAccountStorage(
   };
 }
 
-function gatewayHttpClient(bridge: DesktopBridge | undefined) {
+/** The gateway's HTTP client; on desktop it goes through the main process (CORS). */
+export function gatewayHttpClient(bridge: DesktopBridge | undefined) {
   if (!bridge?.fwaiGatewayFetch) return FetchHttpClient.layer;
   return FetchHttpClient.layer.pipe(
     Layer.provide(

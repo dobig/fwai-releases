@@ -297,6 +297,10 @@
       "types": "./src/fwaiGateway.ts",
       "import": "./src/fwaiGateway.ts"
     },
+    "./fwaiCloudLink": {
+      "types": "./src/fwaiCloudLink.ts",
+      "import": "./src/fwaiCloudLink.ts"
+    },
     "./fwaiDesktopIdentity": {
       "types": "./src/fwaiDesktopIdentity.ts",
       "import": "./src/fwaiDesktopIdentity.ts"

@@ -17,7 +17,10 @@ import type { ConnectionAttemptError } from "../connection/model.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 
 export interface RelayChatPreferencesState {
-  /** The "messages and group chats" switch as the UI shows it; off by default. */
+  /**
+   * The "messages and group chats" switch as the UI shows it; off until the relay or the cache
+   * answers.
+   */
   readonly enabled: boolean;
   /** The relay has answered for the signed-in account; until then `enabled` is the cached value. */
   readonly loaded: boolean;
