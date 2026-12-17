@@ -19,16 +19,20 @@ import {
   chatBotDeliveryThreadOf,
   type ChatBotFailureNotice,
   chatBotFailureNoteText,
+  type ChatBotOfflineNotice,
+  chatBotOfflineNoteText,
   chatBotWorkDeliveries,
   chatBotFailureReasonText,
   chatBotMentionNoticeText,
   chatBotMentionPolicyText,
   chatBotOpenChainOf,
   chatBotOwnerText,
+  chatBotPausable,
   chatBotReplyDurationMs,
   chatBotReplyRunView,
   chatBotRunView,
   chatBotStatusText,
+  chatBotTakesRequests,
   type ChatBotTriggerView,
   chatCanCancelDelivery,
   chatCanConfirmSchedule,
@@ -76,6 +80,7 @@ import {
   PlayIcon,
   RotateCwIcon,
   Trash2Icon,
+  WifiOffIcon,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -122,7 +127,7 @@ export function useChatGroupBots(summary: ChatConversationSummary) {
   return useAtomValue(chat.groupAtom(summary.id));
 }
 
-/** AIs a message can mention, paused and broken ones greyed out. */
+/** AIs a message can mention, paused and broken ones greyed out; offline ones still take it. */
 export function useBotMentionCandidates(
   summary: ChatConversationSummary,
 ): ReadonlyArray<ChatMentionCandidate> {
@@ -132,7 +137,7 @@ export function useBotMentionCandidates(
     userId: bot.id,
     username: bot.name,
     kind: "bot" as const,
-    disabled: bot.status !== "active",
+    disabled: !chatBotTakesRequests(bot.status),
   }));
 }
 
@@ -229,6 +234,11 @@ function BotAuthor(props: {
       {props.bot?.status === "removed" ? (
         <Badge variant="outline" size="sm" className="self-center">
           {m(CHAT_BOT_COPY.removed)}
+        </Badge>
+      ) : null}
+      {props.bot?.status === "offline" ? (
+        <Badge variant="outline" size="sm" className="self-center" data-chat-bot-offline="">
+          {m(CHAT_BOT_COPY.statusOffline)}
         </Badge>
       ) : null}
     </>
@@ -563,6 +573,48 @@ export function BotFailureNotices(props: {
     >
       {props.notices.map((notice) => (
         <BotFailureNote key={notice.delivery.id} summary={props.summary} notice={notice} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Under the message that woke them: AIs whose request waits while they are offline, for whoever
+ * asked and the AI's owner. Drawn from the group's deliveries, never a message.
+ */
+export function BotOfflineNotices(props: {
+  readonly notices: ReadonlyArray<ChatBotOfflineNotice> | undefined;
+  readonly centered?: boolean;
+}) {
+  const m = useMessages();
+  const { environments } = useEnvironments();
+  if (props.notices === undefined || props.notices.length === 0) return null;
+  // The owner's own environment list names it; a shared one is someone else's.
+  const labelOf = (environmentId: EnvironmentId) =>
+    environments.find(
+      (environment) =>
+        environment.environmentId === environmentId && !isSharedEnvironmentEntry(environment.entry),
+    )?.label ?? null;
+  return (
+    <div
+      className={cn(
+        "mt-1 flex flex-col gap-0.5",
+        props.centered === true ? "items-center self-center" : "items-start pl-11",
+      )}
+      data-chat-bot-offline-notes=""
+    >
+      {props.notices.map((notice) => (
+        <span
+          key={notice.bot.id}
+          role="status"
+          className="inline-flex max-w-full items-start gap-1.5 text-xs text-muted-foreground"
+          data-kind={notice.kind}
+        >
+          <WifiOffIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+          <span className="text-pretty">
+            {chatBotOfflineNoteText(notice, labelOf(notice.bot.environmentId), m)}
+          </span>
+        </span>
       ))}
     </div>
   );
@@ -1177,7 +1229,7 @@ function BotSettingsDialog(props: {
           {m(CHAT_BOT_COPY.pause)}
           <Switch
             checked={bot.status === "paused"}
-            disabled={!editable || (bot.status !== "active" && bot.status !== "paused")}
+            disabled={!editable || !chatBotPausable(bot.status)}
             onCheckedChange={(checked) =>
               void update({
                 conversationId: props.summary.id,
@@ -1197,7 +1249,7 @@ function BotSettingsDialog(props: {
 function statusClass(status: ChatBot["status"]) {
   return status === "active"
     ? "text-success-foreground"
-    : status === "paused"
+    : status === "paused" || status === "offline"
       ? "text-muted-foreground"
       : "text-warning-foreground";
 }
@@ -1241,7 +1293,7 @@ function BotActionsMenu(props: {
   const live = bot.status !== "removed";
   const editable = member && live && chatCanEditBot(bot, selfId);
   const removable = member && live && chatCanRemoveBot(bot, selfId, role);
-  const pausable = editable && (bot.status === "active" || bot.status === "paused");
+  const pausable = editable && chatBotPausable(bot.status);
   const openable = live && chatCanEditBot(bot, selfId) && connected.includes(bot.environmentId);
   return (
     <>
@@ -1259,11 +1311,11 @@ function BotActionsMenu(props: {
                 void update({
                   conversationId: props.summary.id,
                   botId: bot.id,
-                  paused: bot.status === "active",
+                  paused: bot.status !== "paused",
                 }).then(reportBotChange(bot.environmentId))
               }
             >
-              {m(bot.status === "active" ? CHAT_BOT_COPY.pause : CHAT_BOT_COPY.resume)}
+              {m(bot.status === "paused" ? CHAT_BOT_COPY.resume : CHAT_BOT_COPY.pause)}
             </MenuItem>
           ) : null}
           {openable ? (

@@ -66,6 +66,8 @@ const DELIVERY_MAX_MS = 24 * 60 * 60 * 1000;
 /** Sync pages in one go; the relay sends 20 a page. */
 const SYNC_PAGES_MAX = 25;
 const CANCELLED_REMEMBERED = 2_000;
+/** Shutdown waits at most this long to tell the relay; a relay without the endpoint refuses. */
+export const OFFLINE_REPORT_TIMEOUT = "1500 millis";
 /** Finished deliveries' side chats left unarchived per bound thread, for the owner to read. */
 const DELIVERY_THREADS_KEPT = 10;
 
@@ -268,6 +270,17 @@ const make = Effect.gen(function* () {
   const autoSettleOff = new Set<string>();
   const running = new Set<Fiber.Fiber<unknown>>();
   const syncLock = yield* Semaphore.make(1);
+
+  // A graceful shutdown says so, best effort: the groups see its AIs offline, not just silent.
+  yield* Effect.addFinalizer(() =>
+    store.bots.pipe(
+      Effect.flatMap((bots) =>
+        bots.some((bot) => bot.status !== "removed") ? relay.reportOffline : Effect.void,
+      ),
+      Effect.timeout(OFFLINE_REPORT_TIMEOUT),
+      Effect.ignoreCause,
+    ),
+  );
 
   /** Delivery side chats already archived, so pruning reads each once. */
   const archivedThreads = new Set<string>();

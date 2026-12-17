@@ -23993,6 +23993,19 @@
   "2ad8fec835745602": ["Woke ", ["bot"]],
   "3c7ecb36b09dbf02": [["bot"], " · ", ["when"], " · by ", ["creator"]],
   "95dac53adf9af556": [["bot"], " n’a pas pu répondre cette fois"],
+  "bc36485348c7363d": [["bot"], " est hors ligne et répondra dès son retour."],
+  "283cbbbfbf13c33e": [
+    "Ton fwai est hors ligne. Ouvre fwai ou lance ",
+    ["command"],
+    " et la réponse suivra."
+  ],
+  "58bc0be61afa7b27": [
+    "Ton fwai (",
+    ["environment"],
+    ") est hors ligne. Ouvre fwai ou lance ",
+    ["command"],
+    " et la réponse suivra."
+  ],
   "58cdf487ab2a9693": [["bot"], " réessaie"],
   "32881f5908474cc6": "Le modèle a renvoyé une erreur.",
   "a3be007efb838ded": "Le temps a expiré, ou l’approbation s’est fait trop attendre.",

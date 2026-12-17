@@ -23885,6 +23885,19 @@
   "2ad8fec835745602": ["Woke ", ["bot"]],
   "3c7ecb36b09dbf02": [["bot"], " · ", ["when"], " · by ", ["creator"]],
   "95dac53adf9af556": [["bot"], " no pudo responder esta vez"],
+  "bc36485348c7363d": [["bot"], " está sin conexión y responderá cuando vuelva."],
+  "283cbbbfbf13c33e": [
+    "Tu fwai está sin conexión. Abre fwai o ejecuta ",
+    ["command"],
+    " y responderá."
+  ],
+  "58bc0be61afa7b27": [
+    "Tu fwai (",
+    ["environment"],
+    ") está sin conexión. Abre fwai o ejecuta ",
+    ["command"],
+    " y responderá."
+  ],
   "58cdf487ab2a9693": [["bot"], " lo está intentando de nuevo"],
   "32881f5908474cc6": "El modelo devolvió un error.",
   "a3be007efb838ded": "Se agotó el tiempo, o esperó demasiado una aprobación.",

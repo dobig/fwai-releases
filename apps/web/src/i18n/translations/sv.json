@@ -23726,6 +23726,19 @@
   "2ad8fec835745602": ["Woke ", ["bot"]],
   "3c7ecb36b09dbf02": [["bot"], " · ", ["when"], " · by ", ["creator"]],
   "95dac53adf9af556": [["bot"], " kunde inte svara den här gången"],
+  "bc36485348c7363d": [["bot"], " är offline och svarar när den är tillbaka."],
+  "283cbbbfbf13c33e": [
+    "Din fwai är offline. Öppna fwai eller kör ",
+    ["command"],
+    " så kommer svaret."
+  ],
+  "58bc0be61afa7b27": [
+    "Din fwai (",
+    ["environment"],
+    ") är offline. Öppna fwai eller kör ",
+    ["command"],
+    " så kommer svaret."
+  ],
   "58cdf487ab2a9693": [["bot"], " försöker igen"],
   "32881f5908474cc6": "Modellen returnerade ett fel.",
   "a3be007efb838ded": "Tiden tog slut, eller så väntade den för länge på godkännande.",

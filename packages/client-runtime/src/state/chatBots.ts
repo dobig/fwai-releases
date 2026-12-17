@@ -222,6 +222,25 @@ export const chatBotCopy = {
         context: "note under a group message: the AI it asked did not answer, its request failed",
       })`${{ bot }} couldn't reply this time`,
     ),
+  offlineStarter: (bot: string, resolve: M = mSource) =>
+    resolve(
+      msg({
+        context: "note under the reader's message: the AI they asked is offline, its reply waits",
+      })`${{ bot }}'s environment is offline. It will reply once it's back.`,
+    ),
+  /** `environment`: the label of the owner's environment the AI runs on, when known. */
+  offlineOwner: (environment: string | null, resolve: M = mSource) =>
+    environment === null
+      ? resolve(
+          msg({
+            context: "note to an AI's owner: their computer running it is offline",
+          })`Your fwai is offline. Open fwai or run ${{ command: "fwai up" }} and it will reply.`,
+        )
+      : resolve(
+          msg({
+            context: "note to an AI's owner: their computer running it is offline",
+          })`Your fwai (${{ environment }}) is offline. Open fwai or run ${{ command: "fwai up" }} and it will reply.`,
+        ),
   retrying: (bot: string, resolve: M = mSource) =>
     resolve(
       msg({
@@ -412,6 +431,19 @@ const manages = (role: ChatMemberRole | null) => role === "owner" || role === "a
 /** AIs still in the group, oldest first. */
 export function chatLiveBots(bots: ReadonlyArray<ChatBot>): ReadonlyArray<ChatBot> {
   return bots.filter((bot) => bot.status !== "removed");
+}
+
+/**
+ * Takes requests: `offline` too, since the relay keeps them queued until its environment is back
+ * and only the members' read says `offline`.
+ */
+export function chatBotTakesRequests(status: ChatBotStatus): boolean {
+  return status === "active" || status === "offline";
+}
+
+/** Its owner may pause it, or resume it. */
+export function chatBotPausable(status: ChatBotStatus): boolean {
+  return chatBotTakesRequests(status) || status === "paused";
 }
 
 /** Only its owner changes how an AI works. */
@@ -755,11 +787,64 @@ export function chatBotFailureNotices(
       botName: bot?.name ?? "AI",
       phase: failed ? "failed" : "retrying",
       failure: failed && (owner || starter) ? delivery.failure : undefined,
-      canRetry: failed && member && runnable && bot?.status === "active" && (owner || starter),
+      canRetry:
+        failed &&
+        member &&
+        runnable &&
+        bot !== undefined &&
+        chatBotTakesRequests(bot.status) &&
+        (owner || starter),
       canOpen: failed && owner && bot.status !== "removed",
     });
   }
   return notices;
+}
+
+/**
+ * Under a message whose AI request still waits while the AI reads `offline`: that its reply
+ * comes later. Its starter sees that; the AI's owner sees how to bring it back instead; nobody
+ * else gets a note. Derived from the group's deliveries, never a message.
+ */
+export interface ChatBotOfflineNotice {
+  readonly bot: ChatBot;
+  /** `owner`: the reader owns the AI and can start its environment again. */
+  readonly kind: "starter" | "owner";
+}
+
+/** Offline notes keyed by the message that woke the AI, one per AI. */
+export function chatBotOfflineNotices(
+  group: {
+    readonly bots: ReadonlyArray<ChatBot>;
+    readonly deliveries: ReadonlyArray<ChatBotDeliverySummary>;
+  },
+  selfId: string | null,
+): ReadonlyMap<number, ReadonlyArray<ChatBotOfflineNotice>> {
+  const notices = new Map<number, Array<ChatBotOfflineNotice>>();
+  if (selfId === null) return notices;
+  for (const delivery of group.deliveries) {
+    if (delivery.state !== "queued") continue;
+    const bot = group.bots.find((item) => item.id === delivery.botId);
+    if (bot === undefined || bot.status !== "offline") continue;
+    const owner = bot.ownerUserId === selfId;
+    const starter = delivery.scheduleId === undefined && delivery.rootUserId === selfId;
+    if (!owner && !starter) continue;
+    const list = notices.get(delivery.triggerSeq) ?? [];
+    if (list.some((notice) => notice.bot.id === bot.id)) continue;
+    list.push({ bot, kind: owner ? "owner" : "starter" });
+    notices.set(delivery.triggerSeq, list);
+  }
+  return notices;
+}
+
+/** What an offline note says; `environmentLabel` names the owner's environment, when known. */
+export function chatBotOfflineNoteText(
+  notice: ChatBotOfflineNotice,
+  environmentLabel: string | null,
+  resolve: M = mSource,
+): string {
+  return notice.kind === "owner"
+    ? chatBotCopy.offlineOwner(environmentLabel, resolve)
+    : chatBotCopy.offlineStarter(notice.bot.name, resolve);
 }
 
 /**

@@ -122,6 +122,8 @@ export class ChatBotRelay extends Context.Service<
       botId: string,
       status: RelayChatBotStatusRequest["status"],
     ) => Effect.Effect<ChatBotRelayOutcome>;
+    /** This environment is shutting down: its groups see its AIs offline until it syncs. */
+    readonly reportOffline: Effect.Effect<ChatBotRelayOutcome>;
     readonly history: (
       deliveryId: string,
       query: { readonly before?: number | undefined; readonly limit?: number | undefined },
@@ -265,6 +267,9 @@ export const layer = Layer.effect(
           ),
         );
       }),
+      reportOffline: call("reportOffline", (relay) =>
+        relay.fwaiChatBots.reportChatBotPresence({ payload: { state: "offline" } }),
+      ).pipe(Effect.map(outcome), Effect.withSpan("ChatBotRelay.reportOffline")),
       history: Effect.fn("ChatBotRelay.history")(function* (deliveryId, query) {
         const result = yield* call("history", (relay) =>
           relay.fwaiChatBots.readChatBotHistory({

@@ -426,6 +426,19 @@ export const RelayChatBotStatusRequest = Schema.Struct({
 });
 export type RelayChatBotStatusRequest = typeof RelayChatBotStatusRequest.Type;
 
+/**
+ * The environment is going away (its server shutting down): its bots read `offline` to their
+ * groups until its next sync. Sent best effort; a crash or lost network is left to failed posts.
+ */
+export const RelayChatBotPresenceRequest = Schema.Struct({
+  state: Schema.Literal("offline"),
+});
+export type RelayChatBotPresenceRequest = typeof RelayChatBotPresenceRequest.Type;
+
+/** `changed`: the relay had not already counted the environment out of reach. */
+export const RelayChatBotPresenceResponse = Schema.Struct({ changed: Schema.Boolean });
+export type RelayChatBotPresenceResponse = typeof RelayChatBotPresenceResponse.Type;
+
 export const RelayChatBotReplyRequest = Schema.Struct({
   body: NonBlankString.check(Schema.isMaxLength(CHAT_MESSAGE_BODY_MAX_BYTES)),
   /** From `t3_chat_mention`; the relay drops the bot itself and bots it may not wake. */

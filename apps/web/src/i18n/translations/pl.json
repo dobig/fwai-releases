@@ -4345,6 +4345,19 @@
   "2ad8fec835745602": ["Woke ", ["bot"]],
   "3c7ecb36b09dbf02": [["bot"], " · ", ["when"], " · by ", ["creator"]],
   "95dac53adf9af556": [["bot"], " nie mógł tym razem odpowiedzieć"],
+  "bc36485348c7363d": [["bot"], " jest offline i odpowie, gdy wróci."],
+  "283cbbbfbf13c33e": [
+    "Twój fwai jest offline. Otwórz fwai lub uruchom ",
+    ["command"],
+    ", a odpowiedź nadejdzie."
+  ],
+  "58bc0be61afa7b27": [
+    "Twój fwai (",
+    ["environment"],
+    ") jest offline. Otwórz fwai lub uruchom ",
+    ["command"],
+    ", a odpowiedź nadejdzie."
+  ],
   "58cdf487ab2a9693": [["bot"], " próbuje ponownie"],
   "32881f5908474cc6": "Model zwrócił błąd.",
   "a3be007efb838ded": "Skończył się czas albo zbyt długo czekano na zatwierdzenie.",

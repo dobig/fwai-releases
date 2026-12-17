@@ -23585,6 +23585,19 @@
   "2ad8fec835745602": ["Woke ", ["bot"]],
   "3c7ecb36b09dbf02": [["bot"], " · ", ["when"], " · by ", ["creator"]],
   "95dac53adf9af556": [["bot"], " couldn't reply this time"],
+  "bc36485348c7363d": [["bot"], "'s environment is offline. It will reply once it's back."],
+  "283cbbbfbf13c33e": [
+    "Your fwai is offline. Open fwai or run ",
+    ["command"],
+    " and it will reply."
+  ],
+  "58bc0be61afa7b27": [
+    "Your fwai (",
+    ["environment"],
+    ") is offline. Open fwai or run ",
+    ["command"],
+    " and it will reply."
+  ],
   "58cdf487ab2a9693": [["bot"], " is trying again"],
   "32881f5908474cc6": "The model returned an error.",
   "a3be007efb838ded": "It ran out of time, or waited too long for approval.",
