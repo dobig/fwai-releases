@@ -53,6 +53,7 @@ import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { SharingSettingsSections } from "./SharingSettingsPanel"; // fwai:
+import { FwaiCloudEnvironmentSettings } from "../../fwai/cloudEnvironment/FwaiCloudEnvironmentSettings"; // fwai: cloud environment
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 import { textDirection } from "~/textDirection";
@@ -1855,6 +1856,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           <LocalEnvironmentSetting />
         </SettingsSection>
       ) : null}
+      <FwaiCloudEnvironmentSettings /* fwai: cloud environment */ />
       <SettingsSection
         {...searchableSetting("remote-environments")}
         title={gt`Environments`}

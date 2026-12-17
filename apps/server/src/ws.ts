@@ -1318,6 +1318,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "fwai", // fwai: our methods, so the other group stays under the limit
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -3837,6 +3838,7 @@ const layerWsRpc = (
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
+                        ...FwaiWsHandlers.launchLocalTargetFields(input), // fwai:
                         ...(input.initialMessage === undefined
                           ? {}
                           : {

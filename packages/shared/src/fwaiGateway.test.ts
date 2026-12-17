@@ -301,13 +301,24 @@ describe("fwaiGateway", () => {
   );
 
   it("normalizes gateway URLs to https origins, allowing http only on loopback", () => {
-    expect(FwaiGateway.normalizeFwaiGatewayUrl("https://api.fwai.space/")).toBe(
-      "https://api.fwai.space",
+    expect(FwaiGateway.normalizeFwaiGatewayUrl("https://api.fwaii.com/")).toBe(
+      "https://api.fwaii.com",
     );
     expect(FwaiGateway.normalizeFwaiGatewayUrl("http://localhost:8080")).toBe(
       "http://localhost:8080",
     );
-    expect(FwaiGateway.normalizeFwaiGatewayUrl("http://api.fwai.space")).toBeNull();
+    expect(FwaiGateway.normalizeFwaiGatewayUrl("http://api.fwaii.com")).toBeNull();
     expect(FwaiGateway.normalizeFwaiGatewayUrl("")).toBeNull();
+  });
+
+  it("treats a session stored under the fwai.space gateway as the fwaii.com one", () => {
+    const same = FwaiGateway.isSameFwaiGateway;
+    expect(same("https://api.fwai.space", "https://api.fwaii.com")).toBe(true);
+    expect(same("https://api-staging.fwai.space", "https://api-staging.fwaii.com")).toBe(true);
+    expect(same("https://api.fwai.space", "https://api-staging.fwaii.com")).toBe(false);
+    expect(same("https://gateway.example.test", "https://api.fwaii.com")).toBe(false);
+    expect(same("https://api.fwai.space/", "https://api.fwaii.com")).toBe(true);
+    expect(same("", "")).toBe(false);
+    expect(same("not a url", "not a url")).toBe(false);
   });
 });

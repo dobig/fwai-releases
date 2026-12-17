@@ -180,6 +180,8 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
       originBotDeliveryId: command.originBotDeliveryId ?? run?.originBotDeliveryId,
       sameThreadBotDeliveryId:
         command.botDeliveryId ?? (sameThread ? run?.botDeliveryId : undefined),
+      // A continuation keeps its run's computer; another thread's message uses this thread's.
+      localTarget: command.localTarget ?? (sameThread ? run?.localTarget : undefined),
     });
     if (command.actingAccountId !== undefined) {
       // A command that names no ceiling keeps the one of the same account's live run here, so a
@@ -192,6 +194,7 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
         runtimeModeCeiling: command.runtimeModeCeiling ?? sameAccount?.runtimeModeCeiling,
         originBotDeliveryId: command.originBotDeliveryId,
         sameThreadBotDeliveryId: command.botDeliveryId,
+        localTarget: command.localTarget,
       };
     }
     const continuedRunId =

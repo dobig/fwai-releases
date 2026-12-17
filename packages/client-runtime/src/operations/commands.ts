@@ -55,6 +55,7 @@ import {
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
+import * as FwaiLocalTarget from "./fwaiLocalTarget.ts"; // fwai:
 
 interface CommandMetadata {
   readonly commandId?: CommandId;
@@ -422,7 +423,8 @@ const dispatchMessage = Effect.fn("EnvironmentCommands.dispatchMessage")(functio
   maxResends?: number,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  const attempt = dispatch(command).pipe(
+  // fwai: with the thread's picked computer
+  const attempt = FwaiLocalTarget.dispatchWithLocalTarget(command, dispatch).pipe(
     Effect.timeoutOrElse({
       duration: MESSAGE_DISPATCH_TIMEOUT,
       orElse: () =>
@@ -957,6 +959,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         text: input.message.text,
         ...(context ? { context } : {}),
         attachments,
+        ...(yield* FwaiLocalTarget.launchLocalTarget(input.threadId)), // fwai: its picked computer
       },
     });
     return yield* resend ? resendAfterSocketLoss(launch, maxResends) : launch;

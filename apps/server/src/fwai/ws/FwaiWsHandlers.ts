@@ -22,7 +22,15 @@ import * as ThreadMessageIntake from "../../orchestration-v2/ThreadMessageIntake
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as PreviewManager from "../../preview/Manager.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
+import * as FwaiLocalDevice from "../localDevice/FwaiLocalDevice.ts";
+import * as LocalExecHub from "../localExec/LocalExecHub.ts";
+import * as LocalExecService from "../localExec/LocalExecService.ts";
+import * as FwaiLocalSync from "../localSync/FwaiLocalSync.ts";
+import * as FwaiNotificationCenter from "../notifications/FwaiNotificationCenter.ts";
+import * as FwaiSyncBarrier from "../sync/FwaiSyncBarrier.ts";
+import * as FwaiSyncSnapshots from "../sync/FwaiSyncSnapshots.ts";
 import * as ThreadCopy from "../threadCopy/ThreadCopy.ts";
+export { launchLocalTargetFields } from "../../orchestration-v2/fwai/fwaiFields.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultRequestMatches from "../../vault/VaultRequestMatches.ts";
 import * as VaultService from "../../vault/VaultService.ts";
@@ -65,6 +73,14 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   const fwaiGatewayAuth = yield* FwaiGatewayAuth.FwaiGatewayAuth;
   const fwaiAttestation = yield* FwaiAttestation.FwaiAttestation;
   const threadCopy = yield* ThreadCopy.ThreadCopy;
+  const syncBarrier = yield* FwaiSyncBarrier.FwaiSyncBarrier;
+  const syncSnapshots = yield* FwaiSyncSnapshots.FwaiSyncSnapshots;
+  const localDevice = yield* FwaiLocalDevice.FwaiLocalDevice;
+  const localExec = yield* LocalExecService.LocalExecService;
+  const localSync = yield* FwaiLocalSync.FwaiLocalSync;
+  const localExecHub = yield* LocalExecHub.LocalExecHub;
+  const notifications = yield* FwaiNotificationCenter.FwaiNotificationCenter;
+  const cloud = yield* LocalExecService.isCloudEnvironment.pipe(Effect.orDie);
 
   const handlers = FwaiWsRpcGroup.of({
     [M.linksSubscribe]: (_input) => links.subscribe,
@@ -139,6 +155,43 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.fwaiGatewayDisconnect]: () => fwaiGatewayAuth.disconnect,
     [M.fwaiAttestationRegistration]: () => fwaiAttestation.registration,
     [M.fwaiAttestationReport]: (input) => fwaiAttestation.report(input),
+    [M.fwaiSyncServe]: (input) => syncBarrier.serve(caller, input),
+    [M.fwaiSyncReportFlush]: (input) => syncBarrier.reportFlush(caller, input),
+    [M.fwaiSyncListBindings]: (_input) => syncBarrier.list,
+    [M.syncSnapshotsList]: (input) => syncSnapshots.list(input.root),
+    [M.syncSnapshotsCreate]: (input) => syncSnapshots.create(input.root, "manual"),
+    [M.syncSnapshotsFileVersions]: (input) => syncSnapshots.fileVersions(input.root, input.path),
+    [M.syncSnapshotsRestore]: (input) => syncSnapshots.restore(input.snapshotId, input.paths),
+    [M.localDeviceGetState]: (_input) => localDevice.state,
+    [M.localDeviceSubscribe]: (_input) => localDevice.changes,
+    [M.localDeviceSetEnabled]: (input) => localDevice.setEnabled(input.enabled),
+    // This computer's own audit log; collaborators are refused by ThreadAccessPolicy.
+    [M.localDeviceAuditList]: (input) => localDevice.auditList(input),
+    // Collaborators reach the first three only on threads shared with them (ThreadAccessPolicy).
+    [M.localExecCardsList]: (input) => localExec.listCards(input.threadId),
+    [M.localExecCardsSubscribe]: (input) => localExec.subscribeCards(input.threadId),
+    [M.localExecReadLog]: (input) => localExec.readLog(input),
+    [M.localExecPendingApprovals]: (_input) => localExec.pendingApprovals,
+    [M.localExecDecide]: (input) => localExec.decide(input),
+    [M.localExecAbort]: (input) => localExec.abort(input),
+    [M.localSyncSubscribe]: (_input) => localSync.updates,
+    [M.localSyncCommand]: (input) => localSync.command(input),
+    // The owner's local servers only: the scope and ThreadAccessPolicy keep everyone else out.
+    [M.localExecServe]: (input) => localExecHub.serve(caller, input),
+    [M.localExecReport]: (input) => localExecHub.report(caller, input),
+    [M.localExecUpdateStatus]: (input) => localExecHub.updateStatus(caller, input),
+    [M.localExecDevicesList]: (_input) =>
+      localExecHub.devices.pipe(Effect.map((snapshot) => ({ ...snapshot, cloud }))),
+    [M.localExecDevicesSubscribe]: (_input) =>
+      localExecHub.devicesChanges.pipe(Stream.map((snapshot) => ({ ...snapshot, cloud }))),
+    // Owner only: the scopes, ThreadAccessPolicy and the service itself keep collaborators out.
+    [M.notificationsServe]: (input) => notifications.serve(caller, input),
+    [M.notificationsReport]: (input) => notifications.report(caller, input),
+    [M.notificationsAnswer]: (input) => notifications.answer(caller, input),
+    [M.notificationsSubscribe]: (input) => notifications.subscribe(caller, input),
+    [M.notificationsMarkRead]: (input) => notifications.markRead(caller, input),
+    [M.notificationsClear]: (input) => notifications.clear(caller, input),
+    [M.notificationsAct]: (input) => notifications.act(caller, input),
   });
 
   return { handlers };

@@ -1,8 +1,11 @@
 import {
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
+  FWAI_LOCAL_EXEC_RPC_SCOPES,
+  FWAI_NOTIFICATION_RPC_SCOPES,
   FWAI_WS_METHODS as M,
 } from "@t3tools/contracts";
 
@@ -20,4 +23,29 @@ export const FWAI_RPC_REQUIRED_SCOPES = {
   [M.chatBotsState]: AuthOrchestrationReadScope,
   [M.chatBotsSubscribe]: AuthOrchestrationReadScope,
   [M.secretsAnswerVaultApproval]: AuthOrchestrationOperateScope,
+  // Cloud sync: only a session that may write the environment's files holds a binding.
+  [M.fwaiSyncServe]: AuthFilesystemWriteScope,
+  [M.fwaiSyncReportFlush]: AuthFilesystemWriteScope,
+  // Read-only sync status for web and mobile; collaborators are refused by ThreadAccessPolicy.
+  [M.fwaiSyncListBindings]: AuthOrchestrationReadScope,
+  // The local server's device and cloud link; collaborators are refused by ThreadAccessPolicy.
+  [M.localDeviceGetState]: AuthOrchestrationReadScope,
+  [M.localDeviceSubscribe]: AuthOrchestrationReadScope,
+  [M.localDeviceAuditList]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localDeviceAuditList],
+  // `run_on_local` cards; collaborators reach the first three on shared threads (ThreadAccessPolicy).
+  [M.localExecCardsList]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecCardsList],
+  [M.localExecCardsSubscribe]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecCardsSubscribe],
+  [M.localExecReadLog]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecReadLog],
+  [M.localExecPendingApprovals]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecPendingApprovals],
+  // The channel a local server serves its computer on, and the computers the cloud knows; owner
+  // sessions only (collaborators are refused by ThreadAccessPolicy, MCP clients by the scope).
+  [M.localExecServe]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecServe],
+  [M.localExecReport]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecReport],
+  [M.localExecUpdateStatus]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecUpdateStatus],
+  [M.localExecDevicesList]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecDevicesList],
+  [M.localExecDevicesSubscribe]: FWAI_LOCAL_EXEC_RPC_SCOPES[M.localExecDevicesSubscribe],
+  // A local server's notification channel; owner sessions only, like local execution's.
+  [M.notificationsServe]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsServe],
+  [M.notificationsReport]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsReport],
+  [M.notificationsAnswer]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsAnswer],
 } as const satisfies Readonly<Partial<Record<(typeof M)[keyof typeof M], AuthEnvironmentScope>>>;

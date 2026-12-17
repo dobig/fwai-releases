@@ -12,6 +12,7 @@ import { installNotificationBadge } from "./methods/notificationBadge.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
 import { getConnectionCatalog, setConnectionCatalog } from "./methods/connectionCatalog.ts";
 import * as FwaiAccountIpc from "./methods/fwaiAccount.ts";
+import { installFwaiSync } from "../fwai/sync/ipc.ts"; // fwai:
 import {
   getHostEnvironmentId,
   getLocalEnvironmentEnabled,
@@ -151,6 +152,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(FwaiAccountIpc.setFwaiAccountSession);
   yield* ipc.handle(FwaiAccountIpc.clearFwaiAccountSession);
   yield* ipc.handle(FwaiAccountIpc.fwaiGatewayFetch);
+  yield* ipc.handle(FwaiAccountIpc.getFwaiSecureStorageAvailable); // fwai:
+  yield* installFwaiSync(); // fwai: cloud sync IPC; sync runs until the app scope closes
 
   yield* ipc.handle(discoverSshHosts);
   yield* ipc.handle(resolveSshHost);

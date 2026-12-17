@@ -46,6 +46,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import { fwaiSecureStorageUnavailableText } from "../fwai/keyring/fwaiKeyring"; // fwai:
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
@@ -540,10 +541,8 @@ function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
           Effect.flatMap((stored) =>
             stored
               ? Effect.void
-              : catalogFailure(
-                  "save",
-                  null,
-                  msg("Desktop secure storage is unavailable in this system context."),
+              : Effect.promise(() => fwaiSecureStorageUnavailableText(bridge)).pipe(
+                  Effect.flatMap((text) => Effect.fail(catalogError("save", text))), // fwai:
                 ),
           ),
         ),

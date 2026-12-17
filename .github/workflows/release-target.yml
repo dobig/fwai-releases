@@ -87,7 +87,7 @@ jobs:
           set -euo pipefail
           . scripts/lib/fwai-stage.sh
           fwai_load_stage "$STAGE"
-          for key in T3CODE_FWAI_STAGE T3CODE_FWAI_GATEWAY_URL T3CODE_FWAI_CLIENT_ID T3CODE_RELAY_URL VITE_HOSTED_APP_URL; do
+          for key in T3CODE_FWAI_STAGE T3CODE_FWAI_GATEWAY_URL T3CODE_FWAI_CLIENT_ID T3CODE_RELAY_URL VITE_HOSTED_APP_URL T3CODE_FWAI_CLOUD_URL; do
             echo "$key=${!key}" >> "$GITHUB_ENV"
           done
           echo "T3CODE_DESKTOP_UPDATE_REPOSITORY=$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
@@ -227,6 +227,33 @@ jobs:
         with:
           name: cli-linux-${{ inputs.arch }}
           path: wsl-runtime
+
+      # Cloud file sync: Mutagen from the source pinned in native/mutagen, without its SSPL parts.
+      # Go cross-compiles Linux and Windows; darwin needs a Mac (cgo for FSEvents), and electron-builder
+      # signs and notarizes the binaries in Resources/mutagen with the app.
+      - name: Read Mutagen Go version
+        id: mutagen_go
+        shell: bash
+        run: |
+          set -euo pipefail
+          . native/mutagen/version
+          echo "version=${GO_TOOLCHAIN#go}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.mutagen_go.outputs.version }}
+          cache: false
+
+      - name: Build Mutagen
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$(scripts/fwai-desktop-mutagen.sh --platform "${{ inputs.platform }}" --arch "${{ inputs.arch }}")"
+          bin="$dir/mutagen${{ inputs.platform == 'win' && '.exe' || '' }}"
+          [[ -f "$bin" ]] || { echo "::error::no Mutagen at $bin"; exit 1; }
+          ls -la "$dir"
+          echo "T3CODE_FWAI_MUTAGEN_DIR=$dir" >> "$GITHUB_ENV"
 
       - name: Build desktop artifact
         shell: bash

@@ -90,6 +90,7 @@ import {
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
 import { inspectorHasDetail, inspectorRepeatsLabel } from "./V2ItemInspector.logic";
+import { FwaiLocalExecDeviceTag } from "../../fwai/localExec/FwaiLocalExecDeviceTag"; // fwai:
 
 const NO_TARGET_ENVIRONMENT = Atom.make(null);
 const readThreadTitles = (result: AsyncResult.AsyncResult<Record<ThreadId, string>, unknown>) =>
@@ -783,6 +784,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               </span>
             ) : null}
             {mcpSignIn}
+            <FwaiLocalExecDeviceTag threadRef={threadRef} item={item} /> {/* fwai: */}
           </p>
         </div>
       }

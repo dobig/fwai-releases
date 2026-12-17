@@ -238,6 +238,21 @@
           ]
         }
       ]
+    },
+    {
+      "bundles": ["desktop"],
+      "license": "MIT",
+      "name": "Mutagen (built without its SSPL-licensed sspl/ tree)",
+      "sourceUrl": "https://github.com/mutagen-io/mutagen",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2016-present Docker, Inc."],
+          "preamble": [
+            "The desktop app bundles the mutagen and mutagen-agent binaries for cloud file sync, built from source by native/mutagen/build.sh. Mutagen's LICENSE and THIRD_PARTY_NOTICES.txt (the notices of its bundled dependencies) ship next to them in the app's mutagen resources directory."
+          ]
+        }
+      ]
     }
   ],
   "packageOverrides": [

@@ -20,6 +20,12 @@ import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.
 import * as PersonalAgentStore from "../../personalAgent/PersonalAgentStore.ts";
 import * as PersonalAgentWorkspace from "../../personalAgent/PersonalAgentWorkspace.ts";
 import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
+import * as LocalExecHub from "../../fwai/localExec/LocalExecHub.ts";
+import * as FwaiNotificationCenter from "../../fwai/notifications/FwaiNotificationCenter.ts";
+import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
+import * as FwaiSyncBarrier from "../../fwai/sync/FwaiSyncBarrier.ts";
+import * as FwaiSyncTurnContext from "../../fwai/sync/FwaiSyncTurnContext.ts";
+import * as FwaiSyncSnapshots from "../../fwai/sync/FwaiSyncSnapshots.ts";
 import * as ThreadCopy from "../../fwai/threadCopy/ThreadCopy.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
@@ -140,6 +146,36 @@ export const make = <
     chatBotCore,
   ).pipe(Layer.provide(layers.eventSink));
 
+  // Cloud sync's turn barrier: one barrier for the WS handlers and the turn context.
+  // Cloud history snapshots before the turn, through the turn context's hook.
+  const cloudSync = Layer.provideMerge(
+    FwaiSyncTurnContext.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          layers.orchestrator,
+          LinkTurnContext.layer,
+          FwaiSyncSnapshots.layerTurnHooks,
+        ),
+      ),
+    ),
+    Layer.provideMerge(FwaiSyncSnapshots.layer, FwaiSyncBarrier.layer),
+  );
+
+  // `run_on_local`, its cards and approvals, and its note in each turn. The hub holds the local
+  // servers' channels: the WS handlers serve it, and the service sends commands through it.
+  const localExec = LocalExecService.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        layers.orchestrator,
+        LinkTurnContext.layer,
+        ProjectStore.layer,
+        // The same barrier as cloud sync's turns: layers are shared by reference.
+        FwaiSyncBarrier.layer,
+      ),
+    ),
+    Layer.provideMerge(LocalExecHub.layer),
+  );
+
   return {
     linkService,
     production: Layer.mergeAll(
@@ -147,6 +183,10 @@ export const make = <
       threadShare,
       personalAgent,
       chatBots,
+      cloudSync,
+      localExec,
+      // The notification center every computer reports to, in a cloud environment.
+      FwaiNotificationCenter.layer,
       // The bound group AIs, for the per-call guest link check in FwaiCallAuthorization, and the
       // threads holding group chat content, for the MCP gate on collaborators' runs.
       ChatBotStore.layer,

@@ -6,7 +6,9 @@ import * as References from "effect/References";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 
+import { FWAI_LOCAL_SYNC_RPC_AREAS } from "../fwai/localSync/rpcAreas.ts"; // fwai:
 import { rpcRequestDuration, rpcRequestsTotal, withMetrics } from "./Metrics.ts";
+import { FWAI_LOCAL_EXEC_RPC_AGGREGATES } from "../fwai/localExec/localExecRpcAggregates.ts"; // fwai:
 
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
@@ -182,6 +184,18 @@ const RPC_AGGREGATES = {
   [WS_METHODS.threadCopyExport]: "thread-copy", // fwai:
   [WS_METHODS.threadCopyImport]: "thread-copy", // fwai:
   [WS_METHODS.threadCopyPrepareUpload]: "thread-copy", // fwai:
+  [WS_METHODS.fwaiSyncServe]: "cloud-sync", // fwai:
+  [WS_METHODS.fwaiSyncReportFlush]: "cloud-sync", // fwai:
+  [WS_METHODS.fwaiSyncListBindings]: "cloud-sync", // fwai:
+  [WS_METHODS.localDeviceGetState]: "local-device", // fwai:
+  [WS_METHODS.localDeviceSubscribe]: "local-device", // fwai:
+  [WS_METHODS.localDeviceSetEnabled]: "local-device", // fwai:
+  ...FWAI_LOCAL_SYNC_RPC_AREAS, // fwai:
+  [WS_METHODS.syncSnapshotsList]: "sync-snapshots", // fwai:
+  [WS_METHODS.syncSnapshotsCreate]: "sync-snapshots", // fwai:
+  [WS_METHODS.syncSnapshotsFileVersions]: "sync-snapshots", // fwai:
+  [WS_METHODS.syncSnapshotsRestore]: "sync-snapshots", // fwai:
+  ...FWAI_LOCAL_EXEC_RPC_AGGREGATES, // fwai:
   [WS_METHODS.cloudGetRelayClientStatus]: "cloud",
   [WS_METHODS.cloudInstallRelayClient]: "cloud",
   [WS_METHODS.pullRequestsList]: "pull-requests",

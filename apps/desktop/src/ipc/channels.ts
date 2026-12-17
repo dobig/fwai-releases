@@ -71,6 +71,7 @@ export const SET_CONNECTION_CATALOG_CHANNEL = "desktop:set-connection-catalog";
 export const GET_FWAI_ACCOUNT_SESSION_CHANNEL = "desktop:get-fwai-account-session";
 export const SET_FWAI_ACCOUNT_SESSION_CHANNEL = "desktop:set-fwai-account-session";
 export const CLEAR_FWAI_ACCOUNT_SESSION_CHANNEL = "desktop:clear-fwai-account-session";
+export const FWAI_SECURE_STORAGE_CHANNEL = "desktop:fwai-secure-storage";
 export const FWAI_GATEWAY_FETCH_CHANNEL = "desktop:fwai-gateway-fetch";
 export const DISCOVER_SSH_HOSTS_CHANNEL = "desktop:discover-ssh-hosts";
 export const RESOLVE_SSH_HOST_CHANNEL = "desktop:resolve-ssh-host";

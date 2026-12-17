@@ -328,7 +328,8 @@ export const callerRunAccount = (
  */
 export const callerHandoffRun = (
   activeRun:
-    | (RunAccount & Pick<OrchestrationV2Run, "originBotDeliveryId" | "botDeliveryId">)
+    | (RunAccount &
+        Pick<OrchestrationV2Run, "originBotDeliveryId" | "botDeliveryId" | "localTarget">)
     | undefined,
   scope: Pick<McpInvocationScope, "fwaiRun">,
 ) => {
@@ -337,6 +338,7 @@ export const callerHandoffRun = (
     ...callerRunAccount(activeRun, scope),
     ...(originBotDeliveryId === undefined ? {} : { originBotDeliveryId }),
     ...(activeRun?.botDeliveryId === undefined ? {} : { botDeliveryId: activeRun.botDeliveryId }),
+    ...(activeRun?.localTarget === undefined ? {} : { localTarget: activeRun.localTarget }),
   };
 };
 

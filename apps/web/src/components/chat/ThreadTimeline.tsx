@@ -10,6 +10,7 @@ import {
   timelineHasEphemeralPreviewUrls,
 } from "../ChatView.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { useFwaiLocalExecTimeline } from "../../fwai/localExec/useFwaiLocalExecTimeline"; // fwai:
 
 /**
  * The timeline with the streamed text. ChatView reads the thread through its quiet
@@ -35,7 +36,13 @@ export function ThreadTimeline({
   syncing: boolean;
   detailLoading: boolean;
 }) {
-  const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
+  // fwai: `run_on_local` calls read as commands, with their approvals and output.
+  const fwaiLocalExec = useFwaiLocalExecTimeline(
+    threadDetailRef,
+    useTimelineVisibleTurnItems(threadDetailRef),
+    timelineProps,
+  );
+  const { visibleTurnItems } = fwaiLocalExec;
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
   const serverEntries = useIncrementalTimelineEntries(
     activeThreadKey,
@@ -60,6 +67,11 @@ export function ThreadTimeline({
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
   return (
-    <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+    <MessagesTimeline
+      {...timelineProps}
+      {...fwaiLocalExec.timelineProps} // fwai:
+      syncing={syncing}
+      timelineEntries={displayedEntries}
+    />
   );
 }

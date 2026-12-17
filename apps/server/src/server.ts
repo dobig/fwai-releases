@@ -227,7 +227,11 @@ import * as VaultChangedRoute from "./vault/sync/vaultChangedRoute.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as FwaiPeerLinksOff from "./fwai/peerLinksOff.ts"; // fwai:
 import * as FwaiThreadCopyRoute from "./fwai/threadCopy/threadCopyBundleRoute.ts"; // fwai:
+import * as FwaiSyncAgentRoute from "./fwai/sync/syncAgentRoute.ts"; // fwai:
+import * as FwaiLocalDevice from "./fwai/localDevice/FwaiLocalDevice.ts"; // fwai: cloud link
+import * as FwaiLocalSync from "./fwai/localSync/FwaiLocalSync.ts"; // fwai: cloud sync
 import * as FwaiSecretProvidersOff from "./fwai/secretProvidersOff.ts"; // fwai:
+import * as FwaiCloudReadyNotice from "./fwai/notifications/cloudReadyNotice.ts"; // fwai:
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
 import * as ConnectReachability from "./cloud/ConnectReachability.ts";
@@ -943,6 +947,12 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(CodexManagedTokenBroker.layer),
+  Layer.provideMerge(
+    FwaiLocalSync.layer.pipe(
+      Layer.provide(Layer.mergeAll(layerHostPowerMonitor, layerDesktopTelemetryReceiver)),
+    ),
+  ), // fwai: the receiver tells the desktop app about held sync
+  Layer.provideMerge(FwaiLocalDevice.layer.pipe(Layer.provide(layerHostPowerMonitor))), // fwai:
   Layer.provideMerge(FwaiGatewayAuth.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provideMerge(FwaiAttestation.layer),
   Layer.provideMerge(layerServerEnvironment),
@@ -1019,6 +1029,7 @@ const layerMakeRoutes = Layer.mergeAll(
     // fwai: `vault.changed` hints from the relay.
     VaultChangedRoute.layer,
     FwaiThreadCopyRoute.layer, // fwai: thread copy bundles
+    FwaiSyncAgentRoute.layer, // fwai: cloud sync agent socket
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
@@ -1459,6 +1470,7 @@ const layerMakeServer = Layer.unwrap(
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
+      FwaiCloudReadyNotice.layer, // fwai: "cloud environment is ready" notification
     );
 
     return layerServerApplication.pipe(

@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http";
 
-export const FWAI_DEFAULT_GATEWAY_URL = "https://api.fwai.space";
+export const FWAI_DEFAULT_GATEWAY_URL = "https://api.fwaii.com";
 export const FWAI_DEFAULT_CLIENT_ID = "fwai";
 /**
  * The gateway client of an environment's model-forwarding session (llm_gateway#758). Fixed:
@@ -20,7 +20,7 @@ export const FWAI_DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:dev
 const GATEWAY_REQUEST_TIMEOUT = Duration.seconds(15);
 
 export interface FwaiGatewayConfig {
-  /** Origin of the gateway, e.g. `https://api.fwai.space`. */
+  /** Origin of the gateway, e.g. `https://api.fwaii.com`. */
   readonly gatewayUrl: string;
   readonly clientId: string;
 }
@@ -112,6 +112,8 @@ export const FwaiGatewayIntrospection = Schema.Struct({
   ),
   // Read only through `fwaiTunnelLimit`; Unknown so a malformed value cannot fail sign-in.
   fwai_tunnel_limit: Schema.optional(Schema.Unknown),
+  // The admin grant for a cloud environment; read through `introspectionAllowsCloudEnvironment`.
+  fwai_cloud_environment: Schema.optional(Schema.Unknown),
 });
 export type FwaiGatewayIntrospection = typeof FwaiGatewayIntrospection.Type;
 
@@ -601,6 +603,25 @@ const FWAI_ATTESTATION_ORIGINS = [
   "https://api-staging.fwaii.com",
 ];
 
+/** fwai.space gateway origins and the fwaii.com ones that now serve the same gateway. */
+const FWAI_RENAMED_GATEWAY_ORIGINS: Readonly<Record<string, string>> = {
+  "https://api.fwai.space": "https://api.fwaii.com",
+  "https://api-staging.fwai.space": "https://api-staging.fwaii.com",
+};
+
+/**
+ * Whether two gateway URLs are one gateway, so a session stored under the old domain survives
+ * the default moving to fwaii.com. An invalid URL matches nothing.
+ */
+export function isSameFwaiGateway(a: string, b: string): boolean {
+  const canonical = (url: string) => {
+    const origin = normalizeFwaiGatewayUrl(url);
+    return origin === null ? null : (FWAI_RENAMED_GATEWAY_ORIGINS[origin] ?? origin);
+  };
+  const left = canonical(a);
+  return left !== null && left === canonical(b);
+}
+
 export function isFwaiGatewayOrigin(
   url: string | undefined | null,
   configuredGatewayUrl: string | null,
@@ -688,6 +709,11 @@ export const registerEnvironmentKey = Effect.fn("fwaiGateway.registerEnvironment
 /** True when the presented token belongs to an active user with fwai access. */
 export function introspectionAllowsFwai(result: FwaiGatewayIntrospection): boolean {
   return result.active && result.fwai_access.allowed && Boolean(result.sub);
+}
+
+/** An active account with fwai access whose administrator granted it a cloud environment. */
+export function introspectionAllowsCloudEnvironment(result: FwaiGatewayIntrospection): boolean {
+  return result.active && result.fwai_access.allowed && result.fwai_cloud_environment === true;
 }
 
 /** `POST /oauth/device/code` (RFC 8628, llm_gateway#515). */

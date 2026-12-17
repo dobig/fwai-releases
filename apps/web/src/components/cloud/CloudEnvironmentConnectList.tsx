@@ -47,6 +47,7 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { presentSavedCloudEnvironmentConnection } from "./cloudEnvironmentConnectionPresentation";
+import { useHiddenFwaiCloudEnvironmentId } from "~/fwai/cloudEnvironment/cloudEnvironmentController"; // fwai: cloud environment
 
 const EMPTY_DISCOVERY_REFRESH_INTERVAL_MS = 5_000;
 
@@ -211,8 +212,10 @@ export function CloudEnvironmentConnectRows({
     return false;
   };
 
+  const hiddenCloudEnvironmentId = useHiddenFwaiCloudEnvironmentId(); // fwai: a stopped cloud environment
   // Omit machines saved over other routes; onboarding selection must not add a T3 Connect route.
   const isVisibleEnvironment = (environmentId: EnvironmentId) =>
+    environmentId !== hiddenCloudEnvironmentId && // fwai: cloud environment
     (only === undefined || environmentId === only) &&
     environmentId !== primaryEnvironmentId &&
     !desktopLocalIds.has(environmentId) &&

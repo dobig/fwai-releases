@@ -9,6 +9,7 @@ interface ImportMetaEnv {
   readonly VITE_HOSTED_APP_CHANNEL: string;
   readonly VITE_RELEASE_CHANNEL: string;
   readonly VITE_T3CODE_FWAI_GATEWAY_URL: string;
+  readonly VITE_T3CODE_FWAI_CLOUD_URL: string; // fwai: cloud environment
   readonly VITE_T3CODE_FWAI_CLIENT_ID: string;
   /** fwai: picks the desktop app a Codex sign-in hands off to (`fwai` or `fwai-staging`). */
   readonly VITE_T3CODE_FWAI_STAGE: string;

@@ -35,7 +35,7 @@ it.effect("prefers runtime fwai gateway overrides", () =>
 
 it.effect("rejects malformed or insecure fwai gateway URLs", () =>
   Effect.gen(function* () {
-    for (const value of ["api.fwai.space", "http://api.fwai.space", "ftp://api.fwai.space"]) {
+    for (const value of ["api.fwaii.com", "http://api.fwaii.com", "ftp://api.fwaii.com"]) {
       const result = yield* makeFwaiGatewayConfig().pipe(
         provideEnv({ T3CODE_FWAI_GATEWAY_URL: value }),
         Effect.result,

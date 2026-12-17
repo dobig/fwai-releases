@@ -233,5 +233,19 @@
   "4188ef53a7b02ef1": "画像",
   "c38ec1ad5100c82e": "手動更新が必要です",
   "50423d47fe8e463f": "このコピーでは更新をインストールできません。AppImage を直接実行するか、Ubuntu または Debian で .deb パッケージをインストールしてください。",
-  "9836bb67559ddebc": "ダウンロードページを開く"
+  "9836bb67559ddebc": "ダウンロードページを開く",
+  "18d35ea66462bdbe": ["Open ", ["appName"]],
+  "277cd4f46b86596d": [
+    ["appName"],
+    " is still running in the background. You can quit it from the tray."
+  ],
+  "71395325f19af4c7": [
+    ["appName"],
+    " is still running in the background. This desktop has no tray icon area, so open ",
+    ["appName"],
+    " again to show its window."
+  ],
+  "0b09a592a0cf83ab": "Closing the window stops sync and local commands.",
+  "ece81614c1a3a5a2": [["name"], ": ", ["deletions"], " files deleted at once, sync paused"],
+  "0f25963e71bd206b": "Sync waits until you delete them in the cloud too or bring them back."
 }

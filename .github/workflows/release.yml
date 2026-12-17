@@ -72,7 +72,7 @@ jobs:
           set -euo pipefail
           . scripts/lib/fwai-stage.sh
           fwai_load_stage "$STAGE"
-          for key in T3CODE_FWAI_STAGE T3CODE_FWAI_GATEWAY_URL T3CODE_FWAI_CLIENT_ID T3CODE_RELAY_URL VITE_HOSTED_APP_URL; do
+          for key in T3CODE_FWAI_STAGE T3CODE_FWAI_GATEWAY_URL T3CODE_FWAI_CLIENT_ID T3CODE_RELAY_URL VITE_HOSTED_APP_URL T3CODE_FWAI_CLOUD_URL; do
             echo "$key=${!key}" >> "$GITHUB_ENV"
           done
 

@@ -2,6 +2,8 @@ import {
   activeThreadShares,
   EnvironmentAuthorizationError,
   AuthOrchestrationOperateScope,
+  FWAI_LOCAL_EXEC_COLLABORATOR_METHODS,
+  FWAI_LOCAL_EXEC_WS_METHODS,
   AuthOrchestrationReadScope,
   ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
@@ -27,6 +29,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { withoutLaneCut } from "../orchestration-v2/fwai/automationThreads.ts"; // fwai:
+import { executionThreadId } from "../fwai/localExec/localExecStore.ts";
 
 /**
  * Per-thread access for sessions of accounts other than the owner (#20). The owner's own sessions
@@ -60,6 +63,8 @@ const COLLABORATOR_RPC_METHODS: ReadonlySet<string> = new Set<string>([
   WS_METHODS.attachmentsCreateUploadUrl,
   WS_METHODS.assetsPersistChatAttachments,
   WS_METHODS.assetsCreateUrl,
+  // `run_on_local` cards: listed, followed and their logs read; never approved or stopped.
+  ...FWAI_LOCAL_EXEC_COLLABORATOR_METHODS,
 ]);
 
 /** Calls that name no thread: connection health, config, and uploading an attachment to send. */
@@ -288,6 +293,9 @@ const make = Effect.gen(function* () {
       readonly holdQueue?: unknown;
       readonly runtimeMode?: unknown;
       readonly resource?: { readonly _tag?: unknown; readonly threadId?: unknown };
+      readonly executionId?: unknown;
+      readonly localTarget?: unknown;
+      readonly fwaiLocalTarget?: unknown;
     };
     if (UNTHREADED_COLLABORATOR_METHODS.has(method)) return;
     if (method === WS_METHODS.assetsCreateUrl) {
@@ -297,8 +305,17 @@ const make = Effect.gen(function* () {
         return yield* denied("Only the owner can do this on a shared environment.");
       }
     }
+    // A log names only its execution; the execution names its thread.
     const threadIdField =
-      method === WS_METHODS.assetsCreateUrl ? fields.resource?.threadId : fields.threadId;
+      method === WS_METHODS.assetsCreateUrl
+        ? fields.resource?.threadId
+        : method === FWAI_LOCAL_EXEC_WS_METHODS.localExecReadLog
+          ? typeof fields.executionId === "string"
+            ? yield* executionThreadId(sql, fields.executionId).pipe(
+                Effect.orElseSucceed(() => null),
+              )
+            : null
+          : fields.threadId;
     if (typeof threadIdField !== "string") {
       return yield* denied("This thread is not shared with you.");
     }
@@ -316,6 +333,13 @@ const make = Effect.gen(function* () {
       return yield* denied("You can only read this shared thread.");
     }
     if (method === WS_METHODS.assetsPersistChatAttachments) return;
+    // Which of the owner's computers runs commands is the owner's choice, per turn or remembered.
+    if (
+      (fields.type === "message.dispatch" && fields.localTarget !== undefined) ||
+      (fields.type === "thread.metadata.update" && fields.fwaiLocalTarget !== undefined)
+    ) {
+      return yield* denied("Only the owner can choose which computer runs this thread's commands.");
+    }
     switch (fields.type) {
       case "message.dispatch":
       case "thread.interaction-mode.set":

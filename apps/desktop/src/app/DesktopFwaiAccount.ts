@@ -14,9 +14,11 @@ import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, HttpMethod } from "effect/http";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
+import { withCnEdgeHttpClient } from "../fwai/cnEdgeMainFetch.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 
 declare const __T3CODE_BUILD_FWAI_GATEWAY_URL__: string | undefined;
+declare const __T3CODE_BUILD_FWAI_CLOUD_URL__: string | undefined;
 
 // The renderer is built with the same value, so a runtime override would only make them disagree.
 export const fwaiGatewayOrigin =
@@ -25,6 +27,13 @@ export const fwaiGatewayOrigin =
       ? undefined
       : __T3CODE_BUILD_FWAI_GATEWAY_URL__,
   ) ?? FWAI_DEFAULT_GATEWAY_URL;
+
+/** The cloud environment control plane; null in builds without one. */
+const fwaiCloudOrigin = normalizeFwaiGatewayUrl(
+  typeof __T3CODE_BUILD_FWAI_CLOUD_URL__ === "undefined"
+    ? undefined
+    : __T3CODE_BUILD_FWAI_CLOUD_URL__,
+);
 
 const FWAI_ACCOUNT_PATHS = new Set([
   "/v1/auth/login",
@@ -39,6 +48,12 @@ const FWAI_ACCOUNT_PATHS = new Set([
   // Plan and quota shown beside the fwai Gateway switch.
   "/api/oauth/usage",
   "/v1/subscription",
+]);
+// The control plane's routes; the renderer's custom-scheme origin is not on its CORS allowlist.
+const FWAI_CLOUD_PATHS = new Map([
+  ["/v1/cloud-environment", "GET"],
+  ["/v1/cloud-environment/start", "POST"],
+  ["/v1/cloud-environment/stop", "POST"],
 ]);
 // The organization directory the share dialog reads (#20): read-only, and members takes a query.
 const FWAI_DIRECTORY_PATHS = new Map([
@@ -63,12 +78,22 @@ export class DesktopFwaiGatewayFetchError extends Schema.TaggedError<DesktopFwai
 export function allowedFwaiGatewayUrl(
   request: Pick<DesktopFwaiGatewayRequest, "url" | "method">,
   gatewayOrigin: string,
+  cloudOrigin: string | null = null,
 ): Option.Option<URL> {
   let url: URL;
   try {
     url = new URL(request.url);
   } catch {
     return Option.none();
+  }
+  if (cloudOrigin !== null && url.origin === cloudOrigin) {
+    const cloudAllowed =
+      url.username === "" &&
+      url.password === "" &&
+      url.hash === "" &&
+      url.search === "" &&
+      FWAI_CLOUD_PATHS.get(url.pathname) === request.method;
+    return cloudAllowed ? Option.some(url) : Option.none();
   }
   const directory = FWAI_DIRECTORY_PATHS.get(url.pathname);
   const allowed =
@@ -87,13 +112,14 @@ export function allowedFwaiGatewayUrl(
 export const fetchFwaiGateway = Effect.fn("desktop.fwaiGateway.fetch")(function* (
   request: DesktopFwaiGatewayRequest,
   gatewayOrigin: string,
+  cloudOrigin: string | null = fwaiCloudOrigin,
 ): Effect.fn.Return<
   DesktopFwaiGatewayResponse,
   DesktopFwaiGatewayFetchError,
   HttpClient.HttpClient
 > {
   const method = request.method.toUpperCase();
-  const url = allowedFwaiGatewayUrl({ url: request.url, method }, gatewayOrigin);
+  const url = allowedFwaiGatewayUrl({ url: request.url, method }, gatewayOrigin, cloudOrigin);
   if (Option.isNone(url) || !HttpMethod.isHttpMethod(method)) {
     return yield* new DesktopFwaiGatewayFetchError({ reason: "not-allowed" });
   }
@@ -110,9 +136,13 @@ export const fetchFwaiGateway = Effect.fn("desktop.fwaiGateway.fetch")(function*
   if (request.body !== null) {
     httpRequest = HttpClientRequest.bodyText(httpRequest, request.body, contentType);
   }
-  const client = yield* HttpClient.HttpClient;
+  // The provisioning host is a tunnel host: through the China edge, as the renderer's own fetch.
+  const execute = withCnEdgeHttpClient(
+    url.value.href,
+    Effect.flatMap(HttpClient.HttpClient, (client) => client.execute(httpRequest)),
+  );
   // Errors carry the request (and its Authorization header), so they are dropped, never logged.
-  return yield* client.execute(httpRequest).pipe(
+  return yield* execute.pipe(
     Effect.flatMap((response) =>
       response.text.pipe(
         Effect.map((body) => {

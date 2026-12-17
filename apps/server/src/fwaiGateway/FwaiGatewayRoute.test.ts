@@ -24,7 +24,7 @@ import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import { checkCodexProviderStatus } from "../provider/CodexProvider.ts";
 
 const route = {
-  gatewayUrl: "https://api-staging.fwai.space",
+  gatewayUrl: "https://api-staging.fwaii.com",
   tokenCommand: "/Applications/fwai's app/fwai",
   tokenArgs: ["/srv/bin.mjs", "__fwai-gateway-token", "/tmp/t3-token-x/s", "env-1"],
 };
@@ -37,7 +37,7 @@ describe("FwaiGatewayRoute", () => {
         Effect.provide(shimServices),
       );
       expect(settings.env).toEqual({
-        ANTHROPIC_BASE_URL: "https://api-staging.fwai.space",
+        ANTHROPIC_BASE_URL: "https://api-staging.fwaii.com",
         ANTHROPIC_AUTH_TOKEN: "",
         ANTHROPIC_API_KEY: "",
       });
@@ -92,7 +92,7 @@ describe("FwaiGatewayRoute", () => {
     const [flag, value] = tokenizeCliArgs(args);
     expect(flag).toBe("-c");
     expect(value).toBe(
-      `model_providers.fwai_gateway={name="fwai Gateway",base_url="https://api-staging.fwai.space/v1",wire_api="responses",requires_openai_auth=false,supports_websockets=false,env_http_headers={"X-FWAI-Project"="T3CODE_FWAI_GATEWAY_PROJECT"},auth={command="/Applications/fwai's app/fwai",args=["/srv/bin.mjs","__fwai-gateway-token","/tmp/t3-token-x/s","env-1"],timeout_ms=80000,refresh_interval_ms=0}}`,
+      `model_providers.fwai_gateway={name="fwai Gateway",base_url="https://api-staging.fwaii.com/v1",wire_api="responses",requires_openai_auth=false,supports_websockets=false,env_http_headers={"X-FWAI-Project"="T3CODE_FWAI_GATEWAY_PROJECT"},auth={command="/Applications/fwai's app/fwai",args=["/srv/bin.mjs","__fwai-gateway-token","/tmp/t3-token-x/s","env-1"],timeout_ms=80000,refresh_interval_ms=0}}`,
     );
   });
 
@@ -167,7 +167,7 @@ describe("FwaiGatewayRoute", () => {
       expect(signedIn.auth).toMatchObject({
         status: "authenticated",
         type: "customEndpoint",
-        endpoint: "https://api-staging.fwai.space",
+        endpoint: "https://api-staging.fwaii.com",
       });
       expect((yield* check(unrouted)).auth.status).toBe("unauthenticated");
     }),
@@ -180,7 +180,7 @@ describe("FwaiGatewayRoute", () => {
         ANTHROPIC_BASE_URL: "https://api.anthropic.com",
       };
       const status = yield* claudeStatusEnvironment(routed).pipe(Effect.provide(routeServices));
-      expect(status.ANTHROPIC_BASE_URL).toBe("https://api-staging.fwai.space");
+      expect(status.ANTHROPIC_BASE_URL).toBe("https://api-staging.fwaii.com");
       const unrouted = { ANTHROPIC_BASE_URL: "https://api.anthropic.com" };
       expect(yield* claudeStatusEnvironment(unrouted).pipe(Effect.provide(routeServices))).toBe(
         unrouted,
@@ -203,6 +203,6 @@ const routeServices = Layer.mergeAll(
   Layer.succeed(HostProcess.Platform, "darwin"),
   NodeServices.layer,
   ConfigProvider.layer(
-    ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwai.space" }),
+    ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: "https://api-staging.fwaii.com" }),
   ),
 );

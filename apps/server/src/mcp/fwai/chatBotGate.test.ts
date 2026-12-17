@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as LinkService from "../../link/LinkService.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ChatBotService from "../../chatBot/ChatBotService.ts"; // fwai:
+import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultService from "../../vault/VaultService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -117,6 +118,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(LinkService.LinkService)({}),
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
   Layer.mock(ChatBotService.ChatBotService)({}), // fwai:
+  Layer.mock(LocalExecService.LocalExecService)({}),
   Layer.mock(FeedbackStore)({}),
   NodeSqliteClient.layer({ filename: ":memory:" }),
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-context-budget-" }),

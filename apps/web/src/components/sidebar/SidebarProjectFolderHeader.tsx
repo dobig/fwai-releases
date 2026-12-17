@@ -15,6 +15,7 @@ import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { FwaiSyncProjectRowBadge } from "../../fwai/sync/FwaiSyncEntryPoints"; // fwai:
 
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
@@ -148,6 +149,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         >
           {group.displayName}
         </span>
+        <FwaiSyncProjectRowBadge group={group} reserve={!hasCount} /* fwai: cloud sync */ />
         {group.pinned ? (
           <PinIcon
             aria-label={gt`Pinned`}

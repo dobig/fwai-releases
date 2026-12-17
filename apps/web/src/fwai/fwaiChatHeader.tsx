@@ -19,6 +19,7 @@ import { type ThreadFwaiGateway, ThreadQuotaPicker } from "../components/chat/Th
 import { clearTitlebarControls } from "../components/chat/titlebarClearance";
 import { ThreadShareIndicator } from "../components/sharing/ThreadShareIndicator";
 import { FwaiChatBotThreadChip } from "./chat/FwaiChatBotThreadChip";
+import { FwaiSyncThreadChip } from "./sync/FwaiSyncEntryPoints";
 import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import { isSharedEnvironmentAtom } from "../state/sharing";
@@ -61,6 +62,7 @@ export function FwaiChatHeaderChips(props: {
       <ThreadShareIndicator threadRef={props.threadRef} />
       <LinkGroupsHeaderChip threadRef={props.threadRef} />
       <FwaiChatBotThreadChip threadRef={props.threadRef} />
+      <FwaiSyncThreadChip threadRef={props.threadRef} />
     </>
   );
 }

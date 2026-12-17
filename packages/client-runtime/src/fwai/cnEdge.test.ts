@@ -255,10 +255,10 @@ describe("makeCnEdgeFetch", () => {
     });
     const base = recordingFetch(() => Promise.resolve(new Response("ok")));
     const fetch = makeCnEdgeFetch(base.fetch, route);
-    await fetch("https://api.fwai.space/v1/models");
+    await fetch("https://api.fwaii.com/v1/models");
     await fetch("https://prod-0123456789abcdef.fwaii-tunnel.com/api/x");
     expect(base.calls.map((call) => call.url)).toEqual([
-      "https://api.fwai.space/v1/models",
+      "https://api.fwaii.com/v1/models",
       "https://prod-0123456789abcdef.fwaii-tunnel.com/api/x",
     ]);
   });
