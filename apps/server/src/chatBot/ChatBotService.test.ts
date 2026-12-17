@@ -7,6 +7,7 @@ import { afterAll, assert, it } from "@effect/vitest";
 import {
   CHAT_MESSAGE_BODY_MAX_BYTES,
   type ChatBot,
+  type ChatBotDeliveryFailure,
   type ChatBotEnvelope,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
@@ -124,6 +125,10 @@ interface World {
   onUpload: ((name: string) => void) | undefined;
   /** `<state>:<deliveryId>` reports the relay does not hear once. */
   readonly unheard: Set<string>;
+  /** Why each failed delivery failed, as last reported. */
+  readonly failures: Map<string, ChatBotDeliveryFailure | undefined>;
+  /** Error items of failed runs, by run id. */
+  readonly errors: Map<string, string>;
   readonly pendingRequests: Array<string>;
   /** The text each delivery's dispatch carried. */
   readonly prompts: Map<string, string>;
@@ -152,6 +157,8 @@ const makeWorld = Effect.gen(function* () {
     uploadCount: 0,
     onUpload: undefined,
     unheard: new Set(),
+    failures: new Map(),
+    errors: new Map(),
     pendingRequests: [],
     prompts: new Map(),
     forks: [],
@@ -201,8 +208,9 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
       say("relay:sync");
       return world.syncs.shift() ?? syncResponse();
     }),
-    reportDelivery: (deliveryId, state) =>
+    reportDelivery: (deliveryId, state, failure) =>
       Effect.sync(() => {
+        if (state === "failed") world.failures.set(deliveryId, failure);
         say(`relay:${state}:${deliveryId}`);
         if (world.unheard.delete(`${state}:${deliveryId}`)) return "unreachable";
         return world.closed.has(deliveryId) ? "closed" : "ok";
@@ -257,8 +265,8 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
             (filter?.runIds === undefined || filter.runIds.includes(run.id)),
         ),
         messages: [],
-        turnItems: world.runs.flatMap((run) =>
-          world.answers.has(run.id)
+        turnItems: world.runs.flatMap((run) => [
+          ...(world.answers.has(run.id)
             ? [
                 {
                   id: `item-${run.id}`,
@@ -269,8 +277,19 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
                   messageId: null,
                 },
               ]
-            : [],
-        ),
+            : []),
+          ...(world.errors.has(run.id)
+            ? [
+                {
+                  id: `error-${run.id}`,
+                  type: "error",
+                  runId: run.id,
+                  failure: { message: world.errors.get(run.id) },
+                  ordinal: 2,
+                },
+              ]
+            : []),
+        ]),
       } as never),
     dispatch: (command: OrchestrationV2ServerCommand) =>
       Effect.gen(function* () {
@@ -594,6 +613,7 @@ it.effect(
             "relay:running:d2",
             "dispatch:d2:alice:d2",
           ]);
+          assert.deepStrictEqual(world.failures.get("d1"), { reason: "timeout" });
         }),
       );
     }),
@@ -650,27 +670,44 @@ it.effect("an answer the relay did not take is posted again at the next sync", (
   }),
 );
 
-it.effect("a failure the relay did not hear is reported again at the next sync", () =>
-  Effect.gen(function* () {
-    const world = yield* makeWorld;
-    yield* withService(world, (service) =>
-      Effect.gen(function* () {
-        world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
-        yield* service.sync;
-        yield* until(world, "dispatch:d1:alice:d1");
-        world.unheard.add("failed:d1");
-        // A run that fails fails the delivery.
-        yield* finishRun(world, "d1", "", "failed");
-        yield* until(world, "relay:failed:d1");
-        const store = yield* ChatBotStore.ChatBotStore;
-        yield* service.idle;
-        assert.strictEqual((yield* store.get("d1"))?.state, "failing");
-        yield* service.sync;
-        yield* until(world, "relay:failed:d1");
-        assert.strictEqual((yield* store.get("d1"))?.state, "failed");
-      }),
-    );
-  }),
+it.effect(
+  "a failure the relay did not hear is reported again at the next sync, with its reason",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          world.unheard.add("failed:d1");
+          // A run that fails fails the delivery, with the provider's error, cleaned and cut.
+          world.errors.set(
+            "run-d1",
+            `unknown provider for model gpt-6-astra (config /Users/dev/.codex/config.toml, api_key=sk-live-0123456789abcdef, open '/workspace/acme-internal/.env', https://api.example.com/v1/models?key=abc)\n${"x ".repeat(400)}`,
+          );
+          yield* finishRun(world, "d1", "", "failed");
+          yield* until(world, "relay:failed:d1");
+          const store = yield* ChatBotStore.ChatBotStore;
+          yield* service.idle;
+          assert.strictEqual((yield* store.get("d1"))?.state, "failing");
+          world.failures.clear();
+          yield* service.sync;
+          yield* until(world, "relay:failed:d1");
+          assert.strictEqual((yield* store.get("d1"))?.state, "failed");
+          // Told again with the same reason.
+          const failure = world.failures.get("d1")!;
+          assert.strictEqual(failure.reason, "model_error");
+          assert.isTrue(
+            failure.detail!.startsWith(
+              "unknown provider for model gpt-6-astra (config [path], api_key=[redacted], open '[path]', https://api.example.com/v1/models) x x",
+            ),
+          );
+          assert.isAtMost(failure.detail!.length, 300);
+          assert.isTrue(failure.detail!.endsWith("…"));
+        }),
+      );
+    }),
 );
 
 it.effect(
@@ -830,6 +867,7 @@ it.effect("a scheduled delivery runs like any group delivery, with its task's re
           yield* service.acceptFired(scheduled("s2", "task-deleted"));
           yield* until(world, "relay:failed:s2");
           assert.isFalse(world.prompts.has("s2"));
+          assert.deepStrictEqual(world.failures.get("s2"), { reason: "task_gone" });
 
           // The relay sends the prompt a group admin confirmed: that one runs, not a newer one here.
           yield* service.acceptFired({

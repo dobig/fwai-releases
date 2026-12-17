@@ -717,6 +717,15 @@ export const cancelBotDelivery = (id: string, deliveryId: string): BotsRequest =
   call: (client, headers) => client.cancelChatBotDelivery({ headers, params: { id, deliveryId } }),
 });
 
+export const retryBotDelivery = (id: string, deliveryId: string): BotsRequest => ({
+  group: "fwaiChatBots",
+  target: (urls) => ({
+    method: "POST",
+    url: urls.retryChatBotDelivery({ params: { id, deliveryId } }),
+  }),
+  call: (client, headers) => client.retryChatBotDelivery({ headers, params: { id, deliveryId } }),
+});
+
 export const stopBotChain = (id: string, chainId: string): BotsRequest => ({
   group: "fwaiChatBots",
   target: (urls) => ({ method: "POST", url: urls.stopChatBotChain({ params: { id, chainId } }) }),

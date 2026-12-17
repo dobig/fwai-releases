@@ -296,7 +296,10 @@ export type ChatBlock = typeof ChatBlock.Type;
 const ChatPushLocale = TrimmedNonEmptyString.check(Schema.isMaxLength(35));
 
 export const ChatPreferences = Schema.Struct({
-  /** The "messages and group chats" switch; off until the account turns it on. */
+  /**
+   * The "messages and group chats" switch; on unless the account turns it off. The relay counts
+   * an account with no stored preference as on.
+   */
   enabled: Schema.Boolean,
   updatedAt: Schema.NullOr(IsoDateTime),
   /** Push notifications show the message text; absent from older relays, which means on. */

@@ -594,7 +594,12 @@ export const listOrganizationMembers = Effect.fn("fwaiGateway.listOrganizationMe
  * only sent to these gateway origins and the configured one, never to a provider's own API.
  */
 export const FWAI_ATTESTATION_HEADER = "X-FWAI-Attestation";
-const FWAI_ATTESTATION_ORIGINS = ["https://api.fwai.space", "https://api-staging.fwai.space"];
+const FWAI_ATTESTATION_ORIGINS = [
+  "https://api.fwai.space",
+  "https://api-staging.fwai.space",
+  "https://api.fwaii.com",
+  "https://api-staging.fwaii.com",
+];
 
 export function isFwaiGatewayOrigin(
   url: string | undefined | null,

@@ -1,4 +1,8 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  createFwaiUnreadFirst,
+  fwaiPlanUnreadFirstDrop,
+} from "@t3tools/client-runtime/state/thread-list";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 
 import { openLinkThreadsDialog } from "../components/chat/linkGroupsDialogState";
@@ -58,4 +62,16 @@ export function runFwaiThreadMenuAction(action: string, threadRef: ScopedThreadR
 /** A shared environment lets a colleague send messages, never manage the owner's thread. */
 export function readFwaiSharedEnvironment(environmentId: EnvironmentId): boolean {
   return readIsSharedEnvironment(environmentId);
+}
+
+// The sidebar lists rows that ask for the user above read ones in Active.
+const sidebarUnreadFirst = createFwaiUnreadFirst();
+
+export const unreadFirstPass = sidebarUnreadFirst.pass;
+
+export function planUnreadFirstDrop<
+  I extends Parameters<typeof fwaiPlanUnreadFirstDrop>[2],
+  P extends { readonly kind: string; readonly order?: readonly string[] },
+>(plan: (input: I) => P, input: I): P {
+  return fwaiPlanUnreadFirstDrop(plan, sidebarUnreadFirst.listedFirst, input);
 }

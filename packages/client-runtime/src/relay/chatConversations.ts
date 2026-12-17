@@ -279,6 +279,8 @@ export interface ChatGroupState {
   readonly bots: ReadonlyArray<ChatBot>;
   /** AI deliveries not finished yet: queued, working, or waiting for their owner. */
   readonly deliveries: ReadonlyArray<ChatBotDeliverySummary>;
+  /** Failed and not retried yet, until they expire; shown under their trigger. */
+  readonly failedDeliveries: ReadonlyArray<ChatBotDeliverySummary>;
   readonly schedules: ReadonlyArray<ChatBotSchedule>;
   /** The newest `chat-group-part` applied; older ones are dropped. */
   readonly metaRevision: number;
@@ -291,6 +293,7 @@ export const EMPTY_CHAT_GROUP_STATE: ChatGroupState = {
   invitations: [],
   bots: [],
   deliveries: [],
+  failedDeliveries: [],
   schedules: [],
   metaRevision: 0,
   loaded: false,
@@ -700,6 +703,11 @@ export class RelayChatConversations extends Context.Service<
     /** Its owner, or the group's owner or admins, take an AI out of the group. */
     readonly removeBot: (conversationId: string, botId: string) => Effect.Effect<void, ChatError>;
     readonly cancelBotDelivery: (
+      conversationId: string,
+      deliveryId: string,
+    ) => Effect.Effect<void, ChatError>;
+    /** Whoever started a failed AI delivery, or the AI's owner, runs it again as a new one. */
+    readonly retryBotDelivery: (
       conversationId: string,
       deliveryId: string,
     ) => Effect.Effect<void, ChatError>;
@@ -1488,9 +1496,15 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         ? {
             bots: botList.success.bots,
             deliveries: botList.success.deliveries,
+            failedDeliveries: botList.success.failedDeliveries ?? [],
             schedules: botList.success.schedules,
           }
-        : { bots: state.bots, deliveries: state.deliveries, schedules: state.schedules }),
+        : {
+            bots: state.bots,
+            deliveries: state.deliveries,
+            failedDeliveries: state.failedDeliveries,
+            schedules: state.schedules,
+          }),
       loaded: true,
       error: Option.none(),
     }));
@@ -2791,6 +2805,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       ...state,
       bots: response.bots,
       deliveries: response.deliveries,
+      failedDeliveries: response.failedDeliveries ?? [],
       schedules: response.schedules,
     }));
     dirty.conversations.add(id);
@@ -3102,6 +3117,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
               : {
                   bots: event.bots.bots,
                   deliveries: event.bots.deliveries,
+                  failedDeliveries: event.bots.failedDeliveries ?? [],
                   schedules: event.bots.schedules,
                 }),
             ...(event.links === undefined ? {} : { links: event.links }),
@@ -3122,10 +3138,12 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
             return map;
           }
           const rest = held.deliveries.filter((item) => item.id !== delivery.id);
+          const failedRest = held.failedDeliveries.filter((item) => item.id !== delivery.id);
           const next = new Map(map);
           next.set(event.conversationId, {
             ...held,
             deliveries: finished ? rest : [...rest, delivery],
+            failedDeliveries: delivery.state === "failed" ? [...failedRest, delivery] : failedRest,
           });
           return next;
         });
@@ -3416,6 +3434,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     updateBot: botAction("updateBot", FwaiChatRelay.updateBot),
     removeBot: botAction("removeBot", FwaiChatRelay.removeBot),
     cancelBotDelivery: botAction("cancelBotDelivery", FwaiChatRelay.cancelBotDelivery),
+    retryBotDelivery: botAction("retryBotDelivery", FwaiChatRelay.retryBotDelivery),
     stopBotChain: botAction("stopBotChain", FwaiChatRelay.stopBotChain),
     setBotScheduleEnabled: botAction("setBotScheduleEnabled", FwaiChatRelay.setBotScheduleEnabled),
     deleteBotSchedule: botAction("deleteBotSchedule", FwaiChatRelay.deleteBotSchedule),

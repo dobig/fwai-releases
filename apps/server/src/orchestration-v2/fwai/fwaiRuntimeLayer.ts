@@ -19,6 +19,7 @@ import * as PersonalAgentScope from "../../personalAgent/PersonalAgentScope.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as PersonalAgentStore from "../../personalAgent/PersonalAgentStore.ts";
 import * as PersonalAgentWorkspace from "../../personalAgent/PersonalAgentWorkspace.ts";
+import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
 import * as ThreadCopy from "../../fwai/threadCopy/ThreadCopy.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
@@ -157,6 +158,11 @@ export const make = <
       ThreadCopy.layer.pipe(
         Layer.provide(Layer.merge(layers.threadManagement, layers.threadImport)),
       ),
+      // A delegated task's own worktree goes once its result reached the parent.
+      Layer.provideMerge(
+        DelegatedWorktreeReclaim.layerWatcher,
+        DelegatedWorktreeReclaim.layer,
+      ).pipe(Layer.provide(Layer.merge(layers.orchestrator, ProjectStore.layer))),
     ),
   };
 };

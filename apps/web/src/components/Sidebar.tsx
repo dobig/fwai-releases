@@ -450,6 +450,7 @@ interface SidebarThreadPartitionInput {
   // tracker's expiry version are inputs: a new key repartitions.
   readonly clockKey: string;
   readonly fwaiGroupBotKeys?: FwaiGroupBot.GroupBotKeys | undefined; // fwai: group bot folder
+  readonly fwaiOpenThreadKey?: string | null; // fwai: holds its place among unread rows
 }
 
 function scrollSidebarToTop(content: HTMLElement | null) {
@@ -565,6 +566,7 @@ function useSidebarThreads(input: {
     sortActiveBySend: folderGroups !== null,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
     fwaiGroupBotKeys: FwaiGroupBot.useFwaiGroupBotKeys(threads), // fwai: group bot folder
+    fwaiOpenThreadKey: routeRowThreadKey, // fwai: unread rows first
   });
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
@@ -736,6 +738,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     sortActiveBySend,
     isWorking: inboxObservation.isWorking,
     inboxReturnAt: inboxObservation.returnedAt,
+    fwaiNeedsYou: FwaiSidebar.unreadFirstPass(input.fwaiOpenThreadKey ?? null, preciseNow), // fwai: unread rows first
     fwaiOverrideThread: FwaiGroupBot.fwaiGroupBotOverride(input, inboxObservation.isWorking), // fwai:
     overrideThread:
       optimisticDrop === null
@@ -2572,7 +2575,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (thread === undefined || listed === undefined) return null;
     // An unpinned member of a pinned group lists under Pinned. A drop there pins it.
     const source = listed === "pinned" && thread.pinnedAt == null ? "active" : listed;
-    const plan = planSidebarThreadDrop({
+    const plan = /* fwai: */ FwaiSidebar.planUnreadFirstDrop(planSidebarThreadDrop, {
       activeKey,
       activeSection: source,
       activePinned: thread.pinnedAt != null,

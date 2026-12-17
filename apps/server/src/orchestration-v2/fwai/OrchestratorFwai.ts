@@ -75,7 +75,11 @@ type LinkTaskCommand = Extract<
   OrchestrationV2ServerCommand,
   { readonly type: "link_task.assign" | "link_task.mark-stopped" }
 >;
-export type FwaiDispatchCommand = ThreadShareCommand | LinkTaskCommand;
+type WorktreeKeptCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "delegated_task.worktree-kept" }
+>;
+export type FwaiDispatchCommand = ThreadShareCommand | LinkTaskCommand | WorktreeKeptCommand;
 
 interface DelegatedCompletionPlan {
   readonly task: OrchestrationV2Subagent;
@@ -566,6 +570,54 @@ export const makeOrchestratorFwai = <
     },
   );
 
+  // A kept worktree's reason goes where the parent reads the task: its result, or its status line when
+  // the task ended without one (a null result still means "no result" to delivery and task_status).
+  const dispatchDelegatedWorktreeKept = Effect.fn("orchestrationV2.dispatch.delegatedWorktreeKept")(
+    function* (command: WorktreeKeptCommand, events: Events) {
+      const { subagents } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["subagents"])
+        .pipe(mapDispatchError(command));
+      const task = subagents.find(
+        (row) =>
+          row.id === command.taskId &&
+          row.origin === "app_owned" &&
+          (row.status === "completed" || row.status === "failed" || row.status === "cancelled"),
+      );
+      if (task === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Delegated task ${command.taskId} has not ended.`,
+        });
+      }
+      const note = `Worktree kept: ${command.reason}`;
+      if (task.result?.endsWith(note) === true || task.progress === note) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Delegated task ${command.taskId} already notes its kept worktree.`,
+        });
+      }
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "subagent.updated",
+        threadId: command.threadId,
+        ...(task.runId === null ? {} : { runId: task.runId }),
+        nodeId: task.id,
+        driver: task.driver,
+        occurredAt: now,
+        payload: {
+          ...task,
+          ...(task.result === null ? { progress: note } : { result: `${task.result}\n\n${note}` }),
+          updatedAt: now,
+        },
+      });
+    },
+  );
+
   /** Callers hold the requester's dispatch lock, as for a child's parent. */
   const finalizeLinkTask = Effect.fn("Orchestrator.finalizeLinkTask")(function* (
     assigneeThreadId: ThreadId,
@@ -772,6 +824,8 @@ export const makeOrchestratorFwai = <
         return dispatchLinkTaskAssign(command, events, effects);
       case "link_task.mark-stopped":
         return dispatchLinkTaskMarkStopped(command, events);
+      case "delegated_task.worktree-kept":
+        return dispatchDelegatedWorktreeKept(command, events);
     }
   };
 

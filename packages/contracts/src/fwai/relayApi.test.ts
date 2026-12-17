@@ -175,6 +175,12 @@ const expected = [
   [
     "fwaiChatBots",
     "POST",
+    "/v1/chat/conversations/:id/bot-deliveries/:deliveryId/retry",
+    "RelayDpopClientAuth",
+  ],
+  [
+    "fwaiChatBots",
+    "POST",
     "/v1/chat/conversations/:id/bot-chains/:chainId/stop",
     "RelayDpopClientAuth",
   ],
