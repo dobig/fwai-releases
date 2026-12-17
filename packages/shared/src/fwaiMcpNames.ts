@@ -5,6 +5,12 @@
  */
 export const FWAI_MCP_SERVER_NAME = "fwai-code";
 
+/**
+ * The cloud environment's tool that runs a command on the user's computer. fwai's own gate
+ * (LocalExecService) asks for each call, so no provider asks for it too.
+ */
+export const FWAI_RUN_ON_LOCAL_TOOL = "run_on_local";
+
 /** Upstream's server name, still found in thread histories. */
 export const LEGACY_MCP_SERVER_NAME = "t3-code";
 

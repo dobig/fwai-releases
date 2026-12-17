@@ -2,6 +2,7 @@ import { fwaiAccessPermitsUse, type FwaiAccountSession } from "@t3tools/client-r
 import { type ReactNode, useEffect, useState } from "react";
 
 import { ManagedRelayAuthProvider } from "../cloud/managedAuth";
+import { FwaiLocalCloudLink } from "../fwai/cloudLink/FwaiLocalCloudLink";
 import { FwaiAttestationSync } from "../fwaiGateway/FwaiAttestationSync";
 import { isGuestPage } from "../guestPage";
 import {
@@ -84,6 +85,7 @@ function FwaiAccountGate({
         <>
           {children}
           <FwaiAttestationSync accountId={state.user.id} />
+          <FwaiLocalCloudLink username={state.user.username} />
         </>
       );
   }

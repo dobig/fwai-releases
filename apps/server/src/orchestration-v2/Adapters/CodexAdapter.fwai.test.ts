@@ -4,6 +4,8 @@ import { assert, it } from "@effect/vitest";
 import {
   CheckpointId,
   CodexSettings,
+  EnvironmentId,
+  ProviderInstanceId,
   type OrchestrationV2ProviderTurn,
   type ModelSelection,
   ProviderSessionId,
@@ -238,4 +240,37 @@ it.effect("resumes an unloaded thread for a rollback with the attestation", () =
       assert.equal(resume?.params.config?.[ATTESTATION_KEY], "signed");
     }).pipe(Effect.provide(testLayer)),
   ),
+);
+
+it.effect(
+  "approves only run_on_local on Codex's side, on both registrations of fwai's server",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const scenario = "fwai-run-on-local";
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-fwai-run-on-local"),
+          threadId: ThreadId.make(`thread-${scenario}`),
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-codex-token",
+          browserToolsAvailable: true,
+        });
+        const { sent } = yield* openSession(scenario);
+        const config = sent("thread/start")[0]?.params.config ?? {};
+        // Codex reads mcp_servers.<name>.tools.<tool>.approval_mode; LocalExecService asks instead.
+        const approvals = { run_on_local: { approval_mode: "approve" } };
+        for (const server of ["mcp_servers.fwai-code", "mcp_servers.fwai-code-direct"]) {
+          assert.deepEqual(Reflect.get(Object(config[server]), "tools"), approvals, server);
+        }
+        const approvalKeys = Object.entries(config).filter(
+          ([key, value]) => key.includes("approval") || JSON.stringify(value).includes("approval"),
+        );
+        assert.deepEqual(
+          approvalKeys.map(([key]) => key),
+          ["mcp_servers.fwai-code", "mcp_servers.fwai-code-direct"],
+        );
+      }).pipe(Effect.provide(testLayer)),
+    ),
 );

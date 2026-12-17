@@ -17,6 +17,7 @@ import LinkActivity from "./Migrations/004_LinkActivity.ts";
 import PersonalAgent from "./Migrations/005_PersonalAgent.ts";
 import ScheduledTaskActingAccount from "./Migrations/006_ScheduledTaskActingAccount.ts";
 import {
+  fillFwaiMigrationGaps,
   fwaiMigrationManifest,
   hasPendingFwaiMigrations,
   withoutFwaiMigrations,
@@ -270,6 +271,31 @@ describe("fwai migrations", () => {
         assert.deepStrictEqual(yield* sql`SELECT * FROM projection_link_groups`, linkRowsBefore);
         yield* assertFwaiSchema;
       }).pipe(memory),
+  );
+
+  it.effect("a migration below the recorded head that the database lacks still runs", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations();
+      const head = Math.max(...fwaiMigrationManifest.map(([id]) => id));
+      assert.isFalse(fwaiMigrationManifest.some(([id]) => (id as number) === 15));
+      assert.isAbove(head, 15);
+
+      // fw Bot's 15 joining the list after a database already reached the head.
+      const later = [
+        [15, "BotStandIn", sql`CREATE TABLE bot_stand_in (id INTEGER PRIMARY KEY)`],
+      ] as const;
+      assert.deepStrictEqual(yield* fillFwaiMigrationGaps(later), [[15, "BotStandIn"]]);
+      assert.deepStrictEqual(yield* sql`SELECT id FROM bot_stand_in`, []);
+      assert.isTrue((yield* ledger("fwai_sql_migrations")).some(([id]) => id === 15));
+      assert.deepStrictEqual(yield* fillFwaiMigrationGaps(later), []);
+      assert.isFalse(yield* hasPendingFwaiMigrations());
+
+      // A recorded id that went missing makes startup run migrations again.
+      yield* sql`DELETE FROM fwai_sql_migrations WHERE migration_id = 15`;
+      yield* sql`DELETE FROM fwai_sql_migrations WHERE migration_id = 1`;
+      assert.isTrue(yield* hasPendingFwaiMigrations());
+    }).pipe(memory),
   );
 
   it("drops fwai's pre-split rows from a recorded upstream history", () => {

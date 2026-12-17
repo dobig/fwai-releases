@@ -28,6 +28,7 @@ import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
+import { fwaiNamedProjectsRoot } from "../fwai/sync/workspaceProjectsRoot.ts"; // fwai:
 
 export class ScratchUnavailableError extends Schema.TaggedError<ScratchUnavailableError>()(
   "ScratchUnavailableError",
@@ -410,7 +411,8 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const namedProjectsRoot = path.resolve(config.baseDir, "projects");
+  const namedProjectsRoot =
+    (yield* fwaiNamedProjectsRoot) ?? path.resolve(config.baseDir, "projects"); // fwai: cloud workspace
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,

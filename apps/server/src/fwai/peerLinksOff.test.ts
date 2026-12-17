@@ -60,6 +60,7 @@ import { RemoteDelegation } from "../peer/RemoteDelegation.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PersonalAgentService from "../personalAgent/PersonalAgentService.ts";
 import * as ChatBotService from "../chatBot/ChatBotService.ts";
+import * as LocalExecService from "./localExec/LocalExecService.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { PreviewManager } from "../preview/Manager.ts";
 import { PreviewBrowser } from "../preview/PreviewBrowser.ts";
@@ -292,6 +293,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(LinkService.LinkService)({}),
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
   Layer.mock(ChatBotService.ChatBotService)({}),
+  Layer.mock(LocalExecService.LocalExecService)({}),
   Layer.mock(FeedbackStore)({}),
   NodeSqliteClient.layer({ filename: ":memory:" }),
   ServerConfig.layerTest(process.cwd(), { prefix: "fwai-peer-links-tools-" }),

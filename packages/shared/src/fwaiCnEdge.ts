@@ -14,7 +14,18 @@ export const CN_EDGE_CONNECT_TIMEOUT_MS = 5_000;
 /** After an edge failure, plain requests go direct this long; WebSocket attempts still try it. */
 export const CN_EDGE_RETRY_AFTER_MS = 60_000;
 
-const TUNNEL_HOST = /^(relay|relay-staging|(?:prod|staging)-[0-9a-f]{16})\.fwaii-tunnel\.com$/u;
+/**
+ * The fixed `*.fwaii-tunnel.com` labels the edge carries, besides T3 Connect's `(prod|staging)-<16hex>`:
+ * the relay and the cloud environment provisioning API (FWAI_CLOUD_URL). A new tunnel host (the
+ * cloud controller's, if it ever gets its own name) goes here and in both whitelists of
+ * `deploy/cn-edge/nginx/{stream,http}.conf`, on the box first.
+ */
+const CN_EDGE_TUNNEL_LABELS = ["relay", "relay-staging", "cloud", "cloud-staging"] as const;
+
+const TUNNEL_HOST = new RegExp(
+  `^(${CN_EDGE_TUNNEL_LABELS.join("|")}|(?:prod|staging)-[0-9a-f]{16})\\.fwaii-tunnel\\.com$`,
+  "u",
+);
 
 /** `T3CODE_FWAI_CN_EDGE=off` sends everything direct. */
 export const cnEdgeEnabled = (value: string | null | undefined): boolean =>

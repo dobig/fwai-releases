@@ -205,6 +205,9 @@ export class DesktopTelemetryReceiver extends Context.Service<
     readonly revealItemInFolder: (
       path: string,
     ) => Effect.Effect<boolean, DesktopTelemetryControlError>;
+    readonly fwaiSyncHolds?: (
+      message: Extract<DesktopTelemetryControlMessage, { type: "fwaiSyncHolds" }>,
+    ) => Effect.Effect<void, DesktopTelemetryControlError>; // fwai:
     readonly desktopUpdates: Effect.Effect<
       {
         readonly latest: Option.Option<DesktopUpdateStatusReport>;
@@ -768,6 +771,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
         return sendControlMessage({ version: 1, type: "cancelDesktopUpdate", requestId });
       },
     ),
+    fwaiSyncHolds: sendControlMessage, // fwai: cloud sync waiting for the user
     revealItemInFolder: Effect.fn("DesktopTelemetryReceiver.revealItemInFolder")(function* (path) {
       if (config.desktopTelemetryControlFd === undefined) return false;
       yield* sendControlMessage({ version: 1, type: "revealItemInFolder", path });

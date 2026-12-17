@@ -11,6 +11,8 @@ import type {
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
 import * as IpcChannels from "./ipc/channels.ts";
+import { makeFwaiSyncPreloadBridge } from "./fwai/sync/preloadBridge.ts"; // fwai:
+import { makeFwaiTrayPreloadBridge } from "./fwai/tray/preloadBridge.ts"; // fwai:
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
 declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
@@ -212,8 +214,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setFwaiAccountSession: (value) =>
     ipcRenderer.invoke(IpcChannels.SET_FWAI_ACCOUNT_SESSION_CHANNEL, value),
   clearFwaiAccountSession: () => ipcRenderer.invoke(IpcChannels.CLEAR_FWAI_ACCOUNT_SESSION_CHANNEL),
+  // fwai: whether the keyring can keep the session and connections (missing on minimal Linux)
+  getFwaiSecureStorageAvailable: () => ipcRenderer.invoke(IpcChannels.FWAI_SECURE_STORAGE_CHANNEL),
   fwaiGatewayFetch: (request) =>
     ipcRenderer.invoke(IpcChannels.FWAI_GATEWAY_FETCH_CHANNEL, request),
+  fwaiSync: makeFwaiSyncPreloadBridge(ipcRenderer), // fwai:
+  fwaiTray: makeFwaiTrayPreloadBridge(ipcRenderer), // fwai:
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
   ensureSshEnvironment: async (target, options) =>

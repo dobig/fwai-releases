@@ -112,6 +112,8 @@ export const FwaiGatewayIntrospection = Schema.Struct({
   ),
   // Read only through `fwaiTunnelLimit`; Unknown so a malformed value cannot fail sign-in.
   fwai_tunnel_limit: Schema.optional(Schema.Unknown),
+  // The admin grant for a cloud environment; read through `introspectionAllowsCloudEnvironment`.
+  fwai_cloud_environment: Schema.optional(Schema.Unknown),
 });
 export type FwaiGatewayIntrospection = typeof FwaiGatewayIntrospection.Type;
 
@@ -707,6 +709,11 @@ export const registerEnvironmentKey = Effect.fn("fwaiGateway.registerEnvironment
 /** True when the presented token belongs to an active user with fwai access. */
 export function introspectionAllowsFwai(result: FwaiGatewayIntrospection): boolean {
   return result.active && result.fwai_access.allowed && Boolean(result.sub);
+}
+
+/** An active account with fwai access whose administrator granted it a cloud environment. */
+export function introspectionAllowsCloudEnvironment(result: FwaiGatewayIntrospection): boolean {
+  return result.active && result.fwai_access.allowed && result.fwai_cloud_environment === true;
 }
 
 /** `POST /oauth/device/code` (RFC 8628, llm_gateway#515). */

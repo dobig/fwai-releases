@@ -3,9 +3,11 @@ import type { GT } from "gt-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runsStartedBy } from "@t3tools/client-runtime/sharing/shared-threads";
 import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
+import { fwaiThreadLocalCwd } from "@t3tools/client-runtime/state/fwai-local-target";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  type FwaiLocalDeviceId,
   type OrchestrationV2ThreadProjection,
   type RunId,
   type ScopedThreadRef,
@@ -19,6 +21,7 @@ import { TeamPanelToggle, useTeamPanelWidthStore } from "../components/sharing/T
 import { ThreadPersonalAgentPanel } from "../components/personalAgent/AgentRequestCards";
 import { AgentRequestsToggle } from "../components/personalAgent/AgentRequestsCard";
 import { shortcutLabelForCommand } from "../keybindings";
+import { FwaiLocalTargetBar as LocalTargetBar } from "./localTarget/FwaiLocalTargetBar";
 import { useEnvironmentScope } from "../state/session";
 import { threadCapabilitiesAtom, threadCapabilitiesKey } from "../state/sharing";
 
@@ -182,4 +185,31 @@ export function FwaiThreadPersonalAgentPanel(props: {
 }) {
   if (props.threadId === null) return null;
   return <ThreadPersonalAgentPanel environmentId={props.environmentId} threadId={props.threadId} />;
+}
+
+/** The composer's computer bar, from what ChatView already holds. */
+export function FwaiLocalTargetBar(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly fwaiView: Pick<FwaiThreadAccess, "canOperateThread">;
+  readonly envMode: string;
+  readonly activeProject: { readonly workspaceRoot: string } | null | undefined;
+  readonly activeThread: { readonly worktreePath: string | null } | null | undefined;
+  readonly serverProjection: {
+    readonly thread: { readonly fwaiLocalTarget?: FwaiLocalDeviceId | null | undefined };
+  } | null;
+}) {
+  return (
+    <LocalTargetBar
+      environmentId={props.environmentId}
+      threadId={props.threadId}
+      canOperateThread={props.fwaiView.canOperateThread}
+      cwd={fwaiThreadLocalCwd({
+        workspaceRoot: props.activeProject?.workspaceRoot,
+        worktreePath: props.activeThread?.worktreePath,
+        newWorktree: props.envMode === "worktree",
+      })}
+      remembered={props.serverProjection?.thread.fwaiLocalTarget ?? null}
+    />
+  );
 }

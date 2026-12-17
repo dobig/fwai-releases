@@ -189,3 +189,104 @@ export function windowsKillJob(pid: number): WindowsKillJob | undefined {
     return undefined;
   }
 }
+
+// fwai: like `windowsKillJob`, but `close` lets go of the job without ending what runs in it, for
+// a local command that exited normally and may leave work running (fwai/localDevice).
+export function fwaiWindowsJob(
+  pid: number,
+): { readonly terminate: () => void; readonly close: () => void } | undefined {
+  try {
+    const job = call("CreateJobObjectW", [0n, 0n], true) as bigint;
+    if (job === 0n) return undefined;
+    const target = openProcess(pid);
+    const assigned = target !== 0n && assign(job, target);
+    const created = assigned ? creationTime(target) : undefined;
+    if (target !== 0n) call("CloseHandle", [target], false);
+    if (!assigned) {
+      call("CloseHandle", [job], false);
+      return undefined;
+    }
+    if (created !== undefined) {
+      try {
+        assignDescendants(job, pid, created);
+      } catch {}
+    }
+    let ended = false;
+    const end = (terminate: boolean) => {
+      if (ended) return;
+      ended = true;
+      try {
+        if (terminate) call("TerminateJobObject", [job, 1], false);
+        call("CloseHandle", [job], false);
+      } catch {}
+    };
+    return { terminate: () => end(true), close: () => end(false) };
+  } catch {
+    return undefined;
+  }
+}
+
+// fwai: one job for this server's lifetime, set to end everything in it when its last handle
+// closes. The handle is never closed, so Windows ends the job's processes when this process exits
+// for any reason, a hard kill included (fwai/localSync: the Mutagen daemon and what it starts).
+const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9;
+// JOBOBJECT_EXTENDED_LIMIT_INFORMATION on 64-bit Windows; BasicLimitInformation.LimitFlags at 16.
+const EXTENDED_LIMIT_INFORMATION_SIZE = 144;
+
+const setKillOnClose = (job: bigint) => {
+  const { DataType, arrayConstructor, createPointer, load, unwrapPointer } = loadFfi();
+  const info = Buffer.alloc(EXTENDED_LIMIT_INFORMATION_SIZE);
+  info.writeUInt32LE(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, 16);
+  const pointers = createPointer({
+    paramsType: [arrayConstructor({ type: DataType.U8Array, length: info.length })],
+    paramsValue: [info],
+  });
+  return (
+    load({
+      library: KERNEL32,
+      funcName: "SetInformationJobObject",
+      retType: DataType.I32,
+      paramsType: [DataType.BigInt, DataType.U32, DataType.External, DataType.U32],
+      paramsValue: [
+        job,
+        JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+        ...unwrapPointer(pointers),
+        info.length,
+      ],
+    }) !== 0
+  );
+};
+
+let fwaiLifetimeJob: bigint | undefined;
+
+/**
+ * Puts a running process and what it has started so far in this server's lifetime job; what it
+ * starts later joins too. Returns false when it could not (no ffi-rs, or the job was refused).
+ */
+export function fwaiHoldForServerLifetime(pid: number): boolean {
+  try {
+    if (fwaiLifetimeJob === undefined) {
+      const job = call("CreateJobObjectW", [0n, 0n], true) as bigint;
+      if (job === 0n) return false;
+      if (!setKillOnClose(job)) {
+        call("CloseHandle", [job], false);
+        return false;
+      }
+      fwaiLifetimeJob = job;
+    }
+    const target = openProcess(pid);
+    if (target === 0n) return false;
+    const assigned = assign(fwaiLifetimeJob, target);
+    const created = assigned ? creationTime(target) : undefined;
+    call("CloseHandle", [target], false);
+    if (created !== undefined) {
+      try {
+        assignDescendants(fwaiLifetimeJob, pid, created);
+      } catch {}
+    }
+    return assigned;
+  } catch {
+    return false;
+  }
+}

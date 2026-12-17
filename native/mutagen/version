@@ -1,0 +1,7 @@
+# The one place the Mutagen build is pinned (dobig/fwai_code#376). build.sh reads it for the
+# cloud image's mutagen-agent and the desktop app's mutagen; both sides must run the same version.
+# Changing any value changes the binaries: rebuild and update binaries.sha256.
+MUTAGEN_VERSION=0.18.1
+MUTAGEN_COMMIT=a225ae50aee3d7ebb59139203cb84e8a6a3ff4bf
+GO_TOOLCHAIN=go1.26.12
+MACOS_MIN=10.15

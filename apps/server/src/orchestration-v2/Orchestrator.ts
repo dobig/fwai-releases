@@ -4593,7 +4593,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { delegatedFrom: command.delegatedFrom }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
-      ...FwaiFields.scheduledTaskThreadFields(command), // fwai: Automations
+      ...FwaiFields.createdThreadFields(command), // fwai: Automations, its computer
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,

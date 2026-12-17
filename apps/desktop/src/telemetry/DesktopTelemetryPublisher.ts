@@ -26,6 +26,7 @@ import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as DesktopRendererHistory from "./DesktopRendererHistory.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
+import { fwaiSyncHoldsReported } from "../fwai/sync/syncHolds.ts"; // fwai:
 
 const LIVE_SAMPLE_INTERVAL = Duration.seconds(1);
 const BATTERY_SAMPLE_INTERVAL = Duration.seconds(5);
@@ -358,6 +359,8 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
         return shell.showItemInFolder(message.path);
       case "serverReady":
         return Effect.void;
+      case "fwaiSyncHolds": // fwai:
+        return fwaiSyncHoldsReported(sourceId, message.holds); // fwai:
     }
   };
   const removeControlSource: DesktopTelemetryPublisher["Service"]["removeControlSource"] = (

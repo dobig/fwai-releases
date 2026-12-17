@@ -33,6 +33,7 @@ import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
+import { fwaiSyncBackendEnv } from "../fwai/sync/syncLocation.ts"; // fwai:
 import { cnEdgeBackendEnv } from "../fwai/cnEdgeBackendEnv.ts"; // fwai:
 
 export class DesktopBackendObservabilitySettingsReadError extends Schema.TaggedError<DesktopBackendObservabilitySettingsReadError>()(
@@ -603,6 +604,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
           (yield* HostProcess.Environment).T3CODE_CLOUDFLARED_PATH ??
           Option.getOrUndefined(input.cloudflaredPath),
         [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
+        ...fwaiSyncBackendEnv(environment, yield* HostProcess.Environment), // fwai:
         ...cnEdgeBackendEnv(yield* HostProcess.Environment), // fwai: build-time China edge switch
       },
       extendEnv: true,

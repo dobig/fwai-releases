@@ -291,6 +291,7 @@ import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { removeFwaiHiddenPaletteActions, useFwaiPaletteActions } from "../fwai/fwaiPaletteActions"; // fwai:
+import { useFwaiSyncPaletteSources } from "../fwai/sync/fwaiSyncPalette"; // fwai: cloud sync
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
@@ -620,6 +621,7 @@ function OpenCommandPaletteDialog(props: {
               activeThread.linkedPullRequest?.url ?? activeThread.branchPullRequest?.url ?? null,
           },
   });
+  const fwaiSyncSources = useFwaiSyncPaletteSources(); // fwai: cloud sync
   const copyActiveThreadReference = async () => {
     if (activeThreadReferenceCopyTarget === null) return;
     await copyActiveReference(activeThreadReferenceCopyTarget, { notifySuccess: true });
@@ -1329,6 +1331,7 @@ function OpenCommandPaletteDialog(props: {
           await startAddProjectBrowse(environmentId);
         },
       },
+      ...fwaiSyncSources(environmentId), // fwai: cloud sync
     ];
 
     if (newProjectsRootFor(environmentId) !== null) {

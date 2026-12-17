@@ -6,7 +6,11 @@ import type {
   PermissionResult,
 } from "@anthropic-ai/claude-agent-sdk";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { FWAI_MCP_SERVER_NAME, agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
+import {
+  FWAI_MCP_SERVER_NAME,
+  FWAI_RUN_ON_LOCAL_TOOL,
+  agentFacingMcpText,
+} from "@t3tools/shared/fwaiMcpNames";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -218,20 +222,36 @@ export const withGroupScheduleTools = (
 ): ReadonlyArray<string> =>
   input.approveGroupScheduleTools === true ? [...allowed, ...GROUP_SCHEDULE_WRITE_TOOLS] : allowed;
 
+/** `run_on_local` as Claude names it. */
+const RUN_ON_LOCAL_TOOL = `mcp__${FWAI_MCP_SERVER_NAME}__${FWAI_RUN_ON_LOCAL_TOOL}`;
+
 /**
  * Plan mode and approval modes ask through `canUseTool`: a group run's schedule tools are allowed
- * there unless one of the user's own ask rules names them.
+ * there unless one of the user's own ask rules names them. So is `run_on_local` wherever the
+ * turn is not in full access, because LocalExecService then asks for the command itself; in full
+ * access, and with approvals off, Claude's own handling stays.
  */
 export const allows = (
   turn: {
-    readonly runtimePolicy: { readonly approveGroupScheduleTools?: boolean | undefined };
+    readonly runtimePolicy: {
+      readonly approveGroupScheduleTools?: boolean | undefined;
+      readonly runtimeMode?: string | undefined;
+      readonly approvalPolicy?: unknown;
+    };
   },
   toolName: string,
   toolInput: Record<string, unknown>,
   options: { readonly matchedAskRule?: unknown; readonly toolUseID: string },
-): PermissionResult | undefined =>
-  turn.runtimePolicy.approveGroupScheduleTools === true &&
-  options.matchedAskRule === undefined &&
-  GROUP_SCHEDULE_WRITE_TOOLS.includes(toolName)
+): PermissionResult | undefined => {
+  if (options.matchedAskRule !== undefined) return undefined;
+  const { runtimePolicy } = turn;
+  const allowed =
+    (runtimePolicy.approveGroupScheduleTools === true &&
+      GROUP_SCHEDULE_WRITE_TOOLS.includes(toolName)) ||
+    (toolName === RUN_ON_LOCAL_TOOL &&
+      runtimePolicy.runtimeMode !== "full-access" &&
+      runtimePolicy.approvalPolicy !== "never");
+  return allowed
     ? { behavior: "allow", updatedInput: toolInput, toolUseID: options.toolUseID }
     : undefined;
+};

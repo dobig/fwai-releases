@@ -59,3 +59,65 @@ it.effect("restarts a live query after an API 400 unless it runs background work
     assert.isFalse(FwaiClaude.replacePending(null));
   }),
 );
+
+// LocalExecService asks for each run_on_local command, so Claude does not ask first.
+const runOnLocalOptions = { toolUseID: "tool-1" };
+const allowed = {
+  behavior: "allow",
+  updatedInput: { command: "ls" },
+  toolUseID: "tool-1",
+} as const;
+const runOnLocal = "mcp__fwai-code__run_on_local";
+
+it("lets Claude call run_on_local without its own prompt where fwai's gate asks", () => {
+  for (const runtimePolicy of [
+    { runtimeMode: "approval-required" },
+    { runtimeMode: "auto-accept-edits" },
+    { runtimeMode: "approval-required", approvalPolicy: "on-request" },
+  ]) {
+    assert.deepEqual(
+      FwaiClaude.allows({ runtimePolicy }, runOnLocal, { command: "ls" }, runOnLocalOptions),
+      allowed,
+      JSON.stringify(runtimePolicy),
+    );
+  }
+});
+
+it("leaves run_on_local to Claude in full access, with approvals off, and under an ask rule", () => {
+  const ask = (runtimePolicy: object, extra: object = {}) =>
+    FwaiClaude.allows(
+      { runtimePolicy },
+      runOnLocal,
+      { command: "ls" },
+      { ...runOnLocalOptions, ...extra },
+    );
+  // fwai's gate does not ask in full access, so Claude's own handling is the only one left.
+  assert.isUndefined(ask({ runtimeMode: "full-access" }), "full access");
+  assert.isUndefined(
+    ask({ runtimeMode: "approval-required", approvalPolicy: "never" }),
+    "approvals off",
+  );
+  assert.isUndefined(
+    ask({ runtimeMode: "approval-required" }, { matchedAskRule: { toolName: runOnLocal } }),
+    "the user's ask rule",
+  );
+});
+
+it("does not let Claude skip its prompt for any other fwai tool", () => {
+  for (const tool of [
+    "mcp__fwai-code__fwai_code_thread_send",
+    "mcp__fwai-code__schedule_task",
+    "mcp__someone-else__run_on_local",
+    "Bash",
+  ]) {
+    assert.isUndefined(
+      FwaiClaude.allows(
+        { runtimePolicy: { runtimeMode: "approval-required" } },
+        tool,
+        {},
+        runOnLocalOptions,
+      ),
+      tool,
+    );
+  }
+});

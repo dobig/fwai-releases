@@ -185,6 +185,7 @@ import { SharedThreadsSidebarSection } from "./sharing/SharedThreadsSidebarSecti
 import { SidebarPersonalAgentRow } from "./personalAgent/SidebarPersonalAgentRow"; // fwai:
 import { FwaiChatSidebarToggle } from "../fwai/chat/FwaiChatSidebarToggle"; // fwai: chat
 import * as FwaiGroupBot from "../fwai/fwaiSidebarFolders"; // fwai: group bot and Automations folders
+import * as FwaiSync from "../fwai/sync/FwaiSyncEntryPoints"; // fwai: cloud sync
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -1371,12 +1372,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...FwaiSync.fwaiSyncProjectMenuItems(group.memberProjects, messages), // fwai: cloud sync
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure") return;
+        if (FwaiSync.handleFwaiSyncProjectMenu(clicked.value ?? "", group.memberProjects)) return; // fwai:
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);

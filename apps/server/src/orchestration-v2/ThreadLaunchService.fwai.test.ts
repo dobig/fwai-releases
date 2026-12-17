@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  FwaiLocalDeviceId,
   MessageId,
   ProjectId,
   ProviderDriverKind,
@@ -142,16 +143,14 @@ const launch = (thread: string, acting: Partial<ThreadLaunch.ThreadLaunchInput>)
       creationSource: "mcp",
       ...acting,
     });
-    const { runs } = yield* (yield* ThreadManagement.ThreadManagementService).getThreadRecords(
-      threadId,
-      ["runs"],
-    );
-    return runs;
+    return yield* (yield* ThreadManagement.ThreadManagementService).getThreadRecords(threadId, [
+      "runs",
+    ]);
   });
 
 it.effect("commits a collaborator's launched thread with a first run acting for them", () =>
   Effect.gen(function* () {
-    const runs = yield* launch("thread:launch-collaborator", {
+    const { runs } = yield* launch("thread:launch-collaborator", {
       actingAccountId: "gateway-user-1",
       runtimeModeCeiling: "approval-required",
     });
@@ -164,10 +163,29 @@ it.effect("commits a collaborator's launched thread with a first run acting for 
 
 it.effect("leaves an owner's launched thread acting for the owner", () =>
   Effect.gen(function* () {
-    const runs = yield* launch("thread:launch-owner", {});
+    const { runs } = yield* launch("thread:launch-owner", {});
     assert.deepEqual(
       runs.map((run) => [run.actingAccountId, run.runtimeModeCeiling]),
       [[undefined, undefined]],
     );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+// fwai: a phone's new cloud thread names the computer for its first turn at launch.
+it.effect("runs a launched thread's first turn on the computer it names, and remembers it", () =>
+  Effect.gen(function* () {
+    const mac = FwaiLocalDeviceId.make("0f8fad5b-d9cb-469f-a165-70867728950e");
+    const picked = yield* launch("thread:launch-local-target", { localTarget: mac });
+    assert.deepEqual(
+      picked.runs.map((run) => run.localTarget),
+      [mac],
+    );
+    assert.strictEqual(picked.thread.fwaiLocalTarget, mac);
+    const none = yield* launch("thread:launch-no-local-target", {});
+    assert.deepEqual(
+      none.runs.map((run) => run.localTarget),
+      [undefined],
+    );
+    assert.strictEqual(none.thread.fwaiLocalTarget, undefined);
   }).pipe(Effect.provide(layerTest)),
 );

@@ -32,6 +32,8 @@ const connectConfig: DesktopBridge["connectConfig"] =
     : null;
 const publicConfigDefine = {
   __T3CODE_BUILD_FWAI_GATEWAY_URL__: JSON.stringify(repoEnv.T3CODE_FWAI_GATEWAY_URL?.trim() ?? ""),
+  // fwai: the cloud environment control plane the renderer reaches through the main process.
+  __T3CODE_BUILD_FWAI_CLOUD_URL__: JSON.stringify(repoEnv.T3CODE_FWAI_CLOUD_URL?.trim() ?? ""),
   // fwai: read by src/app/DesktopStage.ts; a staging build installs beside prod.
   __T3CODE_BUILD_FWAI_STAGE__: JSON.stringify(repoEnv.T3CODE_FWAI_STAGE?.trim() ?? ""),
   __T3CODE_BUILD_FWAI_CN_EDGE__: JSON.stringify(repoEnv.T3CODE_FWAI_CN_EDGE?.trim() ?? ""), // fwai:

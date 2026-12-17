@@ -203,6 +203,14 @@
       "types": "./src/account/fwaiGateway.ts",
       "default": "./src/account/fwaiGateway.ts"
     },
+    "./fwai-cloud-environment": {
+      "types": "./src/account/fwaiCloudEnvironment.ts",
+      "default": "./src/account/fwaiCloudEnvironment.ts"
+    },
+    "./state/fwai-notifications": {
+      "types": "./src/state/fwaiNotifications.ts",
+      "default": "./src/state/fwaiNotifications.ts"
+    },
     "./fwai/cn-edge": {
       "types": "./src/fwai/cnEdge.ts",
       "default": "./src/fwai/cnEdge.ts"
@@ -210,6 +218,30 @@
     "./state/fwai-thread-copy": {
       "types": "./src/state/fwaiThreadCopy.ts",
       "default": "./src/state/fwaiThreadCopy.ts"
+    },
+    "./state/fwai-sync-agent-url": {
+      "types": "./src/state/fwaiSyncAgentUrl.ts",
+      "default": "./src/state/fwaiSyncAgentUrl.ts"
+    },
+    "./state/fwai-sync-flush-responder": {
+      "types": "./src/state/fwaiSyncFlushResponder.ts",
+      "default": "./src/state/fwaiSyncFlushResponder.ts"
+    },
+    "./state/fwai-local-exec": {
+      "types": "./src/state/fwaiLocalExec.ts",
+      "default": "./src/state/fwaiLocalExec.ts"
+    },
+    "./state/fwai-local-device-approver": {
+      "types": "./src/state/fwaiLocalDeviceApprover.ts",
+      "default": "./src/state/fwaiLocalDeviceApprover.ts"
+    },
+    "./state/fwai-local-target": {
+      "types": "./src/state/fwaiLocalTarget.ts",
+      "default": "./src/state/fwaiLocalTarget.ts"
+    },
+    "./state/fwai-sync-environment": {
+      "types": "./src/state/fwaiSyncEnvironment.ts",
+      "default": "./src/state/fwaiSyncEnvironment.ts"
     },
     "./state/fwai-automation-threads": {
       "types": "./src/state/fwaiAutomationThreads.ts",

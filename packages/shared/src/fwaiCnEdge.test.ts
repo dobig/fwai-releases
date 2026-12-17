@@ -16,8 +16,15 @@ describe("cnEdgeUrl", () => {
     expect(cnEdgeUrl("https://STAGING-0123456789ABCDEF.fwaii-tunnel.com/api")).toBe(
       "https://staging-0123456789abcdef.cn.fwaii.com/api",
     );
+    expect(cnEdgeUrl("https://cloud-staging.fwaii-tunnel.com/v1/cloud-environment")).toBe(
+      "https://cloud-staging.cn.fwaii.com/v1/cloud-environment",
+    );
+    expect(cnEdgeUrl("https://cloud.fwaii-tunnel.com/v1/cloud-environment/start")).toBe(
+      "https://cloud.cn.fwaii.com/v1/cloud-environment/start",
+    );
     for (const url of [
       "https://relay-db-staging.fwaii-tunnel.com/",
+      "https://cloud-dev.fwaii-tunnel.com/",
       "https://prod-0123456789abcde.fwaii-tunnel.com/",
       "https://dev-0123456789abcdef.fwaii-tunnel.com/",
       "https://x.relay.fwaii-tunnel.com/",

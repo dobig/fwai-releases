@@ -126,6 +126,8 @@ const startWithLinkContext = (input: {
                     ),
                   ),
                 bind: () => Effect.void,
+                contribute: () => Effect.void,
+                contributions: () => [],
               }),
               PreviewAgentActivity.layer,
               McpAppModelContext.layerEmpty,

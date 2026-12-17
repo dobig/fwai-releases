@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import Migration0001 from "./Migrations/001_AuthAccountPrincipal.ts";
 import Migration0002 from "./Migrations/002_LinkGroups.ts";
@@ -15,6 +16,12 @@ import Migration0010 from "./Migrations/010_ChatBotThreads.ts";
 import Migration0011 from "./Migrations/011_ChatBotReplyAttachments.ts";
 import Migration0012 from "./Migrations/012_ChatBotWebhookEvents.ts";
 import Migration0013 from "./Migrations/013_ScheduledTaskThreads.ts";
+import Migration0014 from "./Migrations/014_SyncBindings.ts";
+import Migration0017 from "./Migrations/017_LocalExecutions.ts";
+import Migration0018 from "./Migrations/018_SyncBindingDevices.ts";
+import Migration0019 from "./Migrations/019_LocalDevices.ts";
+import Migration0020 from "./Migrations/020_LocalDeviceEnvironment.ts";
+import Migration0021 from "./Migrations/021_NotificationCenter.ts";
 
 // fwai's schema has its own ledger so upstream keeps every id in effect_sql_migrations. These run
 // after upstream's, so they may alter upstream tables; renumbering or renaming one breaks installs.
@@ -34,6 +41,14 @@ const fwaiMigrationEntries = [
   [11, "ChatBotReplyAttachments", Migration0011],
   [12, "ChatBotWebhookEvents", Migration0012],
   [13, "ScheduledTaskThreads", Migration0013],
+  [14, "SyncBindings", Migration0014],
+  // 15 and 16 are experimental/fwai-bot's (Bot, Connectors), already shipped in fwai Experimental.
+  // Databases without them stop at 21; fillFwaiMigrationGaps runs them once they join this list.
+  [17, "LocalExecutions", Migration0017],
+  [18, "SyncBindingDevices", Migration0018],
+  [19, "LocalDevices", Migration0019],
+  [20, "LocalDeviceEnvironment", Migration0020],
+  [21, "NotificationCenter", Migration0021],
 ] as const;
 
 export const fwaiMigrationManifest = fwaiMigrationEntries.map(([id, name]) => [id, name] as const);
@@ -117,10 +132,55 @@ export const hasPendingFwaiMigrations = Effect.fn("hasPendingFwaiMigrations")(fu
     if (legacy.length > 0) return true;
   }
   if (!names.has(FWAI_MIGRATIONS_TABLE)) return true;
-  const [latest] = yield* sql<{ readonly id: number | null }>`
-    SELECT MAX(migration_id) AS id FROM ${sql(FWAI_MIGRATIONS_TABLE)}
+  return (yield* missingFwaiMigrationIds(fwaiMigrationManifest)).length > 0;
+});
+
+const missingFwaiMigrationIds = Effect.fn("missingFwaiMigrationIds")(function* (
+  manifest: ReadonlyArray<readonly [id: number, name: string]>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ readonly migration_id: number }>`
+    SELECT migration_id FROM ${sql(FWAI_MIGRATIONS_TABLE)}
   `;
-  return (latest?.id ?? 0) < Math.max(...fwaiMigrationManifest.map(([id]) => id));
+  const recorded = new Set(rows.map((row) => row.migration_id));
+  return manifest.filter(([id]) => !recorded.has(id)).map(([id]) => id);
+});
+
+/** The migrator runs only ids above the highest recorded. fwai ids are taken on parallel branches
+ * (fw Bot's 15 and 16 landed in Experimental after 17+ did elsewhere), so a database can miss a
+ * lower id: run each one not yet recorded, in id order, recording it in the same transaction. */
+export const fillFwaiMigrationGaps = Effect.fn("fillFwaiMigrationGaps")(function* (
+  entries: ReadonlyArray<
+    readonly [
+      id: number,
+      name: string,
+      migration: Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient>,
+    ]
+  >,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const missing = new Set(yield* missingFwaiMigrationIds(entries.map(([id, name]) => [id, name])));
+  const filled: Array<readonly [id: number, name: string]> = [];
+  for (const [id, name, migration] of entries) {
+    if (!missing.has(id)) continue;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`INSERT INTO ${sql(FWAI_MIGRATIONS_TABLE)} (migration_id, name) VALUES (${id}, ${name})`;
+        yield* migration.pipe(
+          Effect.mapError(
+            (cause) =>
+              new Migrator.MigrationError({
+                cause,
+                kind: "Failed",
+                message: `Migration "${id}_${name}" failed`,
+              }),
+          ),
+        );
+      }),
+    );
+    filled.push([id, name]);
+  }
+  return filled;
 });
 
 /** Runs after upstream's migrations. A partial upstream run (`toMigrationInclusive`) skips them:
@@ -131,7 +191,10 @@ export const runFwaiMigrations = Effect.fn("runFwaiMigrations")(function* (
   if (toMigrationInclusive !== undefined) return [];
   // The migrator takes the write lock even with nothing to run; a current database stays read-only.
   if (!(yield* hasPendingFwaiMigrations())) return [];
-  const executed = yield* run({ loader, table: FWAI_MIGRATIONS_TABLE });
+  const executed = [
+    ...(yield* run({ loader, table: FWAI_MIGRATIONS_TABLE })),
+    ...(yield* fillFwaiMigrationGaps(fwaiMigrationEntries)),
+  ];
   if (executed.length > 0) {
     yield* Effect.log("fwai migrations ran successfully").pipe(
       Effect.annotateLogs({ migrations: executed.map(([id, name]) => `${id}_${name}`) }),

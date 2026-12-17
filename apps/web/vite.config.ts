@@ -44,6 +44,7 @@ const configuredHttpUrl = isSingleOriginDev ? undefined : process.env.VITE_HTTP_
 const configuredRelayUrl = repoEnv.VITE_T3CODE_RELAY_URL?.trim() || "";
 const configuredFwaiGatewayUrl = repoEnv.VITE_T3CODE_FWAI_GATEWAY_URL?.trim() || "";
 const configuredFwaiClientId = repoEnv.VITE_T3CODE_FWAI_CLIENT_ID?.trim() || "";
+const configuredFwaiCloudUrl = repoEnv.VITE_T3CODE_FWAI_CLOUD_URL?.trim() || ""; // fwai: cloud environment
 const configuredFwaiStage = repoEnv.T3CODE_FWAI_STAGE?.trim() || "";
 const configuredRelayTracingUrl = repoEnv.VITE_RELAY_OTLP_TRACES_URL?.trim() || "";
 const configuredRelayTracingDataset = repoEnv.VITE_RELAY_OTLP_TRACES_DATASET?.trim() || "";
@@ -462,6 +463,7 @@ export default defineConfig(({ command, mode }) => {
       "import.meta.env.VITE_T3CODE_RELAY_URL": JSON.stringify(configuredRelayUrl),
       "import.meta.env.VITE_T3CODE_FWAI_GATEWAY_URL": JSON.stringify(configuredFwaiGatewayUrl),
       "import.meta.env.VITE_T3CODE_FWAI_CLIENT_ID": JSON.stringify(configuredFwaiClientId),
+      "import.meta.env.VITE_T3CODE_FWAI_CLOUD_URL": JSON.stringify(configuredFwaiCloudUrl), // fwai: cloud environment
       "import.meta.env.VITE_T3CODE_FWAI_STAGE": JSON.stringify(configuredFwaiStage),
       "import.meta.env.VITE_T3CODE_FWAI_CN_EDGE": JSON.stringify(repoEnv.T3CODE_FWAI_CN_EDGE ?? ""), // fwai:
       "import.meta.env.VITE_RELAY_OTLP_TRACES_URL": JSON.stringify(configuredRelayTracingUrl),
@@ -541,7 +543,7 @@ export default defineConfig(({ command, mode }) => {
       sourcemap: buildSourcemap,
       ...(builtDev ? { watch: { exclude: rolldownWatchExclude } } : {}),
       rolldownOptions: {
-        input: ["index.html", "epub-preview.html"],
+        input: ["index.html", "epub-preview.html", "fwai-sync-host.html"], // fwai: hidden sync host
         output: {
           // PDF.js resolves decoder modules and ICC data relative to wasmUrl.
           assetFileNames: (asset) =>

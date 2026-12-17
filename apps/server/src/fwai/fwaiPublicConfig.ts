@@ -13,6 +13,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 declare const __T3CODE_BUILD_RELAY_URL__: string | undefined;
 declare const __T3CODE_BUILD_FWAI_GATEWAY_URL__: string | undefined;
 declare const __T3CODE_BUILD_FWAI_CLIENT_ID__: string | undefined;
+declare const __T3CODE_BUILD_FWAI_CLOUD_URL__: string | undefined;
 
 const readBuildTimeValue = (value: string | undefined): string =>
   typeof value === "undefined" ? "" : value.trim();
@@ -75,3 +76,27 @@ export const fwaiGatewayConfig = makeFwaiGatewayConfig();
 export const fwaiHasCloudPublicConfig = Boolean(
   normalizeSecureRelayUrl(process.env.T3CODE_RELAY_URL ?? "") ?? buildTimeRelayUrl,
 );
+
+const buildTimeFwaiCloudUrl = readBuildTimeValue(
+  typeof __T3CODE_BUILD_FWAI_CLOUD_URL__ === "undefined"
+    ? undefined
+    : __T3CODE_BUILD_FWAI_CLOUD_URL__,
+);
+
+/** Where this server finds and reaches its account's cloud environment; null when unset. */
+export interface FwaiCloudLinkConfig {
+  /** Origin of `fwai-cloud serve`. */
+  readonly cloudUrl: string | null;
+  readonly relayUrl: string | null;
+}
+
+export const fwaiCloudLinkConfig: Config.Config<FwaiCloudLinkConfig> = Config.all({
+  cloudUrl: Config.String("T3CODE_FWAI_CLOUD_URL").pipe(
+    Config.withDefault(buildTimeFwaiCloudUrl),
+    Config.map(normalizeFwaiGatewayUrl),
+  ),
+  relayUrl: Config.String("T3CODE_RELAY_URL").pipe(
+    Config.withDefault(buildTimeRelayUrl),
+    Config.map((value) => normalizeSecureRelayUrl(value)),
+  ),
+});

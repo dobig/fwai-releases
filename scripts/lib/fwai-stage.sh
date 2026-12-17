@@ -7,7 +7,7 @@ fwai_load_stage() {
   root="$(git rev-parse --show-toplevel)"
   file="$root/deploy/stages/$stage.env"
   [ -f "$file" ] || { echo "unknown stage '$stage' (no $file)" >&2; return 2; }
-  unset FWAI_GATEWAY_URL FWAI_CLIENT_ID FWAI_RELAY_URL FWAI_WEB_URL FWAI_WEB_HOST
+  unset FWAI_GATEWAY_URL FWAI_CLIENT_ID FWAI_RELAY_URL FWAI_WEB_URL FWAI_WEB_HOST FWAI_CLOUD_URL
   # shellcheck disable=SC1090
   . "$file"
   # FWAI_WEB_HOST is checked by scripts/fwai-deploy-web.sh; dobig/fwai-releases has no copy.
@@ -20,4 +20,6 @@ fwai_load_stage() {
   export T3CODE_FWAI_CLIENT_ID="$FWAI_CLIENT_ID"
   export T3CODE_RELAY_URL="$FWAI_RELAY_URL"
   export VITE_HOSTED_APP_URL="$FWAI_WEB_URL"
+  # Optional: the cloud environment control plane; a stage without it hides the switch.
+  export T3CODE_FWAI_CLOUD_URL="${FWAI_CLOUD_URL:-}"
 }

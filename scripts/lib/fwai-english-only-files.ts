@@ -56,6 +56,7 @@ export const FWAI_ENGLISH_ONLY_FILES: ReadonlyArray<string> = [
   "apps/web/src/components/sharing/ThreadShareIndicator.tsx",
   "apps/web/src/components/sidebar/SidebarFwaiGatewayToggle.tsx",
   "apps/web/src/fwaiAccount/FwaiAccountScreens.tsx",
+  "apps/web/src/fwaiGateway/fwaiGatewaySwitch.ts",
   "apps/web/src/fwaiGateway/useFwaiGatewayRouting.ts",
   "apps/web/src/routes/_chat.invite.$token.tsx",
   "packages/client-runtime/src/account/fwaiAccountSession.ts",

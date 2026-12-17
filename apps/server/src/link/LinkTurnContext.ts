@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { RunId, ThreadId } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -15,29 +15,65 @@ export interface LinkTurnContextProvider {
    * The link block for a thread's next turn (#37), or null when nothing changed since its last
    * one. `fresh` means the provider's history no longer holds earlier blocks.
    */
-  readonly forTurn: (input: {
-    readonly threadId: ThreadId;
-    readonly fresh: boolean;
-  }) => Effect.Effect<LinkTurnContextBlock | null>;
+  readonly forTurn: (input: TurnContextInput) => Effect.Effect<LinkTurnContextBlock | null>;
+}
+
+export interface TurnContextInput {
+  readonly threadId: ThreadId;
+  readonly fresh: boolean;
+  readonly runId?: RunId | undefined;
+  /** The turn's working directory, when it has one. */
+  readonly cwd?: string | null | undefined;
+}
+
+/**
+ * Another fwai block a turn carries besides the link block, e.g. cloud sync. `key` names
+ * it in Codex's app context; elsewhere it leads the prompt as `<tag>`. Its provider runs before
+ * every turn but `/compact`, even when a slash command keeps the block out of the prompt.
+ */
+export interface TurnContextContribution {
+  readonly key: string;
+  readonly tag: string;
+  readonly provider: LinkTurnContextProvider;
 }
 
 const none: LinkTurnContextProvider = { forTurn: () => Effect.succeed(null) };
+
+export interface LinkTurnContextService extends LinkTurnContextProvider {
+  readonly bind: (provider: LinkTurnContextProvider) => Effect.Effect<void>;
+  readonly contribute: (contribution: TurnContextContribution) => Effect.Effect<void>;
+  readonly contributions: () => ReadonlyArray<TurnContextContribution>;
+}
 
 /**
  * RunExecutionService starts turns below the orchestrator, and LinkService needs the
  * orchestrator, so LinkService binds itself here once built. Unbound, turns carry no link block.
  */
-export class LinkTurnContext extends Context.Reference<
-  LinkTurnContextProvider & {
-    readonly bind: (provider: LinkTurnContextProvider) => Effect.Effect<void>;
-  }
->("fwai/link/LinkTurnContext", {
-  defaultValue: () => ({ ...none, bind: () => Effect.void }),
-}) {}
+export class LinkTurnContext extends Context.Reference<LinkTurnContextService>(
+  "fwai/link/LinkTurnContext",
+  {
+    defaultValue: () => ({
+      ...none,
+      bind: () => Effect.void,
+      contribute: () => Effect.void,
+      contributions: () => [],
+    }),
+  },
+) {}
 
-export const layer = Layer.sync(LinkTurnContext, () => {
+export const layer = Layer.sync(LinkTurnContext, (): LinkTurnContextService => {
   let bound = none;
+  let contributions: ReadonlyArray<TurnContextContribution> = [];
   return {
+    contributions: () => contributions,
+    contribute: Effect.fn("LinkTurnContext.contribute")((contribution: TurnContextContribution) =>
+      Effect.sync(() => {
+        contributions = [
+          ...contributions.filter((existing) => existing.key !== contribution.key),
+          contribution,
+        ];
+      }),
+    ),
     // The bound provider opens its own span.
     forTurn: Effect.fnUntraced(function* (input) {
       return yield* bound.forTurn(input);
@@ -53,17 +89,17 @@ export const layer = Layer.sync(LinkTurnContext, () => {
 type TurnAppContext = NonNullable<ProviderAdapter.ProviderAdapterTurnInput["appContext"]>;
 
 /**
- * A provider turn's message and app context carrying the link block (#37). Codex takes the block
- * as additional context. Other adapters ignore appContext, so it leads their prompt; both keep it
- * in history, so it is sent on change only. A slash command must stay first in the prompt, so it
- * waits for the next turn. `commit` runs once the provider took the turn.
+ * A turn's message and app context with the link block (#37) and other fwai blocks: Codex takes
+ * them as app context, other adapters ignore it, so they lead the prompt. A slash command must
+ * stay first, so its blocks wait. `commit` runs once the provider took the turn.
  */
 export const forProviderTurn = Effect.fnUntraced(function* (
-  context: LinkTurnContextProvider,
+  context: LinkTurnContextService,
   input: {
     readonly session: { readonly driver: string };
-    readonly run: { readonly threadId: ThreadId };
+    readonly run: { readonly id?: RunId; readonly threadId: ThreadId };
     readonly nativeThreadHasTurns?: boolean | undefined;
+    readonly runtimePolicy?: { readonly cwd?: string | null | undefined } | undefined;
     readonly message: ProviderAdapter.ProviderAdapterTurnMessage;
   },
   turnAppContext: TurnAppContext,
@@ -72,23 +108,42 @@ export const forProviderTurn = Effect.fnUntraced(function* (
     input.message.attachments.length === 0 &&
     input.message.text.trim().toLowerCase() === "/compact";
   const nativeAppContext = input.session.driver === "codex";
-  const linkContext =
-    compact || (!nativeAppContext && input.message.text.trimStart().startsWith("/"))
-      ? null
-      : yield* context.forTurn({
-          threadId: input.run.threadId,
-          fresh: input.nativeThreadHasTurns === false,
-        });
+  const withheld = compact || (!nativeAppContext && input.message.text.trimStart().startsWith("/"));
+  const turn: TurnContextInput = {
+    threadId: input.run.threadId,
+    fresh: input.nativeThreadHasTurns === false,
+    runId: input.run.id,
+    cwd: input.runtimePolicy?.cwd,
+  };
+  const blocks: Array<{ readonly key: string; readonly tag: string } & LinkTurnContextBlock> = [];
+  if (!compact) {
+    for (const contribution of context.contributions()) {
+      const block = yield* contribution.provider.forTurn(turn);
+      if (block !== null && !withheld) blocks.push({ ...contribution, ...block });
+    }
+  }
+  const linkContext = withheld
+    ? null
+    : yield* context.forTurn({ threadId: turn.threadId, fresh: turn.fresh });
+  if (linkContext !== null) {
+    blocks.push({ key: "fwai_link", tag: "fwai_link_context", ...linkContext });
+  }
   const appContext: TurnAppContext =
-    linkContext === null || !nativeAppContext
+    blocks.length === 0 || !nativeAppContext
       ? turnAppContext
-      : [...turnAppContext, { key: "fwai_link", text: linkContext.text }];
+      : [...turnAppContext, ...blocks.map((block) => ({ key: block.key, text: block.text }))];
   const message =
-    linkContext === null || nativeAppContext
+    blocks.length === 0 || nativeAppContext
       ? input.message
       : {
           ...input.message,
-          text: `<fwai_link_context>\n${linkContext.text}\n</fwai_link_context>\n\n${input.message.text}`,
+          text: `${blocks
+            .map((block) => `<${block.tag}>\n${block.text}\n</${block.tag}>\n\n`)
+            .join("")}${input.message.text}`,
         };
-  return { message, appContext, commit: linkContext?.commit ?? Effect.void };
+  return {
+    message,
+    appContext,
+    commit: Effect.forEach(blocks, (block) => block.commit, { discard: true }),
+  };
 });

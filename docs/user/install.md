@@ -61,6 +61,8 @@ On Linux, make the AppImage executable and run it directly (`chmod +x ./fwai-*.A
 
 The Windows installer is not signed, so Windows SmartScreen may warn before it runs. Choose **More info**, then **Run anyway**.
 
+On Linux, the desktop app keeps your sign-in and connections in the system keyring and never stores them in plain text. Minimal desktops (for example XFCE without GNOME components) may not have one: install `gnome-keyring` (or KWallet), sign out of the desktop session and back in, then restart fwai. Without a keyring you have to sign in again on every launch and cannot add environments.
+
 ### The `fwai` command
 
 The desktop app bundles `fwai` and sets it up on first launch (manage anytime under **Settings → About → fwai command**). Use **Add to PATH** if needed, then open a new terminal.

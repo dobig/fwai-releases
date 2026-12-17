@@ -71,7 +71,13 @@ export function FwaiGatewaySettings({ environmentId }: { readonly environmentId:
     <SettingsGroup>
       <SettingsRow
         title="Route through fwai Gateway"
-        description={routing.status ?? DESCRIPTION}
+        description={
+          routing.failed && routing.status ? (
+            <span className="text-destructive">{routing.status}</span>
+          ) : (
+            (routing.status ?? DESCRIPTION)
+          )
+        }
         status={statusText || null}
         control={
           <Switch

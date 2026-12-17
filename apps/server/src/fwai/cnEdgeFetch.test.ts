@@ -23,7 +23,13 @@ function makeFixture(edgeFails: () => boolean) {
   const resolved: Array<string> = [];
   const health = new CnEdgeHealth({ now: () => now, log: (cause) => logged.push(cause) });
   const socket = {} as NodeNet.Socket;
-  const buildConnector = ((options: { readonly lookup?: NodeNet.LookupFunction }) => {
+  const builtWith: Array<Undici.buildConnector.BuildOptions> = [];
+  const buildConnector = ((
+    options: Undici.buildConnector.BuildOptions & {
+      readonly lookup?: NodeNet.LookupFunction;
+    },
+  ) => {
+    builtWith.push(options);
     const route = options.lookup === undefined ? "direct" : "edge";
     return (connect: ConnectOptions, callback: Undici.buildConnector.Callback) => {
       attempts.push({ route, hostname: connect.hostname });
@@ -45,6 +51,7 @@ function makeFixture(edgeFails: () => boolean) {
       ),
     );
   return {
+    builtWith,
     attempts,
     resolved,
     logged,
@@ -68,6 +75,12 @@ describe("makeCnEdgeConnector", () => {
     ]);
     // The TLS name stays the tunnel host; only the address lookup asks for the edge.
     expect(fixture.resolved).toEqual(["edge.cn.fwaii.com"]);
+  });
+
+  it("negotiates HTTP/1.1 on both routes so WebSockets can upgrade", () => {
+    const fixture = makeFixture(() => false);
+    expect(fixture.builtWith).toHaveLength(2);
+    for (const options of fixture.builtWith) expect(options.allowH2).toBe(false);
   });
 
   it("connects directly when the edge fails, stays direct for a while, then tries the edge again", async () => {

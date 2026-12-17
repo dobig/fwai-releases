@@ -24,6 +24,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
+import { fwaiReopenMainWindow } from "../fwai/tray/FwaiTrayService.ts"; // fwai:
 
 export class DesktopLaunchLinks extends Context.Service<
   DesktopLaunchLinks,
@@ -273,6 +274,7 @@ export const make = Effect.gen(function* () {
           Effect.gen(function* () {
             const mainWindow = yield* electronWindow.currentMainOrFirst;
             if (Option.isSome(mainWindow)) yield* electronWindow.reveal(mainWindow.value);
+            else yield* fwaiReopenMainWindow; // fwai: running in the tray
           }),
         );
       };

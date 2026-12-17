@@ -230,5 +230,19 @@
   "4188ef53a7b02ef1": "Images",
   "c38ec1ad5100c82e": "Mise à jour manuelle requise",
   "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
-  "9836bb67559ddebc": "Voir les téléchargements"
+  "9836bb67559ddebc": "Voir les téléchargements",
+  "18d35ea66462bdbe": ["Open ", ["appName"]],
+  "277cd4f46b86596d": [
+    ["appName"],
+    " is still running in the background. You can quit it from the tray."
+  ],
+  "71395325f19af4c7": [
+    ["appName"],
+    " is still running in the background. This desktop has no tray icon area, so open ",
+    ["appName"],
+    " again to show its window."
+  ],
+  "0b09a592a0cf83ab": "Closing the window stops sync and local commands.",
+  "ece81614c1a3a5a2": [["name"], ": ", ["deletions"], " files deleted at once, sync paused"],
+  "0f25963e71bd206b": "Sync waits until you delete them in the cloud too or bring them back."
 }

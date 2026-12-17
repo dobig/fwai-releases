@@ -9,6 +9,7 @@ import {
 } from "./baseSchemas.ts";
 import { HostPowerSnapshot } from "./background.ts";
 import { DesktopUpdateChannelSchema, DesktopUpdateStateSchema } from "./ipc.ts";
+import { FwaiDesktopTelemetryControlMessages } from "./fwai/syncHoldNotice.ts"; // fwai:
 
 export const RESOURCE_MONITOR_PROTOCOL_VERSION = 3 as const;
 
@@ -564,6 +565,7 @@ export const DesktopTelemetryRevealItemInFolder = Schema.Struct({
 });
 
 export const DesktopTelemetryControlMessage = Schema.Union([
+  ...FwaiDesktopTelemetryControlMessages, // fwai:
   DesktopTelemetryServerReady,
   DesktopTelemetryRevealItemInFolder,
   DesktopTelemetrySetDiagnosticsDemand,

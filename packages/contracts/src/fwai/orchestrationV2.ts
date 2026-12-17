@@ -14,6 +14,12 @@ import {
 } from "../baseSchemas.ts";
 import { RuntimeMode } from "../providerPolicy.ts";
 import { LinkTaskRecord, LinkTaskRun, LinkTaskSender, LinkThreadRef } from "./linkGroups.ts";
+import {
+  FwaiLocalExecAppThreadFields,
+  FwaiLocalExecMessageDispatchFields,
+  FwaiLocalExecRunFields,
+  FwaiLocalExecThreadMetadataUpdateFields,
+} from "./localExec.ts";
 import { ThreadShare, ThreadShareStatus } from "./threadShare.ts";
 import { VaultEntryId, VaultEntryName } from "./vault.ts";
 
@@ -45,6 +51,7 @@ export const FwaiAppThreadFields = {
   /** Set by the server only: the scheduled task whose run opened this thread. */
   fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
   fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
+  ...FwaiLocalExecAppThreadFields,
 } as const;
 
 export const FWAI_APP_THREAD_EVENT_TYPES = ["thread.shares-updated"] as const;
@@ -57,6 +64,7 @@ export const FwaiRunFields = {
   /** The account the run acts for; absent for the environment owner. Set by the server only. */
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
   ...FwaiChatBotRunFields,
+  ...FwaiLocalExecRunFields,
 } as const;
 
 export const FwaiSubagentFields = {
@@ -87,6 +95,7 @@ export const FwaiMessageDispatchCommandFields = {
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only. */
   ...FwaiChatBotRunFields,
+  ...FwaiLocalExecMessageDispatchFields,
 } as const;
 
 /**
@@ -158,6 +167,16 @@ export const FwaiThreadCreateInitialMessageFields = {
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only: the runtime mode that run may not exceed. */
   runtimeModeCeiling: Schema.optional(RuntimeMode),
+  /** Set by the server only: the first run's computer, which the new thread remembers. */
+  ...FwaiLocalExecMessageDispatchFields,
+} as const;
+
+/**
+ * What a client's `orchestration.launchThread` may add to the first message: the computer its turn
+ * runs commands on. The new thread remembers it, as it would a later message's pick.
+ */
+export const FwaiThreadLaunchInitialMessageFields = {
+  ...FwaiLocalExecMessageDispatchFields,
 } as const;
 
 export const FwaiThreadMetadataUpdateCommandFields = {
@@ -172,6 +191,7 @@ export const FwaiThreadMetadataUpdateCommandFields = {
   continuationRuntimeModeCeiling: Schema.optional(RuntimeMode),
   /** Set by the server only, from the bound group AIs. */
   fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
+  ...FwaiLocalExecThreadMetadataUpdateFields,
 } as const;
 
 /**

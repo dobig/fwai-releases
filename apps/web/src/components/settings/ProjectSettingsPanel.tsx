@@ -72,6 +72,7 @@ import { shellSnapshotSequence } from "@t3tools/client-runtime/state/shell";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TooltipPath } from "../ui/tooltip";
+import { FwaiProjectSyncSettings } from "../../fwai/sync/FwaiSyncEntryPoints"; // fwai:
 
 const ProjectIconPickerDialog = lazy(() =>
   import("./ProjectIconPickerDialog").then((module) => ({
@@ -716,6 +717,7 @@ function ProjectDetail({
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
         {checkoutChoices}
+        <FwaiProjectSyncSettings projects={group.memberProjects} /* fwai: cloud sync */ />
         <SettingsSection title={gt`Danger`}>
           <SettingsRow
             title={

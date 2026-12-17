@@ -142,6 +142,7 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { FWAI_UPDATE_TRACK } from "~/fwaiFeatures"; // fwai:
 import { FwaiChatSettingsSection } from "~/fwai/chat/FwaiChatSettingsSection"; // fwai: chat
+import { FwaiQuitOnWindowCloseRow } from "~/fwai/desktopTray/FwaiQuitOnWindowCloseRow"; // fwai: tray
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
 import { confirmAndInstallLocalUpdate, downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
@@ -2551,6 +2552,7 @@ export function MaintenanceSettingsPanel() {
 
       <SettingsSection id="background" title={gt`Background activity`}>
         <BackgroundActivitySettingsRow />
+        <FwaiQuitOnWindowCloseRow /* fwai: tray */ />
         <SettingsRow
           serverScoped
           settingKeys={["keepAwakeWhileAgentsWork"]}

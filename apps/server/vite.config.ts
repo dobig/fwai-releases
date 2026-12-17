@@ -158,6 +158,9 @@ export default mergeConfig(
         __T3CODE_BUILD_FWAI_CLIENT_ID__: JSON.stringify(
           repoEnv.T3CODE_FWAI_CLIENT_ID?.trim() ?? "",
         ),
+        __T3CODE_BUILD_FWAI_CLOUD_URL__: JSON.stringify(
+          repoEnv.T3CODE_FWAI_CLOUD_URL?.trim() ?? "",
+        ), // fwai: cloud link
         __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: JSON.stringify(
           repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_URL?.trim() ?? "",
         ),
