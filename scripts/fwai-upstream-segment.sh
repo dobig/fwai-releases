@@ -9,7 +9,7 @@
 set -euo pipefail
 
 base="${1:-origin/main}"
-git fetch --quiet upstream main
+"$(dirname "$0")/fwai-upstream-fetch.sh"
 git fetch --quiet origin main
 start="$(git merge-base "$base" upstream/main)"
 end="$(git rev-list -1 --before="$(date +%Y-%m-%d) 00:00" upstream/main)"
