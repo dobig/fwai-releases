@@ -164,6 +164,10 @@ export function FwaiSyncDetailsDialog(props: {
           ) : tab === "conflicts" ? (
             <ConflictsTab
               view={view}
+              {...(sync.restoreConflictCopy === undefined
+                ? {}
+                : { restore: sync.restoreConflictCopy })}
+              run={run}
               conflicts={conflicts}
               handled={handled}
               setHandled={(id, value) =>
@@ -384,6 +388,8 @@ function StatusTab(props: {
 
 function ConflictsTab(props: {
   readonly view: FwaiSyncBindingView;
+  readonly restore?: (bindingId: string, eventId: string) => Promise<void>;
+  readonly run: Run;
   readonly conflicts: ReadonlyArray<SyncConflictEvent>;
   readonly handled: ReadonlyArray<string>;
   readonly setHandled: (id: string, handled: boolean) => void;
@@ -395,6 +401,7 @@ function ConflictsTab(props: {
   const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const { binding, status } = props.view;
+  const [restoring, setRestoring] = useState<string | null>(null);
 
   const reveal = async (relative: string) => {
     if (localEnvironmentId === null) return;
@@ -416,8 +423,8 @@ function ConflictsTab(props: {
     return (
       <p className="text-muted-foreground text-sm">
         <T>
-          No conflicts. When both sides change the same file, the cloud version is kept and yours is
-          saved next to it.
+          No conflicts. When both sides change the same file, one version stays and the other is
+          kept for 7 days so you can restore it.
         </T>
       </p>
     );
@@ -450,6 +457,28 @@ function ConflictsTab(props: {
             <div className="flex flex-wrap gap-2">
               {event.type === "conflict-resolved" ? (
                 <>
+                  {event.copy !== undefined && props.restore !== undefined ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      data-testid="fwai-sync-restore"
+                      disabled={event.restoredAt !== undefined || restoring !== null}
+                      onClick={() => {
+                        const restore = props.restore!;
+                        setRestoring(event.id);
+                        void props
+                          .run(
+                            () => restore(binding.id, event.id),
+                            gt`Could not restore the other version`,
+                          )
+                          .finally(() => setRestoring(null));
+                      }}
+                    >
+                      {event.restoredAt !== undefined
+                        ? gt`Restored`
+                        : gt`Restore the other version`}
+                    </Button>
+                  ) : null}
                   {event.savedAs !== null ? (
                     <Button
                       size="xs"
@@ -466,7 +495,11 @@ function ConflictsTab(props: {
                     disabled={localEnvironmentId === null}
                     onClick={() => void reveal(event.path)}
                   >
-                    <T>Show the cloud version</T>
+                    {event.winner === "local" ? (
+                      <T>Show this computer's version</T>
+                    ) : (
+                      <T>Show the cloud version</T>
+                    )}
                   </Button>
                   <Button
                     size="xs"

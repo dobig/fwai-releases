@@ -18,7 +18,9 @@ export const exceedsDeletionGuard = (
 
 const PROBLEM_MESSAGES: Record<FwaiSyncProblemKind, (problem: FwaiSyncProblem) => string> = {
   "case-conflict": (problem) =>
-    `The cloud has names that differ only in case next to "${problem.path}". This computer's folder ignores case, so it keeps only one of them; the other stays in the cloud.`,
+    problem.path.includes(".git/refs/")
+      ? `The cloud has git branches or tags whose names differ only in case next to "${problem.path}". This computer keeps only one of them, so its git sees the wrong commit for the other: rename one in the cloud (git branch -m).`
+      : `The cloud has names that differ only in case next to "${problem.path}". This computer's folder ignores case, so it keeps only one of them; the other stays in the cloud.`,
   "absolute-symlink": (problem) =>
     `"${problem.path}" is a symlink to an absolute path, which means nothing on the other computer, so it is not synced.`,
   "permission-denied": (problem) =>

@@ -2,6 +2,8 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { isOwnLock } from "../sync/settle/atomicFile.ts";
+
 /**
  * Watches a synced folder for the app instead of Mutagen: the session's local side runs
  * with `--watch-mode-alpha=no-watch`, so local edits reach the cloud only when this watcher has
@@ -22,8 +24,11 @@ const STALE_LOCK_MS = 10 * 60_000;
 
 export interface LocalWatcherOptions {
   readonly root: string;
-  /** Relative paths that changed, after the folder was quiet for `quietMs` (or `maxWaitMs`). */
-  readonly onBatch: (paths: ReadonlySet<string>) => void;
+  /**
+   * Relative paths that changed, after the folder was quiet for `quietMs` (or `maxWaitMs`);
+   * `firstAt` is when the batch's first event arrived (epoch ms).
+   */
+  readonly onBatch: (paths: ReadonlySet<string>, firstAt: number) => void;
   /** A git command in the folder's own repository started (true) or ended (false). */
   readonly onGitBusy: (busy: boolean) => void;
   /** The watcher broke (folder gone, too many files); a rescan is the only safe answer. */
@@ -38,13 +43,21 @@ export interface LocalWatcher {
   readonly gitBusy: () => boolean;
   /** Delivers what is pending now, without waiting for quiet. */
   readonly flushPending: () => void;
+  /**
+   * Looks at git's locks now and, when none is held, ends the busy state at once instead of
+   * after the settle wait: a command that just exited has released them. Returns busy.
+   */
+  readonly recheckGit: () => boolean;
   readonly close: () => void;
 }
 
 const lockHeld = (root: string) => {
   for (const lock of GIT_LOCKS) {
+    const path = NodePath.join(root, lock);
+    // Our own swap of a git file takes its lock; that is not a git command.
+    if (isOwnLock(path)) continue;
     try {
-      const stat = NodeFS.statSync(NodePath.join(root, lock));
+      const stat = NodeFS.statSync(path);
       if (Date.now() - stat.mtimeMs < STALE_LOCK_MS) return true;
     } catch {
       continue;
@@ -58,6 +71,7 @@ export const watchLocalFolder = (options: LocalWatcherOptions): LocalWatcher => 
   const maxWaitMs = options.maxWaitMs ?? 2_000;
   const gitSettleMs = options.gitSettleMs ?? 1_000;
   let pending = new Set<string>();
+  let firstAt = 0;
   let quietTimer: ReturnType<typeof setTimeout> | null = null;
   let maxTimer: ReturnType<typeof setTimeout> | null = null;
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -73,7 +87,7 @@ export const watchLocalFolder = (options: LocalWatcherOptions): LocalWatcher => 
     if (pending.size === 0 || closed) return;
     const batch = pending;
     pending = new Set();
-    options.onBatch(batch);
+    options.onBatch(batch, firstAt);
   };
 
   const setBusy = (next: boolean) => {
@@ -113,6 +127,7 @@ export const watchLocalFolder = (options: LocalWatcherOptions): LocalWatcher => 
     const relative = String(name).split(NodePath.sep).join("/");
     if (GIT_LOCKS.has(relative) || relative === ".git") checkGit();
     // `.git` changes still need a cycle; the tree leaves them out of deletion counts.
+    if (pending.size === 0) firstAt = Date.now();
     pending.add(relative);
     if (quietTimer !== null) clearTimeout(quietTimer);
     quietTimer = setTimeout(deliver, quietMs);
@@ -126,6 +141,17 @@ export const watchLocalFolder = (options: LocalWatcherOptions): LocalWatcher => 
   return {
     gitBusy: () => busy,
     flushPending: deliver,
+    recheckGit: () => {
+      if (closed) return busy;
+      if (lockHeld(options.root)) {
+        setBusy(true);
+        return true;
+      }
+      if (settleTimer !== null) clearTimeout(settleTimer);
+      settleTimer = null;
+      setBusy(false);
+      return false;
+    },
     close: () => {
       closed = true;
       watcher.close();

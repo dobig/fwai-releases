@@ -314,9 +314,15 @@ function NotificationText({ subject }: { readonly subject: FwaiNotificationSubje
     case "sync-error":
       return gt`${{ folder }}: sync stopped with an error`;
     case "sync-conflict-resolved":
-      return subject.savedAs === null
-        ? gt`${{ folder }}: ${{ path: subject.path }} changed on both sides; the cloud version was kept.`
-        : gt`${{ folder }}: ${{ path: subject.path }} changed on both sides; yours was saved as ${{ savedAs: subject.savedAs }}.`;
+      return subject.winner === "local"
+        ? subject.kept === true
+          ? gt`${{ folder }}: ${{ path: subject.path }} changed on both sides; this computer's version was kept and the cloud's saved for restoring.`
+          : gt`${{ folder }}: ${{ path: subject.path }} changed on both sides; this computer's version was kept.`
+        : subject.savedAs !== null
+          ? gt`${{ folder }}: ${{ path: subject.path }} changed on both sides; yours was saved as ${{ savedAs: subject.savedAs }}.`
+          : subject.kept === true
+            ? gt`${{ folder }}: ${{ path: subject.path }} changed on both sides; the cloud version was kept and yours saved for restoring.`
+            : gt`${{ folder }}: ${{ path: subject.path }} changed on both sides; the cloud version was kept.`;
     case "sync-git-diverged":
       return gt`${{ folder }}: git history diverged; your branch tips were saved as ${{ branches: subject.branches.join(", ") || "-" }}.`;
     case "sync-deletions-resolved":

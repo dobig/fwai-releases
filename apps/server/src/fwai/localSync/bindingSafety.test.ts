@@ -46,7 +46,10 @@ const session = (patch: Partial<MutagenSession> = {}): MutagenSession => ({
   ...patch,
 });
 
-const make = (savedTree: ReadonlyArray<string> | null = null) => {
+const make = (
+  savedTree: ReadonlyArray<string> | null = null,
+  settle?: ConstructorParameters<typeof BindingSafety>[1]["settle"],
+) => {
   const safety = new BindingSafety(
     {
       binding,
@@ -60,7 +63,12 @@ const make = (savedTree: ReadonlyArray<string> | null = null) => {
     {
       watch: (options) => {
         watcher = options;
-        return { gitBusy: () => gitBusy, flushPending: () => undefined, close: () => undefined };
+        return {
+          gitBusy: () => gitBusy,
+          flushPending: () => undefined,
+          recheckGit: () => gitBusy,
+          close: () => undefined,
+        };
       },
       resolve: (input) => {
         resolved.push(input);
@@ -74,13 +82,16 @@ const make = (savedTree: ReadonlyArray<string> | null = null) => {
       },
       device: "mac",
       savedTree,
+      ...(settle === undefined ? {} : { settle }),
     },
   );
   safety.start();
   return safety;
 };
 
-const batch = (...paths: Array<string>) => watcher!.onBatch(new Set(paths));
+/** The fake clock now: a batch delivered at once began when it is delivered. */
+const clockNow = () => vi.getMockedSystemTime()!.getTime();
+const batch = (...paths: Array<string>) => watcher!.onBatch(new Set(paths), clockNow());
 
 beforeEach(() => {
   root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fwai-sync-safety-"));
@@ -217,6 +228,117 @@ describe("BindingSafety deletions", () => {
   });
 });
 
+describe("BindingSafety and the watcher's quiet wait", () => {
+  it("judges a batch by when it began: the cloud's deletions delivered after the grace are not the user's", () => {
+    files(100);
+    const safety = make();
+    safety.onSession(session({ status: "transitioning" }));
+    const began = clockNow();
+    NodeFS.rmSync(NodePath.join(root, "src"), { recursive: true });
+    safety.onSession(session({ status: "watching", successfulCycles: 4 }));
+    // The watcher waits for quiet (and FSEvents lags) past the 300 ms grace before delivering.
+    vi.advanceTimersByTime(1_500);
+    watcher!.onBatch(new Set(["src"]), began);
+    expect(safety.hold()).toBeNull();
+  });
+});
+
+describe("BindingSafety around a run_on_local command", () => {
+  it("starts no cycles of its own and settles nothing until the command's window closes", async () => {
+    files(3);
+    const safety = make();
+    safety.beginHandoff();
+    NodeFS.writeFileSync(NodePath.join(root, "src", "f0.txt"), "y");
+    batch("src/f0.txt");
+    safety.onSession(
+      session({
+        successfulCycles: 4,
+        conflicts: [
+          {
+            root: "both.txt",
+            alphaChanges: [{ path: "both.txt", new: { kind: "file" } }],
+            betaChanges: [{ path: "both.txt", new: { kind: "file" } }],
+          },
+        ],
+      }),
+    );
+    await Promise.resolve();
+    expect(calls).toEqual([]);
+    expect(resolved).toHaveLength(0);
+    safety.endHandoff();
+    await safety.settleNow();
+    expect(calls[0]).toBe("trigger");
+    expect(resolved).toHaveLength(1);
+  });
+
+  it("after the command, a clash its barrier left settles as the command's; a clean cycle closes the window", async () => {
+    const settled: Array<boolean> = [];
+    const safety = make(null, async (conflicts, handoff) => {
+      settled.push(handoff);
+      return {
+        settled: conflicts.map((conflict) => ({ root: conflict.root, silent: false })),
+        unsupported: [],
+        events: [],
+        removedLocally: [],
+      };
+    });
+    safety.beginHandoff();
+    safety.onSession(session({ successfulCycles: 4 }));
+    // The command exited and its after-barrier could not settle: the link dropped.
+    safety.armHandoffTimeout();
+    const clash = {
+      root: "gen.ts",
+      alphaChanges: [{ path: "gen.ts", new: { kind: "file" } }],
+      betaChanges: [{ path: "gen.ts", new: { kind: "file" } }],
+    };
+    // Back on the link, Mutagen reports the clash again.
+    safety.onSession(session({ successfulCycles: 5, conflicts: [clash] }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toEqual([true]);
+    expect(safety.inHandoff()).toBe(true);
+    safety.onSession(session({ successfulCycles: 6 }));
+    expect(safety.inHandoff()).toBe(false);
+  });
+
+  it("a clean cycle while the command still runs keeps the window", () => {
+    const safety = make();
+    safety.beginHandoff();
+    safety.onSession(session({ successfulCycles: 4 }));
+    safety.onSession(session({ successfulCycles: 5 }));
+    expect(safety.inHandoff()).toBe(true);
+  });
+
+  it("keeps the window open for as long as the longest command may run", () => {
+    const safety = make();
+    safety.beginHandoff();
+    vi.advanceTimersByTime(15 * 60_000);
+    expect(safety.inHandoff()).toBe(true);
+    vi.advanceTimersByTime(16 * 60_000);
+    expect(safety.inHandoff()).toBe(false);
+  });
+
+  it("closes a window whose after-barrier never came", () => {
+    const safety = make();
+    safety.beginHandoff();
+    safety.armHandoffTimeout();
+    expect(safety.inHandoff()).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    expect(safety.inHandoff()).toBe(false);
+  });
+
+  it("re-reads git's locks when the command exits, with no settle wait", () => {
+    files(3);
+    const safety = make();
+    gitBusy = true;
+    watcher!.onGitBusy(true);
+    vi.advanceTimersByTime(2_000);
+    expect(safety.hold()).toEqual({ reason: "git-local", repo: "" });
+    // git exited: its lock is gone, though the watcher's own settle wait has not run out.
+    gitBusy = false;
+    expect(safety.rescanNow()).toBeNull();
+  });
+});
+
 describe("BindingSafety git", () => {
   it("defers cycles during a local git command and pauses when it runs long", () => {
     files(3);
@@ -260,25 +382,53 @@ describe("BindingSafety conflicts and problems", () => {
       ],
     });
 
-  it("settles a conflict once per cycle and asks for the cycle that brings the cloud's version", () => {
+  it("settles a conflict once per cycle and asks for the cycle that brings the cloud's version", async () => {
     NodeFS.writeFileSync(NodePath.join(root, "both.txt"), "LOCAL");
     const safety = make();
     safety.onSession(conflicted(3));
     safety.onSession(conflicted(3));
+    await safety.settleNow();
     expect(resolved).toHaveLength(1);
     expect(calls).toEqual(["trigger"]);
     expect(events).toEqual([
-      { type: "conflict-resolved", path: "both.txt", savedAs: "both.txt.conflict", device: "mac" },
+      {
+        type: "conflict-resolved",
+        path: "both.txt",
+        savedAs: "both.txt.conflict",
+        device: "mac",
+        winner: "cloud",
+      },
     ]);
     // The rename is ours, not a deletion to judge.
     NodeFS.renameSync(NodePath.join(root, "both.txt"), NodePath.join(root, "both.txt.conflict"));
     batch("both.txt", "both.txt.conflict");
     expect(safety.hold()).toBeNull();
     // Still there after a cycle: try again, at most three times in ten minutes.
-    safety.onSession(conflicted(4));
-    safety.onSession(conflicted(5));
-    safety.onSession(conflicted(6));
+    for (const cycle of [4, 5, 6]) {
+      safety.onSession(conflicted(cycle));
+      await safety.settleNow();
+    }
     expect(resolved).toHaveLength(3);
+  });
+
+  it("leaves conflicts for the next cycle when settling fails, instead of the cloud winning", async () => {
+    const safety = make(null, async () => Promise.reject(new Error("the link dropped")));
+    safety.onSession(conflicted(3));
+    await safety.settleNow();
+    expect(resolved).toHaveLength(0);
+    expect(events).toEqual([]);
+  });
+
+  it("settles the old way what the environment cannot settle in place", async () => {
+    const safety = make(null, async (conflicts) => ({
+      settled: [],
+      unsupported: conflicts,
+      events: [],
+      removedLocally: [],
+    }));
+    safety.onSession(conflicted(3));
+    await safety.settleNow();
+    expect(resolved).toHaveLength(1);
   });
 
   it("leaves conflicts alone while disconnected or held", () => {

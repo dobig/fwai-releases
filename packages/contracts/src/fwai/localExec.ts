@@ -12,6 +12,7 @@ import {
 import {
   FwaiSyncBindingId,
   FwaiSyncConflict,
+  FwaiSyncEvent,
   FwaiSyncHold,
   FwaiSyncPendingDeletions,
   FwaiSyncProblem,
@@ -229,6 +230,11 @@ export const FwaiLocalExecSyncWarning = Schema.Union([
 ]);
 export type FwaiLocalExecSyncWarning = typeof FwaiLocalExecSyncWarning.Type;
 
+const SyncEventFields = {
+  /** Conflicts sync settled around the command, newest last. */
+  syncEvents: Schema.optional(Schema.Array(FwaiSyncEvent).check(Schema.isMaxLength(200))),
+} as const;
+
 const OutputFields = {
   /** The last `FWAI_LOCAL_EXEC_OUTPUT_TAIL_MAX_CHARS` of stdout and stderr, interleaved. */
   outputTail: Schema.String,
@@ -246,6 +252,7 @@ export const FwaiRunOnLocalResult = Schema.Struct({
   signal: Schema.NullOr(Schema.String),
   ...OutputFields,
   syncWarnings: Schema.Array(FwaiLocalExecSyncWarning),
+  ...SyncEventFields,
 });
 export type FwaiRunOnLocalResult = typeof FwaiRunOnLocalResult.Type;
 
@@ -258,6 +265,7 @@ export class FwaiRunOnLocalError extends Schema.TaggedError<FwaiRunOnLocalError>
     environment: Schema.optional(FwaiLocalExecEnvironment),
     output: Schema.optional(Schema.Struct(OutputFields)),
     syncWarnings: Schema.optional(Schema.Array(FwaiLocalExecSyncWarning)),
+    ...SyncEventFields,
   },
 ) {}
 

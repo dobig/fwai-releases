@@ -940,18 +940,6 @@ describe("LocalExecService", () => {
 
     it.effect("a command whose changes cannot go back fails with its exit code and output", () =>
       Effect.gen(function* () {
-        const gitAfter = yield* harness();
-        yield* gitAfter.test.connect(
-          device(),
-          runs(gitAfter.timeline, 2, { type: "checked", hold: { reason: "git-local", repo: "" } }),
-        );
-        const held = yield* failure(gitAfter.service.runOnLocal({ command: "git rebase" }, owner));
-        assert.strictEqual(held.code, "sync_barrier_failed");
-        assert.strictEqual(held.reason, "git-local");
-        assert.include(held.message, "exited with code 2");
-        assert.strictEqual(held.output?.outputTail, "done\n");
-        assert.deepStrictEqual(gitAfter.timeline, ["flush mac", "execute git rebase"]);
-
         const flushAfter = yield* harness({
           sync: (_request, count) => (count === 0 ? flushed : { ...flushed, error: "disk full" }),
         });
@@ -959,7 +947,178 @@ describe("LocalExecService", () => {
         const failed = yield* failure(flushAfter.service.runOnLocal({ command: "make" }, owner));
         assert.strictEqual(failed.reason, "barrier-error");
         assert.include(failed.message, "exited with code 0");
+        assert.include(failed.message, "stale copy");
       }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    );
+
+    it.effect(
+      "a git hold left on the computer after the command is waited through, not a failure",
+      () =>
+        Effect.gen(function* () {
+          const { service, test, timeline } = yield* harness();
+          yield* test.connect(
+            device(),
+            runs(timeline, 2, { type: "checked", hold: { reason: "git-local", repo: "" } }),
+          );
+          const result = yield* service.runOnLocal({ command: "git pull" }, owner);
+          assert.strictEqual(result.exitCode, 2);
+          // The flush after the command waits through the computer's git hold on its own.
+          assert.deepStrictEqual(timeline, ["flush mac", "execute git pull", "flush mac"]);
+        }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    );
+
+    it.effect(
+      "the flush after the command settles as a handoff and the agent hears what it settled",
+      () =>
+        Effect.gen(function* () {
+          const settled = {
+            id: "e1",
+            bindingId: "binding0001",
+            at: "2026-12-14T00:00:00.000Z",
+            type: "conflict-resolved" as const,
+            path: "src/gen.ts",
+            savedAs: null,
+            device: "mac",
+            winner: "local" as const,
+            copy: { side: "cloud" as const, id: "20261214T000000Z-0a0b0c0d" },
+          };
+          const { service, test, timeline, flushes } = yield* harness({
+            sync: (_request, count) => (count === 1 ? { ...flushed, events: [settled] } : flushed),
+          });
+          yield* test.connect(device(), runs(timeline, 0));
+          const result = yield* service.runOnLocal({ command: "make gen" }, owner);
+          const [before, after] = [yield* Queue.take(flushes), yield* Queue.take(flushes)];
+          assert.isUndefined(before.handoff);
+          assert.isTrue(after.handoff);
+          assert.strictEqual(after.timeoutMs, 10_000);
+          assert.deepStrictEqual(result.syncEvents, [settled]);
+        }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    );
+
+    it.effect("a stopped command still syncs back, and says so when that failed too", () =>
+      Effect.gen(function* () {
+        const { service, test, timeline } = yield* harness({
+          sync: (_request, count) => (count === 0 ? flushed : { ...flushed, error: "disk full" }),
+        });
+        yield* test.connect(device(), hangs);
+        const nextCard = yield* followCards(service);
+        const call = yield* service
+          .runOnLocal({ command: "sleep 100" }, owner)
+          .pipe(Effect.forkChild);
+        const running = yield* nextCard((card) => card.startedAt !== null);
+        yield* service.abort({ executionId: running.executionId });
+        const error = yield* Effect.flip(Fiber.join(call));
+        assert.strictEqual(error.code, "aborted");
+        assert.include(error.message, "stale copy");
+        assert.deepStrictEqual(timeline, ["flush mac", "flush mac"]);
+      }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    );
+
+    it.effect("a stop waits for the computer to report the command ended before syncing back", () =>
+      Effect.gen(function* () {
+        const { service, test, timeline } = yield* harness();
+        yield* test.connect(device(), (request, cancelled) =>
+          Stream.concat(
+            Stream.make(report.started(request)),
+            Stream.fromEffect(cancelled).pipe(
+              Stream.map((): FwaiLocalExecReport => {
+                timeline.push("killed and re-read");
+                return {
+                  type: "finished",
+                  executionId: request.executionId,
+                  outcome: { type: "failed", code: "aborted", message: "Killed." },
+                  durationMs: 5,
+                  afterSync: { type: "checked", hold: null },
+                };
+              }),
+            ),
+          ),
+        );
+        const nextCard = yield* followCards(service);
+        const call = yield* service
+          .runOnLocal({ command: "rm -rf src" }, owner)
+          .pipe(Effect.forkChild);
+        const running = yield* nextCard((card) => card.startedAt !== null);
+        yield* service.abort({ executionId: running.executionId });
+        const error = yield* Effect.flip(Fiber.join(call));
+        assert.strictEqual(error.reason, "user-aborted");
+        assert.deepStrictEqual(timeline, ["flush mac", "killed and re-read", "flush mac"]);
+      }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    );
+
+    it.effect("a stop whose re-read failed on the computer syncs nothing back and says so", () =>
+      Effect.gen(function* () {
+        const { service, test, timeline } = yield* harness();
+        yield* test.connect(device(), (request, cancelled) =>
+          Stream.concat(
+            Stream.make(report.started(request)),
+            Stream.fromEffect(cancelled).pipe(
+              Stream.map((): FwaiLocalExecReport => ({
+                type: "finished",
+                executionId: request.executionId,
+                outcome: { type: "failed", code: "aborted", message: "Killed." },
+                durationMs: 5,
+                afterSync: { type: "failed", message: "EACCES" },
+              })),
+            ),
+          ),
+        );
+        const nextCard = yield* followCards(service);
+        const call = yield* service.runOnLocal({ command: "make" }, owner).pipe(Effect.forkChild);
+        const running = yield* nextCard((card) => card.startedAt !== null);
+        yield* service.abort({ executionId: running.executionId });
+        const error = yield* Effect.flip(Fiber.join(call));
+        assert.strictEqual(error.reason, "user-aborted");
+        assert.include(error.message, "could not be re-read (EACCES)");
+        assert.deepStrictEqual(timeline, ["flush mac"]);
+      }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    );
+
+    it.effect(
+      "a stop the computer never confirms syncs nothing back and says the copy is stale",
+      () =>
+        Effect.gen(function* () {
+          const { service, test, timeline } = yield* harness();
+          yield* test.connect(device(), (request) =>
+            Stream.concat(Stream.make(report.started(request)), Stream.never),
+          );
+          const nextCard = yield* followCards(service);
+          const call = yield* service.runOnLocal({ command: "make" }, owner).pipe(Effect.forkChild);
+          const running = yield* nextCard((card) => card.startedAt !== null);
+          yield* service.abort({ executionId: running.executionId });
+          yield* TestClock.adjust("2 seconds");
+          const error = yield* Effect.flip(Fiber.join(call));
+          assert.strictEqual(error.code, "aborted");
+          assert.include(error.message, "did not confirm the command stopped");
+          assert.deepStrictEqual(timeline, ["flush mac"]);
+        }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+    );
+
+    it.effect(
+      "a command that timed out on the computer is told when its changes did not go back",
+      () =>
+        Effect.gen(function* () {
+          const { service, test } = yield* harness({
+            sync: (_request, count) => (count === 0 ? flushed : { ...flushed, error: "disk full" }),
+          });
+          yield* test.connect(device(), (request) =>
+            Stream.make(report.started(request), {
+              type: "finished" as const,
+              executionId: request.executionId,
+              outcome: {
+                type: "failed" as const,
+                code: "timeout" as const,
+                message: "The command ran past 10 ms.",
+              },
+              durationMs: 10,
+              afterSync: { type: "checked" as const, hold: null },
+            }),
+          );
+          const error = yield* failure(service.runOnLocal({ command: "make" }, owner));
+          assert.strictEqual(error.code, "timeout");
+          assert.include(error.message, "ran past");
+          assert.include(error.message, "stale copy");
+        }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
     );
   });
 });

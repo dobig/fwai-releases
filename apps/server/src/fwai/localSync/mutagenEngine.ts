@@ -5,10 +5,16 @@ import * as NodePath from "node:path";
 
 import type { FwaiSyncBinding } from "@t3tools/contracts";
 
+import {
+  FWAI_SYNC_EPHEMERAL_IGNORES,
+  FWAI_SYNC_IGNORES_VERSION,
+} from "../sync/settle/fileClasses.ts";
 import { decodeMutagenSessionList, type MutagenSession } from "./sessionStatus.ts";
 import { hostForBinding } from "./shimProtocol.ts";
 
 const BINDING_LABEL = "fwai-binding";
+/** Which set of built-in ignores the session was made with (`FWAI_SYNC_IGNORES_VERSION`). */
+export const IGNORES_LABEL = "fwai-ignores";
 const COMMAND_TIMEOUT_MS = 30_000;
 const CREATE_TIMEOUT_MS = 120_000;
 const FLUSH_TIMEOUT_MS = 120_000;
@@ -60,7 +66,7 @@ const lastErrorLine = (output: string) => {
 
 const selector = (bindingId: string) => ["--label-selector", `${BINDING_LABEL}=${bindingId}`];
 
-const createArgs = (binding: FwaiSyncBinding): Array<string> => [
+export const createArgs = (binding: FwaiSyncBinding): Array<string> => [
   "sync",
   "create",
   "--no-global-configuration",
@@ -68,6 +74,8 @@ const createArgs = (binding: FwaiSyncBinding): Array<string> => [
   `fwai-${binding.id}`,
   "--label",
   `${BINDING_LABEL}=${binding.id}`,
+  "--label",
+  `${IGNORES_LABEL}=${FWAI_SYNC_IGNORES_VERSION}`,
   "--sync-mode",
   "two-way-safe",
   "--permissions-mode",
@@ -82,12 +90,9 @@ const createArgs = (binding: FwaiSyncBinding): Array<string> => [
   // back before Mutagen sees them.
   "--watch-mode-alpha",
   "no-watch",
-  // A git lock is one machine's business: synced, it would stop the other side's git, and the
-  // environment turns sync away while it sees one, so its removal would never arrive.
-  "--ignore",
-  ".git/**/*.lock",
-  "--ignore",
-  "**/.git/**/*.lock",
+  // Locks and scratch files are one machine's business: a git lock synced would stop the other
+  // side's git, and the environment turns sync away while it sees one (fileClasses.ts).
+  ...FWAI_SYNC_EPHEMERAL_IGNORES.flatMap((pattern) => ["--ignore", pattern]),
   ...binding.ignores.flatMap((pattern) => ["--ignore", pattern]),
   ...(binding.paused ? ["--paused"] : []),
   binding.localPath,

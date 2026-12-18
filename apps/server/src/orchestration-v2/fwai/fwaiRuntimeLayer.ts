@@ -26,6 +26,7 @@ import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiSyncBarrier from "../../fwai/sync/FwaiSyncBarrier.ts";
 import * as FwaiSyncTurnContext from "../../fwai/sync/FwaiSyncTurnContext.ts";
 import * as FwaiSyncSnapshots from "../../fwai/sync/FwaiSyncSnapshots.ts";
+import * as FwaiSyncSettle from "../../fwai/sync/FwaiSyncSettle.ts";
 import * as ThreadCopy from "../../fwai/threadCopy/ThreadCopy.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
@@ -158,7 +159,10 @@ export const make = <
         ),
       ),
     ),
-    Layer.provideMerge(FwaiSyncSnapshots.layer, FwaiSyncBarrier.layer),
+    Layer.provideMerge(
+      Layer.merge(FwaiSyncSnapshots.layer, FwaiSyncSettle.layer),
+      FwaiSyncBarrier.layer,
+    ),
   );
 
   // `run_on_local`, its cards and approvals, and its note in each turn. The hub holds the local

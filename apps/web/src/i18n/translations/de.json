@@ -24327,6 +24327,7 @@
   "8cfbad997070a8c0": "Could not confirm the deletions",
   "ff020a729908bdbb": "Could not bring the files back",
   "7f69677d1b370475": "Could not show the file",
+  "5c078a8acb355287": "Could not restore the other version",
   "abeffba257be54f1": "Mark as open",
   "5e1d358b28b9d770": "Mark as handled",
   "cc84de5aae856d4e": "No limit",
@@ -24367,9 +24368,10 @@
   "c67ac3260caca5f1": "Bring the files back",
   "df72a93a856053c0": "Not syncing",
   "b134f0b607456aad": "Recent activity",
-  "d3904b635270a4b5": "No conflicts. When both sides change the same file, the cloud version is kept and yours is saved next to it.",
+  "6a20bd0ad3f3070e": "No conflicts. When both sides change the same file, one version stays and the other is kept for 7 days so you can restore it.",
   "b0f138d493c637c5": "Changed on both sides; settling now.",
   "21a800c5067be66a": "Show your copy",
+  "182b2bd6853174d1": "Show this computer's version",
   "9e2f21109adc0654": "Show the cloud version",
   "f52a93c7232fdd60": "Versions",
   "e02f7e5db808e21d": "Upload limit",
@@ -24418,6 +24420,7 @@
   "e77db4350e0d0631": "Snapshot taken",
   "fe6c095ca567e998": "Could not restore",
   "e77628b16b240545": "Restored",
+  "175aab61b70156b9": "Restore the other version",
   "8ae00e3382731dd3": [
     ["restored"],
     " files restored, ",
@@ -24459,7 +24462,38 @@
     " on this computer. Sync resumes when it ends."
   ],
   "4e3c8b69ef9fa6b3": "A git command is running in the cloud environment. Sync resumes when it ends.",
+  "d326737d8dec3e0e": [
+    "The database ",
+    ["path"],
+    " changed on both sides; this computer's version was kept with its journal. Check the app that uses it."
+  ],
+  "84ace9348ad53638": [
+    "The database ",
+    ["path"],
+    " changed on both sides; the cloud version was kept with its journal. Check the app that uses it."
+  ],
+  "eb2f378884dcd9ee": [["path"], " changed on both sides; this computer's version was kept."],
+  "a154a4d2737e2fdb": [
+    ["path"],
+    " changed on both sides; this computer's version was kept and the cloud's saved for restoring."
+  ],
   "bafd71de973415e1": [["path"], " changed on both sides; the cloud version was kept."],
+  "b5a81e235c6dec48": [
+    ["path"],
+    " changed on both sides; the cloud version was kept and yours saved for restoring."
+  ],
+  "00f2d3cdfe06f085": [
+    "Git state diverged; this computer's was kept and the cloud's saved as ",
+    ["branches"],
+    "."
+  ],
+  "5c927ef58aeb7570": [
+    "Git state diverged in ",
+    ["repo"],
+    "; this computer's was kept and the cloud's saved as ",
+    ["branches"],
+    "."
+  ],
   "38f0dfe74346d701": [
     ["path"],
     " changed on both sides; the cloud version was kept and yours saved as ",
@@ -24619,6 +24653,18 @@
     ]
   ],
   "66bbc52d9d80e04f": [["folder"], ": sync stopped with an error"],
+  "b7183b9f13cb8338": [
+    ["folder"],
+    ": ",
+    ["path"],
+    " changed on both sides; this computer's version was kept and the cloud's saved for restoring."
+  ],
+  "0adb55983c2c62ff": [
+    ["folder"],
+    ": ",
+    ["path"],
+    " changed on both sides; this computer's version was kept."
+  ],
   "a9a3ed2b8bec9514": [
     ["folder"],
     ": ",
@@ -24632,6 +24678,12 @@
     " changed on both sides; yours was saved as ",
     ["savedAs"],
     "."
+  ],
+  "716637a29fd3c1db": [
+    ["folder"],
+    ": ",
+    ["path"],
+    " changed on both sides; the cloud version was kept and yours saved for restoring."
   ],
   "26402c954de32396": [
     ["folder"],
