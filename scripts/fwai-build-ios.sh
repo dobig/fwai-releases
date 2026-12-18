@@ -33,7 +33,7 @@ done
 signing="ios"
 tag_prefix="ios"
 if [ "$cn" = 1 ]; then
-  export T3CODE_FWAI_IOS_TEAM_ID=J5684F7M8G T3CODE_FWAI_IOS_BUNDLE_ID=com.fwaii.code-cn
+  set -a; . "$(dirname "$0")/lib/fwai-ios-cn.env"; set +a
   signing="ios-cn"
   tag_prefix="ios-cn"
 fi
