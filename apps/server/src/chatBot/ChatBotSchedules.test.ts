@@ -134,6 +134,7 @@ const layerFor = (world: World) => {
     reportDelivery: () => Effect.succeed("ok"),
     reply: () => Effect.succeed("ok"),
     reportBotStatus: () => Effect.succeed("ok"),
+    reportOffline: Effect.succeed("ok" as const),
     history: () => Effect.succeed({ type: "unreachable" }),
     putSchedule: (botId, scheduleId, request) =>
       Effect.sync(() => {

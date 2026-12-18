@@ -4,6 +4,7 @@ import {
   CHAT_COPY,
   chatBotCopy,
   chatBotFailureNotices,
+  chatBotOfflineNotices,
   chatBotStatusText,
   chatBotWorkDeliveries,
   chatConversationTitle,
@@ -99,6 +100,7 @@ import {
   BotDeliveries,
   BotFailureNotices,
   BotMentionNotices,
+  BotOfflineNotices,
   BotReplyRow,
   useBotMentionCandidates,
   useChatGroupBots,
@@ -323,6 +325,7 @@ function MentionPicker(props: {
       ) : (
         props.candidates.map((candidate, index) => {
           const bot = candidate.kind === "bot";
+          const status = bot ? props.botStatus(candidate.userId) : "";
           const firstOfKind = index === 0 || (props.candidates[index - 1]!.kind === "bot") !== bot;
           return (
             <div key={`${candidate.kind ?? "user"}:${candidate.userId}`}>
@@ -353,11 +356,9 @@ function MentionPicker(props: {
                   <ChatAvatar userId={candidate.userId} name={candidate.username} size="sm" />
                 )}
                 <span className="min-w-0 flex-1 truncate">{candidate.username}</span>
-                {candidate.disabled === true ? (
-                  <span className="text-xs text-muted-foreground">
-                    {props.botStatus(candidate.userId)}
-                  </span>
-                ) : null}
+                {status === "" ? null : (
+                  <span className="text-xs text-muted-foreground">{status}</span>
+                )}
               </button>
             </div>
           );
@@ -423,7 +424,7 @@ function ChatComposerForm(props: {
   const groupBots = useChatGroupBots(props.summary);
   const botStatus = (botId: string) => {
     const bot = groupBots.bots.find((item) => item.id === botId);
-    return bot === undefined ? "" : chatBotStatusText(bot.status, m);
+    return bot === undefined || bot.status === "active" ? "" : chatBotStatusText(bot.status, m);
   };
   const group = props.summary.kind === "group";
   const query = group ? chatMentionQueryAt(draft, caret) : null;
@@ -835,6 +836,8 @@ function Timeline(props: {
           selfMember?.state === "active" && summary.readonlyReason !== "dissolved",
         )
       : null;
+  const offlineNotices =
+    summary.kind === "group" ? chatBotOfflineNotices(groupState, selfId) : null;
   // AI work shows between the messages and unsent ones, so those start a run of their own.
   const afterWork =
     summary.kind === "group" && chatBotWorkDeliveries(groupState.deliveries, bySeq).length > 0;
@@ -903,12 +906,14 @@ function Timeline(props: {
                 {gaps.has(first) ? <ChatExpiredBanner text={m(CHAT_COPY.expiredBanner)} /> : null}
                 <SystemRow messages={entry.messages} selfId={selfId} />
                 {entry.messages.map((message) => (
-                  <BotFailureNotices
-                    key={message.seq}
-                    summary={summary}
-                    notices={failureNotices?.get(message.seq)}
-                    centered
-                  />
+                  <div key={message.seq} className="contents">
+                    <BotFailureNotices
+                      summary={summary}
+                      notices={failureNotices?.get(message.seq)}
+                      centered
+                    />
+                    <BotOfflineNotices notices={offlineNotices?.get(message.seq)} centered />
+                  </div>
                 ))}
               </div>
             );
@@ -939,7 +944,10 @@ function Timeline(props: {
                 onEdit={props.onEdit}
               />
               {message.recalled === undefined ? (
-                <BotFailureNotices summary={summary} notices={failureNotices?.get(message.seq)} />
+                <>
+                  <BotFailureNotices summary={summary} notices={failureNotices?.get(message.seq)} />
+                  <BotOfflineNotices notices={offlineNotices?.get(message.seq)} />
+                </>
               ) : null}
             </div>
           );

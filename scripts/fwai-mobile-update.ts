@@ -123,6 +123,7 @@ const run = Effect.fn("run")(function* (
     readonly env?: Record<string, string>;
     readonly stdin?: string;
     readonly capture?: boolean;
+    readonly tty?: boolean;
   } = {},
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -132,6 +133,8 @@ const run = Effect.fn("run")(function* (
         ChildProcess.make(command, [...args], {
           ...(options.cwd ? { cwd: options.cwd } : {}),
           ...(options.env ? { env: options.env, extendEnv: true } : {}),
+          // A detached child leaves our session and cannot open /dev/tty for age's passphrase.
+          ...(options.tty ? { detached: false } : {}),
           stdin:
             options.stdin === undefined
               ? "ignore"
@@ -650,7 +653,7 @@ export const initRoot = Effect.fn("initRoot")(function* (
   yield* run(
     "age",
     [...(Option.isSome(recipient) ? ["-r", recipient.value] : ["-p"]), "-o", target],
-    { stdin: keyPem },
+    { stdin: keyPem, tty: true },
   );
   const encrypted = yield* fs.readFileString(target);
   if (encrypted.length === 0 || encrypted.includes("PRIVATE KEY")) {
@@ -746,7 +749,7 @@ export const issueLeaf = Effect.fn("issueLeaf")(function* (
   const rootKeyPem = yield* run(
     "age",
     ["-d", ...(Option.isSome(identity) ? ["-i", identity.value] : []), rootKeyFile],
-    { capture: true },
+    { capture: true, tty: true },
   );
   if (!keyMatchesCertificate(rootKeyPem, rootPem)) {
     return yield* fail(`${rootKeyFile} is not the key of ${settings.rootCert}`);

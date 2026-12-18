@@ -12,6 +12,10 @@ In the group's details, choose **Add AI**, give it a name, and pick the environm
 runs in (a new thread is best). Who may mention it, what it may do on your computer, scheduled tasks
 and pausing are in its **Settings**, which only you, its owner, can change.
 
+It answers only while its environment runs fwai. When the environment is off or unreachable, the
+group sees the AI as **Offline**; mentions wait and get their reply once the environment is back
+(within a day).
+
 ## Tell it what it is for
 
 **Instructions** set its role, purpose and how to use it, for example "Answer only questions about

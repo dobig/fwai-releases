@@ -5,6 +5,7 @@ import {
   FWAI_DELEGATE_LONG_WORK_LINE,
   FWAI_NATIVE_SUBAGENT_LINE,
   FWAI_SCHEDULING_LINE,
+  FWAI_SECRET_SENTENCE,
 } from "./fwaiOrchestrationGuidance.ts";
 
 describe("fwai orchestration guidance", () => {
@@ -30,6 +31,15 @@ describe("fwai orchestration guidance", () => {
   it("points timed work at schedule_task, not the provider's scheduler", () => {
     for (const tool of ["`schedule_task`", "`CronCreate`", "`RemoteTrigger`", "`/loop`"]) {
       assert.include(FWAI_SCHEDULING_LINE, tool);
+    }
+  });
+
+  // A silent no-op after an upstream rewording would put the chat ask back.
+  it("sends agents to the vault before a request_secret card", () => {
+    for (const native of [true, false]) {
+      const text = t3CodeOrchestrationSections(native).join("\n");
+      assert.include(text, FWAI_SECRET_SENTENCE);
+      assert.notInclude(text, "only the user can give");
     }
   });
 

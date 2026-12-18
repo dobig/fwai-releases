@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { afterAll, assert, it } from "@effect/vitest";
+import { afterAll, assert, describe, it } from "@effect/vitest";
 import {
   CHAT_MESSAGE_BODY_MAX_BYTES,
   type ChatBot,
@@ -22,6 +22,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
@@ -140,6 +141,8 @@ interface World {
   /** Threads archived, and those whose next archive fails. */
   readonly archived: Set<string>;
   readonly failArchive: Set<string>;
+  /** How the relay answers the shutdown report; `ok` when unset. */
+  reportOffline?: Effect.Effect<ChatBotRelay.ChatBotRelayOutcome>;
 }
 
 const makeWorld = Effect.gen(function* () {
@@ -228,6 +231,7 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
         say(`relay:bot:${botId}:${status}`);
         return "ok";
       }),
+    reportOffline: world.reportOffline ?? Effect.succeed("ok"),
     history: () => Effect.succeed({ type: "unreachable" }),
     putSchedule: () => Effect.succeed({ type: "unreachable" }),
     dropSchedule: () => Effect.succeed("unreachable"),
@@ -1671,3 +1675,58 @@ it.effect("a request's tabs, terminals and devices go when it ends; the others' 
     );
   }),
 );
+
+describe("shutting down", () => {
+  /** The service with `bots` bound, then its scope closed, as the server stopping closes it. */
+  const runAndClose = (world: World, bots: ReadonlyArray<ChatBot>) =>
+    withService(world, () =>
+      Effect.gen(function* () {
+        const store = yield* ChatBotStore.ChatBotStore;
+        yield* store.replaceBots(bots);
+      }),
+    );
+
+  it.effect("tells the relay once that this environment's AIs are offline", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      let reports = 0;
+      world.reportOffline = Effect.sync(() => {
+        reports++;
+        return "ok" as const;
+      });
+      yield* runAndClose(world, [bot]);
+      assert.strictEqual(reports, 1);
+    }),
+  );
+
+  it.effect("says nothing when no AI is bound here", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      let reports = 0;
+      world.reportOffline = Effect.sync(() => {
+        reports++;
+        return "ok" as const;
+      });
+      yield* runAndClose(world, [{ ...bot, status: "removed" }]);
+      assert.strictEqual(reports, 0);
+    }),
+  );
+
+  it.effect("finishes when the report fails", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      world.reportOffline = Effect.die(new Error("relay without the endpoint"));
+      yield* runAndClose(world, [bot]);
+    }),
+  );
+
+  it.effect("waits for a hanging report only briefly", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      world.reportOffline = Effect.never;
+      const closing = yield* runAndClose(world, [bot]).pipe(Effect.forkChild);
+      yield* TestClock.adjust(ChatBotService.OFFLINE_REPORT_TIMEOUT);
+      yield* Fiber.join(closing);
+    }),
+  );
+});

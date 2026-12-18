@@ -1,7 +1,12 @@
 // fwai: a thread bound to a group as its AI says so where its owner sees it: a chip in the
 // thread header (pause, resume, unbind, open the group) and a badge on its sidebar row.
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CHAT_BOT_COPY, chatBotCopy, chatBotStatusText } from "@t3tools/client-runtime/state/chat";
+import {
+  CHAT_BOT_COPY,
+  chatBotCopy,
+  chatBotPausable,
+  chatBotStatusText,
+} from "@t3tools/client-runtime/state/chat";
 import {
   AuthOrchestrationOperateScope,
   type ChatBot,
@@ -62,7 +67,7 @@ function HeaderChip(props: { readonly threadRef: ScopedThreadRef; readonly bot: 
     AuthOrchestrationOperateScope,
   );
   const label = chatBotCopy.groupAiOf(title, m);
-  const pausable = bot.status === "active" || bot.status === "paused";
+  const pausable = chatBotPausable(bot.status);
   return (
     <>
       <Menu>
@@ -100,14 +105,14 @@ function HeaderChip(props: { readonly threadRef: ScopedThreadRef; readonly bot: 
                 void update({
                   conversationId: bot.conversationId,
                   botId: bot.id,
-                  paused: bot.status === "active",
+                  paused: bot.status !== "paused",
                 }).then((result) => {
                   reportChatResult(result);
                   bump((version) => version + 1);
                 })
               }
             >
-              {m(bot.status === "active" ? CHAT_BOT_COPY.pause : CHAT_BOT_COPY.resume)}
+              {m(bot.status === "paused" ? CHAT_BOT_COPY.resume : CHAT_BOT_COPY.pause)}
             </MenuItem>
           ) : null}
           {canOperate ? (

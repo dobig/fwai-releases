@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -6,6 +7,7 @@ import { personalAgent } from "../state/personalAgent";
 import { serverEnvironment } from "../state/server";
 import { readCanShareWithOrganization } from "../state/sharing";
 import type { MenuThread } from "./fwaiSidebar";
+import { fwaiSidebarThreadMenuFlags } from "./fwaiSidebarThreadMenu";
 import { readCanCopyThread } from "./threadCopy/threadCopyDialogState";
 import { SharedThreadsSidebarSection } from "../components/sharing/SharedThreadsSidebarSection";
 import { cn } from "../lib/utils";
@@ -25,9 +27,13 @@ export function FwaiSharedThreadsListItem(props: {
   );
 }
 
-/** Share with the organization, Link with… and Copy to… in a thread's menu. */
-export function fwaiThreadMenuFlags(thread: MenuThread, environmentId: EnvironmentId) {
+/** Share with the organization, Link with… and Copy to… in a thread's menu, and the full menu's state. */
+export function fwaiThreadMenuFlags(
+  thread: MenuThread & EnvironmentThreadShell,
+  environmentId: EnvironmentId,
+) {
   return {
+    ...fwaiSidebarThreadMenuFlags(thread, environmentId),
     canShareWithOrganization: readCanShareWithOrganization(environmentId),
     canLinkThreads:
       thread.lineage.relationshipToParent !== "subagent" &&

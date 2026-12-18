@@ -23952,6 +23952,19 @@
   "2ad8fec835745602": ["Woke ", ["bot"]],
   "3c7ecb36b09dbf02": [["bot"], " · ", ["when"], " · by ", ["creator"]],
   "95dac53adf9af556": [["bot"], " konnte diesmal nicht antworten"],
+  "bc36485348c7363d": [["bot"], " ist offline und antwortet, sobald seine Umgebung wieder da ist."],
+  "283cbbbfbf13c33e": [
+    "Dein fwai ist offline. Öffne fwai oder führe ",
+    ["command"],
+    " aus, dann kommt die Antwort."
+  ],
+  "58bc0be61afa7b27": [
+    "Dein fwai (",
+    ["environment"],
+    ") ist offline. Öffne fwai oder führe ",
+    ["command"],
+    " aus, dann kommt die Antwort."
+  ],
   "58cdf487ab2a9693": [["bot"], " versucht es erneut"],
   "32881f5908474cc6": "Das Modell hat einen Fehler zurückgegeben.",
   "a3be007efb838ded": "Die Zeit ist abgelaufen, oder es wurde zu lange auf eine Freigabe gewartet.",

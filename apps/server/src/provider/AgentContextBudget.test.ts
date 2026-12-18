@@ -348,6 +348,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
         expect(alwaysLoad).toEqual([
           ["fwai_code_background_wait", { "anthropic/alwaysLoad": true }], // fwai: agent-facing name
           ["request_secret", { "anthropic/alwaysLoad": true }],
+          ["secret_list", { "anthropic/alwaysLoad": true }], // fwai: vault before request_secret
           ["send_to_user", { "anthropic/alwaysLoad": true }],
         ]);
       }),

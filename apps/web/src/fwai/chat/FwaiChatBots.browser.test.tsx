@@ -872,6 +872,58 @@ describe("group AIs", () => {
     await shot("web-ai-mention-notice");
   });
 
+  it("still mentions an AI whose environment is offline, and lets its owner pause it", async () => {
+    const offline = () => {
+      seed();
+      relay.bots = relay.bots.map((item) =>
+        item.id === "b1" ? { ...item, status: "offline" as const } : item,
+      );
+    };
+    offline();
+    relay.botMentions = [{ botId: "b1", outcome: "queued" }];
+    await page.viewport(1280, 900);
+    {
+      await using screen = await renderGroup();
+      await userEvent.click(screen.getByRole("textbox", { name: "Message" }));
+      await userEvent.keyboard("@rev");
+      const option = page.getByRole("listbox", { name: "Mention" }).getByRole("option", {
+        name: /Reviewer/,
+      });
+      await expect.element(option).toHaveAttribute("aria-disabled", "false");
+      await expect.element(option.getByText("Offline")).toBeVisible();
+      await shot("web-offline-mention");
+      await userEvent.keyboard("{Enter}");
+      await userEvent.keyboard("check the build{Enter}");
+      await expect
+        .poll(() => relay.sends.at(-1))
+        .toEqual({ body: "@Reviewer check the build", mentions: [{ kind: "bot", id: "b1" }] });
+
+      const card = screen.getByRole("complementary", { name: "Group info" });
+      await shot("web-offline-details");
+      await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Pause" }));
+      await expect
+        .poll(() => relay.calls)
+        .toContain(`update:b1:${JSON.stringify({ paused: true })}`);
+      await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Resume" }));
+      await expect
+        .poll(() => relay.calls)
+        .toContain(`update:b1:${JSON.stringify({ paused: false })}`);
+    }
+
+    offline();
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const pause = page.getByRole("dialog").getByRole("switch", { name: "Pause" });
+    await expect.element(pause).toBeEnabled();
+    await shot("web-offline-settings");
+    await userEvent.click(pause);
+    await expect.poll(() => relay.calls).toContain(`update:b1:${JSON.stringify({ paused: true })}`);
+  });
+
   it("adds an AI from an environment with fwai Connect, warning about outside members", async () => {
     seed();
     await using screen = await renderGroup();
