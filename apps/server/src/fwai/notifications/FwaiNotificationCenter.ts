@@ -95,9 +95,10 @@ export class FwaiNotificationCenter extends Context.Service<
     readonly newActionItems: Stream.Stream<NewActionItem>;
     /**
      * Adds an info item about the cloud environment itself, once per id; nothing outside a
-     * cloud environment. Mobile system push for these can hook in here later.
+     * cloud environment. Whether the item is kept (added now or before). Mobile system push for
+     * these can hook in here later.
      */
-    readonly addOwnInfo: (item: FwaiNotificationItem) => Effect.Effect<void>;
+    readonly addOwnInfo: (item: FwaiNotificationItem) => Effect.Effect<boolean>;
   }
 >()("t3/fwai/notifications/FwaiNotificationCenter") {}
 
@@ -313,12 +314,15 @@ export const make = Effect.fn("FwaiNotificationCenter.make")(function* (options:
     "FwaiNotificationCenter.addOwnInfo",
   )(
     function* (item) {
-      if (!options.cloud) return;
+      if (!options.cloud) return false;
       const now = yield* Clock.currentTimeMillis;
       const added = yield* Store.addOwnInfo(sql, FWAI_NOTIFICATION_CLOUD_DEVICE_ID, item, now);
       if (added) yield* notify;
+      return true;
     },
-    Effect.catch((cause) => Effect.logWarning("notification center store failed", { cause })),
+    Effect.catch((cause) =>
+      Effect.logWarning("notification center store failed", { cause }).pipe(Effect.as(false)),
+    ),
   );
 
   return FwaiNotificationCenter.of({
