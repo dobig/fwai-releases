@@ -104,7 +104,10 @@ export class BindingSafety {
   private confirmedUntil = 0;
   private readonly expectedDeletions = new Set<string>();
   private readonly conflictAttempts = new Map<string, { count: number; firstAt: number }>();
-  private resolvedAtCycle = new Map<string, number>();
+  /** Roots settled when this many cycles had finished; `nudged` once the next one still showed them. */
+  private resolvedAtCycle = new Map<string, { at: number; nudged: boolean }>();
+  /** Goes up whenever Mutagen's loop starts over and its cycle count with it. */
+  private loopEpoch = 0;
   private problemKeys = new Set<string>();
   private readonly hygieneKeys = new Set<string>();
   private closed = false;
@@ -201,6 +204,8 @@ export class BindingSafety {
     if (this.pending === null) return;
     const deletions = this.pending.deletions;
     await this.controls.reset();
+    this.restartLoop();
+    this.cyclesSeen = null;
     this.pending = null;
     this.heldPaths = [];
     this.recentDeletions = [];
@@ -213,7 +218,17 @@ export class BindingSafety {
   onSession(session: MutagenSession | null): void {
     if (session === null || this.closed) return;
     const now = this.now().getTime();
-    const cycles = session.successfulCycles ?? this.cyclesSeen ?? 0;
+    // Mutagen leaves the count out while it is 0, which it is again whenever its loop starts over.
+    const cycles = session.successfulCycles ?? 0;
+    if (
+      session.paused === true ||
+      session.alpha.connected !== true ||
+      session.beta.connected !== true ||
+      (this.latestSession !== null && session.identifier !== this.latestSession.identifier) ||
+      (this.cyclesSeen !== null && cycles < this.cyclesSeen)
+    ) {
+      this.restartLoop();
+    }
     const completed = this.cyclesSeen !== null && cycles > this.cyclesSeen;
     this.cyclesSeen = cycles;
     if (this.ownCycle !== null && now - this.ownCycle.at > OWN_CYCLE_TIMEOUT_MS)
@@ -346,6 +361,12 @@ export class BindingSafety {
       this.reportHygiene();
     }
     return this.hold();
+  }
+
+  /** Cycle counts from before belong to a loop that is gone: settlements waiting on them end. */
+  private restartLoop() {
+    this.loopEpoch++;
+    this.resolvedAtCycle.clear();
   }
 
   private requestCycle() {
@@ -495,9 +516,16 @@ export class BindingSafety {
   private async settleConflicts(session: MutagenSession, now: number, handoff: boolean) {
     const conflicts = session.conflicts ?? [];
     const cycles = session.successfulCycles ?? 0;
-    // A root settled earlier waits for a cycle to show whether that worked.
-    for (const [root, at] of this.resolvedAtCycle) {
-      if (cycles > at) this.resolvedAtCycle.delete(root);
+    // A root settled earlier waits for a cycle that started after the settlement to show whether
+    // that worked. The first cycle to finish may have been under way already and still show it.
+    const unconfirmed: Array<{ nudged: boolean }> = [];
+    for (const [root, guard] of this.resolvedAtCycle) {
+      const shown = conflicts.some((conflict) => conflict.root === root);
+      if (cycles > guard.at + 1 || (cycles > guard.at && !shown)) {
+        this.resolvedAtCycle.delete(root);
+      } else if (cycles === guard.at + 1 && !guard.nudged) {
+        unconfirmed.push(guard);
+      }
     }
     if (
       conflicts.length === 0 ||
@@ -508,12 +536,17 @@ export class BindingSafety {
     ) {
       return;
     }
+    // Still shown: make sure the cycle that tells comes, in case the settlement's own request
+    // was taken by the cycle already under way.
+    if (unconfirmed.length > 0) {
+      for (const guard of unconfirmed) guard.nudged = true;
+      this.controls.trigger();
+    }
     const due = conflicts.filter(
       (conflict) =>
         !this.resolvedAtCycle.has(conflict.root) && this.withinRetries(conflict.root, now),
     );
     if (due.length === 0) return;
-    for (const conflict of due) this.resolvedAtCycle.set(conflict.root, cycles);
     const countAttempt = (root: string) => {
       const attempts = this.conflictAttempts.get(root);
       this.conflictAttempts.set(
@@ -523,6 +556,7 @@ export class BindingSafety {
           : { count: attempts.count + 1, firstAt: attempts.firstAt },
       );
     };
+    const epoch = this.loopEpoch;
     let legacy: ReadonlyArray<MutagenConflict> = due;
     if (this.deps.settle !== undefined) {
       const outcome = await this.deps.settle(due, handoff).catch((error: unknown) => {
@@ -545,6 +579,12 @@ export class BindingSafety {
       }
     }
     if (legacy.length > 0) this.settleTheOldWay(legacy, now, countAttempt);
+    // Counted now, not before settling: cycles that finished while it ran saw the old files. A
+    // loop that started over meanwhile has a count of its own, with nothing to wait for.
+    if (epoch === this.loopEpoch) {
+      const at = this.cyclesSeen ?? cycles;
+      for (const conflict of due) this.resolvedAtCycle.set(conflict.root, { at, nudged: false });
+    }
     // The session does not watch this folder: ask for the cycle that confirms the settlement.
     this.controls.trigger();
   }
@@ -600,7 +640,8 @@ export class BindingSafety {
           winner: "cloud",
           ...(result.copy === undefined ? {} : { copy: result.copy }),
         });
-      } else {
+      } else if (result.savedBranches.length > 0) {
+        // Only a kept branch is news: an index, log or FETCH_HEAD clash loses nothing.
         this.controls.emitEvent({
           type: "git-diverged",
           repo: result.repo,
