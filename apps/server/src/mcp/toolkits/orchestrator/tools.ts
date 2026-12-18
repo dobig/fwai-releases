@@ -241,6 +241,8 @@ const SecretListTool = Tool.make("secret_list", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
+  // fwai: loaded up front like request_secret; behind ToolSearch, agents skip the vault and ask in chat.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true }) // fwai:
   // fwai: reads the calling run's vault access, so outside clients are not offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 

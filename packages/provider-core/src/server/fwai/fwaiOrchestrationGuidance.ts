@@ -1,7 +1,8 @@
 /**
  * fwai: when fwai has the feature, agents use fwai's. Subagents go through `delegate_task` (native
  * ones only for quick read-only lookups), long work is delegated so the thread stays free, and
- * timed work uses `schedule_task`, not the provider's own scheduler. See docs/fwai/upstream.md.
+ * timed work uses `schedule_task`, not the provider's own scheduler. A credential comes from the
+ * vault (`secret_list`) before a `request_secret` card. See docs/fwai/upstream.md.
  */
 
 const UPSTREAM_NATIVE_SUBAGENT_LINE = "- Subagents: use your native tool";
@@ -13,10 +14,17 @@ export const FWAI_DELEGATE_LONG_WORK_LINE = `- In a top-level thread, keep it fr
 
 export const FWAI_SCHEDULING_LINE = `- Timed or recurring work ("every 30 minutes", "tomorrow at 9", "report back automatically"): \`schedule_task\` (\`list_scheduled_tasks\`, \`delete_scheduled_task\`, \`run_scheduled_task_now\`), never your own scheduler (\`CronCreate\`, \`CronList\`, \`CronDelete\`, \`RemoteTrigger\`, \`/loop\`, \`/schedule\`). Waiting on your own background work is not scheduling.`;
 
+const UPSTREAM_SECRET_SENTENCE =
+  "- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff.";
+
+export const FWAI_SECRET_SENTENCE =
+  "- A login, token, PIN, pairing code or sudo password: look in env and project files first. Not there: call `secret_list`; if an entry fits, pass its `name` to `request_secret`, else open a `request_secret` card. Never a chat ask or a handoff.";
+
 const ORCHESTRATION_HEADING = "## T3 Code orchestration";
 
-/** Rewrites upstream's orchestration section with fwai's subagent, delegation and scheduling rules. */
-export const withFwaiOrchestrationGuidance = (section: string): string => {
+/** Rewrites upstream's orchestration sections with fwai's subagent, delegation, scheduling and vault rules. */
+export const withFwaiOrchestrationGuidance = (upstream: string): string => {
+  const section = upstream.replace(UPSTREAM_SECRET_SENTENCE, FWAI_SECRET_SENTENCE);
   if (!section.startsWith(ORCHESTRATION_HEADING)) return section;
   const added = [FWAI_DELEGATE_LONG_WORK_LINE, FWAI_SCHEDULING_LINE];
   const lines = section.split("\n");
