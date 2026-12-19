@@ -2704,6 +2704,8 @@
   "96e261ec462ae465": "Concluída",
   "8ba17ef39c0af4ea": "Encerrada antes do fim",
   "714fc58594f960e9": [["seconds"], "s"],
+  "c2c67885062ad342": "Plano pessoal",
+  "474556cffa415508": "Esgotado",
   "b153ba11b13829e6": [
     "Aprove este dispositivo em ",
     ["host"],
@@ -23744,6 +23746,13 @@
   "a26a1031371bf6e0": "An organization does not allow groups with outside members",
   "3d63b29c14b9d546": "Cannot be invited",
   "bc4b7990b78dbc20": "The group is full",
+  "b6fae9797b474c79": "Sua organização não permite conversar com pessoas de fora dela. Peça a um administrador para ativar isso.",
+  "129c9455c109a1cd": [
+    "Sua organização ",
+    ["name"],
+    " não permite conversar com pessoas de fora dela. Peça a um administrador para ativar isso."
+  ],
+  "a21280698c61de24": "A organização da outra pessoa não permite conversar com pessoas de fora dela.",
   "0d685a65439af37b": "You are no longer colleagues or contacts. You can read this conversation but not reply.",
   "e2e0c9483d55d665": "An organization here does not allow messages outside it.",
   "face1948ed224b13": "You blocked this person. Unblock them to send messages.",

@@ -9,7 +9,8 @@ import {
   CHAT_COPY,
   RelayChatConversations,
 } from "@t3tools/client-runtime/state/chat";
-import { chatFailureText } from "@t3tools/client-runtime/state/chat";
+import { chatFailureTextWithOrganization } from "@t3tools/client-runtime/state/chat";
+import type { ChatConversationKind } from "@t3tools/contracts";
 import {
   type AtomCommandResult,
   squashAtomCommandFailure,
@@ -23,6 +24,7 @@ import { cn } from "~/lib/utils";
 import { chat } from "~/state/chat";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrganizationDirectory, useSignedInUserId } from "../../components/sharing/colleagues";
+import { chatOrganizationStore } from "./useChatExternalContext";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { useSidebarMobile } from "../../components/ui/sidebar";
@@ -186,14 +188,17 @@ export function AiBadge() {
   );
 }
 
-function toastChatFailure(error: unknown, title?: string) {
-  void getMessages().then((m) =>
-    toastManager.add({
-      type: "error",
-      title: title ?? m(CHAT_COPY.actionFailed),
-      description: chatFailureText(RelayChatConversations.chatFailure(error), m),
-    }),
-  );
+function toastChatFailure(error: unknown, title?: string, kind?: ChatConversationKind) {
+  void (async () => {
+    const m = await getMessages();
+    const description = await chatFailureTextWithOrganization(
+      RelayChatConversations.chatFailure(error),
+      m,
+      chatOrganizationStore(),
+      kind,
+    );
+    toastManager.add({ type: "error", title: title ?? m(CHAT_COPY.actionFailed), description });
+  })();
 }
 
 /**
@@ -254,7 +259,7 @@ export function useOpenDirectMessage() {
   return async (userId: string) => {
     const result = await openDm(userId);
     if (result._tag === "Failure") {
-      toastChatFailure(squashAtomCommandFailure(result), messages(CHAT_COPY.actionFailed));
+      toastChatFailure(squashAtomCommandFailure(result), messages(CHAT_COPY.actionFailed), "dm");
       return;
     }
     await navigate({

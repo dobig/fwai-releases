@@ -1,5 +1,6 @@
 import type {
   ChatBotPolicy,
+  ChatConversationKind,
   ChatConversationSummary,
   ChatInvitationOutcome,
   ChatMemberRole,
@@ -27,6 +28,7 @@ import type { M } from "gt-i18n";
 
 import * as RelayChat from "../relay/chat.ts";
 import * as RelayChatConversations from "../relay/chatConversations.ts";
+import type { OrganizationLoadState, OrganizationStore } from "../sharing/organizationDirectory.ts";
 import { chatRecallText } from "./chatMessageActions.ts";
 import { createRuntimeCommand } from "./runtime.ts";
 
@@ -340,7 +342,67 @@ export function chatRoleText(role: ChatMemberRole, resolve: M = mSource): string
   }
 }
 
-export function chatReadonlyText(reason: ChatReadonlyReason, resolve: M = mSource): string {
+/** The viewer's organization as chat copy needs it: null outside one, undefined while unknown. */
+export type ChatOwnOrganization =
+  | { readonly name: string | null; readonly allowsExternal: boolean }
+  | null
+  | undefined;
+
+/**
+ * Who stops a conversation with people outside an organization, so the copy can say. `kind` is
+ * unknown before a conversation exists (an invite link not yet read); only a `dm` names the other
+ * side.
+ */
+export interface ChatExternalContext {
+  readonly kind?: ChatConversationKind | undefined;
+  readonly ownOrganization: ChatOwnOrganization;
+}
+
+/** `GET /v1/me/organization` read for chat copy. A gateway without the switch means "not allowed". */
+export function chatOwnOrganization(state: OrganizationLoadState): ChatOwnOrganization {
+  switch (state.status) {
+    case "ready": {
+      const organization = state.response.organization;
+      if (organization === null) return null;
+      return {
+        name: organization.name.trim() || null,
+        allowsExternal: organization.allow_external_sharing === true,
+      };
+    }
+    case "none":
+      return null;
+    case "loading":
+    case "failed":
+      return undefined;
+  }
+}
+
+function chatExternalNotAllowedText(context: ChatExternalContext | undefined, resolve: M): string {
+  const own = context?.ownOrganization;
+  if (own != null && !own.allowsExternal) {
+    const name = own.name;
+    return name === null
+      ? resolve(
+          msg(
+            "Your organization does not allow chatting with people outside it. Ask an admin to turn this on.",
+          ),
+        )
+      : resolve(
+          msg`Your organization ${{ name }} does not allow chatting with people outside it. Ask an admin to turn this on.`,
+        );
+  }
+  // Only a direct conversation has one other side; a group, or an unknown own switch, stays general.
+  if (context?.kind === "dm" && own !== undefined) {
+    return resolve(msg("Their organization does not allow chatting with people outside it."));
+  }
+  return resolve(msg("An organization here does not allow messages outside it."));
+}
+
+export function chatReadonlyText(
+  reason: ChatReadonlyReason,
+  resolve: M = mSource,
+  context?: ChatExternalContext,
+): string {
   switch (reason) {
     case "not_contact":
       return resolve(
@@ -349,7 +411,7 @@ export function chatReadonlyText(reason: ChatReadonlyReason, resolve: M = mSourc
         ),
       );
     case "external_not_allowed":
-      return resolve(msg("An organization here does not allow messages outside it."));
+      return chatExternalNotAllowedText(context, resolve);
     case "blocked":
       return resolve(msg("You blocked this person. Unblock them to send messages."));
     case "unavailable":
@@ -363,10 +425,31 @@ export function chatReadonlyText(reason: ChatReadonlyReason, resolve: M = mSourc
   }
 }
 
+/**
+ * `chatFailureText` for a refusal just received: an `external_not_allowed` first reads the
+ * account's organization again, since its switch may have changed since it was cached.
+ */
+export async function chatFailureTextWithOrganization(
+  failure: RelayChatConversations.ChatFailure,
+  resolve: M,
+  organization: OrganizationStore | null,
+  kind?: ChatConversationKind,
+): Promise<string> {
+  if (failure !== "external_not_allowed" || organization === null) {
+    return chatFailureText(failure, resolve, { kind, ownOrganization: undefined });
+  }
+  await organization.load({ force: true });
+  return chatFailureText(failure, resolve, {
+    kind,
+    ownOrganization: chatOwnOrganization(organization.get()),
+  });
+}
+
 /** What went wrong with a chat request, in the person's words. */
 export function chatFailureText(
   failure: RelayChatConversations.ChatFailure,
   resolve: M = mSource,
+  context?: ChatExternalContext,
 ): string {
   switch (failure) {
     case "not_contact":
@@ -376,7 +459,7 @@ export function chatFailureText(
     case "left":
     case "removed":
     case "dissolved":
-      return chatReadonlyText(failure, resolve);
+      return chatReadonlyText(failure, resolve, context);
     case "self":
       return resolve(msg("You cannot message yourself."));
     case "unknown_account":

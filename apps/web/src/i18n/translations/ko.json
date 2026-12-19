@@ -2387,6 +2387,8 @@
   "96e261ec462ae465": "완료",
   "8ba17ef39c0af4ea": "조기 종료",
   "714fc58594f960e9": [["seconds"], "초"],
+  "c2c67885062ad342": "개인 요금제",
+  "474556cffa415508": "모두 사용함",
   "b153ba11b13829e6": [
     ["host"],
     "에서 이 기기를 승인하세요. 코드 ",
@@ -22524,6 +22526,13 @@
   "a26a1031371bf6e0": "An organization does not allow groups with outside members",
   "3d63b29c14b9d546": "Cannot be invited",
   "bc4b7990b78dbc20": "The group is full",
+  "b6fae9797b474c79": "조직에서 조직 외부 사용자와의 채팅을 허용하지 않습니다. 관리자에게 이 기능을 켜 달라고 요청하세요.",
+  "129c9455c109a1cd": [
+    "조직 ",
+    ["name"],
+    "에서 조직 외부 사용자와의 채팅을 허용하지 않습니다. 관리자에게 이 기능을 켜 달라고 요청하세요."
+  ],
+  "a21280698c61de24": "상대방의 조직에서 조직 외부 사용자와의 채팅을 허용하지 않습니다.",
   "0d685a65439af37b": "You are no longer colleagues or contacts. You can read this conversation but not reply.",
   "e2e0c9483d55d665": "An organization here does not allow messages outside it.",
   "face1948ed224b13": "You blocked this person. Unblock them to send messages.",

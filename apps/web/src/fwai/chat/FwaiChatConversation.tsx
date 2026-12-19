@@ -72,6 +72,7 @@ import {
 import { chatInviteAfterCreateAtom } from "./chatGroupState";
 import { ChatComposerMain, ChatSendButton } from "./chatComposerParts";
 import { ChatComposerDraft } from "./ChatComposerDraft";
+import { useChatExternalContext } from "./useChatExternalContext";
 import {
   AttachButton,
   AttachmentDraftStrip,
@@ -239,6 +240,7 @@ function SystemRow(props: {
 
 function PendingRow(props: {
   readonly conversationId: string;
+  readonly kind: ChatConversationSummary["kind"];
   readonly pending: RelayChatConversations.ChatPendingMessage;
   readonly startsRun: boolean;
   readonly selfId: string | null;
@@ -249,6 +251,7 @@ function PendingRow(props: {
   const discard = useAtomCommand(chat.discard, { reportFailure: false });
   const { pending } = props;
   const input = { conversationId: props.conversationId, clientMessageId: pending.clientMessageId };
+  const context = useChatExternalContext(props.kind, pending.failure === "external_not_allowed");
   return (
     <ChatMessageLayout
       startsRun={props.startsRun}
@@ -280,7 +283,7 @@ function PendingRow(props: {
           <span className="text-destructive">
             {m(CHAT_COPY.notSent)}
             {pending.failure !== null && pending.failure !== "failed"
-              ? ` · ${chatFailureText(pending.failure, m)}`
+              ? ` · ${chatFailureText(pending.failure, m, context)}`
               : null}
           </span>
           <Button size="micro" variant="outline" onClick={() => void retry(input)}>
@@ -525,7 +528,11 @@ function ChatComposerForm(props: {
                     onCancel={() => props.update(({ replyTo: _dropped, ...rest }) => rest)}
                   />
                 ) : null}
-                <AttachmentDraftStrip drafts={files.drafts} onRemove={files.remove} />
+                <AttachmentDraftStrip
+                  kind={props.summary.kind}
+                  drafts={files.drafts}
+                  onRemove={files.remove}
+                />
                 {pickerOpen ? (
                   <MentionPicker
                     candidates={matches}
@@ -626,6 +633,8 @@ function ReadonlyNotice(props: {
   const m = useMessages();
   const unblock = useAtomCommand(chat.unblock, { reportFailure: false });
   const reason = props.summary.readonlyReason;
+  const context = useChatExternalContext(props.summary.kind, reason === "external_not_allowed");
+
   return (
     <ComposerBanner.Root
       detached
@@ -638,7 +647,9 @@ function ReadonlyNotice(props: {
           {reason === "blocked" ? <BanIcon /> : <LockIcon />}
         </ComposerBanner.Icon>
         <ComposerBanner.Content className="text-sm/5 text-muted-foreground">
-          {reason === null ? m(CHAT_COPY.conversationMissing) : chatReadonlyText(reason, m)}
+          {reason === null
+            ? m(CHAT_COPY.conversationMissing)
+            : chatReadonlyText(reason, m, context)}
         </ComposerBanner.Content>
         {reason === "blocked" && props.peerId !== null ? (
           <ComposerBanner.Actions>
@@ -982,6 +993,7 @@ function Timeline(props: {
               <PendingRow
                 key={pending.clientMessageId}
                 conversationId={summary.id}
+                kind={summary.kind}
                 pending={pending}
                 startsRun={pendingRuns[index] ?? true}
                 selfId={selfId}

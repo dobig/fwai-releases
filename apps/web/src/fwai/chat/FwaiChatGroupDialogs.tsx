@@ -5,7 +5,7 @@ import {
   chatBotCopy,
   chatConversationTitle,
   chatCopy,
-  chatFailureText,
+  chatFailureTextWithOrganization,
   chatInvitationOutcomeText,
   chatFilterPeople,
   CHAT_GROUP_LINK_EXPIRY_DAYS,
@@ -64,12 +64,18 @@ import {
   useCloseMobileSidebar,
   useColleagueList,
 } from "./chatPeople";
+import { chatOrganizationStore } from "./useChatExternalContext";
 
 function failureText(
   result: Parameters<typeof squashAtomCommandFailure>[0],
   m: ReturnType<typeof useMessages>,
 ) {
-  return chatFailureText(RelayChatConversations.chatFailure(squashAtomCommandFailure(result)), m);
+  return chatFailureTextWithOrganization(
+    RelayChatConversations.chatFailure(squashAtomCommandFailure(result)),
+    m,
+    chatOrganizationStore(),
+    "group",
+  );
 }
 
 export function DialogShell(props: {
@@ -118,7 +124,7 @@ export function NewGroupDialog(props: {
     const result = await createGroup(name);
     setBusy(false);
     if (result._tag === "Failure") {
-      setError(failureText(result, m));
+      setError(await failureText(result, m));
       return;
     }
     props.onCreated(result.value.id);
@@ -286,7 +292,7 @@ export function GroupLinkDialog(props: {
     });
     setBusy(false);
     if (result._tag === "Failure") {
-      setError(failureText(result, m));
+      setError(await failureText(result, m));
       return;
     }
     setMade(chatInviteUrl(configuredHostedAppUrl(), result.value.token));
@@ -460,7 +466,7 @@ export function InviteContactsDialog(props: {
     const result = await invite({ conversationId: props.summary.id, userIds: [...selected] });
     setBusy(false);
     if (result._tag === "Failure") {
-      setError(failureText(result, m));
+      setError(await failureText(result, m));
       return;
     }
     const invited = result.value.filter((item) => item.outcome === "invited").length;
@@ -607,7 +613,7 @@ export function useInvitationActions() {
         toastManager.add({
           type: "error",
           title: m(CHAT_COPY.actionFailed),
-          description: failureText(result, m),
+          description: await failureText(result, m),
         });
         return false;
       }

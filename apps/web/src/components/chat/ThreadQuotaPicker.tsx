@@ -3,12 +3,15 @@ import {
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { ChevronDownIcon, GaugeIcon } from "lucide-react";
 
 import type { FwaiQuotaProject } from "../../fwaiAccount/session";
 import { useFwaiGatewayRouting } from "../../fwaiGateway/useFwaiGatewayRouting";
 import {
   formatProjectQuota,
+  quotaProjectName,
+  quotaProjectsWith,
   useFwaiOrganizationQuota,
 } from "../../fwaiGateway/useFwaiOrganizationQuota";
 import { useEnvironmentScope } from "../../state/session";
@@ -43,15 +46,17 @@ export interface ThreadFwaiGateway {
 const FOLLOW_DEFAULT = "__default__";
 
 function UsageText({ project }: { readonly project: FwaiQuotaProject | undefined }) {
+  const m = useMessages();
   if (project === undefined) return null;
-  const text = project.usable ? formatProjectQuota(project) : "No allowance";
+  const text = project.usable ? formatProjectQuota(project, m) : "No allowance";
   if (text === null) return null;
   return <span className="ms-auto ps-4 text-muted-foreground text-xs tabular-nums">{text}</span>;
 }
 
 /**
- * "Cost from <project>": the organization project whose quota this thread uses. Only for
- * organization members while the thread goes through fwai Gateway; applies from the next message.
+ * "Cost from <project>": the organization project, or the personal plan, whose quota this thread
+ * uses. Only for organization members while the thread goes through fwai Gateway; applies from
+ * the next message.
  */
 export function ThreadQuotaPicker({
   environmentId,
@@ -62,6 +67,7 @@ export function ThreadQuotaPicker({
   readonly threadId: ThreadId;
   readonly thread: ThreadFwaiGateway;
 }) {
+  const m = useMessages();
   const routing = useFwaiGatewayRouting(environmentId);
   const quota = useFwaiOrganizationQuota(routing.enabled && routing.connected);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -74,9 +80,11 @@ export function ThreadQuotaPicker({
         ? thread.codexRoute === "gateway" ||
           (thread.codexRoute === null && routing.routesDriver("codex"))
         : false;
-  if (!routing.enabled || !routed || quota === null || quota.projects.length === 0) return null;
+  const projects =
+    quota === null ? [] : quotaProjectsWith(quota, thread.projectId, routing.defaultProjectId);
+  if (!routing.enabled || !routed || quota === null || projects.length === 0) return null;
 
-  const byId = (id: string | null) => quota.projects.find((project) => project.id === id);
+  const byId = (id: string | null) => projects.find((project) => project.id === id);
   const defaultProject = byId(routing.defaultProjectId) ?? byId(quota.currentProjectId);
   const selected = byId(thread.projectId);
   const shown = selected ?? defaultProject;
@@ -94,7 +102,7 @@ export function ThreadQuotaPicker({
         >
           <GaugeIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
           <span className={`min-w-0 truncate ${THREAD_DETAILS_PANEL_LABEL_CLASS}`}>
-            Cost from {shown?.name ?? "your default project"}
+            Cost from {shown ? quotaProjectName(shown, m) : "your default project"}
           </span>
           <ChevronDownIcon
             aria-hidden="true"
@@ -116,14 +124,14 @@ export function ThreadQuotaPicker({
           >
             <MenuRadioItem value={FOLLOW_DEFAULT}>
               <MenuItemLabel>
-                Default{defaultProject ? ` (${defaultProject.name})` : ""}
+                Default{defaultProject ? ` (${quotaProjectName(defaultProject, m)})` : ""}
               </MenuItemLabel>
               <UsageText project={defaultProject} />
             </MenuRadioItem>
             <MenuSeparator />
-            {quota.projects.map((project) => (
+            {projects.map((project) => (
               <MenuRadioItem key={project.id} value={project.id} disabled={!project.usable}>
-                <MenuItemLabel>{project.name}</MenuItemLabel>
+                <MenuItemLabel>{quotaProjectName(project, m)}</MenuItemLabel>
                 <UsageText project={project} />
               </MenuRadioItem>
             ))}

@@ -22,4 +22,8 @@ export function useFwaiOrganizationQuota(active: boolean): FwaiOrganizationQuota
   return active ? quota : null;
 }
 
-export { formatProjectQuota } from "@t3tools/client-runtime/fwai-gateway";
+export {
+  formatProjectQuota,
+  quotaProjectName,
+  quotaProjectsWith,
+} from "@t3tools/client-runtime/fwai-gateway";

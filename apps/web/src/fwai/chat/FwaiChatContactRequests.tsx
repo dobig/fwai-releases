@@ -6,7 +6,7 @@ import {
   chatAddContactOutcomeText,
   chatAddContactSucceeded,
   chatContactRequestCopy,
-  chatFailureText,
+  chatFailureTextWithOrganization,
   RelayChatConversations,
 } from "@t3tools/client-runtime/state/chat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -36,6 +36,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu
 import { toastManager } from "../../components/ui/toast";
 import { ChatAvatar, reportChatResult } from "./chatPeople";
 import { ChatSidebarRowBody } from "./FwaiChatSidebarRow";
+import { chatOrganizationStore } from "./useChatExternalContext";
 
 /** Set by the command palette: the contacts page opens "Add contact" once it shows. */
 export const chatAddContactRequestedAtom = Atom.make(0).pipe(
@@ -71,9 +72,10 @@ function CopyAddContactLinkButton() {
     if (result._tag === "Failure") {
       setState({
         status: "failed",
-        text: chatFailureText(
+        text: await chatFailureTextWithOrganization(
           RelayChatConversations.chatFailure(squashAtomCommandFailure(result)),
           m,
+          chatOrganizationStore(),
         ),
       });
       return;
@@ -120,9 +122,11 @@ export function AddContactDialog(props: {
     if (answer._tag === "Failure") {
       setResult({
         ok: false,
-        text: chatFailureText(
+        text: await chatFailureTextWithOrganization(
           RelayChatConversations.chatFailure(squashAtomCommandFailure(answer)),
           m,
+          chatOrganizationStore(),
+          "dm",
         ),
       });
       return;
