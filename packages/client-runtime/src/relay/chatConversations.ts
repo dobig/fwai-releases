@@ -803,6 +803,16 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     }
     return lock;
   };
+  const groupLocks = new Map<string, Semaphore.Semaphore>();
+  /** One group read at a time: an older answer must not bring back a finished AI delivery. */
+  const groupLockOf = (id: string) => {
+    let lock = groupLocks.get(id);
+    if (lock === undefined) {
+      lock = Semaphore.makeUnsafe(1);
+      groupLocks.set(id, lock);
+    }
+    return lock;
+  };
   const sendLocks = new Map<string, Semaphore.Semaphore>();
   const sendLockOf = (id: string) => {
     let lock = sendLocks.get(id);
@@ -1427,7 +1437,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     });
 
   /** Links only for owners and admins; someone who left or was removed sees neither. */
-  const refreshGroup = Effect.fn("RelayChatConversations.refreshGroup")(function* (id: string) {
+  const readGroup = Effect.fn("RelayChatConversations.refreshGroup")(function* (id: string) {
     const started = yield* opEpoch;
     const summary = yield* summaryOf(id);
     if (summary !== undefined && summary.kind !== "group") {
@@ -1511,6 +1521,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     yield* guarded(started, shown).pipe(Effect.ignore);
     return true;
   });
+  const refreshGroup = (id: string) => groupLockOf(id).withPermits(1)(readGroup(id));
 
   /**
    * Shows what a store write left: its rows (the highest revision seen) and sync state. Under the
@@ -1965,6 +1976,79 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
 
   const refresh = markAll.pipe(Effect.andThen(syncOnce));
 
+  const serviceScope = yield* Effect.scope;
+  /**
+   * Reads open conversations and groups beside the running pass, so a pass stuck on a dead
+   * connection does not hold what a screen waits for. The ids leave `dirty` at once, so the loop
+   * does not read them too; what is not read (signed out, offline, failed, cut short) goes back.
+   */
+  const syncOpen = (input: {
+    readonly conversations: ReadonlyArray<string>;
+    readonly groups: ReadonlyArray<string>;
+    /** Runs first, in the same fiber: what this device holds, before the relay. */
+    readonly before?: Effect.Effect<void>;
+  }) =>
+    Effect.suspend(() => {
+      const called = epoch;
+      const conversationsLeft = new Set(input.conversations);
+      const groupsLeft = new Set(input.groups);
+      for (const id of conversationsLeft) dirty.conversations.delete(id);
+      for (const id of groupsLeft) dirty.groups.delete(id);
+      const read = Effect.gen(function* () {
+        if ((yield* checkAccount) === undefined || epoch !== called) return;
+        // A group whose screen closed meanwhile is left to the loop's own rule (only open ones).
+        for (const id of groupsLeft) if ((groupWatchers.get(id) ?? 0) === 0) groupsLeft.delete(id);
+        yield* stamped(
+          Effect.gen(function* () {
+            if ((yield* connectivity.status) === "offline") return;
+            yield* Effect.all(
+              [
+                Effect.forEach(
+                  conversationsLeft,
+                  (id) =>
+                    pull(id).pipe(
+                      Effect.tap((ok) => Effect.sync(() => ok && conversationsLeft.delete(id))),
+                    ),
+                  { concurrency: 4, discard: true },
+                ),
+                Effect.forEach(
+                  groupsLeft,
+                  (id) =>
+                    refreshGroup(id).pipe(
+                      Effect.tap((ok) => Effect.sync(() => ok && groupsLeft.delete(id))),
+                    ),
+                  { concurrency: 4, discard: true },
+                ),
+              ],
+              { concurrency: "unbounded", discard: true },
+            );
+          }),
+        );
+      });
+      const handBack = Effect.suspend(() => {
+        if (epoch !== called) return Effect.void;
+        for (const id of conversationsLeft) dirty.conversations.add(id);
+        for (const id of groupsLeft) dirty.groups.add(id);
+        // Only the loop sends delivery cursors: what was read here is acknowledged by its pass.
+        const left = conversationsLeft.size + groupsLeft.size + ackDirty.size;
+        return left > 0 ? kick : Effect.void;
+      });
+      return (input.before ?? Effect.void).pipe(
+        Effect.andThen(read),
+        Effect.catchCause((cause) => Effect.logWarning("Chat open sync failed", { cause })),
+        Effect.ensuring(handBack),
+        Effect.forkIn(serviceScope),
+        Effect.asVoid,
+      );
+    });
+  /** Every conversation and group a screen shows. */
+  const syncShown = Effect.suspend(() =>
+    syncOpen({
+      conversations: [...watchers].filter(([, count]) => count > 0).map(([id]) => id),
+      groups: [...groupWatchers].filter(([, count]) => count > 0).map(([id]) => id),
+    }),
+  );
+
   /** Only while the state in memory is the current account's, and messages are on. */
   const memoryIsCurrent = Effect.map(
     wantNow,
@@ -2011,13 +2095,12 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
               return leaveAround(conversationId);
             }),
         );
-        dirty.conversations.add(conversationId);
         // Memory shows at once; what this device holds fills in behind it, then the relay.
-        yield* showLocal(conversationId).pipe(
-          Effect.andThen(kick),
-          Effect.andThen(kickImages(true)),
-          Effect.forkScoped,
-        );
+        yield* syncOpen({
+          conversations: [conversationId],
+          groups: [],
+          before: showLocal(conversationId).pipe(Effect.ignore, Effect.andThen(kickImages(true))),
+        });
         return shown(timelines, conversationId, EMPTY_CHAT_TIMELINE_STATE);
       }),
     );
@@ -2036,8 +2119,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
               else groupWatchers.set(conversationId, count);
             }),
         );
-        dirty.groups.add(conversationId);
-        yield* Effect.forkScoped(kick);
+        yield* syncOpen({ conversations: [], groups: [conversationId] });
         return shown(groups, conversationId, EMPTY_CHAT_GROUP_STATE);
       }),
     );
@@ -3188,9 +3270,14 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
               }
               if (change.type === "catch-up") {
                 const state = yield* SubscriptionRef.get(conversations);
-                // Nothing can have been missed while the push channel stayed open.
-                if (change.reason === "woke" && change.socketOpen && state.loaded) return;
+                // The channel may have died in the background unnoticed: what is shown is read
+                // anyway, and the rest waits for the reconnect a failed heartbeat brings.
+                if (change.reason === "woke" && change.socketOpen && state.loaded) {
+                  return yield* syncShown;
+                }
                 yield* markAll;
+                // After `markAll`: the shown ones leave `dirty` again, so the pass skips them.
+                if (change.reason === "woke") yield* syncShown;
               } else if (change.conversationId === undefined) {
                 dirty.contacts = true;
                 dirty.invitations = true;

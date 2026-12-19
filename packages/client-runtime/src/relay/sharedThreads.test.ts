@@ -340,6 +340,34 @@ describe("RelaySharedThreads", () => {
     }),
   );
 
+  it.effect("pings the push channel when the app comes back briefly, not on a focus", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([]);
+      yield* Effect.gen(function* () {
+        const service = yield* RelaySharedThreads.RelaySharedThreads;
+        const changes = yield* PubSub.subscribe(service.chatChanges);
+        const connection = yield* Queue.take(harness.connections);
+        yield* connection.handlers.onOpen;
+        yield* PubSub.take(changes);
+        const probes = connection.handlers.probes!;
+
+        // A window focus says nothing about the socket; a network change only kicks a retry; a
+        // long absence replaces the socket instead.
+        yield* Queue.offer(harness.wakeups, "application-focused");
+        yield* Queue.offer(harness.wakeups, "network-changed");
+        yield* Queue.offer(harness.wakeups, "application-active-long");
+        yield* PubSub.take(changes);
+        expect(yield* Queue.size(probes)).toBe(0);
+
+        yield* Queue.offer(harness.wakeups, "application-active");
+        yield* PubSub.take(changes);
+        expect(yield* Queue.size(probes)).toBe(1);
+        // Only the long absence and the return published a catch-up, not the focus.
+        expect(yield* PubSub.remaining(changes)).toBe(0);
+      }).pipe(Effect.scoped, Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("announces each new request once, not again after a reconnect", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness([]);
