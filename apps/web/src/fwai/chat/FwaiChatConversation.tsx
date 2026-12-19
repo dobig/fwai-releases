@@ -9,6 +9,7 @@ import {
   chatBotWorkDeliveries,
   chatConversationTitle,
   chatLiveBots,
+  chatDraftWithText,
   chatInsertMention,
   chatMentionMatches,
   chatMentionQueryAt,
@@ -27,6 +28,7 @@ import {
   EMPTY_CHAT_DRAFT,
   type ChatDraft,
   type ChatDraftReply,
+  type ChatDraftReplyMention,
 } from "@t3tools/client-runtime/state/chat";
 import type {
   ChatBot,
@@ -81,7 +83,12 @@ import {
   useAttachmentDrafts,
 } from "./FwaiChatAttachments";
 import { useChatDraft } from "./chatDrafts";
-import { ChatReplyChip, ChatReplyQuote, useChatReplyTap } from "./FwaiChatReplies";
+import {
+  ChatReplyChip,
+  ChatReplyQuote,
+  useChatReplyMention,
+  useChatReplyTap,
+} from "./FwaiChatReplies";
 import { chatJumpAtom } from "./chatSearchState";
 import { ConversationSearchCard } from "./FwaiChatSearch";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
@@ -388,6 +395,7 @@ function ChatComposer(props: { readonly summary: ChatConversationSummary }) {
       summary={props.summary}
       initial={stored.draft ?? EMPTY_CHAT_DRAFT}
       replyTo={stored.draft?.replyTo}
+      replyMention={stored.draft?.replyMention}
       update={stored.update}
     />
   );
@@ -398,6 +406,7 @@ function ChatComposerForm(props: {
   readonly initial: ChatDraft;
   /** The message this answers, as the kept draft holds it now (a message's menu sets it). */
   readonly replyTo: ChatDraftReply | undefined;
+  readonly replyMention: ChatDraftReplyMention | undefined;
   readonly update: (change: (draft: ChatDraft) => ChatDraft) => void;
 }) {
   const m = useMessages();
@@ -414,6 +423,7 @@ function ChatComposerForm(props: {
   );
   const ready = files.drafts.flatMap((item) => (item.attachment === null ? [] : [item.attachment]));
   const readyKey = ready.map((attachment) => attachment.id).join(",");
+  const members = useChatMentionCandidates(props.summary);
   const keep = useEffectEvent((text: string, readyIds: string) => {
     const now = Date.now();
     const uploads = ready
@@ -423,7 +433,7 @@ function ChatComposerForm(props: {
         uploadedAt.current.set(attachment.id, at);
         return { attachment, uploadedAt: at };
       });
-    props.update((current) => ({ ...current, text, uploads }));
+    props.update((current) => ({ ...chatDraftWithText(current, text, members), uploads }));
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the draft in localStorage as it changes, as a thread's composer does
   useEffect(() => keep(draft, readyKey), [draft, readyKey]);
@@ -431,8 +441,22 @@ function ChatComposerForm(props: {
   const [highlighted, setHighlighted] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const members = useChatMentionCandidates(props.summary);
   const groupBots = useChatGroupBots(props.summary);
+  useChatReplyMention({
+    conversationId: props.summary.id,
+    replyTo: props.replyTo,
+    replyMention: props.replyMention,
+    text: draft,
+    caret,
+    candidates: members,
+    ready: props.summary.kind !== "group" || groupBots.loaded,
+    textareaRef,
+    onChange: (next) => {
+      setDraft(next.text);
+      setCaret(next.caret);
+      props.update((current) => chatDraftWithText(current, next.text, members, next.mention));
+    },
+  });
   const botStatus = (botId: string) => {
     const bot = groupBots.bots.find((item) => item.id === botId);
     return bot === undefined || bot.status === "active" ? "" : chatBotStatusText(bot.status, m);
@@ -489,7 +513,7 @@ function ChatComposerForm(props: {
     const replyToSeq = props.replyTo?.seq;
     setDraft("");
     setCaret(0);
-    props.update(({ replyTo: _sent, ...rest }) => rest);
+    props.update(({ replyTo: _sent, replyMention: _named, ...rest }) => rest);
     void send({
       conversationId: props.summary.id,
       body,

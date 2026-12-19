@@ -1,19 +1,36 @@
 import {
   CHAT_COPY,
   type ChatDraftReply,
+  type ChatDraftReplyMention,
+  type ChatMentionCandidate,
   chatPersonName,
+  chatReplyMentionDraft,
+  chatReplyMentionStep,
   chatReplyPreviewText,
   chatReplyTap,
 } from "@t3tools/client-runtime/state/chat";
 import type { ChatBot, ChatConversationSummary, ChatMessage } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { QuoteIcon, XIcon } from "lucide-react";
-import type { MouseEvent } from "react";
+import {
+  type MouseEvent,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { textDirection } from "~/textDirection";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../../components/ContextChip";
-import { chatDraftReplySeq, setChatDraftReply, useChatDraftReplySeq } from "./chatDrafts";
+import {
+  chatDraftReplySeq,
+  chatReplyChosen,
+  setChatDraftReply,
+  settleChatReplyChosen,
+  useChatDraftReplySeq,
+} from "./chatDrafts";
 import { useChatSelfId } from "./chatPeople";
 import { chatJumpAtom } from "./chatSearchState";
 
@@ -37,6 +54,7 @@ export const chatDraftReplyOf = (
   seq: message.seq,
   authorName: chatAuthorName(message, bots, resolve),
   preview: chatReplyPreviewText(message, resolve),
+  ...(message.authorKind === "bot" ? { botId: message.authorId } : {}),
 });
 
 const jumpTo = (conversationId: string, seq: number) =>
@@ -92,6 +110,73 @@ export function useChatReplyTap(
     }
   };
   return { replyingTo: summary.canSend ? replyingTo : undefined, tap };
+}
+
+/**
+ * A click or a message's menu picks the answer outside the composer; once it changes, the `@AI`
+ * answering an AI puts at the start goes in or comes out of the composer's text (`onChange`), and
+ * the caret lands after a new one. `ready`: the group's AIs are known, so whether the answer is
+ * an AI's that can be named is too; an answer picked before then is named once they are.
+ */
+export function useChatReplyMention(props: {
+  readonly conversationId: string;
+  readonly replyTo: ChatDraftReply | undefined;
+  readonly replyMention: ChatDraftReplyMention | undefined;
+  readonly text: string;
+  readonly caret: number;
+  readonly candidates: ReadonlyArray<ChatMentionCandidate>;
+  readonly ready: boolean;
+  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  readonly onChange: (next: ReturnType<typeof chatReplyMentionDraft>) => void;
+}) {
+  const selfId = useChatSelfId();
+  const handled = useRef(props.replyTo?.seq);
+  /** Where the caret goes once the new text is in the DOM; `cancel`: no answer is left. */
+  const placeCaret = useRef<{ readonly at: number; readonly cancel: boolean } | null>(null);
+  const settle = useEffectEvent((replySeq: number | undefined, ready: boolean) => {
+    const chosen =
+      selfId !== null &&
+      replySeq !== undefined &&
+      chatReplyChosen(selfId, props.conversationId, replySeq);
+    const step = chatReplyMentionStep({
+      handled: handled.current,
+      replySeq,
+      chosen,
+      ready,
+    });
+    if (step === "none") return;
+    if (step === "apply" || !chosen) handled.current = replySeq;
+    if (step === "apply" && selfId !== null) settleChatReplyChosen(selfId, props.conversationId);
+    const next = chatReplyMentionDraft({
+      text: props.text,
+      caret: props.caret,
+      mention: props.replyMention,
+      reply: step === "apply" ? props.replyTo : undefined,
+      candidates: props.candidates,
+    });
+    if (next.text === props.text && next.mention === props.replyMention) return;
+    if (next.text !== props.text) {
+      placeCaret.current = { at: next.caret, cancel: props.replyTo === undefined };
+    }
+    props.onChange(next);
+  });
+  const seq = props.replyTo?.seq;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the answer is set in the kept draft by the message list, outside this composer, and the group's AIs come from the relay; both edit this composer's text
+  useEffect(() => settle(seq, props.ready), [seq, props.ready]);
+  // No dependency list: the caret waits for the render that puts the new text in the DOM, which
+  // the ref alone marks (a `[props.text]` list is refused by the effect-dependency lint).
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new value puts the textarea's caret at the end; once it is in the DOM this moves it behind the `@AI `
+  useLayoutEffect(() => {
+    const place = placeCaret.current;
+    if (place === null) return;
+    placeCaret.current = null;
+    const textarea = props.textareaRef.current;
+    if (textarea === null) return;
+    // A cancel leaves an unfocused textarea alone: moving its caret can focus it (WebKit) and open
+    // a keyboard. A menu's Reply hands focus back only after the menu closes, so it still moves.
+    if (place.cancel && textarea.ownerDocument.activeElement !== textarea) return;
+    textarea.setSelectionRange(place.at, place.at);
+  });
 }
 
 /** The composer's "replying to" chip, like a thread's citation chip: goes to it, or drops it. */

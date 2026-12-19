@@ -21,6 +21,11 @@ const relay = vi.hoisted(() => ({
   revision: 0,
   edits: [] as Array<string>,
   deletes: [] as Array<number>,
+  sent: [] as Array<{
+    readonly body: string;
+    readonly mentions?: unknown;
+    readonly replyToSeq?: number;
+  }>,
 }));
 
 /** Local wall-clock times, so runs and days hold in any time zone. */
@@ -116,9 +121,19 @@ vi.mock(import("~/state/chat"), async () => {
       params,
       payload,
     }: Params & {
-      readonly payload: { readonly clientMessageId: string; readonly body: string };
+      readonly payload: {
+        readonly clientMessageId: string;
+        readonly body: string;
+        readonly mentions?: unknown;
+        readonly replyToSeq?: number;
+      };
     }) =>
       Effect.sync(() => {
+        relay.sent.push({
+          body: payload.body,
+          mentions: payload.mentions,
+          ...(payload.replyToSeq === undefined ? {} : { replyToSeq: payload.replyToSeq }),
+        });
         const message: ChatMessage = {
           conversationId: params.id,
           seq: messagesOf(params.id).length + 1,
@@ -303,6 +318,7 @@ const setup = () => {
   relay.revision = 1;
   relay.edits = [];
   relay.deletes = [];
+  relay.sent = [];
   setChatDraftReply("usr_me", "g1", undefined);
 };
 
@@ -458,5 +474,73 @@ describe("message rows", () => {
     await vi.waitFor(() => expect(row(6).className).toContain("bg-warning/12"));
     expect(replying()).toEqual([3]);
     setChatDraftReply("usr_me", "g1", undefined);
+  });
+
+  it("#603: answering an AI names it at the start, and a change of answer takes that back", async () => {
+    setup();
+    await page.viewport(1100, 900);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g1" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText(/shipping now/)).toBeVisible();
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    const textarea = () => composer.element() as HTMLTextAreaElement;
+    const aiReply = () => screen.getByText("Both fixed.");
+    const aliceMessage = () => screen.getByText("Release notes are in the doc.");
+    await userEvent.fill(composer, "please look");
+
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("@Reviewer please look");
+    await expect.element(composer).toHaveFocus();
+    expect(textarea().selectionStart).toBe("@Reviewer ".length);
+    expect(
+      [...document.querySelectorAll("[data-chat-composer-body] [data-chat-mention]")].map(
+        (span) => span.textContent,
+      ),
+    ).toEqual(["@Reviewer"]);
+
+    // Answering a person instead, or nothing, takes it back.
+    await userEvent.click(aliceMessage());
+    await expect.element(composer).toHaveValue("please look");
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("@Reviewer please look");
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("please look");
+
+    // The menu's Reply names it too, and the chip's ✕ takes it back.
+    await userEvent.click(row(7).querySelector('[aria-label="Message actions"]')!);
+    await userEvent.click(page.getByRole("menuitem", { name: "Reply" }));
+    await expect.element(composer).toHaveValue("@Reviewer please look");
+    await expect.element(composer).toHaveFocus();
+    expect(textarea().selectionStart).toBe("@Reviewer ".length);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel reply" }));
+    await expect.element(composer).toHaveValue("please look");
+
+    // Once the writer deleted it, a change of answer leaves their text alone.
+    await userEvent.click(aiReply());
+    await userEvent.fill(composer, "plain words");
+    await userEvent.click(aliceMessage());
+    await expect.element(composer).toHaveValue("plain words");
+
+    // A name the writer typed is not doubled, and stays when the answer changes.
+    await userEvent.fill(composer, "ask @Reviewer");
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("ask @Reviewer");
+    await userEvent.click(aliceMessage());
+    await expect.element(composer).toHaveValue("ask @Reviewer");
+
+    // Sent, the name is a mention, which is what wakes the AI.
+    await userEvent.fill(composer, "go");
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("@Reviewer go");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(relay.sent).toEqual([
+        { body: "@Reviewer go", mentions: [{ kind: "bot", id: "b1" }], replyToSeq: 7 },
+      ]),
+    );
+    await expect.element(composer).toHaveValue("");
   });
 });
