@@ -37,6 +37,7 @@ it.effect("refuses a guest link on a live group AI's thread, and allows the rest
     assert.strictEqual(yield* authorize("thread-bot"), GROUP_AI_GUEST_LINK_MESSAGE);
     // A request's side chat holds the group's words too.
     assert.strictEqual(yield* authorize("chat-bot-delivery-d1"), GROUP_AI_GUEST_LINK_MESSAGE);
+    assert.strictEqual(yield* authorize("chat-bot-topic-t1"), GROUP_AI_GUEST_LINK_MESSAGE);
     assert.strictEqual(yield* authorize("thread-removed"), "allowed");
     assert.strictEqual(yield* authorize("thread-plain"), "allowed");
   }).pipe(

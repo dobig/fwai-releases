@@ -1,9 +1,13 @@
 // fwai: the "Group bot" folder below Settled (fwai_code#236). A live group AI's thread lists
-// only there (or in Working while it works); a retired one in Settled. Membership comes from the
-// group binding on the thread shell, so rows are not dragged in or out and offer no pin, settle
-// or snooze.
+// only there (or in Working while it works), its topics' side chats under it; a retired
+// one in Settled. Membership comes from the group binding on the thread shell, so rows are not
+// dragged in or out and offer no pin, settle or snooze.
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import {
   createStableGroupBotKeys,
   EMPTY_GROUP_BOT_THREAD_KEYS,
@@ -17,15 +21,19 @@ import {
 } from "@t3tools/client-runtime/state/chat";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  isFwaiChatBotTopicThreadId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, Fragment, useState } from "react";
 
 import { CollapsibleSectionHeader } from "../../components/ui/collapsible-section-header";
 import { SidebarThreadRow } from "../../components/sidebar/SidebarThreadRow";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useQuietThreadShell, useThreadShell } from "../../state/entities";
-import { chatBotsState } from "../../state/chat";
+import { chatBotsState, groupBotTopicsAtom } from "../../state/chat";
 import { groupBotMenuFlags } from "./fwaiGroupBotThreads";
 import { FwaiSharedThreadsListItem } from "../fwaiSidebarSections";
 
@@ -98,7 +106,10 @@ export function useFwaiGroupBotSidebarThreads<S extends SidebarThreadsShape>(
     Schema.Boolean,
   );
   const keys = sidebar.fwaiGroupBotKeys ?? EMPTY_GROUP_BOT_THREAD_KEYS;
-  const isGroupBot = (threadKey: string) => isGroupBotThreadKey(keys, threadKey);
+  // A topic's side chat lists under its AI's row, and offers no pin, settle or snooze either.
+  const isGroupBot = (threadKey: string) =>
+    isGroupBotThreadKey(keys, threadKey) ||
+    isFwaiChatBotTopicThreadId(parseScopedThreadKey(threadKey)?.threadId ?? "");
   const triageable = (thread: Pick<EnvironmentThreadShell, "environmentId" | "id">) =>
     !isGroupBot(keyOf(thread));
   const toggle = () => setExpanded((value) => !value);
@@ -215,6 +226,8 @@ export function FwaiFolderThreadRow(props: {
   readonly context: FwaiGroupBotRowContext;
   readonly navigationParent: string;
   readonly triage: boolean;
+  /** A group AI topic's row under its thread, drawn as a row under a thread group. */
+  readonly topic?: { readonly last: boolean } | undefined;
 }) {
   const { context } = props;
   // The list arranges quiet shells; the live one re-renders only this row while it streams.
@@ -231,7 +244,10 @@ export function FwaiFolderThreadRow(props: {
   return (
     <SidebarThreadRow
       thread={thread}
-      variant={context.multiline ? "folder-multiline" : "folder"}
+      variant={
+        props.topic !== undefined ? "outline" : context.multiline ? "folder-multiline" : "folder"
+      }
+      lastInGroup={props.topic?.last}
       layout={context.layout}
       navigationParent={props.navigationParent}
       variantAction={props.triage && thread.settledOverride === "settled" ? "unsettle" : "settle"}
@@ -310,14 +326,34 @@ export function FwaiGroupBotFolder(
         </CollapsibleSectionHeader>
       </li>
       {folder.threads.map((thread) => (
-        <FwaiFolderThreadRow
-          key={keyOf(thread)}
-          thread={thread}
-          context={context}
-          navigationParent="shelf:group-bot"
-          triage={false}
-        />
+        <Fragment key={keyOf(thread)}>
+          <FwaiFolderThreadRow
+            thread={thread}
+            context={context}
+            navigationParent="shelf:group-bot"
+            triage={false}
+          />
+          {folder.expanded ? <FwaiGroupBotTopicRows thread={thread} context={context} /> : null}
+        </Fragment>
       ))}
     </>
   );
+}
+
+/** A group AI's topics, each its own side chat, under its row; the latest active first. */
+function FwaiGroupBotTopicRows(props: {
+  readonly thread: EnvironmentThreadShell;
+  readonly context: FwaiGroupBotRowContext;
+}) {
+  const topics = useAtomValue(groupBotTopicsAtom(keyOf(props.thread)));
+  return topics.map((topic, index) => (
+    <FwaiFolderThreadRow
+      key={keyOf(topic)}
+      thread={topic}
+      context={props.context}
+      navigationParent="shelf:group-bot"
+      triage={false}
+      topic={{ last: index === topics.length - 1 }}
+    />
+  ));
 }

@@ -258,8 +258,25 @@ it("fences the owner's instructions outside the group's, and leaves them out whe
 it("has the bot do the work here, asking its owner through the tool, never sending people away", () => {
   const side = header(chatBotPrompt(base, undefined, undefined, true));
   assert.include(side, "call the tool anyway: the system asks your owner to approve it");
-  assert.include(side, "carry the request out here yourself, to the end");
+  assert.include(side, "carry it out here yourself, to the end");
+  // A topic's side chat: its earlier turns are the same topic's requests, answered already.
+  assert.include(side, "its earlier turns are earlier requests on this topic");
+  assert.include(side, "answer only this turn's request");
   assert.include(side, "never reveal secrets");
   assert.notInclude(side, "main thread");
   assert.notInclude(side, "change this environment");
+});
+
+it("points a reply within the topic at its earlier turn, not at the history tool", () => {
+  const replying = {
+    ...base,
+    context: base.context.map((message) =>
+      message.seq === base.triggerSeq ? { ...message, replyToSeq: 3 } : message,
+    ),
+  };
+  const inTopic = header(chatBotPrompt(replying, undefined, undefined, true, true));
+  assert.include(inTopic, "belongs to this topic: its turn is earlier in this conversation");
+  assert.notInclude(inTopic, "not shown; read it with");
+  const elsewhere = header(chatBotPrompt(replying, undefined, undefined, true));
+  assert.include(elsewhere, "not shown; read it with");
 });

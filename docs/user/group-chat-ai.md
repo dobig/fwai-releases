@@ -18,8 +18,17 @@ group sees the AI as **Offline**; mentions wait and get their reply once the env
 
 ## What it may do on your computer
 
-It works in its own side chat of its thread, whoever mentioned it. In its **Settings**, under
-**Commands and files**:
+It works topic by topic, each topic in its own side chat of its thread, whoever mentioned it. A
+reply to its answer, or to the message that woke it, goes on in that topic's side chat, so it sees
+what it did before; a new message without a reply goes to the open topic it continues, or starts a
+new one. To be sure a request continues a topic, reply to it. Each scheduled task keeps one topic.
+Requests in one topic run one after another; different topics run at the same time.
+
+You find its topics under its thread in the **Group bot** folder, the latest active first, and on
+each of its replies in the group (**Side chat**, shown only to you). The ten latest active topics stay
+open; older ones are archived and come back when someone replies to them.
+
+In its **Settings**, under **Commands and files**:
 
 - **Full access** lets it work in its own thread without asking you, whatever the thread's own mode.
 - Without it, pick how much it asks first: the same as your thread, **Auto** or **Approve all**.

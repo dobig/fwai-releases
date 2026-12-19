@@ -2,10 +2,16 @@
 // shells without it). A live bot's thread is in Working while it works, else the "Group bot" folder
 // below Settled; a retired one (its bots removed or invalid) is in Working or Settled. Display only:
 // the thread's own pin, snooze and settle state is never changed.
-import type { ChatBot, EnvironmentId, FwaiChatBotsState } from "@t3tools/contracts";
+import {
+  type ChatBot,
+  type EnvironmentId,
+  type FwaiChatBotsState,
+  isFwaiChatBotTopicThreadId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
-import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
+import { parseScopedThreadKey, scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import type { ThreadListSection } from "./threadList.ts";
 import { resolveThreadActivityTimestamp, toSortableTimestamp } from "./threadSort.ts";
@@ -154,6 +160,64 @@ export function sortGroupBotThreads<
   return [...threads].sort(
     (left, right) => at(right) - at(left) || left.id.localeCompare(right.id),
   );
+}
+
+/**
+ * A group AI thread's topics, listed under it in the folder: its side chats that are a topic's
+ * and not archived, the latest active first.
+ */
+export function groupBotTopicThreads<
+  T extends Pick<
+    EnvironmentThreadShell,
+    "id" | "archivedAt" | "latestUserMessageAt" | "latestRun" | "updatedAt"
+  >,
+>(sideChats: readonly T[]): readonly T[] {
+  return sortGroupBotThreads(
+    sideChats.filter(
+      (thread) => isFwaiChatBotTopicThreadId(thread.id) && thread.archivedAt == null,
+    ),
+  );
+}
+
+/**
+ * Each group AI thread's topics (`groupBotTopicThreads`), keyed by its scoped thread key and
+ * ordered by their quiet shells' activity. The same array while the order and titles hold, so a
+ * streaming turn does not rebuild the folder; each row follows its own live shell.
+ */
+export function createGroupBotTopicsAtom(threads: {
+  readonly sideChatsAtom: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
+  readonly quietThreadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+}) {
+  const none: ReadonlyArray<EnvironmentThreadShell> = [];
+  return Atom.family((threadKey: string) => {
+    const ref = parseScopedThreadKey(threadKey);
+    let previous = none;
+    return Atom.make((get) => {
+      if (ref === null) return none;
+      const topics = groupBotTopicThreads(
+        get(threads.sideChatsAtom(ref))
+          .filter((thread) => isFwaiChatBotTopicThreadId(thread.id))
+          .map(
+            (thread) =>
+              get(threads.quietThreadShellAtom(scopeThreadRef(thread.environmentId, thread.id))) ??
+              thread,
+          ),
+      );
+      if (
+        previous.length === topics.length &&
+        previous.every(
+          (thread, index) =>
+            thread.id === topics[index]?.id && thread.title === topics[index]?.title,
+        )
+      ) {
+        return previous;
+      }
+      previous = topics.length === 0 ? none : topics;
+      return previous;
+    }).pipe(Atom.withLabel(`fwai-group-bot-topics:${threadKey}`));
+  });
 }
 
 /** The atom family's key: the environments the list holds threads from. */

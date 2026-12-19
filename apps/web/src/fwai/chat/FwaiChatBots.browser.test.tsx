@@ -812,6 +812,25 @@ describe("group AIs", () => {
     await expect.element(screen.getByText(/took 2m 04s/)).not.toBeInTheDocument();
   });
 
+  it("offers the AI's owner its reply's side chat, and nobody else", async () => {
+    seed();
+    const run = (deliveryId: string) => ({ deliveryId, hop: 1, finishedAt: at(200) });
+    // usr_me owns Reviewer (reply 5); Builder (reply 6) is alice's.
+    relay.messages = relay.messages.map((message) =>
+      message.seq === 5 || message.seq === 6
+        ? { ...message, botRun: run(`delivery-${message.seq}`) }
+        : message,
+    );
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText(/Visual checks done/)).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Side chat" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Side chat" }).elements()).toHaveLength(1);
+    expect(document.querySelector('[data-chat-bot-side-chat="delivery-5"]')).not.toBeNull();
+    expect(document.querySelector('[data-chat-bot-side-chat="delivery-6"]')).toBeNull();
+    await shot("web-ai-reply-side-chat");
+  });
+
   it("names only the waking AI when who started the chain is not the reader's to know", async () => {
     seed();
     relay.messages = relay.messages.map((message) =>

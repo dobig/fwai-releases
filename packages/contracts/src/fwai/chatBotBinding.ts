@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ProjectId, ThreadId } from "../baseSchemas.ts";
+import { ProjectId, ThreadId, TrimmedNonEmptyString } from "../baseSchemas.ts";
 import { ChatConversationId } from "./chat.ts";
 import {
   ChatBot,
@@ -45,6 +45,13 @@ export type FwaiChatBotBindInput = typeof FwaiChatBotBindInput.Type;
 
 export const FwaiChatBotUnbindInput = Schema.Struct({ botId: ChatBotId });
 export type FwaiChatBotUnbindInput = typeof FwaiChatBotUnbindInput.Type;
+
+export const FwaiChatBotDeliveryThreadInput = Schema.Struct({ deliveryId: TrimmedNonEmptyString });
+export type FwaiChatBotDeliveryThreadInput = typeof FwaiChatBotDeliveryThreadInput.Type;
+
+/** Where a group request ran: its topic's side chat, its own older one, or the AI's thread. */
+export const FwaiChatBotDeliveryThread = Schema.Struct({ threadId: Schema.NullOr(ThreadId) });
+export type FwaiChatBotDeliveryThread = typeof FwaiChatBotDeliveryThread.Type;
 
 export const FwaiChatBotBindErrorReason = Schema.Literals([
   /** fwai Connect is not linked here, or the relay could not be reached. */
@@ -92,12 +99,21 @@ export class FwaiChatBotBindError extends Schema.TaggedError<FwaiChatBotBindErro
  */
 const PERSONAL_AGENT_THREAD_PREFIX = "personal-agent-";
 
-/** The side chat a group request ran in (`chat-bot-delivery-<deliveryId>`). */
+/** The side chat one group request ran in before topics (`chat-bot-delivery-<deliveryId>`). */
 export const FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX = "chat-bot-delivery-";
 
-/** A group request's side chat: it holds group members' words like its bot's thread. */
+/** The side chat of one group AI topic, whose requests it takes turn by turn. */
+export const FWAI_CHAT_BOT_TOPIC_THREAD_PREFIX = "chat-bot-topic-";
+
+export const isFwaiChatBotTopicThreadId = (threadId: string): boolean =>
+  threadId.startsWith(FWAI_CHAT_BOT_TOPIC_THREAD_PREFIX);
+
+/**
+ * A group request's side chat, a topic's or an older one's: it holds group members' words like
+ * its bot's thread.
+ */
 export const isFwaiChatBotDeliveryThreadId = (threadId: string): boolean =>
-  threadId.startsWith(FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX);
+  threadId.startsWith(FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX) || isFwaiChatBotTopicThreadId(threadId);
 
 /** The lineage fields that decide whether a thread is listed on its own. */
 export interface FwaiChatBotCandidateLineage {

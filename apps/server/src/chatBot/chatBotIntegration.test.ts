@@ -38,7 +38,8 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotService from "./ChatBotService.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
-import { deliveryThreadIdFor } from "./chatBotLanes.ts";
+import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
+import { topicThreadIdFor } from "./chatBotLanes.ts";
 
 // End to end on this environment: a signed delivery's envelope reaches the real service, which
 // dispatches into the real orchestrator; the run it starts, the child that run delegates and the
@@ -140,7 +141,7 @@ it.effect(
           schedules: [],
         }),
         reportDelivery: () => Effect.succeed("ok"),
-        reply: () => Effect.succeed("ok"),
+        reply: () => Effect.succeed({ outcome: "ok" as const, seq: null }),
         reportBotStatus: () => Effect.succeed("ok"),
         reportOffline: Effect.succeed("ok" as const),
         history: () => Effect.succeed({ type: "unreachable" }),
@@ -183,7 +184,7 @@ it.effect(
           // auto-settle off comes first
         }
         // The delivery runs in its own side chat of the bound thread.
-        const sideThreadId = deliveryThreadIdFor("delivery-int");
+        const sideThreadId = topicThreadIdFor("delivery-int");
         const run = (yield* orchestrator.getThreadProjection(sideThreadId)).runs.at(-1)!;
         assert.deepStrictEqual(
           {
@@ -270,7 +271,9 @@ it.effect(
       }).pipe(
         Effect.provide(
           ChatBotService.layer.pipe(
-            Layer.provide(Layer.mergeAll(relay, ChatBotStore.layerMemory)),
+            Layer.provide(
+              Layer.mergeAll(relay, ChatBotStore.layerMemory, ChatBotTopicStore.layerMemory),
+            ),
             Layer.provideMerge(observedThreads),
           ),
         ),
@@ -302,7 +305,7 @@ it.effect(
           schedules: [],
         }),
         reportDelivery: () => Effect.succeed("ok"),
-        reply: () => Effect.succeed("ok"),
+        reply: () => Effect.succeed({ outcome: "ok" as const, seq: null }),
         reportBotStatus: () => Effect.succeed("ok"),
         reportOffline: Effect.succeed("ok" as const),
         history: () => Effect.succeed({ type: "unreachable" }),
@@ -343,7 +346,7 @@ it.effect(
         while ((yield* Queue.take(dispatched)).type !== "message.dispatch") {
           // the side chat and its mode come first
         }
-        const sideThreadId = deliveryThreadIdFor("delivery-full");
+        const sideThreadId = topicThreadIdFor("delivery-full");
         const projection = yield* orchestrator.getThreadProjection(sideThreadId);
         // The request's own side chat runs commands unasked; the owner's thread keeps its mode.
         assert.strictEqual(projection.thread.runtimeMode, "full-access");
@@ -378,7 +381,9 @@ it.effect(
       }).pipe(
         Effect.provide(
           ChatBotService.layer.pipe(
-            Layer.provide(Layer.mergeAll(relay, ChatBotStore.layerMemory)),
+            Layer.provide(
+              Layer.mergeAll(relay, ChatBotStore.layerMemory, ChatBotTopicStore.layerMemory),
+            ),
             Layer.provideMerge(observedThreads),
           ),
         ),
@@ -517,7 +522,7 @@ it.effect(
           schedules: [],
         }),
         reportDelivery: () => Effect.succeed("ok"),
-        reply: () => Effect.succeed("ok"),
+        reply: () => Effect.succeed({ outcome: "ok" as const, seq: null }),
         reportBotStatus: () => Effect.succeed("ok"),
         reportOffline: Effect.succeed("ok" as const),
         history: () => Effect.succeed({ type: "unreachable" }),
@@ -563,14 +568,14 @@ it.effect(
         while (followed.size < deliveries.length) followed.add(yield* Queue.take(following));
         assert.deepStrictEqual(
           [...followed].toSorted(),
-          deliveries.map((delivery) => deliveryThreadIdFor(delivery.deliveryId)),
+          deliveries.map((delivery) => topicThreadIdFor(delivery.deliveryId)),
         );
         for (const delivery of deliveries) {
           // Running together: none has answered, and none waits for another.
           const row = (yield* store.get(delivery.deliveryId))!;
           assert.strictEqual(row.state, "running");
           const side = yield* orchestrator.getThreadProjection(
-            deliveryThreadIdFor(delivery.deliveryId),
+            topicThreadIdFor(delivery.deliveryId),
           );
           assert.deepStrictEqual(
             {
@@ -633,6 +638,7 @@ it.effect(
           ChatBotService.layer.pipe(
             Layer.provide(relay),
             Layer.provideMerge(ChatBotStore.layerMemory),
+            Layer.provideMerge(ChatBotTopicStore.layerMemory),
             Layer.provideMerge(observedThreads),
           ),
         ),

@@ -6,6 +6,7 @@ import {
   chatBotCeiling,
   chatBotCeilingMode,
   chatBotDeliveryThreadOf,
+  chatCanOpenReplySideChat,
   chatBotFailureNoteText,
   chatBotFailureNotices,
   chatBotMentionNoticeText,
@@ -378,6 +379,8 @@ describe("chatBotCandidateThreads", () => {
         lineage: { relationshipToParent: "fork" as const, sideChat: true },
       },
       { ...plain, id: "chat-bot-delivery-bare" },
+      // A topic's side chat, known by its id alone too.
+      { ...plain, id: "chat-bot-topic-bare" },
       { ...plain, id: "step", lineage: { relationshipToParent: null, workflowStep: true } },
     ];
     // Work threads a colleague's request started report back to that colleague: left out too.
@@ -585,5 +588,28 @@ describe("AIs whose environment is offline", () => {
   it("shows one note per AI under a message, whatever waits for it", () => {
     const again = { ...asked, id: "d3" };
     expect(notesFor("usr_bob", [asked, again]).get(5)).toHaveLength(1);
+  });
+});
+
+describe("chatCanOpenReplySideChat", () => {
+  it("offers the side chat of an AI reply to the AI's owner alone", () => {
+    const reply = { botRun: { deliveryId: "d1", hop: 1, finishedAt: "2026-12-18T10:00:00.000Z" } };
+    const owner = { ownerUserId: "usr_owner" };
+    expect(chatCanOpenReplySideChat(reply, owner, "usr_owner")).toBe(true);
+    expect(chatCanOpenReplySideChat(reply, owner, "usr_member")).toBe(false);
+    expect(chatCanOpenReplySideChat(reply, owner, null)).toBe(false);
+    expect(chatCanOpenReplySideChat(reply, undefined, "usr_owner")).toBe(false);
+    // An older relay's reply carries no run; a recalled one carries nothing to open.
+    expect(chatCanOpenReplySideChat({}, owner, "usr_owner")).toBe(false);
+    expect(
+      chatCanOpenReplySideChat(
+        {
+          ...reply,
+          recalled: { userId: "usr_owner", username: null, at: "2026-12-18T10:01:00.000Z" },
+        },
+        owner,
+        "usr_owner",
+      ),
+    ).toBe(false);
   });
 });

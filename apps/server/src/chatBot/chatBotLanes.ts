@@ -1,18 +1,23 @@
 import {
   type ChatBotEnvelope,
   FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX,
+  FWAI_CHAT_BOT_TOPIC_THREAD_PREFIX,
   isFwaiChatBotDeliveryThreadId,
   ThreadId,
 } from "@t3tools/contracts";
 
-// fwai: how one bot's deliveries share it. Each runs in its own hidden side chat of the bound
+// fwai: how one bot's deliveries share it. Each runs in its topic's hidden side chat of the bound
 // thread; requests that must not overtake each other share a serial key.
 
 export const DELIVERY_THREAD_PREFIX = FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX;
 
-/** The side chat a delivery runs in: one id per delivery, so a restart finds it again. */
+/** The side chat a delivery ran in before topics: one id per delivery. */
 export const deliveryThreadIdFor = (deliveryId: string) =>
   ThreadId.make(`${DELIVERY_THREAD_PREFIX}${deliveryId}`);
+
+/** A topic's side chat: one id per topic, so a restart finds it again. */
+export const topicThreadIdFor = (topicId: string) =>
+  ThreadId.make(`${FWAI_CHAT_BOT_TOPIC_THREAD_PREFIX}${topicId}`);
 
 export const isDeliveryThreadId = isFwaiChatBotDeliveryThreadId;
 
@@ -22,15 +27,20 @@ const triggerMessageOf = (envelope: ChatBotEnvelope) =>
 /**
  * Keys a delivery shares with those it must follow: its chain (bots waking each other), the
  * person it acts for (their follow-ups answer in the order asked), its own message and the one it
- * replies to (a reply waits for the request it follows up on, even one that is itself a reply).
+ * replies to (a reply waits for the request it follows up on, even one that is itself a reply),
+ * and its topic, whose side chat takes one request at a time.
  */
-export const serialKeysOf = (envelope: ChatBotEnvelope): ReadonlyArray<string> => {
+export const serialKeysOf = (
+  envelope: ChatBotEnvelope,
+  topicId?: string | undefined,
+): ReadonlyArray<string> => {
   const replyToSeq = triggerMessageOf(envelope)?.replyToSeq ?? null;
   return [
     `chain:${envelope.chain.id}`,
     `user:${envelope.rootUser.userId}`,
     `message:${envelope.triggerSeq}`,
     ...(replyToSeq === null ? [] : [`message:${replyToSeq}`]),
+    ...(topicId === undefined ? [] : [`topic:${topicId}`]),
   ];
 };
 
