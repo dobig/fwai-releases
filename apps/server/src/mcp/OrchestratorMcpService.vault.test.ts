@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { GroupOwnerApproved } from "./fwai/callerRun.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -258,6 +259,38 @@ it.effect("an owner's run uses an entry saved in another project by name, with n
   ),
 );
 
+it.effect("a group run's use its bot's owner approved takes the entry with no second card", () =>
+  withHarness(
+    { projectId: projectB, actingAccountId: "user-alice" },
+    ({ mcp, vault, secrets, harness }) =>
+      Effect.gen(function* () {
+        const entry = yield* vault.create(password());
+        const approved = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(Effect.provideService(GroupOwnerApproved, true));
+        const result = yield* approved(
+          mcp.requestSecret(scope, { label: "Acme", reason: "Sign in.", name: "Acme login" }),
+        );
+        assert.equal(result.status, "saved");
+        assert.isTrue(Option.isNone(yield* Queue.poll(harness.pendingRecorded)), "no card");
+        const ref = "secretRef" in result ? result.secretRef : undefined;
+        assert.equal(yield* secrets.consume({ ref: ref!, projectId: projectB }), VALUE);
+        // Recorded as the member's use, not the owner's own.
+        assert.include((yield* vault.get(entry.id)).lastUse, { accountId: "user-alice" });
+
+        // A secret nobody saved: no card goes out, which no one would be told to answer.
+        for (const input of [
+          { label: "Acme", reason: "Sign in." },
+          { label: "Acme", reason: "Sign in.", name: "Nobody saved this" },
+        ]) {
+          const refused = yield* approved(mcp.requestSecret(scope, input)).pipe(Effect.flip);
+          assert.equal(refused.code, "invalid_request");
+          assert.include(refused.message, "saved in the vault");
+        }
+        assert.isTrue(Option.isNone(yield* Queue.poll(harness.pendingRecorded)), "still no card");
+      }),
+  ),
+);
+
 it.effect("a file delivery writes the entry for the agent's commands", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -359,6 +392,11 @@ it.effect("a collaborator's run waits for the owner's approval, once per use", (
         const entry = yield* vault.create(password());
         const listed = yield* mcp.listSecrets(scope).pipe(Effect.flip);
         assert.equal(listed.code, "not_allowed");
+        // A group run's call its bot's owner approved lists the names.
+        const approved = yield* mcp
+          .listSecrets(scope)
+          .pipe(Effect.provideService(GroupOwnerApproved, true));
+        assert.equal(approved.entries.length, 1);
 
         const ask = (clientRequestId: string, timeoutMs?: number) =>
           mcp

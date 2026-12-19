@@ -63,6 +63,8 @@ const upstreamTool = (name: string, reached: Array<string>): AddToolOptions =>
 
 const services: GroupChatGate.GroupChatGateServices = {
   projects: Option.none(),
+  deliveries: Option.none(),
+  sessions: Option.none(),
   fileSystem: Option.none(),
   path: Option.none(),
   schedules: Option.some({

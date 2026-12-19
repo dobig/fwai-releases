@@ -1023,6 +1023,61 @@ describe("group AIs", () => {
     await expect.poll(() => relay.calls).toContain("remove:b2");
   });
 
+  it("lets only the AI's owner open a request waiting for approval, everyone sees it waits", async () => {
+    seed();
+    // bob asked usr_me's Reviewer for something that needs usr_me; alice's Builder waits for alice.
+    relay.deliveries.push({
+      id: "d3",
+      botId: "b1",
+      chainId: "chain-4",
+      hop: 1,
+      triggerSeq: 8,
+      rootUserId: "usr_bob",
+      state: "waiting_for_owner",
+      createdAt: at(330),
+      updatedAt: at(330),
+    });
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText("Waiting for your approval")).toBeVisible();
+    await expect.element(screen.getByText("Waiting for alice to approve")).toBeVisible();
+    // One Review, on usr_me's own AI's row; alice's request is hers to answer.
+    await expect.element(screen.getByRole("button", { name: "Review" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Review" }).elements()).toHaveLength(1);
+    expect(
+      document
+        .querySelector('[data-chat-bot-delivery="d3"]')
+        ?.querySelector("button")
+        ?.textContent?.includes("Review"),
+    ).toBe(true);
+    expect(
+      document.querySelector('[data-chat-bot-delivery="d2"]')?.textContent?.includes("Review"),
+    ).toBe(false);
+    await shot("web-ai-waiting-review");
+  });
+
+  it("gives an AI full access, which replaces the approval choice until turned off", async () => {
+    seed();
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("button", { name: "Approve all" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("switch", { name: "Full access" }));
+    await expect.poll(() => relay.calls.at(-1)).toContain('"fullAccess":true');
+    await expect
+      .element(dialog.getByText(/Works in its own thread without asking you/))
+      .toBeVisible();
+    await expect
+      .element(dialog.getByRole("button", { name: "Approve all" }))
+      .not.toBeInTheDocument();
+    await shot("web-ai-full-access");
+    await userEvent.click(dialog.getByRole("switch", { name: "Full access" }));
+    await expect.poll(() => relay.calls.at(-1)).toContain('"fullAccess":false');
+    await expect.element(dialog.getByRole("button", { name: "Approve all" })).toBeVisible();
+  });
+
   it("reads in Chinese", async () => {
     seed();
     await page.viewport(1280, 900);

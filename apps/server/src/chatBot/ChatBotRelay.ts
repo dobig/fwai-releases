@@ -107,6 +107,8 @@ export class ChatBotRelay extends Context.Service<
       state: RelayChatBotDeliveryStateRequest["state"],
       /** With `failed`: why, for the group's starter and the bot's owner. */
       failure?: RelayChatBotDeliveryStateRequest["failure"],
+      /** With `waiting_for_owner`: the thread the approval waits in, for the owner's push. */
+      threadId?: RelayChatBotDeliveryStateRequest["threadId"],
     ) => Effect.Effect<ChatBotRelayOutcome>;
     readonly reply: (
       deliveryId: string,
@@ -221,12 +223,16 @@ export const layer = Layer.effect(
         Effect.withSpan("ChatBotRelay.sync"),
       ),
       reportDelivery: Effect.fn("ChatBotRelay.reportDelivery")(
-        function* (deliveryId, state, failure) {
+        function* (deliveryId, state, failure, threadId) {
           return outcome(
             yield* call("reportDelivery", (relay) =>
               relay.fwaiChatBots.reportChatBotDelivery({
                 params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
-                payload: { state, ...(failure === undefined ? {} : { failure }) },
+                payload: {
+                  state,
+                  ...(failure === undefined ? {} : { failure }),
+                  ...(threadId === undefined ? {} : { threadId }),
+                },
               }),
             ),
           );

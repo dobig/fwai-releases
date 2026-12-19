@@ -1,13 +1,15 @@
 // fwai: what an MCP request knows about the run that made it. Read once per request in
 // McpHttpServer's auth, before any tool is listed or called, so a collaborator run's runtime mode
 // ceiling and the group chat allowlist hold for every tool, upstream's included.
-import type {
-  OrchestrationV2Run,
+import {
+  OrchestratorMcpFailure,
+  type OrchestrationV2Run,
   OrchestrationV2ThreadShell,
   ProjectId,
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -302,6 +304,41 @@ export const callerRunFields = (
 
 export const isGroupChatCaller = (scope: Pick<McpInvocationScope, "fwaiRun"> | undefined) =>
   scope?.fwaiRun?.originBotDeliveryId !== undefined;
+
+/** Set around a group chat run's call its bot's owner approved (groupChatApproval.ts). */
+export class GroupOwnerApproved extends Context.Reference<boolean>(
+  "t3/mcp/fwai/GroupOwnerApproved",
+  { defaultValue: () => false },
+) {}
+
+/**
+ * The vault is the owner's: their own runs, or a call of another run they approved, list its names
+ * and use an entry with no card of its own.
+ */
+export const mayUseVault = Effect.fnUntraced(function* (
+  run: Pick<OrchestrationV2Run, "actingAccountId">,
+) {
+  return run.actingAccountId === undefined || (yield* GroupOwnerApproved);
+});
+
+/** The account a vault use is recorded for: none for the owner's own runs. */
+export const vaultUseAccount = (run: Pick<OrchestrationV2Run, "actingAccountId">) =>
+  run.actingAccountId === undefined ? {} : { accountId: run.actingAccountId };
+
+export const GROUP_SECRET_CARD_REFUSAL =
+  "A run started from a group chat can use only a secret your owner saved in the vault, named exactly with `name`; it cannot ask for a new one. Tell the group in one line that your owner needs to save it in the vault first.";
+
+/**
+ * A group run's approved `request_secret` that names no entry it may use: no card, which nobody
+ * would be told to answer, goes out.
+ */
+export const refuseGroupSecretCard = Effect.fnUntraced(function* (namedEntry: unknown) {
+  if (namedEntry !== undefined || !(yield* GroupOwnerApproved)) return;
+  return yield* new OrchestratorMcpFailure({
+    code: "invalid_request",
+    message: GROUP_SECRET_CARD_REFUSAL,
+  });
+});
 
 /**
  * The account and ceiling work started for a caller acts under: its active run's, held to what

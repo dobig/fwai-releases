@@ -72,6 +72,8 @@ export interface SecretRequestVaultMethods {
     readonly url?: string;
     readonly placeholder?: string;
     readonly delivery?: "file";
+    /** Another account's run whose use the owner approved (a group chat's); none for the owner's. */
+    readonly accountId?: string;
   }) => Effect.Effect<void, SecretRequestError>;
   /**
    * Uses a vault-backed ref for a form fill and returns its entry. A ref without one is left
@@ -382,7 +384,7 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
     });
     yield* recordVaultUse(input.entry.id, {
       threadId: input.threadId,
-      accountId: undefined,
+      accountId: input.accountId,
       delivery: input.delivery,
     });
   });

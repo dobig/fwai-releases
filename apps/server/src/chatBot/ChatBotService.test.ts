@@ -143,6 +143,12 @@ interface World {
   readonly failArchive: Set<string>;
   /** How the relay answers the shutdown report; `ok` when unset. */
   reportOffline?: Effect.Effect<ChatBotRelay.ChatBotRelayOutcome>;
+  /** The thread each `waiting_for_owner` report named, as last reported. */
+  readonly waitingThreads: Map<string, string | undefined>;
+  /** Every command dispatched, in order. */
+  readonly commands: Array<OrchestrationV2ServerCommand>;
+  /** Answers to runtime requests fail, as for a request whose session is gone. */
+  failRespond: boolean;
 }
 
 const makeWorld = Effect.gen(function* () {
@@ -169,6 +175,9 @@ const makeWorld = Effect.gen(function* () {
     failForks: new Set(),
     archived: new Set(),
     failArchive: new Set(),
+    waitingThreads: new Map(),
+    commands: [],
+    failRespond: false,
   };
   return world;
 });
@@ -211,9 +220,10 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
       say("relay:sync");
       return world.syncs.shift() ?? syncResponse();
     }),
-    reportDelivery: (deliveryId, state, failure) =>
+    reportDelivery: (deliveryId, state, failure, reportedThreadId) =>
       Effect.sync(() => {
         if (state === "failed") world.failures.set(deliveryId, failure);
+        if (state === "waiting_for_owner") world.waitingThreads.set(deliveryId, reportedThreadId);
         say(`relay:${state}:${deliveryId}`);
         if (world.unheard.delete(`${state}:${deliveryId}`)) return "unreachable";
         return world.closed.has(deliveryId) ? "closed" : "ok";
@@ -297,6 +307,10 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
       } as never),
     dispatch: (command: OrchestrationV2ServerCommand) =>
       Effect.gen(function* () {
+        world.commands.push(command);
+        if (command.type === "runtime-request.respond" && world.failRespond) {
+          return yield* Effect.fail({ _tag: "OrchestratorDispatchError" } as never);
+        }
         if (command.type === "message.dispatch") {
           const deliveryId = command.botDeliveryId ?? "none";
           say(`dispatch:${deliveryId}:${command.actingAccountId}:${command.originBotDeliveryId}`);
@@ -592,7 +606,7 @@ const requestEvent = (status: "pending" | "resolved", deliveryId = "d1") =>
   }) as unknown as OrchestrationV2StoredEvent;
 
 it.effect(
-  "an approval waiting for the owner is reported, and fails the delivery after an hour",
+  "an approval waiting for the owner is reported with its side chat, and declined after an hour",
   () =>
     Effect.gen(function* () {
       const world = yield* makeWorld;
@@ -603,6 +617,8 @@ it.effect(
           yield* until(world, "dispatch:d1:alice:d1");
           yield* service.onEvent(requestEvent("pending"));
           yield* until(world, "relay:waiting_for_owner:d1");
+          // The owner's push opens the side chat the approval waits in, not the bound thread.
+          assert.strictEqual(world.waitingThreads.get("d1"), deliveryThreadIdFor("d1"));
           yield* service.onEvent(requestEvent("resolved"));
           yield* until(world, "relay:running:d1");
           yield* service.onEvent(requestEvent("pending"));
@@ -610,14 +626,152 @@ it.effect(
           yield* TestClock.adjust("59 minutes");
           assert.strictEqual(world.runs[0]!.status, "running");
           yield* TestClock.adjust("1 minute");
+          // Declined, not interrupted: the run tells the group the owner did not approve it.
+          yield* until(world, "runtime-request.respond");
+          const answer = world.commands.findLast(
+            (command) => command.type === "runtime-request.respond",
+          );
+          assert.deepStrictEqual(
+            answer?.type === "runtime-request.respond"
+              ? [String(answer.threadId), String(answer.requestId), answer.decision]
+              : undefined,
+            [String(deliveryThreadIdFor("d1")), "request-1", "decline"],
+          );
+          yield* service.onEvent(requestEvent("resolved"));
+          yield* until(world, "relay:running:d1");
+          assert.strictEqual(world.runs[0]!.status, "running");
+          yield* finishRun(world, "d1", "The owner did not approve opening a PR.");
           const seen = yield* until(world, "dispatch:d2:alice:d2");
-          assert.deepStrictEqual(seen, [
-            "interrupt:run-d1",
-            "relay:failed:d1",
-            "relay:running:d2",
-            "dispatch:d2:alice:d2",
-          ]);
-          assert.deepStrictEqual(world.failures.get("d1"), { reason: "timeout" });
+          assert.include(seen, "relay:reply:d1:The owner did not approve opening a PR.:[]");
+          assert.isFalse(world.failures.has("d1"));
+        }),
+      );
+    }),
+);
+
+it.effect("an approval a delegated task waits on sends the owner to that task's thread", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const child = ThreadId.make("thread-task-of-d1");
+        world.childRuns.set(child, [
+          {
+            id: RunId.make("run-task"),
+            status: "waiting",
+            originBotDeliveryId: "d1",
+          } as unknown as OrchestrationV2Run,
+        ]);
+        yield* service.onEvent({
+          sequence: 2,
+          event: {
+            id: "event-2",
+            type: "runtime-request.updated",
+            threadId: child,
+            runId: RunId.make("run-task"),
+            occurredAt: DateTime.makeUnsafe(now),
+            payload: { id: "request-task", status: "pending" },
+          },
+        } as unknown as OrchestrationV2StoredEvent);
+        yield* until(world, "relay:waiting_for_owner:d1");
+        assert.strictEqual(world.waitingThreads.get("d1"), child);
+      }),
+    );
+  }),
+);
+
+it.effect("a request that cannot be declined, or a second wait after one, fails the delivery", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [envelope("d1"), envelope("d2")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        yield* service.onEvent(requestEvent("pending"));
+        yield* until(world, "relay:waiting_for_owner:d1");
+        yield* TestClock.adjust("60 minutes");
+        yield* service.onEvent(requestEvent("resolved"));
+        yield* until(world, "relay:running:d1");
+        // It asked again after the owner let the first one go: no second hour.
+        yield* service.onEvent(requestEvent("pending"));
+        const seen = yield* until(world, "dispatch:d2:alice:d2");
+        assert.includeMembers(seen, ["interrupt:run-d1", "relay:failed:d1"]);
+        assert.deepStrictEqual(world.failures.get("d1"), { reason: "timeout" });
+      }),
+    );
+  }),
+);
+
+it.effect("an approval the server cannot answer fails the delivery after an hour", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.failRespond = true;
+        world.syncs.push(syncResponse({ deliveries: [envelope("d1"), envelope("d2")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        yield* service.onEvent(requestEvent("pending"));
+        yield* until(world, "relay:waiting_for_owner:d1");
+        yield* TestClock.adjust("60 minutes");
+        const seen = yield* until(world, "dispatch:d2:alice:d2");
+        assert.deepStrictEqual(seen, [
+          "interrupt:run-d1",
+          "relay:failed:d1",
+          "relay:running:d2",
+          "dispatch:d2:alice:d2",
+        ]);
+        assert.deepStrictEqual(world.failures.get("d1"), { reason: "timeout" });
+      }),
+    );
+  }),
+);
+
+it.effect(
+  "full access runs the request's side chat in full access, whatever the thread and the ceiling",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const policy = { ...bot.policy, runtimeModeCeiling: "approval-required" as const };
+      // Two people's messages, so the requests run side by side.
+      const withPolicy = (deliveryId: string, fullAccess: boolean, person: string, seq: number) => {
+        const base = askedBy(deliveryId, person, seq);
+        return { ...base, bot: { ...base.bot, policy: { ...policy, fullAccess } } };
+      };
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(
+            syncResponse({
+              bots: [{ ...bot, policy: { ...policy, concurrentDeliveries: 2 } }],
+              deliveries: [withPolicy("d1", true, "alice", 10), withPolicy("d2", false, "bob", 11)],
+            }),
+          );
+          yield* service.sync;
+          yield* until(world, "dispatch:d2:bob:d2");
+          const modes = world.commands.filter(
+            (command) => command.type === "thread.runtime-mode.set",
+          );
+          // Only d1's own side chat; the bound thread keeps the owner's mode.
+          assert.deepStrictEqual(
+            modes.map((command) => [command.threadId, command.runtimeMode]),
+            [[deliveryThreadIdFor("d1"), "full-access"]],
+          );
+          const dispatched = (deliveryId: string) =>
+            world.commands.find(
+              (command) =>
+                command.type === "message.dispatch" && command.botDeliveryId === deliveryId,
+            );
+          assert.notProperty(dispatched("d1"), "runtimeModeCeiling");
+          assert.propertyVal(dispatched("d2"), "runtimeModeCeiling", "approval-required");
+          // The mode is set before the request's run is dispatched.
+          assert.isBelow(
+            world.commands.indexOf(modes[0]!),
+            world.commands.indexOf(dispatched("d1")!),
+          );
         }),
       );
     }),
@@ -795,10 +949,10 @@ it.effect(
           yield* service.recover;
           yield* TestClock.adjust("19 minutes");
           assert.strictEqual(world.runs[0]!.status, "waiting");
-          // The request it waits on is known again: answering it would report running.
+          // The request it waits on is known again, and is declined at the hour like any other.
           yield* TestClock.adjust("1 minute");
-          yield* until(world, "interrupt:run-d1");
-          yield* until(world, "relay:failed:d1");
+          yield* until(world, "runtime-request.respond");
+          assert.strictEqual(world.runs[0]!.status, "waiting");
         }),
       );
     }),

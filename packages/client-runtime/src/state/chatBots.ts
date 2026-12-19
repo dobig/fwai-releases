@@ -76,6 +76,12 @@ export const CHAT_BOT_COPY = {
   ceilingAutoDetail: msg("Risky actions wait for your approval."),
   ceilingApproval: msg({ context: "option, AI permissions" })`Approve all`,
   ceilingApprovalDetail: msg("Every command waits for your approval."),
+  fullAccess: msg({
+    context: "switch, a group AI runs commands and tools without asking its owner",
+  })`Full access`,
+  fullAccessDetail: msg(
+    "Works in its own thread without asking you. Anything beyond it, like the vault, your other threads and projects, sharing or MCP servers, still waits for your approval.",
+  ),
   whoCanMention: msg({ context: "setting label" })`Who can mention it`,
   mentionAll: msg({ context: "option, who can mention an AI" })`Everyone`,
   mentionOrg: msg({ context: "option, who can mention an AI" })`My organization`,
@@ -148,6 +154,10 @@ export const CHAT_BOT_COPY = {
   openRequest: msg({
     context: "button, open the thread where a failed AI request ran, for the AI's owner",
   })`Open`,
+  reviewApproval: msg({
+    context:
+      "button, for an AI's owner: open the side chat where its request waits for their approval",
+  })`Review`,
 };
 
 /** Whose AI this is, as the reader sees it: "Your AI" for their own. */
@@ -897,6 +907,21 @@ export function chatBotDeliveryThreadOf(
 ): { readonly environmentId: ChatBot["environmentId"]; readonly threadId: string } {
   const side = `${FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX}${deliveryId}`;
   return { environmentId: bot.environmentId, threadId: hasThread(side) ? side : bot.threadId };
+}
+
+/** The AI's owner opens what its request waits on; nobody else can answer it. */
+export function chatCanReviewApproval(
+  delivery: Pick<ChatBotDeliverySummary, "state">,
+  bot: Pick<ChatBot, "ownerUserId" | "status"> | undefined,
+  selfId: string | null,
+): boolean {
+  return (
+    delivery.state === "waiting_for_owner" &&
+    bot !== undefined &&
+    selfId !== null &&
+    bot.ownerUserId === selfId &&
+    bot.status !== "removed"
+  );
 }
 
 export type ChatBotDeliveryPhase = "queued" | "working" | "waiting";

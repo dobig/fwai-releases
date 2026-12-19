@@ -20,6 +20,7 @@ import {
   chatCanConfirmSchedule,
   chatCanManageSchedule,
   chatCanRemoveBot,
+  chatCanReviewApproval,
   chatCanStopChain,
   chatBotPausable,
   chatBotTakesRequests,
@@ -507,6 +508,17 @@ describe("failed AI requests", () => {
       "chat-bot-delivery-d1",
     );
     expect(chatBotDeliveryThreadOf(bots[1]!, "d1", () => false).threadId).toBe("t-b2");
+  });
+
+  it("lets only the AI's owner open what its request waits on", () => {
+    const owned = bots[1]!;
+    const waiting = delivery({ state: "waiting_for_owner" });
+    expect(chatCanReviewApproval(waiting, owned, "usr_lin")).toBe(true);
+    // Whoever asked, and everyone else in the group, sees the status but cannot approve.
+    expect(chatCanReviewApproval(waiting, owned, "usr_bob")).toBe(false);
+    expect(chatCanReviewApproval(waiting, owned, null)).toBe(false);
+    expect(chatCanReviewApproval(delivery({ state: "running" }), owned, "usr_lin")).toBe(false);
+    expect(chatCanReviewApproval(waiting, { ...owned, status: "removed" }, "usr_lin")).toBe(false);
   });
 });
 
