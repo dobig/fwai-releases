@@ -76,6 +76,12 @@ export const CHAT_BOT_COPY = {
   ceilingAutoDetail: msg("Risky actions wait for your approval."),
   ceilingApproval: msg({ context: "option, AI permissions" })`Approve all`,
   ceilingApprovalDetail: msg("Every command waits for your approval."),
+  fullAccess: msg({
+    context: "switch, a group AI runs commands and tools without asking its owner",
+  })`Full access`,
+  fullAccessDetail: msg(
+    "Works in its own thread without asking you. Anything beyond it, like the vault, your other threads and projects, sharing or MCP servers, still waits for your approval.",
+  ),
   whoCanMention: msg({ context: "setting label" })`Who can mention it`,
   mentionAll: msg({ context: "option, who can mention an AI" })`Everyone`,
   mentionOrg: msg({ context: "option, who can mention an AI" })`My organization`,
@@ -148,6 +154,13 @@ export const CHAT_BOT_COPY = {
   openRequest: msg({
     context: "button, open the thread where a failed AI request ran, for the AI's owner",
   })`Open`,
+  reviewApproval: msg({
+    context:
+      "button, for an AI's owner: open the side chat where its request waits for their approval",
+  })`Review`,
+  openSideChat: msg({
+    context: "button on an AI's reply in a group, for the AI's owner: open the side chat it ran in",
+  })`Side chat`,
 };
 
 /** Whose AI this is, as the reader sees it: "Your AI" for their own. */
@@ -222,6 +235,25 @@ export const chatBotCopy = {
         context: "note under a group message: the AI it asked did not answer, its request failed",
       })`${{ bot }} couldn't reply this time`,
     ),
+  offlineStarter: (bot: string, resolve: M = mSource) =>
+    resolve(
+      msg({
+        context: "note under the reader's message: the AI they asked is offline, its reply waits",
+      })`${{ bot }}'s environment is offline. It will reply once it's back.`,
+    ),
+  /** `environment`: the label of the owner's environment the AI runs on, when known. */
+  offlineOwner: (environment: string | null, resolve: M = mSource) =>
+    environment === null
+      ? resolve(
+          msg({
+            context: "note to an AI's owner: their computer running it is offline",
+          })`Your fwai is offline. Open fwai or run ${{ command: "fwai up" }} and it will reply.`,
+        )
+      : resolve(
+          msg({
+            context: "note to an AI's owner: their computer running it is offline",
+          })`Your fwai (${{ environment }}) is offline. Open fwai or run ${{ command: "fwai up" }} and it will reply.`,
+        ),
   retrying: (bot: string, resolve: M = mSource) =>
     resolve(
       msg({
@@ -412,6 +444,19 @@ const manages = (role: ChatMemberRole | null) => role === "owner" || role === "a
 /** AIs still in the group, oldest first. */
 export function chatLiveBots(bots: ReadonlyArray<ChatBot>): ReadonlyArray<ChatBot> {
   return bots.filter((bot) => bot.status !== "removed");
+}
+
+/**
+ * Takes requests: `offline` too, since the relay keeps them queued until its environment is back
+ * and only the members' read says `offline`.
+ */
+export function chatBotTakesRequests(status: ChatBotStatus): boolean {
+  return status === "active" || status === "offline";
+}
+
+/** Its owner may pause it, or resume it. */
+export function chatBotPausable(status: ChatBotStatus): boolean {
+  return chatBotTakesRequests(status) || status === "paused";
 }
 
 /** Only its owner changes how an AI works. */
@@ -755,11 +800,64 @@ export function chatBotFailureNotices(
       botName: bot?.name ?? "AI",
       phase: failed ? "failed" : "retrying",
       failure: failed && (owner || starter) ? delivery.failure : undefined,
-      canRetry: failed && member && runnable && bot?.status === "active" && (owner || starter),
+      canRetry:
+        failed &&
+        member &&
+        runnable &&
+        bot !== undefined &&
+        chatBotTakesRequests(bot.status) &&
+        (owner || starter),
       canOpen: failed && owner && bot.status !== "removed",
     });
   }
   return notices;
+}
+
+/**
+ * Under a message whose AI request still waits while the AI reads `offline`: that its reply
+ * comes later. Its starter sees that; the AI's owner sees how to bring it back instead; nobody
+ * else gets a note. Derived from the group's deliveries, never a message.
+ */
+export interface ChatBotOfflineNotice {
+  readonly bot: ChatBot;
+  /** `owner`: the reader owns the AI and can start its environment again. */
+  readonly kind: "starter" | "owner";
+}
+
+/** Offline notes keyed by the message that woke the AI, one per AI. */
+export function chatBotOfflineNotices(
+  group: {
+    readonly bots: ReadonlyArray<ChatBot>;
+    readonly deliveries: ReadonlyArray<ChatBotDeliverySummary>;
+  },
+  selfId: string | null,
+): ReadonlyMap<number, ReadonlyArray<ChatBotOfflineNotice>> {
+  const notices = new Map<number, Array<ChatBotOfflineNotice>>();
+  if (selfId === null) return notices;
+  for (const delivery of group.deliveries) {
+    if (delivery.state !== "queued") continue;
+    const bot = group.bots.find((item) => item.id === delivery.botId);
+    if (bot === undefined || bot.status !== "offline") continue;
+    const owner = bot.ownerUserId === selfId;
+    const starter = delivery.scheduleId === undefined && delivery.rootUserId === selfId;
+    if (!owner && !starter) continue;
+    const list = notices.get(delivery.triggerSeq) ?? [];
+    if (list.some((notice) => notice.bot.id === bot.id)) continue;
+    list.push({ bot, kind: owner ? "owner" : "starter" });
+    notices.set(delivery.triggerSeq, list);
+  }
+  return notices;
+}
+
+/** What an offline note says; `environmentLabel` names the owner's environment, when known. */
+export function chatBotOfflineNoteText(
+  notice: ChatBotOfflineNotice,
+  environmentLabel: string | null,
+  resolve: M = mSource,
+): string {
+  return notice.kind === "owner"
+    ? chatBotCopy.offlineOwner(environmentLabel, resolve)
+    : chatBotCopy.offlineStarter(notice.bot.name, resolve);
 }
 
 /**
@@ -812,6 +910,39 @@ export function chatBotDeliveryThreadOf(
 ): { readonly environmentId: ChatBot["environmentId"]; readonly threadId: string } {
   const side = `${FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX}${deliveryId}`;
   return { environmentId: bot.environmentId, threadId: hasThread(side) ? side : bot.threadId };
+}
+
+/**
+ * The AI's owner opens the side chat a reply came from: it lives on their environment, so nobody
+ * else could open it.
+ */
+export function chatCanOpenReplySideChat(
+  reply: Pick<ChatMessage, "botRun" | "recalled">,
+  bot: Pick<ChatBot, "ownerUserId"> | undefined,
+  selfId: string | null,
+): boolean {
+  return (
+    reply.botRun !== undefined &&
+    reply.recalled === undefined &&
+    bot !== undefined &&
+    selfId !== null &&
+    bot.ownerUserId === selfId
+  );
+}
+
+/** The AI's owner opens what its request waits on; nobody else can answer it. */
+export function chatCanReviewApproval(
+  delivery: Pick<ChatBotDeliverySummary, "state">,
+  bot: Pick<ChatBot, "ownerUserId" | "status"> | undefined,
+  selfId: string | null,
+): boolean {
+  return (
+    delivery.state === "waiting_for_owner" &&
+    bot !== undefined &&
+    selfId !== null &&
+    bot.ownerUserId === selfId &&
+    bot.status !== "removed"
+  );
 }
 
 export type ChatBotDeliveryPhase = "queued" | "working" | "waiting";

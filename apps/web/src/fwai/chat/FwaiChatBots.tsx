@@ -17,20 +17,26 @@ import {
   chatBotCopy,
   chatBotDeliveryPhase,
   chatBotDeliveryThreadOf,
+  chatCanOpenReplySideChat,
   type ChatBotFailureNotice,
   chatBotFailureNoteText,
+  type ChatBotOfflineNotice,
+  chatBotOfflineNoteText,
   chatBotWorkDeliveries,
   chatBotFailureReasonText,
   chatBotMentionNoticeText,
   chatBotMentionPolicyText,
   chatBotOpenChainOf,
   chatBotOwnerText,
+  chatBotPausable,
   chatBotReplyDurationMs,
   chatBotReplyRunView,
   chatBotRunView,
   chatBotStatusText,
+  chatBotTakesRequests,
   type ChatBotTriggerView,
   chatCanCancelDelivery,
+  chatCanReviewApproval,
   chatCanConfirmSchedule,
   chatCanEditBot,
   chatCanManageSchedule,
@@ -72,10 +78,12 @@ import {
   CheckIcon,
   ClockIcon,
   EllipsisIcon,
+  MessagesSquareIcon,
   PauseIcon,
   PlayIcon,
   RotateCwIcon,
   Trash2Icon,
+  WifiOffIcon,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -122,7 +130,7 @@ export function useChatGroupBots(summary: ChatConversationSummary) {
   return useAtomValue(chat.groupAtom(summary.id));
 }
 
-/** AIs a message can mention, paused and broken ones greyed out. */
+/** AIs a message can mention, paused and broken ones greyed out; offline ones still take it. */
 export function useBotMentionCandidates(
   summary: ChatConversationSummary,
 ): ReadonlyArray<ChatMentionCandidate> {
@@ -132,7 +140,7 @@ export function useBotMentionCandidates(
     userId: bot.id,
     username: bot.name,
     kind: "bot" as const,
-    disabled: bot.status !== "active",
+    disabled: !chatBotTakesRequests(bot.status),
   }));
 }
 
@@ -231,6 +239,11 @@ function BotAuthor(props: {
           {m(CHAT_BOT_COPY.removed)}
         </Badge>
       ) : null}
+      {props.bot?.status === "offline" ? (
+        <Badge variant="outline" size="sm" className="self-center" data-chat-bot-offline="">
+          {m(CHAT_BOT_COPY.statusOffline)}
+        </Badge>
+      ) : null}
     </>
   );
 }
@@ -242,6 +255,8 @@ export function BotReplyRow(props: {
   readonly messages: ReadonlyMap<number, ChatMessage>;
   readonly actions?: React.ReactNode;
   readonly focused?: boolean;
+  readonly replying?: boolean;
+  readonly onClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
@@ -262,8 +277,17 @@ export function BotReplyRow(props: {
     duration === null ? null : chatBotCopy.tookFor(chatFormatDuration(duration), m),
   ].filter((part) => part !== null);
   const name = bot?.name ?? message.authorUsername ?? "AI";
+  const connected = useConnectedEnvironmentIds();
+  const sideChat =
+    chatCanOpenReplySideChat(message, bot, selfId) &&
+    bot !== undefined &&
+    connected.includes(bot.environmentId);
   const chips =
-    run.trigger !== null || (run.hop !== null && run.hop > 1) || woken.length > 0 || canStop;
+    run.trigger !== null ||
+    (run.hop !== null && run.hop > 1) ||
+    woken.length > 0 ||
+    canStop ||
+    sideChat;
   return (
     <ChatMessageLayout
       startsRun
@@ -273,6 +297,8 @@ export function BotReplyRow(props: {
       meta={meta.length > 0 ? `· ${meta.join(" · ")}` : null}
       actions={props.actions}
       focused={props.focused === true}
+      replying={props.replying === true}
+      onClick={props.onClick}
       data-chat-message={message.seq}
       data-chat-bot-reply={message.seq}
     >
@@ -312,6 +338,9 @@ export function BotReplyRow(props: {
               {m(CHAT_BOT_COPY.stopChain)}
             </Button>
           ) : null}
+          {sideChat && bot !== undefined && message.botRun !== undefined ? (
+            <OpenRequestButton bot={bot} deliveryId={message.botRun.deliveryId} kind="sideChat" />
+          ) : null}
         </div>
       ) : null}
     </ChatMessageLayout>
@@ -337,6 +366,11 @@ function BotDeliveryRow(props: {
   const run = chatBotRunView(delivery.triggerSeq, props.messages, props.bots);
   const owner = chatPersonName(bot?.ownerUsername ?? null, m);
   const canCancel = chatCanCancelDelivery(delivery, bot, selfId, role);
+  const connected = useConnectedEnvironmentIds();
+  const canReview =
+    chatCanReviewApproval(delivery, bot, selfId) &&
+    bot !== undefined &&
+    connected.includes(bot.environmentId);
   const chainLength = props.deliveries.filter((item) => item.chainId === delivery.chainId).length;
   const canStopChain =
     (delivery.hop > 1 || chainLength > 1) &&
@@ -386,19 +420,25 @@ function BotDeliveryRow(props: {
               : chatBotCopy.workingIn(owner, m)}
           </span>
         ) : null}
-        {canCancel ? (
-          <Button
-            size="micro"
-            variant="outline"
-            onClick={() =>
-              void cancel({ conversationId: props.summary.id, deliveryId: delivery.id }).then(
-                reportChatResult,
-              )
-            }
-          >
-            {m(phase === "waiting" ? CHAT_BOT_COPY.cancel : CHAT_BOT_COPY.stop)}
-          </Button>
-        ) : null}
+        {/* The actions wrap together, never one alone under the status. */}
+        <span className="inline-flex items-center gap-2 empty:hidden">
+          {canReview && bot !== undefined ? (
+            <OpenRequestButton bot={bot} deliveryId={delivery.id} kind="review" />
+          ) : null}
+          {canCancel ? (
+            <Button
+              size="micro"
+              variant="outline"
+              onClick={() =>
+                void cancel({ conversationId: props.summary.id, deliveryId: delivery.id }).then(
+                  reportChatResult,
+                )
+              }
+            >
+              {m(phase === "waiting" ? CHAT_BOT_COPY.cancel : CHAT_BOT_COPY.stop)}
+            </Button>
+          ) : null}
+        </span>
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
         {run.trigger !== null ? <TriggerChip trigger={run.trigger} selfId={selfId} /> : null}
@@ -446,23 +486,56 @@ export function BotDeliveries(props: {
   );
 }
 
-/** For the AI's owner: the side chat the request ran in, or the AI's thread when it ran there. */
-function OpenRequestButton(props: { readonly bot: ChatBot; readonly deliveryId: string }) {
+/**
+ * For the AI's owner: the side chat the request ran in (its topic's), or the AI's thread when it
+ * ran there. The environment knows which; an older one is asked nothing and the id decides.
+ * `review`: the request waits there for their approval.
+ */
+function OpenRequestButton(props: {
+  readonly bot: ChatBot;
+  readonly deliveryId: string;
+  readonly kind?: "review" | "open" | "sideChat";
+}) {
   const m = useMessages();
   const navigate = useNavigate();
   const snapshot = useAtomValue(environmentSnapshotAtom(props.bot.environmentId));
+  const lookup = useAtomCommand(serverEnvironment.chatBotDeliveryThread, {
+    reportFailure: false,
+  });
+  const kind = props.kind ?? "open";
   const onOpen = () => {
-    const target = chatBotDeliveryThreadOf(props.bot, props.deliveryId, (threadId) =>
-      (snapshot?.threads ?? []).some((thread) => thread.id === threadId),
-    );
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: target.environmentId, threadId: target.threadId },
+    void lookup({
+      environmentId: props.bot.environmentId,
+      input: { deliveryId: props.deliveryId },
+    }).then((result) => {
+      const known = result._tag === "Success" ? result.value.threadId : null;
+      const threadId =
+        known ??
+        chatBotDeliveryThreadOf(props.bot, props.deliveryId, (id) =>
+          (snapshot?.threads ?? []).some((thread) => thread.id === id),
+        ).threadId;
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: props.bot.environmentId, threadId },
+      });
     });
   };
+  if (kind === "sideChat") {
+    return (
+      <Button
+        size="micro"
+        variant="ghost-muted"
+        onClick={onOpen}
+        data-chat-bot-side-chat={props.deliveryId}
+      >
+        <MessagesSquareIcon aria-hidden className="size-3" />
+        {m(CHAT_BOT_COPY.openSideChat)}
+      </Button>
+    );
+  }
   return (
-    <Button size="micro" variant="ghost-muted" onClick={onOpen}>
-      {m(CHAT_BOT_COPY.openRequest)}
+    <Button size="micro" variant={kind === "review" ? "outline" : "ghost-muted"} onClick={onOpen}>
+      {m(kind === "review" ? CHAT_BOT_COPY.reviewApproval : CHAT_BOT_COPY.openRequest)}
     </Button>
   );
 }
@@ -527,6 +600,12 @@ function BotFailureNote(props: {
             {m(waiting ? CHAT_BOT_COPY.cancel : CHAT_BOT_COPY.stop)}
           </Button>
         ) : null}
+        {waiting &&
+        chatCanReviewApproval(delivery, bot, selfId) &&
+        bot !== undefined &&
+        connected.includes(bot.environmentId) ? (
+          <OpenRequestButton bot={bot} deliveryId={delivery.id} kind="review" />
+        ) : null}
         {notice.canOpen && bot !== undefined && connected.includes(bot.environmentId) ? (
           <OpenRequestButton bot={bot} deliveryId={delivery.id} />
         ) : null}
@@ -563,6 +642,48 @@ export function BotFailureNotices(props: {
     >
       {props.notices.map((notice) => (
         <BotFailureNote key={notice.delivery.id} summary={props.summary} notice={notice} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Under the message that woke them: AIs whose request waits while they are offline, for whoever
+ * asked and the AI's owner. Drawn from the group's deliveries, never a message.
+ */
+export function BotOfflineNotices(props: {
+  readonly notices: ReadonlyArray<ChatBotOfflineNotice> | undefined;
+  readonly centered?: boolean;
+}) {
+  const m = useMessages();
+  const { environments } = useEnvironments();
+  if (props.notices === undefined || props.notices.length === 0) return null;
+  // The owner's own environment list names it; a shared one is someone else's.
+  const labelOf = (environmentId: EnvironmentId) =>
+    environments.find(
+      (environment) =>
+        environment.environmentId === environmentId && !isSharedEnvironmentEntry(environment.entry),
+    )?.label ?? null;
+  return (
+    <div
+      className={cn(
+        "mt-1 flex flex-col gap-0.5",
+        props.centered === true ? "items-center self-center" : "items-start pl-11",
+      )}
+      data-chat-bot-offline-notes=""
+    >
+      {props.notices.map((notice) => (
+        <span
+          key={notice.bot.id}
+          role="status"
+          className="inline-flex max-w-full items-start gap-1.5 text-xs text-muted-foreground"
+          data-kind={notice.kind}
+        >
+          <WifiOffIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+          <span className="text-pretty">
+            {chatBotOfflineNoteText(notice, labelOf(notice.bot.environmentId), m)}
+          </span>
+        </span>
       ))}
     </div>
   );
@@ -985,6 +1106,7 @@ function BotSettingsDialog(props: {
   const editable = member && chatCanEditBot(bot, selfId) && bot.status !== "removed";
   const removable = member && chatCanRemoveBot(bot, selfId, role) && bot.status !== "removed";
   const ceiling = chatBotCeiling(bot.policy.runtimeModeCeiling);
+  const fullAccess = bot.policy.fullAccess === true;
   const setPolicy = (change: Partial<ChatBotPolicy>) =>
     void update({
       conversationId: props.summary.id,
@@ -1079,25 +1201,35 @@ function BotSettingsDialog(props: {
           </SettingRow>
         ) : null}
         <SettingRow label={m(CHAT_BOT_COPY.commandsAndFiles)}>
-          <ToggleGroup
-            aria-label={m(CHAT_BOT_COPY.commandsAndFiles)}
-            value={[ceiling]}
-            disabled={!editable}
-            onValueChange={(next) => {
-              const picked = CHAT_BOT_CEILINGS.find((option) => option === next[0]);
-              if (picked !== undefined && picked !== ceiling) {
-                setPolicy({ runtimeModeCeiling: chatBotCeilingMode(picked as ChatBotCeiling) });
-              }
-            }}
-          >
-            {CHAT_BOT_CEILINGS.map((option) => (
-              <Toggle key={option} value={option}>
-                {chatBotCeilingText(option, m).label}
-              </Toggle>
-            ))}
-          </ToggleGroup>
+          <label className="flex items-center justify-between gap-3 text-sm">
+            {m(CHAT_BOT_COPY.fullAccess)}
+            <Switch
+              checked={fullAccess}
+              disabled={!editable}
+              onCheckedChange={(checked) => setPolicy({ fullAccess: checked })}
+            />
+          </label>
+          {fullAccess ? null : (
+            <ToggleGroup
+              aria-label={m(CHAT_BOT_COPY.commandsAndFiles)}
+              value={[ceiling]}
+              disabled={!editable}
+              onValueChange={(next) => {
+                const picked = CHAT_BOT_CEILINGS.find((option) => option === next[0]);
+                if (picked !== undefined && picked !== ceiling) {
+                  setPolicy({ runtimeModeCeiling: chatBotCeilingMode(picked as ChatBotCeiling) });
+                }
+              }}
+            >
+              {CHAT_BOT_CEILINGS.map((option) => (
+                <Toggle key={option} value={option}>
+                  {chatBotCeilingText(option, m).label}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+          )}
           <span className="text-xs text-muted-foreground">
-            {chatBotCeilingText(ceiling, m).detail}
+            {fullAccess ? m(CHAT_BOT_COPY.fullAccessDetail) : chatBotCeilingText(ceiling, m).detail}
           </span>
         </SettingRow>
         <SettingRow label={m(CHAT_BOT_COPY.whoCanMention)}>
@@ -1177,7 +1309,7 @@ function BotSettingsDialog(props: {
           {m(CHAT_BOT_COPY.pause)}
           <Switch
             checked={bot.status === "paused"}
-            disabled={!editable || (bot.status !== "active" && bot.status !== "paused")}
+            disabled={!editable || !chatBotPausable(bot.status)}
             onCheckedChange={(checked) =>
               void update({
                 conversationId: props.summary.id,
@@ -1197,7 +1329,7 @@ function BotSettingsDialog(props: {
 function statusClass(status: ChatBot["status"]) {
   return status === "active"
     ? "text-success-foreground"
-    : status === "paused"
+    : status === "paused" || status === "offline"
       ? "text-muted-foreground"
       : "text-warning-foreground";
 }
@@ -1241,7 +1373,7 @@ function BotActionsMenu(props: {
   const live = bot.status !== "removed";
   const editable = member && live && chatCanEditBot(bot, selfId);
   const removable = member && live && chatCanRemoveBot(bot, selfId, role);
-  const pausable = editable && (bot.status === "active" || bot.status === "paused");
+  const pausable = editable && chatBotPausable(bot.status);
   const openable = live && chatCanEditBot(bot, selfId) && connected.includes(bot.environmentId);
   return (
     <>
@@ -1259,11 +1391,11 @@ function BotActionsMenu(props: {
                 void update({
                   conversationId: props.summary.id,
                   botId: bot.id,
-                  paused: bot.status === "active",
+                  paused: bot.status !== "paused",
                 }).then(reportBotChange(bot.environmentId))
               }
             >
-              {m(bot.status === "active" ? CHAT_BOT_COPY.pause : CHAT_BOT_COPY.resume)}
+              {m(bot.status === "paused" ? CHAT_BOT_COPY.resume : CHAT_BOT_COPY.pause)}
             </MenuItem>
           ) : null}
           {openable ? (

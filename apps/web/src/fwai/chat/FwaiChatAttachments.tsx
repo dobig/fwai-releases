@@ -12,6 +12,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   CHAT_ATTACHMENT_ACCEPT,
   CHAT_ATTACHMENTS_PER_MESSAGE_MAX,
+  type ChatConversationKind,
   type ChatMessageAttachment,
   chatAttachmentIsVideo,
   chatAttachmentNameIsVideo,
@@ -31,6 +32,7 @@ import {
   useLocalImage,
 } from "./chatLocalFiles";
 import { ChatVideoTile, DraftVideoPreview } from "./FwaiChatVideo";
+import { useChatExternalContext } from "./useChatExternalContext";
 import { ComposerAttachButton } from "../../components/chat/ComposerAttachmentStrip";
 import { ExpandedImageDialog } from "../../components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "../../components/chat/ExpandedImagePreview";
@@ -217,10 +219,15 @@ export function AttachButton(props: { readonly onFiles: (files: ReadonlyArray<Fi
 
 /** Files waiting in the composer, above the text. */
 export function AttachmentDraftStrip(props: {
+  readonly kind: ChatConversationKind;
   readonly drafts: ReadonlyArray<AttachmentDraft>;
   readonly onRemove: (key: string) => void;
 }) {
   const m = useMessages();
+  const context = useChatExternalContext(
+    props.kind,
+    props.drafts.some((draft) => draft.failure === "external_not_allowed"),
+  );
   if (props.drafts.length === 0) return null;
   return (
     <ul className="flex flex-wrap gap-2 px-3 pt-3" aria-label={m(CHAT_COPY.attach)}>
@@ -265,7 +272,7 @@ export function AttachmentDraftStrip(props: {
                 </>
               ) : draft.status === "failed" ? (
                 <SharedTooltipTrigger
-                  label={draft.failure === null ? "" : chatFailureText(draft.failure, m)}
+                  label={draft.failure === null ? "" : chatFailureText(draft.failure, m, context)}
                   render={<span className="flex items-center gap-1" />}
                 >
                   <TriangleAlertIcon className="size-3" />

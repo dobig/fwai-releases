@@ -129,6 +129,11 @@ export const ChatBotPolicy = Schema.Struct({
   selectedUserIds: Schema.Array(ChatUserId).check(Schema.isMaxLength(CHAT_BOT_SELECTED_MAX)),
   /** Caps the thread's runtime mode for group runs; none keeps the thread's own. */
   runtimeModeCeiling: Schema.NullOr(RuntimeMode),
+  /**
+   * Group runs work in full access whatever the thread's mode and the ceiling, and call tools
+   * outside the group list unasked; the riskiest still wait for the owner. Absent means off.
+   */
+  fullAccess: Schema.optional(Schema.Boolean),
   /** Group members may make scheduled tasks for it. */
   allowSchedules: Schema.Boolean,
   /** Requests it works on at once; absent from older clients and relays, which means the default. */
@@ -426,6 +431,19 @@ export const RelayChatBotStatusRequest = Schema.Struct({
 });
 export type RelayChatBotStatusRequest = typeof RelayChatBotStatusRequest.Type;
 
+/**
+ * The environment is going away (its server shutting down): its bots read `offline` to their
+ * groups until its next sync. Sent best effort; a crash or lost network is left to failed posts.
+ */
+export const RelayChatBotPresenceRequest = Schema.Struct({
+  state: Schema.Literal("offline"),
+});
+export type RelayChatBotPresenceRequest = typeof RelayChatBotPresenceRequest.Type;
+
+/** `changed`: the relay had not already counted the environment out of reach. */
+export const RelayChatBotPresenceResponse = Schema.Struct({ changed: Schema.Boolean });
+export type RelayChatBotPresenceResponse = typeof RelayChatBotPresenceResponse.Type;
+
 export const RelayChatBotReplyRequest = Schema.Struct({
   body: NonBlankString.check(Schema.isMaxLength(CHAT_MESSAGE_BODY_MAX_BYTES)),
   /** From `t3_chat_mention`; the relay drops the bot itself and bots it may not wake. */
@@ -459,6 +477,8 @@ export const RelayChatBotDeliveryStateRequest = Schema.Struct({
   state: Schema.Literals(["delivered", "running", "waiting_for_owner", "failed"]),
   /** With `failed`: why. An older environment leaves it out, which reads as `unknown`. */
   failure: Schema.optional(ChatBotDeliveryFailure),
+  /** With `waiting_for_owner`: the thread the approval waits in, the request's side chat. */
+  threadId: Schema.optional(ThreadId),
 });
 export type RelayChatBotDeliveryStateRequest = typeof RelayChatBotDeliveryStateRequest.Type;
 

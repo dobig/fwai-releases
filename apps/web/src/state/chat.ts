@@ -2,6 +2,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   createChatAtoms,
   createFwaiChatBotsStateAtoms,
+  createGroupBotTopicsAtom,
   isGroupBotShell,
 } from "@t3tools/client-runtime/state/chat";
 
@@ -20,6 +21,9 @@ export const chatBotsState = createFwaiChatBotsStateAtoms(
   chat.groupBotsKeyAtom,
   { enabledAtom: chat.enabledAtom, isSharedEnvironmentAtom },
 );
+
+/** A group AI thread's topic side chats, by its scoped thread key, for the folder. */
+export const groupBotTopicsAtom = createGroupBotTopicsAtom(environmentThreadShells);
 
 setGroupBotThreadReader((threadRef) =>
   isGroupBotShell(

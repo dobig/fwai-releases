@@ -4,10 +4,12 @@ import {
   CHAT_COPY,
   chatBotCopy,
   chatBotFailureNotices,
+  chatBotOfflineNotices,
   chatBotStatusText,
   chatBotWorkDeliveries,
   chatConversationTitle,
   chatLiveBots,
+  chatDraftWithText,
   chatInsertMention,
   chatMentionMatches,
   chatMentionQueryAt,
@@ -26,6 +28,7 @@ import {
   EMPTY_CHAT_DRAFT,
   type ChatDraft,
   type ChatDraftReply,
+  type ChatDraftReplyMention,
 } from "@t3tools/client-runtime/state/chat";
 import type {
   ChatBot,
@@ -45,7 +48,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -71,6 +74,7 @@ import {
 import { chatInviteAfterCreateAtom } from "./chatGroupState";
 import { ChatComposerMain, ChatSendButton } from "./chatComposerParts";
 import { ChatComposerDraft } from "./ChatComposerDraft";
+import { useChatExternalContext } from "./useChatExternalContext";
 import {
   AttachButton,
   AttachmentDraftStrip,
@@ -79,7 +83,12 @@ import {
   useAttachmentDrafts,
 } from "./FwaiChatAttachments";
 import { useChatDraft } from "./chatDrafts";
-import { ChatReplyChip, ChatReplyQuote } from "./FwaiChatReplies";
+import {
+  ChatReplyChip,
+  ChatReplyQuote,
+  useChatReplyMention,
+  useChatReplyTap,
+} from "./FwaiChatReplies";
 import { chatJumpAtom } from "./chatSearchState";
 import { ConversationSearchCard } from "./FwaiChatSearch";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
@@ -99,6 +108,7 @@ import {
   BotDeliveries,
   BotFailureNotices,
   BotMentionNotices,
+  BotOfflineNotices,
   BotReplyRow,
   useBotMentionCandidates,
   useChatGroupBots,
@@ -118,10 +128,14 @@ function MessageRow(props: {
   readonly messages: ReadonlyMap<number, ChatMessage>;
   readonly notices: ReadonlyArray<RelayChatConversations.ChatBotMentionNotice>;
   readonly focused: boolean;
+  /** The composer answers it. */
+  readonly replying: boolean;
+  readonly onTap: (message: ChatMessage, event: MouseEvent<HTMLElement>) => void;
   readonly onEdit: (message: ChatMessage) => void;
 }) {
   const m = useMessages();
   const { message } = props;
+  const onClick = (event: MouseEvent<HTMLElement>) => props.onTap(message, event);
   if (message.recalled !== undefined) {
     return <RecalledNote message={message} selfId={props.selfId} />;
   }
@@ -146,6 +160,8 @@ function MessageRow(props: {
           messages={props.messages}
           actions={actions}
           focused={props.focused}
+          replying={props.replying}
+          onClick={onClick}
         />
         {notices !== null ? <div className="pl-11">{notices}</div> : null}
       </>
@@ -170,6 +186,8 @@ function MessageRow(props: {
       }
       actions={actions}
       focused={props.focused}
+      replying={props.replying}
+      onClick={onClick}
       data-chat-message={message.seq}
     >
       {message.replyToSeq !== null ? (
@@ -229,6 +247,7 @@ function SystemRow(props: {
 
 function PendingRow(props: {
   readonly conversationId: string;
+  readonly kind: ChatConversationSummary["kind"];
   readonly pending: RelayChatConversations.ChatPendingMessage;
   readonly startsRun: boolean;
   readonly selfId: string | null;
@@ -239,6 +258,7 @@ function PendingRow(props: {
   const discard = useAtomCommand(chat.discard, { reportFailure: false });
   const { pending } = props;
   const input = { conversationId: props.conversationId, clientMessageId: pending.clientMessageId };
+  const context = useChatExternalContext(props.kind, pending.failure === "external_not_allowed");
   return (
     <ChatMessageLayout
       startsRun={props.startsRun}
@@ -270,7 +290,7 @@ function PendingRow(props: {
           <span className="text-destructive">
             {m(CHAT_COPY.notSent)}
             {pending.failure !== null && pending.failure !== "failed"
-              ? ` · ${chatFailureText(pending.failure, m)}`
+              ? ` · ${chatFailureText(pending.failure, m, context)}`
               : null}
           </span>
           <Button size="micro" variant="outline" onClick={() => void retry(input)}>
@@ -323,6 +343,7 @@ function MentionPicker(props: {
       ) : (
         props.candidates.map((candidate, index) => {
           const bot = candidate.kind === "bot";
+          const status = bot ? props.botStatus(candidate.userId) : "";
           const firstOfKind = index === 0 || (props.candidates[index - 1]!.kind === "bot") !== bot;
           return (
             <div key={`${candidate.kind ?? "user"}:${candidate.userId}`}>
@@ -353,11 +374,9 @@ function MentionPicker(props: {
                   <ChatAvatar userId={candidate.userId} name={candidate.username} size="sm" />
                 )}
                 <span className="min-w-0 flex-1 truncate">{candidate.username}</span>
-                {candidate.disabled === true ? (
-                  <span className="text-xs text-muted-foreground">
-                    {props.botStatus(candidate.userId)}
-                  </span>
-                ) : null}
+                {status === "" ? null : (
+                  <span className="text-xs text-muted-foreground">{status}</span>
+                )}
               </button>
             </div>
           );
@@ -376,6 +395,7 @@ function ChatComposer(props: { readonly summary: ChatConversationSummary }) {
       summary={props.summary}
       initial={stored.draft ?? EMPTY_CHAT_DRAFT}
       replyTo={stored.draft?.replyTo}
+      replyMention={stored.draft?.replyMention}
       update={stored.update}
     />
   );
@@ -386,6 +406,7 @@ function ChatComposerForm(props: {
   readonly initial: ChatDraft;
   /** The message this answers, as the kept draft holds it now (a message's menu sets it). */
   readonly replyTo: ChatDraftReply | undefined;
+  readonly replyMention: ChatDraftReplyMention | undefined;
   readonly update: (change: (draft: ChatDraft) => ChatDraft) => void;
 }) {
   const m = useMessages();
@@ -402,6 +423,7 @@ function ChatComposerForm(props: {
   );
   const ready = files.drafts.flatMap((item) => (item.attachment === null ? [] : [item.attachment]));
   const readyKey = ready.map((attachment) => attachment.id).join(",");
+  const members = useChatMentionCandidates(props.summary);
   const keep = useEffectEvent((text: string, readyIds: string) => {
     const now = Date.now();
     const uploads = ready
@@ -411,7 +433,7 @@ function ChatComposerForm(props: {
         uploadedAt.current.set(attachment.id, at);
         return { attachment, uploadedAt: at };
       });
-    props.update((current) => ({ ...current, text, uploads }));
+    props.update((current) => ({ ...chatDraftWithText(current, text, members), uploads }));
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the draft in localStorage as it changes, as a thread's composer does
   useEffect(() => keep(draft, readyKey), [draft, readyKey]);
@@ -419,11 +441,25 @@ function ChatComposerForm(props: {
   const [highlighted, setHighlighted] = useState(0);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const members = useChatMentionCandidates(props.summary);
   const groupBots = useChatGroupBots(props.summary);
+  useChatReplyMention({
+    conversationId: props.summary.id,
+    replyTo: props.replyTo,
+    replyMention: props.replyMention,
+    text: draft,
+    caret,
+    candidates: members,
+    ready: props.summary.kind !== "group" || groupBots.loaded,
+    textareaRef,
+    onChange: (next) => {
+      setDraft(next.text);
+      setCaret(next.caret);
+      props.update((current) => chatDraftWithText(current, next.text, members, next.mention));
+    },
+  });
   const botStatus = (botId: string) => {
     const bot = groupBots.bots.find((item) => item.id === botId);
-    return bot === undefined ? "" : chatBotStatusText(bot.status, m);
+    return bot === undefined || bot.status === "active" ? "" : chatBotStatusText(bot.status, m);
   };
   const group = props.summary.kind === "group";
   const query = group ? chatMentionQueryAt(draft, caret) : null;
@@ -477,7 +513,7 @@ function ChatComposerForm(props: {
     const replyToSeq = props.replyTo?.seq;
     setDraft("");
     setCaret(0);
-    props.update(({ replyTo: _sent, ...rest }) => rest);
+    props.update(({ replyTo: _sent, replyMention: _named, ...rest }) => rest);
     void send({
       conversationId: props.summary.id,
       body,
@@ -516,7 +552,11 @@ function ChatComposerForm(props: {
                     onCancel={() => props.update(({ replyTo: _dropped, ...rest }) => rest)}
                   />
                 ) : null}
-                <AttachmentDraftStrip drafts={files.drafts} onRemove={files.remove} />
+                <AttachmentDraftStrip
+                  kind={props.summary.kind}
+                  drafts={files.drafts}
+                  onRemove={files.remove}
+                />
                 {pickerOpen ? (
                   <MentionPicker
                     candidates={matches}
@@ -617,6 +657,8 @@ function ReadonlyNotice(props: {
   const m = useMessages();
   const unblock = useAtomCommand(chat.unblock, { reportFailure: false });
   const reason = props.summary.readonlyReason;
+  const context = useChatExternalContext(props.summary.kind, reason === "external_not_allowed");
+
   return (
     <ComposerBanner.Root
       detached
@@ -629,7 +671,9 @@ function ReadonlyNotice(props: {
           {reason === "blocked" ? <BanIcon /> : <LockIcon />}
         </ComposerBanner.Icon>
         <ComposerBanner.Content className="text-sm/5 text-muted-foreground">
-          {reason === null ? m(CHAT_COPY.conversationMissing) : chatReadonlyText(reason, m)}
+          {reason === null
+            ? m(CHAT_COPY.conversationMissing)
+            : chatReadonlyText(reason, m, context)}
         </ComposerBanner.Content>
         {reason === "blocked" && props.peerId !== null ? (
           <ComposerBanner.Actions>
@@ -801,6 +845,7 @@ function useSearchJump(
 
 function Timeline(props: {
   readonly summary: ChatConversationSummary;
+  readonly editing: boolean;
   readonly onEdit: (message: ChatMessage) => void;
 }) {
   const m = useMessages();
@@ -827,6 +872,7 @@ function Timeline(props: {
   const selfMember = summary.members.find((member) => member.userId === selfId);
   const groupState = useChatGroupBots(summary);
   const groupBots = groupState.bots;
+  const replyTap = useChatReplyTap(summary, groupBots, props.editing);
   const failureNotices =
     summary.kind === "group"
       ? chatBotFailureNotices(
@@ -835,6 +881,8 @@ function Timeline(props: {
           selfMember?.state === "active" && summary.readonlyReason !== "dissolved",
         )
       : null;
+  const offlineNotices =
+    summary.kind === "group" ? chatBotOfflineNotices(groupState, selfId) : null;
   // AI work shows between the messages and unsent ones, so those start a run of their own.
   const afterWork =
     summary.kind === "group" && chatBotWorkDeliveries(groupState.deliveries, bySeq).length > 0;
@@ -903,12 +951,14 @@ function Timeline(props: {
                 {gaps.has(first) ? <ChatExpiredBanner text={m(CHAT_COPY.expiredBanner)} /> : null}
                 <SystemRow messages={entry.messages} selfId={selfId} />
                 {entry.messages.map((message) => (
-                  <BotFailureNotices
-                    key={message.seq}
-                    summary={summary}
-                    notices={failureNotices?.get(message.seq)}
-                    centered
-                  />
+                  <div key={message.seq} className="contents">
+                    <BotFailureNotices
+                      summary={summary}
+                      notices={failureNotices?.get(message.seq)}
+                      centered
+                    />
+                    <BotOfflineNotices notices={offlineNotices?.get(message.seq)} centered />
+                  </div>
                 ))}
               </div>
             );
@@ -936,10 +986,15 @@ function Timeline(props: {
                 messages={bySeq}
                 notices={message.recalled === undefined ? notices : []}
                 focused={focused}
+                replying={message.seq === replyTap.replyingTo}
+                onTap={replyTap.tap}
                 onEdit={props.onEdit}
               />
               {message.recalled === undefined ? (
-                <BotFailureNotices summary={summary} notices={failureNotices?.get(message.seq)} />
+                <>
+                  <BotFailureNotices summary={summary} notices={failureNotices?.get(message.seq)} />
+                  <BotOfflineNotices notices={offlineNotices?.get(message.seq)} />
+                </>
               ) : null}
             </div>
           );
@@ -962,6 +1017,7 @@ function Timeline(props: {
               <PendingRow
                 key={pending.clientMessageId}
                 conversationId={summary.id}
+                kind={summary.kind}
                 pending={pending}
                 startsRun={pendingRuns[index] ?? true}
                 selfId={selfId}
@@ -1083,7 +1139,12 @@ export function FwaiChatConversation(props: { readonly summary: ChatConversation
         ) : null}
       </WorkspacePageHeader>
       <div className={cn("relative flex min-h-0 flex-1 flex-col", cardOpen && wide && "pr-76")}>
-        <Timeline key={summary.id} summary={summary} onEdit={setEditing} />
+        <Timeline
+          key={summary.id}
+          summary={summary}
+          editing={editingMessage !== null}
+          onEdit={setEditing}
+        />
         <div
           className={cn(
             "pointer-events-none absolute bottom-0 left-0 z-10 px-3 pb-3",

@@ -126,6 +126,7 @@ describe("the sync block on a turn", () => {
         connect: () => Effect.die("unused"),
         serve: () => Effect.die("unused") as never,
         reportFlush: () => Effect.void,
+        servedBy: () => Effect.succeed(null),
         list: Effect.succeed([]),
         bindingsFor: (cwd) =>
           Effect.succeed(

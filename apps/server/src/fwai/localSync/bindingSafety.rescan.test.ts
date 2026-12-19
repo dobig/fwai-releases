@@ -60,6 +60,7 @@ const make = (savedTree: ReadonlyArray<string> | null = null) => {
       watch: () => ({
         gitBusy: () => gitBusy,
         flushPending: () => undefined,
+        recheckGit: () => gitBusy,
         close: () => undefined,
       }),
       resolve: (input) => {

@@ -812,6 +812,25 @@ describe("group AIs", () => {
     await expect.element(screen.getByText(/took 2m 04s/)).not.toBeInTheDocument();
   });
 
+  it("offers the AI's owner its reply's side chat, and nobody else", async () => {
+    seed();
+    const run = (deliveryId: string) => ({ deliveryId, hop: 1, finishedAt: at(200) });
+    // usr_me owns Reviewer (reply 5); Builder (reply 6) is alice's.
+    relay.messages = relay.messages.map((message) =>
+      message.seq === 5 || message.seq === 6
+        ? { ...message, botRun: run(`delivery-${message.seq}`) }
+        : message,
+    );
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText(/Visual checks done/)).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Side chat" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Side chat" }).elements()).toHaveLength(1);
+    expect(document.querySelector('[data-chat-bot-side-chat="delivery-5"]')).not.toBeNull();
+    expect(document.querySelector('[data-chat-bot-side-chat="delivery-6"]')).toBeNull();
+    await shot("web-ai-reply-side-chat");
+  });
+
   it("names only the waking AI when who started the chain is not the reader's to know", async () => {
     seed();
     relay.messages = relay.messages.map((message) =>
@@ -870,6 +889,58 @@ describe("group AIs", () => {
       .element(screen.getByText("Docs is paused and did not get this message."))
       .toBeVisible();
     await shot("web-ai-mention-notice");
+  });
+
+  it("still mentions an AI whose environment is offline, and lets its owner pause it", async () => {
+    const offline = () => {
+      seed();
+      relay.bots = relay.bots.map((item) =>
+        item.id === "b1" ? { ...item, status: "offline" as const } : item,
+      );
+    };
+    offline();
+    relay.botMentions = [{ botId: "b1", outcome: "queued" }];
+    await page.viewport(1280, 900);
+    {
+      await using screen = await renderGroup();
+      await userEvent.click(screen.getByRole("textbox", { name: "Message" }));
+      await userEvent.keyboard("@rev");
+      const option = page.getByRole("listbox", { name: "Mention" }).getByRole("option", {
+        name: /Reviewer/,
+      });
+      await expect.element(option).toHaveAttribute("aria-disabled", "false");
+      await expect.element(option.getByText("Offline")).toBeVisible();
+      await shot("web-offline-mention");
+      await userEvent.keyboard("{Enter}");
+      await userEvent.keyboard("check the build{Enter}");
+      await expect
+        .poll(() => relay.sends.at(-1))
+        .toEqual({ body: "@Reviewer check the build", mentions: [{ kind: "bot", id: "b1" }] });
+
+      const card = screen.getByRole("complementary", { name: "Group info" });
+      await shot("web-offline-details");
+      await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Pause" }));
+      await expect
+        .poll(() => relay.calls)
+        .toContain(`update:b1:${JSON.stringify({ paused: true })}`);
+      await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Resume" }));
+      await expect
+        .poll(() => relay.calls)
+        .toContain(`update:b1:${JSON.stringify({ paused: false })}`);
+    }
+
+    offline();
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const pause = page.getByRole("dialog").getByRole("switch", { name: "Pause" });
+    await expect.element(pause).toBeEnabled();
+    await shot("web-offline-settings");
+    await userEvent.click(pause);
+    await expect.poll(() => relay.calls).toContain(`update:b1:${JSON.stringify({ paused: true })}`);
   });
 
   it("adds an AI from an environment with fwai Connect, warning about outside members", async () => {
@@ -969,6 +1040,61 @@ describe("group AIs", () => {
     await shot("web-ai-remove");
     await userEvent.click(confirm.getByRole("button", { name: "Remove" }));
     await expect.poll(() => relay.calls).toContain("remove:b2");
+  });
+
+  it("lets only the AI's owner open a request waiting for approval, everyone sees it waits", async () => {
+    seed();
+    // bob asked usr_me's Reviewer for something that needs usr_me; alice's Builder waits for alice.
+    relay.deliveries.push({
+      id: "d3",
+      botId: "b1",
+      chainId: "chain-4",
+      hop: 1,
+      triggerSeq: 8,
+      rootUserId: "usr_bob",
+      state: "waiting_for_owner",
+      createdAt: at(330),
+      updatedAt: at(330),
+    });
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText("Waiting for your approval")).toBeVisible();
+    await expect.element(screen.getByText("Waiting for alice to approve")).toBeVisible();
+    // One Review, on usr_me's own AI's row; alice's request is hers to answer.
+    await expect.element(screen.getByRole("button", { name: "Review" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Review" }).elements()).toHaveLength(1);
+    expect(
+      document
+        .querySelector('[data-chat-bot-delivery="d3"]')
+        ?.querySelector("button")
+        ?.textContent?.includes("Review"),
+    ).toBe(true);
+    expect(
+      document.querySelector('[data-chat-bot-delivery="d2"]')?.textContent?.includes("Review"),
+    ).toBe(false);
+    await shot("web-ai-waiting-review");
+  });
+
+  it("gives an AI full access, which replaces the approval choice until turned off", async () => {
+    seed();
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("button", { name: "Approve all" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("switch", { name: "Full access" }));
+    await expect.poll(() => relay.calls.at(-1)).toContain('"fullAccess":true');
+    await expect
+      .element(dialog.getByText(/Works in its own thread without asking you/))
+      .toBeVisible();
+    await expect
+      .element(dialog.getByRole("button", { name: "Approve all" }))
+      .not.toBeInTheDocument();
+    await shot("web-ai-full-access");
+    await userEvent.click(dialog.getByRole("switch", { name: "Full access" }));
+    await expect.poll(() => relay.calls.at(-1)).toContain('"fullAccess":false');
+    await expect.element(dialog.getByRole("button", { name: "Approve all" })).toBeVisible();
   });
 
   it("reads in Chinese", async () => {

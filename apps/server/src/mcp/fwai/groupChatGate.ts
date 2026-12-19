@@ -1,6 +1,7 @@
-// fwai: what a run a group chat started may see and call. Listing and calling both go through
-// `groupChatTool`, which toolRegistration's gate puts on every tool; arguments are checked here
-// too, so a tool on the list still cannot reach another thread, project, repository or environment.
+// fwai: what a run a group chat started may call unasked. Listing and calling both go through
+// `groupChatTool`, which toolRegistration's gate puts on every tool. A call the group list does not
+// cover (another tool, another thread, project, repository or environment) waits for the bot
+// owner's approval instead (groupChatApproval.ts).
 import {
   OrchestratorMcpDeleteScheduledTaskResult,
   OrchestratorMcpListScheduledTasksResult,
@@ -14,9 +15,11 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { McpSchema, type McpServer } from "effect/ai";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 
 import * as ChatBotContent from "../../chatBot/ChatBotContent.ts";
 import * as ChatBotSchedules from "../../chatBot/ChatBotSchedules.ts";
+import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
 import { deliveryTabIds, rememberDeliveryTab } from "../../chatBot/chatBotDeliveryTabs.ts";
 import { rememberScreenshot } from "../../chatBot/chatBotScreenshots.ts";
 import { GROUP_SCHEDULE_TOOLS } from "../../chatBot/groupScheduleTools.ts";
@@ -27,11 +30,14 @@ import * as CollaboratorGate from "./collaboratorGate.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import { isGroupChatCaller } from "./chatBotCaller.ts";
+import { GROUP_SECRET_CARD_REFUSAL, GroupOwnerApproved } from "./callerRun.ts";
+import * as GroupChatApproval from "./groupChatApproval.ts";
 
 /**
- * All a group chat run may use (the owner's own @ too, and every thread that came of it): work in
- * this thread only, nothing that outlives the delivery (PR watches) or merges. A tool upstream
- * adds later stays hidden until someone puts it here. Internal names.
+ * All a group chat run may use unasked (the owner's own @ too, and every thread that came of it):
+ * work in this thread only, nothing that outlives the delivery (PR watches) or merges. Any other
+ * tool, upstream's later ones included, waits for the owner unless the bot has full access.
+ * Internal names.
  */
 export const GROUP_CHAT_TOOLS: ReadonlySet<string> = new Set([
   "orchestrator_capabilities",
@@ -97,9 +103,9 @@ export const GROUP_CHAT_TOOLS: ReadonlySet<string> = new Set([
 export { GROUP_SCHEDULE_TOOLS };
 
 /**
- * Only under full access: a browser or device acts with the host's own rights (a page can be
- * handed any local file), and these write outside the machine (or push, running its hooks).
- * Below full access a group run would do them with nobody asked.
+ * Unasked only under full access: a browser or device acts with the host's own rights (a page can
+ * be handed any local file), and these write outside the machine (or push, running its hooks).
+ * Below full access the owner is asked first.
  */
 const FULL_ACCESS_ONLY: ReadonlySet<string> = new Set([
   ...[...GROUP_CHAT_TOOLS].filter(
@@ -165,7 +171,7 @@ const rememberTab = (deliveryId: string, threadId: string | undefined, result: u
 };
 
 const GROUP_CHAT_REFUSAL =
-  "A run started from a group chat may only use tools for work in this thread; this one is not available here. Your owner can do it in their own thread.";
+  "A run started from a group chat may only use tools for work in this thread; this one is not available here.";
 
 /** `EnabledWhen` of `t3_chat_history`: only a group chat run is offered it. */
 const groupChatHistoryEnabled = (): boolean => groupChatOffers("t3_chat_history", currentScope());
@@ -209,10 +215,6 @@ export const groupChatOffers = (
   scope: McpInvocationContext.McpInvocationScope | undefined,
 ): boolean => {
   if (!isGroupChatCaller(scope)) return !GROUP_CHAT_ONLY_TOOLS.has(name);
-  if (!GROUP_CHAT_TOOLS.has(name)) return false;
-  if (FULL_ACCESS_ONLY.has(name) && scope?.fwaiRun?.groupChat?.runtimeMode !== "full-access") {
-    return false;
-  }
   if (GROUP_CHAT_MAIN_RUN_ONLY.has(name)) {
     return scope?.thread?.subagent !== true && scope?.fwaiRun?.botDeliveryId !== undefined;
   }
@@ -225,6 +227,9 @@ export interface GroupChatGateServices extends CollaboratorGate.CollaboratorGate
   readonly fileSystem: Option.Option<FileSystem.FileSystem>;
   readonly path: Option.Option<Path.Path>;
   readonly schedules: Option.Option<ChatBotSchedules.ChatBotSchedules["Service"]>;
+  readonly deliveries: Option.Option<ChatBotStore.ChatBotStore["Service"]>;
+  /** Where the owner's answer arrives; read with the registration, as `withClientInput` does. */
+  readonly sessions: Option.Option<McpProviderSessions.McpProviderSessions["Service"]>;
 }
 
 export const groupChatGateServices = Effect.gen(function* () {
@@ -233,6 +238,8 @@ export const groupChatGateServices = Effect.gen(function* () {
     fileSystem: yield* Effect.serviceOption(FileSystem.FileSystem),
     path: yield* Effect.serviceOption(Path.Path),
     schedules: yield* Effect.serviceOption(ChatBotSchedules.ChatBotSchedules),
+    deliveries: yield* Effect.serviceOption(ChatBotStore.ChatBotStore),
+    sessions: yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions),
     projections: yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2),
     content: yield* Effect.serviceOption(ChatBotContent.ChatBotContent),
     scheduledTasks: yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService),
@@ -304,9 +311,96 @@ const uploadsInsideWorkspace = Effect.fn("groupChatGate.uploadsInsideWorkspace")
 });
 
 /**
- * A group chat run's arguments: this environment, this thread and its project only, no
- * repository named by URL, no vault, uploads from the checkout only. May fill in the project or
- * keep a preview from reusing the owner's tab.
+ * Off the group list, yet work in this thread only: what full access lets a group run do
+ * unasked besides commands. Anything else, upstream's later tools included, asks the owner.
+ */
+const FULL_ACCESS_IN_THREAD: ReadonlySet<string> = new Set([
+  "html_preview",
+  "html_render",
+  "link_pull_request",
+  "link_pull_requests",
+  "unlink_pull_request",
+  "unlink_pull_requests",
+  "watch_pull_request",
+  "unwatch_pull_request",
+  "pull_request_merge",
+  "write_pull_request_guides",
+  "t3_attachment_prepare_upload",
+  "t3_attachment_discard",
+]);
+
+const THREAD_KEY = /threadIds?$/iu;
+const PROJECT_KEY = /projectIds?$/iu;
+const ELSEWHERE_KEY = /^(environmentIds?|peerIds?|allProjects)$/iu;
+const NESTING_MAX = 6;
+
+/** A thread or project argument that names another one; strings and arrays of them. */
+const namesOther = (value: unknown, own: string | null | undefined) =>
+  (Array.isArray(value) ? value : [value]).some(
+    (item) => item !== undefined && item !== null && item !== false && item !== own,
+  );
+
+/**
+ * Arguments that reach past this thread, at any depth: another environment, peer, thread or
+ * project, every project, or, for forge tools, a repository named by url, repository or host.
+ */
+const reachesElsewhere = (
+  name: string,
+  value: unknown,
+  scope: McpInvocationContext.McpInvocationScope,
+  depth = 0,
+): boolean => {
+  if (depth > NESTING_MAX) return true;
+  if (Array.isArray(value)) {
+    return value.some((item) => reachesElsewhere(name, item, scope, depth + 1));
+  }
+  // `delegate_task` takes its target as JSON text from some providers.
+  const args = targetOf(value);
+  if (args === undefined) return false;
+  return Object.entries(args).some(([key, entry]) => {
+    if (entry === undefined) return false;
+    if (ELSEWHERE_KEY.test(key)) return entry !== false;
+    if (THREAD_KEY.test(key)) return namesOther(entry, scope.thread?.threadId);
+    if (PROJECT_KEY.test(key)) return namesOther(entry, scope.fwaiRun?.groupChat?.projectId);
+    if (isForgeTool(name) && (FOREIGN_TARGET_KEYS as ReadonlyArray<string>).includes(key)) {
+      return true;
+    }
+    return typeof entry === "object" || (key === "target" && typeof entry === "string")
+      ? reachesElsewhere(name, entry, scope, depth + 1)
+      : false;
+  });
+};
+
+/**
+ * Whether the owner is asked first. Always: the vault typed into a page, and anything past this
+ * thread. Below full access: tools off the group list and those that need full access. With it:
+ * tools off the group list but for the few that stay in this thread.
+ */
+export const asksOwner = (
+  name: string,
+  args: Record<string, unknown>,
+  scope: McpInvocationContext.McpInvocationScope,
+  fullAccess: boolean,
+): boolean => {
+  if (
+    (name === "preview_act" && args.secretRef !== undefined) ||
+    reachesElsewhere(name, args, scope)
+  ) {
+    return true;
+  }
+  if (GROUP_CHAT_TOOLS.has(name)) {
+    return (
+      !fullAccess &&
+      FULL_ACCESS_ONLY.has(name) &&
+      scope.fwaiRun?.groupChat?.runtimeMode !== "full-access"
+    );
+  }
+  return !(fullAccess && FULL_ACCESS_IN_THREAD.has(name));
+};
+
+/**
+ * A group chat run's arguments: uploads from the checkout only. May fill in the project or keep
+ * a preview from reusing the owner's tab.
  */
 const checkGroupChatArguments = Effect.fn("groupChatGate.checkArguments")(function* (
   name: string,
@@ -317,28 +411,10 @@ const checkGroupChatArguments = Effect.fn("groupChatGate.checkArguments")(functi
   const args = record(payload) ?? {};
   const thread = scope.fwaiRun?.groupChat;
   const refuse = (text: string): Checked => ({ refused: text });
-  const target = name === "delegate_task" ? targetOf(args.target) : undefined;
-  if (args.environmentId !== undefined || target?.environmentId !== undefined) {
-    return refuse("A run started from a group chat works in this environment only.");
-  }
-  if (
-    (args.threadId !== undefined && args.threadId !== scope.thread?.threadId) ||
-    (target?.threadId !== undefined && target.threadId !== scope.thread?.threadId)
-  ) {
-    return refuse("A run started from a group chat may only act on its own thread.");
-  }
-  if (args.projectId !== undefined && args.projectId !== thread?.projectId) {
-    return refuse("A run started from a group chat may only act in its own project.");
-  }
-  if (isForgeTool(name) && FOREIGN_TARGET_KEYS.some((key) => args[key] !== undefined)) {
-    return refuse(
-      "A run started from a group chat works in this thread's repository only: omit url, repository and host, and name the pull request or issue by its number or key.",
-    );
+  if (name === "request_secret" && typeof args.name !== "string") {
+    return refuse(GROUP_SECRET_CARD_REFUSAL);
   }
   if (name === "preview_act") {
-    if (args.secretRef !== undefined) {
-      return refuse("A run started from a group chat cannot use the vault.");
-    }
     if (args.action === "upload" && Array.isArray(args.paths) && args.paths.length > 0) {
       if (!(yield* uploadsInsideWorkspace(args.paths, scope, services))) {
         return refuse(
@@ -466,7 +542,21 @@ const otherAccountSchedule = Effect.fn("groupChatGate.otherAccountSchedule")(fun
   return yield* handle(payload);
 });
 
-/** Hides and refuses what `groupChatOffers` does not offer, and checks what it does. */
+/** The delivery the run works for, as this environment holds it. */
+const deliveryOf = (
+  scope: McpInvocationContext.McpInvocationScope,
+  services: GroupChatGateServices,
+) => {
+  const deliveryId = scope.fwaiRun?.originBotDeliveryId;
+  return deliveryId === undefined || Option.isNone(services.deliveries)
+    ? Effect.undefined
+    : services.deliveries.value.get(deliveryId);
+};
+
+/**
+ * Hides what `groupChatOffers` does not offer, asks the owner before what the group list does not
+ * cover, and checks the arguments of the rest.
+ */
 export const groupChatTool =
   (services: GroupChatGateServices) =>
   <Options extends Parameters<McpServer.McpServer["Service"]["addTool"]>[0]>(
@@ -504,10 +594,41 @@ export const groupChatTool =
         if (scope === undefined || !isGroupChatCaller(scope)) return yield* options.handle(payload);
         const checked = yield* checkGroupChatArguments(name, payload, scope, services);
         if ("refused" in checked) return refusal(checked.refused);
+        const args = record(checked.payload) ?? {};
+        const row = yield* deliveryOf(scope, services);
+        const asked = asksOwner(name, args, scope, row?.envelope.bot.policy.fullAccess === true);
+        let approvedKey: string | undefined;
+        if (asked) {
+          // The gate wraps what `withClientInput` already wrapped, so it asks with its own.
+          const owner = yield* GroupChatApproval.askOwner(
+            name,
+            args,
+            scope,
+            row,
+            Option.getOrUndefined(services.sessions),
+          );
+          // A sessionless client gets the question as this call's answer.
+          if (owner.inputRequired !== undefined) return owner.inputRequired;
+          approvedKey = owner.approvedKey;
+          if (owner.answer !== "approved") {
+            return refusal(
+              GroupChatApproval.ownerAnswerText(
+                owner.answer,
+                name,
+                GroupChatApproval.ownerApprovalSubject(name, args),
+              ),
+            );
+          }
+        }
         if (GROUP_SCHEDULE_TOOLS.has(name)) {
           return yield* groupSchedule(name, checked.payload, scope, services);
         }
-        const result = yield* options.handle(checked.payload as typeof payload);
+        const result = yield* options
+          .handle(checked.payload as typeof payload)
+          .pipe(
+            Effect.provideService(GroupOwnerApproved, asked),
+            GroupChatApproval.followApproval(approvedKey),
+          );
         const delivery = scope.fwaiRun?.originBotDeliveryId;
         if (name === "preview_open" && delivery !== undefined) {
           rememberTab(delivery, scope.thread?.threadId, result);

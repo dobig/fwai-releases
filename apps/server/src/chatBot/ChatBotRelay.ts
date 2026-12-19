@@ -36,6 +36,12 @@ export type ChatBotRelayOutcome = "ok" | "closed" | "unreachable";
 /** A reply's outcome; `attachments_gone`: a file it named is no longer there, nothing posted. */
 export type ChatBotReplyOutcome = ChatBotRelayOutcome | "attachments_gone";
 
+/** With `ok`, the group message the reply is, when the relay says. */
+export interface ChatBotReplyResult {
+  readonly outcome: ChatBotReplyOutcome;
+  readonly seq: number | null;
+}
+
 export type ChatBotHistoryOutcome =
   | { readonly type: "ok"; readonly page: RelayChatBotHistoryResponse }
   | { readonly type: "refused"; readonly code: string }
@@ -107,11 +113,13 @@ export class ChatBotRelay extends Context.Service<
       state: RelayChatBotDeliveryStateRequest["state"],
       /** With `failed`: why, for the group's starter and the bot's owner. */
       failure?: RelayChatBotDeliveryStateRequest["failure"],
+      /** With `waiting_for_owner`: the thread the approval waits in, for the owner's push. */
+      threadId?: RelayChatBotDeliveryStateRequest["threadId"],
     ) => Effect.Effect<ChatBotRelayOutcome>;
     readonly reply: (
       deliveryId: string,
       reply: RelayChatBotReplyRequest,
-    ) => Effect.Effect<ChatBotReplyOutcome>;
+    ) => Effect.Effect<ChatBotReplyResult>;
     /** A file for the delivery's reply; the relay decides its type and counts the upload. */
     readonly uploadAttachment: (
       deliveryId: string,
@@ -122,6 +130,8 @@ export class ChatBotRelay extends Context.Service<
       botId: string,
       status: RelayChatBotStatusRequest["status"],
     ) => Effect.Effect<ChatBotRelayOutcome>;
+    /** This environment is shutting down: its groups see its AIs offline until it syncs. */
+    readonly reportOffline: Effect.Effect<ChatBotRelayOutcome>;
     readonly history: (
       deliveryId: string,
       query: { readonly before?: number | undefined; readonly limit?: number | undefined },
@@ -219,12 +229,16 @@ export const layer = Layer.effect(
         Effect.withSpan("ChatBotRelay.sync"),
       ),
       reportDelivery: Effect.fn("ChatBotRelay.reportDelivery")(
-        function* (deliveryId, state, failure) {
+        function* (deliveryId, state, failure, threadId) {
           return outcome(
             yield* call("reportDelivery", (relay) =>
               relay.fwaiChatBots.reportChatBotDelivery({
                 params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
-                payload: { state, ...(failure === undefined ? {} : { failure }) },
+                payload: {
+                  state,
+                  ...(failure === undefined ? {} : { failure }),
+                  ...(threadId === undefined ? {} : { threadId }),
+                },
               }),
             ),
           );
@@ -237,9 +251,13 @@ export const layer = Layer.effect(
             payload,
           }),
         );
-        return result.type === "refused" && result.code === "attachment_unavailable"
-          ? "attachments_gone"
-          : outcome(result);
+        return {
+          outcome:
+            result.type === "refused" && result.code === "attachment_unavailable"
+              ? "attachments_gone"
+              : outcome(result),
+          seq: result.type === "ok" ? result.value.seq : null,
+        };
       }),
       uploadAttachment: Effect.fn("ChatBotRelay.uploadAttachment")(
         function* (deliveryId, name, bytes) {
@@ -265,6 +283,9 @@ export const layer = Layer.effect(
           ),
         );
       }),
+      reportOffline: call("reportOffline", (relay) =>
+        relay.fwaiChatBots.reportChatBotPresence({ payload: { state: "offline" } }),
+      ).pipe(Effect.map(outcome), Effect.withSpan("ChatBotRelay.reportOffline")),
       history: Effect.fn("ChatBotRelay.history")(function* (deliveryId, query) {
         const result = yield* call("history", (relay) =>
           relay.fwaiChatBots.readChatBotHistory({

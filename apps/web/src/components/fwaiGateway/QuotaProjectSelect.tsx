@@ -1,12 +1,20 @@
+import { useMessages } from "gt-react";
+
 import type { FwaiOrganizationQuota } from "../../fwaiAccount/session";
-import { formatProjectQuota } from "../../fwaiGateway/useFwaiOrganizationQuota";
+import type { MessageResolver } from "../../i18n/messages";
+import {
+  formatProjectQuota,
+  quotaProjectName,
+  quotaProjectsWith,
+} from "../../fwaiGateway/useFwaiOrganizationQuota";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
 const FOLLOW = "__follow__";
 
 /**
- * Picks an organization project whose quota routed requests use. `null` follows `followLabel`
- * (the account's gateway default in settings, the environment default on a thread).
+ * Picks an organization project, or the personal plan, whose quota routed requests use. `null`
+ * follows `followLabel` (the account's gateway default in settings, the environment default on a
+ * thread).
  */
 export function QuotaProjectSelect({
   quota,
@@ -23,23 +31,25 @@ export function QuotaProjectSelect({
   readonly ariaLabel: string;
   readonly className?: string;
 }) {
-  const selected = quota.projects.find((project) => project.id === value);
+  const m = useMessages();
+  const projects = quotaProjectsWith(quota, value);
+  const selected = projects.find((project) => project.id === value);
   return (
     <Select
       value={value ?? FOLLOW}
       onValueChange={(next) => onChange(next === FOLLOW ? null : String(next))}
     >
       <SelectTrigger size="sm" className={className} aria-label={ariaLabel}>
-        <SelectValue>{selected?.name ?? followLabel}</SelectValue>
+        <SelectValue>{selected ? quotaProjectName(selected, m) : followLabel}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
         <SelectItem value={FOLLOW}>{followLabel}</SelectItem>
-        {quota.projects.map((project) => {
-          const usage = formatProjectQuota(project);
+        {projects.map((project) => {
+          const usage = formatProjectQuota(project, m);
           return (
             <SelectItem key={project.id} value={project.id} disabled={!project.usable}>
               <span className="flex min-w-0 flex-col">
-                <span className="truncate">{project.name}</span>
+                <span className="truncate">{quotaProjectName(project, m)}</span>
                 <span className="text-muted-foreground text-xs">
                   {project.usable ? (usage ?? "No usage yet") : "No allowance for you"}
                 </span>
@@ -52,6 +62,11 @@ export function QuotaProjectSelect({
   );
 }
 
-export function projectName(quota: FwaiOrganizationQuota, projectId: string | null) {
-  return quota.projects.find((project) => project.id === projectId)?.name ?? null;
+export function projectName(
+  quota: FwaiOrganizationQuota,
+  projectId: string | null,
+  resolve: MessageResolver,
+) {
+  const project = quotaProjectsWith(quota, projectId).find((item) => item.id === projectId);
+  return project ? quotaProjectName(project, resolve) : null;
 }

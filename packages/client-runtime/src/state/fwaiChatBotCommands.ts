@@ -26,6 +26,11 @@ export function createFwaiChatBotCommands<R, E>(
       label: "environment-data:server:chat-bots:unbind",
       tag: WS_METHODS.chatBotsUnbind,
     }),
+    /** For the AI's owner: the thread a group request ran in; an older server has none. */
+    chatBotDeliveryThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:chat-bots:delivery-thread",
+      tag: WS_METHODS.chatBotsDeliveryThread,
+    }),
   };
 }
 

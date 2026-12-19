@@ -29,6 +29,10 @@ export const FwaiNotificationSubject = Schema.Union([
     folder: Schema.String,
     path: Schema.String,
     savedAs: Schema.NullOr(Schema.String),
+    /** Whose version stayed; absent means the cloud's. */
+    winner: Schema.optional(Schema.Literals(["local", "cloud"])),
+    /** The losing version was kept outside the folder, with a restore in the sync details. */
+    kept: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("sync-git-diverged"),
@@ -142,6 +146,8 @@ function syncNotificationItems(
             folder,
             path: event.path,
             savedAs: event.savedAs,
+            ...(event.winner === undefined ? {} : { winner: event.winner }),
+            ...(event.copy === undefined ? {} : { kept: true }),
           },
         });
         break;

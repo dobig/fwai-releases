@@ -6,9 +6,12 @@ import {
   chatBotCeiling,
   chatBotCeilingMode,
   chatBotDeliveryThreadOf,
+  chatCanOpenReplySideChat,
   chatBotFailureNoteText,
   chatBotFailureNotices,
   chatBotMentionNoticeText,
+  chatBotOfflineNoteText,
+  chatBotOfflineNotices,
   chatBotOpenChainOf,
   chatBotReplyDurationMs,
   chatBotReplyRunView,
@@ -18,7 +21,10 @@ import {
   chatCanConfirmSchedule,
   chatCanManageSchedule,
   chatCanRemoveBot,
+  chatCanReviewApproval,
   chatCanStopChain,
+  chatBotPausable,
+  chatBotTakesRequests,
   chatExternalCount,
   chatFormatDuration,
 } from "./chatBots.ts";
@@ -265,6 +271,27 @@ describe("who may act on group AIs", () => {
     expect(chatCanManageSchedule(schedule, bots[0], "usr_bob", "member")).toBe(false);
   });
 
+  it("still mentions, pauses and retries an AI that reads offline", () => {
+    expect(chatBotTakesRequests("active")).toBe(true);
+    expect(chatBotTakesRequests("offline")).toBe(true);
+    for (const status of ["paused", "invalid", "suspended", "removed"] as const) {
+      expect(chatBotTakesRequests(status)).toBe(false);
+    }
+    expect(chatBotPausable("offline")).toBe(true);
+    expect(chatBotPausable("paused")).toBe(true);
+    for (const status of ["invalid", "suspended", "removed"] as const) {
+      expect(chatBotPausable(status)).toBe(false);
+    }
+    const offline = bots.map((item) => ({ ...item, status: "offline" as const }));
+    const failed = delivery({ state: "failed", hop: 1 });
+    const notes = chatBotFailureNotices(
+      { bots: offline, deliveries: [], failedDeliveries: [failed], schedules: [] },
+      "usr_bob",
+      true,
+    );
+    expect(notes.get(2)![0]!.canRetry).toBe(true);
+  });
+
   it("lets only the group's owner and admins confirm a waiting task that can run", () => {
     const waiting = {
       confirmedAt: null,
@@ -352,6 +379,8 @@ describe("chatBotCandidateThreads", () => {
         lineage: { relationshipToParent: "fork" as const, sideChat: true },
       },
       { ...plain, id: "chat-bot-delivery-bare" },
+      // A topic's side chat, known by its id alone too.
+      { ...plain, id: "chat-bot-topic-bare" },
       { ...plain, id: "step", lineage: { relationshipToParent: null, workflowStep: true } },
     ];
     // Work threads a colleague's request started report back to that colleague: left out too.
@@ -482,5 +511,105 @@ describe("failed AI requests", () => {
       "chat-bot-delivery-d1",
     );
     expect(chatBotDeliveryThreadOf(bots[1]!, "d1", () => false).threadId).toBe("t-b2");
+  });
+
+  it("lets only the AI's owner open what its request waits on", () => {
+    const owned = bots[1]!;
+    const waiting = delivery({ state: "waiting_for_owner" });
+    expect(chatCanReviewApproval(waiting, owned, "usr_lin")).toBe(true);
+    // Whoever asked, and everyone else in the group, sees the status but cannot approve.
+    expect(chatCanReviewApproval(waiting, owned, "usr_bob")).toBe(false);
+    expect(chatCanReviewApproval(waiting, owned, null)).toBe(false);
+    expect(chatCanReviewApproval(delivery({ state: "running" }), owned, "usr_lin")).toBe(false);
+    expect(chatCanReviewApproval(waiting, { ...owned, status: "removed" }, "usr_lin")).toBe(false);
+  });
+});
+
+describe("AIs whose environment is offline", () => {
+  // bob asked lin's Builder; carol only reads.
+  const offline = { ...bot("b2", "usr_lin", "Builder"), status: "offline" as const };
+  const asked = delivery({ id: "d1", triggerSeq: 5, rootUserId: "usr_bob", state: "queued" });
+  const notesFor = (
+    selfId: string | null,
+    deliveries: ReadonlyArray<ChatBotDeliverySummary> = [asked],
+    builder: ChatBot = offline,
+  ) => chatBotOfflineNotices({ bots: [bots[0]!, builder], deliveries }, selfId);
+
+  it("tells whoever asked, and the owner how to bring it back, while the request waits", () => {
+    const starter = notesFor("usr_bob").get(5)!;
+    expect(starter.map((note) => note.kind)).toEqual(["starter"]);
+    expect(chatBotOfflineNoteText(starter[0]!, null)).toBe(
+      "Builder's environment is offline. It will reply once it's back.",
+    );
+    const owner = notesFor("usr_lin").get(5)!;
+    expect(owner.map((note) => note.kind)).toEqual(["owner"]);
+    expect(chatBotOfflineNoteText(owner[0]!, "studio")).toBe(
+      "Your fwai (studio) is offline. Open fwai or run fwai up and it will reply.",
+    );
+    expect(chatBotOfflineNoteText(owner[0]!, null)).toBe(
+      "Your fwai is offline. Open fwai or run fwai up and it will reply.",
+    );
+  });
+
+  it("gives nobody else a note, and the owner never the starter's", () => {
+    expect(notesFor("usr_carol").size).toBe(0);
+    expect(notesFor(null).size).toBe(0);
+    const ownAsk = delivery({ id: "d2", triggerSeq: 6, rootUserId: "usr_lin", state: "queued" });
+    expect(
+      notesFor("usr_lin", [ownAsk])
+        .get(6)!
+        .map((note) => note.kind),
+    ).toEqual(["owner"]);
+    // A scheduled task's run has no starter to tell.
+    const scheduled = { ...asked, scheduleId: "s1" };
+    expect(notesFor("usr_bob", [scheduled]).size).toBe(0);
+    expect(notesFor("usr_lin", [scheduled]).size).toBe(1);
+  });
+
+  it("goes once the request moves on or the AI is back", () => {
+    for (const state of [
+      "delivered",
+      "running",
+      "waiting_for_owner",
+      "done",
+      "cancelled",
+      "expired",
+      "failed",
+    ] as const) {
+      expect(notesFor("usr_bob", [{ ...asked, state }]).size).toBe(0);
+      expect(notesFor("usr_lin", [{ ...asked, state }]).size).toBe(0);
+    }
+    for (const status of ["active", "paused", "suspended", "invalid"] as const) {
+      expect(notesFor("usr_bob", [asked], { ...offline, status }).size).toBe(0);
+      expect(notesFor("usr_lin", [asked], { ...offline, status }).size).toBe(0);
+    }
+  });
+
+  it("shows one note per AI under a message, whatever waits for it", () => {
+    const again = { ...asked, id: "d3" };
+    expect(notesFor("usr_bob", [asked, again]).get(5)).toHaveLength(1);
+  });
+});
+
+describe("chatCanOpenReplySideChat", () => {
+  it("offers the side chat of an AI reply to the AI's owner alone", () => {
+    const reply = { botRun: { deliveryId: "d1", hop: 1, finishedAt: "2026-12-18T10:00:00.000Z" } };
+    const owner = { ownerUserId: "usr_owner" };
+    expect(chatCanOpenReplySideChat(reply, owner, "usr_owner")).toBe(true);
+    expect(chatCanOpenReplySideChat(reply, owner, "usr_member")).toBe(false);
+    expect(chatCanOpenReplySideChat(reply, owner, null)).toBe(false);
+    expect(chatCanOpenReplySideChat(reply, undefined, "usr_owner")).toBe(false);
+    // An older relay's reply carries no run; a recalled one carries nothing to open.
+    expect(chatCanOpenReplySideChat({}, owner, "usr_owner")).toBe(false);
+    expect(
+      chatCanOpenReplySideChat(
+        {
+          ...reply,
+          recalled: { userId: "usr_owner", username: null, at: "2026-12-18T10:01:00.000Z" },
+        },
+        owner,
+        "usr_owner",
+      ),
+    ).toBe(false);
   });
 });

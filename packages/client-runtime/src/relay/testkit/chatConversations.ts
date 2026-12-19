@@ -179,6 +179,8 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     });
   /** Delivery cursors the relay holds for usr_me, by conversation. */
   const delivered = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+  /** The next group invitations read waits on this, when set (once). */
+  const groupGate = yield* Ref.make<Option.Option<Deferred.Deferred<void>>>(Option.none());
   /** The next message read waits on this, when set (once). */
   const messagesGate = yield* Ref.make<Option.Option<Deferred.Deferred<void>>>(Option.none());
   /** The relay's `retainedFrom`, when it dropped a prefix. */
@@ -405,6 +407,8 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
       }),
     listChatGroupInvitations: ({ params }: { readonly params: { readonly id: string } }) =>
       record(`group-invitations:${params.id}`).pipe(
+        Effect.andThen(Ref.getAndSet(groupGate, Option.none())),
+        Effect.flatMap((wait) => (Option.isSome(wait) ? Deferred.await(wait.value) : Effect.void)),
         Effect.andThen(Ref.get(sent)),
         Effect.map((invitations) => ({ invitations })),
       ),
@@ -545,6 +549,7 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     goneAttachments,
     linkExpiresAt,
     messagesGate,
+    groupGate,
     messages,
     revision,
     hiddenGate,

@@ -6,8 +6,13 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  FWAI_PERSONAL_QUOTA_ID,
+  formatProjectQuota,
   fwaiGatewayRouteOf,
   fwaiSignInAgainNotice,
+  organizationQuotaFromResponse,
+  quotaProjectName,
+  quotaProjectsWith,
   syncFwaiEnvironmentAttestation,
   threadRoutesThroughGateway,
 } from "./fwaiGateway.ts";
@@ -195,5 +200,132 @@ describe("syncFwaiEnvironmentAttestation", () => {
     await signedOut.run();
     expect(signedOut.posted).toEqual([]);
     expect(signedOut.reports).toEqual([]);
+  });
+});
+
+describe("organizationQuotaFromResponse", () => {
+  const project = {
+    id: "proj-a",
+    name: "Alpha",
+    member: true,
+    has_allowance: true,
+    five_hour: { used_percent: 12 },
+    week: { used_percent: 40 },
+  };
+
+  it("reads a gateway that predates personal plans as projects only", () => {
+    const quota = organizationQuotaFromResponse({
+      organization: { id: "org-1", name: "Acme", role: "member" },
+      projects: [project],
+      current_project_id: "proj-a",
+    });
+    expect(quota).toEqual({
+      organizationName: "Acme",
+      currentProjectId: "proj-a",
+      projects: [
+        {
+          id: "proj-a",
+          kind: "project",
+          name: "Alpha",
+          usable: true,
+          fiveHourPercent: 12,
+          weeklyPercent: 40,
+          exhausted: false,
+        },
+      ],
+      personal: {
+        id: FWAI_PERSONAL_QUOTA_ID,
+        kind: "personal",
+        name: "Personal plan",
+        usable: false,
+        fiveHourPercent: null,
+        weeklyPercent: null,
+        exhausted: false,
+      },
+    });
+  });
+
+  it("still lists a current or saved personal choice when the gateway sends no personal plan", () => {
+    const quota = organizationQuotaFromResponse({
+      organization: { id: "org-1", name: "Acme", role: "member" },
+      projects: [],
+      current_project_id: null,
+      effective_source: "personal",
+    })!;
+    expect(quota.currentProjectId).toBe(FWAI_PERSONAL_QUOTA_ID);
+    expect(quota.projects.map((item) => [item.id, item.usable])).toEqual([
+      [FWAI_PERSONAL_QUOTA_ID, false],
+    ]);
+    const older = organizationQuotaFromResponse({
+      organization: { id: "org-1", name: "Acme", role: "member" },
+      projects: [],
+    })!;
+    expect(older.projects).toEqual([]);
+    expect(quotaProjectsWith(older, FWAI_PERSONAL_QUOTA_ID).map((item) => item.id)).toEqual([
+      FWAI_PERSONAL_QUOTA_ID,
+    ]);
+  });
+
+  it("lists the personal plan after the projects when the account has one", () => {
+    const quota = organizationQuotaFromResponse({
+      organization: { id: "org-1", name: "Acme", role: "member" },
+      projects: [project],
+      current_project_id: "proj-a",
+      current_source: "organization",
+      effective_source: "organization",
+      organization_unavailable: null,
+      personal: {
+        has_allowance: true,
+        five_hour: null,
+        week: { used_percent: 100, exhausted: true },
+      },
+    });
+    expect(quota?.currentProjectId).toBe("proj-a");
+    expect(
+      quota?.projects.map((item) => [item.id, item.kind, item.usable, item.exhausted]),
+    ).toEqual([
+      ["proj-a", "project", true, false],
+      [FWAI_PERSONAL_QUOTA_ID, "personal", true, true],
+    ]);
+    expect(formatProjectQuota(quota!.projects[1]!)).toBe("Used up");
+    expect(quotaProjectName(quota!.projects[1]!)).toBe("Personal plan");
+  });
+
+  it("makes the personal plan current when requests draw on it, even without an allowance", () => {
+    const quota = organizationQuotaFromResponse({
+      organization: { id: "org-1", name: "Acme", role: "member" },
+      projects: [{ ...project, has_allowance: false }],
+      current_project_id: "proj-a",
+      current_source: "organization",
+      effective_source: "personal",
+      organization_unavailable: "no_grants",
+      personal: { has_allowance: false, week: { used_percent: 0 } },
+    });
+    expect(quota?.currentProjectId).toBe(FWAI_PERSONAL_QUOTA_ID);
+    expect(quota?.projects.map((item) => [item.id, item.usable])).toEqual([
+      ["proj-a", false],
+      [FWAI_PERSONAL_QUOTA_ID, false],
+    ]);
+  });
+
+  it("leaves out a personal plan the account has none of unless a saved choice names it", () => {
+    const quota = organizationQuotaFromResponse({
+      organization: { id: "org-1", name: "Acme", role: "member" },
+      projects: [project],
+      current_project_id: "proj-a",
+      current_source: "organization",
+      effective_source: "organization",
+      personal: { has_allowance: false, week: { used_percent: 0 } },
+    })!;
+    expect(quota.projects.map((item) => item.id)).toEqual(["proj-a"]);
+    expect(quotaProjectsWith(quota, null, "proj-a").map((item) => item.id)).toEqual(["proj-a"]);
+    expect(quotaProjectsWith(quota, FWAI_PERSONAL_QUOTA_ID).map((item) => item.id)).toEqual([
+      "proj-a",
+      FWAI_PERSONAL_QUOTA_ID,
+    ]);
+  });
+
+  it("is null outside an organization", () => {
+    expect(organizationQuotaFromResponse({ organization: null, projects: [] })).toBeNull();
   });
 });

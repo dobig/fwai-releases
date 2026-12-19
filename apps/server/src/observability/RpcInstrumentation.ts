@@ -142,6 +142,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.chatBotsBind]: "chatBots", // fwai: group AIs
   [WS_METHODS.chatBotsUnbind]: "chatBots", // fwai: group AIs
   [WS_METHODS.chatBotsSubscribe]: "chatBots", // fwai: group AIs
+  [WS_METHODS.chatBotsDeliveryThread]: "chatBots", // fwai: group AIs
   [WS_METHODS.workflowsSubscribe]: "workflows",
   [WS_METHODS.workflowsCounts]: "workflows",
   [WS_METHODS.workflowsGet]: "workflows",
@@ -186,6 +187,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.threadCopyPrepareUpload]: "thread-copy", // fwai:
   [WS_METHODS.fwaiSyncServe]: "cloud-sync", // fwai:
   [WS_METHODS.fwaiSyncReportFlush]: "cloud-sync", // fwai:
+  [WS_METHODS.fwaiSyncSettle]: "cloud-sync", // fwai:
   [WS_METHODS.fwaiSyncListBindings]: "cloud-sync", // fwai:
   [WS_METHODS.localDeviceGetState]: "local-device", // fwai:
   [WS_METHODS.localDeviceSubscribe]: "local-device", // fwai:

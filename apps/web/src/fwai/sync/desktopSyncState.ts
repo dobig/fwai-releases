@@ -57,7 +57,10 @@ export type FwaiSyncControl = Pick<
   | "confirmDeletions"
   | "discardDeletions"
   | "setDeletionGuard"
->;
+> & {
+  /** Puts a settled conflict's kept copy back; only where the local server runs sync. */
+  readonly restoreConflictCopy?: (bindingId: string, eventId: string) => Promise<void>;
+};
 
 export interface DesktopSyncState {
   /** This client holds the desktop bridge, so it can create and steer bindings. */
@@ -197,6 +200,8 @@ const serverSyncControl: FwaiSyncControl = {
   confirmDeletions: (bindingId) => runLocal({ type: "confirmDeletions", bindingId }),
   discardDeletions: (bindingId) => runLocal({ type: "discardDeletions", bindingId }),
   setDeletionGuard: (bindingId, guard) => runLocal({ type: "setDeletionGuard", bindingId, guard }),
+  restoreConflictCopy: (bindingId, eventId) =>
+    runLocal({ type: "restoreConflictCopy", bindingId, eventId }),
 };
 
 /** How this desktop steers its bindings, or null without the desktop bridge. */

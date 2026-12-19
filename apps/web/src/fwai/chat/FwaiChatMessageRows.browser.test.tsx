@@ -6,7 +6,7 @@ import type {
 } from "@t3tools/client-runtime/relay";
 import type { ChatConversationSummary, ChatMessage } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -21,6 +21,11 @@ const relay = vi.hoisted(() => ({
   revision: 0,
   edits: [] as Array<string>,
   deletes: [] as Array<number>,
+  sent: [] as Array<{
+    readonly body: string;
+    readonly mentions?: unknown;
+    readonly replyToSeq?: number;
+  }>,
 }));
 
 /** Local wall-clock times, so runs and days hold in any time zone. */
@@ -116,9 +121,19 @@ vi.mock(import("~/state/chat"), async () => {
       params,
       payload,
     }: Params & {
-      readonly payload: { readonly clientMessageId: string; readonly body: string };
+      readonly payload: {
+        readonly clientMessageId: string;
+        readonly body: string;
+        readonly mentions?: unknown;
+        readonly replyToSeq?: number;
+      };
     }) =>
       Effect.sync(() => {
+        relay.sent.push({
+          body: payload.body,
+          mentions: payload.mentions,
+          ...(payload.replyToSeq === undefined ? {} : { replyToSeq: payload.replyToSeq }),
+        });
         const message: ChatMessage = {
           conversationId: params.id,
           seq: messagesOf(params.id).length + 1,
@@ -205,6 +220,7 @@ vi.mock(import("../../components/sharing/colleagues"), async (original) => ({
 }));
 
 const { FwaiChatConversationPage } = await import("./FwaiChatPages");
+const { setChatDraftReply } = await import("./chatDrafts");
 
 function message(
   seq: number,
@@ -236,65 +252,81 @@ const system = (seq: number, createdAt: string, event: ChatMessage["system"]) =>
     system: event,
   });
 
+/**
+ * "Launch" as the relay holds it: a run of system messages, a run of alice's, AI replies with
+ * Markdown, a code block and a link, and mentions. Each test seeds it; the chat service is shared.
+ */
+const launchMessages = (): Array<ChatMessage> => [
+  system(1, at(4, 9, 0), { type: "created", actor: me, title: "Launch" }),
+  system(2, at(4, 9, 0), {
+    type: "invited",
+    actor: me,
+    targets: [
+      { userId: "usr_alice", username: "alice" },
+      { userId: "usr_bob", username: "bob" },
+    ],
+  }),
+  message(3, "usr_alice", "Release notes are in the doc.", at(4, 10, 0)),
+  message(4, "usr_alice", "Can everyone skim before 4?", at(4, 10, 3)),
+  message(5, "usr_alice", "Reminder: 4 o'clock.", at(4, 10, 9)),
+  message(
+    6,
+    "b1",
+    "Looked at it: **two typos**.\n\n![chart](https://img.example.test/chart.png)",
+    at(4, 10, 10),
+    { authorKind: "bot", authorUsername: "Reviewer" },
+  ),
+  message(7, "b1", "Both fixed.\n\n```sh\nvp test\n```", at(4, 10, 11), {
+    authorKind: "bot",
+    authorUsername: "Reviewer",
+  }),
+  message(8, "usr_bob", "@me and @alice, shipping now. @carol is not here.", at(5, 9, 0), {
+    replyToSeq: 6,
+    mentions: [
+      { kind: "user", id: "usr_me" },
+      { kind: "user", id: "usr_alice" },
+    ],
+  }), // Tricks a naive rewrite misreads; each would load from evil.test if rendered as written.
+  message(
+    9,
+    "b1",
+    [
+      "\\\\![even](https://evil.test/1.png)",
+      "``![ticks](https://evil.test/2.png)`",
+      "```inline```",
+      "![](https://evil.test/3.png) ![][ref]",
+      "",
+      "[ref]: https://evil.test/4.png",
+      "",
+      // Read differently by ChatMarkdown's own parser than by CommonMark (V8).
+      ':codex-followup[hi]{prompt="`"} ![leak](https://evil.test/5.png) `',
+      "",
+      "$$\n```\n$$\n![leak](https://evil.test/6.png)\n```",
+      "",
+      "\\[\n```\n\\]\n![leak](https://evil.test/7.png)\n```",
+      "",
+      "-      ![leak](https://evil.test/8.png)",
+    ].join("\n"),
+    at(5, 9, 5),
+    { authorKind: "bot", authorUsername: "Reviewer" },
+  ),
+];
+
+/** Resets what the relay and this browser keep for "Launch". */
+const setup = () => {
+  relay.messages = launchMessages();
+  relay.revision = 1;
+  relay.edits = [];
+  relay.deletes = [];
+  relay.sent = [];
+  setChatDraftReply("usr_me", "g1", undefined);
+};
+
 const row = (seq: number) => document.querySelector<HTMLElement>(`[data-chat-message="${seq}"]`)!;
 
 describe("message rows", () => {
   it("lays out runs, days, system lines, AI replies and mentions like the rest of the app", async () => {
-    relay.messages = [
-      system(1, at(4, 9, 0), { type: "created", actor: me, title: "Launch" }),
-      system(2, at(4, 9, 0), {
-        type: "invited",
-        actor: me,
-        targets: [
-          { userId: "usr_alice", username: "alice" },
-          { userId: "usr_bob", username: "bob" },
-        ],
-      }),
-      message(3, "usr_alice", "Release notes are in the doc.", at(4, 10, 0)),
-      message(4, "usr_alice", "Can everyone skim before 4?", at(4, 10, 3)),
-      message(5, "usr_alice", "Reminder: 4 o'clock.", at(4, 10, 9)),
-      message(
-        6,
-        "b1",
-        "Looked at it: **two typos**.\n\n![chart](https://img.example.test/chart.png)",
-        at(4, 10, 10),
-        { authorKind: "bot", authorUsername: "Reviewer" },
-      ),
-      message(7, "b1", "Both fixed.", at(4, 10, 11), {
-        authorKind: "bot",
-        authorUsername: "Reviewer",
-      }),
-      message(8, "usr_bob", "@me and @alice, shipping now. @carol is not here.", at(5, 9, 0), {
-        mentions: [
-          { kind: "user", id: "usr_me" },
-          { kind: "user", id: "usr_alice" },
-        ],
-      }), // Tricks a naive rewrite misreads; each would load from evil.test if rendered as written.
-      message(
-        9,
-        "b1",
-        [
-          "\\\\![even](https://evil.test/1.png)",
-          "``![ticks](https://evil.test/2.png)`",
-          "```inline```",
-          "![](https://evil.test/3.png) ![][ref]",
-          "",
-          "[ref]: https://evil.test/4.png",
-          "",
-          // Read differently by ChatMarkdown's own parser than by CommonMark (V8).
-          ':codex-followup[hi]{prompt="`"} ![leak](https://evil.test/5.png) `',
-          "",
-          "$$\n```\n$$\n![leak](https://evil.test/6.png)\n```",
-          "",
-          "\\[\n```\n\\]\n![leak](https://evil.test/7.png)\n```",
-          "",
-          "-      ![leak](https://evil.test/8.png)",
-        ].join("\n"),
-        at(5, 9, 5),
-        { authorKind: "bot", authorUsername: "Reviewer" },
-      ),
-    ];
-    relay.revision = 1;
+    setup();
     await page.viewport(1100, 900);
     await using screen = await render(
       <AppAtomRegistryProvider>
@@ -370,5 +402,145 @@ describe("message rows", () => {
     expect(joined).toBeLessThanOrEqual(line + 3);
     const time = row(4).querySelector("[data-chat-run-time] time")!;
     expect(getComputedStyle(time).whiteSpace).toBe("nowrap");
+  });
+
+  it("#600: a click answers a message, another switches, the same one again stops", async () => {
+    setup();
+    await page.viewport(1100, 900);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g1" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText(/shipping now/)).toBeVisible();
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    const chip = () => document.querySelector("[data-chat-reply-chip]");
+    const replying = () =>
+      [...document.querySelectorAll<HTMLElement>("[data-chat-replying]")].map((element) =>
+        Number(element.dataset.chatMessage),
+      );
+
+    await userEvent.click(screen.getByText("Release notes are in the doc."));
+    await expect
+      .element(screen.getByText("Replying to alice: Release notes are in the doc."))
+      .toBeVisible();
+    await expect.element(composer).toHaveFocus();
+    expect(replying()).toEqual([3]);
+
+    // An AI's reply too: the answer and the mark move to it.
+    await userEvent.click(screen.getByText("Both fixed."));
+    await expect.element(screen.getByText(/^Replying to Reviewer: Both fixed/)).toBeVisible();
+    expect(replying()).toEqual([7]);
+
+    // The same one again: no longer answered.
+    await userEvent.click(screen.getByText("Both fixed."));
+    await vi.waitFor(() => expect(chip()).toBeNull());
+    expect(replying()).toEqual([]);
+
+    // What has a click of its own keeps it: a link, a mention, the copy button, the menu button.
+    const keepLinksHere = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest("a")) event.preventDefault();
+    };
+    document.addEventListener("click", keepLinksHere, { capture: true });
+    using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    try {
+      await userEvent.click(row(6).querySelector("a")!);
+      await userEvent.click(row(8).querySelector("[data-chat-mention]")!);
+      await userEvent.click(row(7).querySelector('[aria-label="Copy code"]')!);
+      await vi.waitFor(() => expect(write).toHaveBeenCalledWith("vp test"));
+      await userEvent.click(row(3).querySelector('[aria-label="Message actions"]')!);
+      await userEvent.keyboard("{Escape}");
+      expect(chip()).toBeNull();
+    } finally {
+      document.removeEventListener("click", keepLinksHere, { capture: true });
+    }
+
+    // Text selected by dragging: the click that ends the drag answers nothing.
+    const text = screen.getByText("Can everyone skim before 4?").element();
+    window.getSelection()!.selectAllChildren(text);
+    text.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    expect(chip()).toBeNull();
+    window.getSelection()!.removeAllRanges();
+
+    // The menu's Reply still answers, and its click does not reach the row through the portal.
+    await userEvent.click(row(3).querySelector('[aria-label="Message actions"]')!);
+    await userEvent.click(page.getByRole("menuitem", { name: "Reply" }));
+    await expect.element(screen.getByText(/^Replying to alice: Release notes/)).toBeVisible();
+
+    // The quote goes to the message it answers, and leaves the answer as it was.
+    await userEvent.click(
+      row(8).querySelector<HTMLElement>('[aria-label="Go to the message from Reviewer"]')!,
+    );
+    await vi.waitFor(() => expect(row(6).className).toContain("bg-warning/12"));
+    expect(replying()).toEqual([3]);
+    setChatDraftReply("usr_me", "g1", undefined);
+  });
+
+  it("#603: answering an AI names it at the start, and a change of answer takes that back", async () => {
+    setup();
+    await page.viewport(1100, 900);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g1" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText(/shipping now/)).toBeVisible();
+    const composer = screen.getByRole("textbox", { name: "Message" });
+    const textarea = () => composer.element() as HTMLTextAreaElement;
+    const aiReply = () => screen.getByText("Both fixed.");
+    const aliceMessage = () => screen.getByText("Release notes are in the doc.");
+    await userEvent.fill(composer, "please look");
+
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("@Reviewer please look");
+    await expect.element(composer).toHaveFocus();
+    expect(textarea().selectionStart).toBe("@Reviewer ".length);
+    expect(
+      [...document.querySelectorAll("[data-chat-composer-body] [data-chat-mention]")].map(
+        (span) => span.textContent,
+      ),
+    ).toEqual(["@Reviewer"]);
+
+    // Answering a person instead, or nothing, takes it back.
+    await userEvent.click(aliceMessage());
+    await expect.element(composer).toHaveValue("please look");
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("@Reviewer please look");
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("please look");
+
+    // The menu's Reply names it too, and the chip's ✕ takes it back.
+    await userEvent.click(row(7).querySelector('[aria-label="Message actions"]')!);
+    await userEvent.click(page.getByRole("menuitem", { name: "Reply" }));
+    await expect.element(composer).toHaveValue("@Reviewer please look");
+    await expect.element(composer).toHaveFocus();
+    expect(textarea().selectionStart).toBe("@Reviewer ".length);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel reply" }));
+    await expect.element(composer).toHaveValue("please look");
+
+    // Once the writer deleted it, a change of answer leaves their text alone.
+    await userEvent.click(aiReply());
+    await userEvent.fill(composer, "plain words");
+    await userEvent.click(aliceMessage());
+    await expect.element(composer).toHaveValue("plain words");
+
+    // A name the writer typed is not doubled, and stays when the answer changes.
+    await userEvent.fill(composer, "ask @Reviewer");
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("ask @Reviewer");
+    await userEvent.click(aliceMessage());
+    await expect.element(composer).toHaveValue("ask @Reviewer");
+
+    // Sent, the name is a mention, which is what wakes the AI.
+    await userEvent.fill(composer, "go");
+    await userEvent.click(aiReply());
+    await expect.element(composer).toHaveValue("@Reviewer go");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(relay.sent).toEqual([
+        { body: "@Reviewer go", mentions: [{ kind: "bot", id: "b1" }], replyToSeq: 7 },
+      ]),
+    );
+    await expect.element(composer).toHaveValue("");
   });
 });

@@ -47,4 +47,35 @@ describe("fwaiChatPush", () => {
     expect(readFwaiChatPushData({ ...data, environmentId: "env-1" }, bob)).toBeNull();
     expect(readFwaiChatPushData(null, bob)).toBeNull();
   });
+
+  it("opens an approval's side chat, while older phones open the bound thread", () => {
+    const bob = { userId: "bob", deviceId: "phone-1" };
+    const data = fwaiChatPushData({
+      ...bob,
+      pushId: "p2",
+      target: {
+        kind: "thread",
+        environmentId: "env-1",
+        threadId: "thread-bot",
+        sideChatThreadId: "chat-bot-delivery-d1",
+      },
+    });
+    expect(data.deepLink).toBe("/threads/env-1/thread-bot");
+    expect(readFwaiChatPushData(data, bob)).toEqual({
+      action: "open",
+      path: "/threads/env-1/chat-bot-delivery-d1",
+    });
+    // What a phone from before the field reads: the deep link alone.
+    expect(parseFwaiChatPushPath(data.deepLink)).toEqual({
+      kind: "thread",
+      environmentId: "env-1",
+      threadId: "thread-bot",
+    });
+    // From a relay from before the field: the bound thread.
+    const { sideChatThreadId: _side, ...older } = data;
+    expect(readFwaiChatPushData(older, bob)).toEqual({
+      action: "open",
+      path: "/threads/env-1/thread-bot",
+    });
+  });
 });

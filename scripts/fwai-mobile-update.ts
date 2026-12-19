@@ -23,7 +23,8 @@ import {
   buildManifest,
   chainProblem,
   channelForStage,
-  appVariantForStage,
+  APP_ENV_FILES,
+  App,
   contentIdOf,
   describeFile,
   encodeManifest,
@@ -43,12 +44,15 @@ import {
   manifestAsset,
   md5Hex,
   MetaFile,
+  mobileEnv,
   type OtaFile,
   type OtaRelease,
   opensslConfig,
   otaTag,
+  parseEnvFile,
   Platform,
   publishDecision,
+  publishTargets,
   type ReleaseRecord,
   ROOT_DAYS,
   ROOT_EXTENSIONS,
@@ -123,6 +127,7 @@ const run = Effect.fn("run")(function* (
     readonly env?: Record<string, string>;
     readonly stdin?: string;
     readonly capture?: boolean;
+    readonly tty?: boolean;
   } = {},
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -132,6 +137,8 @@ const run = Effect.fn("run")(function* (
         ChildProcess.make(command, [...args], {
           ...(options.cwd ? { cwd: options.cwd } : {}),
           ...(options.env ? { env: options.env, extendEnv: true } : {}),
+          // A detached child leaves our session and cannot open /dev/tty for age's passphrase.
+          ...(options.tty ? { detached: false } : {}),
           stdin:
             options.stdin === undefined
               ? "ignore"
@@ -155,10 +162,21 @@ const run = Effect.fn("run")(function* (
   );
 });
 
-/** Runs an apps/mobile binary with the stage's build variables (scripts/lib/fwai-stage.sh). */
+/** The app's identity variables (APP_ENV_FILES), the same ones its store build uses. */
+const appEnvOf = Effect.fn("appEnvOf")(function* (settings: Settings, app: App) {
+  const relative = APP_ENV_FILES[app];
+  if (relative === undefined) return {};
+  const file = (yield* Path.Path).join(settings.root, relative);
+  const env = parseEnvFile(yield* readText(file, `no ${file}`));
+  if (!env) return yield* fail(`${file}: every line must be a plain KEY=VALUE`);
+  return env;
+});
+
+/** Runs an apps/mobile binary with the stage's build variables (scripts/lib/fwai-stage.sh) and the app's. */
 const runMobile = Effect.fn("runMobile")(function* (
   settings: Settings,
   stage: Stage,
+  appEnv: Readonly<Record<string, string>>,
   bin: string,
   args: ReadonlyArray<string>,
   capture: boolean,
@@ -177,7 +195,7 @@ const runMobile = Effect.fn("runMobile")(function* (
     ],
     {
       cwd: path.join(settings.root, "apps/mobile"),
-      env: { APP_VARIANT: appVariantForStage(stage), EXPO_NO_GIT_STATUS: "1" },
+      env: mobileEnv(stage, appEnv),
       capture,
     },
   );
@@ -368,6 +386,8 @@ const publishPlatform = Effect.fn("publishPlatform")(function* (
   signer: Signer,
   histories: ReadonlyMap<string, ReadonlyArray<OtaRelease>>,
   stage: Stage,
+  app: App,
+  appEnv: Readonly<Record<string, string>>,
   platform: Platform,
   expoClient: unknown,
   force: boolean,
@@ -375,18 +395,20 @@ const publishPlatform = Effect.fn("publishPlatform")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const channel = channelForStage(stage);
+  const label = `${channel}/${platform}${app === "main" ? "" : ` (${app})`}`;
   const { runtimeVersion } = yield* decodeJson(
     RuntimeVersion,
     yield* runMobile(
       settings,
       stage,
+      appEnv,
       "expo-updates",
       ["runtimeversion:resolve", "--platform", platform],
       true,
     ),
     "expo-updates runtimeversion:resolve",
   );
-  yield* Console.log(`${channel}/${platform}: runtime ${runtimeVersion}`);
+  yield* Console.log(`${label}: runtime ${runtimeVersion}`);
 
   const work = yield* fs.makeTempDirectoryScoped({ prefix: `fwai-ota-${platform}-` });
   const exportDir = path.join(work, "export");
@@ -394,6 +416,7 @@ const publishPlatform = Effect.fn("publishPlatform")(function* (
   yield* runMobile(
     settings,
     stage,
+    appEnv,
     "expo",
     ["export", "--platform", platform, "--output-dir", exportDir],
     false,
@@ -440,8 +463,8 @@ const publishPlatform = Effect.fn("publishPlatform")(function* (
     yield* Console.log(
       (settings.inActions ? "::notice::" : "") +
         (decision === "live"
-          ? `${channel}/${platform}: unchanged since ${history[0]?.tag}; nothing to publish`
-          : `${channel}/${platform}: this content was withdrawn; not publishing it again (--force to override)`),
+          ? `${label}: unchanged since ${history[0]?.tag}; nothing to publish`
+          : `${label}: this content was withdrawn; not publishing it again (--force to override)`),
     );
     return undefined;
   }
@@ -465,14 +488,16 @@ const publishPlatform = Effect.fn("publishPlatform")(function* (
   );
 });
 
-const platformsOf = (platform: Platform | "all"): ReadonlyArray<Platform> =>
-  platform === "all" ? ["ios", "android"] : [platform];
-
 export const publish = Effect.fn("publish")(function* (
   stage: Stage,
   platform: Platform | "all",
+  app: App | "all",
   force: boolean,
 ) {
+  const targets = publishTargets(stage, platform, app);
+  if (targets.length === 0) {
+    return yield* fail("the cn app has only an iOS prod build: use --platform ios --stage prod");
+  }
   const settings = yield* Settings;
   // Until init-root's certificate is committed no app can trust an update, so
   // the pipeline step passes instead of failing every promotion.
@@ -484,15 +509,36 @@ export const publish = Effect.fn("publish")(function* (
   }
   const signer = yield* loadSigner(settings);
   const histories = yield* listOtaReleases(settings);
-  const expoClient = yield* decodeJson(
-    Schema.Unknown,
-    yield* runMobile(settings, stage, "expo", ["config", "--type", "public", "--json"], true),
-    "expo config",
-  );
-  for (const each of platformsOf(platform)) {
-    yield* Effect.scoped(
-      publishPlatform(settings, signer, histories, stage, each, expoClient, force),
+  for (const each of new Set(targets.map((target) => target.app))) {
+    // config, export and runtime all run under one app's variables, so the manifest matches its group.
+    const appEnv = yield* appEnvOf(settings, each);
+    const expoClient = yield* decodeJson(
+      Schema.Unknown,
+      yield* runMobile(
+        settings,
+        stage,
+        appEnv,
+        "expo",
+        ["config", "--type", "public", "--json"],
+        true,
+      ),
+      "expo config",
     );
+    for (const target of targets.filter((target) => target.app === each)) {
+      yield* Effect.scoped(
+        publishPlatform(
+          settings,
+          signer,
+          histories,
+          stage,
+          each,
+          appEnv,
+          target.platform,
+          expoClient,
+          force,
+        ),
+      );
+    }
   }
 });
 
@@ -650,7 +696,7 @@ export const initRoot = Effect.fn("initRoot")(function* (
   yield* run(
     "age",
     [...(Option.isSome(recipient) ? ["-r", recipient.value] : ["-p"]), "-o", target],
-    { stdin: keyPem },
+    { stdin: keyPem, tty: true },
   );
   const encrypted = yield* fs.readFileString(target);
   if (encrypted.length === 0 || encrypted.includes("PRIVATE KEY")) {
@@ -746,7 +792,7 @@ export const issueLeaf = Effect.fn("issueLeaf")(function* (
   const rootKeyPem = yield* run(
     "age",
     ["-d", ...(Option.isSome(identity) ? ["-i", identity.value] : []), rootKeyFile],
-    { capture: true },
+    { capture: true, tty: true },
   );
   if (!keyMatchesCertificate(rootKeyPem, rootPem)) {
     return yield* fail(`${rootKeyFile} is not the key of ${settings.rootCert}`);
@@ -794,6 +840,10 @@ const stageFlag = Flag.Literals("stage", Stage.literals).pipe(
   Flag.withDescription("staging publishes to channel preview, prod to production."),
 );
 const platformFlag = Flag.Literals("platform", Platform.literals);
+const appFlag = Flag.Literals("app", [...App.literals, "all"] as const).pipe(
+  Flag.withDescription("main is the store app, cn the China mainland iOS app (prod only)."),
+  Flag.withDefault("all" as const),
+);
 const runtimeFlag = Flag.String("runtime").pipe(
   Flag.withDescription("The runtimeVersion (fingerprint) of the group; see list."),
 );
@@ -805,7 +855,7 @@ const identityFlag = Flag.String("identity").pipe(
   Flag.optional,
 );
 
-const command = Command.make("fwai-mobile-update").pipe(
+export const command = Command.make("fwai-mobile-update").pipe(
   Command.withDescription("Build, sign and publish mobile OTA updates (docs/fwai/release.md)."),
   Command.withSubcommands([
     Command.make(
@@ -815,12 +865,13 @@ const command = Command.make("fwai-mobile-update").pipe(
         platform: Flag.Literals("platform", [...Platform.literals, "all"] as const).pipe(
           Flag.withDefault("all" as const),
         ),
+        app: appFlag,
         force: Flag.Boolean("force").pipe(
           Flag.withDescription("Publish even if the content is live or was withdrawn."),
           Flag.withDefault(false),
         ),
       },
-      ({ stage, platform, force }) => publish(stage, platform, force),
+      ({ stage, platform, app, force }) => publish(stage, platform, app, force),
     ).pipe(Command.withDescription("Export, sign and publish the current code as an update.")),
     Command.make(
       "withdraw",

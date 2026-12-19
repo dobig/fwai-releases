@@ -186,6 +186,7 @@ import { SidebarPersonalAgentRow } from "./personalAgent/SidebarPersonalAgentRow
 import { FwaiChatSidebarToggle } from "../fwai/chat/FwaiChatSidebarToggle"; // fwai: chat
 import * as FwaiGroupBot from "../fwai/fwaiSidebarFolders"; // fwai: group bot and Automations folders
 import * as FwaiSync from "../fwai/sync/FwaiSyncEntryPoints"; // fwai: cloud sync
+import * as FwaiSidebarMenu from "../fwai/fwaiSidebarThreadMenu"; // fwai: full thread menu
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -200,7 +201,6 @@ import { cn } from "~/lib/utils";
 import {
   buildDraftActionMenuItems,
   buildGroupMenuItems,
-  buildSidebarThreadMenuItems,
   canMarkLatestRunUnread,
   joinMenuGroups,
   isThreadTriageAction,
@@ -1457,6 +1457,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
 
   const setThreadGroups = useSetThreadGroups();
+  const fwaiThreadMenuActions = FwaiSidebarMenu.useFwaiSidebarThreadMenuActions(); // fwai:
   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
     useSidebarOutlines({
       sections: [
@@ -3279,7 +3280,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
-            buildSidebarThreadMenuItems(
+            /* fwai: full menu */ FwaiSidebarMenu.buildFwaiSidebarThreadMenuItems(
               {
                 canOperate: readEnvironmentScope(
                   threadRef.environmentId,
@@ -3349,7 +3350,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           if (preset) attemptSnooze(threadRef, preset);
           return;
         }
-        if (FwaiSidebar.runFwaiThreadMenuAction(clicked.value, threadRef)) return; // fwai:
+        if (await fwaiThreadMenuActions(clicked.value, thread, threadRef)) return; // fwai:
         switch (clicked.value) {
           case "group":
             openThreadGroupDialog({ kind: "add", threads: [thread] });

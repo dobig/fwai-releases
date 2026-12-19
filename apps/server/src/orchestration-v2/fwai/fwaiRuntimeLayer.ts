@@ -8,6 +8,8 @@ import * as ChatBotScheduleHook from "../../chatBot/ChatBotScheduleHook.ts";
 import * as ChatBotSchedules from "../../chatBot/ChatBotSchedules.ts";
 import * as ChatBotService from "../../chatBot/ChatBotService.ts";
 import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
+import * as ChatBotTopicStore from "../../chatBot/ChatBotTopicStore.ts";
+import * as ChatBotTopicTriage from "../../chatBot/ChatBotTopicTriage.ts";
 import * as FwaiGroupBotShells from "../../chatBot/fwaiGroupBotShells.ts";
 import * as LinkRelay from "../../link/LinkRelay.ts";
 import * as LinkService from "../../link/LinkService.ts";
@@ -26,6 +28,7 @@ import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiSyncBarrier from "../../fwai/sync/FwaiSyncBarrier.ts";
 import * as FwaiSyncTurnContext from "../../fwai/sync/FwaiSyncTurnContext.ts";
 import * as FwaiSyncSnapshots from "../../fwai/sync/FwaiSyncSnapshots.ts";
+import * as FwaiSyncSettle from "../../fwai/sync/FwaiSyncSettle.ts";
 import * as ThreadCopy from "../../fwai/threadCopy/ThreadCopy.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
@@ -127,6 +130,7 @@ export const make = <
   const chatBotDeps = Layer.mergeAll(
     layers.threadManagement,
     ChatBotStore.layer,
+    ChatBotTopicStore.layer,
     ChatBotRelay.layer,
     ChatBotScheduleHook.layer,
     ChatBotAttachmentFiles.layer,
@@ -134,7 +138,8 @@ export const make = <
   // The schedules register with the hook before the watchers' first sync, which they follow.
   const chatBotCore = Layer.provideMerge(
     ChatBotSchedules.layer.pipe(Layer.provide(Layer.merge(chatBotDeps, layers.scheduledTasks))),
-    ChatBotService.layer.pipe(Layer.provide(chatBotDeps)),
+    // Topic triage runs on the text generation model the server already has.
+    ChatBotService.layer.pipe(Layer.provide(Layer.merge(chatBotDeps, ChatBotTopicTriage.layer))),
   );
   const chatBots = Layer.provideMerge(
     Layer.mergeAll(
@@ -158,7 +163,10 @@ export const make = <
         ),
       ),
     ),
-    Layer.provideMerge(FwaiSyncSnapshots.layer, FwaiSyncBarrier.layer),
+    Layer.provideMerge(
+      Layer.merge(FwaiSyncSnapshots.layer, FwaiSyncSettle.layer),
+      FwaiSyncBarrier.layer,
+    ),
   );
 
   // `run_on_local`, its cards and approvals, and its note in each turn. The hub holds the local

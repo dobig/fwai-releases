@@ -3078,9 +3078,10 @@ const make = Effect.gen(function* () {
         if (lookup.type === "out_of_scope" || lookup.type === "ambiguous_name") {
           return yield* vaultFailure(lookup.type);
         }
-        if (lookup.type === "ok" && run.actingAccountId === undefined) {
+        if (lookup.type === "ok" && /* fwai: */ (yield* FwaiCallerRun.mayUseVault(run))) {
           yield* secretRequests
             .useVaultEntry({
+              ...FwaiCallerRun.vaultUseAccount(run), // fwai:
               threadId,
               runId,
               nodeId,
@@ -3105,6 +3106,7 @@ const make = Effect.gen(function* () {
           };
         }
       }
+      yield* FwaiCallerRun.refuseGroupSecretCard(vaultApproval); // fwai: a group run asks no card
       const record = (secretStatus: "pending" | "cancelled") =>
         threadManagement
           .dispatch({
@@ -3243,7 +3245,7 @@ const make = Effect.gen(function* () {
       if (run === undefined) {
         return yield* failure("parent_not_active", "Listing vault secrets requires an active run.");
       }
-      if (!ThreadManagementService.isOwnerRun(run)) return yield* vaultFailure("not_allowed");
+      if (!(yield* FwaiCallerRun.mayUseVault(run))) return yield* vaultFailure("not_allowed"); // fwai:
       const entries = yield* vault
         .entriesForProject(parent.thread.projectId)
         .pipe(Effect.mapError(vaultReadFailure));

@@ -1,0 +1,253 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Drives the real shell scripts against throwaway git repositories.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+const dueScript = NodePath.join(import.meta.dirname, "fwai-ios-due.sh");
+const tagLib = NodePath.join(import.meta.dirname, "lib/fwai-ios-tag.sh");
+const stageLib = NodePath.join(import.meta.dirname, "lib/fwai-stage.sh");
+
+// Stands in for expo-updates: the runtime follows the native input, the app
+// variant, the loaded stage and the bundle id, as the real fingerprint does.
+const fakeExpoUpdates = `#!/usr/bin/env bash
+[ "$1 $2 $3" = "runtimeversion:resolve --platform ios" ] || exit 9
+printf '{"runtimeVersion":"%s-%s-%s-%s","fingerprintSources":[]}' \\
+  "$APP_VARIANT" "$T3CODE_FWAI_STAGE" "\${T3CODE_FWAI_IOS_BUNDLE_ID:-main}" "$(cat native.txt)"
+`;
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) NodeFS.rmSync(root, { recursive: true, force: true });
+});
+
+const cleanEnv = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+
+const identityEnv = {
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+
+function makeRepo() {
+  const base = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fwai-ios-due-"));
+  roots.push(base);
+  const root = NodePath.join(base, "work");
+  const origin = NodePath.join(base, "origin.git");
+  const git = (...args: string[]) =>
+    NodeChildProcess.execFileSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...cleanEnv(), ...identityEnv },
+    });
+  const write = (path: string, content: string, mode?: number) => {
+    NodeFS.mkdirSync(NodePath.dirname(NodePath.join(root, path)), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(root, path), content, { mode });
+  };
+  const commit = (message: string, files: Record<string, string>) => {
+    for (const [path, content] of Object.entries(files)) write(path, content);
+    git("add", ".");
+    git("commit", "-qm", message);
+    return git("rev-parse", "HEAD").trim();
+  };
+  const tag = (name: string, fingerprint: string | null) => {
+    const file = NodePath.join(base, "fingerprint");
+    NodeFS.rmSync(file, { force: true });
+    if (fingerprint !== null) NodeFS.writeFileSync(file, fingerprint);
+    NodeChildProcess.execFileSync(
+      "bash",
+      ["-c", '. "$1" && fwai_ios_tag "$2" HEAD "$3"', "bash", tagLib, name, file],
+      { cwd: root, env: { ...cleanEnv(), ...identityEnv }, stdio: "pipe" },
+    );
+    git("push", "-q", "origin", `refs/tags/${name}`);
+  };
+  const runtime = (native: string, bundle = "main") => `production-prod-${bundle}-${native}`;
+
+  NodeFS.mkdirSync(root);
+  NodeChildProcess.execFileSync("git", ["init", "-q", "--bare", origin]);
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", origin);
+  write(".gitignore", "node_modules\n");
+  write("scripts/lib/fwai-stage.sh", NodeFS.readFileSync(stageLib, "utf8"));
+  write(
+    "deploy/stages/prod.env",
+    [
+      "FWAI_GATEWAY_URL=https://gateway.example",
+      "FWAI_CLIENT_ID=client",
+      "FWAI_RELAY_URL=https://relay.example",
+      "FWAI_WEB_URL=https://web.example",
+      "",
+    ].join("\n"),
+  );
+  write("apps/mobile/native.txt", "n1");
+  write("apps/mobile/app.js", "js 1\n");
+  write("README.md", "readme 1\n");
+  write("apps/mobile/node_modules/.bin/expo-updates", fakeExpoUpdates, 0o755);
+  commit("first build", {});
+
+  const run = (args: string[]) => {
+    const result = NodeChildProcess.spawnSync(dueScript, args, {
+      cwd: root,
+      encoding: "utf8",
+      env: cleanEnv(),
+    });
+    return { status: result.status, out: `${result.stdout}${result.stderr}`.trim() };
+  };
+
+  return { root, git, write, commit, tag, runtime, run };
+}
+
+describe("fwai-ios-due.sh", () => {
+  it("is due when no tag marks a previous build", () => {
+    const repo = makeRepo();
+    expect(repo.run(["HEAD"])).toEqual({
+      status: 0,
+      out: "due: no ios/* tag marks a previous iOS build",
+    });
+  });
+
+  it("is not due when nothing the app is built from changed", () => {
+    const repo = makeRepo();
+    repo.tag("ios/1", repo.runtime("n1"));
+    repo.commit("docs", { "README.md": "readme 2\n" });
+    expect(repo.run(["HEAD"])).toEqual({
+      status: 1,
+      out: "not due: nothing the iOS app is built from changed since ios/1",
+    });
+  });
+
+  it("leaves a JS-only change to the OTA update when the runtime is unchanged", () => {
+    const repo = makeRepo();
+    repo.tag("ios/1", repo.runtime("n1"));
+    repo.commit("js", { "apps/mobile/app.js": "js 2\n" });
+    expect(repo.run(["HEAD"])).toEqual({
+      status: 1,
+      out: `not due: 1 commit(s) change the iOS app since ios/1, but runtime ${repo.runtime("n1")} is the one ios/1 records; the changes reach users through prod's OTA update`,
+    });
+  });
+
+  it("is due when the runtime changed", () => {
+    const repo = makeRepo();
+    repo.tag("ios/1", repo.runtime("n1"));
+    repo.commit("native", { "apps/mobile/native.txt": "n2" });
+    expect(repo.run(["HEAD"])).toEqual({
+      status: 0,
+      out: `due: 1 commit(s) change the iOS app since ios/1, and runtime ${repo.runtime("n2")} differs from ios/1's ${repo.runtime("n1")}`,
+    });
+  });
+
+  it("compares the newest tag only", () => {
+    const repo = makeRepo();
+    repo.tag("ios/1", repo.runtime("n1"));
+    repo.commit("native", { "apps/mobile/native.txt": "n2" });
+    repo.tag("ios/2", repo.runtime("n2"));
+    repo.commit("js", { "apps/mobile/app.js": "js 2\n" });
+    expect(repo.run(["HEAD"])).toMatchObject({ status: 1 });
+  });
+
+  it("falls back to the paths when the tag records no runtime", () => {
+    const plain = makeRepo();
+    plain.git("tag", "ios/1");
+    plain.commit("js", { "apps/mobile/app.js": "js 2\n" });
+    expect(plain.run(["HEAD"])).toEqual({
+      status: 0,
+      out: "due: 1 commit(s) change the iOS app since ios/1, and ios/1 records no runtime to compare",
+    });
+
+    const unrecorded = makeRepo();
+    unrecorded.tag("ios/1", null);
+    unrecorded.commit("js", { "apps/mobile/app.js": "js 2\n" });
+    expect(unrecorded.run(["HEAD"])).toMatchObject({ status: 0 });
+  });
+
+  it("uses ios-cn/* tags and the China mainland app's variables with --cn", () => {
+    const repo = makeRepo();
+    repo.tag("ios/1", repo.runtime("n1"));
+    repo.tag("ios-cn/1", repo.runtime("n1", "com.fwaii.code-cn"));
+    repo.commit("js", { "apps/mobile/app.js": "js 2\n" });
+    expect(repo.run(["--cn", "HEAD"])).toMatchObject({
+      status: 1,
+      out: expect.stringContaining(
+        "since ios-cn/1, but runtime production-prod-com.fwaii.code-cn-n1",
+      ),
+    });
+
+    const mismatched = makeRepo();
+    mismatched.tag("ios-cn/1", mismatched.runtime("n1"));
+    mismatched.commit("js", { "apps/mobile/app.js": "js 2\n" });
+    expect(mismatched.run(["--cn", "HEAD"])).toMatchObject({ status: 0 });
+  });
+
+  it("refuses to compute the runtime from code other than <rev>", () => {
+    const repo = makeRepo();
+    repo.tag("ios/1", repo.runtime("n1"));
+    repo.commit("js", { "apps/mobile/app.js": "js 2\n" });
+    repo.git("branch", "released");
+    repo.commit("more js", { "apps/mobile/app.js": "js 3\n" });
+    expect(repo.run(["released"])).toMatchObject({
+      status: 2,
+      out: expect.stringContaining("not released; run it in a worktree at released"),
+    });
+
+    repo.git("checkout", "-q", "released");
+    repo.write("apps/mobile/native.txt", "dirty");
+    expect(repo.run(["released"])).toMatchObject({
+      status: 2,
+      out: expect.stringContaining("uncommitted changes"),
+    });
+
+    repo.git("checkout", "-q", "--", "apps/mobile/native.txt");
+    NodeFS.rmSync(NodePath.join(repo.root, "apps/mobile/node_modules"), { recursive: true });
+    expect(repo.run(["released"])).toMatchObject({
+      status: 2,
+      out: expect.stringContaining("install dependencies first"),
+    });
+  });
+
+  it("exits 2 for an unknown revision", () => {
+    const repo = makeRepo();
+    expect(repo.run(["nope"])).toEqual({ status: 2, out: "error: unknown revision nope" });
+  });
+});
+
+describe("fwai_ios_tag", () => {
+  it("makes an annotated tag recording the runtime without a git identity", () => {
+    const repo = makeRepo();
+    const home = NodePath.join(repo.root, "..", "home");
+    NodeFS.mkdirSync(home);
+    const config = NodePath.join(home, "gitconfig");
+    NodeFS.writeFileSync(config, "[user]\n\tuseConfigOnly = true\n");
+    const fingerprint = NodePath.join(home, "fingerprint");
+    NodeFS.writeFileSync(fingerprint, "6b95b173766201de4a20e3dccea9d5ee02e150e4");
+    const env = { ...cleanEnv(), HOME: home, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1" };
+    const tag = (name: string, file: string) =>
+      NodeChildProcess.spawnSync(
+        "bash",
+        ["-c", '. "$1" && fwai_ios_tag "$2" HEAD "$3"', "bash", tagLib, name, file],
+        { cwd: repo.root, encoding: "utf8", env },
+      );
+
+    expect(
+      NodeChildProcess.spawnSync("git", ["var", "GIT_COMMITTER_IDENT"], { cwd: repo.root, env })
+        .status,
+    ).not.toBe(0);
+    expect(tag("ios/2612180703", fingerprint).status).toBe(0);
+    expect(repo.git("cat-file", "-t", "ios/2612180703").trim()).toBe("tag");
+    expect(
+      repo.git("for-each-ref", "--format=%(taggername)|%(contents)", "refs/tags/ios/2612180703"),
+    ).toBe(
+      "fwai release|runtime 6b95b173766201de4a20e3dccea9d5ee02e150e4\n\niOS build 2612180703\n\n",
+    );
+
+    const missing = tag("ios-cn/2612180704", NodePath.join(home, "absent"));
+    expect(missing.status).toBe(0);
+    expect(missing.stderr).toContain("records none");
+    expect(repo.git("cat-file", "-t", "ios-cn/2612180704").trim()).toBe("tag");
+    expect(
+      repo.git("for-each-ref", "--format=%(contents:subject)", "refs/tags/ios-cn/2612180704"),
+    ).toBe("no runtime recorded\n");
+  });
+});

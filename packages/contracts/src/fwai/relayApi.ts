@@ -146,6 +146,8 @@ import {
   RelayChatBotHistoryQuery,
   RelayChatBotHistoryResponse,
   RelayChatBotNotFoundError,
+  RelayChatBotPresenceRequest,
+  RelayChatBotPresenceResponse,
   RelayChatBotRefusedError,
   RelayChatBotRegisterRequest,
   RelayChatBotReplyRequest,
@@ -1016,6 +1018,13 @@ const FwaiChatBotsGroup = HttpApiGroup.make("fwaiChatBots")
       error: RelayChatBotErrors,
     })
       .annotate(OpenApi.Summary, "Report a bot's thread gone, or the bot unbound by its owner")
+      .middleware(RelayEnvironmentAuth),
+    HttpApiEndpoint.put("reportChatBotPresence", "/v1/environment/chat-bot-presence", {
+      payload: RelayChatBotPresenceRequest,
+      success: RelayChatBotPresenceResponse,
+      error: RelayChatBotErrors,
+    })
+      .annotate(OpenApi.Summary, "Report this environment going offline until its next sync")
       .middleware(RelayEnvironmentAuth),
     HttpApiEndpoint.post(
       "replyChatBotDelivery",

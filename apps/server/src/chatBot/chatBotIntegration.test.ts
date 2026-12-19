@@ -22,7 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 
 import { callerLookup, callerRunFields } from "../mcp/fwai/chatBotCaller.ts";
-import { GROUP_CHAT_TOOLS, groupChatOffers } from "../mcp/fwai/groupChatGate.ts";
+import { asksOwner, GROUP_CHAT_TOOLS, groupChatOffers } from "../mcp/fwai/groupChatGate.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -38,7 +38,8 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotService from "./ChatBotService.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
-import { deliveryThreadIdFor } from "./chatBotLanes.ts";
+import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
+import { topicThreadIdFor } from "./chatBotLanes.ts";
 
 // End to end on this environment: a signed delivery's envelope reaches the real service, which
 // dispatches into the real orchestrator; the run it starts, the child that run delegates and the
@@ -140,8 +141,9 @@ it.effect(
           schedules: [],
         }),
         reportDelivery: () => Effect.succeed("ok"),
-        reply: () => Effect.succeed("ok"),
+        reply: () => Effect.succeed({ outcome: "ok" as const, seq: null }),
         reportBotStatus: () => Effect.succeed("ok"),
+        reportOffline: Effect.succeed("ok" as const),
         history: () => Effect.succeed({ type: "unreachable" }),
         putSchedule: () => Effect.succeed({ type: "unreachable" }),
         dropSchedule: () => Effect.succeed("unreachable"),
@@ -182,7 +184,7 @@ it.effect(
           // auto-settle off comes first
         }
         // The delivery runs in its own side chat of the bound thread.
-        const sideThreadId = deliveryThreadIdFor("delivery-int");
+        const sideThreadId = topicThreadIdFor("delivery-int");
         const run = (yield* orchestrator.getThreadProjection(sideThreadId)).runs.at(-1)!;
         assert.deepStrictEqual(
           {
@@ -232,8 +234,9 @@ it.effect(
         const parentScope = yield* callerOf(sideThreadId);
         assert.strictEqual(parentScope.fwaiRun?.groupChat?.runtimeMode, "approval-required");
         const parentTools = offered(parentScope);
+        // Held as the group's: these wait for the bot's owner.
         for (const name of ["secret_list", "request_secret", "t3_thread_launch", "preview_open"]) {
-          assert.notInclude(parentTools, name);
+          assert.isTrue(asksOwner(name, {}, parentScope, false), name);
         }
         assert.include(parentTools, "t3_chat_mention");
 
@@ -260,14 +263,127 @@ it.effect(
         assert.strictEqual(childScope.fwaiRun?.botDeliveryId, undefined);
         assert.strictEqual(childScope.fwaiRun?.groupChat?.runtimeMode, "approval-required");
         const childTools = offered(childScope);
-        for (const name of ["secret_list", "t3_thread_launch", "t3_chat_mention"]) {
-          assert.notInclude(childTools, name);
+        for (const name of ["secret_list", "t3_thread_launch"]) {
+          assert.isTrue(asksOwner(name, {}, childScope, false), name);
         }
+        assert.notInclude(childTools, "t3_chat_mention");
         assert.include(childTools, "t3_chat_history");
       }).pipe(
         Effect.provide(
           ChatBotService.layer.pipe(
-            Layer.provide(Layer.mergeAll(relay, ChatBotStore.layerMemory)),
+            Layer.provide(
+              Layer.mergeAll(relay, ChatBotStore.layerMemory, ChatBotTopicStore.layerMemory),
+            ),
+            Layer.provideMerge(observedThreads),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(layerRuntime)),
+);
+
+it.effect(
+  "with full access a request runs in full access on an approval-required thread, past the ceiling",
+  () =>
+    Effect.gen(function* () {
+      const fullAccessPolicy = { ...policy, fullAccess: true };
+      const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
+        register: () => Effect.succeed({ type: "unreachable" as const }),
+        attachment: () => Effect.succeed({ type: "unreachable" as const }),
+        download: () => Effect.succeed(null),
+        uploadAttachment: () => Effect.succeed({ type: "unreachable" as const }),
+        sync: Effect.succeed({
+          bots: [{ ...bot, policy: fullAccessPolicy }],
+          deliveries: [
+            {
+              ...envelope,
+              deliveryId: "delivery-full",
+              bot: { ...envelope.bot, policy: fullAccessPolicy },
+            },
+          ],
+          hasMore: false,
+          cancelledDeliveryIds: [],
+          schedules: [],
+        }),
+        reportDelivery: () => Effect.succeed("ok"),
+        reply: () => Effect.succeed({ outcome: "ok" as const, seq: null }),
+        reportBotStatus: () => Effect.succeed("ok"),
+        reportOffline: Effect.succeed("ok" as const),
+        history: () => Effect.succeed({ type: "unreachable" }),
+        putSchedule: () => Effect.succeed({ type: "unreachable" }),
+        dropSchedule: () => Effect.succeed("unreachable"),
+        fireSchedule: () => Effect.succeed({ type: "unreachable" }),
+      });
+      const dispatched = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
+      const observedThreads = Layer.effect(
+        ThreadManagementService.ThreadManagementService,
+        Effect.map(ThreadManagementService.ThreadManagementService, (threads) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...threads,
+            dispatch: (command) =>
+              threads.dispatch(command).pipe(Effect.tap(() => Queue.offer(dispatched, command))),
+          }),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const lookup = yield* callerLookup;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create:integration-full"),
+          threadId,
+          projectId: ProjectId.make("project:integration"),
+          title: "Bot",
+          modelSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const service = yield* ChatBotService.ChatBotService;
+        yield* service.sync;
+        while ((yield* Queue.take(dispatched)).type !== "message.dispatch") {
+          // the side chat and its mode come first
+        }
+        const sideThreadId = topicThreadIdFor("delivery-full");
+        const projection = yield* orchestrator.getThreadProjection(sideThreadId);
+        // The request's own side chat runs commands unasked; the owner's thread keeps its mode.
+        assert.strictEqual(projection.thread.runtimeMode, "full-access");
+        assert.strictEqual(projection.runs.at(-1)!.runtimeModeCeiling, undefined);
+        assert.strictEqual(
+          (yield* orchestrator.getThreadProjection(threadId)).thread.runtimeMode,
+          "approval-required",
+        );
+        const scope = yield* Effect.map(
+          callerRunFields(lookup, {
+            thread: {
+              threadId: sideThreadId,
+              providerSessionId: `session:${sideThreadId}`,
+              providerInstanceId: instanceId,
+            },
+            issuedAt: 0,
+          }),
+          (fields) =>
+            ({
+              thread: {
+                threadId: sideThreadId,
+                providerSessionId: `session:${sideThreadId}`,
+                providerInstanceId: instanceId,
+              },
+              ...fields,
+            }) as unknown as McpInvocationScope,
+        );
+        assert.strictEqual(scope.fwaiRun?.groupChat?.runtimeMode, "full-access");
+        // Browser and device need no question now; the vault still does.
+        assert.isFalse(asksOwner("device_open", {}, scope, true));
+        assert.isTrue(asksOwner("secret_list", {}, scope, true));
+      }).pipe(
+        Effect.provide(
+          ChatBotService.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(relay, ChatBotStore.layerMemory, ChatBotTopicStore.layerMemory),
+            ),
             Layer.provideMerge(observedThreads),
           ),
         ),
@@ -370,12 +486,9 @@ it.effect(
       assert.strictEqual(fwaiRun?.originBotDeliveryId, "delivery-session");
       assert.strictEqual(fwaiRun?.botDeliveryId, undefined);
       assert.strictEqual(fwaiRun?.groupChat?.runtimeMode, "approval-required");
-      assert.notInclude(
-        [...GROUP_CHAT_TOOLS, "secret_list"].filter((name) =>
-          groupChatOffers(name, { thread: undefined, fwaiRun } as unknown as McpInvocationScope),
-        ),
-        "secret_list",
-      );
+      const scope = { thread: undefined, fwaiRun } as unknown as McpInvocationScope;
+      assert.isTrue(groupChatOffers("t3_chat_history", scope));
+      assert.isTrue(asksOwner("secret_list", {}, scope, false));
       // A later credential resumes the same conversation without a /clear: still the group's (R87).
       const later = yield* caller("session-2", DateTime.toEpochMillis(now) + 1);
       assert.strictEqual(later.fwaiRun?.originBotDeliveryId, "delivery-session");
@@ -409,8 +522,9 @@ it.effect(
           schedules: [],
         }),
         reportDelivery: () => Effect.succeed("ok"),
-        reply: () => Effect.succeed("ok"),
+        reply: () => Effect.succeed({ outcome: "ok" as const, seq: null }),
         reportBotStatus: () => Effect.succeed("ok"),
+        reportOffline: Effect.succeed("ok" as const),
         history: () => Effect.succeed({ type: "unreachable" }),
         putSchedule: () => Effect.succeed({ type: "unreachable" }),
         dropSchedule: () => Effect.succeed("unreachable"),
@@ -454,14 +568,14 @@ it.effect(
         while (followed.size < deliveries.length) followed.add(yield* Queue.take(following));
         assert.deepStrictEqual(
           [...followed].toSorted(),
-          deliveries.map((delivery) => deliveryThreadIdFor(delivery.deliveryId)),
+          deliveries.map((delivery) => topicThreadIdFor(delivery.deliveryId)),
         );
         for (const delivery of deliveries) {
           // Running together: none has answered, and none waits for another.
           const row = (yield* store.get(delivery.deliveryId))!;
           assert.strictEqual(row.state, "running");
           const side = yield* orchestrator.getThreadProjection(
-            deliveryThreadIdFor(delivery.deliveryId),
+            topicThreadIdFor(delivery.deliveryId),
           );
           assert.deepStrictEqual(
             {
@@ -524,6 +638,7 @@ it.effect(
           ChatBotService.layer.pipe(
             Layer.provide(relay),
             Layer.provideMerge(ChatBotStore.layerMemory),
+            Layer.provideMerge(ChatBotTopicStore.layerMemory),
             Layer.provideMerge(observedThreads),
           ),
         ),

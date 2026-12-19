@@ -60,9 +60,9 @@ conflicts you resolved before I reload.
 
 **If you’re an agent following this guide**, work in the fork’s checkout.
 
-1. Add `https://github.com/dobig/fwai-releases.git` as the `upstream` remote if it’s missing, then run `git fetch upstream --tags`.
+1. Run `git fetch --tags https://github.com/dobig/fwai-releases.git`. Fetch by URL rather than adding a remote, so tools that pick a repository from the remotes keep using the fork.
 2. The release tag is `v` followed by the installed version, such as `v1.0.20`. If no such tag exists, stop and tell the user. Their app may be a local or preview build.
-3. Commit or set aside uncommitted work, then rebase the fork’s branch onto the tag with `git rebase <tag>`. Resolve conflicts by keeping the fork’s intent while adopting upstream’s new APIs. Never push to `upstream`.
+3. Commit or set aside uncommitted work, then rebase the fork’s branch onto the tag with `git rebase <tag>`. Resolve conflicts by keeping the fork’s intent while adopting upstream’s new APIs. Never push to fwai-releases.
 4. Run `vp i`, then `vp run check`, and fix any errors the rebase introduced.
 5. Rebuild the way the user runs their fork. For a build folder, run `vp build` in `apps/web`, or restart `vp build --watch`. The window reloads when the new `index.html` lands. For `vp run dev:web`, restart Vite. The window reconnects on its own.
 6. Report the new tag, the conflicts you resolved and anything left for the user to check.

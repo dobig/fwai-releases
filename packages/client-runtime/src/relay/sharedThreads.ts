@@ -243,6 +243,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
 
   // While signed in, the relay's share push channel says when to refresh; a poll backs it up.
   const kicks = yield* Queue.sliding<void>(1);
+  const probes = yield* Queue.sliding<void>(1);
   const authorizeEvents = Effect.gen(function* () {
     if ((yield* connectivity.status) === "offline") return Option.none<string>();
     const token = yield* Effect.result(session.clerkToken);
@@ -280,6 +281,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
       }
     },
     kicks,
+    probes,
   }).pipe(Effect.forkIn(scope));
   let events = yield* startEvents;
 
@@ -304,7 +306,13 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
           // Agent requests and chat catch up with shares: a hint missed while away is never resent.
           yield* bumpAgentRevision;
           // A new account starts from scratch, whatever the socket says.
-          yield* reason === "credentials-changed" ? chatCatchUp("opened") : chatCatchUp("woke");
+          if (reason === "credentials-changed") yield* chatCatchUp("opened");
+          // A window focus fires on every switch and says nothing about the socket.
+          else if (ConnectionWakeups.reachesConnectionSupervisor(reason)) {
+            // A socket kept through the background may have died unnoticed: it is pinged now.
+            if (reason !== "application-active-long") yield* Queue.offer(probes, undefined);
+            yield* chatCatchUp("woke");
+          }
         }
       }),
     ),

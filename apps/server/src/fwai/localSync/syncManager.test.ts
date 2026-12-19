@@ -2,6 +2,7 @@ import type { FwaiSyncBinding, FwaiSyncBindingStatus } from "@t3tools/contracts"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { AgentConnection, DialInput } from "./agentTransport.ts";
+import { FWAI_SYNC_IGNORES_VERSION } from "../sync/settle/fileClasses.ts";
 import type { MutagenEngine } from "./mutagenEngine.ts";
 import type { MutagenSession } from "./sessionStatus.ts";
 import type { ShimSession } from "./shimServer.ts";
@@ -11,7 +12,7 @@ const ENV = "env-1" as FwaiSyncBinding["environmentId"];
 
 const session = (bindingId: string, patch: Partial<MutagenSession> = {}): MutagenSession => ({
   identifier: `sync_${bindingId}`,
-  labels: { "fwai-binding": bindingId },
+  labels: { "fwai-binding": bindingId, "fwai-ignores": FWAI_SYNC_IGNORES_VERSION },
   status: "watching",
   successfulCycles: 1,
   alpha: { connected: true },
@@ -41,7 +42,11 @@ class FakeEngine implements MutagenEngine {
     return () => this.monitors.delete(id);
   };
   emit(id: string, patch: Partial<MutagenSession>) {
-    this.monitors.get(id)?.(session(id, patch));
+    const next = session(id, patch);
+    this.sessions = this.sessions.map((current) =>
+      current.labels?.["fwai-binding"] === id ? next : current,
+    );
+    this.monitors.get(id)?.(next);
   }
 }
 
@@ -282,13 +287,19 @@ describe("SyncManager", () => {
     expect(engine.calls).toEqual(["pause bbbbbbbb02", "resume bbbbbbbb02"]);
   });
 
-  it("flushes only a connected session", async () => {
+  it("waits for a reconnecting session within the caller's deadline, then flushes", async () => {
     store.bindings = [binding("aaaaaaaa01")];
     engine.sessions = [session("aaaaaaaa01", { beta: { connected: false } })];
     await makeManager().start();
-    expect((await manager.flush("aaaaaaaa01")).flushed).toBe(false);
+    const late = manager.flush("aaaaaaaa01", { timeoutMs: 5_000 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await late).flushed).toBe(false);
+    expect(engine.calls).not.toContain("flush aaaaaaaa01");
+    const waiting = manager.flush("aaaaaaaa01", { timeoutMs: 5_000 });
+    await vi.advanceTimersByTimeAsync(1_000);
     engine.emit("aaaaaaaa01", {});
-    expect((await manager.flush("aaaaaaaa01")).flushed).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await waiting).flushed).toBe(true);
     expect(engine.calls).toContain("flush aaaaaaaa01");
   });
 

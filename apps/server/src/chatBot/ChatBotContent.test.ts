@@ -19,5 +19,10 @@ it.effect("counts a group request's side chat as group content by its id alone",
       [...(yield* content.among(["chat-bot-delivery-d2"]))],
       ["chat-bot-delivery-d2"],
     );
+    // A topic's side chat holds every request of its topic.
+    assert.deepStrictEqual(
+      [...(yield* content.among(["thread-plain", "chat-bot-topic-t1"]))],
+      ["chat-bot-topic-t1"],
+    );
   }).pipe(Effect.provide(ChatBotContent.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)))),
 );

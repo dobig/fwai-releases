@@ -48,14 +48,50 @@ const updateDraft = (
   change: (draft: ChatDraft) => ChatDraft,
 ) => store.set(conversationId, change(store.get(conversationId) ?? EMPTY_CHAT_DRAFT));
 
+/**
+ * Answers picked in this session whose auto `@AI` the composer has yet to settle, by account and
+ * conversation. Not kept with the draft: one read back later was settled before.
+ */
+const chosenReplies = new Map<string, number>();
+const chosenKey = (accountId: string, conversationId: string) => `${accountId}\n${conversationId}`;
+
 /** Sets (or, with none, drops) the message a conversation's draft answers. */
 export function setChatDraftReply(
   accountId: string,
   conversationId: string,
   reply: ChatDraftReply | undefined,
 ) {
+  if (reply === undefined) chosenReplies.delete(chosenKey(accountId, conversationId));
+  else chosenReplies.set(chosenKey(accountId, conversationId), reply.seq);
   updateDraft(storeFor(accountId), conversationId, ({ replyTo: _drop, ...draft }) =>
     reply === undefined ? draft : { ...draft, replyTo: reply },
+  );
+}
+
+/** Whether `seq` was picked in this session and its auto `@` is not settled yet. */
+export function chatReplyChosen(accountId: string, conversationId: string, seq: number) {
+  return chosenReplies.get(chosenKey(accountId, conversationId)) === seq;
+}
+
+/** The composer settled the auto `@` for the answer picked. */
+export function settleChatReplyChosen(accountId: string, conversationId: string) {
+  chosenReplies.delete(chosenKey(accountId, conversationId));
+}
+
+/** The seq a conversation's draft answers now, read when called rather than subscribed to. */
+export function chatDraftReplySeq(accountId: string, conversationId: string) {
+  return storeFor(accountId).get(conversationId)?.replyTo?.seq;
+}
+
+/**
+ * The seq the conversation's draft answers. Only that number is subscribed to, so the message
+ * list does not render again as the draft's text changes.
+ */
+export function useChatDraftReplySeq(conversationId: string) {
+  const accountId = useChatSelfId();
+  const store = accountId === null ? null : storeFor(accountId);
+  return useSyncExternalStore(store?.subscribe ?? noSubscription, () =>
+    store === null ? undefined : store.get(conversationId)?.replyTo?.seq,
   );
 }
 

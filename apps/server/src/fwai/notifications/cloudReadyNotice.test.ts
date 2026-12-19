@@ -1,4 +1,4 @@
-// fwai: "Your cloud environment is ready": added once the tunnel first answers, once per boot.
+// fwai: "Your cloud environment is ready": added once per environment, the first time it is reachable.
 import { assert, describe, it } from "@effect/vitest";
 import {
   type EnvironmentConnectReachability,
@@ -10,13 +10,14 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
-import { cloudReadyNoticeId, watchCloudReady } from "./cloudReadyNotice.ts";
+import { CLOUD_READY_NOTICE_ID, watchCloudReady } from "./cloudReadyNotice.ts";
 import * as FwaiNotificationCenter from "./FwaiNotificationCenter.ts";
 
 const layer = Layer.merge(SqlitePersistence.layerMemory, SecureRandom.layerWebCrypto);
@@ -47,77 +48,100 @@ const checks = (answers: ReadonlyArray<EnvironmentConnectReachability>) => {
   };
 };
 
+const MARKER = "/state/fwai-cloud-ready-notice-sent";
+
+/** The environment's state dir, kept across boots like the container's volume. */
+const stateDir = () => {
+  const files = new Map<string, string>();
+  return {
+    files,
+    layer: FileSystem.layerNoop({
+      exists: (path) => Effect.succeed(files.has(path)),
+      writeFileString: (path, data) => Effect.sync(() => void files.set(path, data)),
+    }),
+  };
+};
+
 describe("cloud environment ready notice", () => {
-  it.effect("waits for the tunnel, then adds one unread info item", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW);
-      const center = yield* FwaiNotificationCenter.make({ cloud: true });
-      const probe = checks([notYet, notYet, reachable]);
-      const watching = yield* watchCloudReady({ bootId: "boot-1", check: probe.check }).pipe(
-        Effect.provideService(FwaiNotificationCenter.FwaiNotificationCenter, center),
-        Effect.forkChild,
-      );
-      yield* TestClock.adjust("10 seconds");
-      assert.deepStrictEqual((yield* center.snapshot(owner)).items, []);
-      yield* TestClock.adjust("10 seconds");
-      yield* Fiber.join(watching);
-      assert.strictEqual(probe.calls(), 3);
-      const { items } = yield* center.snapshot(owner);
-      assert.deepStrictEqual(items, [
-        {
-          id: cloudReadyNoticeId("boot-1"),
-          kind: "info",
-          at: "2026-12-16T09:00:20.000Z",
-          subject: { type: "cloud-environment-ready" },
-          deviceId: FWAI_NOTIFICATION_CLOUD_DEVICE_ID,
-          read: false,
-        },
-      ]);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("adds it once per boot, however often it is seen; a new boot adds another", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(NOW);
-      const center = yield* FwaiNotificationCenter.make({ cloud: true });
-      const watch = (bootId: string) =>
-        watchCloudReady({ bootId, check: Effect.succeed(reachable) }).pipe(
+  it.effect(
+    "first reachable boot: waits for the tunnel, adds one unread item, writes the marker",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        const state = stateDir();
+        const center = yield* FwaiNotificationCenter.make({ cloud: true });
+        const probe = checks([notYet, notYet, reachable]);
+        const watching = yield* watchCloudReady({ markerPath: MARKER, check: probe.check }).pipe(
           Effect.provideService(FwaiNotificationCenter.FwaiNotificationCenter, center),
+          Effect.provide(state.layer),
+          Effect.forkChild,
         );
-      yield* watch("boot-1");
-      yield* center.markRead(owner, {
-        items: [{ deviceId: FWAI_NOTIFICATION_CLOUD_DEVICE_ID, id: cloudReadyNoticeId("boot-1") }],
+        yield* TestClock.adjust("10 seconds");
+        assert.deepStrictEqual((yield* center.snapshot(owner)).items, []);
+        assert.isFalse(state.files.has(MARKER));
+        yield* TestClock.adjust("10 seconds");
+        yield* Fiber.join(watching);
+        assert.strictEqual(probe.calls(), 3);
+        const { items } = yield* center.snapshot(owner);
+        assert.deepStrictEqual(items, [
+          {
+            id: CLOUD_READY_NOTICE_ID,
+            kind: "info",
+            at: "2026-12-16T09:00:20.000Z",
+            subject: { type: "cloud-environment-ready" },
+            deviceId: FWAI_NOTIFICATION_CLOUD_DEVICE_ID,
+            read: false,
+          },
+        ]);
+        assert.isTrue(state.files.has(MARKER));
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a restart with the same data adds nothing, even after the item is cleared", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const state = stateDir();
+      const boot = Effect.gen(function* () {
+        const center = yield* FwaiNotificationCenter.make({ cloud: true });
+        const probe = checks([reachable]);
+        yield* watchCloudReady({ markerPath: MARKER, check: probe.check }).pipe(
+          Effect.provideService(FwaiNotificationCenter.FwaiNotificationCenter, center),
+          Effect.provide(state.layer),
+        );
+        return { center, calls: probe.calls() };
       });
-      yield* watch("boot-1");
-      let { items } = yield* center.snapshot(owner);
-      assert.deepStrictEqual(
-        items.map((item) => [item.id, item.read]),
-        [[cloudReadyNoticeId("boot-1"), true]],
-      );
-      yield* TestClock.adjust("1 minute");
-      yield* watch("boot-2");
-      ({ items } = yield* center.snapshot(owner));
-      assert.deepStrictEqual(
-        items.map((item) => item.id),
-        [cloudReadyNoticeId("boot-2"), cloudReadyNoticeId("boot-1")],
-      );
+      const first = yield* boot;
+      assert.strictEqual(first.calls, 1);
+      const sent = { deviceId: FWAI_NOTIFICATION_CLOUD_DEVICE_ID, id: CLOUD_READY_NOTICE_ID };
+      yield* first.center.clear(owner, { items: [sent] });
+      yield* TestClock.adjust("11 hours");
+      const second = yield* boot;
+      assert.strictEqual(second.calls, 0);
+      assert.deepStrictEqual((yield* second.center.snapshot(owner)).items, []);
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("gives up quietly when the tunnel never answers in this boot", () =>
+  it.effect("a boot that never becomes reachable adds nothing; the next reachable boot does", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);
+      const state = stateDir();
       const center = yield* FwaiNotificationCenter.make({ cloud: true });
-      const watching = yield* watchCloudReady({
-        bootId: "boot-1",
-        check: Effect.succeed(notYet),
-      }).pipe(
-        Effect.provideService(FwaiNotificationCenter.FwaiNotificationCenter, center),
-        Effect.forkChild,
-      );
+      const watch = (check: Effect.Effect<EnvironmentConnectReachability>) =>
+        watchCloudReady({ markerPath: MARKER, check }).pipe(
+          Effect.provideService(FwaiNotificationCenter.FwaiNotificationCenter, center),
+          Effect.provide(state.layer),
+        );
+      const watching = yield* watch(Effect.succeed(notYet)).pipe(Effect.forkChild);
       yield* TestClock.adjust("16 minutes");
       yield* Fiber.join(watching);
       assert.deepStrictEqual((yield* center.snapshot(owner)).items, []);
+      assert.isFalse(state.files.has(MARKER));
+      yield* watch(Effect.succeed(reachable));
+      assert.deepStrictEqual(
+        (yield* center.snapshot(owner)).items.map((item) => item.id),
+        [CLOUD_READY_NOTICE_ID],
+      );
+      assert.isTrue(state.files.has(MARKER));
     }).pipe(Effect.provide(layer)),
   );
 
@@ -126,7 +150,7 @@ describe("cloud environment ready notice", () => {
       yield* TestClock.setTime(NOW);
       const center = yield* FwaiNotificationCenter.make({ cloud: true });
       yield* center.addOwnInfo({
-        id: cloudReadyNoticeId("boot-1"),
+        id: CLOUD_READY_NOTICE_ID,
         kind: "info",
         at: "2026-12-16T09:00:00.000Z",
         subject: { type: "cloud-environment-ready" },
@@ -138,16 +162,22 @@ describe("cloud environment ready notice", () => {
       assert.deepStrictEqual(yield* first(), []);
       assert.deepStrictEqual(yield* first({}), []);
       assert.deepStrictEqual(yield* first({ subjects: FWAI_NOTIFICATION_SUBJECT_TYPES }), [
-        cloudReadyNoticeId("boot-1"),
+        CLOUD_READY_NOTICE_ID,
       ]);
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("a server that is not a cloud environment keeps nothing", () =>
+  it.effect("a server that is not a cloud environment keeps nothing and writes no marker", () =>
     Effect.gen(function* () {
+      const state = stateDir();
       const center = yield* FwaiNotificationCenter.make({ cloud: false });
+      yield* watchCloudReady({ markerPath: MARKER, check: Effect.succeed(reachable) }).pipe(
+        Effect.provideService(FwaiNotificationCenter.FwaiNotificationCenter, center),
+        Effect.provide(state.layer),
+      );
+      assert.isFalse(state.files.has(MARKER));
       yield* center.addOwnInfo({
-        id: cloudReadyNoticeId("boot-1"),
+        id: CLOUD_READY_NOTICE_ID,
         kind: "info",
         at: "2026-12-16T09:00:00.000Z",
         subject: { type: "cloud-environment-ready" },

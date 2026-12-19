@@ -11,8 +11,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { Command } from "effect/cli";
 
 import {
+  command,
   initRoot,
   issueLeaf,
   loadSigner,
@@ -39,11 +41,14 @@ import {
   keyMatchesCertificate,
   leafStatus,
   manifestAsset,
+  mobileEnv,
   OTA_BOUNDARY,
   otaTag,
   type OtaRelease,
+  parseEnvFile,
   partName,
   publishDecision,
+  publishTargets,
   type ReleaseRecord,
   type Signer,
   withdrawTarget,
@@ -126,6 +131,28 @@ describe("mobile update release format", () => {
         createdAt: "2026-12-16T09:05:03.042Z",
       }),
     ).toBe("ota-production-android-bdd5c5fa6ef6-20261216T090503Z");
+  });
+
+  it("publishes the CN app's iOS group only on prod, under its own identity", () => {
+    const targets = (...args: Parameters<typeof publishTargets>) =>
+      publishTargets(...args).map((each) => `${each.app}/${each.platform}`);
+    expect(targets("prod", "all", "all")).toEqual(["main/ios", "main/android", "cn/ios"]);
+    expect(targets("prod", "ios", "cn")).toEqual(["cn/ios"]);
+    expect(targets("prod", "all", "main")).toEqual(["main/ios", "main/android"]);
+    expect(targets("staging", "all", "all")).toEqual(["main/ios", "main/android"]);
+    expect(targets("staging", "ios", "cn")).toEqual([]);
+    expect(targets("prod", "android", "cn")).toEqual([]);
+
+    const cn = { T3CODE_FWAI_IOS_BUNDLE_ID: "com.fwaii.code-cn", APP_VARIANT: "development" };
+    expect(mobileEnv("prod", cn)).toEqual({
+      T3CODE_FWAI_IOS_BUNDLE_ID: "com.fwaii.code-cn",
+      APP_VARIANT: "production",
+      EXPO_NO_GIT_STATUS: "1",
+    });
+    expect(mobileEnv("staging", {})).toEqual({ APP_VARIANT: "preview", EXPO_NO_GIT_STATUS: "1" });
+    expect(parseEnvFile("# c\n\nA=1\nB_2=x.y-z\n")).toEqual({ A: "1", B_2: "x.y-z" });
+    expect(parseEnvFile("A=$(touch x)")).toBeUndefined();
+    expect(parseEnvFile("export A=1")).toBeUndefined();
   });
 
   it("does not republish live or withdrawn content, and withdraws past withdrawn content", () => {
@@ -375,6 +402,52 @@ describe("mobile update signing and releases", () => {
         expect(yield* text(path.join(leafDir, "leaf-cert.pem"))).toMatch(
           /Key Usage: critical\s+Digital Signature/,
         );
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("the CN app's updates and store build read one identity; staging refuses it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const box = yield* sandbox();
+        const file = path.resolve(import.meta.dirname, "lib/fwai-ios-cn.env");
+        const sourced = yield* ChildProcessSpawner.ChildProcessSpawner.pipe(
+          Effect.flatMap((spawner) =>
+            spawner.string(
+              ChildProcess.make("env", [
+                "-i",
+                "bash",
+                "-c",
+                'set -a; . "$1"; set +a; env -u PWD -u SHLVL -u _ -u OLDPWD',
+                "bash",
+                file,
+              ]),
+            ),
+          ),
+        );
+        const parsed = parseEnvFile(yield* fs.readFileString(file));
+        expect(parsed).toHaveProperty("T3CODE_FWAI_IOS_BUNDLE_ID", "com.fwaii.code-cn");
+        expect(
+          Object.fromEntries(
+            sourced
+              .trim()
+              .split("\n")
+              .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+          ),
+        ).toEqual(parsed);
+
+        const runCli = Command.runWith(command, { version: "0.0.0" });
+        const refused = yield* box
+          .provide(runCli(["publish", "--stage", "staging", "--app", "cn"]))
+          .pipe(Effect.flip);
+        expect(refused).toHaveProperty(
+          "message",
+          expect.stringContaining("only an iOS prod build"),
+        );
+        // Without --app a staging publish goes ahead for the main app (here: no root, so a notice).
+        yield* box.provide(runCli(["publish", "--stage", "staging"]));
       }),
     ).pipe(Effect.provide(TestLayer)),
   );

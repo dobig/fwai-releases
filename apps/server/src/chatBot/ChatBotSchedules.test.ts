@@ -35,6 +35,7 @@ import * as ChatBotScheduleHook from "./ChatBotScheduleHook.ts";
 import * as ChatBotSchedules from "./ChatBotSchedules.ts";
 import * as ChatBotService from "./ChatBotService.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
+import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
 
 // Group chat scheduled tasks on the real ScheduledTaskService, its fwai hooks in place,
 // against a fake relay that logs every call. Alice and Bob are group members; "owner" owns the bot.
@@ -132,8 +133,9 @@ const layerFor = (world: World) => {
     uploadAttachment: () => Effect.succeed({ type: "unreachable" as const }),
     sync: Effect.succeed(null),
     reportDelivery: () => Effect.succeed("ok"),
-    reply: () => Effect.succeed("ok"),
+    reply: () => Effect.succeed({ outcome: "ok" as const, seq: null }),
     reportBotStatus: () => Effect.succeed("ok"),
+    reportOffline: Effect.succeed("ok" as const),
     history: () => Effect.succeed({ type: "unreachable" }),
     putSchedule: (botId, scheduleId, request) =>
       Effect.sync(() => {
@@ -205,6 +207,7 @@ const layerFor = (world: World) => {
   const world_ = Layer.mergeAll(
     ChatBotScheduleHook.layer,
     ChatBotStore.layerMemory,
+    ChatBotTopicStore.layerMemory,
     relay,
     chatBots,
     threads,

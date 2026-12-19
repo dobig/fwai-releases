@@ -10,7 +10,13 @@ export type FwaiChatPushTarget =
   | { readonly kind: "conversation"; readonly conversationId: string }
   | { readonly kind: "invitation"; readonly invitationId: string }
   | { readonly kind: "contact_request"; readonly requestId: string }
-  | { readonly kind: "thread"; readonly environmentId: string; readonly threadId: string };
+  | {
+      readonly kind: "thread";
+      readonly environmentId: string;
+      readonly threadId: string;
+      /** Where an approval waits, opened instead of `threadId` by phones that know this field. */
+      readonly sideChatThreadId?: string | undefined;
+    };
 
 /**
  * The account and phone a notification is for, hashed: Apple and Google see the payload, and the
@@ -50,6 +56,11 @@ export type FwaiChatPushData = {
   readonly fwaiRecipient: string;
   /** Unique per notification and phone: what a tap is deduplicated by. */
   readonly pushId: string;
+  /**
+   * A thread target's side chat in the same environment; older phones read only `deepLink`,
+   * which names the bound thread.
+   */
+  readonly sideChatThreadId?: string;
 };
 
 const fwaiChatPushThreadId = (target: FwaiChatPushTarget): string =>
@@ -70,6 +81,9 @@ export function fwaiChatPushData(
     deepLink: fwaiChatPushPath(input.target),
     fwaiRecipient: fwaiChatPushRecipient(input.userId, input.deviceId),
     pushId: input.pushId,
+    ...(input.target.kind === "thread" && input.target.sideChatThreadId !== undefined
+      ? { sideChatThreadId: input.target.sideChatThreadId }
+      : {}),
   };
 }
 
@@ -132,7 +146,13 @@ export function readFwaiChatPushData(
     return { action: "ignore" };
   }
   const target = parseFwaiChatPushPath(deepLink);
-  return target === null
-    ? { action: "ignore" }
-    : { action: "open", path: fwaiChatPushPath(target) };
+  if (target === null) return { action: "ignore" };
+  const sideChat = data.sideChatThreadId;
+  if (target.kind === "thread" && typeof sideChat === "string" && sideChat.trim().length > 0) {
+    return {
+      action: "open",
+      path: fwaiChatPushPath({ ...target, threadId: sideChat.trim() }),
+    };
+  }
+  return { action: "open", path: fwaiChatPushPath(target) };
 }

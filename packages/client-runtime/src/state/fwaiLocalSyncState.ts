@@ -18,12 +18,17 @@ export function mergeSyncEvents(
   older: ReadonlyArray<FwaiSyncEvent>,
   newer: ReadonlyArray<FwaiSyncEvent>,
 ): ReadonlyArray<FwaiSyncEvent> {
-  const seen = new Set<string>();
+  const at = new Map<string, number>();
   const merged: FwaiSyncEvent[] = [];
   for (const event of [...older, ...newer]) {
-    if (seen.has(event.id)) continue;
-    seen.add(event.id);
-    merged.push(event);
+    const index = at.get(event.id);
+    if (index === undefined) {
+      at.set(event.id, merged.length);
+      merged.push(event);
+    } else if (event.type === "conflict-resolved" && event.restoredAt !== undefined) {
+      // A restored copy comes back as the same event, marked.
+      merged[index] = event;
+    }
   }
   return merged.slice(-MAX_EVENTS);
 }

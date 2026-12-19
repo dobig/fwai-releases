@@ -12,12 +12,14 @@ import { scopeThreadRef, scopedThreadKey } from "../environment/scoped.ts";
 import { previewThreads } from "../threadRowPreviewThreads.ts";
 import {
   createFwaiGroupBotKeysAtom,
+  createGroupBotTopicsAtom,
   createStableGroupBotKeys,
   EMPTY_GROUP_BOT_THREAD_KEYS,
   groupBotEnvironmentsKey,
   groupBotShellKeys,
   groupBotThreadKeys,
   groupBotThreadOverride,
+  groupBotTopicThreads,
   isGroupBotShell,
   sortGroupBotThreads,
 } from "./fwaiGroupBotThreads.ts";
@@ -277,5 +279,46 @@ describe("createFwaiGroupBotKeysAtom", () => {
     const keys = registry.get(family(groupBotEnvironmentsKey([{ environmentId: env }])));
     expect([...keys.live]).toEqual([`${env}:t1`]);
     expect([...keys.retired]).toEqual([`${env}:t2`]);
+  });
+});
+
+describe("a group AI's topics", () => {
+  const sideChat = (id: string, at: string, extra: Partial<typeof plain> = {}) => ({
+    ...plain!,
+    id: ThreadId.make(id),
+    title: id,
+    latestUserMessageAt: at,
+    latestRun: null,
+    archivedAt: null,
+    ...extra,
+  });
+  const older = sideChat("chat-bot-topic-old", "2026-06-01T00:00:00.000Z");
+  const newer = sideChat("chat-bot-topic-new", "2026-06-01T05:00:00.000Z");
+  const archived = sideChat("chat-bot-topic-archived", "2026-06-01T09:00:00.000Z", {
+    archivedAt: NOW,
+  });
+  const ownSideChat = sideChat("side-chat-of-owner", "2026-06-01T10:00:00.000Z");
+
+  it("lists its open topics' side chats, the latest active first, and no other side chat", () => {
+    expect(
+      groupBotTopicThreads([older, ownSideChat, archived, newer]).map((thread) => thread.id),
+    ).toEqual([newer.id, older.id]);
+  });
+
+  it("keeps the same array while only a turn streams, and reorders on new activity", () => {
+    const sideChats = Atom.make<ReadonlyArray<typeof plain>>([older, newer] as never);
+    const shells = new Map([older, newer].map((thread) => [thread.id, Atom.make(thread)]));
+    const family = createGroupBotTopicsAtom({
+      sideChatsAtom: () => sideChats as never,
+      quietThreadShellAtom: (ref) => (shells.get(ref.threadId) ?? Atom.make(null)) as never,
+    });
+    const registry = AtomRegistry.make();
+    const topics = family(key(botThread!));
+    const first = registry.get(topics);
+    expect(first.map((thread) => thread.id)).toEqual([newer.id, older.id]);
+    registry.set(shells.get(newer.id)!, { ...newer, updatedAt: "2026-06-01T06:00:00.000Z" });
+    expect(registry.get(topics)).toBe(first);
+    registry.set(shells.get(older.id)!, { ...older, latestUserMessageAt: NOW });
+    expect(registry.get(topics).map((thread) => thread.id)).toEqual([older.id, newer.id]);
   });
 });

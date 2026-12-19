@@ -6,6 +6,7 @@ import type {
   FwaiLocalExecFailureReason,
   FwaiLocalExecSyncWarning,
   FwaiSyncBarrierBinding,
+  FwaiSyncEvent,
   FwaiSyncHold,
 } from "@t3tools/contracts";
 
@@ -42,7 +43,7 @@ const holdMessage = (hold: FwaiSyncHold) => {
 const phaseText = (phase: BarrierPhase) =>
   phase === "before"
     ? "Cloud changes could not be synced to the user's computer before the command, so it did not run"
-    : "The command's changes could not be synced back to this cloud environment";
+    : "The command's changes could not be synced back to this cloud environment, so the folder here is a stale copy (do not rely on it or edit it) until sync catches up";
 
 const failure = (phase: BarrierPhase, reason: FwaiLocalExecFailureReason, detail: string) => ({
   code: "sync_barrier_failed" as const,
@@ -103,6 +104,10 @@ export const heldDeletions = (bindings: ReadonlyArray<FwaiSyncBarrierBinding>) =
 export const holdFailure = (phase: BarrierPhase, hold: FwaiSyncHold) =>
   failure(phase, holdReason(hold), holdMessage(hold));
 
+/** A stopped command the computer never confirmed: nothing was synced back after it. */
+export const stopUnconfirmed = () =>
+  failure("after", "barrier-timeout", "the user's computer did not confirm the command stopped");
+
 /** The computer could not re-read the folder around the command. */
 export const rescanFailure = (phase: BarrierPhase, message: string) =>
   failure(phase, "barrier-error", `the folder could not be re-read (${message})`);
@@ -149,3 +154,22 @@ export const warningLines = (warnings: ReadonlyArray<FwaiLocalExecSyncWarning>) 
           .join("; ")}`;
     }
   });
+
+/** Safety events the barriers' flushes brought back (conflicts settled), each once, newest last. */
+export const mergeEvents = (
+  earlier: ReadonlyArray<FwaiSyncEvent>,
+  bindings: ReadonlyArray<FwaiSyncBarrierBinding>,
+): Array<FwaiSyncEvent> => {
+  const seen = new Set(earlier.map((event) => event.id));
+  const added = bindings
+    .flatMap((binding) => binding.events ?? [])
+    .filter((event) => event.type !== "problem" && !seen.has(event.id));
+  return [...earlier, ...added].slice(-MAX_LISTED);
+};
+
+/** A stopped command's failure, telling the agent when its changes did not reach the cloud. */
+export const withStale = (
+  failure: FwaiLocalExecFailure,
+  stale: FwaiLocalExecFailure | null,
+): FwaiLocalExecFailure =>
+  stale === null ? failure : { ...failure, message: `${failure.message} ${stale.message}` };

@@ -16,8 +16,19 @@ export const ChatDraftReply = Schema.Struct({
   authorName: Schema.NullOr(Schema.String),
   /** The answered text as it read when picked, one line. */
   preview: Schema.String,
+  /** The AI that wrote it, when one did: answering an AI names it in the text. */
+  botId: Schema.optional(Schema.String),
 });
 export type ChatDraftReply = typeof ChatDraftReply.Type;
+
+/** The `@AI` answering an AI put at the start of the text, so a change of answer takes it back. */
+export const ChatDraftReplyMention = Schema.Struct({
+  seq: Schema.Number,
+  botId: Schema.String,
+  /** What was put there: `@name`, without the space after it. */
+  text: Schema.String,
+});
+export type ChatDraftReplyMention = typeof ChatDraftReplyMention.Type;
 
 const ChatDraftUpload = Schema.Struct({
   attachment: ChatMessageAttachment,
@@ -30,6 +41,7 @@ export const ChatDraft = Schema.Struct({
   text: Schema.String,
   uploads: Schema.Array(ChatDraftUpload),
   replyTo: Schema.optional(ChatDraftReply),
+  replyMention: Schema.optional(ChatDraftReplyMention),
 });
 export type ChatDraft = typeof ChatDraft.Type;
 

@@ -8,8 +8,9 @@
 # id our ICP filing names), signed with that team's key from
 # $FWAI_SIGNING_DIR/ios-cn/asc.env; its builds go to ../build/testflight-cn.
 # --tag: after the upload, tag the built commit ios/<build number> (ios-cn/ with
-# --cn) and push the tag; scripts/fwai-ios-due.sh compares against the newest
-# ios/ tag. Needs a clean checkout. Without ASC_KEY_ID, the key id and issuer
+# --cn), recording the build's runtime (expo-updates fingerprint), and push the
+# tag; scripts/fwai-ios-due.sh compares against the newest one. Needs a clean
+# checkout. Without ASC_KEY_ID, the key id and issuer
 # come from $FWAI_SIGNING_DIR/ios/asc.env (default ~/.fwai-signing).
 #
 # Signing goes through an App Store Connect API key (Admin, team key) at
@@ -32,7 +33,7 @@ done
 signing="ios"
 tag_prefix="ios"
 if [ "$cn" = 1 ]; then
-  export T3CODE_FWAI_IOS_TEAM_ID=J5684F7M8G T3CODE_FWAI_IOS_BUNDLE_ID=com.fwaii.code-cn
+  set -a; . "$(dirname "$0")/lib/fwai-ios-cn.env"; set +a
   signing="ios-cn"
   tag_prefix="ios-cn"
 fi
@@ -118,7 +119,9 @@ xcodebuild -exportArchive -archivePath "$out/fwai.xcarchive" \
   -exportOptionsPlist "$out/ExportOptions.plist" -exportPath "$out/export" "${auth[@]}"
 echo "==> uploaded build $build; it shows in TestFlight once App Store Connect has processed it"
 if [ "$tag" = 1 ]; then
-  git tag "$tag_prefix/$build" "$commit"
+  . "$root/scripts/lib/fwai-ios-tag.sh"
+  fwai_ios_tag "$tag_prefix/$build" "$commit" \
+    "$out/fwai.xcarchive/Products/Applications/fwai.app/EXUpdates.bundle/fingerprint"
   git push --quiet origin "refs/tags/$tag_prefix/$build"
   echo "==> tagged ${commit:0:10} as $tag_prefix/$build"
 fi

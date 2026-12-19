@@ -22,10 +22,13 @@ export const FWAI_RPC_REQUIRED_SCOPES = {
   [M.personalAgentGetState]: AuthOrchestrationReadScope,
   [M.chatBotsState]: AuthOrchestrationReadScope,
   [M.chatBotsSubscribe]: AuthOrchestrationReadScope,
+  // The owner's: collaborators are refused by ThreadAccessPolicy.
+  [M.chatBotsDeliveryThread]: AuthOrchestrationReadScope,
   [M.secretsAnswerVaultApproval]: AuthOrchestrationOperateScope,
   // Cloud sync: only a session that may write the environment's files holds a binding.
   [M.fwaiSyncServe]: AuthFilesystemWriteScope,
   [M.fwaiSyncReportFlush]: AuthFilesystemWriteScope,
+  [M.fwaiSyncSettle]: AuthFilesystemWriteScope,
   // Read-only sync status for web and mobile; collaborators are refused by ThreadAccessPolicy.
   [M.fwaiSyncListBindings]: AuthOrchestrationReadScope,
   // The local server's device and cloud link; collaborators are refused by ThreadAccessPolicy.
