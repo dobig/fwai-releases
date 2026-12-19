@@ -18,6 +18,8 @@ import {
   UploadLimiter,
 } from "./agentTransport.ts";
 import type { MutagenEngine } from "./mutagenEngine.ts";
+import { FWAI_SYNC_IGNORES_VERSION } from "../sync/settle/fileClasses.ts";
+import { IGNORES_LABEL } from "./mutagenEngine.ts";
 import { describeProblem } from "./safetyRules.ts";
 import { completedFirstCycle, type MutagenSession, projectStatus } from "./sessionStatus.ts";
 import type { ShimSession } from "./shimServer.ts";
@@ -42,6 +44,16 @@ export interface SyncManagerDeps {
   readonly log?: (message: string, fields?: Record<string, unknown>) => void;
   /** The account's cloud environment as last known, so other accounts' bindings start held. */
   readonly accountEnvironment?: string | null;
+  /**
+   * Puts a conflict copy kept outside the folder back in place: reads it from where it was kept
+   * (here, or the cloud's state directory) and swaps it in. Absent: restoring is not offered.
+   */
+  readonly restoreCopy?: (
+    binding: FwaiSyncBinding,
+    copy: NonNullable<Extract<FwaiSyncEvent, { type: "conflict-resolved" }>["copy"]>,
+  ) => Promise<void>;
+  /** Housekeeping after a flush: old conflict copies and `fwai-conflict/*` branches go. */
+  readonly afterFlush?: (binding: FwaiSyncBinding) => void;
   /** Conflicts, mass-delete protection and git handling; off when absent. */
   readonly safety?: {
     readonly store: SafetyStore;
@@ -68,6 +80,10 @@ const PROGRESS_EMIT_INTERVAL_MS = 250;
 const STABLE_CONNECTION_MS = 30_000;
 const CREATE_RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000] as const;
 const MONITOR_RESTART_MS = 1_000;
+/** A flush asked for with no deadline (an older environment, the desktop's own button). */
+const DEFAULT_FLUSH_WAIT_MS = 5_000;
+/** Left of the caller's deadline for the answer to travel back. */
+const ANSWER_MARGIN_MS = 750;
 
 interface Entry {
   binding: FwaiSyncBinding;
@@ -100,6 +116,20 @@ interface Entry {
   unreported: Array<FwaiSyncEvent>;
   /** The environment turned sync away while git runs there. */
   gitCloudBusy: boolean;
+  /** Woken on every status change, for flushes waiting through a reconnect or a hold. */
+  readonly waiters: Set<() => void>;
+  /** The session was made with an older set of built-in ignores: recreate after a clean flush. */
+  recreate: boolean;
+  recreating: boolean;
+  /** A flush on the way to recreating it is running. */
+  recreateFlushing: boolean;
+}
+
+export interface FlushOptions {
+  /** How long the caller waits for the answer; the flush waits and settles within it. */
+  readonly timeoutMs?: number | undefined;
+  /** The flush after a `run_on_local` command: conflicts settle with this computer's version. */
+  readonly handoff?: boolean | undefined;
 }
 
 const statusKey = (status: FwaiSyncBindingStatus) => {
@@ -160,6 +190,7 @@ export class SyncManager {
         continue;
       }
       entry.session = session;
+      entry.recreate = session.labels?.[IGNORES_LABEL] !== FWAI_SYNC_IGNORES_VERSION;
       if (entry.binding.paused && session.paused !== true) {
         await this.deps.engine.pause(entry.binding.id).catch(() => undefined);
       } else if (
@@ -329,32 +360,188 @@ export class SyncManager {
   }
 
   /**
-   * Forces a scan on both sides and waits for the cycle, so the cloud has what was saved locally
-   * before this call, as a barrier before an agent turn. Answers `flushed: false` at once when the session is not connected.
+   * A barrier: waits through reconnects and git holds within the caller's deadline, cycles both
+   * sides, settles conflicts and confirms with another cycle. `flushed: false` when the deadline
+   * passes, or at once while the user's pause or held deletions stop sync.
    */
-  async flush(bindingId: string): Promise<FwaiSyncFlushResult> {
+  async flush(bindingId: string, options: FlushOptions = {}): Promise<FwaiSyncFlushResult> {
     const entry = this.entry(bindingId);
+    const budget = options.timeoutMs ?? DEFAULT_FLUSH_WAIT_MS;
+    const deadline = Date.now() + Math.max(0, budget - Math.min(ANSWER_MARGIN_MS, budget * 0.2));
+    entry.safety?.flushPending();
+    entry.safety?.recheckGit();
+    let flushed = false;
+    try {
+      flushed = await this.flushUntil(entry, deadline, options.handoff === true);
+    } finally {
+      if (options.handoff === true) {
+        // Clashes left open (a dropped link, the deadline) keep the command's window a while, so
+        // they still settle with this computer's version when the link is back.
+        if (flushed && (entry.session?.conflicts ?? []).length === 0) entry.safety?.endHandoff();
+        else entry.safety?.armHandoffTimeout();
+      }
+    }
+    const result = {
+      bindingId,
+      flushed,
+      status: this.project(entry),
+      events: this.takeEvents(entry),
+    };
+    if (flushed && result.status.conflicts.length === 0) {
+      this.deps.afterFlush?.(entry.binding);
+      // Awaited: a barrier never returns while the session is torn down and made again.
+      await this.recreateSession(entry);
+    }
+    return result;
+  }
+
+  private ready(entry: Entry) {
     const session = entry.session;
     const connected =
       session !== null &&
       session.paused !== true &&
       session.alpha.connected === true &&
       session.beta.connected === true;
-    if (!connected || entry.binding.paused) {
-      return {
-        bindingId,
-        flushed: false,
-        status: this.project(entry),
-        events: this.takeEvents(entry),
-      };
+    // Connected again: a `git_busy` refusal reported late by an older connection is over.
+    if (connected) entry.gitCloudBusy = false;
+    return connected && !entry.binding.paused && (this.project(entry).hold ?? null) === null;
+  }
+
+  private async flushUntil(entry: Entry, deadline: number, handoff: boolean): Promise<boolean> {
+    let kicked = false;
+    for (let round = 0; ; round++) {
+      while (!this.ready(entry)) {
+        // Only the user ends these; waiting would only use up the caller's time.
+        if (entry.binding.paused || this.dormant(entry) || entry.removed) return false;
+        if (entry.safety?.hold()?.reason === "deletions") return false;
+        if (entry.safety?.hold()?.reason === "git-local") entry.safety.recheckGit();
+        if (!kicked && entry.session !== null) {
+          kicked = true;
+          this.kickNow(entry);
+        }
+        const left = deadline - Date.now();
+        if (left <= 0) return false;
+        await this.waitForChange(entry, left);
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) return false;
+      const cycled = await withinMs(this.deps.engine.flush(entry.binding.id), left).catch(
+        (error: unknown) => {
+          this.log("a sync flush failed", { bindingId: entry.binding.id, error: String(error) });
+          return "failed" as const;
+        },
+      );
+      if (cycled === "timeout") return false;
+      if (cycled === "failed") {
+        if (deadline - Date.now() <= 0) return false;
+        await this.waitForChange(entry, deadline - Date.now());
+        continue;
+      }
+      await this.refreshSession(entry);
+      const conflicts = entry.session?.conflicts ?? [];
+      if (conflicts.length === 0) return true;
+      // Nothing settles them here, or they were given up on: the caller hears of them as they are.
+      if (entry.safety === null || !entry.safety.settles(conflicts)) return true;
+      if (round > 0) {
+        // The last settlement left them (a dropped link, a file changed again): try again on the
+        // next change, or after a short wait, while the caller still waits.
+        const left = deadline - Date.now();
+        if (left <= 0) return false;
+        const backoff = KICK_BACKOFF_MS[Math.min(round - 1, KICK_BACKOFF_MS.length - 1)]!;
+        await this.waitForChange(entry, Math.min(left, backoff));
+        if (deadline - Date.now() <= 0) return false;
+      }
+      // Any flush inside a command's window settles as the window's: this computer wins.
+      const settled = await withinMs(
+        entry.safety.settleNow(handoff || entry.safety.inHandoff()),
+        deadline - Date.now(),
+      );
+      // Not settled in time: the cloud may still have the loser, so this barrier did not hold.
+      if (settled === "timeout") return false;
     }
-    await this.deps.engine.flush(bindingId);
-    return {
-      bindingId,
-      flushed: true,
-      status: this.project(entry),
-      events: this.takeEvents(entry),
-    };
+  }
+
+  /** Mutagen's state now, not the monitor's last line, after a flush. */
+  private async refreshSession(entry: Entry) {
+    const sessions = await this.deps.engine.list().catch(() => null);
+    const found = sessions?.find(
+      (candidate) => candidate.labels?.["fwai-binding"] === entry.binding.id,
+    );
+    if (found !== undefined) this.onSession(entry, found);
+  }
+
+  private waitForChange(entry: Entry, ms: number) {
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        entry.waiters.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      entry.waiters.add(done);
+    });
+  }
+
+  /** Reconnects now instead of after the kick backoff: a barrier is waiting. */
+  private kickNow(entry: Entry) {
+    if (!this.reconnecting(entry) && !entry.gitCloudBusy) return;
+    entry.kickAttempt = 0;
+    if (entry.kickTimer !== null) clearTimeout(entry.kickTimer);
+    entry.kickTimer = null;
+    this.scheduleKick(entry, 0);
+  }
+
+  /**
+   * Recreates a session made with older built-in ignores, right after a clean flush: Mutagen
+   * cannot change a session's ignores, and a new session merges both sides afresh, which is
+   * safe only while they agree.
+   */
+  private async recreateSession(entry: Entry) {
+    if (!entry.recreate || entry.recreating || entry.removed || !this.running) return;
+    // A fresh session merges both sides afresh: never while a command is changing this folder.
+    if (entry.safety?.inHandoff() === true) return;
+    entry.recreating = true;
+    const id = entry.binding.id;
+    try {
+      this.log("recreating a sync session for new ignores", { bindingId: id });
+      this.detach(entry, "sync is restarting");
+      await this.deps.engine.terminate(id);
+      entry.session = null;
+      entry.enginePaused = null;
+      entry.recreate = false;
+      await this.deps.engine.create(entry.binding);
+      this.startMonitor(entry);
+    } catch (error) {
+      this.log("recreating a sync session failed", { bindingId: id, error: String(error) });
+      if (entry.session === null) this.scheduleCreate(entry);
+    } finally {
+      entry.recreating = false;
+      this.emit(entry);
+    }
+  }
+
+  /** Puts the losing version a settled conflict kept back in place, and marks the event. */
+  async restoreConflictCopy(bindingId: string, eventId: string): Promise<void> {
+    const entry = this.entry(bindingId);
+    const index = this.events.findIndex(
+      (event) => event.id === eventId && event.bindingId === bindingId,
+    );
+    const event = this.events[index];
+    if (event?.type !== "conflict-resolved" || event.copy === undefined) {
+      throw new FwaiSyncError("That conflict kept no copy to restore.");
+    }
+    if (this.deps.restoreCopy === undefined) {
+      throw new FwaiSyncError("Restoring copies is not available here.");
+    }
+    await this.deps.restoreCopy(entry.binding, event.copy);
+    const restored = { ...event, restoredAt: this.now().toISOString() };
+    this.events[index] = restored;
+    this.saveEvents();
+    for (const listener of this.eventListeners) listener(restored);
+    // The session does not watch this folder: carry the restored file up now.
+    if (entry.session !== null && !entry.removed) {
+      void (this.deps.engine.trigger ?? this.deps.engine.flush)(bindingId).catch(() => undefined);
+    }
   }
 
   /**
@@ -411,9 +598,15 @@ export class SyncManager {
     mode: "judge" | "baseline" = "judge",
   ): FwaiSyncBindingStatus["hold"] {
     const entry = this.entry(bindingId);
-    if (entry.safety !== null) {
-      if (mode === "baseline") entry.safety.rescanBaseline();
-      else entry.safety.rescanNow();
+    const safety = entry.safety;
+    if (safety !== null) {
+      if (mode === "baseline") {
+        // The command runs next: its window opens here and closes with the after-barrier.
+        if (safety.rescanBaseline() === null) safety.beginHandoff();
+      } else {
+        safety.rescanNow();
+        safety.armHandoffTimeout();
+      }
     }
     return this.project(entry).hold ?? null;
   }
@@ -503,6 +696,10 @@ export class SyncManager {
       enginePaused: null,
       unreported: [],
       gitCloudBusy: false,
+      waiters: new Set(),
+      recreate: false,
+      recreating: false,
+      recreateFlushing: false,
     };
   }
 
@@ -630,12 +827,16 @@ export class SyncManager {
       entry.unreported.push(event);
       if (entry.unreported.length > MAX_UNREPORTED) entry.unreported.shift();
     }
+    this.saveEvents();
+    for (const listener of this.eventListeners) listener(event);
+  }
+
+  private saveEvents() {
     try {
       this.deps.safety?.store.saveEvents(this.events);
     } catch (error) {
       this.log("saving sync events failed", { error: String(error) });
     }
-    for (const listener of this.eventListeners) listener(event);
   }
 
   /** Mutagen cannot reach the cloud, whatever the safety layer shows on top. */
@@ -696,6 +897,7 @@ export class SyncManager {
   }
 
   private emit(entry: Entry) {
+    for (const wake of Array.from(entry.waiters)) wake();
     if (entry.removed) return;
     const status = this.project(entry);
     const key = statusKey(status);
@@ -739,6 +941,8 @@ export class SyncManager {
     entry.stopMonitor = null;
     for (const connection of entry.connections) connection.close(reason);
     entry.connections.clear();
+    // A barrier waiting on this binding looks again now instead of at its deadline.
+    for (const wake of Array.from(entry.waiters)) wake();
   }
 
   private scheduleCreate(entry: Entry, delayMs?: number) {
@@ -800,12 +1004,29 @@ export class SyncManager {
 
   private onSession(entry: Entry, session: MutagenSession | null) {
     entry.session = session;
+    // A `git_busy` refusal can land after the next connection opened: connected means it is over.
+    if (session?.beta.connected === true && session.paused !== true) entry.gitCloudBusy = false;
     entry.safety?.onSession(session);
     if (session !== null) entry.managerError = null;
     if (session !== null && completedFirstCycle(session)) {
       entry.kickAttempt = 0;
       if (entry.binding.initialSyncedAt === null) {
         this.update(entry, { initialSyncedAt: this.now().toISOString() });
+      }
+      // New built-in ignores wait for a clean flush, which recreates the session.
+      if (
+        entry.recreate &&
+        !entry.recreating &&
+        !entry.recreateFlushing &&
+        entry.safety?.inHandoff() !== true &&
+        (session.conflicts ?? []).length === 0
+      ) {
+        entry.recreateFlushing = true;
+        void this.flush(entry.binding.id)
+          .catch(() => undefined)
+          .finally(() => {
+            entry.recreateFlushing = false;
+          });
       }
     }
     this.emit(entry);
@@ -862,3 +1083,14 @@ export class SyncManager {
     }, delay);
   }
 }
+
+/** Resolves with the promise's value, or `"timeout"` after `ms`. */
+const withinMs = <A>(promise: Promise<A>, ms: number): Promise<A | "timeout"> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), Math.max(0, ms));
+    }),
+  ]).finally(() => clearTimeout(timer));
+};

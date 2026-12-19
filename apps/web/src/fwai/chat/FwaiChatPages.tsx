@@ -4,6 +4,7 @@ import {
   chatBotCopy,
   chatCopy,
   chatFailureText,
+  chatFailureTextWithOrganization,
   chatPersonName,
   RelayChatConversations,
 } from "@t3tools/client-runtime/state/chat";
@@ -38,6 +39,7 @@ import { ChatAvatar, ChatListPlaceholder, GroupAvatar, useOpenDirectMessage } fr
 import { FwaiChatContacts } from "./FwaiChatContacts";
 import { FwaiChatConversation } from "./FwaiChatConversation";
 import { NewMessageDialog } from "./FwaiChatDialogs";
+import { chatOrganizationStore, useChatExternalContext } from "./useChatExternalContext";
 
 function ChatPage(props: { readonly children: ReactNode }) {
   const m = useMessages();
@@ -172,22 +174,27 @@ function ContactInvite(props: { readonly token: string }) {
   const openDirectMessage = useOpenDirectMessage();
   const [state, setState] = useState<InviteState>({ status: "loading" });
   const [accepting, setAccepting] = useState(false);
+  const context = useChatExternalContext(
+    "dm",
+    state.status === "ready" && state.preview.refusal === "external_not_allowed",
+  );
   // The session attaches a moment after sign-in, so a link opened cold must wait for it.
   const signedIn = useAtomValue(chat.preferencesValueAtom).signedIn;
   const load = useEffectEvent((isActive: () => boolean) => {
-    void previewInvite(props.token).then((result) => {
+    void previewInvite(props.token).then(async (result) => {
       if (!isActive()) return;
-      setState(
+      const next: InviteState =
         result._tag === "Success"
           ? { status: "ready", preview: result.value }
           : {
               status: "failed",
-              text: chatFailureText(
+              text: await chatFailureTextWithOrganization(
                 RelayChatConversations.chatFailure(squashAtomCommandFailure(result)),
                 m,
+                chatOrganizationStore(),
               ),
-            },
-      );
+            };
+      if (isActive()) setState(next);
     });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the link from the relay once the account is signed in
@@ -221,9 +228,11 @@ function ContactInvite(props: { readonly token: string }) {
       setAccepting(false);
       setState({
         status: "failed",
-        text: chatFailureText(
+        text: await chatFailureTextWithOrganization(
           RelayChatConversations.chatFailure(squashAtomCommandFailure(result)),
           m,
+          chatOrganizationStore(),
+          "dm",
         ),
       });
       return;
@@ -233,7 +242,7 @@ function ContactInvite(props: { readonly token: string }) {
   const note = preview.own
     ? m(CHAT_COPY.ownLink)
     : preview.refusal !== null && preview.refusal !== "own"
-      ? chatFailureText(preview.refusal, m)
+      ? chatFailureText(preview.refusal, m, context)
       : preview.alreadyContact
         ? m(CHAT_COPY.alreadyContact)
         : null;
@@ -271,6 +280,7 @@ function GroupInvite(props: { readonly token: string; readonly preview: RelayCha
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { preview } = props;
+  const context = useChatExternalContext("group", preview.refusal === "external_not_allowed");
   const group = preview.group;
   const title = group?.title ?? m(CHAT_COPY.group);
   const open = (conversationId: string) =>
@@ -281,7 +291,12 @@ function GroupInvite(props: { readonly token: string; readonly preview: RelayCha
     if (result._tag === "Failure") {
       setJoining(false);
       setError(
-        chatFailureText(RelayChatConversations.chatFailure(squashAtomCommandFailure(result)), m),
+        await chatFailureTextWithOrganization(
+          RelayChatConversations.chatFailure(squashAtomCommandFailure(result)),
+          m,
+          chatOrganizationStore(),
+          "group",
+        ),
       );
       return;
     }
@@ -295,7 +310,7 @@ function GroupInvite(props: { readonly token: string; readonly preview: RelayCha
       : preview.refusal === "removed"
         ? m(CHAT_COPY.removedNeedsInvitation)
         : preview.refusal !== null && preview.refusal !== "own"
-          ? chatFailureText(preview.refusal, m)
+          ? chatFailureText(preview.refusal, m, context)
           : null);
   const canJoin = !alreadyMember && preview.refusal === null && error === null;
   return (

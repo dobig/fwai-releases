@@ -13,6 +13,7 @@ import * as Path from "effect/Path";
 import * as LinkTurnContext from "../../link/LinkTurnContext.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as FwaiSyncBarrier from "./FwaiSyncBarrier.ts";
+import { syncEventLines } from "./syncEventLines.ts";
 
 /** Files listed per turn; the rest are counted. */
 export const MAX_LISTED_FILES = 20;
@@ -124,39 +125,6 @@ const outcomeNote = (binding: FwaiSyncBarrierBinding, now: DateTime.Utc) => {
   }
 };
 
-/** What the desktop's safety layer did since the previous turn, in the agent's terms. */
-const safetyLines = (binding: FwaiSyncBarrierBinding): Array<string> => {
-  const lines: Array<string> = [];
-  const events = binding.events ?? [];
-  const settled = events.flatMap((event) =>
-    event.type === "conflict-resolved" && event.savedAs !== null ? [event] : [],
-  );
-  if (settled.length > 0) {
-    lines.push(
-      `- Both sides changed these files; the version here was kept and the user's local version was saved beside it (compare them before relying on either):`,
-      ...settled
-        .slice(0, MAX_LISTED_CONFLICTS)
-        .map((event) => `  - ${event.path} (user's version: ${event.savedAs})`),
-      ...(settled.length > MAX_LISTED_CONFLICTS
-        ? [`  - …and ${settled.length - MAX_LISTED_CONFLICTS} more`]
-        : []),
-    );
-  }
-  for (const event of events) {
-    if (event.type === "git-diverged") {
-      const branches = event.savedBranches.map((saved) => saved.branch).join(", ");
-      lines.push(
-        `- Both sides committed in ${event.repo === "" || event.repo === "." || event.repo === "./" ? "this repository" : event.repo}; the history here won${branches === "" ? "" : `, and the user's local commits are on ${branches}`}.`,
-      );
-    } else if (event.type === "deletions-held") {
-      lines.push(
-        `- The user deleted ${event.pending.deletions} files on their computer; sync is holding those deletions until they confirm, so the files are still here.`,
-      );
-    }
-  }
-  return lines;
-};
-
 /** The block the agent sees, or null when there is nothing worth a line. */
 export const renderSyncContext = (input: {
   readonly bindings: ReadonlyArray<FwaiSyncBarrierBinding>;
@@ -190,7 +158,7 @@ export const renderSyncContext = (input: {
           : []),
       );
     }
-    lines.push(...safetyLines(binding));
+    lines.push(...syncEventLines(binding.events ?? []));
     if (binding.problems.length > 0) {
       lines.push(
         `- Paths sync cannot carry: ${binding.problems

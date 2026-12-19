@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/chat";
 import type { ChatBot, ChatConversationSummary, ChatMessage } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -48,6 +48,9 @@ export function ChatMessageLayout(props: {
   readonly at: string;
   readonly actions?: ReactNode;
   readonly focused?: boolean;
+  /** The message the composer answers: marked as the row under the pointer is. */
+  readonly replying?: boolean;
+  readonly onClick?: ((event: MouseEvent<HTMLDivElement>) => void) | undefined;
   readonly children: ReactNode;
   readonly className?: string;
   readonly "data-chat-message"?: number;
@@ -56,15 +59,30 @@ export function ChatMessageLayout(props: {
   readonly "data-chat-pending"?: string;
   readonly "data-phase"?: string;
 }) {
-  const { startsRun, avatar, author, meta, at, actions, focused, children, className, ...data } =
-    props;
+  const {
+    startsRun,
+    avatar,
+    author,
+    meta,
+    at,
+    actions,
+    focused,
+    replying,
+    onClick,
+    children,
+    className,
+    ...data
+  } = props;
   return (
     <div
       {...data}
+      onClick={onClick}
       data-chat-run-start={startsRun ? "" : undefined}
+      data-chat-replying={replying ? "" : undefined}
       className={cn(
         "group/message relative -mx-2 flex items-start gap-3 rounded-lg px-2 transition-colors any-hover:hover:bg-accent/40",
         startsRun ? "mt-3 py-0.5" : "py-px",
+        replying && "bg-accent/40",
         focused && "bg-warning/12 any-hover:hover:bg-warning/12",
         className,
       )}

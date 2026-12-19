@@ -8,6 +8,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Layer from "effect/Layer";
 import type * as HttpClient from "effect/http/HttpClient";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 /**
  * Client side of fwai Gateway routing, shared by web and mobile: the signed-in account approves
@@ -163,20 +165,110 @@ export async function fetchFwaiPlanSummary(
   };
 }
 
+/** The id `X-FWAI-Project` takes to draw on the member's own plans instead of a project. */
+export const FWAI_PERSONAL_QUOTA_ID = "personal";
+
+const FWAI_QUOTA_COPY = {
+  personalPlan: msg({
+    context: "the account's own fwai plan, not an organization project",
+  })`Personal plan`,
+  usedUp: msg({ context: "a quota window spent to its limit" })`Used up`,
+};
+
 export interface FwaiQuotaProject {
   readonly id: string;
+  /** `personal` is the member's own plans (id `FWAI_PERSONAL_QUOTA_ID`); show `quotaProjectName`. */
+  readonly kind: "project" | "personal";
   readonly name: string;
   /** False when the account has no allowance here; the gateway would refuse its requests. */
   readonly usable: boolean;
   readonly fiveHourPercent: number | null;
   readonly weeklyPercent: number | null;
+  /** A window is spent to its cap: requests are refused until it resets. */
+  readonly exhausted: boolean;
 }
 
 export interface FwaiOrganizationQuota {
   readonly organizationName: string;
-  /** The account's own default project on the gateway. */
+  /** What the account's requests draw on when they name nothing: a project, or `personal`. */
   readonly currentProjectId: string | null;
+  /** The organization projects, then the personal plan when the account has one or uses it. */
   readonly projects: ReadonlyArray<FwaiQuotaProject>;
+  /**
+   * The personal plan even when `projects` leaves it out; without the gateway's `personal` (older
+   * gateways) it reads as unusable, so a saved or current choice of it still shows.
+   */
+  readonly personal: FwaiQuotaProject;
+}
+
+type GatewayWindow = {
+  readonly used_percent: number;
+  readonly exhausted?: boolean | undefined;
+} | null;
+
+const quotaWindows = (windows: {
+  readonly five_hour?: GatewayWindow | undefined;
+  readonly week?: GatewayWindow | undefined;
+}) => ({
+  fiveHourPercent: windows.five_hour?.used_percent ?? null,
+  weeklyPercent: windows.week?.used_percent ?? null,
+  exhausted: windows.five_hour?.exhausted === true || windows.week?.exhausted === true,
+});
+
+/** The quota view of `GET /v1/me/organization`; null outside an organization. */
+export function organizationQuotaFromResponse(
+  response: FwaiGateway.FwaiGatewayOrganizationResponse,
+): FwaiOrganizationQuota | null {
+  if (response.organization === null) return null;
+  const projects: FwaiQuotaProject[] = response.projects
+    // An owner sees every project; requests may only name the ones they are in.
+    .filter((project) => project.member !== false)
+    .map((project) => ({
+      id: project.id,
+      kind: "project",
+      name: project.name,
+      usable: project.has_allowance !== false,
+      ...quotaWindows(project),
+    }));
+  const usesPersonal =
+    response.effective_source === FWAI_PERSONAL_QUOTA_ID ||
+    response.current_source === FWAI_PERSONAL_QUOTA_ID;
+  const personal: FwaiQuotaProject = {
+    id: FWAI_PERSONAL_QUOTA_ID,
+    kind: "personal",
+    name: "Personal plan",
+    usable: response.personal?.has_allowance === true,
+    ...quotaWindows(response.personal ?? {}),
+  };
+  return {
+    organizationName: response.organization.name,
+    currentProjectId:
+      response.effective_source === FWAI_PERSONAL_QUOTA_ID
+        ? FWAI_PERSONAL_QUOTA_ID
+        : (response.current_project_id ?? null),
+    projects: personal.usable || usesPersonal ? [...projects, personal] : projects,
+    personal,
+  };
+}
+
+/**
+ * `quota.projects`, plus the personal plan when one of `selectedIds` (an environment or thread
+ * choice) names it, so a saved choice still shows after the plan runs out.
+ */
+export function quotaProjectsWith(
+  quota: FwaiOrganizationQuota,
+  ...selectedIds: ReadonlyArray<string | null>
+): ReadonlyArray<FwaiQuotaProject> {
+  const { personal } = quota;
+  if (quota.projects.includes(personal)) return quota.projects;
+  return selectedIds.includes(FWAI_PERSONAL_QUOTA_ID)
+    ? [...quota.projects, personal]
+    : quota.projects;
+}
+
+/** The name a quota project shows: the project's own, or the translated personal plan. */
+export function quotaProjectName(project: FwaiQuotaProject, resolve: M = mSource): string {
+  return project.kind === "personal" ? resolve(FWAI_QUOTA_COPY.personalPlan) : project.name;
 }
 
 /** The account's organization projects and their quota use; null outside an organization. */
@@ -190,27 +282,19 @@ export async function fetchFwaiOrganizationQuota(
       Effect.provide(options.httpClient),
     ),
   );
-  if (exit._tag === "Failure" || exit.value.organization === null) return null;
-  return {
-    organizationName: exit.value.organization.name,
-    currentProjectId: exit.value.current_project_id ?? null,
-    projects: exit.value.projects
-      // An owner sees every project; requests may only name the ones they are in.
-      .filter((project) => project.member !== false)
-      .map((project) => ({
-        id: project.id,
-        name: project.name,
-        usable: project.has_allowance !== false,
-        fiveHourPercent: project.five_hour?.used_percent ?? null,
-        weeklyPercent: project.week?.used_percent ?? null,
-      })),
-  };
+  return exit._tag === "Failure" ? null : organizationQuotaFromResponse(exit.value);
 }
 
-export function formatProjectQuota(project: {
-  readonly fiveHourPercent: number | null;
-  readonly weeklyPercent: number | null;
-}): string | null {
+/** A project's window use ("5h 12% · week 40%"), "Used up" once a window is spent. */
+export function formatProjectQuota(
+  project: {
+    readonly fiveHourPercent: number | null;
+    readonly weeklyPercent: number | null;
+    readonly exhausted?: boolean;
+  },
+  resolve: M = mSource,
+): string | null {
+  if (project.exhausted === true) return resolve(FWAI_QUOTA_COPY.usedUp);
   const parts = [
     project.fiveHourPercent === null ? null : `5h ${Math.round(project.fiveHourPercent)}%`,
     project.weeklyPercent === null ? null : `week ${Math.round(project.weeklyPercent)}%`,

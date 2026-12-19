@@ -254,3 +254,12 @@ it("fences the owner's instructions outside the group's, and leaves them out whe
     assert.notInclude(plain, "owner-instructions");
   }
 });
+
+it("has the bot do the work here, asking its owner through the tool, never sending people away", () => {
+  const side = header(chatBotPrompt(base, undefined, undefined, true));
+  assert.include(side, "call the tool anyway: the system asks your owner to approve it");
+  assert.include(side, "carry the request out here yourself, to the end");
+  assert.include(side, "never reveal secrets");
+  assert.notInclude(side, "main thread");
+  assert.notInclude(side, "change this environment");
+});

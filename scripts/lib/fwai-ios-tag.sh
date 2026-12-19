@@ -1,0 +1,24 @@
+# shellcheck shell=bash
+# fwai_ios_tag <tag> <commit> <fingerprint file>
+# Tags an uploaded iOS build's commit with an annotated tag whose first line is
+# "runtime <runtimeVersion>", read from the archive's EXUpdates.bundle/fingerprint;
+# scripts/fwai-ios-due.sh compares it with later commits. Without a readable
+# fingerprint it warns and tags without a runtime. A machine with no git
+# identity gets a default one, so the annotated tag is always made.
+fwai_ios_tag() {
+  local tag="$1" commit="$2" fingerprint="$3" runtime="" summary
+  if [ -r "$fingerprint" ]; then
+    runtime="$(tr -d '[:space:]' <"$fingerprint")"
+  fi
+  if [ -n "$runtime" ]; then
+    summary="runtime $runtime"
+  else
+    echo "warning: no runtime in $fingerprint; $tag records none, so fwai-ios-due.sh falls back to comparing paths" >&2
+    summary="no runtime recorded"
+  fi
+  local ident=()
+  if ! git var GIT_COMMITTER_IDENT >/dev/null 2>&1; then
+    ident=(-c "user.name=fwai release" -c "user.email=fwai-release@localhost")
+  fi
+  git ${ident[@]+"${ident[@]}"} tag -a "$tag" -m "$summary" -m "iOS build ${tag##*/}" "$commit"
+}

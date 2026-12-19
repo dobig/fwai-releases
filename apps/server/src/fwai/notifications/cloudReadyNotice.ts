@@ -1,15 +1,17 @@
 // fwai: "Your cloud environment is ready". The environment's own server adds it: it holds the
-// notification center and sees its own tunnel answer. Once per boot (each container start is one;
-// tini exits with the server), and only once reachable, so the unlinked first boot adds nothing.
+// notification center and sees its own tunnel answer. Once per environment, the first time it is
+// reachable: a marker file in the state dir keeps restarts (rollouts, reboots) from adding it again.
 import type { EnvironmentConnectReachability } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Path from "effect/Path";
 
 import * as ConnectReachability from "../../cloud/ConnectReachability.ts";
+import { ServerConfig } from "../../config.ts";
 import { isCloudEnvironment } from "../localExec/LocalExecService.ts";
 import { FwaiNotificationCenter } from "./FwaiNotificationCenter.ts";
 
@@ -17,14 +19,26 @@ import { FwaiNotificationCenter } from "./FwaiNotificationCenter.ts";
 const READY_CHECK_INTERVAL = Duration.seconds(10);
 const READY_CHECK_FOR = Duration.minutes(15);
 
-export const cloudReadyNoticeId = (bootId: string) => `cloud-environment-ready:${bootId}`;
+export const CLOUD_READY_NOTICE_ID = "cloud-environment-ready";
+const CLOUD_READY_MARKER_FILE = "fwai-cloud-ready-notice-sent";
 
-/** Waits for the first reachable check of this boot, then adds the item. */
+/**
+ * Unless the marker says it was sent, waits for the first reachable check of this boot, adds the
+ * item, and then writes the marker. A boot that gives up leaves no marker, so the next one tries.
+ */
 export const watchCloudReady = Effect.fn("FwaiCloudReadyNotice.watch")(function* (input: {
-  readonly bootId: string;
+  readonly markerPath: string;
   readonly check: Effect.Effect<EnvironmentConnectReachability>;
 }) {
+  const fs = yield* FileSystem.FileSystem;
   const center = yield* FwaiNotificationCenter;
+  const sent = yield* fs.exists(input.markerPath).pipe(Effect.option);
+  if (Option.isNone(sent)) {
+    return yield* Effect.logWarning("cloud ready notice marker could not be read", {
+      path: input.markerPath,
+    });
+  }
+  if (sent.value) return;
   const untilReachable = Effect.gen(function* () {
     while ((yield* input.check).status !== "reachable") {
       yield* Effect.sleep(READY_CHECK_INTERVAL);
@@ -32,19 +46,32 @@ export const watchCloudReady = Effect.fn("FwaiCloudReadyNotice.watch")(function*
   });
   const reached = yield* untilReachable.pipe(Effect.timeoutOption(READY_CHECK_FOR));
   if (Option.isNone(reached)) return;
-  yield* center.addOwnInfo({
-    id: cloudReadyNoticeId(input.bootId),
+  const at = DateTime.formatIso(yield* DateTime.now);
+  const kept = yield* center.addOwnInfo({
+    id: CLOUD_READY_NOTICE_ID,
     kind: "info",
-    at: DateTime.formatIso(yield* DateTime.now),
+    at,
     subject: { type: "cloud-environment-ready" },
   });
+  if (!kept) return;
+  yield* fs
+    .writeFileString(input.markerPath, `${at}\n`)
+    .pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("cloud ready notice marker could not be written", { cause }),
+      ),
+    );
 });
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     if (!(yield* isCloudEnvironment.pipe(Effect.orDie))) return;
     const reachability = yield* ConnectReachability.ConnectReachability;
-    const bootId = yield* (yield* SecureRandom.SecureRandom).uuidV4();
-    yield* watchCloudReady({ bootId, check: reachability.check }).pipe(Effect.forkScoped);
+    const { stateDir } = yield* ServerConfig;
+    const path = yield* Path.Path;
+    yield* watchCloudReady({
+      markerPath: path.join(stateDir, CLOUD_READY_MARKER_FILE),
+      check: reachability.check,
+    }).pipe(Effect.forkScoped);
   }),
 );

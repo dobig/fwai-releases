@@ -21,6 +21,7 @@ import { deviceLabel, resolveConflicts } from "./conflictResolver.ts";
 import { systemComputerName } from "./deviceName.ts";
 import { watchLocalFolder } from "./localWatcher.ts";
 import { makeSafetyStore } from "./safetyStore.ts";
+import { makeSettleRuntime, type SettleOnCloud } from "./settle/settleRuntime.ts";
 import { type BindingStore, SyncManager } from "./syncManager.ts";
 
 const NETWORK_POLL_MS = 3_000;
@@ -139,6 +140,8 @@ export interface SyncRuntimeInput {
   readonly onBindingsChanged: () => void;
   readonly onEvent?: (event: FwaiSyncEvent) => void;
   readonly log: (message: string, fields?: Record<string, unknown>) => void;
+  /** The cloud's half of settling conflicts in place; without it they settle the old way. */
+  readonly settleOnCloud?: SettleOnCloud;
 }
 
 export interface SyncRuntime {
@@ -215,6 +218,12 @@ export const startSyncRuntime = async (input: SyncRuntimeInput): Promise<SyncRun
     throw error;
   });
   const device = deviceLabel(systemComputerName());
+  const settling = makeSettleRuntime({
+    syncDir,
+    device,
+    settleOnCloud: input.settleOnCloud ?? null,
+    log: input.log,
+  });
   const created = new SyncManager({
     engine: makeMutagenEngine(cli, version),
     store: makeBindingStore(NodePath.join(syncDir, "bindings.json")),
@@ -230,6 +239,8 @@ export const startSyncRuntime = async (input: SyncRuntimeInput): Promise<SyncRun
     newId: newBindingId,
     log: input.log,
     accountEnvironment: input.accountEnvironment,
+    restoreCopy: settling.restoreCopy,
+    afterFlush: settling.afterFlush,
     safety: {
       store: makeSafetyStore(NodePath.join(syncDir, "safety")),
       make: (controls, savedTree) =>
@@ -238,6 +249,9 @@ export const startSyncRuntime = async (input: SyncRuntimeInput): Promise<SyncRun
           resolve: resolveConflicts,
           device,
           savedTree,
+          settle: (conflicts, handoff) => settling.settle(controls.binding(), conflicts, handoff),
+          keep: settling.keep(controls.binding()),
+          agreed: () => settling.agreed(controls.binding()),
         }),
     },
   });

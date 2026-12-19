@@ -79,6 +79,12 @@ export const FwaiLocalSyncCommand = Schema.Union([
     /** null goes back to the defaults. */
     guard: Schema.NullOr(FwaiSyncDeletionGuard),
   }),
+  /** Puts the losing version a settled conflict kept back in place (`conflict-resolved` with a copy). */
+  Schema.Struct({
+    type: Schema.Literal("restoreConflictCopy"),
+    ...binding,
+    eventId: Schema.String.check(Schema.isMaxLength(128)),
+  }),
   /** Conflicts settled, deletions held, problems: newest last; all bindings without an id. */
   Schema.Struct({
     type: Schema.Literal("listEvents"),

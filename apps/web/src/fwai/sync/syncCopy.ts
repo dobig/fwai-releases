@@ -43,13 +43,45 @@ export function holdDescription(hold: FwaiSyncHold, resolve: MessageResolver): s
 export function eventDescription(event: FwaiSyncEvent, resolve: MessageResolver): string {
   switch (event.type) {
     case "conflict-resolved":
-      return event.savedAs === null
+      if (event.database === true) {
+        return event.winner === "local"
+          ? resolve(
+              msg`The database ${{ path: event.path }} changed on both sides; this computer's version was kept with its journal. Check the app that uses it.`,
+            )
+          : resolve(
+              msg`The database ${{ path: event.path }} changed on both sides; the cloud version was kept with its journal. Check the app that uses it.`,
+            );
+      }
+      if (event.winner === "local") {
+        return event.copy === undefined
+          ? resolve(
+              msg`${{ path: event.path }} changed on both sides; this computer's version was kept.`,
+            )
+          : resolve(
+              msg`${{ path: event.path }} changed on both sides; this computer's version was kept and the cloud's saved for restoring.`,
+            );
+      }
+      if (event.savedAs !== null) {
+        return resolve(
+          msg`${{ path: event.path }} changed on both sides; the cloud version was kept and yours saved as ${{ savedAs: event.savedAs }}.`,
+        );
+      }
+      return event.copy === undefined
         ? resolve(msg`${{ path: event.path }} changed on both sides; the cloud version was kept.`)
         : resolve(
-            msg`${{ path: event.path }} changed on both sides; the cloud version was kept and yours saved as ${{ savedAs: event.savedAs }}.`,
+            msg`${{ path: event.path }} changed on both sides; the cloud version was kept and yours saved for restoring.`,
           );
     case "git-diverged": {
       const branches = event.savedBranches.map((saved) => saved.branch).join(", ") || "-";
+      if (event.winner === "local") {
+        return isFolderRepo(event.repo)
+          ? resolve(
+              msg`Git state diverged; this computer's was kept and the cloud's saved as ${{ branches }}.`,
+            )
+          : resolve(
+              msg`Git state diverged in ${{ repo: event.repo }}; this computer's was kept and the cloud's saved as ${{ branches }}.`,
+            );
+      }
       return isFolderRepo(event.repo)
         ? resolve(
             msg`Git history diverged; the cloud's was kept and your branch tips saved as ${{ branches }}.`,

@@ -10,9 +10,16 @@ import * as Schema from "effect/Schema";
 // session is created with the local folder as alpha and the cloud as beta.
 
 const Problem = Schema.Struct({ path: Schema.optional(Schema.String), error: Schema.String });
-const Entry = Schema.Struct({ kind: Schema.optional(Schema.String) });
+const Entry = Schema.Struct({
+  kind: Schema.optional(Schema.String),
+  /** SHA-1 of a file's bytes, hex. */
+  digest: Schema.optional(Schema.String),
+  executable: Schema.optional(Schema.Boolean),
+});
 const Change = Schema.Struct({
   path: Schema.String,
+  /** The ancestor: what both sides last agreed on. */
+  old: Schema.optional(Schema.NullOr(Entry)),
   new: Schema.optional(Schema.NullOr(Entry)),
 });
 

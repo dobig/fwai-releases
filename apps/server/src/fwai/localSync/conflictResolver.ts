@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import type { FwaiSyncConflict } from "@t3tools/contracts";
+import type { FwaiSyncConflict, FwaiSyncConflictCopy } from "@t3tools/contracts";
 
 // Moving the local side of a conflict away turns it into "deleted here, modified there", which
 // two-way-safe settles by keeping the cloud's modification. Inside `.git` only refs, the index and
@@ -15,6 +15,7 @@ export type ResolvedConflict =
       readonly path: string;
       readonly savedAs: string | null;
       readonly device: string;
+      readonly copy?: FwaiSyncConflictCopy;
     }
   | {
       readonly type: "git-diverged";
@@ -29,6 +30,8 @@ export interface ResolveInput {
   readonly conflicts: ReadonlyArray<FwaiSyncConflict>;
   readonly device: string;
   readonly now: Date;
+  /** Keeps a losing file outside the folder; without it the copy goes beside the file. */
+  readonly keep?: (relative: string, bytes: Buffer, executable: boolean) => FwaiSyncConflictCopy;
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -190,6 +193,24 @@ export const resolveConflicts = (input: ResolveInput): Array<ResolvedConflict> =
         path: conflict.root,
         savedAs: null,
         device: input.device,
+      });
+      continue;
+    }
+    const stat = NodeFS.lstatSync(absolute);
+    if (input.keep !== undefined && stat.isFile()) {
+      const copy = input.keep(
+        conflict.root,
+        NodeFS.readFileSync(absolute),
+        (stat.mode & 0o111) !== 0,
+      );
+      NodeFS.rmSync(absolute, { force: true });
+      results.push({
+        type: "conflict-resolved",
+        root: conflict.root,
+        path: conflict.root,
+        savedAs: null,
+        device: input.device,
+        copy,
       });
       continue;
     }

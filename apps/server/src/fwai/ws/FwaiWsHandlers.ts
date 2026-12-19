@@ -29,6 +29,7 @@ import * as FwaiLocalSync from "../localSync/FwaiLocalSync.ts";
 import * as FwaiNotificationCenter from "../notifications/FwaiNotificationCenter.ts";
 import * as FwaiSyncBarrier from "../sync/FwaiSyncBarrier.ts";
 import * as FwaiSyncSnapshots from "../sync/FwaiSyncSnapshots.ts";
+import * as FwaiSyncSettle from "../sync/FwaiSyncSettle.ts";
 import * as ThreadCopy from "../threadCopy/ThreadCopy.ts";
 export { launchLocalTargetFields } from "../../orchestration-v2/fwai/fwaiFields.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
@@ -75,6 +76,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   const threadCopy = yield* ThreadCopy.ThreadCopy;
   const syncBarrier = yield* FwaiSyncBarrier.FwaiSyncBarrier;
   const syncSnapshots = yield* FwaiSyncSnapshots.FwaiSyncSnapshots;
+  const syncSettle = yield* FwaiSyncSettle.FwaiSyncSettle;
   const localDevice = yield* FwaiLocalDevice.FwaiLocalDevice;
   const localExec = yield* LocalExecService.LocalExecService;
   const localSync = yield* FwaiLocalSync.FwaiLocalSync;
@@ -158,6 +160,8 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.fwaiSyncServe]: (input) => syncBarrier.serve(caller, input),
     [M.fwaiSyncReportFlush]: (input) => syncBarrier.reportFlush(caller, input),
     [M.fwaiSyncListBindings]: (_input) => syncBarrier.list,
+    // Only the session serving the binding; ThreadAccessPolicy keeps collaborators out too.
+    [M.fwaiSyncSettle]: (input) => syncSettle.settle(caller, input),
     [M.syncSnapshotsList]: (input) => syncSnapshots.list(input.root),
     [M.syncSnapshotsCreate]: (input) => syncSnapshots.create(input.root, "manual"),
     [M.syncSnapshotsFileVersions]: (input) => syncSnapshots.fileVersions(input.root, input.path),

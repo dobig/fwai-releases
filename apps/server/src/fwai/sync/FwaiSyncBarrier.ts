@@ -70,6 +70,14 @@ export class FwaiSyncBarrier extends Context.Service<
       path: string,
       deviceId?: string,
     ) => Effect.Effect<ReadonlyArray<FwaiSyncRegisteredBinding>>;
+    /**
+     * The binding's registration when `caller` is the session serving it right now (its local
+     * server's link), else null: only that session may read or settle the binding's files.
+     */
+    readonly servedBy: (
+      caller: FwaiSyncCaller,
+      bindingId: string,
+    ) => Effect.Effect<FwaiSyncBindingRegistration | null>;
     /** Every live binding with the last flush a turn asked for, for read-only clients. */
     readonly list: Effect.Effect<ReadonlyArray<FwaiSyncBindingSummary>>;
     /**
@@ -82,6 +90,8 @@ export class FwaiSyncBarrier extends Context.Service<
       readonly timeout?: Duration.Input;
       readonly deviceId?: string;
       readonly deferEvents?: boolean;
+      /** The flush after a `run_on_local` command: conflicts settle with the computer's version. */
+      readonly handoff?: boolean;
     }) => Effect.Effect<ReadonlyArray<FwaiSyncBarrierBinding>>;
   }
 >()("t3/fwai/sync/FwaiSyncBarrier") {}
@@ -296,9 +306,17 @@ export const make = Effect.gen(function* () {
         (deviceId === undefined || entry.deviceId === deviceId),
     );
 
+  const servedBy: FwaiSyncBarrier["Service"]["servedBy"] = (caller, bindingId) =>
+    Effect.sync(() =>
+      responders.get(bindingId)?.sessionId === caller.sessionId
+        ? (registered.get(bindingId)?.registration ?? null)
+        : null,
+    );
+
   const flushOne = Effect.fn("FwaiSyncBarrier.flushOne")(function* (
     binding: FwaiSyncRegisteredBinding,
     timeout: Duration.Input,
+    handoff: boolean,
   ) {
     const { bindingId, remotePath } = binding.registration;
     const base = {
@@ -318,7 +336,12 @@ export const make = Effect.gen(function* () {
       sessionId: responder.sessionId,
       answer,
     });
-    yield* responder.offer({ requestId, bindingId });
+    yield* responder.offer({
+      requestId,
+      bindingId,
+      timeoutMs: Math.max(0, Math.round(Duration.toMillis(timeout))),
+      ...(handoff ? { handoff } : {}),
+    });
     const report = yield* Deferred.await(answer).pipe(
       Effect.timeoutOption(timeout),
       Effect.result,
@@ -350,7 +373,7 @@ export const make = Effect.gen(function* () {
       const timeout = input.timeout ?? TURN_FLUSH_TIMEOUT;
       const flushed: ReadonlyArray<FwaiSyncBarrierBinding> = yield* Effect.forEach(
         bindings,
-        (binding) => flushOne(binding, timeout),
+        (binding) => flushOne(binding, timeout, input.handoff === true),
         { concurrency: "unbounded" },
       );
       const results = flushed.map((result): FwaiSyncBarrierBinding => {
@@ -391,7 +414,15 @@ export const make = Effect.gen(function* () {
       })),
   );
 
-  return FwaiSyncBarrier.of({ connect, serve, reportFlush, bindingsFor, list, flush });
+  return FwaiSyncBarrier.of({
+    connect,
+    serve,
+    reportFlush,
+    bindingsFor,
+    servedBy,
+    list,
+    flush,
+  });
 });
 
 export const layer = Layer.effect(FwaiSyncBarrier, make);

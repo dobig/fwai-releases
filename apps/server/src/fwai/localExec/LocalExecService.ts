@@ -25,6 +25,7 @@ import {
   FwaiLocalExecutionId,
   FwaiRunOnLocalError,
   type FwaiRunOnLocalInput,
+  type FwaiSyncEvent,
   type FwaiRunOnLocalResult,
   linkOriginIsFenced,
   type OrchestrationV2AppThread,
@@ -40,6 +41,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -66,10 +68,12 @@ import {
   flushFailure,
   flushWarnings,
   heldDeletions,
-  holdFailure,
   LOCAL_EXEC_BARRIER_TIMEOUT_MS,
+  mergeEvents,
   mergeWarnings,
   rescanFailure,
+  stopUnconfirmed,
+  withStale,
 } from "./syncBarrier.ts";
 
 /** The tail a card carries; the agent gets more, the log has all. */
@@ -489,7 +493,12 @@ export const make = Effect.fn("LocalExecService.make")(function* (
     /** The sync before the command failed; it never ran. */
     | { readonly type: "barrier-failed"; readonly failure: FwaiLocalExecFailure }
     | { readonly type: "offline" }
-    | { readonly type: "aborted"; readonly reason: AbortReason }
+    | {
+        readonly type: "aborted";
+        readonly reason: AbortReason;
+        /** The computer's own report once it stopped the command; absent if it never came. */
+        readonly report?: Finished;
+      }
     | { readonly type: "timeout" };
 
   const execute = Effect.fn("LocalExecService.execute")(function* (
@@ -523,8 +532,9 @@ export const make = Effect.fn("LocalExecService.make")(function* (
           Effect.succeed({ type: "offline" } as const),
       }),
     );
+    const consuming = yield* consume.pipe(Effect.forkChild);
     const outcome: RunOutcome = yield* Effect.raceFirst(
-      consume.pipe(
+      Fiber.join(consuming).pipe(
         Effect.timeoutOption(request.timeoutMs + graceMs),
         Effect.map((result) => Option.getOrElse(result, () => ({ type: "timeout" }) as const)),
       ),
@@ -532,8 +542,19 @@ export const make = Effect.fn("LocalExecService.make")(function* (
         Effect.map((reason) => ({ type: "aborted", reason }) as const),
       ),
     );
-    if (outcome.type === "aborted" || outcome.type === "timeout") {
+    if (outcome.type === "timeout") {
       yield* channel.cancel(entry.deviceId, request.executionId);
+      yield* Fiber.interrupt(consuming);
+    }
+    if (outcome.type === "aborted") {
+      // The computer kills the command and re-reads the folder before it reports: the flush
+      // back must wait for that, or it carries a half-stopped command's files.
+      yield* channel.cancel(entry.deviceId, request.executionId);
+      const stopped = yield* Fiber.join(consuming).pipe(Effect.timeoutOption(graceMs));
+      yield* Fiber.interrupt(consuming);
+      if (Option.isSome(stopped) && stopped.value.type === "finished") {
+        return { ...outcome, report: stopped.value.report };
+      }
     }
     return outcome;
   });
@@ -544,7 +565,7 @@ export const make = Effect.fn("LocalExecService.make")(function* (
         failure: FwaiLocalExecFailure,
         extra?: Pick<
           FwaiRunOnLocalError,
-          "executionId" | "environment" | "output" | "syncWarnings"
+          "executionId" | "environment" | "output" | "syncWarnings" | "syncEvents"
         >,
       ) =>
         Effect.fail(
@@ -556,6 +577,7 @@ export const make = Effect.fn("LocalExecService.make")(function* (
               environment: extra?.environment,
               outputTail: extra?.output?.outputTail,
               syncWarnings: extra?.syncWarnings,
+              syncEvents: extra?.syncEvents,
             }),
           }),
         );
@@ -686,6 +708,10 @@ export const make = Effect.fn("LocalExecService.make")(function* (
           timeoutMs,
         };
         let syncWarnings: Array<FwaiLocalExecSyncWarning> = [];
+        // Conflicts settled around the command: the agent hears of them in its result.
+        let syncEvents: Array<FwaiSyncEvent> = [];
+        // The flush after a stopped or timed-out command did not get through either.
+        let staleAfterStop: FwaiLocalExecFailure | null = null;
         const setStatus = (status: FwaiLocalExecCard["status"]) =>
           Effect.suspend(() => {
             entry.card = { ...entry.card, status, syncWarnings };
@@ -699,8 +725,10 @@ export const make = Effect.fn("LocalExecService.make")(function* (
             path: cwd ?? syncedRoot!,
             deviceId,
             timeout: Duration.millis(barrierTimeoutMs),
-            deferEvents: true,
+            // After the command, the cloud's writes since it started reacted to a stale copy.
+            handoff: phase === "after",
           });
+          syncEvents = mergeEvents(syncEvents, bindings);
           syncWarnings = mergeWarnings(syncWarnings, flushWarnings(phase, bindings));
           const held = phase === "after" ? heldDeletions(bindings) : null;
           if (held !== null) {
@@ -728,6 +756,34 @@ export const make = Effect.fn("LocalExecService.make")(function* (
           }
           yield* setStatus("running");
           const outcome = yield* execute(entry, request, output);
+          if (
+            outcome.type === "timeout" ||
+            (outcome.type === "aborted" && outcome.report === undefined)
+          ) {
+            // The computer never said the command stopped: flushing now could carry it mid-run.
+            staleAfterStop = stopUnconfirmed();
+            return outcome;
+          }
+          if (outcome.type === "aborted") {
+            const ran = outcome.report?.outcome;
+            const afterSync = outcome.report?.afterSync;
+            // As for a finished command: refused before running, or its re-read failed.
+            if (ran?.type === "failed" && ran.code === "sync_barrier_failed") return outcome;
+            if (afterSync?.type === "failed") {
+              staleAfterStop = rescanFailure("after", afterSync.message);
+              return outcome;
+            }
+            if (afterSync?.type === "checked" && afterSync.hold?.reason === "deletions") {
+              syncWarnings = [
+                ...syncWarnings,
+                { type: "deletions-held", pending: afterSync.hold.pending },
+              ];
+              return outcome;
+            }
+            // Whatever the command did before it stopped still goes back, as far as it can.
+            staleAfterStop = yield* flushTarget("after");
+            return outcome;
+          }
           if (outcome.type !== "finished") return outcome;
           const { afterSync, outcome: ran } = outcome.report;
           // The computer refused before running (its own re-read failed): nothing to bring back.
@@ -735,10 +791,8 @@ export const make = Effect.fn("LocalExecService.make")(function* (
           if (afterSync?.type === "failed") {
             return { ...outcome, afterFailure: rescanFailure("after", afterSync.message) };
           }
-          if (afterSync !== undefined && afterSync.hold !== null) {
-            if (afterSync.hold.reason !== "deletions") {
-              return { ...outcome, afterFailure: holdFailure("after", afterSync.hold) };
-            }
+          // A git hold here or there is waited through by the flush below, within its deadline.
+          if (afterSync !== undefined && afterSync.hold?.reason === "deletions") {
             syncWarnings = [
               ...syncWarnings,
               { type: "deletions-held", pending: afterSync.hold.pending },
@@ -803,17 +857,23 @@ export const make = Effect.fn("LocalExecService.make")(function* (
                       "The user's computer disconnected and did not reconnect before the command finished.",
                   }
                 : outcome.type === "aborted"
-                  ? abortFailure(outcome.reason)
+                  ? withStale(abortFailure(outcome.reason), staleAfterStop)
                   : outcome.type === "timeout"
-                    ? { code: "timeout", message: `The command ran past ${timeoutMs} ms.` }
+                    ? withStale(
+                        { code: "timeout", message: `The command ran past ${timeoutMs} ms.` },
+                        staleAfterStop,
+                      )
                     : outcome.report.outcome.type === "failed"
-                      ? {
-                          code: outcome.report.outcome.code,
-                          ...(outcome.report.outcome.reason === undefined
-                            ? {}
-                            : { reason: outcome.report.outcome.reason }),
-                          message: outcome.report.outcome.message,
-                        }
+                      ? withStale(
+                          {
+                            code: outcome.report.outcome.code,
+                            ...(outcome.report.outcome.reason === undefined
+                              ? {}
+                              : { reason: outcome.report.outcome.reason }),
+                            message: outcome.report.outcome.message,
+                          },
+                          outcome.afterFailure ?? null,
+                        )
                       : null;
         entry.card = {
           ...entry.card,
@@ -834,6 +894,7 @@ export const make = Effect.fn("LocalExecService.make")(function* (
             environment,
             ...(entry.card.startedAt === null ? {} : { output: outputFields }),
             ...(syncWarnings.length === 0 ? {} : { syncWarnings }),
+            ...(syncEvents.length === 0 ? {} : { syncEvents }),
           });
         }
         return {
@@ -843,6 +904,7 @@ export const make = Effect.fn("LocalExecService.make")(function* (
           signal: exited.signal,
           ...outputFields,
           syncWarnings,
+          ...(syncEvents.length === 0 ? {} : { syncEvents }),
         } satisfies FwaiRunOnLocalResult;
       });
 

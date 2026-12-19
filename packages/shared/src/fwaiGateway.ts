@@ -130,7 +130,11 @@ export function fwaiTunnelLimit(result: FwaiGatewayIntrospection): number | null
  * `GET /v1/me/organization`. With a fwai token an org owner gets every project, and `member`
  * marks their own; everyone else gets only their projects (llm_gateway#629).
  */
-const FwaiGatewayProjectWindow = Schema.Struct({ used_percent: Schema.Number });
+const FwaiGatewayProjectWindow = Schema.Struct({
+  used_percent: Schema.Number,
+  // Spent to its cap: requests on it are refused until it resets. Absent on older gateways.
+  exhausted: Schema.optional(Schema.Boolean),
+});
 
 export const FwaiGatewayOrganizationResponse = Schema.Struct({
   organization: Schema.NullOr(
@@ -138,6 +142,8 @@ export const FwaiGatewayOrganizationResponse = Schema.Struct({
       id: Schema.String,
       name: Schema.String,
       role: Schema.Literals(["owner", "member"]),
+      // llm_gateway#661; absent from gateways that predate it, which means "not allowed".
+      allow_external_sharing: Schema.optional(Schema.Boolean),
     }),
   ),
   projects: Schema.Array(
@@ -155,6 +161,22 @@ export const FwaiGatewayOrganizationResponse = Schema.Struct({
   ),
   /** The project the caller's requests draw on when they name none; null outside any. */
   current_project_id: Schema.optional(Schema.NullOr(Schema.String)),
+  // llm_gateway#851, absent from gateways that predate it: the member's chosen source
+  // ("organization" or "personal"), what their next request draws on, and why the organization's
+  // allowance cannot be drawn on (null when it can).
+  current_source: Schema.optional(Schema.NullOr(Schema.String)),
+  effective_source: Schema.optional(Schema.NullOr(Schema.String)),
+  organization_unavailable: Schema.optional(Schema.NullOr(Schema.String)),
+  /** The member's own plans, read like a project; `X-FWAI-Project: personal` draws on them. */
+  personal: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        has_allowance: Schema.optional(Schema.Boolean),
+        five_hour: Schema.optional(Schema.NullOr(FwaiGatewayProjectWindow)),
+        week: Schema.optional(Schema.NullOr(FwaiGatewayProjectWindow)),
+      }),
+    ),
+  ),
 });
 export type FwaiGatewayOrganizationResponse = typeof FwaiGatewayOrganizationResponse.Type;
 

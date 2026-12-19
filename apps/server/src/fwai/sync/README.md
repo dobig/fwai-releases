@@ -125,20 +125,50 @@ daemon runs there, and a laptop's file watcher can lag by seconds ([#380](https:
 `run_on_local` (#410) wraps a command in a folder the target computer syncs in two barriers, in
 the per-folder lock of `LocalExecService`: flush that computer only, the computer re-reads the
 folder as its baseline (`BindingSafety.rescanBaseline`, so the cloud's deletions just flushed in
-are not the command's), the command, a re-read that judges every deletion now
-(`rescanNow`, past the 300 ms window that takes deletions as Mutagen's own), then, unless that
-held them, a flush back. Both re-reads run on the computer inside the `execute` request; the
-second one's hold comes back in `finished.afterSync`. Safety events a command's flush takes from
-the desktop are kept for the next turn's flush (`deferEvents`).
+are not the command's), the command, a re-read that judges every deletion now (`rescanNow`, past
+the 300 ms window that takes deletions as Mutagen's own, and looking at git's locks at once), then
+a flush back marked `handoff`. Only held deletions skip that flush; a git hold here or there is
+waited through.
+
+Every barrier flush (a turn's, 5 s, or a command's, 30 s) carries its deadline (`timeoutMs`). The
+computer delivers what its watcher holds, waits and reconnects through `git-local`/`git-cloud`
+holds within it, cycles, settles conflicts and confirms with another cycle that they are gone. From
+the baseline re-read until the handoff flush the computer starts no cycles of its own and settles
+nothing, so a clash mid-command waits for the handoff, where its version wins. The window closes
+only when the handoff flush ends clean; with clashes left open (a dropped link, the deadline) it
+stays until the first clean cycle or a minute passes, settling them as the command's, and the flush
+answers `flushed: false`. A flush ends early only for conflicts the settler gave up on, which it
+reports as they are. A stopped or timed
+out command still gets the flush back; when the flush back fails the agent is told the folder in
+the cloud is a stale copy. Conflicts settled around a command come back in its result
+(`syncEvents`), not in the next turn's context.
 
 ## Sync safety
 
-The desktop settles conflicts and holds mass deletions on its side (`apps/desktop/src/fwai/sync/`).
-The session's local side runs with `--watch-mode-alpha=no-watch`, so local changes reach Mutagen
-only when the desktop's own watcher asks for a cycle after checking a batch's deletions, and
-`.git/**/*.lock` is never synced (a lock seen here would turn sync away until it went stale).
-Settled conflicts, kept `fwai-conflict/*` branches and held deletions travel with the next flush
-report (`events`) into the turn's `fwai_sync_context`.
+The desktop settles conflicts and holds mass deletions on its side (`apps/server/src/fwai/localSync/`;
+the copy in `apps/desktop/src/fwai/sync/` runs only where the local server cannot sync). The
+session's local side runs with `--watch-mode-alpha=no-watch`, so local changes reach Mutagen only
+when the desktop's own watcher asks for a cycle after checking a batch's deletions. Locks, editor
+swaps and the cloud server's own git bookkeeping are never synced (`settle/fileClasses.ts`); a
+session made with older built-in ignores is recreated right after a clean flush.
+
+A conflict settles by one chain for every tool (`localSync/settle/precedence.ts`): the same outcome
+on both sides; the only side that changed anything that matters since the ancestor (the git index
+compares entries, not stat data, by a hash cached per Mutagen ancestor digest on the computer); a
+version that supersedes the other (a git fast-forward); the computer inside a `run_on_local`
+window; files that move together (a repository's index, HEAD, refs and merge state; a SQLite
+database and its journals) follow their primary; otherwise the cloud. A database settles with its journals as one unit (one copy, restored together): every member must
+still be as read before any is written, the journals are written before the database, and a
+database with a member that cannot settle in place is left whole. Merge or rebase state only the
+losing side has is removed. The winner's bytes replace
+the loser's in one rename on the losing side, the cloud's through `fwai.sync.settle` (owner only,
+refused when the file changed since or git there lacks the objects). Losers are dropped (rebuilt
+files, lossless settlements), kept as `fwai-conflict/*` branches (refs and staged indexes, pruned
+after 30 days) or copied outside the folder (the computer's state directory or this server's,
+deleted after 7 days) with a restore in the sync details. Folders and files over 32 MB, and
+environments without `fwai.sync.settle`, settle the old way: the cloud's version, the local one
+moved out. A link that drops mid-settlement leaves the conflict for the next cycle instead. Settled conflicts, kept branches and held deletions travel with the next flush report
+(`events`) into the turn's `fwai_sync_context`.
 
 This side does two things, both only when `T3CODE_FWAI_SYNC_WORKSPACE_ROOT` (`~/workspace` in the
 cloud image) is set:
@@ -148,7 +178,8 @@ cloud image) is set:
   for a second after, the endpoint refuses new agents and ends running ones with `git_busy`. The
   desktop shows sync as paused for git and keeps retrying, so a `stash`, `checkout` or `rebase`
   here never sweeps up files arriving mid-command. Locks older than ten minutes are treated as
-  left behind by a crashed git.
+  left behind by a crashed git, and a lock a conflict settlement holds while it swaps a git file
+  in is not a git command.
 - **Cloud history** (`FwaiSyncSnapshots`). Each registered binding's folder inside the workspace
   root is snapshotted into `<home>/fwai-snapshots/<root key>/<UTC stamp>/` before agent turns
   (`FwaiSyncTurnHooks.beforeAgentTurn`, at most every 30 s per folder) and on a schedule. Files

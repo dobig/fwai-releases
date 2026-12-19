@@ -339,6 +339,16 @@ export type FwaiSyncServeInput = typeof FwaiSyncServeInput.Type;
 export const FwaiSyncFlushRequest = Schema.Struct({
   requestId: TrimmedNonEmptyString,
   bindingId: FwaiSyncBindingId,
+  /**
+   * How long the environment waits for the answer. The computer waits through reconnects and
+   * git holds and settles conflicts within it; absent from older environments (5 s then).
+   */
+  timeoutMs: Schema.optional(NonNegativeInt),
+  /**
+   * The flush after a `run_on_local` command: conflicts are settled with this computer's
+   * version, as everything the cloud wrote since the command started reacted to a stale copy.
+   */
+  handoff: Schema.optional(Schema.Boolean),
 });
 export type FwaiSyncFlushRequest = typeof FwaiSyncFlushRequest.Type;
 
@@ -484,15 +494,38 @@ const EventBase = {
   at: IsoDateTime,
 };
 
+/**
+ * Where the losing version of a settled conflict is kept, outside the synced folder: on this
+ * computer (`local`) or in the environment's state directory (`cloud`). Deleted after 7 days.
+ */
+export const FwaiSyncConflictCopy = Schema.Struct({
+  side: FwaiSyncSide,
+  id: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+});
+export type FwaiSyncConflictCopy = typeof FwaiSyncConflictCopy.Type;
+
+/** Optional on `conflict-resolved`, so clients and environments not yet updated still decode it. */
+const ConflictOutcomeFields = {
+  /** Whose version stayed; absent from older computers, where it was always the cloud's. */
+  winner: Schema.optional(FwaiSyncSide),
+  /** The losing version, kept outside the folder; `savedAs` is null then. */
+  copy: Schema.optional(FwaiSyncConflictCopy),
+  /** When the user put the kept copy back in place. */
+  restoredAt: Schema.optional(IsoDateTime),
+  /** A SQLite database: its journal files went with it, and the app using it should be checked. */
+  database: Schema.optional(Schema.Boolean),
+};
+
 export const FwaiSyncEvent = Schema.Union([
   /** Both sides changed `path`; the cloud's version stays and the local one was kept as `savedAs`. */
   Schema.Struct({
     ...EventBase,
     type: Schema.Literal("conflict-resolved"),
     path: Schema.String,
-    /** Relative path of the local copy, or null when there was nothing local to keep. */
+    /** Relative path of a copy kept inside the folder (older computers), or null. */
     savedAs: Schema.NullOr(Schema.String),
     device: Schema.String,
+    ...ConflictOutcomeFields,
   }),
   /**
    * Both sides committed in `repo` (relative path, "" for the folder itself); the cloud's refs
@@ -505,6 +538,8 @@ export const FwaiSyncEvent = Schema.Union([
     savedBranches: Schema.Array(Schema.Struct({ branch: Schema.String, commit: Schema.String })),
     /** The `.git` paths that clashed. */
     paths: Schema.Array(Schema.String),
+    /** Whose history stayed; absent from older computers, where it was always the cloud's. */
+    winner: Schema.optional(FwaiSyncSide),
   }),
   Schema.Struct({
     ...EventBase,
@@ -536,3 +571,114 @@ export type FwaiSyncEvent = typeof FwaiSyncEvent.Type;
 export const FwaiSyncListEventsInput = Schema.Struct({
   bindingId: Schema.optional(FwaiSyncBindingId),
 });
+
+// Settling a conflict without a missing-file window: the local server reads the cloud's version of
+// conflicting files and writes the winner over the loser (temp file and rename) on either side,
+// over its link (`fwai.sync.settle`, owner only). Paths are relative to the binding's folder.
+
+/** Files past this size settle the old way (the cloud's version, the local one moved aside). */
+export const FWAI_SYNC_SETTLE_MAX_FILE_BYTES = 32 * 1024 * 1024;
+
+const RelativeSyncPath = TrimmedNonEmptyString.check(Schema.isMaxLength(4096));
+/** Mutagen's digest (SHA-1, hex) of a file's bytes. */
+const SyncDigest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
+
+/** How the side that loses keeps its version. */
+export const FwaiSyncLoserHandling = Schema.Literals([
+  /** Copied outside the folder, listed in the event with a restore. */
+  "copy",
+  /** Rebuilt by its tool (FETCH_HEAD, reflogs): dropped. */
+  "drop",
+  /** A git ref: its commit is kept as a `fwai-conflict/*` branch unless the winner contains it. */
+  "git-ref",
+  /** A git index: its staged tree is kept as a `fwai-conflict/*` branch. */
+  "git-index",
+]);
+export type FwaiSyncLoserHandling = typeof FwaiSyncLoserHandling.Type;
+
+export const FwaiSyncSettleWrite = Schema.Struct({
+  path: RelativeSyncPath,
+  /** The digest the cloud's file must still have (Mutagen's view), or null for no file. */
+  expectedDigest: Schema.NullOr(SyncDigest),
+  /** The winner's bytes, base64; null deletes the cloud's file. */
+  content: Schema.NullOr(Schema.String),
+  executable: Schema.optional(Schema.Boolean),
+  loser: FwaiSyncLoserHandling,
+  /** The computer's name for copy and branch names. */
+  device: Schema.String.check(Schema.isMaxLength(64)),
+  /**
+   * Writes sharing this key (the database's path) settle together: all are refused unless every
+   * one is current, and their losers are kept as one copy, so a restore brings them back together.
+   */
+  copyGroup: Schema.optional(RelativeSyncPath),
+  /** Removes the folder at `path` with what is in it: a git rebase or sequencer state folder. */
+  removeTree: Schema.optional(Schema.Boolean),
+});
+export type FwaiSyncSettleWrite = typeof FwaiSyncSettleWrite.Type;
+
+export const FwaiSyncSettleInput = Schema.Union([
+  Schema.Struct({
+    op: Schema.Literal("read"),
+    bindingId: FwaiSyncBindingId,
+    paths: Schema.Array(RelativeSyncPath).check(Schema.isMaxLength(200)),
+  }),
+  Schema.Struct({
+    op: Schema.Literal("apply"),
+    bindingId: FwaiSyncBindingId,
+    writes: Schema.Array(FwaiSyncSettleWrite).check(Schema.isMaxLength(200)),
+  }),
+  /** One copy the environment kept, to put back on the computer. */
+  Schema.Struct({
+    op: Schema.Literal("readCopy"),
+    bindingId: FwaiSyncBindingId,
+    copyId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  }),
+]);
+export type FwaiSyncSettleInput = typeof FwaiSyncSettleInput.Type;
+
+export const FwaiSyncSettleFile = Schema.Struct({
+  path: RelativeSyncPath,
+  /** Null: no regular file there. */
+  digest: Schema.NullOr(SyncDigest),
+  /** Base64; null when absent or past `FWAI_SYNC_SETTLE_MAX_FILE_BYTES`. */
+  content: Schema.NullOr(Schema.String),
+  executable: Schema.optional(Schema.Boolean),
+  /** What is at `path` when it is not a regular file; absent: a file or nothing. */
+  kind: Schema.optional(Schema.Literals(["directory", "other"])),
+});
+export type FwaiSyncSettleFile = typeof FwaiSyncSettleFile.Type;
+
+export const FwaiSyncSettleApplied = Schema.Struct({
+  path: RelativeSyncPath,
+  applied: Schema.Boolean,
+  /** Why it was refused: the file changed since, or git objects it needs are not there yet. */
+  refused: Schema.optional(Schema.String),
+  copy: Schema.optional(FwaiSyncConflictCopy),
+  savedBranches: Schema.optional(
+    Schema.Array(Schema.Struct({ branch: Schema.String, commit: Schema.String })),
+  ),
+});
+export type FwaiSyncSettleApplied = typeof FwaiSyncSettleApplied.Type;
+
+export const FwaiSyncSettleResult = Schema.Union([
+  Schema.Struct({ op: Schema.Literal("read"), files: Schema.Array(FwaiSyncSettleFile) }),
+  Schema.Struct({ op: Schema.Literal("apply"), results: Schema.Array(FwaiSyncSettleApplied) }),
+  Schema.Struct({
+    op: Schema.Literal("readCopy"),
+    /** The first file; `files` lists all of them. */
+    path: RelativeSyncPath,
+    content: Schema.String,
+    executable: Schema.optional(Schema.Boolean),
+    /** Every file kept together; `content` null for one the loser did not have. */
+    files: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          path: RelativeSyncPath,
+          content: Schema.NullOr(Schema.String),
+          executable: Schema.optional(Schema.Boolean),
+        }),
+      ).check(Schema.isMaxLength(8)),
+    ),
+  }),
+]);
+export type FwaiSyncSettleResult = typeof FwaiSyncSettleResult.Type;

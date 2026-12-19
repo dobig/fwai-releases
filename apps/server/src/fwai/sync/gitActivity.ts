@@ -2,6 +2,8 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { isOwnLock } from "./settle/atomicFile.ts";
+
 /**
  * Git activity in synced folders. While a git command holds one of its locks in a
  * repository, sync stays away: otherwise a `stash`, `checkout` or `rebase` here would sweep up
@@ -70,8 +72,11 @@ export const watchGitActivity = (options: GitActivityOptions): GitActivity => {
   const anyLock = () => {
     for (const gitDir of watchers.keys()) {
       for (const name of GIT_LOCK_NAMES) {
+        const path = NodePath.join(gitDir, name);
+        // A conflict settling swaps a git file in under its lock; that is not a git command.
+        if (isOwnLock(path)) continue;
         try {
-          const stat = NodeFS.statSync(NodePath.join(gitDir, name));
+          const stat = NodeFS.statSync(path);
           if (now() - stat.mtimeMs < staleLockMs) return true;
         } catch {
           continue;

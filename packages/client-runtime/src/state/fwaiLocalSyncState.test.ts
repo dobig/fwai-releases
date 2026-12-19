@@ -61,6 +61,15 @@ describe("the local server's cloud sync", () => {
     expect(state?.snapshot.bindings).toHaveLength(1);
   });
 
+  it("takes a restored event in place of the one it marks", () => {
+    let state = applyFwaiLocalSyncInput(null, { type: "snapshot", snapshot: snapshot([]) });
+    state = applyFwaiLocalSyncInput(state, { type: "event", event: event("1") });
+    state = applyFwaiLocalSyncInput(state, { type: "event", event: event("2") });
+    const restored = { ...event("1"), restoredAt: "2026-12-17T00:00:00.000Z" } as FwaiSyncEvent;
+    state = applyFwaiLocalSyncInput(state, { type: "event", event: restored });
+    expect(state?.events).toEqual([restored, event("2")]);
+  });
+
   it("carries the reason the server does not sync", () => {
     const state = applyFwaiLocalSyncInput(null, {
       type: "snapshot",

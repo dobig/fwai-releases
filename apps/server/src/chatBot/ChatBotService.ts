@@ -13,6 +13,7 @@ import {
   MessageId,
   type OrchestrationV2Run,
   PreviewTabId,
+  RuntimeRequestId,
   type OrchestrationV2StoredEvent,
   type RelayChatBotDelivery,
   type RelayChatBotSyncResponse,
@@ -171,7 +172,10 @@ interface ActiveDelivery {
   /** Where its runs are: its side chat, or the bound thread when it could not open one. */
   threadId: ThreadId;
   readonly stop: Deferred.Deferred<StopReason>;
-  readonly waiting: Set<string>;
+  /** Pending approvals and questions of its runs, by request, with the thread each waits in. */
+  readonly waiting: Map<string, ThreadId>;
+  /** Its owner let an hour pass once: those requests were declined, so another one fails it. */
+  timedOut: boolean;
   timer: Fiber.Fiber<void> | undefined;
   /** One `t3_chat_attach` at a time, so the stored choice is the last call's. */
   readonly attachLock: Semaphore.Semaphore;
@@ -693,7 +697,8 @@ const make = Effect.gen(function* () {
       boundThreadId,
       threadId,
       stop: yield* Deferred.make<StopReason>(),
-      waiting: new Set(),
+      waiting: new Map(),
+      timedOut: false,
       timer: undefined,
       attachLock: Semaphore.makeUnsafe(1),
     };
@@ -903,6 +908,25 @@ const make = Effect.gen(function* () {
       yield* Effect.gen(function* () {
         const threadId = yield* openRunThread(deliveryId, boundThreadId, envelope);
         current.threadId = threadId;
+        const fullAccess = envelope.bot.policy.fullAccess === true;
+        // Full access is the side chat's own mode; the bound thread's is the owner's to keep.
+        if (fullAccess && threadId !== boundThreadId) {
+          yield* threads
+            .dispatch({
+              type: "thread.runtime-mode.set",
+              commandId: CommandId.make(`chat-bot:full-access:${deliveryId}`),
+              threadId,
+              runtimeMode: "full-access",
+            })
+            .pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("A group chat delivery keeps its thread's mode", {
+                  deliveryId,
+                  error,
+                }),
+              ),
+            );
+        }
         // Made before the run starts: the prompt tells it to write its reply's files there.
         const folder = Option.isNone(attachmentFiles)
           ? undefined
@@ -922,7 +946,7 @@ const make = Effect.gen(function* () {
             actingAccountId: envelope.rootUser.userId,
             originBotDeliveryId: deliveryId,
             botDeliveryId: deliveryId,
-            ...(envelope.bot.policy.runtimeModeCeiling === null
+            ...(fullAccess || envelope.bot.policy.runtimeModeCeiling === null
               ? {}
               : { runtimeModeCeiling: envelope.bot.policy.runtimeModeCeiling }),
           })
@@ -998,7 +1022,7 @@ const make = Effect.gen(function* () {
               runtimeRequestStatuses: ["pending"],
             })
             .pipe(Effect.orElseSucceed(() => ({ runtimeRequests: [] as const })));
-          for (const request of runtimeRequests) current.waiting.add(request.id);
+          for (const request of runtimeRequests) current.waiting.set(request.id, threadId);
           if (current.waiting.size > 0) yield* startWaitingTimer(current, remaining);
           else yield* markRunning(current);
         }
@@ -1034,7 +1058,7 @@ const make = Effect.gen(function* () {
     millis: number,
   ) {
     current.timer = yield* Effect.sleep(Duration.millis(millis)).pipe(
-      Effect.andThen(stopDelivery(current.deliveryId, "timeout")),
+      Effect.andThen(Effect.suspend(() => timeOutWaiting(current))),
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not time out a group chat delivery", { cause }),
       ),
@@ -1050,18 +1074,57 @@ const make = Effect.gen(function* () {
     yield* store.update(current.deliveryId, { state: "running" });
   });
 
+  /**
+   * An hour without the owner's answer declines what the delivery waits on, so its run tells the
+   * group in a line that the owner did not approve it. One it cannot decline, or a second wait
+   * after that, fails the delivery instead.
+   */
+  const timeOutWaiting = Effect.fn("ChatBotService.timeOutWaiting")(function* (
+    current: ActiveDelivery,
+  ) {
+    current.timer = undefined;
+    if (current.timedOut || current.waiting.size === 0) {
+      return yield* stopDelivery(current.deliveryId, "timeout");
+    }
+    current.timedOut = true;
+    let declined = true;
+    for (const [requestId, threadId] of current.waiting) {
+      const answered = yield* threads
+        .dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(`chat-bot:decline:${current.deliveryId}:${requestId}`),
+          threadId,
+          requestId: RuntimeRequestId.make(requestId),
+          decision: "decline",
+          createdBy: "system",
+          creationSource: "server",
+        })
+        .pipe(Effect.result);
+      if (answered._tag === "Failure") declined = false;
+    }
+    if (!declined) yield* stopDelivery(current.deliveryId, "timeout");
+  });
+
   /** Whether the delivery waits on its owner: any of its runs, its children's included. */
   const markWaiting = Effect.fn("ChatBotService.markWaiting")(function* (
     current: ActiveDelivery,
     requestId: string,
+    threadId: ThreadId,
     pending: boolean,
   ) {
     const before = current.waiting.size;
-    if (pending) current.waiting.add(requestId);
+    if (pending) current.waiting.set(requestId, threadId);
     else current.waiting.delete(requestId);
     const after = current.waiting.size;
     if (before === 0 && after > 0) {
-      const reported = yield* relay.reportDelivery(current.deliveryId, "waiting_for_owner");
+      if (current.timedOut) return yield* stopDelivery(current.deliveryId, "timeout");
+      // The owner's push opens the thread the approval waits in: the side chat, or a task's.
+      const reported = yield* relay.reportDelivery(
+        current.deliveryId,
+        "waiting_for_owner",
+        undefined,
+        threadId,
+      );
       if (reported === "closed") return yield* stopDelivery(current.deliveryId, "cancelled");
       yield* store.update(current.deliveryId, { state: "waiting" });
       yield* startWaitingTimer(current, WAITING_FOR_OWNER_MS);
@@ -1386,7 +1449,12 @@ const make = Effect.gen(function* () {
         const deliveryId = runs[0]?.originBotDeliveryId;
         const current = deliveryId === undefined ? undefined : active.get(deliveryId);
         if (current === undefined) return;
-        yield* markWaiting(current, event.payload.id, event.payload.status === "pending");
+        yield* markWaiting(
+          current,
+          event.payload.id,
+          event.threadId,
+          event.payload.status === "pending",
+        );
         return;
       }
       if (event.type === "thread.archived" || event.type === "thread.deleted") {

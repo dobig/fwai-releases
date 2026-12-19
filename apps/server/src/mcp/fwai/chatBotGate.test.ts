@@ -8,6 +8,7 @@ import * as VaultService from "../../vault/VaultService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
+import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EnvironmentId,
   ProjectId,
@@ -24,6 +25,7 @@ import * as HandoffTestkit from "../../../testkit/fwai/FwaiMcpToolkitSupport.ts"
 import { McpSchema, McpServer } from "effect/ai";
 import * as FwaiToolRegistration from "./toolRegistration.ts";
 import * as GroupChatGate from "./groupChatGate.ts";
+import { rememberDeliveryTab } from "../../chatBot/chatBotDeliveryTabs.ts";
 import type { FwaiCallerRun } from "./chatBotCaller.ts";
 
 import { AssetSigner } from "../../assets/AssetSigner.ts";
@@ -87,11 +89,8 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(McpSignIn)({}),
   Layer.mock(IssueService)({}),
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),
-  Layer.mock(McpProviderSessions)({
-    toolResultEpoch: () => Effect.succeed(0),
-    areToolResultImagesRecovered: () => Effect.succeed(false),
-    recordToolResult: () => Effect.void,
-  }),
+  // Real: the gate reads the owner's answers where the provider adapters leave them.
+  McpProviderSessionsLive.layer,
   ThreadViewers.layer,
   Layer.mock(OrchestratorV2)({}),
   Layer.mock(PeerForwarding)({}),
@@ -138,7 +137,7 @@ const toolHandlerServices = Layer.mergeAll(
 const layerTools = McpHttpServer.layerTools.pipe(
   Layer.merge(McpHttpServer.layerToolSearch),
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-  Layer.provide(toolHandlerServices),
+  Layer.provideMerge(toolHandlerServices),
 );
 
 const client = McpSchema.McpServerClient.of({
@@ -232,7 +231,8 @@ const call = (
     );
   });
 
-const FORBIDDEN = [
+/** Off the group list: a group chat run sees them, and each call waits for the bot's owner. */
+const OWNER_APPROVED = [
   "secret_list",
   "request_secret",
   "fwai_code_thread_launch",
@@ -242,7 +242,6 @@ const FORBIDDEN = [
   "fwai_code_mcp_server_update",
   "fwai_code_project_update",
   "fwai_code_environment_preferences_update",
-  "fwai_code_workflow",
   "fwai_code_agent_request",
   "fwai_code_thread_shares",
   "run_scheduled_task_now",
@@ -260,13 +259,16 @@ const SCHEDULE_TOOLS = ["schedule_task", "list_scheduled_tasks", "delete_schedul
 
 const agentName = (name: string) => name.replace(/^t3_/u, "fwai_code_");
 
+/** What a call that needs the owner gets from a client that cannot show them the request. */
+const CANNOT_ASK = "this run cannot ask for it";
+
 it.layer(layerTools)("group chat tool allowlist", (it) => {
-  it.effect("a group chat run lists only allowlisted tools, never the vault or other threads", () =>
+  it.effect("a group chat run sees every tool, the group's own included, to ask its owner", () =>
     Effect.gen(function* () {
       const names = yield* listed(groupRun);
       const allowed = new Set([...FwaiToolRegistration.GROUP_CHAT_TOOLS].map(agentName));
-      expect(names.filter((name) => !allowed.has(name))).toEqual([]);
-      for (const name of FORBIDDEN) expect(names).not.toContain(name);
+      expect([...allowed].filter((name) => !names.includes(name))).toEqual([]);
+      expect(names).toEqual(expect.arrayContaining(OWNER_APPROVED));
       expect(names).toEqual(
         expect.arrayContaining([
           "delegate_task",
@@ -281,11 +283,15 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
   );
 
   it.effect(
-    "delegated children and grandchildren get the same allowlist, without chat_mention",
+    "delegated children and grandchildren see them too, without chat_mention or the schedules",
     () =>
       Effect.gen(function* () {
         const names = yield* listed(groupChild);
-        for (const name of [...FORBIDDEN, ...SCHEDULE_TOOLS]) expect(names).not.toContain(name);
+        for (const name of SCHEDULE_TOOLS) expect(names).not.toContain(name);
+        // Upstream keeps PR watches from delegated children whoever started them.
+        expect(names).toEqual(
+          expect.arrayContaining(OWNER_APPROVED.filter((name) => !name.includes("watch_"))),
+        );
         expect(names).toContain("fwai_code_chat_history");
         expect(names).toContain("fwai_code_chat_attachment");
         expect(names).not.toContain("fwai_code_chat_mention");
@@ -305,15 +311,18 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
   );
 
   it.effect(
-    "calls outside the allowlist are refused before any handler, also through tool_call",
+    "calls off the group list wait for the owner before any handler, also through tool_call",
     () =>
       Effect.gen(function* () {
+        // The handlers' services are empty mocks: reaching one would die, not refuse.
         for (const scope of [groupRun, groupChild]) {
           for (const name of ["secret_list", "request_secret", "fwai_code_thread_launch"]) {
-            // Hidden tools are not found at all; nothing reaches their handlers.
-            expect(yield* call(scope, name, {})).toContain(`Tool '${name}' not found`);
-            const proxied = yield* call(scope, "tool_call", { name, arguments: {} });
-            expect(proxied).toMatch(/not found|"isError":true/u);
+            const args = name === "request_secret" ? { name: "Acme login" } : {};
+            const direct = yield* call(scope, name, args);
+            expect(direct).toContain('"isError":true');
+            expect(direct).toContain(CANNOT_ASK);
+            const proxied = yield* call(scope, "tool_call", { name, arguments: args });
+            expect(proxied).toContain(CANNOT_ASK);
             expect(proxied).not.toContain('"isError":false');
           }
         }
@@ -333,6 +342,16 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
       }),
   );
 
+  it.effect("a group chat run never asks anyone to type a new secret, only uses a saved one", () =>
+    Effect.gen(function* () {
+      for (const args of [{}, { label: "Acme", reason: "Sign in." }]) {
+        expect(yield* call(groupRun, "request_secret", args)).toContain(
+          "can use only a secret your owner saved in the vault",
+        );
+      }
+    }),
+  );
+
   it.effect("a group chat run's schedule calls never reach upstream's scheduler", () =>
     Effect.gen(function* () {
       // ScheduledTaskService is an empty mock here: reaching it would die, not refuse.
@@ -342,52 +361,117 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
     }),
   );
 
-  it.effect("a group chat run cannot type a vault secret into a page", () =>
-    Effect.gen(function* () {
-      const result = yield* call(groupRun, "preview_act", {
-        action: "type",
-        locator: "aria-ref=e1",
-        secretRef: "ref-1",
-      });
-      expect(result).toContain("cannot use the vault");
-    }),
+  it.effect(
+    "a group chat run types a vault secret into a page only with its owner's approval",
+    () =>
+      Effect.gen(function* () {
+        rememberDeliveryTab("delivery-1", "tab-group", "thread-bot");
+        const result = yield* call(groupRun, "preview_act", {
+          action: "type",
+          tabId: "tab-group",
+          locator: "aria-ref=e1",
+          secretRef: "ref-1",
+        });
+        expect(result).toContain(CANNOT_ASK);
+      }),
   );
 
-  it.effect("tool_search finds nothing outside the allowlist for a group chat run", () =>
+  it.effect("tool_search finds tools off the group list for a group chat run", () =>
     Effect.gen(function* () {
       const found = JSON.parse(
         yield* call(groupRun, "tool_search", { query: "secret vault thread launch" }),
       ) as { success: { structuredContent: { tools: ReadonlyArray<{ name: string }> } } };
       const names = found.success.structuredContent.tools.map((tool) => tool.name);
-      expect(names.length).toBeGreaterThan(0);
-      for (const name of FORBIDDEN) expect(names).not.toContain(name);
+      expect(names).toEqual(expect.arrayContaining(["secret_list"]));
     }),
   );
+
   it.effect(
-    "below full access a group chat run lists no browser, device or outward-writing tool",
+    "below full access a group chat run's browser, device and outward writes ask the owner",
     () =>
       Effect.gen(function* () {
+        for (const name of ["preview_open", "device_open", "pull_request_create", "ci_rerun"]) {
+          expect(yield* call(supervisedGroupRun, name, {}), name).toContain(CANNOT_ASK);
+        }
         const names = yield* listed(supervisedGroupRun);
-        const blocked = names.filter(
-          (name) =>
-            name.startsWith("preview_") ||
-            name.startsWith("fwai_code_preview_") ||
-            name.startsWith("device_") ||
-            [
-              "pull_request_create",
-              "pull_request_update",
-              "pull_request_review",
-              "pull_request_respond",
-              "ci_rerun",
-              "create_issue",
-              "comment_on_issue",
-              "set_issue_state",
-            ].includes(name),
-        );
-        expect(blocked).toEqual([]);
         // Its reply's files stay within this request's own folders, so they need no full access.
         expect(names).toContain("fwai_code_chat_attach");
         expect(names).toEqual(expect.arrayContaining(["delegate_task", "read_issue"]));
+      }),
+  );
+
+  it.effect(
+    "the owner is asked over the client's session, for image tools and through tool_call too",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions;
+        yield* sessions.showsApprovalRequests(ProviderInstanceId.make("codex"));
+        const asked: Array<string> = [];
+        const capabilities = new McpSchema.ClientCapabilities({ elicitation: {} });
+        const owner =
+          (clientId: number) =>
+          <R>(effect: Effect.Effect<string, never, R>) =>
+            effect.pipe(
+              Effect.provideService(
+                McpSchema.McpRequestContext,
+                McpSchema.McpRequestContext.of({
+                  clientId,
+                  protocolVersion: "2025-06-18",
+                  clientCapabilities: capabilities,
+                }),
+              ),
+            );
+        const asking = McpSchema.McpServerClient.of({
+          ...client,
+          clientCapabilities: capabilities,
+          initializePayload: { ...client.initializePayload, capabilities: { elicitation: {} } },
+          getClient: Effect.succeed({
+            listRoots: () => Effect.die("unused"),
+            createMessage: () => Effect.die("unused"),
+            elicit: (request) =>
+              Effect.gen(function* () {
+                asked.push(request.message);
+                // The owner declines on the card: an approved call would reach the mocks.
+                yield* sessions.answerApprovalRequests(
+                  ThreadId.make("thread-bot"),
+                  request.message,
+                  false,
+                );
+                return { action: "decline" as const, content: {} };
+              }),
+          }),
+        });
+        const via = (target: McpSchema.McpServerClient["Service"], name: string, args: object) =>
+          Effect.gen(function* () {
+            const mcp = yield* McpServer.McpServer;
+            return JSON.stringify(
+              yield* mcp
+                .callTool({ name, arguments: args })
+                .pipe(
+                  Effect.provideService(McpInvocationContext.McpInvocationContext, groupRun),
+                  Effect.provideService(McpSchema.McpServerClient, target),
+                  Effect.result,
+                ),
+            );
+          }).pipe(owner(target.clientId));
+        // html_preview is an image tool, registered apart from the toolkits.
+        const image = yield* via(asking, "html_preview", { html: "<p>x</p>" });
+        expect(image).toContain("did not approve this");
+        const proxied = yield* via(asking, "tool_call", {
+          name: "secret_list",
+          arguments: {},
+        });
+        expect(proxied).toContain("did not approve this");
+        expect(asked.map((question) => question.split("\n")[1])).toEqual([
+          "Tool: html_preview",
+          "Tool: secret_list",
+        ]);
+        // A sessionless client's tool_call cannot carry the question back: it is told so.
+        const standIn = McpSchema.McpServerClient.of({ ...asking, clientId: 0 });
+        expect(yield* via(standIn, "tool_call", { name: "secret_list", arguments: {} })).toContain(
+          "call secret_list directly instead",
+        );
+        expect(asked).toHaveLength(2);
       }),
   );
 

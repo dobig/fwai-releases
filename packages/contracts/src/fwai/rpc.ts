@@ -59,6 +59,8 @@ import {
   FwaiSyncListBindingsInput,
   FwaiSyncRpcError,
   FwaiSyncServeInput,
+  FwaiSyncSettleInput,
+  FwaiSyncSettleResult,
 } from "./sync.ts";
 import {
   ThreadCopyError,
@@ -151,6 +153,7 @@ export const FWAI_WS_METHODS = {
   fwaiSyncServe: "fwai.sync.serve",
   fwaiSyncReportFlush: "fwai.sync.reportFlush",
   fwaiSyncListBindings: "fwai.sync.listBindings",
+  fwaiSyncSettle: "fwai.sync.settle",
   syncSnapshotsList: "fwai.syncSnapshots.list",
   syncSnapshotsCreate: "fwai.syncSnapshots.create",
   syncSnapshotsFileVersions: "fwai.syncSnapshots.fileVersions",
@@ -411,6 +414,15 @@ const WsFwaiSyncReportFlushRpc = Rpc.make(FWAI_WS_METHODS.fwaiSyncReportFlush, {
   payload: FwaiSyncFlushReport,
   error: syncError,
 });
+/**
+ * Reads and replaces the cloud's side of conflicting files for the local server holding the
+ * binding, so a conflict settles without a missing-file window. Owner only.
+ */
+const WsFwaiSyncSettleRpc = Rpc.make(FWAI_WS_METHODS.fwaiSyncSettle, {
+  payload: FwaiSyncSettleInput,
+  success: FwaiSyncSettleResult,
+  error: syncError,
+});
 /** The bindings desktops registered here, for clients that cannot see the desktop's own state. */
 const WsFwaiSyncListBindingsRpc = Rpc.make(FWAI_WS_METHODS.fwaiSyncListBindings, {
   payload: FwaiSyncListBindingsInput,
@@ -442,7 +454,11 @@ const WsSyncSnapshotsRestoreRpc = Rpc.make(FWAI_WS_METHODS.syncSnapshotsRestore,
 });
 
 /** The sync methods a local fwai server calls on its cloud environment over its link. */
-export const FWAI_SYNC_CHANNEL_RPCS = [WsFwaiSyncServeRpc, WsFwaiSyncReportFlushRpc] as const;
+export const FWAI_SYNC_CHANNEL_RPCS = [
+  WsFwaiSyncServeRpc,
+  WsFwaiSyncReportFlushRpc,
+  WsFwaiSyncSettleRpc,
+] as const;
 
 export const FWAI_WS_RPCS = [
   ...FWAI_LOCAL_DEVICE_RPCS,
@@ -494,6 +510,7 @@ export const FWAI_WS_RPCS = [
   WsFwaiSyncServeRpc,
   WsFwaiSyncReportFlushRpc,
   WsFwaiSyncListBindingsRpc,
+  WsFwaiSyncSettleRpc,
   WsSyncSnapshotsListRpc,
   WsSyncSnapshotsCreateRpc,
   WsSyncSnapshotsFileVersionsRpc,

@@ -14,8 +14,10 @@ import {
   type FwaiSyncFlushReport,
   type FwaiSyncFlushResult,
   FwaiSyncRpcError,
+  type FwaiSyncSettleInput,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -35,6 +37,7 @@ import * as FwaiLocalDevice from "../localDevice/FwaiLocalDevice.ts";
 import { reportNotificationsToCloud } from "../notifications/notificationReporter.ts";
 import { reportHoldsToDesktop } from "./holdNotice.ts";
 import { syncPlatformFor } from "./platform.ts";
+import { CloudSettleUnsupported } from "./settle/conflictSettler.ts";
 import { FwaiSyncError, type SyncManager } from "./syncManager.ts";
 import { startSyncRuntime, type SyncRuntime, type SyncRuntimeInput } from "./syncRuntime.ts";
 
@@ -53,6 +56,7 @@ const AGENT_URL_TIMEOUT = Duration.seconds(15);
 const SERVE_RETRY = Schedule.spaced(Duration.seconds(30));
 const ACCOUNT_FILE = "account-environment.json";
 const REPORT_LIMIT = 200;
+const SETTLE_UNSUPPORTED = "The cloud environment cannot settle sync conflicts in place.";
 
 const AccountJson = Schema.fromJsonString(Schema.Struct({ environmentId: EnvironmentId }));
 const decodeAccount = Schema.decodeUnknownEffect(AccountJson);
@@ -121,8 +125,15 @@ const registrationOf = ({ binding }: FwaiSyncBindingView): FwaiSyncBindingRegist
   ignores: binding.ignores,
 });
 
-const flushAnswer = (manager: SyncManager, bindingId: string): Promise<FlushAnswer> =>
-  manager.flush(bindingId).then(
+const flushAnswer = (
+  manager: SyncManager,
+  request: {
+    readonly bindingId: string;
+    readonly timeoutMs?: number | undefined;
+    readonly handoff?: boolean | undefined;
+  },
+): Promise<FlushAnswer> =>
+  manager.flush(request.bindingId, { timeoutMs: request.timeoutMs, handoff: request.handoff }).then(
     (result): FlushAnswer => ({
       flushed: result.flushed,
       conflicts: result.status.conflicts.slice(0, REPORT_LIMIT),
@@ -149,7 +160,7 @@ const serveFlushes = (
   link.client["fwai.sync.serve"]({ bindings, deviceId: link.deviceId }).pipe(
     Stream.mapEffect(
       (request) =>
-        Effect.promise(() => flushAnswer(manager, request.bindingId)).pipe(
+        Effect.promise(() => flushAnswer(manager, request)).pipe(
           Effect.flatMap((answer) =>
             link.client["fwai.sync.reportFlush"]({ requestId: request.requestId, ...answer }),
           ),
@@ -257,6 +268,8 @@ const make = Effect.gen(function* () {
     setDeletionGuard: (bindingId: string, guard: FwaiSyncDeletionGuard | null) =>
       withManager((current) => current.setDeletionGuard(bindingId, guard)),
     listEvents: (bindingId?: string) => withManager((current) => current.listEvents(bindingId)),
+    restoreConflictCopy: (bindingId: string, eventId: string) =>
+      withManager((current) => current.restoreConflictCopy(bindingId, eventId)),
     rescanLocal: (bindingId: string, mode?: "judge" | "baseline") =>
       withManager((current) => current.rescanLocal(bindingId, mode)),
   };
@@ -288,6 +301,8 @@ const make = Effect.gen(function* () {
         return yield* Effect.as(methods.setDeletionGuard(input.bindingId, input.guard), done);
       case "listEvents":
         return { type: "events" as const, events: yield* methods.listEvents(input.bindingId) };
+      case "restoreConflictCopy":
+        return yield* Effect.as(methods.restoreConflictCopy(input.bindingId, input.eventId), done);
     }
   });
   const service = FwaiLocalSync.of({ ...methods, command });
@@ -343,6 +358,29 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** One `fwai.sync.settle` over the live link to the binding's environment. */
+  const settleOnCloud = Effect.fn("FwaiLocalSync.settleOnCloud")(function* (
+    environmentId: string,
+    input: FwaiSyncSettleInput,
+  ) {
+    const link = yield* device.links.pipe(Stream.runHead, Effect.map(Option.getOrNull));
+    if (link === null || link.environmentId !== environmentId) {
+      return yield* new FwaiSyncRpcError({ message: "The cloud environment is not linked." });
+    }
+    return yield* link.client["fwai.sync.settle"](input).pipe(
+      Effect.catchCause((cause) =>
+        Effect.fail(
+          new FwaiSyncRpcError({
+            // An environment from before `fwai.sync.settle` answers an unknown tag.
+            message: Cause.pretty(cause).includes("Unknown request tag")
+              ? SETTLE_UNSUPPORTED
+              : errorMessage(Cause.squash(cause)),
+          }),
+        ),
+      ),
+    );
+  });
+
   const syncedFoldersNow = Effect.gen(function* () {
     const account = yield* SubscriptionRef.get(accountEnvironment);
     return (manager?.list() ?? [])
@@ -371,6 +409,12 @@ const make = Effect.gen(function* () {
             binary: mutagen,
             nodeExecutable: executable,
             requestAgentUrl: (environmentId) => runPromise(agentUrl(environmentId)),
+            settleOnCloud: (environmentId, input) =>
+              runPromise(settleOnCloud(environmentId, input)).catch((error: unknown) => {
+                throw error instanceof Error && error.message === SETTLE_UNSUPPORTED
+                  ? new CloudSettleUnsupported(error.message)
+                  : error;
+              }),
             accountEnvironment: savedAccount,
             onStatus: (status) => publish({ type: "status", status }),
             onBindingsChanged: () => runFork(bindingsChanged),

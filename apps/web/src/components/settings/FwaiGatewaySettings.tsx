@@ -1,10 +1,13 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { type FwaiPlanSummary, fetchFwaiPlanSummary } from "../../fwaiAccount/session";
 import { useFwaiGatewayRouting } from "../../fwaiGateway/useFwaiGatewayRouting";
 import {
   formatProjectQuota,
+  quotaProjectName,
+  quotaProjectsWith,
   useFwaiOrganizationQuota,
 } from "../../fwaiGateway/useFwaiOrganizationQuota";
 import { QuotaProjectSelect, projectName } from "../fwaiGateway/QuotaProjectSelect";
@@ -26,6 +29,7 @@ function formatPlan(plan: FwaiPlanSummary): string | null {
 
 /** Routes this environment's Claude and Codex through fwai Gateway with the app's own account. */
 export function FwaiGatewaySettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const m = useMessages();
   const routing = useFwaiGatewayRouting(environmentId);
   const active = routing.enabled && routing.connected;
   const quota = useFwaiOrganizationQuota(active);
@@ -45,27 +49,27 @@ export function FwaiGatewaySettings({ environmentId }: { readonly environmentId:
 
   if (!routing.canManage) return null;
 
-  // Organization members draw on a project's quota, not a personal plan.
+  const defaultProjectId = routing.defaultProjectId ?? quota?.currentProjectId ?? null;
   const defaultProject =
     quota === null
       ? null
-      : quota.projects.find(
-          (project) => project.id === (routing.defaultProjectId ?? quota.currentProjectId),
+      : quotaProjectsWith(quota, defaultProjectId).find(
+          (project) => project.id === defaultProjectId,
         );
   const statusText = !active
     ? null
     : quota !== null
       ? [
           quota.organizationName,
-          defaultProject?.name,
-          defaultProject && formatProjectQuota(defaultProject),
+          defaultProject && quotaProjectName(defaultProject, m),
+          defaultProject && formatProjectQuota(defaultProject, m),
         ]
           .filter(Boolean)
           .join(" · ")
       : plan === null
         ? null
         : formatPlan(plan);
-  const accountDefault = quota === null ? null : projectName(quota, quota.currentProjectId);
+  const accountDefault = quota === null ? null : projectName(quota, quota.currentProjectId, m);
 
   return (
     <SettingsGroup>
@@ -116,7 +120,7 @@ export function FwaiGatewaySettings({ environmentId }: { readonly environmentId:
               />
             }
           />
-          {quota !== null && quota.projects.length > 0 ? (
+          {quota !== null && quotaProjectsWith(quota, routing.defaultProjectId).length > 0 ? (
             <SettingsRow
               title="Default quota project"
               description="Threads use this project's quota unless they pick their own in the thread card."

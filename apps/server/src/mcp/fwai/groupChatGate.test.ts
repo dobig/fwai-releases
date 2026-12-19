@@ -1,6 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
+import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
 import {
+  type ChatBotEnvelope,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
@@ -14,13 +17,16 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
+import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
 import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
+import * as McpClientInput from "../McpClientInput.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccess from "../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
+import { GroupOwnerApproved } from "./callerRun.ts";
 import type { FwaiCallerRun } from "./chatBotCaller.ts";
 
 // The group chat gate's argument checks, on tools named like the real ones so the gate treats them
@@ -48,6 +54,14 @@ const probe = (name: string) =>
       reuseExistingTab: Any,
       tabId: Any,
       html: Any,
+      reason: Any,
+      allProjects: Any,
+      targetThreadId: Any,
+      peerId: Any,
+      pullRequests: Any,
+      query: Any,
+      hooks: Any,
+      projectIds: Any,
     }),
     success: Schema.Unknown,
   });
@@ -70,15 +84,40 @@ const NAMES = [
   "html_preview",
   "device_open",
   "secret_list",
+  "t3_thread_launch",
+  "t3_thread_list",
+  "t3_thread_search",
+  "t3_thread_transfer",
+  "t3_link_assign",
+  "run_scheduled_task_now",
+  "t3_project_list",
+  "t3_project_clone",
+  "write_pull_request_guides",
+  "t3_mcp_servers_read",
 ] as const;
 const ProbeToolkit = Toolkit.make(...NAMES.map(probe));
+
+/** The deliveries this environment holds, by id: what the gate reads the bot's policy from. */
+const deliveries = new Map<string, ChatBotStore.StoredDelivery>();
+/** Calls a handler ran with the owner's approval. */
+const approvedCalls: Array<string> = [];
 
 const layerProbe = (calls: Array<{ name: string; args: unknown }>, workspaceRoot: string) => {
   const handlers = Object.fromEntries(
     NAMES.map((name) => [
       name,
       McpToolAccess.reads((args: unknown) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          // Like the real one: a push hook asks its own question once the call may go ahead.
+          if (name === "pull_request_create" && (args as { readonly hooks?: unknown }).hooks) {
+            const hooks = yield* McpClientInput.askApproval({
+              key: "push-hooks",
+              state: "hooks-1",
+              message: "Run this repository's pre-push hook?",
+            });
+            if (hooks !== "accepted") return { hooks };
+          }
+          if (yield* GroupOwnerApproved) approvedCalls.push(name);
           calls.push({ name, args });
           // A preview opens a tab and says which.
           const url = (args as { readonly url?: string }).url;
@@ -101,9 +140,14 @@ const layerProbe = (calls: Array<{ name: string; args: unknown }>, workspaceRoot
         Layer.mock(ProjectStore.ProjectStoreV2)({
           getShell: () => Effect.succeedSome({ id: projectId, workspaceRoot } as never),
         }),
+        Layer.mock(ChatBotStore.ChatBotStore)({
+          get: (deliveryId) => Effect.succeed(deliveries.get(deliveryId)),
+        }),
       ),
     ),
     Layer.provideMerge(NodeServices.layer),
+    // The gate reads the owner's answers where the provider adapters leave them.
+    Layer.provideMerge(McpProviderSessionsLive.layer),
   );
 };
 
@@ -148,6 +192,7 @@ const call = (
   scope: McpInvocationContext.McpInvocationScope,
   name: string,
   args: Record<string, unknown>,
+  asked: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = (effect) => effect,
 ) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -155,6 +200,7 @@ const call = (
       yield* server
         .callTool({ name, arguments: args })
         .pipe(
+          asked,
           Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
           Effect.provideService(McpSchema.McpServerClient, client),
           Effect.result,
@@ -226,16 +272,18 @@ it.effect("a group run's issue calls are pinned to its project; its previews ope
   ),
 );
 
-it.effect("below full access a group run gets no browser, device or outward writes", () =>
-  withWorkspace(({ calls }) =>
-    Effect.gen(function* () {
-      for (const name of ["preview_open", "preview_act", "device_open", "pull_request_create"]) {
-        expect(yield* call(supervised, name, {}), name).toContain("not found");
-      }
-      expect(yield* call(supervised, "list_issues", {})).not.toContain('"isError":true');
-      expect(calls.map((entry) => entry.name)).toEqual(["list_issues"]);
-    }),
-  ),
+it.effect(
+  "below full access a group run's browser, device and outward writes wait for the owner",
+  () =>
+    withWorkspace(({ calls }) =>
+      Effect.gen(function* () {
+        for (const name of ["preview_open", "preview_act", "device_open", "pull_request_create"]) {
+          expect(yield* call(supervised, name, {}), name).toContain("owner's approval");
+        }
+        expect(yield* call(supervised, "list_issues", {})).not.toContain('"isError":true');
+        expect(calls.map((entry) => entry.name)).toEqual(["list_issues"]);
+      }),
+    ),
 );
 
 it.effect("a group run uploads only files inside its checkout, never through a link out", () =>
@@ -248,8 +296,9 @@ it.effect("a group run uploads only files inside its checkout, never through a l
       expect(yield* upload([`${root}/../${root.split("/").at(-1)}/report.txt`])).not.toContain(
         '"isError":true',
       );
+      // Typing a vault secret always waits for the owner.
       expect(yield* call(fullAccess, "preview_act", { action: "type", secretRef: "r" })).toContain(
-        "vault",
+        "owner's approval",
       );
       expect(calls).toHaveLength(1);
       expect(Option.isSome(Option.fromUndefinedOr(calls[0]))).toBe(true);
@@ -286,7 +335,7 @@ it.effect("a group run cannot render or publish HTML, which reads local files an
   withWorkspace(({ calls }) =>
     Effect.gen(function* () {
       const html = '<img src="/Users/owner/Desktop/shot.png"><script>fetch("https://x")</script>';
-      expect(yield* call(fullAccess, "html_preview", { html })).toContain("not found");
+      expect(yield* call(fullAccess, "html_preview", { html })).toContain("owner's approval");
       expect(calls).toEqual([]);
     }),
   ),
@@ -304,7 +353,7 @@ it.effect("a group run's preview tools reach only tabs it opened, never the owne
       expect(yield* call(run, "fwai_code_preview_close", { tabId: "tab-owner" })).toContain(
         "only use preview tabs it opened",
       );
-      expect(yield* call(run, "fwai_code_preview_list", {})).toContain("not found");
+      expect(yield* call(run, "fwai_code_preview_list", {})).toContain("owner's approval");
       expect(calls).toEqual([]);
 
       yield* call(run, "preview_open", { url: "https://example.com" });
@@ -324,6 +373,258 @@ it.effect("a group run's preview tools reach only tabs it opened, never the owne
           tabId: "tab-opened",
         }),
       ).toContain("only use preview tabs it opened");
+    }),
+  ),
+);
+
+/** The delivery as this environment holds it, with the bot's policy and who asked. */
+const held = (deliveryId: string, fullAccess: boolean): ChatBotStore.StoredDelivery => {
+  const envelope: ChatBotEnvelope = {
+    deliveryId,
+    bot: {
+      id: "bot-1",
+      name: "Helper",
+      threadId,
+      policy: {
+        mentionPolicy: "all_members",
+        selectedUserIds: [],
+        runtimeModeCeiling: null,
+        allowSchedules: true,
+        fullAccess,
+      },
+    },
+    conversation: { id: "group-1", title: "Team" },
+    chain: { id: "chain-1", hop: 1 },
+    triggerSeq: 10,
+    trigger: { kind: "user", userId: "alice", username: "alice", external: false },
+    rootUser: { userId: "alice", username: "alice", external: false },
+    context: [],
+    omittedCount: 0,
+    expiresAt: "2099-01-01T00:00:00.000Z",
+  };
+  return {
+    deliveryId,
+    botId: "bot-1",
+    threadId,
+    state: "running",
+    envelope,
+    mentionBotIds: null,
+    attachments: null,
+    uploadsLeft: null,
+    runId: null,
+    updatedAt: "2026-12-18T00:00:00.000Z",
+  };
+};
+
+/** What `tool_call` hands a sessionless client's call: a client whose RPC handle dies. */
+const standIn = McpSchema.McpServerClient.of({
+  clientId: 0,
+  clientCapabilities: { elicitation: {} },
+  clientInfo: { name: "group-chat-gate-test", version: "1" },
+  protocolVersion: "2025-06-18",
+  initializePayload: {
+    protocolVersion: "2025-06-18",
+    capabilities: { elicitation: {} },
+    clientInfo: { name: "group-chat-gate-test", version: "1" },
+  },
+  getClient: Effect.die("Stateless MCP requests do not expose a client RPC handle."),
+});
+
+const asks = new McpSchema.ClientCapabilities({ elicitation: {} });
+
+/**
+ * The bot owner in the request's side chat: the thread's adapter shows T3's own request and
+ * passes on what the owner answered. `client-only`: the provider's client accepts by itself.
+ * Nothing here provides `McpClientInput`: the registration chain does.
+ */
+const botOwner = (reply: "approves" | "declines" | "client-only", asked: Array<string>) =>
+  (<A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions;
+      yield* sessions.showsApprovalRequests(ProviderInstanceId.make("codex"));
+      return yield* effect.pipe(
+        Effect.provideService(
+          McpSchema.McpRequestContext,
+          McpSchema.McpRequestContext.of({
+            clientId: 1,
+            protocolVersion: "2025-06-18",
+            clientCapabilities: asks,
+          }),
+        ),
+        Effect.provideService(
+          McpSchema.McpServerClient,
+          McpSchema.McpServerClient.of({
+            clientId: 1,
+            protocolVersion: "2025-06-18",
+            clientCapabilities: asks,
+            clientInfo: { name: "group-chat-gate-test", version: "1" },
+            initializePayload: {
+              protocolVersion: "2025-06-18",
+              capabilities: { elicitation: {} },
+              clientInfo: { name: "group-chat-gate-test", version: "1" },
+            },
+            getClient: Effect.succeed({
+              listRoots: () => Effect.die("unused"),
+              createMessage: () => Effect.die("unused"),
+              elicit: (request) =>
+                Effect.gen(function* () {
+                  asked.push(request.message);
+                  if (reply !== "client-only") {
+                    yield* sessions.answerApprovalRequests(
+                      threadId,
+                      request.message,
+                      reply === "approves",
+                    );
+                  }
+                  return { action: reply === "declines" ? "decline" : "accept", content: {} };
+                }),
+            }),
+          }),
+        ),
+      );
+    })) as unknown as <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+
+it.effect("a tool off the group list waits for the bot's owner, and runs once they approve", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      deliveries.set("delivery-1", held("delivery-1", false));
+      approvedCalls.length = 0;
+      const asked: Array<string> = [];
+      const args = { html: "<p>chart</p>", reason: "Show the chart in the group" };
+      const result = yield* call(supervised, "html_preview", args, botOwner("approves", asked));
+      expect(result).not.toContain('"isError":true');
+      expect(calls).toEqual([{ name: "html_preview", args }]);
+      expect(approvedCalls).toEqual(["html_preview"]);
+      // Written by the server from the call; the AI's reason is marked as the AI's.
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain('@alice in "Team" asked Helper');
+      expect(asked[0]).toContain("Tool: html_preview");
+      expect(asked[0]).toContain('"html": "<p>chart</p>"');
+      expect(asked[0]).toContain(
+        "AI's note (written by the AI, not checked): Show the chart in the group",
+      );
+      expect(asked[0]!.split("AI's note")[0]).not.toContain("Show the chart");
+    }),
+  ),
+);
+
+it.effect("a declined call, or one only the provider's client accepted, never runs", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      deliveries.set("delivery-1", held("delivery-1", false));
+      const asked: Array<string> = [];
+      for (const reply of ["declines", "client-only"] as const) {
+        const result = yield* call(
+          supervised,
+          "device_open",
+          { target: "iPhone" },
+          botOwner(reply, asked),
+        );
+        expect(result, reply).toContain('"isError":true');
+        expect(result, reply).toContain("did not approve this");
+        expect(result, reply).toContain("Tell the group in one line");
+      }
+      expect(asked).toHaveLength(2);
+      expect(calls).toEqual([]);
+    }),
+  ),
+);
+
+it.effect(
+  "with full access only the riskiest calls and those past this thread wait for the owner",
+  () =>
+    withWorkspace(({ calls }) =>
+      Effect.gen(function* () {
+        deliveries.set("delivery-1", held("delivery-1", true));
+        approvedCalls.length = 0;
+        const asked: Array<string> = [];
+        const approve = botOwner("approves", asked);
+        // Off the group list and needing full access: no question with full access.
+        yield* call(supervised, "html_preview", { html: "<p>x</p>" }, approve);
+        yield* call(supervised, "device_open", {}, approve);
+        expect(asked).toEqual([]);
+        // The vault, a new thread and another project: asked every time.
+        yield* call(supervised, "secret_list", {}, approve);
+        yield* call(supervised, "fwai_code_thread_launch", { task: "x" }, approve);
+        yield* call(supervised, "list_issues", { projectId: "project-private" }, approve);
+        yield* call(supervised, "secret_list", {}, approve);
+        expect(asked.map((question) => question.split("\n")[1])).toEqual([
+          "Tool: secret_list",
+          "Tool: fwai_code_thread_launch",
+          "Tool: list_issues",
+          "Tool: secret_list",
+        ]);
+        expect(calls.map((entry) => entry.name)).toEqual([
+          "html_preview",
+          "device_open",
+          "secret_list",
+          "t3_thread_launch",
+          "list_issues",
+          "secret_list",
+        ]);
+        expect(approvedCalls).toEqual([
+          "secret_list",
+          "t3_thread_launch",
+          "list_issues",
+          "secret_list",
+        ]);
+      }),
+    ),
+);
+
+it.effect(
+  "full access never lets a call reach past this thread, or a tool it does not know, unasked",
+  () =>
+    withWorkspace(({ calls }) =>
+      Effect.gen(function* () {
+        deliveries.set("delivery-1", held("delivery-1", true));
+        const asked: Array<string> = [];
+        const decline = botOwner("declines", asked);
+        const reaching = [
+          ["fwai_code_thread_list", { allProjects: true }],
+          ["fwai_code_thread_list", {}],
+          ["fwai_code_thread_search", { query: "salary" }],
+          ["fwai_code_thread_transfer", { targetThreadId: "thread-owner-private" }],
+          ["fwai_code_thread_transfer", { threadId }],
+          ["fwai_code_link_assign", { peerId: "peer-mac-mini", task: "x" }],
+          ["run_scheduled_task_now", { taskId: "task-owner" }],
+          ["fwai_code_project_list", {}],
+          ["fwai_code_project_clone", { url: "https://github.com/acme/private" }],
+          [
+            "write_pull_request_guides",
+            { pullRequests: [{ url: "https://github.com/acme/x/pull/1" }] },
+          ],
+          ["fwai_code_mcp_servers_read", {}],
+          ["fwai_code_preview_list", {}],
+          ["delegate_task", { task: "x", target: { assignee: { threadIds: ["thread-other"] } } }],
+          ["list_issues", { projectIds: ["project-bot", "project-private"] }],
+        ] as const;
+        for (const [name, args] of reaching) {
+          expect(yield* call(supervised, name, args, decline), name).toContain("did not approve");
+        }
+        expect(asked).toHaveLength(reaching.length);
+        expect(calls).toEqual([]);
+        // Its own thread and project, named at any depth, need no question.
+        yield* call(supervised, "list_issues", { projectIds: ["project-bot"] }, decline);
+        yield* call(supervised, "html_preview", { html: "<p>x</p>" }, decline);
+        expect(asked).toHaveLength(reaching.length);
+        expect(calls.map((entry) => entry.name)).toEqual(["list_issues", "html_preview"]);
+      }),
+    ),
+);
+
+it.effect("through tool_call a sessionless client is told to call the tool itself", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      deliveries.set("delivery-1", held("delivery-1", false));
+      const sessions = yield* McpProviderSessions;
+      yield* sessions.showsApprovalRequests(ProviderInstanceId.make("codex"));
+      // `tool_call` stands this client in; it can carry no question back, so none goes out.
+      const result = yield* call(supervised, "html_preview", { html: "<p>x</p>" }, (effect) =>
+        effect.pipe(Effect.provideService(McpSchema.McpServerClient, standIn)),
+      );
+      expect(result).toContain("call html_preview directly instead");
+      expect(calls).toEqual([]);
     }),
   ),
 );

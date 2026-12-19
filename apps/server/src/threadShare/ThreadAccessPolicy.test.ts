@@ -121,6 +121,7 @@ const runtimeRequestKinds = new Map<string, string>([
   ["request:question", "user_input"],
   ["request:command", "command"],
   ["request:auth", "auth_refresh"],
+  ["request:owner-approval", "mcp-elicitation"],
 ]);
 const layerPolicy = ThreadAccessPolicy.layer.pipe(
   Layer.provide(SqlitePersistence.layerMemory),
@@ -591,7 +592,10 @@ describe("ThreadAccessPolicy.authorizeCall for group chat runs (#243)", () => {
       Effect.gen(function* () {
         assert.isFalse(yield* respond(trustedThread, "request:command", bob));
         assert.isFalse(yield* respond(trustedThread, "request:question", bob));
+        // What a group run asks its bot's owner before a tool off the group list.
+        assert.isFalse(yield* respond(trustedThread, "request:owner-approval", bob));
         assert.isTrue(yield* respond(trustedThread, "request:command", owner));
+        assert.isTrue(yield* respond(trustedThread, "request:owner-approval", owner));
         assert.isTrue(
           yield* respond(sharedThread, "request:question", bob),
           "other threads as before",

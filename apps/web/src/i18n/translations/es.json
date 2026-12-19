@@ -2710,6 +2710,8 @@
   "96e261ec462ae465": "Finalizada",
   "8ba17ef39c0af4ea": "Terminó antes de tiempo",
   "714fc58594f960e9": [["seconds"], " s"],
+  "c2c67885062ad342": "Plan personal",
+  "474556cffa415508": "Agotado",
   "b153ba11b13829e6": [
     "Aprueba este dispositivo en ",
     ["host"],
@@ -23735,6 +23737,13 @@
   "a26a1031371bf6e0": "An organization does not allow groups with outside members",
   "3d63b29c14b9d546": "Cannot be invited",
   "bc4b7990b78dbc20": "The group is full",
+  "b6fae9797b474c79": "Tu organización no permite chatear con personas de fuera. Pide a un administrador que lo active.",
+  "129c9455c109a1cd": [
+    "Tu organización ",
+    ["name"],
+    " no permite chatear con personas de fuera. Pide a un administrador que lo active."
+  ],
+  "a21280698c61de24": "La organización de la otra persona no permite chatear con personas de fuera.",
   "0d685a65439af37b": "You are no longer colleagues or contacts. You can read this conversation but not reply.",
   "e2e0c9483d55d665": "An organization here does not allow messages outside it.",
   "face1948ed224b13": "You blocked this person. Unblock them to send messages.",
@@ -23822,6 +23831,8 @@
   "fb4abf6a9a994e1d": "Risky actions wait for your approval.",
   "e8ce904fb83c21a3": "Approve all",
   "f3e567f9322ed99b": "Every command waits for your approval.",
+  "8b106885a3dbba3a": "Acceso completo",
+  "f842318a469d4cd4": "Trabaja en su propio hilo sin preguntarte. Todo lo que va más allá, como la bóveda, tus otros hilos y proyectos, el uso compartido o los servidores MCP, sigue esperando tu aprobación.",
   "e2d3bfe02a0cfa61": "Who can mention it",
   "7add0d51a1d32848": "Everyone",
   "72183e58d8e9b19d": "My organization",
@@ -23866,6 +23877,7 @@
   "1a9dcf5c5dd4172a": "Waiting for your approval",
   "2b6a8db31b440019": "Reintentar",
   "763de1efd5f24d2d": "Abrir",
+  "f047e3e518ac0974": "Revisar",
   "778e4f9ee9763388": "1 AI",
   "4098847cbddb076c": [["count"], " AIs"],
   "1d8036d4bb97ac16": ["Mention it in ", ["group"], " and it works on your computer."],
@@ -24256,6 +24268,7 @@
   "8cfbad997070a8c0": "Could not confirm the deletions",
   "ff020a729908bdbb": "Could not bring the files back",
   "7f69677d1b370475": "Could not show the file",
+  "5c078a8acb355287": "Could not restore the other version",
   "abeffba257be54f1": "Mark as open",
   "5e1d358b28b9d770": "Mark as handled",
   "cc84de5aae856d4e": "No limit",
@@ -24296,9 +24309,10 @@
   "c67ac3260caca5f1": "Bring the files back",
   "df72a93a856053c0": "Not syncing",
   "b134f0b607456aad": "Recent activity",
-  "d3904b635270a4b5": "No conflicts. When both sides change the same file, the cloud version is kept and yours is saved next to it.",
+  "6a20bd0ad3f3070e": "No conflicts. When both sides change the same file, one version stays and the other is kept for 7 days so you can restore it.",
   "b0f138d493c637c5": "Changed on both sides; settling now.",
   "21a800c5067be66a": "Show your copy",
+  "182b2bd6853174d1": "Show this computer's version",
   "9e2f21109adc0654": "Show the cloud version",
   "f52a93c7232fdd60": "Versions",
   "e02f7e5db808e21d": "Upload limit",
@@ -24347,6 +24361,7 @@
   "e77db4350e0d0631": "Snapshot taken",
   "fe6c095ca567e998": "Could not restore",
   "e77628b16b240545": "Restored",
+  "175aab61b70156b9": "Restore the other version",
   "8ae00e3382731dd3": [
     ["restored"],
     " files restored, ",
@@ -24388,7 +24403,38 @@
     " on this computer. Sync resumes when it ends."
   ],
   "4e3c8b69ef9fa6b3": "A git command is running in the cloud environment. Sync resumes when it ends.",
+  "d326737d8dec3e0e": [
+    "The database ",
+    ["path"],
+    " changed on both sides; this computer's version was kept with its journal. Check the app that uses it."
+  ],
+  "84ace9348ad53638": [
+    "The database ",
+    ["path"],
+    " changed on both sides; the cloud version was kept with its journal. Check the app that uses it."
+  ],
+  "eb2f378884dcd9ee": [["path"], " changed on both sides; this computer's version was kept."],
+  "a154a4d2737e2fdb": [
+    ["path"],
+    " changed on both sides; this computer's version was kept and the cloud's saved for restoring."
+  ],
   "bafd71de973415e1": [["path"], " changed on both sides; the cloud version was kept."],
+  "b5a81e235c6dec48": [
+    ["path"],
+    " changed on both sides; the cloud version was kept and yours saved for restoring."
+  ],
+  "00f2d3cdfe06f085": [
+    "Git state diverged; this computer's was kept and the cloud's saved as ",
+    ["branches"],
+    "."
+  ],
+  "5c927ef58aeb7570": [
+    "Git state diverged in ",
+    ["repo"],
+    "; this computer's was kept and the cloud's saved as ",
+    ["branches"],
+    "."
+  ],
   "38f0dfe74346d701": [
     ["path"],
     " changed on both sides; the cloud version was kept and yours saved as ",
@@ -24552,6 +24598,18 @@
     ]
   ],
   "66bbc52d9d80e04f": [["folder"], ": sync stopped with an error"],
+  "b7183b9f13cb8338": [
+    ["folder"],
+    ": ",
+    ["path"],
+    " changed on both sides; this computer's version was kept and the cloud's saved for restoring."
+  ],
+  "0adb55983c2c62ff": [
+    ["folder"],
+    ": ",
+    ["path"],
+    " changed on both sides; this computer's version was kept."
+  ],
   "a9a3ed2b8bec9514": [
     ["folder"],
     ": ",
@@ -24565,6 +24623,12 @@
     " changed on both sides; yours was saved as ",
     ["savedAs"],
     "."
+  ],
+  "716637a29fd3c1db": [
+    ["folder"],
+    ": ",
+    ["path"],
+    " changed on both sides; the cloud version was kept and yours saved for restoring."
   ],
   "26402c954de32396": [
     ["folder"],

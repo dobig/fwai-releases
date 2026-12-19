@@ -1,6 +1,7 @@
 import {
   CHAT_COPY,
   CHAT_MESSAGE_ACTION_COPY,
+  chatCanReply,
   chatFailureText,
   chatMentionsIn,
   chatMessageActions,
@@ -80,8 +81,7 @@ export function MessageActionsMenu(props: {
     nowMs: Date.parse(message.createdAt),
     botOwnerId,
   });
-  // Any message may be answered where one can write; a person or an AI's, never a system note.
-  const canReply = summary.canSend && selfId !== null && message.authorKind !== "system";
+  const canReply = chatCanReply({ summary, message, selfUserId: selfId });
   if (!canReply && !ever.edit && !ever.recall && !ever.delete) return null;
   const now =
     openedAt === null

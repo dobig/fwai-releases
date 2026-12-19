@@ -7,10 +7,18 @@ import type {
   FwaiLocalPlatform,
   FwaiLocalShell,
   FwaiRunOnLocalResult,
+  FwaiSyncEvent,
 } from "@t3tools/contracts";
 
 import type { LocalExecOnlineDevice } from "./LocalExecChannel.ts";
+import { syncEventLines } from "../sync/syncEventLines.ts";
 import { warningLines } from "./syncBarrier.ts";
+
+/** Conflicts sync settled around the command. */
+const settledLines = (events: ReadonlyArray<FwaiSyncEvent> | undefined) => {
+  const lines = syncEventLines(events ?? []);
+  return lines.length === 0 ? [] : ["Sync around the command:", ...lines];
+};
 
 const PLATFORM_LABEL: Record<FwaiLocalPlatform, string> = {
   macos: "macOS",
@@ -103,6 +111,7 @@ export const resultText = (result: FwaiRunOnLocalResult) =>
     result.outputTail === "" ? "(no output)" : result.outputTail,
     logNote(result.log, result.truncated),
     ...warningLines(result.syncWarnings),
+    ...settledLines(result.syncEvents),
   ]
     .filter((line) => line !== null)
     .join("\n");
@@ -113,12 +122,14 @@ export const failureText = (input: {
   readonly environment?: FwaiLocalExecEnvironment | undefined;
   readonly outputTail?: string | undefined;
   readonly syncWarnings?: ReadonlyArray<FwaiLocalExecSyncWarning> | undefined;
+  readonly syncEvents?: ReadonlyArray<FwaiSyncEvent> | undefined;
 }) =>
   [
     input.environment === undefined ? null : environmentLine(input.environment),
     `${input.failure.code}${input.failure.reason === undefined ? "" : ` (${input.failure.reason})`}: ${input.failure.message}`,
     input.outputTail === undefined || input.outputTail === "" ? null : input.outputTail,
     ...warningLines(input.syncWarnings ?? []),
+    ...settledLines(input.syncEvents),
   ]
     .filter((line) => line !== null)
     .join("\n");

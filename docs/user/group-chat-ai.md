@@ -16,6 +16,21 @@ It answers only while its environment runs fwai. When the environment is off or 
 group sees the AI as **Offline**; mentions wait and get their reply once the environment is back
 (within a day).
 
+## What it may do on your computer
+
+It works in its own side chat of its thread, whoever mentioned it. In its **Settings**, under
+**Commands and files**:
+
+- **Full access** lets it work in its own thread without asking you, whatever the thread's own mode.
+- Without it, pick how much it asks first: the same as your thread, **Auto** or **Approve all**.
+
+When it needs something it may not do on its own, it asks you instead of refusing. You get a
+notification, and the group sees that it is waiting for your approval; only you can open the request
+(**Review**) and approve or decline it. Anything beyond its own thread, like the vault, your other
+threads and projects, new threads, `/ask`, sharing or MCP servers, always asks you, even with full
+access. It can only use a secret you saved in the vault; it never asks you to type a new one. If you
+decline, or do not answer within an hour, it says in the group that you did not approve it.
+
 ## Tell it what it is for
 
 **Instructions** set its role, purpose and how to use it, for example "Answer only questions about

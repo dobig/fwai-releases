@@ -16,6 +16,12 @@ import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { FwaiSyncDialogHost } from "./FwaiSyncEntryPoints";
 import { closeSyncDialog, openSyncDialog } from "./desktopSyncState";
 
+/** With VITE_FWAI_SYNC_SHOTS=1, review screenshots land in the gitignored __screenshots__. */
+async function shot(name: string) {
+  if (import.meta.env.VITE_FWAI_SYNC_SHOTS !== "1") return;
+  await page.screenshot({ path: `__screenshots__/sync-details/${name}.png` });
+}
+
 // A stage with cloud environments; without one (prod for now) cloud sync hides.
 vi.stubEnv("VITE_T3CODE_FWAI_CLOUD_URL", "https://cloud.example.test");
 
@@ -179,5 +185,48 @@ describe("FwaiSyncDetailsDialog", () => {
       .toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Mark as open" }));
     await expect.element(page.getByRole("button", { name: "Conflicts (1)" })).toBeVisible();
+  });
+
+  it("restores the version a settled conflict kept outside the folder, once", async () => {
+    const kept: FwaiSyncEvent = {
+      id: "event-2",
+      bindingId: BINDING,
+      at: "2026-12-13T09:30:00.000Z",
+      type: "conflict-resolved",
+      path: "src/gen.ts",
+      savedAs: null,
+      device: "laptop",
+      winner: "local",
+      copy: { side: "cloud", id: "20261213T093000Z-0a0b0c0d" },
+    };
+    const eventListeners = new Set<(event: FwaiSyncEvent) => void>();
+    const { bridge } = fakeBridge({});
+    const restoreConflictCopy = vi.fn(async (_bindingId: string, eventId: string) => {
+      for (const listener of eventListeners)
+        listener({ ...kept, id: eventId, restoredAt: "2026-12-13T10:00:00.000Z" });
+    });
+    await using _screen = await renderDetails({
+      ...bridge,
+      listEvents: vi.fn(async () => [conflict, kept]),
+      onEvent: (listener) => {
+        eventListeners.add(listener);
+        return () => eventListeners.delete(listener);
+      },
+      restoreConflictCopy,
+    } as FwaiSyncDesktopBridge);
+
+    await userEvent.click(page.getByRole("button", { name: "Conflicts (2)" }));
+    await expect
+      .element(
+        page.getByText("this computer's version was kept and the cloud's saved for restoring", {
+          exact: false,
+        }),
+      )
+      .toBeVisible();
+    await shot("conflicts-restore");
+    await userEvent.click(page.getByRole("button", { name: "Restore the other version" }));
+    expect(restoreConflictCopy).toHaveBeenCalledWith(BINDING, "event-2");
+    await expect.element(page.getByRole("button", { name: "Restored" })).toBeDisabled();
+    await shot("conflicts-restored");
   });
 });

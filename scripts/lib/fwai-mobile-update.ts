@@ -29,6 +29,54 @@ export const channelForStage = (stage: Stage): Channel =>
 /** The APP_VARIANT the stage's store build uses, so the runtime fingerprint matches it. */
 export const appVariantForStage = (stage: Stage) => (stage === "prod" ? "production" : "preview");
 
+/**
+ * `main` is the store app; `cn` the China mainland app (scripts/fwai-build-ios.sh --cn),
+ * iOS and prod only. Its bundle id and team are part of the fingerprint, so it is its own group.
+ */
+export const App = Schema.Literals(["main", "cn"]);
+export type App = typeof App.Type;
+
+/** Relative to the repository; fwai-build-ios.sh --cn sources the same file. */
+export const APP_ENV_FILES: Record<App, string | undefined> = {
+  main: undefined,
+  cn: "scripts/lib/fwai-ios-cn.env",
+};
+
+/** The KEY=VALUE lines of a shell env file, or undefined when a line is anything else. */
+export const parseEnvFile = (text: string): Record<string, string> | undefined => {
+  const env: Record<string, string> = {};
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)=([^\s"'`$\\;&|<>()]*)$/.exec(line);
+    if (!match) return undefined;
+    env[match[1]!] = match[2]!;
+  }
+  return env;
+};
+
+/** The variables of an apps/mobile command; the app's own cannot change the variant. */
+export const mobileEnv = (stage: Stage, appEnv: Readonly<Record<string, string>>) => ({
+  ...appEnv,
+  APP_VARIANT: appVariantForStage(stage),
+  EXPO_NO_GIT_STATUS: "1",
+});
+
+/** The groups one publish makes. Staging has no CN build, so it never gets CN updates. */
+export const publishTargets = (
+  stage: Stage,
+  platform: Platform | "all",
+  app: App | "all",
+): ReadonlyArray<{ readonly app: App; readonly platform: Platform }> => {
+  const platforms: ReadonlyArray<Platform> = platform === "all" ? ["ios", "android"] : [platform];
+  const apps: ReadonlyArray<App> = app === "all" ? ["main", "cn"] : [app];
+  return apps.flatMap((each) =>
+    platforms
+      .filter((p) => each === "main" || (p === "ios" && stage === "prod"))
+      .map((p) => ({ app: each, platform: p })),
+  );
+};
+
 export interface OtaFile {
   /** base64url SHA-256: the manifest's `hash` and the asset's name on the OTA site. */
   readonly name: string;

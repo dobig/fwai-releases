@@ -37,7 +37,7 @@ import * as McpSessionRegistry from "../McpSessionRegistry.ts";
 import { callerDelegatedRun } from "./callerRun.ts";
 import { callerLookup, callerRunFields } from "./chatBotCaller.ts";
 import { isOtherAccountRun } from "./collaboratorGate.ts";
-import { GROUP_CHAT_TOOLS, groupChatOffers } from "./groupChatGate.ts";
+import { asksOwner, groupChatOffers } from "./groupChatGate.ts";
 
 // R87 with the ids the server really mints: the credential comes from the real registry (its
 // providerSessionId is a random uuid), runs and provider threads from the real orchestrator and
@@ -231,9 +231,12 @@ const harness = (key: string) =>
     return { orchestrator, createThread, send, start, complete, issue, call, delegate };
   });
 
-const offersSecrets = (fwaiRun: unknown) =>
-  [...GROUP_CHAT_TOOLS, "secret_list", "request_secret", "t3_thread_launch"].filter((name) =>
-    groupChatOffers(name, { thread: undefined, fwaiRun } as never),
+/** What waits for the bot's owner for this caller, held as a group run. */
+const ownerApproved = (fwaiRun: unknown) =>
+  ["secret_list", "request_secret", "t3_thread_launch"].filter(
+    (name) =>
+      groupChatOffers("t3_chat_history", { thread: undefined, fwaiRun } as never) &&
+      asksOwner(name, {}, { thread: undefined, fwaiRun } as never, false),
   );
 
 it.effect("R87: the owner's next turn on a credential that served a group run is restricted", () =>
@@ -257,10 +260,11 @@ it.effect("R87: the owner's next turn on a credential that served a group run is
     assert.strictEqual(fwaiRun?.originBotDeliveryId, "delivery-taint");
     assert.strictEqual(fwaiRun?.botDeliveryId, undefined, "the owner's run does not answer");
     assert.strictEqual(fwaiRun?.groupChat?.runtimeMode, "approval-required");
-    const tools = offersSecrets(fwaiRun);
-    for (const name of ["secret_list", "request_secret", "t3_thread_launch"]) {
-      assert.notInclude(tools, name);
-    }
+    assert.deepStrictEqual(ownerApproved(fwaiRun), [
+      "secret_list",
+      "request_secret",
+      "t3_thread_launch",
+    ]);
   }).pipe(Effect.provide(layerRuntime)),
 );
 
@@ -383,10 +387,11 @@ it.effect("R138: a group-tainted owner turn's delegated child stays on the group
     assert.strictEqual(childRun.botDeliveryId, undefined, "a child does not answer the group");
     const childCaller = yield* h.call(yield* h.issue(childThreadId, true));
     assert.strictEqual(childCaller?.originBotDeliveryId, "delivery-taint");
-    const tools = offersSecrets(childCaller);
-    for (const name of ["secret_list", "request_secret", "t3_thread_launch"]) {
-      assert.notInclude(tools, name);
-    }
+    assert.deepStrictEqual(ownerApproved(childCaller), [
+      "secret_list",
+      "request_secret",
+      "t3_thread_launch",
+    ]);
   }).pipe(Effect.provide(layerRuntime)),
 );
 
