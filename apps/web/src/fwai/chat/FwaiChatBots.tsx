@@ -17,6 +17,7 @@ import {
   chatBotCopy,
   chatBotDeliveryPhase,
   chatBotDeliveryThreadOf,
+  chatCanOpenReplySideChat,
   type ChatBotFailureNotice,
   chatBotFailureNoteText,
   type ChatBotOfflineNotice,
@@ -77,6 +78,7 @@ import {
   CheckIcon,
   ClockIcon,
   EllipsisIcon,
+  MessagesSquareIcon,
   PauseIcon,
   PlayIcon,
   RotateCwIcon,
@@ -275,8 +277,17 @@ export function BotReplyRow(props: {
     duration === null ? null : chatBotCopy.tookFor(chatFormatDuration(duration), m),
   ].filter((part) => part !== null);
   const name = bot?.name ?? message.authorUsername ?? "AI";
+  const connected = useConnectedEnvironmentIds();
+  const sideChat =
+    chatCanOpenReplySideChat(message, bot, selfId) &&
+    bot !== undefined &&
+    connected.includes(bot.environmentId);
   const chips =
-    run.trigger !== null || (run.hop !== null && run.hop > 1) || woken.length > 0 || canStop;
+    run.trigger !== null ||
+    (run.hop !== null && run.hop > 1) ||
+    woken.length > 0 ||
+    canStop ||
+    sideChat;
   return (
     <ChatMessageLayout
       startsRun
@@ -326,6 +337,9 @@ export function BotReplyRow(props: {
             >
               {m(CHAT_BOT_COPY.stopChain)}
             </Button>
+          ) : null}
+          {sideChat && bot !== undefined && message.botRun !== undefined ? (
+            <OpenRequestButton bot={bot} deliveryId={message.botRun.deliveryId} kind="sideChat" />
           ) : null}
         </div>
       ) : null}
@@ -409,7 +423,7 @@ function BotDeliveryRow(props: {
         {/* The actions wrap together, never one alone under the status. */}
         <span className="inline-flex items-center gap-2 empty:hidden">
           {canReview && bot !== undefined ? (
-            <OpenRequestButton bot={bot} deliveryId={delivery.id} review />
+            <OpenRequestButton bot={bot} deliveryId={delivery.id} kind="review" />
           ) : null}
           {canCancel ? (
             <Button
@@ -473,29 +487,55 @@ export function BotDeliveries(props: {
 }
 
 /**
- * For the AI's owner: the side chat the request ran in, or the AI's thread when it ran there.
+ * For the AI's owner: the side chat the request ran in (its topic's), or the AI's thread when it
+ * ran there. The environment knows which; an older one is asked nothing and the id decides.
  * `review`: the request waits there for their approval.
  */
 function OpenRequestButton(props: {
   readonly bot: ChatBot;
   readonly deliveryId: string;
-  readonly review?: boolean;
+  readonly kind?: "review" | "open" | "sideChat";
 }) {
   const m = useMessages();
   const navigate = useNavigate();
   const snapshot = useAtomValue(environmentSnapshotAtom(props.bot.environmentId));
+  const lookup = useAtomCommand(serverEnvironment.chatBotDeliveryThread, {
+    reportFailure: false,
+  });
+  const kind = props.kind ?? "open";
   const onOpen = () => {
-    const target = chatBotDeliveryThreadOf(props.bot, props.deliveryId, (threadId) =>
-      (snapshot?.threads ?? []).some((thread) => thread.id === threadId),
-    );
-    void navigate({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: target.environmentId, threadId: target.threadId },
+    void lookup({
+      environmentId: props.bot.environmentId,
+      input: { deliveryId: props.deliveryId },
+    }).then((result) => {
+      const known = result._tag === "Success" ? result.value.threadId : null;
+      const threadId =
+        known ??
+        chatBotDeliveryThreadOf(props.bot, props.deliveryId, (id) =>
+          (snapshot?.threads ?? []).some((thread) => thread.id === id),
+        ).threadId;
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: props.bot.environmentId, threadId },
+      });
     });
   };
+  if (kind === "sideChat") {
+    return (
+      <Button
+        size="micro"
+        variant="ghost-muted"
+        onClick={onOpen}
+        data-chat-bot-side-chat={props.deliveryId}
+      >
+        <MessagesSquareIcon aria-hidden className="size-3" />
+        {m(CHAT_BOT_COPY.openSideChat)}
+      </Button>
+    );
+  }
   return (
-    <Button size="micro" variant={props.review ? "outline" : "ghost-muted"} onClick={onOpen}>
-      {m(props.review ? CHAT_BOT_COPY.reviewApproval : CHAT_BOT_COPY.openRequest)}
+    <Button size="micro" variant={kind === "review" ? "outline" : "ghost-muted"} onClick={onOpen}>
+      {m(kind === "review" ? CHAT_BOT_COPY.reviewApproval : CHAT_BOT_COPY.openRequest)}
     </Button>
   );
 }
@@ -564,7 +604,7 @@ function BotFailureNote(props: {
         chatCanReviewApproval(delivery, bot, selfId) &&
         bot !== undefined &&
         connected.includes(bot.environmentId) ? (
-          <OpenRequestButton bot={bot} deliveryId={delivery.id} review />
+          <OpenRequestButton bot={bot} deliveryId={delivery.id} kind="review" />
         ) : null}
         {notice.canOpen && bot !== undefined && connected.includes(bot.environmentId) ? (
           <OpenRequestButton bot={bot} deliveryId={delivery.id} />

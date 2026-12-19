@@ -158,6 +158,9 @@ export const CHAT_BOT_COPY = {
     context:
       "button, for an AI's owner: open the side chat where its request waits for their approval",
   })`Review`,
+  openSideChat: msg({
+    context: "button on an AI's reply in a group, for the AI's owner: open the side chat it ran in",
+  })`Side chat`,
 };
 
 /** Whose AI this is, as the reader sees it: "Your AI" for their own. */
@@ -907,6 +910,24 @@ export function chatBotDeliveryThreadOf(
 ): { readonly environmentId: ChatBot["environmentId"]; readonly threadId: string } {
   const side = `${FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX}${deliveryId}`;
   return { environmentId: bot.environmentId, threadId: hasThread(side) ? side : bot.threadId };
+}
+
+/**
+ * The AI's owner opens the side chat a reply came from: it lives on their environment, so nobody
+ * else could open it.
+ */
+export function chatCanOpenReplySideChat(
+  reply: Pick<ChatMessage, "botRun" | "recalled">,
+  bot: Pick<ChatBot, "ownerUserId"> | undefined,
+  selfId: string | null,
+): boolean {
+  return (
+    reply.botRun !== undefined &&
+    reply.recalled === undefined &&
+    bot !== undefined &&
+    selfId !== null &&
+    bot.ownerUserId === selfId
+  );
 }
 
 /** The AI's owner opens what its request waits on; nobody else can answer it. */

@@ -109,6 +109,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.chatBotsBind]: (input) => chatBots.bind(input),
     [M.chatBotsUnbind]: (input) => chatBots.unbind(input),
     [M.chatBotsSubscribe]: (_input) => chatBots.changes,
+    [M.chatBotsDeliveryThread]: (input) => chatBots.deliveryThread(input),
     [M.threadShareGrant]: (input) =>
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
         Effect.andThen(threadShares.grant(input)),

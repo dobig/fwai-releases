@@ -36,8 +36,10 @@ import * as ChatBotScheduleHook from "./ChatBotScheduleHook.ts";
 import * as ReplyFiles from "./ChatBotReplyFiles.ts";
 import * as ChatBotService from "./ChatBotService.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
+import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
+import * as ChatBotTopicTriage from "./ChatBotTopicTriage.ts";
 import { deliveryTabIds, rememberDeliveryTab } from "./chatBotDeliveryTabs.ts";
-import { deliveryThreadIdFor, serialKeysOf } from "./chatBotLanes.ts";
+import { deliveryThreadIdFor, serialKeysOf, topicThreadIdFor } from "./chatBotLanes.ts";
 
 // The environment's side of group chat bots, against a fake relay and a fake thread runtime
 // that log every call in order, so each test reads what happened in the order it happened.
@@ -119,6 +121,8 @@ interface World {
   readonly childRuns: Map<string, ReadonlyArray<OrchestrationV2Run>>;
   /** Answers the relay gives, in order, before it answers `ok`. */
   readonly replies: Array<ChatBotRelay.ChatBotReplyOutcome>;
+  /** The group messages the relay posts replies as, in order; none said when empty. */
+  readonly replySeqs: Array<number>;
   /** Answers to uploads, in order, before the relay takes them. */
   readonly uploads: Array<ChatBotRelay.ChatBotRelayCall<never>>;
   uploadCount: number;
@@ -162,6 +166,7 @@ const makeWorld = Effect.gen(function* () {
     subagents: [],
     childRuns: new Map(),
     replies: [],
+    replySeqs: [],
     uploads: [],
     uploadCount: 0,
     onUpload: undefined,
@@ -186,7 +191,8 @@ type ExtraLayer =
   | Layer.Layer<never>
   | Layer.Layer<ChatBotScheduleHook.ChatBotScheduleHook>
   | Layer.Layer<ChatBotAttachmentFiles.ChatBotAttachmentFiles>
-  | Layer.Layer<PreviewManager.PreviewManager>;
+  | Layer.Layer<PreviewManager.PreviewManager>
+  | Layer.Layer<ChatBotTopicTriage.ChatBotTopicTriage>;
 
 const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
   const say = (entry: string) => Queue.offerUnsafe(world.log, entry);
@@ -234,7 +240,7 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
           say(`relay:reply-files:${deliveryId}:[${reply.attachmentIds.join(",")}]`);
         }
         say(`relay:reply:${deliveryId}:${reply.body}:[${reply.mentionBotIds.join(",")}]`);
-        return world.replies.shift() ?? "ok";
+        return { outcome: world.replies.shift() ?? "ok", seq: world.replySeqs.shift() ?? null };
       }),
     reportBotStatus: (botId, status) =>
       Effect.sync(() => {
@@ -352,6 +358,9 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
           }
           world.archived.add(command.threadId);
           say(`archive:${command.threadId}`);
+        } else if (command.type === "thread.unarchive") {
+          world.archived.delete(command.threadId);
+          say(`unarchive:${command.threadId}`);
         } else {
           say(command.type);
         }
@@ -368,6 +377,7 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
   });
   return ChatBotService.layer.pipe(
     Layer.provideMerge(ChatBotStore.layerMemory),
+    Layer.provideMerge(ChatBotTopicStore.layerMemory),
     Layer.provide(Layer.mergeAll(relay, threads, extra)),
   );
 };
@@ -598,7 +608,7 @@ const requestEvent = (status: "pending" | "resolved", deliveryId = "d1") =>
     event: {
       id: "event-1",
       type: "runtime-request.updated",
-      threadId: deliveryThreadIdFor(deliveryId),
+      threadId: topicThreadIdFor(deliveryId),
       runId: RunId.make(`run-${deliveryId}`),
       occurredAt: DateTime.makeUnsafe(now),
       payload: { id: "request-1", status },
@@ -618,7 +628,7 @@ it.effect(
           yield* service.onEvent(requestEvent("pending"));
           yield* until(world, "relay:waiting_for_owner:d1");
           // The owner's push opens the side chat the approval waits in, not the bound thread.
-          assert.strictEqual(world.waitingThreads.get("d1"), deliveryThreadIdFor("d1"));
+          assert.strictEqual(world.waitingThreads.get("d1"), topicThreadIdFor("d1"));
           yield* service.onEvent(requestEvent("resolved"));
           yield* until(world, "relay:running:d1");
           yield* service.onEvent(requestEvent("pending"));
@@ -635,7 +645,7 @@ it.effect(
             answer?.type === "runtime-request.respond"
               ? [String(answer.threadId), String(answer.requestId), answer.decision]
               : undefined,
-            [String(deliveryThreadIdFor("d1")), "request-1", "decline"],
+            [String(topicThreadIdFor("d1")), "request-1", "decline"],
           );
           yield* service.onEvent(requestEvent("resolved"));
           yield* until(world, "relay:running:d1");
@@ -758,7 +768,7 @@ it.effect(
           // Only d1's own side chat; the bound thread keeps the owner's mode.
           assert.deepStrictEqual(
             modes.map((command) => [command.threadId, command.runtimeMode]),
-            [[deliveryThreadIdFor("d1"), "full-access"]],
+            [[topicThreadIdFor("d1"), "full-access"]],
           );
           const dispatched = (deliveryId: string) =>
             world.commands.find(
@@ -1343,14 +1353,14 @@ it.effect("three people's requests to one bot run at once, each in its own side 
         for (const id of ["d1", "d2", "d3"]) {
           assert.strictEqual(yield* stateOf(id), "running");
           const run = world.runs.find((candidate) => candidate.id === RunId.make(`run-${id}`))!;
-          assert.strictEqual(run.threadId, deliveryThreadIdFor(id));
+          assert.strictEqual(run.threadId, topicThreadIdFor(id));
         }
         assert.deepStrictEqual(
           world.forks.map((fork) => [fork.threadId, fork.title]),
           [
-            [deliveryThreadIdFor("d1"), "alice: @Helper do d1"],
-            [deliveryThreadIdFor("d2"), "bob: @Helper do d2"],
-            [deliveryThreadIdFor("d3"), "carol: @Helper do d3"],
+            [topicThreadIdFor("d1"), "alice: @Helper do d1"],
+            [topicThreadIdFor("d2"), "bob: @Helper do d2"],
+            [topicThreadIdFor("d3"), "carol: @Helper do d3"],
           ],
         );
         // They answer in whatever order they finish, each with its own answer.
@@ -1538,7 +1548,7 @@ it.effect("after a restart mid-run every unfinished request answers once, none t
       Effect.gen(function* () {
         const store = yield* ChatBotStore.ChatBotStore;
         yield* store.replaceBots([bot]);
-        // Before the restart: d1 and d2 ran in their side chats, d3 waited its turn.
+        // Before the restart, and before topics: d1 and d2 ran in their own side chats, d3 waited.
         for (const [id, user, seq] of [
           ["d1", "alice", 10],
           ["d2", "bob", 11],
@@ -1606,8 +1616,8 @@ it.effect("each parallel request's reply carries its own files and mentions", ()
         );
         yield* service.sync;
         yield* untilAll(world, ["dispatch:d1:alice:d1", "dispatch:d2:bob:d2"]);
-        const one = { threadId: deliveryThreadIdFor("d1"), botDeliveryId: "d1", subagent: false };
-        const two = { threadId: deliveryThreadIdFor("d2"), botDeliveryId: "d2", subagent: false };
+        const one = { threadId: topicThreadIdFor("d1"), botDeliveryId: "d1", subagent: false };
+        const two = { threadId: topicThreadIdFor("d2"), botDeliveryId: "d2", subagent: false };
         yield* service.attach({ ...one, files: [file("one.txt")] });
         yield* service.attach({ ...two, files: [file("two.txt")] });
         yield* service.mention({ ...two, bots: ["Reviewer"] });
@@ -1661,7 +1671,7 @@ it.effect(
         Effect.gen(function* () {
           yield* service.sync;
           // The first archive of d1's side chat fails: a later end tries it again.
-          world.failArchive.add(deliveryThreadIdFor("d1"));
+          world.failArchive.add(topicThreadIdFor("d1"));
           for (let index = 1; index <= 12; index++) {
             const id = `d${index}`;
             yield* service.acceptFired(askedBy(id, "alice", 100 + index));
@@ -1671,8 +1681,8 @@ it.effect(
             yield* service.idle;
           }
           assert.deepStrictEqual([...world.archived].toSorted(), [
-            deliveryThreadIdFor("d1"),
-            deliveryThreadIdFor("d2"),
+            topicThreadIdFor("d1"),
+            topicThreadIdFor("d2"),
           ]);
           assert.strictEqual(world.failArchive.size, 0);
         }),
@@ -1772,7 +1782,7 @@ it.effect("a request's tabs, terminals and devices go when it ends; the others' 
       world,
       (service) =>
         Effect.gen(function* () {
-          world.failForks.add(deliveryThreadIdFor("d1"));
+          world.failForks.add(topicThreadIdFor("d1"));
           world.syncs.push(
             syncResponse({
               deliveries: [
@@ -1790,8 +1800,8 @@ it.effect("a request's tabs, terminals and devices go when it ends; the others' 
           ]);
           // d1 could not fork and runs in the bound thread; d2 and d3 have side chats.
           rememberDeliveryTab("d1", "tab-d1", threadId);
-          rememberDeliveryTab("d2", "tab-d2", deliveryThreadIdFor("d2"));
-          rememberDeliveryTab("d3", "tab-d3", deliveryThreadIdFor("d3"));
+          rememberDeliveryTab("d2", "tab-d2", topicThreadIdFor("d2"));
+          rememberDeliveryTab("d3", "tab-d3", topicThreadIdFor("d3"));
           const childOfD2 = ThreadId.make("thread-child-d2");
           world.subagents.push({ id: "task-d2", childThreadId: childOfD2, result: "done" });
           world.childRuns.set(childOfD2, [
@@ -1800,7 +1810,7 @@ it.effect("a request's tabs, terminals and devices go when it ends; the others' 
           yield* finishRun(world, "d2", "Two");
           const afterTwo = yield* untilAll(world, [
             "relay:reply:d2:Two:[]",
-            `cleanup:devices:${deliveryThreadIdFor("d2")}`,
+            `cleanup:devices:${topicThreadIdFor("d2")}`,
             `cleanup:devices:${childOfD2}`,
           ]);
           yield* finishRun(world, "d1", "One");
@@ -1809,7 +1819,7 @@ it.effect("a request's tabs, terminals and devices go when it ends; the others' 
             `preview:close:${threadId}:tab-d1`,
           ]);
           const seen = [...afterTwo, ...rest];
-          for (const thread of [deliveryThreadIdFor("d2"), childOfD2]) {
+          for (const thread of [topicThreadIdFor("d2"), childOfD2]) {
             assert.include(seen, `cleanup:previews:${thread}`);
             assert.include(seen, `cleanup:terminals:${thread}`);
             assert.include(seen, `cleanup:devices:${thread}`);
@@ -1823,7 +1833,7 @@ it.effect("a request's tabs, terminals and devices go when it ends; the others' 
           assert.strictEqual(deliveryTabIds("d1").size, 0);
           assert.strictEqual(deliveryTabIds("d2").size, 0);
           yield* finishRun(world, "d3", "Three");
-          yield* until(world, `cleanup:previews:${deliveryThreadIdFor("d3")}`);
+          yield* until(world, `cleanup:previews:${topicThreadIdFor("d3")}`);
         }),
       Layer.merge(cleanup, previews),
     );
@@ -1884,3 +1894,259 @@ describe("shutting down", () => {
     }),
   );
 });
+
+// Topics (dobig/fwai_code#599): a request joins the topic its reply relation, its scheduled task
+// or triage points to, and runs as a new turn of that topic's one side chat.
+
+/** Triage as the real layer answers: the first open topic for a follow-up, else a new one. */
+const followUpTriage = (asked: Array<ReadonlyArray<string>>) =>
+  Layer.succeed(ChatBotTopicTriage.ChatBotTopicTriage, {
+    choose: ({ envelope: request, topics }) =>
+      Effect.sync(() => {
+        asked.push(topics.map((topic) => topic.topicId));
+        const body = request.context.find((message) => message.seq === request.triggerSeq)?.body;
+        return body?.includes("more") === true ? (topics[0] ?? null) : null;
+      }),
+  });
+
+const runOf = (world: World, deliveryId: string) =>
+  world.runs.find((run) => run.id === RunId.make(`run-${deliveryId}`))!;
+
+it.effect(
+  "a reply to the AI's answer, or to the message that woke it, is a new turn of its topic",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          yield* service.sync;
+          // The relay posts d1's answer as message 11.
+          world.replySeqs.push(11);
+          yield* service.acceptFired(askedBy("d1", "alice", 10));
+          yield* until(world, "dispatch:d1:alice:d1");
+          yield* finishRun(world, "d1", "Done.");
+          yield* until(world, "relay:reply:d1:Done.:[]");
+          yield* service.idle;
+          yield* service.acceptFired(askedBy("d2", "bob", 12, { replyToSeq: 11 }));
+          yield* until(world, "dispatch:d2:bob:d2");
+          yield* finishRun(world, "d2", "Also done.");
+          yield* until(world, "relay:reply:d2:Also done.:[]");
+          yield* service.idle;
+          yield* service.acceptFired(askedBy("d3", "carol", 13, { replyToSeq: 10 }));
+          yield* until(world, "dispatch:d3:carol:d3");
+          for (const id of ["d1", "d2", "d3"]) {
+            assert.strictEqual(runOf(world, id).threadId, topicThreadIdFor("d1"), id);
+          }
+          // One side chat, opened by the topic's first request.
+          assert.deepStrictEqual(
+            world.forks.map((fork) => [fork.threadId, fork.title]),
+            [[topicThreadIdFor("d1"), "alice: @Helper do d1"]],
+          );
+          assert.include(
+            world.prompts.get("d2") ?? "",
+            "its earlier turns are earlier requests on this topic",
+          );
+          // What it replies to is an earlier turn here, so it is not sent to the history tool.
+          assert.include(
+            world.prompts.get("d2") ?? "",
+            "[#12] replies to [#11], which is part of the request and belongs to this topic",
+          );
+        }),
+      );
+    }),
+);
+
+it.effect(
+  "triage puts a request with no reply relation in the topic it picks, else in a new topic",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const asked: Array<ReadonlyArray<string>> = [];
+      yield* withService(
+        world,
+        (service) =>
+          Effect.gen(function* () {
+            yield* service.sync;
+            yield* service.acceptFired(askedBy("d1", "alice", 10));
+            yield* until(world, "dispatch:d1:alice:d1");
+            // With no open topic there is nothing to ask.
+            assert.deepStrictEqual(asked, []);
+            yield* finishRun(world, "d1", "One");
+            yield* until(world, "relay:reply:d1:One:[]");
+            yield* service.idle;
+            yield* service.acceptFired({
+              ...askedBy("d2", "bob", 20),
+              context: [{ ...askedBy("d2", "bob", 20).context[0]!, body: "@Helper tell me more" }],
+            });
+            yield* until(world, "dispatch:d2:bob:d2");
+            yield* finishRun(world, "d2", "Two");
+            yield* until(world, "relay:reply:d2:Two:[]");
+            yield* service.idle;
+            yield* service.acceptFired(askedBy("d3", "carol", 30));
+            yield* until(world, "dispatch:d3:carol:d3");
+            assert.deepStrictEqual(asked, [["d1"], ["d1"]]);
+            assert.strictEqual(runOf(world, "d2").threadId, topicThreadIdFor("d1"));
+            assert.strictEqual(runOf(world, "d3").threadId, topicThreadIdFor("d3"));
+          }),
+        followUpTriage(asked),
+      );
+    }),
+);
+
+it.effect(
+  "one topic's requests run one at a time, the second seeing the first; other topics run beside",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(
+        world,
+        (service) =>
+          Effect.gen(function* () {
+            yield* service.sync;
+            yield* service.acceptFired(askedBy("d1", "alice", 10));
+            yield* until(world, "dispatch:d1:alice:d1");
+            // Bob's follow-up shares only the topic with d1; Carol's is a topic of its own.
+            yield* service.acceptFired({
+              ...askedBy("d2", "bob", 20),
+              context: [{ ...askedBy("d2", "bob", 20).context[0]!, body: "@Helper and more?" }],
+            });
+            yield* service.acceptFired(askedBy("d3", "carol", 30));
+            const meanwhile = yield* until(world, "dispatch:d3:carol:d3");
+            assert.notInclude(meanwhile, "dispatch:d2:bob:d2");
+            assert.strictEqual(yield* stateOf("d2"), "queued");
+            yield* finishRun(world, "d1", "One");
+            const after = yield* until(world, "dispatch:d2:bob:d2");
+            assert.include(after, "relay:reply:d1:One:[]");
+            // d2 is the next turn of the side chat that holds d1's.
+            const turns = world.runs.filter((run) => run.threadId === topicThreadIdFor("d1"));
+            assert.deepStrictEqual(
+              turns.map((run) => run.id),
+              [RunId.make("run-d1"), RunId.make("run-d2")],
+            );
+            assert.strictEqual(runOf(world, "d3").threadId, topicThreadIdFor("d3"));
+          }),
+        followUpTriage([]),
+      );
+    }),
+);
+
+it.effect("every fire of a scheduled task continues its one topic", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    const hook = Layer.mock(ChatBotScheduleHook.ChatBotScheduleHook)({
+      runner: Effect.succeed({
+        fire: () => Effect.void,
+        synced: () => Effect.void,
+        mirrorSeq: Effect.succeed(0),
+        taskPrompt: () => Effect.succeed("Post the open pull requests."),
+        deliveryStarted: () => Effect.void,
+      }),
+    });
+    const fired = (deliveryId: string, seq: number): ChatBotEnvelope => ({
+      ...askedBy(deliveryId, "alice", seq),
+      trigger: { kind: "schedule", scheduleId: "task-digest", scheduleName: "PR digest" },
+    });
+    yield* withService(
+      world,
+      (service) =>
+        Effect.gen(function* () {
+          yield* service.sync;
+          for (const [id, seq] of [
+            ["s1", 10],
+            ["s2", 20],
+            ["s3", 30],
+          ] as const) {
+            yield* service.acceptFired(fired(id, seq));
+            yield* until(world, `dispatch:${id}:alice:${id}`);
+            yield* finishRun(world, id, `Digest ${id}`);
+            yield* until(world, `relay:reply:${id}:Digest ${id}:[]`);
+            yield* service.idle;
+            assert.strictEqual(runOf(world, id).threadId, topicThreadIdFor("s1"), id);
+          }
+          assert.deepStrictEqual(
+            world.forks.map((fork) => [fork.threadId, fork.title]),
+            [[topicThreadIdFor("s1"), "PR digest"]],
+          );
+        }),
+      hook,
+    );
+  }),
+);
+
+it.effect("topics past the latest active ten are archived; a reply to one opens it again", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        yield* service.sync;
+        for (let index = 1; index <= 12; index++) {
+          const id = `d${index}`;
+          yield* service.acceptFired(askedBy(id, "alice", 100 + index));
+          yield* until(world, `dispatch:${id}:alice:${id}`);
+          yield* finishRun(world, id, `Answer ${index}`);
+          yield* until(world, `relay:reply:${id}:Answer ${index}:[]`);
+          yield* service.idle;
+        }
+        assert.deepStrictEqual([...world.archived].toSorted(), [
+          topicThreadIdFor("d1"),
+          topicThreadIdFor("d2"),
+        ]);
+        // Bob replies to the message that started the oldest topic: it is the latest again.
+        yield* service.acceptFired(askedBy("d13", "bob", 200, { replyToSeq: 101 }));
+        const reopened = yield* until(world, "dispatch:d13:bob:d13");
+        assert.include(reopened, `unarchive:${topicThreadIdFor("d1")}`);
+        assert.strictEqual(runOf(world, "d13").threadId, topicThreadIdFor("d1"));
+        yield* finishRun(world, "d13", "Back on it");
+        yield* until(world, "relay:reply:d13:Back on it:[]");
+        yield* service.idle;
+        assert.deepStrictEqual([...world.archived].toSorted(), [
+          topicThreadIdFor("d2"),
+          topicThreadIdFor("d3"),
+        ]);
+      }),
+    );
+  }),
+);
+
+it.effect(
+  "a topic with no side chat and nothing to run takes no kept place and is not offered to triage",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const asked: Array<ReadonlyArray<string>> = [];
+      const ask = (id: string, user: string, seq: number, body = `@Helper do ${id}`) =>
+        Effect.gen(function* () {
+          const request = askedBy(id, user, seq);
+          yield* service().acceptFired({
+            ...request,
+            context: [{ ...request.context[0]!, body }],
+          });
+          yield* until(world, `dispatch:${id}:${user}:${id}`);
+          yield* finishRun(world, id, `Answer ${id}`);
+          yield* until(world, `relay:reply:${id}:Answer ${id}:[]`);
+          yield* service().idle;
+        });
+      let current: ChatBotService.ChatBotService["Service"] | undefined;
+      const service = () => current!;
+      yield* withService(
+        world,
+        (bound) =>
+          Effect.gen(function* () {
+            current = bound;
+            yield* bound.sync;
+            for (let index = 2; index <= 11; index++) yield* ask(`d${index}`, "alice", 100 + index);
+            // A bound thread whose side chat cannot open runs the request in place.
+            world.failForks.add(topicThreadIdFor("f"));
+            yield* ask("f", "bob", 200);
+            assert.strictEqual(runOf(world, "f").threadId, threadId);
+            // Triage is offered the ten opened topics, not the one that never opened.
+            yield* ask("d12", "carol", 300);
+            assert.notInclude(asked.at(-1) ?? [], "f");
+            assert.strictEqual(asked.at(-1)?.length, 10);
+            // Eleven opened topics: only the oldest is archived; "f" kept no place.
+            assert.deepStrictEqual([...world.archived], [topicThreadIdFor("d2")]);
+          }),
+        followUpTriage(asked),
+      );
+    }),
+);

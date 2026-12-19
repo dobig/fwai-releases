@@ -11,6 +11,8 @@ import {
   type FwaiChatBotBindErrorReason,
   FwaiChatBotBindError,
   type FwaiChatBotBindInput,
+  type FwaiChatBotDeliveryThread,
+  type FwaiChatBotDeliveryThreadInput,
   type FwaiChatBotsState,
   type FwaiChatBotUnbindInput,
   ThreadId,
@@ -34,6 +36,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotService from "./ChatBotService.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
+import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
+import { deliveryThreadIdFor } from "./chatBotLanes.ts";
 
 // fwai: what the owner's clients ask of this environment about group AIs. Adding one
 // registers it with the relay under this environment's credential, so only whoever can operate
@@ -51,6 +55,10 @@ export class ChatBotBindings extends Context.Service<
     readonly unbind: (
       input: FwaiChatBotUnbindInput,
     ) => Effect.Effect<FwaiChatBotsState, FwaiChatBotBindError>;
+    /** Where a request held here ran: its topic's side chat, its own older one, or the AI's thread. */
+    readonly deliveryThread: (
+      input: FwaiChatBotDeliveryThreadInput,
+    ) => Effect.Effect<FwaiChatBotDeliveryThread>;
   }
 >()("t3/chatBot/ChatBotBindings") {}
 
@@ -124,6 +132,7 @@ export const bindRefusal = (code: string): FwaiChatBotBindErrorReason =>
 const make = Effect.gen(function* () {
   const relay = yield* ChatBotRelay.ChatBotRelay;
   const store = yield* ChatBotStore.ChatBotStore;
+  const topics = yield* ChatBotTopicStore.ChatBotTopicStore;
   const service = yield* ChatBotService.ChatBotService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
@@ -282,7 +291,27 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return ChatBotBindings.of({ state, changes: store.changes, bind, unbind });
+  const deliveryThread: ChatBotBindings["Service"]["deliveryThread"] = Effect.fn(
+    "ChatBotBindings.deliveryThread",
+  )(function* (input) {
+    const row = yield* store.get(input.deliveryId);
+    if (row === undefined) return { threadId: null };
+    const exists = (threadId: ThreadId) =>
+      threads.getThreadShell(threadId).pipe(
+        Effect.map((shell) => shell !== null && shell.deletedAt === null),
+        Effect.orElseSucceed(() => false),
+      );
+    const topic = yield* topics.ofDelivery(input.deliveryId);
+    const candidates = [
+      ...(topic === undefined ? [] : [topic.threadId]),
+      deliveryThreadIdFor(input.deliveryId),
+      ThreadId.make(row.threadId),
+    ];
+    for (const threadId of candidates) if (yield* exists(threadId)) return { threadId };
+    return { threadId: null };
+  });
+
+  return ChatBotBindings.of({ state, changes: store.changes, bind, unbind, deliveryThread });
 });
 
 export const layer = Layer.effect(ChatBotBindings, make);

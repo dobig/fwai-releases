@@ -36,6 +36,12 @@ export type ChatBotRelayOutcome = "ok" | "closed" | "unreachable";
 /** A reply's outcome; `attachments_gone`: a file it named is no longer there, nothing posted. */
 export type ChatBotReplyOutcome = ChatBotRelayOutcome | "attachments_gone";
 
+/** With `ok`, the group message the reply is, when the relay says. */
+export interface ChatBotReplyResult {
+  readonly outcome: ChatBotReplyOutcome;
+  readonly seq: number | null;
+}
+
 export type ChatBotHistoryOutcome =
   | { readonly type: "ok"; readonly page: RelayChatBotHistoryResponse }
   | { readonly type: "refused"; readonly code: string }
@@ -113,7 +119,7 @@ export class ChatBotRelay extends Context.Service<
     readonly reply: (
       deliveryId: string,
       reply: RelayChatBotReplyRequest,
-    ) => Effect.Effect<ChatBotReplyOutcome>;
+    ) => Effect.Effect<ChatBotReplyResult>;
     /** A file for the delivery's reply; the relay decides its type and counts the upload. */
     readonly uploadAttachment: (
       deliveryId: string,
@@ -245,9 +251,13 @@ export const layer = Layer.effect(
             payload,
           }),
         );
-        return result.type === "refused" && result.code === "attachment_unavailable"
-          ? "attachments_gone"
-          : outcome(result);
+        return {
+          outcome:
+            result.type === "refused" && result.code === "attachment_unavailable"
+              ? "attachments_gone"
+              : outcome(result),
+          seq: result.type === "ok" ? result.value.seq : null,
+        };
       }),
       uploadAttachment: Effect.fn("ChatBotRelay.uploadAttachment")(
         function* (deliveryId, name, bytes) {

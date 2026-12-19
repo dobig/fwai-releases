@@ -26,6 +26,7 @@ import * as ChatBotBindings from "./ChatBotBindings.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotService from "./ChatBotService.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
+import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
 
 // Binding a thread here to a group: what the environment asks the relay, the thread it makes, and
 // how the relay's refusals reach the client.
@@ -77,7 +78,6 @@ const makeLayer = (input: {
   return ChatBotBindings.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        ChatBotStore.layerMemory,
         Layer.mock(ChatBotRelay.ChatBotRelay)({
           register: (request) =>
             Effect.sync(() => {
@@ -96,6 +96,12 @@ const makeLayer = (input: {
           sync: Effect.sync(() => void input.log.push("sync")),
         }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: (threadId) => {
+            const thread = (input.threads ?? { [existing]: {} })[threadId];
+            return Effect.succeed(
+              thread === undefined ? null : ({ id: threadId, deletedAt: null, ...thread } as never),
+            );
+          },
           getThreadRecords: (threadId) => {
             const thread = (input.threads ?? { [existing]: {} })[threadId];
             return thread === undefined
@@ -152,6 +158,7 @@ const makeLayer = (input: {
         } as never),
       ),
     ),
+    Layer.provideMerge(Layer.merge(ChatBotStore.layerMemory, ChatBotTopicStore.layerMemory)),
   );
 };
 
@@ -363,3 +370,66 @@ describe("chatBotModelSelection", () => {
     assert.strictEqual(ChatBotBindings.chatBotModelSelection(settings, project, []), null);
   });
 });
+
+it.effect(
+  "opens a group request where it ran: its topic's side chat, its own, or the AI's thread",
+  () => {
+    const sideChat = ThreadId.make("chat-bot-delivery-d-old");
+    const topicChat = ThreadId.make("chat-bot-topic-d-first");
+    return Effect.gen(function* () {
+      const bindings = yield* ChatBotBindings.ChatBotBindings;
+      const store = yield* ChatBotStore.ChatBotStore;
+      const topics = yield* ChatBotTopicStore.ChatBotTopicStore;
+      const request = (deliveryId: string) =>
+        ({
+          deliveryId,
+          bot: { id: "bot-1", threadId: existing },
+        }) as never;
+      for (const id of ["d-first", "d-later", "d-old", "d-in-place", "d-gone"]) {
+        yield* store.hold(request(id));
+      }
+      const topic = {
+        topicId: "d-first",
+        botId: "bot-1",
+        conversationId: "group-1",
+        boundThreadId: existing,
+        title: "alice: review",
+        scheduleId: null,
+      };
+      yield* topics.assign({
+        deliveryId: "d-first",
+        topic,
+        seqs: [10],
+        line: { who: "a", text: "" },
+      });
+      yield* topics.assign({
+        deliveryId: "d-later",
+        topic: { topicId: "d-first" },
+        seqs: [12],
+        line: { who: "b", text: "" },
+      });
+      // A topic whose side chat was never opened: its request ran in the AI's thread.
+      yield* topics.assign({
+        deliveryId: "d-in-place",
+        topic: { ...topic, topicId: "d-in-place" },
+        seqs: [],
+        line: { who: "c", text: "" },
+      });
+      const opened = (deliveryId: string) =>
+        bindings.deliveryThread({ deliveryId }).pipe(Effect.map((result) => result.threadId));
+      assert.strictEqual(yield* opened("d-first"), topicChat);
+      assert.strictEqual(yield* opened("d-later"), topicChat);
+      assert.strictEqual(yield* opened("d-old"), sideChat);
+      assert.strictEqual(yield* opened("d-in-place"), existing);
+      assert.isNull(yield* opened("d-unknown"));
+    }).pipe(
+      Effect.provide(
+        makeLayer({
+          log: [],
+          commands: [],
+          threads: { [existing]: {}, [sideChat]: {}, [topicChat]: {} },
+        }),
+      ),
+    );
+  },
+);

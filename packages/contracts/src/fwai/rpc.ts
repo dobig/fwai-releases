@@ -8,6 +8,8 @@ import { SecretRequestError } from "../secretRequest.ts";
 import {
   FwaiChatBotBindError,
   FwaiChatBotBindInput,
+  FwaiChatBotDeliveryThread,
+  FwaiChatBotDeliveryThreadInput,
   FwaiChatBotUnbindInput,
   FwaiChatBotsState,
 } from "./chatBotBinding.ts";
@@ -150,6 +152,7 @@ export const FWAI_WS_METHODS = {
   chatBotsBind: "chatBots.bind",
   chatBotsUnbind: "chatBots.unbind",
   chatBotsSubscribe: "chatBots.subscribe",
+  chatBotsDeliveryThread: "chatBots.deliveryThread",
   fwaiSyncServe: "fwai.sync.serve",
   fwaiSyncReportFlush: "fwai.sync.reportFlush",
   fwaiSyncListBindings: "fwai.sync.listBindings",
@@ -394,6 +397,13 @@ const WsChatBotsUnbindRpc = Rpc.make(FWAI_WS_METHODS.chatBotsUnbind, {
   error: chatBotsError,
 });
 
+/** For the AI's owner: the thread a group request ran in, to open from the group. */
+const WsChatBotsDeliveryThreadRpc = Rpc.make(FWAI_WS_METHODS.chatBotsDeliveryThread, {
+  payload: FwaiChatBotDeliveryThreadInput,
+  success: FwaiChatBotDeliveryThread,
+  error: chatBotsError,
+});
+
 /** A revision that moves whenever this environment's bound or retired group AIs change. */
 const WsChatBotsSubscribeRpc = Rpc.make(FWAI_WS_METHODS.chatBotsSubscribe, {
   payload: Schema.Struct({}),
@@ -489,6 +499,7 @@ export const FWAI_WS_RPCS = [
   WsChatBotsBindRpc,
   WsChatBotsUnbindRpc,
   WsChatBotsSubscribeRpc,
+  WsChatBotsDeliveryThreadRpc,
   WsFwaiGatewaySubscribeRpc,
   WsFwaiGatewayConnectRpc,
   WsFwaiGatewayDisconnectRpc,
