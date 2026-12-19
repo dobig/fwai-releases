@@ -59,6 +59,23 @@ export function setChatDraftReply(
   );
 }
 
+/** The seq a conversation's draft answers now, read when called rather than subscribed to. */
+export function chatDraftReplySeq(accountId: string, conversationId: string) {
+  return storeFor(accountId).get(conversationId)?.replyTo?.seq;
+}
+
+/**
+ * The seq the conversation's draft answers. Only that number is subscribed to, so the message
+ * list does not render again as the draft's text changes.
+ */
+export function useChatDraftReplySeq(conversationId: string) {
+  const accountId = useChatSelfId();
+  const store = accountId === null ? null : storeFor(accountId);
+  return useSyncExternalStore(store?.subscribe ?? noSubscription, () =>
+    store === null ? undefined : store.get(conversationId)?.replyTo?.seq,
+  );
+}
+
 /**
  * The conversation's stored draft (undefined until it was read) and a way to keep a new one.
  * Without a signed-in account nothing is kept.

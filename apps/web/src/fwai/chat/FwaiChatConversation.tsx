@@ -46,7 +46,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -80,7 +80,7 @@ import {
   useAttachmentDrafts,
 } from "./FwaiChatAttachments";
 import { useChatDraft } from "./chatDrafts";
-import { ChatReplyChip, ChatReplyQuote } from "./FwaiChatReplies";
+import { ChatReplyChip, ChatReplyQuote, useChatReplyTap } from "./FwaiChatReplies";
 import { chatJumpAtom } from "./chatSearchState";
 import { ConversationSearchCard } from "./FwaiChatSearch";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
@@ -120,10 +120,14 @@ function MessageRow(props: {
   readonly messages: ReadonlyMap<number, ChatMessage>;
   readonly notices: ReadonlyArray<RelayChatConversations.ChatBotMentionNotice>;
   readonly focused: boolean;
+  /** The composer answers it. */
+  readonly replying: boolean;
+  readonly onTap: (message: ChatMessage, event: MouseEvent<HTMLElement>) => void;
   readonly onEdit: (message: ChatMessage) => void;
 }) {
   const m = useMessages();
   const { message } = props;
+  const onClick = (event: MouseEvent<HTMLElement>) => props.onTap(message, event);
   if (message.recalled !== undefined) {
     return <RecalledNote message={message} selfId={props.selfId} />;
   }
@@ -148,6 +152,8 @@ function MessageRow(props: {
           messages={props.messages}
           actions={actions}
           focused={props.focused}
+          replying={props.replying}
+          onClick={onClick}
         />
         {notices !== null ? <div className="pl-11">{notices}</div> : null}
       </>
@@ -172,6 +178,8 @@ function MessageRow(props: {
       }
       actions={actions}
       focused={props.focused}
+      replying={props.replying}
+      onClick={onClick}
       data-chat-message={message.seq}
     >
       {message.replyToSeq !== null ? (
@@ -802,6 +810,7 @@ function useSearchJump(
 
 function Timeline(props: {
   readonly summary: ChatConversationSummary;
+  readonly editing: boolean;
   readonly onEdit: (message: ChatMessage) => void;
 }) {
   const m = useMessages();
@@ -828,6 +837,7 @@ function Timeline(props: {
   const selfMember = summary.members.find((member) => member.userId === selfId);
   const groupState = useChatGroupBots(summary);
   const groupBots = groupState.bots;
+  const replyTap = useChatReplyTap(summary, groupBots, props.editing);
   const failureNotices =
     summary.kind === "group"
       ? chatBotFailureNotices(
@@ -941,6 +951,8 @@ function Timeline(props: {
                 messages={bySeq}
                 notices={message.recalled === undefined ? notices : []}
                 focused={focused}
+                replying={message.seq === replyTap.replyingTo}
+                onTap={replyTap.tap}
                 onEdit={props.onEdit}
               />
               {message.recalled === undefined ? (
@@ -1091,7 +1103,12 @@ export function FwaiChatConversation(props: { readonly summary: ChatConversation
         ) : null}
       </WorkspacePageHeader>
       <div className={cn("relative flex min-h-0 flex-1 flex-col", cardOpen && wide && "pr-76")}>
-        <Timeline key={summary.id} summary={summary} onEdit={setEditing} />
+        <Timeline
+          key={summary.id}
+          summary={summary}
+          editing={editingMessage !== null}
+          onEdit={setEditing}
+        />
         <div
           className={cn(
             "pointer-events-none absolute bottom-0 left-0 z-10 px-3 pb-3",

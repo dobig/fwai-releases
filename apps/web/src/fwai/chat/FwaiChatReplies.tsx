@@ -3,14 +3,18 @@ import {
   type ChatDraftReply,
   chatPersonName,
   chatReplyPreviewText,
+  chatReplyTap,
 } from "@t3tools/client-runtime/state/chat";
 import type { ChatBot, ChatConversationSummary, ChatMessage } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { QuoteIcon, XIcon } from "lucide-react";
+import type { MouseEvent } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { textDirection } from "~/textDirection";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../../components/ContextChip";
+import { chatDraftReplySeq, setChatDraftReply, useChatDraftReplySeq } from "./chatDrafts";
+import { useChatSelfId } from "./chatPeople";
 import { chatJumpAtom } from "./chatSearchState";
 
 // fwai: answering a message, as a thread replies to a response: a chip over the composer, and a
@@ -37,6 +41,58 @@ export const chatDraftReplyOf = (
 
 const jumpTo = (conversationId: string, seq: number) =>
   appAtomRegistry.set(chatJumpAtom, { conversationId, seq, at: Date.now() });
+
+/** What inside a message does a click of its own: links, buttons, media, mentions. */
+const OWN_CLICK =
+  "a, button, input, textarea, select, label, summary, video, audio, [role='button'], [data-chat-mention]";
+
+/**
+ * A plain click on a message row: not on something in it with a click of its own, not one that
+ * ended a text selection, and not from a popup the row opened (React events cross portals).
+ */
+const chatRowClickAnswers = (event: MouseEvent<HTMLElement>) => {
+  const target = event.target;
+  if (!(target instanceof Element) || !event.currentTarget.contains(target)) return false;
+  if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    return false;
+  }
+  if (target.closest(OWN_CLICK) !== null) return false;
+  return window.getSelection()?.isCollapsed ?? true;
+};
+
+/**
+ * A click on a message answers it, as its Reply does, and typing goes on in the composer; a click
+ * on the one answered stops answering it. `replyingTo` is what the timeline marks. While a message
+ * is edited the composer that would show the answer is hidden, so clicks answer nothing.
+ */
+export function useChatReplyTap(
+  summary: ChatConversationSummary,
+  bots: ReadonlyArray<ChatBot>,
+  editing: boolean,
+) {
+  const m = useMessages();
+  const selfId = useChatSelfId();
+  const replyingTo = useChatDraftReplySeq(summary.id);
+  const tap = (message: ChatMessage, event: MouseEvent<HTMLElement>) => {
+    if (selfId === null || editing || !chatRowClickAnswers(event)) return;
+    const action = chatReplyTap({
+      summary,
+      message,
+      selfUserId: selfId,
+      replyingTo: chatDraftReplySeq(selfId, summary.id),
+    });
+    if (action === "none") return;
+    setChatDraftReply(
+      selfId,
+      summary.id,
+      action === "reply" ? chatDraftReplyOf(message, bots, m) : undefined,
+    );
+    if (action === "reply") {
+      document.querySelector<HTMLTextAreaElement>("[data-chat-composer-body] textarea")?.focus();
+    }
+  };
+  return { replyingTo: summary.canSend ? replyingTo : undefined, tap };
+}
 
 /** The composer's "replying to" chip, like a thread's citation chip: goes to it, or drops it. */
 export function ChatReplyChip(props: {

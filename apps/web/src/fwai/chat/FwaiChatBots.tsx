@@ -252,6 +252,8 @@ export function BotReplyRow(props: {
   readonly messages: ReadonlyMap<number, ChatMessage>;
   readonly actions?: React.ReactNode;
   readonly focused?: boolean;
+  readonly replying?: boolean;
+  readonly onClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
@@ -283,6 +285,8 @@ export function BotReplyRow(props: {
       meta={meta.length > 0 ? `· ${meta.join(" · ")}` : null}
       actions={props.actions}
       focused={props.focused === true}
+      replying={props.replying === true}
+      onClick={props.onClick}
       data-chat-message={message.seq}
       data-chat-bot-reply={message.seq}
     >
