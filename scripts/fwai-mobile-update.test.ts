@@ -193,6 +193,42 @@ describe("mobile update release format", () => {
     expect(publishDecision([rolledBack, ...history], "A")).toBe("withdrawn");
   });
 
+  it("skips a release whose update differs only in the app version", () => {
+    const content = (bundleFile: string, assetHash: string, version: string) => ({
+      bundleFile,
+      assets: [{ hash: assetHash }],
+      expoClient: { name: "fwai", version, extra: { fwai: { cnEdge: null } } },
+    });
+    const history =
+      groupHistories([
+        {
+          tag: "t1",
+          id: 1,
+          record: {
+            kind: "publish",
+            type: "manifest",
+            channel: "production",
+            platform: "ios",
+            runtimeVersion: "rv",
+            createdAt: "2026-12-19T00:00:00.000Z",
+            contentId: contentIdOf(content("index-a.hbc", "icon", "1.0.29")),
+            withdrawn: null,
+            commit: null,
+          },
+        },
+      ]).get("production/ios/rv") ?? [];
+
+    expect(publishDecision(history, contentIdOf(content("index-a.hbc", "icon", "1.0.30")))).toBe(
+      "live",
+    );
+    expect(publishDecision(history, contentIdOf(content("index-b.hbc", "icon", "1.0.30")))).toBe(
+      "publish",
+    );
+    expect(publishDecision(history, contentIdOf(content("index-a.hbc", "logo", "1.0.30")))).toBe(
+      "publish",
+    );
+  });
+
   it("warns under 30 days of signing certificate validity and refuses under 14", () => {
     expect([30, 29, 14, 13].map(leafStatus)).toEqual(["ok", "warn", "warn", "refuse"]);
   });

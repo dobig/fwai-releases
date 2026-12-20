@@ -175,6 +175,12 @@ export const reissueManifest = (json: string, id: string, createdAt: string) => 
   }
 };
 
+/** Without `version`, which every release bumps: a release that changes nothing else publishes nothing. */
+const configContent = (expoClient: unknown) =>
+  typeof expoClient === "object" && expoClient !== null && !Array.isArray(expoClient)
+    ? Object.fromEntries(Object.entries(expoClient).filter(([key]) => key !== "version"))
+    : expoClient;
+
 /**
  * Identifies what an update delivers (code, assets, config), not when it was
  * published. The code is named by the export's bundle file name, a hash of the
@@ -190,7 +196,7 @@ export const contentIdOf = (content: {
       JSON.stringify([
         content.bundleFile,
         content.assets.map((asset) => asset.hash).toSorted(),
-        content.expoClient,
+        configContent(content.expoClient),
       ]),
     )
     .digest("hex");
