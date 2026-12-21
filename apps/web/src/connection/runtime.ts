@@ -18,6 +18,7 @@ import * as Runtime from "../lib/runtime";
 import * as BackgroundActivityReporter from "../lib/backgroundActivityReporter";
 import * as ConnectionPlatform from "./platform";
 import { layerWebChatStore } from "../fwai/chat/chatLocalStore"; // fwai: chat
+import { layerWebChatFixture } from "../fwai/chat/fwaiChatFixtureLayer"; // fwai: dev chat fixture
 
 /** Only the local machine's environment feeds theme palettes; skip remote theme streams unless local is off and host lookup runs asynchronously. */
 export function shouldSubscribeEnvironmentThemes(target: ConnectionTarget): boolean {
@@ -68,6 +69,7 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
       layerProvidedConnectionPlatform,
       BackgroundActivityReporter.layerObserver,
       layerWebChatStore, // fwai: chat
+      layerWebChatFixture, // fwai: dev chat fixture
     ),
   ),
 );

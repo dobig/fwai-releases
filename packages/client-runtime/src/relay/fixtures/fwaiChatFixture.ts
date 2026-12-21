@@ -1,0 +1,545 @@
+// fwai: chat from memory for dev builds. Stands in for the relay's RelayChat and
+// RelayChatConversations with the conversations in fwaiChatFixtureData.ts: no account, no relay,
+// no local history. Sends, replies, recalls and reads change memory only. Apps load it with a
+// dynamic import behind their dev-build check, so production bundles never contain it.
+import {
+  CHAT_ATTACHMENT_IMAGE_TYPES,
+  CHAT_ATTACHMENT_VIDEO_TYPES,
+  type ChatAttachmentLink,
+  type ChatConversationSummary,
+  type ChatMention,
+  type ChatMessage,
+  type ChatMessageAttachment,
+  chatAttachmentExtension,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import * as RelayChat from "../chat.ts";
+import * as RelayChatConversations from "../chatConversations.ts";
+import {
+  chatFixtureData,
+  chatFixturePreview,
+  FIXTURE_IMAGES,
+  FIXTURE_SELF_ID,
+  FIXTURE_SELF_NAME,
+} from "./fwaiChatFixtureData.ts";
+import { FwaiChatLayerOverride } from "../fwaiChatLayer.ts";
+import { ManagedRelayRequestFailedError } from "../managedRelay.ts";
+
+export { FIXTURE_DM_ID, FIXTURE_GROUP_ID, FIXTURE_SELF_ID } from "./fwaiChatFixtureData.ts";
+
+export interface ChatFixtureOptions {
+  /**
+   * The platform's scope for attachments shown from memory (web: a blob URL scope, mobile: a
+   * temp directory scope), as its chat store would hand out.
+   */
+  readonly attachmentScope?: object;
+}
+
+const notInFixture = () =>
+  new ManagedRelayRequestFailedError({
+    action: "call relay chat",
+    cause: new Error("The chat fixture does not do this."),
+  });
+
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function bytesOf(encoded: string): Uint8Array {
+  const binary = atob(encoded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+function mimeTypeOf(name: string): { readonly kind: "image" | "file"; readonly mimeType: string } {
+  const extension = chatAttachmentExtension(name);
+  const image = (CHAT_ATTACHMENT_IMAGE_TYPES as Record<string, string>)[extension];
+  if (image !== undefined) return { kind: "image", mimeType: image };
+  const video = (CHAT_ATTACHMENT_VIDEO_TYPES as Record<string, string>)[extension];
+  return { kind: "file", mimeType: video ?? "application/octet-stream" };
+}
+
+const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOptions) {
+  const nowMs = yield* Clock.currentTimeMillis;
+  const data = chatFixtureData(nowMs);
+  const isoNow = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+
+  const preferences = yield* SubscriptionRef.make<RelayChat.RelayChatPreferencesState>({
+    ...RelayChat.EMPTY_RELAY_CHAT_PREFERENCES_STATE,
+    enabled: true,
+    loaded: true,
+    ready: true,
+    signedIn: true,
+    accountId: FIXTURE_SELF_ID,
+  });
+  const conversations = yield* SubscriptionRef.make<RelayChatConversations.ChatConversationsState>({
+    ...RelayChatConversations.EMPTY_CHAT_CONVERSATIONS_STATE,
+    conversations: data.summaries,
+    loaded: true,
+  });
+  const timelines = yield* SubscriptionRef.make<
+    ReadonlyMap<string, RelayChatConversations.ChatTimelineState>
+  >(
+    new Map(
+      data.summaries.map((summary) => {
+        const messages = data.messages.get(summary.id) ?? [];
+        return [
+          summary.id,
+          {
+            ...RelayChatConversations.EMPTY_CHAT_TIMELINE_STATE,
+            messages,
+            syncedSeq: summary.seq,
+            syncedRevision: summary.revision ?? 0,
+            hintedSeq: summary.seq,
+            loaded: true,
+          },
+        ];
+      }),
+    ),
+  );
+  const groups = yield* SubscriptionRef.make<
+    ReadonlyMap<string, RelayChatConversations.ChatGroupState>
+  >(
+    new Map(
+      data.summaries
+        .filter((summary) => summary.kind === "group")
+        .map((summary) => [
+          summary.id,
+          {
+            ...RelayChatConversations.EMPTY_CHAT_GROUP_STATE,
+            bots: data.bots.filter((bot) => bot.conversationId === summary.id),
+            schedules: data.schedules,
+            failedDeliveries: data.failedDeliveries,
+            loaded: true,
+          },
+        ]),
+    ),
+  );
+  const loadedEmpty = <A extends { readonly loaded: boolean }>(empty: A): A => ({
+    ...empty,
+    loaded: true,
+  });
+  const contacts = yield* SubscriptionRef.make(
+    loadedEmpty(RelayChatConversations.EMPTY_CHAT_CONTACTS_STATE),
+  );
+  const invitations = yield* SubscriptionRef.make(
+    loadedEmpty(RelayChatConversations.EMPTY_CHAT_INVITATIONS_STATE),
+  );
+  const contactRequests = yield* SubscriptionRef.make(
+    loadedEmpty(RelayChatConversations.EMPTY_CHAT_CONTACT_REQUESTS_STATE),
+  );
+  const hiddenConversations = yield* SubscriptionRef.make(
+    loadedEmpty(RelayChatConversations.EMPTY_CHAT_HIDDEN_CONVERSATIONS_STATE),
+  );
+  const botsRevision = yield* SubscriptionRef.make(0);
+  const localHistory = yield* SubscriptionRef.make<RelayChatConversations.ChatLocalHistoryState>({
+    accountId: FIXTURE_SELF_ID,
+    present: false,
+    persistent: false,
+    closedElsewhere: false,
+    generation: 0,
+  });
+
+  const files = new Map<string, Uint8Array>(
+    Object.entries(FIXTURE_IMAGES).map(([id, encoded]) => [id, bytesOf(encoded)]),
+  );
+  /** Opened attachments: shown from "this device" afterwards, as a real store keeps them. */
+  const kept = new Set<string>();
+  let nextId = 0;
+  const newId = (prefix: string) => `fixture-${prefix}-${++nextId}`;
+
+  const updateSummary = (
+    id: string,
+    change: (summary: ChatConversationSummary) => ChatConversationSummary,
+  ) =>
+    SubscriptionRef.update(conversations, (state) => ({
+      ...state,
+      conversations: state.conversations
+        .map((summary) => (summary.id === id ? change(summary) : summary))
+        .sort((a, b) => (a.updatedAt === b.updatedAt ? 0 : a.updatedAt < b.updatedAt ? 1 : -1)),
+    }));
+  const updateMessages = (
+    id: string,
+    change: (messages: ReadonlyArray<ChatMessage>) => ReadonlyArray<ChatMessage>,
+  ) =>
+    SubscriptionRef.update(timelines, (map) => {
+      const timeline = map.get(id);
+      if (timeline === undefined) return map;
+      const next = new Map(map);
+      const messages = change(timeline.messages);
+      const seq = messages.at(-1)?.seq ?? 0;
+      next.set(id, { ...timeline, messages, syncedSeq: seq, hintedSeq: seq });
+      return next;
+    });
+  const messagesOf = (id: string) =>
+    SubscriptionRef.get(timelines).pipe(Effect.map((map) => map.get(id)?.messages ?? []));
+  const summaryOf = (id: string) =>
+    SubscriptionRef.get(conversations).pipe(
+      Effect.map((state) => state.conversations.find((summary) => summary.id === id)),
+    );
+  const requireSummary = (id: string) =>
+    summaryOf(id).pipe(
+      Effect.filterOrFail(
+        (summary): summary is ChatConversationSummary => summary !== undefined,
+        notInFixture,
+      ),
+    );
+  /** A changed message also changes the list row when it is the newest. */
+  const patchMessage = Effect.fn("FwaiChatFixture.patchMessage")(function* (
+    id: string,
+    seq: number,
+    change: (message: ChatMessage, revision: number) => ChatMessage,
+  ) {
+    const summary = yield* requireSummary(id);
+    const revision = (summary.revision ?? 0) + 1;
+    let patched: ChatMessage | undefined;
+    yield* updateMessages(id, (messages) =>
+      messages.map((message) => {
+        if (message.seq !== seq) return message;
+        patched = change(message, revision);
+        return patched;
+      }),
+    );
+    if (patched === undefined) return yield* notInFixture();
+    const changed = patched;
+    yield* updateSummary(id, (current) => ({
+      ...current,
+      revision,
+      lastMessage:
+        current.lastMessage?.seq === seq ? chatFixturePreview(changed) : current.lastMessage,
+    }));
+  });
+
+  const send = Effect.fn("FwaiChatFixture.send")(function* (
+    id: string,
+    body: string,
+    mentions: ReadonlyArray<ChatMention> = [],
+    attachments: ReadonlyArray<ChatMessageAttachment> = [],
+    replyToSeq?: number,
+  ) {
+    const summary = yield* summaryOf(id);
+    if (summary === undefined) return;
+    const createdAt = yield* isoNow;
+    const message: ChatMessage = {
+      conversationId: id,
+      seq: summary.seq + 1,
+      authorKind: "user",
+      authorId: FIXTURE_SELF_ID,
+      authorUsername: FIXTURE_SELF_NAME,
+      clientMessageId: newId("message"),
+      body,
+      mentions,
+      replyToSeq: replyToSeq ?? null,
+      createdAt,
+      ...(attachments.length > 0 ? { attachments } : {}),
+    };
+    yield* updateMessages(id, (messages) => [...messages, message]);
+    yield* updateSummary(id, (current) => ({
+      ...current,
+      seq: message.seq,
+      lastReadSeq: message.seq,
+      unreadCount: 0,
+      lastMessage: chatFixturePreview(message),
+      updatedAt: createdAt,
+      hidden: false,
+    }));
+  });
+
+  const deleteMessage = Effect.fn("FwaiChatFixture.deleteMessage")(function* (
+    id: string,
+    seq: number,
+  ) {
+    const at = yield* isoNow;
+    yield* patchMessage(id, seq, (message, revision) => {
+      const { botRun: _run, attachments: _files, editedAt: _edited, ...rest } = message;
+      return {
+        ...rest,
+        body: "",
+        mentions: [],
+        replyToSeq: null,
+        recalled: { userId: FIXTURE_SELF_ID, username: FIXTURE_SELF_NAME, at },
+        revision,
+      };
+    });
+  });
+
+  const editMessage = Effect.fn("FwaiChatFixture.editMessage")(function* (
+    id: string,
+    seq: number,
+    body: string,
+    mentions: ReadonlyArray<ChatMention> = [],
+  ) {
+    const editedAt = yield* isoNow;
+    yield* patchMessage(id, seq, (message, revision) => ({
+      ...message,
+      body,
+      mentions,
+      editedAt,
+      revision,
+    }));
+  });
+
+  const markRead = (id: string, seq: number) =>
+    updateSummary(id, (summary) =>
+      seq <= summary.lastReadSeq
+        ? summary
+        : { ...summary, lastReadSeq: seq, unreadCount: Math.max(0, summary.seq - seq) },
+    );
+
+  const setSummary = (
+    id: string,
+    change: (summary: ChatConversationSummary) => ChatConversationSummary,
+  ) => updateSummary(id, change).pipe(Effect.andThen(requireSummary(id)));
+
+  const updateGroup = (
+    id: string,
+    change: (group: RelayChatConversations.ChatGroupState) => RelayChatConversations.ChatGroupState,
+  ) =>
+    SubscriptionRef.update(groups, (map) => {
+      const group = map.get(id);
+      if (group === undefined) return map;
+      return new Map(map).set(id, change(group));
+    });
+
+  const uploadAttachment = Effect.fn("FwaiChatFixture.uploadAttachment")(function* (
+    _id: string,
+    name: string,
+    body: Uint8Array | Blob,
+  ) {
+    const bytes =
+      body instanceof Uint8Array
+        ? body
+        : new Uint8Array(yield* Effect.promise(() => body.arrayBuffer()));
+    const attachment: ChatMessageAttachment = {
+      id: newId("file"),
+      name,
+      sizeBytes: bytes.byteLength,
+      ...mimeTypeOf(name),
+    };
+    files.set(attachment.id, bytes);
+    return attachment;
+  });
+
+  const attachmentLinks = Effect.fn("FwaiChatFixture.attachmentLinks")(function* (
+    id: string,
+    ids: ReadonlyArray<string>,
+  ) {
+    const expiresAt = DateTime.formatIso(
+      DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + 60 * 60_000),
+    );
+    const attachments = new Map(
+      (yield* messagesOf(id)).flatMap((message) =>
+        (message.attachments ?? []).map((attachment) => [attachment.id, attachment] as const),
+      ),
+    );
+    const links = new Map<string, ChatAttachmentLink>();
+    for (const fileId of ids) {
+      const bytes = files.get(fileId);
+      const attachment = attachments.get(fileId);
+      if (bytes === undefined || attachment === undefined) continue;
+      links.set(fileId, {
+        id: fileId,
+        url: `data:${attachment.mimeType};base64,${base64(bytes)}`,
+        expiresAt,
+      });
+    }
+    return links as ReadonlyMap<string, ChatAttachmentLink>;
+  });
+
+  const localAttachment = (
+    _id: string,
+    _seq: number,
+    attachment: ChatMessageAttachment,
+    localOptions?: { readonly download?: boolean },
+  ) =>
+    Effect.sync((): RelayChatConversations.ChatLocalAttachment => {
+      const bytes = files.get(attachment.id);
+      if (bytes === undefined) return { status: "gone" };
+      if (localOptions?.download === true) kept.add(attachment.id);
+      if (!kept.has(attachment.id)) return { status: "remote" };
+      return { status: "saved", data: bytes, scope: options.attachmentScope };
+    });
+
+  const search = Effect.fn("FwaiChatFixture.search")(function* (query: {
+    readonly q: string;
+    readonly conversationId?: string;
+  }) {
+    const needle = query.q.trim().toLowerCase();
+    const map = yield* SubscriptionRef.get(timelines);
+    const hits = [...map.entries()]
+      .filter(([id]) => query.conversationId === undefined || id === query.conversationId)
+      .flatMap(([, timeline]) => timeline.messages)
+      .filter((message) => needle !== "" && message.body.toLowerCase().includes(needle))
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+      .map((message) => ({
+        conversationId: message.conversationId,
+        seq: message.seq,
+        authorKind: message.authorKind,
+        authorId: message.authorId,
+        authorName: message.authorUsername,
+        createdAt: message.createdAt,
+        snippet: message.body.replace(/\s+/gu, " ").slice(0, 120),
+      }));
+    return { hits, nextCursor: null };
+  });
+
+  const fail = () => Effect.fail(notInFixture());
+
+  const chat = RelayChat.RelayChat.of({
+    preferences,
+    refreshPreferences: Effect.void,
+    setEnabled: (enabled) =>
+      SubscriptionRef.update(preferences, (state) => ({ ...state, enabled })),
+    update: (update) =>
+      SubscriptionRef.update(preferences, (state) => ({
+        ...state,
+        ...(update.enabled === undefined ? {} : { enabled: update.enabled }),
+        ...(update.pushPreview === undefined ? {} : { pushPreview: update.pushPreview }),
+        ...(update.pushLocale === undefined ? {} : { pushLocale: update.pushLocale }),
+        ...(update.discoverable === undefined ? {} : { discoverable: update.discoverable }),
+      })),
+  });
+
+  const service = RelayChatConversations.RelayChatConversations.of({
+    conversations,
+    contacts,
+    botsRevision,
+    timeline: (id) =>
+      SubscriptionRef.changes(timelines).pipe(
+        Stream.map(
+          (map) => map.get(id) ?? loadedEmpty(RelayChatConversations.EMPTY_CHAT_TIMELINE_STATE),
+        ),
+        Stream.changes,
+      ),
+    loadOlder: () => Effect.void,
+    jumpTo: () => Effect.void,
+    loadNewer: () => Effect.void,
+    leaveAround: () => Effect.void,
+    search,
+    send,
+    uploadAttachment,
+    attachmentLinks,
+    retry: () => Effect.void,
+    dropUpload: (_id, attachmentId) => Effect.sync(() => void files.delete(attachmentId)),
+    discard: () => Effect.void,
+    editMessage,
+    deleteMessage,
+    markRead,
+    openDm: (userId) =>
+      SubscriptionRef.get(conversations).pipe(
+        Effect.map((state) =>
+          state.conversations.find(
+            (summary) =>
+              summary.kind === "dm" && summary.members.some((member) => member.userId === userId),
+          ),
+        ),
+        Effect.filterOrFail(
+          (summary): summary is ChatConversationSummary => summary !== undefined,
+          notInFixture,
+        ),
+      ),
+    removeContact: fail,
+    block: fail,
+    unblock: fail,
+    createContactInvite: fail(),
+    previewInvite: fail,
+    acceptInvite: fail,
+    refresh: Effect.void,
+    hiddenConversations,
+    loadHidden: Effect.void,
+    setHidden: (id, hidden) => setSummary(id, (summary) => ({ ...summary, hidden })),
+    clearConversation: fail,
+    reveal: (id) => updateSummary(id, (summary) => ({ ...summary, hidden: false })),
+    invitations,
+    group: (id) =>
+      SubscriptionRef.changes(groups).pipe(
+        Stream.map(
+          (map) => map.get(id) ?? loadedEmpty(RelayChatConversations.EMPTY_CHAT_GROUP_STATE),
+        ),
+        Stream.changes,
+      ),
+    createGroup: fail,
+    renameGroup: (id, title) => setSummary(id, (summary) => ({ ...summary, title })),
+    setMuted: (id, muted) => setSummary(id, (summary) => ({ ...summary, muted })),
+    setMemberRole: fail,
+    removeMember: fail,
+    leaveGroup: fail,
+    transferGroup: fail,
+    dissolveGroup: fail,
+    createGroupLink: fail,
+    revokeGroupLink: fail,
+    joinGroup: fail,
+    inviteContacts: fail,
+    revokeInvitation: fail,
+    previewInvitation: fail,
+    acceptInvitation: fail,
+    declineInvitation: fail,
+    contactRequests,
+    addContact: fail,
+    acceptContactRequest: fail,
+    ignoreContactRequest: fail,
+    blockContactRequest: fail,
+    withdrawContactRequest: fail,
+    updateBot: (id, botId, change) =>
+      updateGroup(id, (group) => ({
+        ...group,
+        bots: group.bots.map((bot) =>
+          bot.id !== botId
+            ? bot
+            : {
+                ...bot,
+                ...(change.name === undefined ? {} : { name: change.name }),
+                ...(change.policy === undefined ? {} : { policy: change.policy }),
+                ...(change.paused === undefined
+                  ? {}
+                  : change.paused
+                    ? { status: "paused" as const, pausedReason: "owner" as const }
+                    : { status: "active" as const, pausedReason: null }),
+              },
+        ),
+      })),
+    removeBot: fail,
+    cancelBotDelivery: fail,
+    retryBotDelivery: (id, deliveryId) =>
+      updateGroup(id, (group) => ({
+        ...group,
+        failedDeliveries: group.failedDeliveries.filter((delivery) => delivery.id !== deliveryId),
+      })),
+    stopBotChain: fail,
+    setBotScheduleEnabled: (id, _botId, scheduleId, enabled) =>
+      updateGroup(id, (group) => ({
+        ...group,
+        schedules: group.schedules.map((schedule) =>
+          schedule.id === scheduleId ? { ...schedule, enabled } : schedule,
+        ),
+      })),
+    deleteBotSchedule: (id, _botId, scheduleId) =>
+      updateGroup(id, (group) => ({
+        ...group,
+        schedules: group.schedules.filter((schedule) => schedule.id !== scheduleId),
+      })),
+    confirmBotSchedule: () => Effect.void,
+    localHistory,
+    deleteLocalHistory: () => Effect.void,
+    localAttachment,
+  });
+
+  return Layer.mergeAll(
+    Layer.succeed(RelayChat.RelayChat, chat),
+    Layer.succeed(RelayChatConversations.RelayChatConversations, service),
+  );
+});
+
+/** The fixture's RelayChat and RelayChatConversations. */
+export const layer = (options: ChatFixtureOptions = {}) => Layer.unwrap(make(options));
+
+/** Provided to the connection layer, it puts the fixture in place of the relay's chat. */
+export const layerOverride = (options: ChatFixtureOptions = {}) =>
+  Layer.succeed(FwaiChatLayerOverride, layer(options));

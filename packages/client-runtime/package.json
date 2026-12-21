@@ -215,6 +215,10 @@
       "types": "./src/fwai/cnEdge.ts",
       "default": "./src/fwai/cnEdge.ts"
     },
+    "./fwai/chat-fixture": {
+      "types": "./src/relay/fixtures/fwaiChatFixture.ts",
+      "default": "./src/relay/fixtures/fwaiChatFixture.ts"
+    },
     "./fwai/client-preferences": {
       "types": "./src/fwai/clientPreferences.ts",
       "default": "./src/fwai/clientPreferences.ts"

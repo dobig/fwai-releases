@@ -46,6 +46,7 @@ const configuredFwaiGatewayUrl = repoEnv.VITE_T3CODE_FWAI_GATEWAY_URL?.trim() ||
 const configuredFwaiClientId = repoEnv.VITE_T3CODE_FWAI_CLIENT_ID?.trim() || "";
 const configuredFwaiCloudUrl = repoEnv.VITE_T3CODE_FWAI_CLOUD_URL?.trim() || ""; // fwai: cloud environment
 const configuredFwaiStage = repoEnv.T3CODE_FWAI_STAGE?.trim() || "";
+const configuredFwaiChatFixture = process.env.T3CODE_FWAI_CHAT_FIXTURE?.trim() || ""; // fwai: dev only
 const configuredRelayTracingUrl = repoEnv.VITE_RELAY_OTLP_TRACES_URL?.trim() || "";
 const configuredRelayTracingDataset = repoEnv.VITE_RELAY_OTLP_TRACES_DATASET?.trim() || "";
 const configuredRelayTracingToken = repoEnv.VITE_RELAY_OTLP_TRACES_TOKEN?.trim() || "";
@@ -466,6 +467,7 @@ export default defineConfig(({ command, mode }) => {
       "import.meta.env.VITE_T3CODE_FWAI_CLOUD_URL": JSON.stringify(configuredFwaiCloudUrl), // fwai: cloud environment
       "import.meta.env.VITE_T3CODE_FWAI_STAGE": JSON.stringify(configuredFwaiStage),
       "import.meta.env.VITE_T3CODE_FWAI_CN_EDGE": JSON.stringify(repoEnv.T3CODE_FWAI_CN_EDGE ?? ""), // fwai:
+      "import.meta.env.VITE_T3CODE_FWAI_CHAT_FIXTURE": JSON.stringify(configuredFwaiChatFixture), // fwai:
       "import.meta.env.VITE_RELAY_OTLP_TRACES_URL": JSON.stringify(configuredRelayTracingUrl),
       "import.meta.env.VITE_RELAY_OTLP_TRACES_DATASET": JSON.stringify(
         configuredRelayTracingDataset,
