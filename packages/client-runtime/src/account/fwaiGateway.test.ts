@@ -10,6 +10,7 @@ import {
   formatProjectQuota,
   fwaiGatewayRouteOf,
   fwaiSignInAgainNotice,
+  hasFwaiGatewayQuota,
   organizationQuotaFromResponse,
   quotaProjectName,
   quotaProjectsWith,
@@ -327,5 +328,88 @@ describe("organizationQuotaFromResponse", () => {
 
   it("is null outside an organization", () => {
     expect(organizationQuotaFromResponse({ organization: null, projects: [] })).toBeNull();
+  });
+});
+
+describe("hasFwaiGatewayQuota", () => {
+  const clientFor = (
+    replies: Readonly<Record<string, { readonly status: number; readonly body: unknown }>>,
+    signedIn = true,
+  ) => {
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        const path = new URL(request.url).pathname;
+        const reply = replies[path] ?? { status: 500, body: { error: "unexpected" } };
+        return HttpClientResponse.fromWeb(request, Response.json(reply.body, reply));
+      }),
+    );
+    return {
+      gateway: { gatewayUrl: "https://gateway.test", clientId: "fwai" },
+      getAccessToken: async () => (signedIn ? "account-token" : null),
+      httpClient: Layer.succeed(HttpClient.HttpClient, http),
+    };
+  };
+
+  it("is false for a signed-out session or an account with neither plan nor organization quota", async () => {
+    await expect(hasFwaiGatewayQuota(clientFor({}, false))).resolves.toBe(false);
+    await expect(
+      hasFwaiGatewayQuota(
+        clientFor({
+          "/v1/subscription": { status: 200, body: { subscription: { active: false } } },
+          "/v1/me/organization": { status: 200, body: { organization: null, projects: [] } },
+        }),
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      hasFwaiGatewayQuota(
+        clientFor({
+          "/v1/subscription": { status: 200, body: { subscription: { active: false } } },
+          "/v1/me/organization": {
+            status: 200,
+            body: {
+              organization: { id: "org-1", name: "Acme", role: "member" },
+              projects: [{ id: "proj-a", name: "Alpha", member: true, has_allowance: false }],
+              personal: { has_allowance: false },
+            },
+          },
+        }),
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("is true with an active personal subscription or a usable organization project", async () => {
+    await expect(
+      hasFwaiGatewayQuota(
+        clientFor({
+          "/v1/subscription": { status: 200, body: { subscription: { active: true } } },
+          "/v1/me/organization": { status: 200, body: { organization: null, projects: [] } },
+        }),
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      hasFwaiGatewayQuota(
+        clientFor({
+          "/v1/subscription": { status: 200, body: { subscription: { active: false } } },
+          "/v1/me/organization": {
+            status: 200,
+            body: {
+              organization: { id: "org-1", name: "Acme", role: "member" },
+              projects: [{ id: "proj-a", name: "Alpha", member: true, has_allowance: true }],
+            },
+          },
+        }),
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it("rejects when the gateway fails so callers can retry rather than silently drop routing", async () => {
+    await expect(
+      hasFwaiGatewayQuota(
+        clientFor({
+          "/v1/subscription": { status: 502, body: { error: "bad_gateway" } },
+          "/v1/me/organization": { status: 200, body: { organization: null, projects: [] } },
+        }),
+      ),
+    ).rejects.toThrow();
   });
 });
