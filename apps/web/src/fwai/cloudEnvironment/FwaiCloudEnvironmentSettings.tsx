@@ -5,7 +5,7 @@ import {
   fwaiCloudEnvironmentSwitchVisible,
   type FwaiCloudEnvironmentViewState,
 } from "@t3tools/client-runtime/fwai-cloud-environment";
-import type { FwaiCloudEnvironmentErrorCode } from "@t3tools/contracts";
+import { EnvironmentId, type FwaiCloudEnvironmentErrorCode } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useEffect } from "react";
@@ -67,6 +67,8 @@ export function FwaiCloudEnvironmentSwitch(props: {
   return <FwaiCloudEnvironmentSection controller={props.controller} state={state} />;
 }
 
+const NO_CLOUD_SETTINGS_ATOM = Atom.make(null);
+
 function FwaiCloudEnvironmentSection({
   controller,
   state,
@@ -76,6 +78,12 @@ function FwaiCloudEnvironmentSection({
 }) {
   const gt = useGT();
   const needsLoad = state.phase === "unknown";
+  const cloudSettings = useAtomValue(
+    state.environmentId === null
+      ? NO_CLOUD_SETTINGS_ATOM
+      : serverEnvironment.settingsValueAtom(EnvironmentId.make(state.environmentId)),
+  );
+  const routed = cloudSettings === null ? state.routed : cloudSettings.fwaiGatewayEnabled === true;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the grant and the control plane's state when the section first shows; the server is the source of truth
   useEffect(() => {
@@ -142,7 +150,9 @@ function FwaiCloudEnvironmentSection({
         : state.phase === "connecting"
           ? gt`Connecting to ${{ name }}…`
           : state.phase === "connected"
-            ? gt`Connected to ${{ name }}. Agents there use your fwai plan.`
+            ? routed
+              ? gt`Connected to ${{ name }}. Agents there use your fwai plan.`
+              : gt`Connected to ${{ name }}.`
             : state.phase === "stopping"
               ? gt`Stopping ${{ name }}…`
               : gt`A cloud computer for your account that keeps working when this one sleeps. Turning it off stops it and keeps its files.`;

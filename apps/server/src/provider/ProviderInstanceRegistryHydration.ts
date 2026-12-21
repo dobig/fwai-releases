@@ -32,6 +32,7 @@ import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import { FWAI_GATEWAY_PROJECT_ENV, FWAI_GATEWAY_ROUTE_ENV } from "../fwaiGateway/routeEnv.ts";
+import { isCloudEnvironment } from "../fwai/localExec/LocalExecService.ts"; // fwai:
 import type * as PortScanner from "../preview/PortScanner.ts";
 
 type ProviderInstanceRegistryHydrationEnv =
@@ -55,11 +56,23 @@ type ProviderInstanceRegistryHydrationEnv =
 
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
+  options?: { readonly cloud?: boolean }, // fwai:
 ): ProviderInstanceConfigMap => {
   const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
 
   for (const driver of BUILT_IN_DRIVERS) {
     if (driver.metadata.hasDefaultInstance === false) continue;
+    // fwai: unrouted cloud containers omit default providers; routed ones keep only routed drivers
+    if (
+      options?.cloud && // fwai:
+      !(
+        settings.fwaiGatewayEnabled && // fwai:
+        ((driver.driverKind === "claudeAgent" && settings.fwaiGatewayClaude) || // fwai:
+          (driver.driverKind === "codex" && settings.fwaiGatewayCodex)) // fwai:
+      ) // fwai:
+    ) {
+      continue; // fwai:
+    }
     const instanceId = defaultInstanceIdForDriver(driver.driverKind);
     if (instanceId in merged) continue;
     merged[instanceId] = { driver: driver.driverKind };
@@ -168,6 +181,7 @@ export const layerSettingsWatcher = (
   settingsChanges: Stream.Stream<ServerSettings>,
   // The settings the registry was built from: a change queued during startup differs from these.
   initialSettings: ServerSettings | undefined,
+  options?: { readonly cloud?: boolean }, // fwai:
 ) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -181,7 +195,7 @@ export const layerSettingsWatcher = (
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current, options)); // fwai:
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -217,10 +231,11 @@ export const layer: Layer.Layer<
     const initialSettings: ServerSettings | undefined = yield* serverSettings.getSettings.pipe(
       Effect.orElseSucceed(() => undefined),
     );
+    const cloud = yield* isCloudEnvironment.pipe(Effect.orDie); // fwai:
     const initialConfigMap =
       initialSettings === undefined
         ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(initialSettings);
+        : deriveProviderInstanceConfigMap(initialSettings, { cloud }); // fwai:
 
     // Drivers launch from the host environment, minus launch overrides a policy ignores.
     const hostEnvironment = ManagedProviders.providerHostEnvironment(
@@ -242,7 +257,8 @@ export const layer: Layer.Layer<
       Layer.provide(SecretResolver.layer),
     );
 
-    return layerSettingsWatcher(settingsChanges, initialSettings).pipe(
+    return layerSettingsWatcher(settingsChanges, initialSettings, { cloud }).pipe(
+      // fwai:
       Layer.provideMerge(layerMutable),
     );
   }),

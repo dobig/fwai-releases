@@ -259,6 +259,19 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
+  it("shows no default providers when the server reports none and none are configured", async () => {
+    await setup();
+    await using _screen = await render(panel());
+    await expect.element(page.getByText("No providers configured.")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Add provider" }).first()).toBeVisible();
+    await expect
+      .element(page.getByRole("switch", { name: "Enable Codex" }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("switch", { name: "Enable Claude" }))
+      .not.toBeInTheDocument();
+  });
+
   it("updates one provider instance without sending a stale whole map", async () => {
     await setup();
     state.settings = {

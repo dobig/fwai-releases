@@ -50,6 +50,8 @@ export interface FwaiCloudEnvironmentViewState {
   readonly desired: boolean;
   readonly environmentId: string | null;
   readonly displayName: string | null;
+  /** Whether the connected environment routes Claude and Codex through fwai Gateway. */
+  readonly routed: boolean;
   /** What the control plane is doing while `initializing` or `stopping`; null when it does not say. */
   readonly stage: FwaiCloudEnvironmentStage | null;
   readonly error: {
@@ -66,6 +68,7 @@ export const FWAI_CLOUD_ENVIRONMENT_INITIAL_STATE: FwaiCloudEnvironmentViewState
   desired: false,
   environmentId: null,
   displayName: null,
+  routed: false,
   stage: null,
   error: null,
 };
@@ -77,8 +80,11 @@ export interface FwaiCloudEnvironmentClientHooks {
   readonly discover: (environmentId: string) => Promise<boolean>;
   readonly register: (environmentId: string, label: string) => Promise<void>;
   readonly isConnected: (environmentId: string) => boolean;
-  /** Turns Route through fwai Gateway on for the environment unless it already is. */
-  readonly enableGatewayRouting: (environmentId: string) => Promise<void>;
+  /**
+   * Turns Route through fwai Gateway on for the environment unless it already is, or returns
+   * `false` when the account has no gateway allowance to route through.
+   */
+  readonly enableGatewayRouting: (environmentId: string) => Promise<boolean | void>;
   readonly remove: (environmentId: string) => Promise<void>;
 }
 
@@ -327,9 +333,9 @@ export function createFwaiCloudEnvironmentController(
       await sleep(timing.pollMs);
       check(run);
     }
-    await client.enableGatewayRouting(environmentId);
+    const routed = (await client.enableGatewayRouting(environmentId)) !== false;
     check(run);
-    set({ phase: "connected", stage: null, error: null });
+    set({ phase: "connected", routed, stage: null, error: null });
   };
 
   const turnOn = async () => {
@@ -358,7 +364,7 @@ export function createFwaiCloudEnvironmentController(
     await follow(run, accessToken, "off", first);
     await hideStopped(state.environmentId);
     check(run);
-    set({ phase: "off", stage: null });
+    set({ phase: "off", routed: false, stage: null });
   };
 
   const turnOff = async () => {
@@ -382,7 +388,7 @@ export function createFwaiCloudEnvironmentController(
       const entitled = await options.api.entitled(accessToken);
       check(run);
       if (!entitled) {
-        set({ phase: "off", entitled: false, desired: false, stage: null });
+        set({ phase: "off", entitled: false, desired: false, routed: false, stage: null });
         return;
       }
       set({ entitled: true });
@@ -397,7 +403,7 @@ export function createFwaiCloudEnvironmentController(
             await followOff(run, accessToken, read);
             return;
           }
-          set({ ...fromStatus(status), phase: "off", desired: false, stage: null });
+          set({ ...fromStatus(status), phase: "off", desired: false, routed: false, stage: null });
           await hideStopped(status.environmentId ?? null);
           return;
         case "error":

@@ -24336,6 +24336,7 @@
   "656f3bb7da37f331": ["Starting ", ["name"], ". The first start takes a few minutes."],
   "62ab2227a7124a3f": ["Connecting to ", ["name"], "…"],
   "6fb566e4b024f92c": ["Connected to ", ["name"], ". Agents there use your fwai plan."],
+  "97a45e81e16df0f9": ["Connected to ", ["name"], "."],
   "fc26fea9ed9ac931": ["Stopping ", ["name"], "…"],
   "f657bb7198ea852d": "A cloud computer for your account that keeps working when this one sleeps. Turning it off stops it and keeps its files.",
   "4716f72361bbeff2": "Connected",

@@ -165,6 +165,31 @@ export async function fetchFwaiPlanSummary(
   };
 }
 
+/**
+ * Whether the signed-in account has usable model allowance on fwai Gateway: an active personal
+ * plan or pack (`GET /v1/subscription`), or an organization project with an allowance
+ * (`GET /v1/me/organization`). Rejects on transport or server failures so callers can retry.
+ */
+export async function hasFwaiGatewayQuota(options: FwaiGatewayClientOptions): Promise<boolean> {
+  const accessToken = await options.getAccessToken();
+  if (accessToken === null) return false;
+  const [subscription, organization] = await Effect.runPromise(
+    Effect.all(
+      [
+        FwaiGateway.getSubscription(options.gateway, accessToken),
+        FwaiGateway.getOrganization(options.gateway, accessToken).pipe(Effect.option),
+      ],
+      { concurrency: 2 },
+    ).pipe(Effect.provide(options.httpClient)),
+  );
+  if (subscription.subscription.active) return true;
+  if (Option.isSome(organization)) {
+    const quota = organizationQuotaFromResponse(organization.value);
+    if (quota !== null && quota.projects.some((project) => project.usable)) return true;
+  }
+  return false;
+}
+
 /** The id `X-FWAI-Project` takes to draw on the member's own plans instead of a project. */
 export const FWAI_PERSONAL_QUOTA_ID = "personal";
 
