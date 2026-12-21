@@ -15,6 +15,7 @@ import {
   approveFwaiDeviceCode,
   gatewayHttpClient,
   getFwaiAccountSession,
+  hasFwaiGatewayQuota,
 } from "../../fwaiAccount/session";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { fwaiCloudUrl } from "../fwaiCloud";
@@ -51,6 +52,7 @@ export function getFwaiCloudEnvironmentController(): FwaiCloudEnvironmentControl
       gatewayConnect: serverEnvironment.fwaiGatewayConnect,
       updateSettings: serverEnvironment.updateSettings,
       approveDeviceCode: approveFwaiDeviceCode,
+      hasGatewayQuota: hasFwaiGatewayQuota,
     }),
   });
   // A new account must not see the previous one's environment.

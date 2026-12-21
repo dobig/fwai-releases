@@ -35,6 +35,8 @@ export interface FwaiCloudEnvironmentClientAtoms {
   >;
   /** Approves an environment's fwai Gateway sign-in with the app's account. */
   readonly approveDeviceCode: (userCode: string) => Promise<void>;
+  /** Whether the signed-in account has usable allowance on fwai Gateway; omitted assumes yes. */
+  readonly hasGatewayQuota?: () => Promise<boolean>;
   readonly settingsWaitMs?: number;
 }
 
@@ -99,7 +101,8 @@ export function createFwaiCloudEnvironmentClientHooks(
           // oxlint-disable-next-line effecttsgo/global-timers -- as above.
           await new Promise((resolve) => setTimeout(resolve, SETTINGS_POLL_MS));
         }
-        if (registry.get(settingsAtom)?.fwaiGatewayEnabled === true) return;
+        if (registry.get(settingsAtom)?.fwaiGatewayEnabled === true) return true;
+        if (atoms.hasGatewayQuota !== undefined && !(await atoms.hasGatewayQuota())) return false;
         // The same steps as each app's Route through fwai Gateway switch.
         const { userCode } = await run(atoms.gatewayConnect, {
           environmentId: environment,
@@ -110,6 +113,7 @@ export function createFwaiCloudEnvironmentClientHooks(
           environmentId: environment,
           input: { patch: { fwaiGatewayEnabled: true } },
         });
+        return true;
       } finally {
         unmount();
       }

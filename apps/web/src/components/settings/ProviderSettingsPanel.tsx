@@ -596,6 +596,8 @@ export function EnvironmentProviderSettings({
   const toggleModelFavorite = useToggleEnvironmentModelFavorite(environmentId);
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
   const serverProviders = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
+  const serverProvidersLoaded =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) !== null; // fwai:
   // Hide overrides on older servers that silently ignore providerInstances patches.
   const supportsProjectProviderOverrides = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
@@ -783,13 +785,15 @@ export function EnvironmentProviderSettings({
       explicitInstance !== undefined && explicitInstance.driver !== driver;
     const isDirty = explicitInstance !== undefined;
     const hasDefaultSlot = providerSettings.hasDefaultInstance || explicitInstance !== undefined;
+    const hasServerDefault = // fwai:
+      !serverProvidersLoaded || // fwai:
+      serverProviders.some((provider) => provider.instanceId === defaultInstanceId); // fwai:
     if (
       hasDefaultSlot &&
       !slotTakenByOtherDriver &&
-      (driver === "codex" ||
-        driver === "claudeAgent" ||
+      (((driver === "codex" || driver === "claudeAgent") && hasServerDefault) || // fwai:
         isDirty ||
-        resolveProviderInstanceEnabled(explicitInstance ?? { driver }) ||
+        (hasServerDefault && resolveProviderInstanceEnabled(explicitInstance ?? { driver })) || // fwai:
         defaultInstanceId === targetInstanceId)
     ) {
       rows.push({

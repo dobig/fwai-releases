@@ -1,9 +1,11 @@
-import type { FwaiCloudEnvironmentStatus } from "@t3tools/contracts";
+import { EnvironmentId, type FwaiCloudEnvironmentStatus } from "@t3tools/contracts";
 import * as Layer from "effect/Layer";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { FetchHttpClient } from "effect/http";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  createFwaiCloudEnvironmentClientHooks,
   createFwaiCloudEnvironmentController,
   type FwaiCloudEnvironmentApi,
   type FwaiCloudEnvironmentClientHooks,
@@ -245,6 +247,69 @@ describe("fwai cloud environment switch", () => {
     h.fixRouting();
     await h.controller.retry();
     expect(h.controller.getState()).toMatchObject({ phase: "connected", error: null });
+  });
+
+  it("connects without gateway routing when the account has no gateway quota", async () => {
+    const h = harness({});
+    const registry = AtomRegistry.make();
+    const envId = EnvironmentId.make(ENV);
+    const settingsAtom = Atom.make({ fwaiGatewayEnabled: false });
+    const actions: string[] = [];
+    const client = createFwaiCloudEnvironmentClientHooks({
+      registry,
+      catalogValueAtom: Atom.make({ entries: new Map([[envId, {} as never]]) }) as never,
+      register: (() => Atom.make(AsyncResult.initial())) as never,
+      remove: (() => Atom.make(AsyncResult.initial())) as never,
+      discoveryStateAtom: Atom.make({ environments: new Map() }) as never,
+      refreshDiscovery: (() => Atom.make(AsyncResult.initial())) as never,
+      connectedEnvironmentIdsAtom: Atom.make([envId]),
+      settingsValueAtom: () => settingsAtom,
+      gatewayConnect: (() => {
+        actions.push("gatewayConnect");
+        return Atom.make(AsyncResult.success({ userCode: "DEV-1" }));
+      }) as never,
+      updateSettings: (() => {
+        actions.push("updateSettings");
+        return Atom.make(AsyncResult.success({}));
+      }) as never,
+      approveDeviceCode: async (code) => {
+        actions.push(`approve:${code}`);
+      },
+      hasGatewayQuota: async () => false,
+    });
+    const controller = createFwaiCloudEnvironmentController({
+      api: {
+        entitled: async () => true,
+        status: async () => ({
+          state: "running",
+          environmentId: ENV,
+          displayName: "BYOM cloud",
+          bound: true,
+        }),
+        start: async () => ({
+          state: "running",
+          environmentId: ENV,
+          displayName: "BYOM cloud",
+          bound: true,
+        }),
+        stop: async () => ({ state: "stopped" }),
+      },
+      getAccessToken: async () => "token",
+      approveDeviceCode: async () => undefined,
+      client,
+      sleep: async () => undefined,
+    });
+
+    await controller.setEnabled(true);
+
+    expect(h.calls).toEqual([]);
+    expect(actions).toEqual([]);
+    expect(controller.getState()).toMatchObject({
+      phase: "connected",
+      environmentId: ENV,
+      routed: false,
+      error: null,
+    });
   });
 
   it("gives up waiting for a binding that never comes", async () => {

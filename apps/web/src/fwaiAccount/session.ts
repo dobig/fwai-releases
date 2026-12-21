@@ -165,3 +165,8 @@ export async function fetchFwaiOrganizationQuota() {
   const options = gatewayClientOptions();
   return options === null ? null : SharedFwaiGateway.fetchFwaiOrganizationQuota(options);
 }
+
+export async function hasFwaiGatewayQuota(): Promise<boolean> {
+  const options = gatewayClientOptions();
+  return options === null ? false : SharedFwaiGateway.hasFwaiGatewayQuota(options);
+}

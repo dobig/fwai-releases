@@ -23,6 +23,7 @@ const NAME = "dobig 的云端环境";
 
 interface FakeOptions {
   readonly entitled?: boolean;
+  readonly routed?: boolean;
   /** Answers to start, in order; a number is an error status with `capacity_full`. */
   readonly starts?: ReadonlyArray<number | "code" | "no-code">;
   /** The control plane reports this stage and never gets further. */
@@ -119,7 +120,9 @@ function fakeWorld(options: FakeOptions = {}) {
       },
       isConnected: (id) => saved.has(id),
       enableGatewayRouting: async (id) => {
+        if (options.routed === false) return false;
         routed.add(id);
+        return true;
       },
       remove: async (id) => {
         saved.delete(id);
@@ -252,5 +255,13 @@ describe("Connect to cloud environment", () => {
     await world.controller.setEnabled(true);
     await using _screen = await renderSwitch(world.controller, { ownEnvironmentRouting: false });
     await expect.element(toggle()).toBeChecked();
+  });
+
+  it("omits the fwai plan copy when connected without gateway routing", async () => {
+    const world = fakeWorld({ routed: false });
+    await using _screen = await renderSwitch(world.controller, { ownEnvironmentRouting: null });
+    await userEvent.click(toggle());
+    await expect.element(page.getByText(`Connected to ${NAME}.`, { exact: true })).toBeVisible();
+    expect(world.routed.size).toBe(0);
   });
 });
