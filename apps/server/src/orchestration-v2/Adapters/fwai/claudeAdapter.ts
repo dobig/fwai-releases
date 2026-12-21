@@ -39,12 +39,12 @@ export const withReadOnlyMcpTools = (upstream: ReadonlyArray<string>): ReadonlyA
   [
     ...upstream,
     // The personal agent's own tools (#22); the MCP server refuses them to other threads.
-    "mcp__t3-code__t3_agent_colleagues",
-    "mcp__t3-code__t3_agent_inbox",
-    "mcp__t3-code__t3_agent_propose",
-    "mcp__t3-code__t3_agent_thread_list",
-    "mcp__t3-code__t3_agent_thread_read",
-    "mcp__t3-code__t3_agent_prior_request_read",
+    "mcp__t3-code__fwai_agent_colleagues",
+    "mcp__t3-code__fwai_agent_inbox",
+    "mcp__t3-code__fwai_agent_propose",
+    "mcp__t3-code__fwai_agent_thread_list",
+    "mcp__t3-code__fwai_agent_thread_read",
+    "mcp__t3-code__fwai_agent_prior_request_read",
     "mcp__t3-code__secret_list", // vault entry names only
   ].map(agentFacingMcpText);
 

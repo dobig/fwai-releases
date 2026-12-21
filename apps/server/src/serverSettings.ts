@@ -63,6 +63,7 @@ import {
 } from "@t3tools/shared/serverSettings";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import { withoutFwaiOffFeatures } from "./fwai/threadGroupsOff.ts"; // fwai:
+import * as FwaiSettingsRedaction from "./fwai/clientPreferences/settingsRedaction.ts"; // fwai:
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
@@ -175,7 +176,7 @@ const normalizeServerSettings = (
     ),
   );
 
-export interface SettingsClient {
+export interface SettingsClient extends FwaiSettingsRedaction.FwaiSettingsClient /* fwai: */ {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
 }
@@ -207,6 +208,7 @@ export function redactServerSettingsForClient(
             ([, source]) => source.kind === "cliproxy",
           ),
         ),
+    ...FwaiSettingsRedaction.fwaiRedactedSettingsFields(client), // fwai: collaborators
   });
 }
 

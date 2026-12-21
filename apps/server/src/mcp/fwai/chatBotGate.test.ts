@@ -17,6 +17,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
+import { agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -257,7 +258,7 @@ const OWNER_APPROVED = [
 /** The group's own scheduled tasks: the group run's, never a delegated child's. */
 const SCHEDULE_TOOLS = ["schedule_task", "list_scheduled_tasks", "delete_scheduled_task"];
 
-const agentName = (name: string) => name.replace(/^t3_/u, "fwai_code_");
+const agentName = agentMcpToolName;
 
 /** What a call that needs the owner gets from a client that cannot show them the request. */
 const CANNOT_ASK = "this run cannot ask for it";

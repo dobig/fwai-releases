@@ -4,6 +4,7 @@ import {
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
+  FWAI_CLIENT_PREFERENCES_RPC_SCOPES,
   FWAI_LOCAL_EXEC_RPC_SCOPES,
   FWAI_NOTIFICATION_RPC_SCOPES,
   FWAI_WS_METHODS as M,
@@ -51,4 +52,6 @@ export const FWAI_RPC_REQUIRED_SCOPES = {
   [M.notificationsServe]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsServe],
   [M.notificationsReport]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsReport],
   [M.notificationsAnswer]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsAnswer],
+  // What a client has in effect; owner sessions only (ThreadAccessPolicy).
+  ...FWAI_CLIENT_PREFERENCES_RPC_SCOPES,
 } as const satisfies Readonly<Partial<Record<(typeof M)[keyof typeof M], AuthEnvironmentScope>>>;

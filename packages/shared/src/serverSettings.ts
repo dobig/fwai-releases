@@ -586,6 +586,7 @@ export function applyServerSettingsPatch(
     ...(patch.defaultSidebarRowLayout !== undefined
       ? { defaultSidebarRowLayout: patch.defaultSidebarRowLayout }
       : {}),
+    ...(patch.fwaiClientPreferences && { fwaiClientPreferences: patch.fwaiClientPreferences }), // fwai: whole
     ...(patch.worktreesDirectory !== undefined &&
     patch.worktreesDirectory !== current.worktreesDirectory
       ? {

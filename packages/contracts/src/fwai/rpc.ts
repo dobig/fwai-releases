@@ -30,6 +30,10 @@ import {
   FWAI_LOCAL_EXEC_CHANNEL_WS_METHODS,
   FWAI_LOCAL_EXEC_WS_METHODS,
 } from "./localExecRpc.ts";
+import {
+  FWAI_CLIENT_PREFERENCES_RPCS,
+  FWAI_CLIENT_PREFERENCES_WS_METHODS,
+} from "./clientPreferences.ts";
 import { FWAI_LOCAL_SYNC_RPCS, FWAI_LOCAL_SYNC_WS_METHODS } from "./localSyncRpc.ts";
 import { FWAI_NOTIFICATION_RPCS, FWAI_NOTIFICATION_WS_METHODS } from "./notificationCenter.ts";
 import {
@@ -173,6 +177,7 @@ export const FWAI_WS_METHODS = {
   ...FWAI_LOCAL_EXEC_CHANNEL_WS_METHODS,
   // The notification center, kept in the cloud environment for every computer.
   ...FWAI_NOTIFICATION_WS_METHODS,
+  ...FWAI_CLIENT_PREFERENCES_WS_METHODS,
 } as const;
 
 const WsFwaiGatewaySubscribeRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewaySubscribe, {
@@ -530,4 +535,5 @@ export const FWAI_WS_RPCS = [
   ...FWAI_LOCAL_EXEC_CHANNEL_RPCS,
   ...FWAI_LOCAL_EXEC_AUDIT_RPCS,
   ...FWAI_NOTIFICATION_RPCS,
+  ...FWAI_CLIENT_PREFERENCES_RPCS,
 ] as const;

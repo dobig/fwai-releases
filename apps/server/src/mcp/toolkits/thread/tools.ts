@@ -271,7 +271,7 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   .annotate(Tool.OpenWorld, true);
 
 // An agent's share is only a proposal; it grants nothing until the owner approves it (#23).
-const ThreadSharesTool = Tool.make("t3_thread_shares", {
+const ThreadSharesTool = /* fwai: sharing */ Tool.make("fwai_thread_shares", {
   description:
     "List who a thread is shared with in the owner's organization, propose a share, or revoke one. Omit `threadId` for this thread. A proposed share grants nothing until the user approves it in the share dialog; tell the user you proposed it. Targets are gateway ids: an account's user id, a project id or the organization id.",
   parameters: Schema.Struct({

@@ -32,11 +32,14 @@ import * as FwaiSyncSnapshots from "../sync/FwaiSyncSnapshots.ts";
 import * as FwaiSyncSettle from "../sync/FwaiSyncSettle.ts";
 import * as ThreadCopy from "../threadCopy/ThreadCopy.ts";
 export { launchLocalTargetFields } from "../../orchestration-v2/fwai/fwaiFields.ts";
+import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultRequestMatches from "../../vault/VaultRequestMatches.ts";
 import * as VaultService from "../../vault/VaultService.ts";
 import * as VaultEntrySync from "../../vault/sync/VaultEntrySync.ts";
 import * as VaultSyncKeys from "../../vault/sync/VaultSyncKeys.ts";
+import * as FwaiClientPreferences from "../clientPreferences/FwaiClientPreferences.ts";
+import type { FwaiSettingsClient } from "../clientPreferences/settingsRedaction.ts";
 import { FwaiCallAuthorization } from "./FwaiCallAuthorization.ts";
 
 // Same middleware as ws.ts's ServerWsRpcGroup, so these handlers spread into its `of`.
@@ -45,6 +48,16 @@ const FwaiWsRpcGroup = RpcGroup.make(...FWAI_WS_RPCS)
   .middleware(RpcInstrumentation);
 
 const M = FWAI_WS_METHODS;
+
+/** Marks a collaborator's connection, so the settings it is sent leave out what the owner pushes. */
+export function settingsClient<Client extends object>(
+  client: Client,
+  session: { readonly principal?: AuthAccountPrincipal | undefined },
+): Client & FwaiSettingsClient {
+  return isCollaboratorPrincipal(session.principal)
+    ? { ...client, fwaiCollaborator: true }
+    : client;
+}
 
 /** fwai's WebSocket handlers. */
 export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
@@ -82,6 +95,10 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   const localSync = yield* FwaiLocalSync.FwaiLocalSync;
   const localExecHub = yield* LocalExecHub.LocalExecHub;
   const notifications = yield* FwaiNotificationCenter.FwaiNotificationCenter;
+  // This connection's client reports, dropped when it closes.
+  const clientPreferences = yield* (yield* FwaiClientPreferences.FwaiClientPreferences).connect(
+    caller,
+  );
   const cloud = yield* LocalExecService.isCloudEnvironment.pipe(Effect.orDie);
 
   const handlers = FwaiWsRpcGroup.of({
@@ -197,6 +214,8 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.notificationsMarkRead]: (input) => notifications.markRead(caller, input),
     [M.notificationsClear]: (input) => notifications.clear(caller, input),
     [M.notificationsAct]: (input) => notifications.act(caller, input),
+    // Owner only: ThreadAccessPolicy and the service keep collaborators out.
+    [M.clientPreferencesReport]: (input) => clientPreferences.report(input),
   });
 
   return { handlers };

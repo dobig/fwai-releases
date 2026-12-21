@@ -36,9 +36,9 @@ export interface StoredDelivery {
   readonly threadId: string;
   readonly state: ChatBotLocalState;
   readonly envelope: ChatBotEnvelope;
-  /** What `t3_chat_mention` last set for this delivery; null when it never ran. */
+  /** What `fwai_chat_mention` last set for this delivery; null when it never ran. */
   readonly mentionBotIds: ReadonlyArray<string> | null;
-  /** The relay's uploads `t3_chat_attach` last chose for the reply; null when it never ran. */
+  /** The relay's uploads `fwai_chat_attach` last chose for the reply; null when it never ran. */
   readonly attachments: ReadonlyArray<ChatMessageAttachment> | null;
   /** Uploads the relay last said this delivery has left; null before the first. */
   readonly uploadsLeft: number | null;

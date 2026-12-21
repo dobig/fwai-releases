@@ -8,18 +8,18 @@ import { assertTargetWithinLimits, loadCaller, unavailable } from "../../threadA
 import { LinkToolkit } from "./tools.ts";
 
 const handlers = {
-  t3_link_peers: McpToolAccess.readsAsCaller(() =>
+  fwai_link_peers: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
-      const caller = yield* McpInvocationContext.requireThreadScope(scope, "t3_link_peers");
+      const caller = yield* McpInvocationContext.requireThreadScope(scope, "fwai_link_peers");
       const links = yield* LinkService.LinkService;
       return { peers: yield* links.peers(caller.thread.threadId) };
     }),
   ),
-  t3_link_activity: McpToolAccess.readsAsCaller((input) =>
+  fwai_link_activity: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
-      const caller = yield* McpInvocationContext.requireThreadScope(scope, "t3_link_activity");
+      const caller = yield* McpInvocationContext.requireThreadScope(scope, "fwai_link_activity");
       const links = yield* LinkService.LinkService;
       const entries = yield* links.activity(caller.thread.threadId, input.peerId);
       return {
@@ -27,10 +27,13 @@ const handlers = {
       };
     }),
   ),
-  t3_link_assign: McpToolAccess.actsAsCaller((input) =>
+  fwai_link_assign: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const caller = yield* loadCaller();
-      const scope = yield* McpInvocationContext.requireThreadScope(caller.scope, "t3_link_assign");
+      const scope = yield* McpInvocationContext.requireThreadScope(
+        caller.scope,
+        "fwai_link_assign",
+      );
       const threadId = scope.thread.threadId;
       const links = yield* LinkService.LinkService;
       const peer = yield* links.resolvePeer(threadId, input.peerId);

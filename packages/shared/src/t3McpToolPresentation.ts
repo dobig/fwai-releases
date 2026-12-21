@@ -1,4 +1,4 @@
-import { agentMcpToolName, internalMcpToolName } from "./fwaiMcpNames.ts";
+import { mcpToolNameAliases, mcpToolNameResolver } from "./fwaiMcpNames.ts"; // fwai:
 
 export type T3McpToolLogo = "t3-code";
 
@@ -433,7 +433,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "fwai thread metadata"],
     "thread-update",
   ),
-  t3_thread_shares: tool(["Share", "Sharing", "Shared", "a thread"], "thread-update"), // fwai: sharing
+  fwai_thread_shares: tool(["Share", "Sharing", "Shared", "a thread"], "thread-update"), // fwai: sharing
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
@@ -506,12 +506,8 @@ function normalizeT3McpToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
 }
 
-const knownT3McpToolName = (candidate: string | undefined): string | null => {
-  if (candidate === undefined) return null;
-  if (Object.hasOwn(T3_MCP_TOOLS, candidate)) return candidate;
-  const internal = internalMcpToolName(candidate);
-  return Object.hasOwn(T3_MCP_TOOLS, internal) ? internal : null;
-};
+const knownName = mcpToolNameResolver(T3_MCP_TOOL_NAMES); // fwai: every name a tool goes by
+const knownT3McpToolName = (name?: string) => knownName(name ?? "") ?? null; // fwai:
 
 // Timelines resolve every work row's tool name on each update; names repeat across updates.
 // ACP titles can carry whole commands, so long labels are parsed but not kept.
@@ -557,7 +553,7 @@ function parseT3McpToolName(value: string): string | null {
   if (!/^(?:t3|fwai)-code-/i.test(label)) return null;
   let longest: string | null = null;
   for (const tool of Object.keys(T3_MCP_TOOLS)) {
-    for (const exposed of [tool, agentMcpToolName(tool)]) {
+    for (const exposed of /* fwai: */ mcpToolNameAliases(tool)) {
       if (label.endsWith(`_${exposed}`) && tool.length > (longest?.length ?? 0)) longest = tool;
     }
   }

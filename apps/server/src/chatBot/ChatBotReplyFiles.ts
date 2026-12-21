@@ -12,7 +12,7 @@ import * as Path from "effect/Path";
 import { openMediaFile } from "../assets/MediaFile.ts";
 import { ChatBotToolError } from "./ChatBotService.ts";
 
-// fwai: the files `t3_chat_attach` may send, read safely. Group members (maybe from outside the
+// fwai: the files `fwai_chat_attach` may send, read safely. Group members (maybe from outside the
 // owner's organization) can download them, so a group run sends only what it made or was given
 // for this request: its thread's checkout, its own folder, its own screenshots, and the worktrees
 // of tasks it delegated. The relay still decides each file's type from its bytes.

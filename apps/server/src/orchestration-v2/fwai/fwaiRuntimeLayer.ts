@@ -24,6 +24,7 @@ import * as PersonalAgentWorkspace from "../../personalAgent/PersonalAgentWorksp
 import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
 import * as LocalExecHub from "../../fwai/localExec/LocalExecHub.ts";
 import * as FwaiNotificationCenter from "../../fwai/notifications/FwaiNotificationCenter.ts";
+import * as FwaiClientPreferences from "../../fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiSyncBarrier from "../../fwai/sync/FwaiSyncBarrier.ts";
 import * as FwaiSyncTurnContext from "../../fwai/sync/FwaiSyncTurnContext.ts";
@@ -195,6 +196,8 @@ export const make = <
       localExec,
       // The notification center every computer reports to, in a cloud environment.
       FwaiNotificationCenter.layer,
+      // Preferences pushed to clients and what they report back.
+      FwaiClientPreferences.layer,
       // The bound group AIs, for the per-call guest link check in FwaiCallAuthorization, and the
       // threads holding group chat content, for the MCP gate on collaborators' runs.
       ChatBotStore.layer,

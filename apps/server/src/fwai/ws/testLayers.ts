@@ -7,6 +7,7 @@ import * as FwaiGatewayAuth from "../../fwaiGateway/FwaiGatewayAuth.ts";
 import * as LinkService from "../../link/LinkService.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
+import * as FwaiClientPreferences from "../clientPreferences/FwaiClientPreferences.ts";
 import * as FwaiLocalDevice from "../localDevice/FwaiLocalDevice.ts";
 import * as LocalExecHub from "../localExec/LocalExecHub.ts";
 import * as LocalExecService from "../localExec/LocalExecService.ts";
@@ -38,6 +39,9 @@ export const layerUnusedFwaiWsServices = Layer.mergeAll(
   Layer.mock(FwaiLocalSync.FwaiLocalSync)({}),
   Layer.mock(LocalExecHub.LocalExecHub)({}),
   Layer.mock(FwaiNotificationCenter.FwaiNotificationCenter)({}),
+  Layer.mock(FwaiClientPreferences.FwaiClientPreferences)({
+    connect: () => Effect.succeed({ report: () => Effect.void }),
+  }),
   Layer.mock(FwaiSyncSnapshots.FwaiSyncSnapshots)({ enabled: false }),
   Layer.mock(ThreadAccessPolicy.ThreadAccessPolicy)({
     authorizeCall: () => Effect.void,

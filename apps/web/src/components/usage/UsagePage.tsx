@@ -111,8 +111,8 @@ import {
   rankProvidersByMetric,
 } from "./usageProviders";
 import {
-  readUsagePagePreferences,
   saveUsagePagePreferences,
+  useUsagePagePreferences, // fwai:
   type UsagePagePreferences,
 } from "./usagePagePreferences";
 
@@ -184,7 +184,7 @@ function UsageModelDialogHost({
 }
 
 export function UsagePage() {
-  const [preferences, setPreferences] = useState(readUsagePagePreferences);
+  const [preferences, setPreferences] = useUsagePagePreferences(); // fwai: follows pushes
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
   const gt = useGT();
@@ -206,6 +206,12 @@ export function UsagePage() {
       preferences.windowDays === 1 ? "hour" : "day",
     ),
   }));
+  const pushedDays = preferences.windowDays; // fwai: a range saved elsewhere, a push included
+  const pushedResolution = pushedDays === 1 ? "hour" : "day"; // fwai:
+  /* fwai: */ if (windowSelection.days !== pushedDays) {
+    const pushedWindow = makeWindow(pushedDays, undefined, pushedResolution); // fwai:
+    setWindowSelection({ days: pushedDays, window: pushedWindow }); // fwai:
+  } // fwai:
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
   const [isRefreshing, setIsRefreshing] = useState(false);

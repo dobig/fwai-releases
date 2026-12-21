@@ -88,7 +88,7 @@ const NAMES = [
   "t3_thread_list",
   "t3_thread_search",
   "t3_thread_transfer",
-  "t3_link_assign",
+  "fwai_link_assign",
   "run_scheduled_task_now",
   "t3_project_list",
   "t3_project_clone",

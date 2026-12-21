@@ -5117,7 +5117,7 @@ export const makeWsRoute = <E, R>(
       const connection: WsConnectionContext = {
         session,
         clientAnalyticsProps,
-        settingsClient: readSettingsClient(url.value),
+        settingsClient: FwaiWsHandlers.settingsClient(readSettingsClient(url.value), session), // fwai:
         directFileAttachments: isDirectRouteRequest(request)
           ? {
               maxUploadBytes: PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,

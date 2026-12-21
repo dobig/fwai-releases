@@ -87,10 +87,10 @@ export const GROUP_CHAT_TOOLS: ReadonlySet<string> = new Set([
   "link_issue",
   "unlink_issue",
   "list_thread_issues",
-  "t3_chat_mention",
-  "t3_chat_history",
-  "t3_chat_attachment",
-  "t3_chat_attach",
+  "fwai_chat_mention",
+  "fwai_chat_history",
+  "fwai_chat_attachment",
+  "fwai_chat_attach",
   "schedule_task",
   "list_scheduled_tasks",
   "delete_scheduled_task",
@@ -122,18 +122,18 @@ const FULL_ACCESS_ONLY: ReadonlySet<string> = new Set([
   "set_issue_state",
 ]);
 
-/** Tools only a group chat run is offered; `t3_chat_mention` only its own thread's run. */
+/** Tools only a group chat run is offered; `fwai_chat_mention` only its own thread's run. */
 const GROUP_CHAT_ONLY_TOOLS: ReadonlySet<string> = new Set([
-  "t3_chat_mention",
-  "t3_chat_history",
-  "t3_chat_attachment",
-  "t3_chat_attach",
+  "fwai_chat_mention",
+  "fwai_chat_history",
+  "fwai_chat_attachment",
+  "fwai_chat_attach",
 ]);
 
 /** They shape the delivery's reply: only its own run in the bound thread, never a delegated task. */
 export const GROUP_CHAT_MAIN_RUN_ONLY: ReadonlySet<string> = new Set([
-  "t3_chat_mention",
-  "t3_chat_attach",
+  "fwai_chat_mention",
+  "fwai_chat_attach",
 ]);
 
 /** Issue tools whose project defaults to the thread's; set it explicitly for a group run. */
@@ -173,22 +173,22 @@ const rememberTab = (deliveryId: string, threadId: string | undefined, result: u
 const GROUP_CHAT_REFUSAL =
   "A run started from a group chat may only use tools for work in this thread; this one is not available here.";
 
-/** `EnabledWhen` of `t3_chat_history`: only a group chat run is offered it. */
-const groupChatHistoryEnabled = (): boolean => groupChatOffers("t3_chat_history", currentScope());
-/** `EnabledWhen` of `t3_chat_attachment`: like `t3_chat_history`, subagents included. */
+/** `EnabledWhen` of `fwai_chat_history`: only a group chat run is offered it. */
+const groupChatHistoryEnabled = (): boolean => groupChatOffers("fwai_chat_history", currentScope());
+/** `EnabledWhen` of `fwai_chat_attachment`: like `fwai_chat_history`, subagents included. */
 const groupChatAttachmentEnabled = (): boolean =>
-  groupChatOffers("t3_chat_attachment", currentScope());
-/** `EnabledWhen` of `t3_chat_mention`: only the delivery's own run in its bound thread. */
-const groupChatMentionEnabled = (): boolean => groupChatOffers("t3_chat_mention", currentScope());
-/** `EnabledWhen` of `t3_chat_attach`: like `t3_chat_mention`. */
-const groupChatAttachEnabled = (): boolean => groupChatOffers("t3_chat_attach", currentScope());
+  groupChatOffers("fwai_chat_attachment", currentScope());
+/** `EnabledWhen` of `fwai_chat_mention`: only the delivery's own run in its bound thread. */
+const groupChatMentionEnabled = (): boolean => groupChatOffers("fwai_chat_mention", currentScope());
+/** `EnabledWhen` of `fwai_chat_attach`: like `fwai_chat_mention`. */
+const groupChatAttachEnabled = (): boolean => groupChatOffers("fwai_chat_attach", currentScope());
 
 /** Each group chat tool's own `EnabledWhen`, kept by reference so budgets can leave them out. */
 const GROUP_CHAT_ENABLED_BY_TOOL: ReadonlyMap<string, () => boolean> = new Map([
-  ["t3_chat_history", groupChatHistoryEnabled],
-  ["t3_chat_attachment", groupChatAttachmentEnabled],
-  ["t3_chat_mention", groupChatMentionEnabled],
-  ["t3_chat_attach", groupChatAttachEnabled],
+  ["fwai_chat_history", groupChatHistoryEnabled],
+  ["fwai_chat_attachment", groupChatAttachmentEnabled],
+  ["fwai_chat_mention", groupChatMentionEnabled],
+  ["fwai_chat_attach", groupChatAttachEnabled],
 ]);
 
 /** The group chat tools' own `EnabledWhen`s: no agent outside a group chat run is offered them. */

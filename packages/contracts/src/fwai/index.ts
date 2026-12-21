@@ -7,6 +7,8 @@ export * from "./chatBots.ts";
 export * from "./chatContactRequests.ts";
 export * from "./chatEvents.ts";
 export * from "./chatSearch.ts";
+export * from "./clientPreferences.ts";
+export * from "./clientPreferencesValidation.ts";
 export * from "./cloudEnvironment.ts";
 export * from "./fwaiGateway.ts";
 export * from "./ipc.ts";

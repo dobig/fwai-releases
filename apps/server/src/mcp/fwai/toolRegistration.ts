@@ -1,6 +1,7 @@
 // fwai: the wrappers fwai adds to upstream's MCP tool registration chain (McpHttpServer.ts),
 // and the toolkits fwai registers next to upstream's.
 import {
+  FWAI_MCP_TOOLS,
   FWAI_RUN_ON_LOCAL_TOOL,
   agentFacingMcpText,
   agentMcpToolName,
@@ -38,7 +39,7 @@ export { GROUP_CHAT_TOOLS } from "./groupChatGate.ts";
 const isCallToolResult = Schema.is(McpSchema.CallToolResult);
 
 const PERSONAL_AGENT_REFUSAL =
-  "While handling a colleague's request you may only call t3_agent_propose, t3_agent_thread_list, t3_agent_thread_read and t3_agent_prior_request_read. Ask for more with grant_access; your user's grants decide.";
+  "While handling a colleague's request you may only call fwai_agent_propose, fwai_agent_thread_list, fwai_agent_thread_read and fwai_agent_prior_request_read. Ask for more with grant_access; your user's grants decide.";
 
 /**
  * #22, #45: a colleague request's thread may call only the agent tools. Everything else is
@@ -121,10 +122,39 @@ const FWAI_TOOL_DESCRIPTION_SUFFIXES: Readonly<Record<string, string>> = {
 export const withFwaiToolDescription = (tool: { name: string; description?: string | undefined }) =>
   `${tool.description ?? ""}${FWAI_TOOL_DESCRIPTION_SUFFIXES[tool.name] ?? ""}`;
 
+/** Whether `tools`, by source name, holds the tool agents call `agentName`. */
+export const hasAgentToolName = (tools: ReadonlySet<string>, agentName: string) => {
+  for (const tool of tools) if (agentMcpToolName(tool) === agentName) return true;
+  return false;
+};
+
+/** Each MCP server's tools by the name agents see, to the name they were registered under. */
+const sourceNamesByServer = new WeakMap<object, Map<string, string>>();
+
 /**
- * Agents see `t3_*` tools as `fwai_code_*`, in names, descriptions and error text
+ * Why `tool` cannot be registered: `t3_x` and `fwai_x` would both reach agents as `fwai_code_x`,
+ * and agent text names an `fwai_*` tool only when FWAI_MCP_TOOLS lists it.
+ */
+const agentNameClash = (server: object, tool: string): string | undefined => {
+  if (tool.startsWith("fwai_") && !FWAI_MCP_TOOLS.has(tool)) {
+    return `MCP tool ${tool} is missing from FWAI_MCP_TOOLS (@t3tools/shared/fwaiMcpNames).`;
+  }
+  const names = sourceNamesByServer.get(server) ?? new Map<string, string>();
+  sourceNamesByServer.set(server, names);
+  const agentName = agentMcpToolName(tool);
+  const taken = names.get(agentName);
+  if (taken !== undefined && taken !== tool) {
+    return `MCP tools ${taken} and ${tool} would both reach agents as ${agentName}; rename one.`;
+  }
+  names.set(agentName, tool);
+  return undefined;
+};
+
+/**
+ * Agents see `t3_*` and `fwai_*` tools as `fwai_code_*`, in names, descriptions and error text
  * (see @t3tools/shared/fwaiMcpNames). Wraps the real server, so the gate and analytics
  * inside it keep the internal names. Peer link tools are not registered while peer links are off.
+ * Two tools agents would call by one name stop the server from starting.
  */
 const withAgentFacingNames =
   /* Request instrumentation already owns the span; keep this helper in that context. */
@@ -135,6 +165,8 @@ const withAgentFacingNames =
       ...server,
       addTool: Effect.fn("McpServer.addTool")(function (options) {
         const { tool } = options;
+        const clash = agentNameClash(server, tool.name);
+        if (clash !== undefined) return Effect.die(new Error(clash));
         if (disabled.has(tool.name)) return Effect.void;
         return server.addTool({
           ...options,

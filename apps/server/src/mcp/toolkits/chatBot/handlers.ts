@@ -15,10 +15,10 @@ import { ChatBotToolkit } from "./tools.ts";
 
 const handlers = {
   // Recorded for the reply, not sent: a read as far as the thread is concerned.
-  t3_chat_mention: McpToolAccess.readsAsCaller((input) =>
+  fwai_chat_mention: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
-      const thread = yield* McpInvocationContext.requireThreadScope(scope, "t3_chat_mention");
+      const thread = yield* McpInvocationContext.requireThreadScope(scope, "fwai_chat_mention");
       const service = yield* ChatBotService.ChatBotService;
       return yield* service.mention({
         threadId: thread.thread.threadId,
@@ -28,7 +28,7 @@ const handlers = {
       });
     }),
   ),
-  t3_chat_history: McpToolAccess.readsAsCaller((input) =>
+  fwai_chat_history: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* ChatBotService.ChatBotService;
@@ -39,7 +39,7 @@ const handlers = {
       });
     }),
   ),
-  t3_chat_attachment: McpToolAccess.readsAsCaller((input) =>
+  fwai_chat_attachment: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const config = yield* ServerConfig.ServerConfig;
@@ -53,10 +53,10 @@ const handlers = {
   ),
   // Recorded for the reply like a mention; the files are checked here, then read and uploaded one
   // at a time under the delivery's lock, so a bad one is said now.
-  t3_chat_attach: McpToolAccess.readsAsCaller((input) =>
+  fwai_chat_attach: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
-      const thread = yield* McpInvocationContext.requireThreadScope(scope, "t3_chat_attach");
+      const thread = yield* McpInvocationContext.requireThreadScope(scope, "fwai_chat_attach");
       const service = yield* ChatBotService.ChatBotService;
       const config = yield* ServerConfig.ServerConfig;
       const path = yield* Path.Path;

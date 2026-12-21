@@ -10,7 +10,7 @@ import {
   deriveToolActivityPresentation,
   mergeToolActivityData,
 } from "@t3tools/shared/toolActivity";
-import { agentMcpToolName, internalMcpToolName } from "@t3tools/shared/fwaiMcpNames";
+import { mcpToolNameAliases, mcpToolNameResolver } from "@t3tools/shared/fwaiMcpNames"; // fwai:
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import {
   acpChangedPathsOfToolCall,
@@ -1141,12 +1141,9 @@ const T3_MCP_TITLE_SUFFIX_CALL =
 
 const T3_MCP_SERVER_ID = /^(?:t3|fwai)[-_ ]?code$/i;
 
-/** fwai: agents call `t3_*` tools as `fwai_code_*`; identities keep the internal name. */
-const knownT3McpTool = (tool: string | undefined): string | undefined => {
-  if (tool === undefined) return undefined;
-  const internal = internalMcpToolName(tool);
-  return T3_MCP_TOOL_NAMES.has(internal) ? internal : undefined;
-};
+// fwai: agents call `t3_*` and `fwai_*` tools `fwai_code_*`; identities keep the source name.
+const resolveKnownT3McpTool = mcpToolNameResolver(T3_MCP_TOOL_NAMES); // fwai:
+const knownT3McpTool = (tool: string | undefined) => resolveKnownT3McpTool(tool ?? ""); // fwai:
 
 /**
  * glm and Kimi use bare names. Kimi appends streamed JSON arguments. Require a
@@ -1246,7 +1243,7 @@ export function extractMcpToolCallIdentity(
       return unwrapT3ToolCallProxy({ server: "t3-code", tool: T3_MCP_TOOL_CALL_PROXY }, rawInput);
     }
     for (const knownTool of T3_MCP_TOOL_NAMES) {
-      for (const exposed of [agentMcpToolName(knownTool), knownTool]) {
+      for (const exposed of /* fwai: */ mcpToolNameAliases(knownTool)) {
         const boundary = metaToolName.length - exposed.length - 1;
         if (
           metaToolName === exposed ||
@@ -1338,7 +1335,7 @@ export function extractMcpToolCallIdentity(
       return unwrapT3ToolCallProxy(
         {
           server: "t3-code",
-          tool: internalMcpToolName(match[1]),
+          tool: knownT3McpTool(match[1]) ?? match[1], // fwai: agent-facing names
           ...(input === undefined ? {} : { input }),
         },
         input,

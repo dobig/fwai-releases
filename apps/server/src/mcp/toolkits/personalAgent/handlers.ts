@@ -12,9 +12,9 @@ const callerThread = (tool: string) =>
   );
 
 const handlers = {
-  t3_agent_request: McpToolAccess.actsAsCaller((input) =>
+  fwai_agent_request: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_request");
+      const threadId = yield* callerThread("fwai_agent_request");
       const service = yield* PersonalAgentService.PersonalAgentService;
       const request = yield* service.ask({
         threadId,
@@ -25,23 +25,23 @@ const handlers = {
       return { requestId: request.id, status: request.status };
     }),
   ),
-  t3_agent_colleagues: McpToolAccess.readsAsCaller(() =>
+  fwai_agent_colleagues: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_colleagues");
+      const threadId = yield* callerThread("fwai_agent_colleagues");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return { colleagues: yield* service.colleagues(threadId) };
     }),
   ),
-  t3_agent_inbox: McpToolAccess.readsAsCaller(() =>
+  fwai_agent_inbox: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_inbox");
+      const threadId = yield* callerThread("fwai_agent_inbox");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return { requests: yield* service.inbox(threadId) };
     }),
   ),
-  t3_agent_propose: McpToolAccess.readsAsCaller((input) =>
+  fwai_agent_propose: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_propose");
+      const threadId = yield* callerThread("fwai_agent_propose");
       const service = yield* PersonalAgentService.PersonalAgentService;
       const request = yield* service.propose({
         callerThreadId: threadId,
@@ -57,23 +57,23 @@ const handlers = {
       return { requestId: request.requestId, status: request.outcome };
     }),
   ),
-  t3_agent_thread_list: McpToolAccess.readsAsCaller(() =>
+  fwai_agent_thread_list: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_thread_list");
+      const threadId = yield* callerThread("fwai_agent_thread_list");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return { threads: yield* service.listThreads(threadId) };
     }),
   ),
-  t3_agent_thread_read: McpToolAccess.readsAsCaller((input) =>
+  fwai_agent_thread_read: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_thread_read");
+      const threadId = yield* callerThread("fwai_agent_thread_read");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return { messages: yield* service.readThread(threadId, input.threadId) };
     }),
   ),
-  t3_agent_prior_request_read: McpToolAccess.readsAsCaller((input) =>
+  fwai_agent_prior_request_read: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_prior_request_read");
+      const threadId = yield* callerThread("fwai_agent_prior_request_read");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return yield* service.readPriorRequest(threadId, input.requestId);
     }),

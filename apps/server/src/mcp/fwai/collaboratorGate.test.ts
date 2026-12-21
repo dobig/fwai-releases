@@ -255,11 +255,11 @@ it.effect("another shared thread is read-only: no send, transfer, configure or t
 it.effect("tools that act as the owner are refused to a collaborator's run", () =>
   Effect.gen(function* () {
     const ownerTools = [
-      ["t3_agent_request", { colleague: "bob", message: "hi" }],
-      ["t3_agent_colleagues", {}],
-      ["t3_agent_inbox", {}],
-      ["t3_thread_shares", { threadId: "thread-shared" }],
-      ["t3_thread_shares", {}],
+      ["fwai_agent_request", { colleague: "bob", message: "hi" }],
+      ["fwai_agent_colleagues", {}],
+      ["fwai_agent_inbox", {}],
+      ["fwai_thread_shares", { threadId: "thread-shared" }],
+      ["fwai_thread_shares", {}],
       ["t3_thread_organize", { threadId: "thread-shared", action: "settle" }],
       ["create_threads", { threads: [{ prompt: "hi" }] }],
       ["t3_thread_launch", { prompt: "hi" }],

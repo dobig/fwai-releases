@@ -2,6 +2,10 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "../baseSchemas.ts";
+import {
+  EMPTY_FWAI_CLIENT_PREFERENCES_PUSH,
+  FwaiClientPreferencesPush,
+} from "./clientPreferences.ts";
 
 /** Spread into upstream's `ServerSettings`. */
 export const FwaiServerSettingsFields = {
@@ -16,6 +20,10 @@ export const FwaiServerSettingsFields = {
   ),
   /** "Allow cloud environments to run commands on this computer" (local execution). */
   fwaiLocalExecEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Preferences pushed to this environment's clients; set through FwaiClientPreferences. */
+  fwaiClientPreferences: FwaiClientPreferencesPush.pipe(
+    Schema.withDecodingDefault(Effect.succeed(EMPTY_FWAI_CLIENT_PREFERENCES_PUSH)),
+  ),
 } as const;
 
 /** Spread into upstream's `ServerSettingsPatch`. */
@@ -25,4 +33,5 @@ export const FwaiServerSettingsPatchFields = {
   fwaiGatewayCodex: Schema.optionalKey(Schema.Boolean),
   fwaiGatewayProjectId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   fwaiLocalExecEnabled: Schema.optionalKey(Schema.Boolean),
+  fwaiClientPreferences: Schema.optionalKey(FwaiClientPreferencesPush),
 } as const;

@@ -196,7 +196,7 @@ const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
 );
 
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
-  t3_thread_shares: writesThread((input) =>
+  /* fwai: sharing */ fwai_thread_shares: writesThread((input) =>
     Effect.gen(function* () {
       const { projection } = yield* readThread(input.threadId);
       const threadShares = yield* ThreadShareService.ThreadShareService;

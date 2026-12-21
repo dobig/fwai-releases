@@ -37,8 +37,8 @@ export const isOtherAccountRun = (scope: McpInvocationContext.McpInvocationScope
  * and new top-level threads, which a collaborator has no way to see or stop.
  */
 const isRefusedTool = (name: string) =>
-  name.startsWith("t3_agent_") ||
-  name === "t3_thread_shares" ||
+  name.startsWith("fwai_agent_") ||
+  name === "fwai_thread_shares" ||
   name === "t3_thread_organize" ||
   name === "t3_thread_launch" ||
   name === "create_threads";

@@ -215,6 +215,10 @@
       "types": "./src/fwai/cnEdge.ts",
       "default": "./src/fwai/cnEdge.ts"
     },
+    "./fwai/client-preferences": {
+      "types": "./src/fwai/clientPreferences.ts",
+      "default": "./src/fwai/clientPreferences.ts"
+    },
     "./state/fwai-thread-copy": {
       "types": "./src/state/fwaiThreadCopy.ts",
       "default": "./src/state/fwaiThreadCopy.ts"
