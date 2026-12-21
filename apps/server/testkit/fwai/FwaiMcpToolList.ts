@@ -33,6 +33,7 @@ import { RemoteDelegation } from "../../src/peer/RemoteDelegation.ts";
 import * as PersonalAgentService from "../../src/personalAgent/PersonalAgentService.ts";
 import * as ChatBotService from "../../src/chatBot/ChatBotService.ts";
 import * as LocalExecService from "../../src/fwai/localExec/LocalExecService.ts";
+import * as FwaiClientPreferences from "../../src/fwai/clientPreferences/FwaiClientPreferences.ts";
 import { PreviewManager } from "../../src/preview/Manager.ts";
 import { PreviewBrowser } from "../../src/preview/PreviewBrowser.ts";
 import { ManagedProjectFolders } from "../../src/project/ManagedProjectFolders.ts";
@@ -100,6 +101,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
   Layer.mock(ChatBotService.ChatBotService)({}),
   Layer.mock(LocalExecService.LocalExecService)({}),
+  Layer.mock(FwaiClientPreferences.FwaiClientPreferences)({}),
   Layer.mock(FeedbackStore)({}),
   NodeSqliteClient.layer({ filename: ":memory:" }),
   ServerConfig.layerTest(process.cwd(), { prefix: "fwai-peer-links-tools-" }),
@@ -111,6 +113,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadLaunchService)({}),
   Layer.mock(ThreadImportService)({}),
   HandoffTestkit.layerUnused,
+  HandoffTestkit.layerVaultAndCredentialsUnused,
   Layer.mock(ThreadManagementService)({}),
   Layer.mock(ThreadSearch)({}),
   Layer.mock(VcsStatusBroadcaster)({}),

@@ -1,4 +1,4 @@
-import * as Exit from "effect/Exit";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { ClientSettingsSchema } from "../settings.ts";
@@ -19,7 +19,9 @@ const pushableClientSettingsKeys = Object.keys(clientSettingsFields).filter(
 );
 
 /** The keys a push may set in a block. */
-function fwaiPushableClientPreferenceKeys(block: FwaiClientPreferenceBlock): ReadonlyArray<string> {
+export function fwaiPushableClientPreferenceKeys(
+  block: FwaiClientPreferenceBlock,
+): ReadonlyArray<string> {
   switch (block) {
     case "clientSettings":
       return pushableClientSettingsKeys;
@@ -45,7 +47,8 @@ export function fwaiClientPreferenceProblem(
   if (block !== "clientSettings") return null;
   const field = clientSettingsFields[key];
   if (field === undefined) return `"${key}" is not a client setting.`;
-  return Exit.isSuccess(Schema.decodeUnknownExit(field)(value))
+  const decoded = Schema.decodeUnknownResult(field)(value);
+  return Result.isSuccess(decoded)
     ? null
-    : `"${key}" has a value the client setting does not accept.`;
+    : `"${key}" has a value the client setting does not accept: ${decoded.failure.message.slice(0, 300)}`;
 }

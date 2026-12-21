@@ -34,11 +34,17 @@ export const isOtherAccountRun = (scope: McpInvocationContext.McpInvocationScope
 
 /**
  * Tools that act as the owner rather than on a thread: the personal agent's, the owner's shares,
- * and new top-level threads, which a collaborator has no way to see or stop.
+ * issue edits with the owner's tracker account, new top-level threads, which a collaborator
+ * has no way to see or stop, the owner's vault and credentials, and the owner's client
+ * preferences.
  */
 const isRefusedTool = (name: string) =>
   name.startsWith("fwai_agent_") ||
+  name.startsWith("fwai_client_preferences_") ||
+  name === "fwai_vault" ||
+  name === "fwai_credentials" ||
   name === "fwai_thread_shares" ||
+  name === "fwai_issue_update" ||
   name === "t3_thread_organize" ||
   name === "t3_thread_launch" ||
   name === "create_threads";

@@ -9,6 +9,15 @@ import {
 } from "./fwaiMcpNames.ts";
 import { resolveT3McpToolId, resolveT3McpToolPresentation } from "./t3McpToolPresentation.ts";
 
+// Tools that were never `t3_*` in source, so histories carry no former name for them.
+const BORN_FWAI: ReadonlySet<string> = new Set([
+  "fwai_client_preferences_read",
+  "fwai_client_preferences_update",
+  "fwai_credentials",
+  "fwai_vault",
+  "fwai_issue_update",
+]);
+
 describe("fwaiMcpNames", () => {
   it("shows upstream's t3_ and fwai's fwai_ tools to agents as fwai_code_", () => {
     expect(agentMcpToolName("t3_thread_send")).toBe("fwai_code_thread_send");
@@ -39,6 +48,7 @@ describe("fwaiMcpNames", () => {
   it("resolves the t3_ name an fwai tool had before, as histories still carry it", () => {
     const resolve = mcpToolNameResolver(FWAI_MCP_TOOLS);
     for (const tool of FWAI_MCP_TOOLS) {
+      if (BORN_FWAI.has(tool)) continue;
       const former = `t3_${tool.slice("fwai_".length)}`;
       expect(mcpToolNameAliases(tool)).toEqual([tool, agentMcpToolName(tool), former]);
       expect(resolve(former), former).toBe(tool);
@@ -48,6 +58,24 @@ describe("fwaiMcpNames", () => {
       "fwai_code_thread_send",
     ]);
     expect(mcpToolNameResolver(["t3_thread_send"])("fwai_thread_send")).toBeUndefined();
+  });
+
+  it("names the vault, credentials and issue update tools fwai_ in source and fwai_code_ for agents", () => {
+    const resolve = mcpToolNameResolver(FWAI_MCP_TOOLS);
+    for (const [tool, agent] of [
+      ["fwai_vault", "fwai_code_vault"],
+      ["fwai_credentials", "fwai_code_credentials"],
+      ["fwai_issue_update", "fwai_code_issue_update"],
+    ] as const) {
+      expect(FWAI_MCP_TOOLS.has(tool)).toBe(true);
+      expect(agentMcpToolName(tool)).toBe(agent);
+      expect(mcpToolNameAliases(tool)).toEqual([tool, agent]);
+      expect(resolve(agent)).toBe(tool);
+      expect(resolve(`t3_${tool.slice("fwai_".length)}`)).toBeUndefined();
+    }
+    expect(agentFacingMcpText("Call `fwai_vault`, then fwai_credentials.")).toBe(
+      "Call `fwai_code_vault`, then fwai_code_credentials.",
+    );
   });
 
   it("rewrites tool mentions in agent text but not tags, env vars or other words", () => {

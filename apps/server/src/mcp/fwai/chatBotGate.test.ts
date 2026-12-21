@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as LinkService from "../../link/LinkService.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ChatBotService from "../../chatBot/ChatBotService.ts"; // fwai:
+import * as FwaiClientPreferences from "../../fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultService from "../../vault/VaultService.ts";
@@ -23,6 +24,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HandoffTestkit from "../../../testkit/fwai/FwaiMcpToolkitSupport.ts";
+import { COLLABORATOR_TOOL_REFUSAL } from "./collaboratorGate.ts";
 import { McpSchema, McpServer } from "effect/ai";
 import * as FwaiToolRegistration from "./toolRegistration.ts";
 import * as GroupChatGate from "./groupChatGate.ts";
@@ -119,6 +121,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
   Layer.mock(ChatBotService.ChatBotService)({}), // fwai:
   Layer.mock(LocalExecService.LocalExecService)({}),
+  Layer.mock(FwaiClientPreferences.FwaiClientPreferences)({}),
   Layer.mock(FeedbackStore)({}),
   NodeSqliteClient.layer({ filename: ":memory:" }),
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-context-budget-" }),
@@ -130,6 +133,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadLaunchService)({}),
   Layer.mock(ThreadImportService)({}),
   HandoffTestkit.layerUnused,
+  HandoffTestkit.layerVaultAndCredentialsUnused,
   Layer.mock(ThreadManagementService)({}),
   Layer.mock(ThreadSearch)({}),
   Layer.mock(VcsStatusBroadcaster)({}),
@@ -328,6 +332,28 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
           }
         }
       }),
+  );
+
+  it.effect("the owner's vault and credentials run for no group chat or colleague run", () =>
+    Effect.gen(function* () {
+      // The handlers' services are empty mocks: reaching one would die, not refuse.
+      const colleague = scopeOf({ fwaiRun: { actingAccountId: "user-mallory" } });
+      for (const [name, args] of [
+        ["fwai_code_vault", { action: "list" }],
+        ["fwai_code_vault", { action: "answer_approval" }],
+        ["fwai_code_credentials", { action: "read" }],
+        ["fwai_code_credentials", { action: "speech_key", provider: "openai", secret: null }],
+      ] as const) {
+        for (const scope of [groupRun, groupChild, supervisedGroupRun]) {
+          const answer = yield* call(scope, name, args);
+          expect(answer).toContain('"isError":true');
+          expect(answer).toContain(CANNOT_ASK);
+        }
+        const refused = yield* call(colleague, name, args);
+        expect(refused).toContain('"isError":true');
+        expect(refused).toContain(COLLABORATOR_TOOL_REFUSAL);
+      }
+    }),
   );
 
   it.effect(

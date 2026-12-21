@@ -15,6 +15,7 @@ import { McpSchema, McpServer } from "effect/ai";
 import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
+import * as ThreadCommandExecutor from "../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
@@ -30,11 +31,20 @@ import {
   PersonalAgentToolkit,
 } from "../toolkits/personalAgent/tools.ts";
 
+import * as ClientPreferencesHandlers from "./clientPreferences/handlers.ts";
+import { ClientPreferencesToolkit } from "./clientPreferences/tools.ts";
+import * as CredentialsHandlers from "./credentials/handlers.ts";
+import { CredentialsToolkit } from "./credentials/tools.ts";
 import * as GroupChatGate from "./groupChatGate.ts";
+import * as IssueUpdate from "./issueUpdate.ts";
 import * as ReclaimedSendGate from "./reclaimedSendGate.ts";
+import * as VaultHandlers from "./vault/handlers.ts";
+import { VaultToolkit } from "./vault/tools.ts";
+import { withFwaiToolDescription } from "./toolDescriptions.ts";
 
 export { callerLookup, callerRunFields } from "./callerRun.ts";
 export { GROUP_CHAT_TOOLS } from "./groupChatGate.ts";
+export { withFwaiToolDescription } from "./toolDescriptions.ts";
 
 const isCallToolResult = Schema.is(McpSchema.CallToolResult);
 
@@ -112,15 +122,6 @@ const agentFacingStrings = (value: unknown): unknown => {
     Object.entries(value).map(([key, entry]) => [key, agentFacingStrings(entry)]),
   );
 };
-
-const FWAI_TOOL_DESCRIPTION_SUFFIXES: Readonly<Record<string, string>> = {
-  schedule_task:
-    " Use it for any timed or recurring request, not your own cron, loop or remote-trigger tools. In a group chat the whole group sees a webhook URL, and anyone with it can run the task: never put a secret there.",
-};
-
-/** fwai's additions to upstream tool descriptions (#scheduling: fwai's scheduler over the provider's). */
-export const withFwaiToolDescription = (tool: { name: string; description?: string | undefined }) =>
-  `${tool.description ?? ""}${FWAI_TOOL_DESCRIPTION_SUFFIXES[tool.name] ?? ""}`;
 
 /** Whether `tools`, by source name, holds the tool agents call `agentName`. */
 export const hasAgentToolName = (tools: ReadonlySet<string>, agentName: string) => {
@@ -213,13 +214,22 @@ const withAgentFacingNames =
 export const layer = <A, E, R>(registration: Effect.Effect<A, E, R>) =>
   Layer.effectDiscard(withAgentFacingNames(registration));
 
-/** fwai's toolkits (links, personal agent, group chat, local execution), registered like upstream's. */
+/**
+ * fwai's toolkits (links, personal agent, group chat, local execution, vault, credentials, issue
+ * edits, client preferences), registered like upstream's.
+ */
 export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration) =>
   [
     register(LinkToolkit, LinkHandlers.layer),
     register(PersonalAgentToolkit, PersonalAgentHandlers.layer),
     register(ChatBotToolkit, ChatBotHandlers.layer),
     register(LocalExecToolkit, LocalExecHandlers.layer),
+    register(VaultToolkit, VaultHandlers.layer),
+    register(CredentialsToolkit, CredentialsHandlers.layer),
+    register(IssueUpdate.IssueUpdateToolkit, IssueUpdate.layer),
+    register(ClientPreferencesToolkit, ClientPreferencesHandlers.layer).pipe(
+      Layer.provide(ThreadCommandExecutor.layer),
+    ),
   ] as const;
 
 /** Peer link tools while peer links are off, and `run_on_local` outside a cloud environment. */

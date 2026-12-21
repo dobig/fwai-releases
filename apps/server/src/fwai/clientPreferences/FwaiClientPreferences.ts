@@ -6,13 +6,17 @@ import {
   type AuthAccountPrincipal,
   type AuthSessionId,
   FWAI_CLIENT_PREFERENCE_BLOCKS,
+  type FwaiClientPreferenceBlock,
   type FwaiClientPreferenceEntry,
   FwaiClientPreferencesError,
   type FwaiClientPreferencesPush,
   type FwaiClientPreferencesPushInput,
+  type FwaiClientPreferencesReadInput,
+  type FwaiClientPreferencesReadResult,
   type FwaiClientPreferencesReport,
   type FwaiReportedClientPreferences,
   fwaiClientPreferenceProblem,
+  fwaiPushableClientPreferenceKeys,
   type ServerSettingsError,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -30,6 +34,8 @@ import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts
 
 /** A full ClientSettings report is a few kilobytes; this leaves room without letting one grow. */
 const MAX_REPORT_JSON_LENGTH = 256 * 1024;
+/** Every settings payload to every owner client carries the whole push; same room as a report. */
+const MAX_PUSH_JSON_LENGTH = 256 * 1024;
 
 export interface ClientPreferencesCaller {
   readonly principal?: AuthAccountPrincipal | undefined;
@@ -55,6 +61,13 @@ export class FwaiClientPreferences extends Context.Service<
     /** What the server pushes now. */
     readonly pushed: Effect.Effect<FwaiClientPreferencesPush, ServerSettingsError>;
     /**
+     * What is pushed and what each connected owner client has in effect, cut to `blocks` and
+     * `keys`; without `keys`, also the keys a push may set.
+     */
+    readonly read: (
+      filter: FwaiClientPreferencesReadInput,
+    ) => Effect.Effect<FwaiClientPreferencesReadResult, ServerSettingsError>;
+    /**
      * Pushes values to every owner client of the environment. Each key pushed gets a new push
      * time, so clients adopt it once even when the value is the same as before.
      */
@@ -64,7 +77,7 @@ export class FwaiClientPreferences extends Context.Service<
   }
 >()("t3/fwai/clientPreferences/FwaiClientPreferences") {}
 
-const encodeReportJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const invalid = (message: string) => new FwaiClientPreferencesError({ code: "invalid", message });
 
@@ -77,6 +90,28 @@ function latestSetAt(push: FwaiClientPreferencesPush): string {
     }
   }
   return latest;
+}
+
+/** `values` cut to `keys`, when given. */
+function pick<V>(
+  values: { readonly [key: string]: V },
+  keys: ReadonlySet<string> | undefined,
+): Record<string, V> {
+  if (keys === undefined) return { ...values };
+  return Object.fromEntries(Object.entries(values).filter(([key]) => keys.has(key)));
+}
+
+/** One value per block in `blocks`, leaving out blocks `of` gives nothing for. */
+function byBlock<V>(
+  blocks: ReadonlyArray<FwaiClientPreferenceBlock>,
+  of: (block: FwaiClientPreferenceBlock) => V | undefined,
+): Partial<Record<FwaiClientPreferenceBlock, V>> {
+  const result: Partial<Record<FwaiClientPreferenceBlock, V>> = {};
+  for (const block of blocks) {
+    const value = of(block);
+    if (value !== undefined) result[block] = value;
+  }
+  return result;
 }
 
 interface Reported {
@@ -109,7 +144,7 @@ const make = Effect.gen(function* () {
           message: "Only the environment's owner reports client preferences.",
         });
       }
-      const json = yield* encodeReportJson(input).pipe(
+      const json = yield* encodeJson(input).pipe(
         Effect.mapError(() => invalid("The report is not JSON.")),
       );
       if (json.length > MAX_REPORT_JSON_LENGTH) {
@@ -133,6 +168,34 @@ const make = Effect.gen(function* () {
 
   const pushed: FwaiClientPreferences["Service"]["pushed"] = settings.getSettings.pipe(
     Effect.map((current) => current.fwaiClientPreferences),
+  );
+
+  const read: FwaiClientPreferences["Service"]["read"] = Effect.fn("FwaiClientPreferences.read")(
+    function* (filter) {
+      const blocks = filter.blocks ?? FWAI_CLIENT_PREFERENCE_BLOCKS;
+      const keys = filter.keys === undefined ? undefined : new Set(filter.keys);
+      const current = yield* pushed;
+      const reports = [...clients.values()].map(({ report }) => {
+        const { clientId, kind, name, reportedAt } = report;
+        return {
+          clientId,
+          kind,
+          name,
+          reportedAt,
+          ...byBlock(blocks, (block) => {
+            const values = report[block];
+            return values === undefined ? undefined : pick(values, keys);
+          }),
+        };
+      });
+      return {
+        ...(keys === undefined
+          ? { fields: byBlock(blocks, (block) => [...fwaiPushableClientPreferenceKeys(block)]) }
+          : {}),
+        pushed: byBlock(blocks, (block) => pick(current[block], keys)),
+        clients: reports,
+      };
+    },
   );
 
   const push: FwaiClientPreferences["Service"]["push"] = Effect.fn("FwaiClientPreferences.push")(
@@ -163,6 +226,15 @@ const make = Effect.gen(function* () {
             for (const [key, value] of Object.entries(values)) entries[key] = { value, setAt };
             next[block] = entries;
           }
+          const json = yield* encodeJson(next).pipe(
+            Effect.mapError(() => invalid("The values are not JSON.")),
+          );
+          if (json.length > MAX_PUSH_JSON_LENGTH) {
+            return yield* new FwaiClientPreferencesError({
+              code: "too_large",
+              message: `Pushed preferences would take ${json.length} bytes; the limit is ${MAX_PUSH_JSON_LENGTH}.`,
+            });
+          }
           const saved = yield* settings.updateSettings({ fwaiClientPreferences: next });
           return saved.fwaiClientPreferences;
         }),
@@ -170,7 +242,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return FwaiClientPreferences.of({ connect, reported, pushed, push });
+  return FwaiClientPreferences.of({ connect, reported, pushed, read, push });
 });
 
 export const layer = Layer.effect(FwaiClientPreferences, make);

@@ -38,6 +38,7 @@ import * as VaultRequestMatches from "../../vault/VaultRequestMatches.ts";
 import * as VaultService from "../../vault/VaultService.ts";
 import * as VaultEntrySync from "../../vault/sync/VaultEntrySync.ts";
 import * as VaultSyncKeys from "../../vault/sync/VaultSyncKeys.ts";
+import * as VaultSyncStatusView from "../../vault/sync/vaultSyncStatus.ts";
 import * as FwaiClientPreferences from "../clientPreferences/FwaiClientPreferences.ts";
 import type { FwaiSettingsClient } from "../clientPreferences/settingsRedaction.ts";
 import { FwaiCallAuthorization } from "./FwaiCallAuthorization.ts";
@@ -74,10 +75,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   const vaultSyncKeys = yield* VaultSyncKeys.VaultSyncKeys;
   const vaultEntrySync = yield* VaultEntrySync.VaultEntrySync;
   const withUploadState = <E>(status: Effect.Effect<VaultSyncStatus, E>) =>
-    Effect.zipWith(status, vaultEntrySync.uploadState(), (membership, upload) => ({
-      ...membership,
-      ...upload,
-    }));
+    VaultSyncStatusView.withUploadState(vaultEntrySync, status);
   const vaultMatchesContext = yield* Effect.context<
     | VaultService.VaultService
     | ThreadManagementService.ThreadManagementService

@@ -42,7 +42,14 @@ const FORMERLY_UPSTREAM_PREFIXED: ReadonlySet<string> = new Set([
  * Every `fwai_*` tool; add a new one here. Registration refuses an `fwai_*` tool missing here, so
  * agent text that names one is always rewritten (`agentFacingMcpText`).
  */
-export const FWAI_MCP_TOOLS: ReadonlySet<string> = new Set(FORMERLY_UPSTREAM_PREFIXED);
+export const FWAI_MCP_TOOLS: ReadonlySet<string> = new Set([
+  ...FORMERLY_UPSTREAM_PREFIXED,
+  "fwai_client_preferences_read",
+  "fwai_client_preferences_update",
+  "fwai_credentials",
+  "fwai_vault",
+  "fwai_issue_update",
+]);
 
 const unprefixed = (tool: string): string | undefined => {
   if (tool.startsWith(AGENT_TOOL_PREFIX)) return undefined;

@@ -143,6 +143,7 @@ const ISSUE_PROJECT_TOOLS: ReadonlySet<string> = new Set([
   "create_issue",
   "comment_on_issue",
   "set_issue_state",
+  "fwai_issue_update",
   "link_issue",
   "unlink_issue",
 ]);
