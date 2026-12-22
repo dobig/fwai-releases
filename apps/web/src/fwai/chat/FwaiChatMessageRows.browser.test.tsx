@@ -18,6 +18,8 @@ import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
  */
 const relay = vi.hoisted(() => ({
   messages: [] as Array<ChatMessage>,
+  /** "Sweeps" (g2), where alice's scheduled task posts. */
+  sweeps: [] as Array<ChatMessage>,
   revision: 0,
   edits: [] as Array<string>,
   deletes: [] as Array<number>,
@@ -46,7 +48,7 @@ vi.mock(import("~/state/chat"), async () => {
   const Layer = await import("effect/Layer");
   const Stream = await import("effect/Stream");
   const { Atom } = await import("effect/reactivity");
-  const messagesOf = (_id: string) => relay.messages;
+  const messagesOf = (id: string) => (id === "g2" ? relay.sweeps : relay.messages);
   const summary = (id: string): ChatConversationSummary => ({
     id,
     kind: "group",
@@ -99,14 +101,18 @@ vi.mock(import("~/state/chat"), async () => {
   const fakeChatClient = {
     listChatBots: ({ params }: Params) =>
       Effect.succeed({
-        bots: params.id === "g1" ? [helper] : [],
+        bots:
+          params.id === "g1" || params.id === "g2"
+            ? [{ ...helper, conversationId: params.id }]
+            : [],
         deliveries: [],
         schedules: [],
       }),
     listChatGroupInvitations: () => Effect.succeed({ invitations: [] }),
     listChatGroupLinks: () => Effect.succeed({ links: [] }),
     getChatPreferences: () => Effect.succeed({ enabled: true, updatedAt: null }),
-    listChatConversations: () => Effect.sync(() => ({ conversations: [summary("g1")] })),
+    listChatConversations: () =>
+      Effect.sync(() => ({ conversations: [summary("g1"), summary("g2")] })),
     listChatContacts: () => Effect.succeed({ contacts: [] }),
     listChatContactRequests: () => Effect.succeed({ incoming: [], outgoing: [] }),
     listChatInvitations: () => Effect.succeed({ invitations: [] }),
@@ -542,5 +548,140 @@ describe("message rows", () => {
       ]),
     );
     await expect.element(composer).toHaveValue("");
+  });
+});
+
+const alice = { userId: "usr_alice", username: "alice" };
+const sweepFired = (seq: number, createdAt: string) =>
+  message(seq, "system", "(system)", createdAt, {
+    authorKind: "system",
+    authorUsername: null,
+    system: {
+      type: "schedule_fired",
+      actor: alice,
+      bot: { id: "b1", name: "Reviewer" },
+      scheduleName: "Daily sweep",
+    },
+  });
+/** The reply "Daily sweep" woke, answering the note that said it ran. */
+const sweepRun = (seq: number, note: number, body: string, createdAt: string) =>
+  message(seq, "b1", body, createdAt, {
+    authorKind: "bot",
+    authorUsername: "Reviewer",
+    replyToSeq: note,
+    botRun: {
+      deliveryId: `d${seq}`,
+      hop: 1,
+      trigger: { kind: "schedule", scheduleId: "s1", scheduleName: "Daily sweep" },
+      rootUserId: "usr_alice",
+      rootUsername: "alice",
+      finishedAt: createdAt,
+    },
+  });
+
+const LONG = Array.from({ length: 12 }, (_, line) => `Line ${line + 1} of the third sweep.`).join(
+  "\n\n",
+);
+
+/** Three runs of "Daily sweep" over three days and bob's message, answering the first or not. */
+const setupSweeps = (answer: number | null) => {
+  relay.sweeps = [
+    message(1, "system", "(system)", at(3, 9, 0), {
+      authorKind: "system",
+      authorUsername: null,
+      system: { type: "created", actor: alice, title: "Launch" },
+    }),
+    sweepFired(2, at(3, 9, 30)),
+    sweepRun(3, 2, "First sweep: **2 open PRs**.", at(3, 9, 31)),
+    sweepFired(4, at(4, 9, 30)),
+    sweepRun(5, 4, "Second sweep: 1 open PR.", at(4, 9, 31)),
+    message(6, "usr_bob", "Thanks, merging the first one.", at(4, 10, 0), { replyToSeq: answer }),
+    sweepFired(7, at(5, 9, 30)),
+    sweepRun(8, 7, LONG, at(5, 9, 31)),
+  ].map((item) => ({ ...item, conversationId: "g2" }));
+};
+
+const cards = () => document.querySelectorAll<HTMLElement>("[data-chat-schedule-card]");
+const timelineRows = () =>
+  [
+    ...document
+      .querySelector<HTMLElement>("[data-chat-timeline]")!
+      .querySelectorAll<HTMLElement>("[data-chat-message]"),
+  ].map((row) => Number(row.dataset.chatMessage));
+const historyRuns = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-chat-history-run]")].map((element) =>
+    Number(element.dataset.chatHistoryRun),
+  );
+
+describe("scheduled task cards", () => {
+  it("shows a task's runs as one card with its newest run in full, and the rest in History", async () => {
+    setupSweeps(null);
+    await page.viewport(1100, 900);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g2" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText("Line 12 of the third sweep.")).toBeVisible();
+
+    // One card for three runs, at the newest one, beside bob's message; no "task ran" lines.
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]!.dataset.chatSeq).toBe("8");
+    const timeline = document.querySelector<HTMLElement>("[data-chat-timeline]")!;
+    expect(timelineRows()).toEqual([6, 8]);
+    expect(timeline.querySelectorAll("[data-chat-bot-reply]")).toHaveLength(1);
+    expect(timeline.textContent).not.toContain("Second sweep");
+    expect(timeline.textContent).not.toContain("Scheduled task Daily sweep by alice ran");
+    // The newest run is shown whole, never cut.
+    for (let line = 1; line <= 12; line++) {
+      await expect.element(screen.getByText(`Line ${line} of the third sweep.`)).toBeVisible();
+    }
+    const card = cards()[0]!.querySelector<HTMLElement>("[data-chat-message]")!;
+    expect(card.textContent).toContain("Reviewer");
+    expect(card.textContent).toContain("Scheduled: Daily sweep");
+    expect(card.textContent).toContain("3 runs");
+
+    await screen.getByRole("button", { name: "History" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Daily sweep", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText("3 runs")).toBeVisible();
+    expect(historyRuns()).toEqual([8, 5, 3]);
+    await expect.element(dialog.getByText("Second sweep: 1 open PR.")).toBeVisible();
+    expect(dialog.element().querySelector("strong")?.textContent).toBe("2 open PRs");
+
+    // It closes again.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("leaves a run someone answered in place with its task, and cards the runs after it", async () => {
+    setupSweeps(3);
+    await page.viewport(1100, 900);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g2" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText("Line 12 of the third sweep.")).toBeVisible();
+
+    expect(timelineRows()).toEqual([3, 6, 8]);
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]!.dataset.chatSeq).toBe("8");
+    const answered = document.querySelector<HTMLElement>('[data-chat-message="3"]')!;
+    expect(answered.closest("[data-chat-schedule-card]")).toBeNull();
+    expect(answered.textContent).toContain("First sweep");
+    expect(answered.textContent).toContain("Scheduled: Daily sweep");
+    expect(answered.textContent).not.toContain("History");
+    expect(cards()[0]!.textContent).toContain("2 runs");
+
+    // bob's quote goes to the run above it.
+    await userEvent.click(document.querySelector<HTMLElement>('[data-chat-reply-quote="3"]')!);
+    await expect
+      .poll(() => document.querySelector('[data-chat-seq="3"]')?.hasAttribute("data-chat-focused"))
+      .toBe(true);
+
+    await screen.getByRole("button", { name: "History" }).click();
+    await expect.element(page.getByRole("dialog").getByText("2 runs")).toBeVisible();
+    expect(historyRuns()).toEqual([8, 5]);
   });
 });

@@ -42,6 +42,7 @@ export * from "./fwaiChatAttachmentLinks.ts";
 export * from "./fwaiChatDrafts.ts";
 export * from "./fwaiChatReplyTap.ts";
 export * from "./fwaiChatReplyMention.ts";
+export * from "./fwaiChatScheduleRuns.ts";
 export * from "./fwaiGroupBotThreads.ts";
 export * from "./chatGroups.ts";
 export * from "./chatMarkdown.ts";
