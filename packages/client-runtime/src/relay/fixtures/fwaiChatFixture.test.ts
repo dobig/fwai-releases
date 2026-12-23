@@ -85,6 +85,24 @@ describe("chat fixture", () => {
         runs.filter((message) => message.system?.scheduleName === name).length;
       expect(runsOf("Daily build report")).toBeGreaterThanOrEqual(4);
       expect(runsOf("Dependency check")).toBeGreaterThanOrEqual(2);
+      // A webhook task's long reports, each on a different change, one answered by a person.
+      const merged = timeline.messages.filter(
+        (message) =>
+          message.botRun?.trigger?.kind === "schedule" &&
+          message.botRun.trigger.scheduleName === "PR merged",
+      );
+      expect(merged.length).toBeGreaterThanOrEqual(5);
+      expect(new Set(merged.map((message) => message.body.split("\n")[0])).size).toBe(
+        merged.length,
+      );
+      for (const report of merged) expect(report.body.length).toBeGreaterThanOrEqual(1500);
+      expect(
+        merged.filter((report) =>
+          timeline.messages.some(
+            (message) => message.authorKind === "user" && message.replyToSeq === report.seq,
+          ),
+        ),
+      ).toHaveLength(1);
       const firstReply = timeline.messages.find((message) => message.replyToSeq === runs[0]!.seq);
       expect(
         timeline.messages.some(

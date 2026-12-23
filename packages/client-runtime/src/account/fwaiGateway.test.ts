@@ -14,6 +14,7 @@ import {
   organizationQuotaFromResponse,
   quotaProjectName,
   quotaProjectsWith,
+  runFwaiGatewayAccountClientAction,
   syncFwaiEnvironmentAttestation,
   threadRoutesThroughGateway,
 } from "./fwaiGateway.ts";
@@ -411,5 +412,321 @@ describe("hasFwaiGatewayQuota", () => {
         }),
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe("runFwaiGatewayAccountClientAction", () => {
+  const harness = (
+    reply: (
+      path: string,
+      authorization: string | undefined,
+    ) => { readonly status: number; readonly body: unknown },
+    signedIn = true,
+    refreshTo: string | null = null,
+  ) => {
+    const asked: Array<{ url: string; authorization: string | undefined }> = [];
+    const refreshes: string[] = [];
+    const http = HttpClient.make((request) =>
+      Effect.sync(() => {
+        const url = new URL(request.url);
+        asked.push({
+          url: url.pathname + url.search,
+          authorization: request.headers.authorization,
+        });
+        const answer = reply(url.pathname, request.headers.authorization);
+        return HttpClientResponse.fromWeb(request, Response.json(answer.body, answer));
+      }),
+    );
+    const options = {
+      gateway: { gatewayUrl: "https://gateway.test", clientId: "fwai" },
+      getAccessToken: async () => (signedIn ? "account-token" : null),
+      refreshAccessToken: async (staleToken: string) => {
+        refreshes.push(staleToken);
+        return refreshTo;
+      },
+      httpClient: Layer.succeed(HttpClient.HttpClient, http),
+    };
+    return { asked, options, refreshes };
+  };
+  const subscriptionPro = {
+    status: 200,
+    body: { subscription: { active: true, tier: "pro", label: "Pro" } },
+  };
+  const organizationAlpha = {
+    status: 200,
+    body: {
+      organization: { id: "org-1", name: "Acme", role: "member" },
+      projects: [
+        {
+          id: "proj-alpha",
+          name: "Alpha",
+          member: true,
+          has_allowance: true,
+          five_hour: { used_percent: 5 },
+          week: { used_percent: 30, exhausted: false },
+        },
+      ],
+      current_project_id: "proj-alpha",
+    },
+  };
+  const alphaProject = {
+    id: "proj-alpha",
+    kind: "project",
+    name: "Alpha",
+    usable: true,
+    fiveHourPercent: 5,
+    weeklyPercent: 30,
+    exhausted: false,
+  };
+  const quota = { action: "gateway_account", operation: "quota" } as const;
+
+  it("reads the plan, its windows and the organization's project quota with the app's account", async () => {
+    const { asked, options } = harness((path) => {
+      if (path === "/v1/subscription") {
+        return { status: 200, body: { subscription: { active: true, tier: "pro", label: "Pro" } } };
+      }
+      if (path === "/api/oauth/usage") {
+        return {
+          status: 200,
+          body: {
+            five_hour: { utilization: 12, resets_at: "2026-12-20T15:00:00Z" },
+            seven_day: { utilization: 40, resets_at: "2026-12-24T00:00:00Z" },
+          },
+        };
+      }
+      return {
+        status: 200,
+        body: {
+          organization: { id: "org-1", name: "Acme", role: "member" },
+          projects: [
+            {
+              id: "proj-alpha",
+              name: "Alpha",
+              member: true,
+              has_allowance: true,
+              five_hour: { used_percent: 5 },
+              week: { used_percent: 30, exhausted: false },
+            },
+          ],
+          current_project_id: "proj-alpha",
+        },
+      };
+    });
+    expect(await runFwaiGatewayAccountClientAction(options, quota)).toEqual({
+      type: "ok",
+      result: {
+        action: "gateway_account",
+        quota: {
+          plan: {
+            planLabel: "Pro",
+            fiveHourPercent: 12,
+            weeklyPercent: 40,
+            fiveHourResetsAt: "2026-12-20T15:00:00Z",
+            weeklyResetsAt: "2026-12-24T00:00:00Z",
+          },
+          organization: {
+            organizationName: "Acme",
+            currentProjectId: "proj-alpha",
+            projects: [
+              {
+                id: "proj-alpha",
+                kind: "project",
+                name: "Alpha",
+                usable: true,
+                fiveHourPercent: 5,
+                weeklyPercent: 30,
+                exhausted: false,
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(asked.map((request) => request.url).sort()).toEqual([
+      "/api/oauth/usage",
+      "/v1/me/organization",
+      "/v1/subscription",
+    ]);
+    expect(asked.every((request) => request.authorization === "Bearer account-token")).toBe(true);
+  });
+
+  it("lists colleagues as asked, and none outside an organization", async () => {
+    const members = harness(() => ({
+      status: 200,
+      body: {
+        members: [{ user_id: "u-1", username: "ada", role: "owner", project_ids: ["proj-alpha"] }],
+        next_cursor: "cursor-2",
+      },
+    }));
+    expect(
+      await runFwaiGatewayAccountClientAction(members.options, {
+        action: "gateway_account",
+        operation: "colleagues",
+        query: "ad",
+        projectId: "proj-alpha",
+        limit: 2,
+        cursor: "cursor-1",
+      }),
+    ).toEqual({
+      type: "ok",
+      result: {
+        action: "gateway_account",
+        colleagues: {
+          inOrganization: true,
+          members: [{ userId: "u-1", username: "ada", role: "owner", projectIds: ["proj-alpha"] }],
+          nextCursor: "cursor-2",
+        },
+      },
+    });
+    expect(members.asked.map((request) => request.url)).toEqual([
+      "/v1/me/organization/members?q=ad&project_id=proj-alpha&limit=2&cursor=cursor-1",
+    ]);
+
+    const outside = harness(() => ({ status: 404, body: { error: "not_org_member" } }));
+    expect(
+      await runFwaiGatewayAccountClientAction(outside.options, {
+        action: "gateway_account",
+        operation: "colleagues",
+      }),
+    ).toEqual({
+      type: "ok",
+      result: {
+        action: "gateway_account",
+        colleagues: { inOrganization: false, members: [], nextCursor: null },
+      },
+    });
+  });
+
+  it("leaves out a part the gateway could not answer, as Settings does", async () => {
+    const { options } = harness((path) => {
+      if (path === "/v1/subscription") return subscriptionPro;
+      if (path === "/api/oauth/usage") return { status: 503, body: { error: "unavailable" } };
+      return organizationAlpha;
+    });
+    expect(await runFwaiGatewayAccountClientAction(options, quota)).toEqual({
+      type: "ok",
+      result: {
+        action: "gateway_account",
+        quota: {
+          plan: {
+            planLabel: "Pro",
+            fiveHourPercent: null,
+            weeklyPercent: null,
+            fiveHourResetsAt: null,
+            weeklyResetsAt: null,
+          },
+          organization: {
+            organizationName: "Acme",
+            currentProjectId: "proj-alpha",
+            projects: [alphaProject],
+          },
+        },
+      },
+    });
+
+    const nothing = harness(() => ({ status: 503, body: { error: "unavailable" } }));
+    await expect(runFwaiGatewayAccountClientAction(nothing.options, quota)).rejects.toThrow(
+      "fwai Gateway answered 503",
+    );
+    const forbidden = harness((path) =>
+      path === "/v1/me/organization"
+        ? { status: 403, body: { error: "insufficient_scope" } }
+        : subscriptionPro,
+    );
+    await expect(runFwaiGatewayAccountClientAction(forbidden.options, quota)).rejects.toThrow(
+      "refused this app's account session",
+    );
+  });
+
+  it("lists the environment's saved personal plan even when it is not usable", async () => {
+    const { options } = harness((path) =>
+      path === "/v1/me/organization" ? organizationAlpha : subscriptionPro,
+    );
+    const outcome = await runFwaiGatewayAccountClientAction(options, {
+      ...quota,
+      projectId: FWAI_PERSONAL_QUOTA_ID,
+    });
+    expect(
+      outcome.type === "ok" && outcome.result.action === "gateway_account"
+        ? outcome.result.quota?.organization?.projects.map((project) => [
+            project.id,
+            project.usable,
+          ])
+        : null,
+    ).toEqual([
+      ["proj-alpha", true],
+      [FWAI_PERSONAL_QUOTA_ID, false],
+    ]);
+  });
+
+  it("refreshes the session once after a 401 and retries with the new token", async () => {
+    const refreshed = harness(
+      (path, authorization) =>
+        authorization !== "Bearer fresh-token"
+          ? { status: 401, body: { error: "invalid_token" } }
+          : path === "/v1/me/organization"
+            ? organizationAlpha
+            : subscriptionPro,
+      true,
+      "fresh-token",
+    );
+    const outcome = await runFwaiGatewayAccountClientAction(refreshed.options, quota);
+    expect(outcome.type).toBe("ok");
+    expect(refreshed.refreshes).toEqual(["account-token"]);
+    expect(
+      refreshed.asked.filter((request) => request.authorization === "Bearer fresh-token"),
+    ).toHaveLength(3);
+
+    const colleagues = harness(
+      (_path, authorization) =>
+        authorization === "Bearer fresh-token"
+          ? { status: 200, body: { members: [], next_cursor: null } }
+          : { status: 401, body: { error: "invalid_token" } },
+      true,
+      "fresh-token",
+    );
+    expect(
+      await runFwaiGatewayAccountClientAction(colleagues.options, {
+        action: "gateway_account",
+        operation: "colleagues",
+      }),
+    ).toEqual({
+      type: "ok",
+      result: {
+        action: "gateway_account",
+        colleagues: { inOrganization: true, members: [], nextCursor: null },
+      },
+    });
+
+    const ended = harness(() => ({ status: 401, body: { error: "invalid_token" } }), true, null);
+    await expect(runFwaiGatewayAccountClientAction(ended.options, quota)).rejects.toThrow(
+      "Sign in to fwai again.",
+    );
+    expect(ended.refreshes).toEqual(["account-token"]);
+
+    const stillRefused = harness(
+      () => ({ status: 401, body: { error: "invalid_token" } }),
+      true,
+      "fresh-token",
+    );
+    await expect(runFwaiGatewayAccountClientAction(stillRefused.options, quota)).rejects.toThrow(
+      "Sign in to fwai again.",
+    );
+    expect(stillRefused.refreshes).toEqual(["account-token"]);
+  });
+
+  it("fails clearly when signed out, refused, or in a build without a gateway", async () => {
+    const signedOut = harness(() => ({ status: 200, body: {} }), false);
+    await expect(runFwaiGatewayAccountClientAction(signedOut.options, quota)).rejects.toThrow(
+      "Sign in to fwai in this app first.",
+    );
+    expect(signedOut.asked).toEqual([]);
+    await expect(runFwaiGatewayAccountClientAction(null, quota)).rejects.toThrow(
+      "no fwai account sign-in here",
+    );
+    const refused = harness(() => ({ status: 401, body: { error: "invalid_token" } }));
+    await expect(runFwaiGatewayAccountClientAction(refused.options, quota)).rejects.toThrow(
+      "refused this app's account session",
+    );
   });
 });

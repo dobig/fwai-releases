@@ -6,7 +6,15 @@ import {
   FWAI_CLIENT_PREFERENCE_BLOCKS,
   FwaiClientKind,
   FwaiClientPreferenceEntry,
+  FwaiClientPreferencesReport,
 } from "./clientPreferences.ts";
+
+/** Which clients a call reads or changes: the one this message came from (default), or all. */
+export const FwaiClientPreferencesTarget = Schema.Literals(["current", "all"]).annotate({
+  description:
+    "`current` (default): only the client the user sent this message from, now. `all`: every client of the user, each when it next connects; not for the phone's Live Activities switch.",
+});
+export type FwaiClientPreferencesTarget = typeof FwaiClientPreferencesTarget.Type;
 
 export const FwaiClientPreferenceBlockSchema = Schema.Literals(FWAI_CLIENT_PREFERENCE_BLOCKS);
 
@@ -15,6 +23,7 @@ const Values = Schema.Record(Key, Schema.Json);
 const Entries = Schema.Record(Schema.String, FwaiClientPreferenceEntry);
 
 export const FwaiClientPreferencesReadInput = Schema.Struct({
+  target: Schema.optionalKey(FwaiClientPreferencesTarget),
   blocks: Schema.optionalKey(
     Schema.Array(FwaiClientPreferenceBlockSchema).annotate({
       description: "Only these blocks. Omit for all three.",
@@ -41,20 +50,25 @@ export const FwaiClientPreferencesReadClient = Schema.Struct({
   kind: FwaiClientKind,
   name: Schema.String,
   reportedAt: Schema.String,
+  /** The client this message came from. */
+  current: Schema.optionalKey(Schema.Boolean),
   ...Blocks(Values).fields,
 });
 
 export const FwaiClientPreferencesReadResult = Schema.Struct({
   /** The keys a push may set in each block; listed when `keys` is omitted. */
   fields: Schema.optionalKey(Blocks(Schema.Array(Schema.String))),
-  /** What the server pushes now, each key with its push time. */
-  pushed: Blocks(Entries),
-  /** Each connected client of the owner and what it has in effect. */
-  clients: Schema.Array(FwaiClientPreferencesReadClient),
+  /** `all`: what the server pushes now, each key with its push time. */
+  pushed: Schema.optionalKey(Blocks(Entries)),
+  /** `all`: each connected client of the owner and what it has in effect. */
+  clients: Schema.optionalKey(Schema.Array(FwaiClientPreferencesReadClient)),
+  /** `current`: what the client this message came from has in effect now. */
+  current: Schema.optionalKey(FwaiClientPreferencesReport),
 });
 export type FwaiClientPreferencesReadResult = typeof FwaiClientPreferencesReadResult.Type;
 
 export const FwaiClientPreferencesUpdateInput = Schema.Struct({
+  target: Schema.optionalKey(FwaiClientPreferencesTarget),
   clientSettings: Schema.optionalKey(
     Values.annotate({
       description:
@@ -77,9 +91,13 @@ export const FwaiClientPreferencesUpdateInput = Schema.Struct({
 export type FwaiClientPreferencesUpdateInput = typeof FwaiClientPreferencesUpdateInput.Type;
 
 export const FwaiClientPreferencesUpdateResult = Schema.Struct({
-  /** The keys this call pushed, with their new push time. */
-  pushed: Blocks(Entries),
-  /** Owner clients connected now; the others adopt the push when they next connect. */
-  connectedClients: Schema.Number,
+  /** `all`: the keys this call pushed, with their new push time. */
+  pushed: Schema.optionalKey(Blocks(Entries)),
+  /** `all`: owner clients connected now; the others adopt the push when they next connect. */
+  connectedClients: Schema.optionalKey(Schema.Number),
+  /** `current`: what the client this message came from has in effect after the change. */
+  current: Schema.optionalKey(FwaiClientPreferencesReport),
+  /** `current`: `block/key` of values that client did not take (another client's, or invalid). */
+  rejected: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type FwaiClientPreferencesUpdateResult = typeof FwaiClientPreferencesUpdateResult.Type;

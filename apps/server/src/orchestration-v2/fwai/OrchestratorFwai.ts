@@ -182,6 +182,9 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
         command.botDeliveryId ?? (sameThread ? run?.botDeliveryId : undefined),
       // A continuation keeps its run's computer; another thread's message uses this thread's.
       localTarget: command.localTarget ?? (sameThread ? run?.localTarget : undefined),
+      // A continuation still answers the client that started its turn; another thread's does not.
+      originClientSessionId:
+        command.originClientSessionId ?? (sameThread ? run?.originClientSessionId : undefined),
     });
     if (command.actingAccountId !== undefined) {
       // A command that names no ceiling keeps the one of the same account's live run here, so a

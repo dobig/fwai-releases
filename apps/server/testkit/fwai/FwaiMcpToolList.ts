@@ -33,6 +33,11 @@ import { RemoteDelegation } from "../../src/peer/RemoteDelegation.ts";
 import * as PersonalAgentService from "../../src/personalAgent/PersonalAgentService.ts";
 import * as ChatBotService from "../../src/chatBot/ChatBotService.ts";
 import * as LocalExecService from "../../src/fwai/localExec/LocalExecService.ts";
+import * as LocalExecHub from "../../src/fwai/localExec/LocalExecHub.ts";
+import * as FwaiLocalDevice from "../../src/fwai/localDevice/FwaiLocalDevice.ts";
+import * as FwaiClientActions from "../../src/fwai/clientActions/FwaiClientActions.ts";
+import * as FwaiDesktopCalls from "../../src/fwai/desktop/FwaiDesktopCalls.ts";
+import * as Keybindings from "../../src/keybindings.ts";
 import * as FwaiClientPreferences from "../../src/fwai/clientPreferences/FwaiClientPreferences.ts";
 import { PreviewManager } from "../../src/preview/Manager.ts";
 import { PreviewBrowser } from "../../src/preview/PreviewBrowser.ts";
@@ -101,6 +106,12 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
   Layer.mock(ChatBotService.ChatBotService)({}),
   Layer.mock(LocalExecService.LocalExecService)({}),
+  Layer.mock(LocalExecHub.LocalExecHub)({}),
+  Layer.mock(FwaiLocalDevice.FwaiLocalDevice)({ deviceId: null }),
+  Layer.mock(FwaiDesktopCalls.FwaiDesktopCalls)({}),
+  Layer.mock(FwaiClientActions.FwaiClientActions)({}),
+  HandoffTestkit.layerConnectUnused,
+  Layer.mock(Keybindings.Keybindings)({}),
   Layer.mock(FwaiClientPreferences.FwaiClientPreferences)({}),
   Layer.mock(FeedbackStore)({}),
   NodeSqliteClient.layer({ filename: ":memory:" }),
@@ -113,10 +124,14 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadLaunchService)({}),
   Layer.mock(ThreadImportService)({}),
   HandoffTestkit.layerUnused,
+  HandoffTestkit.layerSync,
+  HandoffTestkit.layerThreadProjectToolsUnused,
+  HandoffTestkit.layerPrivacyConsentUnused,
   HandoffTestkit.layerVaultAndCredentialsUnused,
   Layer.mock(ThreadManagementService)({}),
   Layer.mock(ThreadSearch)({}),
   Layer.mock(VcsStatusBroadcaster)({}),
+  HandoffTestkit.layerProviderToolServicesWithInstances,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 export const layerRegisteredTools = McpHttpServer.layerTools.pipe(

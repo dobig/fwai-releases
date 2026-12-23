@@ -2,7 +2,14 @@
 import type { ChatMessage } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatFoldScheduleRuns, chatScheduleTimelineEntries } from "./fwaiChatScheduleRuns.ts";
+import {
+  chatFoldScheduleRuns,
+  chatScheduleRunHidden,
+  chatScheduleRunTime,
+  chatScheduleRunTitle,
+  chatScheduleTaskCard,
+  chatScheduleTimelineEntries,
+} from "./fwaiChatScheduleRuns.ts";
 
 const at = (minute: number) => new Date(2026, 11, 5, 9, minute).toISOString();
 
@@ -63,7 +70,7 @@ const describeEntry = (
     : entry.kind === "system"
       ? `system:${entry.messages.map((item) => item.seq).join(",")}`
       : entry.kind === "schedule"
-        ? `card:${entry.card.scheduleId}:${entry.card.runs.map((item) => item.seq).join(",")}`
+        ? `${entry.card.answered ? "card*" : "card"}:${entry.card.scheduleId}:${entry.card.runs.map((item) => item.seq).join(",")}`
         : `${entry.message.seq}`;
 
 describe("chatScheduleTimelineEntries", () => {
@@ -97,8 +104,8 @@ describe("chatScheduleTimelineEntries", () => {
       fired(7),
       run(8, 7),
     ];
-    // Run 2 has answers, so it stays too.
-    expect(entries(messages, true)).toEqual(["day", "2", "3", "4", "5", "6", "card:s1:8"]);
+    // Run 2 has answers, so it stays in place as a card of its own.
+    expect(entries(messages, true)).toEqual(["day", "card*:s1:2", "3", "4", "5", "6", "card:s1:8"]);
   });
 
   it("keeps a run that never replied, and folds nothing in a search window", () => {
@@ -127,7 +134,7 @@ describe("chatScheduleTimelineEntries", () => {
 
   it("leaves a run someone answered where it is, and folds the runs after it", () => {
     const messages = [fired(1), run(2, 1), message(3, { replyToSeq: 2 }), fired(4), run(5, 4)];
-    expect(entries(messages, true)).toEqual(["day", "2", "3", "card:s1:5"]);
+    expect(entries(messages, true)).toEqual(["day", "card*:s1:2", "3", "card:s1:5"]);
     // An answer is only one that says so: a message right after a run is not one.
     const plain = [fired(1), run(2, 1), message(3), fired(4), run(5, 4)];
     expect(entries(plain, true)).toEqual(["day", "3", "card:s1:5,2"]);
@@ -137,7 +144,7 @@ describe("chatScheduleTimelineEntries", () => {
     const before = [fired(1), run(2, 1), fired(3), run(4, 3), message(5, { replyToSeq: 4 })];
     expect(entries(before, true)).toEqual(["day", "card:s1:4,2", "5"]);
     const after = [...before, fired(6), run(7, 6)];
-    expect(entries(after, true)).toEqual(["day", "4", "5", "card:s1:7,2"]);
+    expect(entries(after, true)).toEqual(["day", "card*:s1:4", "5", "card:s1:7,2"]);
     const quoted = chatFoldScheduleRuns(after, true).messages.find((item) => item.seq === 4);
     expect(quoted?.botRun?.trigger).toMatchObject({ kind: "schedule", scheduleId: "s1" });
   });
@@ -146,5 +153,94 @@ describe("chatScheduleTimelineEntries", () => {
     const fold = chatFoldScheduleRuns([fired(1), run(2, 1), fired(3), run(4, 3)], true);
     expect([...fold.heldBy]).toEqual([[2, 4]]);
     expect(fold.messages.map((item) => item.seq)).toEqual([4]);
+  });
+
+  it("counts an answered run on its own card, never on its task's", () => {
+    const messages = [
+      fired(1),
+      run(2, 1),
+      message(3, { replyToSeq: 2 }),
+      fired(4),
+      run(5, 4),
+      fired(6),
+      run(7, 6),
+    ];
+    const fold = chatFoldScheduleRuns(messages, true);
+    expect(chatScheduleTaskCard(fold, "s1")?.runs.map((item) => item.seq)).toEqual([7, 5]);
+    expect(fold.cards.get(2)).toMatchObject({ answered: true, scheduleName: "Daily sweep" });
+    expect(fold.cards.get(2)?.runs.map((item) => item.seq)).toEqual([2]);
+    expect(chatScheduleTaskCard(fold, "s2")).toBeUndefined();
+  });
+
+  it("opens a jump's run in full when its card does not list it", () => {
+    const messages = [1, 3, 5, 7, 9].flatMap((note) => [fired(note), run(note + 1, note)]);
+    const card = chatFoldScheduleRuns(messages, true).cards.get(10)!;
+    expect(card.runs.map((item) => item.seq)).toEqual([10, 8, 6, 4, 2]);
+    // The card lists 10, 8 and 6; a jump to those lands on it.
+    expect([10, 8, 6, 4, 2].map((seq) => chatScheduleRunHidden(card, seq))).toEqual([
+      false,
+      false,
+      false,
+      true,
+      true,
+    ]);
+    expect(chatScheduleRunHidden(card, 3)).toBe(false);
+  });
+});
+
+describe("chatScheduleRunTitle", () => {
+  const title = (body: string, attachments?: ChatMessage["attachments"]) =>
+    chatScheduleRunTitle({ body, ...(attachments === undefined ? {} : { attachments }) });
+
+  it("reads the first line with text, without its Markdown", () => {
+    expect(title("**Build report**: 42 builds, *40* green.\n\nMore below.")).toBe(
+      "Build report: 42 builds, 40 green.",
+    );
+    expect(title("## ✅ Merged: #686 Web and desktop ##\nBody")).toBe(
+      "✅ Merged: #686 Web and desktop",
+    );
+    expect(title("[#685 Focus layer](https://example.com/pr/685) merged")).toBe(
+      "#685 Focus layer merged",
+    );
+    expect(title("- __Fixed__ the `relay` ~~crash~~ hang")).toBe("Fixed the relay crash hang");
+    expect(title("1. First step\n2. Second")).toBe("First step");
+    expect(title("> Quoted *note*")).toBe("Quoted note");
+    expect(title("- [x] Shipped 🚀")).toBe("Shipped 🚀");
+    expect(title("![build chart](chart.png) trend")).toBe("build chart trend");
+    expect(title("snake_case_name and 2 * 3")).toBe("snake_case_name and 2 * 3");
+  });
+
+  it("skips blank lines, fences and rules before the text", () => {
+    expect(title("\n\n   \n🎉 **Release 1.4** is out")).toBe("🎉 Release 1.4 is out");
+    expect(title("---\n```sh\npnpm build\n```")).toBe("pnpm build");
+    expect(title("#\n\n**\nreal line")).toBe("real line");
+  });
+
+  it("names what a reply without text carries", () => {
+    const image = {
+      id: "f1",
+      kind: "image" as const,
+      name: "chart.png",
+      mimeType: "image/png",
+      sizeBytes: 10,
+    };
+    expect(title("", [image])).toBe("[Image]");
+    expect(title("  \n ", [image, { ...image, id: "f2" }])).toBe("[2 files]");
+    expect(title("")).toBe("");
+  });
+});
+
+describe("chatScheduleRunTime", () => {
+  const now = new Date(2026, 11, 5, 18, 0).getTime();
+  const clock = (iso: string) => `time:${new Date(iso).getHours()}`;
+
+  it("shows today's runs by time of day and earlier ones by day", () => {
+    expect(chatScheduleRunTime(at(30), now, clock)).toBe("time:9");
+    expect(chatScheduleRunTime(new Date(2026, 11, 4, 9).toISOString(), now, clock)).toBe(
+      "Yesterday",
+    );
+    expect(
+      chatScheduleRunTime(new Date(2026, 10, 20, 9).toISOString(), now, clock, undefined, "en-US"),
+    ).toBe("Fri, Nov 20");
   });
 });

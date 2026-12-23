@@ -172,6 +172,33 @@ describe("createFwaiAccountSession", () => {
     });
   });
 
+  it("refreshes a non-expiring token after a 401 once, and not again for the same stale token", async () => {
+    let refreshes = 0;
+    const t = setup((request) => {
+      if (request.path === "/v1/auth/login") return { status: 200, body: loginBody(1) };
+      if (request.path === "/oauth/token") {
+        refreshes += 1;
+        return { status: 200, body: { ...loginBody(refreshes + 1), user: undefined } };
+      }
+      return { status: 200, body: allowed };
+    });
+    await t.session.start();
+    await t.session.signIn({ username: "ada", password: "pw" });
+    await t.session.checkAccess();
+
+    const tokens = await Promise.all([
+      t.session.refreshAccessToken("access-1"),
+      t.session.refreshAccessToken("access-1"),
+    ]);
+    expect(tokens).toEqual(["access-2", "access-2"]);
+    expect(await t.session.refreshAccessToken("access-1")).toBe("access-2");
+    expect(refreshes).toBe(1);
+    expect(await t.session.getAccessToken()).toBe("access-2");
+
+    await t.session.signOut();
+    expect(await t.session.refreshAccessToken("access-2")).toBeNull();
+  });
+
   it("refreshes once for concurrent readers and stores the rotated refresh token", async () => {
     let refreshes = 0;
     const t = setup((request) => {

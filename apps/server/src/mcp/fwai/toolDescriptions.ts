@@ -2,6 +2,7 @@
 // (toolRegistration.ts) and where the mcp-tool-use eval reads them.
 
 const FWAI_TOOL_DESCRIPTION_SUFFIXES: Readonly<Record<string, string>> = {
+  t3_environment_preferences_update: " Any other setting: `fwai_settings_update`.",
   schedule_task:
     " Use it for any timed or recurring request, not your own cron, loop or remote-trigger tools. In a group chat the whole group sees a webhook URL, and anyone with it can run the task: never put a secret there.",
   pull_request_update:

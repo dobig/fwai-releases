@@ -22,16 +22,19 @@ import * as ThreadMessageIntake from "../../orchestration-v2/ThreadMessageIntake
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as PreviewManager from "../../preview/Manager.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
+import * as FwaiClientActions from "../clientActions/FwaiClientActions.ts";
+import * as FwaiDesktopCalls from "../desktop/FwaiDesktopCalls.ts";
 import * as FwaiLocalDevice from "../localDevice/FwaiLocalDevice.ts";
 import * as LocalExecHub from "../localExec/LocalExecHub.ts";
 import * as LocalExecService from "../localExec/LocalExecService.ts";
 import * as FwaiLocalSync from "../localSync/FwaiLocalSync.ts";
 import * as FwaiNotificationCenter from "../notifications/FwaiNotificationCenter.ts";
 import * as FwaiSyncBarrier from "../sync/FwaiSyncBarrier.ts";
+import * as FwaiSyncManageHub from "../sync/FwaiSyncManageHub.ts";
 import * as FwaiSyncSnapshots from "../sync/FwaiSyncSnapshots.ts";
 import * as FwaiSyncSettle from "../sync/FwaiSyncSettle.ts";
 import * as ThreadCopy from "../threadCopy/ThreadCopy.ts";
-export { launchLocalTargetFields } from "../../orchestration-v2/fwai/fwaiFields.ts";
+export { launchFields, launchLocalTargetFields } from "../../orchestration-v2/fwai/fwaiFields.ts";
 import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultRequestMatches from "../../vault/VaultRequestMatches.ts";
@@ -64,9 +67,11 @@ export function settingsClient<Client extends object>(
 export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   readonly principal?: AuthAccountPrincipal | undefined;
   readonly sessionId: AuthSessionId;
+  readonly subject?: string;
 }) {
   const principal = session.principal;
   const caller = { principal, sessionId: session.sessionId };
+  const desktopCaller = { ...caller, subject: session.subject };
   const links = yield* LinkService.LinkService;
   const personalAgent = yield* PersonalAgentService.PersonalAgentService;
   const chatBots = yield* ChatBotBindings.ChatBotBindings;
@@ -86,6 +91,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   const fwaiAttestation = yield* FwaiAttestation.FwaiAttestation;
   const threadCopy = yield* ThreadCopy.ThreadCopy;
   const syncBarrier = yield* FwaiSyncBarrier.FwaiSyncBarrier;
+  const syncManage = yield* FwaiSyncManageHub.FwaiSyncManageHub;
   const syncSnapshots = yield* FwaiSyncSnapshots.FwaiSyncSnapshots;
   const syncSettle = yield* FwaiSyncSettle.FwaiSyncSettle;
   const localDevice = yield* FwaiLocalDevice.FwaiLocalDevice;
@@ -93,6 +99,8 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   const localSync = yield* FwaiLocalSync.FwaiLocalSync;
   const localExecHub = yield* LocalExecHub.LocalExecHub;
   const notifications = yield* FwaiNotificationCenter.FwaiNotificationCenter;
+  const desktopCalls = yield* FwaiDesktopCalls.FwaiDesktopCalls;
+  const clientActions = yield* FwaiClientActions.FwaiClientActions;
   // This connection's client reports, dropped when it closes.
   const clientPreferences = yield* (yield* FwaiClientPreferences.FwaiClientPreferences).connect(
     caller,
@@ -178,6 +186,9 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.fwaiSyncListBindings]: (_input) => syncBarrier.list,
     // Only the session serving the binding; ThreadAccessPolicy keeps collaborators out too.
     [M.fwaiSyncSettle]: (input) => syncSettle.settle(caller, input),
+    // Owner only: the scopes, ThreadAccessPolicy and the hub itself keep collaborators out.
+    [M.syncManageServe]: (input) => syncManage.serve(caller, input),
+    [M.syncManageAnswer]: (input) => syncManage.answer(caller, input),
     [M.syncSnapshotsList]: (input) => syncSnapshots.list(input.root),
     [M.syncSnapshotsCreate]: (input) => syncSnapshots.create(input.root, "manual"),
     [M.syncSnapshotsFileVersions]: (input) => syncSnapshots.fileVersions(input.root, input.path),
@@ -212,8 +223,14 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.notificationsMarkRead]: (input) => notifications.markRead(caller, input),
     [M.notificationsClear]: (input) => notifications.clear(caller, input),
     [M.notificationsAct]: (input) => notifications.act(caller, input),
+    // Only a desktop app on this computer: the service checks for its local session.
+    [M.desktopServe]: (_input) => desktopCalls.serve(desktopCaller),
+    [M.desktopRespond]: (input) => desktopCalls.respond(desktopCaller, input),
     // Owner only: ThreadAccessPolicy and the service keep collaborators out.
     [M.clientPreferencesReport]: (input) => clientPreferences.report(input),
+    // Owner only: ThreadAccessPolicy and the service keep collaborators out.
+    [M.clientActionsServe]: (input) => clientActions.serve(caller, input),
+    [M.clientActionsRespond]: (input) => clientActions.respond(caller, input),
   });
 
   return { handlers };
@@ -252,6 +269,7 @@ export const dispatchCommandForCaller = (
                 command,
                 authorization.value.principal,
                 runtimeModeCeiling ?? undefined,
+                authorization.value.sessionId,
               ),
             ),
           ),

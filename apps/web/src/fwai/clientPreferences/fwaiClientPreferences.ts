@@ -5,6 +5,7 @@ import {
   createFwaiClientPreferencesReportCommand,
   createFwaiClientPreferencesReporter,
   type FwaiAdoptedClientPreferences,
+  fwaiAdoptedAfterOwnWrite,
   fwaiClientPreferencesToAdopt,
 } from "@t3tools/client-runtime/fwai/client-preferences";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -12,6 +13,7 @@ import {
   type ClientSettings,
   type EnvironmentId,
   FWAI_WEB_PREFERENCE_KEYS,
+  fwaiClientPreferenceProblem,
   type FwaiClientPreferencesReport,
   type FwaiWebPreferenceKey,
 } from "@t3tools/contracts";
@@ -23,6 +25,7 @@ import { clientPresentationMetadata } from "../../connection/clientMetadata";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { isElectron } from "../../env";
 import {
+  ensureClientSettingsHydrated,
   getClientSettings,
   getClientSettingsHydratedSnapshot,
   persistClientSettingsUpdate,
@@ -165,6 +168,55 @@ function currentReport(): FwaiClientPreferencesReport {
     clientSettings: JSON.parse(JSON.stringify(getClientSettings())) as Schema.JsonObject,
     webPreferences: readWebPreferences(),
   };
+}
+
+/**
+ * Applies values a tool asked this client for, as its settings screens would, and answers what it
+ * has in effect with the `block/key` of each value it did not take (mobile's, or invalid).
+ */
+export async function applyFwaiClientPreferenceValues(values: {
+  readonly clientSettings?: Readonly<Record<string, unknown>>;
+  readonly webPreferences?: Readonly<Record<string, unknown>>;
+  readonly mobilePreferences?: Readonly<Record<string, unknown>>;
+}): Promise<{ readonly report: FwaiClientPreferencesReport; readonly rejected: Array<string> }> {
+  // The saved settings first: a change and the report go on what the user has, not defaults.
+  await ensureClientSettingsHydrated();
+  const rejected = Object.keys(values.mobilePreferences ?? {}).map(
+    (key) => `mobilePreferences/${key}`,
+  );
+  const taken: Array<string> = [];
+  const settings: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(values.clientSettings ?? {})) {
+    if (fwaiClientPreferenceProblem("clientSettings", key, value) === null) {
+      settings[key] = value;
+      taken.push(`clientSettings/${key}`);
+    } else rejected.push(`clientSettings/${key}`);
+  }
+  if (Object.keys(settings).length > 0) {
+    await persistClientSettingsUpdate((current): ClientSettings => ({
+      ...current,
+      ...(settings as Partial<ClientSettings>),
+    }));
+  }
+  for (const [key, value] of Object.entries(values.webPreferences ?? {})) {
+    const preference = FWAI_WEB_PREFERENCES[key as FwaiWebPreferenceKey];
+    const checked =
+      preference === undefined || fwaiClientPreferenceProblem("webPreferences", key, value) !== null
+        ? undefined
+        : preference.check(value);
+    if (checked?._tag === "Some") {
+      preference.apply(checked.value);
+      taken.push(`webPreferences/${key}`);
+    } else rejected.push(`webPreferences/${key}`);
+  }
+  // What the user's tool set now outlives the pushes made before it.
+  const adopted = fwaiAdoptedAfterOwnWrite({
+    pushes: ownPushes(),
+    keys: taken,
+    adopted: readAdopted(),
+  });
+  if (adopted !== null) writeStorage(ADOPTED_STORAGE_KEY, JSON.stringify(adopted));
+  return { report: currentReport(), rejected };
 }
 
 const report = createFwaiClientPreferencesReporter((environmentId, input) =>

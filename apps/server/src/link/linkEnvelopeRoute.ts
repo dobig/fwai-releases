@@ -49,26 +49,35 @@ const readSecret = (secrets: ServerSecretStore.ServerSecretStore["Service"], nam
     Effect.orElseSucceed(() => Option.none<string>()),
   );
 
+/** The relay's signing key and issuer, once fwai Connect gave this environment them. */
+export const relaySigner = Effect.gen(function* () {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const publicKey = yield* readSecret(secrets, CLOUD_MINT_PUBLIC_KEY);
+  const issuer = yield* readSecret(secrets, RELAY_ISSUER_SECRET);
+  const relayIssuer = Option.isSome(issuer) ? issuer : yield* readSecret(secrets, RELAY_URL_SECRET);
+  return Option.isNone(publicKey) || Option.isNone(relayIssuer)
+    ? Option.none()
+    : Option.some({
+        publicKey: publicKey.value,
+        issuer: normalizeRelayIssuer(relayIssuer.value),
+      });
+});
+
 /** The delivery, when the proof is the relay's, names this environment, and matches the body. */
 export const verifyLinkDelivery = Effect.fn("link.verifyDelivery")(function* (input: {
   readonly proof: string | undefined;
   readonly body: string;
 }) {
   if (input.proof === undefined) return Option.none<RelayLinkDelivery>();
-  const secrets = yield* ServerSecretStore.ServerSecretStore;
   const environment = yield* ServerEnvironment.ServerEnvironment;
-  const publicKey = yield* readSecret(secrets, CLOUD_MINT_PUBLIC_KEY);
-  const issuer = Option.orElse(yield* readSecret(secrets, RELAY_ISSUER_SECRET), () =>
-    Option.none<string>(),
-  );
-  const relayIssuer = Option.isSome(issuer) ? issuer : yield* readSecret(secrets, RELAY_URL_SECRET);
-  if (Option.isNone(publicKey) || Option.isNone(relayIssuer)) return Option.none();
+  const signer = yield* relaySigner;
+  if (Option.isNone(signer)) return Option.none();
   const environmentId = yield* environment.getEnvironmentId;
   const payload = yield* verifyRelayJwt(RelayLinkDeliveryProofPayload, {
-    publicKey: publicKey.value,
+    publicKey: signer.value.publicKey,
     token: input.proof,
     typ: RELAY_LINK_DELIVERY_TYP,
-    issuer: normalizeRelayIssuer(relayIssuer.value),
+    issuer: signer.value.issuer,
     audience: `t3-env:${environmentId}`,
     maxTokenAge: MAX_PROOF_AGE,
   }).pipe(Effect.option);

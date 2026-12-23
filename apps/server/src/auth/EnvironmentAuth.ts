@@ -60,6 +60,7 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { fwaiDesktopLocalSessionOptions } from "../fwai/desktop/desktopLocalSession.ts"; // fwai:
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
@@ -1227,6 +1228,7 @@ export const make = Effect.gen(function* () {
                     : {}),
                   ...(renewable ? { renewalWindow: RENEWABLE_SESSION_WINDOW } : {}),
                   replaceActiveForSubjectAndMethod: grant.method === "desktop-bootstrap",
+                  ...fwaiDesktopLocalSessionOptions(grant.subject), // fwai: one desktop-calls session
                   ...(grant.principal ? { principal: grant.principal } : {}), // fwai: account principal
                   client: {
                     ...requestMetadata,

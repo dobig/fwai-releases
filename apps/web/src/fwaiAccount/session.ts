@@ -124,12 +124,20 @@ export function getFwaiOrganizationDirectory(): FwaiOrganizationDirectory | null
   return directory.directory;
 }
 
-function gatewayClientOptions(): SharedFwaiGateway.FwaiGatewayClientOptions | null {
+/** Null where this app has no account sign-in (no gateway, or a local or LAN origin). */
+export function gatewayClientOptions(): SharedFwaiGateway.FwaiGatewayClientOptions | null {
+  const account = getFwaiAccountSession();
+  if (account === null) return null;
   const config = resolveCloudPublicConfig();
   if (!config.gatewayUrl) return null;
   return {
     gateway: { gatewayUrl: config.gatewayUrl, clientId: config.gatewayClientId },
-    getAccessToken: async () => (await getFwaiAccountSession()?.getAccessToken()) ?? null,
+    // The stored session may still be loading from the keychain.
+    getAccessToken: async () => {
+      await account.start();
+      return account.getAccessToken();
+    },
+    refreshAccessToken: (staleToken) => account.refreshAccessToken(staleToken),
     httpClient: gatewayHttpClient(window.desktopBridge),
   };
 }

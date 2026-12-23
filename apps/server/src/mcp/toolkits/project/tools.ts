@@ -21,8 +21,9 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
-  SourceControlCloneRepositoryInput,
-  SourceControlCloneRepositoryResult,
+  McpProjectCloneInput, // fwai:
+  McpProjectCloneResult, // fwai:
+  McpThreadLaunchPullRequestStrategy, // fwai:
   OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts";
@@ -45,6 +46,8 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as FwaiProjectClone from "../../fwai/threadProjectTools/projectClone.ts"; // fwai:
+import * as FwaiPullRequestLaunch from "../../fwai/threadProjectTools/pullRequestLaunch.ts"; // fwai:
 
 const shared = {
   success: Project,
@@ -124,14 +127,12 @@ const ProjectCloneTool = Tool.make("t3_project_clone", {
   ...shared,
   description:
     "Clone a repository (`destinationPath` new or empty). Register after with `t3_project_create`, with the same `environmentId`.",
-  parameters: Schema.Struct({
-    environmentId: OrchestratorMcpEnvironmentTarget,
-    ...SourceControlCloneRepositoryInput.fields,
-  }),
-  success: SourceControlCloneRepositoryResult,
+  parameters: McpProjectCloneInput, // fwai: status, cancel and retry too
+  success: McpProjectCloneResult, // fwai:
   dependencies: [
     ...shared.dependencies,
     SourceControlRepositoryService.SourceControlRepositoryService,
+    ...FwaiProjectClone.dependencies, // fwai:
   ],
 })
   .annotate(Tool.Destructive, true)
@@ -159,6 +160,7 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
         }),
     ),
   }),
+  McpThreadLaunchPullRequestStrategy, // fwai: a pull request checked out as the workspace
 ]);
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
@@ -226,6 +228,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ProviderRegistry.ProviderRegistry,
     DocumentText.DocumentText,
     Digest.Digest,
+    ...FwaiPullRequestLaunch.dependencies, // fwai:
   ],
 })
   .annotate(Tool.Destructive, true)

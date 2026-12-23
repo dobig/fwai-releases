@@ -47,8 +47,6 @@ import {
   chatLiveBots,
   type ChatMentionCandidate,
   chatPersonName,
-  CHAT_SCHEDULE_RUN_COPY,
-  chatScheduleRunCopy,
   type RelayChatConversations,
 } from "@t3tools/client-runtime/state/chat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -80,7 +78,6 @@ import {
   CheckIcon,
   ClockIcon,
   EllipsisIcon,
-  HistoryIcon,
   MessagesSquareIcon,
   PauseIcon,
   PlayIcon,
@@ -210,7 +207,7 @@ function TriggerChip(props: {
 }
 
 /** An AI's name, the menu of what the reader may do to it, and its badges. */
-function BotAuthor(props: {
+export function BotAuthor(props: {
   readonly summary: ChatConversationSummary;
   readonly bot: ChatBot | undefined;
   readonly fallbackName: string;
@@ -251,32 +248,6 @@ function BotAuthor(props: {
   );
 }
 
-type ScheduleCardInfo = {
-  readonly name: string;
-  readonly runs: number;
-  readonly onHistory: () => void;
-};
-
-/** a scheduled task's card names the task, counts its runs and opens them. */
-function ScheduleCardChips(props: { readonly card: ScheduleCardInfo }) {
-  const m = useMessages();
-  return (
-    <>
-      <Chip>
-        <ClockIcon aria-hidden className="size-3" />
-        <span className="truncate">{chatBotCopy.scheduledBy(props.card.name, m)}</span>
-      </Chip>
-      <span className="text-2xs text-muted-foreground">
-        {chatScheduleRunCopy.runCount(props.card.runs, m)}
-      </span>
-      <Button size="micro" variant="ghost-muted" onClick={props.card.onHistory}>
-        <HistoryIcon aria-hidden />
-        {m(CHAT_SCHEDULE_RUN_COPY.history)}
-      </Button>
-    </>
-  );
-}
-
 /** An AI's reply, laid out like a person's message: what woke it, its chain, whom it woke. */
 export function BotReplyRow(props: {
   readonly summary: ChatConversationSummary;
@@ -286,10 +257,8 @@ export function BotReplyRow(props: {
   readonly focused?: boolean;
   readonly replying?: boolean;
   readonly onClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
-  /** In a scheduled task's History, which already names the task: no chip says what woke it. */
+  /** Opened from a scheduled task's card, which already names the task: no chip says what woke it. */
   readonly hideTrigger?: boolean;
-  /** The card a scheduled task's runs fold into: how many there are and where they open. */
-  readonly scheduleCard?: ScheduleCardInfo;
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
@@ -315,10 +284,8 @@ export function BotReplyRow(props: {
     chatCanOpenReplySideChat(message, bot, selfId) &&
     bot !== undefined &&
     connected.includes(bot.environmentId);
-  const card = props.scheduleCard;
   const trigger = props.hideTrigger === true ? null : run.trigger;
   const chips =
-    card !== undefined ||
     trigger !== null ||
     (run.hop !== null && run.hop > 1) ||
     woken.length > 0 ||
@@ -353,11 +320,7 @@ export function BotReplyRow(props: {
       ) : null}
       {chips ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {card !== undefined ? (
-            <ScheduleCardChips card={card} />
-          ) : trigger !== null ? (
-            <TriggerChip trigger={trigger} selfId={selfId} />
-          ) : null}
+          {trigger !== null ? <TriggerChip trigger={trigger} selfId={selfId} /> : null}
           {run.hop !== null && run.hop > 1 ? <Chip>{chatBotCopy.hop(run.hop, m)}</Chip> : null}
           {woken.map((mention) => (
             <Chip key={mention.id} primary>

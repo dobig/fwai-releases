@@ -473,6 +473,20 @@ const encodeSaved = Schema.encodeSync(OrchestratorMcpScheduleTaskResult);
 const encodeListed = Schema.encodeSync(OrchestratorMcpListScheduledTasksResult);
 const encodeDeleted = Schema.encodeSync(OrchestratorMcpDeleteScheduledTaskResult);
 
+export const GROUP_SCHEDULE_OWNER_REFUSAL =
+  "A group chat's scheduled task keeps its AI's model and workspace, and only the environment's owner sees or rotates its webhook.";
+
+/** `schedule_task` fields and actions only the owner's own runs use. */
+const ownerOnlySchedule = (payload: unknown) => {
+  const args = record(payload) ?? {};
+  return (
+    (args.action !== undefined && args.action !== "save") ||
+    args.modelSelection !== undefined ||
+    args.workspace !== undefined ||
+    args.deliveryId !== undefined
+  );
+};
+
 /** A group run's schedule tools, answered by ChatBotSchedules instead of upstream's handlers. */
 const groupSchedule = Effect.fn("groupChatGate.groupSchedule")(function* (
   name: string,
@@ -481,6 +495,9 @@ const groupSchedule = Effect.fn("groupChatGate.groupSchedule")(function* (
   services: GroupChatGateServices,
 ) {
   if (Option.isNone(services.schedules)) return refusal(GROUP_CHAT_REFUSAL);
+  if (name === "schedule_task" && ownerOnlySchedule(payload)) {
+    return refusal(GROUP_SCHEDULE_OWNER_REFUSAL);
+  }
   const schedules = services.schedules.value;
   const caller = {
     originBotDeliveryId: scope.fwaiRun?.originBotDeliveryId,

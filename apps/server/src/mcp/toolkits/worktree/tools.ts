@@ -6,7 +6,8 @@ import {
   VcsListRefsResult,
   WorktreeMcpHandoffInput,
   WorktreeMcpHandoffResult,
-  WorktreeMcpStatusResult,
+  McpWorktreeStatusInput, // fwai:
+  McpWorktreeStatusResult, // fwai:
   ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -16,6 +17,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as WorktreeMcpService from "../../WorktreeMcpService.ts";
+import * as FwaiWorktreeStatus from "../../fwai/threadProjectTools/worktreeStatus.ts"; // fwai:
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -48,15 +50,16 @@ const WorktreeStatusTool = Tool.make("t3_worktree_status", {
   // to a top-level `type: "object"` JSON Schema. An explicit empty
   // Schema.Struct({}) serializes to `anyOf: [object, array]`, which is not a
   // valid MCP tool input schema and makes clients reject the whole server.
-  success: WorktreeMcpStatusResult,
+  parameters: McpWorktreeStatusInput, // fwai: add_repository
+  success: McpWorktreeStatusResult, // fwai: with the task folder
   failure: WorktreeToolFailure,
   failureMode: "return",
-  dependencies,
+  dependencies: [...dependencies, ...FwaiWorktreeStatus.dependencies], // fwai:
 })
   .annotate(Tool.Title, "Get thread worktree status")
-  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Readonly, false) // fwai: add_repository writes
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.Idempotent, false) // fwai: add_repository adds a checkout
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 

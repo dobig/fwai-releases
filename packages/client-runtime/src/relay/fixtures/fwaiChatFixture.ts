@@ -217,7 +217,7 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     }));
   });
 
-  const send = Effect.fn("FwaiChatFixture.send")(function* (
+  const sendMessage = Effect.fn("FwaiChatFixture.send")(function* (
     id: string,
     body: string,
     mentions: ReadonlyArray<ChatMention> = [],
@@ -225,7 +225,7 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     replyToSeq?: number,
   ) {
     const summary = yield* summaryOf(id);
-    if (summary === undefined) return;
+    if (summary === undefined) return undefined;
     const createdAt = yield* isoNow;
     const message: ChatMessage = {
       conversationId: id,
@@ -250,6 +250,7 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
       updatedAt: createdAt,
       hidden: false,
     }));
+    return message;
   });
 
   const deleteMessage = Effect.fn("FwaiChatFixture.deleteMessage")(function* (
@@ -307,6 +308,31 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
       if (group === undefined) return map;
       return new Map(map).set(id, change(group));
     });
+
+  const timelineNow = (id: string) =>
+    SubscriptionRef.get(timelines).pipe(
+      Effect.map((map) => map.get(id) ?? RelayChatConversations.EMPTY_CHAT_TIMELINE_STATE),
+    );
+  const groupNow = (id: string) =>
+    SubscriptionRef.get(groups).pipe(
+      Effect.map((map) => {
+        const group = map.get(id);
+        return group === undefined ? RelayChatConversations.EMPTY_CHAT_GROUP_STATE : group;
+      }),
+    );
+  const botsNow = (id: string) =>
+    groupNow(id).pipe(
+      Effect.map(({ bots, deliveries, schedules, failedDeliveries }) => ({
+        bots,
+        deliveries,
+        schedules,
+        failedDeliveries,
+      })),
+    );
+  const updateBots = (
+    id: string,
+    change: (group: RelayChatConversations.ChatGroupState) => RelayChatConversations.ChatGroupState,
+  ) => updateGroup(id, change).pipe(Effect.andThen(botsNow(id)));
 
   const uploadAttachment = Effect.fn("FwaiChatFixture.uploadAttachment")(function* (
     _id: string,
@@ -423,7 +449,19 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     loadNewer: () => Effect.void,
     leaveAround: () => Effect.void,
     search,
-    send,
+    send: (...args) => sendMessage(...args).pipe(Effect.asVoid),
+    sendForOutcome: (...args) =>
+      sendMessage(...args).pipe(
+        Effect.map((message): RelayChatConversations.ChatSendOutcome =>
+          message === undefined
+            ? { status: "failed", clientMessageId: newId("message"), failure: "not_found" }
+            : { status: "sent", clientMessageId: message.clientMessageId ?? "", message },
+        ),
+      ),
+    readTimelineNow: (id) => timelineNow(id),
+    loadOlderMessages: (id) => timelineNow(id),
+    readGroupNow: groupNow,
+    readBots: botsNow,
     uploadAttachment,
     attachmentLinks,
     retry: () => Effect.void,
@@ -488,7 +526,7 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     blockContactRequest: fail,
     withdrawContactRequest: fail,
     updateBot: (id, botId, change) =>
-      updateGroup(id, (group) => ({
+      updateBots(id, (group) => ({
         ...group,
         bots: group.bots.map((bot) =>
           bot.id !== botId
@@ -508,24 +546,24 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     removeBot: fail,
     cancelBotDelivery: fail,
     retryBotDelivery: (id, deliveryId) =>
-      updateGroup(id, (group) => ({
+      updateBots(id, (group) => ({
         ...group,
         failedDeliveries: group.failedDeliveries.filter((delivery) => delivery.id !== deliveryId),
       })),
     stopBotChain: fail,
     setBotScheduleEnabled: (id, _botId, scheduleId, enabled) =>
-      updateGroup(id, (group) => ({
+      updateBots(id, (group) => ({
         ...group,
         schedules: group.schedules.map((schedule) =>
           schedule.id === scheduleId ? { ...schedule, enabled } : schedule,
         ),
       })),
     deleteBotSchedule: (id, _botId, scheduleId) =>
-      updateGroup(id, (group) => ({
+      updateBots(id, (group) => ({
         ...group,
         schedules: group.schedules.filter((schedule) => schedule.id !== scheduleId),
       })),
-    confirmBotSchedule: () => Effect.void,
+    confirmBotSchedule: (id) => botsNow(id),
     localHistory,
     deleteLocalHistory: () => Effect.void,
     localAttachment,

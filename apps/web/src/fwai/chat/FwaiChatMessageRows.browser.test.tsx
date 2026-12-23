@@ -579,42 +579,55 @@ const sweepRun = (seq: number, note: number, body: string, createdAt: string) =>
     },
   });
 
-const LONG = Array.from({ length: 12 }, (_, line) => `Line ${line + 1} of the third sweep.`).join(
-  "\n\n",
-);
+/** A long report, as real scheduled runs post: a heading and ten paragraphs, about 1,800 characters. */
+const report = (n: number) =>
+  [
+    `## Sweep ${n}: **${n + 1} open PRs**`,
+    ...Array.from(
+      { length: 10 },
+      (_, line) =>
+        `Paragraph ${line + 1} of sweep ${n}: the queue was reviewed again this morning, and the notes below say what moved, what is blocked and who is on it next.`,
+    ),
+  ].join("\n\n");
 
-/** Three runs of "Daily sweep" over three days and bob's message, answering the first or not. */
+/** Five long runs of "Daily sweep" over five days, with bob's message after the second. */
 const setupSweeps = (answer: number | null) => {
   relay.sweeps = [
-    message(1, "system", "(system)", at(3, 9, 0), {
+    message(1, "system", "(system)", at(1, 9, 0), {
       authorKind: "system",
       authorUsername: null,
       system: { type: "created", actor: alice, title: "Launch" },
     }),
-    sweepFired(2, at(3, 9, 30)),
-    sweepRun(3, 2, "First sweep: **2 open PRs**.", at(3, 9, 31)),
-    sweepFired(4, at(4, 9, 30)),
-    sweepRun(5, 4, "Second sweep: 1 open PR.", at(4, 9, 31)),
-    message(6, "usr_bob", "Thanks, merging the first one.", at(4, 10, 0), { replyToSeq: answer }),
-    sweepFired(7, at(5, 9, 30)),
-    sweepRun(8, 7, LONG, at(5, 9, 31)),
+    sweepFired(2, at(1, 9, 30)),
+    sweepRun(3, 2, report(1), at(1, 9, 31)),
+    sweepFired(4, at(2, 9, 30)),
+    sweepRun(5, 4, report(2), at(2, 9, 31)),
+    message(6, "usr_bob", "Thanks, merging the first one.", at(2, 10, 0), { replyToSeq: answer }),
+    sweepFired(7, at(3, 9, 30)),
+    sweepRun(8, 7, report(3), at(3, 9, 31)),
+    sweepFired(9, at(4, 9, 30)),
+    sweepRun(10, 9, report(4), at(4, 9, 31)),
+    sweepFired(11, at(5, 9, 30)),
+    sweepRun(12, 11, report(5), at(5, 9, 31)),
   ].map((item) => ({ ...item, conversationId: "g2" }));
 };
 
 const cards = () => document.querySelectorAll<HTMLElement>("[data-chat-schedule-card]");
+const timeline = () => document.querySelector<HTMLElement>("[data-chat-timeline]")!;
 const timelineRows = () =>
-  [
-    ...document
-      .querySelector<HTMLElement>("[data-chat-timeline]")!
-      .querySelectorAll<HTMLElement>("[data-chat-message]"),
-  ].map((row) => Number(row.dataset.chatMessage));
-const historyRuns = () =>
-  [...document.querySelectorAll<HTMLElement>("[data-chat-history-run]")].map((element) =>
-    Number(element.dataset.chatHistoryRun),
+  [...timeline().querySelectorAll<HTMLElement>("[data-chat-message]")].map((row) =>
+    Number(row.dataset.chatMessage),
   );
+const lines = (root: ParentNode) =>
+  [...root.querySelectorAll<HTMLElement>("[data-chat-schedule-run]")].map((element) =>
+    Number(element.dataset.chatScheduleRun),
+  );
+const lineOf = (root: ParentNode, seq: number) =>
+  root.querySelector<HTMLElement>(`[data-chat-schedule-run="${seq}"]`)!;
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
 
 describe("scheduled task cards", () => {
-  it("shows a task's runs as one card with its newest run in full, and the rest in History", async () => {
+  it("lists a task's newest runs one line each, and opens one in full or all of them", async () => {
     setupSweeps(null);
     await page.viewport(1100, 900);
     await using screen = await render(
@@ -622,39 +635,77 @@ describe("scheduled task cards", () => {
         <FwaiChatConversationPage conversationId="g2" />
       </AppAtomRegistryProvider>,
     );
-    await expect.element(screen.getByText("Line 12 of the third sweep.")).toBeVisible();
+    await expect.element(screen.getByText("Sweep 5: 6 open PRs")).toBeVisible();
 
-    // One card for three runs, at the newest one, beside bob's message; no "task ran" lines.
+    // One card for five runs, at the newest one, beside bob's message; no "task ran" lines.
     expect(cards()).toHaveLength(1);
-    expect(cards()[0]!.dataset.chatSeq).toBe("8");
-    const timeline = document.querySelector<HTMLElement>("[data-chat-timeline]")!;
-    expect(timelineRows()).toEqual([6, 8]);
-    expect(timeline.querySelectorAll("[data-chat-bot-reply]")).toHaveLength(1);
-    expect(timeline.textContent).not.toContain("Second sweep");
-    expect(timeline.textContent).not.toContain("Scheduled task Daily sweep by alice ran");
-    // The newest run is shown whole, never cut.
-    for (let line = 1; line <= 12; line++) {
-      await expect.element(screen.getByText(`Line ${line} of the third sweep.`)).toBeVisible();
-    }
-    const card = cards()[0]!.querySelector<HTMLElement>("[data-chat-message]")!;
+    expect(cards()[0]!.dataset.chatSeq).toBe("12");
+    expect(timelineRows()).toEqual([6, 12]);
+    const card = cards()[0]!;
+    expect(lines(card)).toEqual([12, 10, 8]);
+    expect(lineOf(card, 10).textContent).toContain("Sweep 4: 5 open PRs");
     expect(card.textContent).toContain("Reviewer");
-    expect(card.textContent).toContain("Scheduled: Daily sweep");
-    expect(card.textContent).toContain("3 runs");
+    expect(card.textContent).toContain("Daily sweep");
+    expect(card.textContent).toContain("5 runs");
+    // No run's text is in the timeline, only its first line.
+    expect(timeline().textContent).not.toContain("Paragraph 1 of sweep");
+    expect(timeline().querySelectorAll("[data-chat-bot-reply]")).toHaveLength(0);
+    expect(timeline().textContent).not.toContain("Scheduled task Daily sweep by alice ran");
 
-    await screen.getByRole("button", { name: "History" }).click();
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("Daily sweep", { exact: true })).toBeVisible();
-    await expect.element(dialog.getByText("3 runs")).toBeVisible();
-    expect(historyRuns()).toEqual([8, 5, 3]);
-    await expect.element(dialog.getByText("Second sweep: 1 open PR.")).toBeVisible();
-    expect(dialog.element().querySelector("strong")?.textContent).toBe("2 open PRs");
+    // A line opens its run whole, never cut.
+    await userEvent.click(lineOf(card, 10));
+    await expect.element(page.getByRole("dialog").getByText("Daily sweep")).toBeVisible();
+    for (let line = 1; line <= 10; line++) {
+      await expect
+        .element(
+          page.getByRole("dialog").getByText(`Paragraph ${line} of sweep 4:`, { exact: false }),
+        )
+        .toBeVisible();
+    }
+    expect(dialog().querySelector("strong")?.textContent).toBe("5 open PRs");
 
-    // It closes again.
+    // Back goes to every run, which opens any of them.
+    await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Back" }));
+    await expect.element(page.getByRole("dialog").getByText("5 runs")).toBeVisible();
+    expect(lines(dialog())).toEqual([12, 10, 8, 5, 3]);
+    await userEvent.click(lineOf(dialog(), 3));
+    await expect
+      .element(page.getByRole("dialog").getByText("Paragraph 10 of sweep 1:", { exact: false }))
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+    // See all lists them too.
+    await screen.getByRole("button", { name: "See all" }).click();
+    await expect.element(page.getByRole("dialog").getByText("5 runs")).toBeVisible();
+    expect(lines(dialog())).toEqual([12, 10, 8, 5, 3]);
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("leaves a run someone answered in place with its task, and cards the runs after it", async () => {
+  it("replies to a run from its full text", async () => {
+    setupSweeps(null);
+    await page.viewport(1100, 900);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatConversationPage conversationId="g2" />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByText("Sweep 5: 6 open PRs")).toBeVisible();
+    await userEvent.click(lineOf(cards()[0]!, 12));
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Message actions" }),
+    );
+    await userEvent.click(page.getByRole("menuitem", { name: "Reply" }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect
+      .poll(() =>
+        document.querySelector("[data-chat-reply-chip]")?.getAttribute("data-chat-reply-chip"),
+      )
+      .toBe("12");
+  });
+
+  it("keeps a run someone answered in place as a card of its own, not counted with its task", async () => {
     setupSweeps(3);
     await page.viewport(1100, 900);
     await using screen = await render(
@@ -662,17 +713,16 @@ describe("scheduled task cards", () => {
         <FwaiChatConversationPage conversationId="g2" />
       </AppAtomRegistryProvider>,
     );
-    await expect.element(screen.getByText("Line 12 of the third sweep.")).toBeVisible();
+    await expect.element(screen.getByText("Sweep 5: 6 open PRs")).toBeVisible();
 
-    expect(timelineRows()).toEqual([3, 6, 8]);
-    expect(cards()).toHaveLength(1);
-    expect(cards()[0]!.dataset.chatSeq).toBe("8");
-    const answered = document.querySelector<HTMLElement>('[data-chat-message="3"]')!;
-    expect(answered.closest("[data-chat-schedule-card]")).toBeNull();
-    expect(answered.textContent).toContain("First sweep");
-    expect(answered.textContent).toContain("Scheduled: Daily sweep");
-    expect(answered.textContent).not.toContain("History");
-    expect(cards()[0]!.textContent).toContain("2 runs");
+    expect(timelineRows()).toEqual([3, 6, 12]);
+    expect([...cards()].map((item) => item.dataset.chatSeq)).toEqual(["3", "12"]);
+    const [answered, task] = [...cards()];
+    expect(lines(answered!)).toEqual([3]);
+    expect(answered!.textContent).toContain("Daily sweep");
+    expect(answered!.textContent).not.toContain("run");
+    expect(task!.textContent).toContain("4 runs");
+    expect(lines(task!)).toEqual([12, 10, 8]);
 
     // bob's quote goes to the run above it.
     await userEvent.click(document.querySelector<HTMLElement>('[data-chat-reply-quote="3"]')!);
@@ -680,8 +730,16 @@ describe("scheduled task cards", () => {
       .poll(() => document.querySelector('[data-chat-seq="3"]')?.hasAttribute("data-chat-focused"))
       .toBe(true);
 
-    await screen.getByRole("button", { name: "History" }).click();
-    await expect.element(page.getByRole("dialog").getByText("2 runs")).toBeVisible();
-    expect(historyRuns()).toEqual([8, 5]);
+    // Its own card opens it, with no list to go back to.
+    await userEvent.click(lineOf(answered!, 3));
+    await expect
+      .element(page.getByRole("dialog").getByText("Paragraph 1 of sweep 1:", { exact: false }))
+      .toBeVisible();
+    expect(dialog().querySelector('[aria-label="Back"]')).toBeNull();
+    await userEvent.keyboard("{Escape}");
+
+    await screen.getByRole("button", { name: "See all" }).click();
+    await expect.element(page.getByRole("dialog").getByText("4 runs")).toBeVisible();
+    expect(lines(dialog())).toEqual([12, 10, 8, 5]);
   });
 });

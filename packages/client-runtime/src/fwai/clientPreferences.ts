@@ -83,6 +83,34 @@ export function fwaiClientPreferencesToAdopt(input: {
   return { values, adopted };
 }
 
+/**
+ * `adopted` after the client set `keys` (`block/key`) itself, as a tool asked: each is marked
+ * adopted up to its newest push, so no push made before replays over it later. Null when no mark
+ * changes.
+ */
+export function fwaiAdoptedAfterOwnWrite(input: {
+  readonly pushes: Iterable<FwaiClientPreferencesPush | undefined>;
+  readonly keys: Iterable<string>;
+  readonly adopted: FwaiAdoptedClientPreferences;
+}): FwaiAdoptedClientPreferences | null {
+  const pushes = [...input.pushes];
+  const adopted: Record<string, string> = { ...input.adopted };
+  let changed = false;
+  for (const id of input.keys) {
+    const slash = id.indexOf("/");
+    const block = id.slice(0, slash) as FwaiClientPreferenceBlock;
+    const key = id.slice(slash + 1);
+    for (const push of pushes) {
+      const setAt = push?.[block]?.[key]?.setAt;
+      if (setAt !== undefined && setAt > (adopted[id] ?? "")) {
+        adopted[id] = setAt;
+        changed = true;
+      }
+    }
+  }
+  return changed ? adopted : null;
+}
+
 /** A setting several environments set once per time, like the default theme. */
 export interface FwaiTimedDefault<T> {
   readonly value: T;

@@ -32,6 +32,8 @@ const PLANNER = { id: "fixture-bot-planner", name: "Planner" };
 const REVIEWER = { id: "fixture-bot-reviewer", name: "Reviewer" };
 const DAILY = { id: "fixture-schedule-daily", name: "Daily build report" };
 const WEEKLY = { id: "fixture-schedule-deps", name: "Dependency check" };
+/** Runs on a webhook: each run reports a different merged pull request, at length. */
+const MERGED = { id: "fixture-schedule-merged", name: "PR merged" };
 
 /** Small bundled PNGs, so images show without a relay or an upload. */
 export const FIXTURE_IMAGES: Readonly<Record<string, string>> = {
@@ -84,6 +86,156 @@ T3CODE_FWAI_CHAT_RETENTION=dry-run
 - The Android composer jumps when the keyboard opens with a draft.
 
 I'd ship once the snapshot tests are green; nothing else blocks the release.`;
+
+/** What "PR merged" posted for each pull request, oldest first: long, as real reports are. */
+const FIXTURE_MERGED_REPORTS: ReadonlyArray<string> = [
+  `✅ Merged: #412 Retry failed uploads without picking the file again
+
+**Author:** Bob Park · **Reviewers:** Alice Chen, Reviewer · **Base:** \`main\`
+
+## What changed
+A failed upload used to leave a grey tile with an error and no way back except removing the file and choosing it again. The tile now keeps the file it was given, so **Retry** sends the same bytes. On the phone the file stays in the app's temporary folder until the message is sent or the draft is cleared; on the desktop it stays in memory.
+
+- The composer keeps failed files in the draft, so a restart still shows them.
+- Retry backs off after the third attempt and says why the relay refused the file.
+- Removing a failed file frees its temporary copy at once.
+
+## Why
+Support saw this weekly: people on trains lost a screenshot because the upload failed in a tunnel, and by the time they noticed, the original was gone from the clipboard.
+
+## Testing
+1. Unit tests for the draft store cover a failed file surviving a reload.
+2. The upload test now fakes a 413 and a dropped connection, and checks both retry paths.
+3. Checked by hand on iOS with the network link conditioner set to "Very bad network".
+
+## Follow-ups
+- The Android share sheet still copies the file twice; tracked separately.
+- We should show the size limit before the upload starts, not after it fails.
+
+Nothing in this change touches the relay or the stored message format, so it is safe to roll back on its own. If you still see a grey tile with no **Retry** after updating, send a screenshot to Bob.`,
+  `
+## ✅ Merged: #415 Faster cold start for the conversation list
+
+**Author:** Alice Chen · **Reviewers:** Sam Rivera · **Base:** \`main\`
+
+The list used to wait for every conversation's last page before drawing anything, so a phone with sixty groups showed a spinner for two to three seconds after launch. It now draws what the device already has, then fills in what changed since it last synced.
+
+### Numbers
+| Device | Before | After |
+| --- | --- | --- |
+| iPhone 13 | 2.4 s | 0.6 s |
+| Pixel 7 | 3.1 s | 0.8 s |
+| M1 desktop | 0.9 s | 0.2 s |
+
+### How
+- The local store keeps each conversation's summary next to its messages, so the list reads one table.
+- Catch-up asks the relay for summaries newer than the last revision the device saw, in one request.
+- Unread counts come from the summary, not from counting messages, which also fixes the count briefly showing zero after launch.
+
+### Risk
+The summary table is new on the device. A device that never wrote it falls back to the old path, so the first launch after updating is as slow as before and the second is fast. If the table is ever corrupt, the store drops it and rebuilds from messages.
+
+### Testing
+- New tests for the catch-up request with an empty, stale and current revision.
+- Ran the long-history fixture (5,000 messages over 60 conversations) on both phones.
+
+Follow-up: the same trick would help the thread list on the desktop, which has the same shape of problem. Alice will open an issue for it once the numbers above have held for a week in the beta.`,
+  `**✅ Merged:** #418 Scheduled tasks can be paused from the group
+
+**Author:** Sam Rivera · **Reviewers:** Alice Chen, Bob Park · **Base:** \`main\`
+
+Owners and admins can now pause a group's scheduled task from the group's details instead of asking the AI's owner to do it in their own thread. A paused task keeps its schedule and prompt; resuming it picks up at the next time it would have run, and it never runs the times it missed while paused.
+
+## Who can do what
+1. The task's creator and the AI's owner can pause, resume and delete it.
+2. Group owners and admins can pause and resume any task in the group, but not change its prompt.
+3. Members see that a task is paused, and by whom, but cannot change it.
+
+## What you will notice
+- The task row in the group's details shows **Paused** and a resume button.
+- The AI's owner gets one push when someone else pauses their task, not one per skipped run.
+- A webhook task that is paused answers its webhook with 409, so the sender can tell it was not run.
+
+## Implementation notes
+The relay stores the pause with the task and checks it when the schedule fires, so a pause takes effect even when the AI's environment is offline. The environment mirrors the flag so its own task list matches.
+
+## Testing
+- Relay tests cover each role pausing, resuming and being refused.
+- A test fires a paused task's schedule and checks nothing is delivered.
+- Checked by hand in a three-person group on staging with two AIs.
+
+Docs for group AIs are updated with a short section on pausing.`,
+  `✅ Merged: #421 Fix: Android composer jumps when the keyboard opens with a draft
+
+**Author:** Bob Park · **Reviewers:** Sam Rivera · **Base:** \`main\`
+
+Opening a conversation that had a saved draft on Android made the composer jump up by its own height and then settle, about half a second later, which looked like the screen was shaking. On some phones the last message ended up hidden behind the composer until you scrolled.
+
+## Cause
+The composer measured its height before the draft's text was laid out, reported the short height to the list, and then reported the real one a frame later. The list adjusted its bottom inset twice, and the keyboard animation ran on top of both changes.
+
+## Fix
+- The composer now lays out the draft before it reports its first height.
+- The list ignores inset changes while the keyboard is animating, and applies the last one when it settles.
+- Removed a workaround from last spring that delayed focusing the composer by 300 ms, which made the jump worse.
+
+## Testing
+1. Reproduced on a Pixel 6 and a Galaxy S22 with a three-line draft; both are smooth now.
+2. Checked iOS is unchanged: it never had the problem, and the code path there is the same as before.
+3. Added a test for the composer's first reported height with a draft.
+
+## Not fixed here
+- Very long drafts (more than ten lines) still scroll the composer itself on open, which is expected.
+- The emoji keyboard on Samsung phones reports a wrong height; that is a platform bug with an open report.
+
+Thanks to everyone who sent screen recordings; they made this much quicker to find.`,
+  `✅ Merged: #424 Search covers group AI replies, newest first
+
+**Author:** Alice Chen · **Reviewers:** Bob Park, Reviewer · **Base:** \`main\`
+
+Chat search used to look only at what people wrote, so asking "when did the build report last mention android-e2e" found nothing. Search now covers AI replies in groups as well, ranks newer messages first, and shows which AI wrote each hit.
+
+## What changed
+- The relay indexes AI replies the same way it indexes people's messages, including their attachments' file names.
+- Results show the AI's avatar and name, and a **Scheduled** chip when a scheduled task wrote it.
+- Jumping to a hit inside a scheduled task's card opens that run.
+- Results are grouped by conversation when you search from the list, and flat when you search inside a conversation.
+
+## Index size
+AI replies are longer than people's messages: on staging the index grew by 38%, from 2.1 GB to 2.9 GB. Queries stay under 40 ms at the 99th percentile. Retention still removes old messages from the index on the same schedule as the messages themselves.
+
+## Testing
+1. Relay tests search a fixture group with people's messages, AI replies and recalled replies (which never match).
+2. Web and mobile tests jump to a hit in a scheduled task's card.
+3. Ran the staging reindex twice to check it can resume after being stopped.
+
+## Rollout
+The index backfills in the background, oldest conversations last. Until it finishes, search falls back to people's messages for conversations it has not reached, so nothing gets worse while it runs.`,
+  `✅ Merged: #427 Release notes are generated from merged pull requests
+
+**Author:** Sam Rivera · **Reviewers:** Alice Chen · **Base:** \`release/1.4\`
+
+Release notes no longer start from a blank page. When a release branch is cut, the release script collects the pull requests merged since the last release, groups them by label, and writes a draft into the release's description for a person to edit.
+
+## How it groups
+- \`feat\` pull requests go under **New**, \`fix\` under **Fixed**, and \`perf\` under **Faster**.
+- Anything labelled \`internal\` is left out; dependency bumps are counted in one line at the end.
+- Each line uses the pull request's title, with its number linked, and the author's name.
+
+## What it does not do
+1. It never publishes the notes on its own; the draft waits for a person.
+2. It does not rewrite titles, so a vague title makes a vague line. Reviewers should ask for a clear title before merging.
+3. It does not include pull requests merged directly into the release branch after it was cut; those are added by hand, as now.
+
+## Example
+The 1.4 draft came out with 14 lines under New, 22 under Fixed and 3 under Faster, plus "31 dependency updates". Editing it into the final notes took about ten minutes instead of the usual hour.
+
+## Testing
+- Unit tests for the grouping, including a pull request with two labels (the first one wins).
+- Ran the script against the 1.3 and 1.4 branches and compared the drafts with the notes we wrote by hand.
+
+Next: post the draft to the release crew group so everyone can comment before it goes out.`,
+];
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -234,6 +386,10 @@ export function chatFixtureData(nowMs: number): ChatFixtureData {
     "The two failures are the flaky iOS snapshot tests. I'll take them this week.",
     { replyToSeq: firstRun },
   );
+  const merged = (index: number, daysAgo: number, minutesAgo: number) =>
+    scheduleRun(MERGED, REVIEWER, ALICE, daysAgo, minutesAgo, FIXTURE_MERGED_REPORTS[index]!);
+  merged(0, 3, -90);
+  merged(1, 3, -240);
   scheduleRun(
     DAILY,
     PLANNER,
@@ -242,6 +398,16 @@ export function chatFixtureData(nowMs: number): ChatFixtureData {
     0,
     "**Build report**: 38 builds, all green. Median build 6m 03s.",
   );
+  const answeredMerge = merged(2, 2, -30);
+  say(
+    BOB,
+    at(2, -45),
+    "Pausing from the group is great. Does a paused webhook task tell the sender?",
+    {
+      replyToSeq: answeredMerge,
+    },
+  );
+  say(ALICE, at(2, -50), "Yes, it answers 409, it's in the notes above.");
   scheduleRun(
     WEEKLY,
     REVIEWER,
@@ -258,6 +424,7 @@ export function chatFixtureData(nowMs: number): ChatFixtureData {
     0,
     "**Build report**: 51 builds, 50 green, 1 failed (`android-e2e`, timeout). Median build 6m 40s.",
   );
+  merged(3, 1, -120);
   say(ALICE, at(1, -360), "Build times this week, Saturday's spike is the cache reset.", {
     attachments: [CHART],
   });
@@ -280,6 +447,8 @@ export function chatFixtureData(nowMs: number): ChatFixtureData {
     "**Build report**: 47 builds, all green. Median build 5m 58s, the fastest this month.",
   );
   scheduleRun(WEEKLY, REVIEWER, ALICE, 0, 240, "No dependency updates since the last check.");
+  merged(4, 0, 200);
+  merged(5, 0, 90);
   const lastRead = say(
     BOB,
     at(0, 50),

@@ -434,6 +434,18 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "thread-update",
   ),
   fwai_thread_shares: tool(["Share", "Sharing", "Shared", "a thread"], "thread-update"), // fwai: sharing
+  fwai_thread_rollback: tool(["Rewind", "Rewinding", "Rewound", "a thread"], "thread-update"), // fwai:
+  // fwai: the client a run came from, the cloud environment and the user's computers
+  fwai_current_client: tool(["Check", "Checking", "Checked", "your client"], "environment-read"),
+  fwai_cloud_environment: tool(
+    ["Use", "Using", "Used", "the cloud environment"],
+    "environment-read",
+  ),
+  fwai_local_device: tool(["Check", "Checking", "Checked", "your computers"], "environment-read"),
+  fwai_local_device_settings: tool(
+    ["Check", "Checking", "Checked", "the cloud link"],
+    "environment-read",
+  ),
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),

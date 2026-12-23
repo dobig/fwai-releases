@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  FWAI_CHAT_ACCOUNT_TOOLS,
   FWAI_MCP_TOOLS,
+  FWAI_OWNER_OPS_TOOLS,
   agentFacingMcpText,
   agentMcpToolName,
   mcpToolNameAliases,
@@ -11,11 +13,48 @@ import { resolveT3McpToolId, resolveT3McpToolPresentation } from "./t3McpToolPre
 
 // Tools that were never `t3_*` in source, so histories carry no former name for them.
 const BORN_FWAI: ReadonlySet<string> = new Set([
+  "fwai_account_environments",
+  "fwai_agent_sessions",
   "fwai_client_preferences_read",
   "fwai_client_preferences_update",
   "fwai_credentials",
+  "fwai_cloud_environment",
+  "fwai_connect",
+  "fwai_current_client",
+  "fwai_local_device",
+  "fwai_local_device_settings",
+  "fwai_desktop",
+  "fwai_desktop_app",
+  "fwai_desktop_browser",
+  "fwai_client_connections",
+  "fwai_sync_manage",
+  "fwai_sync_snapshots",
+  "fwai_sync_status",
+  "fwai_privacy_consent",
   "fwai_vault",
+  "fwai_thread_rollback",
   "fwai_issue_update",
+  "fwai_keybindings",
+  "fwai_personal_agent",
+  "fwai_settings_read",
+  "fwai_settings_update",
+  "fwai_provider_auth",
+  "fwai_provider_feedback",
+  "fwai_provider_install",
+  "fwai_provider_list",
+  "fwai_provider_update",
+  "fwai_usage",
+  "fwai_gateway",
+  "fwai_group_ai",
+  "fwai_group_schedules",
+  "fwai_link_group",
+  "fwai_project_from_thread",
+  "fwai_project_layout_commands",
+  "fwai_project_publish",
+  "fwai_thread_copy",
+  "fwai_workflow_definitions",
+  ...FWAI_OWNER_OPS_TOOLS,
+  ...FWAI_CHAT_ACCOUNT_TOOLS,
 ]);
 
 describe("fwaiMcpNames", () => {
@@ -26,6 +65,9 @@ describe("fwaiMcpNames", () => {
     expect(agentMcpToolName("delegate_task")).toBe("delegate_task");
     expect(agentMcpToolName("secret_list")).toBe("secret_list");
     expect(agentMcpToolName("run_on_local")).toBe("run_on_local");
+    expect(agentMcpToolName("fwai_settings_read")).toBe("fwai_code_settings_read");
+    expect(agentMcpToolName("fwai_settings_update")).toBe("fwai_code_settings_update");
+    expect(agentMcpToolName("fwai_keybindings")).toBe("fwai_code_keybindings");
   });
 
   it("resolves an agent's name to the tool registered under it, whichever prefix it has", () => {
@@ -48,24 +90,41 @@ describe("fwaiMcpNames", () => {
   it("resolves the t3_ name an fwai tool had before, as histories still carry it", () => {
     const resolve = mcpToolNameResolver(FWAI_MCP_TOOLS);
     for (const tool of FWAI_MCP_TOOLS) {
-      if (BORN_FWAI.has(tool)) continue;
       const former = `t3_${tool.slice("fwai_".length)}`;
+      if (BORN_FWAI.has(tool)) {
+        expect(mcpToolNameAliases(tool)).toEqual([tool, agentMcpToolName(tool)]);
+        expect(resolve(former), former).toBeUndefined();
+        continue;
+      }
       expect(mcpToolNameAliases(tool)).toEqual([tool, agentMcpToolName(tool), former]);
       expect(resolve(former), former).toBe(tool);
     }
+    // A tool that was always fwai_ has no t3_ name to carry.
+    expect(mcpToolNameAliases("fwai_thread_copy")).toEqual([
+      "fwai_thread_copy",
+      "fwai_code_thread_copy",
+    ]);
+    expect(resolve("t3_thread_copy")).toBeUndefined();
     expect(mcpToolNameAliases("t3_thread_send")).toEqual([
       "t3_thread_send",
       "fwai_code_thread_send",
     ]);
     expect(mcpToolNameResolver(["t3_thread_send"])("fwai_thread_send")).toBeUndefined();
+    // Tools that were fwai_ from the start never had a t3_ name.
+    expect(mcpToolNameAliases("fwai_storage")).toEqual(["fwai_storage", "fwai_code_storage"]);
+    expect(resolve("t3_storage")).toBeUndefined();
   });
 
-  it("names the vault, credentials and issue update tools fwai_ in source and fwai_code_ for agents", () => {
+  it("names the vault, credentials, issue update, desktop, usage and gateway tools fwai_ in source and fwai_code_ for agents", () => {
     const resolve = mcpToolNameResolver(FWAI_MCP_TOOLS);
     for (const [tool, agent] of [
       ["fwai_vault", "fwai_code_vault"],
       ["fwai_credentials", "fwai_code_credentials"],
+      ["fwai_thread_rollback", "fwai_code_thread_rollback"],
       ["fwai_issue_update", "fwai_code_issue_update"],
+      ["fwai_desktop", "fwai_code_desktop"],
+      ["fwai_usage", "fwai_code_usage"],
+      ["fwai_gateway", "fwai_code_gateway"],
     ] as const) {
       expect(FWAI_MCP_TOOLS.has(tool)).toBe(true);
       expect(agentMcpToolName(tool)).toBe(agent);
@@ -75,6 +134,9 @@ describe("fwaiMcpNames", () => {
     }
     expect(agentFacingMcpText("Call `fwai_vault`, then fwai_credentials.")).toBe(
       "Call `fwai_code_vault`, then fwai_code_credentials.",
+    );
+    expect(agentFacingMcpText("Read `fwai_usage`, then fwai_gateway quota.")).toBe(
+      "Read `fwai_code_usage`, then fwai_code_gateway quota.",
     );
   });
 

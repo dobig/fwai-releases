@@ -23,6 +23,9 @@ import {
   chatSystemText,
   chatMessageRuns,
   chatFoldScheduleRuns,
+  type ChatScheduleFold,
+  chatScheduleRunHidden,
+  chatScheduleTaskCard,
   chatScheduleTimelineEntries,
   CHAT_SEARCH_COPY,
   type RelayChatConversations,
@@ -49,14 +52,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react";
-import {
-  type ComponentProps,
-  type MouseEvent,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { type MouseEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -121,7 +117,7 @@ import {
   useBotMentionCandidates,
   useChatGroupBots,
 } from "./FwaiChatBots";
-import { ScheduleHistoryDialog } from "./FwaiChatScheduleRuns";
+import { ScheduleCardRow, ScheduleRunsDialog, type ScheduleRunsOpen } from "./FwaiChatScheduleRuns";
 
 /**
  * One message. A person's or an AI's message is a row with an avatar and author line when it
@@ -141,8 +137,6 @@ function MessageRow(props: {
   readonly replying: boolean;
   readonly onTap: (message: ChatMessage, event: MouseEvent<HTMLElement>) => void;
   readonly onEdit: (message: ChatMessage) => void;
-  /** the newest run of a scheduled task, shown as the task's card. */
-  readonly scheduleCard?: ComponentProps<typeof BotReplyRow>["scheduleCard"];
 }) {
   const m = useMessages();
   const { message } = props;
@@ -173,7 +167,6 @@ function MessageRow(props: {
           focused={props.focused}
           replying={props.replying}
           onClick={onClick}
-          {...(props.scheduleCard === undefined ? {} : { scheduleCard: props.scheduleCard })}
         />
         {notices !== null ? <div className="pl-11">{notices}</div> : null}
       </>
@@ -830,7 +823,9 @@ function useSearchJump(
   conversationId: string,
   shown: ReadonlyMap<number, ChatMessage>,
   /** fwai: a scheduled run with no row of its own lands on the card that holds it. */
-  heldBy: ReadonlyMap<number, number>,
+  fold: ChatScheduleFold<ChatMessage>,
+  /** fwai: opens such a run in full when its card does not list it. */
+  openRun: (open: ScheduleRunsOpen) => void,
 ): number | null {
   const [jump, setJump] = useAtom(chatJumpAtom);
   const jumpTo = useAtomCommand(chat.jumpTo, { reportFailure: false });
@@ -844,17 +839,26 @@ function useSearchJump(
       setFocus({ seq: target.seq, at: target.at }),
     );
   }, [target, conversationId, jumpTo, setJump]);
-  const seq = focus === null ? null : (heldBy.get(focus.seq) ?? focus.seq);
+  const seq = focus === null ? null : (fold.heldBy.get(focus.seq) ?? focus.seq);
   const rendered = seq !== null && shown.has(seq);
+  const card = seq === null ? undefined : fold.cards.get(seq);
+  const hidden =
+    focus !== null && card !== undefined && chatScheduleRunHidden(card, focus.seq)
+      ? focus.seq
+      : null;
+  const hiddenTask = card?.scheduleId;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the DOM to the marked message once it renders, and unmarks it later
   useEffect(() => {
     if (focus === null || !rendered) return;
     const row = document.querySelector<HTMLElement>(`[data-chat-seq="${seq}"]`);
     // The wrapper is `display: contents` and has no box of its own to scroll to.
     (row?.firstElementChild ?? row)?.scrollIntoView({ block: "center" });
+    if (hidden !== null && hiddenTask !== undefined) {
+      openRun({ scheduleId: hiddenTask, seq: hidden });
+    }
     const timer = setTimeout(() => setFocus(null), FOCUS_MS);
     return () => clearTimeout(timer);
-  }, [focus, rendered, seq]);
+  }, [focus, rendered, seq, hidden, hiddenTask, openRun]);
   return seq;
 }
 
@@ -882,14 +886,24 @@ function Timeline(props: {
   // a group's scheduled tasks as one card each; a search window shows every run.
   const folding = summary.kind === "group" && around === null;
   const fold = chatFoldScheduleRuns(shown, folding);
-  const [history, setHistory] = useState<string | null>(null);
-  const historyCard =
-    history === null
-      ? undefined
-      : [...fold.cards.values()].find((card) => card.scheduleId === history);
-  // Every run taken back, or a search window opened: it closes, and a later run opens no dialog.
-  if (history !== null && historyCard === undefined) setHistory(null);
-  const focusSeq = useSearchJump(summary.id, bySeq, fold.heldBy);
+  const [runs, setRuns] = useState<ScheduleRunsOpen | null>(null);
+  const runsCard = runs === null ? undefined : chatScheduleTaskCard(fold, runs.scheduleId);
+  const openRun = runs?.seq == null ? undefined : bySeq.get(runs.seq);
+  const runsShown =
+    runs !== null &&
+    folding &&
+    (runs.seq === null
+      ? runsCard !== undefined
+      : openRun?.recalled === undefined && openRun !== undefined);
+  // A run taken back goes back to the list, every run taken back or a search window opened
+  // closes it; a later run opens nothing.
+  if (runs !== null && !runsShown) {
+    setRuns(runs.seq !== null && runsCard !== undefined ? { ...runs, seq: null } : null);
+  }
+  const runsName =
+    runsCard?.scheduleName ??
+    (openRun?.botRun?.trigger?.kind === "schedule" ? openRun.botRun.trigger.scheduleName : "");
+  const focusSeq = useSearchJump(summary.id, bySeq, fold, setRuns);
   const localHistory = useAtomValue(chat.localHistoryValueAtom);
   // Where the relay had dropped what this device missed; not in a search window.
   const gaps = new Set(around === null ? timeline.gapAt : []);
@@ -1003,29 +1017,37 @@ function Timeline(props: {
               {gaps.has(message.seq) ? (
                 <ChatExpiredBanner text={m(CHAT_COPY.expiredBanner)} />
               ) : null}
-              <MessageRow
-                summary={summary}
-                message={message}
-                startsRun={entry.startsRun}
-                selfId={selfId}
-                isExternal={isExternal}
-                bots={groupBots}
-                messages={bySeq}
-                notices={message.recalled === undefined ? notices : []}
-                focused={focused}
-                replying={message.seq === replyTap.replyingTo}
-                onTap={replyTap.tap}
-                onEdit={props.onEdit}
-                {...(card === null
-                  ? {}
-                  : {
-                      scheduleCard: {
-                        name: card.scheduleName,
-                        runs: card.runs.length,
-                        onHistory: () => setHistory(card.scheduleId),
-                      },
-                    })}
-              />
+              {card !== null ? (
+                <>
+                  <ScheduleCardRow
+                    summary={summary}
+                    message={message}
+                    card={card}
+                    focused={focused}
+                    onOpen={setRuns}
+                  />
+                  {notices.length > 0 ? (
+                    <div className="pl-11">
+                      <BotMentionNotices summary={summary} notices={notices} />
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <MessageRow
+                  summary={summary}
+                  message={message}
+                  startsRun={entry.startsRun}
+                  selfId={selfId}
+                  isExternal={isExternal}
+                  bots={groupBots}
+                  messages={bySeq}
+                  notices={message.recalled === undefined ? notices : []}
+                  focused={focused}
+                  replying={message.seq === replyTap.replyingTo}
+                  onTap={replyTap.tap}
+                  onEdit={props.onEdit}
+                />
+              )}
               {message.recalled === undefined ? (
                 <>
                   <BotFailureNotices summary={summary} notices={failureNotices?.get(message.seq)} />
@@ -1063,15 +1085,18 @@ function Timeline(props: {
           </>
         )}
       </div>
-      {historyCard !== undefined ? (
-        <ScheduleHistoryDialog
+      {runs !== null && runsShown ? (
+        <ScheduleRunsDialog
           summary={summary}
-          card={historyCard}
+          open={runs}
+          scheduleName={runsName}
+          card={runsCard}
           messages={bySeq}
           hasOlder={hasOlder}
           loadingOlder={loadingOlder}
           onLoadOlder={() => void loadOlder(summary.id)}
-          onClose={() => setHistory(null)}
+          onOpen={setRuns}
+          onClose={() => setRuns(null)}
         />
       ) : null}
     </div>

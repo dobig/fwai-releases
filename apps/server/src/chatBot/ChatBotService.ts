@@ -157,6 +157,10 @@ export class ChatBotService extends Context.Service<
     readonly attachmentLink: ChatBotRelay.ChatBotRelay["Service"]["attachment"];
     /** Running here and not cancelled: what a delivery's tools may still write for. */
     readonly isDeliveryActive: (deliveryId: string) => Effect.Effect<boolean>;
+    /** The approvals and questions a delivery's runs wait on, with the thread each waits in. */
+    readonly waitingRequests: (
+      deliveryId: string,
+    ) => Effect.Effect<ReadonlyArray<{ readonly requestId: string; readonly threadId: ThreadId }>>;
     /** The bytes behind an attachment link; null once it no longer serves them. */
     readonly download: ChatBotRelay.ChatBotRelay["Service"]["download"];
     /** Runtime requests and thread archive/delete events, from the event stream. */
@@ -1779,6 +1783,13 @@ const make = Effect.gen(function* () {
     attachmentLink: relay.attachment,
     isDeliveryActive: Effect.fn("ChatBotService.isDeliveryActive")(function* (deliveryId) {
       return yield* Effect.sync(() => active.has(deliveryId) && !cancelled.has(deliveryId));
+    }),
+    waitingRequests: Effect.fn("ChatBotService.waitingRequests")(function* (deliveryId) {
+      return yield* Effect.sync(() =>
+        [...(active.get(deliveryId)?.waiting ?? new Map<string, ThreadId>())].map(
+          ([requestId, threadId]) => ({ requestId, threadId }),
+        ),
+      );
     }),
     download: relay.download,
     onEvent,

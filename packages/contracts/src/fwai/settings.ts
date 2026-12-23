@@ -1,7 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { ProjectId, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { UsageModelFilter } from "../usage.ts";
 import {
   EMPTY_FWAI_CLIENT_PREFERENCES_PUSH,
   FwaiClientPreferencesPush,
@@ -34,4 +35,14 @@ export const FwaiServerSettingsPatchFields = {
   fwaiGatewayProjectId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   fwaiLocalExecEnabled: Schema.optionalKey(Schema.Boolean),
   fwaiClientPreferences: Schema.optionalKey(FwaiClientPreferencesPush),
+  /** Replaces the Usage tab's model filter whole; null clears it. */
+  usageModelFilter: Schema.optional(Schema.NullOr(UsageModelFilter)),
+  /**
+   * For each project named here, its `projectSettingsOverrides` entry in the same patch is laid
+   * over the saved overrides under the settings write lock instead of replacing them, and the
+   * `reset` fields are removed so they inherit.
+   */
+  fwaiMergeProjectSettings: Schema.optionalKey(
+    Schema.Record(ProjectId, Schema.Struct({ reset: Schema.Array(Schema.String) })),
+  ),
 } as const;

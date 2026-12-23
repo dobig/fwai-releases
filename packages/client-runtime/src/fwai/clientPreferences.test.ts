@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   createFwaiClientPreferencesReporter,
+  fwaiAdoptedAfterOwnWrite,
   fwaiClientPreferencesToAdopt,
   fwaiNewestTimedDefault,
 } from "./clientPreferences.ts";
@@ -125,5 +126,26 @@ describe("createFwaiClientPreferencesReporter", () => {
     fail = false;
     reporter(new Set([a]), { ...report, name: "Firefox" });
     expect(calls.slice(3)).toEqual(["env-a:Firefox", "env-a:Firefox"]);
+  });
+});
+
+describe("fwaiAdoptedAfterOwnWrite", () => {
+  it("marks a key set by the client adopted up to its newest push, so the push does not replay", () => {
+    const pushes = [
+      push({ clientSettings: { theme: { value: "dark", setAt: T1 } } }),
+      push({ clientSettings: { theme: { value: "light", setAt: T2 } } }),
+    ];
+    const adopted = fwaiAdoptedAfterOwnWrite({
+      pushes,
+      keys: ["clientSettings/theme", "webPreferences/never-pushed"],
+      adopted: { other: T3 },
+    });
+    expect(adopted).toEqual({ other: T3, "clientSettings/theme": T2 });
+    expect(
+      fwaiClientPreferencesToAdopt({ pushes, blocks: ["clientSettings"], adopted: adopted! }),
+    ).toBe(null);
+    expect(
+      fwaiAdoptedAfterOwnWrite({ pushes, keys: ["clientSettings/theme"], adopted: adopted! }),
+    ).toBe(null);
   });
 });

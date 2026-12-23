@@ -8,21 +8,29 @@ import type {
 import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
 
 /**
- * Records who sent a client message, the account its run acts for and the mode it may not exceed.
- * Only the server sets these, from the session; a client cannot claim any of them.
+ * Records who sent a client message, the account its run acts for, the mode it may not exceed and
+ * the owner session it came from. Only the server sets these, from the session; a client cannot
+ * claim any of them.
  */
 export function withMessageAuthor(
   command: OrchestrationV2Command,
   principal: AuthAccountPrincipal | undefined,
   runtimeModeCeiling?: RuntimeMode,
+  sessionId?: string,
 ): OrchestrationV2Command {
+  // Only the owner's own clients act for its tools; a collaborator's message borrows no client.
+  const originClient =
+    sessionId === undefined || isCollaboratorPrincipal(principal)
+      ? {}
+      : { originClientSessionId: sessionId };
   if (command.type === "thread.create" && command.initialMessage !== undefined) {
     const {
       actingAccountId: _claimedActing,
       runtimeModeCeiling: _claimedCeiling,
+      originClientSessionId: _claimedOrigin,
       ...initialMessage
     } = command.initialMessage;
-    return { ...command, initialMessage };
+    return { ...command, initialMessage: { ...initialMessage, ...originClient } };
   }
   if (command.type === "thread.metadata.update") {
     const {
@@ -30,6 +38,7 @@ export function withMessageAuthor(
       continuationOriginBotDeliveryId: _claimedOrigin,
       continuationBotDeliveryId: _claimedDelivery,
       continuationRuntimeModeCeiling: _claimedContinuationCeiling,
+      continuationOriginClientSessionId: _claimedContinuationClient,
       fwaiGroupBot: _claimedGroupBot,
       ...metadata
     } = command;
@@ -51,6 +60,7 @@ export function withMessageAuthor(
     actingAccountId: _claimedActing,
     originBotDeliveryId: _claimedOrigin,
     botDeliveryId: _claimedDelivery,
+    originClientSessionId: _claimedClient,
     ...rest
   } = command;
   return {
@@ -59,6 +69,7 @@ export function withMessageAuthor(
     // The owner's relay sessions carry its account too; only a collaborator's run records one.
     ...(isCollaboratorPrincipal(principal) ? { actingAccountId: principal.accountId } : {}),
     ...(runtimeModeCeiling === undefined ? {} : { runtimeModeCeiling }),
+    ...originClient,
   };
 }
 

@@ -38,17 +38,73 @@ const FORMERLY_UPSTREAM_PREFIXED: ReadonlySet<string> = new Set([
   "fwai_thread_shares",
 ]);
 
+/** fwai's tools that act as the environment's owner on the environment itself. */
+export const FWAI_OWNER_OPS_TOOLS: ReadonlySet<string> = new Set([
+  "fwai_notifications",
+  "fwai_storage",
+  "fwai_device_hosts",
+  "fwai_server_update",
+  "fwai_diagnostics",
+  "fwai_speech_models",
+]);
+
+/** fwai's tools that act as the owner's chat account: messages, groups, contacts, preferences. */
+export const FWAI_CHAT_ACCOUNT_TOOLS: ReadonlySet<string> = new Set([
+  "fwai_chat_read",
+  "fwai_chat_send",
+  "fwai_chat_group",
+  "fwai_chat_contacts",
+  "fwai_chat_preferences",
+]);
+
 /**
  * Every `fwai_*` tool; add a new one here. Registration refuses an `fwai_*` tool missing here, so
  * agent text that names one is always rewritten (`agentFacingMcpText`).
  */
 export const FWAI_MCP_TOOLS: ReadonlySet<string> = new Set([
   ...FORMERLY_UPSTREAM_PREFIXED,
+  "fwai_account_environments",
+  "fwai_agent_sessions",
   "fwai_client_preferences_read",
   "fwai_client_preferences_update",
+  "fwai_privacy_consent",
   "fwai_credentials",
+  "fwai_cloud_environment",
+  "fwai_connect",
+  "fwai_current_client",
+  "fwai_local_device",
+  "fwai_local_device_settings",
+  "fwai_desktop",
+  "fwai_desktop_app",
+  "fwai_desktop_browser",
+  "fwai_client_connections",
+  "fwai_keybindings",
+  "fwai_personal_agent",
+  "fwai_settings_read",
+  "fwai_settings_update",
+  "fwai_link_group",
+  "fwai_project_from_thread",
+  "fwai_project_layout_commands",
+  "fwai_project_publish",
+  "fwai_thread_copy",
   "fwai_vault",
+  "fwai_sync_manage",
+  "fwai_sync_snapshots",
+  "fwai_sync_status",
+  "fwai_thread_rollback",
   "fwai_issue_update",
+  "fwai_provider_auth",
+  "fwai_provider_feedback",
+  "fwai_provider_install",
+  "fwai_provider_list",
+  "fwai_provider_update",
+  "fwai_usage",
+  "fwai_gateway",
+  "fwai_group_ai",
+  "fwai_group_schedules",
+  "fwai_workflow_definitions",
+  ...FWAI_OWNER_OPS_TOOLS,
+  ...FWAI_CHAT_ACCOUNT_TOOLS,
 ]);
 
 const unprefixed = (tool: string): string | undefined => {

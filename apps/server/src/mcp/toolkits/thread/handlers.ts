@@ -32,9 +32,9 @@ import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageInt
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
-import * as ThreadShareService from "../../../threadShare/ThreadShareService.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
-import { ThreadToolkit } from "./tools.ts";
+import * as FwaiThreadActions from "../../fwai/threadToolActions.ts"; // fwai:
+import * as FwaiThreadShares from "../../fwai/sharing/threadShares.ts"; // fwai:
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const MARK = /^\p{M}/u;
@@ -64,7 +64,8 @@ export function queueEntry(
   const run = projection.runs.find((run) => run.id === runId && run.status === "queued");
   const message = projection.messages.find((message) => message.id === run?.userMessageId);
   if (run === undefined || message === undefined) return undefined;
-  return { queuedRunId: run.id, ...cutQueuedText(message.text, limit) };
+  const details = FwaiThreadActions.queueEntryDetails(run, message); // fwai:
+  return { queuedRunId: run.id, ...cutQueuedText(message.text, limit), ...details }; // fwai:
 }
 const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
   threadId: ThreadId | undefined,
@@ -195,26 +196,8 @@ const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
   ),
 );
 
-export const layer = McpToolAccess.toLayer(ThreadToolkit, {
-  /* fwai: sharing */ fwai_thread_shares: writesThread((input) =>
-    Effect.gen(function* () {
-      const { projection } = yield* readThread(input.threadId);
-      const threadShares = yield* ThreadShareService.ThreadShareService;
-      const toFailure = (error: { readonly message: string }) =>
-        new OrchestratorMcpFailure({ code: "invalid_request", message: error.message });
-      const threadId = projection.thread.id;
-      if (input.propose !== undefined) {
-        return yield* threadShares
-          .grant({ threadId, ...input.propose }, { proposedByAgent: true })
-          .pipe(Effect.mapError(toFailure));
-      }
-      return input.revokeShareId === undefined
-        ? yield* threadShares.list(threadId).pipe(Effect.mapError(toFailure))
-        : yield* threadShares
-            .revoke({ threadId, shareId: input.revokeShareId })
-            .pipe(Effect.mapError(toFailure));
-    }),
-  ),
+const upstreamHandlers: FwaiThreadActions.UpstreamHandlers = /* fwai: */ {
+  /* fwai: sharing */ fwai_thread_shares: FwaiThreadShares.threadSharesHandler,
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;
@@ -252,6 +235,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   t3_thread_search: McpToolAccess.readsHistory((input) =>
     Effect.gen(function* () {
+      if (input.threadId !== undefined) return yield* FwaiThreadActions.searchInThread(input); // fwai:
       const { caller } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
@@ -326,7 +310,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_thread_configure: McpToolAccess.either(
-    (input) => input.modelSelection === undefined,
+    (input) => input.modelSelection === undefined && !FwaiThreadActions.configuresMore(input), // fwai:
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const {
@@ -337,11 +321,14 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           modelSelection: thread.modelSelection,
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode,
+          ...FwaiThreadActions.configurationOf(thread), // fwai:
         };
       }),
     ),
     writesThread((input) =>
       Effect.gen(function* () {
+        const configured = yield* FwaiThreadActions.configure(input); // fwai: modes, tools, Gateway, recovery
+        if (input.modelSelection === undefined) return configured; // fwai:
         const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const {
           threads,
@@ -377,6 +364,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             requestIds: projection.runtimeRequests
               .filter((request) => request.kind === "user_input" && request.status === "pending")
               .map((request) => request.id),
+            ...(yield* FwaiThreadActions.pendingApprovals(input.threadId)), // fwai:
           };
         }
         const requestId = yield* required(input.requestId, "requestId");
@@ -598,4 +586,5 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       return { sequence: result.sequence };
     }),
   ),
-});
+}; // fwai:
+export const layer = FwaiThreadActions.layer(upstreamHandlers); // fwai: adds fwai's actions

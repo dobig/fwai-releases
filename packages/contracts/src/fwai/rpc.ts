@@ -14,6 +14,8 @@ import {
   FwaiChatBotsState,
 } from "./chatBotBinding.ts";
 import { ChatBot } from "./chatBots.ts";
+import { FWAI_CLIENT_ACTIONS_RPCS, FWAI_CLIENT_ACTIONS_WS_METHODS } from "./clientActions.ts";
+import { FWAI_DESKTOP_RPCS, FWAI_DESKTOP_WS_METHODS } from "./desktopCalls.ts";
 import {
   FwaiAttestationRegistration,
   FwaiAttestationReport,
@@ -36,6 +38,7 @@ import {
 } from "./clientPreferences.ts";
 import { FWAI_LOCAL_SYNC_RPCS, FWAI_LOCAL_SYNC_WS_METHODS } from "./localSyncRpc.ts";
 import { FWAI_NOTIFICATION_RPCS, FWAI_NOTIFICATION_WS_METHODS } from "./notificationCenter.ts";
+import { FWAI_SYNC_MANAGE_CHANNEL_RPCS, FWAI_SYNC_MANAGE_WS_METHODS } from "./syncManageChannel.ts";
 import {
   LinkChain,
   LinkCreateInput,
@@ -165,6 +168,8 @@ export const FWAI_WS_METHODS = {
   syncSnapshotsCreate: "fwai.syncSnapshots.create",
   syncSnapshotsFileVersions: "fwai.syncSnapshots.fileVersions",
   syncSnapshotsRestore: "fwai.syncSnapshots.restore",
+  // A computer's channel for the cloud environment's agents to drive its sync.
+  ...FWAI_SYNC_MANAGE_WS_METHODS,
   // The local server's own device and cloud link, for its desktop UI.
   localDeviceGetState: FWAI_LOCAL_EXEC_WS_METHODS.localDeviceGetState,
   localDeviceSubscribe: FWAI_LOCAL_EXEC_WS_METHODS.localDeviceSubscribe,
@@ -177,7 +182,11 @@ export const FWAI_WS_METHODS = {
   ...FWAI_LOCAL_EXEC_CHANNEL_WS_METHODS,
   // The notification center, kept in the cloud environment for every computer.
   ...FWAI_NOTIFICATION_WS_METHODS,
+  // A desktop app on this computer serving this server: calls into its main process.
+  ...FWAI_DESKTOP_WS_METHODS,
   ...FWAI_CLIENT_PREFERENCES_WS_METHODS,
+  // The client whose message started a run, doing what only a client can for its tools.
+  ...FWAI_CLIENT_ACTIONS_WS_METHODS,
 } as const;
 
 const WsFwaiGatewaySubscribeRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewaySubscribe, {
@@ -531,9 +540,12 @@ export const FWAI_WS_RPCS = [
   WsSyncSnapshotsCreateRpc,
   WsSyncSnapshotsFileVersionsRpc,
   WsSyncSnapshotsRestoreRpc,
+  ...FWAI_SYNC_MANAGE_CHANNEL_RPCS,
   ...FWAI_LOCAL_EXEC_CARD_RPCS,
   ...FWAI_LOCAL_EXEC_CHANNEL_RPCS,
   ...FWAI_LOCAL_EXEC_AUDIT_RPCS,
   ...FWAI_NOTIFICATION_RPCS,
+  ...FWAI_DESKTOP_RPCS,
   ...FWAI_CLIENT_PREFERENCES_RPCS,
+  ...FWAI_CLIENT_ACTIONS_RPCS,
 ] as const;

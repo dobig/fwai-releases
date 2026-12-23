@@ -58,6 +58,8 @@ export class FwaiClientPreferences extends Context.Service<
     ) => Effect.Effect<ClientPreferencesConnection, never, Scope.Scope>;
     /** The last report of every connected owner client. */
     readonly reported: Effect.Effect<ReadonlyArray<FwaiReportedClientPreferences>>;
+    /** The ids of the clients reporting through `sessionId`'s connections. */
+    readonly clientIdsOf: (sessionId: string) => Effect.Effect<ReadonlySet<string>>;
     /** What the server pushes now. */
     readonly pushed: Effect.Effect<FwaiClientPreferencesPush, ServerSettingsError>;
     /**
@@ -66,6 +68,8 @@ export class FwaiClientPreferences extends Context.Service<
      */
     readonly read: (
       filter: FwaiClientPreferencesReadInput,
+      /** Marks this session's clients as `current`. */
+      currentSessionId?: string,
     ) => Effect.Effect<FwaiClientPreferencesReadResult, ServerSettingsError>;
     /**
      * Pushes values to every owner client of the environment. Each key pushed gets a new push
@@ -114,8 +118,42 @@ function byBlock<V>(
   return result;
 }
 
+/** A report's values cut to `filter`'s blocks and keys. */
+export function fwaiClientPreferencesCut<
+  R extends Partial<Record<FwaiClientPreferenceBlock, unknown>>,
+>(
+  report: R,
+  filter: Pick<FwaiClientPreferencesReadInput, "blocks" | "keys">,
+): Omit<R, FwaiClientPreferenceBlock> &
+  Partial<Record<FwaiClientPreferenceBlock, Record<string, Schema.Json>>> {
+  const blocks = filter.blocks ?? FWAI_CLIENT_PREFERENCE_BLOCKS;
+  const keys = filter.keys === undefined ? undefined : new Set(filter.keys);
+  const rest: Record<string, unknown> = { ...report };
+  for (const block of FWAI_CLIENT_PREFERENCE_BLOCKS) delete rest[block];
+  return {
+    ...(rest as Omit<R, FwaiClientPreferenceBlock>),
+    ...byBlock(blocks, (block) => {
+      const values = report[block] as Record<string, Schema.Json> | undefined;
+      return values === undefined ? undefined : pick(values, keys);
+    }),
+  };
+}
+
+/** The keys a push may set in each of `filter`'s blocks; none when it names keys. */
+export const fwaiClientPreferenceFields = (
+  filter: Pick<FwaiClientPreferencesReadInput, "blocks" | "keys">,
+) =>
+  filter.keys === undefined
+    ? {
+        fields: byBlock(filter.blocks ?? FWAI_CLIENT_PREFERENCE_BLOCKS, (block) => [
+          ...fwaiPushableClientPreferenceKeys(block),
+        ]),
+      }
+    : {};
+
 interface Reported {
   readonly connection: object;
+  readonly sessionId: AuthSessionId;
   readonly report: FwaiReportedClientPreferences;
 }
 
@@ -157,7 +195,11 @@ const make = Effect.gen(function* () {
       if (clientId !== input.clientId) release();
       clientId = input.clientId;
       const reportedAt = DateTime.formatIso(yield* DateTime.now);
-      clients.set(input.clientId, { connection, report: { ...input, reportedAt } });
+      clients.set(input.clientId, {
+        connection,
+        sessionId: caller.sessionId,
+        report: { ...input, reportedAt },
+      });
     });
     return { report };
   });
@@ -166,32 +208,43 @@ const make = Effect.gen(function* () {
     [...clients.values()].map(({ report }) => report),
   );
 
+  const clientIdsOf: FwaiClientPreferences["Service"]["clientIdsOf"] = (sessionId) =>
+    Effect.sync(
+      () =>
+        new Set(
+          [...clients.values()]
+            .filter((client) => client.sessionId === sessionId)
+            .map(({ report }) => report.clientId),
+        ),
+    );
+
   const pushed: FwaiClientPreferences["Service"]["pushed"] = settings.getSettings.pipe(
     Effect.map((current) => current.fwaiClientPreferences),
   );
 
   const read: FwaiClientPreferences["Service"]["read"] = Effect.fn("FwaiClientPreferences.read")(
-    function* (filter) {
+    function* (filter, currentSessionId) {
       const blocks = filter.blocks ?? FWAI_CLIENT_PREFERENCE_BLOCKS;
       const keys = filter.keys === undefined ? undefined : new Set(filter.keys);
       const current = yield* pushed;
-      const reports = [...clients.values()].map(({ report }) => {
+      const reports = [...clients.values()].map(({ report, sessionId }) => {
         const { clientId, kind, name, reportedAt } = report;
-        return {
-          clientId,
-          kind,
-          name,
-          reportedAt,
-          ...byBlock(blocks, (block) => {
-            const values = report[block];
-            return values === undefined ? undefined : pick(values, keys);
-          }),
-        };
+        return fwaiClientPreferencesCut(
+          {
+            clientId,
+            kind,
+            name,
+            reportedAt,
+            ...(sessionId === currentSessionId ? { current: true } : {}),
+            clientSettings: report.clientSettings,
+            webPreferences: report.webPreferences,
+            mobilePreferences: report.mobilePreferences,
+          },
+          filter,
+        );
       });
       return {
-        ...(keys === undefined
-          ? { fields: byBlock(blocks, (block) => [...fwaiPushableClientPreferenceKeys(block)]) }
-          : {}),
+        ...fwaiClientPreferenceFields(filter),
         pushed: byBlock(blocks, (block) => pick(current[block], keys)),
         clients: reports,
       };
@@ -242,7 +295,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return FwaiClientPreferences.of({ connect, reported, pushed, read, push });
+  return FwaiClientPreferences.of({ connect, reported, clientIdsOf, pushed, read, push });
 });
 
 export const layer = Layer.effect(FwaiClientPreferences, make);

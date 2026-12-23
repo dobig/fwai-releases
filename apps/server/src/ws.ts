@@ -284,6 +284,7 @@ import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import { assertCheckoutIdle } from "./git/sharedCheckoutGuard.ts";
+import * as FwaiGitActions from "./git/fwai/GitActions.ts"; // fwai:
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
 import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
 import * as ReviewService from "./review/ReviewService.ts";
@@ -356,6 +357,8 @@ import {
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
+import * as FwaiUsage from "./fwai/usage/FwaiUsage.ts"; // fwai:
+import * as FwaiCliSourceConfig from "./fwai/cliDownloadSource/fwaiServerConfig.ts"; // fwai:
 import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
@@ -477,12 +480,13 @@ const withLateConfigDiscovery = <E, R>(
           Stream.map((root) => ({ type: "scratchRootResolved" as const, root: root.value })),
         )
       : Stream.empty;
+  const lateRoots = Stream.merge(lateScratchRoot, FwaiCliSourceConfig.fwaiLateConfigFields); // fwai:
 
   return Stream.merge(
     labelledUpdates,
     Stream.merge(
       lateEditorConfig,
-      Stream.merge(lateRemoteOpenTargets, Stream.merge(lateDirectEndpoints, lateScratchRoot)),
+      Stream.merge(lateRemoteOpenTargets, Stream.merge(lateDirectEndpoints, lateRoots)), // fwai:
     ),
   ).pipe(
     Stream.mapAccum(
@@ -539,6 +543,8 @@ const withLateConfigDiscovery = <E, R>(
               ],
             ];
           }
+          case "fwaiConfigFieldsResolved": // fwai: CLI download source
+            return FwaiCliSourceConfig.fwaiApplyLateConfigFields(current, event); // fwai:
           case "scratchRootResolved": {
             const next = { ...current, scratchWorkspaceRoot: event.root };
             return [next, [{ version: 1, type: "snapshot", config: next }]];
@@ -2500,6 +2506,7 @@ export const layerServerConfigWsRpc = (options: {
             onSome: (root) => ({ scratchWorkspaceRoot: root }),
           }),
           newProjectsRoot: managedFolders.namedProjectsRoot,
+          ...(yield* FwaiCliSourceConfig.fwaiServerConfigFields), // fwai:
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };
@@ -3498,6 +3505,7 @@ const layerWsRpc = (
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
         const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
+        const consumeCredit = FwaiUsage.resetCreditConsumer(providerInstances, usageLimitSources); // fwai:
         const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
         const secretCheck = yield* SecretCheck.SecretCheck;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
@@ -3838,7 +3846,7 @@ const layerWsRpc = (
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
-                        ...FwaiWsHandlers.launchLocalTargetFields(input), // fwai:
+                        ...FwaiWsHandlers.launchFields(input, currentSession), // fwai:
                         ...(input.initialMessage === undefined
                           ? {}
                           : {
@@ -4229,38 +4237,7 @@ const layerWsRpc = (
             ),
           [WS_METHODS.serverUpdateProvider]: (input) =>
             providerMaintenanceRunner.updateProvider(input),
-          [WS_METHODS.providerConsumeResetCredit]:
-            /* Request instrumentation already owns the span; keep this helper in that context. */
-            Effect.fnUntraced(function* (input) {
-              if ("sourceId" in input) return yield* usageLimitSources.consumeResetCredit(input);
-              const instance = yield* providerInstances.getInstance(input.instanceId);
-              if (instance === undefined || !instance.enabled) {
-                return yield* new ProviderSetupError({
-                  instanceId: input.instanceId,
-                  operation: "consume-reset-credit",
-                  detail: instance ? "This provider is disabled." : "Provider instance not found.",
-                });
-              }
-              if (instance.consumeResetCredit === undefined) {
-                return yield* new ProviderSetupError({
-                  instanceId: input.instanceId,
-                  operation: "consume-reset-credit",
-                  detail: "This provider does not bank reset credits.",
-                });
-              }
-              const outcome = yield* instance.consumeResetCredit(input.creditId).pipe(
-                Effect.mapError(
-                  (error) =>
-                    new ProviderSetupError({
-                      instanceId: input.instanceId,
-                      operation: "consume-reset-credit",
-                      detail: error.detail,
-                      cause: error,
-                    }),
-                ),
-              );
-              return { outcome };
-            }),
+          [WS_METHODS.providerConsumeResetCredit]: consumeCredit, // fwai: shared with fwai_usage
           [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),
           [WS_METHODS.providerAuthRespond]: (input) =>
             Effect.annotateCurrentSpan({ instanceId: input.instanceId }).pipe(
@@ -4598,15 +4575,7 @@ const layerWsRpc = (
           [WS_METHODS.projectCloneRetry]: (input) =>
             projectCloneTracker.retry(input.projectId).pipe(Effect.map((applied) => ({ applied }))),
           [WS_METHODS.subscribeProjectClones]: () => projectCloneTracker.stream,
-          [WS_METHODS.sourceControlPublishRepository]: (input) =>
-            sourceControlRepositories.publishRepository(input).pipe(
-              // A failed push still leaves the new remote added.
-              Effect.ensuring(
-                repositoryIdentityResolver
-                  .resolve(input.cwd, { refresh: true })
-                  .pipe(Effect.andThen(refreshStatusForCwd(input.cwd))),
-              ),
-            ),
+          [WS_METHODS.sourceControlPublishRepository]: FwaiGitActions.publishRepository, // fwai:
           [WS_METHODS.projectsSearchEntries]: (input) =>
             workspaceEntries.search(input).pipe(
               Effect.mapError(
@@ -4702,7 +4671,8 @@ const layerWsRpc = (
             taskFolders.addRepository(input),
           [WS_METHODS.workspaceLayoutCommands]: (input) =>
             taskFolders.layoutCommands(input.projectId),
-          // The one place an approval is recorded: a person's client session, behind the scope.
+          // fwai: approvals come from here, behind the scope, and from the owner's full-access
+          // fwai: agents' fwai_project_layout_commands (mcp/fwai/threadProjectTools/).
           [WS_METHODS.workspaceApproveLayoutCommands]: (input) =>
             Effect.forEach(
               input.approvals,
@@ -4878,14 +4848,7 @@ const layerWsRpc = (
               ),
             ),
           [WS_METHODS.gitResolvePullRequest]: (input) => gitWorkflow.resolvePullRequest(input),
-          [WS_METHODS.gitPreparePullRequestThread]: (input) =>
-            (input.mode === "local"
-              ? assertCheckoutIdle("GitWorkflowService.preparePullRequestThread", input.cwd)
-              : Effect.void
-            ).pipe(
-              Effect.andThen(gitWorkflow.preparePullRequestThread(input)),
-              Effect.tap(() => refreshStatusForCwd(input.cwd)),
-            ),
+          [WS_METHODS.gitPreparePullRequestThread]: FwaiGitActions.preparePullRequestThread, // fwai:
           [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
           [WS_METHODS.vcsCreateWorktree]: (input) =>
             // A project that tracks repositories gets a task folder, as its new worktree threads do.
@@ -5130,7 +5093,7 @@ export const makeWsRoute = <E, R>(
         const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
         yield* startRpcServer(connection).pipe(
           Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol, { ackWindow })),
-          FwaiCallAuthorization.provide(connection.session.principal), // fwai:
+          FwaiCallAuthorization.provide(connection.session.principal, connection.session.sessionId), // fwai:
           Effect.forkScoped,
         );
         return httpEffect;

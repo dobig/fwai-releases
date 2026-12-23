@@ -22,15 +22,19 @@ import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.
 import * as PersonalAgentStore from "../../personalAgent/PersonalAgentStore.ts";
 import * as PersonalAgentWorkspace from "../../personalAgent/PersonalAgentWorkspace.ts";
 import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
+import * as FwaiClientActions from "../../fwai/clientActions/FwaiClientActions.ts";
+import * as FwaiDesktopCalls from "../../fwai/desktop/FwaiDesktopCalls.ts";
 import * as LocalExecHub from "../../fwai/localExec/LocalExecHub.ts";
 import * as FwaiNotificationCenter from "../../fwai/notifications/FwaiNotificationCenter.ts";
 import * as FwaiClientPreferences from "../../fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiSyncBarrier from "../../fwai/sync/FwaiSyncBarrier.ts";
+import * as FwaiSyncManageHub from "../../fwai/sync/FwaiSyncManageHub.ts";
 import * as FwaiSyncTurnContext from "../../fwai/sync/FwaiSyncTurnContext.ts";
 import * as FwaiSyncSnapshots from "../../fwai/sync/FwaiSyncSnapshots.ts";
 import * as FwaiSyncSettle from "../../fwai/sync/FwaiSyncSettle.ts";
 import * as ThreadCopy from "../../fwai/threadCopy/ThreadCopy.ts";
+import * as LayoutCommandApprovals from "../../mcp/fwai/threadProjectTools/layoutCommandApprovals.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
@@ -196,6 +200,12 @@ export const make = <
       localExec,
       // The notification center every computer reports to, in a cloud environment.
       FwaiNotificationCenter.layer,
+      // Calls into the desktop app on this computer, for its MCP tools.
+      FwaiDesktopCalls.layer,
+      // The client whose message started a run, doing what only a client can for its tools.
+      FwaiClientActions.layer,
+      // The computers' channels an agent here drives their sync through.
+      FwaiSyncManageHub.layer,
       // Preferences pushed to clients and what they report back.
       FwaiClientPreferences.layer,
       // The bound group AIs, for the per-call guest link check in FwaiCallAuthorization, and the
@@ -209,6 +219,9 @@ export const make = <
       ThreadCopy.layer.pipe(
         Layer.provide(Layer.merge(layers.threadManagement, layers.threadImport)),
       ),
+      // The owner's full-access agents approve layout commands (server.ts gives the client RPC
+      // the same layer).
+      LayoutCommandApprovals.layerStore,
       // A delegated task's own worktree goes once its result reached the parent.
       Layer.provideMerge(
         DelegatedWorktreeReclaim.layerWatcher,

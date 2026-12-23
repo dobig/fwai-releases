@@ -4,9 +4,12 @@ import {
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
+  FWAI_DESKTOP_RPC_SCOPES,
+  FWAI_CLIENT_ACTIONS_RPC_SCOPES,
   FWAI_CLIENT_PREFERENCES_RPC_SCOPES,
   FWAI_LOCAL_EXEC_RPC_SCOPES,
   FWAI_NOTIFICATION_RPC_SCOPES,
+  FWAI_SYNC_MANAGE_RPC_SCOPES,
   FWAI_WS_METHODS as M,
 } from "@t3tools/contracts";
 
@@ -52,6 +55,14 @@ export const FWAI_RPC_REQUIRED_SCOPES = {
   [M.notificationsServe]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsServe],
   [M.notificationsReport]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsReport],
   [M.notificationsAnswer]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsAnswer],
+  // A desktop app on this computer serving this server; ThreadAccessPolicy refuses collaborators.
+  [M.desktopServe]: FWAI_DESKTOP_RPC_SCOPES[M.desktopServe],
+  [M.desktopRespond]: FWAI_DESKTOP_RPC_SCOPES[M.desktopRespond],
+  // A local server's channel for the cloud's agents to drive its sync; owner sessions only.
+  [M.syncManageServe]: FWAI_SYNC_MANAGE_RPC_SCOPES[M.syncManageServe],
+  [M.syncManageAnswer]: FWAI_SYNC_MANAGE_RPC_SCOPES[M.syncManageAnswer],
   // What a client has in effect; owner sessions only (ThreadAccessPolicy).
   ...FWAI_CLIENT_PREFERENCES_RPC_SCOPES,
+  // The client a run started from, serving its tools; owner sessions only (ThreadAccessPolicy).
+  ...FWAI_CLIENT_ACTIONS_RPC_SCOPES,
 } as const satisfies Readonly<Partial<Record<(typeof M)[keyof typeof M], AuthEnvironmentScope>>>;

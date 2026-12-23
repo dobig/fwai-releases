@@ -12,20 +12,43 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as NpmRelease from "../../cloud/npmRelease.ts";
 import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
+import * as FwaiPrivacyConsent from "../../fwai/privacyConsent/FwaiPrivacyConsent.ts";
 import * as ThreadCommandExecutor from "../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as McpHttpServer from "../McpHttpServer.ts";
+import * as ChatAccountHandlers from "./chatAccount/handlers.ts";
+import { FwaiChatAccountToolkit } from "./chatAccount/tools.ts";
+import * as AccountEnvironmentsHandlers from "./accountEnvironments/handlers.ts";
+import { FwaiAccountEnvironmentsToolkit } from "./accountEnvironments/tools.ts";
+import * as CloudEnvironmentHandlers from "./cloudEnvironment/handlers.ts";
+import { FwaiCloudEnvironmentToolkit } from "./cloudEnvironment/tools.ts";
+import * as ConnectHandlers from "./connect/handlers.ts";
+import { FwaiConnectToolkit } from "./connect/tools.ts";
+import * as CurrentClientHandlers from "./currentClient/handlers.ts";
+import { FwaiCurrentClientToolkit } from "./currentClient/tools.ts";
+import * as FwaiDesktopHandlers from "./desktop/handlers.ts";
+import { FwaiDesktopToolkit } from "./desktop/tools.ts";
+import * as DesktopAppHandlers from "./desktopApp/handlers.ts";
+import { FwaiDesktopAppToolkit } from "./desktopApp/tools.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
+import * as OrchestratorMcpService from "../OrchestratorMcpService.ts";
 import * as ChatBotHandlers from "../toolkits/chatBot/handlers.ts";
 import { ChatBotToolkit } from "../toolkits/chatBot/tools.ts";
 import * as LinkHandlers from "../toolkits/link/handlers.ts";
+import * as OpsHandlers from "./ops/handlers.ts";
+import { OpsToolkit } from "./ops/tools.ts";
 import * as LocalExecHandlers from "../toolkits/localExec/handlers.ts";
 import { LocalExecToolkit } from "../toolkits/localExec/tools.ts";
 import { LinkToolkit } from "../toolkits/link/tools.ts";
 import * as PersonalAgentHandlers from "../toolkits/personalAgent/handlers.ts";
+import * as FwaiPersonalAgentHandlers from "./personalAgent/handlers.ts";
+import { FwaiPersonalAgentToolkit } from "./personalAgent/tools.ts";
+import * as ProviderHandlers from "./provider/handlers.ts";
+import { FwaiProviderToolkit } from "./provider/tools.ts";
 import {
   PERSONAL_AGENT_THREAD_TOOLS,
   PersonalAgentToolkit,
@@ -35,11 +58,31 @@ import * as ClientPreferencesHandlers from "./clientPreferences/handlers.ts";
 import { ClientPreferencesToolkit } from "./clientPreferences/tools.ts";
 import * as CredentialsHandlers from "./credentials/handlers.ts";
 import { CredentialsToolkit } from "./credentials/tools.ts";
+import * as GatewayHandlers from "./gateway/handlers.ts";
+import { GatewayToolkit } from "./gateway/tools.ts";
+import * as GroupAiHandlers from "./groupAi/handlers.ts";
+import { GroupAiToolkit } from "./groupAi/tools.ts";
 import * as GroupChatGate from "./groupChatGate.ts";
+import * as ThreadRollback from "./threadRollback.ts";
 import * as IssueUpdate from "./issueUpdate.ts";
+import * as KeybindingsHandlers from "./keybindings/handlers.ts";
+import { FwaiKeybindingsToolkit } from "./keybindings/tools.ts";
+import * as PrivacyConsentHandlers from "./privacyConsent/handlers.ts";
+import { PrivacyConsentToolkit } from "./privacyConsent/tools.ts";
 import * as ReclaimedSendGate from "./reclaimedSendGate.ts";
+import * as SettingsHandlers from "./settings/handlers.ts";
+import { FwaiSettingsToolkit } from "./settings/tools.ts";
+import * as UsageHandlers from "./usage/handlers.ts";
+import { UsageToolkit } from "./usage/tools.ts";
+import * as FwaiSyncHandlers from "./sync/handlers.ts";
+import { FwaiSyncToolkit } from "./sync/tools.ts";
 import * as VaultHandlers from "./vault/handlers.ts";
 import { VaultToolkit } from "./vault/tools.ts";
+import * as AgentSessionsTools from "./threadProjectTools/agentSessions.ts";
+import * as LinkGroupTools from "./threadProjectTools/linkGroup.ts";
+import * as ProjectTools from "./threadProjectTools/projects.ts";
+import * as ThreadCopyTools from "./threadProjectTools/threadCopy.ts";
+import * as WorkflowDefinitionsTools from "./threadProjectTools/workflowDefinitions.ts";
 import { withFwaiToolDescription } from "./toolDescriptions.ts";
 
 export { callerLookup, callerRunFields } from "./callerRun.ts";
@@ -214,9 +257,17 @@ const withAgentFacingNames =
 export const layer = <A, E, R>(registration: Effect.Effect<A, E, R>) =>
   Layer.effectDiscard(withAgentFacingNames(registration));
 
+/** `fwai_privacy_consent`, with the service it calls. */
+export const privacyConsentLayer = (register: typeof McpHttpServer.toolkitRegistration) =>
+  register(PrivacyConsentToolkit, PrivacyConsentHandlers.layer).pipe(
+    Layer.provide(Layer.merge(FwaiPrivacyConsent.layer, ThreadCommandExecutor.layer)),
+  );
+
 /**
- * fwai's toolkits (links, personal agent, group chat, local execution, vault, credentials, issue
- * edits, client preferences), registered like upstream's.
+ * fwai's toolkits (links, personal agent, group chat, local execution, vault, credentials, rewind,
+ * issue edits, client preferences and switches, desktop, settings, shortcuts, providers, usage,
+ * Gateway, Connect, sync, link groups, projects, other CLIs' sessions, workflows, thread copies,
+ * ops tools), registered like upstream's.
  */
 export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration) =>
   [
@@ -224,12 +275,43 @@ export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration
     register(PersonalAgentToolkit, PersonalAgentHandlers.layer),
     register(ChatBotToolkit, ChatBotHandlers.layer),
     register(LocalExecToolkit, LocalExecHandlers.layer),
+    register(FwaiSyncToolkit, FwaiSyncHandlers.layer),
+    privacyConsentLayer(register),
     register(VaultToolkit, VaultHandlers.layer),
     register(CredentialsToolkit, CredentialsHandlers.layer),
+    register(ThreadRollback.ThreadRollbackToolkit, ThreadRollback.layer),
     register(IssueUpdate.IssueUpdateToolkit, IssueUpdate.layer),
+    register(FwaiDesktopToolkit, FwaiDesktopHandlers.layer),
+    register(FwaiDesktopAppToolkit, DesktopAppHandlers.layer),
+    register(FwaiCurrentClientToolkit, CurrentClientHandlers.layer),
+    register(FwaiCloudEnvironmentToolkit, CloudEnvironmentHandlers.layer),
+    register(FwaiAccountEnvironmentsToolkit, AccountEnvironmentsHandlers.layer),
+    register(FwaiConnectToolkit, ConnectHandlers.layer),
+    register(FwaiPersonalAgentToolkit, FwaiPersonalAgentHandlers.layer),
     register(ClientPreferencesToolkit, ClientPreferencesHandlers.layer).pipe(
       Layer.provide(ThreadCommandExecutor.layer),
     ),
+    register(FwaiSettingsToolkit, SettingsHandlers.layer).pipe(
+      Layer.provide(ThreadCommandExecutor.layer),
+    ),
+    register(FwaiKeybindingsToolkit, KeybindingsHandlers.layer).pipe(
+      Layer.provide(ThreadCommandExecutor.layer),
+    ),
+    register(FwaiProviderToolkit, ProviderHandlers.layer),
+    register(UsageToolkit, UsageHandlers.layer),
+    register(GatewayToolkit, GatewayHandlers.layer),
+    register(FwaiChatAccountToolkit, ChatAccountHandlers.layer),
+    // `edit` changes a group task as `schedule_task` does, through the same service.
+    register(GroupAiToolkit, GroupAiHandlers.layer).pipe(
+      Layer.provide(OrchestratorMcpService.layer),
+    ),
+    register(LinkGroupTools.LinkGroupToolkit, LinkGroupTools.layer),
+    register(ProjectTools.ProjectToolkit, ProjectTools.layer),
+    register(AgentSessionsTools.AgentSessionsToolkit, AgentSessionsTools.layer),
+    register(WorkflowDefinitionsTools.WorkflowDefinitionsToolkit, WorkflowDefinitionsTools.layer),
+    register(ThreadCopyTools.ThreadCopyToolkit, ThreadCopyTools.layer),
+    // The WebSocket handlers get their own release lookup; the update tool gets one here.
+    register(OpsToolkit, OpsHandlers.layer).pipe(Layer.provide(NpmRelease.layer)),
   ] as const;
 
 /** Peer link tools while peer links are off, and `run_on_local` outside a cloud environment. */

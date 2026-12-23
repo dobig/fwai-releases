@@ -39,6 +39,7 @@ export * from "./chatBots.ts";
 export * from "./chatContactRequests.ts";
 export { createFwaiChatBotsStateAtoms } from "./fwaiChatBotCommands.ts";
 export * from "./fwaiChatAttachmentLinks.ts";
+export * from "./fwaiChatClientAction.ts";
 export * from "./fwaiChatDrafts.ts";
 export * from "./fwaiChatReplyTap.ts";
 export * from "./fwaiChatReplyMention.ts";

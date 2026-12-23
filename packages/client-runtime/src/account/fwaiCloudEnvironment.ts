@@ -344,7 +344,14 @@ export function createFwaiCloudEnvironmentController(
     try {
       const accessToken = await token();
       check(run);
-      await followOn(run, accessToken, () => options.api.start(accessToken));
+      // Only an entitled account starts one: a start from outside Settings leaves the grant known.
+      await followOn(run, accessToken, () =>
+        options.api.start(accessToken).then((status) => {
+          check(run);
+          set({ entitled: true });
+          return status;
+        }),
+      );
     } catch (cause) {
       fail(run, cause, "on");
     }
@@ -431,7 +438,7 @@ export function createFwaiCloudEnvironmentController(
     },
     refresh,
     setEnabled: (enabled) => {
-      if (state.entitled === false) return Promise.resolve();
+      if (enabled && state.entitled === false) return Promise.resolve();
       return enabled ? turnOn() : turnOff();
     },
     retry: () => {
@@ -445,3 +452,5 @@ export function createFwaiCloudEnvironmentController(
     },
   };
 }
+
+export * from "./fwaiCloudEnvironmentAction.ts";

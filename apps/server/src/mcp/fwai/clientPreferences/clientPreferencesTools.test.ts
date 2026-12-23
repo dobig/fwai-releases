@@ -11,9 +11,11 @@ import { FWAI_MCP_TOOLS, agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as Scope from "effect/Scope";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as FwaiClientActions from "../../../fwai/clientActions/FwaiClientActions.ts";
 import * as FwaiClientPreferences from "../../../fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as FwaiPeerLinksOff from "../../../fwai/peerLinksOff.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
@@ -50,6 +52,7 @@ const layer = McpHttpServer.toolkitRegistration(
     FwaiClientPreferences.layer.pipe(Layer.provideMerge(ServerSettings.layerTest())),
   ),
   Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+  Layer.provideMerge(FwaiClientActions.layer),
   Layer.provideMerge(NodeServices.layer),
 );
 
@@ -80,6 +83,7 @@ const scopeOf = (fwaiRun?: FwaiCallerRun): McpInvocationContext.McpInvocationSco
   ...(fwaiRun === undefined ? {} : { fwaiRun }),
 });
 const owner = scopeOf();
+const fromPhone = scopeOf({ originClientSessionId: "session-phone" });
 const collaborator = scopeOf({ actingAccountId: "user-mallory" });
 const groupChat = scopeOf({
   originBotDeliveryId: "delivery-1",
@@ -105,12 +109,21 @@ const call = (
 ) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    const result = yield* server
-      .callTool({ name, arguments: args })
-      .pipe(
-        Effect.provideService(McpInvocationContextLive.McpInvocationContext, scope),
-        Effect.provideService(McpSchema.McpServerClient, client),
-      );
+    const result = yield* (
+      server
+        // These cases push to every client; a call that names `target` keeps its own, and
+        // `target: undefined` sends none, for the tool's default.
+        .callTool({
+          name,
+          arguments: Object.fromEntries(
+            Object.entries({ target: "all", ...args }).filter(([, value]) => value !== undefined),
+          ),
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContextLive.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        )
+    );
     const tool = result as McpSchema.CallToolResult;
     return {
       isError: tool.isError === true,
@@ -126,7 +139,95 @@ const pushedValue = (block: string, key: string) =>
     return pushed[block as "clientSettings"][key]?.value;
   });
 
+/** The phone serving client actions in the test's scope; it takes mobile values and refuses others. */
+const servePhone = (applied: Array<unknown>) =>
+  Effect.gen(function* () {
+    const actions = yield* FwaiClientActions.FwaiClientActions;
+    const phone = { sessionId: AuthSessionId.make("session-phone") };
+    const requests = yield* actions.connect(phone, { surface: "mobile" });
+    yield* Stream.runForEach(requests, (request) =>
+      Effect.gen(function* () {
+        if (request.request.action !== "client_preferences") return;
+        const { action: _action, ...values } = request.request;
+        applied.push(values);
+        yield* actions.respond(phone, {
+          requestId: request.requestId,
+          outcome: {
+            type: "ok",
+            result: {
+              action: "client_preferences",
+              report: {
+                clientId: "phone-1",
+                kind: "mobile",
+                name: "Pixel",
+                mobilePreferences: {
+                  threadSwipes: false,
+                  baseFontSize: 17,
+                  ...values.mobilePreferences,
+                },
+              },
+              rejected: Object.keys(values.clientSettings ?? {}).map(
+                (key) => `clientSettings/${key}`,
+              ),
+            },
+          },
+        });
+      }).pipe(Effect.orDie),
+    ).pipe(Effect.forkScoped);
+  });
+
 it.layer(layer)("client preference tools", (it) => {
+  it.effect("by default changes and reads only the client the message came from", () =>
+    Effect.gen(function* () {
+      const applied: Array<unknown> = [];
+      yield* servePhone(applied);
+      const changed = yield* call(fromPhone, UPDATE, {
+        target: undefined,
+        mobilePreferences: { threadSwipes: true },
+        clientSettings: { wordWrap: true },
+      });
+      expect(changed.isError, changed.text).toBe(false);
+      expect(changed.structured).toMatchObject({
+        current: { kind: "mobile", mobilePreferences: { threadSwipes: true } },
+        rejected: ["clientSettings/wordWrap"],
+      });
+      // Nothing was pushed to the other clients.
+      expect(yield* pushedValue("mobilePreferences", "threadSwipes")).toBeUndefined();
+      const read = yield* call(fromPhone, READ, { target: undefined, keys: ["threadSwipes"] });
+      // Cut to the keys asked, as a read of all clients is.
+      expect(read.structured).toEqual({
+        current: {
+          clientId: "phone-1",
+          kind: "mobile",
+          name: "Pixel",
+          mobilePreferences: { threadSwipes: false },
+        },
+      });
+      // A key no client takes is refused before any client is asked.
+      const invalid = yield* call(fromPhone, UPDATE, {
+        target: "current",
+        mobilePreferences: { notAPreference: true },
+      });
+      expect(invalid.isError).toBe(true);
+      expect(applied).toEqual([
+        { mobilePreferences: { threadSwipes: true }, clientSettings: { wordWrap: true } },
+        {},
+      ]);
+      // Live Activities are the phone's own switch: never pushed to every client.
+      const live = yield* call(owner, UPDATE, {
+        mobilePreferences: { liveActivitiesEnabled: true },
+      });
+      expect(live.text).toContain("only on the phone itself");
+      expect(yield* pushedValue("mobilePreferences", "liveActivitiesEnabled")).toBeUndefined();
+      // A run no client started has no current client.
+      const scheduled = yield* call(owner, UPDATE, {
+        target: "current",
+        mobilePreferences: { threadSwipes: true },
+      });
+      expect(scheduled.text).toContain("no_origin_client");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("are fwai_ in source and fwai_code_ to agents", () =>
     Effect.gen(function* () {
       expect(Object.keys(ClientPreferencesToolkit.tools)).toEqual([
@@ -221,7 +322,8 @@ it.layer(layer)("client preference tools", (it) => {
         mobilePreferences: { threadSwipes: true, baseFontSize: 17 },
       });
 
-      const connected = yield* call(owner, READ, {
+      // Asked from the phone, it is marked as the client asking.
+      const connected = yield* call(fromPhone, READ, {
         blocks: ["mobilePreferences"],
         keys: ["threadSwipes"],
       });
@@ -234,6 +336,7 @@ it.layer(layer)("client preference tools", (it) => {
           kind: "mobile",
           name: "iPhone",
           reportedAt: expect.any(String),
+          current: true,
           mobilePreferences: { threadSwipes: true },
         },
       ]);

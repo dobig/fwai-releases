@@ -85,6 +85,8 @@
         "**/*.graphql.ts": ["exports", "types", "namespaceMembers"],
         // fwai: `t3 triage` is kept for porting but not registered in the CLI.
         "src/cli/triage.ts": ["exports"],
+        // fwai: server.ts provides the installer through the CLI download source's layer.
+        "src/provider/VendorCliInstallation.ts": ["exports"], // fwai:
       },
       // fwai: `t3 triage` is kept for porting but not registered in the CLI.
       "ignore": ["src/cli/triage.ts"],

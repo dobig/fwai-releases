@@ -47,6 +47,8 @@ export interface FwaiCallerRun {
    * absent for the owner's own runs.
    */
   readonly actingAccountId?: string | undefined;
+  /** The owner session whose message started the calling run itself; its tools borrow that client. */
+  readonly originClientSessionId?: string | undefined;
 }
 
 /** Stands in for an account when the calling run cannot be read: never the owner. */
@@ -270,9 +272,16 @@ export const callerRunFields = (
       groupRun?.actingAccountId ??
       calling?.actingAccountId ??
       carried.find((run) => run.actingAccountId)?.actingAccountId;
+    // Only the calling run's own client: never one a carried run or a group run named.
+    // A queued run that never started is no caller: its client is not lent to anyone.
+    const originClientSessionId =
+      actingAccountId === undefined && originBotDeliveryId === undefined && calling?.startedAt
+        ? calling.originClientSessionId
+        : undefined;
     const fields: FwaiCallerRun = {
       ...(runtimeModeCeiling === undefined ? {} : { runtimeModeCeiling }),
       ...(actingAccountId === undefined ? {} : { actingAccountId }),
+      ...(originClientSessionId === undefined ? {} : { originClientSessionId }),
       ...(originBotDeliveryId === undefined
         ? {}
         : {
@@ -366,16 +375,26 @@ export const callerRunAccount = (
 export const callerHandoffRun = (
   activeRun:
     | (RunAccount &
-        Pick<OrchestrationV2Run, "originBotDeliveryId" | "botDeliveryId" | "localTarget">)
+        Pick<
+          OrchestrationV2Run,
+          "originBotDeliveryId" | "botDeliveryId" | "localTarget" | "originClientSessionId"
+        >)
     | undefined,
   scope: Pick<McpInvocationScope, "fwaiRun">,
 ) => {
   const originBotDeliveryId = activeRun?.originBotDeliveryId ?? scope.fwaiRun?.originBotDeliveryId;
+  const account = callerRunAccount(activeRun, scope);
+  // The continuation answers the client of the turn that asked, an owner turn's only.
+  const originClientSessionId =
+    account.actingAccountId === undefined && originBotDeliveryId === undefined
+      ? (activeRun?.originClientSessionId ?? scope.fwaiRun?.originClientSessionId)
+      : undefined;
   return {
-    ...callerRunAccount(activeRun, scope),
+    ...account,
     ...(originBotDeliveryId === undefined ? {} : { originBotDeliveryId }),
     ...(activeRun?.botDeliveryId === undefined ? {} : { botDeliveryId: activeRun.botDeliveryId }),
     ...(activeRun?.localTarget === undefined ? {} : { localTarget: activeRun.localTarget }),
+    ...(originClientSessionId === undefined ? {} : { originClientSessionId }),
   };
 };
 

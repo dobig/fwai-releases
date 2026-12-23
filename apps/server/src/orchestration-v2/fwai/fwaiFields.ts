@@ -1,5 +1,6 @@
 import {
   activeThreadShares,
+  type AuthAccountPrincipal,
   type FwaiLocalDeviceId,
   linkTaskHeader,
   type ThreadShare,
@@ -14,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 
 import { exceededDispatchModeLimit } from "../DispatchModeLimit.ts";
+import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
 import { narrowerRuntimeMode } from "./fwaiRuntimePolicy.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
 
@@ -38,6 +40,8 @@ export interface RunAccount {
   readonly sameThreadBotDeliveryId?: OrchestrationV2Run["botDeliveryId"];
   /** The computer the run's `run_on_local` commands go to. */
   readonly localTarget?: OrchestrationV2Run["localTarget"];
+  /** The owner session whose message started the run; its tools borrow that client. */
+  readonly originClientSessionId?: OrchestrationV2Run["originClientSessionId"];
 }
 
 /** The collaborator who wrote a message, copied wherever upstream copies `senderThreadId`. */
@@ -57,6 +61,9 @@ export const runFields = (account: RunAccount) => ({
     ? {}
     : { botDeliveryId: account.sameThreadBotDeliveryId }),
   ...(account.localTarget === undefined ? {} : { localTarget: account.localTarget }),
+  ...(account.originClientSessionId === undefined
+    ? {}
+    : { originClientSessionId: account.originClientSessionId }),
 });
 
 /**
@@ -80,6 +87,14 @@ export const delegatedRunFields = (
       ceilings.length === 0 ? undefined : ceilings.reduce((a, b) => narrowerRuntimeMode(a, b)),
     originBotDeliveryId: parentRun.originBotDeliveryId ?? command.originBotDeliveryId,
     localTarget: parentRun.localTarget,
+    // The owner's own turn lends its client to the children it delegates; no one else's does.
+    originClientSessionId:
+      parentRun.actingAccountId === undefined &&
+      command.actingAccountId === undefined &&
+      parentRun.originBotDeliveryId === undefined &&
+      command.originBotDeliveryId === undefined
+        ? parentRun.originClientSessionId
+        : undefined,
   });
 };
 
@@ -100,6 +115,9 @@ export const continuationFields = (command: MetadataUpdateCommand) => ({
   ...(command.continuationLocalTarget === undefined
     ? {}
     : { localTarget: command.continuationLocalTarget }),
+  ...(command.continuationOriginClientSessionId === undefined
+    ? {}
+    : { originClientSessionId: command.continuationOriginClientSessionId }),
 });
 
 /** What a worktree handoff's continuation keeps of the run that asked for it. */
@@ -112,6 +130,7 @@ export const handoffContinuationFields = (
         | "botDeliveryId"
         | "runtimeModeCeiling"
         | "localTarget"
+        | "originClientSessionId"
       >
     | undefined,
 ) => ({
@@ -126,7 +145,32 @@ export const handoffContinuationFields = (
     : { continuationOriginBotDeliveryId: run.originBotDeliveryId }),
   ...(run?.botDeliveryId === undefined ? {} : { continuationBotDeliveryId: run.botDeliveryId }),
   ...(run?.localTarget === undefined ? {} : { continuationLocalTarget: run.localTarget }),
+  ...(run?.originClientSessionId === undefined
+    ? {}
+    : { continuationOriginClientSessionId: run.originClientSessionId }),
 });
+
+/**
+ * A provider's own wake-up (its background work finished) answers the client of the owner turn
+ * that started that work: the latest started run on the same provider thread. A scheduled,
+ * webhook, group or colleague run lends none.
+ */
+export const wakeOriginClientFields = (
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  providerThreadId: OrchestrationV2Run["providerThreadId"],
+) => {
+  const source = runs
+    .filter((run) => run.providerThreadId === providerThreadId && run.startedAt !== null)
+    .reduce<OrchestrationV2Run | undefined>(
+      (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+      undefined,
+    );
+  return source?.originClientSessionId === undefined ||
+    source.actingAccountId !== undefined ||
+    source.originBotDeliveryId !== undefined
+    ? {}
+    : { originClientSessionId: source.originClientSessionId };
+};
 
 export const metadataFields = (command: MetadataUpdateCommand) => ({
   ...(command.fwaiGatewayProjectId === undefined
@@ -260,6 +304,20 @@ export const launchLocalTargetFields = (
   input.initialMessage?.localTarget === undefined
     ? {}
     : { localTarget: input.initialMessage.localTarget };
+
+/**
+ * A client's launch: its first message's computer, and the owner session it came from for client
+ * actions (never a collaborator's).
+ */
+export const launchFields = (
+  input: Pick<OrchestrationV2ThreadLaunchInput, "initialMessage">,
+  session: { readonly sessionId: string; readonly principal?: AuthAccountPrincipal | undefined },
+) => ({
+  ...launchLocalTargetFields(input),
+  ...(input.initialMessage === undefined || isCollaboratorPrincipal(session.principal)
+    ? {}
+    : { originClientSessionId: session.sessionId }),
+});
 
 /** A launch into an existing empty thread remembers its first message's computer there too. */
 export const rememberedLocalTargetFields = (input: {

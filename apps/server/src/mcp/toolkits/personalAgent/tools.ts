@@ -3,6 +3,8 @@ import {
   AgentAccountId,
   AgentProposal,
   AgentRequest,
+  AgentRequestId,
+  FwaiClientActionError,
   OrchestratorMcpFailure,
   PersonalAgentError,
   TrimmedNonEmptyString,
@@ -11,6 +13,7 @@ import { RelayAgentColleague } from "@t3tools/contracts/relay";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 
+import * as FwaiClientActions from "../../../fwai/clientActions/FwaiClientActions.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PersonalAgentService from "../../../personalAgent/PersonalAgentService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -20,22 +23,25 @@ const dependencies = [
   ThreadManagementService.ThreadManagementService,
   PersonalAgentService.PersonalAgentService,
 ];
-const failure = Schema.Union([PersonalAgentError, OrchestratorMcpFailure]);
+const failure = Schema.Union([PersonalAgentError, OrchestratorMcpFailure, FwaiClientActionError]);
 
 const AgentRequestTool = Tool.make("fwai_agent_request", {
   description:
-    "Ask a colleague's personal agent, in your organization, by account id or username (`to`); fwai_agent_colleagues lists who you can ask. It goes to their inbox, their agent prepares an answer, and they approve it before anything comes back; the answer then wakes this thread, so do not poll. Write `body` so it stands alone, without local paths or secrets: it is shown to another person. Returns the request id. Errors: unknown_account (no such colleague), no_agent, blocked, not_authorized (other organization), rate_limited, relay_unavailable.",
+    "Ask a colleague's personal agent, in your organization, by account id or username (`to`); fwai_agent_colleagues lists who you can ask. It goes to their inbox, their agent prepares an answer, and they approve it before anything comes back; the answer then wakes this thread, so do not poll. Write `body` so it stands alone, without local paths or secrets: it is shown to another person. Returns the request id. Errors: unknown_account (no such colleague), no_agent, blocked, not_authorized (other organization), rate_limited, relay_unavailable. To withdraw a pending request the user sent, give only `cancelRequestId`; that goes through the client the user sent this message from.",
   parameters: Schema.Struct({
-    to: AgentAccountId,
-    body: TrimmedNonEmptyString.check(Schema.isMaxLength(AGENT_REQUEST_BODY_MAX_LENGTH)),
+    to: Schema.optional(AgentAccountId),
+    body: Schema.optional(
+      TrimmedNonEmptyString.check(Schema.isMaxLength(AGENT_REQUEST_BODY_MAX_LENGTH)),
+    ),
     context: Schema.optional(
       Schema.String.check(Schema.isMaxLength(AGENT_REQUEST_BODY_MAX_LENGTH)),
     ),
+    cancelRequestId: Schema.optional(AgentRequestId),
   }),
   success: Schema.Struct({ requestId: Schema.String, status: Schema.String }),
   failure,
   failureMode: "return",
-  dependencies,
+  dependencies: [...dependencies, FwaiClientActions.FwaiClientActions],
 })
   .annotate(Tool.Title, "Ask a colleague's agent")
   .annotate(Tool.Destructive, false)

@@ -63,6 +63,8 @@ export const FwaiRunFields = {
   runtimeModeCeiling: Schema.optional(RuntimeMode),
   /** The account the run acts for; absent for the environment owner. Set by the server only. */
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
+  /** Set by the server only: the owner session whose message started the run, for client actions. */
+  originClientSessionId: Schema.optional(TrimmedNonEmptyString),
   ...FwaiChatBotRunFields,
   ...FwaiLocalExecRunFields,
 } as const;
@@ -93,6 +95,8 @@ export const FwaiMessageDispatchCommandFields = {
   runtimeModeCeiling: Schema.optional(RuntimeMode),
   /** Set by the server only: the account the new run acts for; absent for the owner. */
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
+  /** Set by the server only: the owner session that sent the message, for client actions. */
+  originClientSessionId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only. */
   ...FwaiChatBotRunFields,
   ...FwaiLocalExecMessageDispatchFields,
@@ -167,6 +171,8 @@ export const FwaiThreadCreateInitialMessageFields = {
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only: the runtime mode that run may not exceed. */
   runtimeModeCeiling: Schema.optional(RuntimeMode),
+  /** Set by the server only: the owner session that sent it, for client actions. */
+  originClientSessionId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only: the first run's computer, which the new thread remembers. */
   ...FwaiLocalExecMessageDispatchFields,
 } as const;
@@ -189,6 +195,8 @@ export const FwaiThreadMetadataUpdateCommandFields = {
   continuationBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only: the ceiling the `continuation` message's run keeps. */
   continuationRuntimeModeCeiling: Schema.optional(RuntimeMode),
+  /** Set by the server only: the owner session the continuation's run answers, for client actions. */
+  continuationOriginClientSessionId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only, from the bound group AIs. */
   fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
   ...FwaiLocalExecThreadMetadataUpdateFields,

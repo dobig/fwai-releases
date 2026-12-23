@@ -57,6 +57,12 @@ import {
   FWAI_ORCHESTRATOR_MCP_DELEGATED_TASK_STATUSES,
   FWAI_ORCHESTRATOR_MCP_FAILURE_CODES,
   FwaiOrchestratorMcpRequestSecretFields,
+  FWAI_THREAD_READ_VIEWS, // fwai:
+  FwaiOrchestratorMcpScheduledTaskFields, // fwai:
+  FwaiThreadListInputFields, // fwai:
+  FwaiThreadListResultFields, // fwai:
+  FwaiThreadReadInputFields, // fwai:
+  fwaiScheduleTaskInputFields, // fwai:
 } from "./fwai/orchestratorMcp.ts"; // fwai:
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
@@ -430,6 +436,7 @@ export const OrchestratorMcpThreadListInput = Schema.Struct({
   includeSubagents: Schema.optional(Schema.Boolean),
   cursor: Schema.optional(NonNegativeInt),
   limit: Schema.optional(clampedPositiveInt(100)),
+  ...FwaiThreadListInputFields, // fwai:
 });
 export type OrchestratorMcpThreadListInput = typeof OrchestratorMcpThreadListInput.Type;
 
@@ -504,6 +511,7 @@ export const OrchestratorMcpThreadListResult = Schema.Struct({
   threads: Schema.Array(OrchestratorMcpThreadListItem),
   nextCursor: Schema.NullOr(NonNegativeInt),
   total: NonNegativeInt,
+  ...FwaiThreadListResultFields, // fwai:
 });
 export type OrchestratorMcpThreadListResult = typeof OrchestratorMcpThreadListResult.Type;
 
@@ -514,7 +522,8 @@ export const OrchestratorMcpThreadReadInput = Schema.Struct({
   }),
   itemId: Schema.optional(TurnItemId),
   textOffset: Schema.optional(NonNegativeInt),
-  view: Schema.optional(Schema.Literals(["messages", "activity"])),
+  view: Schema.optional(Schema.Literals(["messages", "activity", ...FWAI_THREAD_READ_VIEWS])), // fwai: diff
+  ...FwaiThreadReadInputFields, // fwai:
   afterPosition: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(-1))),
   beforePosition: Schema.optional(NonNegativeInt),
   limit: Schema.optional(clampedPositiveInt(100)).annotate({ description: "Max 100." }),
@@ -942,6 +951,7 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+  ...fwaiScheduleTaskInputFields(OrchestratorMcpModelSelection), // fwai:
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
 
@@ -978,6 +988,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   blockedByPolicy: Schema.optional(Schema.String).annotate({
     description: "Present when an administrator's policy stops this task from running.",
   }),
+  ...FwaiOrchestratorMcpScheduledTaskFields, // fwai:
 });
 export type OrchestratorMcpScheduledTask = typeof OrchestratorMcpScheduledTask.Type;
 
@@ -1012,6 +1023,8 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
+  modelSelection: OrchestratorMcpScheduleTaskInput.fields.modelSelection, // fwai:
+  workspace: OrchestratorMcpScheduleTaskInput.fields.workspace, // fwai:
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;

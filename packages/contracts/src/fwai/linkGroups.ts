@@ -14,8 +14,9 @@ import {
 } from "../baseSchemas.ts";
 
 /**
- * A link group lets the agents of its member threads assign work to each other. Only people
- * create, edit or dissolve one; agents only assign inside a group they belong to.
+ * A link group lets the agents of its member threads assign work to each other. The owner, or
+ * an agent in the owner's own thread (`fwai_link_group`), creates, edits or dissolves one;
+ * agents assign only inside a group they belong to.
  */
 export const LinkGroupId = TrimmedNonEmptyString.pipe(Schema.brand("LinkGroupId"));
 export type LinkGroupId = typeof LinkGroupId.Type;
