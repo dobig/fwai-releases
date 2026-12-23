@@ -1,0 +1,20 @@
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+
+import { makeBlobScope } from "./chatBlobUrls";
+
+// fwai: a dev server started with T3CODE_FWAI_CHAT_FIXTURE=1 shows the local chat fixture in place
+// of the relay's chat, without an account. Each check is spelled out where it is used so a
+// production build folds it to false and drops the fixture with its dynamic import.
+
+export const FWAI_CHAT_FIXTURE =
+  import.meta.env.DEV && import.meta.env.VITE_T3CODE_FWAI_CHAT_FIXTURE === "1";
+
+export const layerWebChatFixture =
+  import.meta.env.DEV && import.meta.env.VITE_T3CODE_FWAI_CHAT_FIXTURE === "1"
+    ? Layer.unwrap(
+        Effect.promise(() => import("@t3tools/client-runtime/fwai/chat-fixture")).pipe(
+          Effect.map((fixture) => fixture.layerOverride({ attachmentScope: makeBlobScope() })),
+        ),
+      )
+    : Layer.empty;

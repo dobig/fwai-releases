@@ -1,6 +1,6 @@
 /**
  * fwai: upstream's peer links (linked environments) stay off. fwai's linked threads (`links.*`,
- * `t3_link_*`) are a separate feature. See docs/fwai/upstream-ledger.tsv.
+ * `fwai_link_*`) are a separate feature. See docs/fwai/upstream-ledger.tsv.
  */
 
 /** Upstream's MCP tools that only serve peer links; fwai does not register them. */

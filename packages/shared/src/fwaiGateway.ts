@@ -830,3 +830,105 @@ export function describeFwaiSignInError(error: FwaiGatewayError): string {
         : "Sign-in failed. Try again.";
   }
 }
+
+export interface FwaiPlanSummary {
+  readonly planLabel: string | null;
+  readonly fiveHourPercent: number | null;
+  readonly weeklyPercent: number | null;
+  readonly fiveHourResetsAt: string | null;
+  readonly weeklyResetsAt: string | null;
+}
+
+/** An account's plan and quota use from `GET /v1/subscription` and `GET /api/oauth/usage`. */
+export function fwaiPlanSummary(
+  subscription: FwaiGatewaySubscription | null,
+  usage: FwaiGatewayUsage | null,
+): FwaiPlanSummary {
+  const plan = subscription?.subscription ?? null;
+  return {
+    planLabel: plan?.active ? (plan.label ?? plan.tier ?? null) : null,
+    fiveHourPercent: usage?.five_hour?.utilization ?? null,
+    weeklyPercent: usage?.seven_day?.utilization ?? null,
+    fiveHourResetsAt: usage?.five_hour?.resets_at ?? null,
+    weeklyResetsAt: usage?.seven_day?.resets_at ?? null,
+  };
+}
+
+/** The id `X-FWAI-Project` takes to draw on the member's own plans instead of a project. */
+export const FWAI_PERSONAL_QUOTA_ID = "personal";
+
+export interface FwaiQuotaProject {
+  readonly id: string;
+  /** `personal` is the member's own plans (id `FWAI_PERSONAL_QUOTA_ID`); show `quotaProjectName`. */
+  readonly kind: "project" | "personal";
+  readonly name: string;
+  /** False when the account has no allowance here; the gateway would refuse its requests. */
+  readonly usable: boolean;
+  readonly fiveHourPercent: number | null;
+  readonly weeklyPercent: number | null;
+  /** A window is spent to its cap: requests are refused until it resets. */
+  readonly exhausted: boolean;
+}
+
+export interface FwaiOrganizationQuota {
+  readonly organizationName: string;
+  /** What the account's requests draw on when they name nothing: a project, or `personal`. */
+  readonly currentProjectId: string | null;
+  /** The organization projects, then the personal plan when the account has one or uses it. */
+  readonly projects: ReadonlyArray<FwaiQuotaProject>;
+  /**
+   * The personal plan even when `projects` leaves it out; without the gateway's `personal` (older
+   * gateways) it reads as unusable, so a saved or current choice of it still shows.
+   */
+  readonly personal: FwaiQuotaProject;
+}
+
+type GatewayWindow = {
+  readonly used_percent: number;
+  readonly exhausted?: boolean | undefined;
+} | null;
+
+const quotaWindows = (windows: {
+  readonly five_hour?: GatewayWindow | undefined;
+  readonly week?: GatewayWindow | undefined;
+}) => ({
+  fiveHourPercent: windows.five_hour?.used_percent ?? null,
+  weeklyPercent: windows.week?.used_percent ?? null,
+  exhausted: windows.five_hour?.exhausted === true || windows.week?.exhausted === true,
+});
+
+/** The quota view of `GET /v1/me/organization`; null outside an organization. */
+export function organizationQuotaFromResponse(
+  response: FwaiGatewayOrganizationResponse,
+): FwaiOrganizationQuota | null {
+  if (response.organization === null) return null;
+  const projects: FwaiQuotaProject[] = response.projects
+    // An owner sees every project; requests may only name the ones they are in.
+    .filter((project) => project.member !== false)
+    .map((project) => ({
+      id: project.id,
+      kind: "project",
+      name: project.name,
+      usable: project.has_allowance !== false,
+      ...quotaWindows(project),
+    }));
+  const usesPersonal =
+    response.effective_source === FWAI_PERSONAL_QUOTA_ID ||
+    response.current_source === FWAI_PERSONAL_QUOTA_ID;
+  const personal: FwaiQuotaProject = {
+    id: FWAI_PERSONAL_QUOTA_ID,
+    kind: "personal",
+    name: "Personal plan",
+    usable: response.personal?.has_allowance === true,
+    ...quotaWindows(response.personal ?? {}),
+  };
+  return {
+    organizationName: response.organization.name,
+    currentProjectId:
+      response.effective_source === FWAI_PERSONAL_QUOTA_ID
+        ? FWAI_PERSONAL_QUOTA_ID
+        : (response.current_project_id ?? null),
+    projects: personal.usable || usesPersonal ? [...projects, personal] : projects,
+    personal,
+  };
+}

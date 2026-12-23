@@ -169,6 +169,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as VaultService from "../vault/VaultService.ts";
 import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts"; // fwai:
 import * as FwaiCallerRun from "./fwai/callerRun.ts"; // fwai:
+import * as FwaiScheduledTask from "./fwai/scheduledTaskFields.ts"; // fwai:
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 
@@ -346,6 +347,7 @@ function errorMessage(error: unknown): string {
 
 function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
   return {
+    ...FwaiScheduledTask.summaryFields(task), // fwai:
     scheduledTaskId: task.id,
     title: task.title,
     prompt: task.prompt,
@@ -2816,6 +2818,8 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
+      yield* FwaiScheduledTask.check(yield* loadProviders, limits, input); // fwai: picked model
+      const fwaiAtRoot = FwaiScheduledTask.atRoot(input.workspace) ?? bindToCurrentThread; // fwai:
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
       const derivedTitle = promptTitle(input.prompt);
@@ -2843,8 +2847,8 @@ const make = Effect.gen(function* () {
           : bindToCurrentThread
             ? "continue"
             : "new_thread",
-        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
-        modelSelection,
+        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(fwaiAtRoot, projectId), // fwai:
+        modelSelection: input.modelSelection ?? modelSelection, // fwai:
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
@@ -2907,6 +2911,8 @@ const make = Effect.gen(function* () {
         const { parent, limits, actingAccountId } = yield* loadCaller(scope, ["runs"]);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
+        const fwaiAtRoot = FwaiScheduledTask.atRoot(input.workspace); // fwai:
+        yield* FwaiScheduledTask.check(yield* loadProviders, limits, input, existing); // fwai:
         if (
           input.bindToCurrentThread === true &&
           (parent === undefined || parent.thread.projectId !== existing.projectId)
@@ -2962,10 +2968,13 @@ const make = Effect.gen(function* () {
                       scheduledTaskThreadMode(existing) === "new_thread")
                   ? "new_thread"
                   : "continue",
-          workspaceStrategy,
+          workspaceStrategy:
+            /* fwai: */ fwaiAtRoot === undefined
+              ? workspaceStrategy // fwai:
+              : yield* scheduledTaskWorkspaceStrategy(fwaiAtRoot, existing.projectId), // fwai:
           // Omitted keeps the stored mode, which may be one only Settings offers.
           ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
-          modelSelection: existing.modelSelection,
+          modelSelection: input.modelSelection ?? existing.modelSelection, // fwai:
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
@@ -4192,7 +4201,7 @@ const make = Effect.gen(function* () {
         input.threadId,
         requestedRunLimit,
       );
-      const view = input.view ?? "messages";
+      const view = input.view === "activity" ? "activity" : "messages"; // fwai: diff is read before this
       const limit = input.limit ?? DEFAULT_THREAD_READ_LIMIT;
       const maxChars = input.maxCharsPerItem ?? DEFAULT_THREAD_ITEM_MAX_CHARS;
       const newestFirst = input.beforePosition !== undefined || input.afterPosition === undefined;

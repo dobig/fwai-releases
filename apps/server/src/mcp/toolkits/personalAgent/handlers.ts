@@ -1,8 +1,10 @@
+import { type AgentRequestId, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import * as PersonalAgentService from "../../../personalAgent/PersonalAgentService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { requestOriginClient } from "../../fwai/currentClient/originClient.ts";
 import { PersonalAgentToolkit } from "./tools.ts";
 
 const callerThread = (tool: string) =>
@@ -11,10 +13,35 @@ const callerThread = (tool: string) =>
     Effect.map((scope) => scope.thread.threadId),
   );
 
+/** The sender withdraws a pending request, as its card's Cancel does, with the client's account. */
+const cancelRequest = Effect.fn("mcp.personalAgent.cancelRequest")(function* (
+  requestId: AgentRequestId,
+) {
+  const result = yield* requestOriginClient({
+    action: "relay_personal_agent",
+    operation: "cancel",
+    requestId,
+  });
+  if (result.action !== "relay_personal_agent" || result.request === undefined) {
+    return yield* new OrchestratorMcpFailure({
+      code: "orchestration_error",
+      message: "The client answered another action.",
+    });
+  }
+  return { requestId: result.request.id, status: result.request.status };
+});
+
 const handlers = {
-  t3_agent_request: McpToolAccess.actsAsCaller((input) =>
+  fwai_agent_request: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_request");
+      if (input.cancelRequestId !== undefined) return yield* cancelRequest(input.cancelRequestId);
+      const threadId = yield* callerThread("fwai_agent_request");
+      if (input.to === undefined || input.body === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "Give `to` and `body`, or `cancelRequestId` to withdraw a request.",
+        });
+      }
       const service = yield* PersonalAgentService.PersonalAgentService;
       const request = yield* service.ask({
         threadId,
@@ -25,23 +52,23 @@ const handlers = {
       return { requestId: request.id, status: request.status };
     }),
   ),
-  t3_agent_colleagues: McpToolAccess.readsAsCaller(() =>
+  fwai_agent_colleagues: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_colleagues");
+      const threadId = yield* callerThread("fwai_agent_colleagues");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return { colleagues: yield* service.colleagues(threadId) };
     }),
   ),
-  t3_agent_inbox: McpToolAccess.readsAsCaller(() =>
+  fwai_agent_inbox: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_inbox");
+      const threadId = yield* callerThread("fwai_agent_inbox");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return { requests: yield* service.inbox(threadId) };
     }),
   ),
-  t3_agent_propose: McpToolAccess.readsAsCaller((input) =>
+  fwai_agent_propose: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_propose");
+      const threadId = yield* callerThread("fwai_agent_propose");
       const service = yield* PersonalAgentService.PersonalAgentService;
       const request = yield* service.propose({
         callerThreadId: threadId,
@@ -57,23 +84,23 @@ const handlers = {
       return { requestId: request.requestId, status: request.outcome };
     }),
   ),
-  t3_agent_thread_list: McpToolAccess.readsAsCaller(() =>
+  fwai_agent_thread_list: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_thread_list");
+      const threadId = yield* callerThread("fwai_agent_thread_list");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return { threads: yield* service.listThreads(threadId) };
     }),
   ),
-  t3_agent_thread_read: McpToolAccess.readsAsCaller((input) =>
+  fwai_agent_thread_read: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_thread_read");
+      const threadId = yield* callerThread("fwai_agent_thread_read");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return { messages: yield* service.readThread(threadId, input.threadId) };
     }),
   ),
-  t3_agent_prior_request_read: McpToolAccess.readsAsCaller((input) =>
+  fwai_agent_prior_request_read: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
-      const threadId = yield* callerThread("t3_agent_prior_request_read");
+      const threadId = yield* callerThread("fwai_agent_prior_request_read");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return yield* service.readPriorRequest(threadId, input.requestId);
     }),

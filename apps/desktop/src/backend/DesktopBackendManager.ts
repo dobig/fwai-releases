@@ -274,6 +274,7 @@ export interface DesktopBackendInstance {
   readonly currentConfig: Effect.Effect<Option.Option<DesktopBackendStartConfig>>;
   readonly snapshot: Effect.Effect<DesktopBackendSnapshot>;
   readonly waitForReady: (timeout: Duration.Duration) => Effect.Effect<boolean>;
+  readonly fwaiReadyChanges?: Stream.Stream<boolean>; // fwai: desktop calls wait for a stopped backend
 }
 
 export interface BackendInstanceSpec {
@@ -1390,5 +1391,6 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
     currentConfig,
     snapshot,
     waitForReady,
+    fwaiReadyChanges: Stream.changes(Stream.map(SubscriptionRef.changes(state), (s) => s.ready)), // fwai:
   } satisfies DesktopBackendInstance;
 });

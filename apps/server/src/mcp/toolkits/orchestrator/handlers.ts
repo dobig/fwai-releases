@@ -15,6 +15,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import * as FwaiOrchestratorActions from "../../fwai/orchestratorToolActions.ts"; // fwai:
 
 // A linked machine with Thread groups on answers with groups; this machine's setting still decides.
 const groupsHidden = Effect.map(
@@ -171,6 +172,8 @@ const handlers = {
         freshSession,
         bindToCurrentThread,
         sendMode,
+        modelSelection, // fwai:
+        workspace, // fwai:
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -185,6 +188,8 @@ const handlers = {
             freshSession,
             bindToCurrentThread,
             sendMode,
+            modelSelection, // fwai:
+            workspace, // fwai:
           });
         }),
     ),
@@ -371,4 +376,4 @@ const handlers = {
   ),
 } satisfies McpToolAccess.Handlers<typeof OrchestratorToolkit.tools>;
 
-export const layer = McpToolAccess.toLayer(OrchestratorToolkit, handlers);
+export const layer = FwaiOrchestratorActions.layer(handlers); // fwai: adds fwai's actions

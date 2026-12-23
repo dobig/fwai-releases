@@ -29,6 +29,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
+import * as FwaiMcpToolkitSupport from "../../../testkit/fwai/FwaiMcpToolkitSupport.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccess from "../McpToolAccess.ts";
 import { idleThreadProjection, liveThreadShell } from "../McpToolAccess.testkit.ts";
@@ -115,6 +116,7 @@ it.effect.each(Object.entries(callers))(
           isScratchProject: () => Effect.succeed(false),
         }),
         DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
+        FwaiMcpToolkitSupport.layerPullRequestLaunchUnused,
       ).pipe(
         Layer.provideMerge(GitVcsDriver.layer),
         Layer.provideMerge(VcsProcess.layer),

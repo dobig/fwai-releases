@@ -25,6 +25,7 @@ import { chat } from "~/state/chat";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrganizationDirectory, useSignedInUserId } from "../../components/sharing/colleagues";
 import { chatOrganizationStore } from "./useChatExternalContext";
+import { FWAI_CHAT_FIXTURE } from "./fwaiChatFixtureLayer";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { useSidebarMobile } from "../../components/ui/sidebar";
@@ -35,8 +36,13 @@ const subscribeToNothing = () => () => undefined;
 const NONE: ColleagueListState = { status: "none" };
 const readNone = () => NONE;
 
+/** The chat fixture's own person, who is nobody's account. */
+function useFixtureSelfId(): string | null {
+  return useAtomValue(chat.preferencesValueAtom).accountId ?? null;
+}
+
 /** The signed-in person's gateway user id, which the relay uses for chat too. */
-export const useChatSelfId = useSignedInUserId;
+export const useChatSelfId = FWAI_CHAT_FIXTURE ? useFixtureSelfId : useSignedInUserId;
 
 /** Everyone in the account's organization, read once per account and shared. */
 export function useColleagueList(): ColleagueListState {
@@ -55,6 +61,8 @@ export function useColleagueList(): ColleagueListState {
 export function useIsExternal(userId: string | null): boolean | undefined {
   const colleagues = useColleagueList();
   if (userId === null) return undefined;
+  // The fixture's people are one organization, which no directory lists.
+  if (FWAI_CHAT_FIXTURE) return false;
   if (colleagues.status === "none") return true;
   if (colleagues.status !== "ready") return undefined;
   return !colleagues.members.some((member) => member.user_id === userId);
@@ -66,6 +74,7 @@ export function useIsExternal(userId: string | null): boolean | undefined {
  */
 export function useExternalCheck(): (userId: string) => boolean | undefined {
   const colleagues = useColleagueList();
+  if (FWAI_CHAT_FIXTURE) return () => false;
   if (colleagues.status === "none") return () => true;
   if (colleagues.status !== "ready") return () => undefined;
   const ids = new Set(colleagues.members.map((member) => member.user_id));

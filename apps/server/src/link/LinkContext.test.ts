@@ -82,7 +82,7 @@ describe("link context", () => {
     const text = renderLinkContext(state);
     assert.isAtMost(text.length, LINK_CONTEXT_MAX_CHARS);
     assert.include(text, LINK_ROUTING_INSTRUCTION);
-    assert.include(text, "more; see t3_link_peers.");
+    assert.include(text, "more; see fwai_code_link_peers.");
 
     // One full group of eight drops activities before it drops peers.
     const one = renderLinkContext({

@@ -1,10 +1,11 @@
 import { UsageProviderKind } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";
+import { getLocalStorageItem } from "../../hooks/useLocalStorage"; // fwai: saves notify readers
+import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage"; // fwai:
 
 const STORAGE_KEY = "t3code:usage-page-preferences:v1";
-const UsagePagePreferencesSchema = Schema.Struct({
+/* fwai: exported */ export const UsagePagePreferencesSchema = Schema.Struct({
   metric: Schema.Literals(["cost", "tokens", "limits"]),
   windowDays: Schema.Literals([1, 7, 30, 90]),
   hiddenProviders: Schema.optional(Schema.Array(UsageProviderKind)),
@@ -24,8 +25,13 @@ export function readUsagePagePreferences(): UsagePagePreferences {
 
 export function saveUsagePagePreferences(preferences: UsagePagePreferences): void {
   try {
-    setLocalStorageItem(STORAGE_KEY, preferences, UsagePagePreferencesSchema);
+    writeLocalStorageValue(STORAGE_KEY, preferences, preferences, UsagePagePreferencesSchema); // fwai:
   } catch (error) {
     console.error("Could not save Usage page preferences.", error);
   }
 }
+
+// fwai: follows writes from any window, an adopted push included.
+/* fwai: */ export function useUsagePagePreferences() {
+  return useLocalStorage(STORAGE_KEY, DEFAULT_PREFERENCES, UsagePagePreferencesSchema); // fwai:
+} // fwai:

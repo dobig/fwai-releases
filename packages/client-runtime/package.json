@@ -203,6 +203,10 @@
       "types": "./src/account/fwaiGateway.ts",
       "default": "./src/account/fwaiGateway.ts"
     },
+    "./fwai/account-environments": {
+      "types": "./src/relay/fwaiAccountEnvironments.ts",
+      "default": "./src/relay/fwaiAccountEnvironments.ts"
+    },
     "./fwai-cloud-environment": {
       "types": "./src/account/fwaiCloudEnvironment.ts",
       "default": "./src/account/fwaiCloudEnvironment.ts"
@@ -215,6 +219,18 @@
       "types": "./src/fwai/cnEdge.ts",
       "default": "./src/fwai/cnEdge.ts"
     },
+    "./fwai/chat-fixture": {
+      "types": "./src/relay/fixtures/fwaiChatFixture.ts",
+      "default": "./src/relay/fixtures/fwaiChatFixture.ts"
+    },
+    "./fwai/focus/*": {
+      "types": "./src/fwai/focus/*.ts",
+      "default": "./src/fwai/focus/*.ts"
+    },
+    "./fwai/client-preferences": {
+      "types": "./src/fwai/clientPreferences.ts",
+      "default": "./src/fwai/clientPreferences.ts"
+    },
     "./state/fwai-thread-copy": {
       "types": "./src/state/fwaiThreadCopy.ts",
       "default": "./src/state/fwaiThreadCopy.ts"
@@ -222,6 +238,18 @@
     "./state/fwai-sync-agent-url": {
       "types": "./src/state/fwaiSyncAgentUrl.ts",
       "default": "./src/state/fwaiSyncAgentUrl.ts"
+    },
+    "./state/fwai-client-actions": {
+      "types": "./src/state/fwaiClientActions.ts",
+      "default": "./src/state/fwaiClientActions.ts"
+    },
+    "./state/fwai-client-connections": {
+      "types": "./src/state/fwaiClientConnections.ts",
+      "default": "./src/state/fwaiClientConnections.ts"
+    },
+    "./state/fwai-relay-client-actions": {
+      "types": "./src/state/fwaiRelayClientActions.ts",
+      "default": "./src/state/fwaiRelayClientActions.ts"
     },
     "./state/fwai-sync-flush-responder": {
       "types": "./src/state/fwaiSyncFlushResponder.ts",

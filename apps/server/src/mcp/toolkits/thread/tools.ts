@@ -22,10 +22,6 @@ import {
   NonNegativeInt,
   PositiveInt,
   ProjectId,
-  ThreadShare,
-  ThreadShareId,
-  ThreadShareRole,
-  ThreadShareTarget,
   clampedPositiveInt,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -36,12 +32,12 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as ThreadShareService from "../../../threadShare/ThreadShareService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as FwaiSchema from "../../fwai/threadToolSchemas.ts"; // fwai:
+import * as FwaiThreadShares from "../../fwai/sharing/threadShares.ts"; // fwai:
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
-  description:
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread, `snoozedUntil` to never wake. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
+  description: FwaiSchema.organizeDescription, // fwai:
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -55,12 +51,15 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
       "archive",
       "unarchive",
       "mark_unread",
+      ...FwaiSchema.organizeActions, // fwai:
     ]),
     snoozedUntil: Schema.optional(IsoDateTime),
+    ...FwaiSchema.organizeFields, // fwai:
   }),
   success: Schema.Union([
     OrchestrationV2DispatchCommandResult,
     Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
+    ...FwaiSchema.organizeResults, // fwai:
   ]),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -105,12 +104,12 @@ const queueEntry = Schema.Struct({
   queuedRunId: RunId,
   text: Schema.String,
   truncated: Schema.Boolean,
+  ...FwaiSchema.queueEntryFields, // fwai:
 });
 const QUEUE_READ_ACTIONS = ["list", "read"] as const;
 const QueueTool = Tool.make("t3_queue", {
   ...commandTool,
-  description:
-    "Manage a thread's queued messages. Omit `threadId` for this thread. list: send order, paged by `cursor` and `limit`. read: up to 16,000 chars of one. edit: replace its `text`; attachments stay. cancel. reorder: before `beforeRunId` (null: end). promote_to_steer: steer active `targetRunId` with it now. Writes fail after it leaves the queue.",
+  description: FwaiSchema.queueDescription, // fwai:
   parameters: Schema.Struct({
     action: Schema.Literals([
       ...QUEUE_READ_ACTIONS,
@@ -118,10 +117,12 @@ const QueueTool = Tool.make("t3_queue", {
       "cancel",
       "reorder",
       "promote_to_steer",
+      ...FwaiSchema.queueActions, // fwai:
     ]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     queuedRunId: Schema.optional(RunId),
+    ...FwaiSchema.queueFields, // fwai:
     text: Schema.optional(Schema.String.check(Schema.isMaxLength(100000))),
     beforeRunId: Schema.optional(Schema.NullOr(RunId)).annotateKey({ advertiseNull: true }),
     targetRunId: Schema.optional(RunId),
@@ -132,7 +133,9 @@ const QueueTool = Tool.make("t3_queue", {
     Schema.Struct({ items: Schema.Array(queueEntry), nextCursor: Schema.NullOr(NonNegativeInt) }),
     queueEntry,
     OrchestrationV2DispatchCommandResult,
+    ...FwaiSchema.queueResults, // fwai:
   ]),
+  dependencies: [...commandTool.dependencies, ...FwaiSchema.queueDependencies], // fwai:
 }).annotate(Tool.Destructive, true);
 
 const question = Schema.Struct({
@@ -155,17 +158,17 @@ const question = Schema.Struct({
 });
 const PendingRequestTool = Tool.make("t3_pending_request", {
   ...commandTool,
-  description:
-    "Pending user questions in a thread. Omit `threadId` for this thread. list: their ids; approvals are not listed. read: one by `requestId`. respond: answer one with `answers`; this cannot approve a permission request.",
+  description: FwaiSchema.pendingRequestDescription, // fwai:
   parameters: Schema.Struct({
-    action: Schema.Literals(["list", "read", "respond"]),
+    action: Schema.Literals(["list", "read", "respond", ...FwaiSchema.pendingRequestActions]), // fwai:
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     requestId: Schema.optional(RuntimeRequestId),
     answers: Schema.optional(ProviderUserInputAnswers),
+    ...FwaiSchema.pendingRequestFields, // fwai:
   }),
   success: Schema.Union([
-    Schema.Struct({ requestIds: Schema.Array(RuntimeRequestId) }),
+    FwaiSchema.pendingRequestListResult, // fwai: upstream's { requestIds } and approvals
     Schema.Struct({ requestId: RuntimeRequestId, questions: Schema.Array(question) }),
     OrchestrationV2DispatchCommandResult,
   ]),
@@ -178,15 +181,16 @@ const threadConfiguration = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  ...FwaiSchema.configurationFields, // fwai:
 });
 const ThreadConfigureTool = Tool.make("t3_thread_configure", {
   ...commandTool,
-  description:
-    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`.",
+  description: FwaiSchema.configureDescription, // fwai:
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
+    ...FwaiSchema.configureFields, // fwai:
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
   dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],
@@ -227,6 +231,7 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...OrchestrationSearchThreadsInput.fields,
     projectId: Schema.optional(ProjectId),
+    ...FwaiSchema.searchFields, // fwai:
   }),
   success: Schema.Struct({
     currentThreadId: Schema.optional(Schema.NullOr(ThreadId)),
@@ -241,6 +246,7 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
         messageCreatedAt: Schema.optional(OrchestrationThreadSearchMatch.fields.messageCreatedAt),
       }),
     ),
+    ...FwaiSchema.searchResultFields, // fwai:
   }),
   dependencies: [...commandTool.dependencies, ThreadSearch.ThreadSearch],
 })
@@ -270,32 +276,7 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
 
-// An agent's share is only a proposal; it grants nothing until the owner approves it (#23).
-const ThreadSharesTool = Tool.make("t3_thread_shares", {
-  description:
-    "List who a thread is shared with in the owner's organization, propose a share, or revoke one. Omit `threadId` for this thread. A proposed share grants nothing until the user approves it in the share dialog; tell the user you proposed it. Targets are gateway ids: an account's user id, a project id or the organization id.",
-  parameters: Schema.Struct({
-    threadId: Schema.optional(ThreadId),
-    propose: Schema.optional(
-      Schema.Struct({
-        target: ThreadShareTarget,
-        role: ThreadShareRole,
-        requireApproval: Schema.optional(Schema.Boolean),
-      }),
-    ),
-    revokeShareId: Schema.optional(ThreadShareId),
-  }),
-  success: Schema.Struct({ shares: Schema.Array(ThreadShare) }),
-  failure: OrchestratorMcpFailure,
-  failureMode: "return" as const,
-  dependencies: [
-    McpInvocationContext.McpInvocationContext,
-    ThreadManagementService.ThreadManagementService,
-    ThreadShareService.ThreadShareService,
-  ],
-})
-  .annotate(Tool.Title, "Thread shares")
-  .annotate(Tool.Destructive, true);
+const ThreadSharesTool = FwaiThreadShares.ThreadSharesTool; // fwai: sharing
 
 const SubmitOutputTool = Tool.make("t3_submit_output", {
   ...commandTool,

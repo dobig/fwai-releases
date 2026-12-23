@@ -14,7 +14,7 @@ import {
 import { linkPeerId } from "./LinkDecider.ts";
 import * as LinkService from "./LinkService.ts";
 
-// R139: t3_link_assign from the owner's run on a credential a collaborator's run reached acts as
+// R139: fwai_link_assign from the owner's run on a credential a collaborator's run reached acts as
 // that collaborator, under its ceiling: what `/mcp` auth held the request to reaches the task run.
 
 const linkTaskRun = (threadId: ThreadId, taskId: NodeId) =>

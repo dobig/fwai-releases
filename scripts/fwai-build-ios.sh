@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Build the production iOS app against prod (deploy/stages/prod.env) and upload it
-# to App Store Connect for TestFlight.
+# Build the iOS app and upload it to App Store Connect for TestFlight.
 #
-#   ASC_KEY_ID=... ASC_ISSUER_ID=... scripts/fwai-build-ios.sh [--cn] [--tag]
+#   ASC_KEY_ID=... ASC_ISSUER_ID=... scripts/fwai-build-ios.sh [--cn] [--tag] [--variant production|preview]
 #
+# production (the default) is "fwai" (com.fwaii.code) against prod
+# (deploy/stages/prod.env). preview is the separate "fwai Preview" app
+# (com.fwaii.code.preview, its own App Store Connect record and TestFlight)
+# against staging, with the same variables as
+# `scripts/fwai-mobile-update.sh publish --stage staging`, so it takes staging's
+# preview-channel updates; its builds go to ../build/testflight-preview. It
+# takes neither --cn nor --tag.
 # --cn: the China mainland app, com.fwaii.code-cn on Apple team J5684F7M8G (the
 # id our ICP filing names), signed with that team's key from
 # $FWAI_SIGNING_DIR/ios-cn/asc.env; its builds go to ../build/testflight-cn.
@@ -18,18 +24,36 @@
 # xcodebuild registers the App Group and profiles, archives with development
 # signing and re-signs for distribution on export. The bundle ids and the app
 # record (Apple ID in apps/mobile/eas.json) must already exist.
-# Only production exists for now: preview/staging would need their own app record.
 set -euo pipefail
 
+usage="usage: scripts/fwai-build-ios.sh [--cn] [--tag] [--variant production|preview]"
 tag=0
 cn=0
-for arg in "$@"; do
-  case "$arg" in
+variant=production
+while [ $# -gt 0 ]; do
+  case "$1" in
     --tag) tag=1 ;;
     --cn) cn=1 ;;
-    *) echo "usage: scripts/fwai-build-ios.sh [--cn] [--tag]" >&2; exit 2 ;;
+    --variant)
+      [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+      variant="$2"; shift ;;
+    *) echo "$usage" >&2; exit 2 ;;
   esac
+  shift
 done
+case "$variant" in
+  production) stage=prod ;;
+  preview) stage=staging ;;
+  *) echo "--variant must be production or preview, not '$variant'" >&2; exit 2 ;;
+esac
+# ios/<build> tags mark production builds (scripts/fwai-ios-due.sh reads them),
+# and the CN app has no preview.
+if [ "$variant" = preview ] && [ "$tag" = 1 ]; then
+  echo "--tag is for production builds, not --variant preview" >&2; exit 2
+fi
+if [ "$variant" = preview ] && [ "$cn" = 1 ]; then
+  echo "--cn has no preview app: drop --variant preview" >&2; exit 2
+fi
 signing="ios"
 tag_prefix="ios"
 if [ "$cn" = 1 ]; then
@@ -77,17 +101,20 @@ if [ "$tag" = 1 ] && [ -n "$(git status --porcelain)" ]; then
   echo "--tag needs a clean checkout" >&2; exit 1
 fi
 . scripts/lib/fwai-stage.sh
-fwai_load_stage prod
-export APP_VARIANT=production EXPO_NO_GIT_STATUS=1
+fwai_load_stage "$stage"
+export APP_VARIANT="$variant" EXPO_NO_GIT_STATUS=1
 team_id="${T3CODE_FWAI_IOS_TEAM_ID:-3MYY669SXY}"
 
 # Upload time as build number: App Store Connect rejects a number it has seen.
 build="${FWAI_IOS_BUILD_NUMBER:-$(date -u +%y%m%d%H%M)}"
-out="${FWAI_IOS_OUT:-$root/apps/mobile/build/testflight$([ "$cn" = 1 ] && echo -cn || true)}"
+suffix=""
+[ "$cn" = 0 ] || suffix=-cn
+[ "$variant" = production ] || suffix=-preview
+out="${FWAI_IOS_OUT:-$root/apps/mobile/build/testflight$suffix}"
 rm -rf "$out"
 mkdir -p "$out"
 
-echo "==> iOS prod build $build (gateway $T3CODE_FWAI_GATEWAY_URL, relay $T3CODE_RELAY_URL)"
+echo "==> iOS $variant build $build, stage $stage (gateway $T3CODE_FWAI_GATEWAY_URL, relay $T3CODE_RELAY_URL)"
 cd apps/mobile
 pnpm exec expo prebuild --clean --platform ios
 # Prebuild writes CFBundleVersion 1 into the app and widget plists, which would
@@ -98,7 +125,13 @@ for plist in ios/*/Info.plist; do
   fi
 done
 
-xcodebuild archive -workspace ios/fwai.xcworkspace -scheme fwai -configuration Release \
+# Prebuild names the workspace and scheme after the app (fwaiPreview for preview).
+workspaces=(ios/*.xcworkspace)
+[ ${#workspaces[@]} -eq 1 ] && [ -d "${workspaces[0]}" ] ||
+  { echo "expected one workspace in apps/mobile/ios, got: ${workspaces[*]}" >&2; exit 1; }
+scheme="$(basename "${workspaces[0]}" .xcworkspace)"
+
+xcodebuild archive -workspace "${workspaces[0]}" -scheme "$scheme" -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$out/fwai.xcarchive" \
   DEVELOPMENT_TEAM="$team_id" CURRENT_PROJECT_VERSION="$build" "${auth[@]}"
 

@@ -8,6 +8,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as WorktreeMcpService from "../../WorktreeMcpService.ts";
 import { WorktreeToolkit } from "./tools.ts";
+import * as FwaiWorktreeStatus from "../../fwai/threadProjectTools/worktreeStatus.ts"; // fwai:
 
 const handlers = {
   t3_worktree_list: McpToolAccess.reads((input) =>
@@ -46,13 +47,7 @@ const handlers = {
       return yield* service.handoff(scope, input);
     }),
   ),
-  t3_worktree_status: McpToolAccess.readsAsCaller(() =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const service = yield* WorktreeMcpService.WorktreeMcpService;
-      return yield* service.status(scope);
-    }),
-  ),
+  t3_worktree_status: FwaiWorktreeStatus.handler, // fwai: with the task folder, and add_repository
 } satisfies McpToolAccess.Handlers<typeof WorktreeToolkit.tools>;
 
 export const layer = McpToolAccess.toLayer(WorktreeToolkit, handlers);

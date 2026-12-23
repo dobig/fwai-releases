@@ -14,6 +14,7 @@ import * as SqlSchema from "effect/sql/SqlSchema";
  * the client RPC that a person's session calls may import
  * (t3code/no-layout-command-approval-writes).
  */
+// fwai: and the owner's full-access agents' tool (`mcp/fwai/threadProjectTools/`).
 export class LayoutCommandApprovals extends Context.Service<
   LayoutCommandApprovals,
   {

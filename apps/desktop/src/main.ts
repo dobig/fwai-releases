@@ -80,6 +80,7 @@ import * as DesktopBrowserHost from "./preview/DesktopBrowserHost.ts";
 import * as LoopbackTunnel from "./preview/LoopbackTunnel.ts";
 import * as FwaiSync from "./fwai/sync/FwaiSync.ts"; // fwai:
 import * as FwaiTray from "./fwai/tray/FwaiTray.ts"; // fwai:
+import * as FwaiDesktopCalls from "./fwai/desktopCalls/FwaiDesktopCalls.ts"; // fwai:
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PreviewPasskeys from "./preview/Passkeys.ts";
 import * as DesktopWindow from "./window/DesktopWindow.ts";
@@ -200,6 +201,7 @@ const layerDesktopAppActivation = DesktopAppActivation.layer.pipe(
 );
 
 const layerDesktopBackend = DesktopBackendPool.layer.pipe(
+  FwaiDesktopCalls.observePool, // fwai: desktop calls follow the backends
   Layer.provideMerge(DesktopAppIdentity.layer),
   Layer.provideMerge(DesktopBackendConfiguration.layer),
   Layer.provideMerge(DesktopWslEnvironment.layer),
@@ -227,6 +229,7 @@ const layerDesktopApplication = Layer.mergeAll(
 ).pipe(
   Layer.provideMerge(FwaiSync.layer), // fwai:
   Layer.provideMerge(FwaiTray.layer), // fwai:
+  Layer.provideMerge(FwaiDesktopCalls.layer), // fwai: agents' desktop calls on local servers
   Layer.provideMerge(DesktopCustomFrontend.layer),
   Layer.provideMerge(layerDesktopSnapShot),
   Layer.provideMerge(
@@ -252,6 +255,7 @@ const layerDesktopLaunchLinks = DesktopLaunchLinks.layer.pipe(
 );
 
 const layerDesktopApplicationRuntime = layerDesktopApplication.pipe(
+  FwaiDesktopCalls.observeCatalog, // fwai: desktop calls follow the saved connections
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   Layer.provideMerge(NodeHttpClient.layerUndici),
   Layer.provideMerge(NetService.layer),

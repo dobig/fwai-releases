@@ -29,6 +29,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { deepMerge } from "./Struct.ts";
+import * as FwaiPatch from "./fwaiServerSettingsPatch.ts"; // fwai:
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection, readCustomModelEntries } from "./model.ts";
 import {
@@ -414,7 +415,8 @@ export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
 ): ServerSettings {
-  const patch = translateLegacyProjectOverridePatch(current, rawPatch);
+  const fwaiPatch = FwaiPatch.fwaiMergeProjectSettingsPatch(current, rawPatch); // fwai:
+  const patch = translateLegacyProjectOverridePatch(current, fwaiPatch); // fwai:
   const selectionPatch = patch.textGenerationModelSelection;
   const {
     migrateModelPreferences,
@@ -435,6 +437,7 @@ export function applyServerSettingsPatch(
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
     mcpServers: mcpServersPatch,
+    usageModelFilter: _usageModelFilter, // fwai: replaced whole below
     removeProjectMcpServer,
     setAgentMcpServerOff,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
@@ -586,6 +589,7 @@ export function applyServerSettingsPatch(
     ...(patch.defaultSidebarRowLayout !== undefined
       ? { defaultSidebarRowLayout: patch.defaultSidebarRowLayout }
       : {}),
+    ...(patch.fwaiClientPreferences && { fwaiClientPreferences: patch.fwaiClientPreferences }), // fwai: whole
     ...(patch.worktreesDirectory !== undefined &&
     patch.worktreesDirectory !== current.worktreesDirectory
       ? {
@@ -711,6 +715,7 @@ export function applyServerSettingsPatch(
       : {}),
     ...(automaticGitFetchInterval !== undefined ? { automaticGitFetchInterval } : {}),
     ...(providerHealthRefreshInterval !== undefined ? { providerHealthRefreshInterval } : {}),
+    ...FwaiPatch.fwaiServerSettingsReplacements(patch), // fwai: usageModelFilter
   };
   const normalizedBackgroundActivity = normalizeBackgroundActivitySettings(
     nextWithReplacementsBase.backgroundActivity,

@@ -1,6 +1,7 @@
 // fwai: the wrappers fwai adds to upstream's MCP tool registration chain (McpHttpServer.ts),
 // and the toolkits fwai registers next to upstream's.
 import {
+  FWAI_MCP_TOOLS,
   FWAI_RUN_ON_LOCAL_TOOL,
   agentFacingMcpText,
   agentMcpToolName,
@@ -11,34 +12,87 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as NpmRelease from "../../cloud/npmRelease.ts";
 import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
+import * as FwaiPrivacyConsent from "../../fwai/privacyConsent/FwaiPrivacyConsent.ts";
+import * as ThreadCommandExecutor from "../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as McpHttpServer from "../McpHttpServer.ts";
+import * as ChatAccountHandlers from "./chatAccount/handlers.ts";
+import { FwaiChatAccountToolkit } from "./chatAccount/tools.ts";
+import * as AccountEnvironmentsHandlers from "./accountEnvironments/handlers.ts";
+import { FwaiAccountEnvironmentsToolkit } from "./accountEnvironments/tools.ts";
+import * as CloudEnvironmentHandlers from "./cloudEnvironment/handlers.ts";
+import { FwaiCloudEnvironmentToolkit } from "./cloudEnvironment/tools.ts";
+import * as ConnectHandlers from "./connect/handlers.ts";
+import { FwaiConnectToolkit } from "./connect/tools.ts";
+import * as CurrentClientHandlers from "./currentClient/handlers.ts";
+import { FwaiCurrentClientToolkit } from "./currentClient/tools.ts";
+import * as FwaiDesktopHandlers from "./desktop/handlers.ts";
+import { FwaiDesktopToolkit } from "./desktop/tools.ts";
+import * as DesktopAppHandlers from "./desktopApp/handlers.ts";
+import { FwaiDesktopAppToolkit } from "./desktopApp/tools.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
+import * as OrchestratorMcpService from "../OrchestratorMcpService.ts";
 import * as ChatBotHandlers from "../toolkits/chatBot/handlers.ts";
 import { ChatBotToolkit } from "../toolkits/chatBot/tools.ts";
 import * as LinkHandlers from "../toolkits/link/handlers.ts";
+import * as OpsHandlers from "./ops/handlers.ts";
+import { OpsToolkit } from "./ops/tools.ts";
 import * as LocalExecHandlers from "../toolkits/localExec/handlers.ts";
 import { LocalExecToolkit } from "../toolkits/localExec/tools.ts";
 import { LinkToolkit } from "../toolkits/link/tools.ts";
 import * as PersonalAgentHandlers from "../toolkits/personalAgent/handlers.ts";
+import * as FwaiPersonalAgentHandlers from "./personalAgent/handlers.ts";
+import { FwaiPersonalAgentToolkit } from "./personalAgent/tools.ts";
+import * as ProviderHandlers from "./provider/handlers.ts";
+import { FwaiProviderToolkit } from "./provider/tools.ts";
 import {
   PERSONAL_AGENT_THREAD_TOOLS,
   PersonalAgentToolkit,
 } from "../toolkits/personalAgent/tools.ts";
 
+import * as ClientPreferencesHandlers from "./clientPreferences/handlers.ts";
+import { ClientPreferencesToolkit } from "./clientPreferences/tools.ts";
+import * as CredentialsHandlers from "./credentials/handlers.ts";
+import { CredentialsToolkit } from "./credentials/tools.ts";
+import * as GatewayHandlers from "./gateway/handlers.ts";
+import { GatewayToolkit } from "./gateway/tools.ts";
+import * as GroupAiHandlers from "./groupAi/handlers.ts";
+import { GroupAiToolkit } from "./groupAi/tools.ts";
 import * as GroupChatGate from "./groupChatGate.ts";
+import * as ThreadRollback from "./threadRollback.ts";
+import * as IssueUpdate from "./issueUpdate.ts";
+import * as KeybindingsHandlers from "./keybindings/handlers.ts";
+import { FwaiKeybindingsToolkit } from "./keybindings/tools.ts";
+import * as PrivacyConsentHandlers from "./privacyConsent/handlers.ts";
+import { PrivacyConsentToolkit } from "./privacyConsent/tools.ts";
 import * as ReclaimedSendGate from "./reclaimedSendGate.ts";
+import * as SettingsHandlers from "./settings/handlers.ts";
+import { FwaiSettingsToolkit } from "./settings/tools.ts";
+import * as UsageHandlers from "./usage/handlers.ts";
+import { UsageToolkit } from "./usage/tools.ts";
+import * as FwaiSyncHandlers from "./sync/handlers.ts";
+import { FwaiSyncToolkit } from "./sync/tools.ts";
+import * as VaultHandlers from "./vault/handlers.ts";
+import { VaultToolkit } from "./vault/tools.ts";
+import * as AgentSessionsTools from "./threadProjectTools/agentSessions.ts";
+import * as LinkGroupTools from "./threadProjectTools/linkGroup.ts";
+import * as ProjectTools from "./threadProjectTools/projects.ts";
+import * as ThreadCopyTools from "./threadProjectTools/threadCopy.ts";
+import * as WorkflowDefinitionsTools from "./threadProjectTools/workflowDefinitions.ts";
+import { withFwaiToolDescription } from "./toolDescriptions.ts";
 
 export { callerLookup, callerRunFields } from "./callerRun.ts";
 export { GROUP_CHAT_TOOLS } from "./groupChatGate.ts";
+export { withFwaiToolDescription } from "./toolDescriptions.ts";
 
 const isCallToolResult = Schema.is(McpSchema.CallToolResult);
 
 const PERSONAL_AGENT_REFUSAL =
-  "While handling a colleague's request you may only call t3_agent_propose, t3_agent_thread_list, t3_agent_thread_read and t3_agent_prior_request_read. Ask for more with grant_access; your user's grants decide.";
+  "While handling a colleague's request you may only call fwai_agent_propose, fwai_agent_thread_list, fwai_agent_thread_read and fwai_agent_prior_request_read. Ask for more with grant_access; your user's grants decide.";
 
 /**
  * #22, #45: a colleague request's thread may call only the agent tools. Everything else is
@@ -112,19 +166,39 @@ const agentFacingStrings = (value: unknown): unknown => {
   );
 };
 
-const FWAI_TOOL_DESCRIPTION_SUFFIXES: Readonly<Record<string, string>> = {
-  schedule_task:
-    " Use it for any timed or recurring request, not your own cron, loop or remote-trigger tools. In a group chat the whole group sees a webhook URL, and anyone with it can run the task: never put a secret there.",
+/** Whether `tools`, by source name, holds the tool agents call `agentName`. */
+export const hasAgentToolName = (tools: ReadonlySet<string>, agentName: string) => {
+  for (const tool of tools) if (agentMcpToolName(tool) === agentName) return true;
+  return false;
 };
 
-/** fwai's additions to upstream tool descriptions (#scheduling: fwai's scheduler over the provider's). */
-export const withFwaiToolDescription = (tool: { name: string; description?: string | undefined }) =>
-  `${tool.description ?? ""}${FWAI_TOOL_DESCRIPTION_SUFFIXES[tool.name] ?? ""}`;
+/** Each MCP server's tools by the name agents see, to the name they were registered under. */
+const sourceNamesByServer = new WeakMap<object, Map<string, string>>();
 
 /**
- * Agents see `t3_*` tools as `fwai_code_*`, in names, descriptions and error text
+ * Why `tool` cannot be registered: `t3_x` and `fwai_x` would both reach agents as `fwai_code_x`,
+ * and agent text names an `fwai_*` tool only when FWAI_MCP_TOOLS lists it.
+ */
+const agentNameClash = (server: object, tool: string): string | undefined => {
+  if (tool.startsWith("fwai_") && !FWAI_MCP_TOOLS.has(tool)) {
+    return `MCP tool ${tool} is missing from FWAI_MCP_TOOLS (@t3tools/shared/fwaiMcpNames).`;
+  }
+  const names = sourceNamesByServer.get(server) ?? new Map<string, string>();
+  sourceNamesByServer.set(server, names);
+  const agentName = agentMcpToolName(tool);
+  const taken = names.get(agentName);
+  if (taken !== undefined && taken !== tool) {
+    return `MCP tools ${taken} and ${tool} would both reach agents as ${agentName}; rename one.`;
+  }
+  names.set(agentName, tool);
+  return undefined;
+};
+
+/**
+ * Agents see `t3_*` and `fwai_*` tools as `fwai_code_*`, in names, descriptions and error text
  * (see @t3tools/shared/fwaiMcpNames). Wraps the real server, so the gate and analytics
  * inside it keep the internal names. Peer link tools are not registered while peer links are off.
+ * Two tools agents would call by one name stop the server from starting.
  */
 const withAgentFacingNames =
   /* Request instrumentation already owns the span; keep this helper in that context. */
@@ -135,6 +209,8 @@ const withAgentFacingNames =
       ...server,
       addTool: Effect.fn("McpServer.addTool")(function (options) {
         const { tool } = options;
+        const clash = agentNameClash(server, tool.name);
+        if (clash !== undefined) return Effect.die(new Error(clash));
         if (disabled.has(tool.name)) return Effect.void;
         return server.addTool({
           ...options,
@@ -181,13 +257,61 @@ const withAgentFacingNames =
 export const layer = <A, E, R>(registration: Effect.Effect<A, E, R>) =>
   Layer.effectDiscard(withAgentFacingNames(registration));
 
-/** fwai's toolkits (links, personal agent, group chat, local execution), registered like upstream's. */
+/** `fwai_privacy_consent`, with the service it calls. */
+export const privacyConsentLayer = (register: typeof McpHttpServer.toolkitRegistration) =>
+  register(PrivacyConsentToolkit, PrivacyConsentHandlers.layer).pipe(
+    Layer.provide(Layer.merge(FwaiPrivacyConsent.layer, ThreadCommandExecutor.layer)),
+  );
+
+/**
+ * fwai's toolkits (links, personal agent, group chat, local execution, vault, credentials, rewind,
+ * issue edits, client preferences and switches, desktop, settings, shortcuts, providers, usage,
+ * Gateway, Connect, sync, link groups, projects, other CLIs' sessions, workflows, thread copies,
+ * ops tools), registered like upstream's.
+ */
 export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration) =>
   [
     register(LinkToolkit, LinkHandlers.layer),
     register(PersonalAgentToolkit, PersonalAgentHandlers.layer),
     register(ChatBotToolkit, ChatBotHandlers.layer),
     register(LocalExecToolkit, LocalExecHandlers.layer),
+    register(FwaiSyncToolkit, FwaiSyncHandlers.layer),
+    privacyConsentLayer(register),
+    register(VaultToolkit, VaultHandlers.layer),
+    register(CredentialsToolkit, CredentialsHandlers.layer),
+    register(ThreadRollback.ThreadRollbackToolkit, ThreadRollback.layer),
+    register(IssueUpdate.IssueUpdateToolkit, IssueUpdate.layer),
+    register(FwaiDesktopToolkit, FwaiDesktopHandlers.layer),
+    register(FwaiDesktopAppToolkit, DesktopAppHandlers.layer),
+    register(FwaiCurrentClientToolkit, CurrentClientHandlers.layer),
+    register(FwaiCloudEnvironmentToolkit, CloudEnvironmentHandlers.layer),
+    register(FwaiAccountEnvironmentsToolkit, AccountEnvironmentsHandlers.layer),
+    register(FwaiConnectToolkit, ConnectHandlers.layer),
+    register(FwaiPersonalAgentToolkit, FwaiPersonalAgentHandlers.layer),
+    register(ClientPreferencesToolkit, ClientPreferencesHandlers.layer).pipe(
+      Layer.provide(ThreadCommandExecutor.layer),
+    ),
+    register(FwaiSettingsToolkit, SettingsHandlers.layer).pipe(
+      Layer.provide(ThreadCommandExecutor.layer),
+    ),
+    register(FwaiKeybindingsToolkit, KeybindingsHandlers.layer).pipe(
+      Layer.provide(ThreadCommandExecutor.layer),
+    ),
+    register(FwaiProviderToolkit, ProviderHandlers.layer),
+    register(UsageToolkit, UsageHandlers.layer),
+    register(GatewayToolkit, GatewayHandlers.layer),
+    register(FwaiChatAccountToolkit, ChatAccountHandlers.layer),
+    // `edit` changes a group task as `schedule_task` does, through the same service.
+    register(GroupAiToolkit, GroupAiHandlers.layer).pipe(
+      Layer.provide(OrchestratorMcpService.layer),
+    ),
+    register(LinkGroupTools.LinkGroupToolkit, LinkGroupTools.layer),
+    register(ProjectTools.ProjectToolkit, ProjectTools.layer),
+    register(AgentSessionsTools.AgentSessionsToolkit, AgentSessionsTools.layer),
+    register(WorkflowDefinitionsTools.WorkflowDefinitionsToolkit, WorkflowDefinitionsTools.layer),
+    register(ThreadCopyTools.ThreadCopyToolkit, ThreadCopyTools.layer),
+    // The WebSocket handlers get their own release lookup; the update tool gets one here.
+    register(OpsToolkit, OpsHandlers.layer).pipe(Layer.provide(NpmRelease.layer)),
   ] as const;
 
 /** Peer link tools while peer links are off, and `run_on_local` outside a cloud environment. */

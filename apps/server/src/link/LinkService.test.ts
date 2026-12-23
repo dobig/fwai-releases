@@ -303,7 +303,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))("link group
         first.text,
         `[${linkPeerId(gateway)}] llm_gateway thread: owns llm_gateway (local, project llm_gateway; idle)`,
       );
-      assert.include(first.text, "t3_link_assign");
+      assert.include(first.text, "fwai_code_link_assign");
       yield* first.commit;
       assert.isNull(yield* turnFor(fwai));
 
@@ -316,11 +316,11 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))("link group
         update.text,
         /· llm_gateway thread: \d{2}:\d{2}Z the user asked: Added the \/v1\/scopes endpoint with tests\. \(completed\)/,
       );
-      assert.notInclude(update.text, "t3_link_assign");
+      assert.notInclude(update.text, "fwai_code_link_assign");
       yield* update.commit;
       assert.isNull(yield* turnFor(fwai));
       // A provider history that lost earlier blocks gets the whole block again.
-      assert.include((yield* turnFor(fwai, true))!.text, "t3_link_assign");
+      assert.include((yield* turnFor(fwai, true))!.text, "fwai_code_link_assign");
 
       const entries = yield* links.activity(fwai, linkPeerId(gateway));
       assert.deepEqual(

@@ -126,6 +126,7 @@ import * as McpGateway from "./mcp/McpGateway.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import * as McpServerIcons from "./mcp/McpServerIcons.ts";
 import * as McpSignInNotices from "./mcp/McpSignInNotices.ts";
+import { layer as fwaiMcpSignInNotices } from "./fwai/mcpSignInNotices.ts"; // fwai:
 import * as McpGatewayHttp from "./mcp/McpGatewayHttp.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -156,7 +157,7 @@ import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts
 import * as NativeAppIconResolver from "./assets/NativeAppIconResolver.ts";
 import * as AntigravityInstallation from "./provider/AntigravityInstallation.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
-import * as VendorCliInstallation from "./provider/VendorCliInstallation.ts";
+import * as VendorCliInstallation from "./fwai/cliDownloadSource/vendorCliInstallationLayer.ts"; // fwai:
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
@@ -228,6 +229,7 @@ import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as FwaiPeerLinksOff from "./fwai/peerLinksOff.ts"; // fwai:
 import * as FwaiThreadCopyRoute from "./fwai/threadCopy/threadCopyBundleRoute.ts"; // fwai:
 import * as FwaiSyncAgentRoute from "./fwai/sync/syncAgentRoute.ts"; // fwai:
+import * as FwaiDesktopLocalGrantRoute from "./fwai/desktop/localGrantRoute.ts"; // fwai:
 import * as FwaiLocalDevice from "./fwai/localDevice/FwaiLocalDevice.ts"; // fwai: cloud link
 import * as FwaiLocalSync from "./fwai/localSync/FwaiLocalSync.ts"; // fwai: cloud sync
 import * as FwaiSecretProvidersOff from "./fwai/secretProvidersOff.ts"; // fwai:
@@ -520,7 +522,7 @@ const layerPullRequestService = PullRequestService.layer.pipe(
 // Both read the one registry, so a standalone tracker connected in Settings is the same
 // instance the listing reads through.
 const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnections.layer).pipe(
-  Layer.provide(Layer.merge(IssueTrackerRegistry.layer, IssueTrackerBindings.layer)),
+  Layer.provideMerge(Layer.merge(IssueTrackerRegistry.layer, IssueTrackerBindings.layer)), // fwai: credentials tool checks
 );
 
 // One instance serves MCP link calls and refreshes snapshots on thread events.
@@ -1030,6 +1032,7 @@ const layerMakeRoutes = Layer.mergeAll(
     VaultChangedRoute.layer,
     FwaiThreadCopyRoute.layer, // fwai: thread copy bundles
     FwaiSyncAgentRoute.layer, // fwai: cloud sync agent socket
+    FwaiDesktopLocalGrantRoute.layer, // fwai: desktop calls on servers the desktop did not launch
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
@@ -1052,6 +1055,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   McpHttpServer.layer.pipe(
+    Layer.provide(fwaiMcpSignInNotices), // fwai: the provider tool's gateway Sign in card
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),

@@ -1,5 +1,5 @@
 // fwai: preview screenshots a group chat delivery took itself. The screenshot folder is shared by
-// every thread here, so `t3_chat_attach` may send only these files from it, never the owner's.
+// every thread here, so `fwai_chat_attach` may send only these files from it, never the owner's.
 
 const DELIVERIES_REMEMBERED = 2_000;
 const screenshots = new Map<string, Set<string>>();

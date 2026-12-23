@@ -88,12 +88,13 @@ const NAMES = [
   "t3_thread_list",
   "t3_thread_search",
   "t3_thread_transfer",
-  "t3_link_assign",
+  "fwai_link_assign",
   "run_scheduled_task_now",
   "t3_project_list",
   "t3_project_clone",
   "write_pull_request_guides",
   "t3_mcp_servers_read",
+  "fwai_issue_update",
 ] as const;
 const ProbeToolkit = Toolkit.make(...NAMES.map(probe));
 
@@ -327,6 +328,21 @@ it.effect("a group run browses by url, and reuses only the tabs it opened", () =
         { name: "preview_navigate", args: { tabId: "tab-opened", url: "https://a.b" } },
         { name: "preview_open", args: { tabId: "tab-opened" } },
       ]);
+    }),
+  ),
+);
+
+it.effect("a group run cannot edit an issue's fields unasked, even in its own project", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      for (const scope of [fullAccess, supervised]) {
+        expect(yield* call(scope, "fwai_code_issue_update", { key: "12" })).toContain(
+          "owner's approval",
+        );
+      }
+      expect(calls).toEqual([]);
+      yield* call(owner, "fwai_code_issue_update", { key: "12" });
+      expect(calls).toEqual([{ name: "fwai_issue_update", args: { key: "12" } }]);
     }),
   ),
 );

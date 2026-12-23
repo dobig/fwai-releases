@@ -7,8 +7,8 @@ import { deliveryFolder, fileInFolder, SAFE_CHAT_ID } from "./ChatBotAttachmentF
 import { ChatBotService, ChatBotToolError } from "./ChatBotService.ts";
 import { fenceOf } from "./chatBotPrompt.ts";
 
-// fwai: `t3_chat_attachment`. A group chat run reads a file on a message its delivery may read;
-// the relay decides which, as for `t3_chat_history`, and spends the same per-delivery budget.
+// fwai: `fwai_chat_attachment`. A group chat run reads a file on a message its delivery may read;
+// the relay decides which, as for `fwai_chat_history`, and spends the same per-delivery budget.
 
 /** Text files up to this size come back inline as well as on disk. */
 const INLINE_TEXT_MAX_BYTES = 32 * 1024;

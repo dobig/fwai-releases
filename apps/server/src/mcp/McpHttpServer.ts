@@ -98,7 +98,6 @@ import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as FwaiMcp from "./fwai/toolRegistration.ts"; // fwai:
-import { internalMcpToolName } from "@t3tools/shared/fwaiMcpNames"; // fwai:
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
@@ -1893,7 +1892,7 @@ const layerDeferredListing = McpServer.visibility(
       if (
         providerSessionId !== undefined &&
         headers[MCP_DIRECT_TOOLS_HEADER]?.trim() === "1" &&
-        !CODEX_DIRECT_ONLY_T3_TOOL_SET.has(internalMcpToolName(target)) // fwai: agent-facing names
+        !FwaiMcp.hasAgentToolName(CODEX_DIRECT_ONLY_T3_TOOL_SET, target) // fwai: agent-facing names
       ) {
         return false;
       }

@@ -6,8 +6,8 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 
-// fwai: a delivery's own folder: where `t3_chat_attachment` saves the group's files and the run
-// writes files for its reply (`t3_chat_attach`), removed when the delivery ends.
+// fwai: a delivery's own folder: where `fwai_chat_attachment` saves the group's files and the run
+// writes files for its reply (`fwai_chat_attach`), removed when the delivery ends.
 
 /** Delivery and attachment ids are the relay's UUIDs; nothing else becomes a path. */
 export const SAFE_CHAT_ID = /^[A-Za-z0-9_-]{1,36}$/u;

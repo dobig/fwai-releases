@@ -55,7 +55,7 @@ const probeTool = (name: string, description: string) =>
 
 const ProbeToolkit = Toolkit.make(
   probeTool("t3_probe", "Counts probes; read them with t3_probe_read."),
-  probeTool("t3_agent_propose", "Proposes an answer to a colleague."),
+  probeTool("fwai_agent_propose", "Proposes an answer to a colleague."),
   probeTool("t3_peer_hidden", "A peer link tool."),
 );
 
@@ -67,7 +67,7 @@ const layerProbe = (calls: Array<string>) => {
       ProbeToolkit,
       McpToolAccess.toLayer(ProbeToolkit, {
         t3_probe: ran("t3_probe"),
-        t3_agent_propose: ran("t3_agent_propose"),
+        fwai_agent_propose: ran("fwai_agent_propose"),
         t3_peer_hidden: ran("t3_peer_hidden"),
       }),
     ),
@@ -153,7 +153,7 @@ it.effect("tool_call and tool_search keep a colleague request's thread to the ag
     expect(text(searched)).not.toContain('"name":"fwai_code_probe"');
 
     yield* call(requestThreadId, "tool_call", { name: "fwai_code_agent_propose", arguments: {} });
-    expect(calls).toEqual(["t3_agent_propose"]);
+    expect(calls).toEqual(["fwai_agent_propose"]);
   }).pipe(Effect.provide(layerProbe(calls)));
 });
 

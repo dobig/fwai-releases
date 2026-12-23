@@ -2,6 +2,9 @@
 import { CHAT_COPY } from "@t3tools/client-runtime/state/chat";
 import { msg } from "gt-react";
 
+import { FOCUS_COPY } from "../../../fwai/focus/focusCopy";
+import { FWAI_FOCUS } from "../../../fwaiFeatures";
+
 import type { SettingsPath, SettingsSearchItem, SettingsSearchScope } from "../settingsSearch";
 
 /** Pages only fwai has. Thread sharing (#20) lives on upstream's Sharing & access page. */
@@ -102,5 +105,12 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
     to: FWAI_SHARING_SETTINGS_PATH,
     searchTerms: ["approve reject whole organization share owner"],
     cloudOnly: true,
+  },
+  {
+    id: "focus-view",
+    title: FOCUS_COPY.title,
+    to: "/settings/labs",
+    hidden: !FWAI_FOCUS,
+    searchTerms: ["labs beta focus waiting approvals questions every task one screen"],
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;

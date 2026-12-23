@@ -21,6 +21,7 @@ export const layer = McpToolAccess.toLayer(ThemeToolkit, {
       const themes = yield* EnvironmentTheme.EnvironmentThemeService;
       const {
         current,
+        appearance, // fwai:
         sidebarRowLayout,
         themesDir,
         themes: published,
@@ -36,6 +37,7 @@ export const layer = McpToolAccess.toLayer(ThemeToolkit, {
       );
       return {
         current,
+        ...(appearance === "" ? {} : { appearance }), // fwai:
         // Written out, so an agent moving one item knows where the others are.
         sidebarRowLayout:
           Object.keys(sidebarRowLayout).length > 0

@@ -99,7 +99,7 @@ export interface LinkPeer {
   readonly requiresApproval?: boolean;
 }
 
-/** A peer's activity entry as `t3_link_activity` returns it (#37). */
+/** A peer's activity entry as `fwai_link_activity` returns it (#37). */
 export interface LinkPeerActivity extends LinkActivityEntry {
   readonly peerId: string;
   readonly peerTitle: string;

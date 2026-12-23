@@ -180,6 +180,7 @@ const layerRoot = Layer.mergeAll(
   layerCloudManagedEndpointRuntime,
   Layer.succeed(WorkflowForge.WorkflowForge, WorkflowForge.unavailable),
   FwaiMcpToolkitSupport.layer, // fwai: services fwai's tools declare
+  FwaiMcpToolkitSupport.layerConnectUnused, // fwai: fwai_connect's
 );
 
 const layerBase = Layer.mergeAll(

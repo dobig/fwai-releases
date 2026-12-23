@@ -121,3 +121,16 @@ it("does not let Claude skip its prompt for any other fwai tool", () => {
     );
   }
 });
+
+it("pre-approves the personal agent's read-only tools under the names Claude calls them", () => {
+  assert.deepEqual(FwaiClaude.withReadOnlyMcpTools(["Read"]), [
+    "Read",
+    "mcp__fwai-code__fwai_code_agent_colleagues",
+    "mcp__fwai-code__fwai_code_agent_inbox",
+    "mcp__fwai-code__fwai_code_agent_propose",
+    "mcp__fwai-code__fwai_code_agent_thread_list",
+    "mcp__fwai-code__fwai_code_agent_thread_read",
+    "mcp__fwai-code__fwai_code_agent_prior_request_read",
+    "mcp__fwai-code__secret_list",
+  ]);
+});

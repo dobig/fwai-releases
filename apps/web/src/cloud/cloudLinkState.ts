@@ -75,3 +75,4 @@ export function useCloudLinkState(environmentId: EnvironmentId | null) {
 export function usePrimaryCloudLinkState() {
   return useCloudLinkState(usePrimaryEnvironmentId());
 }
+export { refreshCloudLinkState as fwaiRefreshCloudLinkState }; // fwai: client actions refresh Settings' cache

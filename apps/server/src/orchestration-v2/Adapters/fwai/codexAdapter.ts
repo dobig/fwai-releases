@@ -6,7 +6,6 @@ import {
   FWAI_MCP_SERVER_NAME,
   FWAI_RUN_ON_LOCAL_TOOL,
   agentMcpToolName,
-  internalMcpToolName,
 } from "@t3tools/shared/fwaiMcpNames";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -134,6 +133,10 @@ export const attestation = Effect.fnUntraced(function* <E1, E2>(
 
 const OWN_SERVERS: ReadonlySet<string> = new Set([MCP_SERVER_NAME, DIRECT_MCP_SERVER_NAME]);
 
+const GROUP_SCHEDULE_AGENT_TOOLS: ReadonlySet<string> = new Set(
+  agentToolNames([...GROUP_SCHEDULE_TOOLS]),
+);
+
 /**
  * Codex's approval of one of fwai's group schedule tools in a group chat run: accepted once,
  * without asking the bot's owner. Only Codex's own MCP tool-call approval on fwai's server
@@ -154,8 +157,6 @@ export const answersItself = (
   if (typeof meta !== "object" || meta === null || Array.isArray(meta)) return false;
   const { codex_approval_kind: kind, tool_name: tool } = meta as Record<string, unknown>;
   return (
-    kind === "mcp_tool_call" &&
-    typeof tool === "string" &&
-    GROUP_SCHEDULE_TOOLS.has(internalMcpToolName(tool))
+    kind === "mcp_tool_call" && typeof tool === "string" && GROUP_SCHEDULE_AGENT_TOOLS.has(tool)
   );
 };

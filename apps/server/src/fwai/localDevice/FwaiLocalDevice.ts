@@ -13,6 +13,7 @@ import {
   FWAI_LOCAL_EXEC_WS_METHODS as M,
   FWAI_NOTIFICATION_CHANNEL_RPCS,
   FWAI_SYNC_CHANNEL_RPCS,
+  FWAI_SYNC_MANAGE_CHANNEL_RPCS,
   FwaiLocalExecRpcError,
   FwaiSyncRpcError,
 } from "@t3tools/contracts";
@@ -188,6 +189,7 @@ const CloudChannelGroup = RpcGroup.make(
   ...FWAI_LOCAL_EXEC_CHANNEL_RPCS,
   ...FWAI_SYNC_CHANNEL_RPCS,
   ...FWAI_NOTIFICATION_CHANNEL_RPCS,
+  ...FWAI_SYNC_MANAGE_CHANNEL_RPCS,
 );
 
 /** What approvers in the cloud environment see as this device's OS. */

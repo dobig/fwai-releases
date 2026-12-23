@@ -297,9 +297,17 @@
       "types": "./src/fwaiGateway.ts",
       "import": "./src/fwaiGateway.ts"
     },
+    "./fwaiCliDownloadSource": {
+      "types": "./src/fwaiCliDownloadSource.ts",
+      "import": "./src/fwaiCliDownloadSource.ts"
+    },
     "./fwaiCloudLink": {
       "types": "./src/fwaiCloudLink.ts",
       "import": "./src/fwaiCloudLink.ts"
+    },
+    "./fwaiThreadRewind": {
+      "types": "./src/fwaiThreadRewind.ts",
+      "import": "./src/fwaiThreadRewind.ts"
     },
     "./fwaiDesktopIdentity": {
       "types": "./src/fwaiDesktopIdentity.ts",

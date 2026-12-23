@@ -2435,6 +2435,7 @@ export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
     "defaultAppearanceSetAt",
     "defaultSidebarRowLayout",
     "defaultSidebarRowLayoutSetAt",
+    "fwaiClientPreferences", // fwai: only FwaiClientPreferences.push sets it, after checking
   ]),
 );
 

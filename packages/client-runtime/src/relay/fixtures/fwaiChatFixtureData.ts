@@ -1,0 +1,675 @@
+// fwai: the conversations dev builds show in chat fixture mode. Made-up people only: this
+// file is published with the client code. Times are relative to when the fixture starts.
+import {
+  CHAT_MESSAGE_PREVIEW_MAX_LENGTH,
+  type ChatBot,
+  type ChatBotDeliverySummary,
+  type ChatBotRun,
+  type ChatBotSchedule,
+  type ChatConversationSummary,
+  type ChatMention,
+  type ChatMessage,
+  type ChatMessageAttachment,
+  type ChatParticipant,
+  type ChatSystemEvent,
+  DEFAULT_CHAT_BOT_POLICY,
+  EnvironmentId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+
+export const FIXTURE_SELF_ID = "fixture-user-sam";
+export const FIXTURE_SELF_NAME = "Sam Rivera";
+const SELF = { userId: FIXTURE_SELF_ID, username: FIXTURE_SELF_NAME };
+const ALICE = { userId: "fixture-user-alice", username: "Alice Chen" };
+const BOB = { userId: "fixture-user-bob", username: "Bob Park" };
+
+export const FIXTURE_GROUP_ID = "fixture-group-release";
+export const FIXTURE_DM_ID = "fixture-dm-alice";
+const DM_BOB_ID = "fixture-dm-bob";
+
+const PLANNER = { id: "fixture-bot-planner", name: "Planner" };
+const REVIEWER = { id: "fixture-bot-reviewer", name: "Reviewer" };
+const DAILY = { id: "fixture-schedule-daily", name: "Daily build report" };
+const WEEKLY = { id: "fixture-schedule-deps", name: "Dependency check" };
+/** Runs on a webhook: each run reports a different merged pull request, at length. */
+const MERGED = { id: "fixture-schedule-merged", name: "PR merged" };
+
+/** Small bundled PNGs, so images show without a relay or an upload. */
+export const FIXTURE_IMAGES: Readonly<Record<string, string>> = {
+  "fixture-file-chart":
+    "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",
+  "fixture-file-screenshot":
+    "iVBORw0KGgoAAAANSUhEUgAAAWgAAADwCAIAAACixWkYAAADS0lEQVR42u3bsQ2CYBSFUXobZ2AW5mAXd6CmYQkcwFGMhYUVNS5A/kjyBOWdk9vSoHzdq+6Pp5nZqlVegZkJh5kJh5kJh5kJh5kJh5mZcJiZcJjZX4Xj1TTlLT419afyFp+qb215fjYz4RAOM+EQDjPhEA4zEw4zEw4zEw7hMBMO4TATDuEwM+EwM+EwM7cqZiYcZiYcZiYcZmbCYWbCYWbCYWbCYWaJwjEDrCQcgHAAwgEIByAcgHAACAcgHIBwAMIBCAeAcADCAQgHIByAcHykG0azY0wahMNMOITDTDiEw0w4hMNMOIRDOEw4EA4z4RAOM+EQDjPhEA4z4RAOAOEAhAMQDkA4AOEAhANAOADhAIQDEA5AOAA2CofLKDdgCIdwmHAgHCYcCIcJB8JhwoFwmHAgHMJhwoFwmHAgHCYcCIcJB1nCAQgHgHAAwgEIByAcgHAACAcgHIBwAMIBCAcgHFHO14vZlvMBC4eZcAiHmXAIh3CYcCAcJhwIhwkHwmEmHMJhJhzCIRwmHMIhHCYc7BYOQDgAhAMQDkA4AOEAhANAOADhAIQDEA5AOADhiNINo317/rIIhwkHwuHDFg6EQziEA4RDOEA4hAOEw4QD4TDhQDiEQzhAOIQDfiIcgHAACAcgHIBwAMIBCAeAcADCAQgHIByAcADCEcUFmrniEw7hMOFAOEw4EA4TDoTDTDiEw0w4hEM4TDgQDhMOhMOEA+Ew4SBLOADhABAOQDgA4QCEAxAOAOEAhAMQDkA4AOEAhCOKAy3XZQiHcAgHCIcJB8JhwoFwmHAgHCYcCIdwCAcIhwkHwmHCgXCYcJAlHIBwAAgHIByAcADCAQgHgHAAwgEIByAcgHAAwhHFnZi54hMO4TDhQDhMOBAOM+EQDjPhEA4z4RAO4TDhQDhMOBAOM+EQDjPhyBIOQDgAhAMQDkA4AOEAhANAOADhAIQDEA5AOADhiOKMyj0VwiEcwgHCIRwgHMIBwiEcIBzCAcIhHMIBwiEcIBzCAcIhHJAlHIBwAAgHIByAcADCAQgHgHAAwgEIByAcgHAAwgEgHIBwAMIBCAcgHADCAQgHIByAcADCASAcgHAAwgEIByAcAMIBCAcgHIBwAMfxBvt8y2O/vUaAAAAAAElFTkSuQmCC",
+};
+
+const CHART: ChatMessageAttachment = {
+  id: "fixture-file-chart",
+  kind: "image",
+  name: "build-times.png",
+  mimeType: "image/png",
+  sizeBytes: 1739,
+  width: 480,
+  height: 300,
+};
+const SCREENSHOT: ChatMessageAttachment = {
+  id: "fixture-file-screenshot",
+  kind: "image",
+  name: "release-notes.png",
+  mimeType: "image/png",
+  sizeBytes: 900,
+  width: 360,
+  height: 240,
+};
+
+const LONG_REPLY = `Here is what changed on \`release/1.4\` since Monday.
+
+## Features
+- **Chat search** now covers group AIs' replies, newest first.
+- **Scheduled tasks** show who created them and when they run next.
+- Settings gained a *Messages* section with push preview and language.
+
+## Fixes
+1. Reopening a conversation no longer flashes the oldest page.
+2. Images sent from the phone keep their orientation.
+3. A failed upload can be retried without picking the file again.
+
+## Risky changes
+The relay's retention sweep moved to a background queue. It is still in dry-run on every stage:
+
+\`\`\`sh
+T3CODE_FWAI_CHAT_RETENTION=dry-run
+\`\`\`
+
+## Still open
+- Two flaky iOS snapshot tests (Alice is on them).
+- The Android composer jumps when the keyboard opens with a draft.
+
+I'd ship once the snapshot tests are green; nothing else blocks the release.`;
+
+/** What "PR merged" posted for each pull request, oldest first: long, as real reports are. */
+const FIXTURE_MERGED_REPORTS: ReadonlyArray<string> = [
+  `✅ Merged: #412 Retry failed uploads without picking the file again
+
+**Author:** Bob Park · **Reviewers:** Alice Chen, Reviewer · **Base:** \`main\`
+
+## What changed
+A failed upload used to leave a grey tile with an error and no way back except removing the file and choosing it again. The tile now keeps the file it was given, so **Retry** sends the same bytes. On the phone the file stays in the app's temporary folder until the message is sent or the draft is cleared; on the desktop it stays in memory.
+
+- The composer keeps failed files in the draft, so a restart still shows them.
+- Retry backs off after the third attempt and says why the relay refused the file.
+- Removing a failed file frees its temporary copy at once.
+
+## Why
+Support saw this weekly: people on trains lost a screenshot because the upload failed in a tunnel, and by the time they noticed, the original was gone from the clipboard.
+
+## Testing
+1. Unit tests for the draft store cover a failed file surviving a reload.
+2. The upload test now fakes a 413 and a dropped connection, and checks both retry paths.
+3. Checked by hand on iOS with the network link conditioner set to "Very bad network".
+
+## Follow-ups
+- The Android share sheet still copies the file twice; tracked separately.
+- We should show the size limit before the upload starts, not after it fails.
+
+Nothing in this change touches the relay or the stored message format, so it is safe to roll back on its own. If you still see a grey tile with no **Retry** after updating, send a screenshot to Bob.`,
+  `
+## ✅ Merged: #415 Faster cold start for the conversation list
+
+**Author:** Alice Chen · **Reviewers:** Sam Rivera · **Base:** \`main\`
+
+The list used to wait for every conversation's last page before drawing anything, so a phone with sixty groups showed a spinner for two to three seconds after launch. It now draws what the device already has, then fills in what changed since it last synced.
+
+### Numbers
+| Device | Before | After |
+| --- | --- | --- |
+| iPhone 13 | 2.4 s | 0.6 s |
+| Pixel 7 | 3.1 s | 0.8 s |
+| M1 desktop | 0.9 s | 0.2 s |
+
+### How
+- The local store keeps each conversation's summary next to its messages, so the list reads one table.
+- Catch-up asks the relay for summaries newer than the last revision the device saw, in one request.
+- Unread counts come from the summary, not from counting messages, which also fixes the count briefly showing zero after launch.
+
+### Risk
+The summary table is new on the device. A device that never wrote it falls back to the old path, so the first launch after updating is as slow as before and the second is fast. If the table is ever corrupt, the store drops it and rebuilds from messages.
+
+### Testing
+- New tests for the catch-up request with an empty, stale and current revision.
+- Ran the long-history fixture (5,000 messages over 60 conversations) on both phones.
+
+Follow-up: the same trick would help the thread list on the desktop, which has the same shape of problem. Alice will open an issue for it once the numbers above have held for a week in the beta.`,
+  `**✅ Merged:** #418 Scheduled tasks can be paused from the group
+
+**Author:** Sam Rivera · **Reviewers:** Alice Chen, Bob Park · **Base:** \`main\`
+
+Owners and admins can now pause a group's scheduled task from the group's details instead of asking the AI's owner to do it in their own thread. A paused task keeps its schedule and prompt; resuming it picks up at the next time it would have run, and it never runs the times it missed while paused.
+
+## Who can do what
+1. The task's creator and the AI's owner can pause, resume and delete it.
+2. Group owners and admins can pause and resume any task in the group, but not change its prompt.
+3. Members see that a task is paused, and by whom, but cannot change it.
+
+## What you will notice
+- The task row in the group's details shows **Paused** and a resume button.
+- The AI's owner gets one push when someone else pauses their task, not one per skipped run.
+- A webhook task that is paused answers its webhook with 409, so the sender can tell it was not run.
+
+## Implementation notes
+The relay stores the pause with the task and checks it when the schedule fires, so a pause takes effect even when the AI's environment is offline. The environment mirrors the flag so its own task list matches.
+
+## Testing
+- Relay tests cover each role pausing, resuming and being refused.
+- A test fires a paused task's schedule and checks nothing is delivered.
+- Checked by hand in a three-person group on staging with two AIs.
+
+Docs for group AIs are updated with a short section on pausing.`,
+  `✅ Merged: #421 Fix: Android composer jumps when the keyboard opens with a draft
+
+**Author:** Bob Park · **Reviewers:** Sam Rivera · **Base:** \`main\`
+
+Opening a conversation that had a saved draft on Android made the composer jump up by its own height and then settle, about half a second later, which looked like the screen was shaking. On some phones the last message ended up hidden behind the composer until you scrolled.
+
+## Cause
+The composer measured its height before the draft's text was laid out, reported the short height to the list, and then reported the real one a frame later. The list adjusted its bottom inset twice, and the keyboard animation ran on top of both changes.
+
+## Fix
+- The composer now lays out the draft before it reports its first height.
+- The list ignores inset changes while the keyboard is animating, and applies the last one when it settles.
+- Removed a workaround from last spring that delayed focusing the composer by 300 ms, which made the jump worse.
+
+## Testing
+1. Reproduced on a Pixel 6 and a Galaxy S22 with a three-line draft; both are smooth now.
+2. Checked iOS is unchanged: it never had the problem, and the code path there is the same as before.
+3. Added a test for the composer's first reported height with a draft.
+
+## Not fixed here
+- Very long drafts (more than ten lines) still scroll the composer itself on open, which is expected.
+- The emoji keyboard on Samsung phones reports a wrong height; that is a platform bug with an open report.
+
+Thanks to everyone who sent screen recordings; they made this much quicker to find.`,
+  `✅ Merged: #424 Search covers group AI replies, newest first
+
+**Author:** Alice Chen · **Reviewers:** Bob Park, Reviewer · **Base:** \`main\`
+
+Chat search used to look only at what people wrote, so asking "when did the build report last mention android-e2e" found nothing. Search now covers AI replies in groups as well, ranks newer messages first, and shows which AI wrote each hit.
+
+## What changed
+- The relay indexes AI replies the same way it indexes people's messages, including their attachments' file names.
+- Results show the AI's avatar and name, and a **Scheduled** chip when a scheduled task wrote it.
+- Jumping to a hit inside a scheduled task's card opens that run.
+- Results are grouped by conversation when you search from the list, and flat when you search inside a conversation.
+
+## Index size
+AI replies are longer than people's messages: on staging the index grew by 38%, from 2.1 GB to 2.9 GB. Queries stay under 40 ms at the 99th percentile. Retention still removes old messages from the index on the same schedule as the messages themselves.
+
+## Testing
+1. Relay tests search a fixture group with people's messages, AI replies and recalled replies (which never match).
+2. Web and mobile tests jump to a hit in a scheduled task's card.
+3. Ran the staging reindex twice to check it can resume after being stopped.
+
+## Rollout
+The index backfills in the background, oldest conversations last. Until it finishes, search falls back to people's messages for conversations it has not reached, so nothing gets worse while it runs.`,
+  `✅ Merged: #427 Release notes are generated from merged pull requests
+
+**Author:** Sam Rivera · **Reviewers:** Alice Chen · **Base:** \`release/1.4\`
+
+Release notes no longer start from a blank page. When a release branch is cut, the release script collects the pull requests merged since the last release, groups them by label, and writes a draft into the release's description for a person to edit.
+
+## How it groups
+- \`feat\` pull requests go under **New**, \`fix\` under **Fixed**, and \`perf\` under **Faster**.
+- Anything labelled \`internal\` is left out; dependency bumps are counted in one line at the end.
+- Each line uses the pull request's title, with its number linked, and the author's name.
+
+## What it does not do
+1. It never publishes the notes on its own; the draft waits for a person.
+2. It does not rewrite titles, so a vague title makes a vague line. Reviewers should ask for a clear title before merging.
+3. It does not include pull requests merged directly into the release branch after it was cut; those are added by hand, as now.
+
+## Example
+The 1.4 draft came out with 14 lines under New, 22 under Fixed and 3 under Faster, plus "31 dependency updates". Editing it into the final notes took about ten minutes instead of the usual hour.
+
+## Testing
+- Unit tests for the grouping, including a pull request with two labels (the first one wins).
+- Ran the script against the 1.3 and 1.4 branches and compared the drafts with the notes we wrote by hand.
+
+Next: post the draft to the release crew group so everyone can comment before it goes out.`,
+];
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+interface Person {
+  readonly userId: string;
+  readonly username: string;
+}
+
+export interface ChatFixtureData {
+  readonly summaries: ReadonlyArray<ChatConversationSummary>;
+  readonly messages: ReadonlyMap<string, ReadonlyArray<ChatMessage>>;
+  readonly bots: ReadonlyArray<ChatBot>;
+  readonly schedules: ReadonlyArray<ChatBotSchedule>;
+  readonly failedDeliveries: ReadonlyArray<ChatBotDeliverySummary>;
+}
+
+/** The fixture as of `nowMs`. */
+export function chatFixtureData(nowMs: number): ChatFixtureData {
+  const at = (daysAgo: number, minutesAgo = 0) =>
+    DateTime.formatIso(DateTime.makeUnsafe(nowMs - daysAgo * DAY - minutesAgo * MINUTE));
+
+  const group: Array<ChatMessage> = [];
+  const add = (
+    message: Omit<
+      ChatMessage,
+      "conversationId" | "seq" | "clientMessageId" | "mentions" | "replyToSeq"
+    > &
+      Partial<Pick<ChatMessage, "mentions" | "replyToSeq">>,
+  ) => {
+    const seq = group.length + 1;
+    group.push({
+      conversationId: FIXTURE_GROUP_ID,
+      seq,
+      clientMessageId: null,
+      mentions: [],
+      replyToSeq: null,
+      ...message,
+    });
+    return seq;
+  };
+  const say = (
+    person: Person,
+    createdAt: string,
+    body: string,
+    extra: Partial<Pick<ChatMessage, "mentions" | "replyToSeq" | "attachments">> = {},
+  ) =>
+    add({
+      authorKind: "user",
+      authorId: person.userId,
+      authorUsername: person.username,
+      body,
+      createdAt,
+      ...extra,
+    });
+  const system = (actor: Person, createdAt: string, body: string, event: ChatSystemEvent) =>
+    add({
+      authorKind: "system",
+      authorId: actor.userId,
+      authorUsername: actor.username,
+      body,
+      createdAt,
+      system: event,
+    });
+  const botSays = (
+    bot: { readonly id: string; readonly name: string },
+    createdAt: string,
+    body: string,
+    replyToSeq: number,
+    run: ChatBotRun,
+    mentions: ReadonlyArray<ChatMention> = [],
+  ) =>
+    add({
+      authorKind: "bot",
+      authorId: bot.id,
+      authorUsername: bot.name,
+      body,
+      createdAt,
+      replyToSeq,
+      botRun: run,
+      mentions,
+    });
+  let delivery = 0;
+  const scheduleRun = (
+    schedule: { readonly id: string; readonly name: string },
+    bot: { readonly id: string; readonly name: string },
+    creator: Person,
+    daysAgo: number,
+    minutesAgo: number,
+    body: string,
+  ) => {
+    const fired = system(
+      creator,
+      at(daysAgo, minutesAgo),
+      `Scheduled task "${schedule.name}" ran`,
+      {
+        type: "schedule_fired",
+        actor: creator,
+        bot,
+        scheduleName: schedule.name,
+      },
+    );
+    delivery += 1;
+    return botSays(bot, at(daysAgo, minutesAgo - 2), body, fired, {
+      deliveryId: `fixture-delivery-${delivery}`,
+      hop: 1,
+      trigger: { kind: "schedule", scheduleId: schedule.id, scheduleName: schedule.name },
+      rootUserId: creator.userId,
+      rootUsername: creator.username,
+      startedAt: at(daysAgo, minutesAgo),
+      finishedAt: at(daysAgo, minutesAgo - 2),
+    });
+  };
+
+  system(SELF, at(4, 120), `${SELF.username} created the group`, {
+    type: "created",
+    actor: SELF,
+    title: "Release crew",
+  });
+  system(ALICE, at(4, 118), `${ALICE.username} joined`, {
+    type: "joined",
+    actor: ALICE,
+    via: "invitation",
+  });
+  system(BOB, at(4, 117), `${BOB.username} joined`, { type: "joined", actor: BOB, via: "link" });
+  const plannerAdded = system(SELF, at(4, 110), `${SELF.username} added ${PLANNER.name}`, {
+    type: "bot_added",
+    actor: SELF,
+    bot: PLANNER,
+  });
+  const reviewerAdded = system(ALICE, at(4, 100), `${ALICE.username} added ${REVIEWER.name}`, {
+    type: "bot_added",
+    actor: ALICE,
+    bot: REVIEWER,
+  });
+
+  const firstRun = scheduleRun(
+    DAILY,
+    PLANNER,
+    SELF,
+    3,
+    0,
+    "**Build report**: 42 builds, 40 green, 2 failed (`ios-snapshot`, both flaky). Median build 6m 12s.",
+  );
+  say(
+    ALICE,
+    at(3, -20),
+    "The two failures are the flaky iOS snapshot tests. I'll take them this week.",
+    { replyToSeq: firstRun },
+  );
+  const merged = (index: number, daysAgo: number, minutesAgo: number) =>
+    scheduleRun(MERGED, REVIEWER, ALICE, daysAgo, minutesAgo, FIXTURE_MERGED_REPORTS[index]!);
+  merged(0, 3, -90);
+  merged(1, 3, -240);
+  scheduleRun(
+    DAILY,
+    PLANNER,
+    SELF,
+    2,
+    0,
+    "**Build report**: 38 builds, all green. Median build 6m 03s.",
+  );
+  const answeredMerge = merged(2, 2, -30);
+  say(
+    BOB,
+    at(2, -45),
+    "Pausing from the group is great. Does a paused webhook task tell the sender?",
+    {
+      replyToSeq: answeredMerge,
+    },
+  );
+  say(ALICE, at(2, -50), "Yes, it answers 409, it's in the notes above.");
+  scheduleRun(
+    WEEKLY,
+    REVIEWER,
+    ALICE,
+    2,
+    -60,
+    "3 dependencies have updates: `effect` (patch), `vite` (minor), `expo-image` (patch). None are security fixes.",
+  );
+  scheduleRun(
+    DAILY,
+    PLANNER,
+    SELF,
+    1,
+    0,
+    "**Build report**: 51 builds, 50 green, 1 failed (`android-e2e`, timeout). Median build 6m 40s.",
+  );
+  merged(3, 1, -120);
+  say(ALICE, at(1, -360), "Build times this week, Saturday's spike is the cache reset.", {
+    attachments: [CHART],
+  });
+  const recalledAt = at(1, -365);
+  add({
+    authorKind: "user",
+    authorId: BOB.userId,
+    authorUsername: BOB.username,
+    body: "",
+    createdAt: at(1, -364),
+    recalled: { userId: BOB.userId, username: BOB.username, at: recalledAt },
+    revision: 1,
+  });
+  scheduleRun(
+    DAILY,
+    PLANNER,
+    SELF,
+    0,
+    300,
+    "**Build report**: 47 builds, all green. Median build 5m 58s, the fastest this month.",
+  );
+  scheduleRun(WEEKLY, REVIEWER, ALICE, 0, 240, "No dependency updates since the last check.");
+  merged(4, 0, 200);
+  merged(5, 0, 90);
+  const lastRead = say(
+    BOB,
+    at(0, 50),
+    `@${PLANNER.name} can you summarize what changed on the release branch since Monday?`,
+    { mentions: [{ kind: "bot", id: PLANNER.id }] },
+  );
+  delivery += 1;
+  const longReply = botSays(PLANNER, at(0, 47), LONG_REPLY, lastRead, {
+    deliveryId: `fixture-delivery-${delivery}`,
+    hop: 1,
+    trigger: { kind: "user", userId: BOB.userId, username: BOB.username },
+    rootUserId: BOB.userId,
+    rootUsername: BOB.username,
+    startedAt: at(0, 50),
+    finishedAt: at(0, 47),
+  });
+  const failedTrigger = say(
+    SELF,
+    at(0, 30),
+    `@${REVIEWER.name} please review the release notes draft.`,
+    { mentions: [{ kind: "bot", id: REVIEWER.id }] },
+  );
+  say(ALICE, at(0, 12), "Release notes look good on my side.", {
+    attachments: [SCREENSHOT],
+    replyToSeq: longReply,
+  });
+
+  const dmAlice: ReadonlyArray<ChatMessage> = [
+    dm(
+      FIXTURE_DM_ID,
+      1,
+      ALICE,
+      at(2, 30),
+      "Can you check the staging deploy when you have a minute?",
+    ),
+    dm(FIXTURE_DM_ID, 2, SELF, at(2, 10), "On it, it was the relay health check. Fixed now."),
+    dm(FIXTURE_DM_ID, 3, ALICE, at(0, 20), "Thanks! Are we still on for the release sync at 4?"),
+    dm(FIXTURE_DM_ID, 4, ALICE, at(0, 15), "I'll bring the checklist."),
+  ];
+  const dmBob: ReadonlyArray<ChatMessage> = [
+    dm(DM_BOB_ID, 1, BOB, at(1, 200), "I pushed the Android keyboard fix to a branch."),
+    dm(DM_BOB_ID, 2, SELF, at(1, 190), "Great, I'll try it on my phone tonight."),
+  ];
+
+  const members = (people: ReadonlyArray<readonly [Person, ChatParticipant["role"]]>) =>
+    people.map(([person, role]) => ({ ...person, role, state: "active" as const }));
+  const summary = (
+    id: string,
+    kind: ChatConversationSummary["kind"],
+    title: string | null,
+    people: ReadonlyArray<readonly [Person, ChatParticipant["role"]]>,
+    messages: ReadonlyArray<ChatMessage>,
+    lastReadSeq: number,
+  ): ChatConversationSummary => {
+    const last = messages.at(-1)!;
+    return {
+      id,
+      kind,
+      title,
+      seq: last.seq,
+      revision: 1,
+      lastReadSeq,
+      unreadCount: last.seq - lastReadSeq,
+      lastMessage: chatFixturePreview(last),
+      muted: false,
+      state: "active",
+      members: members(people),
+      canSend: true,
+      readonlyReason: null,
+      updatedAt: last.createdAt,
+    };
+  };
+
+  const environmentId = EnvironmentId.make("fixture-environment");
+  const bot = (
+    who: { readonly id: string; readonly name: string },
+    owner: Person,
+    createdSeq: number,
+    instructions: string,
+  ): ChatBot => ({
+    id: who.id,
+    conversationId: FIXTURE_GROUP_ID,
+    name: who.name,
+    ownerUserId: owner.userId,
+    ownerUsername: owner.username,
+    environmentId,
+    threadId: ThreadId.make(`fixture-thread-${who.name.toLowerCase()}`),
+    status: "active",
+    pausedReason: null,
+    policy: DEFAULT_CHAT_BOT_POLICY,
+    createdSeq,
+    lastReplySeq: null,
+    createdAt: at(4, 110),
+    instructions,
+  });
+  const schedule = (
+    which: { readonly id: string; readonly name: string },
+    botId: string,
+    creator: Person,
+    when: string,
+    prompt: string,
+  ): ChatBotSchedule => ({
+    id: which.id,
+    botId,
+    creatorUserId: creator.userId,
+    name: which.name,
+    schedule: when,
+    enabled: true,
+    nextAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + DAY / 2)),
+    updatedAt: at(4, 90),
+    prompt,
+    confirmedAt: at(4, 90),
+    confirmedBy: SELF.userId,
+  });
+
+  return {
+    summaries: [
+      summary(
+        FIXTURE_GROUP_ID,
+        "group",
+        "Release crew",
+        [
+          [SELF, "owner"],
+          [ALICE, "admin"],
+          [BOB, "member"],
+        ],
+        group,
+        lastRead,
+      ),
+      summary(
+        FIXTURE_DM_ID,
+        "dm",
+        null,
+        [
+          [SELF, "member"],
+          [ALICE, "member"],
+        ],
+        dmAlice,
+        2,
+      ),
+      summary(
+        DM_BOB_ID,
+        "dm",
+        null,
+        [
+          [SELF, "member"],
+          [BOB, "member"],
+        ],
+        dmBob,
+        2,
+      ),
+    ],
+    messages: new Map([
+      [FIXTURE_GROUP_ID, group],
+      [FIXTURE_DM_ID, dmAlice],
+      [DM_BOB_ID, dmBob],
+    ]),
+    bots: [
+      {
+        ...bot(PLANNER, SELF, plannerAdded, "Plans releases and posts the daily build report."),
+        lastReplySeq: longReply,
+      },
+      bot(REVIEWER, ALICE, reviewerAdded, "Reviews pull requests and release notes."),
+    ],
+    schedules: [
+      schedule(DAILY, PLANNER.id, SELF, "Every day at 09:00", "Post yesterday's build numbers."),
+      schedule(WEEKLY, REVIEWER.id, ALICE, "Every Monday at 10:00", "List dependency updates."),
+    ],
+    failedDeliveries: [
+      {
+        id: "fixture-delivery-failed",
+        botId: REVIEWER.id,
+        chainId: "fixture-chain-failed",
+        hop: 1,
+        triggerSeq: failedTrigger,
+        rootUserId: SELF.userId,
+        state: "failed",
+        createdAt: at(0, 30),
+        updatedAt: at(0, 29),
+        failure: { reason: "model_error", detail: "The provider's rate limit was reached." },
+      },
+    ],
+  };
+}
+
+function dm(
+  conversationId: string,
+  seq: number,
+  person: Person,
+  createdAt: string,
+  body: string,
+): ChatMessage {
+  return {
+    conversationId,
+    seq,
+    authorKind: "user",
+    authorId: person.userId,
+    authorUsername: person.username,
+    clientMessageId: null,
+    body,
+    mentions: [],
+    replyToSeq: null,
+    createdAt,
+  };
+}
+
+/** A message as a conversation's list row shows it. */
+export function chatFixturePreview(message: ChatMessage): ChatConversationSummary["lastMessage"] {
+  return {
+    seq: message.seq,
+    authorKind: message.authorKind,
+    authorId: message.authorId,
+    authorUsername: message.authorUsername,
+    text: message.body.slice(0, CHAT_MESSAGE_PREVIEW_MAX_LENGTH),
+    createdAt: message.createdAt,
+    ...(message.system === undefined ? {} : { system: message.system }),
+    ...(message.recalled === undefined ? {} : { recalled: message.recalled }),
+    ...(message.attachments === undefined || message.attachments.length === 0
+      ? {}
+      : {
+          attachments: message.attachments.map((file) => ({ kind: file.kind, name: file.name })),
+        }),
+  };
+}

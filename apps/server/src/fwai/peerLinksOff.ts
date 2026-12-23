@@ -1,5 +1,5 @@
 // fwai: upstream peer links (linked environments) stay off on the server, not only in the UI.
-// fwai's linked threads (`links.*`, `link_task.*`, `t3_link_*`, `/api/link/envelope`) are separate.
+// fwai's linked threads (`links.*`, `link_task.*`, `fwai_link_*`, `/api/link/envelope`) are separate.
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
