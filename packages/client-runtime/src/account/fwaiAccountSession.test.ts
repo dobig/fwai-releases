@@ -162,14 +162,18 @@ describe("createFwaiAccountSession", () => {
     });
   });
 
-  it("shows why a sign-in failed", async () => {
+  it("shows why a sign-in failed, again after the error was dismissed", async () => {
     const t = setup(() => ({ status: 401, body: { error: "invalid_credentials" } }));
     await t.session.start();
     await t.session.signIn({ username: "ada", password: "wrong" });
-    expect(t.session.getState()).toEqual({
-      status: "signedOut",
-      error: "Incorrect username or password.",
-    });
+    const failed = { status: "signedOut", error: "Incorrect username or password." };
+    expect(t.session.getState()).toEqual(failed);
+
+    // Leaving for the sign-up form and back, then failing the same way, shows the error again.
+    t.session.dismissError();
+    expect(t.session.getState()).toEqual({ status: "signedOut", error: null });
+    await t.session.signIn({ username: "ada", password: "wrong" });
+    expect(t.session.getState()).toEqual(failed);
   });
 
   it("refreshes a non-expiring token after a 401 once, and not again for the same stale token", async () => {
@@ -551,6 +555,176 @@ describe("fwai account deletion", () => {
     expect(t.session.getState()).toEqual({
       status: "signedOut",
       error: "This account has been deleted.",
+    });
+  });
+});
+
+describe("createFwaiAccountSession register", () => {
+  const form = {
+    username: " ada ",
+    email: " ada@example.test ",
+    password: "correct horse",
+    inviteCode: "",
+  };
+  const challenge = {
+    status: 409,
+    body: {
+      error: "email_code_required",
+      challenge_id: "lch_1",
+      email_hint: "a***@example.test",
+      expires_in: 600,
+      sent: true,
+    },
+  };
+
+  it("revokes the sign-up session and signs in, which asks for the mailed code", async () => {
+    const t = setup((request) => {
+      switch (request.path) {
+        case "/v1/auth/register":
+          return { status: 201, body: loginBody(9) };
+        case "/v1/account/logout":
+          return { status: 204 };
+        case "/v1/auth/login":
+          return challenge;
+        default:
+          return { status: 200, body: allowed };
+      }
+    });
+    await t.session.start();
+
+    expect(await t.session.register(form, "optional")).toEqual({
+      _tag: "created",
+      username: "ada",
+    });
+    expect(t.session.getState()).toEqual({
+      status: "codeRequired",
+      emailHint: "a***@example.test",
+      codeSent: true,
+      error: null,
+    });
+    expect(t.gateway.requests[0]?.body).toEqual({
+      username: "ada",
+      email: "ada@example.test",
+      password: "correct horse",
+      device_name: "laptop",
+      platform: "web",
+      app_version: "0.1.0",
+      client_id: "fwai",
+    });
+    expect(t.gateway.requests).toContainEqual(
+      expect.objectContaining({ path: "/v1/account/logout", authorization: "Bearer access-9" }),
+    );
+    expect(t.gateway.requests).toContainEqual(
+      expect.objectContaining({
+        path: "/v1/auth/login",
+        body: expect.objectContaining({ username: "ada", password: "correct horse" }),
+      }),
+    );
+    expect(t.memory.read()).toBeNull();
+  });
+
+  it("signs straight in when the gateway asks for no code, even if revoking failed", async () => {
+    const t = setup((request) => {
+      switch (request.path) {
+        case "/v1/auth/register":
+          return { status: 201, body: loginBody(9) };
+        case "/v1/account/logout":
+          return "transport-error";
+        case "/v1/auth/login":
+          return { status: 200, body: loginBody(1) };
+        default:
+          return { status: 200, body: allowed };
+      }
+    });
+    await t.session.start();
+
+    await t.session.register({ ...form, inviteCode: " FRIEND " }, "required");
+    await t.session.checkAccess();
+
+    expect(t.gateway.requests[0]?.body).toMatchObject({ invite_code: "FRIEND" });
+    expect(t.session.getState()).toMatchObject({ status: "signedIn", access: "allowed" });
+    expect(JSON.parse(t.memory.read() ?? "null")).toMatchObject({ accessToken: "access-1" });
+  });
+
+  it("returns to the sign-in form with the error when the follow-up sign-in fails", async () => {
+    const t = setup((request) =>
+      request.path === "/v1/auth/register"
+        ? { status: 201, body: loginBody(9) }
+        : request.path === "/v1/auth/login"
+          ? { status: 429, body: { error: "too_many_attempts", retry_after: 30 } }
+          : { status: 204 },
+    );
+    await t.session.start();
+
+    expect(await t.session.register(form, "hidden")).toEqual({
+      _tag: "created",
+      username: "ada",
+    });
+    expect(t.session.getState()).toEqual({
+      status: "signedOut",
+      error: "Too many attempts. Try again in 30 seconds.",
+    });
+  });
+
+  it("stays on the sign-up form when the gateway refuses it", async () => {
+    let reply: { status: number; body: unknown } = {
+      status: 409,
+      body: { error: "email_already_exists" },
+    };
+    const t = setup(() => reply);
+    await t.session.start();
+
+    expect(await t.session.register(form, "optional")).toEqual({
+      _tag: "rejected",
+      error: "An account with this email already exists. Sign in instead.",
+      inviteCodeRequired: false,
+    });
+    reply = { status: 400, body: { error: "invite_code_required" } };
+    expect(await t.session.register(form, "optional")).toEqual({
+      _tag: "rejected",
+      error: "An invite code is required to sign up.",
+      inviteCodeRequired: true,
+    });
+    expect(t.paths()).toEqual(["/v1/auth/register", "/v1/auth/register"]);
+    expect(t.session.getState()).toEqual({ status: "signedOut", error: null });
+  });
+
+  it("checks the form before sending it", async () => {
+    const t = setup(() => ({ status: 500 }));
+    await t.session.start();
+
+    expect(await t.session.register({ ...form, password: "short" }, "optional")).toMatchObject({
+      _tag: "rejected",
+      error: "Use at least 8 characters for the password.",
+    });
+    expect(await t.session.register({ ...form, username: "a@b" }, "optional")).toMatchObject({
+      error: "Usernames cannot contain @.",
+    });
+    expect(await t.session.register(form, "required")).toMatchObject({
+      error: "An invite code is required to sign up.",
+    });
+    expect(t.paths()).toEqual([]);
+  });
+
+  it("shows the invite code as the gateway's switches say, and as optional when it cannot tell", async () => {
+    let reply: { status: number; body?: unknown } | "transport-error" = {
+      status: 200,
+      body: { invite_code_required: true, referral_codes_enabled: true },
+    };
+    const t = setup(() => reply);
+    expect(await t.session.registrationOptions()).toBe("required");
+    reply = { status: 200, body: { invite_code_required: false, referral_codes_enabled: true } };
+    expect(await t.session.registrationOptions()).toBe("optional");
+    reply = { status: 200, body: { invite_code_required: false, referral_codes_enabled: false } };
+    expect(await t.session.registrationOptions()).toBe("hidden");
+    reply = "transport-error";
+    expect(await t.session.registrationOptions()).toBe("optional");
+    reply = { status: 404 };
+    expect(await t.session.registrationOptions()).toBe("optional");
+    expect(t.gateway.requests[0]).toMatchObject({
+      method: "GET",
+      path: "/v1/auth/registration",
+      authorization: undefined,
     });
   });
 });

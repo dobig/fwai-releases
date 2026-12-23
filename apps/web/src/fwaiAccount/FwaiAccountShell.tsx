@@ -7,8 +7,8 @@ import { FwaiAttestationSync } from "../fwaiGateway/FwaiAttestationSync";
 import { isGuestPage } from "../guestPage";
 import {
   FwaiAccountLoadingScreen,
+  FwaiSignedOutScreen,
   FwaiSignInCodeScreen,
-  FwaiSignInScreen,
   FwaiSubscriptionRequiredScreen,
 } from "./FwaiAccountScreens";
 import { getFwaiAccountSession } from "./session";
@@ -66,7 +66,7 @@ function FwaiAccountGate({
     case "loading":
       return <FwaiAccountLoadingScreen />;
     case "signedOut":
-      return <FwaiSignInScreen session={session} error={state.error} />;
+      return <FwaiSignedOutScreen session={session} error={state.error} />;
     case "codeRequired":
       return (
         <FwaiSignInCodeScreen

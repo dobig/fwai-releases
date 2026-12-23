@@ -17,6 +17,24 @@ const session = {
 };
 
 describe("fwaiGateway", () => {
+  it.effect(
+    "registers without an empty invite code and keeps a created account without a session",
+    () =>
+      Effect.gen(function* () {
+        const gateway = makeFakeFwaiGateway(() => ({ status: 201, body: { ok: true } }));
+        const result = yield* FwaiGateway.register(config, {
+          username: "ada",
+          email: "ada@example.test",
+          password: "correct horse",
+          device,
+        }).pipe(Effect.provide(gateway.layer));
+
+        expect(result).toEqual({ accessToken: null });
+        expect(gateway.requests[0]).toMatchObject({ method: "POST", path: "/v1/auth/register" });
+        expect(gateway.requests[0]?.body).not.toHaveProperty("invite_code");
+      }),
+  );
+
   it.effect("signs in with client_id fwai and returns the session", () =>
     Effect.gen(function* () {
       const gateway = makeFakeFwaiGateway(() => ({ status: 200, body: session }));

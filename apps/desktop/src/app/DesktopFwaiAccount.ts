@@ -38,6 +38,9 @@ const fwaiCloudOrigin = normalizeFwaiGatewayUrl(
 const FWAI_ACCOUNT_PATHS = new Set([
   "/v1/auth/login",
   "/v1/auth/login/verify",
+  // Sign-up from the sign-in screen.
+  "/v1/auth/registration",
+  "/v1/auth/register",
   "/oauth/token",
   "/v1/account/logout",
   "/v1/auth/introspect",

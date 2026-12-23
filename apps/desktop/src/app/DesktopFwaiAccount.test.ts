@@ -26,7 +26,11 @@ describe("allowedFwaiGatewayUrl", () => {
     assert.isTrue(allowed(`${gateway}/oauth/token`));
     assert.isTrue(allowed(`${gateway}/v1/account/logout`));
     assert.isTrue(allowed(`${gateway}/v1/auth/introspect`, "GET"));
+    assert.isTrue(allowed(`${gateway}/v1/auth/registration`, "GET"));
+    assert.isTrue(allowed(`${gateway}/v1/auth/register`));
 
+    assert.isFalse(allowed(`${gateway}/v1/auth/register?invite_code=x`));
+    assert.isFalse(allowed("https://evil.example/v1/auth/register"));
     assert.isFalse(allowed(`${gateway}/v1/chat/completions`));
     assert.isFalse(allowed(`${gateway}/oauth/device/code`));
     assert.isFalse(allowed(`${gateway}/v1/auth/login/../../admin`));
