@@ -1,4 +1,11 @@
 import {
+  FwaiForgeReadReactionsFields, // fwai:
+  FwaiPullRequestReadCommentFields, // fwai:
+  FwaiPullRequestRespondFields, // fwai:
+  FwaiPullRequestRespondResultFields, // fwai:
+  FwaiPullRequestReviewFields, // fwai:
+  FwaiPullRequestReviewResultFields, // fwai:
+  FwaiPullRequestUpdateFields, // fwai:
   GitCommandFailureReason,
   GitManagerFailureReason,
   McpCapabilityUnavailableError,
@@ -602,6 +609,7 @@ const ReadComment = Schema.Struct({
   body: Schema.String,
   createdAt: Schema.String,
   editedAt: Schema.optional(Schema.String),
+  ...FwaiPullRequestReadCommentFields, // fwai: comment ids and reactions
 });
 
 export const ReadPullRequestResult = Schema.Struct({
@@ -632,6 +640,7 @@ export const ReadPullRequestResult = Schema.Struct({
     description: "unresolvedThreads is a lower bound.",
   }),
   body: Schema.optional(Schema.String),
+  ...FwaiForgeReadReactionsFields, // fwai: the PR's own reactions
   checkRuns: Schema.optional(Schema.Array(PullRequestCheck)),
   conversation: Schema.optional(
     Schema.Struct({
@@ -709,6 +718,7 @@ export const RespondToPullRequestResult = Schema.Struct({
   ...PullRequestIdentity,
   replied: Schema.Boolean,
   resolved: Schema.NullOr(Schema.Boolean),
+  ...FwaiPullRequestRespondResultFields, // fwai:
 });
 export type RespondToPullRequestResult = typeof RespondToPullRequestResult.Type;
 
@@ -812,6 +822,7 @@ const UpdatePullRequestTool = Tool.make("pull_request_update", {
     requestReviewers: Schema.optional(
       UpdateNames.annotate({ description: "Logins, or org/team for a team." }),
     ),
+    ...FwaiPullRequestUpdateFields, // fwai: branch, auto-merge, revert and workflow actions
   }),
   success: Schema.Struct(PullRequestIdentity),
   failure: PullRequestToolError,
@@ -832,6 +843,7 @@ const RespondToPullRequestTool = Tool.make("pull_request_respond", {
     reviewThreadId: Schema.optional(TrimmedNonEmptyString),
     body: Schema.optional(TrimmedNonEmptyString),
     resolved: Schema.optional(Schema.Boolean),
+    ...FwaiPullRequestRespondFields, // fwai: comment edits and reactions
   }),
   success: RespondToPullRequestResult,
   failure: PullRequestToolError,
@@ -862,12 +874,13 @@ const ReviewPullRequestTool = Tool.make("pull_request_review", {
     "Submit a review: approve, request changes, or comment, with optional line comments. Approving needs expectedHeadSha (headSha in pull_request_read). Refuses if the head moved from it.",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
-    verdict: PullRequestReviewVerdict,
+    verdict: Schema.optional(PullRequestReviewVerdict), // fwai: omitted to read or mark viewed files
     expectedHeadSha: Schema.optional(TrimmedNonEmptyString),
     body: Schema.optional(Schema.String),
     comments: Schema.optional(Schema.Array(ReviewLineComment).check(Schema.isMaxLength(50))),
+    ...FwaiPullRequestReviewFields, // fwai:
   }),
-  success: Schema.Struct(PullRequestIdentity),
+  success: Schema.Struct({ ...PullRequestIdentity, ...FwaiPullRequestReviewResultFields }), // fwai:
   failure: PullRequestToolError,
   dependencies: forgeDependencies,
 })

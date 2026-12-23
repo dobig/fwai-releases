@@ -13,6 +13,8 @@ interface ImportMetaEnv {
   readonly VITE_T3CODE_FWAI_CLIENT_ID: string;
   /** fwai: picks the desktop app a Codex sign-in hands off to (`fwai` or `fwai-staging`). */
   readonly VITE_T3CODE_FWAI_STAGE: string;
+  readonly VITE_T3CODE_FWAI_CHAT_FIXTURE: string; // fwai: "1" shows the local chat fixture in dev
+  readonly VITE_T3CODE_FWAI_FOCUS_FIXTURE: string; // fwai: "1" shows the local Focus fixture in dev
   readonly VITE_RELAY_OTLP_TRACES_URL: string;
   readonly VITE_RELAY_OTLP_TRACES_DATASET: string;
   readonly VITE_RELAY_OTLP_TRACES_TOKEN: string;

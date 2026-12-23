@@ -7,6 +7,7 @@ import {
   hiddenFwaiCloudEnvironmentId,
   makeFwaiCloudEnvironmentApi,
 } from "@t3tools/client-runtime/fwai-cloud-environment";
+import { refreshFwaiCloudEnvironmentOnReturn } from "@t3tools/client-runtime/fwai-cloud-environment";
 import { useSyncExternalStore } from "react";
 
 import { resolveCloudPublicConfig } from "../../cloud/publicConfig";
@@ -58,6 +59,10 @@ export function getFwaiCloudEnvironmentController(): FwaiCloudEnvironmentControl
   // A new account must not see the previous one's environment.
   session.subscribe(() => {
     if (session.getState().status !== "signedIn") controller?.reset();
+  });
+  // A switch flipped elsewhere (another device, an agent) shows when the app comes back.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") refreshFwaiCloudEnvironmentOnReturn(controller);
   });
   return controller;
 }

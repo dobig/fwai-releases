@@ -66,7 +66,7 @@ const read = (
     return { result, asked, directory };
   });
 
-describe("t3_chat_attachment", () => {
+describe("fwai_chat_attachment", () => {
   it.effect("saves the file for the delivery and returns small text fenced as data", () =>
     Effect.gen(function* () {
       const { result, asked, directory } = yield* read(
@@ -180,7 +180,7 @@ describe("attachments in the group prompt", () => {
   });
 });
 
-describe("t3_chat_attachment ids and paths (R144)", () => {
+describe("fwai_chat_attachment ids and paths (R144)", () => {
   const code = (outcome: { readonly result: { readonly _tag: string } }) =>
     outcome.result._tag === "Failure"
       ? (outcome.result as unknown as { readonly failure: { readonly code: string } }).failure.code
@@ -355,7 +355,7 @@ describe("attachment downloads of videos", () => {
   );
 });
 
-describe("t3_chat_attachment after a cancel (R151)", () => {
+describe("fwai_chat_attachment after a cancel (R151)", () => {
   const ok = { type: "ok", value: link("text/plain", "a.txt") } as const;
   const readWhile = (active: () => boolean) =>
     Effect.gen(function* () {
@@ -399,7 +399,7 @@ describe("t3_chat_attachment after a cancel (R151)", () => {
   );
 });
 
-describe("t3_chat_attachment under interruption (R153)", () => {
+describe("fwai_chat_attachment under interruption (R153)", () => {
   it.effect("an interrupt after the write still lets the cleanup run", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

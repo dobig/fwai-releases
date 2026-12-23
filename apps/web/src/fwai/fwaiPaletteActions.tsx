@@ -3,9 +3,10 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { useGT, type GT } from "gt-react";
+import { useGT, useMessages, type GT } from "gt-react";
 import {
   BotMessageSquareIcon,
+  FocusIcon,
   Link2Icon,
   MessagesSquareIcon,
   SearchIcon,
@@ -20,8 +21,11 @@ import { toggleTeamPanel } from "../components/sharing/TeamPanelToggle";
 import { useOrganizationDirectory } from "../components/sharing/colleagues";
 import { openThreadShareDialog } from "../components/sharing/threadShareDialogState";
 import { useComposerDraftStore } from "../composerDraftStore";
+import type { MessageResolver } from "../i18n/messages";
 import { FWAI_CONNECT_MCP_ACCESS } from "../fwaiFeatures";
 import { CHAT_CONTACTS_PATH, CHAT_HOME_PATH, isChatPath } from "./chat/chatRoutes";
+import { FOCUS_COPY } from "./focus/focusCopy";
+import { FOCUS_PATH, useFocusEnabled } from "./focus/focusSetting";
 import { requestAddContactDialog } from "./chat/FwaiChatContactRequests";
 import { focusChatSearch } from "./chat/chatSearchState";
 import { chat } from "../state/chat";
@@ -45,6 +49,8 @@ export interface FwaiPaletteAccess {
   readonly canLink: boolean;
   /** The account turned messages and group chats on. */
   readonly canOpenMessages: boolean;
+  /** This build has Focus and its Labs switch is on. */
+  readonly canOpenFocus?: boolean;
 }
 
 export function useFwaiPaletteActions(input: {
@@ -61,6 +67,8 @@ export function useFwaiPaletteActions(input: {
   const canOpenPersonalAgent = useOrganizationDirectory() !== null;
   const canLink = useAtomValue(serverEnvironment.createLinkGroup.permissionAtom(environmentId));
   const canOpenMessages = useAtomValue(chat.enabledAtom);
+  const canOpenFocus = useFocusEnabled();
+  const m = useMessages();
   return buildFwaiPaletteActions({
     activeThread: input.activeThread,
     access: {
@@ -70,8 +78,10 @@ export function useFwaiPaletteActions(input: {
       canOpenPersonalAgent,
       canLink,
       canOpenMessages,
+      canOpenFocus,
     },
     gt,
+    m,
     navigate: input.navigate,
   });
 }
@@ -80,6 +90,7 @@ export function buildFwaiPaletteActions(input: {
   readonly activeThread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "lineage"> | null;
   readonly access: FwaiPaletteAccess;
   readonly gt: GT;
+  readonly m?: MessageResolver;
   readonly navigate: AnyRouter["navigate"];
 }): FwaiPaletteActions {
   const { activeThread, gt } = input;
@@ -150,6 +161,19 @@ export function buildFwaiPaletteActions(input: {
       icon: <BotMessageSquareIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await openPersonalAgent({ navigate: input.navigate });
+      },
+    });
+  }
+
+  if (input.access.canOpenFocus === true && input.m !== undefined) {
+    personalAgent.push({
+      kind: "action",
+      value: "action:open-focus",
+      searchTerms: ["focus", "waiting", "approvals", "questions", "pending", "all tasks"],
+      title: input.m(FOCUS_COPY.open),
+      icon: <FocusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await input.navigate({ to: FOCUS_PATH });
       },
     });
   }

@@ -86,6 +86,7 @@ import {
   codexGatewayStatus,
   withCodexGatewayLaunchArgs,
 } from "../../fwaiGateway/FwaiGatewayRoute.ts"; // fwai:
+import { fwaiCliDownloadSourceFor } from "../../fwai/cliDownloadSource/fwaiMaintenance.ts"; // fwai:
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("codex");
@@ -289,9 +290,11 @@ export const CodexDriver: ProviderDriver<
         Effect.provideService(Path.Path, pathService),
       ),
     );
+    const withDownloadSource = yield* fwaiCliDownloadSourceFor("codex"); // fwai:
     const resolveMaintenance: typeof resolveInstallation = (options) =>
       resolveInstallation(options).pipe(
         Effect.map((capabilities) => withCodexNativeLatestVersion(capabilities, httpClient)),
+        Effect.flatMap(withDownloadSource), // fwai: official or fwaii.com mirror
       );
 
     const orchestrationAdapter = yield* createCodexAdapter(

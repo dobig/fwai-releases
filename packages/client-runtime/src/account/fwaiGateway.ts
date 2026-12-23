@@ -1,11 +1,17 @@
 import type {
   FwaiAttestationRegistration,
   FwaiAttestationReport,
+  FwaiClientAction,
+  FwaiClientActionResponse,
+  FwaiClientActionResult,
   OrchestrationV2ProviderThread,
 } from "@t3tools/contracts";
 import * as FwaiGateway from "@t3tools/shared/fwaiGateway";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type * as Layer from "effect/Layer";
 import type * as HttpClient from "effect/http/HttpClient";
 import { mSource, msg } from "gt-i18n";
@@ -19,6 +25,8 @@ export interface FwaiGatewayClientOptions {
   readonly gateway: FwaiGateway.FwaiGatewayConfig;
   readonly getAccessToken: () => Promise<string | null>;
   readonly httpClient: Layer.Layer<HttpClient.HttpClient>;
+  /** After a 401 on `staleToken`: a refreshed token, or null once the session has ended. */
+  readonly refreshAccessToken?: (staleToken: string) => Promise<string | null>;
 }
 
 /** The provider id Codex threads routed through fwai Gateway start on (see the server's route). */
@@ -133,16 +141,12 @@ export async function syncFwaiEnvironmentAttestation(
   }
 }
 
-export interface FwaiPlanSummary {
-  readonly planLabel: string | null;
-  readonly fiveHourPercent: number | null;
-  readonly weeklyPercent: number | null;
-}
+export type { FwaiPlanSummary } from "@t3tools/shared/fwaiGateway";
 
 /** The signed-in account's plan and quota use, or null when signed out or unreachable. */
 export async function fetchFwaiPlanSummary(
   options: FwaiGatewayClientOptions,
-): Promise<FwaiPlanSummary | null> {
+): Promise<FwaiGateway.FwaiPlanSummary | null> {
   const accessToken = await options.getAccessToken();
   if (accessToken === null) return null;
   const exit = await Effect.runPromiseExit(
@@ -156,13 +160,7 @@ export async function fetchFwaiPlanSummary(
   );
   if (exit._tag === "Failure") return null;
   const [subscription, usage] = exit.value;
-  const plan = subscription._tag === "Some" ? subscription.value.subscription : null;
-  const windows = usage._tag === "Some" ? usage.value : null;
-  return {
-    planLabel: plan?.active ? (plan.label ?? plan.tier ?? null) : null,
-    fiveHourPercent: windows?.five_hour?.utilization ?? null,
-    weeklyPercent: windows?.seven_day?.utilization ?? null,
-  };
+  return FwaiGateway.fwaiPlanSummary(Option.getOrNull(subscription), Option.getOrNull(usage));
 }
 
 /**
@@ -184,14 +182,18 @@ export async function hasFwaiGatewayQuota(options: FwaiGatewayClientOptions): Pr
   );
   if (subscription.subscription.active) return true;
   if (Option.isSome(organization)) {
-    const quota = organizationQuotaFromResponse(organization.value);
+    const quota = FwaiGateway.organizationQuotaFromResponse(organization.value);
     if (quota !== null && quota.projects.some((project) => project.usable)) return true;
   }
   return false;
 }
 
-/** The id `X-FWAI-Project` takes to draw on the member's own plans instead of a project. */
-export const FWAI_PERSONAL_QUOTA_ID = "personal";
+export {
+  FWAI_PERSONAL_QUOTA_ID,
+  type FwaiOrganizationQuota,
+  type FwaiQuotaProject,
+  organizationQuotaFromResponse,
+} from "@t3tools/shared/fwaiGateway";
 
 const FWAI_QUOTA_COPY = {
   personalPlan: msg({
@@ -200,106 +202,33 @@ const FWAI_QUOTA_COPY = {
   usedUp: msg({ context: "a quota window spent to its limit" })`Used up`,
 };
 
-export interface FwaiQuotaProject {
-  readonly id: string;
-  /** `personal` is the member's own plans (id `FWAI_PERSONAL_QUOTA_ID`); show `quotaProjectName`. */
-  readonly kind: "project" | "personal";
-  readonly name: string;
-  /** False when the account has no allowance here; the gateway would refuse its requests. */
-  readonly usable: boolean;
-  readonly fiveHourPercent: number | null;
-  readonly weeklyPercent: number | null;
-  /** A window is spent to its cap: requests are refused until it resets. */
-  readonly exhausted: boolean;
-}
-
-export interface FwaiOrganizationQuota {
-  readonly organizationName: string;
-  /** What the account's requests draw on when they name nothing: a project, or `personal`. */
-  readonly currentProjectId: string | null;
-  /** The organization projects, then the personal plan when the account has one or uses it. */
-  readonly projects: ReadonlyArray<FwaiQuotaProject>;
-  /**
-   * The personal plan even when `projects` leaves it out; without the gateway's `personal` (older
-   * gateways) it reads as unusable, so a saved or current choice of it still shows.
-   */
-  readonly personal: FwaiQuotaProject;
-}
-
-type GatewayWindow = {
-  readonly used_percent: number;
-  readonly exhausted?: boolean | undefined;
-} | null;
-
-const quotaWindows = (windows: {
-  readonly five_hour?: GatewayWindow | undefined;
-  readonly week?: GatewayWindow | undefined;
-}) => ({
-  fiveHourPercent: windows.five_hour?.used_percent ?? null,
-  weeklyPercent: windows.week?.used_percent ?? null,
-  exhausted: windows.five_hour?.exhausted === true || windows.week?.exhausted === true,
-});
-
-/** The quota view of `GET /v1/me/organization`; null outside an organization. */
-export function organizationQuotaFromResponse(
-  response: FwaiGateway.FwaiGatewayOrganizationResponse,
-): FwaiOrganizationQuota | null {
-  if (response.organization === null) return null;
-  const projects: FwaiQuotaProject[] = response.projects
-    // An owner sees every project; requests may only name the ones they are in.
-    .filter((project) => project.member !== false)
-    .map((project) => ({
-      id: project.id,
-      kind: "project",
-      name: project.name,
-      usable: project.has_allowance !== false,
-      ...quotaWindows(project),
-    }));
-  const usesPersonal =
-    response.effective_source === FWAI_PERSONAL_QUOTA_ID ||
-    response.current_source === FWAI_PERSONAL_QUOTA_ID;
-  const personal: FwaiQuotaProject = {
-    id: FWAI_PERSONAL_QUOTA_ID,
-    kind: "personal",
-    name: "Personal plan",
-    usable: response.personal?.has_allowance === true,
-    ...quotaWindows(response.personal ?? {}),
-  };
-  return {
-    organizationName: response.organization.name,
-    currentProjectId:
-      response.effective_source === FWAI_PERSONAL_QUOTA_ID
-        ? FWAI_PERSONAL_QUOTA_ID
-        : (response.current_project_id ?? null),
-    projects: personal.usable || usesPersonal ? [...projects, personal] : projects,
-    personal,
-  };
-}
-
 /**
  * `quota.projects`, plus the personal plan when one of `selectedIds` (an environment or thread
  * choice) names it, so a saved choice still shows after the plan runs out.
  */
 export function quotaProjectsWith(
-  quota: FwaiOrganizationQuota,
+  quota: FwaiGateway.FwaiOrganizationQuota,
   ...selectedIds: ReadonlyArray<string | null>
-): ReadonlyArray<FwaiQuotaProject> {
+): ReadonlyArray<FwaiGateway.FwaiQuotaProject> {
   const { personal } = quota;
   if (quota.projects.includes(personal)) return quota.projects;
-  return selectedIds.includes(FWAI_PERSONAL_QUOTA_ID)
+  return selectedIds.includes(FwaiGateway.FWAI_PERSONAL_QUOTA_ID)
     ? [...quota.projects, personal]
     : quota.projects;
 }
 
 /** The name a quota project shows: the project's own, or the translated personal plan. */
-export function quotaProjectName(project: FwaiQuotaProject, resolve: M = mSource): string {
+export function quotaProjectName(
+  project: FwaiGateway.FwaiQuotaProject,
+  resolve: M = mSource,
+): string {
   return project.kind === "personal" ? resolve(FWAI_QUOTA_COPY.personalPlan) : project.name;
 }
 
 /** The account's organization projects and their quota use; null outside an organization. */
 export async function fetchFwaiOrganizationQuota(
   options: FwaiGatewayClientOptions,
-): Promise<FwaiOrganizationQuota | null> {
+): Promise<FwaiGateway.FwaiOrganizationQuota | null> {
   const accessToken = await options.getAccessToken();
   if (accessToken === null) return null;
   const exit = await Effect.runPromiseExit(
@@ -307,7 +236,7 @@ export async function fetchFwaiOrganizationQuota(
       Effect.provide(options.httpClient),
     ),
   );
-  return exit._tag === "Failure" ? null : organizationQuotaFromResponse(exit.value);
+  return exit._tag === "Failure" ? null : FwaiGateway.organizationQuotaFromResponse(exit.value);
 }
 
 /** A project's window use ("5h 12% · week 40%"), "Used up" once a window is spent. */
@@ -345,4 +274,157 @@ export function threadRoutesThroughGateway(
     return thread.codexRoute === null ? settings.fwaiGatewayCodex : thread.codexRoute === "gateway";
   }
   return false;
+}
+
+type FwaiClientActionOutcome = FwaiClientActionResponse["outcome"];
+type FwaiGatewayAccountRequest = Extract<FwaiClientAction, { readonly action: "gateway_account" }>;
+
+const isGatewayError = Schema.is(FwaiGateway.FwaiGatewayError);
+
+const SIGN_IN_AGAIN = "fwai Gateway refused this app's account session. Sign in to fwai again.";
+
+const gatewayAccountError = (error: unknown): Error => {
+  if (!isGatewayError(error)) return error instanceof Error ? error : new Error(String(error));
+  if (error.status === 401 || error.status === 403) return new Error(SIGN_IN_AGAIN);
+  return new Error(
+    error.status === undefined
+      ? "Could not reach fwai Gateway. Try again."
+      : `fwai Gateway answered ${error.status}${error.code ? ` (${error.code})` : ""}.`,
+  );
+};
+
+type FwaiGatewayAccountResult = Extract<
+  FwaiClientActionResult,
+  { readonly action: "gateway_account" }
+>;
+
+const refusesSession = (error: FwaiGateway.FwaiGatewayError) =>
+  error.status === 401 || error.status === 403;
+
+/**
+ * As Settings: each part is read on its own and a failed one is left out (null), unless the
+ * gateway refused the session or nothing could be read.
+ */
+const readQuota = Effect.fn("FwaiGatewayAccount.readQuota")(function* (
+  gateway: FwaiGateway.FwaiGatewayConfig,
+  accessToken: string,
+  savedProjectId: string | null,
+) {
+  const [subscription, usage, organization] = yield* Effect.all(
+    [
+      Effect.exit(FwaiGateway.getSubscription(gateway, accessToken)),
+      Effect.exit(FwaiGateway.getUsage(gateway, accessToken)),
+      Effect.exit(FwaiGateway.getOrganization(gateway, accessToken)),
+    ],
+    { concurrency: 3 },
+  );
+  const exits: ReadonlyArray<Exit.Exit<unknown, FwaiGateway.FwaiGatewayError>> = [
+    subscription,
+    usage,
+    organization,
+  ];
+  const failures = exits.filter((exit) => Exit.isFailure(exit));
+  const refused = failures.find((exit) => {
+    const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+    return error !== undefined && refusesSession(error);
+  });
+  if (refused !== undefined) return yield* Effect.failCause(refused.cause);
+  const [first] = failures;
+  if (failures.length === 3 && first !== undefined) return yield* Effect.failCause(first.cause);
+  const success = <A>(exit: Exit.Exit<A, unknown>) => (Exit.isSuccess(exit) ? exit.value : null);
+  const organizationResponse = success(organization);
+  const quota =
+    organizationResponse === null
+      ? null
+      : FwaiGateway.organizationQuotaFromResponse(organizationResponse);
+  return {
+    action: "gateway_account" as const,
+    quota: {
+      plan: FwaiGateway.fwaiPlanSummary(success(subscription), success(usage)),
+      organization:
+        quota === null
+          ? null
+          : {
+              organizationName: quota.organizationName,
+              currentProjectId: quota.currentProjectId,
+              projects: quotaProjectsWith(quota, savedProjectId),
+            },
+    },
+  };
+});
+
+const readColleagues = (
+  gateway: FwaiGateway.FwaiGatewayConfig,
+  accessToken: string,
+  request: FwaiGatewayAccountRequest,
+) =>
+  FwaiGateway.listOrganizationMembers(gateway, accessToken, {
+    ...(request.query === undefined ? {} : { q: request.query }),
+    ...(request.projectId === undefined ? {} : { projectId: request.projectId }),
+    ...(request.limit === undefined ? {} : { limit: request.limit }),
+    ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+  }).pipe(
+    Effect.map((page) => ({
+      inOrganization: true,
+      members: page.members.map((member) => ({
+        userId: member.user_id,
+        username: member.username,
+        role: member.role,
+        projectIds: member.project_ids,
+      })),
+      nextCursor: page.next_cursor,
+    })),
+    Effect.catchIf(
+      (error) => error.status === 404 && error.code === "not_org_member",
+      () => Effect.succeed({ inOrganization: false, members: [], nextCursor: null }),
+    ),
+    Effect.map((colleagues) => ({ action: "gateway_account" as const, colleagues })),
+  );
+
+const NO_ACCOUNT_SIGN_IN =
+  "This app has no fwai account sign-in here (a build without fwai Gateway, or a local or LAN address). Ask from a fwai app signed in to the account.";
+
+/**
+ * The signed-in account's plan and organization quota, or its organization's members, read with
+ * this app's own account session for the agent of a run this app started. A 401 refreshes the
+ * session once and retries.
+ */
+export async function runFwaiGatewayAccountClientAction(
+  options: FwaiGatewayClientOptions | null,
+  request: FwaiGatewayAccountRequest,
+): Promise<FwaiClientActionOutcome> {
+  if (options === null) throw new Error(NO_ACCOUNT_SIGN_IN);
+  const accessToken = await options.getAccessToken();
+  if (accessToken === null) throw new Error("Sign in to fwai in this app first.");
+  const attempt = (token: string) => {
+    const read: Effect.Effect<
+      FwaiGatewayAccountResult,
+      FwaiGateway.FwaiGatewayError,
+      HttpClient.HttpClient
+    > =
+      request.operation === "quota"
+        ? readQuota(options.gateway, token, request.projectId ?? null)
+        : readColleagues(options.gateway, token, request);
+    return Effect.runPromiseExit(read.pipe(Effect.provide(options.httpClient)));
+  };
+  let exit = await attempt(accessToken);
+  const unauthorized = (candidate: typeof exit) =>
+    Exit.isFailure(candidate) &&
+    Option.getOrUndefined(Exit.findErrorOption(candidate))?.status === 401;
+  if (unauthorized(exit) && options.refreshAccessToken !== undefined) {
+    let refreshed: string | null;
+    try {
+      refreshed = await options.refreshAccessToken(accessToken);
+    } catch (error) {
+      throw gatewayAccountError(error);
+    }
+    if (refreshed === null) throw new Error(SIGN_IN_AGAIN);
+    exit = await attempt(refreshed);
+  }
+  if (Exit.isFailure(exit)) {
+    throw gatewayAccountError(
+      Option.getOrUndefined(Exit.findErrorOption(exit)) ?? Cause.squash(exit.cause),
+    );
+  }
+  return { type: "ok", result: exit.value };
 }

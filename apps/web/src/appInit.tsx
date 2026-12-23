@@ -13,6 +13,8 @@ import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startFwaiDesktopSyncHost } from "./fwai/sync/desktopSyncHost"; // fwai:
+import { startFwaiClientPreferences } from "./fwai/clientPreferences/fwaiClientPreferences"; // fwai:
+import { startFwaiClientActions } from "./fwai/clientActions/fwaiClientActions"; // fwai:
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
 import { setServerRelayTelemetry } from "./cloud/publicConfig";
@@ -297,6 +299,8 @@ export function startAppServices(): AppRouter {
   startThemeBackground();
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
+  startFwaiClientPreferences(); // fwai: pushed client preferences
+  startFwaiClientActions(); // fwai: tools of this client's own runs use it
   startModelPreferencesMigration();
   if (FWAI_GITHUB_STAR_PROMPT) startGitHubStarPromptSync(); // fwai: off
   startAgentOpenedPreviews();

@@ -1,4 +1,7 @@
 import {
+  FwaiForgeReadReactionsFields, // fwai:
+  FwaiIssueCommentBody, // fwai:
+  FwaiIssueCommentFields, // fwai:
   IssueCapabilities,
   IssueCommentAudience,
   IssueListState,
@@ -180,6 +183,7 @@ export const ReadIssueResult = Schema.Struct({
   updatedAt: Schema.String,
   closedAt: Schema.NullOr(Schema.String),
   body: Schema.String,
+  ...FwaiForgeReadReactionsFields, // fwai: the issue's own reactions
   comments: Schema.Array(
     Schema.Struct({
       id: Schema.String,
@@ -188,6 +192,7 @@ export const ReadIssueResult = Schema.Struct({
       createdAt: Schema.String,
       /** Hidden from the customer. */
       internal: Schema.optional(Schema.Boolean),
+      ...FwaiForgeReadReactionsFields, // fwai:
     }),
   ),
   /** True when older comments remain or comments could not be read. */
@@ -312,13 +317,14 @@ const CommentOnIssueTool = Tool.make("comment_on_issue", {
     "Post a comment on an issue. On a Jira Service Management issue it is an internal note the customer never sees unless audience is public. Never resend a refused internal note as public.",
   parameters: Schema.Struct({
     ...IssueTargetInput.fields,
-    body: Schema.String.check(Schema.isNonEmpty()).check(Schema.isMaxLength(65_536)),
+    body: FwaiIssueCommentBody, // fwai: omitted with only a reaction
     audience: Schema.optional(
       IssueCommentAudience.annotate({
         description:
           "Defaults to internal. public replies to the customer; set it only when the user asked to reply to them.",
       }),
     ),
+    ...FwaiIssueCommentFields, // fwai: reactions
   }),
   success: IssueWriteResult,
   failure: IssueToolError,

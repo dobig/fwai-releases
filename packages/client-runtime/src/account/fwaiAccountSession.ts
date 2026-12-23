@@ -98,6 +98,11 @@ export interface FwaiAccountSession extends CloudAccountSource {
   readonly signOut: () => Promise<void>;
   /** A current access token, refreshing first when it is about to expire. Null when signed out. */
   readonly getAccessToken: () => Promise<string | null>;
+  /**
+   * After the gateway answered 401 to `staleToken`: refreshes once (unless the session already
+   * moved past that token) and returns the new token, or null once the session has ended.
+   */
+  readonly refreshAccessToken: (staleToken: string) => Promise<string | null>;
   /** Asks the gateway whether this account may use fwai. Throttled unless `force`. */
   readonly checkAccess: (options?: { readonly force?: boolean }) => Promise<void>;
   /** Whether the account may be deleted, asked before a code is mailed. */
@@ -236,6 +241,12 @@ export function createFwaiAccountSession(options: FwaiAccountSessionOptions): Fw
       return (await refreshNow())?.accessToken ?? null;
     }
     return session.accessToken;
+  };
+
+  const refreshAccessToken = async (staleToken: string): Promise<string | null> => {
+    if (!session) return null;
+    if (session.accessToken !== staleToken) return session.accessToken;
+    return (await refreshNow())?.accessToken ?? null;
   };
 
   const introspectWith = async (token: string) =>
@@ -536,6 +547,7 @@ export function createFwaiAccountSession(options: FwaiAccountSessionOptions): Fw
     cancelCode,
     signOut,
     getAccessToken,
+    refreshAccessToken,
     checkAccess,
     deletionStatus,
     sendDeletionCode,

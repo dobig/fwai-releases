@@ -13,7 +13,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
+import { fwaiVendorCliInstallCommand } from "@t3tools/shared/fwaiCliDownloadSource"; // fwai:
 import type { Atom } from "effect/reactivity";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
@@ -40,6 +40,7 @@ import { isFirstClassAgentDriver, welcomeAgentState } from "../../onboarding/wel
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import { useFwaiCliDownloadSource } from "../../fwai/onboarding/fwaiCliDownloadSource"; // fwai:
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { CommandBlock } from "../CommandBlock";
@@ -846,6 +847,7 @@ function StepBody({
   const { copyToClipboard, isCopied } = useCopyToClipboard({ onCopy: () => onMark("opened") });
   const [pending, setPending] = useState(false);
   const [showCommand, setShowCommand] = useState(false);
+  const cliSource = useFwaiCliDownloadSource(environmentId); // fwai:
   const done = status === "done";
   const current = status === "current";
   const flowId = auth?.flowId ?? null;
@@ -953,7 +955,7 @@ function StepBody({
       const startError = setup.installErrors.get(instanceId) ?? null;
       const failed = startError !== null || install?.phase === "failed";
       const command = isFirstClassAgentDriver(provider.driver)
-        ? vendorCliInstallCommand(provider.driver, platform)
+        ? fwaiVendorCliInstallCommand(provider.driver, platform, cliSource) // fwai:
         : null;
       return (
         <>

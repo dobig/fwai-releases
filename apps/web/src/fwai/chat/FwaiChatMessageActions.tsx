@@ -60,6 +60,8 @@ export function MessageActionsMenu(props: {
   readonly message: ChatMessage;
   readonly selfId: string | null;
   readonly onEdit: (message: ChatMessage) => void;
+  /** fwai: after Reply set the composer to answer it, as a dialog showing the message closes. */
+  readonly onReply?: () => void;
 }) {
   const m = useMessages();
   const remove = useAtomCommand(chat.deleteMessage, { reportFailure: false });
@@ -93,6 +95,7 @@ export function MessageActionsMenu(props: {
     if (selfId === null) return;
     setChatDraftReply(selfId, summary.id, chatDraftReplyOf(message, groupBots, m));
     replied.current = true;
+    props.onReply?.();
   };
   return (
     <>

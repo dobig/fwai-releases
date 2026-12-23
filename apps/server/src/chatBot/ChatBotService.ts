@@ -124,14 +124,14 @@ export class ChatBotService extends Context.Service<
     readonly sync: Effect.Effect<void>;
     /** A due group task's delivery, from the relay's fire answer: held and run like a sync's. */
     readonly acceptFired: (envelope: ChatBotEnvelope) => Effect.Effect<void>;
-    /** `t3_chat_mention`: replaces the bots the delivery's reply will wake. */
+    /** `fwai_chat_mention`: replaces the bots the delivery's reply will wake. */
     readonly mention: (
       input: MentionInput,
     ) => Effect.Effect<
       { readonly mentioned: ReadonlyArray<{ readonly id: string; readonly name: string }> },
       ChatBotToolError
     >;
-    /** `t3_chat_attach`: uploads the files now and replaces what the delivery's reply carries. */
+    /** `fwai_chat_attach`: uploads the files now and replaces what the delivery's reply carries. */
     readonly attach: (input: AttachInput) => Effect.Effect<
       {
         readonly attached: ReadonlyArray<ChatMessageAttachment>;
@@ -144,7 +144,7 @@ export class ChatBotService extends Context.Service<
       threadId: ThreadId,
       deliveryId: string,
     ) => Effect.Effect<ReadonlyArray<string>>;
-    /** `t3_chat_history`: older group messages the delivery may read, fenced as data. */
+    /** `fwai_chat_history`: older group messages the delivery may read, fenced as data. */
     readonly history: (input: HistoryInput) => Effect.Effect<
       {
         readonly messages: string;
@@ -153,10 +153,14 @@ export class ChatBotService extends Context.Service<
       },
       ChatBotToolError
     >;
-    /** `t3_chat_attachment`: the relay's link to a file the delivery may read. */
+    /** `fwai_chat_attachment`: the relay's link to a file the delivery may read. */
     readonly attachmentLink: ChatBotRelay.ChatBotRelay["Service"]["attachment"];
     /** Running here and not cancelled: what a delivery's tools may still write for. */
     readonly isDeliveryActive: (deliveryId: string) => Effect.Effect<boolean>;
+    /** The approvals and questions a delivery's runs wait on, with the thread each waits in. */
+    readonly waitingRequests: (
+      deliveryId: string,
+    ) => Effect.Effect<ReadonlyArray<{ readonly requestId: string; readonly threadId: ThreadId }>>;
     /** The bytes behind an attachment link; null once it no longer serves them. */
     readonly download: ChatBotRelay.ChatBotRelay["Service"]["download"];
     /** Runtime requests and thread archive/delete events, from the event stream. */
@@ -182,7 +186,7 @@ interface ActiveDelivery {
   /** Its owner let an hour pass once: those requests were declined, so another one fails it. */
   timedOut: boolean;
   timer: Fiber.Fiber<void> | undefined;
-  /** One `t3_chat_attach` at a time, so the stored choice is the last call's. */
+  /** One `fwai_chat_attach` at a time, so the stored choice is the last call's. */
   readonly attachLock: Semaphore.Semaphore;
 }
 
@@ -282,7 +286,7 @@ const make = Effect.gen(function* () {
   // The per-thread teardown archive and delete use; absent in tests, which then release nothing.
   const resources = yield* ResourceCleanupService.ResourceCleanupService;
   const previews = yield* Effect.serviceOption(PreviewManager.PreviewManager);
-  /** Files `t3_chat_attachment` saved for the delivery go when it does. */
+  /** Files `fwai_chat_attachment` saved for the delivery go when it does. */
   const forgetFiles = (deliveryId: string) =>
     Option.isNone(attachmentFiles) ? Effect.void : attachmentFiles.value.forget(deliveryId);
 
@@ -1779,6 +1783,13 @@ const make = Effect.gen(function* () {
     attachmentLink: relay.attachment,
     isDeliveryActive: Effect.fn("ChatBotService.isDeliveryActive")(function* (deliveryId) {
       return yield* Effect.sync(() => active.has(deliveryId) && !cancelled.has(deliveryId));
+    }),
+    waitingRequests: Effect.fn("ChatBotService.waitingRequests")(function* (deliveryId) {
+      return yield* Effect.sync(() =>
+        [...(active.get(deliveryId)?.waiting ?? new Map<string, ThreadId>())].map(
+          ([requestId, threadId]) => ({ requestId, threadId }),
+        ),
+      );
     }),
     download: relay.download,
     onEvent,

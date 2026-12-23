@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { resolveClaudeHomePath } from "./ClaudeHome.ts";
+import { fwaiCliDownloadSourceFor } from "../../fwai/cliDownloadSource/fwaiMaintenance.ts"; // fwai:
 
 const NATIVE_RELEASES = "https://downloads.claude.ai/claude-code-releases";
 const UpdateChannelSettings = fromLenientJson(
@@ -111,9 +112,11 @@ export const makeClaudeMaintenanceResolution = Effect.fn("ClaudeMaintenance.make
       Effect.provideContext(services),
     ),
   );
+  const withDownloadSource = yield* fwaiCliDownloadSourceFor("claudeAgent"); // fwai:
   const resolve: typeof resolveInstallation = (refreshOptions) =>
     resolveInstallation(refreshOptions).pipe(
       Effect.flatMap(resolveClaudeMaintenance),
+      Effect.flatMap(withDownloadSource), // fwai: official or fwaii.com mirror
       Effect.provideContext(services),
     );
   return resolve;

@@ -1,4 +1,5 @@
 import type { LinkActivityEntry, LinkGroupId } from "@t3tools/contracts";
+import { agentFacingMcpText, agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 
 /**
  * The per-turn link block (#37): who the thread's peers are, what they did lately, and where
@@ -34,8 +35,9 @@ export interface LinkContextState {
   readonly groups: ReadonlyArray<LinkContextGroup>;
 }
 
-export const LINK_ROUTING_INSTRUCTION =
-  "When a request falls within a peer's purpose, assign it with t3_link_assign (the peerId in brackets) rather than doing it yourself, and tell the user you did. t3_link_activity shows more of a peer's recent work.";
+export const LINK_ROUTING_INSTRUCTION = agentFacingMcpText(
+  "When a request falls within a peer's purpose, assign it with fwai_link_assign (the peerId in brackets) rather than doing it yourself, and tell the user you did. fwai_link_activity shows more of a peer's recent work.",
+);
 
 const truncate = (text: string, max: number) =>
   text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
@@ -125,7 +127,7 @@ export function renderLinkContext(
     lines.push(groupHeader(group));
     for (const peer of group.peers) lines.push(...peerLine(peer, detail));
   }
-  return fitLines(lines, LINK_ROUTING_INSTRUCTION, max, "t3_link_peers");
+  return fitLines(lines, LINK_ROUTING_INSTRUCTION, max, agentMcpToolName("fwai_link_peers"));
 }
 
 /** What changed since `previous`, or null when nothing did. */
@@ -176,7 +178,12 @@ export function renderLinkContextUpdate(
     if (changes.length > 0) lines.push(`Link group "${group.name}" changed:`, ...changes);
   }
   if (lines.length === 0) return null;
-  const update = fitLines(["Link update (fwai):", ...lines], null, max, "t3_link_activity");
+  const update = fitLines(
+    ["Link update (fwai):", ...lines],
+    null,
+    max,
+    agentMcpToolName("fwai_link_activity"),
+  );
   const full = renderLinkContext(next, max);
   // A short update that grows past the full block is not short; send the block instead.
   return next.groups.length > 0 && update.length >= full.length ? full : update;

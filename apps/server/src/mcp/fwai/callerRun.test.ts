@@ -153,6 +153,34 @@ it.effect("the owner's own run adds nothing", () =>
   ),
 );
 
+// fwai: client actions borrow the client whose message started the calling run.
+it.effect("the owner's run names the session its message came from, only its own", () =>
+  Effect.gen(function* () {
+    const fromPhone = (ordinal: number, status: OrchestrationV2Run["status"], extra = {}) =>
+      ({
+        ...run(ordinal, status),
+        originClientSessionId: `session:${ordinal}`,
+        ...extra,
+      }) as OrchestrationV2Run;
+    expect(
+      (yield* scopeWith([fromPhone(1, "completed"), fromPhone(2, "running")])).fwaiRun,
+    ).toEqual({ originClientSessionId: "session:2" });
+    // A collaborator's run, even one a client session started, borrows no client.
+    const colleague = yield* scopeWith([fromPhone(2, "running", collaborator)]);
+    expect(colleague.fwaiRun).toEqual({
+      runtimeModeCeiling: "approval-required",
+      actingAccountId: "account:bob",
+    });
+    // A queued run that never started lends its client to no one, a finished run's calls included.
+    const queued = { ...fromPhone(2, "queued"), startedAt: null } as OrchestrationV2Run;
+    expect((yield* scopeWith([run(1, "completed"), queued])).fwaiRun).toBeUndefined();
+    // A run no client started (a scheduled task's) has none, whatever earlier runs had.
+    expect(
+      (yield* scopeWith([fromPhone(1, "completed"), run(2, "running")])).fwaiRun,
+    ).toBeUndefined();
+  }),
+);
+
 it.effect.each([
   ["fails", () => Effect.fail(new OrchestratorProjectionError({ threadId, cause: "unreadable" }))],
   ["dies", () => Effect.die("broken")],

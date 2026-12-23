@@ -7,13 +7,10 @@ import type {
   OrchestrationV2ThreadProjection,
   RunId,
 } from "@t3tools/contracts";
+import { findRewindCheckpoint } from "@t3tools/shared/fwaiThreadRewind"; // fwai:
 import * as DateTime from "effect/DateTime";
 
-import {
-  repositoryCheckpointScopeIds,
-  deriveTurnRepositoryChanges,
-  type TurnRepositoryChanges,
-} from "./threadRepositories.ts";
+import { deriveTurnRepositoryChanges, type TurnRepositoryChanges } from "./threadRepositories.ts";
 
 export function findRevertCheckpoint(
   projection:
@@ -22,17 +19,7 @@ export function findRevertCheckpoint(
     | undefined,
   turnCount: number | undefined,
 ) {
-  if (projection == null || turnCount === undefined) return undefined;
-  const repositories = repositoryCheckpointScopeIds(projection.checkpointScopes);
-  return projection.checkpoints.findLast(
-    (checkpoint) =>
-      !repositories.has(checkpoint.scopeId) &&
-      checkpoint.status !== "stale" &&
-      (checkpoint.appRunOrdinal === turnCount ||
-        (checkpoint.appRunOrdinal === null &&
-          checkpoint.ordinalWithinScope === turnCount &&
-          (turnCount === 0 || checkpoint.conversationOnly === true))),
-  );
+  return findRewindCheckpoint(projection, turnCount); // fwai: shared with fwai_thread_rollback
 }
 
 export interface ThreadCheckpointSummary {

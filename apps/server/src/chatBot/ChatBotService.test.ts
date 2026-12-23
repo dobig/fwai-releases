@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- t3_chat_attach reads real files it was handed.
+// oxlint-disable effecttsgo/node-builtin-import -- fwai_chat_attach reads real files it was handed.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -1113,7 +1113,7 @@ const file = (name: string): ReplyFiles.CheckedReplyFile => {
   };
 };
 
-it.effect("t3_chat_attach uploads now and its last choice goes with the reply", () =>
+it.effect("fwai_chat_attach uploads now and its last choice goes with the reply", () =>
   Effect.gen(function* () {
     const world = yield* makeWorld;
     yield* withService(world, (service) =>
@@ -1196,7 +1196,7 @@ it.effect("an upload allowance used up is remembered, and the choice so far stay
   }),
 );
 
-it.effect("t3_chat_attach reads each file only when it uploads it", () =>
+it.effect("fwai_chat_attach reads each file only when it uploads it", () =>
   Effect.gen(function* () {
     const world = yield* makeWorld;
     yield* withService(world, (service) =>

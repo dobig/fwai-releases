@@ -322,7 +322,7 @@ export const ChatBotContextMessage = Schema.Struct({
   replyToSeq: Schema.NullOr(ChatSeq),
   createdAt: IsoDateTime,
   system: Schema.optional(ChatSystemEvent),
-  /** References only; `t3_chat_attachment` reads one when the request needs it. */
+  /** References only; `fwai_chat_attachment` reads one when the request needs it. */
   attachments: Schema.optional(Schema.Array(ChatMessageAttachment)),
 });
 export type ChatBotContextMessage = typeof ChatBotContextMessage.Type;
@@ -352,7 +352,7 @@ export const ChatBotEnvelope = Schema.Struct({
   /** Readable messages older than `context`; `chat_history` pages back through them. */
   omittedCount: NonNegativeInt,
   /**
-   * The group's other active AIs, which `t3_chat_mention` may name. Absent from a relay older
+   * The group's other active AIs, which `fwai_chat_mention` may name. Absent from a relay older
    * than this field; the relay still drops on reply any it may not wake.
    */
   groupBots: Schema.optional(
@@ -446,9 +446,9 @@ export type RelayChatBotPresenceResponse = typeof RelayChatBotPresenceResponse.T
 
 export const RelayChatBotReplyRequest = Schema.Struct({
   body: NonBlankString.check(Schema.isMaxLength(CHAT_MESSAGE_BODY_MAX_BYTES)),
-  /** From `t3_chat_mention`; the relay drops the bot itself and bots it may not wake. */
+  /** From `fwai_chat_mention`; the relay drops the bot itself and bots it may not wake. */
   mentionBotIds: Schema.Array(ChatBotId).check(Schema.isMaxLength(CHAT_BOT_MENTIONS_MAX)),
-  /** From `t3_chat_attach`: this delivery's own unclaimed uploads, in the order shown. */
+  /** From `fwai_chat_attach`: this delivery's own unclaimed uploads, in the order shown. */
   attachmentIds: Schema.optional(
     Schema.Array(ChatFileId).check(Schema.isMaxLength(CHAT_ATTACHMENTS_PER_MESSAGE_MAX)),
   ),

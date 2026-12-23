@@ -16,6 +16,8 @@ import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as FwaiIssueTools from "../../fwai/issueToolActions.ts"; // fwai:
+import * as FwaiPullRequestReactions from "../../fwai/pullRequestToolActions.ts"; // fwai:
 import {
   IssueLinkFailedError,
   IssueProjectNotFoundError,
@@ -146,6 +148,8 @@ const make = Effect.gen(function* () {
     key: target.key,
   });
 
+  const fwai = FwaiIssueTools.make({ issues, resolveTarget, refOf, identityOf }); // fwai:
+
   const readIssue = (target: ResolvedTarget) =>
     target.issue === undefined ? issues.detail(refOf(target)) : Effect.succeed(target.issue);
 
@@ -216,12 +220,14 @@ const make = Effect.gen(function* () {
           updatedAt: detail.updatedAt,
           closedAt: detail.closedAt,
           body: detail.body,
+          ...FwaiPullRequestReactions.readReactions(detail.reactions), // fwai:
           comments: detail.comments.map((comment) => ({
             id: comment.id,
             author: comment.author?.login ?? null,
             body: comment.body,
             createdAt: comment.createdAt,
             ...(comment.internal === true ? { internal: true } : {}),
+            ...FwaiPullRequestReactions.readReactions(comment.reactions), // fwai:
           })),
           commentsTruncated: detail.commentsCursor !== null || detail.commentsUnavailable === true,
           linkedPullRequests: detail.linkedPullRequests.map((pullRequest) => ({
@@ -253,6 +259,7 @@ const make = Effect.gen(function* () {
     ),
     comment_on_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
+        if (!input.body || input.reaction) return yield* fwai.comment(input); // fwai:
         const target = yield* resolveTarget(input);
         yield* issues.comment({ ...refOf(target), body: input.body, audience: input.audience });
         return identityOf(target);

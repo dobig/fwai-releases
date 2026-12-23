@@ -8,6 +8,7 @@ import {
 import { EnvironmentId, type FwaiCloudEnvironmentErrorCode } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
+import { refreshFwaiCloudEnvironmentWhenIdle } from "@t3tools/client-runtime/fwai-cloud-environment";
 import { useEffect } from "react";
 
 import { SettingsRow, SettingsSection } from "../../components/settings/settingsLayout";
@@ -77,7 +78,6 @@ function FwaiCloudEnvironmentSection({
   readonly state: FwaiCloudEnvironmentViewState;
 }) {
   const gt = useGT();
-  const needsLoad = state.phase === "unknown";
   const cloudSettings = useAtomValue(
     state.environmentId === null
       ? NO_CLOUD_SETTINGS_ATOM
@@ -85,10 +85,17 @@ function FwaiCloudEnvironmentSection({
   );
   const routed = cloudSettings === null ? state.routed : cloudSettings.fwaiGatewayEnabled === true;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the grant and the control plane's state when the section first shows; the server is the source of truth
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the grant and the control plane's state each time the section shows, so a switch flipped elsewhere (an agent, another device) shows; the server is the source of truth
   useEffect(() => {
-    if (needsLoad) void controller.refresh();
-  }, [controller, needsLoad]);
+    refreshFwaiCloudEnvironmentWhenIdle(controller);
+  }, [controller]);
+  // A flip begun outside Settings (an agent's) can settle before the grant was read.
+  const grantUnread =
+    state.entitled === null && (state.phase === "off" || state.phase === "connected");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the grant the control plane holds once such a flip settles, so the switch is not left disabled
+  useEffect(() => {
+    if (grantUnread) refreshFwaiCloudEnvironmentWhenIdle(controller);
+  }, [controller, grantUnread]);
 
   const name = state.displayName ?? gt`your cloud environment`;
   const notEntitled = state.entitled === false;

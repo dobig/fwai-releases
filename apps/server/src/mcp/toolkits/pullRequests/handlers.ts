@@ -58,6 +58,7 @@ import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { threadNotFound } from "../../threadAccess.ts";
+import * as FwaiPullRequestTools from "../../fwai/pullRequestToolActions.ts"; // fwai:
 import {
   type ListThreadPullRequestsResult,
   PullRequestBranchHasNoneError,
@@ -808,6 +809,7 @@ const make = Effect.gen(function* () {
     number: target.number,
     url: target.url,
   });
+  const fwai = FwaiPullRequestTools.make({ pullRequests, locate, identityOf, forgeFailure }); // fwai:
 
   /** The thread's comments past its first page, when the host pages them. */
   const restOfThread = Effect.fn("PullRequestsToolkit.restOfThread")(function* (
@@ -878,6 +880,7 @@ const make = Effect.gen(function* () {
       unresolvedThreads: activity.reviewThreads.filter((thread) => !thread.isResolved).length,
       ...(activity.reviewThreadsTruncated === true ? { unresolvedThreadsTruncated: true } : {}),
       ...(wants("body") ? { body: detail.body } : {}),
+      ...FwaiPullRequestTools.readReactions(activity.reactions), // fwai:
       ...(wants("checks") ? { checkRuns: detail.checks } : {}),
       ...(Option.isSome(page)
         ? {
@@ -896,6 +899,7 @@ const make = Effect.gen(function* () {
                           body: comment.body,
                           createdAt: comment.createdAt,
                           ...(comment.editedAt ? { editedAt: comment.editedAt } : {}),
+                          ...FwaiPullRequestTools.readCommentExtras(comment), // fwai:
                         }),
                       ),
                       moreComments: threadRests[index]!.moreComments,
@@ -913,6 +917,7 @@ const make = Effect.gen(function* () {
                       ...(comment.editedAt ? { editedAt: comment.editedAt } : {}),
                       path: comment.path,
                       reviewState: comment.reviewState,
+                      ...FwaiPullRequestTools.readReactions(comment.reactions), // fwai:
                     })),
                   }
                 : {}),
@@ -1425,6 +1430,7 @@ const make = Effect.gen(function* () {
     pull_request_update: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         if (
+          input.action === undefined && // fwai:
           input.title === undefined &&
           input.body === undefined &&
           input.ready === undefined &&
@@ -1475,11 +1481,13 @@ const make = Effect.gen(function* () {
             .runAction({ ...ref, action: input.state === "closed" ? "close" : "reopen" })
             .pipe(Effect.mapError(forgeFailure));
         }
+        yield* fwai.update(ref, input); // fwai:
         return identityOf(target);
       }),
     ),
     pull_request_respond: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
+        if (FwaiPullRequestTools.responds(input)) return yield* fwai.respond(input); // fwai:
         if (
           input.body === undefined &&
           (input.reviewThreadId === undefined || input.resolved === undefined)
@@ -1527,6 +1535,7 @@ const make = Effect.gen(function* () {
     ),
     pull_request_review: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
+        if (!input.verdict || input.viewedFiles) return yield* fwai.review(input); // fwai:
         if (input.verdict === "approve" && input.expectedHeadSha === undefined) {
           return yield* new PullRequestForgeError({
             detail:

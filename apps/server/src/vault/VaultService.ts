@@ -63,6 +63,20 @@ export class VaultService extends Context.Service<
     readonly create: (input: VaultCreateInput) => Effect.Effect<VaultEntrySummary, VaultError>;
     readonly update: (input: VaultUpdateInput) => Effect.Effect<VaultEntrySummary, VaultError>;
     readonly delete: (id: VaultEntryId) => Effect.Effect<void, VaultError>;
+    /**
+     * Refuses without writing what `create` (no `id`) or `update` (`id`) would refuse for these
+     * fields: `not_found` for an id that is no saved entry (a kept previous value is not one) and
+     * `name_taken`. For a caller that must check before it spends a one-use secret.
+     */
+    readonly checkWrite: (
+      input:
+        | { readonly name: string; readonly scope: VaultScope }
+        | {
+            readonly id: VaultEntryId;
+            readonly name?: string | undefined;
+            readonly scope?: VaultScope | undefined;
+          },
+    ) => Effect.Effect<void, VaultError>;
     /** Entries a project's agents may use: global ones and those scoped to it. */
     readonly entriesForProject: (
       projectId: ProjectId,
@@ -181,7 +195,7 @@ const scopesOverlap = (a: VaultScope, b: VaultScope) =>
   a.projects.some((projectId) => b.projects.includes(projectId));
 
 const collides = (
-  a: Pick<StoredEntry, "id" | "name" | "scope">,
+  a: Pick<StoredEntry, "name" | "scope"> & { readonly id?: VaultEntryId },
   b: Pick<StoredEntry, "id" | "name" | "scope">,
 ) => a.id !== b.id && a.name === b.name && scopesOverlap(a.scope, b.scope);
 
@@ -361,7 +375,7 @@ const make = Effect.gen(function* () {
   const summarizeAll = (entries: ReadonlyArray<StoredEntry>) =>
     Effect.forEach(entries, (entry) => summarize(entry, entries));
 
-  const assertNameFree = (entry: StoredEntry, all: ReadonlyArray<StoredEntry>) =>
+  const assertNameFree = (entry: Parameters<typeof collides>[0], all: ReadonlyArray<StoredEntry>) =>
     all.some((other) => collides(entry, other))
       ? Effect.fail(new VaultError({ reason: "name_taken" }))
       : Effect.void;
@@ -480,6 +494,23 @@ const make = Effect.gen(function* () {
           value: input.value ?? entry.value,
         };
       });
+    },
+  );
+
+  const checkWrite: VaultService["Service"]["checkWrite"] = Effect.fn("VaultService.checkWrite")(
+    function* (input) {
+      const { entries } = yield* readAll;
+      if (!("id" in input)) return yield* assertNameFree(input, entries);
+      const current = entries.find((entry) => entry.id === input.id);
+      if (current === undefined) return yield* notFound();
+      const next = {
+        id: current.id,
+        name: input.name ?? current.name,
+        scope: input.scope ?? current.scope,
+      };
+      if (next.name !== current.name || next.scope !== current.scope) {
+        yield* assertNameFree(next, entries);
+      }
     },
   );
 
@@ -666,6 +697,7 @@ const make = Effect.gen(function* () {
     create,
     update,
     delete: remove,
+    checkWrite,
     entriesForProject,
     findByName,
     allowProject,

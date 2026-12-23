@@ -77,6 +77,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.chatBotsSubscribe // fwai: group AIs
   | typeof WS_METHODS.localExecCardsSubscribe // fwai: local command cards
   | typeof WS_METHODS.fwaiSyncServe // fwai: cloud sync
+  | typeof WS_METHODS.clientActionsServe // fwai: client actions for this client's own runs
   | typeof WS_METHODS.localSyncSubscribe // fwai: local server's cloud sync
   | typeof WS_METHODS.localDeviceSubscribe // fwai: local device
   | typeof WS_METHODS.localExecDevicesSubscribe // fwai: the cloud environment's computers

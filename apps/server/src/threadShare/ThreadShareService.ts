@@ -33,7 +33,7 @@ import { THREAD_SHARE_FAILURE } from "../orchestration-v2/ThreadShareDecider.ts"
 export class ThreadShareService extends Context.Service<
   ThreadShareService,
   {
-    /** A person shares now; an agent only proposes, and the owner decides (#23). */
+    /** Shares now; `proposedByAgent` only proposes, and the owner decides (#23). */
     readonly grant: (
       input: ThreadShareGrantInput,
       options?: { readonly proposedByAgent?: boolean },
@@ -46,7 +46,7 @@ export class ThreadShareService extends Context.Service<
     readonly revoke: (
       input: ThreadShareRevokeInput,
     ) => Effect.Effect<ThreadShareResult, ThreadShareError>;
-    /** An invite link (#58); only the owner creates one, never an agent. */
+    /** An invite link (#58). */
     readonly createLink: (
       input: ThreadShareLinkCreateInput,
     ) => Effect.Effect<ThreadShareLinkCreateResult, ThreadShareError>;

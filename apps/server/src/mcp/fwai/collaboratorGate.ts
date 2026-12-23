@@ -2,6 +2,7 @@
 // delegated, reads those and threads shared with that account, and never reaches group chat
 // content. Thread ids in arguments are checked before the tool runs; lists in results are cut.
 import { activeThreadShares, ThreadId } from "@t3tools/contracts";
+import { FWAI_CHAT_ACCOUNT_TOOLS, FWAI_OWNER_OPS_TOOLS } from "@t3tools/shared/fwaiMcpNames";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { McpSchema } from "effect/ai";
@@ -33,15 +34,57 @@ export const isOtherAccountRun = (scope: McpInvocationContext.McpInvocationScope
   scope?.fwaiRun?.actingAccountId !== undefined && !isGroupChatCaller(scope);
 
 /**
- * Tools that act as the owner rather than on a thread: the personal agent's, the owner's shares,
- * and new top-level threads, which a collaborator has no way to see or stop.
+ * fwai's tools that act for the owner on the whole environment or account: link groups, projects,
+ * workflow definitions, thread copies to the account's other environments.
+ */
+const OWNER_ENVIRONMENT_TOOLS: ReadonlySet<string> = new Set([
+  "fwai_link_group",
+  "fwai_project_from_thread",
+  "fwai_project_layout_commands",
+  "fwai_project_publish",
+  "fwai_thread_copy",
+  "fwai_workflow_definitions",
+]);
+
+/**
+ * Tools that act as the owner rather than on a thread: the owner's agent, shares, settings,
+ * providers, accounts, environments, clients and saved connections, desktop, Connect, chat and
+ * ops, new top-level threads (a collaborator cannot see or stop them), rewinds, and the rest above.
  */
 const isRefusedTool = (name: string) =>
-  name.startsWith("t3_agent_") ||
-  name === "t3_thread_shares" ||
+  name.startsWith("fwai_agent_") ||
+  name.startsWith("fwai_client_preferences_") ||
+  name.startsWith("fwai_provider_") ||
+  name === "fwai_vault" ||
+  name === "fwai_credentials" ||
+  name === "fwai_desktop" ||
+  name === "fwai_desktop_app" ||
+  name === "fwai_desktop_browser" ||
+  name === "fwai_client_connections" ||
+  name === "fwai_current_client" ||
+  name === "fwai_cloud_environment" ||
+  name === "fwai_account_environments" ||
+  name === "fwai_connect" ||
+  name === "fwai_personal_agent" ||
+  name === "fwai_local_device" ||
+  name === "fwai_local_device_settings" ||
+  name === "fwai_usage" ||
+  name === "fwai_gateway" ||
+  name.startsWith("fwai_group_") ||
+  name.startsWith("fwai_sync_") ||
+  OWNER_ENVIRONMENT_TOOLS.has(name) ||
+  FWAI_OWNER_OPS_TOOLS.has(name) ||
+  FWAI_CHAT_ACCOUNT_TOOLS.has(name) ||
+  name === "fwai_thread_shares" ||
+  name === "fwai_thread_rollback" ||
+  name === "fwai_privacy_consent" ||
+  name === "fwai_issue_update" ||
   name === "t3_thread_organize" ||
   name === "t3_thread_launch" ||
-  name === "create_threads";
+  name === "create_threads" ||
+  name === "fwai_settings_read" ||
+  name === "fwai_settings_update" ||
+  name === "fwai_keybindings";
 
 /** Tools that only read the threads they name; a shared thread is enough for these. */
 const READ_TOOLS: ReadonlySet<string> = new Set([

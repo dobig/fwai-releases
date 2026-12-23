@@ -235,7 +235,7 @@ const harness = (key: string) =>
 const ownerApproved = (fwaiRun: unknown) =>
   ["secret_list", "request_secret", "t3_thread_launch"].filter(
     (name) =>
-      groupChatOffers("t3_chat_history", { thread: undefined, fwaiRun } as never) &&
+      groupChatOffers("fwai_chat_history", { thread: undefined, fwaiRun } as never) &&
       asksOwner(name, {}, { thread: undefined, fwaiRun } as never, false),
   );
 

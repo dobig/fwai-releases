@@ -1,5 +1,6 @@
 import type {
   AuthAccountPrincipal,
+  AuthSessionId,
   EnvironmentAuthorizationError,
   OrchestrationV2ShellStreamItem,
   RuntimeMode,
@@ -22,6 +23,8 @@ export class FwaiCallAuthorization extends Context.Service<
   {
     /** The connection's account, the author it stamps on messages. */
     readonly principal: AuthAccountPrincipal | undefined;
+    /** The connection's session, stamped on the runs its messages start (client actions). */
+    readonly sessionId?: AuthSessionId | undefined;
     /** The mode a collaborator's run on this thread may not exceed. */
     readonly runCeiling: (threadId: ThreadId) => Effect.Effect<RuntimeMode | null>;
     /** A collaborator sees only the threads and projects shared with them. */
@@ -51,7 +54,7 @@ export const guard = <A, E, R>(effect: Effect.Effect<A, E, R>, method: string, p
  * link and secret provider RPCs are refused, then a shared thread's access policy applies.
  */
 export const provide =
-  (principal: AuthAccountPrincipal | undefined) =>
+  (principal: AuthAccountPrincipal | undefined, sessionId?: AuthSessionId) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.flatMap(
       Effect.all([
@@ -61,6 +64,7 @@ export const provide =
       ([policy, chatBots]) =>
         Effect.provideService(effect, FwaiCallAuthorization, {
           principal,
+          sessionId,
           runCeiling: (threadId) => policy.runCeiling(principal, threadId),
           filterShell: (shell) =>
             ThreadAccessPolicy.isCollaboratorPrincipal(principal)

@@ -9,7 +9,7 @@ import type {
   ServerConfig,
   ServerProvider,
 } from "@t3tools/contracts";
-import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
+import { fwaiVendorCliInstallCommand } from "@t3tools/shared/fwaiCliDownloadSource"; // fwai:
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -527,7 +527,7 @@ function terminalCommandFor(provider: ServerProvider, serverConfig: ServerConfig
     return resolveOnboardingProviderLoginCommand(provider, serverConfig.settings, os);
   }
   return isFirstClassAgentDriver(provider.driver)
-    ? vendorCliInstallCommand(provider.driver, os)
+    ? fwaiVendorCliInstallCommand(provider.driver, os, serverConfig.fwaiCliDownloadSource) // fwai:
     : null;
 }
 

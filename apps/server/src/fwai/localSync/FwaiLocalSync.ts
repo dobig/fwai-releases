@@ -35,6 +35,7 @@ import * as HostPowerMonitor from "../../background/HostPowerMonitor.ts";
 import * as ServerConfig from "../../config.ts";
 import * as FwaiLocalDevice from "../localDevice/FwaiLocalDevice.ts";
 import { reportNotificationsToCloud } from "../notifications/notificationReporter.ts";
+import { manageFromCloud } from "./cloudManage.ts";
 import { reportHoldsToDesktop } from "./holdNotice.ts";
 import { syncPlatformFor } from "./platform.ts";
 import { CloudSettleUnsupported } from "./settle/conflictSettler.ts";
@@ -438,6 +439,8 @@ const make = Effect.gen(function* () {
       ...methods,
       listEvents: () => methods.listEvents(),
     });
+    // An agent in the cloud environment drives this computer's sync of folders with it.
+    yield* manageFromCloud(device, { snapshot, command });
     yield* Effect.logInfo("cloud sync started in the local server", {
       mutagen,
       version: running.version,

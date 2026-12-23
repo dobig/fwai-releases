@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/contract-labels";
 import { useAuth } from "@clerk/react";
 import { FWAI_THREAD_GROUPS } from "../../fwaiFeatures";
+import { FwaiFocusLabsRow } from "../../fwai/focus/FwaiFocusLabsRow"; // fwai: Focus
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { FlaskConicalIcon } from "lucide-react";
 import { useState } from "react";
@@ -127,6 +128,7 @@ function LabsSettings() {
             <ThreadGroupTintRow />
           </>
         ) : null}
+        <FwaiFocusLabsRow /* fwai: Focus */ />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         {/* Clerk is only mounted when this build has T3 Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}

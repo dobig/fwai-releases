@@ -11,6 +11,7 @@ import { commandHash, failed } from "./LayoutCommandApprovals.ts";
 /**
  * Records and withdraws approvals of a project's `worktreeLayout` commands. An approval lets the
  * server run that text, so only a person may give one: nothing an agent can call imports this.
+ * fwai: except the owner's full-access agents, through `mcp/fwai/threadProjectTools/`.
  */
 export class LayoutCommandApprovalWrites extends Context.Service<
   LayoutCommandApprovalWrites,

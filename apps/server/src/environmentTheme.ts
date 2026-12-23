@@ -159,6 +159,7 @@ export class EnvironmentThemeService extends Context.Service<
       {
         readonly current: string;
         readonly sidebarRowLayout: StoredSidebarRowLayout;
+        readonly appearance: DefaultAppearancePreference; // fwai:
         /** Where theme files and their background images live. */
         readonly themesDir: string;
         readonly themes: ReadonlyArray<EnvironmentTheme>;
@@ -548,10 +549,12 @@ const make = Effect.gen(function* () {
     "EnvironmentThemeService.read",
   )(function* (themeId) {
     const { themes } = yield* refresh;
-    const { defaultTheme, defaultSidebarRowLayout } = yield* settings.getSettings;
+    const stored = yield* settings.getSettings; // fwai: read once, for the appearance too
+    const { defaultTheme, defaultSidebarRowLayout } = stored; // fwai:
     const themesDir = environmentThemesDir;
     const current = { current: defaultTheme, sidebarRowLayout: defaultSidebarRowLayout };
-    if (themeId === undefined) return { ...current, themesDir, themes };
+    const appearance = stored.defaultAppearance; // fwai:
+    if (themeId === undefined) return { ...current, appearance, themesDir, themes }; // fwai:
     const theme = themes.find((candidate) => candidate.id === themeId);
     if (theme === undefined) {
       return yield* new EnvironmentThemeRefusedError({
@@ -560,7 +563,7 @@ const make = Effect.gen(function* () {
         known: themes.map(({ id }) => id),
       });
     }
-    return { ...current, themesDir, themes, theme };
+    return { ...current, appearance, themesDir, themes, theme }; // fwai:
   });
 
   return {

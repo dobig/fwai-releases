@@ -238,7 +238,7 @@ it.effect(
         for (const name of ["secret_list", "request_secret", "t3_thread_launch", "preview_open"]) {
           assert.isTrue(asksOwner(name, {}, parentScope, false), name);
         }
-        assert.include(parentTools, "t3_chat_mention");
+        assert.include(parentTools, "fwai_chat_mention");
 
         // The run delegates; its child is read the same way.
         const parentRun = (yield* orchestrator.getThreadProjection(sideThreadId)).runs.at(-1)!;
@@ -266,8 +266,8 @@ it.effect(
         for (const name of ["secret_list", "t3_thread_launch"]) {
           assert.isTrue(asksOwner(name, {}, childScope, false), name);
         }
-        assert.notInclude(childTools, "t3_chat_mention");
-        assert.include(childTools, "t3_chat_history");
+        assert.notInclude(childTools, "fwai_chat_mention");
+        assert.include(childTools, "fwai_chat_history");
       }).pipe(
         Effect.provide(
           ChatBotService.layer.pipe(
@@ -487,7 +487,7 @@ it.effect(
       assert.strictEqual(fwaiRun?.botDeliveryId, undefined);
       assert.strictEqual(fwaiRun?.groupChat?.runtimeMode, "approval-required");
       const scope = { thread: undefined, fwaiRun } as unknown as McpInvocationScope;
-      assert.isTrue(groupChatOffers("t3_chat_history", scope));
+      assert.isTrue(groupChatOffers("fwai_chat_history", scope));
       assert.isTrue(asksOwner("secret_list", {}, scope, false));
       // A later credential resumes the same conversation without a /clear: still the group's (R87).
       const later = yield* caller("session-2", DateTime.toEpochMillis(now) + 1);
@@ -628,8 +628,8 @@ it.effect(
             })),
           } as unknown as McpInvocationScope;
           assert.strictEqual(scope.fwaiRun?.botDeliveryId, delivery.deliveryId);
-          assert.isTrue(groupChatOffers("t3_chat_mention", scope));
-          assert.isTrue(groupChatOffers("t3_chat_attach", scope));
+          assert.isTrue(groupChatOffers("fwai_chat_mention", scope));
+          assert.isTrue(groupChatOffers("fwai_chat_attach", scope));
         }
         // The bot's thread itself runs nothing for the group.
         assert.deepStrictEqual((yield* orchestrator.getThreadProjection(threadId)).runs, []);

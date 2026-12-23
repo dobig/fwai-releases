@@ -255,17 +255,35 @@ it.effect("another shared thread is read-only: no send, transfer, configure or t
 it.effect("tools that act as the owner are refused to a collaborator's run", () =>
   Effect.gen(function* () {
     const ownerTools = [
-      ["t3_agent_request", { colleague: "bob", message: "hi" }],
-      ["t3_agent_colleagues", {}],
-      ["t3_agent_inbox", {}],
-      ["t3_thread_shares", { threadId: "thread-shared" }],
-      ["t3_thread_shares", {}],
+      ["fwai_agent_request", { colleague: "bob", message: "hi" }],
+      ["fwai_agent_colleagues", {}],
+      ["fwai_agent_inbox", {}],
+      ["fwai_thread_shares", { threadId: "thread-shared" }],
+      ["fwai_thread_shares", {}],
+      ["fwai_privacy_consent", { action: "read" }],
+      ["fwai_privacy_consent", { action: "set", values: { mobileCrashReports: false } }],
       ["t3_thread_organize", { threadId: "thread-shared", action: "settle" }],
       ["create_threads", { threads: [{ prompt: "hi" }] }],
       ["t3_thread_launch", { prompt: "hi" }],
+      ["fwai_issue_update", { url: "https://github.com/acme/app/issues/7", title: "x" }],
+      ["fwai_issue_update", { key: "7", labels: [] }],
     ] as const;
     yield* refusedAll(mallory, ownerTools, COLLABORATOR_TOOL_REFUSAL);
     yield* allowedAll(owner, ownerTools);
+  }),
+);
+
+it.effect("the environment's settings and shortcuts are refused to a collaborator's run", () =>
+  Effect.gen(function* () {
+    const environmentTools = [
+      ["fwai_settings_read", {}],
+      ["fwai_settings_read", { projectId: "project-1" }],
+      ["fwai_settings_update", { settings: { reviewGuidesEnabled: true } }],
+      ["fwai_keybindings", { action: "list" }],
+      ["fwai_keybindings", { action: "set", command: "usage.open", key: "mod+shift+u" }],
+    ] as const;
+    yield* refusedAll(mallory, environmentTools, COLLABORATOR_TOOL_REFUSAL);
+    yield* allowedAll(owner, environmentTools);
   }),
 );
 

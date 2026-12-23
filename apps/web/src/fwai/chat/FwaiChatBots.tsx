@@ -207,7 +207,7 @@ function TriggerChip(props: {
 }
 
 /** An AI's name, the menu of what the reader may do to it, and its badges. */
-function BotAuthor(props: {
+export function BotAuthor(props: {
   readonly summary: ChatConversationSummary;
   readonly bot: ChatBot | undefined;
   readonly fallbackName: string;
@@ -257,6 +257,8 @@ export function BotReplyRow(props: {
   readonly focused?: boolean;
   readonly replying?: boolean;
   readonly onClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
+  /** Opened from a scheduled task's card, which already names the task: no chip says what woke it. */
+  readonly hideTrigger?: boolean;
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
@@ -282,8 +284,9 @@ export function BotReplyRow(props: {
     chatCanOpenReplySideChat(message, bot, selfId) &&
     bot !== undefined &&
     connected.includes(bot.environmentId);
+  const trigger = props.hideTrigger === true ? null : run.trigger;
   const chips =
-    run.trigger !== null ||
+    trigger !== null ||
     (run.hop !== null && run.hop > 1) ||
     woken.length > 0 ||
     canStop ||
@@ -317,7 +320,7 @@ export function BotReplyRow(props: {
       ) : null}
       {chips ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {run.trigger !== null ? <TriggerChip trigger={run.trigger} selfId={selfId} /> : null}
+          {trigger !== null ? <TriggerChip trigger={trigger} selfId={selfId} /> : null}
           {run.hop !== null && run.hop > 1 ? <Chip>{chatBotCopy.hop(run.hop, m)}</Chip> : null}
           {woken.map((mention) => (
             <Chip key={mention.id} primary>

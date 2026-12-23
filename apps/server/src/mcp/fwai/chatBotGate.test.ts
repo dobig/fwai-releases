@@ -2,7 +2,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as LinkService from "../../link/LinkService.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ChatBotService from "../../chatBot/ChatBotService.ts"; // fwai:
+import * as FwaiClientActions from "../../fwai/clientActions/FwaiClientActions.ts";
+import * as FwaiDesktopCalls from "../../fwai/desktop/FwaiDesktopCalls.ts";
+import * as FwaiClientPreferences from "../../fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
+import * as LocalExecHub from "../../fwai/localExec/LocalExecHub.ts";
+import * as FwaiLocalDevice from "../../fwai/localDevice/FwaiLocalDevice.ts";
+import * as Keybindings from "../../keybindings.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultService from "../../vault/VaultService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -17,11 +23,13 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
+import { agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HandoffTestkit from "../../../testkit/fwai/FwaiMcpToolkitSupport.ts";
+import { COLLABORATOR_TOOL_REFUSAL } from "./collaboratorGate.ts";
 import { McpSchema, McpServer } from "effect/ai";
 import * as FwaiToolRegistration from "./toolRegistration.ts";
 import * as GroupChatGate from "./groupChatGate.ts";
@@ -118,6 +126,13 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
   Layer.mock(ChatBotService.ChatBotService)({}), // fwai:
   Layer.mock(LocalExecService.LocalExecService)({}),
+  Layer.mock(LocalExecHub.LocalExecHub)({}),
+  Layer.mock(FwaiLocalDevice.FwaiLocalDevice)({ deviceId: null }),
+  Layer.mock(FwaiDesktopCalls.FwaiDesktopCalls)({}),
+  Layer.mock(FwaiClientActions.FwaiClientActions)({}),
+  HandoffTestkit.layerConnectUnused,
+  Layer.mock(Keybindings.Keybindings)({}),
+  Layer.mock(FwaiClientPreferences.FwaiClientPreferences)({}),
   Layer.mock(FeedbackStore)({}),
   NodeSqliteClient.layer({ filename: ":memory:" }),
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-context-budget-" }),
@@ -129,9 +144,14 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadLaunchService)({}),
   Layer.mock(ThreadImportService)({}),
   HandoffTestkit.layerUnused,
+  HandoffTestkit.layerSync,
+  HandoffTestkit.layerThreadProjectToolsUnused,
+  HandoffTestkit.layerPrivacyConsentUnused,
+  HandoffTestkit.layerVaultAndCredentialsUnused,
   Layer.mock(ThreadManagementService)({}),
   Layer.mock(ThreadSearch)({}),
   Layer.mock(VcsStatusBroadcaster)({}),
+  HandoffTestkit.layerProviderToolServicesWithInstances,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const layerTools = McpHttpServer.layerTools.pipe(
@@ -242,6 +262,9 @@ const OWNER_APPROVED = [
   "fwai_code_mcp_server_update",
   "fwai_code_project_update",
   "fwai_code_environment_preferences_update",
+  "fwai_code_settings_read",
+  "fwai_code_settings_update",
+  "fwai_code_keybindings",
   "fwai_code_agent_request",
   "fwai_code_thread_shares",
   "run_scheduled_task_now",
@@ -257,7 +280,7 @@ const OWNER_APPROVED = [
 /** The group's own scheduled tasks: the group run's, never a delegated child's. */
 const SCHEDULE_TOOLS = ["schedule_task", "list_scheduled_tasks", "delete_scheduled_task"];
 
-const agentName = (name: string) => name.replace(/^t3_/u, "fwai_code_");
+const agentName = agentMcpToolName;
 
 /** What a call that needs the owner gets from a client that cannot show them the request. */
 const CANNOT_ASK = "this run cannot ask for it";
@@ -324,6 +347,73 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
             const proxied = yield* call(scope, "tool_call", { name, arguments: args });
             expect(proxied).toContain(CANNOT_ASK);
             expect(proxied).not.toContain('"isError":false');
+          }
+        }
+      }),
+  );
+
+  it.effect("the owner's vault and credentials run for no group chat or colleague run", () =>
+    Effect.gen(function* () {
+      // The handlers' services are empty mocks: reaching one would die, not refuse.
+      const colleague = scopeOf({ fwaiRun: { actingAccountId: "user-mallory" } });
+      for (const [name, args] of [
+        ["fwai_code_vault", { action: "list" }],
+        ["fwai_code_vault", { action: "answer_approval" }],
+        ["fwai_code_credentials", { action: "read" }],
+        ["fwai_code_credentials", { action: "speech_key", provider: "openai", secret: null }],
+      ] as const) {
+        for (const scope of [groupRun, groupChild, supervisedGroupRun]) {
+          const answer = yield* call(scope, name, args);
+          expect(answer).toContain('"isError":true');
+          expect(answer).toContain(CANNOT_ASK);
+        }
+        const refused = yield* call(colleague, name, args);
+        expect(refused).toContain('"isError":true');
+        expect(refused).toContain(COLLABORATOR_TOOL_REFUSAL);
+      }
+    }),
+  );
+
+  it.effect("the environment's usage and fwai Gateway run for no group chat or colleague run", () =>
+    Effect.gen(function* () {
+      // The handlers' services are empty mocks: reaching one would die, not refuse.
+      const colleague = scopeOf({ fwaiRun: { actingAccountId: "user-mallory" } });
+      for (const [name, args] of [
+        ["fwai_code_usage", { action: "summary" }],
+        ["fwai_code_usage", { action: "consume_reset_credit", credit: { instanceId: "claude" } }],
+        ["fwai_code_gateway", { action: "quota" }],
+        ["fwai_code_gateway", { action: "colleagues" }],
+        ["fwai_code_gateway", { action: "disconnect" }],
+        ["fwai_code_gateway", { action: "set_routing", routing: { enabled: true } }],
+      ] as const) {
+        for (const scope of [groupRun, groupChild, supervisedGroupRun]) {
+          const answer = yield* call(scope, name, args);
+          expect(answer).toContain('"isError":true');
+          expect(answer).toContain(CANNOT_ASK);
+        }
+        const refused = yield* call(colleague, name, args);
+        expect(refused).toContain('"isError":true');
+        expect(refused).toContain(COLLABORATOR_TOOL_REFUSAL);
+      }
+    }),
+  );
+
+  it.effect(
+    "the environment's settings and shortcuts wait for the owner, even with full access",
+    () =>
+      Effect.gen(function* () {
+        const calls = [
+          ["fwai_settings_read", {}],
+          ["fwai_settings_update", { settings: { reviewGuidesEnabled: true } }],
+          ["fwai_keybindings", { action: "list" }],
+          ["fwai_keybindings", { action: "set", command: "usage.open", key: "mod+shift+u" }],
+        ] as const;
+        for (const scope of [groupRun, groupChild]) {
+          for (const [name, args] of calls) {
+            expect(GroupChatGate.asksOwner(name, args, scope, true)).toBe(true);
+            const direct = yield* call(scope, agentName(name), args);
+            expect(direct).toContain('"isError":true');
+            expect(direct).toContain(CANNOT_ASK);
           }
         }
       }),

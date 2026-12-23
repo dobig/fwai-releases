@@ -35,7 +35,6 @@ import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
-import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -54,6 +53,8 @@ import {
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as FwaiCallerRun from "../../fwai/callerRun.ts"; // fwai:
+import * as FwaiProjectClone from "../../fwai/threadProjectTools/projectClone.ts"; // fwai:
+import * as FwaiPr from "../../fwai/threadProjectTools/pullRequestLaunch.ts"; // fwai:
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
@@ -473,6 +474,8 @@ const launchesThread = McpToolAccess.startsThreads(
             baseRef,
           };
         }
+      } else if (/* fwai: */ input.workspaceStrategy?.type === "pull_request") {
+        workspaceStrategy = yield* FwaiPr.workspace(project, input.workspaceStrategy); // fwai:
       } else {
         workspaceStrategy = input.workspaceStrategy;
       }
@@ -976,22 +979,5 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       }).pipe(Effect.mapError(projectFailure));
     }),
   ),
-  t3_project_clone: McpToolAccess.writesEnvironment(
-    (input) =>
-      Effect.gen(function* () {
-        const repositories = yield* Repositories.SourceControlRepositoryService;
-        // Agents' MCP calls have their own long budget, and an aborted call interrupts git.
-        return yield* repositories.cloneRepository(input, { timeoutMs: null }).pipe(
-          Effect.mapError(
-            (error) =>
-              new OrchestratorMcpFailure({
-                code: "orchestration_error",
-                message: error.detail,
-              }),
-          ),
-        );
-      }),
-    // An existing destination is never adopted.
-    { linkedCallers: "allowed" },
-  ),
+  t3_project_clone: FwaiProjectClone.handler, // fwai: clone, status, cancel, retry
 });

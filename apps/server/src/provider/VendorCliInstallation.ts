@@ -26,6 +26,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as FwaiVendorScript from "../fwai/cliDownloadSource/fwaiVendorScript.ts"; // fwai:
 
 export class VendorCliInstallationError extends Schema.TaggedError<VendorCliInstallationError>()(
   "VendorCliInstallationError",
@@ -109,6 +110,8 @@ export interface VendorCliInstallationOptions {
     driver: VendorCliInstallDriver,
     platform: NodeJS.Platform,
   ) => { readonly command: string; readonly args: ReadonlyArray<string> };
+  // fwai: chooses each run's script, and may run another after a failure.
+  readonly runScriptWith?: FwaiVendorScript.FwaiInstallScriptRunner; // fwai:
 }
 
 function defaultScriptCommand(driver: VendorCliInstallDriver, platform: NodeJS.Platform) {
@@ -233,8 +236,8 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const runScript = Effect.fn("VendorCliInstallation.runScript")(function* (
     driver: VendorCliInstallDriver,
     env: NodeJS.ProcessEnv,
+    script = scriptCommand(driver, platform), // fwai: or the one runScriptWith chose
   ) {
-    const script = scriptCommand(driver, platform);
     return yield* Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(script.command, script.args, {
@@ -274,6 +277,8 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
       ),
     );
   });
+
+  const runScripts = FwaiVendorScript.fwaiScriptRunner(options, runScript); // fwai:
 
   const start = Effect.fn("VendorCliInstallation.start")(function* (input: VendorCliInstallInput) {
     const { driver } = input;
@@ -384,7 +389,7 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           const existing = yield* verify.pipe(Effect.option);
           if (Option.isSome(existing)) return yield* succeed(existing.value);
           yield* update({ phase: "downloading", message: `Running the ${name} installer.` });
-          const script = yield* runScript(driver, input.env).pipe(Effect.result);
+          const script = yield* runScripts(driver, input.env).pipe(Effect.result); // fwai:
           const scriptFailure =
             script._tag === "Failure"
               ? script.failure
