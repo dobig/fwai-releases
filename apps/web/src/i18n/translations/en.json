@@ -3104,6 +3104,7 @@
   "83297c79d5753217": "This environment is not connected.",
   "a3702f54fdcf1d69": "See all",
   "f1787b76a5601f5e": "Back",
+  "380697d0e5b8e9a3": "Resolved",
   "67290a070fb17899": "1 run",
   "e389f8058e18ac7e": [["count"], " runs"],
   "e97081b544864b59": "Commit",
@@ -13163,6 +13164,14 @@
   "7f5a37821edc1814": "Allowed",
   "86a2917f997a6e61": "Allow",
   "7293917d0331ceb3": "Could not check permissions. We'll try again automatically.",
+  "da5c18215568f19e": ["Question from ", ["title"]],
+  "f47001bad96171a8": [
+    "Question from ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "7bf72c5da65c0021": "Could not update annotation voice input",
   "78c2fb198de6b9b1": "Navigation",
   "7a48cfcf7874524b": "Back",

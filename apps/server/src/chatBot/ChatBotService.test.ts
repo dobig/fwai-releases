@@ -125,6 +125,8 @@ interface World {
   readonly replySeqs: Array<number>;
   /** Answers to uploads, in order, before the relay takes them. */
   readonly uploads: Array<ChatBotRelay.ChatBotRelayCall<never>>;
+  /** Answers to `fwai_chat_resolve`, in order, before the relay marks what it is asked. */
+  readonly resolves: Array<ChatBotRelay.ChatBotRelayCall<never>>;
   uploadCount: number;
   /** Runs as the relay takes each upload, before it answers. */
   onUpload: ((name: string) => void) | undefined;
@@ -168,6 +170,7 @@ const makeWorld = Effect.gen(function* () {
     replies: [],
     replySeqs: [],
     uploads: [],
+    resolves: [],
     uploadCount: 0,
     onUpload: undefined,
     unheard: new Set(),
@@ -249,6 +252,16 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
       }),
     reportOffline: world.reportOffline ?? Effect.succeed("ok"),
     history: () => Effect.succeed({ type: "unreachable" }),
+    resolve: (deliveryId, seqs) =>
+      Effect.sync(() => {
+        say(`relay:resolve:${deliveryId}:[${seqs.join(",")}]`);
+        return (
+          world.resolves.shift() ?? {
+            type: "ok",
+            value: { resolved: [...seqs].toSorted((a, b) => a - b) },
+          }
+        );
+      }),
     putSchedule: () => Effect.succeed({ type: "unreachable" }),
     dropSchedule: () => Effect.succeed("unreachable"),
     fireSchedule: () => Effect.succeed({ type: "unreachable" }),
@@ -596,6 +609,40 @@ it.effect("only the delivery's own run may mention, and never itself", () =>
         yield* service.mention({ threadId, botDeliveryId: "d1", subagent: false, bots: [] });
         yield* finishRun(world, "d1", "Done");
         yield* until(world, "relay:reply:d1:Done:[]");
+      }),
+    );
+  }),
+);
+
+it.effect("fwai_chat_resolve marks through the delivery's own run, as the relay answers", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        const child = yield* service
+          .resolve({ botDeliveryId: undefined, subagent: true, seqs: [14] })
+          .pipe(Effect.flip);
+        assert.strictEqual(child.code, "not_group_chat_run");
+        const marked = yield* service.resolve({
+          botDeliveryId: "d1",
+          subagent: false,
+          seqs: [16, 14],
+        });
+        assert.deepStrictEqual(marked, { resolved: [14, 16] });
+        yield* until(world, "relay:resolve:d1:[16,14]");
+        world.resolves.push(
+          { type: "refused", code: "not_own_message" },
+          { type: "refused", code: "delivery_closed" },
+          { type: "unreachable" },
+        );
+        const codes = [];
+        for (let call = 0; call < 3; call += 1) {
+          const failed = yield* service
+            .resolve({ botDeliveryId: "d1", subagent: false, seqs: [17] })
+            .pipe(Effect.flip);
+          codes.push(failed.code);
+        }
+        assert.deepStrictEqual(codes, ["not_own_message", "delivery_closed", "relay_unavailable"]);
       }),
     );
   }),

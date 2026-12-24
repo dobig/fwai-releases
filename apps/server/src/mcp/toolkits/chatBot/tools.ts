@@ -2,6 +2,7 @@ import {
   CHAT_ATTACHMENTS_PER_MESSAGE_MAX,
   CHAT_BOT_HISTORY_PAGE_MAX,
   CHAT_BOT_MENTIONS_MAX,
+  CHAT_BOT_RESOLVE_SEQS_MAX,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
@@ -121,9 +122,30 @@ const ChatAttachTool = Tool.make("fwai_chat_attach", {
   // Acts as its calling thread, so outside clients are not offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const ChatResolveTool = Tool.make("fwai_chat_resolve", {
+  description: `Group chat runs only. Mark your own earlier replies in this group handled, by [#seq] (at most ${CHAT_BOT_RESOLVE_SEQS_MAX}), e.g. a scheduled report whose work is done: it leaves its task's card and stays in the task's history, marked handled. Only your own messages; any other fails the whole call. Marking again is fine; there is no undo.`,
+  parameters: Schema.Struct({
+    seqs: Schema.Array(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(CHAT_BOT_RESOLVE_SEQS_MAX),
+    ),
+  }),
+  success: Schema.Struct({ resolved: Schema.Array(Schema.Number) }),
+  failure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Mark your group replies handled")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, false)
+  // Acts as its calling thread, so outside clients are not offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const ChatBotToolkit = Toolkit.make(
   ChatMentionTool,
   ChatHistoryTool,
   ChatAttachmentTool,
   ChatAttachTool,
+  ChatResolveTool,
 );

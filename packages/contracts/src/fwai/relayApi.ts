@@ -152,6 +152,8 @@ import {
   RelayChatBotRegisterRequest,
   RelayChatBotReplyRequest,
   RelayChatBotReplyResponse,
+  RelayChatBotResolveRequest,
+  RelayChatBotResolveResponse,
   RelayChatBotResponse,
   RelayChatBotScheduleConfirmRequest,
   RelayChatBotScheduleResponse,
@@ -1061,6 +1063,18 @@ const FwaiChatBotsGroup = HttpApiGroup.make("fwaiChatBots")
       },
     )
       .annotate(OpenApi.Summary, "Page back through the group messages a delivery may read")
+      .middleware(RelayEnvironmentAuth),
+    HttpApiEndpoint.post(
+      "resolveChatBotMessages",
+      "/v1/environment/chat-bot-deliveries/:deliveryId/resolve",
+      {
+        params: RelayChatBotDeliveryParams,
+        payload: RelayChatBotResolveRequest,
+        success: RelayChatBotResolveResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Mark the bot's own earlier replies in the group handled")
       .middleware(RelayEnvironmentAuth),
     HttpApiEndpoint.get(
       "linkChatBotAttachment",

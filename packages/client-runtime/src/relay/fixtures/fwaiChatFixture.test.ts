@@ -103,6 +103,15 @@ describe("chat fixture", () => {
           ),
         ),
       ).toHaveLength(1);
+      // Runs their AI marked handled: some of a task's, and every one of another's.
+      expect(merged.filter((report) => report.botResolved !== undefined)).toHaveLength(3);
+      const labeled = timeline.messages.filter(
+        (message) =>
+          message.botRun?.trigger?.kind === "schedule" &&
+          message.botRun.trigger.scheduleName === "Issue labeled",
+      );
+      expect(labeled.length).toBeGreaterThanOrEqual(2);
+      expect(labeled.every((report) => report.botResolved !== undefined)).toBe(true);
       const firstReply = timeline.messages.find((message) => message.replyToSeq === runs[0]!.seq);
       expect(
         timeline.messages.some(

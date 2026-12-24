@@ -136,6 +136,12 @@ const expected = [
   ],
   [
     "fwaiChatBots",
+    "POST",
+    "/v1/environment/chat-bot-deliveries/:deliveryId/resolve",
+    "RelayEnvironmentAuth",
+  ],
+  [
+    "fwaiChatBots",
     "GET",
     "/v1/environment/chat-bot-deliveries/:deliveryId/attachments/:attachmentId",
     "RelayEnvironmentAuth",

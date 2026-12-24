@@ -11,11 +11,13 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 
+import { isAgentWindowThreadId } from "../../personalAgent/personalAgentPolicy.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
 import * as FwaiFields from "./fwaiFields.ts";
 import type { PendingOrchestrationEffectV2 } from "../EffectOutbox.ts";
@@ -153,6 +155,65 @@ export interface OrchestratorFwaiDeps<
     },
   ) => Effect.Effect<unknown, EFinalize>;
 }
+
+/**
+ * Stop in the personal agent's window ends the reply only. Its delegated tasks keep running and
+ * report back, so Stop neither holds the queue their reports wait in nor stops them.
+ */
+const stopEndingReplyOnly = <Command extends { readonly type: string }>(
+  command: Command,
+): Command =>
+  command.type === "run.interrupt" &&
+  "holdQueue" in command &&
+  command.holdQueue === true &&
+  "threadId" in command &&
+  typeof command.threadId === "string" &&
+  isAgentWindowThreadId(command.threadId)
+    ? { ...command, holdQueue: false }
+    : command;
+
+/**
+ * The interrupt `thread.stop` sends in the agent's window while a reply runs: it ends that reply
+ * only, as `run.interrupt` does there. With no reply running, Stop is the one on the row of tasks
+ * the window waits for, and it stops them, so there is no interrupt here.
+ */
+export const replyOnlyInterrupt = (
+  command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.stop" }>,
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status">>,
+) => {
+  if (!isAgentWindowThreadId(command.threadId)) return undefined;
+  const reply = runs.findLast(
+    (run) => run.status === "preparing" || run.status === "starting" || run.status === "running",
+  );
+  return reply === undefined
+    ? undefined
+    : ({
+        type: "run.interrupt",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        runId: reply.id,
+        holdQueue: false,
+        ...(command.reason === undefined ? {} : { reason: command.reason }),
+      } as const);
+};
+
+/** Orchestrator's `dispatch`, with Stop in the agent's window ending the reply only. */
+export const endingReplyOnly =
+  <Command extends { readonly type: string }, A, E, R>(
+    dispatch: (command: Command) => Effect.Effect<A, E, R>,
+  ) =>
+  (command: Command): Effect.Effect<A, E, R> =>
+    dispatch(stopEndingReplyOnly(command));
+
+/**
+ * An interrupt in the agent's window keeps the results of the tasks the stopped run delegated. A
+ * stopped report still drops the results it carried, so Stop does not wake the window again.
+ */
+export const keepsTaskResults = (
+  command: { readonly threadId: ThreadId },
+  cohortRunId: RunId,
+  stoppedRunId: RunId,
+): boolean => cohortRunId === stoppedRunId && isAgentWindowThreadId(command.threadId);
 
 /**
  * Resolves the account a run acts for. Built before `dispatchMessage`, which calls it, so it takes
@@ -932,8 +993,69 @@ export const makeOrchestratorFwai = <
         );
   };
 
+  /**
+   * Whether Stop dropped the task reports steered into `runId` that it had not read. The agent's
+   * window keeps them: they go back to the cohort that delivers them, as when no Stop came.
+   */
+  const stopDroppedReports = (threadId: ThreadId, runId: RunId) =>
+    isAgentWindowThreadId(threadId)
+      ? Effect.succeed(false)
+      : projectionStore.hasRunInterruptRequest(threadId, runId);
+
+  /**
+   * Before a stopped run in the agent's window offers its steered reports again, waits for steers
+   * the interrupt overtook: one that rejects later would otherwise follow the report into its new
+   * run and deliver it twice. Called outside the thread lock, which a settling steer takes. A
+   * failed read skips the wait rather than the rest of the run-ended reaction.
+   */
+  const awaitStoppedRunSteers = Effect.fn("OrchestratorFwai.awaitStoppedRunSteers")(
+    function* (
+      threadId: ThreadId,
+      runId: RunId,
+      awaitSteers: (threadId: ThreadId) => Effect.Effect<void>,
+    ) {
+      if (!isAgentWindowThreadId(threadId)) return;
+      if (!(yield* projectionStore.hasRunInterruptRequest(threadId, runId))) return;
+      const quiescence = yield* Quiescence.Quiescence;
+      // A steer settles when the provider answers it, not through the server's own work.
+      yield* quiescence.waiting(awaitSteers(threadId));
+    },
+    (effect) => Effect.ignore(effect),
+  );
+
+  /**
+   * After a stopped run in the agent's window ends, the task reports steered into it that it never
+   * took are offered again, so they wake the window. Upstream drops them, as Stop ended the cohort.
+   */
+  const offerStoppedRunReports = Effect.fn("OrchestratorFwai.offerStoppedRunReports")(function* (
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
+    if (!isAgentWindowThreadId(threadId)) return;
+    if (!(yield* projectionStore.hasRunInterruptRequest(threadId, runId))) return;
+    const { runs, messages } = yield* projectionStore.getThreadRecords(
+      threadId,
+      ["runs", "messages"],
+      { runIds: [runId], messageRunIds: [runId], messageRoles: ["user"] },
+    );
+    const run = runs.find((candidate) => candidate.id === runId);
+    const parentRunIds = new Set(
+      messages.flatMap((message) =>
+        message.delegatedCompletion === undefined || message.id === run?.userMessageId
+          ? []
+          : [message.delegatedCompletion.parentRunId],
+      ),
+    );
+    for (const parentRunId of parentRunIds) {
+      yield* offerDelegatedCompletionDelivery(threadId, parentRunId);
+    }
+  });
+
   return {
     refuseSteerAcrossAccounts,
+    stopDroppedReports,
+    awaitStoppedRunSteers,
+    offerStoppedRunReports,
     dispatch,
     withLinkTaskLocks,
     finalizeLinkTaskRun,

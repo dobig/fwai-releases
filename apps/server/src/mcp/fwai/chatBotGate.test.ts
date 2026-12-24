@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as LinkService from "../../link/LinkService.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ChatBotService from "../../chatBot/ChatBotService.ts"; // fwai:
+import { ChatBotToolkit } from "../toolkits/chatBot/tools.ts"; // fwai:
 import * as FwaiClientActions from "../../fwai/clientActions/FwaiClientActions.ts";
 import * as FwaiDesktopCalls from "../../fwai/desktop/FwaiDesktopCalls.ts";
 import * as FwaiClientPreferences from "../../fwai/clientPreferences/FwaiClientPreferences.ts";
@@ -84,6 +85,9 @@ import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 
 // What a run a group chat started may see and call, measured on every real tool.
 // Registration only stores tool definitions, so the handlers' services are never called.
+/** What `fwai_chat_resolve` handed the chat bot service, in order. */
+const resolveCalls: Array<ChatBotService.ResolveInput> = [];
+
 const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),
@@ -124,7 +128,13 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadShareService.ThreadShareService)({}),
   Layer.mock(LinkService.LinkService)({}),
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
-  Layer.mock(ChatBotService.ChatBotService)({}), // fwai:
+  Layer.mock(ChatBotService.ChatBotService)({
+    resolve: (input) =>
+      Effect.sync(() => {
+        resolveCalls.push(input);
+        return { resolved: [...input.seqs].toSorted((a, b) => a - b) };
+      }),
+  }), // fwai:
   Layer.mock(LocalExecService.LocalExecService)({}),
   Layer.mock(LocalExecHub.LocalExecHub)({}),
   Layer.mock(FwaiLocalDevice.FwaiLocalDevice)({ deviceId: null }),
@@ -299,6 +309,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
           "fwai_code_chat_history",
           "fwai_code_chat_attachment",
           "fwai_code_chat_attach",
+          "fwai_code_chat_resolve",
           ...SCHEDULE_TOOLS,
         ]),
       );
@@ -319,6 +330,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
         expect(names).toContain("fwai_code_chat_attachment");
         expect(names).not.toContain("fwai_code_chat_mention");
         expect(names).not.toContain("fwai_code_chat_attach");
+        expect(names).not.toContain("fwai_code_chat_resolve");
       }),
   );
 
@@ -330,6 +342,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
       expect(names).not.toContain("fwai_code_chat_history");
       expect(names).not.toContain("fwai_code_chat_attachment");
       expect(names).not.toContain("fwai_code_chat_attach");
+      expect(names).not.toContain("fwai_code_chat_resolve");
     }),
   );
 
@@ -565,6 +578,23 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
       }),
   );
 
+  it.effect("fwai_code_chat_resolve hands the delivery's own run and seqs to the service", () =>
+    Effect.gen(function* () {
+      // Registered as fwai_chat_resolve in source; agents call it fwai_code_chat_resolve.
+      expect(ChatBotToolkit.tools.fwai_chat_resolve.name).toBe("fwai_chat_resolve");
+      expect(agentName("fwai_chat_resolve")).toBe("fwai_code_chat_resolve");
+      resolveCalls.length = 0;
+      const result = yield* call(groupRun, "fwai_code_chat_resolve", { seqs: [16, 14] });
+      expect(result).toContain('"resolved":[14,16]');
+      expect(resolveCalls).toEqual([
+        { botDeliveryId: "delivery-1", subagent: false, seqs: [16, 14] },
+      ]);
+      // A delegated child is not offered it, and the owner's own runs never see it.
+      expect(yield* listed(groupChild)).not.toContain("fwai_code_chat_resolve");
+      expect(yield* listed(ownerRun)).not.toContain("fwai_code_chat_resolve");
+    }),
+  );
+
   it.effect("the group chat tools cost a bounded context, and only group chat runs", () =>
     Effect.gen(function* () {
       const mcp = yield* McpServer.McpServer;
@@ -578,6 +608,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
         "fwai_code_chat_attachment",
         "fwai_code_chat_history",
         "fwai_code_chat_mention",
+        "fwai_code_chat_resolve",
       ]);
       const bytes = Buffer.byteLength(
         JSON.stringify(
@@ -591,8 +622,9 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
       );
       // Raise only with the eval cases that cover these descriptions (evals/README.md).
       // chat_attachment raised it from 1,100 with fwai-chat-bot-reads-attached-file; chat_attach
-      // from 1,500 with fwai-chat-bot-attaches-generated-chart and the secret-request case.
-      expect(bytes).toBeLessThanOrEqual(2_200);
+      // from 1,500 with fwai-chat-bot-attaches-generated-chart and the secret-request case;
+      // chat_resolve from 2,200 with fwai-chat-bot-resolves-own-done-report and its control.
+      expect(bytes).toBeLessThanOrEqual(2_700);
     }),
   );
 });

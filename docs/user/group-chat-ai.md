@@ -31,7 +31,9 @@ open; older ones are archived and come back when someone replies to them.
 In the group, each scheduled task shows as one card where its latest run landed, listing its three
 latest runs one line each. Tap a line to read that run in full and reply to it; **See all** lists
 every run. A run someone replied to stays where it was, as a card of its own, so the reply keeps its
-context.
+context. The AI can mark its own runs **Resolved**, for example a report about work that is now
+done: they leave the card, and **See all** still lists them with that label. A task whose runs are
+all resolved shows no card until it runs again.
 
 In its **Settings**, under **Commands and files**:
 

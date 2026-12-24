@@ -492,6 +492,7 @@ export function chatFailureText(
     case "too_late":
       return resolve(msg("It is too late to change this message."));
     case "message_unavailable":
+    case "not_own_message":
       return resolve(msg("This message can no longer be changed."));
     case "empty_message":
       return resolve(msg("Write a message or add a file."));

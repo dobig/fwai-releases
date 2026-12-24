@@ -12,6 +12,7 @@ import {
   type RelayChatBotAttachmentUploadResponse,
   CHAT_ATTACHMENT_UPLOAD_MAX_BYTES,
   type RelayChatBotReplyRequest,
+  type RelayChatBotResolveResponse,
   type RelayChatBotScheduleUpsertRequest,
   type RelayChatBotStatusRequest,
   type RelayChatBotSyncResponse,
@@ -136,6 +137,11 @@ export class ChatBotRelay extends Context.Service<
       deliveryId: string,
       query: { readonly before?: number | undefined; readonly limit?: number | undefined },
     ) => Effect.Effect<ChatBotHistoryOutcome>;
+    /** Marks the bot's own earlier replies in the delivery's group handled; all or none. */
+    readonly resolve: (
+      deliveryId: string,
+      seqs: ReadonlyArray<number>,
+    ) => Effect.Effect<ChatBotRelayCall<RelayChatBotResolveResponse>>;
     /** A download link for an attachment the delivery may read. */
     readonly attachment: (
       deliveryId: string,
@@ -297,6 +303,14 @@ export const layer = Layer.effect(
           }),
         );
         return result.type === "ok" ? { type: "ok", page: result.value } : result;
+      }),
+      resolve: Effect.fn("ChatBotRelay.resolve")(function* (deliveryId, seqs) {
+        return yield* call("resolve", (relay) =>
+          relay.fwaiChatBots.resolveChatBotMessages({
+            params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
+            payload: { seqs },
+          }),
+        );
       }),
       attachment: Effect.fn("ChatBotRelay.attachment")(function* (deliveryId, attachmentId) {
         return yield* call("attachment", (relay) =>

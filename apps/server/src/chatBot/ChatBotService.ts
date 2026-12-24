@@ -89,6 +89,7 @@ export class ChatBotToolError extends Schema.TaggedError<ChatBotToolError>()("Ch
     "attachment_unavailable",
     "attachment_rejected",
     "attachment_limit",
+    "not_own_message",
   ]),
   message: Schema.String,
 }) {}
@@ -108,6 +109,13 @@ export interface AttachInput {
   readonly subagent: boolean;
   /** Checked by the caller, in the order the reply shows them; empty attaches none. */
   readonly files: ReadonlyArray<CheckedReplyFile>;
+}
+
+export interface ResolveInput {
+  /** The calling run's same-thread delivery; absent for a delegated child or another run. */
+  readonly botDeliveryId: string | undefined;
+  readonly subagent: boolean;
+  readonly seqs: ReadonlyArray<number>;
 }
 
 export interface HistoryInput {
@@ -153,6 +161,10 @@ export class ChatBotService extends Context.Service<
       },
       ChatBotToolError
     >;
+    /** `fwai_chat_resolve`: marks the bot's own earlier replies in the group handled. */
+    readonly resolve: (
+      input: ResolveInput,
+    ) => Effect.Effect<{ readonly resolved: ReadonlyArray<number> }, ChatBotToolError>;
     /** `fwai_chat_attachment`: the relay's link to a file the delivery may read. */
     readonly attachmentLink: ChatBotRelay.ChatBotRelay["Service"]["attachment"];
     /** Running here and not cancelled: what a delivery's tools may still write for. */
@@ -1716,6 +1728,36 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const resolve: ChatBotService["Service"]["resolve"] = Effect.fn("ChatBotService.resolve")(
+    function* (input) {
+      if (input.botDeliveryId === undefined || input.subagent) {
+        return yield* new ChatBotToolError({
+          code: "not_group_chat_run",
+          message: "Only the run a group chat started in its own thread can mark messages handled.",
+        });
+      }
+      const result = yield* relay.resolve(input.botDeliveryId, input.seqs);
+      if (result.type === "unreachable") {
+        return yield* new ChatBotToolError({
+          code: "relay_unavailable",
+          message: "fwai Connect cannot be reached right now.",
+        });
+      }
+      if (result.type === "refused") {
+        return yield* new ChatBotToolError(
+          result.code === "not_own_message"
+            ? {
+                code: "not_own_message",
+                message:
+                  "Nothing was marked: every seq must be one of your own replies in this group, not taken back.",
+              }
+            : { code: "delivery_closed", message: "This group chat request is no longer open." },
+        );
+      }
+      return { resolved: result.value.resolved };
+    },
+  );
+
   const onEvent: ChatBotService["Service"]["onEvent"] = Effect.fn("ChatBotService.onEvent")(
     function* (stored) {
       const event = stored.event;
@@ -1780,6 +1822,7 @@ const make = Effect.gen(function* () {
     attach,
     deliveryWorktrees,
     history,
+    resolve,
     attachmentLink: relay.attachment,
     isDeliveryActive: Effect.fn("ChatBotService.isDeliveryActive")(function* (deliveryId) {
       return yield* Effect.sync(() => active.has(deliveryId) && !cancelled.has(deliveryId));

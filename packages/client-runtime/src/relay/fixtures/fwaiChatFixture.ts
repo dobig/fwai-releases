@@ -259,7 +259,13 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
   ) {
     const at = yield* isoNow;
     yield* patchMessage(id, seq, (message, revision) => {
-      const { botRun: _run, attachments: _files, editedAt: _edited, ...rest } = message;
+      const {
+        botRun: _run,
+        attachments: _files,
+        editedAt: _edited,
+        botResolved: _resolved,
+        ...rest
+      } = message;
       return {
         ...rest,
         body: "",

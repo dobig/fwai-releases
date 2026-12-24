@@ -199,6 +199,10 @@ export const ChatMessageRecall = Schema.Struct({
 });
 export type ChatMessageRecall = typeof ChatMessageRecall.Type;
 
+/** Its AI marked the run handled: schedule cards leave it out, their history still lists it. */
+export const ChatBotResolved = Schema.Struct({ at: IsoDateTime });
+export type ChatBotResolved = typeof ChatBotResolved.Type;
+
 export const ChatMessage = Schema.Struct({
   conversationId: ChatConversationId,
   seq: ChatSeq,
@@ -217,10 +221,12 @@ export const ChatMessage = Schema.Struct({
   editedAt: Schema.optional(IsoDateTime),
   /** Set once taken back; `body` is then empty and mentions, reply and run are gone. */
   recalled: Schema.optional(ChatMessageRecall),
-  /** The conversation's `revision` at its last edit or recall; absent if never changed. */
+  /** The conversation's `revision` at its last change; absent if never changed. */
   revision: Schema.optional(NonNegativeInt),
   /** Images and files, in the order sent; gone once the message is taken back. */
   attachments: Schema.optional(Schema.Array(ChatMessageAttachment)),
+  /** On an AI reply its AI marked handled; gone once the message is taken back. */
+  botResolved: Schema.optional(ChatBotResolved),
 });
 export type ChatMessage = typeof ChatMessage.Type;
 
@@ -247,7 +253,7 @@ export const ChatConversationSummary = Schema.Struct({
   /** The conversation's latest seq the caller may read; pull messages up to it. */
   seq: ChatSeq,
   /**
-   * Counts edits and recalls in the conversation. Past what a client has synced, it reads the
+   * Counts edits, recalls and AI runs marked handled in the conversation. Past what a client has synced, it reads the
    * changed messages with `changedAfter`. Absent from relays without edits.
    */
   revision: Schema.optional(NonNegativeInt),
@@ -348,7 +354,7 @@ const SeqFromString = Schema.FiniteFromString.check(
 
 /**
  * `after` reads forward from a synced seq, `before` pages back; neither reads the newest page.
- * `changedAfter` reads instead the readable messages edited or recalled past that revision,
+ * `changedAfter` reads instead the readable messages edited, recalled or marked handled past that revision,
  * oldest change first.
  */
 export const RelayChatMessagesQuery = Schema.Struct({

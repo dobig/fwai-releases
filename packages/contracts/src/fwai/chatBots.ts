@@ -52,6 +52,8 @@ export const CHAT_BOT_CONTEXT_MAX_BYTES = 16 * 1024;
 export const CHAT_BOT_HISTORY_PAGE_MAX = 50;
 export const CHAT_BOT_HISTORY_PAGE_MAX_BYTES = 32 * 1024;
 export const CHAT_BOT_HISTORY_CALLS_MAX = 10;
+/** Messages one `fwai_chat_resolve` call may mark handled. */
+export const CHAT_BOT_RESOLVE_SEQS_MAX = 50;
 /** Group schedules per bot. */
 export const CHAT_BOT_SCHEDULES_MAX = 10;
 /** Files one delivery may upload for its reply, replaced ones included. */
@@ -513,6 +515,24 @@ export const RelayChatBotHistoryResponse = Schema.Struct({
 });
 export type RelayChatBotHistoryResponse = typeof RelayChatBotHistoryResponse.Type;
 
+/**
+ * The bot marks its own replies in the delivery's group handled; all or none. Marking one again
+ * changes nothing.
+ */
+export const RelayChatBotResolveRequest = Schema.Struct({
+  seqs: Schema.Array(ChatSeq).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(CHAT_BOT_RESOLVE_SEQS_MAX),
+  ),
+});
+export type RelayChatBotResolveRequest = typeof RelayChatBotResolveRequest.Type;
+
+export const RelayChatBotResolveResponse = Schema.Struct({
+  /** Every seq asked for, ascending, each marked now or before. */
+  resolved: Schema.Array(ChatSeq),
+});
+export type RelayChatBotResolveResponse = typeof RelayChatBotResolveResponse.Type;
+
 export const RelayChatBotScheduleUpsertRequest = Schema.Struct({
   creatorUserId: ChatUserId,
   /**
@@ -630,6 +650,8 @@ export const RelayChatBotRefusedCode = Schema.Literals([
   "attachment_unavailable",
   /** A retry the group's or the chain's limits hold back for now. */
   "limited",
+  /** A message to mark handled that is not the bot's own live reply in the delivery's group. */
+  "not_own_message",
 ]);
 export type RelayChatBotRefusedCode = typeof RelayChatBotRefusedCode.Type;
 

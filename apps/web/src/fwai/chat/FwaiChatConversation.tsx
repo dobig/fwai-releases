@@ -847,6 +847,12 @@ function useSearchJump(
       ? focus.seq
       : null;
   const hiddenTask = card?.scheduleId;
+  // A run of a task with every run resolved has no card to land on: it opens on its own.
+  const cardless = focus === null ? undefined : fold.hiddenScheduleOf.get(focus.seq);
+  if (focus !== null && cardless !== undefined) {
+    setFocus(null);
+    openRun({ scheduleId: cardless, seq: focus.seq });
+  }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the DOM to the marked message once it renders, and unmarks it later
   useEffect(() => {
     if (focus === null || !rendered) return;

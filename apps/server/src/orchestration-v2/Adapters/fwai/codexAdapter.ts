@@ -19,6 +19,7 @@ import {
   FWAI_GATEWAY_PROJECT_ENV,
   isFwaiGatewayRouted,
 } from "../../../fwaiGateway/routeEnv.ts";
+import { agentWindowInstructions } from "../../../personalAgent/agentWindowInstructions.ts";
 
 /** The names the adapter registers the built-in MCP server under. */
 export const MCP_SERVER_NAME = FWAI_MCP_SERVER_NAME;
@@ -159,4 +160,20 @@ export const answersItself = (
   return (
     kind === "mcp_tool_call" && typeof tool === "string" && GROUP_SCHEDULE_AGENT_TOOLS.has(tool)
   );
+};
+
+/**
+ * The personal agent window's rules as their own context entry, so no entry passes Codex's
+ * per-entry cap. Codex sends entries in key order, so the `z_` key puts them after T3 Code's
+ * `t3_code_*` text, which would otherwise override them. Without fwai's tools they are left out.
+ */
+export const agentWindow = (input: {
+  readonly fwaiThreadId?: string | undefined;
+  readonly hasT3Mcp?: boolean | undefined;
+}): Record<string, { readonly kind: "application"; readonly value: string }> => {
+  const value =
+    input.hasT3Mcp === true
+      ? agentWindowInstructions(input.fwaiThreadId, { toolSearch: false })
+      : undefined;
+  return value === undefined ? {} : { z_fwai_agent_window: { kind: "application", value } };
 };

@@ -100,6 +100,19 @@ const handlers = {
       };
     }),
   ),
+  // Changes only how the group shows the bot's own messages, never the thread.
+  fwai_chat_resolve: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const thread = yield* McpInvocationContext.requireThreadScope(scope, "fwai_chat_resolve");
+      const service = yield* ChatBotService.ChatBotService;
+      return yield* service.resolve({
+        botDeliveryId: scope.fwaiRun?.botDeliveryId,
+        subagent: thread.thread.subagent === true,
+        seqs: input.seqs,
+      });
+    }),
+  ),
 } satisfies McpToolAccess.Handlers<typeof ChatBotToolkit.tools>;
 
 export const layer = McpToolAccess.toLayer(ChatBotToolkit, handlers);

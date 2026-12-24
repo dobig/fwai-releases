@@ -1,6 +1,6 @@
-// fwai: a group's scheduled task shows as one card in the timeline, where its newest run landed:
-// one line per run, each opening that run in full. Display only: unread counts, pushes and reads
-// see every run.
+// fwai: a group's scheduled task shows as one card in the timeline, where its newest open run
+// landed: one line per run, each opening that run in full. Runs its AI marked resolved leave the
+// card for its history. Display only: unread counts, pushes and reads see every run.
 import type { ChatMessage } from "@t3tools/contracts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -15,7 +15,15 @@ import {
 
 type FoldMessage = Pick<
   ChatMessage,
-  "seq" | "authorKind" | "authorId" | "createdAt" | "recalled" | "botRun" | "replyToSeq" | "system"
+  | "seq"
+  | "authorKind"
+  | "authorId"
+  | "createdAt"
+  | "recalled"
+  | "botRun"
+  | "replyToSeq"
+  | "system"
+  | "botResolved"
 >;
 
 /** How many runs a card lists; the rest open from "See all". */
@@ -24,6 +32,9 @@ export const CHAT_SCHEDULE_CARD_ROWS = 3;
 export const CHAT_SCHEDULE_RUN_COPY = {
   seeAll: msg({ context: "button, every run of a scheduled task in a group chat" })`See all`,
   back: msg({ context: "button, from one run of a scheduled task back to all its runs" })`Back`,
+  resolved: msg({
+    context: "badge on a run of a scheduled task in a group chat that its AI marked as handled",
+  })`Resolved`,
 };
 
 export const chatScheduleRunCopy = {
@@ -49,24 +60,34 @@ function chatScheduleRunOf(
 export interface ChatScheduleCard<T> {
   readonly scheduleId: string;
   readonly scheduleName: string;
-  /** Newest first: its newest run, then the loaded earlier runs nobody answered. */
+  /** Newest first: its newest open run, then the loaded earlier open runs nobody answered. */
   readonly runs: ReadonlyArray<T>;
+  /** What "See all" lists, newest first: `runs` with the resolved runs among them. */
+  readonly history: ReadonlyArray<T>;
   /** A run someone answered, kept in place as a card of its own; not counted with its task. */
   readonly answered: boolean;
 }
 
 export interface ChatScheduleFold<T> {
-  /** What the timeline shows: earlier runs and the "task ran" notes of runs that replied left out. */
+  /**
+   * What the timeline shows: earlier and resolved runs and the "task ran" notes of runs that
+   * replied left out.
+   */
   readonly messages: ReadonlyArray<T>;
   /** By the seq each card shows at: a task's newest run, or an answered run's own. */
   readonly cards: ReadonlyMap<number, ChatScheduleCard<T>>;
   /** Each run left out, by seq: the seq of the card that holds it, where a jump to it lands. */
   readonly heldBy: ReadonlyMap<number, number>;
+  /**
+   * Each run of a task with every run resolved, which has no card, by seq: its task's id, so a
+   * jump to it opens the run in full.
+   */
+  readonly hiddenScheduleOf: ReadonlyMap<number, string>;
 }
 
 /**
- * Folds each task's runs into its newest; an earlier run someone answered stays in place for its
- * answer, as a card of one. A run that replied drops its "task ran" note, as its card says the
+ * Folds each task's runs into its newest open one; another run someone answered stays in place
+ * for its answer, as a card of one. Resolved runs are listed only in the card's history. A run that replied drops its "task ran" note, as its card says the
  * same; one with no reply keeps it, with what failed under it. `fold` false leaves everything as
  * it is.
  */
@@ -84,7 +105,9 @@ export function chatFoldScheduleRuns<T extends FoldMessage>(
       byTask.set(run.scheduleId, runs);
     }
   }
-  if (byTask.size === 0) return { messages, cards: new Map(), heldBy: new Map() };
+  if (byTask.size === 0) {
+    return { messages, cards: new Map(), heldBy: new Map(), hiddenScheduleOf: new Map() };
+  }
   const answered = new Set<number>();
   for (const message of messages) {
     if (message.replyToSeq !== null) answered.add(message.replyToSeq);
@@ -92,22 +115,33 @@ export function chatFoldScheduleRuns<T extends FoldMessage>(
   const cards = new Map<number, ChatScheduleCard<T>>();
   const heldBy = new Map<number, number>();
   const notes = new Set<number>();
+  const hiddenScheduleOf = new Map<number, string>();
   for (const [scheduleId, task] of byTask) {
     // Timelines run oldest first; the newest run's name is the task's name now.
-    const [newest, ...earlier] = [...task].reverse();
-    const scheduleName = newest!.name;
-    const held = earlier.filter((run) => !answered.has(run.message.seq));
-    cards.set(newest!.message.seq, {
-      scheduleId,
-      scheduleName,
-      runs: [newest!, ...held].map((run) => run.message),
-      answered: false,
-    });
-    for (const run of earlier) {
-      if (!answered.has(run.message.seq)) continue;
-      cards.set(run.message.seq, { scheduleId, scheduleName, runs: [run.message], answered: true });
+    const newestFirst = [...task].reverse();
+    const scheduleName = newestFirst[0]!.name;
+    const anchor = newestFirst.find((run) => run.message.botResolved === undefined);
+    const held = newestFirst.filter((run) => run !== anchor && !answered.has(run.message.seq));
+    if (anchor !== undefined) {
+      const history = newestFirst
+        .filter((run) => run === anchor || held.includes(run))
+        .map((run) => run.message);
+      cards.set(anchor.message.seq, {
+        scheduleId,
+        scheduleName,
+        runs: history.filter((message) => message.botResolved === undefined),
+        history,
+        answered: false,
+      });
+      for (const run of held) heldBy.set(run.message.seq, anchor.message.seq);
+    } else {
+      for (const run of held) hiddenScheduleOf.set(run.message.seq, scheduleId);
     }
-    for (const run of held) heldBy.set(run.message.seq, newest!.message.seq);
+    for (const run of newestFirst) {
+      if (run === anchor || !answered.has(run.message.seq)) continue;
+      const runs = [run.message];
+      cards.set(run.message.seq, { scheduleId, scheduleName, runs, history: runs, answered: true });
+    }
     for (const run of task) {
       if (run.message.replyToSeq !== null) notes.add(run.message.replyToSeq);
     }
@@ -115,9 +149,10 @@ export function chatFoldScheduleRuns<T extends FoldMessage>(
   const shown = messages.filter(
     (message) =>
       !heldBy.has(message.seq) &&
+      !hiddenScheduleOf.has(message.seq) &&
       !(notes.has(message.seq) && message.system?.type === "schedule_fired"),
   );
-  return { messages: shown, cards, heldBy };
+  return { messages: shown, cards, heldBy, hiddenScheduleOf };
 }
 
 /** The card listing all of a task's runs, as "See all" opens it: never an answered run's own. */
@@ -132,14 +167,22 @@ export function chatScheduleTaskCard<T>(
 }
 
 /**
- * Whether a card holds a run it does not list among its lines: a jump to that run lands on the
- * card and opens the run in full.
+ * Whether a card holds a run it does not list among its lines, a resolved one included: a jump to
+ * that run lands on the card and opens the run in full.
  */
 export function chatScheduleRunHidden<T extends Pick<ChatMessage, "seq">>(
   card: ChatScheduleCard<T>,
   seq: number,
 ): boolean {
-  return card.runs.findIndex((run) => run.seq === seq) >= CHAT_SCHEDULE_CARD_ROWS;
+  const line = card.runs.findIndex((run) => run.seq === seq);
+  return line === -1
+    ? card.history.some((run) => run.seq === seq)
+    : line >= CHAT_SCHEDULE_CARD_ROWS;
+}
+
+/** Whether a card has runs past its lines, resolved ones included: it offers "See all". */
+export function chatScheduleCardHasMore<T>(card: ChatScheduleCard<T>): boolean {
+  return card.history.length > Math.min(card.runs.length, CHAT_SCHEDULE_CARD_ROWS);
 }
 
 export type ChatScheduleTimelineEntry<T> = {

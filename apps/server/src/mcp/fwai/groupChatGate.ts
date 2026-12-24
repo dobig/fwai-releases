@@ -91,6 +91,7 @@ export const GROUP_CHAT_TOOLS: ReadonlySet<string> = new Set([
   "fwai_chat_history",
   "fwai_chat_attachment",
   "fwai_chat_attach",
+  "fwai_chat_resolve",
   "schedule_task",
   "list_scheduled_tasks",
   "delete_scheduled_task",
@@ -128,12 +129,17 @@ const GROUP_CHAT_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "fwai_chat_history",
   "fwai_chat_attachment",
   "fwai_chat_attach",
+  "fwai_chat_resolve",
 ]);
 
-/** They shape the delivery's reply: only its own run in the bound thread, never a delegated task. */
+/**
+ * They shape the delivery's reply, or what the group sees of the bot's earlier ones: only its own
+ * run in the bound thread, never a delegated task.
+ */
 export const GROUP_CHAT_MAIN_RUN_ONLY: ReadonlySet<string> = new Set([
   "fwai_chat_mention",
   "fwai_chat_attach",
+  "fwai_chat_resolve",
 ]);
 
 /** Issue tools whose project defaults to the thread's; set it explicitly for a group run. */
@@ -183,6 +189,8 @@ const groupChatAttachmentEnabled = (): boolean =>
 const groupChatMentionEnabled = (): boolean => groupChatOffers("fwai_chat_mention", currentScope());
 /** `EnabledWhen` of `fwai_chat_attach`: like `fwai_chat_mention`. */
 const groupChatAttachEnabled = (): boolean => groupChatOffers("fwai_chat_attach", currentScope());
+/** `EnabledWhen` of `fwai_chat_resolve`: like `fwai_chat_mention`. */
+const groupChatResolveEnabled = (): boolean => groupChatOffers("fwai_chat_resolve", currentScope());
 
 /** Each group chat tool's own `EnabledWhen`, kept by reference so budgets can leave them out. */
 const GROUP_CHAT_ENABLED_BY_TOOL: ReadonlyMap<string, () => boolean> = new Map([
@@ -190,6 +198,7 @@ const GROUP_CHAT_ENABLED_BY_TOOL: ReadonlyMap<string, () => boolean> = new Map([
   ["fwai_chat_attachment", groupChatAttachmentEnabled],
   ["fwai_chat_mention", groupChatMentionEnabled],
   ["fwai_chat_attach", groupChatAttachEnabled],
+  ["fwai_chat_resolve", groupChatResolveEnabled],
 ]);
 
 /** The group chat tools' own `EnabledWhen`s: no agent outside a group chat run is offered them. */

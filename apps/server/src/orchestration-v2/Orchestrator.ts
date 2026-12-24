@@ -15772,6 +15772,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           })
         : Effect.gen(function* () {
             for (const parentRunId of new Set([completionCohortRunId, run.id])) {
+              if (OrchestratorFwai.keepsTaskResults(command, parentRunId, run.id)) continue; // fwai:
               yield* disposeStoppedCompletionCohort({
                 command,
                 events,
@@ -16388,6 +16389,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const projection = { ...records, turnItems };
     if (projection.thread.deletedAt !== null) return undefined;
+    const replyOnly = OrchestratorFwai.replyOnlyInterrupt(command, projection.runs); // fwai:
+    if (replyOnly) return yield* dispatchRunInterrupt(replyOnly, events, effects); // fwai:
     // Queued after the interrupt, since a thread's effects run in order.
     const stopDelegatedTasks =
       command.stopDelegatedTasks === false ||
@@ -17855,8 +17858,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const ownership = message.delegatedCompletion;
         return item === undefined || ownership === undefined ? [] : [{ message, item, ownership }];
       });
-      if (unread.length === 0 || (yield* projectionStore.hasRunInterruptRequest(threadId, runId)))
-        return;
+      if (unread.length === 0 || (yield* fwai.stopDroppedReports(threadId, runId))) return; // fwai:
       for (const parentRunId of new Set(unread.map(({ ownership }) => ownership.parentRunId))) {
         const projection = yield* projectionStore.getThreadRecords(
           threadId,
@@ -19341,11 +19343,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // The retry takes over what the run's load kept running.
           if (!retries) yield* endRestartLoad(threadId, run.id);
         }
+        yield* fwai.awaitStoppedRunSteers(threadId, run.id, awaitActiveSteerDelivery); // fwai:
         yield* threadDispatch
           .withLock(
             threadId,
             finalizeDelegatedCompletionDelivery(threadId, run.id).pipe(
               Effect.andThen(reopenUnreadDelegatedSteers(threadId, run.id)),
+              Effect.andThen(fwai.offerStoppedRunReports(threadId, run.id)), // fwai:
             ),
           )
           .pipe(
@@ -19874,7 +19878,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
-    dispatch: dispatchWithReceipt,
+    dispatch: OrchestratorFwai.endingReplyOnly(dispatchWithReceipt), // fwai:
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

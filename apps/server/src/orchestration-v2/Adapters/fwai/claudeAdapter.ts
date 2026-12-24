@@ -28,6 +28,7 @@ import {
   withFwaiGatewayProject,
 } from "../../../fwaiGateway/FwaiGatewayRoute.ts";
 import { fwaiGatewayProjectFor, isFwaiGatewayRouted } from "../../../fwaiGateway/routeEnv.ts";
+import { agentWindowInstructions } from "../../../personalAgent/agentWindowInstructions.ts";
 
 export { agentFacingMcpText };
 
@@ -268,4 +269,16 @@ export const allows = (
   return allowed
     ? { behavior: "allow", updatedInput: toolInput, toolUseID: options.toolUseID }
     : undefined;
+};
+
+/** The personal agent window's rules, appended to the system prompt when fwai's tools are there. */
+export const agentWindowSystemPrompt = (input: {
+  readonly fwaiThreadId?: string | undefined;
+  readonly mcpServers?: Readonly<Record<string, unknown>> | undefined;
+}): ReadonlyArray<string> => {
+  const rules =
+    input.mcpServers?.[MCP_SERVER_NAME] === undefined
+      ? undefined
+      : agentWindowInstructions(input.fwaiThreadId, { toolSearch: true });
+  return rules === undefined ? [] : [rules];
 };
