@@ -21,7 +21,7 @@ import { removeLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalSt
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
-import { PRIVACY_POLICY_URL } from "../legalLinks";
+import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from "../legalLinks";
 
 export function FwaiAccountLoadingScreen() {
   return <div className="h-full bg-background" aria-busy="true" />;
@@ -353,6 +353,15 @@ function FwaiRegisterScreen({
           />
           <span>
             I agree to the{" "}
+            <a
+              className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+              href={TERMS_OF_SERVICE_URL}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Terms of Service
+            </a>{" "}
+            and{" "}
             {PRIVACY_POLICY_URL ? (
               <a
                 className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
