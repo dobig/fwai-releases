@@ -9,7 +9,11 @@ work in that thread is never posted.
 ## Add an AI
 
 In the group's details, choose **Add AI**, give it a name, and pick the environment and thread it
-runs in (a new thread is best). You also choose who may mention it and its **Permissions** there.
+runs in (a new thread is best). A new thread starts in a project of that environment, or in no
+project; **Add project** at the end of the list adds one there and comes back with it chosen. For an
+existing thread, search finds older threads too; shared threads and threads that are already this
+group's AI are shown but can't be chosen. You also choose who may mention it and its
+**Permissions** there.
 Later, all of these and pausing are in its **Settings**, which only you, its owner, can see and
 change.
 

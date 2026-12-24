@@ -4275,6 +4275,7 @@
   "c28da08c0bd35a7d": "Use an existing thread",
   "1ef40e77464c2a79": "Każde żądanie z grupy działa we własnym czacie bocznym tego wątku, który zaczyna się od historii wątku.",
   "c9e7bc311a041f09": "Projekt",
+  "eb0f5efc2186db08": "Model",
   "e68b2248f25b5824": "No threads to use here.",
   "15be2a50cb1821ea": "Add",
   "26f1c8878ff5e122": "Dodawanie…",
@@ -4390,6 +4391,8 @@
   "a1b07d2bef75a6a8": "This thread is in a link group, whose members would read the group. Remove it from the link group first.",
   "5c54db79a342dae4": "This project is gone.",
   "9879fa46c07297e9": "Set a default model for this project first.",
+  "fcd49546cf492074": "Dostawca tego modelu jest wyłączony tutaj lub w tym projekcie.",
+  "0bc544e34598dece": "Dostawca tego modelu nie jest tu gotowy. Sprawdź go w Ustawieniach lub wybierz inny.",
   "ddd145c3f95d32eb": "This AI is no longer in the group.",
   "01e1d0d4731aff30": "Could not add the AI. Try again.",
   "de269ee0b5f453c1": "Dodaj kontakt",
@@ -8371,6 +8374,8 @@
   "fe23c9028563a843": "Nie udało się skopiować polecenia do schowka.",
   "53aa3165c34a2082": "Skopiuj polecenie",
   "d35e15e79ab8b8eb": "Wątek bez nazwy",
+  "40047398b9abdc45": "Udostępniony",
+  "a0a07fe7ea688e31": "Już jest AI w tej grupie",
   "0c4dbea074aef39c": "Wątek powiązany",
   "8000324897b0612e": "Wątek zarchiwizowany",
   "ca2d1b0ec390a5b5": "Remote",
@@ -8564,6 +8569,8 @@
     ]
   ],
   "799fd50687e788be": ["Obowiązuje ", ["inEffect"], " z ", ["count"]],
+  "e76cdfa5e2a1f5f9": "Bez projektu",
+  "a660472a5db3ba42": "Dodaj projekt",
   "3de978c3bdd21ee5": "Klonowanie",
   "a43f59dc4c63b58f": "Przełącz",
   "31b2ff2fd55d999b": "Wybierz",
@@ -10817,6 +10824,7 @@
   "fcec2af28d2309e2": [["count"], " działa"],
   "fc16e61aa4c5663f": "Automatyzacje",
   "c269e209043238c5": "Pokaż więcej",
+  "1db074b550de0ce3": "Wybierz folder w środowisku, w którym działa AI.",
   "3e1b96ad392b304a": "People and projects",
   "9322350663ff1535": "People",
   "fc37d0dc21caa8aa": [
@@ -12111,6 +12119,13 @@
   "4c363d865e9f082e": "Wybierz projekt",
   "3054a3b9fe618eeb": ["W grupie ", ["name"]],
   "985e9f1dac7c604e": "Szukaj projektów",
+  "e11ff5af2803aa84": "Szukaj wątków, także starszych",
+  "fb17f286078b53e1": "Brak pasujących projektów",
+  "367fab878cfd0424": "Brak pasujących wątków",
+  "53ff8534e744c3d2": "Pokaż więcej",
+  "b20c38ca7e56ee8f": "Ponów",
+  "001620a90faf3eba": "Wybierz projekt",
+  "67b5e2813f0eceb7": "Wybierz wątek",
   "c5411f9b4e5753a8": "Szukaj projektów...",
   "1bbfd30a652f7e0f": "albo zacznij bez projektu",
   "f003a9f95602d5f5": [
@@ -15864,7 +15879,13 @@
   "86a2917f997a6e61": "Zezwól",
   "7293917d0331ceb3": "Nie udało się sprawdzić uprawnień. Spróbujemy ponownie automatycznie.",
   "da5c18215568f19e": ["Pytanie od ", ["title"]],
-  "f47001bad96171a8": ["Pytanie od ", { "i": 1, "v": "v" }],
+  "f47001bad96171a8": [
+    "Pytanie od ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "7bf72c5da65c0021": "Nie udało się zaktualizować wprowadzania głosowego adnotacji",
   "78c2fb198de6b9b1": "Nawigacja",
   "7a48cfcf7874524b": "Wstecz",

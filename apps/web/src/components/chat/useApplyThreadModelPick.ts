@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { RegistryContext } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { fwaiPickWaitsForMessage } from "@t3tools/client-runtime/state/fwaiChatBotModel"; // fwai:
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -31,7 +32,7 @@ export function useApplyThreadModelPick() {
     if (!pick || !thread || store.draftThreadsByThreadKey[scopedThreadKey(target)]) return;
     // Another instance replaces the live session, which may hold an open question; that pick
     // still waits for a sent message.
-    if (pick.instanceId !== thread.modelSelection.instanceId) return;
+    if (fwaiPickWaitsForMessage(pick, thread)) return; // fwai: a group AI's thread applies it now
     const result = await setModelSelection({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, modelSelection: pick },

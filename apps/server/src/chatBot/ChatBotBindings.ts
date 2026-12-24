@@ -9,12 +9,6 @@ import {
   type RuntimeMode,
   fwaiChatBotThreadBlocker,
   normalizeChatBotMachineCeiling,
-  isProviderAvailable,
-  type ModelSelection,
-  type ProjectId,
-  resolveProjectProviderInstanceEnabled,
-  type ServerProvider,
-  type ServerSettings as ServerSettingsValue,
   CommandId,
   type FwaiChatBotBindErrorReason,
   FwaiChatBotBindError,
@@ -27,7 +21,7 @@ import {
   type FwaiChatBotUnbindInput,
   ThreadId,
 } from "@t3tools/contracts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { chatBotModelRefusal, chatBotModelSelection } from "@t3tools/shared/fwaiChatBotModel";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -50,6 +44,8 @@ import * as ChatBotStore from "./ChatBotStore.ts";
 import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
 import type { SessionPermissions } from "./chatBotRunPolicy.ts";
 import { deliveryThreadIdFor } from "./chatBotLanes.ts";
+
+export { chatBotModelSelection };
 
 // fwai: what the owner's clients ask of this environment about group AIs. Adding one
 // registers it with the relay under this environment's credential, so only whoever can operate
@@ -139,37 +135,6 @@ const narrowestMode = (
     mode,
   );
 
-/**
- * The model a new bot thread starts on: the project's default, else the environment's default
- * when the project allows its provider, else a ready provider's default (or first visible)
- * model. A project override of null hides the environment's default from the first step, so the
- * second looks at it again.
- */
-export function chatBotModelSelection(
-  settings: ServerSettingsValue,
-  project: Parameters<typeof resolveProjectSettings>[2] & { readonly id: ProjectId },
-  providers: ReadonlyArray<ServerProvider>,
-): ModelSelection | null {
-  const projectDefault = resolveProjectSettings(settings, project.id, project).settings
-    .defaultModelSelection;
-  if (projectDefault !== null) return projectDefault;
-  const enabled = (instanceId: ModelSelection["instanceId"]) =>
-    resolveProjectProviderInstanceEnabled(settings, project.id, instanceId);
-  const global = settings.defaultModelSelection;
-  if (global !== null && enabled(global.instanceId)) return global;
-  for (const provider of providers) {
-    if (!provider.enabled || provider.status !== "ready" || !isProviderAvailable(provider)) {
-      continue;
-    }
-    if (!enabled(provider.instanceId)) continue;
-    const hidden = settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels ?? [];
-    const visible = provider.models.filter((model) => !hidden.includes(model.slug));
-    const model = visible.find((candidate) => candidate.isDefault === true) ?? visible[0];
-    if (model !== undefined) return { instanceId: provider.instanceId, model: model.slug };
-  }
-  return null;
-}
-
 /** Threads a group AI was bound to that no live (not removed, not invalid) bot holds now. */
 export function retiredChatBotThreadIds(
   bots: ReadonlyArray<Pick<ChatBot, "threadId" | "status">>,
@@ -221,6 +186,7 @@ const make = Effect.gen(function* () {
       tunnel: connection !== null && connector !== null,
       bots: bots.filter((bot) => bot.status !== "removed"),
       retiredThreadIds: retiredChatBotThreadIds(bots, yield* store.botThreadIds),
+      modelPick: true,
     };
   }).pipe(Effect.withSpan("ChatBotBindings.state"));
 
@@ -261,11 +227,15 @@ const make = Effect.gen(function* () {
     return { runtimeMode: thread.runtimeMode };
   });
 
-  /** A new thread in the project, named after the bot, on the first model that can run there. */
+  /**
+   * A new thread in the project, named after the bot, on the owner's model when it can run there
+   * (else refused), or on the first model that can.
+   */
   const createThread = Effect.fn("ChatBotBindings.createThread")(function* (
     input: FwaiChatBotBindInput,
-    projectId: Extract<FwaiChatBotBindInput["thread"], { kind: "new" }>["projectId"],
+    thread: Extract<FwaiChatBotBindInput["thread"], { kind: "new" }>,
   ) {
+    const projectId = thread.projectId;
     const project = yield* projects.getById(projectId).pipe(
       Effect.mapError(() => fail("failed")),
       Effect.flatMap(
@@ -276,11 +246,13 @@ const make = Effect.gen(function* () {
       ),
     );
     const serverSettings = yield* settings.getSettings.pipe(Effect.mapError(() => fail("failed")));
-    const modelSelection = chatBotModelSelection(
-      serverSettings,
-      project,
-      yield* providers.getProviders,
-    );
+    const available = yield* providers.getProviders;
+    const chosen = thread.modelSelection;
+    if (chosen !== undefined) {
+      const refused = chatBotModelRefusal(serverSettings, project.id, available, chosen.instanceId);
+      if (refused !== null) return yield* fail(refused);
+    }
+    const modelSelection = chosen ?? chatBotModelSelection(serverSettings, project, available);
     if (modelSelection === null) return yield* fail("no_default_model");
     const threadId = ThreadId.make(`chat-bot-${yield* crypto.uuidV4().pipe(Effect.orDie)}`);
     yield* threads
@@ -337,7 +309,7 @@ const make = Effect.gen(function* () {
         yield* checkThread(input.thread.threadId);
         threadId = input.thread.threadId;
       } else {
-        threadId = yield* createThread(input, input.thread.projectId);
+        threadId = yield* createThread(input, input.thread);
       }
       // A thread made only for this bot does not outlive a refusal.
       const discardCreated =

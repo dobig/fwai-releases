@@ -40,6 +40,7 @@ export * as RelayChat from "../relay/chat.ts";
 export * as RelayChatConversations from "../relay/chatConversations.ts";
 export * as FwaiChatStore from "../relay/fwaiChatStore.ts";
 export * from "./chatBots.ts";
+export * from "./fwaiChatBotPickers.ts";
 export * from "./chatContactRequests.ts";
 export { createFwaiChatBotsStateAtoms } from "./fwaiChatBotCommands.ts";
 export * from "./fwaiChatBotGrantEditor.ts";

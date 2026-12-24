@@ -149,19 +149,6 @@ export function directChoiceQuestion(
   return question;
 }
 
-/** The latest message's last sentence, on one line. */
-export function lastSentence(text: string | null): string | null {
-  if (text === null) return null;
-  const lines = text
-    .split("\n")
-    .map((line) => line.replace(/^[\s>*#-]+/, "").trim())
-    .filter((line) => line !== "");
-  const line = lines.at(-1);
-  if (line === undefined) return null;
-  const sentences = line.split(/(?<=[.!?。！？])\s*/).filter((part) => part.trim() !== "");
-  return sentences.at(-1)?.trim() ?? line;
-}
-
 /** The `@` word the caret is in, which picks a target, or null. */
 export function targetQuery(
   draft: string,

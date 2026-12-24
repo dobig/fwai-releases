@@ -14,7 +14,26 @@ export const layerWebChatFixture =
   import.meta.env.DEV && import.meta.env.VITE_T3CODE_FWAI_CHAT_FIXTURE === "1"
     ? Layer.unwrap(
         Effect.promise(() => import("@t3tools/client-runtime/fwai/chat-fixture")).pipe(
-          Effect.map((fixture) => fixture.layerOverride({ attachmentScope: makeBlobScope() })),
+          Effect.map((fixture) =>
+            fixture.layerOverride({
+              attachmentScope: makeBlobScope(),
+              ownBotThread: fixtureOwnBotThread(),
+            }),
+          ),
         ),
       )
     : Layer.empty;
+
+/**
+ * localStorage `t3code:fwai-chat-fixture-bot-thread` = `<environmentId>/<threadId>` puts your own
+ * fixture AI on that real thread, so its owner-only model shows.
+ */
+function fixtureOwnBotThread() {
+  try {
+    const [environmentId, threadId] =
+      window.localStorage.getItem("t3code:fwai-chat-fixture-bot-thread")?.split("/") ?? [];
+    return environmentId && threadId ? { environmentId, threadId } : undefined;
+  } catch {
+    return undefined;
+  }
+}

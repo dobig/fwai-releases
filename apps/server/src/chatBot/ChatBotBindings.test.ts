@@ -79,6 +79,7 @@ const makeLayer = (input: {
   readonly inactive?: ReadonlyArray<string>;
   /** The organization's most permissive mode here. */
   readonly managedMax?: RuntimeMode;
+  readonly providers?: ReadonlyArray<ServerProvider>;
 }) => {
   const secrets = new Map<string, Uint8Array>(
     input.linked === false
@@ -189,7 +190,7 @@ const makeLayer = (input: {
             })
           : Layer.empty,
         Layer.mock(ProviderRegistry.ProviderRegistry)({
-          getProviders: Effect.succeed([]),
+          getProviders: Effect.succeed(input.providers ?? []),
         }),
         Layer.mock(CloudManagedEndpointRuntime.CloudManagedEndpointRuntime)({
           inspectConnector: Effect.succeed(input.tunnel === false ? null : ({} as never)),
@@ -225,6 +226,78 @@ it.effect("binds a new thread on the project's default model, then syncs before 
     // The owner's own default: "same as the owner" until a ceiling narrows it.
     assert.strictEqual(created.runtimeMode, "auto-accept-edits");
   }).pipe(Effect.provide(makeLayer({ log, commands })));
+});
+
+describe("the owner's model for a new thread", () => {
+  const claude = { instanceId: "claudeAgent", model: "claude-opus-5-5" } as never as ModelSelection;
+  const provider = (instanceId: string, change: object = {}) =>
+    ({
+      instanceId,
+      enabled: true,
+      status: "ready",
+      availability: "available",
+      models: [],
+      ...change,
+    }) as never as ServerProvider;
+  const bindOn = (modelSelection: ModelSelection) =>
+    Effect.gen(function* () {
+      const bindings = yield* ChatBotBindings.ChatBotBindings;
+      return yield* bindings.bind({
+        conversationId: "group-1",
+        name: "Planner",
+        thread: { kind: "new", projectId, modelSelection },
+      });
+    });
+
+  it.effect("starts the thread on the chosen model instead of the default", () => {
+    const log: Array<string> = [];
+    const commands: Array<OrchestrationV2ServerCommand> = [];
+    return Effect.gen(function* () {
+      yield* bindOn(claude);
+      const created = commands[0] as Extract<
+        OrchestrationV2ServerCommand,
+        { type: "thread.create" }
+      >;
+      assert.deepStrictEqual(created.modelSelection, claude);
+    }).pipe(Effect.provide(makeLayer({ log, commands, providers: [provider("claudeAgent")] })));
+  });
+
+  it.effect("refuses a provider not enabled here or in the project, or not ready", () => {
+    const log: Array<string> = [];
+    const commands: Array<OrchestrationV2ServerCommand> = [];
+    const reasonFor = (providers: ReadonlyArray<ServerProvider>) =>
+      bindOn(claude).pipe(
+        Effect.flip,
+        Effect.map((error) => error.reason),
+        Effect.provide(makeLayer({ log, commands, providers })),
+      );
+    return Effect.gen(function* () {
+      assert.strictEqual(yield* reasonFor([]), "model_provider_disabled");
+      assert.strictEqual(
+        yield* reasonFor([provider("claudeAgent", { enabled: false })]),
+        "model_provider_disabled",
+      );
+      assert.strictEqual(
+        yield* reasonFor([provider("claudeAgent", { status: "error" })]),
+        "model_provider_not_ready",
+      );
+      assert.strictEqual(
+        yield* reasonFor([provider("claudeAgent", { availability: "unavailable" })]),
+        "model_provider_not_ready",
+      );
+      // Refused before any thread is made or the relay hears of the bot.
+      assert.deepStrictEqual(commands, []);
+      assert.deepStrictEqual(log, []);
+    });
+  });
+});
+
+it.effect("tells clients it takes a model for a new thread", () => {
+  const log: Array<string> = [];
+  return Effect.gen(function* () {
+    const bindings = yield* ChatBotBindings.ChatBotBindings;
+    assert.strictEqual((yield* bindings.state).modelPick, true);
+  }).pipe(Effect.provide(makeLayer({ log, commands: [] })));
 });
 
 it.effect("binds an existing thread without making one", () => {
