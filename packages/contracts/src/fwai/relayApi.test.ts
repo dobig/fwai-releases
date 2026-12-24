@@ -136,6 +136,24 @@ const expected = [
   ],
   [
     "fwaiChatBots",
+    "POST",
+    "/v1/environment/chat-bot-deliveries/:deliveryId/resolve",
+    "RelayEnvironmentAuth",
+  ],
+  [
+    "fwaiChatBots",
+    "GET",
+    "/v1/environment/chat-bot-deliveries/:deliveryId/group",
+    "RelayEnvironmentAuth",
+  ],
+  [
+    "fwaiChatBots",
+    "POST",
+    "/v1/environment/chat-bot-deliveries/:deliveryId/bots",
+    "RelayEnvironmentAuth",
+  ],
+  [
+    "fwaiChatBots",
     "GET",
     "/v1/environment/chat-bot-deliveries/:deliveryId/attachments/:attachmentId",
     "RelayEnvironmentAuth",
@@ -166,6 +184,7 @@ const expected = [
   ],
   ["fwaiChatBots", "GET", "/v1/chat/conversations/:id/bots", "RelayDpopClientAuth"],
   ["fwaiChatBots", "PUT", "/v1/chat/conversations/:id/bots/:botId", "RelayDpopClientAuth"],
+  ["fwaiChatBots", "PUT", "/v1/chat/conversations/:id/bot-cap", "RelayDpopClientAuth"],
   ["fwaiChatBots", "DELETE", "/v1/chat/conversations/:id/bots/:botId", "RelayDpopClientAuth"],
   [
     "fwaiChatBots",
@@ -201,6 +220,31 @@ const expected = [
     "fwaiChatBots",
     "DELETE",
     "/v1/chat/conversations/:id/bots/:botId/schedules/:scheduleId",
+    "RelayDpopClientAuth",
+  ],
+  [
+    "fwaiChatBotPermissions",
+    "POST",
+    "/v1/environment/chat-bot-deliveries/:deliveryId/permission-request",
+    "RelayEnvironmentAuth",
+  ],
+  ["fwaiChatBotPermissions", "GET", "/v1/chat/bot-permission-requests", "RelayDpopClientAuth"],
+  [
+    "fwaiChatBotPermissions",
+    "POST",
+    "/v1/chat/conversations/:id/bot-permission-requests/:requestId/decision",
+    "RelayDpopClientAuth",
+  ],
+  [
+    "fwaiChatBotPermissions",
+    "POST",
+    "/v1/chat/conversations/:id/bot-permission-requests/:requestId/cancel",
+    "RelayDpopClientAuth",
+  ],
+  [
+    "fwaiChatBotPermissions",
+    "PUT",
+    "/v1/chat/conversations/:id/bots/:botId/permission-requests",
     "RelayDpopClientAuth",
   ],
 ];

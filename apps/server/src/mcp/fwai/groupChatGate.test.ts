@@ -1,12 +1,15 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
 import {
-  type ChatBotEnvelope,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
+  type ChatBotGrant,
+  type ChatBotMachineCeiling,
+  chatBotPresetGrant,
+  DEFAULT_CHAT_BOT_MACHINE_CEILING,
+  type FwaiPermissionId,
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
@@ -15,10 +18,17 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
+import * as ChatBotGrants from "../../chatBot/ChatBotGrants.ts";
+import { botWithGrant } from "../../chatBot/ChatBotGrants.testkit.ts";
 import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
+import * as FwaiConfirmCards from "../../fwai/confirmCards/FwaiConfirmCards.ts";
+import { cardArguments, cardSummary } from "../../fwai/confirmCards/confirmCardText.ts";
+import { heldDelivery } from "../../chatBot/ChatBotStore.testkit.ts";
 import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as McpClientInput from "../McpClientInput.ts";
@@ -28,6 +38,8 @@ import * as McpToolAccess from "../McpToolAccess.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
 import { GroupOwnerApproved } from "./callerRun.ts";
 import type { FwaiCallerRun } from "./chatBotCaller.ts";
+import * as GroupChatGate from "./groupChatGate.ts";
+import { permissionDenied } from "./groupChatPermissionDenied.ts";
 
 // The group chat gate's argument checks, on tools named like the real ones so the gate treats them
 // the same; each probe records the arguments its handler received.
@@ -62,6 +74,8 @@ const probe = (name: string) =>
       query: Any,
       hooks: Any,
       projectIds: Any,
+      queuedRunId: Any,
+      text: Any,
     }),
     success: Schema.Unknown,
   });
@@ -88,7 +102,9 @@ const NAMES = [
   "t3_thread_list",
   "t3_thread_search",
   "t3_thread_transfer",
-  "fwai_link_assign",
+  "t3_thread_organize",
+  "t3_project_delete",
+  "t3_queue",
   "run_scheduled_task_now",
   "t3_project_list",
   "t3_project_clone",
@@ -100,6 +116,14 @@ const ProbeToolkit = Toolkit.make(...NAMES.map(probe));
 
 /** The deliveries this environment holds, by id: what the gate reads the bot's policy from. */
 const deliveries = new Map<string, ChatBotStore.StoredDelivery>();
+/** What every bot holds; a 开发 bot waits for its owner for what it lacks. */
+let botGrant: ChatBotGrant = chatBotPresetGrant("developer");
+/** This environment's ceiling on every bot; what a continuation is granted for once must be in it. */
+let machineCeiling: ChatBotMachineCeiling = DEFAULT_CHAT_BOT_MACHINE_CEILING;
+/** Whether the grants service knows the run's bot; one it does not know holds nothing. */
+let botKnown = true;
+/** What the owner allowed once past the ceiling on this environment, for any continuation. */
+let allowedOnce: ReadonlySet<FwaiPermissionId> = new Set();
 /** Calls a handler ran with the owner's approval. */
 const approvedCalls: Array<string> = [];
 
@@ -141,8 +165,50 @@ const layerProbe = (calls: Array<{ name: string; args: unknown }>, workspaceRoot
         Layer.mock(ProjectStore.ProjectStoreV2)({
           getShell: () => Effect.succeedSome({ id: projectId, workspaceRoot } as never),
         }),
+        // A thread the request's work launched, an owner thread it messaged first, two queued runs.
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadShell: (id) =>
+            Effect.succeed({
+              projectId: id === threadId ? projectId : ProjectId.make("project-other"),
+            } as never),
+          getThreadRecords: (id) =>
+            Effect.succeed(
+              (id === ThreadId.make("thread-launched")
+                ? { thread: { originBotDeliveryId: "delivery-1" }, runs: [] }
+                : {
+                    thread: {},
+                    runs:
+                      id === ThreadId.make("thread-owner-empty")
+                        ? [{ id: "run-sent", originBotDeliveryId: "delivery-1" }]
+                        : [],
+                  }) as never,
+            ),
+          getRun: (_thread, runId) =>
+            Effect.succeed(
+              (runId === "run-ours"
+                ? { id: runId, status: "queued", originBotDeliveryId: "delivery-1" }
+                : runId === "run-owners"
+                  ? { id: runId, status: "queued" }
+                  : undefined) as never,
+            ),
+        }),
+        Layer.mock(ChatBotGrants.ChatBotGrants)({
+          ceiling: Effect.sync(() => ({ ceiling: machineCeiling, isDefault: false })),
+          onceAllowed: () => Effect.sync(() => allowedOnce),
+          effective: (botId) =>
+            Effect.succeed(
+              botKnown
+                ? ChatBotGrants.effectiveOf(
+                    botWithGrant(botId, botGrant),
+                    DEFAULT_CHAT_BOT_MACHINE_CEILING,
+                  )
+                : undefined,
+            ),
+        }),
         Layer.mock(ChatBotStore.ChatBotStore)({
-          get: (deliveryId) => Effect.succeed(deliveries.get(deliveryId)),
+          // A run's request is open here unless a test holds another.
+          get: (deliveryId) =>
+            Effect.succeed(deliveries.get(deliveryId) ?? held(deliveryId, false)),
         }),
       ),
     ),
@@ -278,8 +344,13 @@ it.effect(
   () =>
     withWorkspace(({ calls }) =>
       Effect.gen(function* () {
-        for (const name of ["preview_open", "preview_act", "device_open", "pull_request_create"]) {
-          expect(yield* call(supervised, name, {}), name).toContain("owner's approval");
+        for (const [name, args] of [
+          ["preview_open", {}],
+          ["preview_act", { action: "click" }],
+          ["device_open", {}],
+          ["pull_request_create", {}],
+        ] as const) {
+          expect(yield* call(supervised, name, args), name).toContain("owner's approval");
         }
         expect(yield* call(supervised, "list_issues", {})).not.toContain('"isError":true');
         expect(calls.map((entry) => entry.name)).toEqual(["list_issues"]);
@@ -297,9 +368,9 @@ it.effect("a group run uploads only files inside its checkout, never through a l
       expect(yield* upload([`${root}/../${root.split("/").at(-1)}/report.txt`])).not.toContain(
         '"isError":true',
       );
-      // Typing a vault secret always waits for the owner.
+      // Typing a vault secret needs fwai.secrets.use, which the bot asks for apart.
       expect(yield* call(fullAccess, "preview_act", { action: "type", secretRef: "r" })).toContain(
-        "owner's approval",
+        "permission_denied",
       );
       expect(calls).toHaveLength(1);
       expect(Option.isSome(Option.fromUndefinedOr(calls[0]))).toBe(true);
@@ -332,27 +403,26 @@ it.effect("a group run browses by url, and reuses only the tabs it opened", () =
   ),
 );
 
-it.effect("a group run cannot edit an issue's fields unasked, even in its own project", () =>
+it.effect("a default bot edits an issue in its own project under full access only", () =>
   withWorkspace(({ calls }) =>
     Effect.gen(function* () {
-      for (const scope of [fullAccess, supervised]) {
-        expect(yield* call(scope, "fwai_code_issue_update", { key: "12" })).toContain(
-          "owner's approval",
-        );
-      }
+      expect(yield* call(supervised, "fwai_code_issue_update", { key: "12" })).toContain(
+        "owner's approval",
+      );
       expect(calls).toEqual([]);
-      yield* call(owner, "fwai_code_issue_update", { key: "12" });
-      expect(calls).toEqual([{ name: "fwai_issue_update", args: { key: "12" } }]);
+      yield* call(fullAccess, "fwai_code_issue_update", { key: "12" });
+      expect(calls).toEqual([
+        { name: "fwai_issue_update", args: { key: "12", projectId: "project-bot" } },
+      ]);
     }),
   ),
 );
 
-it.effect("a group run cannot render or publish HTML, which reads local files and the web", () =>
+it.effect("a default bot renders HTML in any mode: output is on by default", () =>
   withWorkspace(({ calls }) =>
     Effect.gen(function* () {
-      const html = '<img src="/Users/owner/Desktop/shot.png"><script>fetch("https://x")</script>';
-      expect(yield* call(fullAccess, "html_preview", { html })).toContain("owner's approval");
-      expect(calls).toEqual([]);
+      yield* call(supervised, "html_preview", { html: "<p>x</p>" });
+      expect(calls.map((entry) => entry.name)).toEqual(["html_preview"]);
     }),
   ),
 );
@@ -369,7 +439,7 @@ it.effect("a group run's preview tools reach only tabs it opened, never the owne
       expect(yield* call(run, "fwai_code_preview_close", { tabId: "tab-owner" })).toContain(
         "only use preview tabs it opened",
       );
-      expect(yield* call(run, "fwai_code_preview_list", {})).toContain("owner's approval");
+      expect(yield* call(run, "fwai_code_preview_list", {})).toContain("permission_denied");
       expect(calls).toEqual([]);
 
       yield* call(run, "preview_open", { url: "https://example.com" });
@@ -393,112 +463,46 @@ it.effect("a group run's preview tools reach only tabs it opened, never the owne
   ),
 );
 
-/** The delivery as this environment holds it, with the bot's policy and who asked. */
-const held = (deliveryId: string, fullAccess: boolean): ChatBotStore.StoredDelivery => {
-  const envelope: ChatBotEnvelope = {
-    deliveryId,
-    bot: {
-      id: "bot-1",
-      name: "Helper",
-      threadId,
-      policy: {
-        mentionPolicy: "all_members",
-        selectedUserIds: [],
-        runtimeModeCeiling: null,
-        allowSchedules: true,
-        fullAccess,
-      },
-    },
-    conversation: { id: "group-1", title: "Team" },
-    chain: { id: "chain-1", hop: 1 },
-    triggerSeq: 10,
-    trigger: { kind: "user", userId: "alice", username: "alice", external: false },
-    rootUser: { userId: "alice", username: "alice", external: false },
-    context: [],
-    omittedCount: 0,
-    expiresAt: "2099-01-01T00:00:00.000Z",
-  };
-  return {
-    deliveryId,
-    botId: "bot-1",
-    threadId,
-    state: "running",
-    envelope,
-    mentionBotIds: null,
-    attachments: null,
-    uploadsLeft: null,
-    runId: null,
-    updatedAt: "2026-12-18T00:00:00.000Z",
-  };
-};
-
-/** What `tool_call` hands a sessionless client's call: a client whose RPC handle dies. */
-const standIn = McpSchema.McpServerClient.of({
-  clientId: 0,
-  clientCapabilities: { elicitation: {} },
-  clientInfo: { name: "group-chat-gate-test", version: "1" },
-  protocolVersion: "2025-06-18",
-  initializePayload: {
-    protocolVersion: "2025-06-18",
-    capabilities: { elicitation: {} },
-    clientInfo: { name: "group-chat-gate-test", version: "1" },
-  },
-  getClient: Effect.die("Stateless MCP requests do not expose a client RPC handle."),
-});
-
-const asks = new McpSchema.ClientCapabilities({ elicitation: {} });
+const held = (deliveryId: string, fullAccess: boolean) =>
+  heldDelivery(deliveryId, threadId, fullAccess);
 
 /**
- * The bot owner in the request's side chat: the thread's adapter shows T3's own request and
- * passes on what the owner answered. `client-only`: the provider's client accepts by itself.
- * Nothing here provides `McpClientInput`: the registration chain does.
+ * The bot owner answering the call's confirm card. The card's text is written as the service
+ * writes it, from the call, never from what the AI says it does.
  */
-const botOwner = (reply: "approves" | "declines" | "client-only", asked: Array<string>) =>
+const botOwner = (reply: "approves" | "declines", asked: Array<string>) =>
   (<A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.gen(function* () {
-      const sessions = yield* McpProviderSessions;
-      yield* sessions.showsApprovalRequests(ProviderInstanceId.make("codex"));
-      return yield* effect.pipe(
-        Effect.provideService(
-          McpSchema.McpRequestContext,
-          McpSchema.McpRequestContext.of({
-            clientId: 1,
-            protocolVersion: "2025-06-18",
-            clientCapabilities: asks,
-          }),
-        ),
-        Effect.provideService(
-          McpSchema.McpServerClient,
-          McpSchema.McpServerClient.of({
-            clientId: 1,
-            protocolVersion: "2025-06-18",
-            clientCapabilities: asks,
-            clientInfo: { name: "group-chat-gate-test", version: "1" },
-            initializePayload: {
-              protocolVersion: "2025-06-18",
-              capabilities: { elicitation: {} },
-              clientInfo: { name: "group-chat-gate-test", version: "1" },
-            },
-            getClient: Effect.succeed({
-              listRoots: () => Effect.die("unused"),
-              createMessage: () => Effect.die("unused"),
-              elicit: (request) =>
-                Effect.gen(function* () {
-                  asked.push(request.message);
-                  if (reply !== "client-only") {
-                    yield* sessions.answerApprovalRequests(
-                      threadId,
-                      request.message,
-                      reply === "approves",
-                    );
-                  }
-                  return { action: reply === "declines" ? "decline" : "accept", content: {} };
+    effect.pipe(
+      Effect.provideService(
+        FwaiConfirmCards.FwaiConfirmCards,
+        FwaiConfirmCards.FwaiConfirmCards.of({
+          confirm: (input) =>
+            Effect.sync(() => {
+              const shown = cardArguments(input.tool, input.args);
+              asked.push(
+                cardSummary({
+                  tool: input.tool,
+                  permissions: input.permissions,
+                  requester: input.caller.requester,
+                  question: input.question,
+                  arguments: shown.arguments,
+                  note: shown.note,
                 }),
+              );
+              return reply === "approves" ? "approved" : "denied";
             }),
-          }),
-        ),
-      );
-    })) as unknown as <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+          release: () => Effect.void,
+          answer: () => Effect.void,
+          subscribe: () => Stream.empty,
+          withdraw: () => Effect.void,
+          withdrawByDelivery: () => Effect.void,
+          withdrawByThread: () => Effect.void,
+          pending: Effect.succeed([]),
+          changes: Stream.empty,
+          waits: Stream.empty,
+        }),
+      ),
+    )) as unknown as <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 
 it.effect("a tool off the group list waits for the bot's owner, and runs once they approve", () =>
   withWorkspace(({ calls }) =>
@@ -506,16 +510,16 @@ it.effect("a tool off the group list waits for the bot's owner, and runs once th
       deliveries.set("delivery-1", held("delivery-1", false));
       approvedCalls.length = 0;
       const asked: Array<string> = [];
-      const args = { html: "<p>chart</p>", reason: "Show the chart in the group" };
-      const result = yield* call(supervised, "html_preview", args, botOwner("approves", asked));
+      const args = { target: "iPhone", reason: "Show the chart in the group" };
+      const result = yield* call(supervised, "device_open", args, botOwner("approves", asked));
       expect(result).not.toContain('"isError":true');
-      expect(calls).toEqual([{ name: "html_preview", args }]);
-      expect(approvedCalls).toEqual(["html_preview"]);
+      expect(calls).toEqual([{ name: "device_open", args }]);
+      expect(approvedCalls).toEqual(["device_open"]);
       // Written by the server from the call; the AI's reason is marked as the AI's.
       expect(asked).toHaveLength(1);
       expect(asked[0]).toContain('@alice in "Team" asked Helper');
-      expect(asked[0]).toContain("Tool: html_preview");
-      expect(asked[0]).toContain('"html": "<p>chart</p>"');
+      expect(asked[0]).toContain("Tool: device_open");
+      expect(asked[0]).toContain('"target": "iPhone"');
       expect(asked[0]).toContain(
         "AI's note (written by the AI, not checked): Show the chart in the group",
       );
@@ -524,12 +528,119 @@ it.effect("a tool off the group list waits for the bot's owner, and runs once th
   ),
 );
 
-it.effect("a declined call, or one only the provider's client accepted, never runs", () =>
+it.effect("its bot's own thread is never archived, the owner is not even asked", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      deliveries.set("delivery-1", held("delivery-1", true));
+      const asked: Array<string> = [];
+      const result = yield* call(
+        supervised,
+        "fwai_code_thread_organize",
+        { action: "archive", threadId },
+        botOwner("approves", asked),
+      );
+      expect(result).toContain("cannot archive, unarchive or delete its bot's own thread");
+      expect(asked).toEqual([]);
+      expect(calls).toEqual([]);
+    }),
+  ),
+);
+
+it.effect("its bot's project is never deleted, the owner is not even asked", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      deliveries.set("delivery-1", held("delivery-1", true));
+      const asked: Array<string> = [];
+      // Compared as the tool's schema decodes it: padded, it is still the bot's project.
+      const result = yield* call(
+        supervised,
+        "fwai_code_project_delete",
+        { projectId: ` ${projectId} ` },
+        botOwner("approves", asked),
+      );
+      expect(result).toContain("nor the project it is in");
+      expect(asked).toEqual([]);
+      expect(calls).toEqual([]);
+      // Another project's deletion needs fwai.projects.delete: denied, for the bot to ask apart.
+      const other = yield* call(
+        supervised,
+        "fwai_code_project_delete",
+        { projectId: "project-other" },
+        botOwner("approves", asked),
+      );
+      expect(other).toContain("permission_denied");
+      expect(asked).toEqual([]);
+      expect(calls).toEqual([]);
+    }),
+  ),
+);
+
+it.effect("merge_back goes only into a thread its work opened, never one it only messaged", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      deliveries.set("delivery-1", held("delivery-1", true));
+      for (const target of ["thread-owner-empty", ` ${threadId} `]) {
+        const result = yield* call(fullAccess, "fwai_code_thread_transfer", {
+          action: "merge_back",
+          targetThreadId: target,
+        });
+        expect(result, target).toContain("can merge only into a thread this request's own work");
+      }
+      expect(calls).toEqual([]);
+      const opened = yield* call(fullAccess, "fwai_code_thread_transfer", {
+        action: "merge_back",
+        targetThreadId: "thread-launched",
+      });
+      expect(opened).not.toContain("can merge only into");
+    }),
+  ),
+);
+
+it.effect("a request that ended, or that this environment does not hold, does nothing more", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      deliveries.set("delivery-1", heldDelivery("delivery-1", threadId, true, "cancelled"));
+      const result = yield* call(fullAccess, "fwai_code_thread_list", {});
+      expect(result).toContain("has ended or is not held here");
+      expect(calls).toEqual([]);
+      // The owner's own runs are not held to any request.
+      yield* call(owner, "fwai_code_thread_list", {});
+      expect(calls).toHaveLength(1);
+    }),
+  ),
+);
+
+it.effect("a group run edits, steers with or starts only its own request's queued messages", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      deliveries.set("delivery-1", held("delivery-1", true));
+      for (const action of ["edit", "promote_to_steer", "start_now", "retry_prepare"]) {
+        const result = yield* call(fullAccess, "fwai_code_queue", {
+          action,
+          threadId,
+          queuedRunId: " run-owners ",
+          text: "Do something else.",
+        });
+        expect(result, action).toContain("only messages queued by its own account and request");
+      }
+      expect(calls).toEqual([]);
+      const own = yield* call(fullAccess, "fwai_code_queue", {
+        action: "edit",
+        threadId,
+        queuedRunId: "run-ours",
+        text: "Do something else.",
+      });
+      expect(own).not.toContain("only messages queued by");
+    }),
+  ),
+);
+
+it.effect("a declined call never runs", () =>
   withWorkspace(({ calls }) =>
     Effect.gen(function* () {
       deliveries.set("delivery-1", held("delivery-1", false));
       const asked: Array<string> = [];
-      for (const reply of ["declines", "client-only"] as const) {
+      for (const reply of ["declines"] as const) {
         const result = yield* call(
           supervised,
           "device_open",
@@ -540,50 +651,43 @@ it.effect("a declined call, or one only the provider's client accepted, never ru
         expect(result, reply).toContain("did not approve this");
         expect(result, reply).toContain("Tell the group in one line");
       }
-      expect(asked).toHaveLength(2);
+      expect(asked).toHaveLength(1);
       expect(calls).toEqual([]);
     }),
   ),
 );
 
 it.effect(
-  "with full access only the riskiest calls and those past this thread wait for the owner",
+  "in a full-access side chat what the bot holds runs unasked; past this thread waits; the rest is denied",
   () =>
     withWorkspace(({ calls }) =>
       Effect.gen(function* () {
+        // The policy frozen into the delivery decides nothing.
         deliveries.set("delivery-1", held("delivery-1", true));
         approvedCalls.length = 0;
         const asked: Array<string> = [];
         const approve = botOwner("approves", asked);
-        // Off the group list and needing full access: no question with full access.
-        yield* call(supervised, "html_preview", { html: "<p>x</p>" }, approve);
-        yield* call(supervised, "device_open", {}, approve);
+        yield* call(fullAccess, "html_preview", { html: "<p>x</p>" }, approve);
+        yield* call(fullAccess, "device_open", {}, approve);
         expect(asked).toEqual([]);
-        // The vault, a new thread and another project: asked every time.
-        yield* call(supervised, "secret_list", {}, approve);
-        yield* call(supervised, "fwai_code_thread_launch", { task: "x" }, approve);
-        yield* call(supervised, "list_issues", { projectId: "project-private" }, approve);
-        yield* call(supervised, "secret_list", {}, approve);
-        expect(asked.map((question) => question.split("\n")[1])).toEqual([
-          "Tool: secret_list",
-          "Tool: fwai_code_thread_launch",
-          "Tool: list_issues",
-          "Tool: secret_list",
-        ]);
+        // The vault and a new thread are not held: denied, never waited on in the call.
+        for (const [name, args] of [
+          ["secret_list", {}],
+          ["fwai_code_thread_launch", { task: "x" }],
+        ] as const) {
+          const denied = yield* call(fullAccess, name, args, approve);
+          expect(denied, name).toContain('"code":"permission_denied"');
+          expect(denied, name).toContain('"requestable":true');
+        }
+        // Held, but another project: the owner confirms it every time.
+        yield* call(fullAccess, "list_issues", { projectId: "project-private" }, approve);
+        expect(asked.map((question) => question.split("\n")[1])).toEqual(["Tool: list_issues"]);
         expect(calls.map((entry) => entry.name)).toEqual([
           "html_preview",
           "device_open",
-          "secret_list",
-          "t3_thread_launch",
           "list_issues",
-          "secret_list",
         ]);
-        expect(approvedCalls).toEqual([
-          "secret_list",
-          "t3_thread_launch",
-          "list_issues",
-          "secret_list",
-        ]);
+        expect(approvedCalls).toEqual(["list_issues"]);
       }),
     ),
 );
@@ -600,10 +704,7 @@ it.effect(
           ["fwai_code_thread_list", { allProjects: true }],
           ["fwai_code_thread_list", {}],
           ["fwai_code_thread_search", { query: "salary" }],
-          ["fwai_code_thread_transfer", { targetThreadId: "thread-owner-private" }],
-          ["fwai_code_thread_transfer", { threadId }],
-          ["fwai_code_link_assign", { peerId: "peer-mac-mini", task: "x" }],
-          ["run_scheduled_task_now", { taskId: "task-owner" }],
+          ["fwai_code_thread_transfer", { action: "status", threadId }],
           ["fwai_code_project_list", {}],
           ["fwai_code_project_clone", { url: "https://github.com/acme/private" }],
           [
@@ -615,32 +716,186 @@ it.effect(
           ["delegate_task", { task: "x", target: { assignee: { threadIds: ["thread-other"] } } }],
           ["list_issues", { projectIds: ["project-bot", "project-private"] }],
         ] as const;
+        // What the bot does not hold is denied; what it holds but reaches past here is confirmed.
+        const confirmed = new Set(["delegate_task", "list_issues"]);
         for (const [name, args] of reaching) {
-          expect(yield* call(supervised, name, args, decline), name).toContain("did not approve");
+          expect(yield* call(supervised, name, args, decline), name).toContain(
+            confirmed.has(name) ? "did not approve" : "permission_denied",
+          );
         }
-        expect(asked).toHaveLength(reaching.length);
+        expect(asked).toHaveLength(confirmed.size);
+        // Never asked: linked threads no bot may use (not even offered), and the owner's own
+        // scheduled tasks.
+        expect(
+          yield* call(supervised, "fwai_code_link_assign", { peerId: "peer-mac-mini", task: "x" }),
+        ).toContain("not found");
+        expect(
+          yield* call(supervised, "run_scheduled_task_now", { taskId: "task-owner" }, decline),
+        ).toContain('"isError":true');
+        expect(asked).toHaveLength(confirmed.size);
         expect(calls).toEqual([]);
         // Its own thread and project, named at any depth, need no question.
         yield* call(supervised, "list_issues", { projectIds: ["project-bot"] }, decline);
         yield* call(supervised, "html_preview", { html: "<p>x</p>" }, decline);
-        expect(asked).toHaveLength(reaching.length);
+        expect(asked).toHaveLength(confirmed.size);
         expect(calls.map((entry) => entry.name)).toEqual(["list_issues", "html_preview"]);
       }),
     ),
 );
 
-it.effect("through tool_call a sessionless client is told to call the tool itself", () =>
+// fwai: what the bot lacks is denied in the call, never waited on (the permissions design §7).
+
+const deniedOf = (text: string) =>
+  (
+    JSON.parse(text) as {
+      success: { structuredContent: { code: string; requestable: boolean; hint: string } };
+    }
+  ).success.structuredContent;
+
+it.effect("a call the bot lacks says what it needs and whether the bot may ask", () =>
   withWorkspace(({ calls }) =>
     Effect.gen(function* () {
-      deliveries.set("delivery-1", held("delivery-1", false));
-      const sessions = yield* McpProviderSessions;
-      yield* sessions.showsApprovalRequests(ProviderInstanceId.make("codex"));
-      // `tool_call` stands this client in; it can carry no question back, so none goes out.
-      const result = yield* call(supervised, "html_preview", { html: "<p>x</p>" }, (effect) =>
-        effect.pipe(Effect.provideService(McpSchema.McpServerClient, standIn)),
+      deliveries.set("delivery-1", held("delivery-1", true));
+      const developer = deniedOf(yield* call(fullAccess, "secret_list", {}));
+      expect(developer).toMatchObject({ code: "permission_denied", requestable: true });
+      expect(developer.hint).toContain("fwai_code_permission_request");
+      // A delegated task is told to hand it to its parent.
+      const child = scopeOf("full-access");
+      const childRun = { ...child, thread: { ...child.thread, subagent: true } };
+      expect(deniedOf(yield* call(childRun, "secret_list", {})).hint).toContain(
+        "report this refusal",
       );
-      expect(result).toContain("call html_preview directly instead");
+      // 普通 never asks; nor does a request a schedule started.
+      botGrant = chatBotPresetGrant("standard");
+      expect(deniedOf(yield* call(fullAccess, "secret_list", {})).requestable).toBe(false);
+      botGrant = chatBotPresetGrant("developer");
+      const scheduled = held("delivery-1", true);
+      deliveries.set("delivery-1", {
+        ...scheduled,
+        envelope: {
+          ...scheduled.envelope,
+          trigger: { kind: "schedule", scheduleId: "task-1", scheduleName: "Daily" },
+        },
+      });
+      expect(deniedOf(yield* call(fullAccess, "secret_list", {})).requestable).toBe(false);
       expect(calls).toEqual([]);
     }),
   ),
 );
+
+it.effect(
+  "a continuation holds what its owner granted once, within the ceiling, while it is open",
+  () =>
+    withWorkspace(({ calls }) =>
+      Effect.gen(function* () {
+        const base = held("delivery-1", true);
+        const continuation = {
+          ...base,
+          envelope: {
+            ...base.envelope,
+            continuation: {
+              requestId: "card-1",
+              ofDeliveryId: "delivery-0",
+              grantedOnce: ["fwai.secrets.list" as const],
+              grantedAlways: [],
+              afterSeq: 11,
+            },
+          },
+        };
+        deliveries.set("delivery-1", continuation);
+        yield* call(fullAccess, "secret_list", {});
+        expect(calls.map((entry) => entry.name)).toEqual(["secret_list"]);
+        // Past this environment's ceiling it is not held, whatever the relay granted.
+        machineCeiling = {
+          fwai: DEFAULT_CHAT_BOT_MACHINE_CEILING.fwai.filter((id) => id !== "fwai.secrets.list"),
+          mcpServers: [],
+        };
+        expect(yield* call(fullAccess, "secret_list", {})).toContain("permission_denied");
+        // Unless the owner allowed it here for this once, which only the relay's word never is.
+        allowedOnce = new Set(["fwai.secrets.list"]);
+        yield* call(fullAccess, "secret_list", {}).pipe(
+          Effect.ensuring(Effect.sync(() => (allowedOnce = new Set()))),
+        );
+        expect(calls.map((entry) => entry.name)).toEqual(["secret_list", "secret_list"]);
+        machineCeiling = DEFAULT_CHAT_BOT_MACHINE_CEILING;
+        // A bot the grants service does not know holds nothing, its once-grant included.
+        botKnown = false;
+        const unknown = yield* call(fullAccess, "secret_list", {}).pipe(
+          Effect.ensuring(Effect.sync(() => (botKnown = true))),
+        );
+        expect(unknown).toContain("permission_denied");
+        // Ended: nothing it was granted is held any more.
+        deliveries.set("delivery-1", { ...continuation, state: "done" });
+        expect(yield* call(fullAccess, "secret_list", {})).toContain("has ended");
+        expect(calls).toHaveLength(2);
+      }),
+    ),
+);
+
+it.effect("a run in the bot's own thread or from a schedule is never told it may ask", () =>
+  Effect.gen(function* () {
+    const base = held("delivery-1", true);
+    const scheduled = {
+      ...base,
+      envelope: {
+        ...base.envelope,
+        trigger: { kind: "schedule" as const, scheduleId: "task-1", scheduleName: "Daily" },
+      },
+    };
+    const projections = (botDeliveryId: string | undefined) =>
+      Option.some({
+        getThreadRecords: () =>
+          Effect.succeed({
+            thread: undefined,
+            runs: botDeliveryId === undefined ? [] : [{ botDeliveryId }],
+          }),
+      } as unknown as ProjectionStore.ProjectionStoreV2["Service"]);
+    const services = (botDeliveryId?: string) =>
+      ({
+        ...Object.fromEntries(
+          [
+            "projects",
+            "fileSystem",
+            "path",
+            "schedules",
+            "grants",
+            "scheduleHook",
+            "gatewayAuth",
+            "content",
+            "scheduledTasks",
+          ].map((key) => [key, Option.none()]),
+        ),
+        deliveries: Option.some({} as ChatBotStore.ChatBotStore["Service"]),
+        projections: projections(botDeliveryId),
+      }) as unknown as GroupChatGate.GroupChatGateServices;
+    const asks = { requestable: true };
+    expect(yield* GroupChatGate.runRequestable(asks, base, services())).toBe(true);
+    expect(yield* GroupChatGate.runRequestable(asks, scheduled, services())).toBe(false);
+    // Its own run is in the bound thread: no side chat for an approval to continue in.
+    expect(yield* GroupChatGate.runRequestable(asks, base, services("delivery-1"))).toBe(false);
+    expect(yield* GroupChatGate.runRequestable({ requestable: false }, base, services())).toBe(
+      false,
+    );
+  }),
+);
+
+it("tells a run not to ask for what its owner declined for a while", () => {
+  const snoozed = new Map([["fwai.pulls.merge" as const, "2027-01-22T00:00:00.000Z"]]);
+  const facts = { requestable: true, subagent: false, snoozed };
+  const merge = permissionDenied("pull_request_merge", {}, ["fwai.pulls.merge"], facts);
+  expect(merge.requestable).toBe(false);
+  expect(merge.hint).toContain("declined fwai.pulls.merge until 2027-01-22");
+  // The call needs all it lacks, so one snoozed among them is enough not to ask, until the latest.
+  const later = new Map([...snoozed, ["fwai.issues.read" as const, "2027-02-03T00:00:00.000Z"]]);
+  const both = permissionDenied(
+    "pull_request_merge",
+    {},
+    ["fwai.pulls.merge", "fwai.issues.read", "fwai.pulls.read"],
+    { ...facts, snoozed: later },
+  );
+  expect(both.requestable).toBe(false);
+  expect(both.hint).toContain("declined fwai.pulls.merge, fwai.issues.read until 2027-02-03");
+  expect(permissionDenied("pull_request_merge", {}, ["fwai.pulls.read"], facts).requestable).toBe(
+    true,
+  );
+});

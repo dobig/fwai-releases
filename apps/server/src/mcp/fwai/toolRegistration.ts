@@ -62,6 +62,7 @@ import * as GatewayHandlers from "./gateway/handlers.ts";
 import { GatewayToolkit } from "./gateway/tools.ts";
 import * as GroupAiHandlers from "./groupAi/handlers.ts";
 import { GroupAiToolkit } from "./groupAi/tools.ts";
+import * as GroupChatListing from "./groupChatListing.ts";
 import * as GroupChatGate from "./groupChatGate.ts";
 import * as ThreadRollback from "./threadRollback.ts";
 import * as IssueUpdate from "./issueUpdate.ts";
@@ -84,6 +85,8 @@ import * as ProjectTools from "./threadProjectTools/projects.ts";
 import * as ThreadCopyTools from "./threadProjectTools/threadCopy.ts";
 import * as WorkflowDefinitionsTools from "./threadProjectTools/workflowDefinitions.ts";
 import { withFwaiToolDescription } from "./toolDescriptions.ts";
+import * as ToolPermissionsHandlers from "./toolPermissions/handlers.ts";
+import { ToolPermissionsToolkit } from "./toolPermissions/tools.ts";
 
 export { callerLookup, callerRunFields } from "./callerRun.ts";
 export { GROUP_CHAT_TOOLS } from "./groupChatGate.ts";
@@ -105,7 +108,11 @@ export const withPersonalAgentGate =
   Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
     const server = yield* McpServer.McpServer;
     const agents = yield* Effect.serviceOption(PersonalAgentService.PersonalAgentService);
-    const chatGate = GroupChatGate.groupChatTool(yield* GroupChatGate.groupChatGateServices);
+    const chatServices = yield* GroupChatGate.groupChatGateServices;
+    const chatGate = (options: Parameters<ReturnType<typeof GroupChatGate.groupChatTool>>[0]) =>
+      GroupChatListing.markingSearch(chatServices)(
+        GroupChatGate.groupChatTool(chatServices)(options),
+      );
     const sendGate = ReclaimedSendGate.reclaimedSendGate(
       yield* Effect.serviceOption(DelegatedWorktreeReclaim.DelegatedWorktreeReclaim),
     );
@@ -274,6 +281,9 @@ export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration
     register(LinkToolkit, LinkHandlers.layer),
     register(PersonalAgentToolkit, PersonalAgentHandlers.layer),
     register(ChatBotToolkit, ChatBotHandlers.layer),
+    register(ToolPermissionsToolkit, ToolPermissionsHandlers.layer),
+    // A group run lists only the tools its bot holds; search marks the rest (§7a.2).
+    GroupChatListing.layerGroupChatListing,
     register(LocalExecToolkit, LocalExecHandlers.layer),
     register(FwaiSyncToolkit, FwaiSyncHandlers.layer),
     privacyConsentLayer(register),

@@ -77,8 +77,11 @@ export class ChatBotTopicStore extends Context.Service<
       botId: string,
       scheduleId: string,
     ) => Effect.Effect<ChatBotTopic | undefined>;
-    /** The bound thread's topics, the latest active first. */
-    readonly ofBoundThread: (boundThreadId: string) => Effect.Effect<ReadonlyArray<ChatBotTopic>>;
+    /**
+     * The bot's topics, the latest active first: one group's, though its thread may be an AI in
+     * several (dobig/fwai_code#706).
+     */
+    readonly ofBot: (botId: string) => Effect.Effect<ReadonlyArray<ChatBotTopic>>;
     /**
      * Puts the delivery in its topic, opening a new one, and makes the topic the latest active.
      * A delivery already placed keeps its topic, which is returned.
@@ -177,9 +180,9 @@ export const layer = Layer.effect(
         `.pipe(Effect.orDie);
         return one(rows);
       }),
-      ofBoundThread: Effect.fn("ChatBotTopicStore.ofBoundThread")(function* (boundThreadId) {
+      ofBot: Effect.fn("ChatBotTopicStore.ofBot")(function* (botId) {
         const rows = yield* sql<TopicRow>`
-          SELECT * FROM fwai_chat_bot_topics WHERE bound_thread_id = ${boundThreadId}
+          SELECT * FROM fwai_chat_bot_topics WHERE bot_id = ${botId}
           ORDER BY last_active_at DESC, topic_id
         `.pipe(Effect.orDie);
         return rows.map(fromRow);
@@ -296,9 +299,9 @@ export const layerMemory = Layer.effect(
           (topic) => topic.botId === botId && topic.scheduleId === scheduleId,
         );
       }),
-      ofBoundThread: Effect.fn("ChatBotTopicStore.ofBoundThread")(function* (boundThreadId) {
+      ofBot: Effect.fn("ChatBotTopicStore.ofBot")(function* (botId) {
         return [...(yield* Ref.get(topics)).values()]
-          .filter((topic) => topic.boundThreadId === boundThreadId)
+          .filter((topic) => topic.botId === botId)
           .toSorted(
             (left, right) =>
               right.lastActiveAt.localeCompare(left.lastActiveAt) ||

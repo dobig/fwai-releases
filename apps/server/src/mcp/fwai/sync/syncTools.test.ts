@@ -1049,13 +1049,15 @@ it.effect("a colleague's run and a group chat run are refused every sync tool", 
         // The bot's owner cannot be asked here, so a group run's call never runs.
         const group = yield* call(name, args, groupChat);
         expect(group.isError, name).toBe(true);
-        expect(group.text).toContain("needs your owner's approval");
+        expect(group.text).toMatch(
+          /needs your owner's approval|may not do that here|permission_denied/u,
+        );
       }
       const listed = asSnapshots(yield* call("fwai_code_sync_snapshots", { action: "list" }));
       expect(listed.snapshots).toEqual([]);
       // Full access lets a group's AI do more unasked, never these.
       for (const name of SOURCE_NAMES) {
-        expect(GroupChatGate.asksOwner(name, {}, groupChat, true), name).toBe(true);
+        expect(GroupChatGate.asksOwner(name, {}, groupChat), name).toBe(true);
       }
     }).pipe(Effect.provide(harness.layer));
   }).pipe(Effect.scoped),

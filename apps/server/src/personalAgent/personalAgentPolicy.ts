@@ -62,6 +62,10 @@ export const workThreadId = (requestId: string) =>
   ThreadId.make(`${WORK_THREAD_PREFIX}${requestId}`);
 export const isAgentOwnThreadId = (threadId: string) =>
   threadId.startsWith(AGENT_THREAD_PREFIX) && !threadId.startsWith(WORK_THREAD_PREFIX);
+/** The agent's window, where its owner talks to it: `personal-agent-<uuid>`, as the service names it. */
+const AGENT_WINDOW_THREAD_ID =
+  /^personal-agent-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+export const isAgentWindowThreadId = (threadId: string) => AGENT_WINDOW_THREAD_ID.test(threadId);
 
 /**
  * The owner's grants with the agent's own project closed to colleagues whatever Settings says

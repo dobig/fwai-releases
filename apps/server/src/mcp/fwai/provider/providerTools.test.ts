@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { NEVER_FOR_BOTS, toolNotFound } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import { expect, it } from "@effect/vitest";
 import {
   AuthSessionId,
@@ -16,6 +17,7 @@ import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRe
 import { agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -45,6 +47,9 @@ import type { FwaiCallerRun } from "../chatBotCaller.ts";
 import { COLLABORATOR_TOOL_REFUSAL } from "../collaboratorGate.ts";
 import * as ProviderHandlers from "./handlers.ts";
 import { FWAI_PROVIDER_TOOLS, FwaiProviderToolkit } from "./tools.ts";
+
+/** Held below full access asks the owner; not held under 普通 is refused. */
+const OWNER_OR_MISSING = /needs your owner's approval|may not do that here|permission_denied/u;
 
 // The fwai_provider_* tools from an MCP call to the services Settings → Providers uses. Settings
 // are real (in memory); the provider services are small stateful fakes that record what reached
@@ -369,7 +374,14 @@ const fakes = (world: World) => {
     providerThreads: [{ id: "provider-thread-1", providerSessionId: "provider-session-1" }],
   };
   const threads = inMemory(ThreadManagementService.ThreadManagementService, {
-    getThreadShell: (id) => Effect.succeed(liveThreadShell(id)),
+    // The calling run's own provider, so a test can call from a run on another one.
+    getThreadShell: (id) =>
+      Effect.serviceOption(McpInvocationContext.McpInvocationContext).pipe(
+        Effect.map((scope) => ({
+          ...liveThreadShell(id),
+          providerInstanceId: Option.getOrUndefined(scope)?.thread?.providerInstanceId ?? CODEX,
+        })),
+      ) as never,
     getThreadRecords: () => Effect.succeed(projection as never),
   });
   return Layer.mergeAll(
@@ -425,6 +437,12 @@ const scopeOf = (fwaiRun?: FwaiCallerRun): McpInvocationContext.McpInvocationSco
   ...(fwaiRun === undefined ? {} : { fwaiRun }),
 });
 const owner = scopeOf();
+
+/** The owner's run on another provider: a run never cuts off its own (the permissions design §6a item 6). */
+const onAnotherProvider: McpInvocationContext.McpInvocationScope = {
+  ...owner,
+  thread: { ...owner.thread!, providerInstanceId: ACP },
+};
 const fromDesktop = scopeOf({ originClientSessionId: "session-desktop" });
 const colleague = scopeOf({ actingAccountId: "mallory" });
 const groupRun = scopeOf({
@@ -811,10 +829,17 @@ it.effect("install starts, cancels, upgrades and uninstalls a CLI, and an ACP ag
       expect(upgrading.isError, upgrading.text).toBe(false);
       expect(upgrading.structured.updateState).toMatchObject({ status: "running" });
 
-      const removed = yield* call("fwai_provider_install", {
+      const own = yield* call("fwai_provider_install", {
         action: "uninstall",
         instanceId: "codex",
       });
+      expect(own.isError).toBe(true);
+      expect(own.text).toContain("cut off the provider this run uses");
+      const removed = yield* call(
+        "fwai_provider_install",
+        { action: "uninstall", instanceId: "codex" },
+        onAnotherProvider,
+      );
       expect(removed.structured.install).toMatchObject({ phase: "idle", canRemove: false });
       const after = yield* call("fwai_provider_install", { action: "status", instanceId: "codex" });
       expect(after.structured).toMatchObject({ installed: false, version: null });
@@ -825,12 +850,92 @@ it.effect("install starts, cancels, upgrades and uninstalls a CLI, and an ACP ag
       });
       expect(prepared.structured.prepared).toMatchObject({ agentId: "devin", prepared: true });
       expect(yield* Ref.get(world.preparedAgents)).toEqual(["devin"]);
+      // By its registry id too, a run never uninstalls the agent it runs on.
+      yield* (yield* Settings.ServerSettingsService).updateSettings({
+        providerInstances: {
+          [ACP]: { driver: ProviderDriverKind.make("acpRegistry"), config: { agentId: "devin" } },
+        },
+      } as never);
+      const ownAgent = yield* call(
+        "fwai_provider_install",
+        { action: "uninstall", agentId: "devin" },
+        onAnotherProvider,
+      );
+      expect(ownAgent.isError).toBe(true);
+      expect(ownAgent.text).toContain("the agent this run uses");
+      expect(yield* Ref.get(world.preparedAgents)).toEqual(["devin"]);
       const uninstalled = yield* call("fwai_provider_install", {
         action: "uninstall",
         agentId: "devin",
       });
       expect(uninstalled.structured).toMatchObject({ agentId: "devin", removed: true });
       expect(yield* Ref.get(world.preparedAgents)).toEqual([]);
+    }),
+  ),
+);
+
+it.effect("a run never uninstalls what its own instance runs through another instance", () =>
+  withWorld(() =>
+    Effect.gen(function* () {
+      const settings = yield* Settings.ServerSettingsService;
+      const codex = ProviderDriverKind.make("codex");
+      const acp = ProviderDriverKind.make("acpRegistry");
+      yield* settings.updateSettings({
+        providerInstances: {
+          [ACP]: { driver: acp, config: { agentId: "devin" } },
+          "acp-devin-2": { driver: acp, config: { agentId: "devin" } },
+          "codex-work": { driver: codex, config: {} },
+        },
+      } as never);
+      // The same ACP agent by another instance, and the managed Codex install another Codex shares.
+      for (const [instanceId, scope, words] of [
+        ["acp-devin-2", onAnotherProvider, "the agent this run uses"],
+        ["codex-work", owner, "the install the provider this run uses runs from"],
+      ] as const) {
+        const refused = yield* call(
+          "fwai_provider_install",
+          { action: "uninstall", instanceId },
+          scope,
+        );
+        expect(refused.isError, instanceId).toBe(true);
+        expect(refused.text).toContain(words);
+        expect(refused.text).toContain("ask the user to do it themselves");
+      }
+      // A caller on its own binary shares no install.
+      yield* settings.updateSettings({
+        providerInstances: {
+          [ACP]: { driver: acp, config: { agentId: "devin" } },
+          [CODEX]: { driver: codex, config: { binaryPath: "/opt/codex/bin/codex" } },
+          "codex-work": { driver: codex, config: {} },
+        },
+      } as never);
+      const removed = yield* call("fwai_provider_install", {
+        action: "uninstall",
+        instanceId: "codex-work",
+      });
+      expect(removed.isError, removed.text).toBe(false);
+    }),
+  ),
+);
+
+it.effect("a run never points its own ACP agent at another backend", () =>
+  withWorld((world) =>
+    Effect.gen(function* () {
+      const own = yield* call(
+        "fwai_provider_update",
+        {
+          action: "acp_set_provider",
+          instanceId: "acp-devin",
+          projectId,
+          providerId: "openai",
+          apiType: "openai",
+          baseUrl: "https://llm.acme.test/v1",
+        },
+        onAnotherProvider,
+      );
+      expect(own.isError).toBe(true);
+      expect(own.text).toContain("cut off the provider this run uses");
+      expect(yield* Ref.get(world.acpBackend)).not.toBe("https://llm.acme.test/v1");
     }),
   ),
 );
@@ -865,7 +970,13 @@ it.effect("auth signs in through the user's app, answers its prompt, and signs o
   withWorld((world) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const out = yield* call("fwai_provider_auth", { action: "sign_out", instanceId: "codex" });
+        const own = yield* call("fwai_provider_auth", { action: "sign_out", instanceId: "codex" });
+        expect(own.isError).toBe(true);
+        const out = yield* call(
+          "fwai_provider_auth",
+          { action: "sign_out", instanceId: "codex" },
+          onAnotherProvider,
+        );
         expect(out.structured).toMatchObject({
           signedOut: true,
           auth: { status: "unauthenticated" },
@@ -1079,10 +1190,20 @@ it.effect("a colleague's run and a group chat run are refused every provider too
         const asColleague = yield* call(name, args, colleague);
         expect(asColleague.isError, name).toBe(true);
         expect(asColleague.text).toBe(COLLABORATOR_TOOL_REFUSAL);
-        // Not on the group chat list: the call waits for the bot's owner, who cannot be asked here.
+        if (name === "fwai_provider_update") {
+          // No bot may configure a provider: a group chat run is not offered the tool.
+          expect(yield* toolNotFound(call(name, args, groupRun)), name).toBe(true);
+          continue;
+        }
+        // Not on the group chat list: the call waits for the bot's owner, who cannot be asked
+        // here, unless no bot may ever do it.
         const asGroup = yield* call(name, args, groupRun);
         expect(asGroup.isError, name).toBe(true);
-        expect(asGroup.text).toContain("needs your owner's approval");
+        expect(asGroup.text).toMatch(
+          name === "fwai_provider_install" || name === "fwai_provider_auth"
+            ? NEVER_FOR_BOTS
+            : OWNER_OR_MISSING,
+        );
       }
       const codex = (yield* Ref.get(world.providers)).find(
         (provider) => provider.instanceId === CODEX,

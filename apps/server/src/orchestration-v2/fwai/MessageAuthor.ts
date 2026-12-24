@@ -28,6 +28,8 @@ export function withMessageAuthor(
       actingAccountId: _claimedActing,
       runtimeModeCeiling: _claimedCeiling,
       originClientSessionId: _claimedOrigin,
+      originBotDeliveryId: _claimedDelivery,
+      unattended: _claimedUnattended,
       ...initialMessage
     } = command.initialMessage;
     return { ...command, initialMessage: { ...initialMessage, ...originClient } };
@@ -39,6 +41,8 @@ export function withMessageAuthor(
       continuationBotDeliveryId: _claimedDelivery,
       continuationRuntimeModeCeiling: _claimedContinuationCeiling,
       continuationOriginClientSessionId: _claimedContinuationClient,
+      continuationInheritedOriginClient: _claimedContinuationInherited,
+      continuationUnattended: _claimedContinuationUnattended,
       fwaiGroupBot: _claimedGroupBot,
       ...metadata
     } = command;
@@ -49,9 +53,32 @@ export function withMessageAuthor(
       actingAccountId: _claimedActing,
       runtimeModeCeiling: _claimedCeiling,
       originBotDeliveryId: _claimedOrigin,
+      unattended: _claimedUnattended,
       ...delegated
     } = command;
     return delegated;
+  }
+  if (command.type === "thread.fork") {
+    const { originBotDeliveryId: _claimedOrigin, ...fork } = command;
+    return fork;
+  }
+  if (command.type === "runtime-request.respond" || command.type === "thread.pull-request.watch") {
+    const {
+      actingAccountId: _claimedActing,
+      runtimeModeCeiling: _claimedCeiling,
+      originBotDeliveryId: _claimedOrigin,
+      unattended: _claimedUnattended,
+      ...unclaimed
+    } = command;
+    // A collaborator's answer starts its run as the collaborator, never as the owner whose run asked.
+    if (unclaimed.type === "runtime-request.respond" && isCollaboratorPrincipal(principal)) {
+      return {
+        ...unclaimed,
+        actingAccountId: principal.accountId,
+        ...(runtimeModeCeiling === undefined ? {} : { runtimeModeCeiling }),
+      };
+    }
+    return unclaimed;
   }
   if (command.type !== "message.dispatch") return command;
   const {
@@ -61,6 +88,15 @@ export function withMessageAuthor(
     originBotDeliveryId: _claimedOrigin,
     botDeliveryId: _claimedDelivery,
     originClientSessionId: _claimedClient,
+    inheritedOriginClient: _claimedInherited,
+    unattended: _claimedUnattended,
+    // Only the server continues a run or sends for another thread; a continuation takes its run's
+    // account, so a client naming one could borrow it.
+    senderThreadId: _claimedSender,
+    restartContinuationOfRunId: _claimedRestart,
+    usageLimitContinuationOfRunId: _claimedUsageLimit,
+    steerFollowUpOfRunId: _claimedSteer,
+    delegatedCompletion: _claimedCompletion,
     ...rest
   } = command;
   return {

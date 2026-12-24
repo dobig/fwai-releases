@@ -8,6 +8,8 @@ import type {
   ChatBot,
   ChatBotDeliverySummary,
   ChatBotMentionOutcome,
+  ChatBotGroupCap,
+  ChatBotPermissionRequest,
   ChatBotSchedule,
   ChatConversationSummary,
   ChatMention,
@@ -15,8 +17,9 @@ import type {
   ChatParticipant,
   FwaiChatBotsState,
 } from "@t3tools/contracts";
+import { DEFAULT_CHAT_BOT_MACHINE_CEILING } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { type Locator, page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -28,22 +31,51 @@ async function shot(name: string) {
   await page.screenshot({ path: `__screenshots__/bots/${name}.png` });
 }
 
+/** Searches the permission picker in `scope` and adds the one found by its purpose. */
+async function addPermission(scope: Pick<Locator, "getByRole">, query: string, purpose: RegExp) {
+  await userEvent.fill(scope.getByRole("searchbox", { name: "Add permission" }), query);
+  await userEvent.click(
+    scope.getByRole("list", { name: "Add permission" }).getByRole("button", { name: purpose }),
+  );
+}
+
+/** The ids the picker lists as granted, by its rows' attribute. */
+const grantedIds = (attribute = "data-chat-bot-permission") =>
+  [...document.querySelectorAll(`[data-chat-bot-permissions-granted] [${attribute}]`)].map((node) =>
+    node.getAttribute(attribute),
+  );
+
 /**
  * The relay for usr_me, owner of "Launch review": alice is an admin, bob a member, carol from
  * outside. The group has usr_me's Reviewer, alice's Builder and bob's Docs (paused).
  */
 const relay = vi.hoisted(() => ({
   group: undefined as unknown as ChatConversationSummary,
+  /** Other groups usr_me is in, listed after "Launch review". */
+  otherGroups: [] as Array<ChatConversationSummary>,
   messages: [] as Array<ChatMessage>,
   bots: [] as Array<ChatBot>,
   deliveries: [] as Array<ChatBotDeliverySummary>,
   failedDeliveries: [] as Array<ChatBotDeliverySummary>,
   schedules: [] as Array<ChatBotSchedule>,
+  botCap: null as ChatBotGroupCap,
+  /** fwai: permission cards of the group's AIs, as the relay shows them to usr_me. */
+  permissionRequests: [] as Array<ChatBotPermissionRequest>,
   /** The relay's push channel, to land a reply the way the relay sends it. */
   changes: undefined as unknown as { readonly publish: (event: unknown) => Promise<void> },
   sends: [] as Array<{ body: string; mentions: ReadonlyArray<ChatMention> }>,
   calls: [] as Array<string>,
+  /** The group and bot of each bot update, to tell which group's binding a thread chip acted on. */
+  updates: [] as Array<{ readonly conversationId: string; readonly botId: string }>,
   botMentions: [] as Array<ChatBotMentionOutcome>,
+  /** The relay refuses bot updates. */
+  refuseUpdates: false,
+  /** How many ceiling writes the environment refuses next. */
+  refuseCaps: 0,
+  /** The environment refuses "only this once" past its ceiling. */
+  refuseOnce: false,
+  /** The environment's machine ceiling for its group AIs; null keeps the default. */
+  ceiling: null as { fwai: Array<string>; mcpServers: Array<string> } | null,
 }));
 
 const T0 = "2026-12-05T10:00:00.000Z";
@@ -82,7 +114,20 @@ function bot(
   };
 }
 
+/** Set once the page is imported: each test reads its environment's ceiling afresh. */
+const forgetCeilings = vi.hoisted(() => ({ run: () => {} }));
+
 function seed() {
+  forgetCeilings.run();
+  connection.ids = ["env-mbp"];
+  relay.refuseUpdates = false;
+  relay.refuseCaps = 0;
+  relay.refuseOnce = false;
+  relay.ceiling = null;
+  relay.botCap = null;
+  relay.permissionRequests = [];
+  relay.otherGroups = [];
+  relay.updates = [];
   relay.group = {
     id: "g1",
     kind: "group",
@@ -250,16 +295,20 @@ vi.mock(import("~/state/chat"), async () => {
   const Layer = await import("effect/Layer");
   const Stream = await import("effect/Stream");
   const { Atom } = await import("effect/reactivity");
+  const { RelayChatBotRefusedError } = await import("@t3tools/contracts");
   const list = () =>
     Effect.sync(() => ({
       bots: relay.bots,
       deliveries: relay.deliveries,
       schedules: relay.schedules,
       failedDeliveries: relay.failedDeliveries,
+      botCap: relay.botCap,
+      permissionRequests: relay.permissionRequests,
     }));
   const fakeClient = {
     getChatPreferences: () => Effect.succeed({ enabled: true, updatedAt: null }),
-    listChatConversations: () => Effect.sync(() => ({ conversations: [relay.group] })),
+    listChatConversations: () =>
+      Effect.sync(() => ({ conversations: [relay.group, ...relay.otherGroups] })),
     listChatContacts: () => Effect.succeed({ contacts: [] }),
     listChatBlocks: () => Effect.succeed({ blocks: [] }),
     listChatContactRequests: () => Effect.succeed({ incoming: [], outgoing: [] }),
@@ -310,21 +359,27 @@ vi.mock(import("~/state/chat"), async () => {
       params,
       payload,
     }: {
-      readonly params: { readonly botId: string };
+      readonly params: { readonly id: string; readonly botId: string };
       readonly payload: {
         readonly paused?: boolean;
         readonly policy?: ChatBot["policy"];
         readonly instructions?: string;
+        readonly grant?: ChatBot["grant"];
       };
     }) =>
       Effect.suspend(() => {
         relay.calls.push(`update:${params.botId}:${JSON.stringify(payload)}`);
+        relay.updates.push({ conversationId: params.id, botId: params.botId });
+        if (relay.refuseUpdates) {
+          return Effect.fail(new RelayChatBotRefusedError({ code: "not_allowed", traceId: "t1" }));
+        }
         relay.bots = relay.bots.map((item) =>
           item.id !== params.botId
             ? item
             : {
                 ...item,
                 ...(payload.policy === undefined ? {} : { policy: payload.policy }),
+                ...(payload.grant === undefined ? {} : { grant: payload.grant }),
                 ...(payload.instructions === undefined
                   ? {}
                   : { instructions: payload.instructions }),
@@ -397,6 +452,17 @@ vi.mock(import("~/state/chat"), async () => {
         );
         return list();
       }),
+    decideChatBotPermissionRequest: ({
+      params,
+      payload,
+    }: {
+      readonly params: { readonly requestId: string };
+      readonly payload: unknown;
+    }) =>
+      Effect.sync(() => {
+        relay.calls.push(`decide:${params.requestId}:${JSON.stringify(payload)}`);
+        return { requests: [], silenced: [], pausedBotIds: [] };
+      }),
     deleteChatBotSchedule: ({ params }: { readonly params: { readonly scheduleId: string } }) =>
       Effect.suspend(() => {
         relay.calls.push(`delete-schedule:${params.scheduleId}`);
@@ -457,9 +523,13 @@ vi.mock(import("~/state/chat"), async () => {
   } as never;
 });
 
+/** The environments this client reaches now; a test empties it to read a bot's machine side only. */
+const connection = vi.hoisted(() => ({ ids: ["env-mbp"] as Array<string> }));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
-  useConnectedEnvironmentIds: () => ["env-mbp"] as never,
+  useConnectedEnvironmentIds: () => connection.ids as never,
+  useEnvironment: (environmentId: string | null) =>
+    (environmentId === "env-mbp" ? { environmentId, label: "Lin's MacBook Pro" } : null) as never,
   useEnvironments: () =>
     ({
       isReady: true,
@@ -478,8 +548,13 @@ vi.mock(import("~/state/environments"), async (original) => ({
 const sessionScopes = vi.hoisted(() => ({ operate: true }));
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
+  // As the real hook: a disconnected environment's session grants nothing.
   useEnvironmentsWithScope: (environments: ReadonlyArray<{ readonly environmentId: string }>) =>
-    new Set(environments.map((environment) => environment.environmentId)) as never,
+    new Set(
+      environments
+        .map((environment) => environment.environmentId)
+        .filter((environmentId) => connection.ids.includes(environmentId)),
+    ) as never,
   useEnvironmentScope: () => sessionScopes.operate,
 }));
 
@@ -518,6 +593,7 @@ vi.mock(import("~/state/server"), async (original) => {
   const Layer = await import("effect/Layer");
   const { Atom } = await import("effect/reactivity");
   const { createRuntimeCommand } = await import("@t3tools/client-runtime/state/runtime");
+  const { DEFAULT_CHAT_BOT_MACHINE_CEILING } = await import("@t3tools/contracts");
   const runtime = Atom.runtime(Layer.empty);
   return {
     ...actual,
@@ -531,6 +607,61 @@ vi.mock(import("~/state/server"), async (original) => {
             return {} as never;
           }),
       }) as never,
+      chatBotMachineCeiling: createRuntimeCommand(runtime, {
+        label: "test:chat-bot-machine-ceiling",
+        execute: () =>
+          Effect.sync(() => ({
+            ceiling: relay.ceiling ?? DEFAULT_CHAT_BOT_MACHINE_CEILING,
+            isDefault: relay.ceiling === null,
+          })) as never,
+      }) as never,
+      setChatBotMachineCeiling: {
+        ...createRuntimeCommand(runtime, {
+          label: "test:set-chat-bot-machine-ceiling",
+          execute: (input: {
+            readonly environmentId: string;
+            readonly input: {
+              readonly ceiling: { fwai: Array<string>; mcpServers: Array<string> };
+              readonly add?: boolean;
+            };
+          }) =>
+            Effect.suspend(() => {
+              relay.calls.push(`setCeiling:${input.environmentId}:${JSON.stringify(input.input)}`);
+              if (relay.refuseCaps > 0) {
+                relay.refuseCaps -= 1;
+                return Effect.fail({ reason: "relay_unavailable" as const });
+              }
+              const current = relay.ceiling ?? {
+                fwai: [...DEFAULT_CHAT_BOT_MACHINE_CEILING.fwai],
+                mcpServers: [],
+              };
+              relay.ceiling =
+                input.input.add === true
+                  ? {
+                      fwai: [...new Set([...current.fwai, ...input.input.ceiling.fwai])].sort(),
+                      mcpServers: [
+                        ...new Set([...current.mcpServers, ...input.input.ceiling.mcpServers]),
+                      ].sort(),
+                    }
+                  : input.input.ceiling;
+              return Effect.succeed({ ceiling: relay.ceiling, isDefault: false } as never);
+            }),
+        }),
+        permissionAtom: Atom.family((_environmentId: string) => Atom.make(true)),
+      } as never,
+      allowChatBotOnce: createRuntimeCommand(runtime, {
+        label: "test:allow-chat-bot-once",
+        execute: (input: { readonly environmentId: string; readonly input: unknown }) =>
+          Effect.suspend(() => {
+            relay.calls.push(`allowOnce:${input.environmentId}:${JSON.stringify(input.input)}`);
+            return relay.refuseOnce
+              ? Effect.fail({ reason: "relay_unavailable" as const })
+              : Effect.succeed({} as never);
+          }),
+      }) as never,
+      settingsValueAtom: Atom.family((_environmentId: string) =>
+        Atom.make({ mcpServers: { linear: { transport: "http" } } }),
+      ) as never,
       unbindChatBot: createRuntimeCommand(runtime, {
         label: "test:unbind-chat-bot",
         execute: (input: { readonly environmentId: string; readonly input: { botId: string } }) =>
@@ -562,8 +693,17 @@ vi.mock(import("../../components/sharing/colleagues"), async (original) => ({
 seed();
 botsState["env-mbp"].bots = [relay.bots[0]!];
 const { FwaiChatConversationPage } = await import("./FwaiChatPages");
-const { FwaiChatBotShareGate, FwaiChatBotThreadChip } = await import("./FwaiChatBotThreadChip");
+const { FwaiChatBotRowBadge, FwaiChatBotShareGate, FwaiChatBotThreadChip } =
+  await import("./FwaiChatBotThreadChip");
 const { appAtomRegistry } = await import("../../rpc/atomRegistry");
+const { FwaiChatBotCeilingSettings, machineCeilingCacheAtom } =
+  await import("./FwaiChatBotCeiling");
+forgetCeilings.run = () => {
+  for (const environmentId of ["env-mbp", "env-old"]) {
+    appAtomRegistry.set(machineCeilingCacheAtom(environmentId as never), undefined);
+  }
+};
+
 const { chatBotsState } = await import("~/state/chat");
 
 const renderGroup = () =>
@@ -945,6 +1085,7 @@ describe("group AIs", () => {
 
   it("adds an AI from an environment with fwai Connect, warning about outside members", async () => {
     seed();
+    connection.ids = ["env-old", "env-mbp"];
     await using screen = await renderGroup();
     const card = screen.getByRole("complementary", { name: "Group info" });
     await userEvent.click(card.getByRole("button", { name: "Add AI" }).first());
@@ -981,16 +1122,46 @@ describe("group AIs", () => {
     await expect
       .poll(() => appAtomRegistry.get(chatBotsState.versionAtom("env-mbp" as never)))
       .toBe(versionBefore + 1);
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^bind:env-mbp:/);
+    const bound = JSON.parse(relay.calls.at(-1)!.slice("bind:env-mbp:".length));
+    expect(bound).toMatchObject({
+      conversationId: "g1",
+      name: "Planner",
+      thread: { kind: "existing", threadId: "t1" },
+      instructions: "Plan releases only.",
+      policy: { mentionPolicy: "all_members", selectedUserIds: [] },
+      // 普通 by default: the group grant is set as the bot is added, within the default ceiling.
+      grant: { preset: "standard", runtimeMode: null, mcpServers: [] },
+    });
+    expect(bound.grant.chat).toContain("chat.messages.send");
+    expect(bound.grant.chat).not.toContain("chat.members.remove");
+    expect(bound.machineCeilingAdd).toBeUndefined();
+  });
+
+  it("asks the environment to add what a new AI is granted past its ceiling", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    relay.ceiling = { fwai: [], mcpServers: [] };
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Add AI" }).first());
+    const dialog = page.getByRole("dialog");
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Name" }), "Planner");
+    await userEvent.click(dialog.getByRole("combobox", { name: "Runs on" }));
+    await userEvent.click(page.getByRole("option", { name: "Lin's MacBook Pro" }));
+    await userEvent.click(dialog.getByRole("radio", { name: /Use an existing thread/ }));
     await expect
-      .poll(() => relay.calls.at(-1))
-      .toBe(
-        `bind:env-mbp:${JSON.stringify({
-          conversationId: "g1",
-          name: "Planner",
-          thread: { kind: "existing", threadId: "t1" },
-          instructions: "Plan releases only.",
-        })}`,
-      );
+      .element(dialog.getByText(/saving adds it there, for every group AI on it/).first())
+      .toBeVisible();
+    // Above the button: what adding it puts in that environment's ceiling.
+    await expect
+      .element(dialog.getByText(/Adding this AI also adds these to Lin's MacBook Pro's ceiling/))
+      .toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Add to ceiling and add" }));
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^bind:env-mbp:/);
+    const bound = JSON.parse(relay.calls.at(-1)!.slice("bind:env-mbp:".length));
+    expect(bound.machineCeilingAdd).toEqual({ fwai: bound.grant.fwai, mcpServers: [] });
+    expect(bound.machineCeilingAdd.fwai.length).toBeGreaterThan(0);
   });
 
   it("lets the owner tune an AI, shows others' read-only, and removes after asking", async () => {
@@ -1000,11 +1171,7 @@ describe("group AIs", () => {
     await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
     const dialog = page.getByRole("dialog");
-    await userEvent.click(dialog.getByRole("button", { name: "Approve all" }));
-    await expect
-      .poll(() => relay.calls.at(-1))
-      .toContain('"runtimeModeCeiling":"approval-required"');
-    await expect.element(dialog.getByText("Every command waits for your approval.")).toBeVisible();
+    await expect.element(dialog.getByText("Permissions")).toBeVisible();
     await userEvent.fill(
       dialog.getByRole("textbox", { name: "Instructions" }),
       "Review pull requests only.",
@@ -1028,6 +1195,8 @@ describe("group AIs", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "View settings" }));
     const other = page.getByRole("dialog");
     await expect.element(other.getByText(/Only its owner can change these settings/)).toBeVisible();
+    // Nothing of another owner's grant shows.
+    await expect.element(other.getByText("Permissions")).not.toBeInTheDocument();
     await expect.element(other.getByText("Runs the visual checks on request.")).toBeVisible();
     await expect
       .element(other.getByRole("textbox", { name: "Instructions" }))
@@ -1075,26 +1244,443 @@ describe("group AIs", () => {
     await shot("web-ai-waiting-review");
   });
 
-  it("gives an AI full access, which replaces the approval choice until turned off", async () => {
+  it("grants a high-risk permission after a second yes, within the default ceiling", async () => {
     seed();
     await using screen = await renderGroup();
     const card = screen.getByRole("complementary", { name: "Group info" });
     await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
     const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByRole("button", { name: "Approve all" })).toBeVisible();
-    await userEvent.click(dialog.getByRole("switch", { name: "Full access" }));
-    await expect.poll(() => relay.calls.at(-1)).toContain('"fullAccess":true');
+    await addPermission(dialog, "thread_send", /Send messages to threads/);
+    const confirm = page.getByRole("alertdialog");
+    await expect.element(confirm.getByText("Grant a high-risk permission?")).toBeVisible();
+    await userEvent.click(confirm.getByRole("button", { name: "Grant" }));
+    await expect.poll(() => grantedIds()).toContain("fwai.threads.message");
+    await userEvent.click(dialog.getByRole("combobox", { name: "Run mode" }));
+    await userEvent.click(page.getByRole("option", { name: "Full access" }));
+    await shot("web-ai-permissions");
+    await userEvent.click(dialog.getByRole("button", { name: "Save permissions" }));
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^update:b1:/);
+    // The default ceiling holds it: nothing to add there.
+    expect(relay.calls.some((call) => call.startsWith("setCeiling:"))).toBe(false);
+    const update = JSON.parse(relay.calls.at(-1)!.slice("update:b1:".length));
+    expect(update.grant).toMatchObject({ runtimeMode: "full-access" });
+    expect(update.grant.fwai).toContain("fwai.threads.message");
+    expect(update.confirmHighRisk).toEqual(["fwai.threads.message"]);
+  });
+
+  it("grants only the high-risk ones ticked when the owner picks the owner preset", async () => {
+    seed();
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByRole("button", { name: "Everything (owner's)" }));
+    const confirm = page.getByRole("alertdialog");
+    await expect.element(confirm.getByText("Confirm high-risk permissions")).toBeVisible();
+    await userEvent.click(confirm.getByRole("switch", { name: /Send messages to threads/ }));
+    await userEvent.click(confirm.getByRole("button", { name: "Grant" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Save permissions" }));
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^update:b1:/);
+    const update = JSON.parse(relay.calls.at(-1)!.slice("update:b1:".length));
+    expect(update.grant.preset).toBe("owner");
+    expect(update.grant.fwai).toContain("fwai.threads.message");
+    // ★ ones left off are not granted; ordinary ones from the preset are.
+    expect(update.grant.fwai).not.toContain("fwai.shell.exec");
+    expect(update.grant.fwai).toContain("fwai.threads.read");
+    expect(update.confirmHighRisk).toEqual(["fwai.threads.message"]);
+    // An older relay reads the old switches.
+    expect(update.policy).toMatchObject({ mentionPolicy: "all_members" });
+    expect(typeof update.policy.allowSchedules).toBe("boolean");
+  });
+
+  it("adds to the ceiling first only what is newly granted past it, and marks what is outside", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    relay.ceiling = { fwai: ["fwai.threads.read"], mcpServers: [] };
+    relay.bots = relay.bots.map((item) =>
+      item.id === "b1"
+        ? {
+            ...item,
+            grant: {
+              preset: "standard",
+              chat: ["chat.messages.read", "chat.messages.send"],
+              fwai: ["fwai.tasks.create", "fwai.threads.read"],
+              mcpServers: [],
+              runtimeMode: null,
+            },
+          }
+        : item,
+    );
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    // Reading threads is in effect; delegating is kept but outside the ceiling.
     await expect
-      .element(dialog.getByText(/Works in its own thread without asking you/))
+      .element(dialog.getByText(/Not within Lin's MacBook Pro's ceiling/).first())
       .toBeVisible();
+    expect(document.querySelector("[data-chat-bot-permissions-in-effect]")?.textContent).toBe(
+      "3 of 4 in effect",
+    );
+    const off = [...document.querySelectorAll("[data-chat-bot-permission-ceiling-off]")].map(
+      (node) =>
+        node.closest("[data-chat-bot-permission]")?.getAttribute("data-chat-bot-permission"),
+    );
+    expect(off).toEqual(["fwai.tasks.create"]);
+    await addPermission(dialog, "task_cancel", /Cancel delegated tasks/);
     await expect
-      .element(dialog.getByRole("button", { name: "Approve all" }))
+      .element(dialog.getByText(/saving adds it there, for every group AI on it/))
+      .toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Add to ceiling and save" }));
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^update:b1:/);
+    const added = JSON.parse(relay.calls.at(-2)!.slice("setCeiling:env-mbp:".length));
+    expect(added).toMatchObject({ add: true, ceiling: { fwai: ["fwai.tasks.cancel"] } });
+    const update = JSON.parse(relay.calls.at(-1)!.slice("update:b1:".length));
+    expect(update.grant.fwai).toEqual([
+      "fwai.tasks.cancel",
+      "fwai.tasks.create",
+      "fwai.threads.read",
+    ]);
+  });
+
+  it("saves nothing when the ceiling cannot be raised, and keeps the save on offer", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    relay.ceiling = { fwai: [], mcpServers: [] };
+    relay.refuseCaps = 1;
+    relay.bots = relay.bots.map((item) =>
+      item.id === "b1"
+        ? {
+            ...item,
+            grant: {
+              preset: "standard",
+              chat: ["chat.messages.read", "chat.messages.send"],
+              fwai: [],
+              mcpServers: [],
+              runtimeMode: null,
+            },
+          }
+        : item,
+    );
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    await addPermission(dialog, "task_cancel", /Cancel delegated tasks/);
+    await userEvent.click(dialog.getByRole("button", { name: "Add to ceiling and save" }));
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^setCeiling:/);
+    expect(relay.calls.some((call) => call.startsWith("update:b1:"))).toBe(false);
+    await expect
+      .element(dialog.getByRole("button", { name: "Add to ceiling and save" }))
+      .toBeVisible();
+  });
+
+  it("keeps the machine side read-only away from the bot's environment", async () => {
+    seed();
+    connection.ids = [];
+    try {
+      await using screen = await renderGroup();
+      const card = screen.getByRole("complementary", { name: "Group info" });
+      await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+      const dialog = page.getByRole("dialog");
+      await expect
+        .element(dialog.getByText("Connect to this environment to change these.").first())
+        .toBeVisible();
+      await userEvent.fill(
+        dialog.getByRole("searchbox", { name: "Add permission" }),
+        "thread_send",
+      );
+      const results = dialog.getByRole("list", { name: "Add permission" });
+      await expect
+        .element(results.getByRole("button", { name: /Send messages to threads/ }))
+        .toBeDisabled();
+      await expect
+        .element(results.getByText("Connect to this environment to change these."))
+        .toBeVisible();
+      // The group side still changes.
+      await addPermission(dialog, "chat_group_read", /See the group's details/);
+      await expect.poll(() => grantedIds()).toContain("chat.groups.read");
+    } finally {
+      connection.ids = ["env-mbp"];
+    }
+  });
+
+  it("keeps the draft through a save, and for a retry when the relay refuses it", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    relay.ceiling = { fwai: [], mcpServers: [] };
+    relay.refuseUpdates = true;
+    relay.bots = relay.bots.map((item) =>
+      item.id === "b1"
+        ? {
+            ...item,
+            grant: {
+              preset: "standard",
+              chat: ["chat.messages.read", "chat.messages.send"],
+              fwai: [],
+              mcpServers: [],
+              runtimeMode: null,
+            },
+          }
+        : item,
+    );
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    await addPermission(dialog, "task_cancel", /Cancel delegated tasks/);
+    const cancel = dialog.getByRole("button", { name: "Remove Cancel delegated tasks." });
+    await userEvent.click(dialog.getByRole("button", { name: "Add to ceiling and save" }));
+    // The ceiling took it; the relay did not: the draft stays, now within the ceiling.
+    const updates = () => relay.calls.filter((call) => call.startsWith("update:b1:"));
+    await expect.poll(() => updates().length).toBe(1);
+    expect(relay.calls.at(-2)).toMatch(/^setCeiling:env-mbp:/);
+    const retry = dialog.getByRole("button", { name: "Save permissions" });
+    await expect.element(retry).toBeVisible();
+    await expect.element(cancel).toBeVisible();
+    expect(document.querySelector("[data-chat-bot-permissions-loading]")).toBeNull();
+    relay.refuseUpdates = false;
+    await userEvent.click(retry);
+    await expect.poll(() => updates().length).toBe(2);
+    const update = JSON.parse(updates()[1]!.slice("update:b1:".length));
+    expect(update.grant.fwai).toEqual(["fwai.tasks.cancel"]);
+    // Saved: still granted, nothing left to save, the ceiling not written again.
+    await expect.element(cancel).toBeVisible();
+    await expect.element(retry).not.toBeInTheDocument();
+    expect(relay.calls.filter((call) => call.startsWith("setCeiling:"))).toHaveLength(1);
+  });
+
+  it("marks a permission the group's limits turn off, still editable, and leaves it out of the count", async () => {
+    seed();
+    relay.botCap = ["chat.messages.attach"];
+    relay.bots = relay.bots.map((item) =>
+      item.id === "b1"
+        ? {
+            ...item,
+            grant: {
+              preset: "standard",
+              chat: ["chat.messages.attach", "chat.messages.read", "chat.messages.send"],
+              fwai: [],
+              mcpServers: [],
+              runtimeMode: null,
+            },
+          }
+        : item,
+    );
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    // Reading and files are in effect; sending is held back by the cap.
+    const send = dialog.getByRole("button", { name: "Remove Send messages to the group." });
+    await expect.element(send).toBeEnabled();
+    expect(document.querySelector("[data-chat-bot-permissions-in-effect]")?.textContent).toBe(
+      "2 of 3 in effect",
+    );
+    await expect
+      .element(dialog.getByText(/Turned off by the group's AI limits/).first())
+      .toBeVisible();
+    const marked = [...document.querySelectorAll("[data-chat-bot-permission-group-cap-off]")].map(
+      (node) =>
+        node.closest("[data-chat-bot-permission]")?.getAttribute("data-chat-bot-permission"),
+    );
+    expect(marked).toContain("chat.messages.send");
+    expect(marked).not.toContain("chat.messages.attach");
+    expect(marked).not.toContain("chat.messages.read");
+  });
+
+  it("picks permissions by search: by a tool, added, removed, greyed with why, and filled by a preset", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    const search = dialog.getByRole("searchbox", { name: "Add permission" });
+    const results = dialog.getByRole("list", { name: "Add permission" });
+    // Nothing is listed before a search or a filter.
+    await expect.element(search).toBeVisible();
+    await expect.element(results).not.toBeInTheDocument();
+    await userEvent.fill(search, "theme_set");
+    const configure = results.getByRole("button", { name: /preferences and theme/ });
+    await expect.element(configure).toBeEnabled();
+    expect(configure.element().textContent).toContain("fwai_code_theme_set");
+    results.element().scrollIntoView({ block: "end" });
+    await shot("web-ai-permissions-search");
+    await userEvent.click(configure);
+    // High risk: a second yes before it is added.
+    const confirm = page.getByRole("alertdialog");
+    await expect.element(confirm.getByText("Grant a high-risk permission?")).toBeVisible();
+    expect(grantedIds()).not.toContain("fwai.environment.configure");
+    await userEvent.click(confirm.getByRole("button", { name: "Grant" }));
+    await expect.poll(() => grantedIds()).toContain("fwai.environment.configure");
+    await userEvent.click(
+      dialog.getByRole("button", {
+        name: "Remove Change the environment's preferences and theme.",
+      }),
+    );
+    await expect.poll(() => grantedIds()).not.toContain("fwai.environment.configure");
+    // What no AI may hold is found, greyed, with why.
+    await userEvent.fill(search, "chat.bots.approve");
+    const approve = results.getByRole("button", { name: /Approve a bot's permission requests/ });
+    await expect.element(approve).toBeDisabled();
+    await expect.element(results.getByText("AIs are never given this.")).toBeVisible();
+    // Filtering by a preset lists only what it holds.
+    await userEvent.fill(search, "");
+    await userEvent.click(dialog.getByRole("combobox", { name: "Filter by preset" }));
+    await userEvent.click(page.getByRole("option", { name: "Everything (owner's)" }));
+    await expect.element(results).toBeVisible();
+    expect(
+      document.querySelector('[data-chat-bot-permission-result="fwai.workflows.run"]'),
+    ).toBeNull();
+    // A preset fills the list; its high-risk ones wait for a yes each.
+    const before = grantedIds().length;
+    await userEvent.click(dialog.getByRole("button", { name: "Everything (owner's)" }));
+    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Grant" }));
+    await expect.poll(() => grantedIds().length).toBeGreaterThan(before);
+    expect(grantedIds()).toContain("fwai.threads.read");
+    expect(grantedIds()).not.toContain("fwai.shell.exec");
+    await userEvent.fill(search, "approve");
+    results.element().scrollIntoView({ block: "end" });
+    await shot("web-ai-permissions-picker");
+  });
+
+  it("brings the search results into view in a dialog too short to show them", async () => {
+    seed();
+    await page.viewport(1280, 560);
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    const search = dialog.getByRole("searchbox", { name: "Add permission" });
+    await expect.element(search).toBeVisible();
+    const scroller = (node: Element) => {
+      for (let at = node.parentElement; at !== null; at = at.parentElement) {
+        const overflow = getComputedStyle(at).overflowY;
+        if ((overflow === "auto" || overflow === "scroll") && at.scrollHeight > at.clientHeight)
+          return at;
+      }
+      return document.documentElement;
+    };
+    // The search box and the top of what it found both show in the dialog's scroll area.
+    const topsInView = () => {
+      const results = document.querySelector("[data-chat-bot-permission-results]");
+      const input = search.element();
+      if (results === null) return false;
+      const frame = scroller(results).getBoundingClientRect();
+      const top = Math.max(frame.top, 0) - 1;
+      const bottom = Math.min(frame.bottom, window.innerHeight) + 1;
+      const box = results.getBoundingClientRect();
+      const field = input.getBoundingClientRect();
+      return (
+        box.height > 0 &&
+        box.top >= top &&
+        box.top < bottom &&
+        field.top >= top &&
+        field.bottom <= bottom
+      );
+    };
+    await userEvent.fill(search, "theme_set");
+    await expect.element(dialog.getByRole("list", { name: "Add permission" })).toBeInTheDocument();
+    await expect.poll(topsInView).toBe(true);
+    // A broad search, typed key by key, keeps the box in place instead of chasing the results.
+    await userEvent.clear(search);
+    await userEvent.type(search, "fwai");
+    await expect.poll(topsInView).toBe(true);
+  });
+
+  it("finds what is granted, greyed, keeps fixed rows without a remove button, and clears on Escape", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    const search = dialog.getByRole("searchbox", { name: "Add permission" });
+    const results = dialog.getByRole("list", { name: "Add permission" });
+    await expect.element(dialog.getByRole("list", { name: "Granted permissions" })).toBeVisible();
+    const removeOf = (id: string) =>
+      document.querySelector(
+        `[data-chat-bot-permission="${id}"] [data-chat-bot-permission-remove]`,
+      );
+    // Every AI reads the group: fixed, so nothing to remove.
+    expect(grantedIds()).toContain("chat.messages.read");
+    expect(removeOf("chat.messages.read")).toBeNull();
+    expect(removeOf("chat.messages.send")).not.toBeNull();
+    // A granted permission is found, marked, and leads to its row.
+    await userEvent.fill(search, "download");
+    const read = results.getByRole("button", { name: /Read, search and download/ });
+    expect(read.element().textContent).toContain("Granted");
+    expect(
+      document.querySelector(
+        '[data-chat-bot-permission-result="chat.messages.read"][data-chat-bot-permission-result-granted]',
+      ),
+    ).not.toBeNull();
+    await userEvent.click(read);
+    await expect
+      .poll(() =>
+        document.activeElement
+          ?.closest("[data-chat-bot-permission]")
+          ?.getAttribute("data-chat-bot-permission"),
+      )
+      .toBe("chat.messages.read");
+    // The account side is found too, never given to an AI.
+    await userEvent.fill(search, "gateway quota");
+    await expect
+      .element(results.getByRole("button", { name: /Read gateway quota/ }))
+      .toBeDisabled();
+    await expect.element(results.getByText("AIs are never given this.")).toBeVisible();
+    // Escape clears the search and leaves the dialog open; the clear button does the same.
+    await userEvent.click(search);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(search).toHaveValue("");
+    await expect.element(dialog).toBeVisible();
+    await userEvent.fill(search, "shell");
+    await userEvent.click(dialog.getByRole("button", { name: "Clear search" }));
+    await expect.element(search).toHaveValue("");
+    await expect.element(search).toHaveFocus();
+  });
+
+  it("tells the owner of an AI converted from full access until its permissions are saved", async () => {
+    seed();
+    relay.bots = relay.bots.map((item) =>
+      item.id === "b1"
+        ? {
+            ...item,
+            grant: {
+              preset: "developer",
+              chat: ["chat.messages.read", "chat.messages.send"],
+              fwai: [],
+              mcpServers: [],
+              runtimeMode: "full-access",
+              converted: "fullAccess",
+            },
+          }
+        : item,
+    );
+    await using screen = await renderGroup();
+    const card = screen.getByRole("complementary", { name: "Group info" });
+    await userEvent.click(card.getByRole("button", { name: "Settings: Reviewer" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Settings" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText(/had full access before permissions/)).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Save permissions" }));
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^update:b1:/);
+    const update = JSON.parse(relay.calls.at(-1)!.slice("update:b1:".length));
+    expect(update.grant.converted).toBeUndefined();
+    await expect
+      .element(dialog.getByText(/had full access before permissions/))
       .not.toBeInTheDocument();
-    await shot("web-ai-full-access");
-    await userEvent.click(dialog.getByRole("switch", { name: "Full access" }));
-    await expect.poll(() => relay.calls.at(-1)).toContain('"fullAccess":false');
-    await expect.element(dialog.getByRole("button", { name: "Approve all" })).toBeVisible();
   });
 
   it("reads in Chinese", async () => {
@@ -1303,6 +1889,81 @@ describe("owner and group actions on AIs", () => {
       .toBe(before + 1);
   });
 
+  it("shows one chip for a thread that is the AI of two groups, acting per group", async () => {
+    seed();
+    relay.otherGroups = [{ ...relay.group, id: "g2", title: "Ops", members: [] }];
+    const inLaunch = relay.bots[0]!;
+    const inOps: ChatBot = { ...bot("b4", "Reviewer", "usr_me", "paused"), conversationId: "g2" };
+    // The test's state atom is writable; the app's type says only readable.
+    const state = chatBotsState.stateAtom("env-mbp" as never) as never;
+    const withBots = (bots: Array<ChatBot>) => ({ ...botsState["env-mbp"], bots }) as never;
+    // The state atom reads this when it mounts; the steps below change it while mounted.
+    botsState["env-mbp"].bots = [inLaunch, { ...inOps, threadId: inLaunch.threadId }];
+    try {
+      await page.viewport(900, 500);
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <div className="flex justify-end gap-4 p-4">
+            <FwaiChatBotRowBadge
+              threadRef={{ environmentId: "env-mbp", threadId: "thread-b1" } as never}
+            />
+            <FwaiChatBotThreadChip
+              threadRef={{ environmentId: "env-mbp", threadId: "thread-b1" } as never}
+            />
+          </div>
+        </AppAtomRegistryProvider>,
+      );
+      // Earlier tests left the conversation list read without Ops.
+      await relay.changes.publish({ type: "catch-up", reason: "test", socketOpen: true });
+      await expect
+        .element(screen.getByRole("img", { name: "AI in 2 groups: Launch review, Ops" }))
+        .toBeInTheDocument();
+      const chip = screen.getByRole("button", { name: "AI in 2 groups" });
+      await userEvent.click(chip);
+      const launch = page.getByRole("group", { name: "Launch review" });
+      const ops = page.getByRole("group", { name: "Ops · Paused" });
+      await expect.element(launch.getByRole("menuitem", { name: "Pause" })).toBeVisible();
+      await expect.element(ops.getByRole("menuitem", { name: "Resume" })).toBeVisible();
+      // Groups are set apart from each other only, not unbind from the rest inside each one.
+      expect(document.querySelectorAll('[role="menu"] [role="separator"]')).toHaveLength(1);
+      await shot("web-ai-thread-chip-groups");
+      await userEvent.click(ops.getByRole("menuitem", { name: "Resume" }));
+      await expect
+        .poll(() => relay.calls)
+        .toEqual([`update:b4:${JSON.stringify({ paused: false })}`]);
+      expect(relay.updates).toEqual([{ conversationId: "g2", botId: "b4" }]);
+      await userEvent.click(chip);
+      await userEvent.click(ops.getByRole("menuitem", { name: "Open group" }));
+      await expect.poll(() => screen.router?.state.location.pathname).toBe("/chat/g2");
+      await userEvent.click(chip);
+      await userEvent.click(launch.getByRole("menuitem", { name: "Unbind" }));
+      const dialog = page.getByRole("alertdialog");
+      await expect
+        .element(dialog.getByText("Remove Reviewer from Launch review?"))
+        .toBeInTheDocument();
+      await userEvent.click(dialog.getByRole("button", { name: "Unbind" }));
+      await expect.poll(() => relay.calls).toContain("unbind:env-mbp:b1");
+      expect(relay.calls).not.toContain("unbind:env-mbp:b4");
+      // Down to one group, paused: the chip names it and its status again, with a flat menu.
+      appAtomRegistry.set(state, withBots([{ ...inOps, threadId: inLaunch.threadId }]));
+      const single = screen.getByRole("button", { name: "AI in Ops · Paused" });
+      await expect.element(single).toBeVisible();
+      await expect.element(single.getByText("· Paused")).toBeVisible();
+      await expect.element(screen.getByRole("img", { name: "AI in Ops" })).toBeInTheDocument();
+      await userEvent.click(single);
+      await expect.element(page.getByRole("menuitem", { name: "Ops" })).toBeVisible();
+      await expect.element(page.getByRole("menuitem", { name: "Resume" })).toBeVisible();
+      await expect.element(page.getByRole("menuitem", { name: "Unbind" })).toBeVisible();
+      expect(document.querySelectorAll('[role="menu"] [role="group"]')).toHaveLength(0);
+      await userEvent.keyboard("{Escape}");
+      appAtomRegistry.set(state, withBots([]));
+      await expect.element(screen.getByRole("button", { name: /^AI in/ })).not.toBeInTheDocument();
+      await expect.element(screen.getByRole("img", { name: /^AI in/ })).not.toBeInTheDocument();
+    } finally {
+      botsState["env-mbp"].bots = [inLaunch];
+    }
+  });
+
   it("offers no unbind to a session that may not operate the environment", async () => {
     seed();
     sessionScopes.operate = false;
@@ -1342,5 +2003,227 @@ describe("owner and group actions on AIs", () => {
     await expect.element(screen.getByText("share dialog", { exact: true })).not.toBeInTheDocument();
     await expect.element(screen.getByText("other share dialog")).toBeInTheDocument();
     await shot("web-ai-share-gate");
+  });
+  it("shows the AI's owner its permission card and approves what is ticked", async () => {
+    seed();
+    relay.botCap = ["chat.messages.send"];
+    relay.ceiling = { fwai: [], mcpServers: [] };
+    const card = (overrides: Partial<ChatBotPermissionRequest>): ChatBotPermissionRequest => ({
+      id: "card-1",
+      botId: "b1",
+      conversationId: "g1" as ChatBotPermissionRequest["conversationId"],
+      state: "pending",
+      requesters: [
+        {
+          deliveryId: "delivery-a",
+          rootUserId: "usr_bob" as ChatBotPermissionRequest["requesters"][number]["rootUserId"],
+          rootUsername: "bob",
+          triggerSeq: 4,
+          replySeq: 5,
+          excerpt: "does #321 risk a regression?",
+        },
+        {
+          deliveryId: "delivery-b",
+          rootUserId: "usr_alice" as ChatBotPermissionRequest["requesters"][number]["rootUserId"],
+          rootUsername: "alice",
+          triggerSeq: 8,
+          replySeq: 5,
+          excerpt: "run it on main too",
+        },
+      ],
+      items: [
+        { permission: "fwai.threads.read", resource: "fwai_code_thread_read", aboveCap: true },
+        { permission: "fwai.pulls.merge" },
+        { permission: "chat.schedules.create" },
+      ],
+      reason: "To read the PR thread.",
+      createdAt: T0,
+      expiresAt: at(3600),
+      decidedAt: null,
+      ...overrides,
+    });
+    relay.permissionRequests = [
+      card({}),
+      // alice's Builder: the relay shows usr_me, an owner of the group, only that it waits.
+      card({
+        id: "card-2",
+        botId: "b2",
+        items: undefined,
+        reason: undefined,
+        requesters: [
+          {
+            deliveryId: "delivery-c",
+            rootUserId: "usr_bob" as ChatBotPermissionRequest["requesters"][number]["rootUserId"],
+            triggerSeq: 5,
+            replySeq: 6,
+          },
+        ],
+      }),
+    ];
+    await page.viewport(1280, 900);
+    await using screen = await renderGroup();
+    await expect
+      .element(screen.getByText("Reviewer asks for permissions to carry on for @bob, @alice"))
+      .toBeVisible();
+    await expect.element(screen.getByText("run it on main too", { exact: false })).toBeVisible();
+    await expect.element(screen.getByText("fwai_code_thread_read")).toBeVisible();
+    await expect
+      .element(screen.getByText(/a group admin must widen the group's AI limit/))
+      .toBeVisible();
+    // Past the ceiling: approving adds it; "Only this once" leaves the ceiling alone.
+    await expect
+      .element(screen.getByText(/adds it to Lin's MacBook Pro's ceiling/).first())
+      .toBeVisible();
+    await expect
+      .element(
+        screen.getByText(/Changes neither the AI's permissions nor Lin's MacBook Pro's ceiling/),
+      )
+      .toBeVisible();
+    await expect
+      .element(screen.getByText("Waiting for the AI's owner to approve a permission."))
+      .toBeVisible();
+    await shot("web-permission-card");
+    // ★ and past-the-cap items start unticked: "Only this once" sends the plain one once.
+    await userEvent.click(screen.getByRole("button", { name: "Only this once" }));
+    await expect
+      .poll(() => relay.calls.at(-1))
+      .toBe(
+        `decide:card-1:${JSON.stringify({ decision: "approve", once: ["fwai.threads.read"], always: [] })}`,
+      );
+    // The environment lets it through for this card first; the ceiling stays as it is.
+    expect(JSON.parse(relay.calls.at(-2)!.slice("allowOnce:env-mbp:".length))).toEqual({
+      botId: "b1",
+      requestId: "card-1",
+      deliveryIds: ["delivery-a", "delivery-b"],
+      fwai: ["fwai.threads.read"],
+      expiresAt: at(3600),
+      confirmHighRisk: [],
+    });
+    expect(relay.calls.some((call) => call.startsWith("setCeiling:"))).toBe(false);
+  });
+
+  it("approving for the group adds the machine side to the ceiling first", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    relay.ceiling = { fwai: [], mcpServers: [] };
+    relay.permissionRequests = [
+      {
+        id: "card-1",
+        botId: "b1",
+        conversationId: "g1" as ChatBotPermissionRequest["conversationId"],
+        state: "pending",
+        requesters: [
+          {
+            deliveryId: "delivery-a",
+            rootUserId: "usr_bob" as ChatBotPermissionRequest["requesters"][number]["rootUserId"],
+            rootUsername: "bob",
+            triggerSeq: 4,
+            replySeq: 5,
+          },
+        ],
+        items: [
+          { permission: "fwai.threads.read", aboveCap: true },
+          { permission: "chat.schedules.create" },
+        ],
+        createdAt: T0,
+        expiresAt: at(3600),
+        decidedAt: null,
+      },
+    ];
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText(/adds it to Lin's MacBook Pro's ceiling/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^decide:card-1:/);
+    expect(JSON.parse(relay.calls.at(-2)!.slice("setCeiling:env-mbp:".length))).toEqual({
+      ceiling: { fwai: ["fwai.threads.read"], mcpServers: [] },
+      add: true,
+    });
+    const decided = JSON.parse(relay.calls.at(-1)!.slice("decide:card-1:".length));
+    expect(decided.always).toContain("fwai.threads.read");
+  });
+
+  it("decides by the ceiling as it is now, and stops when it cannot allow this once", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    // The card was sent while threads.read was past the ceiling; it is within it now, and
+    // attachments.send, within it then, has since been taken out.
+    relay.ceiling = {
+      fwai: DEFAULT_CHAT_BOT_MACHINE_CEILING.fwai.filter((id) => id !== "fwai.attachments.send"),
+      mcpServers: [],
+    };
+    relay.refuseOnce = true;
+    relay.permissionRequests = [
+      {
+        id: "card-1",
+        botId: "b1",
+        conversationId: "g1" as ChatBotPermissionRequest["conversationId"],
+        state: "pending",
+        requesters: [
+          {
+            deliveryId: "delivery-a",
+            rootUserId: "usr_bob" as ChatBotPermissionRequest["requesters"][number]["rootUserId"],
+            rootUsername: "bob",
+            triggerSeq: 4,
+            replySeq: 5,
+          },
+        ],
+        items: [
+          { permission: "fwai.threads.read", aboveCap: true },
+          { permission: "fwai.attachments.send" },
+        ],
+        createdAt: T0,
+        expiresAt: at(3600),
+        decidedAt: null,
+      },
+    ];
+    await using screen = await renderGroup();
+    await expect.element(screen.getByText(/adds it to Lin's MacBook Pro's ceiling/)).toBeVisible();
+    const notes = [...document.querySelectorAll("[data-fwai-permission-above-ceiling]")];
+    expect(notes).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Only this once" }));
+    await expect
+      .element(screen.getByText(/Could not allow it on Lin's MacBook Pro for this request/))
+      .toBeVisible();
+    expect(relay.calls.some((call) => call.startsWith("decide:"))).toBe(false);
+    const asked = JSON.parse(
+      relay.calls.find((call) => call.startsWith("allowOnce:"))!.slice("allowOnce:env-mbp:".length),
+    );
+    expect(asked.fwai).toEqual(["fwai.attachments.send"]);
+    // For the group, only what the ceiling lacks now is added to it.
+    relay.refuseOnce = false;
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^decide:card-1:/);
+    expect(JSON.parse(relay.calls.at(-2)!.slice("setCeiling:env-mbp:".length))).toEqual({
+      ceiling: { fwai: ["fwai.attachments.send"], mcpServers: [] },
+      add: true,
+    });
+  });
+});
+
+describe("the ceiling of each environment in settings", () => {
+  it("lists every environment of the owner's, edits a reachable one, and says when one is offline", async () => {
+    seed();
+    relay.ceiling = { fwai: ["fwai.threads.read"], mcpServers: [] };
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <FwaiChatBotCeilingSettings />
+      </AppAtomRegistryProvider>,
+    );
+    // The old Mac mini is not reachable: its ceiling lives there, so it cannot change now.
+    const offline = screen.getByRole("button", { name: /Old Mac mini/ });
+    await expect.element(offline).toBeVisible();
+    expect(offline.element().textContent).toContain("Offline, cannot change");
+    await expect.element(offline).toBeDisabled();
+    const online = screen.getByRole("button", { name: /Lin's MacBook Pro/ });
+    expect(online.element().textContent).toContain("1 group AI");
+    expect(online.element().textContent).not.toContain("Offline");
+    await userEvent.click(online);
+    await shot("web-ceiling");
+    await addPermission(screen, "task_cancel", /Cancel delegated tasks/);
+    await userEvent.click(screen.getByRole("button", { name: "Save ceiling" }));
+    await expect.poll(() => relay.calls.at(-1)).toMatch(/^setCeiling:env-mbp:/);
+    const saved = JSON.parse(relay.calls.at(-1)!.slice("setCeiling:env-mbp:".length));
+    expect(saved.ceiling.fwai).toEqual(["fwai.tasks.cancel", "fwai.threads.read"]);
+    expect(saved.add).toBeUndefined();
   });
 });

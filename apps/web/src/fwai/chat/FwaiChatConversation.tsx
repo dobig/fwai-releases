@@ -8,6 +8,8 @@ import {
   chatBotStatusText,
   chatBotWorkDeliveries,
   chatConversationTitle,
+  chatGroupAccess,
+  chatGroupAllows,
   chatLiveBots,
   chatDraftWithText,
   chatInsertMention,
@@ -847,6 +849,12 @@ function useSearchJump(
       ? focus.seq
       : null;
   const hiddenTask = card?.scheduleId;
+  // A run of a task with every run resolved has no card to land on: it opens on its own.
+  const cardless = focus === null ? undefined : fold.hiddenScheduleOf.get(focus.seq);
+  if (focus !== null && cardless !== undefined) {
+    setFocus(null);
+    openRun({ scheduleId: cardless, seq: focus.seq });
+  }
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the DOM to the marked message once it renders, and unmarks it later
   useEffect(() => {
     if (focus === null || !rendered) return;
@@ -1133,7 +1141,11 @@ export function FwaiChatConversation(props: { readonly summary: ChatConversation
   const title = chatConversationTitle(summary, selfId, m);
   const group = summary.kind === "group";
   // The relay refuses invitations in a group the caller cannot send in.
-  const canInvite = group && summary.state === "active" && summary.canSend;
+  const canInvite =
+    group &&
+    summary.state === "active" &&
+    summary.canSend &&
+    chatGroupAllows(chatGroupAccess(summary, selfId), "chat.members.invite");
   // A group just made from "New group" opens its invite dialog once.
   const [inviteAfterCreate, setInviteAfterCreate] = useAtom(chatInviteAfterCreateAtom);
   const [inviteChoice, setInviteChoice] = useState(false);

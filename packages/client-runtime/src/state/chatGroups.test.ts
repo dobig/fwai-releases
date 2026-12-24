@@ -3,7 +3,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { CHAT_INVITATIONS_PER_REQUEST_MAX } from "@t3tools/contracts";
 
 import {
+  chatCanRevokeInvitation,
   chatFilterPeople,
+  chatGroupAllows,
   chatInviteCandidates,
   chatMemberActions,
   chatToggleInvitee,
@@ -13,12 +15,12 @@ describe("chatMemberActions", () => {
   const active = (role: "owner" | "admin" | "member") => ({ role, state: "active" as const });
 
   it("lets the owner change roles, hand over and remove", () => {
-    expect(chatMemberActions("owner", active("member"))).toEqual([
+    expect(chatMemberActions({ role: "owner" }, active("member"))).toEqual([
       "makeAdmin",
       "makeOwner",
       "remove",
     ]);
-    expect(chatMemberActions("owner", active("admin"))).toEqual([
+    expect(chatMemberActions({ role: "owner" }, active("admin"))).toEqual([
       "makeMember",
       "makeOwner",
       "remove",
@@ -26,11 +28,47 @@ describe("chatMemberActions", () => {
   });
 
   it("lets admins remove members only, and nobody act on the owner", () => {
-    expect(chatMemberActions("admin", active("member"))).toEqual(["remove"]);
-    expect(chatMemberActions("admin", active("admin"))).toEqual([]);
-    expect(chatMemberActions("admin", active("owner"))).toEqual([]);
-    expect(chatMemberActions("member", active("member"))).toEqual([]);
-    expect(chatMemberActions("owner", { role: "member", state: "left" })).toEqual([]);
+    expect(chatMemberActions({ role: "admin" }, active("member"))).toEqual(["remove"]);
+    expect(chatMemberActions({ role: "admin" }, active("admin"))).toEqual([]);
+    expect(chatMemberActions({ role: "admin" }, active("owner"))).toEqual([]);
+    expect(chatMemberActions({ role: "member" }, active("member"))).toEqual([]);
+    expect(chatMemberActions({ role: "owner" }, { role: "member", state: "left" })).toEqual([]);
+  });
+});
+
+describe("chatGroupAllows", () => {
+  it("follows the relay's permissions, by role only when the relay sends none", () => {
+    expect(chatGroupAllows({ role: "admin" }, "chat.links.manage")).toBe(true);
+    expect(chatGroupAllows({ role: "member" }, "chat.links.manage")).toBe(false);
+    expect(chatGroupAllows({ role: "admin", permissions: [] }, "chat.links.manage")).toBe(false);
+    expect(
+      chatGroupAllows({ role: "member", permissions: ["chat.links.manage"] }, "chat.links.manage"),
+    ).toBe(true);
+    expect(
+      chatGroupAllows({ role: null, permissions: ["chat.links.manage"] }, "chat.links.manage"),
+    ).toBe(false);
+    expect(
+      chatMemberActions(
+        { role: "owner", permissions: ["chat.members.remove"] },
+        { role: "admin", state: "active" },
+      ),
+    ).toEqual(["remove"]);
+  });
+
+  it("revokes your own invitation by invite, others' by managing invitations", () => {
+    const mine = { inviterUserId: "usr_me" };
+    const theirs = { inviterUserId: "usr_bob" };
+    const revoke = (
+      invitation: typeof mine,
+      access: Parameters<typeof chatCanRevokeInvitation>[1],
+    ) => chatCanRevokeInvitation(invitation, access, "usr_me");
+    expect(revoke(mine, { role: "member" })).toBe(true);
+    expect(revoke(theirs, { role: "member" })).toBe(false);
+    expect(revoke(theirs, { role: "admin" })).toBe(true);
+    expect(revoke(mine, { role: "admin", permissions: [] })).toBe(false);
+    expect(revoke(theirs, { role: "member", permissions: ["chat.invitations.manage"] })).toBe(true);
+    expect(revoke(mine, { role: "member", permissions: ["chat.invitations.manage"] })).toBe(false);
+    expect(revoke(mine, { role: null })).toBe(false);
   });
 });
 
@@ -70,13 +108,12 @@ describe("chatInviteCandidates", () => {
 
 describe("chatMemberActions in a group the caller cannot send in", () => {
   it("keeps hand over and remove, drops role changes", () => {
-    expect(chatMemberActions("owner", { role: "admin", state: "active" }, false)).toEqual([
-      "makeOwner",
-      "remove",
-    ]);
-    expect(chatMemberActions("admin", { role: "member", state: "active" }, false)).toEqual([
-      "remove",
-    ]);
+    expect(chatMemberActions({ role: "owner" }, { role: "admin", state: "active" }, false)).toEqual(
+      ["makeOwner", "remove"],
+    );
+    expect(
+      chatMemberActions({ role: "admin" }, { role: "member", state: "active" }, false),
+    ).toEqual(["remove"]);
   });
 });
 

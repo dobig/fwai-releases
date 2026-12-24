@@ -1,6 +1,7 @@
 // fwai: `fwai_connect` through the same registration chain and gates as production. The link and
 // who may connect stay on the server; linking itself goes to the web or desktop client the
 // message came from. Other accounts' and group chat runs reach none of it.
+import { NEVER_FOR_BOTS } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
@@ -325,9 +326,7 @@ it.effect("never links from a phone, a scheduled run, a colleague or a group", (
     expect(text(yield* call(fromPhone, { action: "enable" }))).toContain("wrong_client");
     expect(text(yield* call(scopeOf(), { action: "enable" }))).toContain("no_origin_client");
     expect(text(yield* call(colleague, { action: "status" }))).toBe(COLLABORATOR_TOOL_REFUSAL);
-    expect(text(yield* call(groupRun, { action: "enable" }))).toContain(
-      "this run cannot ask for it",
-    );
+    expect(text(yield* call(groupRun, { action: "enable" }))).toContain(NEVER_FOR_BOTS);
     expect(asked).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layerTool()));
 });

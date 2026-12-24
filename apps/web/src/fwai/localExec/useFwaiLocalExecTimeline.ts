@@ -27,6 +27,7 @@ import { orchestrationEnvironment } from "../../state/orchestration";
 import { useServerConfigs, useTimelineVisibleTurnItems } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useFwaiEnvironmentLabel } from "../localTarget/useFwaiEnvironmentLabel";
+import { useFwaiConfirmCardTimeline } from "../confirmCards/useFwaiConfirmCards";
 import { fwaiLocalExec } from "./localExecState";
 
 type TimelineProps = ComponentProps<typeof MessagesTimeline>;
@@ -69,6 +70,23 @@ export function useFwaiLocalExecRowCard(
  * without local commands gets its rows and no props back.
  */
 export function useFwaiLocalExecTimeline(
+  threadRef: ScopedThreadRef | null,
+  rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+  timeline: ApprovalProps,
+): {
+  readonly visibleTurnItems: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
+  readonly timelineProps: Partial<ApprovalProps>;
+} {
+  const local = useLocalExecTimeline(threadRef, rows, timeline);
+  // Confirm cards join the same approvals, after local commands'.
+  const confirm = useFwaiConfirmCardTimeline(threadRef, { ...timeline, ...local.timelineProps });
+  return {
+    visibleTurnItems: local.visibleTurnItems,
+    timelineProps: { ...local.timelineProps, ...confirm },
+  };
+}
+
+function useLocalExecTimeline(
   threadRef: ScopedThreadRef | null,
   rows: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   timeline: ApprovalProps,

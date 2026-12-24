@@ -34,10 +34,18 @@ import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import type { McpInvocationScope } from "../McpInvocationContext.ts";
 import * as McpSessionRegistry from "../McpSessionRegistry.ts";
-import { callerDelegatedRun } from "./callerRun.ts";
+import { callerRunIdentity } from "./callerRun.ts";
 import { callerLookup, callerRunFields } from "./chatBotCaller.ts";
 import { isOtherAccountRun } from "./collaboratorGate.ts";
 import { asksOwner, groupChatOffers } from "./groupChatGate.ts";
+import type { FwaiCallerRun } from "./callerRun.ts";
+
+/** The identity `/mcp` auth read, without the modes every thread caller carries. */
+const identityOf = (run: FwaiCallerRun | undefined) => {
+  if (run === undefined) return undefined;
+  const { modes: _modes, runId: _runId, ...identity } = run;
+  return Object.keys(identity).length === 0 ? undefined : identity;
+};
 
 // R87 with the ids the server really mints: the credential comes from the real registry (its
 // providerSessionId is a random uuid), runs and provider threads from the real orchestrator and
@@ -197,7 +205,7 @@ const harness = (key: string) =>
     /** What `/mcp` auth reads for a call made with this credential now. */
     const call = Effect.fn(function* (scope: McpInvocationScope) {
       yield* tick;
-      return (yield* callerRunFields(lookup, scope)).fwaiRun;
+      return identityOf((yield* callerRunFields(lookup, scope)).fwaiRun);
     });
 
     /** The calling run delegates a task, carrying what the MCP request was held to. */
@@ -236,7 +244,7 @@ const ownerApproved = (fwaiRun: unknown) =>
   ["secret_list", "request_secret", "t3_thread_launch"].filter(
     (name) =>
       groupChatOffers("fwai_chat_history", { thread: undefined, fwaiRun } as never) &&
-      asksOwner(name, {}, { thread: undefined, fwaiRun } as never, false),
+      asksOwner(name, {}, { thread: undefined, fwaiRun } as never),
   );
 
 it.effect("R87: the owner's next turn on a credential that served a group run is restricted", () =>
@@ -381,7 +389,7 @@ it.effect("R138: a group-tainted owner turn's delegated child stays on the group
 
     const { childThreadId, childRun } = yield* h.delegate(
       ownerRun,
-      callerDelegatedRun(ownerRun, { fwaiRun }),
+      callerRunIdentity(ownerRun, { fwaiRun }),
     );
     assert.strictEqual(childRun.originBotDeliveryId, "delivery-taint");
     assert.strictEqual(childRun.botDeliveryId, undefined, "a child does not answer the group");
@@ -413,7 +421,7 @@ it.effect("R138: a collaborator-tainted owner turn's delegated child keeps the a
 
     const { childThreadId, childRun } = yield* h.delegate(
       ownerRun,
-      callerDelegatedRun(ownerRun, { fwaiRun }),
+      callerRunIdentity(ownerRun, { fwaiRun }),
     );
     assert.strictEqual(childRun.actingAccountId, "account:bob");
     assert.strictEqual(childRun.runtimeModeCeiling, "approval-required");

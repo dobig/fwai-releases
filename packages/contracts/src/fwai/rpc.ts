@@ -8,6 +8,9 @@ import { SecretRequestError } from "../secretRequest.ts";
 import {
   FwaiChatBotBindError,
   FwaiChatBotBindInput,
+  FwaiChatBotMachineCeilingState,
+  FwaiChatBotSetMachineCeilingInput,
+  FwaiChatBotAllowOnceInput,
   FwaiChatBotDeliveryThread,
   FwaiChatBotDeliveryThreadInput,
   FwaiChatBotUnbindInput,
@@ -15,6 +18,7 @@ import {
 } from "./chatBotBinding.ts";
 import { ChatBot } from "./chatBots.ts";
 import { FWAI_CLIENT_ACTIONS_RPCS, FWAI_CLIENT_ACTIONS_WS_METHODS } from "./clientActions.ts";
+import { FWAI_CONFIRM_CARD_RPCS, FWAI_CONFIRM_CARD_WS_METHODS } from "./confirmCards.ts";
 import { FWAI_DESKTOP_RPCS, FWAI_DESKTOP_WS_METHODS } from "./desktopCalls.ts";
 import {
   FwaiAttestationRegistration,
@@ -160,6 +164,9 @@ export const FWAI_WS_METHODS = {
   chatBotsUnbind: "chatBots.unbind",
   chatBotsSubscribe: "chatBots.subscribe",
   chatBotsDeliveryThread: "chatBots.deliveryThread",
+  chatBotsMachineCeiling: "chatBots.machineCeiling",
+  chatBotsSetMachineCeiling: "chatBots.setMachineCeiling",
+  chatBotsAllowOnce: "chatBots.allowOnce",
   fwaiSyncServe: "fwai.sync.serve",
   fwaiSyncReportFlush: "fwai.sync.reportFlush",
   fwaiSyncListBindings: "fwai.sync.listBindings",
@@ -187,6 +194,8 @@ export const FWAI_WS_METHODS = {
   ...FWAI_CLIENT_PREFERENCES_WS_METHODS,
   // The client whose message started a run, doing what only a client can for its tools.
   ...FWAI_CLIENT_ACTIONS_WS_METHODS,
+  // Confirm cards: tool calls held for the owner's approval.
+  ...FWAI_CONFIRM_CARD_WS_METHODS,
 } as const;
 
 const WsFwaiGatewaySubscribeRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewaySubscribe, {
@@ -418,6 +427,25 @@ const WsChatBotsDeliveryThreadRpc = Rpc.make(FWAI_WS_METHODS.chatBotsDeliveryThr
   error: chatBotsError,
 });
 
+/** For the environment's owner: the machine ceiling of every group AI here. */
+const WsChatBotsMachineCeilingRpc = Rpc.make(FWAI_WS_METHODS.chatBotsMachineCeiling, {
+  payload: Schema.Struct({}),
+  success: FwaiChatBotMachineCeilingState,
+  error: chatBotsError,
+});
+const WsChatBotsSetMachineCeilingRpc = Rpc.make(FWAI_WS_METHODS.chatBotsSetMachineCeiling, {
+  payload: FwaiChatBotSetMachineCeilingInput,
+  success: FwaiChatBotMachineCeilingState,
+  error: chatBotsError,
+});
+
+/** For the environment's owner: "only this once" past the ceiling, for one card's continuations. */
+const WsChatBotsAllowOnceRpc = Rpc.make(FWAI_WS_METHODS.chatBotsAllowOnce, {
+  payload: FwaiChatBotAllowOnceInput,
+  success: Schema.Struct({}),
+  error: chatBotsError,
+});
+
 /** A revision that moves whenever this environment's bound or retired group AIs change. */
 const WsChatBotsSubscribeRpc = Rpc.make(FWAI_WS_METHODS.chatBotsSubscribe, {
   payload: Schema.Struct({}),
@@ -514,6 +542,9 @@ export const FWAI_WS_RPCS = [
   WsChatBotsUnbindRpc,
   WsChatBotsSubscribeRpc,
   WsChatBotsDeliveryThreadRpc,
+  WsChatBotsMachineCeilingRpc,
+  WsChatBotsSetMachineCeilingRpc,
+  WsChatBotsAllowOnceRpc,
   WsFwaiGatewaySubscribeRpc,
   WsFwaiGatewayConnectRpc,
   WsFwaiGatewayDisconnectRpc,
@@ -548,4 +579,5 @@ export const FWAI_WS_RPCS = [
   ...FWAI_DESKTOP_RPCS,
   ...FWAI_CLIENT_PREFERENCES_RPCS,
   ...FWAI_CLIENT_ACTIONS_RPCS,
+  ...FWAI_CONFIRM_CARD_RPCS,
 ] as const;

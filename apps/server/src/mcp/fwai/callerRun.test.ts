@@ -43,6 +43,13 @@ import * as WorkflowHandlers from "../toolkits/workflow/handlers.ts";
 import { WorkflowToolkit } from "../toolkits/workflow/tools.ts";
 import * as CallerRun from "./callerRun.ts";
 
+/** The identity `/mcp` auth read, without the modes every thread caller carries. */
+const identityOf = (run: CallerRun.FwaiCallerRun | undefined) => {
+  if (run === undefined) return undefined;
+  const { modes: _modes, runId: _runId, ...identity } = run;
+  return Object.keys(identity).length === 0 ? undefined : identity;
+};
+
 // #20: the owner's thread runs in full access; a collaborator's share asks for the owner's approval,
 // so the collaborator's runs carry an approval-required ceiling.
 const threadId = ThreadId.make("thread:shared-full-access");
@@ -139,7 +146,7 @@ it.effect.each(Object.entries(collaboratorStates))(
   ([, runs]) =>
     scopeWith(runs).pipe(
       Effect.map((scope) =>
-        expect(scope.fwaiRun).toEqual({
+        expect(identityOf(scope.fwaiRun)).toEqual({
           runtimeModeCeiling: "approval-required",
           actingAccountId: "account:bob",
         }),
@@ -149,7 +156,7 @@ it.effect.each(Object.entries(collaboratorStates))(
 
 it.effect("the owner's own run adds nothing", () =>
   scopeWith([run(1, "completed", collaborator), run(2, "running", undefined, CLEARED)]).pipe(
-    Effect.map((scope) => expect(scope.fwaiRun).toBeUndefined()),
+    Effect.map((scope) => expect(identityOf(scope.fwaiRun)).toBeUndefined()),
   ),
 );
 
@@ -163,20 +170,20 @@ it.effect("the owner's run names the session its message came from, only its own
         ...extra,
       }) as OrchestrationV2Run;
     expect(
-      (yield* scopeWith([fromPhone(1, "completed"), fromPhone(2, "running")])).fwaiRun,
+      identityOf((yield* scopeWith([fromPhone(1, "completed"), fromPhone(2, "running")])).fwaiRun),
     ).toEqual({ originClientSessionId: "session:2" });
     // A collaborator's run, even one a client session started, borrows no client.
     const colleague = yield* scopeWith([fromPhone(2, "running", collaborator)]);
-    expect(colleague.fwaiRun).toEqual({
+    expect(identityOf(colleague.fwaiRun)).toEqual({
       runtimeModeCeiling: "approval-required",
       actingAccountId: "account:bob",
     });
     // A queued run that never started lends its client to no one, a finished run's calls included.
     const queued = { ...fromPhone(2, "queued"), startedAt: null } as OrchestrationV2Run;
-    expect((yield* scopeWith([run(1, "completed"), queued])).fwaiRun).toBeUndefined();
+    expect(identityOf((yield* scopeWith([run(1, "completed"), queued])).fwaiRun)).toBeUndefined();
     // A run no client started (a scheduled task's) has none, whatever earlier runs had.
     expect(
-      (yield* scopeWith([fromPhone(1, "completed"), run(2, "running")])).fwaiRun,
+      identityOf((yield* scopeWith([fromPhone(1, "completed"), run(2, "running")])).fwaiRun),
     ).toBeUndefined();
   }),
 );
@@ -189,7 +196,7 @@ it.effect.each([
   ([, read]) =>
     CallerRun.callerRunFields(lookupOf(read), baseScope).pipe(
       Effect.map((fields) =>
-        expect(fields.fwaiRun).toEqual({
+        expect(identityOf(fields.fwaiRun)).toEqual({
           runtimeModeCeiling: "approval-required",
           actingAccountId: CallerRun.UNREADABLE_ACCOUNT,
           // fwai: and a group chat's allowlist.
@@ -358,7 +365,7 @@ it.effect(
   () =>
     scopeWith(ownerAfterCollaborator).pipe(
       Effect.map((scope) =>
-        expect(scope.fwaiRun).toEqual({
+        expect(identityOf(scope.fwaiRun)).toEqual({
           runtimeModeCeiling: "approval-required",
           actingAccountId: "account:bob",
         }),
@@ -442,7 +449,7 @@ const readThroughSql = (
       ),
       baseScope,
     );
-    return fields.fwaiRun;
+    return identityOf(fields.fwaiRun);
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" })));
 
 const BEFORE = DateTime.formatIso(EPOCH);
@@ -526,4 +533,32 @@ it.effect("through SQLite, a new credential and a /clear set the owner's run fre
     ],
     { activeProviderThreadId: "pt:2" },
   ).pipe(Effect.map((fwaiRun) => expect(fwaiRun).toBeUndefined())),
+);
+
+it.effect("the request carries the thread's modes and the calling run's unattended stamp", () =>
+  Effect.gen(function* () {
+    const lookup: CallerRun.CallerLookup = {
+      projections: Option.some({
+        getThreadRecords: () =>
+          Effect.succeed({
+            thread: {
+              activeProviderThreadId: null,
+              runtimeMode: "full-access",
+              interactionMode: "plan",
+            },
+            runs: [
+              { ...run(1, "running", collaborator), unattended: true },
+            ] as ReadonlyArray<OrchestrationV2Run>,
+            turnItems: [],
+          }),
+      } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+      sql: Option.none(),
+    };
+    const { fwaiRun } = yield* CallerRun.callerRunFields(lookup, baseScope);
+    // Held to the run's ceiling, so the gate never reads the thread again for this request.
+    expect(fwaiRun?.modes).toEqual({ runtimeMode: "approval-required", interactionMode: "plan" });
+    expect(fwaiRun?.unattended).toBe(true);
+    // And whatever the request starts is stamped too.
+    expect(CallerRun.callerRunIdentity(undefined, { fwaiRun })).toMatchObject({ unattended: true });
+  }),
 );

@@ -427,6 +427,12 @@ describe("RelayChatConversations groups", () => {
         yield* chat.stopBotChain("g1", "chain-1");
         yield* until(latest, (state) => state.deliveries.length === 0);
 
+        // fwai: an admin's cap on the group's AIs reads as the relay answered it.
+        expect(loaded.botCap).toBeNull();
+        yield* chat.setBotCap("g1", ["chat.messages.send"]);
+        const capped = yield* until(latest, (state) => state.botCap !== null);
+        expect(capped.botCap).toEqual(["chat.messages.send"]);
+
         // A failed AI read later leaves the AIs shown, while invitations still refresh.
         yield* Ref.set(harness.failBots, true);
         yield* Ref.set(harness.sent, [invitation("inv-1", "usr_bob")]);
@@ -524,6 +530,7 @@ describe("RelayChatConversations groups", () => {
               (it) => it.id === "g1",
             )!,
             "usr_me",
+            "chat.links.manage",
           ),
         ).toBe(true);
         const left = yield* chat.leaveGroup("g1");
@@ -532,7 +539,9 @@ describe("RelayChatConversations groups", () => {
           (it) => it.id === "g1",
         )!;
         expect(listed).toMatchObject({ state: "left", readonlyReason: "left" });
-        expect(RelayChatConversations.chatCanManage(listed, "usr_me")).toBe(false);
+        expect(RelayChatConversations.chatCanManage(listed, "usr_me", "chat.links.manage")).toBe(
+          false,
+        );
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );
@@ -699,6 +708,27 @@ describe("mergeChatSummary", () => {
       unreadCount: 4,
     });
     expect(merged).toMatchObject({ lastReadSeq: 5, unreadCount: 2 });
+  });
+
+  it("takes permissions only from the newer meta, even when it has none", () => {
+    const admin = {
+      ...summary(3, 3),
+      metaRevision: 4,
+      permissions: ["chat.links.manage" as const],
+    };
+    // A relay rolled back to one that sends no permissions: the role rules apply again.
+    const rolledBack = { ...summary(4, 3), metaRevision: 5 };
+    expect(RelayChatConversations.mergeChatSummary(admin, rolledBack).permissions).toBeUndefined();
+    // An older meta that saw further messages keeps the newer meta's list.
+    const demoted = { ...summary(3, 3), metaRevision: 6, permissions: [] };
+    const late = { ...summary(5, 3), metaRevision: 4, permissions: ["chat.links.manage" as const] };
+    const merged = RelayChatConversations.mergeChatSummary(demoted, late);
+    expect(merged).toMatchObject({ seq: 5, permissions: [] });
+    // A newer meta without the list never keeps an older one's, whichever saw further.
+    const bare = { ...summary(3, 3), metaRevision: 7 };
+    expect(
+      RelayChatConversations.mergeChatSummary(bare, { ...late, seq: 6 }).permissions,
+    ).toBeUndefined();
   });
 });
 

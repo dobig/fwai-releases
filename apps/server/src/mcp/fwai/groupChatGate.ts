@@ -1,8 +1,14 @@
-// fwai: what a run a group chat started may call unasked. Listing and calling both go through
-// `groupChatTool`, which toolRegistration's gate puts on every tool. A call the group list does not
-// cover (another tool, another thread, project, repository or environment) waits for the bot
-// owner's approval instead (groupChatApproval.ts).
+// fwai: what a run a group chat started may call. `groupChatTool`, on every tool, looks each call
+// up in the permission table against what the bot holds now (groupChatPermissions.ts); one it
+// does not hold is denied, and one that reaches past this thread or that its mode asks about
+// waits for the owner's confirm card (groupChatConfirm.ts).
 import {
+  type ChatGroupPermission,
+  DEFAULT_CHAT_BOT_MACHINE_CEILING,
+  FWAI_PERMISSIONS,
+  type FwaiPermissionId,
+  type ProviderInteractionMode,
+  ScheduledTaskId,
   OrchestratorMcpDeleteScheduledTaskResult,
   OrchestratorMcpListScheduledTasksResult,
   OrchestratorMcpScheduleTaskResult,
@@ -15,126 +21,70 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { McpSchema, type McpServer } from "effect/ai";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 
 import * as ChatBotContent from "../../chatBot/ChatBotContent.ts";
+import * as ChatBotGrants from "../../chatBot/ChatBotGrants.ts";
+import * as ChatBotScheduleHook from "../../chatBot/ChatBotScheduleHook.ts";
 import * as ChatBotSchedules from "../../chatBot/ChatBotSchedules.ts";
 import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
+import * as FwaiGatewayAuth from "../../fwaiGateway/FwaiGatewayAuth.ts";
 import { deliveryTabIds, rememberDeliveryTab } from "../../chatBot/chatBotDeliveryTabs.ts";
 import { rememberScreenshot } from "../../chatBot/chatBotScreenshots.ts";
 import { GROUP_SCHEDULE_TOOLS } from "../../chatBot/groupScheduleTools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import { type ApprovalSubjectServices, approvalSubjectServices } from "./approveForOthers.ts";
 import * as CollaboratorGate from "./collaboratorGate.ts";
+import { ModeCleared } from "./modeCleared.ts";
+import * as ModeGate from "./modeGate.ts";
 
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import { isGroupChatCaller } from "./chatBotCaller.ts";
+import {
+  groupCallDecision,
+  groupCallPermissions,
+  standardBotPermissions,
+} from "./groupChatPermissions.ts";
+import {
+  callShapes,
+  requiredPermissions,
+  TOOL_PERMISSIONS,
+  toolPermissionRule,
+  type ToolCondition,
+} from "./permissions/toolPermissions.ts";
+import { botNeverPermission, botNeverRefusal } from "./permissions/botNever.ts";
+import { argumentCallFacts } from "./permissions/callFacts.ts";
+import { CANNOT_ASK_TEXT } from "./permissions/modeDecision.ts";
 import { GROUP_SECRET_CARD_REFUSAL, GroupOwnerApproved } from "./callerRun.ts";
-import * as GroupChatApproval from "./groupChatApproval.ts";
+import { confirmCall, opensInnerCard, withHeldApproval } from "./confirmCall.ts";
+import { groupRequester, ownerAnswerText, ownerApprovalSubject } from "./groupChatConfirm.ts";
+import {
+  DELIVERY_ENDED_REFUSAL,
+  hardRuleRefusal,
+  mayRequestPermission,
+} from "./groupChatHardRules.ts";
+import { permissionDenied, permissionDeniedResult } from "./groupChatPermissionDenied.ts";
+import { queuedRunRefusal } from "./queuedRunIdentity.ts";
+import {
+  GROUP_CHAT_REFUSAL,
+  GROUP_RUN_NOW_CALLER_REFUSAL,
+  GROUP_SCHEDULE_OWNER_REFUSAL,
+  groupChatOffersTo,
+  groupRunNowCallerRefused,
+  ownerOnlySchedule,
+  ownReach,
+} from "./groupChatRules.ts";
+import { FWAI_TOOL_PERMISSIONS_TOOL } from "./toolPermissions/lookup.ts";
 
-/**
- * All a group chat run may use unasked (the owner's own @ too, and every thread that came of it):
- * work in this thread only, nothing that outlives the delivery (PR watches) or merges. Any other
- * tool, upstream's later ones included, waits for the owner unless the bot has full access.
- * Internal names.
- */
-export const GROUP_CHAT_TOOLS: ReadonlySet<string> = new Set([
-  "orchestrator_capabilities",
-  "delegate_task",
-  "task_status",
-  "task_cancel",
-  "tool_search",
-  "tool_call",
-  "t3_background_wait",
-  "t3_submit_output",
-  "send_to_user",
-  "t3_worktree_handoff",
-  "t3_worktree_list",
-  "t3_worktree_status",
-  "preview_open",
-  "preview_navigate",
-  "preview_snapshot",
-  "preview_act",
-  "preview_evaluate",
-  "preview_wait_for",
-  "preview_resize",
-  "preview_set_appearance",
-  "preview_status",
-  "preview_dialog",
-  "preview_recording_start",
-  "preview_recording_stop",
-  "t3_preview_close",
-  "device_list",
-  "device_open",
-  "device_screenshot",
-  "device_close",
-  "pull_request_create",
-  "pull_request_list",
-  "pull_request_read",
-  "pull_request_update",
-  "pull_request_review",
-  "pull_request_respond",
-  "read_pull_request_guide",
-  "list_thread_pull_requests",
-  "ci_logs",
-  "ci_rerun",
-  "create_issue",
-  "read_issue",
-  "list_issues",
-  "comment_on_issue",
-  "set_issue_state",
-  "link_issue",
-  "unlink_issue",
-  "list_thread_issues",
-  "fwai_chat_mention",
-  "fwai_chat_history",
-  "fwai_chat_attachment",
-  "fwai_chat_attach",
-  "schedule_task",
-  "list_scheduled_tasks",
-  "delete_scheduled_task",
-]);
+export { GROUP_CHAT_MAIN_RUN_ONLY } from "./groupChatRules.ts";
+export { GROUP_SCHEDULE_OWNER_REFUSAL };
 
 /**
  * The group's own scheduled tasks: never a delegated child's, and handled by
  * ChatBotSchedules, which keeps them to the bot's thread and the member who made them.
  */
 export { GROUP_SCHEDULE_TOOLS };
-
-/**
- * Unasked only under full access: a browser or device acts with the host's own rights (a page can
- * be handed any local file), and these write outside the machine (or push, running its hooks).
- * Below full access the owner is asked first.
- */
-const FULL_ACCESS_ONLY: ReadonlySet<string> = new Set([
-  ...[...GROUP_CHAT_TOOLS].filter(
-    (name) =>
-      name.startsWith("preview_") || name.startsWith("t3_preview_") || name.startsWith("device_"),
-  ),
-  "pull_request_create",
-  "pull_request_update",
-  "pull_request_review",
-  "pull_request_respond",
-  "ci_rerun",
-  "create_issue",
-  "comment_on_issue",
-  "set_issue_state",
-]);
-
-/** Tools only a group chat run is offered; `fwai_chat_mention` only its own thread's run. */
-const GROUP_CHAT_ONLY_TOOLS: ReadonlySet<string> = new Set([
-  "fwai_chat_mention",
-  "fwai_chat_history",
-  "fwai_chat_attachment",
-  "fwai_chat_attach",
-]);
-
-/** They shape the delivery's reply: only its own run in the bound thread, never a delegated task. */
-export const GROUP_CHAT_MAIN_RUN_ONLY: ReadonlySet<string> = new Set([
-  "fwai_chat_mention",
-  "fwai_chat_attach",
-]);
 
 /** Issue tools whose project defaults to the thread's; set it explicitly for a group run. */
 const ISSUE_PROJECT_TOOLS: ReadonlySet<string> = new Set([
@@ -158,7 +108,9 @@ const isForgeTool = (name: string) =>
  * is named: a group run names one it opened, or has exactly one to fall back to.
  */
 const TAB_TOOLS: ReadonlySet<string> = new Set([
-  ...[...GROUP_CHAT_TOOLS].filter((name) => name.startsWith("preview_") && name !== "preview_open"),
+  ...Object.keys(TOOL_PERMISSIONS).filter(
+    (name) => name.startsWith("preview_") && name !== "preview_open",
+  ),
   "t3_preview_close",
 ]);
 
@@ -171,9 +123,6 @@ const rememberTab = (deliveryId: string, threadId: string | undefined, result: u
   rememberDeliveryTab(deliveryId, tabId, threadId);
 };
 
-const GROUP_CHAT_REFUSAL =
-  "A run started from a group chat may only use tools for work in this thread; this one is not available here.";
-
 /** `EnabledWhen` of `fwai_chat_history`: only a group chat run is offered it. */
 const groupChatHistoryEnabled = (): boolean => groupChatOffers("fwai_chat_history", currentScope());
 /** `EnabledWhen` of `fwai_chat_attachment`: like `fwai_chat_history`, subagents included. */
@@ -183,6 +132,17 @@ const groupChatAttachmentEnabled = (): boolean =>
 const groupChatMentionEnabled = (): boolean => groupChatOffers("fwai_chat_mention", currentScope());
 /** `EnabledWhen` of `fwai_chat_attach`: like `fwai_chat_mention`. */
 const groupChatAttachEnabled = (): boolean => groupChatOffers("fwai_chat_attach", currentScope());
+/** `EnabledWhen` of `fwai_chat_group_read`: like `fwai_chat_history`. */
+const groupChatGroupReadEnabled = (): boolean =>
+  groupChatOffers("fwai_chat_group_read", currentScope());
+
+/** `EnabledWhen` of `fwai_permission_request`: like `fwai_chat_mention`. */
+const groupChatPermissionRequestEnabled = (): boolean =>
+  groupChatOffers("fwai_permission_request", currentScope());
+/** `EnabledWhen` of `fwai_chat_add_bot`: like `fwai_chat_mention`. */
+const groupChatAddBotEnabled = (): boolean => groupChatOffers("fwai_chat_add_bot", currentScope());
+/** `EnabledWhen` of `fwai_chat_resolve`: like `fwai_chat_mention`. */
+const groupChatResolveEnabled = (): boolean => groupChatOffers("fwai_chat_resolve", currentScope());
 
 /** Each group chat tool's own `EnabledWhen`, kept by reference so budgets can leave them out. */
 const GROUP_CHAT_ENABLED_BY_TOOL: ReadonlyMap<string, () => boolean> = new Map([
@@ -190,6 +150,10 @@ const GROUP_CHAT_ENABLED_BY_TOOL: ReadonlyMap<string, () => boolean> = new Map([
   ["fwai_chat_attachment", groupChatAttachmentEnabled],
   ["fwai_chat_mention", groupChatMentionEnabled],
   ["fwai_chat_attach", groupChatAttachEnabled],
+  ["fwai_chat_group_read", groupChatGroupReadEnabled],
+  ["fwai_permission_request", groupChatPermissionRequestEnabled],
+  ["fwai_chat_add_bot", groupChatAddBotEnabled],
+  ["fwai_chat_resolve", groupChatResolveEnabled],
 ]);
 
 /** The group chat tools' own `EnabledWhen`s: no agent outside a group chat run is offered them. */
@@ -210,18 +174,19 @@ const currentScope = () => {
     : Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
 };
 
-/** Whether the request's caller may see `name`, on top of the tool's own `EnabledWhen`. */
+/**
+ * Whether the request's caller may see `name`, on top of the tool's own `EnabledWhen`. A group chat
+ * run never sees a tool every call of which needs a permission no bot can hold.
+ */
 export const groupChatOffers = (
   name: string,
   scope: McpInvocationContext.McpInvocationScope | undefined,
-): boolean => {
-  if (!isGroupChatCaller(scope)) return !GROUP_CHAT_ONLY_TOOLS.has(name);
-  if (GROUP_CHAT_MAIN_RUN_ONLY.has(name)) {
-    return scope?.thread?.subagent !== true && scope?.fwaiRun?.botDeliveryId !== undefined;
-  }
-  if (GROUP_SCHEDULE_TOOLS.has(name)) return scope?.thread?.subagent !== true;
-  return true;
-};
+): boolean =>
+  groupChatOffersTo(name, {
+    groupChat: isGroupChatCaller(scope),
+    subagent: scope?.thread?.subagent === true,
+    mainRun: scope?.fwaiRun?.botDeliveryId !== undefined,
+  });
 
 export interface GroupChatGateServices extends CollaboratorGate.CollaboratorGateServices {
   readonly projects: Option.Option<ProjectStore.ProjectStoreV2["Service"]>;
@@ -229,8 +194,13 @@ export interface GroupChatGateServices extends CollaboratorGate.CollaboratorGate
   readonly path: Option.Option<Path.Path>;
   readonly schedules: Option.Option<ChatBotSchedules.ChatBotSchedules["Service"]>;
   readonly deliveries: Option.Option<ChatBotStore.ChatBotStore["Service"]>;
-  /** Where the owner's answer arrives; read with the registration, as `withClientInput` does. */
-  readonly sessions: Option.Option<McpProviderSessions.McpProviderSessions["Service"]>;
+  /** What each bot holds now; without it a bot holds the default (普通) preset. */
+  readonly grants: Option.Option<ChatBotGrants.ChatBotGrants["Service"]>;
+  readonly scheduleHook: Option.Option<ChatBotScheduleHook.ChatBotScheduleHook["Service"]>;
+  /** Whether the gateway is connected; without it a bot's `fwai_gateway` connect counts as not. */
+  readonly gatewayAuth?: Option.Option<FwaiGatewayAuth.FwaiGatewayAuth["Service"]>;
+  /** Where an approval card reads the item it approves from. */
+  readonly approvalSubjects?: ApprovalSubjectServices;
 }
 
 export const groupChatGateServices = Effect.gen(function* () {
@@ -240,10 +210,13 @@ export const groupChatGateServices = Effect.gen(function* () {
     path: yield* Effect.serviceOption(Path.Path),
     schedules: yield* Effect.serviceOption(ChatBotSchedules.ChatBotSchedules),
     deliveries: yield* Effect.serviceOption(ChatBotStore.ChatBotStore),
-    sessions: yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions),
+    grants: yield* Effect.serviceOption(ChatBotGrants.ChatBotGrants),
+    scheduleHook: yield* Effect.serviceOption(ChatBotScheduleHook.ChatBotScheduleHook),
+    gatewayAuth: yield* Effect.serviceOption(FwaiGatewayAuth.FwaiGatewayAuth),
     projections: yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2),
     content: yield* Effect.serviceOption(ChatBotContent.ChatBotContent),
     scheduledTasks: yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService),
+    approvalSubjects: yield* approvalSubjectServices,
   } satisfies GroupChatGateServices;
 });
 
@@ -311,25 +284,6 @@ const uploadsInsideWorkspace = Effect.fn("groupChatGate.uploadsInsideWorkspace")
   return true;
 });
 
-/**
- * Off the group list, yet work in this thread only: what full access lets a group run do
- * unasked besides commands. Anything else, upstream's later tools included, asks the owner.
- */
-const FULL_ACCESS_IN_THREAD: ReadonlySet<string> = new Set([
-  "html_preview",
-  "html_render",
-  "link_pull_request",
-  "link_pull_requests",
-  "unlink_pull_request",
-  "unlink_pull_requests",
-  "watch_pull_request",
-  "unwatch_pull_request",
-  "pull_request_merge",
-  "write_pull_request_guides",
-  "t3_attachment_prepare_upload",
-  "t3_attachment_discard",
-]);
-
 const THREAD_KEY = /threadIds?$/iu;
 const PROJECT_KEY = /projectIds?$/iu;
 const ELSEWHERE_KEY = /^(environmentIds?|peerIds?|allProjects)$/iu;
@@ -345,7 +299,7 @@ const namesOther = (value: unknown, own: string | null | undefined) =>
  * Arguments that reach past this thread, at any depth: another environment, peer, thread or
  * project, every project, or, for forge tools, a repository named by url, repository or host.
  */
-const reachesElsewhere = (
+export const reachesElsewhere = (
   name: string,
   value: unknown,
   scope: McpInvocationContext.McpInvocationScope,
@@ -373,31 +327,86 @@ const reachesElsewhere = (
 };
 
 /**
- * Whether the owner is asked first. Always: the vault typed into a page, and anything past this
- * thread. Below full access: tools off the group list and those that need full access. With it:
- * tools off the group list but for the few that stay in this thread.
+ * What a group chat run's call gets (groupChatPermissions.ts), with what its bot holds now and
+ * its thread's mode: never the policy frozen into the delivery.
+ */
+const groupChatDecision = (
+  name: string,
+  args: Record<string, unknown>,
+  scope: McpInvocationContext.McpInvocationScope,
+  held: Parameters<typeof groupCallDecision>[0]["held"],
+  facts?: ReadonlySet<ToolCondition>,
+  run?: {
+    readonly interactionMode?: ProviderInteractionMode | undefined;
+    readonly unattended?: boolean | undefined;
+  },
+) =>
+  groupCallDecision({
+    name,
+    args,
+    held,
+    runtimeMode: scope.fwaiRun?.groupChat?.runtimeMode,
+    interactionMode: run?.interactionMode,
+    subagent: scope.thread?.subagent === true,
+    unattended: run?.unattended,
+    reachesElsewhere: reachesElsewhere(name, ownReach(name, args), scope),
+    ...(facts === undefined ? {} : { facts }),
+  });
+
+/**
+ * Whether the call does not run unasked: it waits for the owner, or never runs. `held` is what
+ * the bot holds now, the default (普通) preset unless given.
  */
 export const asksOwner = (
   name: string,
   args: Record<string, unknown>,
   scope: McpInvocationContext.McpInvocationScope,
-  fullAccess: boolean,
-): boolean => {
-  if (
-    (name === "preview_act" && args.secretRef !== undefined) ||
-    reachesElsewhere(name, args, scope)
-  ) {
-    return true;
+  held: Parameters<typeof groupCallDecision>[0]["held"] = standardBotPermissions(),
+): boolean => groupChatDecision(name, args, scope, held).kind !== "allow";
+
+/**
+ * What the bot lacks for every way of calling `name`, the fewest first; empty when some call of it
+ * is held (it may still need the owner's confirmation). Undefined for a tool outside the table.
+ */
+export const groupChatToolMissing = (
+  name: string,
+  held: Held,
+): ReadonlyArray<FwaiPermissionId> | undefined => {
+  const shapes = callShapes(name);
+  if (shapes.length === 0) return undefined;
+  let fewest: ReadonlyArray<FwaiPermissionId> | undefined;
+  for (const args of shapes) {
+    const decision = groupCallDecision({
+      name,
+      args,
+      held,
+      runtimeMode: "full-access",
+      reachesElsewhere: false,
+    });
+    if (decision.kind !== "denied") return [];
+    if (fewest === undefined || decision.missing.length < fewest.length) fewest = decision.missing;
   }
-  if (GROUP_CHAT_TOOLS.has(name)) {
-    return (
-      !fullAccess &&
-      FULL_ACCESS_ONLY.has(name) &&
-      scope.fwaiRun?.groupChat?.runtimeMode !== "full-access"
-    );
-  }
-  return !(fullAccess && FULL_ACCESS_IN_THREAD.has(name));
+  return fewest;
 };
+
+/**
+ * What a default (普通) bot runs unasked in a full-access side chat for at least one of its
+ * actions. Internal names; for comparisons, since the gate checks every call's own arguments.
+ */
+export const GROUP_CHAT_TOOLS: ReadonlySet<string> = new Set(
+  Object.keys(TOOL_PERMISSIONS).filter((name) =>
+    callShapes(name).some(
+      (args) =>
+        groupCallDecision({
+          name,
+          args,
+          held: standardBotPermissions(),
+          runtimeMode: "full-access",
+          reachesElsewhere: false,
+        }).kind === "allow",
+    ),
+  ),
+);
 
 /**
  * A group chat run's arguments: uploads from the checkout only. May fill in the project or keep
@@ -473,19 +482,43 @@ const encodeSaved = Schema.encodeSync(OrchestratorMcpScheduleTaskResult);
 const encodeListed = Schema.encodeSync(OrchestratorMcpListScheduledTasksResult);
 const encodeDeleted = Schema.encodeSync(OrchestratorMcpDeleteScheduledTaskResult);
 
-export const GROUP_SCHEDULE_OWNER_REFUSAL =
-  "A group chat's scheduled task keeps its AI's model and workspace, and only the environment's owner sees or rotates its webhook.";
+/**
+ * The handler-only facts a bot's call is judged with before it runs: `fwai_gateway` connect while
+ * the gateway is not connected approves its sign-in as the owner's account.
+ */
+const botCallFacts = (
+  name: string,
+  args: Record<string, unknown>,
+  services: GroupChatGateServices,
+) => ModeGate.gatewayCallFacts(name, args, services.gatewayAuth);
 
-/** `schedule_task` fields and actions only the owner's own runs use. */
-const ownerOnlySchedule = (payload: unknown) => {
-  const args = record(payload) ?? {};
-  return (
-    (args.action !== undefined && args.action !== "save") ||
-    args.modelSelection !== undefined ||
-    args.workspace !== undefined ||
-    args.deliveryId !== undefined
-  );
-};
+/**
+ * Every handler-only fact the call is judged with, found out for this call: never assumed, so a
+ * call is asked for what it does, not for what some call of the tool might do.
+ */
+const gateCallFacts = Effect.fn("groupChatGate.callFacts")(function* (
+  name: string,
+  args: Record<string, unknown>,
+  scope: McpInvocationContext.McpInvocationScope,
+  services: GroupChatGateServices,
+) {
+  // Reach first, as collaboratorGate does: another thread's mode is never read for this run, so
+  // configuring one counts as raising it.
+  const configuresElsewhere = name === "t3_thread_configure" && reachesElsewhere(name, args, scope);
+  const facts = new Set<ToolCondition>([
+    ...(yield* botCallFacts(name, args, services)),
+    ...(configuresElsewhere
+      ? args.runtimeMode === undefined
+        ? []
+        : (["thread.runtimeModeWidens"] as const)
+      : yield* CollaboratorGate.threadConfigureFacts(name, args, scope, services)),
+  ]);
+  for (const fact of argumentCallFacts(name, args)) facts.add(fact);
+  return facts;
+});
+
+const INVALID_CALL = (name: string) =>
+  `This call's \`action\` or another argument is not one ${name} accepts: fix it per the tool's schema and call it again.`;
 
 /** A group run's schedule tools, answered by ChatBotSchedules instead of upstream's handlers. */
 const groupSchedule = Effect.fn("groupChatGate.groupSchedule")(function* (
@@ -495,9 +528,6 @@ const groupSchedule = Effect.fn("groupChatGate.groupSchedule")(function* (
   services: GroupChatGateServices,
 ) {
   if (Option.isNone(services.schedules)) return refusal(GROUP_CHAT_REFUSAL);
-  if (name === "schedule_task" && ownerOnlySchedule(payload)) {
-    return refusal(GROUP_SCHEDULE_OWNER_REFUSAL);
-  }
   const schedules = services.schedules.value;
   const caller = {
     originBotDeliveryId: scope.fwaiRun?.originBotDeliveryId,
@@ -561,7 +591,7 @@ const otherAccountSchedule = Effect.fn("groupChatGate.otherAccountSchedule")(fun
 });
 
 /** The delivery the run works for, as this environment holds it. */
-const deliveryOf = (
+export const deliveryOf = (
   scope: McpInvocationContext.McpInvocationScope,
   services: GroupChatGateServices,
 ) => {
@@ -571,9 +601,187 @@ const deliveryOf = (
     : services.deliveries.value.get(deliveryId);
 };
 
+const raw0 = (payload: unknown) => record(payload) ?? {};
+
+const BOUND_THREAD_ASK_REFUSAL =
+  "This request runs in your own thread, not a side chat, so it cannot ask your owner for permissions. Say in one line that you are not allowed to do that here, and end this request.";
+
+const HOLDS_NOTHING = {
+  chat: new Set<never>(),
+  fwai: new Set<never>(),
+  requestable: false,
+} as const;
+
 /**
- * Hides what `groupChatOffers` does not offer, asks the owner before what the group list does not
- * cover, and checks the arguments of the rest.
+ * What the run's bot holds now. Without a grants service (unit tests) the default (普通) preset;
+ * with one, a delivery or bot it does not know holds nothing.
+ */
+type Held = Parameters<typeof groupCallDecision>[0]["held"];
+
+export const heldBy = (
+  row: ChatBotStore.StoredDelivery | undefined,
+  services: GroupChatGateServices,
+): Effect.Effect<Held> => {
+  if (Option.isNone(services.grants)) {
+    return withGrantedOnce(standardBotPermissions(), row, services);
+  }
+  if (row === undefined) return Effect.succeed(HOLDS_NOTHING);
+  // A bot it does not know holds nothing, a once-grant included.
+  return services.grants.value
+    .effective(row.botId)
+    .pipe(
+      Effect.flatMap((held) =>
+        held === undefined ? Effect.succeed(HOLDS_NOTHING) : withGrantedOnce(held, row, services),
+      ),
+    );
+};
+
+/**
+ * Whether the run may ask its owner for what it lacks: its bot's preset allows asking, the
+ * request is not a scheduled or webhook one, and it runs in a side chat, not the bound thread.
+ */
+export const runRequestable = Effect.fn("groupChatGate.runRequestable")(function* (
+  held: Pick<Held, "requestable">,
+  row: ChatBotStore.StoredDelivery | undefined,
+  services: GroupChatGateServices,
+) {
+  if (
+    !held.requestable ||
+    row === undefined ||
+    row.envelope.trigger.kind === "schedule" ||
+    row.envelope.continuation?.outcome === "denied"
+  ) {
+    return false;
+  }
+  return Option.isNone(services.deliveries)
+    ? true
+    : yield* mayRequestPermission(row, services.projections);
+});
+
+/** What the run's bot holds now and whether it may ask for more, for listing its tools. */
+export const groupChatRunNow = (
+  scope: McpInvocationContext.McpInvocationScope,
+  services: GroupChatGateServices,
+) =>
+  deliveryOf(scope, services).pipe(
+    Effect.flatMap((row) =>
+      heldBy(row, services).pipe(
+        Effect.flatMap((held) =>
+          runRequestable(held, row, services).pipe(
+            Effect.map((requestable) => ({ held, requestable })),
+          ),
+        ),
+      ),
+    ),
+  );
+
+/**
+ * A continuation also holds what its owner granted for this once, within this environment's
+ * machine ceiling again or allowed once past it here (the permissions design §7.8, §7.9). It lives on the delivery, so it ends with it: every
+ * call of the continuation and its subtree reads it, and a closed delivery is refused first.
+ */
+const withGrantedOnce = Effect.fn("groupChatGate.withGrantedOnce")(function* (
+  held: Held,
+  row: ChatBotStore.StoredDelivery | undefined,
+  services: GroupChatGateServices,
+): Effect.fn.Return<Held> {
+  const once = row?.envelope.continuation?.grantedOnce ?? [];
+  if (once.length === 0 || row === undefined) return held;
+  const ceiling = Option.isNone(services.grants)
+    ? DEFAULT_CHAT_BOT_MACHINE_CEILING
+    : (yield* services.grants.value.ceiling).ceiling;
+  const capped = new Set(ceiling.fwai);
+  // Past the ceiling only what the owner allowed once on this environment, never the relay alone.
+  const allowed = Option.isNone(services.grants)
+    ? new Set<FwaiPermissionId>()
+    : yield* services.grants.value.onceAllowed(row);
+  const grantable = (id: FwaiPermissionId) => FWAI_PERMISSIONS[id].bot === "grantable";
+  return {
+    ...held,
+    fwai: new Set([
+      ...held.fwai,
+      ...once.filter(
+        (id) => id.startsWith("fwai.") && grantable(id) && (capped.has(id) || allowed.has(id)),
+      ),
+    ]),
+    chat: new Set([
+      ...held.chat,
+      ...once.filter((id): id is ChatGroupPermission => id.startsWith("chat.") && grantable(id)),
+    ]),
+  };
+});
+
+const GROUP_RUN_NOW_REFUSAL =
+  "A run started from a group chat may only run this AI's own group scheduled tasks that whoever asked made, or any of them when the AI's owner asked.";
+
+/**
+ * In a group run, `run_scheduled_task_now` runs only a task of this bot's group (the permissions
+ * design §3 K), never the owner's own: from the request's own run, which no schedule woke, and
+ * for a task whoever asked made, or any for the bot's owner. The gate then checks the bot may
+ * manage the group's tasks, and the run mode.
+ */
+const groupRunNowCheck = Effect.fn("groupChatGate.groupRunNowCheck")(function* (
+  args: Record<string, unknown>,
+  scope: McpInvocationContext.McpInvocationScope,
+  row: ChatBotStore.StoredDelivery | undefined,
+  services: GroupChatGateServices,
+) {
+  const place = {
+    groupChat: true,
+    subagent: scope.thread?.subagent === true,
+    mainRun: scope.fwaiRun?.botDeliveryId !== undefined,
+  };
+  if (
+    row === undefined ||
+    groupRunNowCallerRefused(place, row.envelope.trigger.kind === "schedule")
+  ) {
+    return GROUP_RUN_NOW_CALLER_REFUSAL;
+  }
+  const taskId = typeof args.taskId === "string" ? args.taskId.trim() : undefined;
+  if (taskId === undefined || Option.isNone(services.scheduleHook)) return GROUP_RUN_NOW_REFUSAL;
+  const binding = yield* services.scheduleHook.value.binding(taskId);
+  if (binding === undefined || binding.botId !== row.botId) return GROUP_RUN_NOW_REFUSAL;
+  const bots = Option.isNone(services.deliveries) ? [] : yield* services.deliveries.value.bots;
+  const owner = bots.find((bot) => bot.id === row.botId)?.ownerUserId;
+  const asker = row.envelope.rootUser.userId;
+  return asker === binding.creatorUserId || (owner !== undefined && asker === owner)
+    ? undefined
+    : GROUP_RUN_NOW_REFUSAL;
+});
+
+/**
+ * Runs the group's task itself: upstream's handler checks the calling thread runs in full access,
+ * which says nothing to a group run its owner approved.
+ */
+const groupRunNow = Effect.fn("groupChatGate.groupRunNow")(function* (
+  args: Record<string, unknown>,
+  scope: McpInvocationContext.McpInvocationScope,
+  services: GroupChatGateServices,
+) {
+  if (Option.isNone(services.scheduledTasks) || typeof args.taskId !== "string") {
+    return refusal(GROUP_RUN_NOW_REFUSAL);
+  }
+  const ran = yield* services.scheduledTasks.value
+    .runNow({ id: ScheduledTaskId.make(args.taskId.trim()) })
+    .pipe(Effect.result);
+  if (ran._tag === "Failure") return refusal(ran.failure.message);
+  const { task, threadId } = ran.success;
+  return success({
+    taskId: task.id,
+    threadId,
+    ...(threadId === null ? {} : { link: McpInvocationContext.threadLinkFor(scope, threadId) }),
+    lastRunStatus:
+      task.lastRunQueued && task.lastRunStatus === "succeeded" ? "running" : task.lastRunStatus,
+    ...(task.lastRunQueued ? { lastRunQueued: true } : {}),
+    lastRunError: task.lastRunError,
+    runCount: task.runCount,
+    nextRunAt: task.nextRunAt,
+  });
+});
+
+/**
+ * Hides what `groupChatOffers` does not offer, refuses or asks the owner before what the bot does
+ * not hold now, and checks the arguments of the rest.
  */
 export const groupChatTool =
   (services: GroupChatGateServices) =>
@@ -581,13 +789,26 @@ export const groupChatTool =
     options: Options,
   ): Options => {
     const name = options.tool.name;
+    // Only reads the table and the caller's own standing: every caller may look it up.
+    if (name === FWAI_TOOL_PERMISSIONS_TOOL) return options;
     const own = Context.getOrUndefined(options.annotations, McpSchema.EnabledWhen);
-    // Never offered to a thread, so never to a group chat run either; kept as is.
+    // Never offered to a thread, so never to a group chat run either: only the run mode applies.
     if (
       own === McpInvocationContext.hiddenFromThreads ||
       own === McpInvocationContext.linkedCallersOnly
-    )
-      return options;
+    ) {
+      return {
+        ...options,
+        handle: Effect.fnUntraced(function* (payload) {
+          const scope = Option.getOrUndefined(
+            yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+          );
+          return yield* ModeGate.modeGatedCall(name, payload, scope, services, (cleared) =>
+            options.handle(cleared as typeof payload),
+          );
+        }),
+      };
+    }
     const enabledWhen: typeof own =
       GROUP_CHAT_ENABLED_BY_TOOL.get(name) ??
       ((client) => groupChatOffers(name, currentScope()) && (own === undefined || own(client)));
@@ -599,54 +820,147 @@ export const groupChatTool =
           yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
         );
         if (!groupChatOffers(name, scope)) return refusal(GROUP_CHAT_REFUSAL);
+        const queued = yield* queuedRunRefusal(name, record(payload), scope, services.projections);
+        if (queued !== undefined) return refusal(queued);
+        if (isGroupChatCaller(scope)) {
+          const raw = record(payload) ?? {};
+          // A tool outside the permission table is never a group run's, whatever its arguments.
+          const rule = toolPermissionRule(name);
+          if (rule === undefined || rule.outsideIam === true) return refusal(GROUP_CHAT_REFUSAL);
+          // The group's schedule tools never reach upstream's webhooks, and say so themselves.
+          if (GROUP_SCHEDULE_TOOLS.has(name)) {
+            if (name === "schedule_task" && ownerOnlySchedule(payload)) {
+              return refusal(GROUP_SCHEDULE_OWNER_REFUSAL);
+            }
+          } else {
+            // Before the arguments are decoded: no bot may ever hold what this call needs.
+            const facts = yield* botCallFacts(name, raw, services);
+            const never = botNeverPermission(name, raw, facts);
+            if (never !== undefined) return refusal(botNeverRefusal(never));
+          }
+        }
+        // Every principal's call then runs as its modes say (the permissions design §7d).
+        const modeGated = (allowed: unknown) =>
+          ModeGate.modeGatedCall(name, allowed, scope, services, (cleared) =>
+            options.handle(cleared as typeof payload),
+          );
         if (scope !== undefined && CollaboratorGate.isOtherAccountRun(scope)) {
           const gated = (checked: unknown) =>
-            CollaboratorGate.collaboratorCall(name, checked, scope, services, (allowed) =>
-              options.handle(allowed as typeof payload),
-            );
+            CollaboratorGate.collaboratorCall(name, checked, scope, services, modeGated);
           // A group chat's tasks are refused by name first, then the account's reach applies.
           return name === "list_scheduled_tasks" || name in SCHEDULE_TASK_ARGUMENT
             ? yield* otherAccountSchedule(name, payload, services, gated)
             : yield* gated(payload);
         }
-        if (scope === undefined || !isGroupChatCaller(scope)) return yield* options.handle(payload);
+        if (scope === undefined || !isGroupChatCaller(scope)) return yield* modeGated(payload);
+        const row = yield* deliveryOf(scope, services);
+        // A request that ended, or one this environment does not hold, does nothing more.
+        if (
+          Option.isSome(services.deliveries) &&
+          (row === undefined || !ChatBotStore.OPEN_STATES.includes(row.state))
+        ) {
+          return refusal(DELIVERY_ENDED_REFUSAL);
+        }
+        const held = yield* heldBy(row, services);
+        const deniedFor = Effect.fn("groupChatGate.deniedFor")(function* (
+          missing: ReadonlyArray<FwaiPermissionId>,
+          args: Record<string, unknown>,
+        ) {
+          return permissionDeniedResult(
+            permissionDenied(name, args, missing, {
+              requestable: yield* runRequestable(held, row, services),
+              subagent: scope.thread?.subagent === true,
+              snoozed: held.snoozed,
+            }),
+          );
+        });
+        if (name === "fwai_permission_request" && Option.isSome(services.deliveries)) {
+          if (!(yield* mayRequestPermission(row, services.projections))) {
+            return refusal(BOUND_THREAD_ASK_REFUSAL);
+          }
+        }
+        // What the bot lacks is told before its arguments are checked (the permissions design
+        // §7a.2), so a call it may not make teaches nothing about the tool's arguments.
+        {
+          // A hard rule refuses whatever the bot holds: never told to ask for what cannot help.
+          const never = yield* hardRuleRefusal(
+            name,
+            raw0(payload),
+            scope,
+            row,
+            services.projections,
+          );
+          if (never !== undefined) return refusal(never);
+          const rawFacts = yield* gateCallFacts(name, raw0(payload), scope, services);
+          const early = groupChatDecision(name, raw0(payload), scope, held, rawFacts);
+          if (early.kind === "denied") return yield* deniedFor(early.missing, raw0(payload));
+          // A call naming no action it can resolve, of a tool the bot holds no way of calling:
+          // what it lacks, not how to call it.
+          if (early.kind === "refuse" && early.unresolved === true) {
+            const lacks = groupChatToolMissing(name, held);
+            if (lacks !== undefined && lacks.length > 0) {
+              return yield* deniedFor(lacks, raw0(payload));
+            }
+          }
+        }
         const checked = yield* checkGroupChatArguments(name, payload, scope, services);
         if ("refused" in checked) return refusal(checked.refused);
         const args = record(checked.payload) ?? {};
-        const row = yield* deliveryOf(scope, services);
-        const asked = asksOwner(name, args, scope, row?.envelope.bot.policy.fullAccess === true);
-        let approvedKey: string | undefined;
+        const forbidden = yield* hardRuleRefusal(name, args, scope, row, services.projections);
+        if (forbidden !== undefined) return refusal(forbidden);
+        if (name === "run_scheduled_task_now") {
+          const refused = yield* groupRunNowCheck(args, scope, row, services);
+          if (refused !== undefined) return refusal(refused);
+        }
+        const facts = yield* gateCallFacts(name, args, scope, services);
+        // An action or value the table does not know is a mistake to fix, not one to ask about.
+        if (
+          !GROUP_SCHEDULE_TOOLS.has(name) &&
+          requiredPermissions(name, args, facts) === undefined
+        ) {
+          return refusal(INVALID_CALL(name));
+        }
+        const modes = yield* ModeGate.callerModes(scope, services);
+        const unreadable = modes === "unreadable";
+        // Modes that failed to read run only what plan mode with nobody there would run.
+        const decision = groupChatDecision(name, args, scope, held, facts, {
+          interactionMode: unreadable ? "plan" : modes?.interactionMode,
+          unattended:
+            unreadable || row?.envelope.trigger.kind === "schedule" || modes?.unattended === true,
+        });
+        if (decision.kind === "refuse")
+          return refusal(unreadable ? CANNOT_ASK_TEXT : decision.text);
+        if (decision.kind === "denied") return yield* deniedFor(decision.missing, args);
+        const asked = decision.kind === "ask";
+        // Held only where a card inside the call (its push hooks) may end it with a retry: the
+        // retry finds the owner's approval still there and asks no third card. Elsewhere a held
+        // approval would let a concurrent identical call ride it.
+        const hold = asked && opensInnerCard(name);
+        const confirm = {
+          tool: name,
+          args,
+          permissions: groupCallPermissions(name, args, facts),
+          requester: groupRequester(row),
+          hold,
+        };
         if (asked) {
-          // The gate wraps what `withClientInput` already wrapped, so it asks with its own.
-          const owner = yield* GroupChatApproval.askOwner(
-            name,
-            args,
-            scope,
-            row,
-            Option.getOrUndefined(services.sessions),
-          );
-          // A sessionless client gets the question as this call's answer.
-          if (owner.inputRequired !== undefined) return owner.inputRequired;
-          approvedKey = owner.approvedKey;
-          if (owner.answer !== "approved") {
-            return refusal(
-              GroupChatApproval.ownerAnswerText(
-                owner.answer,
-                name,
-                GroupChatApproval.ownerApprovalSubject(name, args),
-              ),
-            );
+          const outcome = yield* confirmCall(confirm);
+          if (outcome !== "approved") {
+            return refusal(ownerAnswerText(outcome, ownerApprovalSubject(name, args)));
           }
         }
         if (GROUP_SCHEDULE_TOOLS.has(name)) {
-          return yield* groupSchedule(name, checked.payload, scope, services);
+          const scheduled = groupSchedule(name, checked.payload, scope, services);
+          return yield* hold ? withHeldApproval(confirm, scheduled) : scheduled;
         }
-        const result = yield* options
+        if (name === "run_scheduled_task_now") return yield* groupRunNow(args, scope, services);
+        const handled = options
           .handle(checked.payload as typeof payload)
           .pipe(
             Effect.provideService(GroupOwnerApproved, asked),
-            GroupChatApproval.followApproval(approvedKey),
+            Effect.provideService(ModeCleared, { confirmed: asked }),
           );
+        const result = yield* hold ? withHeldApproval(confirm, handled) : handled;
         const delivery = scope.fwaiRun?.originBotDeliveryId;
         if (name === "preview_open" && delivery !== undefined) {
           rememberTab(delivery, scope.thread?.threadId, result);

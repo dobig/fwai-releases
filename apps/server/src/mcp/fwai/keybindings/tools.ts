@@ -14,7 +14,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const KeybindingsTool = Tool.make("fwai_keybindings", {
   description:
-    'This environment\'s keyboard shortcuts (keybindings.json), for every client connected here. `list`: every binding with its `source`, and the commands with none. `set` gives `command` a `key` (and `when`); with `replace`, it changes that existing shortcut of the command instead of adding one. `remove` takes one shortcut off its command; a default one stays listed with `when: "false"`. `reset` returns `command` to its default shortcuts. Change shortcuts only when the user asks. Live full-access or default caller thread only.',
+    'This environment\'s keyboard shortcuts (keybindings.json), for every client connected here. `list`: every binding with its `source`, and the commands with none. `set` gives `command` a `key` (and `when`); with `replace`, it changes that existing shortcut of the command instead of adding one. `remove` takes one shortcut off its command; a default one stays listed with `when: "false"`. `reset` returns `command` to its default shortcuts. Change shortcuts only when the user asks. Below full access the user confirms each call first (a scheduled run then fails); never in plan mode.',
   parameters: FwaiKeybindingsInput,
   success: FwaiKeybindingsResult,
   failure: OrchestratorMcpFailure,

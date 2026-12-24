@@ -35,6 +35,7 @@ import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOr
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import * as FwaiThreadActions from "../../fwai/threadToolActions.ts"; // fwai:
 import * as FwaiThreadShares from "../../fwai/sharing/threadShares.ts"; // fwai:
+import * as FwaiCallerRun from "../../fwai/callerRun.ts"; // fwai:
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const MARK = /^\p{M}/u;
@@ -303,6 +304,7 @@ const upstreamHandlers: FwaiThreadActions.UpstreamHandlers = /* fwai: */ {
               ...(title === undefined ? {} : { title }),
               createdBy: "agent",
               creationSource: "mcp",
+              ...(yield* FwaiCallerRun.currentCallerDelivery), // fwai: the fork is its request's
             })
             .pipe(Effect.mapError(dispatchFailure));
           return { sequence: result.sequence, targetThreadId };
@@ -390,6 +392,7 @@ const upstreamHandlers: FwaiThreadActions.UpstreamHandlers = /* fwai: */ {
             answers: normalizeAnswerKeys(answers, questionIds),
             createdBy: "agent",
             creationSource: "mcp",
+            ...(yield* FwaiCallerRun.currentCallerRun), // fwai: the answer's run acts as the caller
           })
           .pipe(Effect.mapError(dispatchFailure));
         return { sequence: result.sequence };

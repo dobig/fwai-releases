@@ -15,6 +15,10 @@
       "types": "./src/server/clientPolicy.ts",
       "import": "./src/server/clientPolicy.ts"
     },
+    "./server/fwaiAlwaysAllowed": {
+      "types": "./src/server/fwaiAlwaysAllowed.ts",
+      "import": "./src/server/fwaiAlwaysAllowed.ts"
+    },
     "./server/clientTerminals": {
       "types": "./src/server/clientTerminals.ts",
       "import": "./src/server/clientTerminals.ts"

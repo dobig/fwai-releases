@@ -1,12 +1,14 @@
 # shellcheck shell=bash
-# fwai_ios_tag <tag> <commit> <fingerprint file>
-# Tags an uploaded iOS build's commit with an annotated tag whose first line is
-# "runtime <runtimeVersion>", read from the archive's EXUpdates.bundle/fingerprint;
-# scripts/fwai-ios-due.sh compares it with later commits. Without a readable
+# fwai_ios_tag <tag> <commit> <fingerprint file> [<platform label>]
+# Tags a mobile build's commit with an annotated tag whose first line is
+# "runtime <runtimeVersion>", read from the fingerprint file (the iOS archive's
+# EXUpdates.bundle/fingerprint, or the APK's assets/fingerprint);
+# scripts/fwai-ios-due.sh compares it with later commits. The label (default iOS)
+# names the platform in the tag message. Without a readable
 # fingerprint it warns and tags without a runtime. A machine with no git
 # identity gets a default one, so the annotated tag is always made.
 fwai_ios_tag() {
-  local tag="$1" commit="$2" fingerprint="$3" runtime="" summary
+  local tag="$1" commit="$2" fingerprint="$3" label="${4:-iOS}" runtime="" summary
   if [ -r "$fingerprint" ]; then
     runtime="$(tr -d '[:space:]' <"$fingerprint")"
   fi
@@ -20,5 +22,5 @@ fwai_ios_tag() {
   if ! git var GIT_COMMITTER_IDENT >/dev/null 2>&1; then
     ident=(-c "user.name=fwai release" -c "user.email=fwai-release@localhost")
   fi
-  git ${ident[@]+"${ident[@]}"} tag -a "$tag" -m "$summary" -m "iOS build ${tag##*/}" "$commit"
+  git ${ident[@]+"${ident[@]}"} tag -a "$tag" -m "$summary" -m "$label build ${tag##*/}" "$commit"
 }

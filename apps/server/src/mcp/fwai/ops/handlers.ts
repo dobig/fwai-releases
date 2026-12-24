@@ -122,7 +122,10 @@ export const layer = McpToolAccess.toLayer(OpsToolkit, {
               ? yield* FwaiDiagnostics.traces()
               : input.action === "retry_telemetry"
                 ? yield* FwaiDiagnostics.retryTelemetry()
-                : yield* FwaiDiagnostics.signal(input);
+                : yield* FwaiDiagnostics.signal(
+                    input,
+                    (yield* McpInvocationContext.McpInvocationContext).thread?.threadId,
+                  );
       return result;
     }),
   ),

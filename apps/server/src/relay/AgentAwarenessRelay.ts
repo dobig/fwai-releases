@@ -58,6 +58,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as FwaiCards from "../fwai/confirmCards/confirmCardAwareness.ts"; // fwai:
 
 export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,
@@ -464,6 +465,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const signingKey = yield* EnvironmentSigningKey;
   const scope = yield* Effect.scope;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
+  const fwaiConfirmCards = yield* FwaiCards.makeConfirmCardAwareness; // fwai:
   const catchUpRequests = yield* Queue.dropping<void>(1);
   const catchUpIdle = yield* Latch.make(true);
   const publishedStateByThreadRef = yield* Ref.make(new Map<ThreadId, string>());
@@ -1173,6 +1175,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
           ),
         ),
       );
+      yield* forkParked(fwaiConfirmCards.follow(enqueueThreadPublish)); // fwai:
       const isForegroundItem = makeForegroundWorkTracker();
       yield* forkParked(
         Stream.runForEach(threads.streamDomainEvents, (event) => {
@@ -1203,7 +1206,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
-  return yield* makeWithSource({ threads, projects });
+  return yield* makeWithSource({ threads: yield* FwaiCards.withConfirmCards(threads), projects }); // fwai:
 });
 
 export const layer = Layer.effect(AgentAwarenessRelay, make);

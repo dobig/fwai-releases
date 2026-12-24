@@ -1,6 +1,7 @@
 // fwai: `fwai_current_client` (agents: `fwai_code_current_client`) from the tool call to the client
 // whose message started the run, through the same registration chain and gates as production. No
 // other client is ever asked, and other accounts' and group chat runs reach none.
+import { toolNotFound } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
@@ -156,10 +157,8 @@ it.effect("a run no client started, another account's run and a group run reach 
     expect(fromColleague.isError).toBe(true);
     expect(text(fromColleague)).toBe(COLLABORATOR_TOOL_REFUSAL);
 
-    // Off the group list: it waits for the bot's owner, and this client cannot ask them.
-    const fromGroup = yield* call(groupRun);
-    expect(fromGroup.isError).toBe(true);
-    expect(text(fromGroup)).toContain("this run cannot ask for it");
+    // No bot may hold client.info: a group chat run is not offered the tool.
+    expect(yield* toolNotFound(call(groupRun))).toBe(true);
 
     expect(asked).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layerTool()));

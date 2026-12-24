@@ -159,6 +159,12 @@ it.layer(layerTest)("group chat run identity", (it) => {
         });
         const grandchild = yield* delegate(child.threadId, "grandchild task");
         assert.deepStrictEqual(identity(grandchild), identity(child));
+        // The threads its delegated tasks created are the request's, at any depth.
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        for (const threadId of [child.threadId, grandchild.threadId]) {
+          const { thread } = yield* orchestrator.getThreadProjection(threadId);
+          assert.strictEqual(thread.originBotDeliveryId, "delivery-1");
+        }
       }),
   );
 

@@ -110,6 +110,7 @@ export interface LinkPeerActivity extends LinkActivityEntry {
 export interface LinkAssignCallerRun {
   readonly actingAccountId?: string;
   readonly runtimeModeCeiling?: RuntimeMode;
+  readonly originBotDeliveryId?: string;
 }
 
 /** What one assignment hands to the environment that owns the assignee. */
@@ -124,6 +125,8 @@ export interface LinkAssignEnvelope {
   readonly requesterActingAccountId?: string;
   /** The requester run's ceiling; a local assignee's run keeps it. */
   readonly requesterRuntimeModeCeiling?: RuntimeMode;
+  /** The group chat request the requester's run comes of; a local assignee's run keeps it. */
+  readonly requesterOriginBotDeliveryId?: string;
   readonly assignee: LinkThreadRef;
   readonly task: string;
   readonly link: LinkTaskRecord;
@@ -882,6 +885,13 @@ const make = Effect.gen(function* () {
           runCeilings.length === 0
             ? undefined
             : runCeilings.reduce((left, right) => narrowerRuntimeMode(left, right));
+        const originBotDeliveryId = run.originBotDeliveryId ?? input.callerRun?.originBotDeliveryId;
+        // Another environment cannot hold a group chat request's run to it.
+        if (originBotDeliveryId !== undefined && !isLocal(found.member)) {
+          return yield* notAuthorized(
+            "Work a group chat started cannot assign tasks to a thread in another environment.",
+          );
+        }
         const createdAtMs = yield* nowMs;
         const decided = decideLinkAssignment({
           group: found.view,
@@ -917,6 +927,9 @@ const make = Effect.gen(function* () {
           ...(runtimeModeCeiling === undefined
             ? {}
             : { requesterRuntimeModeCeiling: runtimeModeCeiling }),
+          ...(originBotDeliveryId === undefined
+            ? {}
+            : { requesterOriginBotDeliveryId: originBotDeliveryId }),
           assignee,
           task: input.task,
           link: decided.success,
@@ -964,6 +977,9 @@ const make = Effect.gen(function* () {
         ...(envelope.requesterRuntimeModeCeiling === undefined
           ? {}
           : { runtimeModeCeiling: envelope.requesterRuntimeModeCeiling }),
+        ...(envelope.requesterOriginBotDeliveryId === undefined
+          ? {}
+          : { originBotDeliveryId: envelope.requesterOriginBotDeliveryId }),
       })
       .pipe(
         Effect.mapError(orchestrationFailure),

@@ -13,6 +13,10 @@ import { resolveT3McpToolId, resolveT3McpToolPresentation } from "./t3McpToolPre
 
 // Tools that were never `t3_*` in source, so histories carry no former name for them.
 const BORN_FWAI: ReadonlySet<string> = new Set([
+  "fwai_chat_group_read",
+  "fwai_permission_request",
+  "fwai_tool_permissions",
+  "fwai_chat_add_bot",
   "fwai_account_environments",
   "fwai_agent_sessions",
   "fwai_client_preferences_read",
@@ -47,6 +51,7 @@ const BORN_FWAI: ReadonlySet<string> = new Set([
   "fwai_gateway",
   "fwai_group_ai",
   "fwai_group_schedules",
+  "fwai_chat_resolve",
   "fwai_link_group",
   "fwai_project_from_thread",
   "fwai_project_layout_commands",
@@ -125,6 +130,7 @@ describe("fwaiMcpNames", () => {
       ["fwai_desktop", "fwai_code_desktop"],
       ["fwai_usage", "fwai_code_usage"],
       ["fwai_gateway", "fwai_code_gateway"],
+      ["fwai_chat_resolve", "fwai_code_chat_resolve"],
     ] as const) {
       expect(FWAI_MCP_TOOLS.has(tool)).toBe(true);
       expect(agentMcpToolName(tool)).toBe(agent);

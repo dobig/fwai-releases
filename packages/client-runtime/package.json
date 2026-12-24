@@ -255,6 +255,14 @@
       "types": "./src/state/fwaiSyncFlushResponder.ts",
       "default": "./src/state/fwaiSyncFlushResponder.ts"
     },
+    "./state/fwai-confirm-cards": {
+      "types": "./src/state/fwaiConfirmCards.ts",
+      "default": "./src/state/fwaiConfirmCards.ts"
+    },
+    "./state/fwai-bot-permissions": {
+      "types": "./src/state/fwaiBotPermissions.ts",
+      "default": "./src/state/fwaiBotPermissions.ts"
+    },
     "./state/fwai-local-exec": {
       "types": "./src/state/fwaiLocalExec.ts",
       "default": "./src/state/fwaiLocalExec.ts"

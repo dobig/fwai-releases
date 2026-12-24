@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import { RpcGroup } from "effect/rpc";
 
 import * as ChatBotBindings from "../../chatBot/ChatBotBindings.ts";
+import * as ChatBotGrants from "../../chatBot/ChatBotGrants.ts";
 import * as FwaiAttestation from "../../fwaiGateway/FwaiAttestation.ts";
 import * as FwaiGatewayAuth from "../../fwaiGateway/FwaiGatewayAuth.ts";
 import * as LinkService from "../../link/LinkService.ts";
@@ -23,6 +24,7 @@ import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.
 import type * as PreviewManager from "../../preview/Manager.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as FwaiClientActions from "../clientActions/FwaiClientActions.ts";
+import * as FwaiConfirmCards from "../confirmCards/FwaiConfirmCards.ts";
 import * as FwaiDesktopCalls from "../desktop/FwaiDesktopCalls.ts";
 import * as FwaiLocalDevice from "../localDevice/FwaiLocalDevice.ts";
 import * as LocalExecHub from "../localExec/LocalExecHub.ts";
@@ -75,6 +77,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   const links = yield* LinkService.LinkService;
   const personalAgent = yield* PersonalAgentService.PersonalAgentService;
   const chatBots = yield* ChatBotBindings.ChatBotBindings;
+  const chatBotGrants = yield* ChatBotGrants.ChatBotGrants;
   const secretRequests = yield* SecretRequests.SecretRequests;
   const vault = yield* VaultService.VaultService;
   const vaultSyncKeys = yield* VaultSyncKeys.VaultSyncKeys;
@@ -101,6 +104,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   const notifications = yield* FwaiNotificationCenter.FwaiNotificationCenter;
   const desktopCalls = yield* FwaiDesktopCalls.FwaiDesktopCalls;
   const clientActions = yield* FwaiClientActions.FwaiClientActions;
+  const confirmCards = yield* FwaiConfirmCards.FwaiConfirmCards;
   // This connection's client reports, dropped when it closes.
   const clientPreferences = yield* (yield* FwaiClientPreferences.FwaiClientPreferences).connect(
     caller,
@@ -133,6 +137,9 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.chatBotsUnbind]: (input) => chatBots.unbind(input),
     [M.chatBotsSubscribe]: (_input) => chatBots.changes,
     [M.chatBotsDeliveryThread]: (input) => chatBots.deliveryThread(input),
+    [M.chatBotsMachineCeiling]: () => chatBotGrants.ceiling,
+    [M.chatBotsSetMachineCeiling]: (input) => chatBots.setMachineCeiling(input),
+    [M.chatBotsAllowOnce]: (input) => chatBotGrants.allowOnce(input).pipe(Effect.as({})),
     [M.threadShareGrant]: (input) =>
       Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
         Effect.andThen(threadShares.grant(input)),
@@ -231,6 +238,9 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     // Owner only: ThreadAccessPolicy and the service keep collaborators out.
     [M.clientActionsServe]: (input) => clientActions.serve(caller, input),
     [M.clientActionsRespond]: (input) => clientActions.respond(caller, input),
+    // Owner only: ThreadAccessPolicy and the service keep collaborators out; no MCP tool answers.
+    [M.confirmCardsSubscribe]: (_input) => confirmCards.subscribe(caller),
+    [M.confirmCardsAnswer]: (input) => confirmCards.answer(caller, input),
   });
 
   return { handlers };
@@ -260,7 +270,7 @@ export const dispatchCommandForCaller = (
     Effect.flatMap((authorization) =>
       Option.isNone(authorization)
         ? Effect.succeed(ThreadManagementService.withMessageAuthor(command, undefined, undefined))
-        : (command.type === "message.dispatch"
+        : (command.type === "message.dispatch" || command.type === "runtime-request.respond"
             ? authorization.value.runCeiling(command.threadId)
             : Effect.succeed(null)
           ).pipe(

@@ -31,6 +31,20 @@ export function createFwaiChatBotCommands<R, E>(
       label: "environment-data:server:chat-bots:delivery-thread",
       tag: WS_METHODS.chatBotsDeliveryThread,
     }),
+    /** For the environment's owner: the most any group AI there may do (its machine ceiling). */
+    chatBotMachineCeiling: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:chat-bots:machine-ceiling",
+      tag: WS_METHODS.chatBotsMachineCeiling,
+    }),
+    setChatBotMachineCeiling: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:chat-bots:set-machine-ceiling",
+      tag: WS_METHODS.chatBotsSetMachineCeiling,
+    }),
+    /** "Only this once" past the ceiling, for one permission card's continuations. */
+    allowChatBotOnce: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:chat-bots:allow-once",
+      tag: WS_METHODS.chatBotsAllowOnce,
+    }),
   };
 }
 

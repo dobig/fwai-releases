@@ -24,6 +24,13 @@ import { runMigrations } from "../../persistence/Migrations.ts";
 import * as McpSessionRegistry from "../McpSessionRegistry.ts";
 import * as CallerRun from "./callerRun.ts";
 
+/** The identity `/mcp` auth read, without the modes every thread caller carries. */
+const identityOf = (run: CallerRun.FwaiCallerRun | undefined) => {
+  if (run === undefined) return undefined;
+  const { modes: _modes, runId: _runId, ...identity } = run;
+  return Object.keys(identity).length === 0 ? undefined : identity;
+};
+
 // R118/R122 with the ids the server really mints: the credential's providerSessionId is the
 // registry's own, never the projection's, so nothing may hinge on the two matching.
 const threadId = ThreadId.make("thread-integration");
@@ -106,7 +113,7 @@ const callerOf = (rows: ReadonlyArray<Row>, issuedAtMinutes: number) =>
       } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
       sql: Option.some(sql),
     };
-    return (yield* CallerRun.callerRunFields(lookup, scope!)).fwaiRun;
+    return identityOf((yield* CallerRun.callerRunFields(lookup, scope!)).fwaiRun);
   }).pipe(
     Effect.provide(
       McpSessionRegistry.layer.pipe(

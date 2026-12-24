@@ -1,6 +1,7 @@
 // fwai: the desktop app, in-app browser and saved connections tools, through the same registration
 // chain and gates as production, to the client the message came from. Secrets reach that client
 // only from `request_secret` refs; other accounts' and group chat runs reach nothing.
+import { toolNotFound } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
@@ -457,8 +458,8 @@ it.effect("no client, a colleague, a group or a cautious thread changes nothing"
     for (const tool of ["fwai_desktop_app", "fwai_desktop_browser", "fwai_client_connections"]) {
       const fromColleague = yield* call(colleague, tool, { action: "list" });
       expect(text(fromColleague)).toBe(COLLABORATOR_TOOL_REFUSAL);
-      const fromGroup = yield* call(groupRun, tool, { action: "status" });
-      expect(text(fromGroup)).toContain("this run cannot ask for it");
+      // No bot may reach the client: a group chat run is not offered these tools.
+      expect(yield* toolNotFound(call(groupRun, tool, { action: "status" })), tool).toBe(true);
     }
     const cautious = scopeOf({ originClientSessionId: laptop.sessionId }, cautiousThread);
     const status = yield* call(cautious, "fwai_desktop_app", { action: "status" });

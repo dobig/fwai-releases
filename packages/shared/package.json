@@ -569,6 +569,10 @@
       "types": "./src/fwaiMcpNames.ts",
       "import": "./src/fwaiMcpNames.ts"
     },
+    "./fwaiPermissionsCopy": {
+      "types": "./src/fwaiPermissionsCopy.ts",
+      "import": "./src/fwaiPermissionsCopy.ts"
+    },
     "./fwaiPeerLinks": {
       "types": "./src/fwaiPeerLinks.ts",
       "import": "./src/fwaiPeerLinks.ts"

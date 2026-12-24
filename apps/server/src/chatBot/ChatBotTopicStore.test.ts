@@ -58,7 +58,7 @@ const behaviour = (name: string, layer: Layer.Layer<ChatBotTopicStore.ChatBotTop
         });
         assert.strictEqual((yield* store.ofSchedule("bot-1", "task-digest"))?.topicId, "s1");
         assert.deepStrictEqual(
-          (yield* store.ofBoundThread("thread-bot")).map((topic) => topic.topicId),
+          (yield* store.ofBot("bot-1")).map((topic) => topic.topicId),
           ["s1", "d1"],
         );
 
@@ -75,7 +75,7 @@ const behaviour = (name: string, layer: Layer.Layer<ChatBotTopicStore.ChatBotTop
           ["review PR 12", "Looks good.", "and the tests?"],
         );
         assert.deepStrictEqual(
-          (yield* store.ofBoundThread("thread-bot")).map((topic) => topic.topicId),
+          (yield* store.ofBot("bot-1")).map((topic) => topic.topicId),
           ["d1", "s1"],
         );
 

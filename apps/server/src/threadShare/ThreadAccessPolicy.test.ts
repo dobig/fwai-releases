@@ -97,6 +97,13 @@ const sharedThread = ThreadId.make("thread:shared");
 const viewedThread = ThreadId.make("thread:viewed");
 const privateThread = ThreadId.make("thread:private");
 const trustedThread = ThreadId.make("thread:trusted");
+const fullAccessThread = ThreadId.make("thread:full-access");
+const goneThread = ThreadId.make("thread:gone");
+const badModeThread = ThreadId.make("thread:bad-mode");
+const modeByThread = new Map<string, string>([
+  [fullAccessThread, "full-access"],
+  [badModeThread, "turbo"],
+]);
 const sharesByThread = new Map<string, ReadonlyArray<ThreadShare>>([
   [sharedThread, [share({ target: { kind: "account", id: "user-bob", label: "bob" } })]],
   [viewedThread, [share({ target: { kind: "project", id: "prj-a", label: "A" }, role: "viewer" })]],
@@ -110,6 +117,8 @@ const sharesByThread = new Map<string, ReadonlyArray<ThreadShare>>([
       }),
     ],
   ],
+  [fullAccessThread, [share({ target: { kind: "account", id: "user-bob", label: "bob" } })]],
+  [badModeThread, [share({ target: { kind: "account", id: "user-bob", label: "bob" } })]],
 ]);
 // run:bob was started by bob's message, run:owner by the owner's.
 const runs = [
@@ -117,11 +126,15 @@ const runs = [
   { id: "run:owner", userMessageId: "message:owner" },
 ];
 const messages = [{ id: "message:bob", authorAccountId: "user-bob" }, { id: "message:owner" }];
-const runtimeRequestKinds = new Map<string, string>([
-  ["request:question", "user_input"],
-  ["request:command", "command"],
-  ["request:auth", "auth_refresh"],
-  ["request:owner-approval", "mcp-elicitation"],
+// Each request's kind and the run of the node that asked it.
+const runtimeRequests = new Map<string, { readonly kind: string; readonly runId: string | null }>([
+  ["request:question", { kind: "user_input", runId: "run:bob" }],
+  ["request:command", { kind: "command", runId: "run:bob" }],
+  ["request:auth", { kind: "auth_refresh", runId: "run:bob" }],
+  ["request:owner-approval", { kind: "mcp-elicitation", runId: "run:bob" }],
+  ["request:owner-question", { kind: "user_input", runId: "run:owner" }],
+  ["request:owner-command", { kind: "command", runId: "run:owner" }],
+  ["request:no-run", { kind: "user_input", runId: null }],
 ]);
 const layerPolicy = ThreadAccessPolicy.layer.pipe(
   Layer.provide(SqlitePersistence.layerMemory),
@@ -138,17 +151,33 @@ const layerPolicy = ThreadAccessPolicy.layer.pipe(
         _fields: ReadonlyArray<string>,
         filter?: { readonly runIds?: ReadonlyArray<string>; messageIds?: ReadonlyArray<string> },
       ) =>
-        Effect.succeed({
-          thread: { id: threadId, deletedAt: null, shares: sharesByThread.get(threadId) ?? [] },
-          runs: runs.filter((run) => filter?.runIds?.includes(run.id) ?? true),
-          messages: messages.filter((message) => filter?.messageIds?.includes(message.id) ?? true),
-        })) as never,
-      getRuntimeRequest: ((_threadId: ThreadId, requestId: string) =>
-        Effect.succeed(
-          runtimeRequestKinds.has(requestId)
-            ? { id: requestId, kind: runtimeRequestKinds.get(requestId), status: "pending" }
-            : undefined,
-        )) as never,
+        threadId === goneThread
+          ? Effect.fail("missing" as const)
+          : Effect.succeed({
+              thread: {
+                id: threadId,
+                deletedAt: null,
+                runtimeMode: modeByThread.get(threadId) ?? "auto",
+                shares: sharesByThread.get(threadId) ?? [],
+              },
+              runs: runs.filter((run) => filter?.runIds?.includes(run.id) ?? true),
+              messages: messages.filter(
+                (message) => filter?.messageIds?.includes(message.id) ?? true,
+              ),
+            })) as never,
+      getRuntimeResponseContext: ((_threadId: ThreadId, requestId: string) => {
+        const request = runtimeRequests.get(requestId);
+        return Effect.succeed(
+          request === undefined
+            ? { request: undefined, node: undefined, item: undefined, session: undefined }
+            : {
+                request: { id: requestId, kind: request.kind, nodeId: "node", status: "pending" },
+                node: { id: "node", runId: request.runId },
+                item: undefined,
+                session: undefined,
+              },
+        );
+      }) as never,
     }),
   ),
 );
@@ -209,6 +238,30 @@ describe("ThreadAccessPolicy.authorizeCall", () => {
         assert.isFalse(yield* respond(viewedThread, "request:question"), "viewers only read");
         assert.isTrue(yield* respond(privateThread, "request:command", owner));
       }).pipe(Effect.provide(layerPolicy)),
+  );
+
+  it.effect("answers only requests of runs the collaborator started", () =>
+    Effect.gen(function* () {
+      const respond = (requestId: string) =>
+        allowed(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
+          type: "runtime-request.respond",
+          threadId: trustedThread,
+          requestId,
+          decision: "accept",
+        });
+      assert.isTrue(yield* respond("request:question"));
+      assert.isTrue(yield* respond("request:command"));
+      assert.isFalse(yield* respond("request:owner-question"), "the owner's run asks the owner");
+      assert.isFalse(yield* respond("request:owner-command"));
+      assert.isFalse(yield* respond("request:no-run"), "a request with no run is the owner's");
+      assert.isFalse(
+        yield* allowed(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
+          type: "thread.user-input.dismiss",
+          threadId: trustedThread,
+          requestId: "request:owner-question",
+        }),
+      );
+    }).pipe(Effect.provide(layerPolicy)),
   );
 
   it.effect("keeps cloud sync's desktop channel to the owner", () =>
@@ -318,10 +371,14 @@ describe("ThreadAccessPolicy.authorizeCall for a collaborator's own work", () =>
     }).pipe(Effect.provide(layerPolicy)),
   );
 
-  it.effect("lets a collaborator change modes, loosening approvals only when trusted", () =>
+  it.effect("lets a collaborator tighten a thread's run mode, never loosen it", () =>
     Effect.gen(function* () {
-      const mode = (threadId: ThreadId, runtimeMode: string) =>
-        dispatch({ type: "thread.runtime-mode.set", threadId, runtimeMode });
+      const mode = (threadId: ThreadId, runtimeMode: string, principal = bob) =>
+        allowed(
+          ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+          { type: "thread.runtime-mode.set", threadId, runtimeMode },
+          principal,
+        );
       assert.isTrue(
         yield* dispatch({
           type: "thread.interaction-mode.set",
@@ -330,8 +387,20 @@ describe("ThreadAccessPolicy.authorizeCall for a collaborator's own work", () =>
         }),
       );
       assert.isTrue(yield* mode(sharedThread, "approval-required"));
+      assert.isFalse(
+        yield* mode(sharedThread, "auto"),
+        "a share that asks for approval caps the mode at approval-required",
+      );
       assert.isFalse(yield* mode(sharedThread, "full-access"));
-      assert.isTrue(yield* mode(trustedThread, "full-access"));
+      assert.isTrue(yield* mode(fullAccessThread, "approval-required"));
+      assert.isFalse(yield* mode(fullAccessThread, "auto"), "the share caps a full-access thread");
+      assert.isFalse(yield* mode(sharedThread, "turbo"), "an unknown mode is refused");
+      assert.isFalse(yield* mode(badModeThread, "approval-required"), "an unknown current mode");
+      // A share that skips approvals caps nothing, yet still cannot raise the thread's mode.
+      assert.isTrue(yield* mode(trustedThread, "auto-accept-edits"));
+      assert.isFalse(yield* mode(trustedThread, "full-access"));
+      assert.isTrue(yield* mode(trustedThread, "full-access", owner));
+      assert.isFalse(yield* mode(goneThread, "approval-required"), "an unreadable thread");
     }).pipe(Effect.provide(layerPolicy)),
   );
 
@@ -558,18 +627,32 @@ describe("ThreadAccessPolicy.authorizeCall for group chat runs (#243)", () => {
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         getThreadRecords: ((threadId: ThreadId) =>
           Effect.succeed({
-            thread: { id: threadId, deletedAt: null, shares: sharesByThread.get(threadId) ?? [] },
+            thread: {
+              id: threadId,
+              deletedAt: null,
+              runtimeMode: "auto",
+              shares: sharesByThread.get(threadId) ?? [],
+            },
             runs:
               threadId === trustedThread
-                ? [{ id: "run:group", status: "waiting", originBotDeliveryId: "delivery-1" }]
-                : [],
-            messages: [],
+                ? [
+                    { id: "run:group", status: "waiting", originBotDeliveryId: "delivery-1" },
+                    ...runs,
+                  ]
+                : runs,
+            messages,
           })) as never,
-        getRuntimeRequest: ((_threadId: ThreadId, requestId: string) =>
+        getRuntimeResponseContext: ((_threadId: ThreadId, requestId: string) =>
           Effect.succeed({
-            id: requestId,
-            kind: runtimeRequestKinds.get(requestId),
-            status: "pending",
+            request: {
+              id: requestId,
+              kind: runtimeRequests.get(requestId)?.kind,
+              nodeId: "node",
+              status: "pending",
+            },
+            node: { id: "node", runId: "run:bob" },
+            item: undefined,
+            session: undefined,
           })) as never,
       }),
     ),

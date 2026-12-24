@@ -1,7 +1,7 @@
 import { CommandId, type RunId } from "@t3tools/contracts";
 import { causeErrorTag, errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
-import { actingAccountFields, messageFields } from "./fwai/fwaiFields.ts"; // fwai:
+import { messageFields, steerFollowUpRunFields } from "./fwai/fwaiFields.ts"; // fwai:
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -455,7 +455,7 @@ export const layerExecutor: Layer.Layer<
                           ? {}
                           : { senderThreadId: message.senderThreadId }),
                         ...messageFields(message), // fwai:
-                        ...actingAccountFields(run), // fwai:
+                        ...steerFollowUpRunFields(run), // fwai:
                         ...(message.linkedSender === undefined
                           ? {}
                           : { linkedSender: message.linkedSender }),

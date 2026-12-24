@@ -1,6 +1,7 @@
 // fwai: the owner's chat tools, through the same registration chain and gates as production. Each
 // call goes to the client the owner's message came from; other accounts' runs, group chat runs and
 // runs no client started reach no client.
+import { toolNotFound } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
@@ -259,9 +260,8 @@ it.effect("no client is asked for a scheduled run, a colleague's or a group chat
     for (const [tool, args] of VALID_CALLS) {
       const fromColleague = yield* call(colleague, tool, args);
       expect(text(fromColleague), tool).toBe(COLLABORATOR_TOOL_REFUSAL);
-      const fromGroup = yield* call(groupRun, tool, args);
-      expect(fromGroup.isError, tool).toBe(true);
-      expect(text(fromGroup), tool).toContain("this run cannot ask for it");
+      // No bot may act as the account: a group chat run is not offered these tools at all.
+      expect(yield* toolNotFound(call(groupRun, tool, args)), tool).toBe(true);
     }
     const fromSchedule = yield* call(scopeOf(), "fwai_chat_read", { action: "contacts" });
     expect(text(fromSchedule)).toContain("no_origin_client");

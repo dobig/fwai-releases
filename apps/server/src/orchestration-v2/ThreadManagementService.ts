@@ -191,6 +191,8 @@ export interface ThreadManagementSendInput {
   readonly creationSource: OrchestrationV2CreationSource;
   readonly actingAccountId?: string; // fwai: the run's account; absent for the owner
   readonly runtimeModeCeiling?: OrchestrationV2Run["runtimeModeCeiling"]; // fwai: and its ceiling
+  readonly originBotDeliveryId?: OrchestrationV2Run["originBotDeliveryId"]; // fwai: and its group chat request
+  readonly unattended?: OrchestrationV2Run["unattended"]; // fwai: and whether nobody is there
 }
 
 export interface ThreadManagementSendResult {

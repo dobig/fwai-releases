@@ -55,6 +55,7 @@ import * as ServerSettings from "../../../serverSettings.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
+import { pendingRetryTextOfCall } from "../../fwai/confirmCall.ts"; // fwai:
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { threadNotFound } from "../../threadAccess.ts";
@@ -1393,7 +1394,7 @@ const make = Effect.gen(function* () {
             }
             return yield* answer === "asked"
               ? // Never read: the question is this call's answer.
-                new PullRequestForgeError({ detail: "Waiting for approval." })
+                new PullRequestForgeError({ detail: yield* pendingRetryTextOfCall }) // fwai: read after a confirm card
               : pushHooksRefused(answer);
           }
         });

@@ -18,7 +18,12 @@ const elicitation = (meta: Record<string, unknown>, overrides: Record<string, un
 });
 
 it("accepts Codex's tool approval for a group schedule tool on fwai's server in a group run", () => {
-  for (const tool of ["schedule_task", "delete_scheduled_task", "list_scheduled_tasks"]) {
+  for (const tool of [
+    "schedule_task",
+    "delete_scheduled_task",
+    "list_scheduled_tasks",
+    "fwai_code_permission_request",
+  ]) {
     assert.isTrue(
       FwaiCodex.answersItself(
         undefined,
@@ -89,6 +94,7 @@ it("lets Claude run the group schedule tools in a group run, unless an ask rule 
     "a",
     "mcp__fwai-code__schedule_task",
     "mcp__fwai-code__delete_scheduled_task",
+    "mcp__fwai-code__fwai_code_permission_request",
   ]);
 });
 
@@ -126,5 +132,17 @@ it("pre-approves exactly the group schedule writes in a group run's read-only Cl
   );
   assert.isUndefined(
     FwaiClaude.allows(groupRun, "mcp__fwai-code__fwai_code_thread_send", {}, options),
+  );
+});
+
+it("lets Claude ask the owner for permissions in a group run without asking about it", () => {
+  assert.deepEqual(
+    FwaiClaude.allows(
+      { runtimePolicy: flagged },
+      "mcp__fwai-code__fwai_code_permission_request",
+      { reason: "x" },
+      { toolUseID: "tool-2" },
+    ),
+    { behavior: "allow", updatedInput: { reason: "x" }, toolUseID: "tool-2" },
   );
 });

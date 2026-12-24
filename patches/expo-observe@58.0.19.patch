@@ -1,0 +1,73 @@
+diff --git a/android/src/main/java/expo/modules/observe/ObservabilityManager.kt b/android/src/main/java/expo/modules/observe/ObservabilityManager.kt
+index c6c4f6e..beba861 100644
+--- a/android/src/main/java/expo/modules/observe/ObservabilityManager.kt
++++ b/android/src/main/java/expo/modules/observe/ObservabilityManager.kt
+@@ -18,47 +18,46 @@ class ObservabilityManager(
+   constants: ConstantsInterface?,
+   val sessionManager: SessionManager
+ ) {
+-  private val baseManager: BaseObservabilityManager
++  // Null when the manifest has no project id: observability stays off, as on iOS, instead of
++  // throwing from the module's OnCreate and failing app startup.
++  private val baseManager: BaseObservabilityManager?
+ 
+   // TODO: Can this information change during expo module lifecycle?
+   init {
+     val manifest = getManifest(constants)
+-    checkNotNull(manifest) {
+-      "Manifest is required to initialize ObservabilityManager."
++    val projectId = manifest?.projectId
++    baseManager = if (manifest == null || projectId == null) {
++      Log.w(OBSERVE_TAG, "Missing manifest or EAS project ID; observability metrics are disabled.")
++      null
++    } else {
++      BaseObservabilityManager(
++        context = context,
++        sessionManager = sessionManager,
++        projectId = projectId,
++        baseUrl = manifest.baseUrl ?: OBSERVE_DEFAULT_BASE_URL,
++        isDebugBuild = BuildConfig.DEBUG
++      )
+     }
+-
+-    val projectId = manifest.projectId
+-    checkNotNull(projectId) {
+-      "Project ID is required to send observability metrics. Make sure you have configured it correctly in app.json."
+-    }
+-    val baseUrl = manifest.baseUrl ?: OBSERVE_DEFAULT_BASE_URL
+-
+-    baseManager = BaseObservabilityManager(
+-      context = context,
+-      sessionManager = sessionManager,
+-      projectId = projectId,
+-      baseUrl = baseUrl,
+-      isDebugBuild = BuildConfig.DEBUG
+-    )
+   }
+ 
+   suspend fun dispatchUnsentMetrics() {
+-    baseManager.dispatchUnsentMetrics()
++    baseManager?.dispatchUnsentMetrics()
+   }
+ 
+   suspend fun dispatchUnsentLogs() {
+-    baseManager.dispatchUnsentLogs()
++    baseManager?.dispatchUnsentLogs()
+   }
+ 
+   suspend fun dispatchUnsentSpans() {
+-    baseManager.dispatchUnsentSpans()
++    baseManager?.dispatchUnsentSpans()
+   }
+ 
+   fun scheduleBackgroundDispatch() {
++    val manager = baseManager ?: return
+     ObservabilityBackgroundWorker.scheduleBackgroundDispatch(
+       context = context,
+-      projectId = baseManager.projectId,
+-      baseUrl = baseManager.baseUrl
++      projectId = manager.projectId,
++      baseUrl = manager.baseUrl
+     )
+   }
+ }

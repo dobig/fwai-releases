@@ -1,4 +1,4 @@
-import type { AgentDecision } from "@t3tools/contracts";
+import type { AgentDecision, ScopedThreadRef } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -6,7 +6,10 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as RelayPersonalAgent from "../relay/personalAgent.ts";
+import { parseThreadKey, threadKey } from "./entities.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
 import { createRuntimeCommand } from "./runtime.ts";
+import type { PendingThreadRequests, ThreadPendingUserInput } from "./threadRequests.ts";
 
 /** Personal agent inbox and requests (#22), shared by web and mobile. */
 export function createPersonalAgentAtoms<R, E>(
@@ -63,4 +66,58 @@ export function createPersonalAgentAtoms<R, E>(
         withService((service) => service.availability(accountIds)),
     }),
   };
+}
+
+export interface PersonalAgentChildQuestion {
+  readonly thread: ScopedThreadRef;
+  readonly title: string;
+  readonly userInput: ThreadPendingUserInput;
+}
+
+/**
+ * The questions the personal agent's tasks ask, for its own window only. It reads the
+ * children `createChildThreadApprovalsAtom` reads, and loads details only for those asking.
+ */
+export function createPersonalAgentChildQuestionsAtom(input: {
+  readonly agentThreadAtom: Atom.Atom<ScopedThreadRef | null>;
+  readonly childThreadInputsAtom: (
+    ref: ScopedThreadRef,
+  ) => Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
+  readonly pendingRequestsAtom: (ref: ScopedThreadRef) => Atom.Atom<PendingThreadRequests | null>;
+}) {
+  const agentKeyAtom = Atom.make((get) => {
+    const agent = get(input.agentThreadAtom);
+    return agent === null ? null : threadKey(agent);
+  });
+  const family = Atom.family((key: string) => {
+    let previous: ReadonlyArray<PersonalAgentChildQuestion> = [];
+    return Atom.make((get) => {
+      const next =
+        get(agentKeyAtom) !== key
+          ? []
+          : get(input.childThreadInputsAtom(parseThreadKey(key))).flatMap((child) => {
+              if (!child.hasPendingUserInput) return [];
+              const thread = { environmentId: child.environmentId, threadId: child.id };
+              return (get(input.pendingRequestsAtom(thread))?.userInputs ?? []).map(
+                (userInput) => ({ thread, title: child.title, userInput }),
+              );
+            });
+      if (
+        next.length === previous.length &&
+        next.every((entry, index) => {
+          const old = previous[index]!;
+          return (
+            old.userInput === entry.userInput &&
+            old.title === entry.title &&
+            threadKey(old.thread) === threadKey(entry.thread)
+          );
+        })
+      )
+        return previous;
+      previous = next;
+      return next;
+    });
+  });
+  const empty = Atom.make<ReadonlyArray<PersonalAgentChildQuestion>>([]);
+  return (ref: ScopedThreadRef | null) => (ref === null ? empty : family(threadKey(ref)));
 }

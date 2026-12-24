@@ -1,7 +1,8 @@
 // fwai: messages and group chats. ManagedRelayClient exposes one generic `chatCall` that
 // signs a request to the relay's `fwaiChat` group; each chat endpoint is a `FwaiChatRequest` here.
 import type {
-  ChatBotPolicy,
+  RelayChatBotUpdateRequest,
+  ChatBotGroupCap,
   RelayChatAttachmentLinksResponse,
   RelayChatAttachmentUploadResponse,
   ChatMention,
@@ -31,6 +32,8 @@ import type {
   RelayChatBotNotFoundError,
   RelayChatBotRefusedError,
   RelayChatBotsResponse,
+  RelayChatBotPermissionDecisionRequest,
+  RelayChatBotPermissionRequestsResponse,
   RelayChatAddContactResponse,
   RelayChatContactRequestAcceptResponse,
   RelayChatContactRequestsResponse,
@@ -62,6 +65,10 @@ type FwaiChatClient = FwaiRelayClient["fwaiChat"];
 type FwaiChatUrls = HttpApiClient.UrlBuilder<typeof FwaiRelayApi>["fwaiChat"];
 type FwaiChatBotsClient = FwaiRelayClient["fwaiChatBots"];
 type FwaiChatBotsUrls = HttpApiClient.UrlBuilder<typeof FwaiRelayApi>["fwaiChatBots"];
+type FwaiChatBotPermissionsClient = FwaiRelayClient["fwaiChatBotPermissions"];
+type FwaiChatBotPermissionsUrls = HttpApiClient.UrlBuilder<
+  typeof FwaiRelayApi
+>["fwaiChatBotPermissions"];
 
 /** Typed refusals the chat endpoints declare beyond the relay's shared auth and internal ones. */
 export type FwaiChatRelayError =
@@ -81,7 +88,12 @@ export type FwaiChatCallError =
       readonly [Name in keyof FwaiChatBotsClient]: Effect.Error<
         ReturnType<FwaiChatBotsClient[Name]>
       >;
-    }[keyof FwaiChatBotsClient];
+    }[keyof FwaiChatBotsClient]
+  | {
+      readonly [Name in keyof FwaiChatBotPermissionsClient]: Effect.Error<
+        ReturnType<FwaiChatBotPermissionsClient[Name]>
+      >;
+    }[keyof FwaiChatBotPermissionsClient];
 
 /** `call relay chat` failures, in ManagedRelayClient's table of request actions. */
 export const FWAI_CHAT_REQUEST_FAILED_TEXT = {
@@ -113,6 +125,18 @@ export type FwaiChatRequest<A, E extends FwaiChatCallError> = (
       };
       readonly call: (
         client: FwaiChatBotsClient,
+        headers: FwaiChatDpopHeaders,
+      ) => Effect.Effect<A, E>;
+    }
+  | {
+      /** fwai: a group AI's permission requests, answered by its owner. */
+      readonly group: "fwaiChatBotPermissions";
+      readonly target: (urls: FwaiChatBotPermissionsUrls) => {
+        readonly method: HttpMethod.HttpMethod;
+        readonly url: string;
+      };
+      readonly call: (
+        client: FwaiChatBotPermissionsClient,
         headers: FwaiChatDpopHeaders,
       ) => Effect.Effect<A, E>;
     }
@@ -159,7 +183,9 @@ export function makeFwaiChatCall(
           target:
             input.request.group === "fwaiChatBots"
               ? input.request.target(deps.fwaiUrlBuilder.fwaiChatBots)
-              : input.request.target(deps.fwaiUrlBuilder.fwaiChat),
+              : input.request.group === "fwaiChatBotPermissions"
+                ? input.request.target(deps.fwaiUrlBuilder.fwaiChatBotPermissions)
+                : input.request.target(deps.fwaiUrlBuilder.fwaiChat),
         },
         (authorization) => {
           const headers = deps.dpopHeaders(authorization);
@@ -167,7 +193,9 @@ export function makeFwaiChatCall(
           const call = (
             request.group === "fwaiChatBots"
               ? request.call(deps.fwaiClient.fwaiChatBots, headers)
-              : request.call(deps.fwaiClient.fwaiChat, headers)
+              : request.group === "fwaiChatBotPermissions"
+                ? request.call(deps.fwaiClient.fwaiChatBotPermissions, headers)
+                : request.call(deps.fwaiClient.fwaiChat, headers)
           ).pipe(Effect.mapError(mapError));
           const TimedOut = deps.fwaiChatTimedOut;
           const timeoutMs = request.timeoutMs;
@@ -689,17 +717,18 @@ export const listBots = (id: string): BotsRequest => ({
 export const updateBot = (
   id: string,
   botId: string,
-  payload: {
-    readonly paused?: boolean;
-    readonly name?: string;
-    readonly policy?: ChatBotPolicy;
-    readonly instructions?: string;
-    readonly instructionsPublic?: boolean;
-  },
+  payload: RelayChatBotUpdateRequest,
 ): BotsRequest => ({
   group: "fwaiChatBots",
   target: (urls) => ({ method: "PUT", url: urls.updateChatBot({ params: { id, botId } }) }),
   call: (client, headers) => client.updateChatBot({ headers, params: { id, botId }, payload }),
+});
+
+/** fwai: whoever holds `chat.bots.cap` sets the group's cap on its bots; null lifts it. */
+export const setBotCap = (id: string, cap: ChatBotGroupCap): BotsRequest => ({
+  group: "fwaiChatBots",
+  target: (urls) => ({ method: "PUT", url: urls.setChatBotCap({ params: { id } }) }),
+  call: (client, headers) => client.setChatBotCap({ headers, params: { id }, payload: { cap } }),
 });
 
 export const removeBot = (id: string, botId: string): BotsRequest => ({
@@ -724,6 +753,56 @@ export const retryBotDelivery = (id: string, deliveryId: string): BotsRequest =>
     url: urls.retryChatBotDelivery({ params: { id, deliveryId } }),
   }),
   call: (client, headers) => client.retryChatBotDelivery({ headers, params: { id, deliveryId } }),
+});
+
+type PermissionRequestsRequest = FwaiChatRequest<
+  RelayChatBotPermissionRequestsResponse,
+  FwaiChatCallError
+>;
+
+/** fwai: every permission card of the caller's own AIs, across groups. */
+export const listBotPermissionRequests: PermissionRequestsRequest = {
+  group: "fwaiChatBotPermissions",
+  target: (urls) => ({ method: "GET", url: urls.listChatBotPermissionRequests() }),
+  call: (client, headers) => client.listChatBotPermissionRequests({ headers }),
+};
+
+export const decideBotPermissionRequest = (
+  id: string,
+  requestId: string,
+  payload: RelayChatBotPermissionDecisionRequest,
+): PermissionRequestsRequest => ({
+  group: "fwaiChatBotPermissions",
+  target: (urls) => ({
+    method: "POST",
+    url: urls.decideChatBotPermissionRequest({ params: { id, requestId } }),
+  }),
+  call: (client, headers) =>
+    client.decideChatBotPermissionRequest({ headers, params: { id, requestId }, payload }),
+});
+
+export const cancelBotPermissionRequest = (id: string, requestId: string): BotsRequest => ({
+  group: "fwaiChatBotPermissions",
+  target: (urls) => ({
+    method: "POST",
+    url: urls.cancelChatBotPermissionRequest({ params: { id, requestId } }),
+  }),
+  call: (client, headers) =>
+    client.cancelChatBotPermissionRequest({ headers, params: { id, requestId } }),
+});
+
+export const pauseBotPermissionRequests = (
+  id: string,
+  botId: string,
+  paused: boolean,
+): PermissionRequestsRequest => ({
+  group: "fwaiChatBotPermissions",
+  target: (urls) => ({
+    method: "PUT",
+    url: urls.pauseChatBotPermissionRequests({ params: { id, botId } }),
+  }),
+  call: (client, headers) =>
+    client.pauseChatBotPermissionRequests({ headers, params: { id, botId }, payload: { paused } }),
 });
 
 export const stopBotChain = (id: string, chainId: string): BotsRequest => ({

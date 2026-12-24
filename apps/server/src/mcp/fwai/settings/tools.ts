@@ -41,7 +41,7 @@ const SettingsReadTool = Tool.make("fwai_settings_read", {
 const SettingsUpdateTool = Tool.make("fwai_settings_update", {
   ...shared,
   description:
-    "Change this whole environment's server settings, for every thread and client here, only when the user asks. `settings` maps field names from `fwai_settings_read` to new values; omitted fields stay. With `projectId`, change only that project's overrides; `reset` lists overrides to drop so they inherit. Not this thread's model or modes: `t3_thread_configure`. Live full-access or default caller thread only.",
+    "Change this whole environment's server settings, for every thread and client here, only when the user asks. `settings` maps field names from `fwai_settings_read` to new values; omitted fields stay. With `projectId`, change only that project's overrides; `reset` lists overrides to drop so they inherit. Not this thread's model or modes: `t3_thread_configure`. Below full access, or for a setting that decides what agents may do, the user confirms each call first (a scheduled run then fails); never in plan mode.",
   parameters: FwaiSettingsUpdateInput,
   success: FwaiSettingsUpdateResult,
 }).annotate(Tool.Destructive, true);

@@ -52,6 +52,7 @@ import {
   unavailable,
 } from "../threadAccess.ts";
 import { resolveAttachmentReferences } from "../toolkits/attachment/handlers.ts";
+import { currentCallerRun } from "./callerRun.ts";
 import { ThreadToolkit } from "../toolkits/thread/tools.ts";
 
 type ThreadTools = (typeof ThreadToolkit)["tools"];
@@ -614,6 +615,7 @@ export const pendingWrite = Effect.fn("fwai.mcp.pendingWrite")(function* (input:
         : {}),
       createdBy: "agent",
       creationSource: "mcp",
+      ...(yield* currentCallerRun),
     })
     .pipe(Effect.mapError(dispatchFailure));
   return { sequence: result.sequence };

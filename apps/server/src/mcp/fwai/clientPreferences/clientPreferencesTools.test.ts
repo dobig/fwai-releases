@@ -406,7 +406,7 @@ it.layer(layer)("client preference tools", (it) => {
     Effect.gen(function* () {
       for (const name of [FWAI_CLIENT_PREFERENCES_READ_TOOL, FWAI_CLIENT_PREFERENCES_UPDATE_TOOL]) {
         expect(GROUP_CHAT_TOOLS.has(name)).toBe(false);
-        expect(asksOwner(name, {}, groupChat, true)).toBe(true);
+        expect(asksOwner(name, {}, groupChat)).toBe(true);
       }
       // No owner to ask here, so the call is refused and nothing changes.
       const before = yield* pushedValue("clientSettings", "wordWrap");
@@ -416,8 +416,9 @@ it.layer(layer)("client preference tools", (it) => {
       ] as const) {
         const answer = yield* call(groupChat, name, args);
         expect(answer.isError, name).toBe(true);
-        expect(answer.text, name).toContain(
-          "This needs your owner's approval, and this run cannot ask for it",
+        // A 普通 bot holds neither; under 开发 its owner would be asked, and cannot be here.
+        expect(answer.text, name).toMatch(
+          /This needs your owner's approval, and this run cannot ask for it|may not do that here|permission_denied/u,
         );
         expect(answer.structured.clients).toBeUndefined();
       }

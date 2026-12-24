@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   chatFoldScheduleRuns,
+  chatScheduleCardHasMore,
   chatScheduleRunHidden,
   chatScheduleRunTime,
   chatScheduleRunTitle,
@@ -185,6 +186,91 @@ describe("chatScheduleTimelineEntries", () => {
       true,
     ]);
     expect(chatScheduleRunHidden(card, 3)).toBe(false);
+  });
+});
+
+describe("resolved runs", () => {
+  const resolved = { botResolved: { at: at(30) } };
+  const done = (seq: number, note: number, scheduleId = "s1") =>
+    run(seq, note, scheduleId, resolved);
+  const seqs = (items: ReadonlyArray<ChatMessage> | undefined) => items?.map((item) => item.seq);
+
+  it("leaves resolved runs off the card and its count, and lists them in its history", () => {
+    const messages = [fired(1), run(2, 1), fired(3), done(4, 3), fired(5), run(6, 5)];
+    expect(entries(messages, true)).toEqual(["day", "card:s1:6,2"]);
+    const fold = chatFoldScheduleRuns(messages, true);
+    const card = chatScheduleTaskCard(fold, "s1")!;
+    expect(seqs(card.runs)).toEqual([6, 2]);
+    expect(seqs(card.history)).toEqual([6, 4, 2]);
+    expect(card.history.find((item) => item.seq === 4)?.botResolved).toEqual({ at: at(30) });
+    // Two lines, three runs: "See all" shows the resolved one; a jump to it opens it in full.
+    expect(chatScheduleCardHasMore(card)).toBe(true);
+    expect(fold.heldBy.get(4)).toBe(6);
+    expect(chatScheduleRunHidden(card, 4)).toBe(true);
+    expect(chatScheduleRunHidden(card, 2)).toBe(false);
+  });
+
+  it("shows the card at the newest open run when the newest is resolved", () => {
+    const messages = [fired(1), run(2, 1), message(3), fired(4), done(5, 4)];
+    expect(entries(messages, true)).toEqual(["day", "card:s1:2", "3"]);
+    const card = chatFoldScheduleRuns(messages, true).cards.get(2)!;
+    expect(seqs(card.history)).toEqual([5, 2]);
+    expect(card.scheduleName).toBe("Daily sweep");
+  });
+
+  it("shows no card once every run of a task is resolved, and leaves other tasks alone", () => {
+    const messages = [fired(1), done(2, 1), fired(3), run(4, 3, "s2"), fired(5), done(6, 5)];
+    expect(entries(messages, true)).toEqual(["day", "card:s2:4"]);
+    const fold = chatFoldScheduleRuns(messages, true);
+    expect(chatScheduleTaskCard(fold, "s1")).toBeUndefined();
+    expect(fold.heldBy.has(2)).toBe(false);
+    expect(fold.heldBy.has(6)).toBe(false);
+    // Unfolded, as in a search window, every run is there as it is.
+    expect(entries(messages, false)).toEqual([
+      "day",
+      "system:1",
+      "2",
+      "system:3",
+      "4",
+      "system:5",
+      "6",
+    ]);
+  });
+
+  it("names the task of each run a cardless task hides, where a jump to it opens", () => {
+    const messages = [
+      fired(1),
+      done(2, 1),
+      message(3, { replyToSeq: 2 }),
+      fired(4),
+      done(5, 4),
+      fired(6),
+      done(7, 6),
+      fired(8),
+      run(9, 8, "s2"),
+      fired(10),
+      done(11, 10, "s2"),
+    ];
+    const fold = chatFoldScheduleRuns(messages, true);
+    // The answered run keeps its own card; a resolved run of a task with a card is held by it.
+    expect([...fold.hiddenScheduleOf]).toEqual([
+      [7, "s1"],
+      [5, "s1"],
+    ]);
+    expect(fold.heldBy.get(11)).toBe(9);
+    expect(chatFoldScheduleRuns(messages, false).hiddenScheduleOf.size).toBe(0);
+  });
+
+  it("keeps a resolved run someone answered in place for its answer", () => {
+    const messages = [fired(1), done(2, 1), message(3, { replyToSeq: 2 }), fired(4), run(5, 4)];
+    expect(entries(messages, true)).toEqual(["day", "card*:s1:2", "3", "card:s1:5"]);
+  });
+
+  it("offers See all only for runs the card does not list", () => {
+    const open = chatFoldScheduleRuns([fired(1), run(2, 1), fired(3), run(4, 3)], true);
+    expect(chatScheduleCardHasMore(open.cards.get(4)!)).toBe(false);
+    const many = [1, 3, 5, 7].flatMap((note) => [fired(note), run(note + 1, note)]);
+    expect(chatScheduleCardHasMore(chatFoldScheduleRuns(many, true).cards.get(8)!)).toBe(true);
   });
 });
 

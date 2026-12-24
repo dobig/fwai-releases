@@ -30,6 +30,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
+import { ChildThreadQuestions } from "./ChildThreadQuestions";
 import { toastManager } from "../ui/toast";
 
 const errorMessage = (error: unknown, fallback: string) =>
@@ -416,6 +417,7 @@ export function ThreadPersonalAgentPanel({
   const isAgentThread = agent?.environmentId === environmentId && agent.threadId === threadId;
   return (
     <>
+      <ChildThreadQuestions threadRef={{ environmentId, threadId }} />
       {isAgentThread ? (
         <div className="mx-auto max-h-[50vh] w-full max-w-3xl overflow-y-auto px-4 pb-2">
           <AgentApprovalList />
