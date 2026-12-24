@@ -83,6 +83,10 @@ export function DialogShell(props: {
   readonly description?: ReactNode;
   readonly onClose: () => void;
   readonly busy?: boolean;
+  /** Out of the way while another flow runs over it; its content keeps its state. */
+  readonly hidden?: boolean;
+  /** True keeps the dialog open on this Escape, which a popup inside it took. */
+  readonly escapeTaken?: () => boolean;
   readonly children?: ReactNode;
   readonly footer: ReactNode;
   /** Its width, `max-w-md` unless a form needs more. */
@@ -90,8 +94,14 @@ export function DialogShell(props: {
 }) {
   return (
     <Dialog
-      open
-      onOpenChange={(open) => (open || props.busy === true ? undefined : props.onClose())}
+      open={props.hidden !== true}
+      onOpenChange={(open, eventDetails) => {
+        if (open) return;
+        if (eventDetails.reason === "escape-key" && props.escapeTaken?.()) {
+          return eventDetails.cancel();
+        }
+        if (props.busy !== true) props.onClose();
+      }}
     >
       <DialogPopup className={props.className ?? "max-w-md"}>
         <DialogHeader>

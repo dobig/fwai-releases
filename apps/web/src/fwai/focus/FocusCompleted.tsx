@@ -1,7 +1,10 @@
 // fwai: tasks that finished with a result the user has not seen, folded by default. Settling one,
 // or all, shows the sidebar's undo, so a settle made here can be taken back. Only tasks this
 // session may settle offer it; a settle that fails leaves its row and says why.
-import type { FocusCompleted } from "@t3tools/client-runtime/fwai/focus/focusClassify";
+import {
+  focusLastSentence,
+  type FocusCompleted,
+} from "@t3tools/client-runtime/fwai/focus/focusClassify";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
@@ -11,7 +14,6 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { FOCUS_COPY, focusCount } from "./focusCopy";
-import { lastSentence } from "./focusView";
 
 export function FocusCompletedSection(props: {
   readonly completed: ReadonlyArray<FocusCompleted>;
@@ -77,7 +79,7 @@ export function FocusCompletedSection(props: {
                 <span className="truncate text-sm">{item.task.title}</span>
                 {item.summary !== null ? (
                   <span className="truncate text-xs text-muted-foreground">
-                    {lastSentence(item.summary)}
+                    {focusLastSentence(item.summary)}
                   </span>
                 ) : null}
               </button>

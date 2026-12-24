@@ -268,8 +268,17 @@ export interface ChatFixtureData {
   readonly failedDeliveries: ReadonlyArray<ChatBotDeliverySummary>;
 }
 
+/** Where your own AI (Planner) lives: a real thread here shows its model, else a made-up one. */
+export interface ChatFixtureOwnBotThread {
+  readonly environmentId: string;
+  readonly threadId: string;
+}
+
 /** The fixture as of `nowMs`. */
-export function chatFixtureData(nowMs: number): ChatFixtureData {
+export function chatFixtureData(
+  nowMs: number,
+  ownBotThread?: ChatFixtureOwnBotThread,
+): ChatFixtureData {
   const at = (daysAgo: number, minutesAgo = 0) =>
     DateTime.formatIso(DateTime.makeUnsafe(nowMs - daysAgo * DAY - minutesAgo * MINUTE));
 
@@ -632,6 +641,12 @@ export function chatFixtureData(nowMs: number): ChatFixtureData {
       {
         ...bot(PLANNER, SELF, plannerAdded, "Plans releases and posts the daily build report."),
         lastReplySeq: longReply,
+        ...(ownBotThread === undefined
+          ? {}
+          : {
+              environmentId: EnvironmentId.make(ownBotThread.environmentId),
+              threadId: ThreadId.make(ownBotThread.threadId),
+            }),
       },
       bot(REVIEWER, ALICE, reviewerAdded, "Reviews pull requests and release notes."),
     ],

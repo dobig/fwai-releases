@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { ModelSelection } from "../modelSelection.ts";
 import { ChatConversationId } from "./chat.ts";
 import {
   ChatBot,
@@ -37,6 +38,11 @@ export const FwaiChatBotsState = Schema.Struct({
    * any more. Absent from servers before it.
    */
   retiredThreadIds: Schema.optional(Schema.Array(ThreadId)),
+  /**
+   * A new bot thread takes the owner's model (`thread.new.modelSelection`), and every request runs
+   * on the bot thread's model as it is then. Absent from servers before it.
+   */
+  modelPick: Schema.optional(Schema.Boolean),
 });
 export type FwaiChatBotsState = typeof FwaiChatBotsState.Type;
 
@@ -44,8 +50,12 @@ export const FwaiChatBotBindInput = Schema.Struct({
   conversationId: ChatConversationId,
   name: ChatBotName,
   thread: Schema.Union([
-    /** A new thread in this project, on its default model. */
-    Schema.Struct({ kind: Schema.Literal("new"), projectId: ProjectId }),
+    /** A new thread in this project, on `modelSelection` or else the model picked for it. */
+    Schema.Struct({
+      kind: Schema.Literal("new"),
+      projectId: ProjectId,
+      modelSelection: Schema.optional(ModelSelection),
+    }),
     Schema.Struct({ kind: Schema.Literal("existing"), threadId: ThreadId }),
   ]),
   policy: Schema.optional(ChatBotPolicy),
@@ -135,6 +145,10 @@ export const FwaiChatBotBindErrorReason = Schema.Literals([
   "project_not_found",
   /** The project has no default model to start the new thread on. */
   "no_default_model",
+  /** The chosen model's provider is not enabled here or in the project. */
+  "model_provider_disabled",
+  /** The chosen model's provider is enabled but not ready (signed out, missing or still checking). */
+  "model_provider_not_ready",
   "bot_not_found",
   /** A grant or cap naming a permission no bot may hold. */
   "not_grantable",

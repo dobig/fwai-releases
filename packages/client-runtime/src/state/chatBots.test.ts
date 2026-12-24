@@ -7,7 +7,6 @@ import {
   chatBotThreadDetail,
   chatBotThreadStatus,
   chatBotThreadLabel,
-  chatBotCandidateThreads,
   chatBotDeliveryThreadOf,
   chatCanOpenReplySideChat,
   chatBotFailureNoteText,
@@ -419,39 +418,6 @@ describe("a thread bound in several groups", () => {
     expect(chatBotThreadStatus([{ status: "paused" }, { status: "paused" }])).toBe("paused");
     expect(chatBotThreadStatus([{ status: "paused" }, { status: "active" }])).toBeNull();
     expect(chatBotThreadStatus([{ status: "active" }, { status: "active" }])).toBeNull();
-  });
-});
-
-describe("chatBotCandidateThreads", () => {
-  it("leaves out shared, subagent, side chat, workflow step, delegated, personal agent (work too), archived and bound threads", () => {
-    const plain = { lineage: { relationshipToParent: null } } as const;
-    const threads = [
-      { ...plain, id: "ok" },
-      { ...plain, id: "fork", lineage: { relationshipToParent: "fork" as const } },
-      { ...plain, id: "shared", shareCount: 1 },
-      { ...plain, id: "subagent", lineage: { relationshipToParent: "subagent" as const } },
-      { ...plain, id: "delegated", delegatedFrom: { environmentId: "e" } },
-      { ...plain, id: "personal-agent-1" },
-      { ...plain, id: "personal-agent-work-1" },
-      { ...plain, id: "archived", archivedAt: "2026-12-05T10:00:00.000Z" },
-      { ...plain, id: "bound" },
-      // Side chats (a group request's above all) and workflow steps live inside other threads.
-      { ...plain, id: "side", lineage: { relationshipToParent: "fork" as const, sideChat: true } },
-      {
-        ...plain,
-        id: "chat-bot-delivery-d1",
-        lineage: { relationshipToParent: "fork" as const, sideChat: true },
-      },
-      { ...plain, id: "chat-bot-delivery-bare" },
-      // A topic's side chat, known by its id alone too.
-      { ...plain, id: "chat-bot-topic-bare" },
-      { ...plain, id: "step", lineage: { relationshipToParent: null, workflowStep: true } },
-    ];
-    // Work threads a colleague's request started report back to that colleague: left out too.
-    expect(chatBotCandidateThreads(threads, new Set(["bound"])).map((it) => it.id)).toEqual([
-      "ok",
-      "fork",
-    ]);
   });
 });
 

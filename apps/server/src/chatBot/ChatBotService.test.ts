@@ -18,6 +18,7 @@ import {
   type OrchestrationV2StoredEvent,
   EnvironmentId,
   ProjectId,
+  type ModelSelection,
   type RelayChatBotPermissionAskResponse,
   type RelayChatBotSyncResponse,
   RunId,
@@ -56,6 +57,7 @@ import { deliveryThreadIdFor, serialKeysOf, topicThreadIdFor } from "./chatBotLa
 // that log every call in order, so each test reads what happened in the order it happened.
 
 const threadId = ThreadId.make("thread-bot");
+const codexModel = { instanceId: "codex", model: "gpt-5" } as never as ModelSelection;
 const now = "2026-12-05T10:00:00.000Z";
 
 const bot: ChatBot = {
@@ -170,6 +172,8 @@ interface World {
   readonly archived: Set<string>;
   /** Each thread's run mode; unset ones read `auto`. */
   readonly modes: Map<string, RuntimeMode>;
+  /** Each thread's saved model; unset ones read `codexModel`. */
+  readonly models: Map<string, ModelSelection>;
   readonly failArchive: Set<string>;
   /** How the relay answers the shutdown report; `ok` when unset. */
   reportOffline?: Effect.Effect<ChatBotRelay.ChatBotRelayOutcome>;
@@ -217,6 +221,7 @@ const makeWorld = Effect.gen(function* () {
     failForks: new Set(),
     archived: new Set(),
     modes: new Map(),
+    models: new Map(),
     failArchive: new Set(),
     waitingThreads: new Map(),
     commands: [],
@@ -330,6 +335,7 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
         archivedAt: world.archived.has(shellThreadId) ? now : null,
         autoSettleDisabledAt: null,
         runtimeMode: world.modes.get(shellThreadId) ?? "auto",
+        modelSelection: world.models.get(shellThreadId) ?? codexModel,
         worktreePath: world.worktrees.get(shellThreadId) ?? null,
         pullRequests: world.pullRequests.get(shellThreadId) ?? [],
       } as never),
@@ -912,6 +918,42 @@ it.effect(
             world.commands.indexOf(modes[0]!),
             world.commands.indexOf(dispatched("d1")!),
           );
+        }),
+      );
+    }),
+);
+
+it.effect(
+  "a topic's next request runs on the bot thread's model as it is now, without a message there",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const claude = { instanceId: "claudeAgent", model: "claude-opus-5-5" } as never;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          yield* service.sync;
+          world.replySeqs.push(11);
+          yield* service.acceptFired(askedBy("d1", "alice", 10));
+          yield* until(world, "dispatch:d1:alice:d1");
+          yield* finishRun(world, "d1", "Done.");
+          yield* until(world, "relay:reply:d1:Done.:[]");
+          yield* service.idle;
+          // The owner moves the bot thread to another provider and sends nothing there.
+          world.models.set(threadId, claude);
+          yield* service.acceptFired(askedBy("d2", "bob", 12, { replyToSeq: 11 }));
+          yield* until(world, "dispatch:d2:bob:d2");
+          const models = world.commands.filter(
+            (command) => command.type === "thread.model-selection.set",
+          );
+          // Only the topic's side chat, only once it differs, before the request's run.
+          assert.deepStrictEqual(
+            models.map((command) => [command.threadId, command.modelSelection]),
+            [[topicThreadIdFor("d1"), claude]],
+          );
+          const dispatched = world.commands.find(
+            (command) => command.type === "message.dispatch" && command.botDeliveryId === "d2",
+          );
+          assert.isBelow(world.commands.indexOf(models[0]!), world.commands.indexOf(dispatched!));
         }),
       );
     }),

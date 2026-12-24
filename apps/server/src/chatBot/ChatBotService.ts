@@ -31,6 +31,7 @@ import {
 } from "@t3tools/contracts";
 import { splitPermissionAsk } from "./chatBotPermissionAsk.ts";
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import * as Clock from "effect/Clock";
@@ -1468,7 +1469,8 @@ const make = Effect.gen(function* () {
   /**
    * Sets the side chat up for this request from the bot's permissions now (the permissions design
    * §6a.10): its mode up or down from the bound thread's, and the owner's MCP servers it was not
-   * granted off.
+   * granted off. A topic's side chat also takes the bound thread's model as it is now, so the
+   * owner's change reaches the next request without a message there.
    */
   const setUpSideChat = Effect.fn("ChatBotService.setUpSideChat")(function* (
     deliveryId: string,
@@ -1486,6 +1488,16 @@ const make = Effect.gen(function* () {
     const mode = clampToManaged(
       chatBotTopicRuntimeMode(held?.runtimeMode ?? null, bound.runtimeMode),
     );
+    if (!modelSelectionsEqual(side.modelSelection, bound.modelSelection)) {
+      yield* threads
+        .dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`chat-bot:model:${deliveryId}`),
+          threadId,
+          modelSelection: bound.modelSelection,
+        })
+        .pipe(Effect.catch(warn("A group chat delivery keeps its side chat's model")));
+    }
     if (side.runtimeMode !== mode) {
       yield* threads
         .dispatch({

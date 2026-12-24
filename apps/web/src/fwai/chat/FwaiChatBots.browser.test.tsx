@@ -534,11 +534,19 @@ vi.mock(import("~/state/environments"), async (original) => ({
     ({
       isReady: true,
       environments: [
-        { environmentId: "env-old", label: "Old Mac mini", entry: { target: { _tag: "Local" } } },
+        {
+          environmentId: "env-old",
+          label: "Old Mac mini",
+          entry: { target: { _tag: "Local" } },
+          connection: { phase: "connected" },
+          serverConfig: null,
+        },
         {
           environmentId: "env-mbp",
           label: "Lin's MacBook Pro",
           entry: { target: { _tag: "Local" } },
+          connection: { phase: "connected" },
+          serverConfig: null,
         },
       ],
     }) as never,
@@ -584,6 +592,38 @@ vi.mock(import("~/state/shell"), async (original) => {
         ],
       }),
     ) as never,
+  };
+});
+
+/** The add dialog lists threads from the merged thread shells. */
+vi.mock(import("~/state/entities"), async (original) => {
+  const shell = (id: string, title: string, minute: number, extra: object = {}) => ({
+    environmentId: "env-mbp",
+    id,
+    projectId: "p1",
+    title,
+    branch: null,
+    createdAt: "2026-12-05T10:00:00.000Z",
+    updatedAt: `2026-12-05T10:${String(minute).padStart(2, "0")}:00.000Z`,
+    latestUserMessageAt: `2026-12-05T10:${String(minute).padStart(2, "0")}:00.000Z`,
+    latestUserAuthoredMessageAt: `2026-12-05T10:${String(minute).padStart(2, "0")}:00.000Z`,
+    opens: null,
+    lineage: { relationshipToParent: null },
+    archivedAt: null,
+    deletedAt: null,
+    delegatedFrom: null,
+    shareCount: 0,
+    ...extra,
+  });
+  const shells = [
+    shell("t0", "Shared plan", 40, { shareCount: 1 }),
+    shell("t1", "Fix relay reconnect", 30),
+    shell("thread-b1", "Group AI · Reviewer", 20),
+    shell("t2", "Subagent task", 10, { lineage: { relationshipToParent: "subagent" } }),
+  ];
+  return {
+    ...(await original()),
+    useVisibleThreadShells: () => shells as never,
   };
 });
 
@@ -1084,6 +1124,7 @@ describe("group AIs", () => {
   });
 
   it("adds an AI from an environment with fwai Connect, warning about outside members", async () => {
+    await page.viewport(1280, 900);
     seed();
     connection.ids = ["env-old", "env-mbp"];
     await using screen = await renderGroup();
@@ -1108,12 +1149,20 @@ describe("group AIs", () => {
     await expect
       .element(dialog.getByText(/runs in its own side chat of this thread/))
       .toBeVisible();
-    // Shared, subagent and already bound threads are not offered; Fix relay reconnect is.
+    // Shared and already bound threads show greyed with why; a subagent's is not offered.
     await userEvent.click(dialog.getByRole("combobox", { name: "Thread" }));
-    await expect.element(page.getByRole("option", { name: /Fix relay reconnect/ })).toBeVisible();
-    for (const hidden of [/Shared plan/, /Subagent task/, /Group AI · Reviewer/]) {
-      await expect.element(page.getByRole("option", { name: hidden })).not.toBeInTheDocument();
-    }
+    await expect.element(page.getByRole("option", { name: /Fix relay reconnect/ })).toBeEnabled();
+    await expect
+      .element(page.getByRole("option", { name: /Shared plan.*Shared/ }))
+      .toHaveAttribute("aria-disabled", "true");
+    await expect
+      .element(
+        page.getByRole("option", { name: /Group AI · Reviewer.*Already an AI in this group/ }),
+      )
+      .toHaveAttribute("aria-disabled", "true");
+    await expect
+      .element(page.getByRole("option", { name: /Subagent task/ }))
+      .not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await shot("web-ai-add");
     const versionBefore = appAtomRegistry.get(chatBotsState.versionAtom("env-mbp" as never));
