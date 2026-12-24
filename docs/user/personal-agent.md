@@ -8,8 +8,7 @@ until you approve it.
 
 Open **Settings → Agent** in the environment the agent should run in, choose its provider and model,
 and turn it on. **Settings → Agent** also lists exactly what the agent can and cannot do; the agent is
-given the same list with every request. It gets its own thread in a **Personal agent** project, with a
-`MEMORY.md` for notes about you. Open it from **Personal agent** at the top of the sidebar or the command
+given the same list with every request. It gets its own thread in a **Personal agent** project. Open it from **Personal agent** at the top of the sidebar or the command
 palette. The sidebar entry also counts the requests waiting for you, and its switch turns the agent on or
 off. Off works from any device. On uses the agent's last provider in the current environment; set it
 up in **Settings → Agent** the first time.
@@ -22,14 +21,30 @@ The agent runs in one environment at a time. Turning it on in another environmen
 old thread stays as history and stops taking requests. Turn it off in the same place.
 
 The agent must run on Codex or Claude. While it works on a request it can only read: the provider
-blocks commands, file changes and network. Claude also reads only the folders you allowed. Codex
-cannot limit which files it reads, so on Codex the agent could read any file your account can; choose
-Claude if that matters. Providers that cannot block commands and writes cannot run the agent.
+blocks commands, file changes and network. Claude also reads only the folders you allowed, never the
+agent's own folder, and does not load Claude's auto memory. Codex cannot limit which files it reads, so
+on Codex the agent could read any file your account can, `MEMORY.md` included; it is only told not
+to. Choose Claude if that matters. Providers that cannot block commands and writes cannot run the agent.
 
 ## Your agent window
 
 In its own window your agent works for you with your authority: it can read and message your
 threads and use every tool. Commands and edits ask for approval as in any of your threads.
+
+## Its memory and its notes for colleagues
+
+The **Personal agent** project holds two files you can edit:
+
+- `MEMORY.md` is your agent's private memory. Only its own window reads it. A colleague's request
+  never does, whatever you choose in **Settings → Agent**.
+- `COLLEAGUES.md` is what your agent may use to answer colleagues: what you work on, who owns what,
+  where things are. With **Use COLLEAGUES.md** on, fwai adds it to every request your agent triages
+  (the first 8,000 characters). Anything in it can reach any colleague who asks, so keep private
+  notes in `MEMORY.md`.
+
+Nothing moves from `MEMORY.md` to `COLLEAGUES.md` on its own. If you used the agent before
+`COLLEAGUES.md` existed, your `MEMORY.md` is now private; copy into `COLLEAGUES.md` what colleagues
+may use.
 
 ## Choose what colleagues' requests may use
 
@@ -42,7 +57,9 @@ start from nothing. Turn this off with **Earlier requests from the same colleagu
 - per project: read its folder, read its threads, send a message to its threads, start a thread;
 - replying to the colleague (Auto or Ask), and sharing a thread (Ask or Never).
 
-The **All projects** row covers projects you add later; a project's own row overrides it. The agent
+The **All projects** row covers projects you add later; a project's own row overrides it. It never
+covers the agent's own **Personal agent** project: a request cannot read its folder or threads,
+send to them or start a thread there. The agent
 asks for the access a request needs; fwai checks it against these settings, so nothing written in a
 request can change the outcome. Anything flagged as suspicious always waits for you, and forwarding
 always does. Folders outside your projects can be added under **Other folders**.

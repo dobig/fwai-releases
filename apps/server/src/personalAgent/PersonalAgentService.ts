@@ -5,6 +5,7 @@ import {
   MessageId,
   NodeId,
   PersonalAgentError,
+  flagSuspicious,
   isAgentRequestOpen,
   personalAgentGrantFor,
   type AgentNeed,
@@ -47,6 +48,7 @@ import * as ThreadShareService from "../threadShare/ThreadShareService.ts";
 import {
   assignmentText,
   canEnforceReadOnlyTriage,
+  colleagueGrants,
   confinesReadsToGrantedPaths,
   isRequestThreadId,
   requestIdOfThread,
@@ -65,11 +67,15 @@ import * as PersonalAgentStore from "./PersonalAgentStore.ts";
 export class PersonalAgentWorkspace extends Context.Service<
   PersonalAgentWorkspace,
   {
-    /** Creates the agent's project and folder with its instructions and memory. */
+    /** Creates the agent's project and folder with its instructions, memory and notes. */
     readonly createProject: Effect.Effect<
       { readonly projectId: ProjectId; readonly directory: string },
       PersonalAgentError
     >;
+    /** Adds what an older agent's folder lacks, keeping the owner's own text. */
+    readonly upgradeFiles: (directory: string) => Effect.Effect<void>;
+    /** COLLEAGUES.md for a request's prompt, capped; null when it holds nothing of the owner's. */
+    readonly colleagueNotes: (directory: string) => Effect.Effect<string | null>;
     readonly projectExists: (projectId: string) => Effect.Effect<boolean>;
   }
 >()("t3/personalAgent/PersonalAgentService/PersonalAgentWorkspace") {}
@@ -197,6 +203,10 @@ const make = Effect.gen(function* () {
 
   const environmentId = environment.getEnvironmentId;
 
+  // An agent made before COLLEAGUES.md existed gets one, and its AGENTS.md if still fwai's default.
+  const startConfig = yield* store.get;
+  if (startConfig.directory !== null) yield* workspace.upgradeFiles(startConfig.directory);
+
   const dispatch = (command: OrchestrationV2ServerCommand) =>
     orchestrator.dispatch(command).pipe(Effect.asVoid);
 
@@ -267,6 +277,8 @@ const make = Effect.gen(function* () {
         directory: created.directory,
         threadId: null,
       }));
+    } else if (config.directory !== null) {
+      yield* workspace.upgradeFiles(config.directory);
     }
     const shell =
       config.threadId === null
@@ -476,8 +488,14 @@ const make = Effect.gen(function* () {
     config: PersonalAgentStore.PersonalAgentConfig,
   ) {
     const targetProject =
-      item.kind === "send_to_thread" ? yield* scope.projectOfThread(item.threadId) : null;
-    return personalAgentGrantFor(config.permissions, item, () => targetProject);
+      item.kind === "send_to_thread"
+        ? yield* scope.projectOfThread(item.threadId, config.projectId)
+        : null;
+    return personalAgentGrantFor(
+      colleagueGrants(config.permissions, config.projectId),
+      item,
+      () => targetProject,
+    );
   });
 
   const approvedNeeds = (config: PersonalAgentStore.PersonalAgentConfig, requestId: string) =>
@@ -506,7 +524,8 @@ const make = Effect.gen(function* () {
       };
     });
     const titles = new Map<string, string>();
-    for (const project of (yield* scope.view((yield* store.get).permissions)).projects) {
+    const current = yield* store.get;
+    for (const project of (yield* scope.view(current.permissions, current.projectId)).projects) {
       titles.set(project.id, project.title);
     }
     yield* notice({
@@ -521,6 +540,17 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.mapError(() => fail("failed", "Could not resume the request.")));
   });
 
+  /** The colleague's own text, read from the relay: the agent's word for it is not trusted. */
+  const openRequestBody = Effect.fn("PersonalAgentService.openRequestBody")(function* (
+    requestId: string,
+  ) {
+    const synced = yield* relay.sync;
+    if (synced === null) return yield* fail("relay_unavailable");
+    const request = synced.inbox.find((candidate) => candidate.id === requestId);
+    if (request === undefined) return yield* fail("not_found", "That request is no longer open.");
+    return request.body;
+  });
+
   const propose: PersonalAgentService["Service"]["propose"] = Effect.fn(
     "PersonalAgentService.propose",
   )(function* (input) {
@@ -533,14 +563,19 @@ const make = Effect.gen(function* () {
         `Your user does not allow "${action.kind}" for that target. Propose something else, or decline and say what would need allowing.`,
       );
     }
-    // Suspicious content never runs by rules: a person looks first.
-    const byRules = mode === "auto" && input.proposal.suspicious.length === 0;
+    // Suspicious content never runs by rules: a person looks first, whatever the agent reported.
+    const suspicious =
+      mode === "auto"
+        ? flagSuspicious(yield* openRequestBody(input.requestId), input.proposal.suspicious)
+        : input.proposal.suspicious;
+    const byRules = mode === "auto" && suspicious.length === 0;
     if (byRules && action.kind === "grant_access") {
       yield* grantAccess(input.requestId, action.needs, "rules");
       return { outcome: "granted", requestId: input.requestId } satisfies ProposeOutcome;
     }
     const response = yield* relay.propose(input.requestId, {
       ...input.proposal,
+      suspicious,
       proposedAt: DateTime.formatIso(yield* DateTime.now),
     });
     if (response === null) return yield* fail("relay_unavailable");
@@ -601,14 +636,17 @@ const make = Effect.gen(function* () {
   const listThreads: PersonalAgentService["Service"]["listThreads"] = Effect.fn(
     "PersonalAgentService.listThreads",
   )(function* (callerThreadId) {
-    return yield* scope.listThreads(yield* requireThreadAccess(callerThreadId));
+    return yield* scope.listThreads(
+      yield* requireThreadAccess(callerThreadId),
+      (yield* store.get).projectId,
+    );
   });
 
   const readThread: PersonalAgentService["Service"]["readThread"] = Effect.fn(
     "PersonalAgentService.readThread",
   )(function* (callerThreadId, threadId) {
     const projects = yield* requireThreadAccess(callerThreadId);
-    const projectId = yield* scope.projectOfThread(threadId);
+    const projectId = yield* scope.projectOfThread(threadId, (yield* store.get).projectId);
     if (projectId === null || !projects.some((id) => id === projectId)) {
       return yield* fail(
         "not_permitted",
@@ -921,9 +959,14 @@ const make = Effect.gen(function* () {
             : [],
           fromLabel: accountLabel(request.from.accountId),
           permissions: config.permissions,
-          view: yield* scope.view(config.permissions),
+          view: yield* scope.view(config.permissions, config.projectId),
           instructions: config.instructions,
+          colleagueNotes:
+            config.permissions.readMemory && config.directory !== null
+              ? yield* workspace.colleagueNotes(config.directory)
+              : null,
           pathsEnforced: yield* agentConfinesReads(config),
+          agentDirectory: config.directory,
         }),
         notification: {
           source: { kind: "system" },

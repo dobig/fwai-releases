@@ -233,6 +233,10 @@ export const FwaiGatewayOperation = Schema.Literals([
   "accountDeletion",
   "accountDeletionCode",
   "accountDelete",
+  "registration",
+  "register",
+  "passwordForgot",
+  "passwordReset",
 ]);
 export type FwaiGatewayOperation = typeof FwaiGatewayOperation.Type;
 
@@ -367,6 +371,106 @@ export const verifyLogin = Effect.fn("fwaiGateway.verifyLogin")(function* (
   );
   if (isOk(response)) return yield* decodeBody("verifyLogin", response, FwaiGatewayLoginResponse);
   return yield* failWithResponse("verifyLogin", response);
+});
+
+/** `GET /v1/auth/registration`: whether sign-up takes an invite or referral code. */
+export const FwaiGatewayRegistration = Schema.Struct({
+  invite_code_required: Schema.Boolean,
+  referral_codes_enabled: Schema.Boolean,
+});
+export type FwaiGatewayRegistration = typeof FwaiGatewayRegistration.Type;
+
+export const getRegistration = Effect.fn("fwaiGateway.getRegistration")(function* (
+  config: FwaiGatewayConfig,
+) {
+  const response = yield* execute(
+    "registration",
+    HttpClientRequest.get(gatewayUrl(config, "/v1/auth/registration")),
+  );
+  if (isOk(response)) return yield* decodeBody("registration", response, FwaiGatewayRegistration);
+  return yield* failWithResponse("registration", response);
+});
+
+export interface FwaiRegisterInput {
+  readonly username: string;
+  readonly email: string;
+  readonly password: string;
+  /** An administrator's invite code or a user's referral code; left out when empty. */
+  readonly inviteCode?: string;
+  readonly device: FwaiDeviceInfo;
+}
+
+/**
+ * `POST /v1/auth/register`. Returns the new session's access token, or null when the account was
+ * created but the session in the answer could not be read.
+ */
+export const register = Effect.fn("fwaiGateway.register")(function* (
+  config: FwaiGatewayConfig,
+  input: FwaiRegisterInput,
+) {
+  const response = yield* execute(
+    "register",
+    HttpClientRequest.post(gatewayUrl(config, "/v1/auth/register")).pipe(
+      HttpClientRequest.bodyJsonUnsafe({
+        username: input.username,
+        email: input.email,
+        password: input.password,
+        ...(input.inviteCode ? { invite_code: input.inviteCode } : {}),
+        device_name: input.device.deviceName,
+        platform: input.device.platform,
+        app_version: input.device.appVersion,
+        client_id: config.clientId,
+      }),
+    ),
+  );
+  if (!isOk(response)) return yield* failWithResponse("register", response);
+  const session = yield* decodeBody("register", response, FwaiGatewayLoginResponse).pipe(
+    Effect.option,
+  );
+  return { accessToken: Option.getOrNull(session)?.access_token ?? null };
+});
+
+/**
+ * `POST /v1/auth/password/forgot`: mails a reset code. The gateway answers 202 whether or not an
+ * account uses the address, so the answer never says which.
+ */
+export const forgotPassword = Effect.fn("fwaiGateway.forgotPassword")(function* (
+  config: FwaiGatewayConfig,
+  email: string,
+) {
+  const response = yield* execute(
+    "passwordForgot",
+    HttpClientRequest.post(gatewayUrl(config, "/v1/auth/password/forgot")).pipe(
+      HttpClientRequest.bodyJsonUnsafe({ email }),
+    ),
+  );
+  if (isOk(response)) {
+    yield* Effect.ignore(response.text);
+    return;
+  }
+  return yield* failWithResponse("passwordForgot", response);
+});
+
+/** `POST /v1/auth/password/reset`: sets the new password with the mailed code; revokes every session. */
+export const resetPassword = Effect.fn("fwaiGateway.resetPassword")(function* (
+  config: FwaiGatewayConfig,
+  input: { readonly email: string; readonly code: string; readonly newPassword: string },
+) {
+  const response = yield* execute(
+    "passwordReset",
+    HttpClientRequest.post(gatewayUrl(config, "/v1/auth/password/reset")).pipe(
+      HttpClientRequest.bodyJsonUnsafe({
+        email: input.email,
+        code: input.code,
+        new_password: input.newPassword,
+      }),
+    ),
+  );
+  if (isOk(response)) {
+    yield* Effect.ignore(response.text);
+    return;
+  }
+  return yield* failWithResponse("passwordReset", response);
 });
 
 /** `POST /oauth/token` refresh grant. The refresh token rotates: store the new one. */
@@ -828,6 +932,65 @@ export function describeFwaiSignInError(error: FwaiGatewayError): string {
       return error.status >= 500
         ? "The fwai account server had a problem. Try again."
         : "Sign-in failed. Try again.";
+  }
+}
+
+/** A short, user-facing explanation of a failed sign-up. */
+export function describeFwaiRegisterError(error: FwaiGatewayError): string {
+  if (error.status === undefined) return "Could not reach the fwai account server. Try again.";
+  switch (error.code) {
+    case "missing_required_fields":
+      return "Fill in every field.";
+    case "invalid_username":
+      return "Usernames cannot contain @.";
+    case "invalid_email":
+      return "Enter a valid email address.";
+    case "invite_code_required":
+      return "An invite code is required to sign up.";
+    case "invalid_invite_code":
+      return "This invite code is not valid.";
+    case "email_already_exists":
+      return "An account with this email already exists. Sign in instead.";
+    case "username_already_exists":
+      return "This username is taken.";
+    case "registration_closed":
+      return "Sign-up is closed right now.";
+    case "too_many_attempts":
+      return error.retryAfterSeconds === undefined
+        ? "Too many attempts. Try again later."
+        : `Too many attempts. Try again in ${error.retryAfterSeconds} seconds.`;
+    case "unknown_client":
+    case "unauthorized_client":
+      return "The fwai account server does not accept this app yet.";
+    default:
+      return error.status >= 500
+        ? "The fwai account server had a problem. Try again."
+        : "Could not create the account. Try again.";
+  }
+}
+
+/** A short, user-facing explanation of a failed password-reset step. */
+export function describeFwaiPasswordResetError(error: FwaiGatewayError): string {
+  if (error.status === undefined) return "Could not reach the fwai account server. Try again.";
+  switch (error.code) {
+    case "invalid_request":
+      return "Fill in every field.";
+    case "weak_password":
+      return "Use at least 8 characters for the password.";
+    case "invalid_code":
+      return "Incorrect code.";
+    case "code_expired":
+      return "The code expired. Send a new code.";
+    case "too_many_attempts":
+      return error.operation === "passwordReset"
+        ? "Too many incorrect codes. Send a new code."
+        : error.retryAfterSeconds === undefined
+          ? "Too many attempts. Try again later."
+          : `Too many attempts. Try again in ${error.retryAfterSeconds} seconds.`;
+    default:
+      return error.status >= 500
+        ? "The fwai account server had a problem. Try again."
+        : "Could not reset the password. Try again.";
   }
 }
 

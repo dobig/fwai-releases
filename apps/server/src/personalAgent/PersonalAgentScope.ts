@@ -31,7 +31,8 @@ export interface ScopedThread {
 /**
  * The owner's grants (#45) resolved against this environment: what a request's approved needs
  * let its thread read, what the prompt lists, and which project a thread belongs to. The
- * agent's own threads are never targets.
+ * agent's own threads are never targets, and neither is its own project (`agentProjectId`): its
+ * folder holds the private MEMORY.md and its threads run with the owner's authority.
  */
 export class PersonalAgentScope extends Context.Service<
   PersonalAgentScope,
@@ -40,11 +41,19 @@ export class PersonalAgentScope extends Context.Service<
     readonly readableRoots: (
       permissions: PersonalAgentPermissions,
       approved: ReadonlyArray<AgentNeed>,
+      agentProjectId: string | null,
     ) => Effect.Effect<ReadonlyArray<string>>;
-    readonly view: (permissions: PersonalAgentPermissions) => Effect.Effect<PermissionView>;
-    readonly projectOfThread: (threadId: string) => Effect.Effect<string | null>;
+    readonly view: (
+      permissions: PersonalAgentPermissions,
+      agentProjectId: string | null,
+    ) => Effect.Effect<PermissionView>;
+    readonly projectOfThread: (
+      threadId: string,
+      agentProjectId: string | null,
+    ) => Effect.Effect<string | null>;
     readonly listThreads: (
       projectIds: ReadonlyArray<string>,
+      agentProjectId: string | null,
     ) => Effect.Effect<ReadonlyArray<ScopedThread>>;
   }
 >()("t3/personalAgent/PersonalAgentScope") {}
@@ -54,7 +63,11 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const projects = yield* ProjectStore.ProjectStoreV2;
     const sql = yield* SqlClient.SqlClient;
-    const liveProjects = projects.list().pipe(Effect.orElseSucceed(() => []));
+    const liveProjects = (agentProjectId: string | null) =>
+      projects.list().pipe(
+        Effect.map((all) => all.filter((project) => project.projectId !== agentProjectId)),
+        Effect.orElseSucceed(() => []),
+      );
     // Absent where group chat bots are not wired; then no thread holds group chat content.
     const chatContent = yield* Effect.serviceOption(ChatBotContent.ChatBotContent);
     /**
@@ -99,11 +112,14 @@ export const layer = Layer.effect(
     const readableRoots = Effect.fn("PersonalAgentScope.readableRoots")(function* (
       permissions: PersonalAgentPermissions,
       approved: ReadonlyArray<AgentNeed>,
+      agentProjectId: string | null,
     ) {
       const folderIds = new Set(
         approved.flatMap((need) => (need.kind === "read_folder" ? [need.projectId] : [])),
       );
-      const readable = (yield* liveProjects).filter((project) => folderIds.has(project.projectId));
+      const readable = (yield* liveProjects(agentProjectId)).filter((project) =>
+        folderIds.has(project.projectId),
+      );
       const ids = readable.map((project) => project.projectId);
       const worktrees =
         ids.length === 0
@@ -122,9 +138,10 @@ export const layer = Layer.effect(
 
     const view = Effect.fn("PersonalAgentScope.view")(function* (
       permissions: PersonalAgentPermissions,
+      agentProjectId: string | null,
     ) {
       const rows = [];
-      for (const project of yield* liveProjects) {
+      for (const project of yield* liveProjects(agentProjectId)) {
         const grants = {
           readFolder: personalAgentGrant(permissions, project.projectId, "readFolder"),
           readThreads: personalAgentGrant(permissions, project.projectId, "readThreads"),
@@ -152,6 +169,7 @@ export const layer = Layer.effect(
 
     const projectOfThread = Effect.fn("PersonalAgentScope.projectOfThread")(function* (
       threadId: string,
+      agentProjectId: string | null,
     ) {
       if (isAgentOwnThreadId(threadId)) return null;
       // Outside every grant: reads, sends and proposals to it are refused as not permitted.
@@ -162,13 +180,18 @@ export const layer = Layer.effect(
           AND COALESCE(json_extract(payload_json, '$.lineage.relationshipToParent'), '')
             <> 'subagent'
       `.pipe(Effect.orElseSucceed(() => []));
-      return rows[0]?.project_id ?? null;
+      const projectId = rows[0]?.project_id ?? null;
+      return projectId === agentProjectId ? null : projectId;
     });
 
     const listThreads = Effect.fn("PersonalAgentScope.listThreads")(function* (
       projectIds: ReadonlyArray<string>,
+      agentProjectId: string | null,
     ) {
-      return yield* threadsOf(projectIds, 100);
+      return yield* threadsOf(
+        projectIds.filter((id) => id !== agentProjectId),
+        100,
+      );
     });
 
     return PersonalAgentScope.of({ readableRoots, view, projectOfThread, listThreads });
@@ -184,43 +207,55 @@ export const layerTest = (fixture: {
     PersonalAgentScope,
     PersonalAgentScope.of({
       readableRoots: Effect.fn("PersonalAgentScope.test.readableRoots")(
-        function* (permissions, approved) {
+        function* (permissions, approved, agentProjectId) {
           const ids = new Set<string>(
             approved.flatMap((need) => (need.kind === "read_folder" ? [need.projectId] : [])),
           );
           return yield* Effect.succeed([
-            ...fixture.projects.filter((project) => ids.has(project.id)).map((p) => p.root),
+            ...fixture.projects
+              .filter((project) => ids.has(project.id) && project.id !== agentProjectId)
+              .map((p) => p.root),
             ...permissions.extraReadPaths,
           ]);
         },
       ),
-      view: Effect.fn("PersonalAgentScope.test.view")(function* (permissions) {
+      view: Effect.fn("PersonalAgentScope.test.view")(function* (permissions, agentProjectId) {
         return yield* Effect.succeed({
-          projects: fixture.projects.map((project) => ({
-            id: project.id,
-            title: project.title,
-            grants: {
-              readFolder: personalAgentGrant(permissions, project.id, "readFolder"),
-              readThreads: personalAgentGrant(permissions, project.id, "readThreads"),
-              send: personalAgentGrant(permissions, project.id, "send"),
-              start: personalAgentGrant(permissions, project.id, "start"),
-            },
-            threads: fixture.threads.filter((thread) => thread.projectId === project.id),
-          })),
+          projects: fixture.projects
+            .filter((project) => project.id !== agentProjectId)
+            .map((project) => ({
+              id: project.id,
+              title: project.title,
+              grants: {
+                readFolder: personalAgentGrant(permissions, project.id, "readFolder"),
+                readThreads: personalAgentGrant(permissions, project.id, "readThreads"),
+                send: personalAgentGrant(permissions, project.id, "send"),
+                start: personalAgentGrant(permissions, project.id, "start"),
+              },
+              threads: fixture.threads.filter((thread) => thread.projectId === project.id),
+            })),
           extraReadPaths: permissions.extraReadPaths,
           reply: permissions.reply,
           share: permissions.share,
         });
       }),
-      projectOfThread: Effect.fn("PersonalAgentScope.test.projectOfThread")(function* (threadId) {
-        return yield* Effect.succeed(
-          fixture.threads.find((thread) => thread.id === threadId)?.projectId ?? null,
-        );
-      }),
-      listThreads: Effect.fn("PersonalAgentScope.test.listThreads")(function* (projectIds) {
-        return yield* Effect.succeed(
-          fixture.threads.filter((thread) => projectIds.some((id) => id === thread.projectId)),
-        );
-      }),
+      projectOfThread: Effect.fn("PersonalAgentScope.test.projectOfThread")(
+        function* (threadId, agentProjectId) {
+          const projectId =
+            fixture.threads.find((thread) => thread.id === threadId)?.projectId ?? null;
+          return yield* Effect.succeed(projectId === agentProjectId ? null : projectId);
+        },
+      ),
+      listThreads: Effect.fn("PersonalAgentScope.test.listThreads")(
+        function* (projectIds, agentProjectId) {
+          return yield* Effect.succeed(
+            fixture.threads.filter(
+              (thread) =>
+                thread.projectId !== agentProjectId &&
+                projectIds.some((id) => id === thread.projectId),
+            ),
+          );
+        },
+      ),
     }),
   );

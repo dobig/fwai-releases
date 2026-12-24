@@ -50,6 +50,77 @@ export type FwaiAccountDeletionFailure =
   | { readonly _tag: "noEmail" }
   | { readonly _tag: "failed"; readonly error: unknown };
 
+/** How the sign-up form treats the invite code, from the gateway's invite gate and referral codes. */
+export type FwaiInviteCodeField = "required" | "optional" | "hidden";
+
+/** The gateway does not check password length; the clients do. */
+export const FWAI_PASSWORD_MIN_LENGTH = 8;
+
+export interface FwaiRegisterForm {
+  readonly username: string;
+  readonly email: string;
+  readonly password: string;
+  readonly inviteCode: string;
+}
+
+/**
+ * `created`: the account exists and the follow-up sign-in has run; the session state shows where it
+ * went (the code step, signed in, or signed out with its error). `rejected` keeps the sign-up form.
+ */
+export type FwaiRegisterResult =
+  | { readonly _tag: "created"; readonly username: string }
+  | { readonly _tag: "rejected"; readonly error: string; readonly inviteCodeRequired: boolean };
+
+/** A failed read shows the code as optional, so a closed invite gate still lets people sign up. */
+function fwaiInviteCodeField(
+  registration: FwaiGateway.FwaiGatewayRegistration | null,
+): FwaiInviteCodeField {
+  if (registration === null) return "optional";
+  if (registration.invite_code_required) return "required";
+  return registration.referral_codes_enabled ? "optional" : "hidden";
+}
+
+/** What is wrong with a sign-up form before it is sent, or null. */
+function fwaiRegisterInputProblem(
+  input: FwaiRegisterForm,
+  inviteCode: FwaiInviteCodeField,
+): string | null {
+  const username = input.username.trim();
+  if (username === "" || input.email.trim() === "" || input.password === "") {
+    return "Fill in every field.";
+  }
+  if (username.includes("@")) return "Usernames cannot contain @.";
+  if (input.password.length < FWAI_PASSWORD_MIN_LENGTH) {
+    return `Use at least ${FWAI_PASSWORD_MIN_LENGTH} characters for the password.`;
+  }
+  if (inviteCode === "required" && input.inviteCode.trim() === "") {
+    return "An invite code is required to sign up.";
+  }
+  return null;
+}
+
+/** The gateway refuses another reset code this soon; the resend button waits as long. */
+export const FWAI_PASSWORD_RESET_RESEND_SECONDS = 60;
+
+/** The sign-in field's value when it is an email address, to start a password reset with. */
+export function fwaiPasswordResetEmail(signInName: string): string {
+  const value = signInName.trim();
+  return value.includes("@") ? value : "";
+}
+
+/** `sent` is also the answer for an address no account uses; the gateway does not say which. */
+export type FwaiPasswordResetCodeResult =
+  | { readonly _tag: "sent"; readonly email: string }
+  | { readonly _tag: "failed"; readonly error: string };
+
+/**
+ * `reset`: the password is changed and every session of the account was revoked; sign in again.
+ * `rejected` with `resendCode` means this code is spent (expired or too many tries).
+ */
+export type FwaiPasswordResetResult =
+  | { readonly _tag: "reset"; readonly email: string }
+  | { readonly _tag: "rejected"; readonly error: string; readonly resendCode: boolean };
+
 /** Where the session is kept: the keychain on desktop and mobile, browser storage on web. */
 export interface FwaiAccountStorage {
   readonly load: () => Promise<string | null>;
@@ -92,7 +163,27 @@ export interface FwaiAccountSession extends CloudAccountSource {
     readonly username: string;
     readonly password: string;
   }) => Promise<void>;
+  /** How the sign-up form should show the invite code. Never fails. */
+  readonly registrationOptions: () => Promise<FwaiInviteCodeField>;
+  /**
+   * Creates an account, then signs in with it as `signIn` does, so the gateway mails the code that
+   * verifies the address. The session the sign-up returned is revoked, not kept.
+   */
+  readonly register: (
+    input: FwaiRegisterForm,
+    inviteCode: FwaiInviteCodeField,
+  ) => Promise<FwaiRegisterResult>;
+  /** Mails a password-reset code to the address, if an account uses it. Never fails. */
+  readonly sendPasswordResetCode: (email: string) => Promise<FwaiPasswordResetCodeResult>;
+  /** Sets a new password with the mailed code. Does not sign in. Never fails. */
+  readonly resetPassword: (input: {
+    readonly email: string;
+    readonly code: string;
+    readonly newPassword: string;
+  }) => Promise<FwaiPasswordResetResult>;
   readonly verifyCode: (code: string) => Promise<void>;
+  /** Clears a signed-out error, e.g. when the user leaves the sign-in form for sign-up. */
+  readonly dismissError: () => void;
   /** Leaves the code step and returns to the password form. */
   readonly cancelCode: () => void;
   readonly signOut: () => Promise<void>;
@@ -381,6 +472,98 @@ export function createFwaiAccountSession(options: FwaiAccountSessionOptions): Fw
     });
   };
 
+  const registrationOptions = async (): Promise<FwaiInviteCodeField> => {
+    const exit = await run(FwaiGateway.getRegistration(options.gateway));
+    if (Exit.isSuccess(exit)) return fwaiInviteCodeField(exit.value);
+    reportBackground("read fwai registration options", Cause.squash(exit.cause));
+    return fwaiInviteCodeField(null);
+  };
+
+  const register = async (
+    input: FwaiRegisterForm,
+    inviteCode: FwaiInviteCodeField,
+  ): Promise<FwaiRegisterResult> => {
+    const problem = fwaiRegisterInputProblem(input, inviteCode);
+    if (problem !== null) return { _tag: "rejected", error: problem, inviteCodeRequired: false };
+    const username = input.username.trim();
+    const code = input.inviteCode.trim();
+    const exit = await run(
+      FwaiGateway.register(options.gateway, {
+        username,
+        email: input.email.trim(),
+        password: input.password,
+        ...(code === "" ? {} : { inviteCode: code }),
+        device: options.device,
+      }),
+    );
+    if (Exit.isFailure(exit)) {
+      const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+      return {
+        _tag: "rejected",
+        error: error
+          ? FwaiGateway.describeFwaiRegisterError(error)
+          : "Could not create the account. Try again.",
+        inviteCodeRequired: error?.code === "invite_code_required",
+      };
+    }
+    const { accessToken } = exit.value;
+    if (accessToken !== null) {
+      void run(FwaiGateway.logout(options.gateway, accessToken)).then((logoutExit) => {
+        if (Exit.isFailure(logoutExit)) {
+          reportBackground("revoke the fwai sign-up session", Cause.squash(logoutExit.cause));
+        }
+      });
+    }
+    await signIn({ username, password: input.password });
+    return { _tag: "created", username };
+  };
+
+  const sendPasswordResetCode = async (input: string): Promise<FwaiPasswordResetCodeResult> => {
+    const email = input.trim();
+    if (email === "") return { _tag: "failed", error: "Enter your email address." };
+    if (!email.includes("@")) return { _tag: "failed", error: "Enter a valid email address." };
+    const exit = await run(FwaiGateway.forgotPassword(options.gateway, email));
+    if (Exit.isSuccess(exit)) return { _tag: "sent", email };
+    const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+    return {
+      _tag: "failed",
+      error: error
+        ? FwaiGateway.describeFwaiPasswordResetError(error)
+        : "Could not send the code. Try again.",
+    };
+  };
+
+  const resetPassword = async (input: {
+    readonly email: string;
+    readonly code: string;
+    readonly newPassword: string;
+  }): Promise<FwaiPasswordResetResult> => {
+    const email = input.email.trim();
+    const code = input.code.trim();
+    if (email === "" || code === "" || input.newPassword === "") {
+      return { _tag: "rejected", error: "Fill in every field.", resendCode: false };
+    }
+    if (input.newPassword.length < FWAI_PASSWORD_MIN_LENGTH) {
+      return {
+        _tag: "rejected",
+        error: `Use at least ${FWAI_PASSWORD_MIN_LENGTH} characters for the password.`,
+        resendCode: false,
+      };
+    }
+    const exit = await run(
+      FwaiGateway.resetPassword(options.gateway, { email, code, newPassword: input.newPassword }),
+    );
+    if (Exit.isSuccess(exit)) return { _tag: "reset", email };
+    const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+    return {
+      _tag: "rejected",
+      error: error
+        ? FwaiGateway.describeFwaiPasswordResetError(error)
+        : "Could not reset the password. Try again.",
+      resendCode: error?.code === "code_expired" || error?.code === "too_many_attempts",
+    };
+  };
+
   const verifyCode = async (code: string) => {
     if (state.status !== "codeRequired" || challengeId === null) return;
     const pending = state;
@@ -403,6 +586,12 @@ export function createFwaiAccountSession(options: FwaiAccountSessionOptions): Fw
     }
     challengeId = null;
     setState({ status: "signedOut", error: message });
+  };
+
+  const dismissError = () => {
+    if (state.status === "signedOut" && state.error !== null) {
+      setState({ status: "signedOut", error: null });
+    }
   };
 
   const cancelCode = () => {
@@ -543,7 +732,12 @@ export function createFwaiAccountSession(options: FwaiAccountSessionOptions): Fw
     },
     start,
     signIn,
+    registrationOptions,
+    register,
+    sendPasswordResetCode,
+    resetPassword,
     verifyCode,
+    dismissError,
     cancelCode,
     signOut,
     getAccessToken,

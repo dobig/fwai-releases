@@ -4,12 +4,14 @@ import { EnvironmentId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../../../config.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import { FWAI_GATEWAY_ROUTE_ENV } from "../../../fwaiGateway/routeEnv.ts";
 import * as CodexManagedTokenBroker from "../../../provider/CodexManagedTokenBroker.ts";
+import { personalAgentRuntimePolicy } from "../../../personalAgent/personalAgentPolicy.ts";
 import * as FwaiClaude from "./claudeAdapter.ts";
 
 const hostServices = ServerConfig.layerTest(process.cwd(), { prefix: "fwai-claude-adapter-" }).pipe(
@@ -134,3 +136,30 @@ it("pre-approves the personal agent's read-only tools under the names Claude cal
     "mcp__fwai-code__secret_list",
   ]);
 });
+
+it.effect("turns Claude's auto memory off for a colleague's request, and only there", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const { attest } = yield* FwaiClaude.attestation(
+      { fileSystem, environment: {}, sdkSettings: undefined },
+      () => Effect.succeed([]),
+    );
+    const request = personalAgentRuntimePolicy({
+      driver: "claudeAgent",
+      agentDirectory: "/home/user/agent",
+      requestDirectory: "/home/user/.fwai/userdata/personal-agent/requests",
+      readableRoots: ["/home/user/app"],
+      homeDirectory: "/home/user",
+    })!;
+    const turn = (runtimePolicy: {
+      readonly cwd: string | null;
+      readonly sandboxPolicy?: unknown;
+    }) =>
+      attest({ showThinkingSummaries: true }, { threadId: "t", runtimePolicy, appThread: {} }, "s");
+    const requestSettings = (yield* turn(request)).sdkSettings;
+    assert.equal(requestSettings?.autoMemoryEnabled, false);
+    assert.equal(requestSettings?.showThinkingSummaries, true);
+    const window = (yield* turn({ cwd: "/home/user/agent" })).sdkSettings;
+    assert.isUndefined(window?.autoMemoryEnabled);
+  }).pipe(Effect.provide(hostServices)),
+);
