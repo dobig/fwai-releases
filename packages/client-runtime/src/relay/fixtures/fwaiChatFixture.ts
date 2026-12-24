@@ -23,6 +23,7 @@ import * as RelayChat from "../chat.ts";
 import * as RelayChatConversations from "../chatConversations.ts";
 import {
   chatFixtureData,
+  type ChatFixtureOwnBotThread,
   chatFixturePreview,
   FIXTURE_IMAGES,
   FIXTURE_SELF_ID,
@@ -39,6 +40,8 @@ export interface ChatFixtureOptions {
    * temp directory scope), as its chat store would hand out.
    */
   readonly attachmentScope?: object;
+  /** Puts your own AI (Planner) on this thread, so its owner-only model shows. */
+  readonly ownBotThread?: ChatFixtureOwnBotThread | undefined;
 }
 
 const notInFixture = () =>
@@ -68,7 +71,7 @@ function mimeTypeOf(name: string): { readonly kind: "image" | "file"; readonly m
 
 const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOptions) {
   const nowMs = yield* Clock.currentTimeMillis;
-  const data = chatFixtureData(nowMs);
+  const data = chatFixtureData(nowMs, options.ownBotThread);
   const isoNow = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
   const preferences = yield* SubscriptionRef.make<RelayChat.RelayChatPreferencesState>({

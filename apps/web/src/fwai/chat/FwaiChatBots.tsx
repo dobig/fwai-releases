@@ -73,6 +73,7 @@ import {
   chatScheduleIsPending,
   DEFAULT_CHAT_BOT_POLICY,
   type EnvironmentId,
+  type ModelSelection,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -131,6 +132,12 @@ import {
 } from "./chatPeople";
 import { useMachineCeiling, useOwnEnvironments } from "./FwaiChatBotCeiling";
 import { BotGrantEditor, BotPermissionsSettings } from "./FwaiChatBotGrants";
+import {
+  BotModelSetting,
+  ChatBotNewThreadModelField,
+  useChatBotModelLabel,
+  useChatBotNewThreadModel,
+} from "./FwaiChatBotModel";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
 import { DialogShell } from "./FwaiChatGroupDialogs";
 import { MessageAttachments } from "./FwaiChatAttachments";
@@ -882,6 +889,8 @@ function AddBotForm(props: {
   const [handedBack, setHandedBack] = useState<ProjectId | null>(null);
   const [threadChoice, setThreadChoice] = useState<ThreadId | null>(null);
   const [threadQuery, setThreadQuery] = useState("");
+  // The owner's model for a new thread; the environment's pick while none, or while it cannot run.
+  const [modelPick, setModelPick] = useState<ModelSelection | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const access = useGroupAccess(props.summary);
@@ -902,6 +911,11 @@ function AddBotForm(props: {
   );
   if (handedBack !== null && projects.projectIds.has(handedBack)) setHandedBack(null);
   const project = resolveChatBotProjectChoice(projectChoice, projects, handedBack);
+  const newThreadModel = useChatBotNewThreadModel(
+    environmentId,
+    project?.kind === "project" ? project.projectId : null,
+    modelPick,
+  );
   const bound = chatBotBoundThreadIds(botState?.bots ?? [], props.summary.id);
   const threads = useChatBotThreads({
     environmentId,
@@ -917,7 +931,7 @@ function AddBotForm(props: {
     setHandedBack(projectId);
   });
   // Escape closes an open picker, not the dialog: Base UI hands the dialog that key first.
-  const [openPicker, setOpenPicker] = useState<"project" | "thread" | null>(null);
+  const [openPicker, setOpenPicker] = useState<"project" | "model" | "thread" | null>(null);
   const escapeTaken = () => {
     if (openPicker === null) return false;
     setOpenPicker(null);
@@ -952,7 +966,13 @@ function AddBotForm(props: {
         name: name.trim(),
         thread:
           mode === "new"
-            ? { kind: "new", projectId: projectId! }
+            ? {
+                kind: "new",
+                projectId: projectId!,
+                ...(newThreadModel.explicit === null
+                  ? {}
+                  : { modelSelection: newThreadModel.explicit }),
+              }
             : { kind: "existing", threadId: threadId! },
         ...(instructions.trim().length === 0 ? {} : { instructions: instructions.trim() }),
         ...(instructionsPublic ? {} : { instructionsPublic: false }),
@@ -1089,6 +1109,14 @@ function AddBotForm(props: {
                   onAddProject={addingProject.open}
                   open={openPicker === "project"}
                   onOpenChange={(open) => setOpenPicker(open ? "project" : null)}
+                />
+                <ChatBotNewThreadModelField
+                  environmentId={environmentId}
+                  state={newThreadModel}
+                  disabled={busy}
+                  open={openPicker === "model"}
+                  onOpenChange={(open) => setOpenPicker(open ? "model" : null)}
+                  onPick={setModelPick}
                 />
               </span>
             ) : null}
@@ -1329,8 +1357,16 @@ function BotSettingsDialog(props: {
     reportChatResult(result);
     if (result._tag === "Success") setInstructions(instructions.trim());
   };
+  // Escape closes the open model picker, not the dialog, as in the add dialog.
+  const [modelOpen, setModelOpen] = useState(false);
+  const escapeTaken = () => {
+    if (!modelOpen) return false;
+    setModelOpen(false);
+    return true;
+  };
   return (
     <DialogShell
+      escapeTaken={escapeTaken}
       title={
         <span className="flex items-center gap-2">
           <BotAvatar botId={bot.id} name={bot.name} size="md" />
@@ -1399,6 +1435,9 @@ function BotSettingsDialog(props: {
               {bot.instructions}
             </p>
           </SettingRow>
+        ) : null}
+        {editable ? (
+          <BotModelSetting bot={bot} selfId={selfId} open={modelOpen} onOpenChange={setModelOpen} />
         ) : null}
         {editable ? (
           <BotPermissionsSettings summary={props.summary} bot={bot} access={access} />
@@ -1568,6 +1607,18 @@ function BotActionsMenu(props: {
   );
 }
 
+/** Whose AI it is and, for its owner, the model it runs on now. */
+function BotOwnerLine(props: { readonly bot: ChatBot; readonly selfId: string | null }) {
+  const m = useMessages();
+  const model = useChatBotModelLabel(props.bot, props.selfId);
+  return (
+    <span className="block truncate text-2xs text-muted-foreground" data-chat-bot-owner-line="">
+      {chatBotOwnerText(props.bot, props.selfId, m)}
+      {model === null ? null : ` · ${model}`}
+    </span>
+  );
+}
+
 /** The AIs and scheduled tasks of a group, with what the caller may do to each. */
 export function GroupBotSections(props: {
   readonly summary: ChatConversationSummary;
@@ -1604,9 +1655,7 @@ export function GroupBotSections(props: {
                 <BotAvatar botId={bot.id} name={bot.name} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{bot.name}</span>
-                  <span className="block truncate text-2xs text-muted-foreground">
-                    {chatBotOwnerText(bot, selfId, m)}
-                  </span>
+                  <BotOwnerLine bot={bot} selfId={selfId} />
                 </span>
                 <span className={cn("text-2xs", statusClass(bot.status))}>
                   {chatBotStatusText(bot.status, m)}

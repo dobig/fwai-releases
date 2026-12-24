@@ -53,6 +53,7 @@ export const CHAT_BOT_COPY = {
     "Each group request runs in its own side chat of this thread, which starts from the thread's history.",
   ),
   project: msg({ context: "field label" })`Project`,
+  model: msg({ context: "field label, the AI model a group AI runs on" })`Model`,
   noThreads: msg("No threads to use here."),
   add: msg({ context: "button, add the AI" })`Add`,
   adding: msg("Adding…"),
@@ -368,6 +369,12 @@ export function chatBindFailureText(
       return resolve(msg("This project is gone."));
     case "no_default_model":
       return resolve(msg("Set a default model for this project first."));
+    case "model_provider_disabled":
+      return resolve(msg("This model's provider is turned off here or in this project."));
+    case "model_provider_not_ready":
+      return resolve(
+        msg("This model's provider is not ready here. Check it in Settings, or pick another."),
+      );
     case "bot_not_found":
       return resolve(msg("This AI is no longer in the group."));
     case "not_grantable":

@@ -531,6 +531,10 @@
       "types": "./src/sharing/personalAgent.ts",
       "default": "./src/sharing/personalAgent.ts"
     },
+    "./state/fwaiChatBotModel": {
+      "types": "./src/state/fwaiChatBotModel.ts",
+      "default": "./src/state/fwaiChatBotModel.ts"
+    },
     "./state/chat": {
       "types": "./src/state/chat.ts",
       "default": "./src/state/chat.ts"
