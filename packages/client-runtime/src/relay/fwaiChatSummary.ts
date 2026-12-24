@@ -24,7 +24,9 @@ export function mergeChatSummary(
   ) {
     return existing;
   }
-  return trimToReadable(keepRetained(existing, { ...progress, ...meta }));
+  // Permissions are meta: only the winning meta's list stands, even when it has none.
+  const { permissions: _progressPermissions, ...progressOnly } = progress;
+  return trimToReadable(keepRetained(existing, { ...progressOnly, ...meta }));
 }
 
 /**
@@ -54,14 +56,15 @@ function chatSummaryMeta(summary: ChatConversationSummary) {
     hidden: summary.hidden ?? false,
     ...(summary.readableFrom === undefined ? {} : { readableFrom: summary.readableFrom }),
     ...(summary.metaRevision === undefined ? {} : { metaRevision: summary.metaRevision }),
+    ...(summary.permissions === undefined ? {} : { permissions: summary.permissions }),
   };
 }
 
 function sameMeta(a: ReturnType<typeof chatSummaryMeta>, b: ReturnType<typeof chatSummaryMeta>) {
   return (
     (Object.keys(a) as Array<keyof typeof a>).every((key) =>
-      key === "members"
-        ? JSON.stringify(a.members) === JSON.stringify(b.members)
+      key === "members" || key === "permissions"
+        ? JSON.stringify(a[key]) === JSON.stringify(b[key])
         : a[key] === b[key],
     ) && Object.keys(a).length === Object.keys(b).length
   );

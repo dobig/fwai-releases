@@ -22,6 +22,9 @@ import { ThreadPersonalAgentPanel } from "../components/personalAgent/AgentReque
 import { AgentRequestsToggle } from "../components/personalAgent/AgentRequestsCard";
 import { shortcutLabelForCommand } from "../keybindings";
 import { FwaiLocalTargetBar as LocalTargetBar } from "./localTarget/FwaiLocalTargetBar";
+
+/** A child thread's confirm cards, above the parent's composer beside its child approvals. */
+export { FwaiChildThreadConfirmCards } from "./confirmCards/FwaiGroupConfirmCards";
 import { useEnvironmentScope } from "../state/session";
 import { threadCapabilitiesAtom, threadCapabilitiesKey } from "../state/sharing";
 

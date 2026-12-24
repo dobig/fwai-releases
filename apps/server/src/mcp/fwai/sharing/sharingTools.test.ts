@@ -2,6 +2,7 @@
 // cancel, through the same registration and gates as production over a real orchestrator. Shares,
 // guest and invite links change the thread on the server; what the account decides on the relay
 // goes to the client the message came from, and never for a colleague's or a group chat's run.
+import { NEVER_FOR_BOTS } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import { expect, it } from "@effect/vitest";
 import {
   type AgentRequest,
@@ -620,13 +621,13 @@ it.layer(layerServer)("fwai sharing tools", (it) => {
       });
       expect(text(fromColleague)).toBe(COLLABORATOR_TOOL_REFUSAL);
       const fromGroup = yield* call(group, "fwai_thread_shares", { action: "org_requests" });
-      expect(text(fromGroup)).toContain("this run cannot ask for it");
+      expect(text(fromGroup)).toContain(NEVER_FOR_BOTS);
       const fromSchedule = yield* call(scheduled, "fwai_thread_shares", { action: "org_requests" });
       expect(text(fromSchedule)).toContain("no_origin_client");
       const listFromSchedule = yield* call(scheduled, "t3_thread_list", { sharedWithMe: true });
       expect(text(listFromSchedule)).toContain("no_origin_client");
       const listFromColleague = yield* call(colleague, "t3_thread_list", { sharedWithMe: true });
-      expect(text(listFromColleague)).toContain("not_owner_run");
+      expect(text(listFromColleague)).toBe(COLLABORATOR_TOOL_REFUSAL);
       const cancelFromGroup = yield* call(group, "fwai_agent_request", {
         cancelRequestId: "request-sent",
       });

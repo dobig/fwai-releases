@@ -1,4 +1,7 @@
 import type {
+  ChatBotGrant,
+  FwaiPermissionId,
+  ChatBotGroupCap,
   ChatBotPolicy,
   ChatConversationKind,
   ChatConversationSummary,
@@ -12,6 +15,7 @@ import type {
   ChatReadonlyReason,
   ChatSystemEvent,
   RelayChatPreferencesUpdate,
+  RelayChatBotPermissionDecisionRequest,
 } from "@t3tools/contracts";
 import {
   chatAttachmentMaxBytes,
@@ -38,7 +42,10 @@ export * as FwaiChatStore from "../relay/fwaiChatStore.ts";
 export * from "./chatBots.ts";
 export * from "./chatContactRequests.ts";
 export { createFwaiChatBotsStateAtoms } from "./fwaiChatBotCommands.ts";
+export * from "./fwaiChatBotGrantEditor.ts";
+export * from "./fwaiChatBotPermissionPicker.ts";
 export * from "./fwaiChatAttachmentLinks.ts";
+export * from "./fwaiChatBotCap.ts";
 export * from "./fwaiChatClientAction.ts";
 export * from "./fwaiChatDrafts.ts";
 export * from "./fwaiChatReplyTap.ts";
@@ -481,6 +488,20 @@ export function chatFailureText(
       return resolve(msg("This conversation is not available."));
     case "not_allowed":
       return resolve(msg("Your role in this group does not allow that."));
+    case "not_grantable":
+      return resolve(msg("An AI cannot be given one of these permissions."));
+    case "unconfirmed_high_risk":
+      return resolve(msg("Confirm each high-risk permission before granting it."));
+    case "not_permitted":
+      return resolve(msg("This AI may not do that in this group."));
+    case "exceeds_group_cap":
+      return resolve(
+        msg(
+          "This group does not let its AIs do that: a group admin must widen its AI limit first.",
+        ),
+      );
+    case "not_ready":
+      return resolve(msg("The AI has not replied under this request yet. Try again in a moment."));
     case "not_member":
       return resolve(msg("This person is not in the group."));
     case "group_full":
@@ -524,7 +545,7 @@ export function chatFailureText(
     case "name_taken":
       return resolve(msg("Someone or an AI in this group already has this name."));
     case "thread_bound":
-      return resolve(msg("This thread is already an AI in a group."));
+      return resolve(msg("This thread is already an AI in this group."));
     case "bot_limit":
       return resolve(msg("This group has as many AIs as it may."));
     case "no_tunnel":
@@ -533,6 +554,7 @@ export function chatFailureText(
       return resolve(msg("This AI request already finished."));
     case "history_limit":
     case "schedule_limit":
+    case "add_limit":
       return resolve(msg("This AI has reached its limit."));
     case "schedules_off":
       return resolve(msg("Scheduled tasks are off for this AI."));
@@ -618,7 +640,11 @@ export function chatSystemText(
     case "dissolved":
       return resolve(msg`${{ actor }} dissolved the group`);
     case "bot_added":
-      return resolve(msg`${{ actor }} added the AI ${{ bot: event.bot?.name ?? "" }}`);
+      return event.addedBy !== undefined
+        ? resolve(
+            msg`The AI ${{ by: event.addedBy.name }} added the AI ${{ bot: event.bot?.name ?? "" }}`,
+          )
+        : resolve(msg`${{ actor }} added the AI ${{ bot: event.bot?.name ?? "" }}`);
     case "bot_removed":
       return resolve(msg`${{ actor }} removed the AI ${{ bot: event.bot?.name ?? "" }}`);
     case "chain_truncated":
@@ -871,6 +897,27 @@ export function createChatAtoms<R, E>(
         null,
     ),
   );
+  const noTitles: ReadonlyArray<string | null> = [];
+  /**
+   * The titles of the groups whose ids `conversationIds` joins with newlines, null for one not
+   * listed. The same array until one of those titles changes, so a mark naming its groups does not
+   * render again for every message.
+   */
+  const groupTitlesAtom = Atom.family((conversationIds: string) => {
+    const ids = conversationIds === "" ? [] : conversationIds.split("\n");
+    let previous = noTitles;
+    return Atom.make((get) => {
+      const titles = ids.map((id) => get(conversationAtom(id))?.title ?? null);
+      if (
+        previous.length === titles.length &&
+        previous.every((title, index) => title === titles[index])
+      ) {
+        return previous;
+      }
+      previous = titles;
+      return previous;
+    }).pipe(Atom.withLabel(`chat-group-titles:${conversationIds}`));
+  });
 
   const contactsAtom = runtime.atom(
     Stream.unwrap(
@@ -952,6 +999,7 @@ export function createChatAtoms<R, E>(
     hiddenConversationsValueAtom,
     unreadCountAtom,
     conversationAtom,
+    groupTitlesAtom,
     groupBotsKeyAtom,
     contactsValueAtom,
     timelineAtom,
@@ -1243,11 +1291,19 @@ export function createChatAtoms<R, E>(
           readonly policy?: ChatBotPolicy;
           readonly instructions?: string;
           readonly instructionsPublic?: boolean;
+          /** Its permissions, with each ★ one the owner confirmed. */
+          readonly grant?: ChatBotGrant;
+          readonly confirmHighRisk?: ReadonlyArray<FwaiPermissionId>;
         },
       ) => {
         const { conversationId, botId, ...change } = input;
         return service.updateBot(conversationId, botId, change);
       },
+    ),
+    setBotCap: command(
+      "set-bot-cap",
+      (service, input: { readonly conversationId: string; readonly cap: ChatBotGroupCap }) =>
+        service.setBotCap(input.conversationId, input.cap),
     ),
     removeBot: command(
       "remove-bot",
@@ -1263,6 +1319,38 @@ export function createChatAtoms<R, E>(
       "retry-bot-delivery",
       (service, input: { readonly conversationId: string; readonly deliveryId: string }) =>
         service.retryBotDelivery(input.conversationId, input.deliveryId),
+    ),
+    // fwai: a group AI's permission cards (the permissions design §7).
+    botPermissionRequests: command(
+      "bot-permission-requests",
+      (service, _input: void) => service.botPermissionRequests,
+    ),
+    decideBotPermission: command(
+      "decide-bot-permission",
+      (
+        service,
+        input: {
+          readonly conversationId: string;
+          readonly requestId: string;
+          readonly decision: RelayChatBotPermissionDecisionRequest;
+        },
+      ) => service.decideBotPermission(input.conversationId, input.requestId, input.decision),
+    ),
+    cancelBotPermission: command(
+      "cancel-bot-permission",
+      (service, input: { readonly conversationId: string; readonly requestId: string }) =>
+        service.cancelBotPermission(input.conversationId, input.requestId),
+    ),
+    pauseBotPermissions: command(
+      "pause-bot-permissions",
+      (
+        service,
+        input: {
+          readonly conversationId: string;
+          readonly botId: string;
+          readonly paused: boolean;
+        },
+      ) => service.pauseBotPermissions(input.conversationId, input.botId, input.paused),
     ),
     stopBotChain: command(
       "stop-bot-chain",

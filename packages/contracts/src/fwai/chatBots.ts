@@ -23,6 +23,18 @@ import {
   ChatFileId,
   ChatMessageAttachment,
 } from "./chatAttachments.ts";
+import {
+  ChatBotGrant,
+  ChatBotGrantReadFields,
+  ChatBotGrantWriteFields,
+  ChatBotGroupCap,
+} from "./chatBotGrants.ts";
+import {
+  ChatBotContinuation,
+  ChatBotPermissionRequestFields,
+  ChatBotPermissionRequestId,
+} from "./chatBotPermissionRequests.ts";
+import { ChatGroupPermission } from "./chatGroupPermissions.ts";
 
 // fwai: AI members of group chats. A bot is a thread on its owner's environment.
 // The relay keeps bots, deliveries and chains; it posts a signed delivery through the owner's
@@ -162,6 +174,11 @@ export const DEFAULT_CHAT_BOT_POLICY: ChatBotPolicy = {
   allowSchedules: true,
 };
 
+/**
+ * An AI in one group. The AI itself is its `environmentId` and `threadId`, which may be in several
+ * groups (dobig/fwai_code#706); `id` is its binding to this group (the groupBotBindingId), which
+ * its grant, deliveries and scheduled tasks belong to.
+ */
 export const ChatBot = Schema.Struct({
   id: ChatBotId,
   conversationId: ChatConversationId,
@@ -184,6 +201,12 @@ export const ChatBot = Schema.Struct({
   instructions: Schema.optional(Schema.String),
   /** Members read the instructions too; absent means public. */
   instructionsPublic: Schema.optional(Schema.Boolean),
+  ...ChatBotGrantReadFields,
+  /**
+   * Permissions its owner denied for a while ("Deny for 30 days"), each until when: it may not ask
+   * for them here. Only its environment's sync carries it; absent from an older relay.
+   */
+  permissionSnoozes: Schema.optional(Schema.Record(Schema.String, IsoDateTime)),
 });
 export type ChatBot = typeof ChatBot.Type;
 
@@ -246,6 +269,8 @@ export const ChatBotDeliverySummary = Schema.Struct({
    * it, and not once the task is gone.
    */
   scheduleId: Schema.optional(ChatBotScheduleId),
+  /** fwai: the permission card this delivery continues once its owner approved it. */
+  continuationOf: Schema.optional(ChatBotPermissionRequestId),
 });
 export type ChatBotDeliverySummary = typeof ChatBotDeliverySummary.Type;
 
@@ -363,6 +388,8 @@ export const ChatBotEnvelope = Schema.Struct({
     ),
   ),
   expiresAt: IsoDateTime,
+  /** fwai: a continuation of a request whose owner approved what it asked for. */
+  continuation: Schema.optional(ChatBotContinuation),
 });
 export type ChatBotEnvelope = typeof ChatBotEnvelope.Type;
 
@@ -399,8 +426,21 @@ export const RelayChatBotRegisterRequest = Schema.Struct({
   policy: Schema.optional(ChatBotPolicy),
   botId: Schema.optional(ChatBotId),
   ...ChatBotInstructionsFields,
+  ...ChatBotGrantWriteFields,
 });
 export type RelayChatBotRegisterRequest = typeof RelayChatBotRegisterRequest.Type;
+
+/**
+ * A bot holding `chat.bots.add` adds another thread of its owner's environment to the group its
+ * open delivery is in. The grant must hold nothing the adding bot lacks; see `chatBotGrantWithin`.
+ * It starts with no instructions: only its owner writes those.
+ */
+export const RelayChatBotAddRequest = Schema.Struct({
+  name: ChatBotName,
+  threadId: ThreadId.check(Schema.isMaxLength(512)),
+  grant: ChatBotGrant,
+});
+export type RelayChatBotAddRequest = typeof RelayChatBotAddRequest.Type;
 
 export const RelayChatBotResponse = Schema.Struct({ bot: ChatBot });
 export type RelayChatBotResponse = typeof RelayChatBotResponse.Type;
@@ -547,8 +587,22 @@ export const RelayChatBotScheduleUpsertRequest = Schema.Struct({
   nextAt: Schema.NullOr(IsoDateTime),
   /** Required for a new task; left out only by an older environment updating an older one. */
   prompt: Schema.optional(ChatBotSchedulePrompt),
+  /**
+   * The open group delivery making this change, new task or edit. When the person who asked
+   * for it holds `chat.schedules.confirm`, it takes effect without waiting.
+   */
+  requestDeliveryId: Schema.optional(ChatBotDeliveryId),
 });
 export type RelayChatBotScheduleUpsertRequest = typeof RelayChatBotScheduleUpsertRequest.Type;
+
+/**
+ * fwai: a bot's own request deleting a task names its open delivery, whose group rights it holds
+ * (`chat.schedules.manage`); its owner's local deletes name none.
+ */
+export const RelayChatBotScheduleDropQuery = Schema.Struct({
+  requestDeliveryId: Schema.optional(ChatBotDeliveryId),
+});
+export type RelayChatBotScheduleDropQuery = typeof RelayChatBotScheduleDropQuery.Type;
 
 export const RelayChatBotScheduleResponse = Schema.Struct({ schedule: ChatBotSchedule });
 export type RelayChatBotScheduleResponse = typeof RelayChatBotScheduleResponse.Type;
@@ -588,6 +642,48 @@ export const RelayChatBotFireResponse = Schema.Union([
 ]);
 export type RelayChatBotFireResponse = typeof RelayChatBotFireResponse.Type;
 
+/**
+ * `fwai_chat_group_read`: the group as an ordinary member's details page shows it, for a bot
+ * holding `chat.groups.read`. No contact details, pending invitations or join links; another
+ * owner's private instructions are left out.
+ */
+export const RelayChatBotGroupResponse = Schema.Struct({
+  conversationId: ChatConversationId,
+  title: Schema.NullOr(Schema.String),
+  /** What this bot may do in the group now. */
+  permissions: Schema.Array(ChatGroupPermission),
+  members: Schema.Array(
+    Schema.Struct({
+      userId: ChatUserId,
+      username: Schema.NullOr(Schema.String),
+      role: Schema.Literals(["owner", "admin", "member"]),
+    }),
+  ),
+  bots: Schema.Array(
+    Schema.Struct({
+      id: ChatBotId,
+      name: Schema.String,
+      ownerUserId: ChatUserId,
+      ownerUsername: Schema.NullOr(Schema.String),
+      status: ChatBotStatus,
+      /** Public instructions only. */
+      instructions: Schema.optional(Schema.String),
+    }),
+  ),
+  schedules: Schema.Array(
+    Schema.Struct({
+      id: ChatBotScheduleId,
+      botId: ChatBotId,
+      name: Schema.String,
+      creatorUserId: ChatUserId,
+      enabled: Schema.Boolean,
+      confirmed: Schema.Boolean,
+      nextAt: Schema.NullOr(IsoDateTime),
+    }),
+  ),
+});
+export type RelayChatBotGroupResponse = typeof RelayChatBotGroupResponse.Type;
+
 // Client requests.
 
 export const RelayChatBotsResponse = Schema.Struct({
@@ -601,8 +697,18 @@ export const RelayChatBotsResponse = Schema.Struct({
    * as work in progress; absent from an older relay.
    */
   failedDeliveries: Schema.optional(Schema.Array(ChatBotDeliverySummary)),
+  /**
+   * fwai: the group's cap on every bot's group side (`chat.bots.cap`); null holds nothing back.
+   * Absent from an older relay.
+   */
+  botCap: Schema.optional(ChatBotGroupCap),
+  ...ChatBotPermissionRequestFields,
 });
 export type RelayChatBotsResponse = typeof RelayChatBotsResponse.Type;
+
+/** Whoever holds `chat.bots.cap` sets the group's cap on its bots; null lifts it. */
+export const RelayChatBotCapRequest = Schema.Struct({ cap: ChatBotGroupCap });
+export type RelayChatBotCapRequest = typeof RelayChatBotCapRequest.Type;
 
 export const RelayChatBotUpdateRequest = Schema.Struct({
   /** The owner pauses or resumes. */
@@ -610,6 +716,7 @@ export const RelayChatBotUpdateRequest = Schema.Struct({
   name: Schema.optional(ChatBotName),
   policy: Schema.optional(ChatBotPolicy),
   ...ChatBotInstructionsFields,
+  ...ChatBotGrantWriteFields,
 });
 export type RelayChatBotUpdateRequest = typeof RelayChatBotUpdateRequest.Type;
 
@@ -636,6 +743,8 @@ export const RelayChatBotRefusedCode = Schema.Literals([
   "bot_inactive",
   /** The delivery finished, was cancelled or expired. */
   "delivery_closed",
+  /** The delivery has added `CHAT_BOT_ADDS_PER_DELIVERY_MAX` AIs already. */
+  "add_limit",
   "history_limit",
   "schedule_limit",
   "schedules_off",
@@ -650,6 +759,16 @@ export const RelayChatBotRefusedCode = Schema.Literals([
   "attachment_unavailable",
   /** A retry the group's or the chain's limits hold back for now. */
   "limited",
+  /** A grant naming a permission no bot may hold. */
+  "not_grantable",
+  /** A grant adding ★ permissions its owner did not confirm one by one. */
+  "unconfirmed_high_risk",
+  /** The bot's grant here does not allow it. */
+  "not_permitted",
+  /** An approval naming a group permission past what the group lets its bots hold. */
+  "exceeds_group_cap",
+  /** A permission card the bot has not replied under yet: it cannot be answered so far. */
+  "not_ready",
   /** A message to mark handled that is not the bot's own live reply in the delivery's group. */
   "not_own_message",
 ]);

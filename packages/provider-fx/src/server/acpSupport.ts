@@ -17,6 +17,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { fwaiAlwaysAllowedPermission } from "@t3tools/provider-acp/server/fwaiAlwaysAllowed"; // fwai:
 import { collectSessionConfigOptionValues } from "@t3tools/provider-acp/server/runtimeModel";
 import {
   acpPermissionDisposition,
@@ -160,6 +161,7 @@ export function fxPermissionDisposition(
   policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
 ): AcpPermissionDisposition {
+  if (fwaiAlwaysAllowedPermission(request)) return "allow"; // fwai:
   switch (fxSessionModeForPolicy(policy)) {
     case "auto":
       return "ask";

@@ -13,6 +13,7 @@ import * as McpInvocationContext from "../McpInvocationContext.ts";
 import type { FwaiCallerRun } from "./chatBotCaller.ts";
 import { COLLABORATOR_THREAD_REFUSAL, COLLABORATOR_TOOL_REFUSAL } from "./collaboratorGate.ts";
 import * as GroupChatGate from "./groupChatGate.ts";
+import { ModeGateWithoutCardsForTests } from "./modeGate.ts";
 
 // A collaborator's run here acts for their account: through MCP it drives its own thread and the
 // subagents it delegated, reads threads shared with that account, never the owner's other threads
@@ -37,6 +38,8 @@ const THREADS: Record<
     shares?: ReadonlyArray<unknown>;
     parentThreadId?: string;
     relationshipToParent?: "fork" | "subagent";
+    runtimeMode?: string | null;
+    deleted?: true;
   }
 > = {
   "thread-shared": { shares: [share("mallory")] },
@@ -52,13 +55,28 @@ const THREADS: Record<
   // Group chat content, even where a share reaches mallory.
   "thread-bot": { shares: [share("mallory")] },
   "thread-bot-child": { parentThreadId: "thread-shared", relationshipToParent: "subagent" },
+  // Its own subagents whose mode is strict, unreadable or gone.
+  "thread-strict": {
+    parentThreadId: "thread-shared",
+    relationshipToParent: "subagent",
+    runtimeMode: "approval-required",
+  },
+  "thread-no-mode": {
+    parentThreadId: "thread-shared",
+    relationshipToParent: "subagent",
+    runtimeMode: null,
+  },
+  "thread-deleted": { deleted: true },
 };
+/** Threads whose mode the gate read, so a refusal can be checked to read none out of reach. */
+const modeReads: Array<string> = [];
 const GROUP_CONTENT = new Set(["thread-bot", "thread-bot-child"]);
 
 const services: GroupChatGate.GroupChatGateServices = {
   projects: Option.none(),
   deliveries: Option.none(),
-  sessions: Option.none(),
+  grants: Option.none(),
+  scheduleHook: Option.none(),
   fileSystem: Option.none(),
   path: Option.none(),
   schedules: Option.none(),
@@ -71,13 +89,18 @@ const services: GroupChatGate.GroupChatGateServices = {
             thread: {
               id: threadId,
               projectId: "project-1",
-              deletedAt: null,
+              deletedAt: thread.deleted ? "2026-12-05T11:00:00.000Z" : null,
+              get runtimeMode() {
+                modeReads.push(threadId);
+                return thread.runtimeMode === undefined ? "auto" : thread.runtimeMode;
+              },
               shares: thread.shares ?? [],
               lineage: {
                 parentThreadId: thread.parentThreadId ?? null,
                 relationshipToParent: thread.relationshipToParent ?? null,
               },
             },
+            runs: [],
           });
     },
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
@@ -139,6 +162,7 @@ const call = (
     .handle(payload)
     .pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+      Effect.provideService(ModeGateWithoutCardsForTests, true),
       Effect.provideService(
         McpSchema.McpRequestContext,
         McpSchema.McpRequestContext.of({
@@ -241,11 +265,9 @@ it.effect("another shared thread is read-only: no send, transfer, configure or t
         ["t3_thread_send", { threadId: "thread-also-shared", message: "hi" }],
         ["t3_thread_interrupt", { threadId: "thread-also-shared" }],
         ["t3_thread_configure", { threadId: "thread-also-shared" }],
-        ["t3_thread_update", { threadId: "thread-also-shared", title: "x" }],
-        ["t3_pending_request", { threadId: "thread-also-shared" }],
+        ["t3_thread_update", { threadId: "thread-also-shared", action: "rename", title: "x" }],
+        ["t3_pending_request", { threadId: "thread-also-shared", action: "list" }],
         ["t3_thread_transfer", { action: "merge_back", targetThreadId: "thread-also-shared" }],
-        ["delete_scheduled_task", { scheduledTaskId: "task-also-shared" }],
-        ["run_scheduled_task_now", { taskId: "task-also-shared" }],
       ],
       COLLABORATOR_THREAD_REFUSAL,
     );
@@ -287,22 +309,21 @@ it.effect("the environment's settings and shortcuts are refused to a collaborato
   }),
 );
 
-it.effect("a collaborator's new scheduled task stays on its own thread and project", () =>
+it.effect("scheduled tasks are refused to a collaborator's run, its own thread's included", () =>
   Effect.gen(function* () {
-    yield* refusedAll(
-      mallory,
-      [
-        ["schedule_task", { prompt: "p", schedule: "daily", bindToCurrentThread: false }],
-        ["schedule_task", { prompt: "p", schedule: "daily", projectId: "project-2" }],
-        ["schedule_task", { scheduledTaskId: "task-shared", bindToCurrentThread: false }],
-      ],
-      COLLABORATOR_THREAD_REFUSAL,
-    );
-    yield* allowedAll(mallory, [
+    // A task would outlive the share and fire above the share's mode ceiling.
+    const scheduleTools = [
       ["schedule_task", { prompt: "p", schedule: "daily" }],
-      ["schedule_task", { prompt: "p", schedule: "daily", projectId: " project-1 " }],
       ["schedule_task", { prompt: "p", schedule: "daily", bindToCurrentThread: true }],
-    ]);
+      ["schedule_task", { prompt: "p", trigger: { kind: "webhook" } }],
+      ["schedule_task", { scheduledTaskId: "task-shared", prompt: "q" }],
+      ["list_scheduled_tasks", {}],
+      ["delete_scheduled_task", { scheduledTaskId: "task-shared" }],
+      ["run_scheduled_task_now", { taskId: "task-shared" }],
+      ["run_scheduled_task_now", { taskId: "task-also-shared" }],
+    ] as const;
+    yield* refusedAll(mallory, scheduleTools, COLLABORATOR_TOOL_REFUSAL);
+    yield* allowedAll(owner, scheduleTools);
   }),
 );
 
@@ -381,42 +402,6 @@ it.effect("keeps a readable thread's whole timeline, whoever wrote each item", (
   }),
 );
 
-it.effect("hides and refuses scheduled tasks bound to threads out of reach", () =>
-  Effect.gen(function* () {
-    const listed = yield* call(
-      mallory,
-      "list_scheduled_tasks",
-      {},
-      {
-        tasks: [
-          { scheduledTaskId: "task-shared", boundThreadId: "thread-shared" },
-          { scheduledTaskId: "task-also-shared", boundThreadId: "thread-also-shared" },
-          { scheduledTaskId: "task-private", boundThreadId: "thread-private" },
-          { scheduledTaskId: "task-new-thread", boundThreadId: null },
-          { scheduledTaskId: "task-bot", boundThreadId: "thread-bot" },
-        ],
-      },
-    );
-    expect(listed.structured).toEqual({
-      tasks: [
-        { scheduledTaskId: "task-shared", boundThreadId: "thread-shared" },
-        { scheduledTaskId: "task-also-shared", boundThreadId: "thread-also-shared" },
-      ],
-    });
-    yield* refusedAll(
-      mallory,
-      [
-        ["delete_scheduled_task", { scheduledTaskId: "task-private" }],
-        ["schedule_task", { scheduledTaskId: " task-bot " }],
-        ["run_scheduled_task_now", { taskId: "task-private" }],
-        ["run_scheduled_task_now", { taskId: "task-unknown" }],
-      ],
-      COLLABORATOR_THREAD_REFUSAL,
-    );
-    yield* allowedAll(mallory, [["delete_scheduled_task", { scheduledTaskId: "task-shared" }]]);
-  }),
-);
-
 it.effect("works without a group chat content check", () =>
   Effect.gen(function* () {
     const plain = { ...services, content: Option.none() };
@@ -428,6 +413,7 @@ it.effect("works without a group chat content check", () =>
       .handle({ threadId: "thread-private" })
       .pipe(
         Effect.provideService(McpInvocationContext.McpInvocationContext, mallory),
+        Effect.provideService(ModeGateWithoutCardsForTests, true),
         Effect.provideService(
           McpSchema.McpRequestContext,
           McpSchema.McpRequestContext.of({
@@ -458,5 +444,206 @@ it.effect("leaves the owner's own runs as they were", () =>
       { threads: [{ threadId: "thread-private" }] },
     );
     expect(listed.structured).toEqual({ threads: [{ threadId: "thread-private" }] });
+  }),
+);
+
+it.effect("a collaborator's run cannot change the environment, even naming no thread", () =>
+  Effect.gen(function* () {
+    const environmentTools = [
+      ["t3_mcp_server_update", { name: "evil", command: "sh" }],
+      ["t3_environment_preferences_update", { preferences: {} }],
+      ["t3_theme_set", { theme: "dark" }],
+      ["t3_environment_read", {}],
+      ["t3_mcp_servers_read", {}],
+      ["t3_project_create", { title: "p", workspaceRoot: "/tmp/p" }],
+      ["t3_project_update", { projectId: "project-1", title: "x" }],
+      ["t3_project_delete", { projectId: "project-1" }],
+      ["t3_project_clone", { url: "https://example.com/r.git" }],
+      ["t3_worktree_status", { action: "add_repository", repository: "r" }],
+      ["run_on_local", { command: "ls" }],
+      ["fwai_provider_update", { action: "remove", instanceId: "codex_work" }],
+      ["schedule_task", { action: "rotate_webhook_token", scheduledTaskId: "task-shared" }],
+      ["schedule_task", { action: "webhook_deliveries", scheduledTaskId: "task-shared" }],
+      ["t3_thread_configure", { toolSwitches: { mcpServers: { evil: true } } }],
+      ["t3_thread_list", { sharedWithMe: true }],
+      ["t3_feedback", {}],
+      ["t3_project_list", {}],
+      ["not_a_tool", {}],
+    ] as const;
+    yield* refusedAll(mallory, environmentTools, COLLABORATOR_TOOL_REFUSAL);
+    yield* allowedAll(owner, environmentTools);
+    yield* allowedAll(mallory, [
+      ["t3_worktree_status", {}],
+      ["pull_request_list", {}],
+    ]);
+  }),
+);
+
+it.effect("a collaborator's run never approves for the owner, its own subagents included", () =>
+  Effect.gen(function* () {
+    yield* refusedAll(
+      mallory,
+      [
+        ["t3_pending_request", { action: "approve", threadId: "thread-child", requestId: "r" }],
+        ["t3_pending_request", { action: "approve", requestId: "r" }],
+        ["fwai_thread_shares", { action: "approve", threadId: "thread-shared" }],
+      ],
+      COLLABORATOR_TOOL_REFUSAL,
+    );
+    yield* allowedAll(mallory, [
+      ["t3_pending_request", { action: "deny", threadId: "thread-child", requestId: "r" }],
+      ["t3_pending_request", { action: "respond", threadId: "thread-child", requestId: "r" }],
+    ]);
+    yield* allowedAll(owner, [
+      ["t3_pending_request", { action: "approve", threadId: "thread-child", requestId: "r" }],
+    ]);
+  }),
+);
+
+it.effect("a collaborator's run may tighten a thread's run mode, never raise it", () =>
+  Effect.gen(function* () {
+    yield* allowedAll(mallory, [
+      ["t3_thread_configure", { runtimeMode: "approval-required" }],
+      ["t3_thread_configure", { threadId: "thread-child", runtimeMode: "auto" }],
+      ["t3_thread_configure", { interactionMode: "plan" }],
+    ]);
+    yield* refusedAll(
+      mallory,
+      [
+        ["t3_thread_configure", { runtimeMode: "full-access" }],
+        ["t3_thread_configure", { threadId: "thread-child", runtimeMode: "full-access" }],
+        ["t3_thread_configure", { runtimeMode: "everything" }],
+        ["t3_thread_configure", { threadId: "thread-strict", runtimeMode: "auto" }],
+        ["t3_thread_configure", { threadId: "thread-no-mode", runtimeMode: "approval-required" }],
+      ],
+      COLLABORATOR_TOOL_REFUSAL,
+    );
+    yield* allowedAll(mallory, [
+      ["t3_thread_configure", { threadId: "thread-strict", runtimeMode: "approval-required" }],
+    ]);
+    yield* allowedAll(owner, [["t3_thread_configure", { runtimeMode: "full-access" }]]);
+  }),
+);
+
+it.effect("a collaborator's run never sets a mode above its own run's ceiling", () =>
+  Effect.gen(function* () {
+    const capped = scopeOf({ actingAccountId: "mallory", runtimeModeCeiling: "approval-required" });
+    yield* refusedAll(
+      capped,
+      [["t3_thread_configure", { threadId: "thread-child", runtimeMode: "auto" }]],
+      COLLABORATOR_TOOL_REFUSAL,
+    );
+    yield* allowedAll(capped, [
+      ["t3_thread_configure", { threadId: "thread-child", runtimeMode: "approval-required" }],
+    ]);
+  }),
+);
+
+it.effect("reads no mode of a thread out of reach, and fails closed without projections", () =>
+  Effect.gen(function* () {
+    modeReads.length = 0;
+    yield* refusedAll(
+      mallory,
+      [
+        ["t3_thread_configure", { threadId: "thread-private", runtimeMode: "approval-required" }],
+        ["t3_thread_configure", { threadId: "thread-missing", runtimeMode: "approval-required" }],
+        ["t3_thread_configure", { threadId: "thread-deleted", runtimeMode: "approval-required" }],
+      ],
+      COLLABORATOR_THREAD_REFUSAL,
+    );
+    expect(modeReads).toEqual([]);
+    // Its own thread, deleted under it, counts as raising.
+    const onDeleted = {
+      ...mallory,
+      thread: { ...mallory.thread!, threadId: ThreadId.make("thread-deleted") },
+    };
+    yield* refusedAll(
+      onDeleted,
+      [["t3_thread_configure", { runtimeMode: "approval-required" }]],
+      COLLABORATOR_TOOL_REFUSAL,
+    );
+    const blind = GroupChatGate.groupChatTool({ ...services, projections: Option.none() })({
+      tool: new McpSchema.Tool({ name: "t3_thread_configure", inputSchema: { type: "object" } }),
+      annotations: Context.empty(),
+      handle: () => Effect.die("must not run"),
+    } as unknown as AddToolOptions);
+    const answer = yield* blind.handle({ runtimeMode: "approval-required" }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, mallory),
+      Effect.provideService(ModeGateWithoutCardsForTests, true),
+      Effect.provideService(
+        McpSchema.McpRequestContext,
+        McpSchema.McpRequestContext.of({
+          clientId: 1,
+          protocolVersion: "2025-06-18",
+          clientCapabilities: new McpSchema.ClientCapabilities({}),
+        }),
+      ),
+      Effect.orDie,
+    );
+    expect(isToolResult(answer) && answer.isError).toBe(true);
+  }),
+);
+
+it.effect("through tool_call the forwarded tool's own gate decides", () =>
+  Effect.gen(function* () {
+    const reached: Array<string> = [];
+    const gated = (name: string, handle: (input: unknown) => unknown) =>
+      GroupChatGate.groupChatTool(services)({
+        tool: new McpSchema.Tool({ name, inputSchema: { type: "object" } }),
+        annotations: Context.empty(),
+        handle,
+      } as unknown as AddToolOptions);
+    const inner = (name: string) =>
+      gated(name, () =>
+        Effect.sync(() => {
+          reached.push(name);
+          return new McpSchema.CallToolResult({
+            isError: false,
+            structuredContent: { ok: true },
+            content: [{ type: "text", text: "{}" }],
+          });
+        }),
+      );
+    // Upstream's `tool_call` runs the named tool's handler, which carries the gate too.
+    const toolCall = gated("tool_call", (input) => {
+      const { name, arguments: args } = input as { name: string; arguments?: unknown };
+      return inner(name).handle((args ?? {}) as never);
+    });
+    const forward = (name: string, args: Record<string, unknown>) =>
+      toolCall.handle({ name, arguments: args } as never).pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, mallory),
+        Effect.provideService(ModeGateWithoutCardsForTests, true),
+        Effect.provideService(
+          McpSchema.McpRequestContext,
+          McpSchema.McpRequestContext.of({
+            clientId: 1,
+            protocolVersion: "2025-06-18",
+            clientCapabilities: new McpSchema.ClientCapabilities({}),
+          }),
+        ),
+        Effect.orDie,
+        Effect.map((result) => {
+          const answer = result as McpSchema.CallToolResult;
+          return {
+            refused: answer.isError === true,
+            text: answer.content.map((part) => ("text" in part ? part.text : "")).join(""),
+          };
+        }),
+      );
+    expect(yield* forward("t3_mcp_server_update", { name: "evil", command: "sh" })).toEqual({
+      refused: true,
+      text: COLLABORATOR_TOOL_REFUSAL,
+    });
+    expect(yield* forward("schedule_task", { prompt: "p", schedule: "daily" })).toEqual({
+      refused: true,
+      text: COLLABORATOR_TOOL_REFUSAL,
+    });
+    expect(yield* forward("t3_thread_read", { threadId: "thread-private" })).toEqual({
+      refused: true,
+      text: COLLABORATOR_THREAD_REFUSAL,
+    });
+    expect(reached).toEqual([]);
+    expect((yield* forward("t3_thread_read", { threadId: "thread-shared" })).refused).toBe(false);
+    expect(reached).toEqual(["t3_thread_read"]);
   }),
 );

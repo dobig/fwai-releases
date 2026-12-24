@@ -3596,7 +3596,7 @@ const make = Effect.gen(function* () {
               type: "delegated_task.request",
               createdBy: "agent",
               creationSource: "mcp",
-              ...FwaiCallerRun.callerDelegatedRun(parentRun, scope), // fwai: held as the caller
+              ...FwaiCallerRun.callerRunIdentity(parentRun, scope), // fwai: held as the caller
               commandId,
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
@@ -3961,6 +3961,7 @@ const make = Effect.gen(function* () {
                       }),
                       text: request.prompt,
                       attachments: [],
+                      ...FwaiCallerRun.callerRunIdentity(parentRun, scope), // fwai: as the calling run
                     };
               const created = yield* threadManagement
                 .dispatch({

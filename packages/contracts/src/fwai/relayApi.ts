@@ -143,6 +143,7 @@ import {
   RelayChatBotDeliveryStateRequest,
   RelayChatBotFireRequest,
   RelayChatBotFireResponse,
+  RelayChatBotGroupResponse,
   RelayChatBotHistoryQuery,
   RelayChatBotHistoryResponse,
   RelayChatBotNotFoundError,
@@ -150,6 +151,7 @@ import {
   RelayChatBotPresenceResponse,
   RelayChatBotRefusedError,
   RelayChatBotRegisterRequest,
+  RelayChatBotAddRequest,
   RelayChatBotReplyRequest,
   RelayChatBotReplyResponse,
   RelayChatBotResolveRequest,
@@ -162,8 +164,18 @@ import {
   RelayChatBotStatusRequest,
   RelayChatBotSyncResponse,
   RelayChatBotUpdateRequest,
+  RelayChatBotCapRequest,
+  RelayChatBotScheduleDropQuery,
   RelayChatBotsResponse,
 } from "./chatBots.ts";
+import {
+  ChatBotPermissionRequestId,
+  RelayChatBotPermissionAskRequest,
+  RelayChatBotPermissionAskResponse,
+  RelayChatBotPermissionDecisionRequest,
+  RelayChatBotPermissionPauseRequest,
+  RelayChatBotPermissionRequestsResponse,
+} from "./chatBotPermissionRequests.ts";
 
 // fwai: the relay endpoints fwai adds, as their own HttpApi so relay.ts does not import this file
 // (that would be an import cycle). The relay serves both APIs on one router; paths are unchanged.
@@ -1077,6 +1089,32 @@ const FwaiChatBotsGroup = HttpApiGroup.make("fwaiChatBots")
       .annotate(OpenApi.Summary, "Mark the bot's own earlier replies in the group handled")
       .middleware(RelayEnvironmentAuth),
     HttpApiEndpoint.get(
+      "readChatBotGroup",
+      "/v1/environment/chat-bot-deliveries/:deliveryId/group",
+      {
+        params: RelayChatBotDeliveryParams,
+        success: RelayChatBotGroupResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "The group as a member reads it, for a bot that may")
+      .middleware(RelayEnvironmentAuth),
+    HttpApiEndpoint.post(
+      "addChatBotByBot",
+      "/v1/environment/chat-bot-deliveries/:deliveryId/bots",
+      {
+        params: RelayChatBotDeliveryParams,
+        payload: RelayChatBotAddRequest,
+        success: RelayChatBotResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(
+        OpenApi.Summary,
+        "A bot that may adds another thread of its environment to its group",
+      )
+      .middleware(RelayEnvironmentAuth),
+    HttpApiEndpoint.get(
       "linkChatBotAttachment",
       "/v1/environment/chat-bot-deliveries/:deliveryId/attachments/:attachmentId",
       {
@@ -1118,6 +1156,7 @@ const FwaiChatBotsGroup = HttpApiGroup.make("fwaiChatBots")
       "/v1/environment/chat-bots/:botId/schedules/:scheduleId",
       {
         params: RelayChatBotScheduleParams,
+        query: RelayChatBotScheduleDropQuery,
         error: RelayChatBotErrors,
       },
     )
@@ -1151,6 +1190,15 @@ const FwaiChatBotsGroup = HttpApiGroup.make("fwaiChatBots")
       error: RelayChatBotErrors,
     })
       .annotate(OpenApi.Summary, "Pause, resume, rename or set the policy of one's own bot")
+      .middleware(RelayDpopClientAuth),
+    HttpApiEndpoint.put("setChatBotCap", "/v1/chat/conversations/:id/bot-cap", {
+      headers: RelayDpopRequestHeaders,
+      params: RelayChatConversationParams,
+      payload: RelayChatBotCapRequest,
+      success: RelayChatBotsResponse,
+      error: RelayChatBotErrors,
+    })
+      .annotate(OpenApi.Summary, "Set or lift the group's cap on what its bots may do there")
       .middleware(RelayDpopClientAuth),
     HttpApiEndpoint.delete("removeChatBot", "/v1/chat/conversations/:id/bots/:botId", {
       headers: RelayDpopRequestHeaders,
@@ -1240,6 +1288,77 @@ const FwaiChatBotsGroup = HttpApiGroup.make("fwaiChatBots")
   )
   .annotate(OpenApi.Description, "AI members of groups, their deliveries and scheduled tasks.");
 
+const RelayChatBotPermissionRequestParams = Schema.Struct({
+  id: ChatConversationId,
+  requestId: ChatBotPermissionRequestId,
+});
+
+/** A group bot asking its owner for permissions (the permissions design §7). */
+const FwaiChatBotPermissionsGroup = HttpApiGroup.make("fwaiChatBotPermissions")
+  .add(
+    HttpApiEndpoint.post(
+      "askChatBotPermissions",
+      "/v1/environment/chat-bot-deliveries/:deliveryId/permission-request",
+      {
+        params: RelayChatBotDeliveryParams,
+        payload: RelayChatBotPermissionAskRequest,
+        success: RelayChatBotPermissionAskResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Ask the bot's owner for permissions its request lacks")
+      .middleware(RelayEnvironmentAuth),
+    HttpApiEndpoint.get("listChatBotPermissionRequests", "/v1/chat/bot-permission-requests", {
+      headers: RelayDpopRequestHeaders,
+      success: RelayChatBotPermissionRequestsResponse,
+      error: RelayChatBotErrors,
+    })
+      .annotate(OpenApi.Summary, "The caller's bots' permission requests, across groups")
+      .middleware(RelayDpopClientAuth),
+    HttpApiEndpoint.post(
+      "decideChatBotPermissionRequest",
+      "/v1/chat/conversations/:id/bot-permission-requests/:requestId/decision",
+      {
+        headers: RelayDpopRequestHeaders,
+        params: RelayChatBotPermissionRequestParams,
+        payload: RelayChatBotPermissionDecisionRequest,
+        success: RelayChatBotPermissionRequestsResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Approve or deny a bot's permission request, as its owner")
+      .middleware(RelayDpopClientAuth),
+    HttpApiEndpoint.post(
+      "cancelChatBotPermissionRequest",
+      "/v1/chat/conversations/:id/bot-permission-requests/:requestId/cancel",
+      {
+        headers: RelayDpopRequestHeaders,
+        params: RelayChatBotPermissionRequestParams,
+        success: RelayChatBotsResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(
+        OpenApi.Summary,
+        "Withdraw a permission request (whoever asked, the bot's owner, or an admin)",
+      )
+      .middleware(RelayDpopClientAuth),
+    HttpApiEndpoint.put(
+      "pauseChatBotPermissionRequests",
+      "/v1/chat/conversations/:id/bots/:botId/permission-requests",
+      {
+        headers: RelayDpopRequestHeaders,
+        params: RelayChatGroupBotParams,
+        payload: RelayChatBotPermissionPauseRequest,
+        success: RelayChatBotPermissionRequestsResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Pause or resume every permission request of one's own bot")
+      .middleware(RelayDpopClientAuth),
+  )
+  .annotate(OpenApi.Description, "Group bots asking their owners for permissions.");
+
 export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
   .add(
     FwaiThreadSharesGroup,
@@ -1249,6 +1368,7 @@ export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
     FwaiTunnelsGroup,
     FwaiChatGroup,
     FwaiChatBotsGroup,
+    FwaiChatBotPermissionsGroup,
   )
   .annotate(OpenApi.Title, "fwai Relay API")
   .annotate(OpenApi.Version, "1.0.0")

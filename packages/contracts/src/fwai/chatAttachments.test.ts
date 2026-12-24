@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ChatMessage } from "./chat.ts";
+import { ChatConversationSummary, ChatMessage } from "./chat.ts";
 import {
   CHAT_ATTACHMENT_ACCEPT,
   CHAT_ATTACHMENT_FILE_MAX_BYTES,
@@ -14,6 +14,7 @@ import {
 } from "./chatAttachments.ts";
 
 const decodeMessage = Schema.decodeUnknownSync(ChatMessage);
+const decodeSummary = Schema.decodeUnknownSync(ChatConversationSummary);
 
 describe("chat videos", () => {
   it("are mp4, m4v and mov, up to 50 MB, and no other video format", () => {
@@ -56,5 +57,27 @@ describe("chat videos", () => {
       ],
     });
     expect(chatAttachmentIsVideo(message.attachments![0]!)).toBe(true);
+  });
+});
+
+describe("chat summary permissions", () => {
+  it("drop permission ids this client does not know yet", () => {
+    const summary = decodeSummary({
+      id: "g1",
+      kind: "group",
+      title: "Team",
+      seq: 0,
+      lastReadSeq: 0,
+      unreadCount: 0,
+      lastMessage: null,
+      muted: false,
+      state: "active",
+      members: [],
+      canSend: true,
+      readonlyReason: null,
+      updatedAt: "2026-12-05T10:00:00.000Z",
+      permissions: ["chat.links.manage", "chat.future.thing"],
+    });
+    expect(summary.permissions).toEqual(["chat.links.manage"]);
   });
 });

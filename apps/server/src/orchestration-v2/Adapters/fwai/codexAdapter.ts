@@ -32,7 +32,11 @@ export const DIRECT_MCP_SERVER_NAME = `${FWAI_MCP_SERVER_NAME}-direct`;
  * approval); every other tool keeps Codex's default.
  */
 export const OWN_TOOL_APPROVALS = {
-  tools: { [FWAI_RUN_ON_LOCAL_TOOL]: { approval_mode: "approve" } },
+  tools: {
+    [FWAI_RUN_ON_LOCAL_TOOL]: { approval_mode: "approve" },
+    // Reads the permission table only: a read-only sandbox never blocks it.
+    [agentMcpToolName("fwai_tool_permissions")]: { approval_mode: "approve" },
+  },
 } as const;
 
 /** Tool names as Codex sees them: agent-facing `fwai_code_*`. */
@@ -135,7 +139,8 @@ export const attestation = Effect.fnUntraced(function* <E1, E2>(
 const OWN_SERVERS: ReadonlySet<string> = new Set([MCP_SERVER_NAME, DIRECT_MCP_SERVER_NAME]);
 
 const GROUP_SCHEDULE_AGENT_TOOLS: ReadonlySet<string> = new Set(
-  agentToolNames([...GROUP_SCHEDULE_TOOLS]),
+  // Asking the owner for permissions files a card and returns: never asked about itself (§7.2).
+  agentToolNames([...GROUP_SCHEDULE_TOOLS, "fwai_permission_request"]),
 );
 
 /**

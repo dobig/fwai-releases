@@ -53,6 +53,7 @@ import * as WorkflowRuntime from "../../src/workflows/WorkflowRuntime.ts";
 import * as TaskFolders from "../../src/workspace/TaskFolders.ts";
 import * as FwaiLocalDevice from "../../src/fwai/localDevice/FwaiLocalDevice.ts";
 import * as McpSignInNotices from "../../src/mcp/McpSignInNotices.ts";
+import { ModeGateWithoutCardsForTests } from "../../src/mcp/fwai/modeGate.ts";
 
 /**
  * What `fwai_connect` declares, for tests that register every tool and never call it. Kept out of
@@ -160,6 +161,8 @@ export const layer = Layer.mergeAll(
   layerStatusPushesUnused,
   layerOpsUnused,
   layerGroupAiUnused,
+  // These tests build no confirm cards: a call the run mode would confirm keeps upstream's checks.
+  Layer.succeed(ModeGateWithoutCardsForTests, true),
   // The local device tools read only `deviceId` when listed.
   Layer.succeed(FwaiLocalDevice.FwaiLocalDevice, {
     deviceId: null,

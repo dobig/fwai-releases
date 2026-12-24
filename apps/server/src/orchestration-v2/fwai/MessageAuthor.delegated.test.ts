@@ -34,3 +34,15 @@ it("a client-sent delegated_task.request loses the account, ceiling and group de
   assert.notProperty(sent, "originBotDeliveryId");
   assert.strictEqual(sent.type, "delegated_task.request");
 });
+
+it("a client-sent thread.create's first message loses the group delivery it claims", () => {
+  const claimed = {
+    type: "thread.create",
+    commandId: CommandId.make("create:forged"),
+    threadId: ThreadId.make("thread:new"),
+    initialMessage: { text: "hi", attachments: [], originBotDeliveryId: "delivery-forged" },
+  } as unknown as OrchestrationV2Command;
+  const sent = withMessageAuthor(claimed, undefined);
+  assert.strictEqual(sent.type, "thread.create");
+  if (sent.type === "thread.create") assert.notProperty(sent.initialMessage, "originBotDeliveryId");
+});

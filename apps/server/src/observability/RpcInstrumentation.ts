@@ -143,6 +143,9 @@ const RPC_AGGREGATES = {
   [WS_METHODS.chatBotsUnbind]: "chatBots", // fwai: group AIs
   [WS_METHODS.chatBotsSubscribe]: "chatBots", // fwai: group AIs
   [WS_METHODS.chatBotsDeliveryThread]: "chatBots", // fwai: group AIs
+  [WS_METHODS.chatBotsMachineCeiling]: "chatBots", // fwai: group AIs
+  [WS_METHODS.chatBotsSetMachineCeiling]: "chatBots", // fwai: group AIs
+  [WS_METHODS.chatBotsAllowOnce]: "chatBots", // fwai: group AIs
   [WS_METHODS.workflowsSubscribe]: "workflows",
   [WS_METHODS.workflowsCounts]: "workflows",
   [WS_METHODS.workflowsGet]: "workflows",

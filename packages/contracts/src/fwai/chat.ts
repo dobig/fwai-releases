@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import {
+  ForwardCompatibleArray,
   IsoDateTime,
   NonBlankString,
   NonNegativeInt,
@@ -12,6 +13,7 @@ import {
   ChatAttachmentPreview,
   ChatMessageAttachment,
 } from "./chatAttachments.ts";
+import { ChatGroupPermission } from "./chatGroupPermissions.ts";
 
 // fwai: messages and group chats. The relay keeps conversations in Postgres and pushes
 // `chat-changed` hints over the share channel; clients re-read with these endpoints.
@@ -135,6 +137,8 @@ export const ChatSystemEvent = Schema.Struct({
   via: Schema.optional(Schema.Literals(["link", "invitation"])),
   /** Bot events: the bot, by its name then. */
   bot: Schema.optional(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  /** `bot_added` by an AI of `actor`'s rather than by `actor`: that AI, by its name then. */
+  addedBy: Schema.optional(Schema.Struct({ id: Schema.String, name: Schema.String })),
   /** `schedule_fired`: the task's name. */
   scheduleName: Schema.optional(Schema.String),
 });
@@ -281,6 +285,12 @@ export const ChatConversationSummary = Schema.Struct({
    * live only on devices. Absent from relays that keep everything.
    */
   retainedFrom: Schema.optional(NonNegativeInt),
+  /**
+   * Groups: what the caller's role lets them do here, empty once they are no longer active.
+   * Rights that come from owning an AI, starting a chain or making a task are not listed; they
+   * depend on the AI, chain or task. Absent from older relays and for direct messages.
+   */
+  permissions: Schema.optional(ForwardCompatibleArray(ChatGroupPermission)),
 });
 export type ChatConversationSummary = typeof ChatConversationSummary.Type;
 

@@ -1,4 +1,5 @@
 import {
+  ChatBotDeliveryId,
   CHAT_BOT_WEBHOOK_SCHEDULE,
   type ChatBot,
   type ChatBotSchedule,
@@ -37,6 +38,7 @@ import {
   groupTaskShapeDenial,
 } from "./ChatBotScheduleHook.ts";
 import * as ChatBotService from "./ChatBotService.ts";
+import { grantOfBot } from "./ChatBotGrants.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
 import * as ChatBotWebhookEvents from "./chatBotWebhookEvents.ts";
 
@@ -425,6 +427,13 @@ const make = Effect.gen(function* () {
 
   type Caller = Effect.Success<ReturnType<typeof callerContext>>;
 
+  /** The bot's grant here now, as last synced; the relay checks it again on every write. */
+  const mayMakeTasks = (bot: ChatBot) =>
+    (bot.groupPermissions ?? grantOfBot(bot).chat).includes("chat.schedules.create");
+
+  const mayManageTasks = (bot: ChatBot) =>
+    (bot.groupPermissions ?? grantOfBot(bot).chat).includes("chat.schedules.manage");
+
   /** A group task of this bot that the caller made, or any of them for the bot's owner. */
   const ownedTask = Effect.fn("ChatBotSchedules.ownedTask")(function* (
     context: Caller,
@@ -447,11 +456,16 @@ const make = Effect.gen(function* () {
     task: Pick<ScheduledTask, "title" | "schedule" | "prompt" | "enabled" | "nextRunAt">,
     binding: ChatBotTaskBinding,
     bot: Pick<ChatBot, "ownerUserId"> | undefined,
+    requestDeliveryId?: string,
   ): RelayChatBotScheduleUpsertRequest => ({
     creatorUserId: binding.creatorUserId,
     ...(binding.originDeliveryId !== null && binding.creatorUserId !== bot?.ownerUserId
       ? { originDeliveryId: binding.originDeliveryId }
       : {}),
+    // The request making the change: who asked decides whether it waits for confirmation.
+    ...(requestDeliveryId === undefined
+      ? {}
+      : { requestDeliveryId: ChatBotDeliveryId.make(requestDeliveryId) }),
     ...mirrorOf(task),
   });
 
@@ -467,11 +481,16 @@ const make = Effect.gen(function* () {
   const pushMirror = Effect.fn("ChatBotSchedules.pushMirror")(function* (
     task: ScheduledTask,
     known: ChatBotTaskBinding,
+    requestDeliveryId?: string,
   ) {
     const binding = (yield* hook.binding(task.id)) ?? known;
     if (binding.mirrorJson === mirrorKey(task)) return { type: "unchanged" } as const;
     const bot = (yield* store.bots).find((candidate) => candidate.id === binding.botId);
-    const put = yield* relay.putSchedule(binding.botId, task.id, mirrorRequest(task, binding, bot));
+    const put = yield* relay.putSchedule(
+      binding.botId,
+      task.id,
+      mirrorRequest(task, binding, bot, requestDeliveryId),
+    );
     if (put.type === "ok") {
       mirroredSeq.set(task.id, ++mirrorSeq);
       followConfirmation(task.id, put.value);
@@ -567,9 +586,12 @@ const make = Effect.gen(function* () {
       }
     }
     // Mirrors of tasks this environment no longer has.
-    const known = new Set(bindings.map((binding) => binding.taskId));
+    const keyOf = (botId: string, taskId: string) => `${botId}\0${taskId}`;
+    const known = new Set(bindings.map((binding) => keyOf(binding.botId, binding.taskId)));
     for (const schedule of input.schedules) {
-      if (!known.has(schedule.id)) yield* relay.dropSchedule(schedule.botId, schedule.id);
+      if (!known.has(keyOf(schedule.botId, schedule.id))) {
+        yield* relay.dropSchedule(schedule.botId, schedule.id);
+      }
     }
   });
 
@@ -818,6 +840,16 @@ const make = Effect.gen(function* () {
           enabled: input.enabled ?? existing.enabled,
           schedule: schedule ?? (existing.schedule as ScheduledTaskUpsertSchedule),
         };
+        // Changing what it runs, or turning it back on, is making a task; only turning it off
+        // is managing one.
+        const makes =
+          merged.title !== existing.title ||
+          merged.prompt !== existing.prompt ||
+          schedule !== undefined ||
+          (merged.enabled && !existing.enabled);
+        if (makes ? !mayMakeTasks(context.bot) : !mayManageTasks(context.bot)) {
+          return yield* fail("This AI's owner does not let the group change its scheduled tasks.");
+        }
         const denial = groupTaskShapeDenial({
           threadId: existing.threadId,
           threadMode: "continue",
@@ -860,7 +892,7 @@ const make = Effect.gen(function* () {
         const task = yield* serialized(
           Effect.gen(function* () {
             const planned = { ...merged, schedule: normalized(merged.schedule), nextRunAt: nextAt };
-            const put = yield* pushMirror({ ...existing, ...planned }, binding);
+            const put = yield* pushMirror({ ...existing, ...planned }, binding, context.deliveryId);
             if (put.type === "unreachable") {
               return yield* fail(
                 "fwai Connect could not be reached, so the group cannot see this change; nothing was changed. Try again later.",
@@ -888,7 +920,7 @@ const make = Effect.gen(function* () {
         return summaryOf(task);
       }
 
-      if (!context.bot.policy.allowSchedules) {
+      if (!mayMakeTasks(context.bot)) {
         return yield* fail("This AI's owner does not let the group make scheduled tasks for it.");
       }
       if (input.prompt === undefined || schedule === undefined) {
@@ -958,7 +990,11 @@ const make = Effect.gen(function* () {
             return { type: "failed", message: saved.failure.message } as const;
           }
           const task = saved.success.task;
-          const put = yield* pushMirror(task, { ...binding, mirrorJson: null, relayEnabled: null });
+          const put = yield* pushMirror(
+            task,
+            { ...binding, mirrorJson: null, relayEnabled: null },
+            context.deliveryId,
+          );
           if (put.type === "unreachable" || put.type === "refused") {
             yield* deleteLocal(id);
             return { type: "refused", put } as const;
@@ -1017,6 +1053,24 @@ const make = Effect.gen(function* () {
       const { binding } = yield* ownedTask(context, input.scheduledTaskId);
       yield* serialized(
         Effect.gen(function* () {
+          // fwai: the group decides first, from this request (`chat.schedules.manage` there).
+          const dropped = yield* relay.dropSchedule(
+            binding.botId,
+            binding.taskId,
+            context.deliveryId,
+          );
+          if (dropped === "closed") {
+            return yield* new ChatBotScheduleError({
+              message:
+                "The group does not let you manage its scheduled tasks from this request, or the request is no longer open.",
+            });
+          }
+          if (dropped === "unreachable") {
+            return yield* new ChatBotScheduleError({
+              message:
+                "fwai Connect could not be reached, so the group could not delete this task; nothing was changed. Try again later.",
+            });
+          }
           yield* scheduledTasks
             .delete({ id: input.scheduledTaskId })
             .pipe(
@@ -1025,8 +1079,7 @@ const make = Effect.gen(function* () {
                   new ChatBotScheduleError({ message: `Could not delete: ${error.message}` }),
               ),
             );
-          const dropped = yield* relay.dropSchedule(binding.botId, binding.taskId);
-          if (dropped !== "unreachable") yield* unbind(binding.taskId);
+          yield* unbind(binding.taskId);
         }),
       );
       return { scheduledTaskId: input.scheduledTaskId, deleted: true };

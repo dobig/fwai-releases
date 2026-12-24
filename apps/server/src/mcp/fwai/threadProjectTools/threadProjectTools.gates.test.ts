@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { NEVER_FOR_BOTS } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -9,6 +10,9 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import type { FwaiCallerRun } from "../chatBotCaller.ts";
 import { COLLABORATOR_TOOL_REFUSAL } from "../collaboratorGate.ts";
 import * as GroupChatGate from "../groupChatGate.ts";
+
+/** Held below full access asks the owner; not held under 普通 is refused. */
+const OWNER_OR_MISSING = /needs your owner's approval|may not do that here|permission_denied/u;
 
 // The thread and project tools act as the owner on the whole environment or account: a colleague's
 // run here is refused them, and a group chat's run never gets them unasked.
@@ -33,7 +37,8 @@ const OWNER_TOOLS = [
 const services: GroupChatGate.GroupChatGateServices = {
   projects: Option.none(),
   deliveries: Option.none(),
-  sessions: Option.none(),
+  grants: Option.none(),
+  scheduleHook: Option.none(),
   fileSystem: Option.none(),
   path: Option.none(),
   schedules: Option.none(),
@@ -132,7 +137,14 @@ it.effect("a group chat's run never runs an owner tool unasked", () =>
       expect(GroupChatGate.GROUP_CHAT_TOOLS.has(name), name).toBe(false);
       const asked = yield* call(groupChat, name, payload);
       expect(asked, name).toMatchObject({ refused: true, reached: false });
-      expect(asked.text, name).toContain("needs your owner's approval");
+      // Copying a thread, approving layout commands and defining workflows are never a bot's.
+      const expected =
+        name === "fwai_thread_copy"
+          ? "may only use tools for work in this thread"
+          : "action" in payload && (payload.action === "approve" || payload.action === "save")
+            ? NEVER_FOR_BOTS
+            : OWNER_OR_MISSING;
+      expect(asked.text, name).toMatch(expected);
     }
   }),
 );

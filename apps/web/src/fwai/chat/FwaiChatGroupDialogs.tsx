@@ -85,13 +85,15 @@ export function DialogShell(props: {
   readonly busy?: boolean;
   readonly children?: ReactNode;
   readonly footer: ReactNode;
+  /** Its width, `max-w-md` unless a form needs more. */
+  readonly className?: string;
 }) {
   return (
     <Dialog
       open
       onOpenChange={(open) => (open || props.busy === true ? undefined : props.onClose())}
     >
-      <DialogPopup className="max-w-md">
+      <DialogPopup className={props.className ?? "max-w-md"}>
         <DialogHeader>
           <DialogTitle>{props.title}</DialogTitle>
           {props.description !== undefined ? (

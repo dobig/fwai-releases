@@ -2,9 +2,12 @@ import type { ChatBot, ChatBotDeliverySummary, ChatMessage } from "@t3tools/cont
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  chatBotBoundThreadIds,
+  chatBotThreadBindings,
+  chatBotThreadDetail,
+  chatBotThreadStatus,
+  chatBotThreadLabel,
   chatBotCandidateThreads,
-  chatBotCeiling,
-  chatBotCeilingMode,
   chatBotDeliveryThreadOf,
   chatCanOpenReplySideChat,
   chatBotFailureNoteText,
@@ -249,26 +252,56 @@ describe("chatFormatDuration", () => {
 describe("who may act on group AIs", () => {
   it("lets the bot's owner, the chain's starter and group managers cancel a delivery", () => {
     const owned = bots[1];
-    expect(chatCanCancelDelivery(delivery({}), owned, "usr_lin", "member")).toBe(true);
-    expect(chatCanCancelDelivery(delivery({}), owned, "usr_bob", "member")).toBe(true);
-    expect(chatCanCancelDelivery(delivery({}), owned, "usr_carol", "admin")).toBe(true);
-    expect(chatCanCancelDelivery(delivery({}), owned, "usr_carol", "member")).toBe(false);
+    expect(chatCanCancelDelivery(delivery({}), owned, "usr_lin", { role: "member" })).toBe(true);
+    expect(chatCanCancelDelivery(delivery({}), owned, "usr_bob", { role: "member" })).toBe(true);
+    expect(chatCanCancelDelivery(delivery({}), owned, "usr_carol", { role: "admin" })).toBe(true);
+    expect(chatCanCancelDelivery(delivery({}), owned, "usr_carol", { role: "member" })).toBe(false);
   });
 
   it("lets anyone whose AI is on the chain stop it", () => {
     const deliveries = [delivery({})];
-    expect(chatCanStopChain("c1", deliveries, bots, "usr_lin", "member")).toBe(true);
-    expect(chatCanStopChain("c1", deliveries, bots, "usr_carol", "member")).toBe(false);
-    expect(chatCanStopChain("c1", deliveries, bots, "usr_carol", "owner")).toBe(true);
+    expect(chatCanStopChain("c1", deliveries, bots, "usr_lin", { role: "member" })).toBe(true);
+    expect(chatCanStopChain("c1", deliveries, bots, "usr_carol", { role: "member" })).toBe(false);
+    expect(chatCanStopChain("c1", deliveries, bots, "usr_carol", { role: "owner" })).toBe(true);
   });
 
   it("lets the owner or managers remove, and creators manage their schedules", () => {
-    expect(chatCanRemoveBot(bots[0]!, "usr_lin", "member")).toBe(true);
-    expect(chatCanRemoveBot(bots[0]!, "usr_bob", "admin")).toBe(true);
-    expect(chatCanRemoveBot(bots[0]!, "usr_bob", "member")).toBe(false);
+    expect(chatCanRemoveBot(bots[0]!, "usr_lin", { role: "member" })).toBe(true);
+    expect(chatCanRemoveBot(bots[0]!, "usr_bob", { role: "admin" })).toBe(true);
+    expect(chatCanRemoveBot(bots[0]!, "usr_bob", { role: "member" })).toBe(false);
     const schedule = { creatorUserId: "usr_alice" };
-    expect(chatCanManageSchedule(schedule, bots[0], "usr_alice", "member")).toBe(true);
-    expect(chatCanManageSchedule(schedule, bots[0], "usr_bob", "member")).toBe(false);
+    expect(chatCanManageSchedule(schedule, bots[0], "usr_alice", { role: "member" })).toBe(true);
+    expect(chatCanManageSchedule(schedule, bots[0], "usr_bob", { role: "member" })).toBe(false);
+  });
+
+  it("follows the relay's permissions over the role, keeping relation rights", () => {
+    const none = { role: "admin" as const, permissions: [] };
+    const schedule = { creatorUserId: "usr_alice" };
+    const waiting = { confirmedAt: null, prompt: "Post it.", enabled: true, nextAt: at(60) };
+    expect(chatCanCancelDelivery(delivery({}), bots[1], "usr_carol", none)).toBe(false);
+    expect(chatCanStopChain("c1", [delivery({})], bots, "usr_carol", none)).toBe(false);
+    expect(chatCanRemoveBot(bots[0]!, "usr_carol", none)).toBe(false);
+    expect(chatCanManageSchedule(schedule, bots[0], "usr_carol", none)).toBe(false);
+    expect(chatCanConfirmSchedule(waiting, none)).toBe(false);
+    // The bot's owner and the chain's starter keep theirs whatever the list says.
+    expect(chatCanRemoveBot(bots[0]!, "usr_lin", { role: "member", permissions: [] })).toBe(true);
+    expect(
+      chatCanCancelDelivery(delivery({}), bots[1], "usr_bob", { role: "member", permissions: [] }),
+    ).toBe(true);
+
+    const removeOnly = { role: "member" as const, permissions: ["chat.bots.remove" as const] };
+    expect(chatCanRemoveBot(bots[0]!, "usr_carol", removeOnly)).toBe(true);
+    expect(chatCanCancelDelivery(delivery({}), bots[1], "usr_carol", removeOnly)).toBe(false);
+    expect(chatCanStopChain("c1", [delivery({})], bots, "usr_carol", removeOnly)).toBe(false);
+    expect(chatCanManageSchedule(schedule, bots[0], "usr_carol", removeOnly)).toBe(false);
+    expect(chatCanConfirmSchedule(waiting, removeOnly)).toBe(false);
+
+    const confirmOnly = {
+      role: "member" as const,
+      permissions: ["chat.schedules.confirm" as const],
+    };
+    expect(chatCanConfirmSchedule(waiting, confirmOnly)).toBe(true);
+    expect(chatCanManageSchedule(schedule, bots[0], "usr_carol", confirmOnly)).toBe(false);
   });
 
   it("still mentions, pauses and retries an AI that reads offline", () => {
@@ -299,25 +332,27 @@ describe("who may act on group AIs", () => {
       enabled: true,
       nextAt: at(60),
     };
-    expect(chatCanConfirmSchedule(waiting, "admin")).toBe(true);
-    expect(chatCanConfirmSchedule(waiting, "owner")).toBe(true);
-    expect(chatCanConfirmSchedule(waiting, "member")).toBe(false);
+    expect(chatCanConfirmSchedule(waiting, { role: "admin" })).toBe(true);
+    expect(chatCanConfirmSchedule(waiting, { role: "owner" })).toBe(true);
+    expect(chatCanConfirmSchedule(waiting, { role: "member" })).toBe(false);
     // Confirmed already, or from an older relay that does not say.
-    expect(chatCanConfirmSchedule({ ...waiting, confirmedAt: at(1) }, "admin")).toBe(false);
-    expect(chatCanConfirmSchedule({ prompt: "x", enabled: true, nextAt: at(60) }, "admin")).toBe(
+    expect(chatCanConfirmSchedule({ ...waiting, confirmedAt: at(1) }, { role: "admin" })).toBe(
       false,
     );
+    expect(
+      chatCanConfirmSchedule({ prompt: "x", enabled: true, nextAt: at(60) }, { role: "admin" }),
+    ).toBe(false);
     // Nothing to show yet, or a one-time task whose time passed; a paused one may be confirmed.
-    expect(chatCanConfirmSchedule({ ...waiting, prompt: null }, "admin")).toBe(false);
-    expect(chatCanConfirmSchedule({ ...waiting, prompt: " \n" }, "admin")).toBe(false);
-    expect(chatCanConfirmSchedule({ ...waiting, nextAt: null }, "admin")).toBe(false);
+    expect(chatCanConfirmSchedule({ ...waiting, prompt: null }, { role: "admin" })).toBe(false);
+    expect(chatCanConfirmSchedule({ ...waiting, prompt: " \n" }, { role: "admin" })).toBe(false);
+    expect(chatCanConfirmSchedule({ ...waiting, nextAt: null }, { role: "admin" })).toBe(false);
     // A webhook task never has a next time.
-    expect(chatCanConfirmSchedule({ ...waiting, nextAt: null, schedule: "webhook" }, "admin")).toBe(
-      true,
-    );
-    expect(chatCanConfirmSchedule({ ...waiting, enabled: false, nextAt: null }, "admin")).toBe(
-      true,
-    );
+    expect(
+      chatCanConfirmSchedule({ ...waiting, nextAt: null, schedule: "webhook" }, { role: "admin" }),
+    ).toBe(true);
+    expect(
+      chatCanConfirmSchedule({ ...waiting, enabled: false, nextAt: null }, { role: "admin" }),
+    ).toBe(true);
   });
 
   it("finds the open chain a reply started", () => {
@@ -327,15 +362,6 @@ describe("who may act on group AIs", () => {
 });
 
 describe("settings and notices", () => {
-  it("maps the three command choices to a runtime ceiling and back", () => {
-    expect(chatBotCeilingMode("owner")).toBeNull();
-    expect(chatBotCeilingMode("auto")).toBe("auto");
-    expect(chatBotCeilingMode("approval")).toBe("approval-required");
-    expect(chatBotCeiling(null)).toBe("owner");
-    expect(chatBotCeiling("approval-required")).toBe("approval");
-    expect(chatBotCeiling("auto-accept-edits")).toBe("auto");
-  });
-
   it("says nothing for a queued AI and never why one was refused", () => {
     expect(chatBotMentionNoticeText("queued", "Reviewer")).toBeNull();
     expect(chatBotMentionNoticeText("paused", "Reviewer")).toBe(
@@ -355,6 +381,44 @@ describe("chatExternalCount", () => {
       { userId: "usr_dan", state: "left" },
     ];
     expect(chatExternalCount(members, "usr_me", () => true)).toBe(1);
+  });
+});
+
+describe("chatBotBoundThreadIds", () => {
+  it("leaves out only the threads already an AI in this group", () => {
+    const bots = [
+      { conversationId: "one", threadId: "in-one", status: "active" },
+      { conversationId: "two", threadId: "in-two", status: "active" },
+      { conversationId: "one", threadId: "removed-from-one", status: "removed" },
+      { conversationId: "one", threadId: "in-both", status: "paused" },
+      { conversationId: "two", threadId: "in-both", status: "active" },
+    ];
+    expect([...chatBotBoundThreadIds(bots, "one")].toSorted()).toEqual(["in-both", "in-one"]);
+    expect([...chatBotBoundThreadIds(bots, "three")]).toEqual([]);
+  });
+});
+
+describe("a thread bound in several groups", () => {
+  it("keeps one live binding per group and names them all only in the detail", () => {
+    const bots = [
+      { conversationId: "one", threadId: "t", status: "active" },
+      { conversationId: "two", threadId: "t", status: "paused" },
+      { conversationId: "three", threadId: "t", status: "removed" },
+      { conversationId: "four", threadId: "t", status: "invalid" },
+      { conversationId: "one", threadId: "other", status: "active" },
+    ];
+    expect(chatBotThreadBindings(bots, "t").map((bot) => bot.conversationId)).toEqual([
+      "one",
+      "two",
+    ]);
+    expect(chatBotThreadLabel(["Launch"])).toBe("AI in Launch");
+    expect(chatBotThreadDetail(["Launch"])).toBe("AI in Launch");
+    expect(chatBotThreadLabel(["Launch", "Ops"])).toBe("AI in 2 groups");
+    expect(chatBotThreadDetail(["Launch", "Ops"])).toBe("AI in 2 groups: Launch, Ops");
+    expect(chatBotThreadStatus([{ status: "paused" }])).toBe("paused");
+    expect(chatBotThreadStatus([{ status: "paused" }, { status: "paused" }])).toBe("paused");
+    expect(chatBotThreadStatus([{ status: "paused" }, { status: "active" }])).toBeNull();
+    expect(chatBotThreadStatus([{ status: "active" }, { status: "active" }])).toBeNull();
   });
 });
 
@@ -402,9 +466,13 @@ describe("chatCanStopChain along the chain", () => {
       ]),
     );
     const open = [delivery({ botId: "b2", triggerSeq: 2, rootUserId: "usr_bob" })];
-    expect(chatCanStopChain("c1", open, chainBots, "usr_lin", "member")).toBe(false);
-    expect(chatCanStopChain("c1", open, chainBots, "usr_lin", "member", messages)).toBe(true);
-    expect(chatCanStopChain("c1", open, chainBots, "usr_dan", "member", messages)).toBe(false);
+    expect(chatCanStopChain("c1", open, chainBots, "usr_lin", { role: "member" })).toBe(false);
+    expect(chatCanStopChain("c1", open, chainBots, "usr_lin", { role: "member" }, messages)).toBe(
+      true,
+    );
+    expect(chatCanStopChain("c1", open, chainBots, "usr_dan", { role: "member" }, messages)).toBe(
+      false,
+    );
   });
 });
 

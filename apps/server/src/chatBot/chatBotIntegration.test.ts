@@ -130,7 +130,10 @@ it.effect(
       const dispatched = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
       const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
         register: () => Effect.succeed({ type: "unreachable" as const }),
+        addByBot: () => Effect.succeed({ type: "unreachable" as const }),
         attachment: () => Effect.succeed({ type: "unreachable" as const }),
+        group: () => Effect.succeed({ type: "unreachable" as const }),
+        askPermissions: () => Effect.succeed({ type: "unreachable" as const }),
         download: () => Effect.succeed(null),
         uploadAttachment: () => Effect.succeed({ type: "unreachable" as const }),
         sync: Effect.succeed({
@@ -237,7 +240,7 @@ it.effect(
         const parentTools = offered(parentScope);
         // Held as the group's: these wait for the bot's owner.
         for (const name of ["secret_list", "request_secret", "t3_thread_launch", "preview_open"]) {
-          assert.isTrue(asksOwner(name, {}, parentScope, false), name);
+          assert.isTrue(asksOwner(name, {}, parentScope), name);
         }
         assert.include(parentTools, "fwai_chat_mention");
 
@@ -265,7 +268,7 @@ it.effect(
         assert.strictEqual(childScope.fwaiRun?.groupChat?.runtimeMode, "approval-required");
         const childTools = offered(childScope);
         for (const name of ["secret_list", "t3_thread_launch"]) {
-          assert.isTrue(asksOwner(name, {}, childScope, false), name);
+          assert.isTrue(asksOwner(name, {}, childScope), name);
         }
         assert.notInclude(childTools, "fwai_chat_mention");
         assert.include(childTools, "fwai_chat_history");
@@ -289,7 +292,10 @@ it.effect(
       const fullAccessPolicy = { ...policy, fullAccess: true };
       const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
         register: () => Effect.succeed({ type: "unreachable" as const }),
+        addByBot: () => Effect.succeed({ type: "unreachable" as const }),
         attachment: () => Effect.succeed({ type: "unreachable" as const }),
+        group: () => Effect.succeed({ type: "unreachable" as const }),
+        askPermissions: () => Effect.succeed({ type: "unreachable" as const }),
         download: () => Effect.succeed(null),
         uploadAttachment: () => Effect.succeed({ type: "unreachable" as const }),
         sync: Effect.succeed({
@@ -378,8 +384,8 @@ it.effect(
         );
         assert.strictEqual(scope.fwaiRun?.groupChat?.runtimeMode, "full-access");
         // Browser and device need no question now; the vault still does.
-        assert.isFalse(asksOwner("device_open", {}, scope, true));
-        assert.isTrue(asksOwner("secret_list", {}, scope, true));
+        assert.isFalse(asksOwner("device_open", {}, scope));
+        assert.isTrue(asksOwner("secret_list", {}, scope));
       }).pipe(
         Effect.provide(
           ChatBotService.layer.pipe(
@@ -490,7 +496,7 @@ it.effect(
       assert.strictEqual(fwaiRun?.groupChat?.runtimeMode, "approval-required");
       const scope = { thread: undefined, fwaiRun } as unknown as McpInvocationScope;
       assert.isTrue(groupChatOffers("fwai_chat_history", scope));
-      assert.isTrue(asksOwner("secret_list", {}, scope, false));
+      assert.isTrue(asksOwner("secret_list", {}, scope));
       // A later credential resumes the same conversation without a /clear: still the group's (R87).
       const later = yield* caller("session-2", DateTime.toEpochMillis(now) + 1);
       assert.strictEqual(later.fwaiRun?.originBotDeliveryId, "delivery-session");
@@ -513,7 +519,10 @@ it.effect(
       const deliveries = [asked("p1", "alice", 3), asked("p2", "bob", 4), asked("p3", "carol", 5)];
       const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
         register: () => Effect.succeed({ type: "unreachable" as const }),
+        addByBot: () => Effect.succeed({ type: "unreachable" as const }),
         attachment: () => Effect.succeed({ type: "unreachable" as const }),
+        group: () => Effect.succeed({ type: "unreachable" as const }),
+        askPermissions: () => Effect.succeed({ type: "unreachable" as const }),
         download: () => Effect.succeed(null),
         uploadAttachment: () => Effect.succeed({ type: "unreachable" as const }),
         sync: Effect.succeed({
@@ -593,7 +602,8 @@ it.effect(
               sideChat: true,
               parent: threadId,
               listed: false,
-              runtimeMode: "full-access",
+              // Set on every dispatch: the bound thread's mode within the bot's ceiling.
+              runtimeMode: "approval-required",
               model: modelSelection.model,
               worktreePath: null,
             },

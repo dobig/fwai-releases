@@ -260,7 +260,10 @@ it.effect(
         const { sent } = yield* openSession(scenario);
         const config = sent("thread/start")[0]?.params.config ?? {};
         // Codex reads mcp_servers.<name>.tools.<tool>.approval_mode; LocalExecService asks instead.
-        const approvals = { run_on_local: { approval_mode: "approve" } };
+        const approvals = {
+          run_on_local: { approval_mode: "approve" },
+          fwai_code_tool_permissions: { approval_mode: "approve" },
+        };
         for (const server of ["mcp_servers.fwai-code", "mcp_servers.fwai-code-direct"]) {
           assert.deepEqual(Reflect.get(Object(config[server]), "tools"), approvals, server);
         }

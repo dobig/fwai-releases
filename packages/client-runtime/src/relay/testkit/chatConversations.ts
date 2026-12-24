@@ -4,6 +4,7 @@ import type {
   ChatBot,
   ChatBotMentionOutcome,
   ChatConversationSummary,
+  ChatGroupPermission,
   RelayChatBotsResponse,
   ChatInvitation,
   ChatMessage,
@@ -436,6 +437,15 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
               : bot,
           ),
         }));
+        return yield* Ref.get(bots);
+      }),
+    setChatBotCap: ({
+      payload,
+    }: {
+      readonly payload: { readonly cap: ReadonlyArray<ChatGroupPermission> | null };
+    }) =>
+      Effect.gen(function* () {
+        yield* Ref.update(bots, (state) => ({ ...state, botCap: payload.cap }));
         return yield* Ref.get(bots);
       }),
     stopChatBotChain: ({ params }: { readonly params: { readonly chainId: string } }) =>

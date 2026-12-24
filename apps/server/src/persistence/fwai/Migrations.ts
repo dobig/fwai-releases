@@ -23,6 +23,8 @@ import Migration0019 from "./Migrations/019_LocalDevices.ts";
 import Migration0020 from "./Migrations/020_LocalDeviceEnvironment.ts";
 import Migration0021 from "./Migrations/021_NotificationCenter.ts";
 import Migration0022 from "./Migrations/022_ChatBotTopics.ts";
+import Migration0023 from "./Migrations/023_ChatBotMachineCeiling.ts";
+import Migration0024 from "./Migrations/024_RunBotDeliveryIndex.ts";
 
 // fwai's schema has its own ledger so upstream keeps every id in effect_sql_migrations. These run
 // after upstream's, so they may alter upstream tables; renumbering or renaming one breaks installs.
@@ -44,13 +46,15 @@ const fwaiMigrationEntries = [
   [13, "ScheduledTaskThreads", Migration0013],
   [14, "SyncBindings", Migration0014],
   // 15 and 16 are experimental/fwai-bot's (Bot, Connectors), already shipped in fwai Experimental.
-  // Databases without them stop at 22; fillFwaiMigrationGaps runs them once they join this list.
+  // Databases without them stop at 24; fillFwaiMigrationGaps runs them once they join this list.
   [17, "LocalExecutions", Migration0017],
   [18, "SyncBindingDevices", Migration0018],
   [19, "LocalDevices", Migration0019],
   [20, "LocalDeviceEnvironment", Migration0020],
   [21, "NotificationCenter", Migration0021],
   [22, "ChatBotTopics", Migration0022],
+  [23, "ChatBotMachineCeiling", Migration0023],
+  [24, "RunBotDeliveryIndex", Migration0024],
 ] as const;
 
 export const fwaiMigrationManifest = fwaiMigrationEntries.map(([id, name]) => [id, name] as const);

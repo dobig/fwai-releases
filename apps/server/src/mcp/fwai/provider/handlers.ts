@@ -3,8 +3,11 @@ import {
   type FwaiProviderAuthResult,
   OrchestratorMcpFailure,
   type ProviderAuthResponse,
+  ProviderDriverKind,
+  type ProviderInstanceId,
   type ProjectId,
 } from "@t3tools/contracts";
+import { agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
@@ -16,6 +19,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpSignInNotices from "../../McpSignInNotices.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { requestOriginClient } from "../currentClient/originClient.ts";
+import { selfCutoffText } from "../permissions/selfProtection.ts";
 import { checkSecretInput, resolveSecretInput } from "../secretInput.ts";
 import { FwaiProviderToolkit } from "./tools.ts";
 
@@ -145,6 +149,73 @@ const checkResponse = (
         { discard: true },
       );
 
+const ACP_REGISTRY = ProviderDriverKind.make("acpRegistry");
+/** Drivers with one managed install every instance without its own binary runs. */
+const SHARED_INSTALL_DRIVERS: ReadonlyMap<string, string> = new Map([
+  ["codex", "codex"],
+  ["antigravity", ""],
+]);
+
+const configField = (config: unknown, field: "agentId" | "binaryPath") => {
+  const value =
+    typeof config === "object" && config !== null
+      ? (config as Record<string, unknown>)[field]
+      : undefined;
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+};
+
+/**
+ * Uninstalling what the calling run's own instance runs would end that run (the permissions design
+ * §6a item 6): its ACP agent by registry id or through another instance of the same agent, or the
+ * managed install it shares with another instance of its driver. By its own instance id the mode
+ * gate refuses it before this.
+ */
+const refuseSharedInstall = Effect.fn("fwai.mcp.provider.refuseSharedInstall")(function* (input: {
+  readonly instanceId?: ProviderInstanceId | undefined;
+  readonly agentId?: string | undefined;
+}) {
+  const callerId = (yield* McpInvocationContext.McpInvocationContext).thread?.providerInstanceId;
+  if (callerId === undefined) return;
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
+  const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const driverOf = (id: ProviderInstanceId) => {
+    const saved = settings?.providerInstances[id]?.driver;
+    return saved === undefined
+      ? registry.getInstance(id).pipe(Effect.map((instance) => instance?.driverKind))
+      : Effect.succeed(saved);
+  };
+  const callerConfig = settings?.providerInstances[callerId]?.config;
+  const callerDriver = yield* driverOf(callerId);
+  const callerAgent =
+    callerDriver === ACP_REGISTRY ? configField(callerConfig, "agentId") : undefined;
+  const targetAgent =
+    input.instanceId === undefined
+      ? input.agentId?.trim()
+      : (yield* driverOf(input.instanceId)) === ACP_REGISTRY
+        ? configField(settings?.providerInstances[input.instanceId]?.config, "agentId")
+        : undefined;
+  const sameAgent = callerAgent !== undefined && targetAgent === callerAgent;
+  const defaultBinary =
+    callerDriver === undefined ? undefined : SHARED_INSTALL_DRIVERS.get(callerDriver);
+  const callerBinary = configField(callerConfig, "binaryPath");
+  const sharedInstall =
+    input.instanceId !== undefined &&
+    defaultBinary !== undefined &&
+    (callerBinary === undefined || callerBinary === defaultBinary) &&
+    (yield* driverOf(input.instanceId)) === callerDriver;
+  if (sameAgent || sharedInstall) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: selfCutoffText(
+        agentMcpToolName("fwai_provider_install"),
+        sameAgent ? "the agent this run uses" : "the install the provider this run uses runs from",
+      ),
+    });
+  }
+});
+
 const handlers = {
   fwai_provider_list: McpToolAccess.reads(FwaiProviderOperations.list),
   fwai_provider_update: McpToolAccess.writesEnvironment((input, check) =>
@@ -156,7 +227,12 @@ const handlers = {
   fwai_provider_install: McpToolAccess.either(
     (input) => input.action === "status",
     McpToolAccess.reads(FwaiProviderOperations.install),
-    McpToolAccess.writesEnvironment((input) => FwaiProviderOperations.install(input)),
+    McpToolAccess.writesEnvironment((input) =>
+      Effect.gen(function* () {
+        if (input.action === "uninstall") yield* refuseSharedInstall(input);
+        return yield* FwaiProviderOperations.install(input);
+      }),
+    ),
   ),
   fwai_provider_auth: McpToolAccess.either(
     (input) => input.action === "status" || input.action === "gateway_status",

@@ -69,6 +69,8 @@ const HIDDEN: Readonly<Record<string, string>> = {
   githubStarPromptDismissed: "internal",
 };
 
+export const HIDDEN_SETTING_KEYS: ReadonlyArray<string> = Object.keys(HIDDEN);
+
 /** Patch-only operations and the settings they change. */
 const OPERATIONS: Readonly<Record<string, ReadonlyArray<string>>> = {
   setModelFavorites: ["favorites"],

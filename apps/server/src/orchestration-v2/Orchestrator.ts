@@ -4119,6 +4119,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { scheduledTaskId: message.scheduledTaskId }),
         ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
         ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
+        ...FwaiFields.steerFollowUpRunFields(run), // fwai:
       } as const;
       yield* dispatchWithReceiptEffect(followUp).pipe(
         // Older servers recorded planning failures permanently. Only a confirmed
@@ -4826,6 +4827,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           dispatchMode: { type: "queue_after_active" },
           createdBy: "agent",
           creationSource: "server",
+          ...FwaiFields.narrowedIdentity(entries.map(({ link }) => link?.watch)), // fwai:
         },
         events,
         effects,
@@ -6200,7 +6202,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     },
                     command.until,
                   );
-          if (watch === existing.watch && links === linked) return thread;
+          const fwaiWatch = FwaiFields.watchOf(watch, command, existing.watch); // fwai: who wakes act as
+          if (fwaiWatch === existing.watch && links === linked) return thread; // fwai:
           const final =
             command.type === "thread.pull-request-watch.sync" && watch === undefined
               ? command.endedWatch
@@ -6209,7 +6212,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             pullRequests: links.map((link) =>
               link === existing
-                ? withPullRequestWatch(final ? { ...link, watch: final } : link, watch)
+                ? withPullRequestWatch(final ? { ...link, watch: final } : link, fwaiWatch) // fwai:
                 : link,
             ),
             updatedAt: command.type === "thread.pull-request.watch" ? now : thread.updatedAt,
@@ -6996,7 +6999,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.targetThreadId,
       providerInstanceId: targetThread.providerInstanceId,
       occurredAt: now,
-      payload: targetThread,
+      payload: FwaiFields.forkedThread(targetThread, command), // fwai: its request, not its source's
     });
     if (madeGroup !== undefined) {
       yield* emitEvent({
@@ -11139,6 +11142,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
+        ...FwaiFields.delegatedThreadFields(FwaiFields.delegatedRunFields(parentRun, command)), // fwai:
       };
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,
@@ -13359,6 +13363,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           createdBy: "user" as const,
           creationSource: "server" as const,
           dispatchMode,
+          ...(yield* fwaiAccounts.answerIdentity(command, context.node?.runId)), // fwai:
         };
         yield* dispatchMessage(answer, events, effects);
         return yield* recordSubagentFollowup(answer, events).pipe(mapDispatchError(answer));

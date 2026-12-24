@@ -42,7 +42,28 @@ export interface RunAccount {
   readonly localTarget?: OrchestrationV2Run["localTarget"];
   /** The owner session whose message started the run; its tools borrow that client. */
   readonly originClientSessionId?: OrchestrationV2Run["originClientSessionId"];
+  /** That client is borrowed: a delegated task's or a wake-up's, not its own message's. */
+  readonly inheritedOriginClient?: OrchestrationV2Run["inheritedOriginClient"];
+  /** A scheduled task or webhook started it, or the run it comes of. */
+  readonly unattended?: OrchestrationV2Run["unattended"];
 }
+
+const unattendedFields = (unattended: boolean | undefined) =>
+  unattended === true ? { unattended: true } : {};
+
+/** Only a run that borrows a client carries the mark. */
+const inheritedClientFields = (account: {
+  readonly originClientSessionId?: string | undefined;
+  readonly inheritedOriginClient?: boolean | undefined;
+}) =>
+  account.originClientSessionId !== undefined && account.inheritedOriginClient === true
+    ? { inheritedOriginClient: true }
+    : {};
+
+type Identity = Pick<
+  OrchestrationV2Run,
+  "actingAccountId" | "runtimeModeCeiling" | "originBotDeliveryId" | "unattended"
+>;
 
 /** The collaborator who wrote a message, copied wherever upstream copies `senderThreadId`. */
 export const messageFields = (source: {
@@ -64,6 +85,8 @@ export const runFields = (account: RunAccount) => ({
   ...(account.originClientSessionId === undefined
     ? {}
     : { originClientSessionId: account.originClientSessionId }),
+  ...inheritedClientFields(account),
+  ...unattendedFields(account.unattended),
 });
 
 /**
@@ -75,7 +98,7 @@ export const delegatedRunFields = (
   parentRun: RunAccount,
   command: Pick<
     Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
-    "actingAccountId" | "runtimeModeCeiling" | "originBotDeliveryId"
+    "actingAccountId" | "runtimeModeCeiling" | "originBotDeliveryId" | "unattended"
   >,
 ) => {
   const ceilings = [parentRun.runtimeModeCeiling, command.runtimeModeCeiling].filter(
@@ -87,7 +110,9 @@ export const delegatedRunFields = (
       ceilings.length === 0 ? undefined : ceilings.reduce((a, b) => narrowerRuntimeMode(a, b)),
     originBotDeliveryId: parentRun.originBotDeliveryId ?? command.originBotDeliveryId,
     localTarget: parentRun.localTarget,
+    unattended: parentRun.unattended === true || command.unattended === true,
     // The owner's own turn lends its client to the children it delegates; no one else's does.
+    inheritedOriginClient: true,
     originClientSessionId:
       parentRun.actingAccountId === undefined &&
       command.actingAccountId === undefined &&
@@ -118,6 +143,11 @@ export const continuationFields = (command: MetadataUpdateCommand) => ({
   ...(command.continuationOriginClientSessionId === undefined
     ? {}
     : { originClientSessionId: command.continuationOriginClientSessionId }),
+  ...(command.continuationOriginClientSessionId !== undefined &&
+  command.continuationInheritedOriginClient === true
+    ? { inheritedOriginClient: true }
+    : {}),
+  ...unattendedFields(command.continuationUnattended),
 });
 
 /** What a worktree handoff's continuation keeps of the run that asked for it. */
@@ -131,6 +161,8 @@ export const handoffContinuationFields = (
         | "runtimeModeCeiling"
         | "localTarget"
         | "originClientSessionId"
+        | "inheritedOriginClient"
+        | "unattended"
       >
     | undefined,
 ) => ({
@@ -148,6 +180,10 @@ export const handoffContinuationFields = (
   ...(run?.originClientSessionId === undefined
     ? {}
     : { continuationOriginClientSessionId: run.originClientSessionId }),
+  ...(run?.originClientSessionId !== undefined && run.inheritedOriginClient === true
+    ? { continuationInheritedOriginClient: true }
+    : {}),
+  ...(run?.unattended === true ? { continuationUnattended: true } : {}),
 });
 
 /**
@@ -165,11 +201,15 @@ export const wakeOriginClientFields = (
       (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
       undefined,
     );
-  return source?.originClientSessionId === undefined ||
+  return {
+    // A scheduled run's own wake-up is still unattended.
+    ...unattendedFields(source?.unattended),
+    ...(source?.originClientSessionId === undefined ||
     source.actingAccountId !== undefined ||
     source.originBotDeliveryId !== undefined
-    ? {}
-    : { originClientSessionId: source.originClientSessionId };
+      ? {}
+      : { originClientSessionId: source.originClientSessionId, inheritedOriginClient: true }),
+  };
 };
 
 export const metadataFields = (command: MetadataUpdateCommand) => ({
@@ -224,7 +264,8 @@ export const continuedRunFields = (
 
 /**
  * A collaborator's message never joins a run that may act without the owner's approval (#20),
- * nor one acting for another account: it queues instead.
+ * nor one acting for another account, and an unattended message never joins an attended run
+ * (it would shed the stamp): it queues instead.
  */
 export const collaboratorDispatchMode = <
   Mode extends { readonly type: string; readonly targetRunId?: OrchestrationV2Run["id"] },
@@ -233,16 +274,22 @@ export const collaboratorDispatchMode = <
   runs: ReadonlyArray<OrchestrationV2Run>,
   account: RunAccount,
 ): Mode | { readonly type: "queue_after_active" } => {
-  const { actingAccountId, runtimeModeCeiling: runCeiling } = account;
+  const { actingAccountId, runtimeModeCeiling: runCeiling, originBotDeliveryId } = account;
   if (
-    (runCeiling === undefined && actingAccountId === undefined) ||
+    (runCeiling === undefined &&
+      actingAccountId === undefined &&
+      originBotDeliveryId === undefined &&
+      account.unattended !== true) ||
     (dispatchMode.type !== "steer_active" && dispatchMode.type !== "restart_active")
   ) {
     return dispatchMode;
   }
   const target = runs.find((candidate) => candidate.id === dispatchMode.targetRunId);
   if (
+    (account.unattended === true && target?.unattended !== true) ||
     (actingAccountId !== undefined && target?.actingAccountId !== actingAccountId) ||
+    // A group chat request's message joins only that request's own run.
+    (originBotDeliveryId !== undefined && target?.originBotDeliveryId !== originBotDeliveryId) ||
     (runCeiling !== undefined &&
       (dispatchMode.type === "restart_active" ||
         target?.runtimeModeCeiling === undefined ||
@@ -261,11 +308,92 @@ export const steerRefusal = (
   queuedRun: OrchestrationV2Run,
   targetRunId: OrchestrationV2Run["id"],
   runs: ReadonlyArray<OrchestrationV2Run>,
-) =>
-  queuedRun.actingAccountId !== undefined &&
-  runs.find((run) => run.id === targetRunId)?.actingAccountId !== queuedRun.actingAccountId
-    ? "A message can steer only a run acting for the same account."
-    : undefined;
+) => {
+  const target = runs.find((run) => run.id === targetRunId);
+  if (
+    queuedRun.actingAccountId !== undefined &&
+    target?.actingAccountId !== queuedRun.actingAccountId
+  )
+    return "A message can steer only a run acting for the same account.";
+  if (target?.originBotDeliveryId !== queuedRun.originBotDeliveryId)
+    return "A message can steer only a run of the same group chat request.";
+  if (queuedRun.unattended === true && target?.unattended !== true)
+    return "An unattended run cannot steer an attended run.";
+  return undefined;
+};
+
+/**
+ * Who a run acts as: its account, ceiling and group chat request, and whether nobody is there.
+ * Never `botDeliveryId`.
+ */
+export const runIdentityFields = (run: Identity | undefined) => ({
+  ...(run?.actingAccountId === undefined ? {} : { actingAccountId: run.actingAccountId }),
+  ...(run?.runtimeModeCeiling === undefined ? {} : { runtimeModeCeiling: run.runtimeModeCeiling }),
+  ...(run?.originBotDeliveryId === undefined
+    ? {}
+    : { originBotDeliveryId: run.originBotDeliveryId }),
+  ...unattendedFields(run?.unattended),
+});
+
+/**
+ * A steer's follow-up run continues the steered run in the same thread: it keeps its account,
+ * ceiling, group chat request and the delivery it answers.
+ */
+export const steerFollowUpRunFields = (
+  run: Identity & Pick<OrchestrationV2Run, "botDeliveryId">,
+) => ({
+  ...runIdentityFields(run),
+  ...(run.botDeliveryId === undefined ? {} : { botDeliveryId: run.botDeliveryId }),
+});
+
+/**
+ * Identities held together: the first account and group chat request named, the narrowest ceiling.
+ * What runs for several of them never runs broader than any.
+ */
+export const narrowedIdentity = (identities: ReadonlyArray<Identity | undefined>) => {
+  const ceilings = identities.flatMap((identity) =>
+    identity?.runtimeModeCeiling === undefined ? [] : [identity.runtimeModeCeiling],
+  );
+  return runIdentityFields({
+    actingAccountId: identities.find((identity) => identity?.actingAccountId !== undefined)
+      ?.actingAccountId,
+    originBotDeliveryId: identities.find((identity) => identity?.originBotDeliveryId !== undefined)
+      ?.originBotDeliveryId,
+    runtimeModeCeiling:
+      ceilings.length === 0 ? undefined : ceilings.reduce((a, b) => narrowerRuntimeMode(a, b)),
+    unattended: identities.some((identity) => identity?.unattended === true),
+  });
+};
+
+const sameIdentity = (left: Identity, right: Identity) =>
+  left.actingAccountId === right.actingAccountId &&
+  left.runtimeModeCeiling === right.runtimeModeCeiling &&
+  left.originBotDeliveryId === right.originBotDeliveryId &&
+  (left.unattended === true) === (right.unattended === true);
+
+/**
+ * Who a pull request watch's wakes act as: a start from a run that acts for an account or a group
+ * chat request names it (the server stamps it, clients cannot); anything else keeps the watch's.
+ * A sync replaces what the watch read, never who it is for.
+ */
+export const watchOf = <W extends Identity>(
+  watch: W | undefined,
+  command: { readonly type: string } & Identity,
+  existing: Identity | undefined,
+): W | undefined => {
+  if (watch === undefined) return undefined;
+  const named = Object.keys(runIdentityFields(command)).length > 0;
+  const source = command.type === "thread.pull-request.watch" && named ? command : existing;
+  if (source === undefined || sameIdentity(watch, source)) return watch;
+  const {
+    actingAccountId: _account,
+    runtimeModeCeiling: _ceiling,
+    originBotDeliveryId: _delivery,
+    unattended: _unattended,
+    ...rest
+  } = watch;
+  return { ...rest, ...runIdentityFields(source) } as W;
+};
 
 /** A link task its requester stopped reports that instead of the assignee's last output. */
 export const linkStoppedResult = (task: {
@@ -295,7 +423,33 @@ export const createdThreadFields = (
   ...(command.initialMessage?.localTarget === undefined
     ? {}
     : { fwaiLocalTarget: command.initialMessage.localTarget }),
+  // A group chat request's work created it: the request may clean it up.
+  ...(command.initialMessage?.originBotDeliveryId === undefined
+    ? {}
+    : { originBotDeliveryId: command.initialMessage.originBotDeliveryId }),
 });
+
+/** A fork belongs to the request whose work forked it, never to its source's. */
+export const forkedThread = (
+  thread: OrchestrationV2AppThread,
+  command: Pick<
+    Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
+    "originBotDeliveryId"
+  >,
+): OrchestrationV2AppThread => {
+  const { originBotDeliveryId: _source, ...rest } = thread;
+  return command.originBotDeliveryId === undefined
+    ? rest
+    : { ...rest, originBotDeliveryId: command.originBotDeliveryId };
+};
+
+/**
+ * A delegated child belongs to the request its first run comes of, never by inheritance from its
+ * parent thread: set to that request, or cleared.
+ */
+export const delegatedThreadFields = (
+  childRun: Pick<OrchestrationV2Run, "originBotDeliveryId">,
+) => ({ originBotDeliveryId: childRun.originBotDeliveryId });
 
 /** A client's launch: the computer its first message names, for that run and the thread. */
 export const launchLocalTargetFields = (

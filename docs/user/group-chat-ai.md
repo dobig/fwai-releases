@@ -9,8 +9,9 @@ work in that thread is never posted.
 ## Add an AI
 
 In the group's details, choose **Add AI**, give it a name, and pick the environment and thread it
-runs in (a new thread is best). Who may mention it, what it may do on your computer, scheduled tasks
-and pausing are in its **Settings**, which only you, its owner, can change.
+runs in (a new thread is best). You also choose who may mention it and its **Permissions** there.
+Later, all of these and pausing are in its **Settings**, which only you, its owner, can see and
+change.
 
 It answers only while its environment runs fwai. When the environment is off or unreachable, the
 group sees the AI as **Offline**; mentions wait and get their reply once the environment is back
@@ -35,17 +36,16 @@ context. The AI can mark its own runs **Resolved**, for example a report about w
 done: they leave the card, and **See all** still lists them with that label. A task whose runs are
 all resolved shows no card until it runs again.
 
-In its **Settings**, under **Commands and files**:
+Under **Permissions** you set what each AI may do, on its own: a **Preset** to start from
+(**Standard**, the default; **Developer**, which may ask you for more; or **Everything
+(owner's)**), a **Run mode**, and single permissions in the group and on your computer. It never
+gets more in the group than you may do there yourself. An AI that had **Full access** before
+permissions now uses the **Developer** preset in full access until you save its permissions.
 
-- **Full access** lets it work in its own thread without asking you, whatever the thread's own mode.
-- Without it, pick how much it asks first: the same as your thread, **Auto** or **Approve all**.
-
-When it needs something it may not do on its own, it asks you instead of refusing. You get a
-notification, and the group sees that it is waiting for your approval; only you can open the request
-(**Review**) and approve or decline it. Anything beyond its own thread, like the vault, your other
-threads and projects, new threads, `/ask`, sharing or MCP servers, always asks you, even with full
-access. It can only use a secret you saved in the vault; it never asks you to type a new one. If you
-decline, or do not answer within an hour, it says in the group that you did not approve it.
+When an AI may do something but its run mode wants you to confirm it, or when a **Developer** or **Everything** AI
+asks you for a permission it lacks, you get a card in the group that only you can see. See
+[AI permissions and confirm cards](./ai-permissions.md) for what each preset and run mode allows,
+the group's AI limits and the environment's ceiling, and how to answer a request.
 
 ## Tell it what it is for
 

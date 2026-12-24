@@ -1,3 +1,4 @@
+import { agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
@@ -7,6 +8,7 @@ import { deliveryScreenshots } from "../../../chatBot/chatBotScreenshots.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import { groupChatWorkspaceRoot } from "../../fwai/groupChatGate.ts";
 import { readChatAttachment } from "../../../chatBot/ChatBotAttachments.ts";
+import * as ChatBotBindings from "../../../chatBot/ChatBotBindings.ts";
 import * as ChatBotService from "../../../chatBot/ChatBotService.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -36,6 +38,46 @@ const handlers = {
         originBotDeliveryId: scope.fwaiRun?.originBotDeliveryId,
         before: input.before,
         limit: input.limit,
+      });
+    }),
+  ),
+  fwai_chat_group_read: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* ChatBotService.ChatBotService;
+      return yield* service.groupRead({ originBotDeliveryId: scope.fwaiRun?.originBotDeliveryId });
+    }),
+  ),
+  fwai_permission_request: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const thread = yield* McpInvocationContext.requireThreadScope(
+        scope,
+        "fwai_permission_request",
+      );
+      const service = yield* ChatBotService.ChatBotService;
+      const answer = yield* service.requestPermissions({
+        botDeliveryId: scope.fwaiRun?.botDeliveryId,
+        subagent: thread.thread.subagent === true,
+        permissions: input.permissions,
+        reason: input.reason,
+      });
+      // Agents call tools by the names they see.
+      return { ...answer, message: agentFacingMcpText(answer.message) };
+    }),
+  ),
+  fwai_chat_add_bot: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const thread = yield* McpInvocationContext.requireThreadScope(scope, "fwai_chat_add_bot");
+      const bindings = yield* ChatBotBindings.ChatBotBindings;
+      return yield* bindings.addByBot({
+        botDeliveryId: scope.fwaiRun?.botDeliveryId,
+        subagent: thread.thread.subagent === true,
+        threadId: input.threadId,
+        name: input.name,
+        callerRuntimeMode: scope.fwaiRun?.groupChat?.runtimeMode,
+        permissions: input.permissions,
       });
     }),
   ),

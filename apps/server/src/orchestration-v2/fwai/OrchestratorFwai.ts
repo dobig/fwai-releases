@@ -235,7 +235,11 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
     // A group chat's delivery goes wherever the account goes, also when the server put it on the
     // command for an owner's run (no account); only the bound thread's own continuations keep
     // `sameThreadBotDeliveryId`, so only they answer the group.
-    const from = (run: OrchestrationV2Run | undefined, sameThread = false) => ({
+    // A scheduled task's or webhook's message, or work that comes of one, has nobody to ask.
+    const unattended =
+      command.scheduledTaskId !== undefined || command.unattended === true ? true : undefined;
+    const from = (run: OrchestrationV2Run | undefined, sameThread = false, wakes = false) => ({
+      unattended: unattended ?? run?.unattended,
       actingAccountId: run?.actingAccountId,
       runtimeModeCeiling: command.runtimeModeCeiling ?? run?.runtimeModeCeiling,
       originBotDeliveryId: command.originBotDeliveryId ?? run?.originBotDeliveryId,
@@ -246,6 +250,14 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
       // A continuation still answers the client that started its turn; another thread's does not.
       originClientSessionId:
         command.originClientSessionId ?? (sameThread ? run?.originClientSessionId : undefined),
+      // A wake-up borrows the client of the turn it comes of, as a continuation of one does.
+      inheritedOriginClient: (
+        command.originClientSessionId !== undefined
+          ? command.inheritedOriginClient === true
+          : sameThread && (wakes || run?.inheritedOriginClient === true)
+      )
+        ? (true as const)
+        : undefined,
     });
     if (command.actingAccountId !== undefined) {
       // A command that names no ceiling keeps the one of the same account's live run here, so a
@@ -259,17 +271,21 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
         originBotDeliveryId: command.originBotDeliveryId,
         sameThreadBotDeliveryId: command.botDeliveryId,
         localTarget: command.localTarget,
+        unattended,
       };
     }
     const continuedRunId =
       command.restartContinuationOfRunId ??
       command.usageLimitContinuationOfRunId ??
       command.manualContinuationOfRunId ??
+      command.steerFollowUpOfRunId ??
       command.delegatedCompletion?.parentRunId;
     if (continuedRunId !== undefined) {
       return from(
         runs.find((run) => run.id === continuedRunId),
         true,
+        command.delegatedCompletion !== undefined &&
+          continuedRunId === command.delegatedCompletion.parentRunId,
       );
     }
     // A caller that already read the sender's run passed its account and ceiling on the command.
@@ -283,7 +299,24 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
     return from(sender.runs.find(isActiveRun));
   });
 
-  return { senderRunResolved, resolveActingAccountId };
+  /**
+   * Who the run an async answer starts acts as: the run that answered (the command's, stamped from
+   * the MCP caller) held together with the run that asked, so neither runs broader as the other.
+   */
+  const answerIdentity = Effect.fn("Orchestrator.answerIdentity")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
+    askingRunId: OrchestrationV2Run["id"] | null | undefined,
+  ) {
+    const asking =
+      askingRunId == null
+        ? undefined
+        : yield* projectionStore
+            .getRun(command.threadId, askingRunId)
+            .pipe(Effect.orElseSucceed(() => undefined));
+    return FwaiFields.narrowedIdentity([command, asking]);
+  });
+
+  return { senderRunResolved, resolveActingAccountId, answerIdentity };
 };
 
 export const makeOrchestratorFwai = <
@@ -423,6 +456,9 @@ export const makeOrchestratorFwai = <
           ...(command.actingAccountId === undefined
             ? {}
             : { actingAccountId: command.actingAccountId }),
+          ...(command.originBotDeliveryId === undefined
+            ? {}
+            : { originBotDeliveryId: command.originBotDeliveryId }),
           messageId,
           text: command.task,
           attachments: [],

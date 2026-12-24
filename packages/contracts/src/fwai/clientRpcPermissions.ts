@@ -9,6 +9,7 @@ import {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
 } from "../auth.ts";
+import { FWAI_CONFIRM_CARD_RPC_SCOPES } from "./confirmCards.ts";
 import { FWAI_LOCAL_EXEC_RPC_SCOPES } from "./localExecRpc.ts";
 import { FWAI_LOCAL_SYNC_RPC_SCOPES } from "./localSyncRpc.ts";
 import { FWAI_NOTIFICATION_RPC_SCOPES } from "./notificationCenter.ts";
@@ -40,6 +41,10 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   // Binding a thread to a group lets its members run work here, like a grant.
   [M.chatBotsBind]: AuthAccessWriteScope,
   [M.chatBotsUnbind]: AuthOrchestrationOperateScope,
+  // What the environment lets a bot do is a grant, like binding it.
+  [M.chatBotsMachineCeiling]: AuthAccessWriteScope,
+  [M.chatBotsSetMachineCeiling]: AuthAccessWriteScope,
+  [M.chatBotsAllowOnce]: AuthAccessWriteScope,
   // The vault. Reads list names and domains, never values.
   [M.vaultList]: AuthOrchestrationReadScope,
   [M.vaultMatchesForRequest]: AuthOrchestrationReadScope,
@@ -74,6 +79,9 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   [M.notificationsMarkRead]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsMarkRead],
   [M.notificationsClear]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsClear],
   [M.notificationsAct]: FWAI_NOTIFICATION_RPC_SCOPES[M.notificationsAct],
+  // Seeing and answering confirm cards; owner sessions only (ThreadAccessPolicy).
+  [M.confirmCardsSubscribe]: FWAI_CONFIRM_CARD_RPC_SCOPES[M.confirmCardsSubscribe],
+  [M.confirmCardsAnswer]: FWAI_CONFIRM_CARD_RPC_SCOPES[M.confirmCardsAnswer],
 } as const;
 
 const field = (input: unknown, key: string): unknown =>

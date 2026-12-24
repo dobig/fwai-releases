@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import type { NodeId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, type NodeId, ThreadId } from "@t3tools/contracts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -70,6 +70,49 @@ it.layer(Layer.merge(layerEnvironment(environmentId), ProviderContinuationReques
         const peerRun = yield* assignAs("owner", {});
         assert.isUndefined(peerRun.actingAccountId);
         assert.isUndefined(peerRun.runtimeModeCeiling);
+        assert.isUndefined(peerRun.originBotDeliveryId);
+      }),
+    );
+
+    it.effect("a group chat request cannot assign to another environment's thread", () =>
+      Effect.gen(function* () {
+        const links = yield* LinkService.LinkService;
+        const fwai = yield* seedThread("remote-fwai", "fwai_code");
+        const remote = ThreadId.make("thread:remote-staging");
+        yield* sendUserMessage(fwai, "remote-start", "Deploy");
+        yield* links.create({
+          name: "remote",
+          members: [
+            { threadId: fwai, purpose: "owns fwai_code" },
+            {
+              threadId: remote,
+              environmentId: EnvironmentId.make("env-server"),
+              purpose: "owns staging",
+              title: "staging",
+            },
+          ],
+        });
+        const refused = yield* links
+          .assign({
+            callerThreadId: fwai,
+            peerId: linkPeerId(remote),
+            task: "Deploy to staging",
+            callerRun: { actingAccountId: "account:alice", originBotDeliveryId: "delivery-d1" },
+          })
+          .pipe(Effect.flip);
+        assert.include(refused.message, "cannot assign tasks to a thread in another environment");
+      }),
+    );
+
+    it.effect("a group chat request's task carries its delivery, and never answers the group", () =>
+      Effect.gen(function* () {
+        const peerRun = yield* assignAs("group", {
+          actingAccountId: "account:alice",
+          originBotDeliveryId: "delivery-d1",
+        });
+        assert.equal(peerRun.actingAccountId, "account:alice");
+        assert.equal(peerRun.originBotDeliveryId, "delivery-d1");
+        assert.isUndefined(peerRun.botDeliveryId);
       }),
     );
   },

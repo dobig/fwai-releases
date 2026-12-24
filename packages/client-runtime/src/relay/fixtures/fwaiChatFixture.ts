@@ -328,11 +328,12 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     );
   const botsNow = (id: string) =>
     groupNow(id).pipe(
-      Effect.map(({ bots, deliveries, schedules, failedDeliveries }) => ({
+      Effect.map(({ bots, deliveries, schedules, failedDeliveries, botCap }) => ({
         bots,
         deliveries,
         schedules,
         failedDeliveries,
+        botCap,
       })),
     );
   const updateBots = (
@@ -549,6 +550,7 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
               },
         ),
       })),
+    setBotCap: (id, cap) => updateBots(id, (group) => ({ ...group, botCap: cap })),
     removeBot: fail,
     cancelBotDelivery: fail,
     retryBotDelivery: (id, deliveryId) =>
@@ -557,6 +559,10 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
         failedDeliveries: group.failedDeliveries.filter((delivery) => delivery.id !== deliveryId),
       })),
     stopBotChain: fail,
+    botPermissionRequests: fail(),
+    decideBotPermission: fail,
+    cancelBotPermission: fail,
+    pauseBotPermissions: fail,
     setBotScheduleEnabled: (id, _botId, scheduleId, enabled) =>
       updateBots(id, (group) => ({
         ...group,

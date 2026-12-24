@@ -1,9 +1,15 @@
 import type {
+  ChatBotGrant,
+  FwaiPermissionId,
   ChatAttachmentLink,
   ChatBlock,
   ChatBot,
   ChatBotDeliverySummary,
+  ChatBotPermissionRequest,
+  RelayChatBotPermissionDecisionRequest,
+  RelayChatBotPermissionRequestsResponse,
   ChatBotMentionOutcome,
+  ChatBotGroupCap,
   ChatBotPolicy,
   ChatBotSchedule,
   RelayChatBotRefusedCode,
@@ -12,6 +18,7 @@ import type {
   ChatContactRequest,
   ChatConversationSummary,
   ChatGroupLink,
+  ChatGroupPermission,
   ChatInvitation,
   ChatInvitationOutcome,
   ChatMention,
@@ -46,6 +53,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as RelayChat from "./chat.ts";
+import { chatGroupAccess, chatGroupAllows } from "../state/chatGroups.ts";
 import { chatUnreadCount, mergeChatSummary } from "./fwaiChatSummary.ts";
 import {
   type ChatLocalMetaView,
@@ -282,6 +290,10 @@ export interface ChatGroupState {
   /** Failed and not retried yet, until they expire; shown under their trigger. */
   readonly failedDeliveries: ReadonlyArray<ChatBotDeliverySummary>;
   readonly schedules: ReadonlyArray<ChatBotSchedule>;
+  /** fwai: the group's cap on its bots' group side (`chat.bots.cap`); null holds nothing back. */
+  readonly botCap: ChatBotGroupCap;
+  /** Permission cards of the group's AIs: whole for their owners, only that they wait for others. */
+  readonly permissionRequests: ReadonlyArray<ChatBotPermissionRequest>;
   /** The newest `chat-group-part` applied; older ones are dropped. */
   readonly metaRevision: number;
   readonly loaded: boolean;
@@ -295,6 +307,8 @@ export const EMPTY_CHAT_GROUP_STATE: ChatGroupState = {
   deliveries: [],
   failedDeliveries: [],
   schedules: [],
+  botCap: null,
+  permissionRequests: [],
   metaRevision: 0,
   loaded: false,
   error: Option.none(),
@@ -306,15 +320,21 @@ export interface ChatBotMentionNotice extends ChatBotMentionOutcome {
   readonly seq: number;
 }
 
-/** Whether the caller runs the group: renames it, makes links, removes members. */
+/**
+ * Whether the caller may do one of the group's management actions (renaming, links, every
+ * waiting invitation), as the relay reports it, else by role.
+ */
 export function chatCanManage(
-  summary: Pick<ChatConversationSummary, "kind" | "state" | "readonlyReason" | "members">,
+  summary: Pick<
+    ChatConversationSummary,
+    "kind" | "state" | "readonlyReason" | "members" | "permissions"
+  >,
   selfUserId: string | null,
+  permission: ChatGroupPermission,
 ): boolean {
   if (summary.kind !== "group" || summary.state !== "active") return false;
   if (summary.readonlyReason === "dissolved") return false;
-  const role = summary.members.find((member) => member.userId === selfUserId)?.role;
-  return role === "owner" || role === "admin";
+  return chatGroupAllows(chatGroupAccess(summary, selfUserId), permission);
 }
 
 /** How one send ended, by its client message id; `stale`: the account or switch changed meanwhile. */
@@ -725,6 +745,9 @@ export class RelayChatConversations extends Context.Service<
         readonly policy?: ChatBotPolicy;
         readonly instructions?: string;
         readonly instructionsPublic?: boolean;
+        /** Its permissions, with each ★ one the owner confirmed. */
+        readonly grant?: ChatBotGrant;
+        readonly confirmHighRisk?: ReadonlyArray<FwaiPermissionId>;
       },
     ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
     /**
@@ -732,6 +755,11 @@ export class RelayChatConversations extends Context.Service<
      * changes above answer with the same, so a change needs no second read.
      */
     readonly readBots: (conversationId: string) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    /** fwai: whoever holds `chat.bots.cap` sets or lifts (null) the group's cap on its AIs. */
+    readonly setBotCap: (
+      conversationId: string,
+      cap: ChatBotGroupCap,
+    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
     /** Its owner, or the group's owner or admins, take an AI out of the group. */
     readonly removeBot: (
       conversationId: string,
@@ -746,6 +774,27 @@ export class RelayChatConversations extends Context.Service<
       conversationId: string,
       deliveryId: string,
     ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    /** fwai: every permission card of the caller's own AIs, across groups. */
+    readonly botPermissionRequests: Effect.Effect<
+      RelayChatBotPermissionRequestsResponse,
+      ChatError
+    >;
+    /** fwai: the AI's owner answers its card; the group's AIs are read again after. */
+    readonly decideBotPermission: (
+      conversationId: string,
+      requestId: string,
+      decision: RelayChatBotPermissionDecisionRequest,
+    ) => Effect.Effect<RelayChatBotPermissionRequestsResponse, ChatError>;
+    /** fwai: whoever asked, the AI's owner or an admin withdraws a card. */
+    readonly cancelBotPermission: (
+      conversationId: string,
+      requestId: string,
+    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    readonly pauseBotPermissions: (
+      conversationId: string,
+      botId: string,
+      paused: boolean,
+    ) => Effect.Effect<RelayChatBotPermissionRequestsResponse, ChatError>;
     /** Cancels every unfinished AI delivery the chain started. */
     readonly stopBotChain: (
       conversationId: string,
@@ -1491,7 +1540,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       return true;
     }
     const selfId = yield* accountId;
-    const manager = summary !== undefined && chatCanManage(summary, selfId ?? null);
+    const manager =
+      summary !== undefined && chatCanManage(summary, selfId ?? null, "chat.links.manage");
     // Group AIs are read beside the rest: a relay without them, or one failed read, keeps what
     // was shown instead of failing the whole panel.
     const [result, botList] = yield* Effect.all(
@@ -1543,12 +1593,16 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
             deliveries: botList.success.deliveries,
             failedDeliveries: botList.success.failedDeliveries ?? [],
             schedules: botList.success.schedules,
+            botCap: botList.success.botCap ?? null,
+            permissionRequests: botList.success.permissionRequests ?? [],
           }
         : {
             bots: state.bots,
             deliveries: state.deliveries,
             failedDeliveries: state.failedDeliveries,
             schedules: state.schedules,
+            botCap: state.botCap,
+            permissionRequests: state.permissionRequests,
           }),
       loaded: true,
       error: Option.none(),
@@ -2981,6 +3035,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       deliveries: response.deliveries,
       failedDeliveries: response.failedDeliveries ?? [],
       schedules: response.schedules,
+      botCap: response.botCap ?? null,
+      permissionRequests: response.permissionRequests ?? [],
     }));
     dirty.conversations.add(id);
     dirty.list = true;
@@ -2996,6 +3052,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       deliveries: response.deliveries,
       failedDeliveries: response.failedDeliveries ?? [],
       schedules: response.schedules,
+      botCap: response.botCap ?? null,
+      permissionRequests: response.permissionRequests ?? [],
     }));
     return response;
   });
@@ -3273,10 +3331,23 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         }
         // Who may manage changed what the group's details show.
         if (incoming.kind === "group" && (groupWatchers.get(id) ?? 0) > 0) {
-          const role = (summary: ChatConversationSummary | undefined, self: string | undefined) =>
-            summary?.members.find((member) => member.userId === self)?.role;
+          const standing = (
+            summary: ChatConversationSummary | undefined,
+            self: string | undefined,
+          ) => {
+            if (summary === undefined) return "";
+            const access = chatGroupAccess(summary, self ?? null);
+            return [
+              access.role,
+              chatGroupAllows(access, "chat.links.manage"),
+              chatGroupAllows(access, "chat.invitations.manage"),
+            ].join();
+          };
           const selfId = yield* accountId;
-          if (role(known, selfId) !== role(incoming, selfId) || known?.state !== incoming.state) {
+          if (
+            standing(known, selfId) !== standing(incoming, selfId) ||
+            known?.state !== incoming.state
+          ) {
             dirty.groups.add(id);
             yield* kick;
           }
@@ -3307,6 +3378,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
                   deliveries: event.bots.deliveries,
                   failedDeliveries: event.bots.failedDeliveries ?? [],
                   schedules: event.bots.schedules,
+                  botCap: event.bots.botCap ?? null,
+                  permissionRequests: event.bots.permissionRequests ?? [],
                 }),
             ...(event.links === undefined ? {} : { links: event.links }),
             ...(event.invitations === undefined ? {} : { invitations: event.invitations }),
@@ -3630,10 +3703,33 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     withdrawContactRequest,
     updateBot: botAction("updateBot", FwaiChatRelay.updateBot),
     readBots,
+    setBotCap: botAction("setBotCap", FwaiChatRelay.setBotCap),
     removeBot: botAction("removeBot", FwaiChatRelay.removeBot),
     cancelBotDelivery: botAction("cancelBotDelivery", FwaiChatRelay.cancelBotDelivery),
     retryBotDelivery: botAction("retryBotDelivery", FwaiChatRelay.retryBotDelivery),
     stopBotChain: botAction("stopBotChain", FwaiChatRelay.stopBotChain),
+    botPermissionRequests: request(FwaiChatRelay.listBotPermissionRequests).pipe(
+      Effect.withSpan("RelayChatConversations.botPermissionRequests"),
+    ),
+    decideBotPermission: Effect.fn("RelayChatConversations.decideBotPermission")(function* (
+      id: string,
+      requestId: string,
+      decision: RelayChatBotPermissionDecisionRequest,
+    ) {
+      const response = yield* request(
+        FwaiChatRelay.decideBotPermissionRequest(id, requestId, decision),
+      );
+      yield* readBots(id).pipe(Effect.ignore);
+      return response;
+    }),
+    cancelBotPermission: botAction("cancelBotPermission", FwaiChatRelay.cancelBotPermissionRequest),
+    pauseBotPermissions: Effect.fn("RelayChatConversations.pauseBotPermissions")(function* (
+      id: string,
+      botId: string,
+      paused: boolean,
+    ) {
+      return yield* request(FwaiChatRelay.pauseBotPermissionRequests(id, botId, paused));
+    }),
     setBotScheduleEnabled: botAction("setBotScheduleEnabled", FwaiChatRelay.setBotScheduleEnabled),
     deleteBotSchedule: botAction("deleteBotSchedule", FwaiChatRelay.deleteBotSchedule),
     confirmBotSchedule: botAction("confirmBotSchedule", FwaiChatRelay.confirmBotSchedule),

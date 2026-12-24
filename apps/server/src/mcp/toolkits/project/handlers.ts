@@ -328,6 +328,7 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
       dispatchMode: { type: "queue_after_active" },
       createdBy: "agent",
       creationSource: "server",
+      ...FwaiCallerRun.callerRunIdentity(undefined, scope), // fwai: wakes the caller as it was
     });
   },
   (effect) => effect.pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
@@ -656,7 +657,7 @@ const launchesThread = McpToolAccess.startsThreads(
             }),
         createdBy: "agent",
         creationSource: "mcp",
-        ...FwaiCallerRun.callerRunAccount(undefined, scope), // fwai: first run as the calling one
+        ...FwaiCallerRun.callerRunIdentity(undefined, scope), // fwai: first run as the calling one
         ...(linkOrigin === undefined ? {} : { linkOrigin }),
         // Kept only alongside linkOrigin: thread.create drops it otherwise.
         ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),

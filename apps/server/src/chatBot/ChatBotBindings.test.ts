@@ -1,11 +1,15 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   type ChatBot,
+  chatBotPresetGrant,
+  DEFAULT_CHAT_BOT_MACHINE_CEILING,
   DEFAULT_SERVER_SETTINGS,
   type ModelSelection,
   type OrchestrationV2ServerCommand,
   ProjectId,
+  type RelayChatBotAddRequest,
   type RelayChatBotRegisterRequest,
+  type RuntimeMode,
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
@@ -25,6 +29,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ChatBotBindings from "./ChatBotBindings.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotService from "./ChatBotService.ts";
+import * as ChatBotGrants from "./ChatBotGrants.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
 import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
 
@@ -66,6 +71,14 @@ const makeLayer = (input: {
   readonly threads?: Record<string, object>;
   /** Wires linked threads: `linked-here` in a group here, `linked-there` in another's. */
   readonly links?: boolean;
+  /** What a sync does besides logging, such as marking a removed bot. */
+  readonly onSync?: Effect.Effect<void, never, ChatBotStore.ChatBotStore>;
+  /** What `addByBot` asked the relay for. */
+  readonly added?: Array<RelayChatBotAddRequest>;
+  /** Deliveries held here whose runs no longer go on. */
+  readonly inactive?: ReadonlyArray<string>;
+  /** The organization's most permissive mode here. */
+  readonly managedMax?: RuntimeMode;
 }) => {
   const secrets = new Map<string, Uint8Array>(
     input.linked === false
@@ -86,15 +99,43 @@ const makeLayer = (input: {
                 ? { type: "ok" as const, bot: botFor(request) }
                 : { type: "refused" as const, code: input.refuse };
             }),
+          addByBot: (deliveryId, request) =>
+            Effect.sync(() => {
+              input.log.push(`add:${deliveryId}:${request.name}:${request.threadId}`);
+              input.added?.push(request);
+              return input.refuse === undefined
+                ? {
+                    type: "ok" as const,
+                    bot: {
+                      ...botFor({ ...request, conversationId: "group-1" } as never),
+                      id: "bot-added",
+                    },
+                  }
+                : { type: "refused" as const, code: input.refuse };
+            }),
           reportBotStatus: (botId, status) =>
             Effect.sync(() => {
               input.log.push(`status:${botId}:${status}`);
               return "ok" as const;
             }),
         }),
-        Layer.mock(ChatBotService.ChatBotService)({
-          sync: Effect.sync(() => void input.log.push("sync")),
-        }),
+        Layer.effect(
+          ChatBotService.ChatBotService,
+          Effect.gen(function* () {
+            const store = yield* ChatBotStore.ChatBotStore;
+            return ChatBotService.ChatBotService.of({
+              sync: Effect.sync(() => void input.log.push("sync")).pipe(
+                Effect.andThen(input.onSync ?? Effect.void),
+                Effect.provideService(ChatBotStore.ChatBotStore, store),
+              ),
+              sessionPermissions: () => Effect.undefined,
+              isDeliveryActive: (deliveryId: string) =>
+                Effect.succeed(!(input.inactive ?? []).includes(deliveryId)),
+              permissionsChanged: (botId: string) =>
+                Effect.sync(() => void input.log.push(`permissions:${botId}`)),
+            } as never);
+          }),
+        ),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: (threadId) => {
             const thread = (input.threads ?? { [existing]: {} })[threadId];
@@ -132,6 +173,9 @@ const makeLayer = (input: {
             ),
         }),
         Layer.mock(ServerSettings.ServerSettingsService)({
+          ...(input.managedMax === undefined
+            ? {}
+            : { managedPolicy: { limits: { maxRuntimeMode: input.managedMax } } as never }),
           getSettings: Effect.succeed({
             ...DEFAULT_SERVER_SETTINGS,
             defaultModelSelection: model,
@@ -158,6 +202,7 @@ const makeLayer = (input: {
         } as never),
       ),
     ),
+    Layer.provideMerge(ChatBotGrants.layerMemory),
     Layer.provideMerge(Layer.merge(ChatBotStore.layerMemory, ChatBotTopicStore.layerMemory)),
   );
 };
@@ -433,3 +478,391 @@ it.effect(
     );
   },
 );
+
+describe("the machine ceiling of every group AI here", () => {
+  const bound = (
+    id: string,
+    conversationId: string,
+    overrides: Partial<ChatBot> = {},
+  ): ChatBot => ({
+    ...botFor({ conversationId, name: id, threadId: existing } as never),
+    id,
+    ...overrides,
+  });
+
+  it.effect("binding grows the ceiling by what the owner confirmed, never narrowing it", () => {
+    const log: Array<string> = [];
+    return Effect.gen(function* () {
+      const bindings = yield* ChatBotBindings.ChatBotBindings;
+      const grants = yield* ChatBotGrants.ChatBotGrants;
+      yield* grants.setCeiling({ ceiling: { fwai: ["fwai.issues.read"], mcpServers: [] } });
+      // A ★ the bind adds needs confirming, before the relay hears of it.
+      const refused = yield* bindings
+        .bind({
+          conversationId: "group-2",
+          name: "Second",
+          thread: { kind: "existing", threadId: existing },
+          machineCeilingAdd: { fwai: ["fwai.pulls.merge"], mcpServers: [] },
+        })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused.reason, "unconfirmed_high_risk");
+      assert.isFalse(log.some((entry) => entry.startsWith("register:")));
+      yield* bindings.bind({
+        conversationId: "group-2",
+        name: "Second",
+        thread: { kind: "existing", threadId: existing },
+        machineCeilingAdd: { fwai: ["fwai.pulls.merge"], mcpServers: [] },
+        confirmHighRisk: ["fwai.pulls.merge"],
+      });
+      assert.deepStrictEqual((yield* grants.ceiling).ceiling, {
+        fwai: ["fwai.issues.read", "fwai.pulls.merge"],
+        mcpServers: [],
+      });
+      // A bind that adds nothing leaves it as it is.
+      yield* bindings.bind({
+        conversationId: "group-3",
+        name: "Third",
+        thread: { kind: "existing", threadId: existing },
+      });
+      assert.deepStrictEqual((yield* grants.ceiling).ceiling.fwai, [
+        "fwai.issues.read",
+        "fwai.pulls.merge",
+      ]);
+    }).pipe(Effect.provide(makeLayer({ log, commands: [] })));
+  });
+
+  it.effect("setting the ceiling tells every live bot here, never a removed one", () => {
+    const log: Array<string> = [];
+    return Effect.gen(function* () {
+      const bindings = yield* ChatBotBindings.ChatBotBindings;
+      const store = yield* ChatBotStore.ChatBotStore;
+      yield* store.replaceBots([
+        bound("bot-a", "group-1"),
+        bound("bot-b", "group-2", { threadId: ThreadId.make("thread-other") }),
+        bound("bot-gone", "group-3", { status: "removed" }),
+      ]);
+      const set = yield* bindings.setMachineCeiling({ ceiling: { fwai: [], mcpServers: [] } });
+      assert.isFalse(set.isDefault);
+      assert.deepStrictEqual(
+        log.filter((entry) => entry.startsWith("permissions:")),
+        ["permissions:bot-a", "permissions:bot-b"],
+      );
+    }).pipe(Effect.provide(makeLayer({ log, commands: [] })));
+  });
+});
+
+describe("a group AI adds another thread here (fwai_chat_add_bot)", () => {
+  const adderThread = ThreadId.make("thread-adder");
+  const standard = chatBotPresetGrant("standard");
+  const adder: ChatBot = {
+    ...botFor({ conversationId: "group-1", name: "Adder", threadId: adderThread } as never),
+    id: "bot-a",
+    grant: {
+      ...standard,
+      chat: [...standard.chat, "chat.bots.add"],
+      fwai: [...standard.fwai, "fwai.pulls.merge"],
+    },
+    groupPermissions: [...standard.chat, "chat.bots.add"],
+  };
+  const threads = {
+    [existing]: { runtimeMode: "full-access" },
+    [adderThread]: { runtimeMode: "auto" },
+  };
+  const open = (bots: ReadonlyArray<ChatBot>) =>
+    Effect.gen(function* () {
+      const store = yield* ChatBotStore.ChatBotStore;
+      yield* store.replaceBots(bots);
+      yield* store.hold({
+        deliveryId: "d-1",
+        bot: { id: "bot-a", threadId: adderThread },
+      } as never);
+    });
+  const add = (overrides: Partial<ChatBotBindings.AddByBotInput> = {}) =>
+    Effect.gen(function* () {
+      const bindings = yield* ChatBotBindings.ChatBotBindings;
+      return yield* bindings.addByBot({
+        botDeliveryId: "d-1",
+        subagent: false,
+        threadId: existing,
+        name: "Helper",
+        callerRuntimeMode: "full-access",
+        permissions: [
+          "chat.messages.send",
+          "chat.groups.read",
+          "chat.bots.add",
+          "fwai.pulls.merge",
+          "fwai.shell.exec",
+          "fwai.issues.read",
+        ],
+        ...overrides,
+      });
+    });
+  const code = <A, R>(effect: Effect.Effect<A, ChatBotService.ChatBotToolError, R>) =>
+    effect.pipe(
+      Effect.flip,
+      Effect.map((error) => error.code),
+    );
+
+  it.effect("grants only what the adder holds now, never chat.bots.add", () => {
+    const log: Array<string> = [];
+    const added: Array<RelayChatBotAddRequest> = [];
+    return Effect.gen(function* () {
+      yield* open([adder]);
+      const grants = yield* ChatBotGrants.ChatBotGrants;
+      yield* grants.setCeiling({
+        ceiling: {
+          fwai: DEFAULT_CHAT_BOT_MACHINE_CEILING.fwai.filter((id) => id !== "fwai.pulls.merge"),
+          mcpServers: [],
+        },
+      });
+      const result = yield* add();
+      // Synced before it judges anything, and again to pick up the new bot.
+      assert.deepStrictEqual(log, ["sync", "add:d-1:Helper:thread-existing", "sync"]);
+      const grant = added[0]!.grant;
+      // 普通, never asking for more, in the mode the adder's side chats run in.
+      assert.strictEqual(grant.preset, "standard");
+      assert.strictEqual(grant.runtimeMode, "auto");
+      assert.deepStrictEqual(grant.mcpServers, []);
+      assert.deepStrictEqual(grant.chat, ["chat.messages.read", "chat.messages.send"]);
+      // Merging is in the adder's grant but not within the ceiling here, so it does not hold it.
+      assert.deepStrictEqual(grant.fwai, ["fwai.issues.read"]);
+      assert.deepStrictEqual([...result.notGranted].toSorted(), [
+        "chat.bots.add",
+        "chat.groups.read",
+        "fwai.pulls.merge",
+        "fwai.shell.exec",
+      ]);
+      assert.strictEqual(result.bot.id, "bot-added");
+    }).pipe(Effect.provide(makeLayer({ log, commands: [], threads, added })));
+  });
+
+  it.effect("adds with chat.bots.add granted for this request only, passing on none of it", () => {
+    const added: Array<RelayChatBotAddRequest> = [];
+    return Effect.gen(function* () {
+      const plain: ChatBot = {
+        ...adder,
+        grant: { ...adder.grant!, chat: standard.chat },
+        groupPermissions: standard.chat,
+      };
+      const store = yield* ChatBotStore.ChatBotStore;
+      yield* store.replaceBots([plain]);
+      yield* store.hold({
+        deliveryId: "d-1",
+        bot: { id: "bot-a", threadId: adderThread },
+        continuation: {
+          requestId: "card-1",
+          ofDeliveryId: "d-0",
+          grantedOnce: ["chat.bots.add", "chat.groups.read"],
+          grantedAlways: [],
+          afterSeq: null,
+        },
+      } as never);
+      yield* add();
+      const grant = added[0]!.grant;
+      assert.notInclude(grant.chat, "chat.bots.add");
+      assert.notInclude(grant.chat, "chat.groups.read");
+    }).pipe(Effect.provide(makeLayer({ log: [], commands: [], threads, added })));
+  });
+
+  it.effect("refuses to add without chat.bots.add, held or granted for this request", () =>
+    Effect.gen(function* () {
+      const plain: ChatBot = {
+        ...adder,
+        grant: { ...adder.grant!, chat: standard.chat },
+        groupPermissions: standard.chat,
+      };
+      yield* open([plain]);
+      assert.strictEqual(yield* code(add()), "not_permitted");
+    }).pipe(Effect.provide(makeLayer({ log: [], commands: [], threads, added: [] }))),
+  );
+
+  it.effect("asks for the default AI's permissions within the adder's when none are named", () => {
+    const added: Array<RelayChatBotAddRequest> = [];
+    return Effect.gen(function* () {
+      yield* open([adder]);
+      const result = yield* add({ permissions: undefined });
+      const grant = added[0]!.grant;
+      assert.deepStrictEqual(grant.chat, standard.chat);
+      assert.deepStrictEqual(grant.fwai, standard.fwai);
+      assert.deepStrictEqual(result.notGranted, []);
+    }).pipe(Effect.provide(makeLayer({ log: [], commands: [], threads, added })));
+  });
+
+  it.effect("never passes on the owner's MCP servers, even when the adder holds them", () => {
+    const added: Array<RelayChatBotAddRequest> = [];
+    return Effect.gen(function* () {
+      const external = {
+        ...adder,
+        grant: {
+          ...adder.grant!,
+          fwai: [...adder.grant!.fwai, "fwai.mcp.external" as const],
+          mcpServers: ["github"],
+        },
+      };
+      yield* open([external]);
+      const grants = yield* ChatBotGrants.ChatBotGrants;
+      yield* grants.setCeiling({
+        ceiling: { fwai: DEFAULT_CHAT_BOT_MACHINE_CEILING.fwai, mcpServers: ["github"] },
+        confirmHighRisk: ["fwai.mcp.external"],
+      });
+      const result = yield* add({ permissions: ["fwai.mcp.external", "fwai.issues.read"] });
+      assert.deepStrictEqual(added[0]!.grant.fwai, ["fwai.issues.read"]);
+      assert.deepStrictEqual(added[0]!.grant.mcpServers, []);
+      assert.deepStrictEqual(result.notGranted, ["fwai.mcp.external"]);
+    }).pipe(Effect.provide(makeLayer({ log: [], commands: [], threads, added })));
+  });
+
+  it.effect(
+    "runs it in no mode above the adder's, the calling run's, the thread's or policy",
+    () => {
+      const added: Array<RelayChatBotAddRequest> = [];
+      const fullAccess = {
+        ...adder,
+        grant: { ...adder.grant!, runtimeMode: "full-access" as const },
+      };
+      const modeOf = (overrides: Partial<ChatBotBindings.AddByBotInput>) =>
+        add(overrides).pipe(Effect.map(() => added.at(-1)!.grant.runtimeMode));
+      return Effect.gen(function* () {
+        yield* open([fullAccess]);
+        // The grant's full access never lifts the thread it adds above its own mode.
+        assert.strictEqual(
+          yield* modeOf({ threadId: ThreadId.make("thread-supervised") }),
+          "approval-required",
+        );
+        assert.strictEqual(
+          yield* modeOf({
+            threadId: ThreadId.make("thread-full"),
+            callerRuntimeMode: "auto-accept-edits",
+          }),
+          "auto-accept-edits",
+        );
+      }).pipe(
+        Effect.provide(
+          makeLayer({
+            log: [],
+            commands: [],
+            added,
+            threads: {
+              ...threads,
+              "thread-supervised": { runtimeMode: "approval-required" },
+              "thread-full": { runtimeMode: "full-access" },
+            },
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect("keeps to the organization's most permissive mode", () => {
+    const added: Array<RelayChatBotAddRequest> = [];
+    const fullAccess = {
+      ...adder,
+      grant: { ...adder.grant!, runtimeMode: "full-access" as const },
+    };
+    return Effect.gen(function* () {
+      yield* open([fullAccess]);
+      const result = yield* add();
+      assert.strictEqual(result.runtimeMode, "auto");
+      assert.strictEqual(added[0]!.grant.runtimeMode, "auto");
+    }).pipe(
+      Effect.provide(makeLayer({ log: [], commands: [], threads, added, managedMax: "auto" })),
+    );
+  });
+
+  it.effect("grants nothing past the machine ceiling", () => {
+    const added: Array<RelayChatBotAddRequest> = [];
+    return Effect.gen(function* () {
+      yield* open([adder]);
+      const grants = yield* ChatBotGrants.ChatBotGrants;
+      yield* grants.setCeiling({ ceiling: { fwai: [], mcpServers: [] } });
+      const result = yield* add();
+      assert.deepStrictEqual(added[0]!.grant.fwai, []);
+      assert.include(result.notGranted, "fwai.issues.read");
+    }).pipe(Effect.provide(makeLayer({ log: [], commands: [], threads, added })));
+  });
+
+  it.effect("refuses a thread that cannot serve a group, before the relay hears of it", () => {
+    const log: Array<string> = [];
+    return Effect.gen(function* () {
+      yield* open([adder]);
+      for (const threadId of [
+        "archived",
+        "shared",
+        "subagent",
+        "side-chat",
+        "linked-here",
+        "personal-agent-window",
+        "missing",
+      ]) {
+        assert.strictEqual(yield* code(add({ threadId: ThreadId.make(threadId) })), "add_refused");
+      }
+      assert.isFalse(log.some((entry) => entry.startsWith("add:")));
+    }).pipe(
+      Effect.provide(
+        makeLayer({
+          log,
+          commands: [],
+          links: true,
+          threads: {
+            ...threads,
+            archived: { archivedAt: "2026-12-05T10:00:00.000Z" },
+            shared: { shares: [{ id: "share:1", status: "active" }] },
+            subagent: { lineage: { relationshipToParent: "subagent" } },
+            "side-chat": { lineage: { relationshipToParent: null, sideChat: true } },
+            "linked-here": {},
+            "personal-agent-window": {},
+          },
+        }),
+      ),
+    );
+  });
+
+  it.effect(
+    "refuses a delegated task, an adder without chat.bots.add, and a request no longer going on",
+    () =>
+      Effect.gen(function* () {
+        yield* open([{ ...adder, groupPermissions: standard.chat }]);
+        assert.strictEqual(yield* code(add({ subagent: true })), "not_group_chat_run");
+        assert.strictEqual(yield* code(add({ botDeliveryId: undefined })), "not_group_chat_run");
+        assert.strictEqual(yield* code(add()), "not_permitted");
+        assert.strictEqual(yield* code(add({ botDeliveryId: "d-unknown" })), "delivery_closed");
+      }).pipe(Effect.provide(makeLayer({ log: [], commands: [], threads }))),
+  );
+
+  it.effect("refuses once the request's runs stopped, or the adder's own thread is archived", () =>
+    Effect.gen(function* () {
+      yield* open([adder]);
+      assert.strictEqual(yield* code(add()), "delivery_closed");
+    }).pipe(
+      Effect.provide(makeLayer({ log: [], commands: [], threads, inactive: ["d-1"] })),
+      Effect.andThen(
+        Effect.gen(function* () {
+          yield* open([adder]);
+          assert.strictEqual(yield* code(add()), "delivery_closed");
+        }).pipe(
+          Effect.provide(
+            makeLayer({
+              log: [],
+              commands: [],
+              threads: {
+                ...threads,
+                [adderThread]: { runtimeMode: "auto", archivedAt: "2026-12-05T10:00:00.000Z" },
+              },
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("tells the bot when the relay finds the grant past the adder", () =>
+    Effect.gen(function* () {
+      yield* open([adder]);
+      const error = yield* add().pipe(Effect.flip);
+      assert.strictEqual(error.code, "not_permitted");
+      // Adding an AI never changes the ceiling.
+      const grants = yield* ChatBotGrants.ChatBotGrants;
+      assert.isTrue((yield* grants.ceiling).isDefault);
+    }).pipe(Effect.provide(makeLayer({ log: [], commands: [], threads, refuse: "not_permitted" }))),
+  );
+});

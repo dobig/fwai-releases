@@ -11,7 +11,6 @@ import {
   type ChatBotMentionPolicy,
   type ChatBotSchedule,
   type ChatBotStatus,
-  type ChatMemberRole,
   type ChatMessage,
   CHAT_BOT_WEBHOOK_SCHEDULE,
   chatScheduleIsPending,
@@ -19,10 +18,11 @@ import {
   type FwaiChatBotCandidateLineage,
   FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX,
   fwaiChatBotThreadBlocker,
-  type RuntimeMode,
 } from "@t3tools/contracts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+
+import { chatGroupAllows, type ChatGroupAccess } from "./chatGroups.ts";
 
 export const CHAT_BOT_COPY = {
   ai: msg({ context: "short badge, an AI member of a group chat" })`AI`,
@@ -58,35 +58,14 @@ export const CHAT_BOT_COPY = {
   noThreads: msg("No threads to use here."),
   add: msg({ context: "button, add the AI" })`Add`,
   adding: msg("Adding…"),
-  riskNote: msg(
-    "When someone in the group mentions it, it runs commands and edits files on your computer without asking you.",
-  ),
   aiSettings: msg({ context: "dialog title" })`AI settings`,
   viewSettings: msg({ context: "menu item, read an AI's settings" })`View settings`,
   settings: msg({ context: "menu item" })`Settings`,
   onlyOwnerChanges: msg("Only its owner can change these settings."),
-  commandsAndFiles: msg({
-    context: "setting label, how an AI runs commands and edits files",
-  })`Commands and files`,
-  ceilingOwner: msg({
-    context: "option, AI permissions same as its owner's thread",
-  })`Same as owner`,
-  ceilingOwnerDetail: msg("Runs commands and edits files without approval."),
-  ceilingAuto: msg({ context: "option, AI permissions" })`Auto`,
-  ceilingAutoDetail: msg("Risky actions wait for your approval."),
-  ceilingApproval: msg({ context: "option, AI permissions" })`Approve all`,
-  ceilingApprovalDetail: msg("Every command waits for your approval."),
-  fullAccess: msg({
-    context: "switch, a group AI runs commands and tools without asking its owner",
-  })`Full access`,
-  fullAccessDetail: msg(
-    "Works in its own thread without asking you. Anything beyond it, like the vault, your other threads and projects, sharing or MCP servers, still waits for your approval.",
-  ),
   whoCanMention: msg({ context: "setting label" })`Who can mention it`,
   mentionAll: msg({ context: "option, who can mention an AI" })`Everyone`,
   mentionOrg: msg({ context: "option, who can mention an AI" })`My organization`,
   mentionSelected: msg({ context: "option, who can mention an AI" })`Chosen people`,
-  allowSchedules: msg("Allow scheduled tasks from the group"),
   concurrentDeliveries: msg({
     context: "setting label, how many group requests an AI works on at the same time",
   })`Requests at once`,
@@ -134,6 +113,9 @@ export const CHAT_BOT_COPY = {
     "The AI leaves the group and its scheduled tasks are deleted. This thread stays as it is.",
   ),
   groupAi: msg({ context: "label, this thread is an AI in a group chat" })`Group AI`,
+  openGroup: msg({
+    context: "menu item, open the group chat this thread is the AI of",
+  })`Open group`,
   removed: msg({ context: "badge, an AI no longer in the group" })`Removed`,
   partialMention: msg("Some mentioned AIs did not run."),
   openThread: msg({ context: "menu item, open the thread an AI works in" })`Open its thread`,
@@ -190,8 +172,28 @@ export const chatBotCopy = {
     resolve(msg({ context: "whose AI this is" })`${{ owner }}'s AI`),
   removeTitle: (name: string, resolve: M = mSource) =>
     resolve(msg`Remove ${{ name }} from the group?`),
+  removeFromGroupTitle: (name: string, group: string, resolve: M = mSource) =>
+    resolve(
+      msg({
+        context: "confirm title, unbind an AI from one of the group chats it is in",
+      })`Remove ${{
+        name,
+      }} from ${{ group }}?`,
+    ),
   groupAiOf: (group: string, resolve: M = mSource) =>
     resolve(msg({ context: "label on a thread bound to a group chat" })`AI in ${{ group }}`),
+  groupAiInCount: (count: number, resolve: M = mSource) =>
+    resolve(
+      msg({ context: "label on a thread that is the AI of several group chats" })`AI in ${{
+        count,
+      }} groups`,
+    ),
+  groupAiInGroups: (count: number, groups: string, resolve: M = mSource) =>
+    resolve(
+      msg({
+        context: "tooltip on a thread that is the AI of several group chats, then their names",
+      })`AI in ${{ count }} groups: ${{ groups }}`,
+    ),
   tookFor: (duration: string, resolve: M = mSource) =>
     resolve(msg({ context: "an AI reply, how long it took" })`took ${{ duration }}`),
   workingIn: (owner: string, resolve: M = mSource) => resolve(msg`In ${{ owner }}'s thread`),
@@ -331,7 +333,7 @@ export function chatBindFailureText(
     case "name_taken":
       return resolve(msg("Someone or an AI in this group already has this name."));
     case "thread_bound":
-      return resolve(msg("This thread is already an AI in a group."));
+      return resolve(msg("This thread is already an AI in this group."));
     case "bot_limit":
       return resolve(msg("This group has as many AIs as it may."));
     case "not_member":
@@ -370,44 +372,12 @@ export function chatBindFailureText(
       return resolve(msg("Set a default model for this project first."));
     case "bot_not_found":
       return resolve(msg("This AI is no longer in the group."));
+    case "not_grantable":
+      return resolve(msg("An AI cannot be given one of these permissions."));
+    case "unconfirmed_high_risk":
+      return resolve(msg("Confirm each high-risk permission before granting it."));
     case "failed":
       return resolve(msg("Could not add the AI. Try again."));
-  }
-}
-
-/** The "commands and files" choice: none keeps the thread's own mode. */
-export type ChatBotCeiling = "owner" | "auto" | "approval";
-export const CHAT_BOT_CEILINGS: ReadonlyArray<ChatBotCeiling> = ["owner", "auto", "approval"];
-
-export function chatBotCeiling(ceiling: RuntimeMode | null): ChatBotCeiling {
-  if (ceiling === null || ceiling === "full-access") return "owner";
-  return ceiling === "approval-required" ? "approval" : "auto";
-}
-
-export function chatBotCeilingMode(choice: ChatBotCeiling): RuntimeMode | null {
-  return choice === "owner" ? null : choice === "auto" ? "auto" : "approval-required";
-}
-
-export function chatBotCeilingText(
-  choice: ChatBotCeiling,
-  resolve: M = mSource,
-): { readonly label: string; readonly detail: string } {
-  switch (choice) {
-    case "owner":
-      return {
-        label: resolve(CHAT_BOT_COPY.ceilingOwner),
-        detail: resolve(CHAT_BOT_COPY.ceilingOwnerDetail),
-      };
-    case "auto":
-      return {
-        label: resolve(CHAT_BOT_COPY.ceilingAuto),
-        detail: resolve(CHAT_BOT_COPY.ceilingAutoDetail),
-      };
-    case "approval":
-      return {
-        label: resolve(CHAT_BOT_COPY.ceilingApproval),
-        detail: resolve(CHAT_BOT_COPY.ceilingApprovalDetail),
-      };
   }
 }
 
@@ -439,8 +409,6 @@ export function chatBotMentionPolicyText(
 
 // Who may do what. The relay decides; these only keep controls off for people it would refuse.
 
-const manages = (role: ChatMemberRole | null) => role === "owner" || role === "admin";
-
 /** AIs still in the group, oldest first. */
 export function chatLiveBots(bots: ReadonlyArray<ChatBot>): ReadonlyArray<ChatBot> {
   return bots.filter((bot) => bot.status !== "removed");
@@ -468,9 +436,9 @@ export function chatCanEditBot(bot: Pick<ChatBot, "ownerUserId">, selfId: string
 export function chatCanRemoveBot(
   bot: Pick<ChatBot, "ownerUserId">,
   selfId: string | null,
-  role: ChatMemberRole | null,
+  access: ChatGroupAccess,
 ) {
-  return chatCanEditBot(bot, selfId) || manages(role);
+  return chatCanEditBot(bot, selfId) || chatGroupAllows(access, "chat.bots.remove");
 }
 
 /** Its bot's owner, whoever started the chain, or the group's owner and admins. */
@@ -478,10 +446,14 @@ export function chatCanCancelDelivery(
   delivery: Pick<ChatBotDeliverySummary, "rootUserId">,
   bot: Pick<ChatBot, "ownerUserId"> | undefined,
   selfId: string | null,
-  role: ChatMemberRole | null,
+  access: ChatGroupAccess,
 ) {
   if (selfId === null) return false;
-  return delivery.rootUserId === selfId || bot?.ownerUserId === selfId || manages(role);
+  return (
+    delivery.rootUserId === selfId ||
+    bot?.ownerUserId === selfId ||
+    chatGroupAllows(access, "chat.deliveries.cancel")
+  );
 }
 
 /**
@@ -494,11 +466,11 @@ export function chatCanStopChain(
   deliveries: ReadonlyArray<ChatBotDeliverySummary>,
   bots: ReadonlyArray<ChatBot>,
   selfId: string | null,
-  role: ChatMemberRole | null,
+  access: ChatGroupAccess,
   messages: ReadonlyMap<number, ChatMessage> = new Map(),
 ) {
   if (selfId === null) return false;
-  if (manages(role)) return true;
+  if (chatGroupAllows(access, "chat.chains.stop")) return true;
   const ownerOf = (botId: string) => bots.find((bot) => bot.id === botId)?.ownerUserId;
   for (const delivery of deliveries) {
     if (delivery.chainId !== chainId) continue;
@@ -519,10 +491,14 @@ export function chatCanManageSchedule(
   schedule: Pick<ChatBotSchedule, "creatorUserId">,
   bot: Pick<ChatBot, "ownerUserId"> | undefined,
   selfId: string | null,
-  role: ChatMemberRole | null,
+  access: ChatGroupAccess,
 ) {
   if (selfId === null) return false;
-  return schedule.creatorUserId === selfId || bot?.ownerUserId === selfId || manages(role);
+  return (
+    schedule.creatorUserId === selfId ||
+    bot?.ownerUserId === selfId ||
+    chatGroupAllows(access, "chat.schedules.manage")
+  );
 }
 
 /**
@@ -533,10 +509,10 @@ export function chatCanManageSchedule(
 export function chatCanConfirmSchedule(
   schedule: Pick<ChatBotSchedule, "confirmedAt" | "prompt" | "enabled" | "nextAt"> &
     Partial<Pick<ChatBotSchedule, "schedule">>,
-  role: ChatMemberRole | null,
+  access: ChatGroupAccess,
 ) {
   return (
-    manages(role) &&
+    chatGroupAllows(access, "chat.schedules.confirm") &&
     chatScheduleIsPending(schedule) &&
     schedule.prompt != null &&
     schedule.prompt.trim().length > 0 &&
@@ -959,6 +935,58 @@ export interface ChatBotCandidateThread {
   readonly lineage: FwaiChatBotCandidateLineage;
   readonly delegatedFrom?: unknown;
   readonly shareCount?: number | undefined;
+}
+
+/** The live bindings of one thread, one per group it is the AI of (dobig/fwai_code#723). */
+export function chatBotThreadBindings<
+  T extends { readonly threadId: string; readonly status: string },
+>(bots: ReadonlyArray<T>, threadId: string): ReadonlyArray<T> {
+  return bots.filter(
+    (bot) => bot.threadId === threadId && bot.status !== "removed" && bot.status !== "invalid",
+  );
+}
+
+/** A bound thread's mark: its group's name, or how many groups when it serves several. */
+export function chatBotThreadLabel(groups: ReadonlyArray<string>, resolve: M = mSource): string {
+  return groups.length === 1
+    ? chatBotCopy.groupAiOf(groups[0]!, resolve)
+    : chatBotCopy.groupAiInCount(groups.length, resolve);
+}
+
+/** The status every binding shares, when it is not active: shown beside the mark. */
+export function chatBotThreadStatus(
+  bots: ReadonlyArray<{ readonly status: ChatBotStatus }>,
+): ChatBotStatus | null {
+  const status = bots[0]?.status;
+  return status === undefined || status === "active" || bots.some((bot) => bot.status !== status)
+    ? null
+    : status;
+}
+
+/** The mark's tooltip, which names every group. */
+export function chatBotThreadDetail(groups: ReadonlyArray<string>, resolve: M = mSource): string {
+  return groups.length === 1
+    ? chatBotCopy.groupAiOf(groups[0]!, resolve)
+    : chatBotCopy.groupAiInGroups(groups.length, groups.join(", "), resolve);
+}
+
+/**
+ * The threads already an AI in this group, which the add sheets leave out; a thread that is an AI
+ * in other groups may join this one too (dobig/fwai_code#706).
+ */
+export function chatBotBoundThreadIds(
+  bots: ReadonlyArray<{
+    readonly conversationId: string;
+    readonly threadId: string;
+    readonly status: string;
+  }>,
+  conversationId: string,
+): ReadonlySet<string> {
+  return new Set(
+    bots
+      .filter((bot) => bot.conversationId === conversationId && bot.status !== "removed")
+      .map((bot) => bot.threadId),
+  );
 }
 
 /**

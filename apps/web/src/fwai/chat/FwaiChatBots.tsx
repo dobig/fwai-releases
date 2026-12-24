@@ -3,17 +3,23 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
 import {
-  CHAT_BOT_CEILINGS,
   CHAT_BOT_COPY,
+  CHAT_BOT_GRANT_COPY,
   CHAT_BOT_CONCURRENCY_CHOICES,
   CHAT_BOT_MENTION_POLICIES,
   CHAT_COPY,
   chatBindFailureText,
+  chatBotBoundThreadIds,
+  chatBotCeilingAddsText,
+  chatBotCeilingCopy,
+  chatBotGrantCeilingAdds,
+  chatBotGrantDraft,
+  chatBotGrantDraftWithoutUnconfirmed,
+  chatBotGrantWriteOf,
+  chatBotNewGrantBase,
+  chatBotPolicyOfWrite,
+  chatBotRiskNoteText,
   chatBotCandidateThreads,
-  chatBotCeiling,
-  type ChatBotCeiling,
-  chatBotCeilingMode,
-  chatBotCeilingText,
   chatBotCopy,
   chatBotDeliveryPhase,
   chatBotDeliveryThreadOf,
@@ -44,6 +50,9 @@ import {
   chatCanStopChain,
   chatExternalCount,
   chatFormatDuration,
+  type ChatGroupAccess,
+  chatGroupAccess,
+  chatGroupAllows,
   chatLiveBots,
   type ChatMentionCandidate,
   chatPersonName,
@@ -57,9 +66,7 @@ import {
   type ChatBotPolicy,
   type ChatBotSchedule,
   type ChatConversationSummary,
-  type ChatMemberRole,
   type ChatMessage,
-  AuthAccessWriteScope,
   CHAT_BOT_INSTRUCTIONS_MAX_LENGTH,
   chatBotConcurrentDeliveries,
   chatScheduleIsPending,
@@ -88,10 +95,11 @@ import {
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { FwaiGroupConfirmCards } from "../confirmCards/FwaiGroupConfirmCards";
+import { BotPermissionCards, BotPermissionRequestsList } from "./FwaiBotPermissionCards";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { chat, chatBotsState } from "~/state/chat";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
-import { useEnvironmentsWithScope } from "~/state/session";
 import { serverEnvironment } from "~/state/server";
 import { environmentSnapshotAtom } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -117,6 +125,8 @@ import {
   useChatSelfId,
   useExternalCheck,
 } from "./chatPeople";
+import { useMachineCeiling, useOwnEnvironments } from "./FwaiChatBotCeiling";
+import { BotGrantEditor, BotPermissionsSettings } from "./FwaiChatBotGrants";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
 import { DialogShell } from "./FwaiChatGroupDialogs";
 import { MessageAttachments } from "./FwaiChatAttachments";
@@ -144,12 +154,8 @@ export function useBotMentionCandidates(
   }));
 }
 
-function useSelfRole(summary: ChatConversationSummary): ChatMemberRole | null {
-  const selfId = useChatSelfId();
-  return (
-    summary.members.find((member) => member.userId === selfId && member.state === "active")?.role ??
-    null
-  );
+function useGroupAccess(summary: ChatConversationSummary): ChatGroupAccess {
+  return chatGroupAccess(summary, useChatSelfId());
 }
 
 // The timeline.
@@ -262,7 +268,7 @@ export function BotReplyRow(props: {
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
-  const role = useSelfRole(props.summary);
+  const access = useGroupAccess(props.summary);
   const group = useChatGroupBots(props.summary);
   const stopChain = useAtomCommand(chat.stopBotChain, { reportFailure: false });
   const { message } = props;
@@ -273,7 +279,7 @@ export function BotReplyRow(props: {
   const openChain = chatBotOpenChainOf(message, group.deliveries);
   const canStop =
     openChain !== null &&
-    chatCanStopChain(openChain, group.deliveries, group.bots, selfId, role, props.messages);
+    chatCanStopChain(openChain, group.deliveries, group.bots, selfId, access, props.messages);
   const meta = [
     bot === undefined ? null : chatBotOwnerText(bot, selfId, m),
     duration === null ? null : chatBotCopy.tookFor(chatFormatDuration(duration), m),
@@ -346,6 +352,7 @@ export function BotReplyRow(props: {
           ) : null}
         </div>
       ) : null}
+      <BotPermissionCards summary={props.summary} seq={message.seq} />
     </ChatMessageLayout>
   );
 }
@@ -360,7 +367,7 @@ function BotDeliveryRow(props: {
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
-  const role = useSelfRole(props.summary);
+  const access = useGroupAccess(props.summary);
   const cancel = useAtomCommand(chat.cancelBotDelivery, { reportFailure: false });
   const stopChain = useAtomCommand(chat.stopBotChain, { reportFailure: false });
   const { delivery } = props;
@@ -368,7 +375,7 @@ function BotDeliveryRow(props: {
   const phase = chatBotDeliveryPhase(delivery.state);
   const run = chatBotRunView(delivery.triggerSeq, props.messages, props.bots);
   const owner = chatPersonName(bot?.ownerUsername ?? null, m);
-  const canCancel = chatCanCancelDelivery(delivery, bot, selfId, role);
+  const canCancel = chatCanCancelDelivery(delivery, bot, selfId, access);
   const connected = useConnectedEnvironmentIds();
   const canReview =
     chatCanReviewApproval(delivery, bot, selfId) &&
@@ -377,7 +384,14 @@ function BotDeliveryRow(props: {
   const chainLength = props.deliveries.filter((item) => item.chainId === delivery.chainId).length;
   const canStopChain =
     (delivery.hop > 1 || chainLength > 1) &&
-    chatCanStopChain(delivery.chainId, props.deliveries, props.bots, selfId, role, props.messages);
+    chatCanStopChain(
+      delivery.chainId,
+      props.deliveries,
+      props.bots,
+      selfId,
+      access,
+      props.messages,
+    );
   const name = bot?.name ?? "AI";
   return (
     <ChatMessageLayout
@@ -443,6 +457,9 @@ function BotDeliveryRow(props: {
           ) : null}
         </span>
       </div>
+      {canReview && bot !== undefined ? (
+        <FwaiGroupConfirmCards environmentId={bot.environmentId} deliveryId={delivery.id} />
+      ) : null}
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
         {run.trigger !== null ? <TriggerChip trigger={run.trigger} selfId={selfId} /> : null}
         {delivery.hop > 1 ? <Chip>{chatBotCopy.hop(delivery.hop, m)}</Chip> : null}
@@ -550,7 +567,7 @@ function BotFailureNote(props: {
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
-  const role = useSelfRole(props.summary);
+  const access = useGroupAccess(props.summary);
   const group = useChatGroupBots(props.summary);
   const connected = useConnectedEnvironmentIds();
   const retry = useAtomCommand(chat.retryBotDelivery, { reportFailure: false });
@@ -590,7 +607,7 @@ function BotFailureNote(props: {
           </Button>
         ) : null}
         {/* The retry's own work row is left out of the timeline's end: stopping it is here. */}
-        {!failed && chatCanCancelDelivery(delivery, bot, selfId, role) ? (
+        {!failed && chatCanCancelDelivery(delivery, bot, selfId, access) ? (
           <Button
             size="micro"
             variant="outline"
@@ -719,15 +736,6 @@ export function BotMentionNotices(props: {
 }
 
 // Adding an AI.
-
-/** The signed-in account's own environments; shared ones are someone else's. */
-/** Own environments whose session may bind a thread: binding hands group members a grant. */
-function useOwnEnvironments() {
-  const { environments } = useEnvironments();
-  const own = environments.filter((environment) => !isSharedEnvironmentEntry(environment.entry));
-  const permitted = useEnvironmentsWithScope(own, AuthAccessWriteScope);
-  return own.filter((environment) => permitted.has(environment.environmentId));
-}
 
 function OptionCard(props: {
   readonly selected: boolean;
@@ -860,21 +868,36 @@ function AddBotForm(props: {
   const [threadChoice, setThreadChoice] = useState<ThreadId | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const access = useGroupAccess(props.summary);
+  const groupCap = useChatGroupBots(props.summary).botCap;
+  // An environment of the owner's, so its ceiling can be read and added to.
+  const machine = useMachineCeiling(environmentId, true);
+  const ceilingLoading = machine.ceiling === undefined;
+  const grantBase = chatBotNewGrantBase(access, groupCap, machine.ceiling ?? null);
+  const [grantDraft, setGrantDraft] = useState(() => chatBotGrantDraft(grantBase));
+  const others = props.summary.members.filter(
+    (member) => member.state === "active" && member.userId !== selfId,
+  );
   const botState = useAtomValue(chatBotsState.stateAtom(environmentId));
   const snapshot = useAtomValue(environmentSnapshotAtom(environmentId));
   const tunnel = botState?.tunnel === true;
   const projects = snapshot?.projects ?? [];
   const projectId = projectChoice ?? projects[0]?.id ?? null;
-  const bound = new Set((botState?.bots ?? []).map((bot) => bot.threadId));
+  const bound = chatBotBoundThreadIds(botState?.bots ?? [], props.summary.id);
   const threads = chatBotCandidateThreads(snapshot?.threads ?? [], bound);
   const threadId = threadChoice ?? threads[0]?.id ?? null;
   const external = chatExternalCount(props.summary.members, selfId, isExternal);
+  const ceilingAdds = chatBotGrantCeilingAdds(grantDraft, grantBase);
   const ready =
-    name.trim().length > 0 && tunnel && (mode === "new" ? projectId !== null : threadId !== null);
+    name.trim().length > 0 &&
+    tunnel &&
+    !ceilingLoading &&
+    (mode === "new" ? projectId !== null : threadId !== null);
   const submit = async () => {
     if (!ready || busy) return;
     setBusy(true);
     setError(null);
+    const write = chatBotGrantWriteOf(grantDraft, grantBase);
     const result = await bind({
       environmentId,
       input: {
@@ -886,6 +909,10 @@ function AddBotForm(props: {
             : { kind: "existing", threadId: threadId! },
         ...(instructions.trim().length === 0 ? {} : { instructions: instructions.trim() }),
         ...(instructionsPublic ? {} : { instructionsPublic: false }),
+        policy: chatBotPolicyOfWrite(write.policy, write.grant),
+        grant: write.grant,
+        ...(write.confirmHighRisk.length === 0 ? {} : { confirmHighRisk: write.confirmHighRisk }),
+        ...(write.ceilingAdd === null ? {} : { machineCeilingAdd: write.ceilingAdd }),
       },
     });
     setBusy(false);
@@ -900,6 +927,7 @@ function AddBotForm(props: {
     }
     // The relay's "added" message refreshes the group; this environment's AIs are read now.
     bumpBotEnvironment(environmentId);
+    if (write.ceilingAdd !== null) void machine.refresh();
     props.onClose();
   };
   const environmentLabel = (id: EnvironmentId) =>
@@ -910,13 +938,20 @@ function AddBotForm(props: {
       description={chatBotCopy.addDetail(props.summary.title ?? m(CHAT_COPY.group), m)}
       onClose={props.onClose}
       busy={busy}
+      className="max-w-lg"
       footer={
         <>
           <Button variant="outline" size="sm" disabled={busy} onClick={props.onClose}>
             {m(CHAT_COPY.cancel)}
           </Button>
           <Button size="sm" disabled={!ready || busy} onClick={() => void submit()}>
-            {m(busy ? CHAT_BOT_COPY.adding : CHAT_BOT_COPY.add)}
+            {m(
+              busy
+                ? CHAT_BOT_COPY.adding
+                : ceilingAdds === null
+                  ? CHAT_BOT_COPY.add
+                  : CHAT_BOT_GRANT_COPY.addAddingToCeiling,
+            )}
           </Button>
         </>
       }
@@ -954,6 +989,13 @@ function AddBotForm(props: {
                   setEnvironmentId(value as EnvironmentId);
                   setProjectChoice(null);
                   setThreadChoice(null);
+                  // MCP servers are each environment's own, and so is what ★ adds confirmed.
+                  setGrantDraft((draft) =>
+                    chatBotGrantDraftWithoutUnconfirmed(
+                      { ...draft, mcpServers: [], confirmed: [] },
+                      grantBase,
+                    ),
+                  );
                 }
               }}
             >
@@ -1044,16 +1086,53 @@ function AddBotForm(props: {
             ) : null}
           </OptionCard>
         </div>
+        <MentionPolicyField
+          policy={grantDraft}
+          members={others}
+          disabled={busy}
+          onChange={(change) => setGrantDraft((draft) => ({ ...draft, ...change }))}
+        />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-muted-foreground">
+            {m(CHAT_BOT_GRANT_COPY.permissions)}
+          </span>
+          {ceilingLoading ? (
+            <p className="text-xs text-muted-foreground" data-chat-bot-permissions-loading="">
+              {m(CHAT_BOT_GRANT_COPY.loading)}
+            </p>
+          ) : (
+            <BotGrantEditor
+              draft={grantDraft}
+              base={grantBase}
+              environmentId={environmentId}
+              onChange={setGrantDraft}
+              disabled={busy}
+            />
+          )}
+        </div>
         <div className="flex gap-2 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2.5 text-xs text-warning-foreground">
           <AlertTriangleIcon
             aria-hidden
             className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
           />
           <span>
-            {m(CHAT_BOT_COPY.riskNote)}
+            {chatBotRiskNoteText(grantDraft.runtimeMode, m)}
             {external > 0 ? ` ${chatBotCopy.externalMembers(external, m)}` : ""}
           </span>
         </div>
+        {ceilingAdds === null ? null : (
+          <p
+            role="note"
+            className="rounded-lg border border-warning/40 bg-warning/8 px-3 py-2.5 text-xs text-warning-foreground"
+            data-chat-add-bot-ceiling-adds=""
+          >
+            {chatBotCeilingCopy.addsOnAdd(
+              environmentLabel(environmentId) || environmentId,
+              chatBotCeilingAddsText(ceilingAdds, m),
+              m,
+            )}
+          </p>
+        )}
         {error !== null ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -1092,7 +1171,68 @@ function SettingRow(props: { readonly label: string; readonly children: React.Re
   );
 }
 
-/** Commands and files, who may mention it, schedules, pause; only its owner changes them. */
+/** Who may wake the AI: everyone, the owner's organization, or chosen people. */
+function MentionPolicyField(props: {
+  readonly policy: Pick<ChatBotPolicy, "mentionPolicy" | "selectedUserIds">;
+  readonly members: ReadonlyArray<ChatConversationSummary["members"][number]>;
+  readonly disabled?: boolean;
+  readonly onChange: (
+    change: Pick<ChatBotPolicy, "mentionPolicy"> | Pick<ChatBotPolicy, "selectedUserIds">,
+  ) => void;
+}) {
+  const m = useMessages();
+  const { policy } = props;
+  return (
+    <SettingRow label={m(CHAT_BOT_COPY.whoCanMention)}>
+      <ToggleGroup
+        aria-label={m(CHAT_BOT_COPY.whoCanMention)}
+        value={[policy.mentionPolicy]}
+        disabled={props.disabled}
+        onValueChange={(next) => {
+          const picked = CHAT_BOT_MENTION_POLICIES.find((option) => option === next[0]);
+          if (picked !== undefined && picked !== policy.mentionPolicy) {
+            props.onChange({ mentionPolicy: picked as ChatBotMentionPolicy });
+          }
+        }}
+      >
+        {CHAT_BOT_MENTION_POLICIES.map((option) => (
+          <Toggle key={option} value={option}>
+            {chatBotMentionPolicyText(option, m)}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+      {policy.mentionPolicy === "selected" ? (
+        <ul className="flex max-h-36 flex-col overflow-y-auto rounded-lg border border-border p-1">
+          {props.members.map((member) => {
+            const chosen = policy.selectedUserIds.includes(member.userId);
+            const name = chatPersonName(member.username, m);
+            return (
+              <li key={member.userId} className="flex items-center gap-2 px-1.5 py-1 text-sm">
+                <ChatAvatar userId={member.userId} name={name} size="sm" />
+                <span className="min-w-0 flex-1 truncate">{name}</span>
+                <Switch
+                  size="sm"
+                  aria-label={name}
+                  checked={chosen}
+                  disabled={props.disabled}
+                  onCheckedChange={(checked) =>
+                    props.onChange({
+                      selectedUserIds: checked
+                        ? [...policy.selectedUserIds, member.userId]
+                        : policy.selectedUserIds.filter((id) => id !== member.userId),
+                    })
+                  }
+                />
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </SettingRow>
+  );
+}
+
+/** Its permissions, who may mention it, pause; only its owner changes them. */
 function BotSettingsDialog(props: {
   readonly summary: ChatConversationSummary;
   readonly bot: ChatBot;
@@ -1101,15 +1241,14 @@ function BotSettingsDialog(props: {
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
-  const role = useSelfRole(props.summary);
+  const access = useGroupAccess(props.summary);
+  const group = useChatGroupBots(props.summary);
   const update = useAtomCommand(chat.updateBot, { reportFailure: false });
   const { bot } = props;
   // Someone who left, was removed, or whose group was dissolved only reads.
-  const member = role !== null && props.summary.readonlyReason !== "dissolved";
+  const member = access.role !== null && props.summary.readonlyReason !== "dissolved";
   const editable = member && chatCanEditBot(bot, selfId) && bot.status !== "removed";
-  const removable = member && chatCanRemoveBot(bot, selfId, role) && bot.status !== "removed";
-  const ceiling = chatBotCeiling(bot.policy.runtimeModeCeiling);
-  const fullAccess = bot.policy.fullAccess === true;
+  const removable = member && chatCanRemoveBot(bot, selfId, access) && bot.status !== "removed";
   const setPolicy = (change: Partial<ChatBotPolicy>) =>
     void update({
       conversationId: props.summary.id,
@@ -1153,6 +1292,7 @@ function BotSettingsDialog(props: {
         </>
       }
       onClose={props.onClose}
+      className="max-w-lg"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           {removable ? (
@@ -1203,84 +1343,15 @@ function BotSettingsDialog(props: {
             </p>
           </SettingRow>
         ) : null}
-        <SettingRow label={m(CHAT_BOT_COPY.commandsAndFiles)}>
-          <label className="flex items-center justify-between gap-3 text-sm">
-            {m(CHAT_BOT_COPY.fullAccess)}
-            <Switch
-              checked={fullAccess}
-              disabled={!editable}
-              onCheckedChange={(checked) => setPolicy({ fullAccess: checked })}
-            />
-          </label>
-          {fullAccess ? null : (
-            <ToggleGroup
-              aria-label={m(CHAT_BOT_COPY.commandsAndFiles)}
-              value={[ceiling]}
-              disabled={!editable}
-              onValueChange={(next) => {
-                const picked = CHAT_BOT_CEILINGS.find((option) => option === next[0]);
-                if (picked !== undefined && picked !== ceiling) {
-                  setPolicy({ runtimeModeCeiling: chatBotCeilingMode(picked as ChatBotCeiling) });
-                }
-              }}
-            >
-              {CHAT_BOT_CEILINGS.map((option) => (
-                <Toggle key={option} value={option}>
-                  {chatBotCeilingText(option, m).label}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          )}
-          <span className="text-xs text-muted-foreground">
-            {fullAccess ? m(CHAT_BOT_COPY.fullAccessDetail) : chatBotCeilingText(ceiling, m).detail}
-          </span>
-        </SettingRow>
-        <SettingRow label={m(CHAT_BOT_COPY.whoCanMention)}>
-          <ToggleGroup
-            aria-label={m(CHAT_BOT_COPY.whoCanMention)}
-            value={[bot.policy.mentionPolicy]}
-            disabled={!editable}
-            onValueChange={(next) => {
-              const picked = CHAT_BOT_MENTION_POLICIES.find((option) => option === next[0]);
-              if (picked !== undefined && picked !== bot.policy.mentionPolicy) {
-                setPolicy({ mentionPolicy: picked as ChatBotMentionPolicy });
-              }
-            }}
-          >
-            {CHAT_BOT_MENTION_POLICIES.map((option) => (
-              <Toggle key={option} value={option}>
-                {chatBotMentionPolicyText(option, m)}
-              </Toggle>
-            ))}
-          </ToggleGroup>
-          {bot.policy.mentionPolicy === "selected" ? (
-            <ul className="flex max-h-36 flex-col overflow-y-auto rounded-lg border border-border p-1">
-              {activeMembers.map((member) => {
-                const chosen = bot.policy.selectedUserIds.includes(member.userId);
-                const name = chatPersonName(member.username, m);
-                return (
-                  <li key={member.userId} className="flex items-center gap-2 px-1.5 py-1 text-sm">
-                    <ChatAvatar userId={member.userId} name={name} size="sm" />
-                    <span className="min-w-0 flex-1 truncate">{name}</span>
-                    <Switch
-                      size="sm"
-                      aria-label={name}
-                      checked={chosen}
-                      disabled={!editable}
-                      onCheckedChange={(checked) =>
-                        setPolicy({
-                          selectedUserIds: checked
-                            ? [...bot.policy.selectedUserIds, member.userId]
-                            : bot.policy.selectedUserIds.filter((id) => id !== member.userId),
-                        })
-                      }
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-        </SettingRow>
+        {editable ? (
+          <BotPermissionsSettings summary={props.summary} bot={bot} access={access} />
+        ) : null}
+        <MentionPolicyField
+          policy={bot.policy}
+          members={activeMembers}
+          disabled={!editable}
+          onChange={setPolicy}
+        />
         <SettingRow label={m(CHAT_BOT_COPY.concurrentDeliveries)}>
           <ToggleGroup
             aria-label={m(CHAT_BOT_COPY.concurrentDeliveries)}
@@ -1301,14 +1372,6 @@ function BotSettingsDialog(props: {
           </ToggleGroup>
         </SettingRow>
         <label className="flex items-center justify-between gap-3 text-sm">
-          {m(CHAT_BOT_COPY.allowSchedules)}
-          <Switch
-            checked={bot.policy.allowSchedules}
-            disabled={!editable}
-            onCheckedChange={(checked) => setPolicy({ allowSchedules: checked })}
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3 text-sm">
           {m(CHAT_BOT_COPY.pause)}
           <Switch
             checked={bot.status === "paused"}
@@ -1322,6 +1385,7 @@ function BotSettingsDialog(props: {
             }
           />
         </label>
+        {editable ? <BotPermissionRequestsList bot={bot} botCap={group.botCap} /> : null}
       </div>
     </DialogShell>
   );
@@ -1366,16 +1430,16 @@ function BotActionsMenu(props: {
   const m = useMessages();
   const navigate = useNavigate();
   const selfId = useChatSelfId();
-  const role = useSelfRole(props.summary);
+  const access = useGroupAccess(props.summary);
   const connected = useConnectedEnvironmentIds();
   const update = useAtomCommand(chat.updateBot, { reportFailure: false });
   const removeBot = useAtomCommand(chat.removeBot, { reportFailure: false });
   const [dialog, setDialog] = useState<BotMenuDialog>(null);
   const { bot } = props;
-  const member = role !== null && props.summary.readonlyReason !== "dissolved";
+  const member = access.role !== null && props.summary.readonlyReason !== "dissolved";
   const live = bot.status !== "removed";
   const editable = member && live && chatCanEditBot(bot, selfId);
-  const removable = member && live && chatCanRemoveBot(bot, selfId, role);
+  const removable = member && live && chatCanRemoveBot(bot, selfId, access);
   const pausable = editable && chatBotPausable(bot.status);
   const openable = live && chatCanEditBot(bot, selfId) && connected.includes(bot.environmentId);
   return (
@@ -1455,15 +1519,15 @@ export function GroupBotSections(props: {
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
-  const role = useSelfRole(props.summary);
+  const access = useGroupAccess(props.summary);
   const group = useChatGroupBots(props.summary);
   const setScheduleEnabled = useAtomCommand(chat.setBotScheduleEnabled, { reportFailure: false });
   const deleteSchedule = useAtomCommand(chat.deleteBotSchedule, { reportFailure: false });
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState<ChatBotSchedule | null>(null);
-  const admin = role === "owner" || role === "admin";
+  const admin = chatGroupAllows(access, "chat.schedules.confirm");
   const live = chatLiveBots(group.bots);
-  const canAdd = props.member && props.canSend;
+  const canAdd = props.member && props.canSend && chatGroupAllows(access, "chat.bots.add");
   return (
     <>
       {live.length === 0 && !canAdd ? null : (
@@ -1526,9 +1590,9 @@ export function GroupBotSections(props: {
               const creator = props.summary.members.find(
                 (member) => member.userId === schedule.creatorUserId,
               );
-              const manage = props.member && chatCanManageSchedule(schedule, bot, selfId, role);
+              const manage = props.member && chatCanManageSchedule(schedule, bot, selfId, access);
               const waiting = chatScheduleIsPending(schedule);
-              const canConfirm = props.member && chatCanConfirmSchedule(schedule, role);
+              const canConfirm = props.member && chatCanConfirmSchedule(schedule, access);
               const labels = [
                 ...(schedule.enabled ? [] : [m(CHAT_BOT_COPY.scheduleOff)]),
                 ...(waiting ? [m(CHAT_BOT_COPY.scheduleWaiting)] : []),
@@ -1571,18 +1635,18 @@ export function GroupBotSections(props: {
                       </span>
                     ) : null}
                   </span>
+                  {canConfirm ? (
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      aria-label={m(CHAT_BOT_COPY.confirmSchedule)}
+                      onClick={() => setConfirming(schedule)}
+                    >
+                      <CheckIcon />
+                    </Button>
+                  ) : null}
                   {manage ? (
                     <>
-                      {canConfirm ? (
-                        <Button
-                          size="icon-xs"
-                          variant="ghost-muted"
-                          aria-label={m(CHAT_BOT_COPY.confirmSchedule)}
-                          onClick={() => setConfirming(schedule)}
-                        >
-                          <CheckIcon />
-                        </Button>
-                      ) : null}
                       <Button
                         size="icon-xs"
                         variant="ghost-muted"

@@ -8,6 +8,8 @@ import {
   chatBotStatusText,
   chatBotWorkDeliveries,
   chatConversationTitle,
+  chatGroupAccess,
+  chatGroupAllows,
   chatLiveBots,
   chatDraftWithText,
   chatInsertMention,
@@ -1139,7 +1141,11 @@ export function FwaiChatConversation(props: { readonly summary: ChatConversation
   const title = chatConversationTitle(summary, selfId, m);
   const group = summary.kind === "group";
   // The relay refuses invitations in a group the caller cannot send in.
-  const canInvite = group && summary.state === "active" && summary.canSend;
+  const canInvite =
+    group &&
+    summary.state === "active" &&
+    summary.canSend &&
+    chatGroupAllows(chatGroupAccess(summary, selfId), "chat.members.invite");
   // A group just made from "New group" opens its invite dialog once.
   const [inviteAfterCreate, setInviteAfterCreate] = useAtom(chatInviteAfterCreateAtom);
   const [inviteChoice, setInviteChoice] = useState(false);

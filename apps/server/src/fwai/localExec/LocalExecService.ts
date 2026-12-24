@@ -50,6 +50,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as LinkTurnContext from "../../link/LinkTurnContext.ts";
 import type { FwaiCallerRun } from "../../mcp/fwai/callerRun.ts";
+import { ModeCleared } from "../../mcp/fwai/modeCleared.ts";
 import { narrowerRuntimeMode } from "../../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
@@ -622,7 +623,12 @@ export const make = Effect.fn("LocalExecService.make")(function* (
           : undefined;
       const executionId = FwaiLocalExecutionId.make(SecureRandom.uuidV4Unsafe());
       const timeoutMs = input.timeoutMs ?? FWAI_RUN_ON_LOCAL_DEFAULT_TIMEOUT_MS;
-      const asks = needsApproval(thread, run, caller);
+      // The owner already approved this command on the run mode's card: no second approval.
+      const modeConfirmed = Option.match(yield* Effect.serviceOption(ModeCleared), {
+        onNone: () => false,
+        onSome: (cleared) => cleared.confirmed,
+      });
+      const asks = !modeConfirmed && needsApproval(thread, run, caller);
       const createdAt = yield* DateTime.now;
       const created = DateTime.formatIso(createdAt);
       const entry: LiveExecution = {

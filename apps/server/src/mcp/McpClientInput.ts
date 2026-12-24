@@ -7,6 +7,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
+import { askApprovalByCard, confirmCardsApply } from "./fwai/confirmCall.ts"; // fwai:
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 
 /**
@@ -79,6 +80,7 @@ const accepted = Effect.fnUntraced(function* (id: string | undefined, state?: st
  * thread's session forgets it.
  */
 export const answered = Effect.fn("McpClientInput.answered")(function* (key: string) {
+  if (yield* confirmCardsApply) return undefined; // fwai: only a confirm card answers; never the client
   const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
   const answer = context?.inputResponses?.[key];
   if (answer === undefined || context?.requestState === undefined) return undefined;
@@ -102,6 +104,8 @@ export const askApproval = Effect.fn("McpClientInput.askApproval")(function* (in
   readonly message: string;
   readonly pushHooks?: ProviderApprovalPushHooks;
 }): Effect.fn.Return<Approval> {
+  const fwaiCard = yield* askApprovalByCard(input); // fwai: a thread's call asks by confirm card
+  if (fwaiCard !== undefined) return fwaiCard; // fwai:
   const context = Option.getOrUndefined(yield* Effect.serviceOption(McpSchema.McpRequestContext));
   const elicitation = context?.clientCapabilities.elicitation;
   // The request is a form. A client that names no mode takes forms; one naming only URLs does not.

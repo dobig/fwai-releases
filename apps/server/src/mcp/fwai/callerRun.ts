@@ -6,6 +6,7 @@ import {
   type OrchestrationV2Run,
   OrchestrationV2ThreadShell,
   ProjectId,
+  type ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
@@ -49,6 +50,22 @@ export interface FwaiCallerRun {
   readonly actingAccountId?: string | undefined;
   /** The owner session whose message started the calling run itself; its tools borrow that client. */
   readonly originClientSessionId?: string | undefined;
+  /** That client is borrowed: a delegated task's or a wake-up's, not the calling run's own message's. */
+  readonly inheritedOriginClient?: true | undefined;
+  /** The calling run comes of a scheduled task or webhook: nobody is there to answer a card. */
+  readonly unattended?: true | undefined;
+  /** The calling run's id: the thread's active run, else its latest. */
+  readonly runId?: string | undefined;
+  /**
+   * The calling thread's modes, its runtime mode under `runtimeModeCeiling`, as the request read
+   * them; absent when its runs could not be read.
+   */
+  readonly modes?:
+    | {
+        readonly runtimeMode: RuntimeMode;
+        readonly interactionMode: ProviderInteractionMode;
+      }
+    | undefined;
 }
 
 /** Stands in for an account when the calling run cannot be read: never the owner. */
@@ -86,6 +103,7 @@ export const callerLookup = Effect.gen(function* () {
 });
 
 type RunAccount = Pick<OrchestrationV2Run, "actingAccountId" | "runtimeModeCeiling">;
+type RunIdentity = RunAccount & Pick<OrchestrationV2Run, "originBotDeliveryId" | "unattended">;
 type SessionRun = RunAccount & Pick<OrchestrationV2Run, "originBotDeliveryId">;
 
 const hasAccount = (run: SessionRun) =>
@@ -279,9 +297,18 @@ export const callerRunFields = (
         ? calling.originClientSessionId
         : undefined;
     const fields: FwaiCallerRun = {
+      modes: {
+        runtimeMode: narrowerRuntimeMode(records.thread.runtimeMode, runtimeModeCeiling),
+        interactionMode: records.thread.interactionMode,
+      },
+      ...(calling === undefined ? {} : { runId: calling.id }),
+      ...(calling?.unattended === true ? { unattended: true } : {}),
       ...(runtimeModeCeiling === undefined ? {} : { runtimeModeCeiling }),
       ...(actingAccountId === undefined ? {} : { actingAccountId }),
       ...(originClientSessionId === undefined ? {} : { originClientSessionId }),
+      ...(originClientSessionId !== undefined && calling?.inheritedOriginClient === true
+        ? { inheritedOriginClient: true }
+        : {}),
       ...(originBotDeliveryId === undefined
         ? {}
         : {
@@ -300,7 +327,7 @@ export const callerRunFields = (
             },
           }),
     };
-    return Object.keys(fields).length === 0 ? {} : { fwaiRun: fields };
+    return { fwaiRun: fields };
   }).pipe(
     Effect.orElseSucceed(() => ({ fwaiRun: unreadable(thread.threadId) })),
     Effect.catchDefect((defect) =>
@@ -314,7 +341,7 @@ export const callerRunFields = (
 export const isGroupChatCaller = (scope: Pick<McpInvocationScope, "fwaiRun"> | undefined) =>
   scope?.fwaiRun?.originBotDeliveryId !== undefined;
 
-/** Set around a group chat run's call its bot's owner approved (groupChatApproval.ts). */
+/** Set around a group chat run's call its bot's owner approved by confirm card (groupChatGate.ts). */
 export class GroupOwnerApproved extends Context.Reference<boolean>(
   "t3/mcp/fwai/GroupOwnerApproved",
   { defaultValue: () => false },
@@ -369,63 +396,80 @@ export const callerRunAccount = (
 };
 
 /**
+ * Who a run a caller starts acts as: `callerRunAccount` and the group chat delivery it is held to.
+ * Every entry point that starts a run spreads this, so a run a group chat reached never starts one
+ * as the owner. Never `botDeliveryId`: only the delivery's own run answers the group.
+ */
+export const callerRunIdentity = (
+  activeRun: RunIdentity | undefined,
+  scope: Pick<McpInvocationScope, "fwaiRun">,
+): {
+  readonly actingAccountId?: string;
+  readonly runtimeModeCeiling?: RuntimeMode;
+  readonly originBotDeliveryId?: string;
+  readonly unattended?: true;
+} => {
+  const originBotDeliveryId = activeRun?.originBotDeliveryId ?? scope.fwaiRun?.originBotDeliveryId;
+  const unattended = activeRun?.unattended === true || scope.fwaiRun?.unattended === true;
+  return {
+    ...callerRunAccount(activeRun, scope),
+    ...(originBotDeliveryId === undefined ? {} : { originBotDeliveryId }),
+    ...(unattended ? { unattended } : {}),
+  };
+};
+
+/**
  * What a worktree handoff's continuation keeps: `callerRunAccount`, the group chat delivery the
  * caller is held to, and the delivery the active run answers when it is the group's own.
  */
 export const callerHandoffRun = (
   activeRun:
-    | (RunAccount &
+    | (RunIdentity &
         Pick<
           OrchestrationV2Run,
-          "originBotDeliveryId" | "botDeliveryId" | "localTarget" | "originClientSessionId"
+          "botDeliveryId" | "localTarget" | "originClientSessionId" | "inheritedOriginClient"
         >)
     | undefined,
   scope: Pick<McpInvocationScope, "fwaiRun">,
 ) => {
-  const originBotDeliveryId = activeRun?.originBotDeliveryId ?? scope.fwaiRun?.originBotDeliveryId;
-  const account = callerRunAccount(activeRun, scope);
-  // The continuation answers the client of the turn that asked, an owner turn's only.
-  const originClientSessionId =
-    account.actingAccountId === undefined && originBotDeliveryId === undefined
-      ? (activeRun?.originClientSessionId ?? scope.fwaiRun?.originClientSessionId)
-      : undefined;
+  const identity = callerRunIdentity(activeRun, scope);
+  // The continuation answers the client of the turn that asked, an owner turn's only, and keeps
+  // its mark when that client was borrowed.
+  const owner =
+    identity.actingAccountId === undefined && identity.originBotDeliveryId === undefined;
+  const clientRun = activeRun?.originClientSessionId !== undefined ? activeRun : scope.fwaiRun;
+  const originClientSessionId = owner ? clientRun?.originClientSessionId : undefined;
   return {
-    ...account,
-    ...(originBotDeliveryId === undefined ? {} : { originBotDeliveryId }),
+    ...identity,
     ...(activeRun?.botDeliveryId === undefined ? {} : { botDeliveryId: activeRun.botDeliveryId }),
     ...(activeRun?.localTarget === undefined ? {} : { localTarget: activeRun.localTarget }),
     ...(originClientSessionId === undefined ? {} : { originClientSessionId }),
+    ...(originClientSessionId !== undefined && clientRun?.inheritedOriginClient === true
+      ? { inheritedOriginClient: true as const }
+      : {}),
   };
 };
 
-/**
- * What a delegated child keeps of the calling run: `callerRunAccount` and the group chat delivery
- * the caller is held to, its parent run's or the one `/mcp` auth read. Never `botDeliveryId`.
- */
-export const callerDelegatedRun = (
-  parentRun: (RunAccount & Pick<OrchestrationV2Run, "originBotDeliveryId">) | undefined,
-  scope: Pick<McpInvocationScope, "fwaiRun">,
-) => {
-  const originBotDeliveryId = parentRun?.originBotDeliveryId ?? scope.fwaiRun?.originBotDeliveryId;
-  return {
-    ...callerRunAccount(parentRun, scope),
-    ...(originBotDeliveryId === undefined ? {} : { originBotDeliveryId }),
-  };
-};
-
-/** `callerRunAccount` for a caller whose thread's runs were read. */
+/** `callerRunIdentity` for a caller whose thread's runs were read. */
 export const callerRunOf = (
   parent: { readonly runs?: ReadonlyArray<OrchestrationV2Run> } | undefined,
   scope: Pick<McpInvocationScope, "fwaiRun">,
 ) =>
-  callerRunAccount(
+  callerRunIdentity(
     parent?.runs?.find((run) => ACTIVE.includes(run.status)),
     scope,
   );
 
-/** `callerRunAccount` for the MCP request being handled, if any. */
+/** `callerRunIdentity` for the MCP request being handled, if any. */
 export const currentCallerRun = Effect.serviceOption(McpInvocationContext).pipe(
-  Effect.map((scope) => (Option.isNone(scope) ? {} : callerRunAccount(undefined, scope.value))),
+  Effect.map((scope) => (Option.isNone(scope) ? {} : callerRunIdentity(undefined, scope.value))),
+);
+
+/** The group chat request a thread the caller forks belongs to: the caller's, if any. */
+export const currentCallerDelivery = currentCallerRun.pipe(
+  Effect.map(({ originBotDeliveryId }) =>
+    originBotDeliveryId === undefined ? {} : { originBotDeliveryId },
+  ),
 );
 
 /** A mode held to the calling run's ceiling. */
