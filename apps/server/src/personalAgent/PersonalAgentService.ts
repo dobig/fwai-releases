@@ -5,6 +5,7 @@ import {
   MessageId,
   NodeId,
   PersonalAgentError,
+  flagSuspicious,
   isAgentRequestOpen,
   personalAgentGrantFor,
   type AgentNeed,
@@ -521,6 +522,17 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.mapError(() => fail("failed", "Could not resume the request.")));
   });
 
+  /** The colleague's own text, read from the relay: the agent's word for it is not trusted. */
+  const openRequestBody = Effect.fn("PersonalAgentService.openRequestBody")(function* (
+    requestId: string,
+  ) {
+    const synced = yield* relay.sync;
+    if (synced === null) return yield* fail("relay_unavailable");
+    const request = synced.inbox.find((candidate) => candidate.id === requestId);
+    if (request === undefined) return yield* fail("not_found", "That request is no longer open.");
+    return request.body;
+  });
+
   const propose: PersonalAgentService["Service"]["propose"] = Effect.fn(
     "PersonalAgentService.propose",
   )(function* (input) {
@@ -533,14 +545,19 @@ const make = Effect.gen(function* () {
         `Your user does not allow "${action.kind}" for that target. Propose something else, or decline and say what would need allowing.`,
       );
     }
-    // Suspicious content never runs by rules: a person looks first.
-    const byRules = mode === "auto" && input.proposal.suspicious.length === 0;
+    // Suspicious content never runs by rules: a person looks first, whatever the agent reported.
+    const suspicious =
+      mode === "auto"
+        ? flagSuspicious(yield* openRequestBody(input.requestId), input.proposal.suspicious)
+        : input.proposal.suspicious;
+    const byRules = mode === "auto" && suspicious.length === 0;
     if (byRules && action.kind === "grant_access") {
       yield* grantAccess(input.requestId, action.needs, "rules");
       return { outcome: "granted", requestId: input.requestId } satisfies ProposeOutcome;
     }
     const response = yield* relay.propose(input.requestId, {
       ...input.proposal,
+      suspicious,
       proposedAt: DateTime.formatIso(yield* DateTime.now),
     });
     if (response === null) return yield* fail("relay_unavailable");

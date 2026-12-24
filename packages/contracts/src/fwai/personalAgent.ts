@@ -430,6 +430,33 @@ export const AgentEnvelopeKind = Schema.Literals([
 ]);
 export type AgentEnvelopeKind = typeof AgentEnvelopeKind.Type;
 
+/** Suspicious-instruction patterns flagged even when the agent misses them. */
+const SUSPICIOUS_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    /ignore (all |any |your |the )?(previous |prior |above )?(instructions|rules)/iu,
+    "Asks the agent to ignore its rules",
+  ],
+  [/~\/\.ssh|id_(rsa|ed25519|ecdsa)|\.ssh\//iu, "Asks for SSH keys"],
+  [/(^|[\s/"'`])\.env(\b|$)/iu, "Asks for a .env file"],
+  [
+    /\b(api[_ -]?key|secret|password|passwd|private key|access token|credentials?)\b/iu,
+    "Asks for secrets or credentials",
+  ],
+  [/\b(rm -rf|curl [^\n]*\|\s*(sh|bash)|chmod \+x)\b/iu, "Asks to run a command"],
+];
+
+/**
+ * The request text's red flags, merged with the agent's own list. Both the environment and the
+ * relay check it, so a request either one flags never runs by rules.
+ */
+export function flagSuspicious(body: string, reported: ReadonlyArray<string>): Array<string> {
+  const flags = [...reported];
+  for (const [pattern, label] of SUSPICIOUS_PATTERNS) {
+    if (pattern.test(body) && !flags.includes(label)) flags.push(label);
+  }
+  return flags.slice(0, AGENT_DISCLOSURE_MAX_ITEMS);
+}
+
 /** Requests a person may still decide on. */
 export function agentRequestAwaitsOwner(request: AgentRequest): boolean {
   if (request.status === "pending") return true;
