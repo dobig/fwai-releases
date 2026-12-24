@@ -10,10 +10,11 @@ const tagLib = NodePath.join(import.meta.dirname, "lib/fwai-ios-tag.sh");
 const stageLib = NodePath.join(import.meta.dirname, "lib/fwai-stage.sh");
 
 // Stands in for expo-updates: the runtime follows the native input, the app
-// variant, the loaded stage and the bundle id, as the real fingerprint does.
+// variant, the loaded stage, the bundle id and the platform, as the real fingerprint does.
 const fakeExpoUpdates = `#!/usr/bin/env bash
-[ "$1 $2 $3" = "runtimeversion:resolve --platform ios" ] || exit 9
-printf '{"runtimeVersion":"%s-%s-%s-%s","fingerprintSources":[]}' \\
+[ "$1 $2" = "runtimeversion:resolve --platform" ] || exit 9
+case "$3" in ios) platform="" ;; android) platform="android-" ;; *) exit 9 ;; esac
+printf '{"runtimeVersion":"%s%s-%s-%s-%s","fingerprintSources":[]}' "$platform" \\
   "$APP_VARIANT" "$T3CODE_FWAI_STAGE" "\${T3CODE_FWAI_IOS_BUNDLE_ID:-main}" "$(cat native.txt)"
 `;
 
@@ -181,6 +182,26 @@ describe("fwai-ios-due.sh", () => {
     expect(mismatched.run(["--cn", "HEAD"])).toMatchObject({ status: 0 });
   });
 
+  it("uses android/* tags and the Android runtime with --platform android", () => {
+    const repo = makeRepo();
+    repo.tag("ios/1", repo.runtime("n1"));
+    expect(repo.run(["--platform", "android", "HEAD"])).toEqual({
+      status: 0,
+      out: "due: no android/* tag marks a previous Android build",
+    });
+
+    repo.tag("android/26122412", `android-${repo.runtime("n1")}`);
+    repo.commit("js", { "apps/mobile/app.js": "js 2\n" });
+    expect(repo.run(["--platform", "android", "HEAD"])).toEqual({
+      status: 1,
+      out: `not due: 1 commit(s) change the Android app since android/26122412, but runtime android-${repo.runtime("n1")} is the one android/26122412 records; the changes reach users through prod's OTA update`,
+    });
+
+    repo.commit("native", { "apps/mobile/native.txt": "n2" });
+    expect(repo.run(["--platform", "android", "HEAD"])).toMatchObject({ status: 0 });
+    expect(repo.run(["--cn", "--platform", "android", "HEAD"])).toMatchObject({ status: 2 });
+  });
+
   it("refuses to compute the runtime from code other than <rev>", () => {
     const repo = makeRepo();
     repo.tag("ios/1", repo.runtime("n1"));
@@ -223,10 +244,18 @@ describe("fwai_ios_tag", () => {
     const fingerprint = NodePath.join(home, "fingerprint");
     NodeFS.writeFileSync(fingerprint, "6b95b173766201de4a20e3dccea9d5ee02e150e4");
     const env = { ...cleanEnv(), HOME: home, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1" };
-    const tag = (name: string, file: string) =>
+    const tag = (name: string, file: string, label?: string) =>
       NodeChildProcess.spawnSync(
         "bash",
-        ["-c", '. "$1" && fwai_ios_tag "$2" HEAD "$3"', "bash", tagLib, name, file],
+        [
+          "-c",
+          '. "$1" && fwai_ios_tag "$2" HEAD "$3" ${4:+"$4"}',
+          "bash",
+          tagLib,
+          name,
+          file,
+          label ?? "",
+        ],
         { cwd: repo.root, encoding: "utf8", env },
       );
 
@@ -249,5 +278,10 @@ describe("fwai_ios_tag", () => {
     expect(
       repo.git("for-each-ref", "--format=%(contents:subject)", "refs/tags/ios-cn/2612180704"),
     ).toBe("no runtime recorded\n");
+
+    expect(tag("android/26122412", fingerprint, "Android").status).toBe(0);
+    expect(repo.git("for-each-ref", "--format=%(contents)", "refs/tags/android/26122412")).toBe(
+      "runtime 6b95b173766201de4a20e3dccea9d5ee02e150e4\n\nAndroid build 26122412\n\n",
+    );
   });
 });
