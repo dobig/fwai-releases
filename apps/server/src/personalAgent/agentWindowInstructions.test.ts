@@ -50,11 +50,21 @@ const codexContext = (threadId: string) =>
 describe("personal agent window dispatcher rules", () => {
   it("are in the window's Claude system prompt and no other thread's", () => {
     expect(claudeSystemPrompt(WINDOW)).toContain(AGENT_WINDOW_INSTRUCTIONS_WITH_TOOL_SEARCH);
-    expect(AGENT_WINDOW_INSTRUCTIONS_WITH_TOOL_SEARCH).toContain(
-      `select:mcp__${FWAI_MCP_SERVER_NAME}__delegate_task`,
-    );
     expect(AGENT_WINDOW_INSTRUCTIONS).toContain('`delegate_task` with `mode:"async"`');
     expect(AGENT_WINDOW_INSTRUCTIONS).not.toContain("ToolSearch");
+    expect(AGENT_WINDOW_INSTRUCTIONS_WITH_TOOL_SEARCH).toContain(
+      `select:mcp__${FWAI_MCP_SERVER_NAME}__fwai_code_project_list,mcp__${FWAI_MCP_SERVER_NAME}__delegate_task`,
+    );
+    // One hint loads both tools.
+    expect(AGENT_WINDOW_INSTRUCTIONS_WITH_TOOL_SEARCH.split("ToolSearch")).toHaveLength(2);
+    expect(AGENT_WINDOW_INSTRUCTIONS.split("load them first")).toHaveLength(2);
+    for (const rules of [AGENT_WINDOW_INSTRUCTIONS, AGENT_WINDOW_INSTRUCTIONS_WITH_TOOL_SEARCH]) {
+      expect(rules).toContain("pass its id as `target.projectId`");
+      expect(rules).toContain("never by searching the disk");
+      expect(rules).toContain('`isolation:"worktree"` when the work changes a Git repository');
+      expect(rules).toContain("leave `target.projectId` out");
+      expect(rules).toContain("Ask which one only when more than one fits.");
+    }
     for (const threadId of NOT_WINDOWS) {
       expect(claudeSystemPrompt(threadId)).not.toContain("<agent_window>");
     }

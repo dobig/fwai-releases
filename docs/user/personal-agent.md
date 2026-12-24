@@ -36,6 +36,11 @@ free for your next question; the result comes back to the window when the task f
 If a reply still runs after 30 seconds, fwai reminds the agent once to hand the rest off; time spent
 waiting for your approval or answer does not count.
 
+Work in one of your projects runs in that project: name the project, or describe the work, and the
+agent picks it. Changes to a repository get their own worktree there, started from the project's
+default branch. The task's thread sits in that project, but its approvals and its result still
+come to the window. Colleagues' requests can't see these tasks, even in a project you opened to them.
+
 **Stop** in the window ends only the current reply. Tasks the agent handed off keep running and
 report back when they finish; to end one, stop it from its row in **Agents**. When the window is
 only waiting for its tasks, **Stop** there stops them.

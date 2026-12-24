@@ -1401,6 +1401,30 @@ describe("PersonalAgentService", () => {
     }).pipe(Effect.provide(world.layer));
   });
 
+  // The agent window's tasks, like the window, resolve to no project, so they cannot be shared.
+  it.effect("shares only threads in a project, never the agent window's tasks", () => {
+    const world = makeWorld({ config: { permissions: { ...permissions, share: "ask" } } });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const share = (threadId: ThreadId) =>
+        service.propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: {
+            summary: "s",
+            action: { kind: "share_thread", threadId, role: "viewer" },
+            draft: "d",
+            disclosure: [],
+            suspicious: [],
+          },
+        });
+      const windowTask = yield* share(ThreadId.make("thread-window-task")).pipe(Effect.flip);
+      expect(windowTask.reason).toBe("not_permitted");
+      expect(world.proposals).toEqual([]);
+      expect((yield* share(GATEWAY_THREAD)).outcome).toBe("awaiting_owner");
+    }).pipe(Effect.provide(world.layer));
+  });
+
   it.effect("refuses to run on a provider that cannot enforce read-only", () => {
     const world = makeWorld({ driver: "antigravity" });
     return Effect.gen(function* () {

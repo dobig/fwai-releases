@@ -137,6 +137,11 @@ export const FwaiDelegatedTaskRequestFields = {
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
   runtimeModeCeiling: Schema.optional(RuntimeMode),
   originBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
+  /**
+   * The local project the child runs in, at its root or in a new worktree there, when it is not
+   * the parent's. Only the personal agent's window may name one; absent: the parent's.
+   */
+  targetProjectId: Schema.optional(ProjectId),
   ...FwaiUnattendedRunFields,
 } as const;
 

@@ -482,13 +482,13 @@ const make = Effect.gen(function* () {
     },
   );
 
-  /** The owner's grant for an action or need; send targets resolve to their project here. */
+  /** The owner's grant for an action or need; send and share targets resolve to their project here. */
   const grantFor = Effect.fn("PersonalAgentService.grantFor")(function* (
     item: AgentProposedAction,
     config: PersonalAgentStore.PersonalAgentConfig,
   ) {
     const targetProject =
-      item.kind === "send_to_thread"
+      item.kind === "send_to_thread" || item.kind === "share_thread"
         ? yield* scope.projectOfThread(item.threadId, config.projectId)
         : null;
     return personalAgentGrantFor(
