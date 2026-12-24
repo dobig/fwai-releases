@@ -16,6 +16,7 @@ import * as LinkRelay from "../../link/LinkRelay.ts";
 import * as LinkService from "../../link/LinkService.ts";
 import * as LinkStore from "../../link/LinkStore.ts";
 import * as LinkTurnContext from "../../link/LinkTurnContext.ts";
+import * as AgentWindowReminder from "../../personalAgent/agentWindowReminder.ts";
 import * as PersonalAgentRelay from "../../personalAgent/PersonalAgentRelay.ts";
 import * as PersonalAgentRuntimePolicy from "../../personalAgent/PersonalAgentRuntimePolicy.ts";
 import * as PersonalAgentScope from "../../personalAgent/PersonalAgentScope.ts";
@@ -232,6 +233,8 @@ export const make = <
       // The owner's full-access agents approve layout commands (server.ts gives the client RPC
       // the same layer).
       LayoutCommandApprovals.layerStore,
+      // A long reply in the personal agent's window is reminded to hand its work to a task.
+      AgentWindowReminder.layerWatcher.pipe(Layer.provide(layers.orchestrator)),
       // A delegated task's own worktree goes once its result reached the parent.
       Layer.provideMerge(
         DelegatedWorktreeReclaim.layerWatcher,

@@ -33,6 +33,8 @@ threads and use every tool. Commands and edits ask for approval as in any of you
 
 Anything longer than a quick answer it hands off to a background task, tells you what it started and is
 free for your next question; the result comes back to the window when the task finishes.
+If a reply still runs after 30 seconds, fwai reminds the agent once to hand the rest off; time spent
+waiting for your approval or answer does not count.
 
 **Stop** in the window ends only the current reply. Tasks the agent handed off keep running and
 report back when they finish; to end one, stop it from its row in **Agents**. When the window is

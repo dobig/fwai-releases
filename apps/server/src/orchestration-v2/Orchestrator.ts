@@ -3998,6 +3998,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId>,
   ) {
+    yield* windowReminders.dropUnreadReminders(threadId, runIds); // fwai:
     const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
       turnItemTypes: ["user_message"],
       turnItemStatuses: ["pending"],
@@ -8128,6 +8129,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const fwaiAccounts = OrchestratorFwai.makeActingAccounts(projectionStore); // fwai:
+  const windowReminderDeps = { projectionStore, idAllocator, emit, writeSystemEvents }; // fwai:
+  const windowReminders = OrchestratorFwai.makeAgentWindowReminderGate(windowReminderDeps); // fwai:
 
   // Providers own native subagent conversations; messages cannot target them, and adapters ask questions on the parent.
   const refuseNativeSubagentMessage = Effect.fnUntraced(function* (
@@ -8929,6 +8932,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const fwaiRun = yield* fwaiAccounts.resolveActingAccountId(command, projection.runs); // fwai:
     dispatchMode = FwaiFields.collaboratorDispatchMode(dispatchMode, projection.runs, fwaiRun); // fwai:
+    const reminderRoute = yield* windowReminders.route(command, projection, events); // fwai:
+    if (reminderRoute === "dropped") return; // fwai:
+    if (reminderRoute !== "other") dispatchMode = reminderRoute; // fwai:
     let steerWhenReadyRunId: RunId | undefined;
     if (dispatchMode.type === "steer_active") {
       const targetRunId = dispatchMode.targetRunId;
