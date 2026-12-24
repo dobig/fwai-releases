@@ -48,6 +48,7 @@ import * as ThreadShareService from "../threadShare/ThreadShareService.ts";
 import {
   assignmentText,
   canEnforceReadOnlyTriage,
+  colleagueGrants,
   confinesReadsToGrantedPaths,
   isRequestThreadId,
   requestIdOfThread,
@@ -66,11 +67,15 @@ import * as PersonalAgentStore from "./PersonalAgentStore.ts";
 export class PersonalAgentWorkspace extends Context.Service<
   PersonalAgentWorkspace,
   {
-    /** Creates the agent's project and folder with its instructions and memory. */
+    /** Creates the agent's project and folder with its instructions, memory and notes. */
     readonly createProject: Effect.Effect<
       { readonly projectId: ProjectId; readonly directory: string },
       PersonalAgentError
     >;
+    /** Adds what an older agent's folder lacks, keeping the owner's own text. */
+    readonly upgradeFiles: (directory: string) => Effect.Effect<void>;
+    /** COLLEAGUES.md for a request's prompt, capped; null when it holds nothing of the owner's. */
+    readonly colleagueNotes: (directory: string) => Effect.Effect<string | null>;
     readonly projectExists: (projectId: string) => Effect.Effect<boolean>;
   }
 >()("t3/personalAgent/PersonalAgentService/PersonalAgentWorkspace") {}
@@ -198,6 +203,10 @@ const make = Effect.gen(function* () {
 
   const environmentId = environment.getEnvironmentId;
 
+  // An agent made before COLLEAGUES.md existed gets one, and its AGENTS.md if still fwai's default.
+  const startConfig = yield* store.get;
+  if (startConfig.directory !== null) yield* workspace.upgradeFiles(startConfig.directory);
+
   const dispatch = (command: OrchestrationV2ServerCommand) =>
     orchestrator.dispatch(command).pipe(Effect.asVoid);
 
@@ -268,6 +277,8 @@ const make = Effect.gen(function* () {
         directory: created.directory,
         threadId: null,
       }));
+    } else if (config.directory !== null) {
+      yield* workspace.upgradeFiles(config.directory);
     }
     const shell =
       config.threadId === null
@@ -477,8 +488,14 @@ const make = Effect.gen(function* () {
     config: PersonalAgentStore.PersonalAgentConfig,
   ) {
     const targetProject =
-      item.kind === "send_to_thread" ? yield* scope.projectOfThread(item.threadId) : null;
-    return personalAgentGrantFor(config.permissions, item, () => targetProject);
+      item.kind === "send_to_thread"
+        ? yield* scope.projectOfThread(item.threadId, config.projectId)
+        : null;
+    return personalAgentGrantFor(
+      colleagueGrants(config.permissions, config.projectId),
+      item,
+      () => targetProject,
+    );
   });
 
   const approvedNeeds = (config: PersonalAgentStore.PersonalAgentConfig, requestId: string) =>
@@ -507,7 +524,8 @@ const make = Effect.gen(function* () {
       };
     });
     const titles = new Map<string, string>();
-    for (const project of (yield* scope.view((yield* store.get).permissions)).projects) {
+    const current = yield* store.get;
+    for (const project of (yield* scope.view(current.permissions, current.projectId)).projects) {
       titles.set(project.id, project.title);
     }
     yield* notice({
@@ -618,14 +636,17 @@ const make = Effect.gen(function* () {
   const listThreads: PersonalAgentService["Service"]["listThreads"] = Effect.fn(
     "PersonalAgentService.listThreads",
   )(function* (callerThreadId) {
-    return yield* scope.listThreads(yield* requireThreadAccess(callerThreadId));
+    return yield* scope.listThreads(
+      yield* requireThreadAccess(callerThreadId),
+      (yield* store.get).projectId,
+    );
   });
 
   const readThread: PersonalAgentService["Service"]["readThread"] = Effect.fn(
     "PersonalAgentService.readThread",
   )(function* (callerThreadId, threadId) {
     const projects = yield* requireThreadAccess(callerThreadId);
-    const projectId = yield* scope.projectOfThread(threadId);
+    const projectId = yield* scope.projectOfThread(threadId, (yield* store.get).projectId);
     if (projectId === null || !projects.some((id) => id === projectId)) {
       return yield* fail(
         "not_permitted",
@@ -938,9 +959,14 @@ const make = Effect.gen(function* () {
             : [],
           fromLabel: accountLabel(request.from.accountId),
           permissions: config.permissions,
-          view: yield* scope.view(config.permissions),
+          view: yield* scope.view(config.permissions, config.projectId),
           instructions: config.instructions,
+          colleagueNotes:
+            config.permissions.readMemory && config.directory !== null
+              ? yield* workspace.colleagueNotes(config.directory)
+              : null,
           pathsEnforced: yield* agentConfinesReads(config),
+          agentDirectory: config.directory,
         }),
         notification: {
           source: { kind: "system" },

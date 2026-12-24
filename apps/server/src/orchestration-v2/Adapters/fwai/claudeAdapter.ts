@@ -89,6 +89,20 @@ export function deniedReadRules(
   return globs.length === 0 ? {} : { disallowedTools: globs.map((glob) => `Read(${glob})`) };
 }
 
+/**
+ * A colleague's request never sees the owner's Claude auto memory. Claude keys it by the
+ * working folder, which a request no longer shares with the agent window; turning it off also
+ * keeps one colleague's request from leaving notes the next one would load. Flag settings rank
+ * above the user's and the project's.
+ */
+function withoutAutoMemoryForRequests(
+  sdkSettings: ClaudeSdkSettings | undefined,
+  runtimePolicy: { readonly sandboxPolicy?: unknown },
+): ClaudeSdkSettings | undefined {
+  if (!isReadOnlyRootsSandboxPolicy(runtimePolicy.sandboxPolicy)) return sdkSettings;
+  return { ...sdkSettings, autoMemoryEnabled: false };
+}
+
 /** Query options from the runtime query policy's deny rules. */
 export const disallowedToolsOption = (policy: {
   readonly disallowedTools?: ReadonlyArray<string>;
@@ -167,7 +181,7 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
     sdkSettings: ClaudeSdkSettings | undefined,
     turn: {
       readonly threadId: string;
-      readonly runtimePolicy: { readonly cwd: string | null };
+      readonly runtimePolicy: { readonly cwd: string | null; readonly sandboxPolicy?: unknown };
       readonly appThread: { readonly fwaiGatewayProjectId?: string | null | undefined };
     },
     sessionId: string,
@@ -182,7 +196,7 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
     );
     return yield* attestClaudeSdkSettings({
       sdkSettings: withFwaiGatewayOverLaunchSettings(
-        sdkSettings,
+        withoutAutoMemoryForRequests(sdkSettings, turn.runtimePolicy),
         input.gatewaySettings === undefined
           ? undefined
           : withFwaiGatewayProject(

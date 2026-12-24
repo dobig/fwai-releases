@@ -565,10 +565,10 @@ function PermissionsEditor({
         }
       />
       <SettingsRow
-        title="Read its memory"
+        title="Use COLLEAGUES.md"
         control={
           <Switch
-            aria-label="Read its memory"
+            aria-label="Use COLLEAGUES.md"
             checked={value.readMemory}
             onCheckedChange={(on) => onChange({ ...value, readMemory: on })}
           />

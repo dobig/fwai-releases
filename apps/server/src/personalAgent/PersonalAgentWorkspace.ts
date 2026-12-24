@@ -7,10 +7,10 @@ import * as Path from "effect/Path";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import { AGENT_INSTRUCTIONS, AGENT_MEMORY } from "./personalAgentPolicy.ts";
+import { readColleagueNotes, upgradeAgentFiles, writeAgentFiles } from "./personalAgentFiles.ts";
 import { PersonalAgentWorkspace } from "./PersonalAgentService.ts";
 
-/** The agent's own project: a managed folder holding its instructions and memory. */
+/** The agent's own project: a managed folder holding its instructions, memory and notes. */
 export const layer = Layer.effect(
   PersonalAgentWorkspace,
   Effect.gen(function* () {
@@ -18,17 +18,15 @@ export const layer = Layer.effect(
     const projects = yield* ProjectStore.ProjectStoreV2;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const files = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
+      effect.pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
     return PersonalAgentWorkspace.of({
       createProject: Effect.gen(function* () {
         const created = yield* folders.createNamedProject({ name: "Personal agent" });
-        yield* fileSystem.writeFileString(
-          path.join(created.workspaceRoot, "AGENTS.md"),
-          AGENT_INSTRUCTIONS,
-        );
-        yield* fileSystem.writeFileString(
-          path.join(created.workspaceRoot, "MEMORY.md"),
-          AGENT_MEMORY,
-        );
+        yield* writeAgentFiles(created.workspaceRoot).pipe(files);
         return { projectId: created.projectId, directory: created.workspaceRoot };
       }).pipe(
         Effect.tapError((cause) =>
@@ -42,6 +40,20 @@ export const layer = Layer.effect(
             }),
         ),
         Effect.withSpan("PersonalAgentWorkspace.createProject"),
+      ),
+      upgradeFiles: Effect.fn("PersonalAgentWorkspace.upgradeFiles")((directory) =>
+        upgradeAgentFiles(directory).pipe(
+          files,
+          Effect.catchCause((cause) =>
+            Effect.logWarning("personal agent folder upgrade failed", { cause }),
+          ),
+        ),
+      ),
+      colleagueNotes: Effect.fn("PersonalAgentWorkspace.colleagueNotes")((directory) =>
+        readColleagueNotes(directory).pipe(
+          files,
+          Effect.orElseSucceed(() => null),
+        ),
       ),
       projectExists: Effect.fn("PersonalAgentWorkspace.projectExists")((projectId) =>
         projects.get(ProjectId.make(projectId)).pipe(
