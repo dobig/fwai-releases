@@ -1,8 +1,10 @@
 import {
   FWAI_PASSWORD_MIN_LENGTH,
+  FWAI_PASSWORD_RESET_RESEND_SECONDS,
   type FwaiAccountSession,
   type FwaiAccountUser,
   type FwaiInviteCodeField,
+  fwaiPasswordResetEmail,
 } from "@t3tools/client-runtime/account";
 import {
   VAULT_SYNC_JOIN_CHOICE_DESCRIPTION,
@@ -44,7 +46,30 @@ function ErrorAlert({ message }: { readonly message: string | null }) {
   );
 }
 
-/** The signed-out screens: sign-in, and the sign-up form it opens. */
+/** Seconds until the reset code may be sent again, and a restart for when it was sent. */
+function useResendCountdown() {
+  const [deadline, setDeadline] = useState(0);
+  const [now, setNow] = useState(0);
+  const secondsLeft = Math.max(0, Math.ceil((deadline - now) / 1000));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ticks a local clock until the countdown ends; no network
+  useEffect(() => {
+    if (deadline === 0) return;
+    const timer = setInterval(() => {
+      const tick = Date.now();
+      setNow(tick);
+      if (tick >= deadline) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [deadline]);
+  const restart = () => {
+    const sentAt = Date.now();
+    setNow(sentAt);
+    setDeadline(sentAt + FWAI_PASSWORD_RESET_RESEND_SECONDS * 1000);
+  };
+  return [secondsLeft, restart] as const;
+}
+
+/** The signed-out screens: sign-in, and the sign-up and password-reset forms it opens. */
 export function FwaiSignedOutScreen({
   session,
   error,
@@ -52,9 +77,29 @@ export function FwaiSignedOutScreen({
   readonly session: FwaiAccountSession;
   readonly error: string | null;
 }) {
-  const [mode, setMode] = useState<"signIn" | "register">("signIn");
+  const [mode, setMode] = useState<"signIn" | "register" | "resetPassword">("signIn");
   const [username, setUsername] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const open = (next: "register" | "resetPassword") => {
+    session.dismissError();
+    setNotice(null);
+    setMode(next);
+  };
 
+  if (mode === "resetPassword") {
+    return (
+      <FwaiResetPasswordScreen
+        session={session}
+        initialEmail={fwaiPasswordResetEmail(username)}
+        onBack={() => setMode("signIn")}
+        onReset={(email) => {
+          setUsername(email);
+          setNotice("Password updated. Sign in with your new password.");
+          setMode("signIn");
+        }}
+      />
+    );
+  }
   if (mode === "register") {
     return (
       <FwaiRegisterScreen
@@ -71,12 +116,11 @@ export function FwaiSignedOutScreen({
     <FwaiSignInScreen
       session={session}
       error={error}
+      notice={notice}
       username={username}
       onUsernameChange={setUsername}
-      onCreateAccount={() => {
-        session.dismissError();
-        setMode("register");
-      }}
+      onCreateAccount={() => open("register")}
+      onForgotPassword={() => open("resetPassword")}
     />
   );
 }
@@ -84,15 +128,19 @@ export function FwaiSignedOutScreen({
 function FwaiSignInScreen({
   session,
   error,
+  notice,
   username,
   onUsernameChange,
   onCreateAccount,
+  onForgotPassword,
 }: {
   readonly session: FwaiAccountSession;
   readonly error: string | null;
+  readonly notice: string | null;
   readonly username: string;
   readonly onUsernameChange: (value: string) => void;
   readonly onCreateAccount: () => void;
+  readonly onForgotPassword: () => void;
 }) {
   const [password, setPassword] = useState("");
   const [joinSecretSharing, setJoinSecretSharing] = useState(false);
@@ -130,7 +178,12 @@ function FwaiSignInScreen({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="fwai-password">Password</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="fwai-password">Password</Label>
+            <Button variant="link" size="xs" disabled={pending} onClick={onForgotPassword}>
+              Forgot password?
+            </Button>
+          </div>
           <Input
             id="fwai-password"
             nativeInput
@@ -157,6 +210,11 @@ function FwaiSignInScreen({
           </label>
         ) : null}
         <ErrorAlert message={error} />
+        {error === null && notice !== null ? (
+          <Alert variant="success">
+            <AlertDescription>{notice}</AlertDescription>
+          </Alert>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending || username.trim() === "" || password === ""}>
             {pending ? "Signing in..." : "Sign in"}
@@ -317,6 +375,154 @@ function FwaiRegisterScreen({
           </Button>
           <Button variant="outline" disabled={pending} onClick={onBack}>
             Back
+          </Button>
+        </div>
+      </form>
+    </StandalonePage>
+  );
+}
+
+function FwaiResetPasswordScreen({
+  session,
+  initialEmail,
+  onBack,
+  onReset,
+}: {
+  readonly session: FwaiAccountSession;
+  readonly initialEmail: string;
+  readonly onBack: () => void;
+  readonly onReset: (email: string) => void;
+}) {
+  const [email, setEmail] = useState(initialEmail);
+  // The address the code went to; the code step is shown once there is one.
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, run] = usePending();
+  const [secondsLeft, restartCountdown] = useResendCountdown();
+
+  const sendCode = () =>
+    run(async () => {
+      const result = await session.sendPasswordResetCode(sentTo ?? email);
+      if (result._tag === "failed") {
+        setError(result.error);
+        return;
+      }
+      setError(null);
+      setCode("");
+      setSentTo(result.email);
+      restartCountdown();
+    });
+
+  if (sentTo === null) {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          title="Reset your password"
+          description="We will email you a code to reset it."
+        />
+        <form
+          className="mt-6 space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            sendCode();
+          }}
+        >
+          <div className="space-y-2">
+            <Label htmlFor="fwai-reset-email">Email</Label>
+            <Input
+              id="fwai-reset-email"
+              nativeInput
+              type="email"
+              autoCapitalize="none"
+              autoComplete="email"
+              autoCorrect="off"
+              spellCheck={false}
+              disabled={pending}
+              value={email}
+              onChange={(event) => setEmail(event.currentTarget.value)}
+            />
+          </div>
+          <ErrorAlert message={error} />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={pending || email.trim() === ""}>
+              {pending ? "Sending..." : "Send code"}
+            </Button>
+            <Button variant="outline" disabled={pending} onClick={onBack}>
+              Back
+            </Button>
+          </div>
+        </form>
+      </StandalonePage>
+    );
+  }
+
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    run(async () => {
+      const result = await session.resetPassword({ email: sentTo, code, newPassword: password });
+      if (result._tag === "reset") {
+        onReset(result.email);
+        return;
+      }
+      if (result.resendCode) setCode("");
+      setError(result.error);
+    });
+  };
+
+  return (
+    <StandalonePage>
+      <StandalonePageHeader
+        title="Check your email"
+        description={`If an account uses ${sentTo}, we sent it a code.`}
+      />
+      <form className="mt-6 space-y-4" onSubmit={submit}>
+        <div className="space-y-2">
+          <Label htmlFor="fwai-reset-code">Code</Label>
+          <Input
+            id="fwai-reset-code"
+            nativeInput
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            spellCheck={false}
+            disabled={pending}
+            value={code}
+            onChange={(event) => setCode(event.currentTarget.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="fwai-reset-password">New password</Label>
+          <Input
+            id="fwai-reset-password"
+            nativeInput
+            type="password"
+            autoComplete="new-password"
+            disabled={pending}
+            value={password}
+            onChange={(event) => setPassword(event.currentTarget.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            At least {FWAI_PASSWORD_MIN_LENGTH} characters.
+          </p>
+        </div>
+        <ErrorAlert message={error} />
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={pending || code.trim() === "" || password === ""}>
+            {pending ? "Resetting..." : "Reset password"}
+          </Button>
+          <Button variant="outline" disabled={pending || secondsLeft > 0} onClick={sendCode}>
+            {secondsLeft > 0 ? `Resend code (${secondsLeft}s)` : "Resend code"}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={pending}
+            onClick={() => {
+              setError(null);
+              setSentTo(null);
+            }}
+          >
+            Change email
           </Button>
         </div>
       </form>

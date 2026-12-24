@@ -99,6 +99,28 @@ function fwaiRegisterInputProblem(
   return null;
 }
 
+/** The gateway refuses another reset code this soon; the resend button waits as long. */
+export const FWAI_PASSWORD_RESET_RESEND_SECONDS = 60;
+
+/** The sign-in field's value when it is an email address, to start a password reset with. */
+export function fwaiPasswordResetEmail(signInName: string): string {
+  const value = signInName.trim();
+  return value.includes("@") ? value : "";
+}
+
+/** `sent` is also the answer for an address no account uses; the gateway does not say which. */
+export type FwaiPasswordResetCodeResult =
+  | { readonly _tag: "sent"; readonly email: string }
+  | { readonly _tag: "failed"; readonly error: string };
+
+/**
+ * `reset`: the password is changed and every session of the account was revoked; sign in again.
+ * `rejected` with `resendCode` means this code is spent (expired or too many tries).
+ */
+export type FwaiPasswordResetResult =
+  | { readonly _tag: "reset"; readonly email: string }
+  | { readonly _tag: "rejected"; readonly error: string; readonly resendCode: boolean };
+
 /** Where the session is kept: the keychain on desktop and mobile, browser storage on web. */
 export interface FwaiAccountStorage {
   readonly load: () => Promise<string | null>;
@@ -151,6 +173,14 @@ export interface FwaiAccountSession extends CloudAccountSource {
     input: FwaiRegisterForm,
     inviteCode: FwaiInviteCodeField,
   ) => Promise<FwaiRegisterResult>;
+  /** Mails a password-reset code to the address, if an account uses it. Never fails. */
+  readonly sendPasswordResetCode: (email: string) => Promise<FwaiPasswordResetCodeResult>;
+  /** Sets a new password with the mailed code. Does not sign in. Never fails. */
+  readonly resetPassword: (input: {
+    readonly email: string;
+    readonly code: string;
+    readonly newPassword: string;
+  }) => Promise<FwaiPasswordResetResult>;
   readonly verifyCode: (code: string) => Promise<void>;
   /** Clears a signed-out error, e.g. when the user leaves the sign-in form for sign-up. */
   readonly dismissError: () => void;
@@ -488,6 +518,52 @@ export function createFwaiAccountSession(options: FwaiAccountSessionOptions): Fw
     return { _tag: "created", username };
   };
 
+  const sendPasswordResetCode = async (input: string): Promise<FwaiPasswordResetCodeResult> => {
+    const email = input.trim();
+    if (email === "") return { _tag: "failed", error: "Enter your email address." };
+    if (!email.includes("@")) return { _tag: "failed", error: "Enter a valid email address." };
+    const exit = await run(FwaiGateway.forgotPassword(options.gateway, email));
+    if (Exit.isSuccess(exit)) return { _tag: "sent", email };
+    const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+    return {
+      _tag: "failed",
+      error: error
+        ? FwaiGateway.describeFwaiPasswordResetError(error)
+        : "Could not send the code. Try again.",
+    };
+  };
+
+  const resetPassword = async (input: {
+    readonly email: string;
+    readonly code: string;
+    readonly newPassword: string;
+  }): Promise<FwaiPasswordResetResult> => {
+    const email = input.email.trim();
+    const code = input.code.trim();
+    if (email === "" || code === "" || input.newPassword === "") {
+      return { _tag: "rejected", error: "Fill in every field.", resendCode: false };
+    }
+    if (input.newPassword.length < FWAI_PASSWORD_MIN_LENGTH) {
+      return {
+        _tag: "rejected",
+        error: `Use at least ${FWAI_PASSWORD_MIN_LENGTH} characters for the password.`,
+        resendCode: false,
+      };
+    }
+    const exit = await run(
+      FwaiGateway.resetPassword(options.gateway, { email, code, newPassword: input.newPassword }),
+    );
+    if (Exit.isSuccess(exit)) return { _tag: "reset", email };
+    const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+    return {
+      _tag: "rejected",
+      error: error
+        ? FwaiGateway.describeFwaiPasswordResetError(error)
+        : "Could not reset the password. Try again.",
+      resendCode: error?.code === "code_expired" || error?.code === "too_many_attempts",
+    };
+  };
+
   const verifyCode = async (code: string) => {
     if (state.status !== "codeRequired" || challengeId === null) return;
     const pending = state;
@@ -658,6 +734,8 @@ export function createFwaiAccountSession(options: FwaiAccountSessionOptions): Fw
     signIn,
     registrationOptions,
     register,
+    sendPasswordResetCode,
+    resetPassword,
     verifyCode,
     dismissError,
     cancelCode,

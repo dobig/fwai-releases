@@ -5,7 +5,11 @@ import {
 } from "@t3tools/shared/testing/fwaiGatewayFake";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createFwaiAccountSession, type FwaiAccountStorage } from "./fwaiAccountSession.ts";
+import {
+  createFwaiAccountSession,
+  type FwaiAccountStorage,
+  fwaiPasswordResetEmail,
+} from "./fwaiAccountSession.ts";
 
 const user = { id: "user_1", username: "ada", email: "ada@example.test" };
 
@@ -725,6 +729,157 @@ describe("createFwaiAccountSession register", () => {
       method: "GET",
       path: "/v1/auth/registration",
       authorization: undefined,
+    });
+  });
+});
+
+describe("createFwaiAccountSession password reset", () => {
+  it("sends the code to the email from the sign-in field, and answers alike for any address", async () => {
+    const t = setup(() => ({ status: 202, body: { sent: true } }));
+    await t.session.start();
+
+    const email = fwaiPasswordResetEmail(" ada@example.test ");
+    expect(await t.session.sendPasswordResetCode(email)).toEqual({
+      _tag: "sent",
+      email: "ada@example.test",
+    });
+    expect(await t.session.sendPasswordResetCode("nobody@example.test")).toEqual({
+      _tag: "sent",
+      email: "nobody@example.test",
+    });
+    expect(fwaiPasswordResetEmail("ada")).toBe("");
+    expect(t.gateway.requests).toEqual([
+      expect.objectContaining({
+        method: "POST",
+        path: "/v1/auth/password/forgot",
+        authorization: undefined,
+        body: { email: "ada@example.test" },
+      }),
+      expect.objectContaining({ body: { email: "nobody@example.test" } }),
+    ]);
+    expect(t.session.getState()).toEqual({ status: "signedOut", error: null });
+  });
+
+  it("keeps the email step when the address is missing or the gateway cannot be reached", async () => {
+    let reply: FakeFwaiGatewayReply | "transport-error" = "transport-error";
+    const t = setup(() => reply);
+    await t.session.start();
+
+    expect(await t.session.sendPasswordResetCode(" ")).toEqual({
+      _tag: "failed",
+      error: "Enter your email address.",
+    });
+    expect(await t.session.sendPasswordResetCode("ada")).toEqual({
+      _tag: "failed",
+      error: "Enter a valid email address.",
+    });
+    expect(t.paths()).toEqual([]);
+    expect(await t.session.sendPasswordResetCode("ada@example.test")).toEqual({
+      _tag: "failed",
+      error: "Could not reach the fwai account server. Try again.",
+    });
+    reply = { status: 503 };
+    expect(await t.session.sendPasswordResetCode("ada@example.test")).toEqual({
+      _tag: "failed",
+      error: "The fwai account server had a problem. Try again.",
+    });
+  });
+
+  it("retries a wrong code, then resets without signing in or keeping anything", async () => {
+    const t = setup((request) => {
+      if (request.path === "/v1/auth/password/forgot") return { status: 202, body: { sent: true } };
+      if (request.path === "/v1/auth/password/reset") {
+        return (request.body as { code: string }).code === "222222"
+          ? { status: 204 }
+          : { status: 400, body: { error: "invalid_code" } };
+      }
+      return request.path === "/v1/auth/login"
+        ? { status: 200, body: loginBody(1) }
+        : { status: 200, body: allowed };
+    });
+    await t.session.start();
+    await t.session.sendPasswordResetCode("ada@example.test");
+
+    const input = { email: " ada@example.test ", code: "111111", newPassword: "new password" };
+    expect(await t.session.resetPassword(input)).toEqual({
+      _tag: "rejected",
+      error: "Incorrect code.",
+      resendCode: false,
+    });
+    expect(await t.session.resetPassword({ ...input, code: " 222222 " })).toEqual({
+      _tag: "reset",
+      email: "ada@example.test",
+    });
+    expect(t.gateway.requests.at(-1)).toMatchObject({
+      path: "/v1/auth/password/reset",
+      body: { email: "ada@example.test", code: "222222", new_password: "new password" },
+    });
+    expect(t.session.getState()).toEqual({ status: "signedOut", error: null });
+    expect(t.memory.read()).toBeNull();
+
+    await t.session.signIn({ username: "ada@example.test", password: "new password" });
+    expect(t.session.getState()).toMatchObject({ status: "signedIn" });
+  });
+
+  it("asks for a new code once the code expired or took too many tries, and then resets", async () => {
+    let resetReply: FakeFwaiGatewayReply = { status: 410, body: { error: "code_expired" } };
+    const t = setup((request) =>
+      request.path === "/v1/auth/password/forgot"
+        ? { status: 202, body: { sent: true } }
+        : resetReply,
+    );
+    await t.session.start();
+    const input = { email: "ada@example.test", code: "111111", newPassword: "new password" };
+
+    expect(await t.session.resetPassword(input)).toEqual({
+      _tag: "rejected",
+      error: "The code expired. Send a new code.",
+      resendCode: true,
+    });
+    resetReply = { status: 429, body: { error: "too_many_attempts" } };
+    expect(await t.session.resetPassword(input)).toEqual({
+      _tag: "rejected",
+      error: "Too many incorrect codes. Send a new code.",
+      resendCode: true,
+    });
+
+    expect(await t.session.sendPasswordResetCode(input.email)).toMatchObject({ _tag: "sent" });
+    resetReply = { status: 204 };
+    expect(await t.session.resetPassword({ ...input, code: "333333" })).toMatchObject({
+      _tag: "reset",
+    });
+    expect(t.paths()).toEqual([
+      "/v1/auth/password/reset",
+      "/v1/auth/password/reset",
+      "/v1/auth/password/forgot",
+      "/v1/auth/password/reset",
+    ]);
+  });
+
+  it("checks the new password before sending it and keeps the form on other failures", async () => {
+    let reply: FakeFwaiGatewayReply | "transport-error" = "transport-error";
+    const t = setup(() => reply);
+    await t.session.start();
+    const input = { email: "ada@example.test", code: "111111", newPassword: "new password" };
+
+    expect(await t.session.resetPassword({ ...input, newPassword: "short" })).toEqual({
+      _tag: "rejected",
+      error: "Use at least 8 characters for the password.",
+      resendCode: false,
+    });
+    expect(await t.session.resetPassword({ ...input, code: " " })).toMatchObject({
+      error: "Fill in every field.",
+    });
+    expect(t.paths()).toEqual([]);
+    expect(await t.session.resetPassword(input)).toEqual({
+      _tag: "rejected",
+      error: "Could not reach the fwai account server. Try again.",
+      resendCode: false,
+    });
+    reply = { status: 400, body: { error: "weak_password" } };
+    expect(await t.session.resetPassword(input)).toMatchObject({
+      error: "Use at least 8 characters for the password.",
+      resendCode: false,
     });
   });
 });

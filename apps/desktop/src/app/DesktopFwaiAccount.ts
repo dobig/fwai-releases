@@ -41,6 +41,9 @@ const FWAI_ACCOUNT_PATHS = new Set([
   // Sign-up from the sign-in screen.
   "/v1/auth/registration",
   "/v1/auth/register",
+  // Forgot password on the sign-in screen.
+  "/v1/auth/password/forgot",
+  "/v1/auth/password/reset",
   "/oauth/token",
   "/v1/account/logout",
   "/v1/auth/introspect",
