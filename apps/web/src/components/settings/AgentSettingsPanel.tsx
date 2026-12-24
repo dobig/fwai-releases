@@ -27,6 +27,7 @@ import {
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { readLocalApi } from "~/localApi";
+import { FwaiAgentHomeSetting } from "../../fwai/agentTab/FwaiAgentHomeSetting";
 import { useProjects } from "~/state/entities";
 import {
   useEnvironmentProviders,
@@ -123,6 +124,7 @@ export function AgentSettingsPanel() {
             )}
           </>
         )}
+        <FwaiAgentHomeSetting />
       </SettingsSection>
       {signedIn ? (
         <>

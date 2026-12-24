@@ -27,6 +27,7 @@ import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { ThreadShareDialogHost } from "../components/sharing/ThreadShareDialog";
 import { ThreadCopyDialogHost } from "../fwai/threadCopy/ThreadCopyDialog"; // fwai:
 import { FwaiSyncDialogHost } from "../fwai/sync/FwaiSyncEntryPoints"; // fwai:
+import { agentHomeHoldsLaunch } from "../fwai/agentTab/agentHome"; // fwai:
 import { LinkGroupsDialogHost } from "../components/chat/LinkGroupsDialogs";
 import { ThreadWorkspaceDialogHost } from "../components/chat/ThreadWorkspaceDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
@@ -425,6 +426,7 @@ function EventRouter({
       if (readPathname() !== "/") {
         return;
       }
+      if (agentHomeHoldsLaunch()) return; // fwai: Agent as home page
       if (skipInitialBootstrapNavigationRef.current) {
         skipInitialBootstrapNavigationRef.current = false;
         handledBootstrapThreadIdRef.current = payload.bootstrapThreadId;

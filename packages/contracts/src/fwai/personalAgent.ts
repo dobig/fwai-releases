@@ -284,7 +284,7 @@ export function personalAgentGrantFor(
     case "start_thread":
       return personalAgentGrant(permissions, item.projectId, "start");
     case "share_thread":
-      return permissions.share;
+      return projectOfThread(item.threadId) === null ? "deny" : permissions.share;
     case "grant_access": {
       const modes = item.needs.map((need) =>
         personalAgentGrantFor(permissions, need, projectOfThread),

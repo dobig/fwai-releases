@@ -124,10 +124,16 @@ export const layer = Layer.effect(
       const worktrees =
         ids.length === 0
           ? []
-          : yield* sql<{ readonly path: string | null }>`
+          : // The agent window's tasks run in the owner's projects with its private brief; their
+            // checkouts stay as closed to colleagues as the window is.
+            yield* sql<{ readonly path: string | null }>`
               SELECT DISTINCT json_extract(payload_json, '$.worktreePath') AS path
               FROM orchestration_v2_projection_threads
               WHERE project_id IN ${sql.in(ids)} AND deleted_at IS NULL
+                AND (COALESCE(json_extract(payload_json, '$.lineage.rootThreadId'), '')
+                    NOT LIKE ${`${AGENT_THREAD_PREFIX}%`}
+                  OR json_extract(payload_json, '$.lineage.rootThreadId')
+                    LIKE ${`${WORK_THREAD_PREFIX}%`})
             `.pipe(Effect.orElseSucceed(() => []));
       return [
         ...readable.map((project) => project.workspaceRoot),

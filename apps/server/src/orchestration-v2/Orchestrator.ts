@@ -193,6 +193,7 @@ import {
 } from "./GuestShareDecider.ts";
 import * as FwaiFields from "./fwai/fwaiFields.ts"; // fwai:
 import * as OrchestratorFwai from "./fwai/OrchestratorFwai.ts"; // fwai:
+import * as FwaiAgentWindowProject from "./fwai/agentWindowProject.ts"; // fwai:
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
@@ -1907,6 +1908,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const commandReceipts = yield* CommandReceiptStoreV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
+  const fwaiChildProject = FwaiAgentWindowProject.delegatedChildProject(projects); // fwai:
   const taskFolderStore = yield* TaskFolderStore.TaskFolderStore;
   const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const projectionStore = yield* ProjectionStoreV2;
@@ -11102,6 +11104,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
+      const fwaiProjectId = yield* fwaiChildProject(command, parentProjection.thread); // fwai:
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
@@ -11149,6 +11152,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
         ...FwaiFields.delegatedThreadFields(FwaiFields.delegatedRunFields(parentRun, command)), // fwai:
+        ...FwaiAgentWindowProject.childWorkspaceFields(fwaiProjectId), // fwai:
       };
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,

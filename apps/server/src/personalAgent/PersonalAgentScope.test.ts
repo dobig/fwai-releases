@@ -153,3 +153,83 @@ it.effect("keeps the agent's own project out of every grant, with All projects o
     }
   }).pipe(Effect.provide(layer)),
 );
+
+// The agent window's tasks can run in a granted project, with the window's private brief.
+// Like the window, they are no colleague's to list, read, send work to or read the checkout of.
+it.effect("keeps the agent window's tasks in a granted project out of reach", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const window = "personal-agent-00000000-0000-4000-8000-000000000001";
+    const rows: ReadonlyArray<readonly [string, string]> = [
+      [
+        "thread-window-task",
+        JSON.stringify({
+          worktreePath: "/worktrees/window-task",
+          lineage: {
+            rootThreadId: window,
+            parentThreadId: window,
+            relationshipToParent: "subagent",
+          },
+        }),
+      ],
+      [
+        "thread-window-subtask",
+        JSON.stringify({
+          worktreePath: "/worktrees/window-subtask",
+          lineage: {
+            rootThreadId: window,
+            parentThreadId: "thread-window-task",
+            relationshipToParent: "subagent",
+          },
+        }),
+      ],
+      [
+        "thread-work-task",
+        JSON.stringify({
+          worktreePath: "/worktrees/work-task",
+          lineage: {
+            rootThreadId: "personal-agent-work-areq_1",
+            parentThreadId: "personal-agent-work-areq_1",
+            relationshipToParent: "subagent",
+          },
+        }),
+      ],
+      [
+        "thread-plain-worktree",
+        JSON.stringify({
+          worktreePath: "/worktrees/plain",
+          lineage: { rootThreadId: "thread-plain-worktree", relationshipToParent: null },
+        }),
+      ],
+    ];
+    for (const [id, payload] of rows) {
+      yield* sql`INSERT INTO orchestration_v2_projection_threads VALUES
+        (${id}, ${project.projectId}, ${id}, '2026-12-05T10:00:00.000Z', NULL, NULL, ${payload})`;
+    }
+    const scope = yield* PersonalAgentScope.PersonalAgentScope;
+    const open: PersonalAgentPermissions = {
+      ...EMPTY_PERSONAL_AGENT_PERMISSIONS,
+      allProjects: { readFolder: "auto", readThreads: "auto", send: "auto", start: "auto" },
+    };
+    const roots = yield* scope.readableRoots(
+      open,
+      [{ kind: "read_folder", projectId: ProjectId.make(project.projectId) }],
+      agentProject.projectId,
+    );
+    assert.deepEqual(roots.toSorted(), ["/repo", "/worktrees/plain", "/worktrees/work-task"]);
+    const listed = yield* scope.listThreads([project.projectId], agentProject.projectId);
+    assert.deepEqual(listed.map((thread) => thread.id).toSorted(), [
+      "thread-plain",
+      "thread-plain-worktree",
+    ]);
+    const view = yield* scope.view(open, agentProject.projectId);
+    assert.notInclude(
+      view.projects.flatMap((row) => row.threads.map((thread) => thread.id)),
+      "thread-window-task",
+    );
+    for (const threadId of ["thread-window-task", "thread-window-subtask"]) {
+      assert.isNull(yield* scope.projectOfThread(threadId, agentProject.projectId), threadId);
+    }
+  }).pipe(Effect.provide(layer)),
+);

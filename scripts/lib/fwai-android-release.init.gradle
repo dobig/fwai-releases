@@ -1,0 +1,33 @@
+// fwai: scripts/fwai-build-android.sh passes this with --init-script. It sets the app's
+// versionCode and release signing from Gradle properties here, outside apps/mobile:
+// the iOS runtime fingerprint hashes the whole Expo config and every config plugin file,
+// so an Android-only plugin would change the iOS runtime too.
+gradle.beforeProject { project ->
+    // Kotlin 2.4 makes expo-quick-actions' setIcon (a reified result inferred to an
+    // intersection type) an error; 2.2 and 2.3 warn. Keep the warning for that module only,
+    // since a pnpm patch would move its install path and so the iOS runtime.
+    if (project.path == ':expo-quick-actions') {
+        project.pluginManager.withPlugin('org.jetbrains.kotlin.android') {
+            project.kotlin.compilerOptions.freeCompilerArgs.add('-XXLanguage:-ProhibitIntersectionReifiedTypeParameter')
+        }
+        return
+    }
+    if (project.path != ':app') return
+    project.pluginManager.withPlugin('com.android.application') {
+        project.androidComponents.finalizeDsl { android ->
+            def prop = { String name ->
+                def value = project.findProperty(name)
+                if (!value) throw new GradleException("fwai: Gradle property $name is not set")
+                value
+            }
+            android.defaultConfig.versionCode = prop('fwaiAndroidVersionCode') as Integer
+            def release = android.signingConfigs.create('fwaiRelease') { config ->
+                config.storeFile = project.file(prop('fwaiAndroidKeystore'))
+                config.storePassword = prop('fwaiAndroidKeystorePassword')
+                config.keyAlias = prop('fwaiAndroidKeyAlias')
+                config.keyPassword = prop('fwaiAndroidKeyPassword')
+            }
+            android.buildTypes.getByName('release').signingConfig = release
+        }
+    }
+}

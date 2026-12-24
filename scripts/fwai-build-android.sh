@@ -41,7 +41,7 @@ done <"$keystore_env"
 : "${FWAI_ANDROID_KEY_PASSWORD:?set FWAI_ANDROID_KEY_PASSWORD in $keystore_env}"
 [ -f "$FWAI_ANDROID_KEYSTORE" ] || { echo "no keystore at $FWAI_ANDROID_KEYSTORE" >&2; exit 1; }
 # Gradle reads ORG_GRADLE_PROJECT_* as project properties, which
-# plugins/fwaiWithAndroidReleaseBuild.cjs wires into the release signingConfig;
+# scripts/lib/fwai-android-release.init.gradle wires into the release signingConfig;
 # the passwords stay out of the command line.
 export ORG_GRADLE_PROJECT_fwaiAndroidKeystore="$FWAI_ANDROID_KEYSTORE"
 export ORG_GRADLE_PROJECT_fwaiAndroidKeystorePassword="$FWAI_ANDROID_KEYSTORE_PASSWORD"
@@ -88,8 +88,13 @@ pnpm exec expo prebuild --clean --platform android
 TMPDIR="$(mktemp -d)"
 export TMPDIR
 trap 'rm -rf "$TMPDIR"' EXIT
-(cd android && ./gradlew :expo-widgets:generateExpoWidgetsResources &&
-  ./gradlew :app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalRelease \
+# Android-only build settings live here and in the init script, never in app.config.ts,
+# apps/mobile/plugins or a pnpm patch: those all enter the iOS runtime fingerprint.
+# ML Kit's genai-speech-recognition ships Kotlin 2.4 metadata; RN 0.88 defaults to 2.2.
+gradle_args=(--init-script "$root/scripts/lib/fwai-android-release.init.gradle"
+  -Pandroid.kotlinVersion=2.4.0)
+(cd android && ./gradlew "${gradle_args[@]}" :expo-widgets:generateExpoWidgetsResources &&
+  ./gradlew "${gradle_args[@]}" :app:assembleRelease -x lintVitalAnalyzeRelease -x lintVitalRelease \
     -PreactNativeArchitectures=arm64-v8a)
 cp android/app/build/outputs/apk/release/app-release.apk "$apk"
 echo "==> built $apk"
