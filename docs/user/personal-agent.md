@@ -8,11 +8,19 @@ until you approve it.
 
 Open **Settings → Agent** in the environment the agent should run in, choose its provider and model,
 and turn it on. **Settings → Agent** also lists exactly what the agent can and cannot do; the agent is
-given the same list with every request. It gets its own thread in a **Personal agent** project, with a
-`MEMORY.md` for notes about you. Open it from **Personal agent** at the top of the sidebar or the command
-palette. The sidebar entry also counts the requests waiting for you, and its switch turns the agent on or
-off. Off works from any device. On uses the agent's last provider in the current environment; set it
-up in **Settings → Agent** the first time.
+given the same list with every request. It gets its own thread in a **Personal agent** project. Open it
+on web and desktop from **Agent**, beside **Threads** and **Messages** at the top of the sidebar, or
+from the command palette; on mobile from **Personal agent** at the top of the thread list. The Agent
+sidebar lists the tasks the agent started, under **Waiting for you**, **Running** and
+**Recently done**, with colleagues' requests first; opening a task keeps you on the Agent side, and
+**Personal agent** at its top takes you back to the conversation. The count on **Agent** is what waits
+for you: requests, and tasks asking for an approval or an answer. While the agent is off, **Agent**
+offers to turn it on; the first time, set it up in **Settings → Agent**. Turn it off there, from any
+device.
+
+To open the agent whenever you start fwai, turn on **Use Agent as home page** in **Settings → Agent**.
+It is saved on each device. Links, notifications and reloading a page still open what they point to,
+and if the agent is off or cannot be reached you start in **Threads** as usual.
 
 Write **Your instructions** in the same place to tell it who you are, what you own and what it may
 say. They are added to every request it triages. They can narrow or guide it, but never give it more
@@ -22,14 +30,44 @@ The agent runs in one environment at a time. Turning it on in another environmen
 old thread stays as history and stops taking requests. Turn it off in the same place.
 
 The agent must run on Codex or Claude. While it works on a request it can only read: the provider
-blocks commands, file changes and network. Claude also reads only the folders you allowed. Codex
-cannot limit which files it reads, so on Codex the agent could read any file your account can; choose
-Claude if that matters. Providers that cannot block commands and writes cannot run the agent.
+blocks commands, file changes and network. Claude also reads only the folders you allowed, never the
+agent's own folder, and does not load Claude's auto memory. Codex cannot limit which files it reads, so
+on Codex the agent could read any file your account can, `MEMORY.md` included; it is only told not
+to. Choose Claude if that matters. Providers that cannot block commands and writes cannot run the agent.
 
 ## Your agent window
 
 In its own window your agent works for you with your authority: it can read and message your
 threads and use every tool. Commands and edits ask for approval as in any of your threads.
+
+Anything longer than a quick answer it hands off to a background task, tells you what it started and is
+free for your next question; the result comes back to the window when the task finishes.
+If a reply still runs after 30 seconds, fwai reminds the agent once to hand the rest off; time spent
+waiting for your approval or answer does not count.
+
+Work in one of your projects runs in that project: name the project, or describe the work, and the
+agent picks it. Changes to a repository get their own worktree there, started from the project's
+default branch. The task's thread sits in that project, but its approvals and its result still
+come to the window. Colleagues' requests can't see these tasks, even in a project you opened to them.
+
+**Stop** in the window ends only the current reply. Tasks the agent handed off keep running and
+report back when they finish; to end one, stop it from its row in **Agents**. When the window is
+only waiting for its tasks, **Stop** there stops them.
+
+## Its memory and its notes for colleagues
+
+The **Personal agent** project holds two files you can edit:
+
+- `MEMORY.md` is your agent's private memory. Only its own window reads it. A colleague's request
+  never does, whatever you choose in **Settings → Agent**.
+- `COLLEAGUES.md` is what your agent may use to answer colleagues: what you work on, who owns what,
+  where things are. With **Use COLLEAGUES.md** on, fwai adds it to every request your agent triages
+  (the first 8,000 characters). Anything in it can reach any colleague who asks, so keep private
+  notes in `MEMORY.md`.
+
+Nothing moves from `MEMORY.md` to `COLLEAGUES.md` on its own. If you used the agent before
+`COLLEAGUES.md` existed, your `MEMORY.md` is now private; copy into `COLLEAGUES.md` what colleagues
+may use.
 
 ## Choose what colleagues' requests may use
 
@@ -42,7 +80,9 @@ start from nothing. Turn this off with **Earlier requests from the same colleagu
 - per project: read its folder, read its threads, send a message to its threads, start a thread;
 - replying to the colleague (Auto or Ask), and sharing a thread (Ask or Never).
 
-The **All projects** row covers projects you add later; a project's own row overrides it. The agent
+The **All projects** row covers projects you add later; a project's own row overrides it. It never
+covers the agent's own **Personal agent** project: a request cannot read its folder or threads,
+send to them or start a thread there. The agent
 asks for the access a request needs; fwai checks it against these settings, so nothing written in a
 request can change the outcome. Anything flagged as suspicious always waits for you, and forwarding
 always does. Folders outside your projects can be added under **Other folders**.

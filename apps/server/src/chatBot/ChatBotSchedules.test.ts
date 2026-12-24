@@ -128,7 +128,10 @@ const makeWorld = (): World => ({
 const layerFor = (world: World) => {
   const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
     register: () => Effect.succeed({ type: "unreachable" as const }),
+    addByBot: () => Effect.succeed({ type: "unreachable" as const }),
     attachment: () => Effect.succeed({ type: "unreachable" as const }),
+    group: () => Effect.succeed({ type: "unreachable" as const }),
+    askPermissions: () => Effect.succeed({ type: "unreachable" as const }),
     download: () => Effect.succeed(null),
     uploadAttachment: () => Effect.succeed({ type: "unreachable" as const }),
     sync: Effect.succeed(null),
@@ -137,6 +140,7 @@ const layerFor = (world: World) => {
     reportBotStatus: () => Effect.succeed("ok"),
     reportOffline: Effect.succeed("ok" as const),
     history: () => Effect.succeed({ type: "unreachable" }),
+    resolve: () => Effect.succeed({ type: "unreachable" }),
     putSchedule: (botId, scheduleId, request) =>
       Effect.sync(() => {
         world.log.push(`put:${botId}:${scheduleId}`);
@@ -320,6 +324,7 @@ it.effect("a member's group task runs in the bot's thread as that member, mirror
       assert.deepStrictEqual(world.puts[0]?.request, {
         creatorUserId: "alice",
         originDeliveryId: "d-alice",
+        requestDeliveryId: "d-alice",
         name: "PR digest",
         schedule: "every 1 h",
         prompt: "Post the open pull requests.",
@@ -414,6 +419,51 @@ it.effect("a group run never sees or changes the owner's own tasks or another bo
     }),
   );
 });
+
+it.effect(
+  "one thread an AI in two groups: each group's runs see and change only its own tasks",
+  () => {
+    const world = makeWorld();
+    return withWorld(
+      world,
+      Effect.gen(function* () {
+        const store = yield* ChatBotStore.ChatBotStore;
+        const schedules = yield* service;
+        // The same thread is also bot-2 in another group.
+        yield* store.replaceBots([bot(), { ...bot("bot-2"), conversationId: "group-2" }]);
+        const inTwo = envelope("d-two", "alice", "bot-2");
+        yield* store.hold({ ...inTwo, conversation: { id: "group-2", title: "Other" } });
+        const ofOne = yield* aliceMakes({ title: "Group one's" });
+        const ofTwo = yield* schedules.save(caller("d-two"), {
+          title: "Group two's",
+          prompt: "Post the open issues.",
+          schedule: EVERY_HOUR,
+        });
+        const hook = yield* ChatBotScheduleHook.ChatBotScheduleHook;
+        assert.strictEqual((yield* hook.binding(ofOne.scheduledTaskId))?.botId, "bot-1");
+        assert.strictEqual((yield* hook.binding(ofTwo.scheduledTaskId))?.botId, "bot-2");
+        const listed = (who: string) =>
+          schedules
+            .list(caller(who), {})
+            .pipe(Effect.map((result) => result.tasks.map((task) => task.scheduledTaskId)));
+        assert.deepStrictEqual(yield* listed("d-alice"), [ofOne.scheduledTaskId]);
+        assert.deepStrictEqual(yield* listed("d-two"), [ofTwo.scheduledTaskId]);
+        const edit = yield* message(
+          schedules.save(caller("d-two"), {
+            scheduledTaskId: ofOne.scheduledTaskId,
+            prompt: "Something else.",
+          }),
+        );
+        assert.include(edit, "is not one of this AI's group tasks");
+        const removed = yield* message(
+          schedules.remove(caller("d-two"), { scheduledTaskId: ofOne.scheduledTaskId }),
+        );
+        assert.include(removed, "is not one of this AI's group tasks");
+        assert.strictEqual((yield* allTasks).length, 2);
+      }),
+    );
+  },
+);
 
 it.effect("only the task's creator or the bot's owner may change it, never another member", () => {
   const world = makeWorld();

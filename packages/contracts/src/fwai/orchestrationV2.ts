@@ -37,6 +37,23 @@ const FwaiChatBotRunFields = {
 } as const;
 
 /**
+ * Set by the server only: the run's `originClientSessionId` is not its own message's but one it
+ * borrows, as a delegated task or a wake-up after the turn does. Its account and client calls
+ * then always ask the owner.
+ */
+const FwaiInheritedOriginClientFields = {
+  inheritedOriginClient: Schema.optional(Schema.Boolean),
+} as const;
+
+/**
+ * Set by the server only: a scheduled task or webhook started the run, or the run comes of one
+ * (its continuations, delegated tasks, threads it launched). Nobody is there to answer a card.
+ */
+const FwaiUnattendedRunFields = {
+  unattended: Schema.optional(Schema.Boolean),
+} as const;
+
+/**
  * Set by the server only: a group AI's thread. `live` while a bot that is not removed or invalid
  * is bound to it, `retired` once none is; absent for any other thread. Lists file it by this alone.
  */
@@ -51,6 +68,11 @@ export const FwaiAppThreadFields = {
   /** Set by the server only: the scheduled task whose run opened this thread. */
   fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
   fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
+  /**
+   * Set by the server only: the group chat request whose work created or forked this thread. What
+   * the request may clean up, stop or merge into is decided by this, not by who ran there.
+   */
+  originBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
   ...FwaiLocalExecAppThreadFields,
 } as const;
 
@@ -65,7 +87,9 @@ export const FwaiRunFields = {
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only: the owner session whose message started the run, for client actions. */
   originClientSessionId: Schema.optional(TrimmedNonEmptyString),
+  ...FwaiInheritedOriginClientFields,
   ...FwaiChatBotRunFields,
+  ...FwaiUnattendedRunFields,
   ...FwaiLocalExecRunFields,
 } as const;
 
@@ -97,8 +121,10 @@ export const FwaiMessageDispatchCommandFields = {
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only: the owner session that sent the message, for client actions. */
   originClientSessionId: Schema.optional(TrimmedNonEmptyString),
+  ...FwaiInheritedOriginClientFields,
   /** Set by the server only. */
   ...FwaiChatBotRunFields,
+  ...FwaiUnattendedRunFields,
   ...FwaiLocalExecMessageDispatchFields,
 } as const;
 
@@ -111,6 +137,12 @@ export const FwaiDelegatedTaskRequestFields = {
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
   runtimeModeCeiling: Schema.optional(RuntimeMode),
   originBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
+  /**
+   * The local project the child runs in, at its root or in a new worktree there, when it is not
+   * the parent's. Only the personal agent's window may name one; absent: the parent's.
+   */
+  targetProjectId: Schema.optional(ProjectId),
+  ...FwaiUnattendedRunFields,
 } as const;
 
 export const FwaiThreadShellFields = {
@@ -171,8 +203,11 @@ export const FwaiThreadCreateInitialMessageFields = {
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only: the runtime mode that run may not exceed. */
   runtimeModeCeiling: Schema.optional(RuntimeMode),
+  /** Set by the server only: the group chat request that run comes of. */
+  originBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
   /** Set by the server only: the owner session that sent it, for client actions. */
   originClientSessionId: Schema.optional(TrimmedNonEmptyString),
+  ...FwaiUnattendedRunFields,
   /** Set by the server only: the first run's computer, which the new thread remembers. */
   ...FwaiLocalExecMessageDispatchFields,
 } as const;
@@ -197,6 +232,10 @@ export const FwaiThreadMetadataUpdateCommandFields = {
   continuationRuntimeModeCeiling: Schema.optional(RuntimeMode),
   /** Set by the server only: the owner session the continuation's run answers, for client actions. */
   continuationOriginClientSessionId: Schema.optional(TrimmedNonEmptyString),
+  /** Set by the server only: that client is one the asking run borrowed. */
+  continuationInheritedOriginClient: Schema.optional(Schema.Boolean),
+  /** Set by the server only: the continuation's run comes of a scheduled task or webhook. */
+  continuationUnattended: Schema.optional(Schema.Boolean),
   /** Set by the server only, from the bound group AIs. */
   fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
   ...FwaiLocalExecThreadMetadataUpdateFields,
@@ -263,6 +302,8 @@ export const FwaiOrchestrationV2InternalCommands = [
     runtimeModeCeiling: Schema.optional(RuntimeMode),
     /** The account the assignee's run acts for; absent for the owner. */
     actingAccountId: Schema.optional(TrimmedNonEmptyString),
+    /** The group chat request the requester's run comes of; the assignee's run keeps it. */
+    originBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
   }),
   /** Records who stopped a link task, before its run is interrupted, so the requester sees it. */
   Schema.Struct({

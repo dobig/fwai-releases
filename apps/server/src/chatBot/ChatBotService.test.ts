@@ -5,15 +5,20 @@ import * as NodePath from "node:path";
 
 import { afterAll, assert, describe, it } from "@effect/vitest";
 import {
+  type RuntimeMode,
+  chatBotPresetGrant,
+  DEFAULT_CHAT_BOT_MACHINE_CEILING,
   CHAT_MESSAGE_BODY_MAX_BYTES,
   type ChatBot,
   type ChatBotDeliveryFailure,
   type ChatBotEnvelope,
+  type ChatBotMachineCeiling,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   EnvironmentId,
   ProjectId,
+  type RelayChatBotPermissionAskResponse,
   type RelayChatBotSyncResponse,
   RunId,
   ThreadId,
@@ -25,9 +30,13 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as FwaiConfirmCards from "../fwai/confirmCards/FwaiConfirmCards.ts";
 import * as ResourceCleanupService from "../orchestration-v2/ResourceCleanupService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as ChatBotAttachmentFiles from "./ChatBotAttachmentFiles.ts";
@@ -35,9 +44,11 @@ import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotScheduleHook from "./ChatBotScheduleHook.ts";
 import * as ReplyFiles from "./ChatBotReplyFiles.ts";
 import * as ChatBotService from "./ChatBotService.ts";
+import * as ChatBotGrants from "./ChatBotGrants.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
 import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
 import * as ChatBotTopicTriage from "./ChatBotTopicTriage.ts";
+import * as McpGateway from "../mcp/McpGateway.ts";
 import { deliveryTabIds, rememberDeliveryTab } from "./chatBotDeliveryTabs.ts";
 import { deliveryThreadIdFor, serialKeysOf, topicThreadIdFor } from "./chatBotLanes.ts";
 
@@ -117,14 +128,27 @@ interface World {
   readonly settle: Map<string, Deferred.Deferred<void>>;
   readonly answers: Map<string, string>;
   /** Delegated tasks of the bot thread, and the runs of each child thread. */
-  readonly subagents: Array<{ id: string; childThreadId: ThreadId; result: string | null }>;
+  readonly subagents: Array<{
+    id: string;
+    childThreadId: ThreadId;
+    result: string | null;
+    runId?: string;
+    link?: unknown;
+  }>;
   readonly childRuns: Map<string, ReadonlyArray<OrchestrationV2Run>>;
+  /** The request whose work created each thread, and each thread's worktree. */
+  readonly threadOrigins: Map<string, string>;
+  readonly worktrees: Map<string, string>;
+  /** Pull requests linked to each thread, watched or not. */
+  readonly pullRequests: Map<string, ReadonlyArray<unknown>>;
   /** Answers the relay gives, in order, before it answers `ok`. */
   readonly replies: Array<ChatBotRelay.ChatBotReplyOutcome>;
   /** The group messages the relay posts replies as, in order; none said when empty. */
   readonly replySeqs: Array<number>;
   /** Answers to uploads, in order, before the relay takes them. */
   readonly uploads: Array<ChatBotRelay.ChatBotRelayCall<never>>;
+  /** Answers to `fwai_chat_resolve`, in order, before the relay marks what it is asked. */
+  readonly resolves: Array<ChatBotRelay.ChatBotRelayCall<never>>;
   uploadCount: number;
   /** Runs as the relay takes each upload, before it answers. */
   onUpload: ((name: string) => void) | undefined;
@@ -144,6 +168,8 @@ interface World {
   readonly failForks: Set<string>;
   /** Threads archived, and those whose next archive fails. */
   readonly archived: Set<string>;
+  /** Each thread's run mode; unset ones read `auto`. */
+  readonly modes: Map<string, RuntimeMode>;
   readonly failArchive: Set<string>;
   /** How the relay answers the shutdown report; `ok` when unset. */
   reportOffline?: Effect.Effect<ChatBotRelay.ChatBotRelayOutcome>;
@@ -153,6 +179,13 @@ interface World {
   readonly commands: Array<OrchestrationV2ServerCommand>;
   /** Answers to runtime requests fail, as for a request whose session is gone. */
   failRespond: boolean;
+  /** fwai: what each delivery asked its owner for, and how the relay answers. */
+  readonly asks: Array<{
+    readonly deliveryId: string;
+    readonly permissions: ReadonlyArray<string>;
+  }>;
+  askAnswer: RelayChatBotPermissionAskResponse;
+  askFailure: { readonly type: "unreachable"; readonly unsupported?: true } | null;
 }
 
 const makeWorld = Effect.gen(function* () {
@@ -165,9 +198,13 @@ const makeWorld = Effect.gen(function* () {
     answers: new Map(),
     subagents: [],
     childRuns: new Map(),
+    threadOrigins: new Map(),
+    pullRequests: new Map(),
+    worktrees: new Map(),
     replies: [],
     replySeqs: [],
     uploads: [],
+    resolves: [],
     uploadCount: 0,
     onUpload: undefined,
     unheard: new Set(),
@@ -179,10 +216,14 @@ const makeWorld = Effect.gen(function* () {
     failFork: false,
     failForks: new Set(),
     archived: new Set(),
+    modes: new Map(),
     failArchive: new Set(),
     waitingThreads: new Map(),
     commands: [],
     failRespond: false,
+    asks: [],
+    askAnswer: { outcome: "submitted", requestId: "card-1" },
+    askFailure: null,
   };
   return world;
 });
@@ -192,13 +233,26 @@ type ExtraLayer =
   | Layer.Layer<ChatBotScheduleHook.ChatBotScheduleHook>
   | Layer.Layer<ChatBotAttachmentFiles.ChatBotAttachmentFiles>
   | Layer.Layer<PreviewManager.PreviewManager>
-  | Layer.Layer<ChatBotTopicTriage.ChatBotTopicTriage>;
+  | Layer.Layer<ChatBotTopicTriage.ChatBotTopicTriage>
+  | Layer.Layer<FwaiConfirmCards.FwaiConfirmCards>
+  | Layer.Layer<SqlClient.SqlClient>
+  | Layer.Layer<ChatBotGrants.ChatBotGrants>;
 
 const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
   const say = (entry: string) => Queue.offerUnsafe(world.log, entry);
   const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
     register: () => Effect.succeed({ type: "unreachable" as const }),
+    addByBot: () => Effect.succeed({ type: "unreachable" as const }),
     attachment: () => Effect.succeed({ type: "unreachable" as const }),
+    group: () => Effect.succeed({ type: "unreachable" as const }),
+    askPermissions: (deliveryId, payload) =>
+      Effect.sync(() => {
+        world.asks.push({
+          deliveryId,
+          permissions: payload.items.map((item) => item.permission),
+        });
+        return world.askFailure ?? { type: "ok" as const, value: world.askAnswer };
+      }),
     download: () => Effect.succeed(null),
     uploadAttachment: (deliveryId, name, bytes) =>
       Effect.sync(() => {
@@ -249,6 +303,16 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
       }),
     reportOffline: world.reportOffline ?? Effect.succeed("ok"),
     history: () => Effect.succeed({ type: "unreachable" }),
+    resolve: (deliveryId, seqs) =>
+      Effect.sync(() => {
+        say(`relay:resolve:${deliveryId}:[${seqs.join(",")}]`);
+        return (
+          world.resolves.shift() ?? {
+            type: "ok",
+            value: { resolved: [...seqs].toSorted((a, b) => a - b) },
+          }
+        );
+      }),
     putSchedule: () => Effect.succeed({ type: "unreachable" }),
     dropSchedule: () => Effect.succeed("unreachable"),
     fireSchedule: () => Effect.succeed({ type: "unreachable" }),
@@ -265,9 +329,13 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
         deletedAt: null,
         archivedAt: world.archived.has(shellThreadId) ? now : null,
         autoSettleDisabledAt: null,
+        runtimeMode: world.modes.get(shellThreadId) ?? "auto",
+        worktreePath: world.worktrees.get(shellThreadId) ?? null,
+        pullRequests: world.pullRequests.get(shellThreadId) ?? [],
       } as never),
     getThreadRecords: (recordsThreadId, _fields, filter) =>
       Effect.succeed({
+        thread: { originBotDeliveryId: world.threadOrigins.get(recordsThreadId) },
         subagents: world.subagents,
         runtimeRequests: world.pendingRequests.map((id) => ({ id, status: "pending" })),
         contextTransfers: world.forks.map((fork) => ({
@@ -537,9 +605,10 @@ it.effect("a cancelled delivery stops its run and its delegated tasks, and posts
         const childOfDelivery = ThreadId.make("thread-child-d1");
         const childOfOwner = ThreadId.make("thread-child-owner");
         world.subagents.push(
-          { id: "task-d1", childThreadId: childOfDelivery, result: null },
+          { id: "task-d1", childThreadId: childOfDelivery, result: null, runId: "run-d1" },
           { id: "task-owner", childThreadId: childOfOwner, result: null },
         );
+        world.threadOrigins.set(childOfDelivery, "d1");
         world.childRuns.set(childOfDelivery, [
           { id: "run-child", status: "running", originBotDeliveryId: "d1" } as never,
         ]);
@@ -596,6 +665,46 @@ it.effect("only the delivery's own run may mention, and never itself", () =>
         yield* service.mention({ threadId, botDeliveryId: "d1", subagent: false, bots: [] });
         yield* finishRun(world, "d1", "Done");
         yield* until(world, "relay:reply:d1:Done:[]");
+      }),
+    );
+  }),
+);
+
+it.effect("fwai_chat_resolve marks through the delivery's own run, as the relay answers", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        const child = yield* service
+          .resolve({ botDeliveryId: undefined, subagent: true, seqs: [14] })
+          .pipe(Effect.flip);
+        assert.strictEqual(child.code, "not_group_chat_run");
+        const marked = yield* service.resolve({
+          botDeliveryId: "d1",
+          subagent: false,
+          seqs: [16, 14],
+        });
+        assert.deepStrictEqual(marked, { resolved: [14, 16] });
+        yield* until(world, "relay:resolve:d1:[16,14]");
+        world.resolves.push(
+          { type: "refused", code: "not_own_message" },
+          { type: "refused", code: "delivery_closed" },
+          { type: "refused", code: "not_permitted" },
+          { type: "unreachable" },
+        );
+        const codes = [];
+        for (let call = 0; call < 4; call += 1) {
+          const failed = yield* service
+            .resolve({ botDeliveryId: "d1", subagent: false, seqs: [17] })
+            .pipe(Effect.flip);
+          codes.push(failed.code);
+        }
+        assert.deepStrictEqual(codes, [
+          "not_own_message",
+          "delivery_closed",
+          "not_permitted",
+          "relay_unavailable",
+        ]);
       }),
     );
   }),
@@ -742,33 +851,54 @@ it.effect("an approval the server cannot answer fails the delivery after an hour
 );
 
 it.effect(
-  "full access runs the request's side chat in full access, whatever the thread and the ceiling",
+  "each request's side chat runs in the bot's mode now, up or down, and narrowing stops a running one",
   () =>
     Effect.gen(function* () {
       const world = yield* makeWorld;
-      const policy = { ...bot.policy, runtimeModeCeiling: "approval-required" as const };
-      // Two people's messages, so the requests run side by side.
-      const withPolicy = (deliveryId: string, fullAccess: boolean, person: string, seq: number) => {
-        const base = askedBy(deliveryId, person, seq);
-        return { ...base, bot: { ...base.bot, policy: { ...policy, fullAccess } } };
-      };
+      // A side chat an earlier full-access request left in full access.
+      world.modes.set(topicThreadIdFor("d2"), "full-access");
       yield* withService(world, (service) =>
         Effect.gen(function* () {
           world.syncs.push(
             syncResponse({
-              bots: [{ ...bot, policy: { ...policy, concurrentDeliveries: 2 } }],
-              deliveries: [withPolicy("d1", true, "alice", 10), withPolicy("d2", false, "bob", 11)],
+              bots: [{ ...bot, policy: { ...bot.policy, fullAccess: true } }],
+              deliveries: [askedBy("d1", "alice", 10)],
+            }),
+          );
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          // The owner turns full access off and caps the bot: the running request stops.
+          world.syncs.push(
+            syncResponse({
+              bots: [
+                {
+                  ...bot,
+                  policy: {
+                    ...bot.policy,
+                    fullAccess: false,
+                    runtimeModeCeiling: "approval-required",
+                  },
+                },
+              ],
+              deliveries: [askedBy("d2", "bob", 11)],
             }),
           );
           yield* service.sync;
           yield* until(world, "dispatch:d2:bob:d2");
+          assert.deepStrictEqual(world.failures.get("d1"), {
+            reason: "unknown",
+            detail: "The AI's owner changed what it may do while it ran.",
+          });
           const modes = world.commands.filter(
             (command) => command.type === "thread.runtime-mode.set",
           );
-          // Only d1's own side chat; the bound thread keeps the owner's mode.
+          // Each side chat, never the bound thread: up for d1, back down for d2.
           assert.deepStrictEqual(
             modes.map((command) => [command.threadId, command.runtimeMode]),
-            [[topicThreadIdFor("d1"), "full-access"]],
+            [
+              [topicThreadIdFor("d1"), "full-access"],
+              [topicThreadIdFor("d2"), "approval-required"],
+            ],
           );
           const dispatched = (deliveryId: string) =>
             world.commands.find(
@@ -785,6 +915,49 @@ it.effect(
         }),
       );
     }),
+);
+
+it.effect("taking away an MCP server it was granted stops its running request", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    const standard = chatBotPresetGrant("standard");
+    const withServers = (mcpServers: ReadonlyArray<string>): ChatBot => ({
+      ...bot,
+      grant: { ...standard, fwai: [...standard.fwai, "fwai.mcp.external"], mcpServers },
+    });
+    // The owner's ceiling lets it use github.
+    const cap = {
+      fwai: DEFAULT_CHAT_BOT_MACHINE_CEILING.fwai,
+      mcpServers: ["github"],
+    } satisfies ChatBotMachineCeiling;
+    let synced = withServers(["github"]);
+    const grants = Layer.succeed(ChatBotGrants.ChatBotGrants, {
+      ceiling: Effect.succeed({ ceiling: cap, isDefault: false }),
+      setCeiling: () => Effect.die("unused"),
+      addRefusal: () => Effect.succeed(null),
+      allowOnce: () => Effect.die("unused"),
+      onceAllowed: () => Effect.succeed(new Set()),
+      effective: () => Effect.succeed(ChatBotGrants.effectiveOf(synced, cap)),
+    });
+    yield* withService(
+      world,
+      (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(syncResponse({ bots: [synced], deliveries: [envelope("d1")] }));
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          // The same mode, one server fewer: its session started with github, so it stops.
+          synced = withServers([]);
+          world.syncs.push(syncResponse({ bots: [synced] }));
+          yield* service.sync;
+          assert.deepStrictEqual(world.failures.get("d1"), {
+            reason: "unknown",
+            detail: "The AI's owner changed what it may do while it ran.",
+          });
+        }),
+      grants,
+    );
+  }),
 );
 
 it.effect("a bot gone from the relay's list is unbound and its queue dropped", () =>
@@ -904,29 +1077,31 @@ it.effect(
     }),
 );
 
-it.effect("every bot bound to an archived thread is reported invalid", () =>
-  Effect.gen(function* () {
-    const world = yield* makeWorld;
-    yield* withService(world, (service) =>
-      Effect.gen(function* () {
-        // The relay keeps one live bot per thread; two here stand for a stale local list.
-        world.syncs.push(syncResponse({ bots: [bot, { ...bot, id: "bot-old" }] }));
-        yield* service.sync;
-        yield* until(world, "thread.auto-settle.set");
-        yield* service.onEvent({
-          sequence: 2,
-          event: {
-            id: "event-2",
-            type: "thread.archived",
-            threadId,
-            occurredAt: DateTime.makeUnsafe(now),
-          },
-        } as unknown as OrchestrationV2StoredEvent);
-        yield* until(world, "relay:bot:bot-1:invalid");
-        yield* until(world, "relay:bot:bot-old:invalid");
-      }),
-    );
-  }),
+it.effect.each(["thread.archived", "thread.deleted"] as const)(
+  "every group's binding of a thread is reported invalid on %s",
+  (gone) =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          // One thread, an AI in two groups.
+          const second: ChatBot = { ...bot, id: "bot-b", conversationId: "group-2" };
+          world.syncs.push(syncResponse({ bots: [bot, second] }));
+          yield* service.sync;
+          yield* until(world, "thread.auto-settle.set");
+          yield* service.onEvent({
+            sequence: 2,
+            event: { id: "event-2", type: gone, threadId, occurredAt: DateTime.makeUnsafe(now) },
+          } as unknown as OrchestrationV2StoredEvent);
+          yield* untilAll(world, ["relay:bot:bot-1:invalid", "relay:bot:bot-b:invalid"]);
+          const store = yield* ChatBotStore.ChatBotStore;
+          assert.deepStrictEqual(
+            (yield* store.bots).map((one) => one.status),
+            ["invalid", "invalid"],
+          );
+        }),
+      );
+    }),
 );
 
 const restartWaiting = (world: World, waitedBeforeRestart: Duration.Input) =>
@@ -1265,6 +1440,44 @@ it.effect("files gone by the time the reply posts: the answer still goes, saying
       }),
     );
   }),
+);
+
+it.effect(
+  "attaching and replying after its owner took them away: refused, then reported failed",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          const caller = { threadId, botDeliveryId: "d1", subagent: false };
+          yield* service.attach({ ...caller, files: [file("a.txt")] });
+          world.uploads.push({ type: "refused", code: "not_permitted" });
+          const refused = yield* service
+            .attach({ ...caller, files: [file("b.txt")] })
+            .pipe(Effect.flip);
+          assert.strictEqual(refused.code, "not_permitted");
+          // The files go first, then the answer alone; neither may be posted any more.
+          world.replies.push("not_permitted", "not_permitted");
+          yield* finishRun(world, "d1", "Done.");
+          yield* until(
+            world,
+            "relay:reply:d1:Done.\n\n[files not attached: this AI may no longer attach files here]:[]",
+          );
+          yield* service.idle;
+          assert.deepStrictEqual(world.failures.get("d1"), {
+            reason: "unknown",
+            detail: "The AI's owner no longer lets it post this answer here.",
+          });
+          const row = yield* ChatBotStore.ChatBotStore.pipe(
+            Effect.flatMap((store) => store.get("d1")),
+          );
+          assert.strictEqual(row?.state, "failed");
+        }),
+      );
+    }),
 );
 
 it("the note about lost files survives a reply cut to the limit", () => {
@@ -1645,7 +1858,7 @@ it.effect("each parallel request's reply carries its own files and mentions", ()
   }),
 );
 
-it.effect("a bound thread that cannot open a side chat runs the request in place", () =>
+it.effect("a request that cannot open a side chat fails, never running in the bound thread", () =>
   Effect.gen(function* () {
     const world = yield* makeWorld;
     yield* withService(world, (service) =>
@@ -1653,10 +1866,10 @@ it.effect("a bound thread that cannot open a side chat runs the request in place
         world.failFork = true;
         world.syncs.push(syncResponse({ deliveries: [askedBy("d1", "alice", 10)] }));
         yield* service.sync;
-        yield* until(world, "dispatch:d1:alice:d1");
-        assert.strictEqual(world.runs[0]!.threadId, threadId);
-        yield* finishRun(world, "d1", "In place");
-        yield* until(world, "relay:reply:d1:In place:[]");
+        yield* until(world, "relay:failed:d1");
+        assert.strictEqual(world.runs.length, 0);
+        assert.strictEqual(world.failures.get("d1")?.reason, "unknown");
+        assert.include(world.failures.get("d1")?.detail, "side chat");
       }),
     );
   }),
@@ -1782,7 +1995,6 @@ it.effect("a request's tabs, terminals and devices go when it ends; the others' 
       world,
       (service) =>
         Effect.gen(function* () {
-          world.failForks.add(topicThreadIdFor("d1"));
           world.syncs.push(
             syncResponse({
               deliveries: [
@@ -1798,12 +2010,18 @@ it.effect("a request's tabs, terminals and devices go when it ends; the others' 
             "dispatch:d2:bob:d2",
             "dispatch:d3:carol:d3",
           ]);
-          // d1 could not fork and runs in the bound thread; d2 and d3 have side chats.
+          // d1 opened a tab in the bound thread, the owner's: only that tab goes.
           rememberDeliveryTab("d1", "tab-d1", threadId);
           rememberDeliveryTab("d2", "tab-d2", topicThreadIdFor("d2"));
           rememberDeliveryTab("d3", "tab-d3", topicThreadIdFor("d3"));
           const childOfD2 = ThreadId.make("thread-child-d2");
-          world.subagents.push({ id: "task-d2", childThreadId: childOfD2, result: "done" });
+          world.subagents.push({
+            id: "task-d2",
+            childThreadId: childOfD2,
+            result: "done",
+            runId: "run-d2",
+          });
+          world.threadOrigins.set(childOfD2, "d2");
           world.childRuns.set(childOfD2, [
             { id: "run-child-d2", status: "completed", originBotDeliveryId: "d2" } as never,
           ]);
@@ -1838,6 +2056,291 @@ it.effect("a request's tabs, terminals and devices go when it ends; the others' 
       Layer.merge(cleanup, previews),
     );
   }),
+);
+
+/** Cleanup and preview closes, logged; and a projection runs table the stop finds threads in. */
+const lifecycleLayers = (world: World, sql: SqlClient.SqlClient) => {
+  const say = (entry: string) => Queue.offerUnsafe(world.log, entry);
+  return Layer.mergeAll(
+    Layer.succeed(ResourceCleanupService.ResourceCleanupService, {
+      cleanupScheduledTasks: () => Effect.void,
+      cleanupTerminals: (id) => Effect.sync(() => say(`cleanup:terminals:${id}`)),
+      cleanupPreviews: (id) => Effect.sync(() => say(`cleanup:previews:${id}`)),
+      cleanupDevices: (id) => Effect.sync(() => say(`cleanup:devices:${id}`)),
+      cleanupAttachments: () => Effect.void,
+    }),
+    Layer.mock(PreviewManager.PreviewManager)({
+      close: (input) => Effect.sync(() => say(`preview:close:${input.threadId}:${input.tabId}`)),
+    }),
+    Layer.succeed(SqlClient.SqlClient, sql),
+  ) as unknown as ExtraLayer;
+};
+
+const insertRun = (sql: SqlClient.SqlClient, threadId: string, runId: string, deliveryId: string) =>
+  sql`
+    INSERT INTO orchestration_v2_projection_runs
+      (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+    VALUES (${runId}, ${threadId}, 1, 'codex', 'running', ${now},
+      ${JSON.stringify({ originBotDeliveryId: deliveryId })})
+  `.pipe(Effect.orDie);
+
+it.effect(
+  "a stopped request leaves the threads it only reached to their owners: only its runs stop",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const sql = yield* SqlClient.SqlClient;
+      const sideChat = topicThreadIdFor("d1");
+      const linked = ThreadId.make("thread-linked");
+      const sentTo = ThreadId.make("thread-owner-empty");
+      const child = ThreadId.make("thread-child-d1");
+      yield* withService(
+        world,
+        (service) =>
+          Effect.gen(function* () {
+            world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+            yield* service.sync;
+            yield* until(world, "dispatch:d1:alice:d1");
+            // A thread it linked to, which the owner also runs in; an owner thread with no run
+            // of its own that it sent the first message to; and a task it delegated.
+            world.subagents.push(
+              {
+                id: "task-link",
+                childThreadId: linked,
+                result: null,
+                runId: "run-d1",
+                link: { linkId: "link-1" },
+              },
+              { id: "task-d1", childThreadId: child, result: null, runId: "run-d1" },
+            );
+            world.childRuns.set(linked, [
+              { id: "run-linked-owner", status: "running" } as never,
+              { id: "run-linked-d1", status: "running", originBotDeliveryId: "d1" } as never,
+            ]);
+            world.childRuns.set(sentTo, [
+              { id: "run-sent-d1", status: "running", originBotDeliveryId: "d1" } as never,
+            ]);
+            world.childRuns.set(child, [
+              { id: "run-child", status: "running", originBotDeliveryId: "d1" } as never,
+            ]);
+            yield* insertRun(sql, sentTo, "run-sent-d1", "d1");
+            world.threadOrigins.set(child, "d1");
+            for (const [thread, path] of [
+              [sideChat, "/work/side"],
+              [linked, "/work/linked"],
+              [sentTo, "/work/owner"],
+              [child, "/work/child"],
+            ] as const) {
+              world.worktrees.set(thread, path);
+            }
+            // Its reply may carry files only from the task it delegated.
+            assert.deepStrictEqual(yield* service.deliveryWorktrees(sideChat, "d1"), [
+              "/work/child",
+            ]);
+            rememberDeliveryTab("d1", "tab-owner", sentTo);
+            world.syncs.push(syncResponse({ cancelledDeliveryIds: ["d1"] }));
+            yield* service.sync;
+            const seen = yield* untilAll(world, [
+              "interrupt:run-d1",
+              "interrupt:run-sent-d1",
+              "interrupt:run-linked-d1",
+              "link_task.mark-stopped",
+              `stop:${child}`,
+              `preview:close:${sentTo}:tab-owner`,
+              `cleanup:devices:${child}`,
+            ]);
+            assert.notInclude(seen, "interrupt:run-linked-owner");
+            for (const reached of [linked, sentTo]) {
+              assert.notInclude(seen, `stop:${reached}`);
+              assert.isFalse(
+                seen.some((entry) => entry.startsWith("cleanup:") && entry.endsWith(reached)),
+              );
+            }
+          }),
+        lifecycleLayers(world, sql),
+      );
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("a narrowed request forgets the gateway routes only of the threads it owns", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    const sql = yield* SqlClient.SqlClient;
+    const sideChat = topicThreadIdFor("d1");
+    const linked = ThreadId.make("thread-linked");
+    const sentTo = ThreadId.make("thread-owner-empty");
+    const child = ThreadId.make("thread-child-d1");
+    const standard = chatBotPresetGrant("standard");
+    const withServers = (mcpServers: ReadonlyArray<string>): ChatBot => ({
+      ...bot,
+      grant: { ...standard, fwai: [...standard.fwai, "fwai.mcp.external"], mcpServers },
+    });
+    const cap = {
+      fwai: DEFAULT_CHAT_BOT_MACHINE_CEILING.fwai,
+      mcpServers: ["github"],
+    } satisfies ChatBotMachineCeiling;
+    let synced = withServers(["github"]);
+    const forgotten: Array<string> = [];
+    const extra = Layer.mergeAll(
+      lifecycleLayers(world, sql),
+      Layer.succeed(ChatBotGrants.ChatBotGrants, {
+        ceiling: Effect.succeed({ ceiling: cap, isDefault: false }),
+        setCeiling: () => Effect.die("unused"),
+        addRefusal: () => Effect.succeed(null),
+        allowOnce: () => Effect.die("unused"),
+        onceAllowed: () => Effect.succeed(new Set()),
+        effective: () => Effect.succeed(ChatBotGrants.effectiveOf(synced, cap)),
+      }),
+      Layer.mock(McpGateway.McpGateway)({
+        forgetThread: (forgetThreadId) => Effect.sync(() => forgotten.push(forgetThreadId)),
+      }),
+    ) as unknown as ExtraLayer;
+    yield* withService(
+      world,
+      (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(syncResponse({ bots: [synced], deliveries: [envelope("d1")] }));
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          world.subagents.push(
+            {
+              id: "task-link",
+              childThreadId: linked,
+              result: null,
+              runId: "run-d1",
+              link: { linkId: "link-1" },
+            },
+            { id: "task-d1", childThreadId: child, result: null, runId: "run-d1" },
+          );
+          world.childRuns.set(linked, [
+            { id: "run-linked-d1", status: "running", originBotDeliveryId: "d1" } as never,
+          ]);
+          world.childRuns.set(sentTo, [
+            { id: "run-sent-d1", status: "running", originBotDeliveryId: "d1" } as never,
+          ]);
+          world.childRuns.set(child, [
+            { id: "run-child", status: "running", originBotDeliveryId: "d1" } as never,
+          ]);
+          yield* insertRun(sql, sentTo, "run-sent-d1", "d1");
+          world.threadOrigins.set(child, "d1");
+          synced = withServers([]);
+          world.syncs.push(syncResponse({ bots: [synced] }));
+          yield* service.sync;
+          assert.strictEqual(world.failures.get("d1")?.reason, "unknown");
+          // Its side chat and the task it delegated; not the bound thread, nor the owner's.
+          assert.sameMembers(forgotten, [sideChat, child]);
+        }),
+      extra,
+    );
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "a stopped request stops only its own link task to a thread the owner links to as well",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const sql = yield* SqlClient.SqlClient;
+      const sideChat = topicThreadIdFor("d1");
+      const linked = ThreadId.make("thread-linked");
+      yield* withService(
+        world,
+        (service) =>
+          Effect.gen(function* () {
+            world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+            yield* service.sync;
+            yield* until(world, "dispatch:d1:alice:d1");
+            // A settled task to the linked thread first, as in a reused side chat; then the
+            // owner's active link task to it and this request's.
+            world.subagents.push(
+              {
+                id: "task-settled",
+                childThreadId: linked,
+                result: "done",
+                runId: "run-d1",
+                link: { linkId: "link-1" },
+              },
+              {
+                id: "task-owner",
+                childThreadId: linked,
+                result: null,
+                runId: "run-owner",
+                link: { linkId: "link-1" },
+              },
+              {
+                id: "task-d1",
+                childThreadId: linked,
+                result: null,
+                runId: "run-d1",
+                link: { linkId: "link-1" },
+              },
+            );
+            world.childRuns.set(sideChat, [{ id: "run-owner", status: "completed" } as never]);
+            world.childRuns.set(linked, [
+              { id: "run-linked-d1", status: "running", originBotDeliveryId: "d1" } as never,
+            ]);
+            world.syncs.push(syncResponse({ cancelledDeliveryIds: ["d1"] }));
+            yield* service.sync;
+            yield* untilAll(world, ["interrupt:run-d1", "interrupt:run-linked-d1"]);
+            const markedStopped = world.commands.flatMap((command) =>
+              command.type === "link_task.mark-stopped" ? [command.taskId] : [],
+            );
+            assert.deepStrictEqual(markedStopped, ["task-d1"]);
+          }),
+        lifecycleLayers(world, sql),
+      );
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "pull request watches its work started end with the request, never the bot's thread's",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const sql = yield* SqlClient.SqlClient;
+      const sideChat = topicThreadIdFor("d1");
+      const child = ThreadId.make("thread-child-d1");
+      const watched = (number: number) => ({
+        host: "github.com",
+        repository: "acme/app",
+        number,
+        url: `https://github.com/acme/app/pull/${number}`,
+        source: "agent",
+        watch: { startedAt: now },
+      });
+      world.pullRequests.set(sideChat, [watched(1)]);
+      world.pullRequests.set(child, [watched(2), { ...watched(3), watch: undefined }]);
+      world.pullRequests.set(threadId, [watched(4)]);
+      yield* withService(
+        world,
+        (service) =>
+          Effect.gen(function* () {
+            world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+            yield* service.sync;
+            yield* until(world, "dispatch:d1:alice:d1");
+            world.subagents.push({
+              id: "task-d1",
+              childThreadId: child,
+              result: "done",
+              runId: "run-d1",
+            });
+            world.childRuns.set(child, [
+              { id: "run-child", status: "completed", originBotDeliveryId: "d1" } as never,
+            ]);
+            world.threadOrigins.set(child, "d1");
+            yield* finishRun(world, "d1", "One");
+            yield* untilAll(world, ["relay:reply:d1:One:[]", `cleanup:devices:${child}`]);
+            const unwatched = world.commands
+              .filter((command) => command.type === "thread.pull-request.watch")
+              .map((command) => [String(command.threadId), (command as { number: number }).number]);
+            assert.sameDeepMembers(unwatched, [
+              [sideChat, 1],
+              [child, 2],
+            ]);
+          }),
+        lifecycleLayers(world, sql),
+      );
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 describe("shutting down", () => {
@@ -2135,10 +2638,15 @@ it.effect(
             current = bound;
             yield* bound.sync;
             for (let index = 2; index <= 11; index++) yield* ask(`d${index}`, "alice", 100 + index);
-            // A bound thread whose side chat cannot open runs the request in place.
+            // A request whose side chat cannot open fails, and its topic never opened.
             world.failForks.add(topicThreadIdFor("f"));
-            yield* ask("f", "bob", 200);
-            assert.strictEqual(runOf(world, "f").threadId, threadId);
+            const failing = askedBy("f", "bob", 200);
+            yield* bound.acceptFired({
+              ...failing,
+              context: [{ ...failing.context[0]!, body: "@Helper do f" }],
+            });
+            yield* until(world, "relay:failed:f");
+            yield* bound.idle;
             // Triage is offered the ten opened topics, not the one that never opened.
             yield* ask("d12", "carol", 300);
             assert.notInclude(asked.at(-1) ?? [], "f");
@@ -2149,4 +2657,580 @@ it.effect(
         followUpTriage(asked),
       );
     }),
+);
+
+it.effect(
+  "each group of a thread keeps its own topics: another's many neither crowd nor archive them",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const asked: Array<ReadonlyArray<string>> = [];
+      const second: ChatBot = { ...bot, id: "bot-b", conversationId: "group-2" };
+      for (let index = 0; index < 40; index++) {
+        world.syncs.push(syncResponse({ bots: [bot, second] }));
+      }
+      const inSecond = (request: ChatBotEnvelope): ChatBotEnvelope => ({
+        ...request,
+        bot: { ...request.bot, id: second.id },
+        conversation: { id: "group-2", title: "Other team" },
+      });
+      yield* withService(
+        world,
+        (service) =>
+          Effect.gen(function* () {
+            yield* service.sync;
+            const ask = (request: ChatBotEnvelope, user: string) =>
+              Effect.gen(function* () {
+                yield* service.acceptFired(request);
+                yield* until(world, `dispatch:${request.deliveryId}:${user}:${request.deliveryId}`);
+                yield* finishRun(world, request.deliveryId, `Answer ${request.deliveryId}`);
+                yield* until(
+                  world,
+                  `relay:reply:${request.deliveryId}:Answer ${request.deliveryId}:[]`,
+                );
+                yield* service.idle;
+              });
+            yield* ask(inSecond(askedBy("b1", "bob", 50)), "bob");
+            for (let index = 1; index <= 11; index++) {
+              yield* ask(askedBy(`d${index}`, "alice", 100 + index), "alice");
+            }
+            // Group 1 keeps its latest ten; group 2's one topic is not among those it counts.
+            assert.deepStrictEqual([...world.archived], [topicThreadIdFor("d1")]);
+            const more = askedBy("b2", "bob", 300);
+            yield* ask(
+              inSecond({
+                ...more,
+                context: [{ ...more.context[0]!, body: "@Helper more on that" }],
+              }),
+              "bob",
+            );
+            assert.deepStrictEqual(asked.at(-1), ["b1"]);
+            assert.strictEqual(runOf(world, "b2").threadId, topicThreadIdFor("b1"));
+          }),
+        followUpTriage(asked),
+      );
+    }),
+);
+
+// Confirm cards (the permissions design §7c, §11 item 1): a card of a delivery's run makes it
+// wait for its owner, without its slot but with its serial keys.
+
+const cardsLayer = FwaiConfirmCards.layer;
+
+const withCards = <A, E>(
+  world: World,
+  body: (
+    service: ChatBotService.ChatBotService["Service"],
+    cards: FwaiConfirmCards.FwaiConfirmCards["Service"],
+  ) => Effect.Effect<A, E, ChatBotStore.ChatBotStore>,
+) =>
+  Effect.gen(function* () {
+    const service = yield* ChatBotService.ChatBotService;
+    const cards = yield* FwaiConfirmCards.FwaiConfirmCards;
+    yield* cards.waits.pipe(Stream.runForEach(service.onConfirmCard), Effect.forkScoped);
+    yield* Effect.yieldNow;
+    return yield* body(service, cards);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(layerFor(world, cardsLayer).pipe(Layer.provideMerge(cardsLayer))),
+  );
+
+/** The delivery's run calling a tool that needs its owner; no registry, so it waits 45 s. */
+const askCard = (
+  cards: FwaiConfirmCards.FwaiConfirmCards["Service"],
+  deliveryId: string,
+  name = "github",
+) =>
+  cards.confirm({
+    tool: "t3_mcp_server_update",
+    args: { name },
+    permissions: ["fwai.settings.scripts"],
+    caller: { threadId: topicThreadIdFor(deliveryId), deliveryId, accountId: "alice" },
+  });
+
+const cardOf = (cards: FwaiConfirmCards.FwaiConfirmCards["Service"], deliveryId: string) =>
+  Effect.map(cards.pending, (open) => open.find((card) => card.deliveryId === deliveryId)!);
+
+it.effect(
+  "a card frees its delivery's slot but keeps its keys, and it resumes over the limit",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withCards(world, (service, cards) =>
+        Effect.gen(function* () {
+          world.syncs.push(
+            syncResponse({
+              bots: [withLimit(1)],
+              deliveries: [
+                askedBy("d1", "alice", 10),
+                askedBy("d2", "bob", 11),
+                askedBy("d3", "alice", 12),
+              ],
+            }),
+          );
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          const asking = yield* askCard(cards, "d1").pipe(Effect.forkChild);
+          // Waiting for alice's owner, d1 gives bob's request its place; alice's next stays.
+          const seen = yield* until(world, "dispatch:d2:bob:d2");
+          assert.include(seen, "relay:waiting_for_owner:d1");
+          assert.strictEqual(yield* stateOf("d1"), "waiting");
+          assert.strictEqual(yield* stateOf("d3"), "queued");
+          yield* cards.answer(
+            {},
+            { cardId: (yield* cardOf(cards, "d1")).cardId, decision: "approve" },
+          );
+          assert.strictEqual(yield* Fiber.join(asking), "approved");
+          // Back over the limit for a while: two run, the queue does not start a third.
+          yield* until(world, "relay:running:d1");
+          yield* finishRun(world, "d2", "Two");
+          yield* until(world, "relay:reply:d2:Two:[]");
+          assert.strictEqual(yield* stateOf("d3"), "queued");
+          yield* finishRun(world, "d1", "One");
+          const after = yield* until(world, "dispatch:d3:alice:d3");
+          assert.include(after, "relay:reply:d1:One:[]");
+        }),
+      );
+    }),
+);
+
+it.effect("many cards waiting at once start the whole queue, then finish in any order", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withCards(world, (service, cards) =>
+      Effect.gen(function* () {
+        world.syncs.push(
+          syncResponse({
+            bots: [withLimit(1)],
+            deliveries: [
+              askedBy("d1", "alice", 10),
+              askedBy("d2", "bob", 11),
+              askedBy("d3", "carol", 12),
+            ],
+          }),
+        );
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const first = yield* askCard(cards, "d1").pipe(Effect.forkChild);
+        yield* until(world, "dispatch:d2:bob:d2");
+        const second = yield* askCard(cards, "d2").pipe(Effect.forkChild);
+        yield* until(world, "dispatch:d3:carol:d3");
+        // Both answered together: both run again beside d3, three at a limit of one.
+        for (const card of yield* cards.pending) {
+          yield* cards.answer({}, { cardId: card.cardId, decision: "approve" });
+        }
+        assert.deepStrictEqual(
+          [yield* Fiber.join(first), yield* Fiber.join(second)],
+          ["approved", "approved"],
+        );
+        yield* untilAll(world, ["relay:running:d1", "relay:running:d2"]);
+        for (const id of ["d1", "d2", "d3"]) assert.strictEqual(yield* stateOf(id), "running");
+      }),
+    );
+  }),
+);
+
+it.effect("a delivery that ends or is cancelled takes the cards it left with it", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withCards(world, (service, cards) =>
+      Effect.gen(function* () {
+        world.syncs.push(
+          syncResponse({ deliveries: [askedBy("d1", "alice", 10), askedBy("d2", "bob", 11)] }),
+        );
+        yield* service.sync;
+        yield* untilAll(world, ["dispatch:d1:alice:d1", "dispatch:d2:bob:d2"]);
+        // An ACP call told to retry: its card stays while the delivery waits on.
+        const asking = yield* askCard(cards, "d1").pipe(Effect.forkChild);
+        yield* until(world, "relay:waiting_for_owner:d1");
+        yield* TestClock.adjust("45 seconds");
+        assert.strictEqual(yield* Fiber.join(asking), "pending_retry");
+        assert.strictEqual(yield* stateOf("d1"), "waiting");
+        assert.lengthOf(yield* cards.pending, 1);
+        world.syncs.push(syncResponse({ cancelledDeliveryIds: ["d1"] }));
+        yield* service.receive({
+          type: "sync",
+          id: "nudge",
+          targetEnvironmentId: "environment-1" as never,
+          receivedAt: now,
+        });
+        yield* until(world, "interrupt:run-d1");
+        assert.deepStrictEqual(yield* cards.pending, []);
+        // The other one's run ends with its card still open: the card goes too.
+        const other = yield* askCard(cards, "d2").pipe(Effect.forkChild);
+        yield* until(world, "relay:waiting_for_owner:d2");
+        yield* TestClock.adjust("45 seconds");
+        assert.strictEqual(yield* Fiber.join(other), "pending_retry");
+        yield* finishRun(world, "d2", "Two");
+        yield* until(world, "relay:reply:d2:Two:[]");
+        yield* service.idle;
+        assert.deepStrictEqual(yield* cards.pending, []);
+      }),
+    );
+  }),
+);
+
+it.effect("an hour without an answer: card expiry and the delivery's timer agree", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withCards(world, (service, cards) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [envelope("d1"), envelope("d2")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const asking = yield* askCard(cards, "d1").pipe(Effect.forkChild);
+        yield* until(world, "relay:waiting_for_owner:d1");
+        yield* TestClock.adjust("45 seconds");
+        assert.strictEqual(yield* Fiber.join(asking), "pending_retry");
+        // Nobody answers: whichever of the card's hour and the delivery's fires first, the card
+        // closes as denied and the delivery runs on, its one hour used.
+        yield* TestClock.adjust("60 minutes");
+        yield* until(world, "relay:running:d1");
+        assert.deepStrictEqual(yield* cards.pending, []);
+        // The owner let one hour pass: the next card fails the delivery, no second hour.
+        yield* askCard(cards, "d1", "linear").pipe(Effect.forkChild);
+        const seen = yield* until(world, "dispatch:d2:alice:d2");
+        assert.includeMembers(seen, ["interrupt:run-d1", "relay:failed:d1"]);
+        assert.deepStrictEqual(world.failures.get("d1"), { reason: "timeout" });
+        assert.deepStrictEqual(yield* cards.pending, []);
+      }),
+    );
+  }),
+);
+
+it.effect("a delivery stopped while its cards go stays stopped, never running again", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withCards(world, (service, cards) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [askedBy("d1", "alice", 10)] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const asking = yield* askCard(cards, "d1").pipe(Effect.forkChild);
+        yield* until(world, "relay:waiting_for_owner:d1");
+        yield* TestClock.adjust("45 seconds");
+        assert.strictEqual(yield* Fiber.join(asking), "pending_retry");
+        world.syncs.push(syncResponse({ cancelledDeliveryIds: ["d1"] }));
+        yield* service.receive({
+          type: "sync",
+          id: "nudge",
+          targetEnvironmentId: "environment-1" as never,
+          receivedAt: now,
+        });
+        yield* until(world, "interrupt:run-d1");
+        yield* service.idle;
+        assert.notInclude(yield* Queue.clear(world.log), "relay:running:d1");
+        assert.strictEqual(yield* stateOf("d1"), "cancelled");
+        assert.deepStrictEqual(yield* cards.pending, []);
+      }),
+    );
+  }),
+);
+
+it.effect("a second hour that fails the delivery does not report it running", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withCards(world, (service, cards) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [askedBy("d1", "alice", 10)] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const first = yield* askCard(cards, "d1").pipe(Effect.forkChild);
+        yield* until(world, "relay:waiting_for_owner:d1");
+        yield* service.onEvent(requestEvent("pending"));
+        yield* TestClock.adjust("45 seconds");
+        assert.strictEqual(yield* Fiber.join(first), "pending_retry");
+        // The first hour declines the approval and closes the card; the approval stays open.
+        yield* TestClock.adjust("60 minutes");
+        yield* until(world, "runtime-request.respond");
+        // A card opened then lapses: the second hour fails the delivery.
+        const second = yield* askCard(cards, "d1", "linear").pipe(Effect.forkChild);
+        yield* TestClock.adjust("45 seconds");
+        yield* Fiber.join(second).pipe(Effect.ignore);
+        yield* TestClock.adjust("60 minutes");
+        const seen = yield* until(world, "relay:failed:d1");
+        // The declined approval closing late does not bring it back.
+        yield* service.onEvent(requestEvent("resolved"));
+        yield* service.idle;
+        const after = [...seen, ...(yield* Queue.clear(world.log))];
+        assert.notInclude(after, "relay:running:d1");
+        assert.include(["failing", "failed", undefined], yield* stateOf("d1"));
+        assert.deepStrictEqual(yield* cards.pending, []);
+      }),
+    );
+  }),
+);
+
+// fwai: a bot asking its owner (the permissions design §7).
+
+const developerBot: ChatBot = { ...bot, grant: chatBotPresetGrant("developer") };
+
+it.effect("asks the owner only from the request's own run of a 开发 bot, and returns at once", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ bots: [developerBot], deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const ask = { permissions: [{ permission: "fwai.pulls.merge" as const }], reason: "merge" };
+        const child = yield* service
+          .requestPermissions({ botDeliveryId: undefined, subagent: true, ...ask })
+          .pipe(Effect.flip);
+        assert.strictEqual(child.code, "not_group_chat_run");
+        const asked = yield* service.requestPermissions({
+          botDeliveryId: "d1",
+          subagent: false,
+          ...ask,
+        });
+        assert.strictEqual(asked.outcome, "submitted");
+        assert.include(asked.message, "end this request");
+        assert.deepStrictEqual(world.asks, [
+          { deliveryId: "d1", permissions: ["fwai.pulls.merge"] },
+        ]);
+        world.askAnswer = { outcome: "refused", refusal: "already_requested" };
+        const again = yield* service.requestPermissions({
+          botDeliveryId: "d1",
+          subagent: false,
+          ...ask,
+        });
+        assert.strictEqual(again.outcome, "refused");
+        assert.include(again.message, "Do not ask again");
+        yield* finishRun(world, "d1", "I asked my owner.");
+        yield* until(world, "relay:reply:d1:I asked my owner.:[]");
+      }),
+    );
+  }),
+);
+
+it.effect("drops names that are not permissions and asks for the rest, or asks nothing", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ bots: [developerBot], deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const none = yield* service.requestPermissions({
+          botDeliveryId: "d1",
+          subagent: false,
+          permissions: [{ permission: "fwai.environment.write" }],
+          reason: "theme",
+        });
+        assert.strictEqual(none.outcome, "not_sent");
+        assert.include(none.message, "Nothing was sent to your owner");
+        assert.include(none.message, "fwai_tool_permissions");
+        assert.deepStrictEqual(world.asks, []);
+        const some = yield* service.requestPermissions({
+          botDeliveryId: "d1",
+          subagent: false,
+          permissions: [
+            { permission: "fwai.environment.write" },
+            { permission: "fwai.environment.configure" },
+          ],
+          reason: "theme",
+        });
+        assert.strictEqual(some.outcome, "submitted");
+        assert.include(some.message, "fwai.environment.write");
+        assert.deepStrictEqual(world.asks, [
+          { deliveryId: "d1", permissions: ["fwai.environment.configure"] },
+        ]);
+      }),
+    );
+  }),
+);
+
+it.effect("never sends what no bot can be granted, and says so", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ bots: [developerBot], deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const ask = (permissions: ReadonlyArray<string>) =>
+          service.requestPermissions({
+            botDeliveryId: "d1",
+            subagent: false,
+            permissions: permissions.map((permission) => ({ permission })),
+            reason: "work",
+          });
+        const never = yield* ask(["fwai.workflows.run"]);
+        assert.strictEqual(never.outcome, "refused");
+        assert.include(never.message, "fwai.workflows.run");
+        const neither = yield* ask(["fwai.nope", "fwai.nope", "fwai.workflows.run"]);
+        assert.strictEqual(neither.outcome, "not_sent");
+        assert.include(neither.message, "fwai.nope is not a permission");
+        assert.include(neither.message, "no bot can be granted fwai.workflows.run");
+        assert.deepStrictEqual(world.asks, []);
+        const some = yield* ask(["fwai.workflows.run", "fwai.environment.configure"]);
+        assert.strictEqual(some.outcome, "submitted");
+        assert.include(some.message, "no bot can be granted them: fwai.workflows.run");
+        assert.deepStrictEqual(world.asks, [
+          { deliveryId: "d1", permissions: ["fwai.environment.configure"] },
+        ]);
+      }),
+    );
+  }),
+);
+
+it.effect("tells a relay without the route from one that cannot be reached", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ bots: [developerBot], deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const ask = service
+          .requestPermissions({
+            botDeliveryId: "d1",
+            subagent: false,
+            permissions: [{ permission: "fwai.pulls.merge" }],
+            reason: "merge",
+          })
+          .pipe(Effect.flip);
+        world.askFailure = { type: "unreachable" };
+        const down = yield* ask;
+        assert.strictEqual(down.code, "relay_unavailable");
+        assert.include(down.message, "cannot be reached");
+        world.askFailure = { type: "unreachable", unsupported: true };
+        const old = yield* ask;
+        assert.strictEqual(old.code, "relay_unsupported");
+        assert.include(old.message, "does not support asking your owner");
+      }),
+    );
+  }),
+);
+
+it.effect("a 普通 bot is told it cannot ask, and the relay hears nothing", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        const asked = yield* service.requestPermissions({
+          botDeliveryId: "d1",
+          subagent: false,
+          permissions: [{ permission: "fwai.pulls.merge" }],
+          reason: "",
+        });
+        assert.strictEqual(asked.outcome, "refused");
+        assert.deepStrictEqual(world.asks, []);
+        yield* finishRun(world, "d1", "Not allowed.");
+        yield* until(world, "relay:reply:d1:Not allowed.:[]");
+      }),
+    );
+  }),
+);
+
+it.effect("a continuation runs in the side chat of the request it continues", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ bots: [developerBot], deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        yield* finishRun(world, "d1", "I asked my owner.");
+        yield* until(world, "relay:reply:d1:I asked my owner.:[]");
+        const continued: ChatBotEnvelope = {
+          ...envelope("d2"),
+          triggerSeq: 10,
+          context: envelope("d1").context,
+          continuation: {
+            requestId: "card-1",
+            ofDeliveryId: "d1",
+            grantedOnce: ["fwai.pulls.merge"],
+            grantedAlways: [],
+            afterSeq: 11,
+          },
+        };
+        world.syncs.push(syncResponse({ bots: [developerBot], deliveries: [continued] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d2:alice:d2");
+        // One side chat: the continuation's turn is in the first request's.
+        assert.strictEqual(world.forks.length, 1);
+        assert.include(world.prompts.get("d2") ?? "", "This turn continues your earlier work");
+        yield* finishRun(world, "d2", "Merged.");
+        yield* until(world, "relay:reply:d2:Merged.:[]");
+      }),
+    );
+  }),
+);
+
+const continuationOf = (
+  deliveryId: string,
+  ofDeliveryId: string,
+  outcome: "approved" | "denied",
+): ChatBotEnvelope => ({
+  ...envelope(deliveryId),
+  chain: envelope(ofDeliveryId).chain,
+  context: envelope(ofDeliveryId).context,
+  continuation: {
+    requestId: "card-1",
+    ofDeliveryId,
+    outcome,
+    grantedOnce: outcome === "approved" ? ["fwai.pulls.merge"] : [],
+    grantedAlways: [],
+    afterSeq: 11,
+  },
+});
+
+it.effect("a continuation waits for the request it continues to end", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(syncResponse({ bots: [developerBot], deliveries: [envelope("d1")] }));
+        yield* service.sync;
+        yield* until(world, "dispatch:d1:alice:d1");
+        world.syncs.push(
+          syncResponse({
+            bots: [developerBot],
+            deliveries: [envelope("d1"), continuationOf("d2", "d1", "approved")],
+          }),
+        );
+        yield* service.sync;
+        yield* finishRun(world, "d1", "I asked my owner.");
+        const seen = yield* until(world, "dispatch:d2:alice:d2");
+        const replied = seen.indexOf("relay:reply:d1:I asked my owner.:[]");
+        assert.isAtLeast(replied, 0);
+        assert.isBelow(replied, seen.length - 1);
+        yield* finishRun(world, "d2", "Merged.");
+        yield* until(world, "relay:reply:d2:Merged.:[]");
+      }),
+    );
+  }),
+);
+
+it.effect("a continuation told of a denial says so and never asks again", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        world.syncs.push(
+          syncResponse({
+            bots: [developerBot],
+            deliveries: [continuationOf("d2", "d1", "denied")],
+          }),
+        );
+        yield* service.sync;
+        yield* until(world, "dispatch:d2:alice:d2");
+        assert.include(world.prompts.get("d2") ?? "", "your owner denied");
+        const asked = yield* service.requestPermissions({
+          botDeliveryId: "d2",
+          subagent: false,
+          permissions: [{ permission: "fwai.pulls.merge" }],
+          reason: "again",
+        });
+        assert.strictEqual(asked.outcome, "refused");
+        assert.deepStrictEqual(world.asks, []);
+        yield* finishRun(world, "d2", "Not allowed.");
+        yield* until(world, "relay:reply:d2:Not allowed.:[]");
+      }),
+    );
+  }),
 );

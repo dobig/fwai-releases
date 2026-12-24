@@ -223,6 +223,10 @@
       "types": "./src/relay/fixtures/fwaiChatFixture.ts",
       "default": "./src/relay/fixtures/fwaiChatFixture.ts"
     },
+    "./fwai/agent-tab/*": {
+      "types": "./src/fwai/agentTab/*.ts",
+      "default": "./src/fwai/agentTab/*.ts"
+    },
     "./fwai/focus/*": {
       "types": "./src/fwai/focus/*.ts",
       "default": "./src/fwai/focus/*.ts"
@@ -254,6 +258,14 @@
     "./state/fwai-sync-flush-responder": {
       "types": "./src/state/fwaiSyncFlushResponder.ts",
       "default": "./src/state/fwaiSyncFlushResponder.ts"
+    },
+    "./state/fwai-confirm-cards": {
+      "types": "./src/state/fwaiConfirmCards.ts",
+      "default": "./src/state/fwaiConfirmCards.ts"
+    },
+    "./state/fwai-bot-permissions": {
+      "types": "./src/state/fwaiBotPermissions.ts",
+      "default": "./src/state/fwaiBotPermissions.ts"
     },
     "./state/fwai-local-exec": {
       "types": "./src/state/fwaiLocalExec.ts",

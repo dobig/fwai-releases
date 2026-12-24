@@ -6,6 +6,7 @@ import {
   CHAT_SCHEDULE_RUN_COPY,
   chatBotOwnerText,
   type ChatScheduleCard,
+  chatScheduleCardHasMore,
   chatScheduleRunCopy,
   chatScheduleRunTime,
   chatScheduleRunTitle,
@@ -18,6 +19,7 @@ import { useRef } from "react";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { formatShortTimestamp } from "~/timestampFormat";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
@@ -35,7 +37,7 @@ import { ChatMessageLayout } from "./FwaiChatMessageRow";
 /** What the dialog shows: one run in full (`seq`), else every run of the task. */
 export type ScheduleRunsOpen = { readonly scheduleId: string; readonly seq: number | null };
 
-/** A run's line: the first line of its reply and when it came. */
+/** A run's line: the first line of its reply, whether its AI resolved it, and when it came. */
 function RunLine(props: { readonly run: ChatMessage; readonly onOpen: () => void }) {
   const m = useMessages();
   const locale = useLocale();
@@ -50,9 +52,21 @@ function RunLine(props: { readonly run: ChatMessage; readonly onOpen: () => void
         data-chat-schedule-run={run.seq}
         className="flex min-w-0 flex-1 items-center gap-3 px-3 py-1.5 text-start text-sm outline-none transition-colors any-hover:hover:bg-accent/50 focus-visible:bg-accent/50"
       >
-        <span dir="auto" className="min-w-0 flex-1 truncate text-foreground">
+        <span
+          dir="auto"
+          className={
+            run.botResolved === undefined
+              ? "min-w-0 flex-1 truncate text-foreground"
+              : "min-w-0 flex-1 truncate text-muted-foreground"
+          }
+        >
           {chatScheduleRunTitle(run, m)}
         </span>
+        {run.botResolved === undefined ? null : (
+          <Badge variant="outline" size="sm" data-chat-schedule-run-resolved={run.seq}>
+            {m(CHAT_SCHEDULE_RUN_COPY.resolved)}
+          </Badge>
+        )}
         <time
           dateTime={run.createdAt}
           className="shrink-0 text-xs text-muted-foreground tabular-nums"
@@ -117,8 +131,8 @@ function RunList(props: {
 }
 
 /**
- * A scheduled task in the timeline, under the AI that runs it: its name, how many runs are
- * loaded and its newest runs, one line each. An answered run's card lists only that run.
+ * A scheduled task in the timeline, under the AI that runs it: its name, how many open runs are
+ * loaded and its newest ones, one line each. An answered run's card lists only that run.
  */
 export function ScheduleCardRow(props: {
   readonly summary: ChatConversationSummary;
@@ -132,7 +146,7 @@ export function ScheduleCardRow(props: {
   const { message, card } = props;
   const bot = useChatGroupBots(props.summary).bots.find((item) => item.id === message.authorId);
   const name = bot?.name ?? message.authorUsername ?? "AI";
-  const more = card.runs.length > CHAT_SCHEDULE_CARD_ROWS;
+  const more = chatScheduleCardHasMore(card);
   return (
     <ChatMessageLayout
       startsRun
@@ -185,8 +199,8 @@ export function ScheduleRunsDialog(props: {
   const back =
     run !== undefined &&
     card !== undefined &&
-    card.runs.length > 1 &&
-    card.runs.some((item) => item.seq === run.seq);
+    card.history.length > 1 &&
+    card.history.some((item) => item.seq === run.seq);
   return (
     <Dialog
       open
@@ -220,7 +234,7 @@ export function ScheduleRunsDialog(props: {
           </div>
           {run === undefined && card !== undefined ? (
             <DialogDescription>
-              {chatScheduleRunCopy.runCount(card.runs.length, m)}
+              {chatScheduleRunCopy.runCount(card.history.length, m)}
             </DialogDescription>
           ) : null}
         </DialogHeader>
@@ -250,7 +264,7 @@ export function ScheduleRunsDialog(props: {
             <div className="flex flex-col" data-chat-schedule-history={card.scheduleId}>
               <RunList
                 card={card}
-                runs={card.runs}
+                runs={card.history}
                 header={false}
                 onOpen={(seq) => props.onOpen({ scheduleId: card.scheduleId, seq })}
               />

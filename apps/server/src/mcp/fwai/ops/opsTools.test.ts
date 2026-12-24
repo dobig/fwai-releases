@@ -1,6 +1,7 @@
 // fwai: the environment tools an owner's agent uses (notifications, storage, device hosts, server
 // update, diagnostics, speech models), called through the MCP server down to the services they
 // change, and refused to a collaborator's run and to a group chat run its owner did not approve.
+import { NEVER_FOR_BOTS } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -49,6 +50,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ChatBotStore from "../../../chatBot/ChatBotStore.ts";
+import * as FwaiDiagnostics from "../../../fwai/ops/diagnostics.ts";
+import { heldDelivery } from "../../../chatBot/ChatBotStore.testkit.ts";
 import * as NpmRelease from "../../../cloud/npmRelease.ts";
 import * as ServerSelfUpdate from "../../../cloud/selfUpdate.ts";
 import * as ServerConfig from "../../../config.ts";
@@ -77,6 +80,9 @@ import type { FwaiCallerRun } from "../chatBotCaller.ts";
 import * as GroupChatGate from "../groupChatGate.ts";
 import * as OpsHandlers from "./handlers.ts";
 import { OpsToolkit } from "./tools.ts";
+
+/** Held below full access asks the owner; not held under 普通 is refused. */
+const OWNER_OR_MISSING = /needs your owner's approval|may not do that here|permission_denied/u;
 
 const threadId = ThreadId.make("thread-owner");
 const EPOCH = DateTime.makeUnsafe("2026-12-20T00:00:00.000Z");
@@ -245,7 +251,13 @@ const deviceState: DeviceServiceState = {
 };
 
 /** Every service the tools reach, each recording what it was asked into `log`. */
-const layerServices = (log: Log) => {
+const DEFAULT_ROOTS = new Map([
+  [200, { agent: "claude", threadId: "thread-agent", registeredAt: 5_000 }],
+  // A shared app-server (Codex, Cursor, OpenCode): registered for no thread.
+  [500, { agent: "codex", registeredAt: 5_000 }],
+]);
+
+const layerServices = (log: Log, roots: typeof DEFAULT_ROOTS | null = DEFAULT_ROOTS) => {
   let latest: StorageCleanupReport | null = null;
   const transcribed = new Set<string>(["base"]);
   const synthesized = new Set<string>();
@@ -354,6 +366,8 @@ const layerServices = (log: Log) => {
           entry(200, 100, 4_000, "claude"),
           entry(300, 200, 4_500, "npm test"),
           entry(400, 100, 9_000, "git status"),
+          entry(500, 100, 4_000, "codex app-server"),
+          entry(600, 100, 4_000, "zsh"),
         ],
         error: Option.none(),
       }),
@@ -381,6 +395,13 @@ const layerServices = (log: Log) => {
         }),
     }),
     inMemory(ResourceTelemetry.ResourceTelemetry, {
+      latest: Effect.succeed({
+        ...snapshot,
+        processes: [
+          { identity: { pid: 500, startTimeMs: 4_000 }, category: "provider-root" },
+          { identity: { pid: 600, startTimeMs: 4_000 }, category: "terminal-root" },
+        ] as unknown as ResourceTelemetrySnapshot["processes"],
+      }),
       readHistory: (input) =>
         Effect.sync(() => {
           log.push(`telemetry.readHistory ${input.windowMs}`);
@@ -495,24 +516,23 @@ const layerServices = (log: Log) => {
     }),
     Layer.succeed(AgentScope, {
       ...AgentScope.defaultValue(),
-      processes: {
-        roots: new Map([[200, { agent: "claude", threadId: "thread-agent", registeredAt: 5_000 }]]),
-        register: () => () => undefined,
-      },
+      ...(roots === null ? {} : { processes: { roots, register: () => () => undefined } }),
     }),
     ServerConfig.layerTest(process.cwd(), { prefix: "fwai-ops-tools-" }),
     inMemory(PersonalAgentService.PersonalAgentService, { isRequestThread: () => false }),
     inMemory(ProjectStore.ProjectStoreV2, { getShell: () => Effect.succeedNone }),
-    inMemory(ChatBotStore.ChatBotStore, { get: () => Effect.undefined }),
+    inMemory(ChatBotStore.ChatBotStore, {
+      get: (deliveryId) => Effect.succeed(heldDelivery(deliveryId, "thread-bot", false)),
+    }),
     McpToolAccessTestkit.liveThreadsLayer,
   ).pipe(Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()));
 };
 
-const layerTools = (log: Log) =>
+const layerTools = (log: Log, roots?: typeof DEFAULT_ROOTS | null) =>
   McpHttpServer.toolkitRegistration(OpsToolkit, OpsHandlers.layer).pipe(
     Layer.provide(Layer.succeed(FwaiPeerLinksOff.DisabledMcpTools, new Set<string>())),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provideMerge(layerServices(log)),
+    Layer.provideMerge(layerServices(log, roots === null ? null : DEFAULT_ROOTS)),
     Layer.provideMerge(NodeServices.layer),
     Layer.provideMerge(McpProviderSessionsLive.layer),
   );
@@ -612,9 +632,15 @@ const ok = <Name extends OpsTool>(answer: Answer<Name>): OpsResults[Name] => {
   return decodeResult[answer.tool](answer.data);
 };
 
-const withTools = <A, E, R>(body: (log: Log) => Effect.Effect<A, E, R>) => {
+/** `unattributed`: a platform that cannot tell whose a process is (no roots, no cgroups). */
+const withTools = <A, E, R>(
+  body: (log: Log) => Effect.Effect<A, E, R>,
+  options: { readonly unattributed?: boolean } = {},
+) => {
   const log: Log = [];
-  return body(log).pipe(Effect.provide(layerTools(log)));
+  return body(log).pipe(
+    Effect.provide(layerTools(log, options.unattributed === true ? null : undefined)),
+  );
 };
 
 describe("names", () => {
@@ -928,6 +954,8 @@ describe("fwai_diagnostics", () => {
             [200, ThreadId.make("thread-agent")],
             [300, ThreadId.make("thread-agent")],
             [400, undefined],
+            [500, undefined],
+            [600, undefined],
           ],
         );
       }),
@@ -965,6 +993,95 @@ describe("fwai_diagnostics", () => {
           "process.signal 300 4500 SIGINT",
         ]);
       }),
+    ),
+  );
+
+  it.effect(
+    "never signals the calling thread's own agent (the permissions design §6a item 6)",
+    () =>
+      withTools((log) =>
+        Effect.gen(function* () {
+          const agentThread: McpInvocationContext.McpInvocationScope = {
+            ...owner,
+            thread: { ...owner.thread!, threadId: ThreadId.make("thread-agent") },
+          };
+          const own = yield* call(
+            "fwai_diagnostics",
+            { action: "signal", pid: 300, startTimeMs: 4_500, signal: "SIGKILL" },
+            agentThread,
+          );
+          assert.isTrue(own.isError);
+          assert.include(own.text, "this thread's own agent");
+          assert.notInclude(log, "process.signal 300 4500 SIGKILL");
+        }),
+      ),
+  );
+
+  it.effect("never lets a thread signal a provider process every thread shares", () =>
+    withTools((log) =>
+      Effect.gen(function* () {
+        const shared = yield* call("fwai_diagnostics", {
+          action: "signal",
+          pid: 500,
+          startTimeMs: 4_000,
+          signal: "SIGKILL",
+        });
+        assert.isTrue(shared.isError);
+        assert.include(shared.text, "every thread on that provider shares");
+        assert.include(shared.text, "ask the user to do it themselves");
+        assert.notInclude(log, "process.signal 500 4000 SIGKILL");
+      }),
+    ),
+  );
+
+  it("a thread's signal is refused on what its own run depends on", () => {
+    const refusal = (
+      target: { agent?: string; threadId?: ThreadId } | undefined,
+      attributed = true,
+      category?: "terminal-root" | "provider-root",
+    ) =>
+      FwaiDiagnostics.threadSignalRefusal({ callerThreadId: "t-1", target, attributed, category });
+    assert.isDefined(refusal({ agent: "claude", threadId: ThreadId.make("t-1") }));
+    assert.isDefined(refusal({ agent: "codex" }));
+    assert.isUndefined(refusal({ agent: "claude", threadId: ThreadId.make("t-2") }));
+    assert.isUndefined(refusal({}));
+    assert.isUndefined(refusal(undefined));
+    assert.isDefined(refusal(undefined, false));
+    assert.isDefined(refusal({}, false, "provider-root"));
+    assert.isUndefined(refusal({}, false, "terminal-root"));
+  });
+
+  it.effect("where no process is attributed, a thread signals only a terminal", () =>
+    withTools(
+      (log) =>
+        Effect.gen(function* () {
+          const read = ok(yield* call("fwai_diagnostics", { action: "processes" }));
+          assert.isTrue(read.processes?.processes.every((entry) => entry.agent === undefined));
+          for (const pid of [300, 400, 500]) {
+            const refused = yield* call("fwai_diagnostics", {
+              action: "signal",
+              pid,
+              startTimeMs: pid === 500 ? 4_000 : pid === 300 ? 4_500 : 9_000,
+              signal: "SIGINT",
+            });
+            assert.isTrue(refused.isError, `${pid}`);
+            assert.include(refused.text, "cannot tell");
+          }
+          const terminal = ok(
+            yield* call("fwai_diagnostics", {
+              action: "signal",
+              pid: 600,
+              startTimeMs: 4_000,
+              signal: "SIGINT",
+            }),
+          );
+          assert.isTrue(terminal.signal?.signaled);
+          assert.deepStrictEqual(
+            log.filter((line) => line.startsWith("process.signal")),
+            ["process.signal 600 4000 SIGINT"],
+          );
+        }),
+      { unattributed: true },
     ),
   );
 });
@@ -1098,10 +1215,13 @@ describe("who may call them", () => {
         for (const [name, args] of CHANGES) {
           // Off the group list: even a bot with full access asks its owner first.
           assert.isFalse(GroupChatGate.GROUP_CHAT_TOOLS.has(name));
-          assert.isTrue(GroupChatGate.asksOwner(name, args, groupRun, true), name);
+          assert.isTrue(GroupChatGate.asksOwner(name, args, groupRun), name);
           const answer = yield* call(name, args, groupRun);
           assert.isTrue(answer.isError, name);
-          assert.include(answer.text, "needs your owner's approval");
+          // Restarting, signalling and host settings are never a bot's: refused outright.
+          const never = ["configure", "update", "signal"].includes(String(args.action));
+          if (never) assert.include(answer.text, NEVER_FOR_BOTS, name);
+          else assert.match(answer.text, OWNER_OR_MISSING, name);
         }
         assert.deepStrictEqual(log, []);
       }),

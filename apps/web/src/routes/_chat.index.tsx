@@ -28,6 +28,7 @@ import {
   usePrimaryEnvironment,
 } from "../state/environments";
 import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
+import { FwaiAgentHomeGate } from "../fwai/agentTab/FwaiAgentHomeGate"; // fwai:
 
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
 
@@ -40,7 +41,7 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return <IndexDraftLanding />;
+  return <FwaiAgentHomeGate fallback={<IndexDraftLanding />} />; // fwai: Agent as home page
 }
 
 function IndexDraftLanding() {

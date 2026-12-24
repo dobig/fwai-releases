@@ -28,6 +28,7 @@ import {
   withFwaiGatewayProject,
 } from "../../../fwaiGateway/FwaiGatewayRoute.ts";
 import { fwaiGatewayProjectFor, isFwaiGatewayRouted } from "../../../fwaiGateway/routeEnv.ts";
+import { agentWindowInstructions } from "../../../personalAgent/agentWindowInstructions.ts";
 
 export { agentFacingMcpText };
 
@@ -46,6 +47,8 @@ export const withReadOnlyMcpTools = (upstream: ReadonlyArray<string>): ReadonlyA
     "mcp__t3-code__fwai_agent_thread_read",
     "mcp__t3-code__fwai_agent_prior_request_read",
     "mcp__t3-code__secret_list", // vault entry names only
+    // Reads the permission table: plan mode never asks before it.
+    "mcp__t3-code__fwai_tool_permissions",
   ].map(agentFacingMcpText);
 
 // The personal agent (#22) may read only the roots its owner granted.
@@ -87,6 +90,20 @@ export function deniedReadRules(
   if (!isReadOnlyRootsSandboxPolicy(sandbox)) return {};
   const globs = sandbox.access.deniedReadGlobs ?? [];
   return globs.length === 0 ? {} : { disallowedTools: globs.map((glob) => `Read(${glob})`) };
+}
+
+/**
+ * A colleague's request never sees the owner's Claude auto memory. Claude keys it by the
+ * working folder, which a request no longer shares with the agent window; turning it off also
+ * keeps one colleague's request from leaving notes the next one would load. Flag settings rank
+ * above the user's and the project's.
+ */
+function withoutAutoMemoryForRequests(
+  sdkSettings: ClaudeSdkSettings | undefined,
+  runtimePolicy: { readonly sandboxPolicy?: unknown },
+): ClaudeSdkSettings | undefined {
+  if (!isReadOnlyRootsSandboxPolicy(runtimePolicy.sandboxPolicy)) return sdkSettings;
+  return { ...sdkSettings, autoMemoryEnabled: false };
 }
 
 /** Query options from the runtime query policy's deny rules. */
@@ -167,7 +184,7 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
     sdkSettings: ClaudeSdkSettings | undefined,
     turn: {
       readonly threadId: string;
-      readonly runtimePolicy: { readonly cwd: string | null };
+      readonly runtimePolicy: { readonly cwd: string | null; readonly sandboxPolicy?: unknown };
       readonly appThread: { readonly fwaiGatewayProjectId?: string | null | undefined };
     },
     sessionId: string,
@@ -182,7 +199,7 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
     );
     return yield* attestClaudeSdkSettings({
       sdkSettings: withFwaiGatewayOverLaunchSettings(
-        sdkSettings,
+        withoutAutoMemoryForRequests(sdkSettings, turn.runtimePolicy),
         input.gatewaySettings === undefined
           ? undefined
           : withFwaiGatewayProject(
@@ -213,6 +230,8 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
 const GROUP_SCHEDULE_WRITE_TOOLS: ReadonlyArray<string> = [
   agentFacingMcpText("mcp__t3-code__schedule_task"),
   agentFacingMcpText("mcp__t3-code__delete_scheduled_task"),
+  // Asking the owner for permissions files a card and returns: never asked about itself (§7.2).
+  agentFacingMcpText("mcp__t3-code__fwai_permission_request"),
 ];
 
 /** A read-only sandbox's pre-approved T3 tools, plus the group schedule tools in a group run. */
@@ -254,4 +273,16 @@ export const allows = (
   return allowed
     ? { behavior: "allow", updatedInput: toolInput, toolUseID: options.toolUseID }
     : undefined;
+};
+
+/** The personal agent window's rules, appended to the system prompt when fwai's tools are there. */
+export const agentWindowSystemPrompt = (input: {
+  readonly fwaiThreadId?: string | undefined;
+  readonly mcpServers?: Readonly<Record<string, unknown>> | undefined;
+}): ReadonlyArray<string> => {
+  const rules =
+    input.mcpServers?.[MCP_SERVER_NAME] === undefined
+      ? undefined
+      : agentWindowInstructions(input.fwaiThreadId, { toolSearch: true });
+  return rules === undefined ? [] : [rules];
 };

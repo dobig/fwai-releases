@@ -25,13 +25,9 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
-import {
-  assertFullAccessNamingLink,
-  assertNotLinked,
-  assertSameLink,
-  callerLinkOrigin,
-} from "./linkOrigin.ts";
+import { assertNotLinked, assertSameLink, callerLinkOrigin } from "./linkOrigin.ts"; // fwai: assertFullAccessNamingLink from fwai/modeCleared.ts
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { assertFullAccessNamingLink } from "./fwai/modeCleared.ts"; // fwai: skipped after a mode card
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
   assertBroadestAccess,

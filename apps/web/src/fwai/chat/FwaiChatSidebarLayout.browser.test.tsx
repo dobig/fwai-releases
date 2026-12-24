@@ -77,7 +77,11 @@ vi.mock(import("~/state/chat"), async () => {
   return { chat: createChatAtoms(Atom.runtime(layer)) };
 });
 
-// Signed in: the personal agent row shows on both sides.
+// Signed in: the toggle has Agent, and no side has the old personal agent row.
+vi.mock(import("~/fwaiAccount/useFwaiAccount"), async (original) => ({
+  ...(await original()),
+  useFwaiAccount: () => ({ status: "signedIn" }) as never,
+}));
 vi.mock(import("../../components/sharing/colleagues"), async (original) => ({
   ...(await original()),
   useSignedInUserId: () => "usr_me",
@@ -86,8 +90,6 @@ vi.mock(import("../../components/sharing/colleagues"), async (original) => ({
 
 const { FwaiChatSidebarSwitch } = await import("./FwaiChatSidebar");
 const { FwaiChatSidebarToggle } = await import("./FwaiChatSidebarToggle");
-const { SidebarPersonalAgentRow } =
-  await import("../../components/personalAgent/SidebarPersonalAgentRow");
 const { SidebarThreadHeader } = await import("../../components/sidebar/SidebarThreadHeader");
 const { SidebarChromeHeader } = await import("../../components/sidebar/SidebarChrome");
 const { SidebarContent, SidebarGroup, SidebarProvider } =
@@ -102,7 +104,6 @@ function ThreadsHeader() {
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
-            <SidebarPersonalAgentRow routeThreadKey={null} />
             <SidebarThreadHeader
               hasProjects={false}
               projectScope={null}
@@ -141,18 +142,20 @@ function box(element: Element, column: Element) {
   };
 }
 
+/** The row above the toggle: search on Threads and Messages, the agent's window on Agent. */
 function measure(column: HTMLElement) {
-  const agent = column.querySelector(".group\\/agent")!;
-  const search = column.querySelector('input[type="search"]')!.closest(".h-8")!;
+  const top =
+    column.querySelector('input[type="search"]')?.closest(".h-8") ??
+    column.querySelector("[data-fwai-chat-side]")!.previousElementSibling!;
   const toggle = column.querySelector("[data-fwai-chat-side]")!;
-  return { agent: box(agent, column), search: box(search, column), toggle: box(toggle, column) };
+  return { top: box(top, column), toggle: box(toggle, column) };
 }
 
-describe("sidebar layout across Threads and Messages", () => {
-  it("keeps the personal agent and search rows in place and swaps only the buttons", async () => {
+describe("sidebar layout across Agent, Threads and Messages", () => {
+  it("keeps the search row and toggle in place and swaps only the buttons", async () => {
     await page.viewport(1100, 700);
     // Each side at its own route, side by side, as switching would show them.
-    const column = (side: "threads" | "messages") => (
+    const column = (side: "agent" | "threads" | "messages") => (
       <AppAtomRegistryProvider>
         <SidebarProvider>
           <div className="flex bg-background p-4">
@@ -165,18 +168,41 @@ describe("sidebar layout across Threads and Messages", () => {
     );
     await using threadsScreen = await render(column("threads"), { router: "/" });
     await using screen = await render(column("messages"), { router: "/chat" });
+    await using agentScreen = await render(column("agent"), { router: "/agent" });
     threadsScreen.container.style.cssText = "position: fixed; left: 0; top: 0;";
     screen.container.style.cssText = "position: fixed; left: 320px; top: 0;";
+    agentScreen.container.style.cssText = "position: fixed; left: 640px; top: 0;";
+    const agent = agentScreen.container.querySelector<HTMLElement>('[data-column="agent"]')!;
     const threads = threadsScreen.container.querySelector<HTMLElement>('[data-column="threads"]')!;
     const messages = screen.container.querySelector<HTMLElement>('[data-column="messages"]')!;
     await expect
       .element(screen.getByRole("searchbox", { name: "Search messages" }))
       .toBeInTheDocument();
-    await expect.poll(() => threads.querySelector(".group\\/agent")).not.toBeNull();
+    await expect
+      .element(agentScreen.getByRole("button", { name: "Personal agent" }))
+      .toBeInTheDocument();
     await shot(import.meta.env.VITE_FWAI_SIDEBAR_SHOT ?? "sidebar-after");
-    await expect.poll(() => messages.querySelector(".group\\/agent")).not.toBeNull();
 
     expect(measure(messages)).toEqual(measure(threads));
+    expect(measure(agent)).toEqual(measure(threads));
+    for (const [column, side] of [
+      [threads, "threads"],
+      [messages, "messages"],
+      [agent, "agent"],
+    ] as const) {
+      expect(
+        column.querySelector("[data-fwai-chat-side]")!.getAttribute("data-fwai-chat-side"),
+      ).toBe(side);
+      const tabs = [...column.querySelectorAll("[data-fwai-chat-side] button")].map((button) =>
+        button.textContent?.trim(),
+      );
+      expect(tabs).toEqual(["Agent", "Threads", "Messages"]);
+    }
+    // The personal agent row and its switch left both lists; Settings → Agent keeps the switch.
+    for (const column of [threads, messages]) {
+      expect(column.textContent).not.toContain("Personal agent");
+      expect(column.querySelector('[role="switch"]')).toBeNull();
+    }
 
     const inThreads = (name: string) =>
       threads.querySelector(`button[aria-label="${name}"]`) !== null;

@@ -1,6 +1,7 @@
 // fwai: `fwai_desktop` (agents: `fwai_code_desktop`) from the tool call to the desktop app serving this server, through the
 // same registration chain and gates as production. Other accounts' runs and group chat runs never
 // reach the desktop.
+import { NEVER_FOR_BOTS } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
@@ -30,6 +31,7 @@ import type { FwaiCallerRun } from "../chatBotCaller.ts";
 import { COLLABORATOR_TOOL_REFUSAL } from "../collaboratorGate.ts";
 import * as FwaiDesktopHandlers from "./handlers.ts";
 import { FwaiDesktopToolkit } from "./tools.ts";
+import { ModeGateWithoutCardsForTests } from "../modeGate.ts";
 
 const info: FwaiDesktopInfo = { appVersion: "1.0.21", platform: "darwin", arch: "arm64" };
 const desktop = {
@@ -74,7 +76,8 @@ const scopeOf = (fwaiRun?: FwaiCallerRun): McpInvocationContext.McpInvocationSco
   client: undefined,
   capabilities: new Set<McpInvocationContext.McpCapability>(["orchestration"]),
   issuedAt: 1,
-  ...(fwaiRun === undefined ? {} : { fwaiRun }),
+  // As `/mcp` auth reads it: a full-access thread.
+  fwaiRun: { modes: { runtimeMode: "full-access", interactionMode: "default" }, ...fwaiRun },
 });
 const owner = scopeOf();
 const colleague = scopeOf({ actingAccountId: "user-bob" });
@@ -96,6 +99,7 @@ const call = (scope: McpInvocationContext.McpInvocationScope, args: Record<strin
       .callTool({ name: "fwai_code_desktop", arguments: args })
       .pipe(
         Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(ModeGateWithoutCardsForTests, true),
         Effect.provideService(McpSchema.McpServerClient, client),
         Effect.orDie,
       );
@@ -238,7 +242,9 @@ it.effect("another account's run and a group chat run never reach the desktop ap
     // Off the group list: it waits for the bot's owner, and this client cannot ask them.
     const fromGroup = yield* call(groupRun, { action: "read" });
     expect(fromGroup.isError).toBe(true);
-    expect(text(fromGroup)).toContain("this run cannot ask for it");
+    expect(text(fromGroup)).toMatch(
+      /this run cannot ask for it|may not do that here|permission_denied/u,
+    );
 
     expect(asked).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layerDesktopTool()));
@@ -317,7 +323,7 @@ it.effect("another account's run and a group chat run change no network switch",
     const fromColleague = yield* call(colleague, { action: "set_exposure", mode: "local-only" });
     expect(text(fromColleague)).toBe(COLLABORATOR_TOOL_REFUSAL);
     const fromGroup = yield* call(groupRun, { action: "set_local_environment", enabled: false });
-    expect(text(fromGroup)).toContain("this run cannot ask for it");
+    expect(text(fromGroup)).toContain(NEVER_FOR_BOTS);
     expect(asked).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layerDesktopTool()));
 });

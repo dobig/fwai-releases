@@ -19,6 +19,7 @@ import {
   FWAI_GATEWAY_PROJECT_ENV,
   isFwaiGatewayRouted,
 } from "../../../fwaiGateway/routeEnv.ts";
+import { agentWindowInstructions } from "../../../personalAgent/agentWindowInstructions.ts";
 
 /** The names the adapter registers the built-in MCP server under. */
 export const MCP_SERVER_NAME = FWAI_MCP_SERVER_NAME;
@@ -31,7 +32,11 @@ export const DIRECT_MCP_SERVER_NAME = `${FWAI_MCP_SERVER_NAME}-direct`;
  * approval); every other tool keeps Codex's default.
  */
 export const OWN_TOOL_APPROVALS = {
-  tools: { [FWAI_RUN_ON_LOCAL_TOOL]: { approval_mode: "approve" } },
+  tools: {
+    [FWAI_RUN_ON_LOCAL_TOOL]: { approval_mode: "approve" },
+    // Reads the permission table only: a read-only sandbox never blocks it.
+    [agentMcpToolName("fwai_tool_permissions")]: { approval_mode: "approve" },
+  },
 } as const;
 
 /** Tool names as Codex sees them: agent-facing `fwai_code_*`. */
@@ -134,7 +139,8 @@ export const attestation = Effect.fnUntraced(function* <E1, E2>(
 const OWN_SERVERS: ReadonlySet<string> = new Set([MCP_SERVER_NAME, DIRECT_MCP_SERVER_NAME]);
 
 const GROUP_SCHEDULE_AGENT_TOOLS: ReadonlySet<string> = new Set(
-  agentToolNames([...GROUP_SCHEDULE_TOOLS]),
+  // Asking the owner for permissions files a card and returns: never asked about itself (§7.2).
+  agentToolNames([...GROUP_SCHEDULE_TOOLS, "fwai_permission_request"]),
 );
 
 /**
@@ -159,4 +165,20 @@ export const answersItself = (
   return (
     kind === "mcp_tool_call" && typeof tool === "string" && GROUP_SCHEDULE_AGENT_TOOLS.has(tool)
   );
+};
+
+/**
+ * The personal agent window's rules as their own context entry, so no entry passes Codex's
+ * per-entry cap. Codex sends entries in key order, so the `z_` key puts them after T3 Code's
+ * `t3_code_*` text, which would otherwise override them. Without fwai's tools they are left out.
+ */
+export const agentWindow = (input: {
+  readonly fwaiThreadId?: string | undefined;
+  readonly hasT3Mcp?: boolean | undefined;
+}): Record<string, { readonly kind: "application"; readonly value: string }> => {
+  const value =
+    input.hasT3Mcp === true
+      ? agentWindowInstructions(input.fwaiThreadId, { toolSearch: false })
+      : undefined;
+  return value === undefined ? {} : { z_fwai_agent_window: { kind: "application", value } };
 };

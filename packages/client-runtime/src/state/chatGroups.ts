@@ -2,6 +2,7 @@
 import { CHAT_INVITATIONS_PER_REQUEST_MAX } from "@t3tools/contracts";
 import type {
   ChatConversationSummary,
+  ChatGroupPermission,
   ChatInvitation,
   ChatMemberRole,
   ChatParticipant,
@@ -28,6 +29,61 @@ export function chatSelfRole(
   );
 }
 
+/**
+ * Where the caller stands in a group: their role while active, and what the relay says the
+ * role lets them do. Older relays send no `permissions`; then the old role rules apply.
+ */
+export interface ChatGroupAccess {
+  readonly role: ChatMemberRole | null;
+  readonly permissions?: ReadonlyArray<ChatGroupPermission> | undefined;
+}
+
+export function chatGroupAccess(
+  summary: Pick<ChatConversationSummary, "members" | "permissions">,
+  selfId: string | null,
+): ChatGroupAccess {
+  return { role: chatSelfRole(summary, selfId), permissions: summary.permissions };
+}
+
+const RANK: Record<ChatMemberRole, number> = { member: 0, admin: 1, owner: 2 };
+
+/** The role rules of relays that send no permissions: the relay's role table, one to one. */
+const LEGACY_LEAST_ROLE: Partial<Record<ChatGroupPermission, ChatMemberRole>> = {
+  "chat.groups.read": "member",
+  "chat.groups.update": "admin",
+  "chat.groups.delete": "owner",
+  "chat.groups.transfer": "owner",
+  "chat.roles.set": "owner",
+  "chat.members.invite": "member",
+  "chat.members.remove": "admin",
+  "chat.invitations.manage": "admin",
+  "chat.links.manage": "admin",
+  "chat.messages.read": "member",
+  "chat.messages.send": "member",
+  "chat.messages.attach": "member",
+  "chat.messages.recall": "admin",
+  "chat.bots.add": "member",
+  "chat.bots.invoke": "member",
+  "chat.bots.remove": "admin",
+  "chat.deliveries.cancel": "admin",
+  "chat.chains.stop": "admin",
+  "chat.schedules.confirm": "admin",
+  "chat.schedules.manage": "admin",
+};
+
+/** Whether the caller's role, as the relay reports it, lets them do `permission` here. */
+export function chatGroupAllows(access: ChatGroupAccess, permission: ChatGroupPermission): boolean {
+  if (access.role === null) return false;
+  if (access.permissions !== undefined) return access.permissions.includes(permission);
+  const least = LEGACY_LEAST_ROLE[permission];
+  return least !== undefined && RANK[access.role] >= RANK[least];
+}
+
+/** Removing someone, or deleting their messages, reaches only lower roles. */
+export function chatOutranks(actor: ChatMemberRole | null, target: ChatMemberRole): boolean {
+  return actor !== null && RANK[actor] > RANK[target];
+}
+
 export type ChatMemberAction = "makeAdmin" | "makeMember" | "makeOwner" | "remove";
 
 /**
@@ -37,27 +93,32 @@ export type ChatMemberAction = "makeAdmin" | "makeMember" | "makeOwner" | "remov
  * and handing over still work.
  */
 export function chatMemberActions(
-  callerRole: ChatMemberRole | null,
+  access: ChatGroupAccess,
   target: Pick<ChatParticipant, "role" | "state">,
   canSend = true,
 ): ReadonlyArray<ChatMemberAction> {
   if (target.state !== "active" || target.role === "owner") return [];
-  if (callerRole === "owner") {
-    return canSend
-      ? [target.role === "admin" ? "makeMember" : "makeAdmin", "makeOwner", "remove"]
-      : ["makeOwner", "remove"];
+  const actions: Array<ChatMemberAction> = [];
+  if (canSend && chatGroupAllows(access, "chat.roles.set")) {
+    actions.push(target.role === "admin" ? "makeMember" : "makeAdmin");
   }
-  if (callerRole === "admin" && target.role === "member") return ["remove"];
-  return [];
+  if (chatGroupAllows(access, "chat.groups.transfer")) actions.push("makeOwner");
+  if (chatGroupAllows(access, "chat.members.remove") && chatOutranks(access.role, target.role)) {
+    actions.push("remove");
+  }
+  return actions;
 }
 
-/** Whether the caller may take back a waiting invitation: their own, or any for owners and admins. */
+/** Whether the caller may take back a waiting invitation, as the relay decides it. */
 export function chatCanRevokeInvitation(
   invitation: Pick<ChatInvitation, "inviterUserId">,
+  access: ChatGroupAccess,
   selfId: string | null,
-  manager: boolean,
 ): boolean {
-  return manager || invitation.inviterUserId === selfId;
+  return chatGroupAllows(
+    access,
+    invitation.inviterUserId === selfId ? "chat.members.invite" : "chat.invitations.manage",
+  );
 }
 
 export interface ChatInvitePerson {

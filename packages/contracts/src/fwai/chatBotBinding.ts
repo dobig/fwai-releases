@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ProjectId, ThreadId, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "../baseSchemas.ts";
 import { ChatConversationId } from "./chat.ts";
 import {
   ChatBot,
@@ -9,6 +9,16 @@ import {
   ChatBotName,
   ChatBotPolicy,
 } from "./chatBots.ts";
+import {
+  ChatBotGrantWriteFields,
+  ChatBotHighRiskConfirmation,
+  ChatBotMachineCeiling,
+} from "./chatBotGrants.ts";
+import {
+  CHAT_BOT_PERMISSION_REQUEST_ITEMS_MAX,
+  ChatBotPermissionRequestId,
+} from "./chatBotPermissionRequests.ts";
+import { FwaiPermissionId } from "./permissions.ts";
 
 // fwai: binding a thread of this environment to a group chat as an AI member. The client asks
 // the environment, which registers the bot with the relay under its own credential, so only the
@@ -40,8 +50,56 @@ export const FwaiChatBotBindInput = Schema.Struct({
   ]),
   policy: Schema.optional(ChatBotPolicy),
   ...ChatBotInstructionsFields,
+  /** The group grant, set when the bot is added (the relay keeps it). */
+  ...ChatBotGrantWriteFields,
+  /**
+   * What the grant holds past this environment's machine ceiling, which the owner confirmed adding
+   * to it: the ceiling grows by it once the bot is added.
+   */
+  machineCeilingAdd: Schema.optional(ChatBotMachineCeiling),
 });
 export type FwaiChatBotBindInput = typeof FwaiChatBotBindInput.Type;
+
+/** This environment's machine ceiling for its group AIs, for its owner. */
+export const FwaiChatBotMachineCeilingState = Schema.Struct({
+  ceiling: ChatBotMachineCeiling,
+  /** Never set here: the default (every machine permission a 开发 bot may ask for) applies. */
+  isDefault: Schema.Boolean,
+});
+export type FwaiChatBotMachineCeilingState = typeof FwaiChatBotMachineCeilingState.Type;
+
+export const FwaiChatBotSetMachineCeilingInput = Schema.Struct({
+  ceiling: ChatBotMachineCeiling,
+  /** True: the ceiling grows by `ceiling`, nothing taken away; else `ceiling` replaces it. */
+  add: Schema.optional(Schema.Boolean),
+  /** Each ★ permission the ceiling gains, confirmed by the owner one by one. */
+  confirmHighRisk: Schema.optional(ChatBotHighRiskConfirmation),
+});
+export type FwaiChatBotSetMachineCeilingInput = typeof FwaiChatBotSetMachineCeilingInput.Type;
+
+/**
+ * "Only this once" for machine-side permissions past the ceiling: the owner's environment lets the
+ * card's continuations use them, once each, and keeps nothing (a restart drops it). The ceiling
+ * and the grant stay as they are.
+ */
+export const FwaiChatBotAllowOnceInput = Schema.Struct({
+  botId: ChatBotId,
+  requestId: ChatBotPermissionRequestId,
+  /** The card's asking deliveries: each one's single continuation may use it. */
+  deliveryIds: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(36))).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(50),
+  ),
+  fwai: Schema.Array(FwaiPermissionId).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(CHAT_BOT_PERMISSION_REQUEST_ITEMS_MAX),
+  ),
+  /** The card's expiry: unused by then, it is gone. */
+  expiresAt: IsoDateTime,
+  /** Each ★ permission in `fwai`, confirmed by the owner one by one. */
+  confirmHighRisk: Schema.optional(ChatBotHighRiskConfirmation),
+});
+export type FwaiChatBotAllowOnceInput = typeof FwaiChatBotAllowOnceInput.Type;
 
 export const FwaiChatBotUnbindInput = Schema.Struct({ botId: ChatBotId });
 export type FwaiChatBotUnbindInput = typeof FwaiChatBotUnbindInput.Type;
@@ -78,6 +136,10 @@ export const FwaiChatBotBindErrorReason = Schema.Literals([
   /** The project has no default model to start the new thread on. */
   "no_default_model",
   "bot_not_found",
+  /** A grant or cap naming a permission no bot may hold. */
+  "not_grantable",
+  /** A grant or cap adding ★ permissions not confirmed one by one. */
+  "unconfirmed_high_risk",
   "failed",
 ]);
 export type FwaiChatBotBindErrorReason = typeof FwaiChatBotBindErrorReason.Type;

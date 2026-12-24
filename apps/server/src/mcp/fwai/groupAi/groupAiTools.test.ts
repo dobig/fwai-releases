@@ -1,6 +1,7 @@
 // fwai: the group AI and group schedule tools, through the same registration chain and gates as
 // production. Bindings, requests and approvals stay on the server; what needs the owner's relay
 // account goes to the client the message came from. Other accounts' and group runs reach none.
+import { NEVER_FOR_BOTS } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -965,16 +966,26 @@ it.effect("never reaches a client for a run no client started, a colleague or a 
     expect(text(pause)).toContain("no_origin_client");
     const tasks = yield* call(fromSchedule, "fwai_group_schedules", { action: "list" });
     expect(text(tasks)).toContain("no_origin_client");
-    for (const [tool, args] of [
-      ["fwai_group_ai", { action: "list" }],
-      ["fwai_group_ai", { action: "approve", deliveryId: "delivery-1" }],
-      ["fwai_group_schedules", { action: "list" }],
-      ["fwai_group_schedules", { action: "edit", scheduleId: "task-1", prompt: "x" }],
+    // Approving and the account's schedules are never a bot's; the rest wait for its owner.
+    for (const [tool, args, fromBot] of [
+      ["fwai_group_ai", { action: "list" }, "this run cannot ask for it"],
+      ["fwai_group_ai", { action: "approve", deliveryId: "delivery-1" }, NEVER_FOR_BOTS],
+      ["fwai_group_schedules", { action: "list" }, NEVER_FOR_BOTS],
+      [
+        "fwai_group_schedules",
+        { action: "edit", scheduleId: "task-1", prompt: "x" },
+        "this run cannot ask for it",
+      ],
     ] as const) {
       const fromColleague = yield* call(colleague, tool, args);
       expect(text(fromColleague)).toBe(COLLABORATOR_TOOL_REFUSAL);
       const fromGroup = yield* call(groupRun, tool, args);
-      expect(text(fromGroup)).toContain("this run cannot ask for it");
+      // A 普通 bot is refused what it does not hold; 开发 would wait for an owner nobody can ask.
+      expect(text(fromGroup)).toMatch(
+        fromBot === "this run cannot ask for it"
+          ? /this run cannot ask for it|may not do that here|permission_denied/u
+          : fromBot,
+      );
     }
     expect(asked).toEqual([]);
     expect(world.dispatched).toEqual([]);

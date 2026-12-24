@@ -76,6 +76,29 @@ describe("chatMessageActions", () => {
     expect(can("ann", null)).toBe(false);
   });
 
+  it("deletes others' messages by the relay's permissions, an AI's owner still its replies", () => {
+    const can = (
+      self: string,
+      permissions: ChatConversationSummary["permissions"],
+      message: ReturnType<typeof from>,
+      botOwnerId: string | null = null,
+    ) =>
+      chatMessageActions({
+        message,
+        summary: { ...group(roles), permissions },
+        selfUserId: self,
+        nowMs: at(86_400),
+        botOwnerId,
+      }).delete;
+    expect(can("admin", [], from("ann"))).toBe(false);
+    expect(can("admin", [], from("bot-1", { authorKind: "bot" }))).toBe(false);
+    expect(can("ann", [], from("bot-1", { authorKind: "bot" }), "ann")).toBe(true);
+    expect(can("bob", ["chat.messages.recall"], from("bot-1", { authorKind: "bot" }))).toBe(true);
+    expect(can("admin", ["chat.messages.recall"], from("ann"))).toBe(true);
+    // The target rule stays: a permission reaches only lower roles.
+    expect(can("admin", ["chat.messages.recall"], from("owner"))).toBe(false);
+  });
+
   it("offers nothing read-only, in a direct message to the peer, or once taken back", () => {
     const none = { edit: false, recall: false, delete: false };
     expect(

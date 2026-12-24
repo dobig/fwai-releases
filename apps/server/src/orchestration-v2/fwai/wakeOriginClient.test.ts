@@ -35,6 +35,8 @@ import * as EventSink from "../EventSink.ts";
 import * as Orchestrator from "../Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import * as FwaiFields from "./fwaiFields.ts";
+import { withMessageAuthor } from "./MessageAuthor.ts";
+import { makeActingAccounts } from "./OrchestratorFwai.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const instanceId = ProviderInstanceId.make("codex");
@@ -213,10 +215,10 @@ it("a group or colleague turn's wake-up lends no client", () => {
   const run = (fields: Partial<OrchestrationV2Run>) =>
     ({ providerThreadId, startedAt: 1, ordinal: 1, ...fields }) as unknown as OrchestrationV2Run;
   const client = { originClientSessionId: phone.sessionId };
-  assert.deepStrictEqual(
-    FwaiFields.wakeOriginClientFields([run(client)], providerThreadId),
-    client,
-  );
+  assert.deepStrictEqual(FwaiFields.wakeOriginClientFields([run(client)], providerThreadId), {
+    ...client,
+    inheritedOriginClient: true,
+  });
   for (const other of [{ originBotDeliveryId: "delivery-1" }, { actingAccountId: "bob" }]) {
     assert.deepStrictEqual(
       FwaiFields.wakeOriginClientFields([run({ ...client, ...other })], providerThreadId),
@@ -235,4 +237,82 @@ it("a group or colleague turn's wake-up lends no client", () => {
     FwaiFields.wakeOriginClientFields([run({ ...client, startedAt: null })], providerThreadId),
     {},
   );
+});
+
+it.effect("a completion wake-up borrows its turn's client; the owner's next message does not", () =>
+  Effect.gen(function* () {
+    const parent = {
+      id: RunId.make("run-parent"),
+      status: "completed",
+      originClientSessionId: "session-phone",
+    } as unknown as OrchestrationV2Run;
+    const { resolveActingAccountId } = makeActingAccounts({
+      getThreadRecords: () => Effect.die("unused"),
+    } as never);
+    const dispatch = (fields: Record<string, unknown>) =>
+      ({
+        type: "message.dispatch",
+        commandId: CommandId.make(`dispatch-${Object.keys(fields).join("-")}`),
+        messageId: MessageId.make("message-1"),
+        threadId: ThreadId.make("thread-1"),
+        text: "go on",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "server",
+        dispatchMode: { type: "queue_after_active" },
+        ...fields,
+      }) as Parameters<typeof resolveActingAccountId>[0];
+    const woken = yield* resolveActingAccountId(
+      dispatch({
+        delegatedCompletion: { parentRunId: parent.id, parentNodeId: NodeId.make("node-1") },
+      }),
+      [parent],
+    );
+    assert.include(woken, { originClientSessionId: "session-phone", inheritedOriginClient: true });
+    // The owner's own message from that client: its own turn, no borrowed mark, not even `false`.
+    const owner = yield* resolveActingAccountId(
+      withMessageAuthor(
+        dispatch({ inheritedOriginClient: true }),
+        undefined,
+        undefined,
+        "session-phone",
+      ) as Parameters<typeof resolveActingAccountId>[0],
+      [{ ...parent, inheritedOriginClient: true } as OrchestrationV2Run],
+    );
+    assert.include(owner, {
+      originClientSessionId: "session-phone",
+      inheritedOriginClient: undefined,
+    });
+  }),
+);
+
+it("a client cannot claim a borrowed client for its message or a continuation", () => {
+  const message = withMessageAuthor(
+    {
+      type: "message.dispatch",
+      commandId: CommandId.make("claimed"),
+      messageId: MessageId.make("claimed"),
+      threadId: ThreadId.make("thread-1"),
+      text: "hi",
+      attachments: [],
+      createdBy: "user",
+      creationSource: "web",
+      dispatchMode: { type: "queue_after_active" },
+      inheritedOriginClient: true,
+    } as never,
+    undefined,
+  );
+  assert.notProperty(message, "inheritedOriginClient");
+  const metadata = withMessageAuthor(
+    {
+      type: "thread.metadata.update",
+      commandId: CommandId.make("claimed-metadata"),
+      threadId: ThreadId.make("thread-1"),
+      continuationOriginClientSessionId: "session-phone",
+      continuationInheritedOriginClient: true,
+    } as never,
+    undefined,
+  );
+  assert.notProperty(metadata, "continuationInheritedOriginClient");
+  assert.notProperty(metadata, "continuationOriginClientSessionId");
 });

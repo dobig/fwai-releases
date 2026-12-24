@@ -16,6 +16,7 @@ import {
   PullRequestReviewDecision,
   PullRequestState,
 } from "./pullRequest.ts";
+import { FwaiRunIdentityFields } from "./fwai/runIdentity.ts"; // fwai:
 
 export const ThreadLinkedPullRequest = Schema.Struct({
   projectId: ProjectId,
@@ -85,6 +86,7 @@ export const ThreadPullRequestKey = Schema.Struct({
 export type ThreadPullRequestKey = typeof ThreadPullRequestKey.Type;
 
 export const ThreadPullRequestWatch = Schema.Struct({
+  ...FwaiRunIdentityFields, // fwai: who its wakes act as
   startedAt: IsoDateTime,
   headSha: Schema.NullOr(TrimmedNonEmptyString),
   failedChecks: Schema.Array(TrimmedNonEmptyString),

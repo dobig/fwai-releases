@@ -10,6 +10,7 @@ import {
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option"; // fwai:
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -20,6 +21,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
+import { parentRunIdentity } from "./fwai/delegatedWakeIdentity.ts"; // fwai:
 
 export class DelegatedTaskQuestionReactor extends Context.Service<
   DelegatedTaskQuestionReactor,
@@ -38,6 +40,8 @@ const make = Effect.gen(function* () {
     request: OrchestrationV2RuntimeRequest,
   ) {
     if (task.childThreadId === null) return;
+    const identity = yield* parentRunIdentity(projections, task); // fwai: fails closed
+    if (Option.isNone(identity)) return; // fwai:
     const key = `${task.threadId}:${request.id}`;
     const label = reportLabel(task.title?.trim() || task.prompt);
     const situation =
@@ -61,6 +65,7 @@ const make = Effect.gen(function* () {
       dispatchMode: { type: "queue_after_active" },
       createdBy: "agent",
       creationSource: "server",
+      ...identity.value, // fwai: wakes the parent as its run was
     });
   });
 

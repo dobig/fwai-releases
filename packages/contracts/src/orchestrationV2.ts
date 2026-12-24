@@ -117,6 +117,7 @@ import {
   FwaiThreadShellFields,
 } from "./fwai/orchestrationV2.ts"; // fwai:
 import { FwaiDelegatedTaskRequestFields } from "./fwai/orchestrationV2.ts"; // fwai:
+import { FwaiRunIdentityFields, FwaiThreadForkCommandFields } from "./fwai/runIdentity.ts"; // fwai:
 import { FwaiOlderSettledThreadsInputFields } from "./fwai/orchestrationV2.ts"; // fwai:
 import type { FwaiAutomationLaneRow } from "./fwai/orchestrationV2.ts"; // fwai:
 import { FwaiSearchThreadsInputFields, FwaiShellSnapshotFields } from "./fwai/orchestrationV2.ts"; // fwai:
@@ -3799,6 +3800,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.watch"),
+    ...FwaiRunIdentityFields, // fwai: its wakes act as the caller
     commandId: CommandId,
     threadId: ThreadId,
     ...ThreadPullRequestKey.fields,
@@ -4012,6 +4014,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
+    ...FwaiRunIdentityFields, // fwai: an async answer's run acts as the caller
     commandId: CommandId,
     threadId: ThreadId,
     requestId: RuntimeRequestId,
@@ -4039,6 +4042,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.fork"),
+    ...FwaiThreadForkCommandFields, // fwai:
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     sourceThreadId: ThreadId,

@@ -135,8 +135,10 @@ export interface ThreadLaunchInput {
   readonly creationSource: OrchestrationV2CreationSource;
   readonly actingAccountId?: string; // fwai: the first run's account; absent for the owner
   readonly runtimeModeCeiling?: RuntimeMode; // fwai: a collaborator's run ceiling
+  readonly originBotDeliveryId?: string; // fwai: the group chat request the first run comes of
   readonly localTarget?: import("@t3tools/contracts").FwaiLocalDeviceId; // fwai: first run's computer
   readonly originClientSessionId?: string; // fwai: the owner session that launched it
+  readonly unattended?: boolean; // fwai: a scheduled task's or webhook's run launched it
   /** The linked environment this launch is for, if one asked for it. */
   readonly linkOrigin?: OrchestrationV2LinkOrigin;
   /** The parent there, when that environment's agent delegated this as a task. */

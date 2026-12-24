@@ -5,6 +5,7 @@ import {
   type FwaiDiagnosticsToolResult,
   OrchestratorMcpFailure,
   type ServerProcessDiagnosticsEntry,
+  type ResourceTelemetryProcessCategory,
   type ServerProcessSignal,
   ThreadId,
 } from "@t3tools/contracts";
@@ -17,6 +18,7 @@ import * as ProcessDiagnostics from "../../diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "../../diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "../../diagnostics/TraceDiagnostics.ts";
 import * as ResourceTelemetry from "../../resourceTelemetry/ResourceTelemetry.ts";
+import { selfCutoffText } from "../../mcp/fwai/permissions/selfProtection.ts";
 
 const DEFAULT_WINDOW_MINUTES = 30;
 const HISTORY_BUCKETS = 6;
@@ -82,7 +84,8 @@ const ownersFromControlGroups = Effect.fn("FwaiDiagnostics.ownersFromControlGrou
 });
 
 /** The server's processes, each with the thread whose agent runs it, where one does. */
-export const processes = Effect.fn("FwaiDiagnostics.processes")(function* () {
+/** The server's processes with their owners, and whether this platform attributes them at all. */
+const ownedProcesses = Effect.fn("FwaiDiagnostics.ownedProcesses")(function* () {
   const result = yield* (yield* ProcessDiagnostics.ProcessDiagnostics).read;
   const agentScope = yield* AgentScope;
   const roots = agentScope.processes?.roots;
@@ -94,6 +97,7 @@ export const processes = Effect.fn("FwaiDiagnostics.processes")(function* () {
         ? new Map<number, Owner>()
         : yield* ownersFromControlGroups(result.processes, groups.scopes);
   return {
+    attributed: roots !== undefined || groups !== undefined,
     processes: {
       ...result,
       processes: result.processes.map((entry): FwaiDiagnosticsProcess => {
@@ -106,7 +110,12 @@ export const processes = Effect.fn("FwaiDiagnostics.processes")(function* () {
         };
       }),
     },
-  } satisfies FwaiDiagnosticsToolResult;
+  };
+});
+
+export const processes = Effect.fn("FwaiDiagnostics.processes")(function* () {
+  const { processes } = yield* ownedProcesses();
+  return { processes } satisfies FwaiDiagnosticsToolResult;
 });
 
 /** CPU, memory and I/O over the last `windowMinutes`, in six buckets. */
@@ -139,14 +148,63 @@ export const retryTelemetry = Effect.fn("FwaiDiagnostics.retryTelemetry")(functi
   } satisfies FwaiDiagnosticsToolResult;
 });
 
+/**
+ * Why a thread may not signal `target` (§6a item 6): its own agent's process, or a provider
+ * process every thread on that provider shares, would end the caller. Where the platform cannot
+ * tell whose a process is, only a terminal is signalled. `undefined` when it may.
+ */
+export const threadSignalRefusal = (input: {
+  readonly callerThreadId: string;
+  readonly target: Pick<FwaiDiagnosticsProcess, "agent" | "threadId"> | undefined;
+  readonly attributed: boolean;
+  readonly category: ResourceTelemetryProcessCategory | undefined;
+}) => {
+  if (!input.attributed) {
+    return input.category === "terminal-root"
+      ? undefined
+      : "a process whose owner this platform cannot tell (it may be this run's own agent)";
+  }
+  if (input.target?.threadId === input.callerThreadId) return "this thread's own agent";
+  if (input.target?.agent !== undefined && input.target.threadId === undefined) {
+    return "a provider process every thread on that provider shares, this run's too";
+  }
+  return undefined;
+};
+
 /** Signals one of the server's own processes; the server refuses itself and any other. */
-export const signal = Effect.fn("FwaiDiagnostics.signal")(function* (input: {
-  readonly pid?: number | undefined;
-  readonly startTimeMs?: number | undefined;
-  readonly signal?: ServerProcessSignal | undefined;
-}) {
+export const signal = Effect.fn("FwaiDiagnostics.signal")(function* (
+  input: {
+    readonly pid?: number | undefined;
+    readonly startTimeMs?: number | undefined;
+    readonly signal?: ServerProcessSignal | undefined;
+  },
+  callerThreadId?: ThreadId | undefined,
+) {
   if (input.pid === undefined || input.startTimeMs === undefined || input.signal === undefined) {
     return yield* invalid("signal needs `pid`, `startTimeMs` and `signal`, from processes.");
+  }
+  if (callerThreadId !== undefined) {
+    const same = (pid: number, startTimeMs: number) =>
+      pid === input.pid && startTimeMs === input.startTimeMs;
+    const owned = yield* ownedProcesses();
+    const target = owned.processes.processes.find((entry) => same(entry.pid, entry.startTimeMs));
+    const category = owned.attributed
+      ? undefined
+      : (yield* (yield* ResourceTelemetry.ResourceTelemetry).latest).processes.find((entry) =>
+          same(entry.identity.pid, entry.identity.startTimeMs),
+        )?.category;
+    const refusal = threadSignalRefusal({
+      callerThreadId,
+      target,
+      attributed: owned.attributed,
+      category,
+    });
+    if (refusal !== undefined) {
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: selfCutoffText(`Signalling process ${input.pid}`, refusal),
+      });
+    }
   }
   return {
     signal: yield* (yield* ProcessDiagnostics.ProcessDiagnostics).signal({

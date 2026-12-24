@@ -1,6 +1,7 @@
 // fwai: `fwai_personal_agent` through the same registration chain and gates as production. The
 // agent's settings change on the server; requests and blocked people are the account's, read and
 // decided in the client the message came from. The agent's own threads cannot widen its grants.
+import { NEVER_FOR_BOTS } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
@@ -395,9 +396,7 @@ it.effect("refuses the agent's own thread, a scheduled run, a colleague and a gr
     }
     expect(text(yield* call(scopeOf(), { action: "requests" }))).toContain("no_origin_client");
     expect(text(yield* call(colleague, { action: "read" }))).toBe(COLLABORATOR_TOOL_REFUSAL);
-    expect(text(yield* call(groupRun, { action: "requests" }))).toContain(
-      "this run cannot ask for it",
-    );
+    expect(text(yield* call(groupRun, { action: "requests" }))).toContain(NEVER_FOR_BOTS);
     const cautious = scopeOf({ originClientSessionId: phone.sessionId }, cautiousThread);
     expect((yield* call(cautious, { action: "read" })).isError).toBe(false);
     expect((yield* call(cautious, { action: "set_enabled", enabled: true })).isError).toBe(true);

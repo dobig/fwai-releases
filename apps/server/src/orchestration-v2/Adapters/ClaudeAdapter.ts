@@ -2923,6 +2923,7 @@ export function makeClaudeQueryOptions(input: {
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly agentFeedback?: AgentFeedbackMode;
+  readonly fwaiThreadId?: string; // fwai: the personal agent window gets its rules
   /** The thread's T3 MCP session holds the `preview` capability. */
   readonly browserToolsAvailable?: boolean;
   /** The thread's T3 MCP session holds the `device` capability. */
@@ -3109,6 +3110,7 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
+        ...FwaiClaude.agentWindowSystemPrompt(input), // fwai:
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
@@ -15784,6 +15786,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,
+            fwaiThreadId: turnInput.threadId, // fwai:
             title: turnInput.appThread.title,
             resume: shouldResume,
             ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),

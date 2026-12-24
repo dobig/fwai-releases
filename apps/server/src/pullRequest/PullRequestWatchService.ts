@@ -15,6 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { currentCallerRun } from "../mcp/fwai/callerRun.ts"; // fwai:
 import * as PullRequestService from "./PullRequestService.ts";
 import {
   resolveTarget,
@@ -226,6 +227,7 @@ const make = Effect.gen(function* () {
         ...(watching && checksPendingAtStart !== undefined
           ? { checksPending: checksPendingAtStart }
           : {}),
+        ...(watching ? yield* currentCallerRun : {}), // fwai: its wakes act as the caller
       })
       .pipe(
         Effect.catchCause((cause) =>

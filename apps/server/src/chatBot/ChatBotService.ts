@@ -8,18 +8,32 @@ import {
   type ChatBot,
   type ChatBotDeliveryFailure,
   type ChatBotEnvelope,
+  CHAT_BOT_PERMISSION_REQUEST_TTL_SECONDS,
+  type FwaiPermissionId,
+  type RelayChatBotPermissionAskResponse,
   chatBotConcurrentDeliveries,
+  chatBotTopicRuntimeMode,
   CommandId,
+  FwaiConfirmCardId,
+  type ChatBotMachineCeiling,
+  DEFAULT_CHAT_BOT_MACHINE_CEILING,
+  isRuntimeModeAbove,
   MessageId,
   type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
   PreviewTabId,
   RuntimeRequestId,
+  type RuntimeMode,
   type OrchestrationV2StoredEvent,
   type RelayChatBotDelivery,
   type RelayChatBotSyncResponse,
   ThreadId,
 } from "@t3tools/contracts";
+import { splitPermissionAsk } from "./chatBotPermissionAsk.ts";
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -33,19 +47,37 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
+import * as FwaiConfirmCards from "../fwai/confirmCards/FwaiConfirmCards.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ResourceCleanupService from "../orchestration-v2/ResourceCleanupService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as McpGateway from "../mcp/McpGateway.ts";
+import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as ChatBotAttachmentFiles from "./ChatBotAttachmentFiles.ts";
+import * as ChatBotGrants from "./ChatBotGrants.ts";
+import {
+  type SessionPermissions,
+  sessionNarrowed,
+  topicToolOverrides,
+} from "./chatBotRunPolicy.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import * as ChatBotScheduleHook from "./ChatBotScheduleHook.ts";
 import * as ChatBotStore from "./ChatBotStore.ts";
 import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
 import * as ChatBotTopicTriage from "./ChatBotTopicTriage.ts";
 import { takeDeliveryTabs } from "./chatBotDeliveryTabs.ts";
+import {
+  cameOfDelivery,
+  type DeliveryThreadRecords,
+  deliverySubtree,
+  isDeliveryRun,
+  isOwnDelegatedTask,
+} from "./chatBotDeliveryThreads.ts";
 import {
   DELIVERY_THREAD_PREFIX,
   deliveryThreadIdFor,
@@ -55,7 +87,7 @@ import {
 import { TRIAGE_TOPICS_MAX } from "./chatBotTopicPrompt.ts";
 import { runFailure } from "./chatBotFailure.ts";
 import { type CheckedReplyFile, readCheckedReplyFile } from "./ChatBotReplyFiles.ts";
-import { chatBotPrompt, formatGroupMessages } from "./chatBotPrompt.ts";
+import { chatBotPrompt, formatGroupInfo, formatGroupMessages } from "./chatBotPrompt.ts";
 import { forgetScreenshots } from "./chatBotScreenshots.ts";
 
 // fwai: group chat bots on this environment. The relay holds bots, deliveries and chains; this
@@ -74,7 +106,7 @@ const CANCELLED_REMEMBERED = 2_000;
 export const OFFLINE_REPORT_TIMEOUT = "1500 millis";
 /** Finished deliveries' side chats left unarchived per bound thread, for the owner to read. */
 const DELIVERY_THREADS_KEPT = 10;
-/** Topics left unarchived per bound thread, the latest active; triage chooses among them. */
+/** Topics left unarchived per bot, in each group, the latest active; triage picks among them. */
 const TOPICS_KEPT = TRIAGE_TOPICS_MAX;
 
 export class ChatBotToolError extends Schema.TaggedError<ChatBotToolError>()("ChatBotToolError", {
@@ -86,9 +118,14 @@ export class ChatBotToolError extends Schema.TaggedError<ChatBotToolError>()("Ch
     "delivery_closed",
     "history_limit",
     "relay_unavailable",
+    "relay_unsupported",
     "attachment_unavailable",
     "attachment_rejected",
     "attachment_limit",
+    "not_permitted",
+    /** `fwai_chat_add_bot`: the thread or the group would not take the AI. */
+    "add_refused",
+    "not_own_message",
   ]),
   message: Schema.String,
 }) {}
@@ -110,11 +147,33 @@ export interface AttachInput {
   readonly files: ReadonlyArray<CheckedReplyFile>;
 }
 
+export interface ResolveInput {
+  /** The calling run's same-thread delivery; absent for a delegated child or another run. */
+  readonly botDeliveryId: string | undefined;
+  readonly subagent: boolean;
+  readonly seqs: ReadonlyArray<number>;
+}
+
 export interface HistoryInput {
   readonly originBotDeliveryId: string | undefined;
   readonly before?: number | undefined;
   readonly limit?: number | undefined;
 }
+
+export interface PermissionRequestInput {
+  /** The calling run's same-thread delivery; absent for a delegated child or another run. */
+  readonly botDeliveryId: string | undefined;
+  readonly subagent: boolean;
+  /** As the bot wrote them; each must name a permission of the catalog. */
+  readonly permissions: ReadonlyArray<{
+    readonly permission: string;
+    readonly resource?: string | undefined;
+  }>;
+  readonly reason: string;
+}
+
+/** A topic with a card pending keeps its side chat unarchived this long (the card's life). */
+const PENDING_ASK_MS = CHAT_BOT_PERMISSION_REQUEST_TTL_SECONDS * 1000;
 
 export class ChatBotService extends Context.Service<
   ChatBotService,
@@ -153,6 +212,26 @@ export class ChatBotService extends Context.Service<
       },
       ChatBotToolError
     >;
+    /** `fwai_chat_group_read`: the group's details for a bot holding `chat.groups.read`, fenced as data. */
+    readonly groupRead: (input: {
+      readonly originBotDeliveryId: string | undefined;
+    }) => Effect.Effect<{ readonly group: string }, ChatBotToolError>;
+    /**
+     * `fwai_permission_request`: asks the bot's owner, from the request's own run, for what its
+     * calls were refused (the permissions design §7). Returns at once; approval continues later.
+     */
+    readonly requestPermissions: (input: PermissionRequestInput) => Effect.Effect<
+      {
+        /** `not_sent`: nothing it asked for is a permission, so the owner was not asked. */
+        readonly outcome: RelayChatBotPermissionAskResponse["outcome"] | "not_sent";
+        readonly message: string;
+      },
+      ChatBotToolError
+    >;
+    /** `fwai_chat_resolve`: marks the bot's own earlier replies in the group handled. */
+    readonly resolve: (
+      input: ResolveInput,
+    ) => Effect.Effect<{ readonly resolved: ReadonlyArray<number> }, ChatBotToolError>;
     /** `fwai_chat_attachment`: the relay's link to a file the delivery may read. */
     readonly attachmentLink: ChatBotRelay.ChatBotRelay["Service"]["attachment"];
     /** Running here and not cancelled: what a delivery's tools may still write for. */
@@ -163,22 +242,35 @@ export class ChatBotService extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<{ readonly requestId: string; readonly threadId: ThreadId }>>;
     /** The bytes behind an attachment link; null once it no longer serves them. */
     readonly download: ChatBotRelay.ChatBotRelay["Service"]["download"];
+    /** A confirm card of a delivery's run opening or closing: it waits for its owner meanwhile. */
+    readonly onConfirmCard: (wait: FwaiConfirmCards.ConfirmCardWait) => Effect.Effect<void>;
     /** Runtime requests and thread archive/delete events, from the event stream. */
     readonly onEvent: (stored: OrchestrationV2StoredEvent) => Effect.Effect<void>;
     /** Picks up what a restart left: queued deliveries and runs still owed an answer. */
     readonly recover: Effect.Effect<void>;
     /** Settles once every delivery started so far has finished; for tests. */
     readonly idle: Effect.Effect<void>;
+    /** What a bot's sessions start with now: its side chats' mode and MCP servers. */
+    readonly sessionPermissions: (botId: string) => Effect.Effect<SessionPermissions | undefined>;
+    /**
+     * After the bot's permissions changed here or on the relay: narrowed since `before`, its
+     * running requests stop (the permissions design §5); they are not run again.
+     */
+    readonly permissionsChanged: (
+      botId: string,
+      before: SessionPermissions | undefined,
+    ) => Effect.Effect<void>;
   }
 >()("t3/chatBot/ChatBotService") {}
 
-type StopReason = "cancelled" | "timeout";
+/** `narrowed`: its owner took away what its session started with. */
+type StopReason = "cancelled" | "timeout" | "narrowed";
 
 interface ActiveDelivery {
   readonly deliveryId: string;
   readonly botId: string;
   readonly boundThreadId: ThreadId;
-  /** Where its runs are: its side chat, or the bound thread when it could not open one. */
+  /** Where its runs are: its topic's side chat, or its own. */
   threadId: ThreadId;
   readonly stop: Deferred.Deferred<StopReason>;
   /** Pending approvals and questions of its runs, by request, with the thread each waits in. */
@@ -188,6 +280,12 @@ interface ActiveDelivery {
   timer: Fiber.Fiber<void> | undefined;
   /** One `fwai_chat_attach` at a time, so the stored choice is the last call's. */
   readonly attachLock: Semaphore.Semaphore;
+  /** What the relay and the store were last told: waiting for the owner, or running. */
+  ownerWaiting: boolean;
+  /** One report of waiting or running at a time, so the last one told matches `waiting`. */
+  readonly stateLock: Semaphore.Semaphore;
+  /** Stopped or ended: a report or card still in flight must not write over its final state. */
+  stopped: boolean;
 }
 
 interface Waiting {
@@ -195,16 +293,33 @@ interface Waiting {
   readonly keys: ReadonlyArray<string>;
 }
 
-/** A bot's deliveries: waiting in arrival order, and those it works on with their serial keys. */
+/**
+ * A bot's deliveries: waiting in arrival order, and those it works on with their serial keys.
+ * `parked` running ones wait for their owner: they keep their keys but not their slot.
+ */
 interface Lane {
   readonly waiting: Array<Waiting>;
   readonly running: Map<string, ReadonlyArray<string>>;
+  readonly parked: Set<string>;
 }
+
+/** A confirm card in a delivery's `waiting`, beside its runs' runtime requests. */
+const CARD_REQUEST_PREFIX = "confirm-card:";
 
 const OPEN_RUN_STATUSES = [
   "queued",
   ...ThreadManagementService.ACTIVE_RUN_STATUSES,
 ] as const satisfies ReadonlyArray<OrchestrationV2Run["status"]>;
+
+/** Passes over a delivery's subtree a stop makes, until one finds nothing new to stop. */
+const STOP_PASSES = 3;
+
+const NO_SIDE_CHAT = {
+  fork_failed:
+    "Could not open a side chat of the AI's thread for this request (its worktree may still be getting ready). Try again in a moment.",
+  topic_gone:
+    "This topic's side chat was deleted, so the request could not run there. Send it again as a new message to start a new topic.",
+} as const;
 
 const commandIdFor = (deliveryId: string) => CommandId.make(`chat-bot:${deliveryId}`);
 
@@ -240,6 +355,8 @@ const fitReplyBody = (text: string): string => fitBody(text, CHAT_MESSAGE_BODY_M
 
 /** Said in the reply when its files were gone by the time it was posted. */
 const FILES_LOST_NOTE = "\n\n[files not attached: they are no longer available]";
+const FILES_NOT_PERMITTED_NOTE =
+  "\n\n[files not attached: this AI may no longer attach files here]";
 
 /** The body with `note` at its end, the body cut first so the note always fits. */
 export const appendReplyNote = (body: string, note: string): string =>
@@ -285,12 +402,23 @@ const make = Effect.gen(function* () {
   );
   // The per-thread teardown archive and delete use; absent in tests, which then release nothing.
   const resources = yield* ResourceCleanupService.ResourceCleanupService;
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const previews = yield* Effect.serviceOption(PreviewManager.PreviewManager);
+  const confirmCards = yield* Effect.serviceOption(FwaiConfirmCards.FwaiConfirmCards);
+  const withdrawCards = (deliveryId: string) =>
+    Option.isNone(confirmCards) ? Effect.void : confirmCards.value.withdrawByDelivery(deliveryId);
+  // Absent in tests, which then read each bot's synced grant within the default cap.
+  const grants = yield* Effect.serviceOption(ChatBotGrants.ChatBotGrants);
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  // Absent in tests; a narrowed bot's threads lose the MCP routes their sessions started with.
+  const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
   /** Files `fwai_chat_attachment` saved for the delivery go when it does. */
   const forgetFiles = (deliveryId: string) =>
     Option.isNone(attachmentFiles) ? Effect.void : attachmentFiles.value.forget(deliveryId);
 
   const lanes = new Map<string, Lane>();
+  /** fwai: topics whose request asked the owner, until the card would expire; kept unarchived. */
+  const pendingAsks = new Map<string, number>();
   const active = new Map<string, ActiveDelivery>();
   const cancelled = new Set<string>();
   const autoSettleOff = new Set<string>();
@@ -338,7 +466,7 @@ const make = Effect.gen(function* () {
   const laneOf = (botId: string) => {
     const existing = lanes.get(botId);
     if (existing !== undefined) return existing;
-    const lane: Lane = { waiting: [], running: new Map() };
+    const lane: Lane = { waiting: [], running: new Map(), parked: new Set() };
     lanes.set(botId, lane);
     return lane;
   };
@@ -382,49 +510,167 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  /** Interrupts the delivery's runs in its thread, never the owner's, and stops what they started. */
+  const readDeliveryThread = (threadId: ThreadId) =>
+    threads.getThreadRecords(threadId, ["runs", "subagents"]).pipe(
+      Effect.map(({ thread, runs, subagents }): DeliveryThreadRecords => ({
+        thread,
+        runs,
+        subagents,
+      })),
+      Effect.orElseSucceed((): DeliveryThreadRecords => ({
+        thread: undefined,
+        runs: [],
+        subagents: [],
+      })),
+    );
+
+  /** The delivery's whole subtree from `threadId`, where its runs are: that thread first. */
+  const subtreeOf = (threadId: ThreadId, deliveryId: string) =>
+    deliverySubtree([threadId], deliveryId, readDeliveryThread, sql);
+
+  const isOpen = (run: OrchestrationV2Run) =>
+    (OPEN_RUN_STATUSES as ReadonlyArray<string>).includes(run.status);
+
+  const stopRun = (
+    threadId: ThreadId,
+    deliveryId: string,
+    run: OrchestrationV2Run,
+    reason: string,
+  ) => {
+    const commandId = CommandId.make(`chat-bot:stop:${deliveryId}:${run.id}`);
+    return threads
+      .dispatch(
+        run.status === "queued"
+          ? { type: "queued-run.cancel", commandId, threadId, runId: run.id }
+          : { type: "run.interrupt", commandId, threadId, runId: run.id, reason },
+      )
+      .pipe(Effect.ignore);
+  };
+
+  /**
+   * One pass over the delivery's subtree; what it stopped goes into `stopped`, so a later pass
+   * stops only what started since. Returns whether it stopped anything.
+   */
+  const stopDeliveryPass = Effect.fn("ChatBotService.stopDeliveryPass")(function* (
+    threadId: ThreadId,
+    deliveryId: string,
+    reason: string,
+    stopped: Set<string>,
+  ) {
+    let progressed = false;
+    const stopOnce = (key: string, stop: Effect.Effect<void>) =>
+      stopped.has(key)
+        ? Effect.void
+        : Effect.suspend(() => {
+            stopped.add(key);
+            progressed = true;
+            return stop;
+          });
+    const tree = yield* subtreeOf(threadId, deliveryId);
+    // Delegated tasks it started, by child thread; never a link or assigned task, nor the owner's.
+    const ownTasks = new Map<ThreadId, OrchestrationV2Subagent>();
+    for (const [parent, records] of tree) {
+      for (const task of records.subagents) {
+        const child = task.childThreadId === null ? undefined : tree.get(task.childThreadId);
+        if (child !== undefined && isOwnDelegatedTask(task, records, child, deliveryId)) {
+          ownTasks.set(task.childThreadId!, task);
+        }
+        // A link task one of its runs assigned is stopped, as its requester would stop it.
+        if (
+          task.link !== undefined &&
+          task.result === null &&
+          records.runs.some((run) => run.id === task.runId && isDeliveryRun(run, deliveryId))
+        ) {
+          yield* stopOnce(
+            `link:${task.id}`,
+            threads
+              .dispatch({
+                type: "link_task.mark-stopped",
+                commandId: CommandId.make(`chat-bot:stop-link:${deliveryId}:${task.id}`),
+                requesterThreadId: parent,
+                taskId: task.id,
+                stoppedBy: "the group chat request's stop",
+              })
+              .pipe(Effect.ignore),
+          );
+        }
+      }
+    }
+    for (const [other, records] of tree) {
+      const open = records.runs.filter(isOpen);
+      if (other === threadId) {
+        // Its own runs and its work's here, never the owner's.
+        for (const run of open) {
+          if (isDeliveryRun(run, deliveryId)) {
+            yield* stopOnce(run.id, stopRun(other, deliveryId, run, reason));
+          }
+        }
+        continue;
+      }
+      const task = ownTasks.get(other);
+      if (task !== undefined) {
+        if (open.length === 0 && task.result !== null) continue;
+        // Keyed by the run it stops, so a later stop of a newer run is not a replay of this one.
+        const key = `${task.id}:${open[0]?.id ?? "idle"}`;
+        yield* stopOnce(
+          `task:${key}`,
+          threads
+            .dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make(`chat-bot:stop-task:${deliveryId}:${key}`),
+              threadId: other,
+              reason,
+            })
+            .pipe(Effect.ignore),
+        );
+        continue;
+      }
+      // A linked, sent-to or launched thread, or the owner's: only the delivery's work's runs.
+      for (const run of open) {
+        if (run.originBotDeliveryId === deliveryId) {
+          yield* stopOnce(run.id, stopRun(other, deliveryId, run, reason));
+        }
+      }
+    }
+    return progressed;
+  });
+
+  /**
+   * Interrupts the delivery's runs in its thread, never the owner's, and stops all its work
+   * started, at any depth: its delegated tasks, and its runs in any other thread. Work that starts
+   * while it stops (a continuation, a task's wake) is caught by another pass.
+   */
   const stopDeliveryRuns = Effect.fn("ChatBotService.stopDeliveryRuns")(function* (
     threadId: ThreadId,
     deliveryId: string,
     reason: string,
   ) {
-    const runs = yield* deliveryRuns(threadId, deliveryId, OPEN_RUN_STATUSES);
-    for (const run of runs) {
-      const commandId = CommandId.make(`chat-bot:stop:${deliveryId}:${run.id}`);
-      yield* threads
-        .dispatch(
-          run.status === "queued"
-            ? { type: "queued-run.cancel", commandId, threadId, runId: run.id }
-            : { type: "run.interrupt", commandId, threadId, runId: run.id, reason },
-        )
-        .pipe(Effect.ignore);
-    }
-    // Only the tasks this delivery started; the owner's own background work keeps running.
-    const { subagents } = yield* threads
-      .getThreadRecords(threadId, ["subagents"])
-      .pipe(Effect.orElseSucceed(() => ({ subagents: [] as const })));
-    for (const task of subagents) {
-      if (task.childThreadId === null) continue;
-      const childRuns = yield* threadRuns(task.childThreadId);
-      if (!childRuns.some((run) => run.originBotDeliveryId === deliveryId)) continue;
-      const open = childRuns.some((run) =>
-        (OPEN_RUN_STATUSES as ReadonlyArray<string>).includes(run.status),
-      );
-      if (!open && task.result !== null) continue;
-      yield* threads
-        .dispatch({
-          type: "thread.stop",
-          commandId: CommandId.make(`chat-bot:stop-task:${deliveryId}:${task.id}`),
-          threadId: task.childThreadId,
-          reason,
-        })
-        .pipe(Effect.ignore);
+    const stopped = new Set<string>();
+    for (let pass = 0; pass < STOP_PASSES; pass++) {
+      if (!(yield* stopDeliveryPass(threadId, deliveryId, reason, stopped))) return;
     }
   });
 
   /**
-   * Where a delivery's runs are: its side chat, or the bound thread for one that could not open
-   * a side chat (or ran before deliveries had their own).
+   * The threads the delivery owns from `threadId`, at any depth: its side chat, its delegated tasks
+   * and the threads its work created or forked; never the bound thread, nor an owner's thread it
+   * only sent to.
+   */
+  const ownedThreads = Effect.fn("ChatBotService.ownedThreads")(function* (
+    threadId: ThreadId,
+    deliveryId: string,
+    boundThreadId: string,
+  ) {
+    const owned: Array<ThreadId> = [];
+    for (const [other, records] of yield* subtreeOf(threadId, deliveryId)) {
+      if (other !== boundThreadId && cameOfDelivery(records, deliveryId)) owned.push(other);
+    }
+    return owned;
+  });
+
+  /**
+   * Where a delivery's runs are: its side chat, or the bound thread for one that ran there before
+   * a request that cannot open a side chat failed instead (dobig/fwai_code#706).
    */
   const runThreadOf = Effect.fn("ChatBotService.runThreadOf")(function* (
     row: ChatBotStore.StoredDelivery,
@@ -453,31 +699,50 @@ const make = Effect.gen(function* () {
    * Cancelled at the relay, unbound, or out of time: dropped from its bot's queue; a running one
    * is interrupted, then gives up its place. The bot's other deliveries run on. Its mentions go.
    */
+  const stopText = (reason: StopReason) =>
+    reason === "timeout"
+      ? "Nobody answered the owner's approval for an hour."
+      : reason === "narrowed"
+        ? "The AI's owner changed what it may do; ask it again."
+        : "The group chat cancelled this request.";
+
   const stopDelivery = Effect.fn("ChatBotService.stopDelivery")(function* (
     deliveryId: string,
     reason: StopReason,
   ) {
     remember(deliveryId);
     // A failure still owed to the relay is not owed once the relay cancelled it.
-    if (reason !== "timeout") failures.delete(deliveryId);
+    if (reason === "cancelled") failures.delete(deliveryId);
     for (const lane of lanes.values()) {
       const index = lane.waiting.findIndex((entry) => entry.deliveryId === deliveryId);
       if (index !== -1) lane.waiting.splice(index, 1);
     }
     const row = yield* store.get(deliveryId);
     if (row === undefined || !ChatBotStore.OPEN_STATES.includes(row.state)) return;
-    yield* store.update(deliveryId, { state: reason === "timeout" ? "failing" : "cancelled" });
+    const stopping = active.get(deliveryId);
+    if (stopping !== undefined) stopping.stopped = true;
+    yield* store.update(deliveryId, { state: reason === "cancelled" ? "cancelled" : "failing" });
     if (row.state !== "queued" || active.has(deliveryId)) {
-      yield* stopDeliveryRuns(
-        yield* runThreadOf(row),
-        deliveryId,
-        reason === "timeout"
-          ? "Nobody answered the owner's approval for an hour."
-          : "The group chat cancelled this request.",
-      );
+      const runThread = yield* runThreadOf(row);
+      yield* stopDeliveryRuns(runThread, deliveryId, stopText(reason));
+      // Its sessions' gateway routes were granted with the old permissions: they go now. The
+      // bound thread's, and owner threads it only messaged, are the owner's.
+      if (reason === "narrowed" && Option.isSome(mcpGateway)) {
+        for (const threadId of yield* ownedThreads(runThread, deliveryId, row.threadId)) {
+          yield* mcpGateway.value.forgetThread(threadId);
+        }
+      }
     }
+    // Its cards go with it: nobody is left to retry what they approve.
+    yield* withdrawCards(deliveryId);
     // Told before its place goes to the bot's next delivery.
     if (reason === "timeout") yield* reportFailed(deliveryId, { reason: "timeout" });
+    if (reason === "narrowed") {
+      yield* reportFailed(deliveryId, {
+        reason: "unknown",
+        detail: "The AI's owner changed what it may do while it ran.",
+      });
+    }
     const current = active.get(deliveryId);
     if (current !== undefined) yield* Deferred.succeed(current.stop, reason);
     else yield* forgetFiles(deliveryId);
@@ -499,6 +764,7 @@ const make = Effect.gen(function* () {
   const release = (botId: string, deliveryId: string) =>
     Effect.suspend(() => {
       lanes.get(botId)?.running.delete(deliveryId);
+      lanes.get(botId)?.parked.delete(deliveryId);
       return pump(botId);
     });
 
@@ -520,7 +786,8 @@ const make = Effect.gen(function* () {
     const busy = new Set([...lane.running.values()].flat());
     const started: Array<string> = [];
     let index = 0;
-    while (index < lane.waiting.length && lane.running.size < limit) {
+    // Waiting for its owner frees a slot; on resuming the bot may briefly run over its limit.
+    while (index < lane.waiting.length && lane.running.size - lane.parked.size < limit) {
       const next = lane.waiting[index]!;
       if (next.keys.some((key) => busy.has(key))) {
         for (const key of next.keys) busy.add(key);
@@ -583,6 +850,18 @@ const make = Effect.gen(function* () {
     const placed = yield* topics.ofDelivery(envelope.deliveryId);
     if (placed !== undefined) return placed;
     const botId = envelope.bot.id;
+    // fwai: a continuation runs in the side chat of the request it continues (§7.7).
+    if (envelope.continuation !== undefined) {
+      const asked = yield* topics.ofDelivery(envelope.continuation.ofDeliveryId);
+      if (asked !== undefined && (yield* topicUsable(asked))) {
+        return yield* topics.assign({
+          deliveryId: envelope.deliveryId,
+          topic: asked,
+          seqs: [],
+          line: requestLine(envelope),
+        });
+      }
+    }
     const trigger = envelope.trigger;
     const seqs = trigger.kind === "schedule" ? [] : [envelope.triggerSeq];
     const line = requestLine(envelope);
@@ -619,8 +898,7 @@ const make = Effect.gen(function* () {
     }
     if (Option.isNone(triage)) return yield* open(null);
     const candidates: Array<ChatBotTopicStore.ChatBotTopic> = [];
-    for (const topic of (yield* openedTopics(envelope.bot.threadId)).slice(0, TOPICS_KEPT)) {
-      if (topic.botId !== botId) continue;
+    for (const topic of (yield* openedTopics(botId)).slice(0, TOPICS_KEPT)) {
       const shell = yield* threads
         .getThreadShell(topic.threadId)
         .pipe(Effect.orElseSucceed(() => null));
@@ -802,15 +1080,28 @@ const make = Effect.gen(function* () {
       mentionBotIds,
       ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
     });
-    // Files kept past their time: the answer still goes, saying so at its end.
-    if (posted.outcome === "attachments_gone") {
+    // Files kept past their time, or no longer its to attach: the answer still goes, saying so.
+    if (
+      attachmentIds.length > 0 &&
+      (posted.outcome === "attachments_gone" || posted.outcome === "not_permitted")
+    ) {
       posted = yield* postReply({
-        body: appendReplyNote(body, FILES_LOST_NOTE),
+        body: appendReplyNote(
+          body,
+          posted.outcome === "attachments_gone" ? FILES_LOST_NOTE : FILES_NOT_PERMITTED_NOTE,
+        ),
         mentionBotIds,
       });
     }
     // Left running: the next sync posts it again (`resumeUnfinished`).
     if (posted.outcome === "unreachable") return;
+    // Its owner took away posting here meanwhile: the group hears it failed, not nothing.
+    if (posted.outcome === "not_permitted" || posted.outcome === "attachments_gone") {
+      return yield* reportFailed(deliveryId, {
+        reason: "unknown",
+        detail: "The AI's owner no longer lets it post this answer here.",
+      });
+    }
     // A reply to the answer continues its topic.
     if (posted.outcome === "ok") {
       yield* topics.noteReply(
@@ -872,6 +1163,9 @@ const make = Effect.gen(function* () {
       timedOut: false,
       timer: undefined,
       attachLock: Semaphore.makeUnsafe(1),
+      ownerWaiting: false,
+      stopped: false,
+      stateLock: Semaphore.makeUnsafe(1),
     };
     active.set(deliveryId, current);
     return current;
@@ -935,13 +1229,13 @@ const make = Effect.gen(function* () {
   };
 
   /**
-   * The bound thread's topics that have a side chat or a request still to run, the latest active
-   * first. One whose only request was cancelled while queued, or ran in the bound thread, has
-   * neither: it takes no place among those kept and is not offered to triage.
+   * The bot's topics that have a side chat or a request still to run, the latest active first;
+   * each group its thread is in keeps its own. One whose only request was cancelled while queued
+   * has neither: it takes no place among those kept and is not offered to triage.
    */
-  const openedTopics = Effect.fn("ChatBotService.openedTopics")(function* (boundThreadId: string) {
+  const openedTopics = Effect.fn("ChatBotService.openedTopics")(function* (botId: string) {
     const opened: Array<ChatBotTopicStore.ChatBotTopic> = [];
-    for (const topic of yield* topics.ofBoundThread(boundThreadId)) {
+    for (const topic of yield* topics.ofBot(botId)) {
       if (
         topicBusy(topic.topicId) ||
         (yield* threads.hasReceipt(topicForkCommandId(topic.topicId)))
@@ -953,12 +1247,16 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Archives the bound thread's topic side chats past the latest active few, once nothing of
-   * theirs waits or runs. A reply to an archived topic opens its side chat again.
+   * Archives the bot's topic side chats past the latest active few, once nothing of theirs waits
+   * or runs. A reply to an archived topic opens its side chat again.
    */
-  const pruneTopics = Effect.fn("ChatBotService.pruneTopics")(function* (boundThreadId: ThreadId) {
-    for (const topic of (yield* openedTopics(boundThreadId)).slice(TOPICS_KEPT)) {
+  const pruneTopics = Effect.fn("ChatBotService.pruneTopics")(function* (botId: string) {
+    for (const topic of (yield* openedTopics(botId)).slice(TOPICS_KEPT)) {
       if (archivedThreads.has(topic.threadId) || topicBusy(topic.topicId)) continue;
+      const now = yield* Clock.currentTimeMillis;
+      const asked = pendingAsks.get(topic.topicId);
+      if (asked !== undefined && asked <= now) pendingAsks.delete(topic.topicId);
+      if ((asked ?? 0) > now) continue;
       const shell = yield* threads
         .getThreadShell(topic.threadId)
         .pipe(Effect.orElseSucceed(() => null));
@@ -980,57 +1278,67 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** Threads the tasks a delivery delegated from `threadId` run in. */
-  const delegatedThreads = Effect.fn("ChatBotService.delegatedThreads")(function* (
-    threadId: ThreadId,
-    deliveryId: string,
-  ) {
-    const { subagents } = yield* threads
-      .getThreadRecords(threadId, ["subagents"])
-      .pipe(Effect.orElseSucceed(() => ({ subagents: [] as const })));
-    const children: Array<ThreadId> = [];
-    for (const task of subagents) {
-      if (task.childThreadId === null) continue;
-      const childRuns = yield* threadRuns(task.childThreadId);
-      if (childRuns.some((run) => run.originBotDeliveryId === deliveryId)) {
-        children.push(task.childThreadId);
-      }
-    }
-    return children;
-  });
-
   /**
-   * What the delivery left open goes when it ends: in its side chat, that thread's and its
-   * delegated tasks' tabs, terminals and devices, as archiving would; in the bound thread, only
-   * the tabs it opened there. The owner's own never go.
+   * What the delivery left open goes when it ends: in the threads it owns (its side chat, its
+   * delegated tasks, the threads its work created), their tabs, terminals and devices, as archiving
+   * would; anywhere else, the bound thread included, only the tabs it opened there. The owner's own
+   * never go.
    */
   const releaseResources = Effect.fn("ChatBotService.releaseResources")(function* (
     current: ActiveDelivery,
   ) {
     const tabs = takeDeliveryTabs(current.deliveryId);
+    const owned = new Set<string>(
+      yield* ownedThreads(current.threadId, current.deliveryId, current.boundThreadId),
+    );
     for (const tab of tabs) {
-      if (tab.threadId !== current.boundThreadId || Option.isNone(previews)) continue;
+      if (owned.has(tab.threadId) || Option.isNone(previews)) continue;
       yield* previews.value
         .close({ threadId: ThreadId.make(tab.threadId), tabId: PreviewTabId.make(tab.tabId) })
         .pipe(Effect.ignore);
     }
-    if (current.threadId === current.boundThreadId) return;
-    const owned = new Set<ThreadId>([
-      current.threadId,
-      ...(yield* delegatedThreads(current.threadId, current.deliveryId)),
-      ...tabs.map((tab) => ThreadId.make(tab.threadId)),
-    ]);
-    owned.delete(current.boundThreadId);
     for (const threadId of owned) {
-      yield* resources.cleanupPreviews(threadId).pipe(Effect.ignore);
-      yield* resources.cleanupTerminals(threadId).pipe(Effect.ignore);
-      yield* resources.cleanupDevices(threadId).pipe(Effect.ignore);
+      yield* resources.cleanupPreviews(ThreadId.make(threadId)).pipe(Effect.ignore);
+      yield* resources.cleanupTerminals(ThreadId.make(threadId)).pipe(Effect.ignore);
+      yield* resources.cleanupDevices(ThreadId.make(threadId)).pipe(Effect.ignore);
+      yield* unwatchPullRequests(current.deliveryId, ThreadId.make(threadId));
+    }
+  });
+
+  /**
+   * A pull request watch a group request started ends with it: a closed request has nobody to
+   * wake, and a wake would run in its side chat as nobody's request.
+   */
+  const unwatchPullRequests = Effect.fn("ChatBotService.unwatchPullRequests")(function* (
+    deliveryId: string,
+    threadId: ThreadId,
+  ) {
+    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (shell === null) return;
+    for (const link of threadPullRequestsOf(shell)) {
+      if (link.watch === undefined) continue;
+      yield* threads
+        .dispatch({
+          type: "thread.pull-request.watch",
+          commandId: CommandId.make(
+            `chat-bot:unwatch:${deliveryId}:${threadId}:${link.host}/${link.repository}#${link.number}`,
+          ),
+          threadId,
+          host: link.host,
+          repository: link.repository,
+          number: link.number,
+          watching: false,
+        })
+        .pipe(Effect.ignore);
     }
   });
 
   const deactivate = Effect.fn("ChatBotService.deactivate")(function* (current: ActiveDelivery) {
-    active.delete(current.deliveryId);
+    current.stopped = true;
+    if (active.get(current.deliveryId) === current) active.delete(current.deliveryId);
     if (current.timer !== undefined) yield* Fiber.interrupt(current.timer);
+    // The run ended: a card it left (an ACP call told to retry) has nobody to retry it.
+    yield* withdrawCards(current.deliveryId);
     yield* forgetFiles(current.deliveryId);
     forgetScreenshots(current.deliveryId);
     yield* releaseResources(current).pipe(
@@ -1040,7 +1348,7 @@ const make = Effect.gen(function* () {
     );
     if (current.threadId !== current.boundThreadId) {
       yield* pruneDeliveryThreads(current.boundThreadId).pipe(
-        Effect.andThen(pruneTopics(current.boundThreadId)),
+        Effect.andThen(pruneTopics(current.botId)),
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not archive group chat side chats", { cause }),
         ),
@@ -1049,17 +1357,19 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Opens the delivery's side chat of the bound thread: hidden from thread lists, it inherits the
-   * thread's provider, model, modes and checkout, and starts from its conversation, which is how
-   * what the owner told the bot there reaches it. Bound threads that cannot have one (a worktree
-   * still being prepared) run the delivery in place, queued behind their own runs.
+   * Opens the delivery's hidden side chat of the bound thread, from its conversation and settings.
+   * Null when it cannot (a worktree still being prepared, a topic's side chat gone): a request never
+   * runs in the bound thread, which every group the thread is in shares (dobig/fwai_code#706).
    */
   const openRunThread = Effect.fn("ChatBotService.openRunThread")(function* (
     deliveryId: string,
     boundThreadId: ThreadId,
     envelope: ChatBotEnvelope,
     topic: ChatBotTopicStore.ChatBotTopic | undefined,
-  ) {
+  ): Effect.fn.Return<
+    | { readonly type: "opened"; readonly threadId: ThreadId }
+    | { readonly type: "none"; readonly reason: keyof typeof NO_SIDE_CHAT }
+  > {
     const child = topic === undefined ? deliveryThreadIdFor(deliveryId) : topic.threadId;
     const commandId =
       topic === undefined
@@ -1067,14 +1377,14 @@ const make = Effect.gen(function* () {
         : topicForkCommandId(topic.topicId);
     // A topic's later requests are new turns of the side chat its first one opened.
     if (yield* threads.hasReceipt(commandId)) {
-      if (topic === undefined) return child;
+      if (topic === undefined) return { type: "opened", threadId: child };
       const shell = yield* threads.getThreadShell(child).pipe(Effect.orElseSucceed(() => null));
       if (shell === null || shell.deletedAt !== null) {
-        yield* Effect.logWarning("A group chat delivery runs in its bot's thread", {
+        yield* Effect.logWarning("A group chat delivery has no side chat to run in", {
           deliveryId,
           reason: "topic side chat gone",
         });
-        return boundThreadId;
+        return { type: "none", reason: "topic_gone" };
       }
       if (shell.archivedAt !== null) {
         yield* threads
@@ -1090,7 +1400,7 @@ const make = Effect.gen(function* () {
           );
         archivedThreads.delete(child);
       }
-      return child;
+      return { type: "opened", threadId: child };
     }
     const forked = yield* threads
       .dispatch({
@@ -1105,12 +1415,12 @@ const make = Effect.gen(function* () {
         creationSource: "server",
       })
       .pipe(Effect.result);
-    if (forked._tag === "Success") return child;
-    yield* Effect.logWarning("A group chat delivery runs in its bot's thread", {
+    if (forked._tag === "Success") return { type: "opened", threadId: child };
+    yield* Effect.logWarning("A group chat delivery has no side chat to run in", {
       deliveryId,
       error: forked.failure,
     });
-    return boundThreadId;
+    return { type: "none", reason: "fork_failed" };
   });
 
   /** The trigger replies to a message of the topic whose side chat it runs in: that turn is there. */
@@ -1124,6 +1434,139 @@ const make = Effect.gen(function* () {
       envelope.context.find((message) => message.seq === envelope.triggerSeq)?.replyToSeq ?? null;
     if (replyToSeq === null) return false;
     return (yield* topics.ofMessage(envelope.bot.id, replyToSeq))?.topicId === topic.topicId;
+  });
+
+  // An organization's policy caps every run here; a grant never lifts a side chat above it.
+  const managedMaxRuntimeMode =
+    Option.getOrUndefined(serverSettings)?.managedPolicy?.limits?.maxRuntimeMode;
+  const clampToManaged = (mode: RuntimeMode): RuntimeMode =>
+    managedMaxRuntimeMode !== undefined && isRuntimeModeAbove(mode, managedMaxRuntimeMode)
+      ? managedMaxRuntimeMode
+      : mode;
+
+  /** What the bot holds now: its synced grant within this environment's ceiling. */
+  const permissionsNow = Effect.fn("ChatBotService.permissionsNow")(function* (botId: string) {
+    if (Option.isSome(grants)) return yield* grants.value.effective(botId);
+    const bot = (yield* store.bots).find((candidate) => candidate.id === botId);
+    return bot === undefined || bot.status === "removed" || bot.status === "invalid"
+      ? undefined
+      : ChatBotGrants.effectiveOf(bot, DEFAULT_CHAT_BOT_MACHINE_CEILING);
+  });
+
+  const sessionPermissions = Effect.fn("ChatBotService.sessionPermissions")(function* (
+    botId: string,
+  ) {
+    const held = yield* permissionsNow(botId);
+    return held === undefined
+      ? undefined
+      : ({
+          runtimeMode: held.runtimeMode,
+          mcpServers: held.mcpServers,
+        } satisfies SessionPermissions);
+  });
+
+  /**
+   * Sets the side chat up for this request from the bot's permissions now (the permissions design
+   * §6a.10): its mode up or down from the bound thread's, and the owner's MCP servers it was not
+   * granted off.
+   */
+  const setUpSideChat = Effect.fn("ChatBotService.setUpSideChat")(function* (
+    deliveryId: string,
+    boundThreadId: ThreadId,
+    threadId: ThreadId,
+    held: ChatBotGrants.ChatBotEffectivePermissions | undefined,
+  ) {
+    const warn = (message: string) => (error: unknown) =>
+      Effect.logWarning(message, { deliveryId, error });
+    const bound = yield* threads
+      .getThreadShell(boundThreadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    const side = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (bound === null || side === null) return;
+    const mode = clampToManaged(
+      chatBotTopicRuntimeMode(held?.runtimeMode ?? null, bound.runtimeMode),
+    );
+    if (side.runtimeMode !== mode) {
+      yield* threads
+        .dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: CommandId.make(`chat-bot:mode:${deliveryId}`),
+          threadId,
+          runtimeMode: mode,
+        })
+        .pipe(Effect.catch(warn("A group chat delivery keeps its thread's mode")));
+    }
+    if (Option.isNone(serverSettings)) return;
+    const settings = yield* serverSettings.value.getSettings.pipe(Effect.option);
+    if (Option.isNone(settings)) return;
+    const servers = Object.keys(
+      resolveProjectSettings(settings.value, side.projectId).settings.mcpServers,
+    );
+    const overrides = topicToolOverrides(
+      side.toolOverrides,
+      bound.toolOverrides,
+      servers,
+      held?.mcpServers ?? new Set(),
+    );
+    if (overrides !== undefined) {
+      yield* threads
+        .dispatch({
+          type: "thread.tool-overrides.set",
+          commandId: CommandId.make(`chat-bot:tools:${deliveryId}`),
+          threadId,
+          toolOverrides: overrides,
+        })
+        .pipe(Effect.catch(warn("A group chat delivery keeps its thread's MCP servers")));
+    }
+  });
+
+  const stopIfNarrowed = Effect.fn("ChatBotService.stopIfNarrowed")(function* (
+    botId: string,
+    before: SessionPermissions | undefined,
+    after: SessionPermissions | undefined,
+  ) {
+    if (before === undefined || after === undefined || !sessionNarrowed(before, after)) return;
+    for (const row of yield* store.open) {
+      // Running, or past `queued` only in this process: dispatching its run now.
+      if (row.botId === botId && (row.state !== "queued" || active.has(row.deliveryId)))
+        yield* stopDelivery(row.deliveryId, "narrowed");
+    }
+  });
+
+  const permissionsChanged = Effect.fn("ChatBotService.permissionsChanged")(function* (
+    botId: string,
+    before: SessionPermissions | undefined,
+  ) {
+    yield* stopIfNarrowed(botId, before, yield* sessionPermissions(botId));
+  });
+
+  /**
+   * Before a sync: the bots whose requests have a session that could be narrowed (running, or
+   * dispatching here), with the ceiling and their session now. Nobody else is read.
+   */
+  const liveSessions = Effect.gen(function* () {
+    const live = new Set(
+      (yield* store.open)
+        .filter((row) => row.state !== "queued" || active.has(row.deliveryId))
+        .map((row) => row.botId),
+    );
+    const sessions = new Map<
+      string,
+      { readonly ceiling: ChatBotMachineCeiling; readonly session: SessionPermissions }
+    >();
+    if (live.size === 0) return sessions;
+    const ceiling = Option.isSome(grants)
+      ? (yield* grants.value.ceiling).ceiling
+      : DEFAULT_CHAT_BOT_MACHINE_CEILING;
+    for (const bot of yield* store.bots) {
+      if (!live.has(bot.id)) continue;
+      const held = ChatBotGrants.effectiveOf(bot, ceiling);
+      sessions.set(bot.id, {
+        ceiling,
+        session: { runtimeMode: held.runtimeMode, mcpServers: held.mcpServers },
+      });
+    }
+    return sessions;
   });
 
   /** One delivery, holding its place in its bot's lane until it is answered, failed or stopped. */
@@ -1178,27 +1621,24 @@ const make = Effect.gen(function* () {
         topic?.threadId ?? deliveryThreadIdFor(deliveryId),
       );
       yield* Effect.gen(function* () {
-        const threadId = yield* openRunThread(deliveryId, boundThreadId, envelope, topic);
-        current.threadId = threadId;
-        const fullAccess = envelope.bot.policy.fullAccess === true;
-        // Full access is the side chat's own mode; the bound thread's is the owner's to keep.
-        if (fullAccess && threadId !== boundThreadId) {
-          yield* threads
-            .dispatch({
-              type: "thread.runtime-mode.set",
-              commandId: CommandId.make(`chat-bot:full-access:${deliveryId}`),
-              threadId,
-              runtimeMode: "full-access",
-            })
-            .pipe(
-              Effect.catch((error) =>
-                Effect.logWarning("A group chat delivery keeps its thread's mode", {
-                  deliveryId,
-                  error,
-                }),
-              ),
-            );
+        const opened = yield* openRunThread(deliveryId, boundThreadId, envelope, topic);
+        if (opened.type === "none") {
+          // It never had a side chat: its end archives none of the others'.
+          current.threadId = boundThreadId;
+          yield* reportFailed(deliveryId, {
+            reason: "unknown",
+            detail: NO_SIDE_CHAT[opened.reason],
+          });
+          return yield* promptUsed;
         }
+        const threadId = opened.threadId;
+        current.threadId = threadId;
+        // The bot's permissions now, never the policy frozen into the envelope.
+        const held = yield* permissionsNow(row.botId);
+        const grantMode =
+          held === undefined || held.runtimeMode === null ? null : clampToManaged(held.runtimeMode);
+        // The side chat's own mode and servers; the bound thread's are the owner's to keep.
+        yield* setUpSideChat(deliveryId, boundThreadId, threadId, held);
         // Made before the run starts: the prompt tells it to write its reply's files there.
         const folder = Option.isNone(attachmentFiles)
           ? undefined
@@ -1213,20 +1653,20 @@ const make = Effect.gen(function* () {
               envelope,
               taskPrompt,
               folder,
-              threadId !== boundThreadId,
+              true,
               yield* repliesInTopic(envelope, topic, threadId),
             ),
             attachments: [],
             createdBy: "agent",
             creationSource: "server",
-            // Never steers the owner's own run, when it runs in the bound thread.
+            // Never steers a run of the topic's side chat still going.
             dispatchMode: { type: "queue_after_active" },
             actingAccountId: envelope.rootUser.userId,
             originBotDeliveryId: deliveryId,
             botDeliveryId: deliveryId,
-            ...(fullAccess || envelope.bot.policy.runtimeModeCeiling === null
+            ...(grantMode === null || grantMode === "full-access"
               ? {}
-              : { runtimeModeCeiling: envelope.bot.policy.runtimeModeCeiling }),
+              : { runtimeModeCeiling: grantMode }),
           })
           .pipe(Effect.result);
         if (dispatched._tag === "Failure") {
@@ -1246,7 +1686,11 @@ const make = Effect.gen(function* () {
         yield* promptUsed;
         // A stop that arrived while the run was being created missed it.
         if (yield* Deferred.isDone(current.stop)) {
-          yield* stopDeliveryRuns(threadId, deliveryId, "The group chat cancelled this request.");
+          yield* stopDeliveryRuns(
+            threadId,
+            deliveryId,
+            stopText(yield* Deferred.await(current.stop)),
+          );
           return;
         }
         yield* follow(current, run.id);
@@ -1301,8 +1745,11 @@ const make = Effect.gen(function* () {
             })
             .pipe(Effect.orElseSucceed(() => ({ runtimeRequests: [] as const })));
           for (const request of runtimeRequests) current.waiting.set(request.id, threadId);
-          if (current.waiting.size > 0) yield* startWaitingTimer(current, remaining);
-          else yield* markRunning(current);
+          if (current.waiting.size > 0) {
+            current.ownerWaiting = true;
+            yield* park(current);
+            yield* startWaitingTimer(current, remaining);
+          } else yield* current.stateLock.withPermits(1)(markRunning(current));
         }
         yield* follow(current, first.id);
       }).pipe(Effect.ensuring(deactivate(current)));
@@ -1334,6 +1781,9 @@ const make = Effect.gen(function* () {
     yield* fork(finishLater(deliveryId).pipe(Effect.ensuring(release(botId, deliveryId))));
   });
 
+  const isLive = (current: ActiveDelivery) =>
+    !current.stopped && active.get(current.deliveryId) === current;
+
   const startWaitingTimer = Effect.fn("ChatBotService.startWaitingTimer")(function* (
     current: ActiveDelivery,
     millis: number,
@@ -1350,7 +1800,9 @@ const make = Effect.gen(function* () {
   const markRunning = Effect.fn("ChatBotService.markRunning")(function* (current: ActiveDelivery) {
     if (current.timer !== undefined) yield* Fiber.interrupt(current.timer);
     current.timer = undefined;
+    if (!isLive(current)) return;
     const reported = yield* relay.reportDelivery(current.deliveryId, "running");
+    if (!isLive(current)) return;
     if (reported === "closed") return yield* stopDelivery(current.deliveryId, "cancelled");
     yield* store.update(current.deliveryId, { state: "running" });
   });
@@ -1370,6 +1822,14 @@ const make = Effect.gen(function* () {
     current.timedOut = true;
     let declined = true;
     for (const [requestId, threadId] of current.waiting) {
+      if (requestId.startsWith(CARD_REQUEST_PREFIX)) {
+        if (Option.isSome(confirmCards)) {
+          yield* confirmCards.value.withdraw(
+            FwaiConfirmCardId.make(requestId.slice(CARD_REQUEST_PREFIX.length)),
+          );
+        }
+        continue;
+      }
       const answered = yield* threads
         .dispatch({
           type: "runtime-request.respond",
@@ -1386,6 +1846,54 @@ const make = Effect.gen(function* () {
     if (!declined) yield* stopDelivery(current.deliveryId, "timeout");
   });
 
+  /** Waiting for its owner frees its slot but keeps its serial keys; resuming takes it back. */
+  const park = (current: ActiveDelivery) =>
+    Effect.suspend(() => {
+      const lane = lanes.get(current.botId);
+      if (lane === undefined) return Effect.void;
+      if (current.waiting.size === 0) {
+        lane.parked.delete(current.deliveryId);
+        return Effect.void;
+      }
+      if (!lane.running.has(current.deliveryId) || lane.parked.has(current.deliveryId)) {
+        return Effect.void;
+      }
+      lane.parked.add(current.deliveryId);
+      return pump(current.botId);
+    });
+
+  /**
+   * Tells the relay and the store whether the delivery waits on its owner, until what they were
+   * told matches `waiting`: a request that opens or closes during a report is caught up after it.
+   */
+  const reportWaiting = Effect.fn("ChatBotService.reportWaiting")(function* (
+    current: ActiveDelivery,
+  ) {
+    while (isLive(current)) {
+      const first = current.waiting.entries().next().value;
+      if ((first !== undefined) === current.ownerWaiting) return;
+      if (first !== undefined) {
+        if (current.timedOut) return yield* stopDelivery(current.deliveryId, "timeout");
+        // The owner's push opens the thread the approval waits in: the side chat, or a task's.
+        const reported = yield* relay.reportDelivery(
+          current.deliveryId,
+          "waiting_for_owner",
+          undefined,
+          first[1],
+        );
+        if (!isLive(current)) return;
+        if (reported === "closed") return yield* stopDelivery(current.deliveryId, "cancelled");
+        yield* store.update(current.deliveryId, { state: "waiting" });
+        current.ownerWaiting = true;
+        if (!isLive(current)) return;
+        if (current.timer === undefined) yield* startWaitingTimer(current, WAITING_FOR_OWNER_MS);
+      } else {
+        current.ownerWaiting = false;
+        yield* markRunning(current);
+      }
+    }
+  });
+
   /** Whether the delivery waits on its owner: any of its runs, its children's included. */
   const markWaiting = Effect.fn("ChatBotService.markWaiting")(function* (
     current: ActiveDelivery,
@@ -1393,25 +1901,11 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     pending: boolean,
   ) {
-    const before = current.waiting.size;
+    if (!isLive(current)) return;
     if (pending) current.waiting.set(requestId, threadId);
     else current.waiting.delete(requestId);
-    const after = current.waiting.size;
-    if (before === 0 && after > 0) {
-      if (current.timedOut) return yield* stopDelivery(current.deliveryId, "timeout");
-      // The owner's push opens the thread the approval waits in: the side chat, or a task's.
-      const reported = yield* relay.reportDelivery(
-        current.deliveryId,
-        "waiting_for_owner",
-        undefined,
-        threadId,
-      );
-      if (reported === "closed") return yield* stopDelivery(current.deliveryId, "cancelled");
-      yield* store.update(current.deliveryId, { state: "waiting" });
-      yield* startWaitingTimer(current, WAITING_FOR_OWNER_MS);
-    } else if (before > 0 && after === 0) {
-      yield* markRunning(current);
-    }
+    yield* park(current);
+    yield* current.stateLock.withPermits(1)(reportWaiting(current));
   });
 
   const unbind = Effect.fn("ChatBotService.unbind")(function* (botId: string) {
@@ -1461,6 +1955,7 @@ const make = Effect.gen(function* () {
   });
 
   const syncOnce = Effect.gen(function* () {
+    let sessionsBefore: Effect.Success<typeof liveSessions> | undefined;
     let previousPage = "";
     let lastPage: RelayChatBotSyncResponse | undefined;
     let fetchedSeq = 0;
@@ -1471,6 +1966,8 @@ const make = Effect.gen(function* () {
       if (synced === null) return;
       lastPage = synced;
       fetchedSeq = askedSeq;
+      // Taken once the relay answered, so a delivery that started during the round trip counts.
+      if (sessionsBefore === undefined) sessionsBefore = yield* liveSessions;
       const before = yield* store.bots;
       yield* store.replaceBots(synced.bots);
       const kept = new Set(synced.bots.map((bot) => bot.id));
@@ -1489,6 +1986,16 @@ const make = Effect.gen(function* () {
       const thisPage = synced.deliveries.map((envelope) => envelope.deliveryId).join(",");
       if (thisPage === previousPage) break;
       previousPage = thisPage;
+    }
+    // Each page lists every bot: the last one says what they hold now, within the same ceiling.
+    for (const bot of lastPage?.bots ?? []) {
+      const before = sessionsBefore?.get(bot.id);
+      if (before === undefined || bot.status === "removed" || bot.status === "invalid") continue;
+      const held = ChatBotGrants.effectiveOf(bot, before.ceiling);
+      yield* stopIfNarrowed(bot.id, before.session, {
+        runtimeMode: held.runtimeMode,
+        mcpServers: held.mcpServers,
+      });
     }
     // Group scheduled tasks follow the relay's full mirror.
     const runner = yield* scheduleRunner;
@@ -1638,6 +2145,12 @@ const make = Effect.gen(function* () {
                   code: "attachment_rejected",
                   message: `"${file.name}" was not attached: it is too large. Nothing changed.`,
                 });
+              case "not_permitted":
+                return yield* new ChatBotToolError({
+                  code: "not_permitted",
+                  message:
+                    "This AI's owner does not let it attach files in this group; no files were attached. Answer without them.",
+                });
               case "attachment_limit":
                 yield* store.update(deliveryId, { uploadsLeft: 0 });
                 return yield* new ChatBotToolError({
@@ -1664,17 +2177,14 @@ const make = Effect.gen(function* () {
   const deliveryWorktrees: ChatBotService["Service"]["deliveryWorktrees"] = Effect.fn(
     "ChatBotService.deliveryWorktrees",
   )(function* (threadId, deliveryId) {
-    const { subagents } = yield* threads
-      .getThreadRecords(threadId, ["subagents"])
-      .pipe(Effect.orElseSucceed(() => ({ subagents: [] as const })));
     const paths: Array<string> = [];
-    for (const task of subagents) {
-      if (task.childThreadId === null) continue;
-      const childRuns = yield* threadRuns(task.childThreadId);
-      if (!childRuns.some((run) => run.originBotDeliveryId === deliveryId)) continue;
-      const shell = yield* threads
-        .getThreadShell(task.childThreadId)
-        .pipe(Effect.orElseSucceed(() => null));
+    const bound = (yield* store.get(deliveryId).pipe(Effect.orElseSucceed(() => undefined)))
+      ?.threadId;
+    // Without its row the bound thread cannot be told apart: nothing is offered.
+    if (bound === undefined) return paths;
+    for (const child of yield* ownedThreads(threadId, deliveryId, bound)) {
+      if (child === threadId) continue;
+      const shell = yield* threads.getThreadShell(child).pipe(Effect.orElseSucceed(() => null));
       if (shell?.worktreePath != null) paths.push(shell.worktreePath);
     }
     return paths;
@@ -1716,6 +2226,220 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const onConfirmCard: ChatBotService["Service"]["onConfirmCard"] = Effect.fn(
+    "ChatBotService.onConfirmCard",
+  )(function* ({ card, pending, reason }) {
+    const current = card.deliveryId === undefined ? undefined : active.get(card.deliveryId);
+    if (current === undefined || !isLive(current)) return;
+    const requestId = `${CARD_REQUEST_PREFIX}${card.cardId}`;
+    // A card that lapsed is the owner letting an hour pass, whichever timer fired first: the
+    // delivery's hour runs as if its own timer had.
+    if (!pending && reason === "expired" && current.waiting.has(requestId)) {
+      if (current.timer !== undefined) yield* Fiber.interrupt(current.timer);
+      yield* timeOutWaiting(current);
+      // The second hour fails the delivery, whose withdrawn cards land here again.
+      if (!isLive(current)) return;
+    }
+    yield* markWaiting(current, requestId, card.threadId, pending);
+  });
+
+  const groupRead: ChatBotService["Service"]["groupRead"] = Effect.fn("ChatBotService.groupRead")(
+    function* (input) {
+      if (input.originBotDeliveryId === undefined) {
+        return yield* new ChatBotToolError({
+          code: "not_group_chat_run",
+          message: "Only a run started from a group chat can read its group.",
+        });
+      }
+      const result = yield* relay.group(input.originBotDeliveryId);
+      if (result.type === "unreachable") {
+        return yield* new ChatBotToolError({
+          code: "relay_unavailable",
+          message: "fwai Connect cannot be reached right now.",
+        });
+      }
+      if (result.type === "refused") {
+        return yield* new ChatBotToolError(
+          result.code === "not_permitted"
+            ? {
+                code: "not_permitted",
+                message:
+                  "This AI may not read the group's details here (chat.groups.read); its owner can grant it.",
+              }
+            : { code: "delivery_closed", message: "This group chat request is no longer open." },
+        );
+      }
+      return { group: formatGroupInfo(input.originBotDeliveryId, result.value) };
+    },
+  );
+
+  const requestPermissions: ChatBotService["Service"]["requestPermissions"] = Effect.fn(
+    "ChatBotService.requestPermissions",
+  )(function* (input) {
+    const refuse = (message: string) => Effect.succeed({ outcome: "refused" as const, message });
+    if (input.subagent || input.botDeliveryId === undefined) {
+      return yield* new ChatBotToolError({
+        code: "not_group_chat_run",
+        message:
+          "Only the group chat request's own run can ask its owner. Report the permission_denied refusal to the run that delegated this task; it asks.",
+      });
+    }
+    const deliveryId = input.botDeliveryId;
+    const row = yield* store.get(deliveryId);
+    if (
+      row === undefined ||
+      !ChatBotStore.OPEN_STATES.includes(row.state) ||
+      cancelled.has(deliveryId)
+    ) {
+      return yield* new ChatBotToolError({
+        code: "delivery_closed",
+        message: "This group chat request is no longer open.",
+      });
+    }
+    if (row.envelope.trigger.kind === "schedule") {
+      return yield* refuse(
+        "A request a scheduled task started cannot ask your owner. Say in one line what it needs, and end this request.",
+      );
+    }
+    // Told of a denial, it never asks again (no request loop).
+    if (row.envelope.continuation?.outcome === "denied") {
+      return yield* refuse(
+        "Your owner denied what this request asked for. Do not ask again: tell the group in one line that you are not allowed to do that, and end this request.",
+      );
+    }
+    const held = yield* permissionsNow(row.botId);
+    if (held === undefined || !held.requestable) {
+      return yield* refuse(
+        "Your owner's settings do not let you ask for more permissions here. Say in one line that you are not allowed to do that here, and end this request.",
+      );
+    }
+    // A made-up name, or one no bot is ever granted, drops only itself: the rest reach the owner.
+    const { unknown, never, grantable } = splitPermissionAsk(input.permissions);
+    if (grantable.length === 0) {
+      return unknown.length === 0
+        ? yield* refuse(
+            `No bot can be granted ${never.join(", ")}, so nothing was asked. Say in one line that you are not allowed to do that here, and end this request.`,
+          )
+        : {
+            outcome: "not_sent" as const,
+            message: `Nothing was sent to your owner: ${unknown.join(", ")} ${unknown.length === 1 ? "is not a permission" : "are not permissions"}${never.length === 0 ? "" : `, and no bot can be granted ${never.join(", ")}`}. Your owner did not refuse anything. Look up the tools you need with fwai_tool_permissions, then call fwai_permission_request again with the permission ids it gives.`,
+          };
+    }
+    // Past the ceiling: the card says approving adds it there.
+    const ceiling = Option.isSome(grants) ? (yield* grants.value.ceiling).ceiling : undefined;
+    const within: ReadonlySet<string> = new Set(ceiling?.fwai ?? []);
+    const items = grantable.map((item) => ({
+      permission: item.permission as FwaiPermissionId,
+      ...(item.resource === undefined ? {} : { resource: item.resource }),
+      ...(ceiling !== undefined &&
+      item.permission.startsWith("fwai.") &&
+      !within.has(item.permission)
+        ? { aboveCap: true }
+        : {}),
+    }));
+    const asked = yield* relay.askPermissions(deliveryId, { items, reason: input.reason });
+    if (asked.type === "unreachable") {
+      return yield* new ChatBotToolError(
+        asked.unsupported
+          ? {
+              code: "relay_unsupported",
+              message:
+                "fwai Connect here does not support asking your owner for permissions yet; your owner was not asked.",
+            }
+          : {
+              code: "relay_unavailable",
+              message: "fwai Connect cannot be reached right now; your owner was not asked.",
+            },
+      );
+    }
+    if (asked.type === "refused") {
+      return yield* new ChatBotToolError({
+        code: "delivery_closed",
+        message: "This group chat request is no longer open.",
+      });
+    }
+    const answer = asked.value;
+    if (answer.outcome === "refused") {
+      switch (answer.refusal) {
+        case "already_requested":
+          return yield* refuse(
+            "You already asked your owner in this request. Do not ask again: tell the group in one line that you are waiting for your owner, and end this request.",
+          );
+        case "limit":
+        case "paused":
+        case "snoozed":
+          return yield* refuse(
+            "Your owner is not taking this request now. Say in one line that you cannot do that here for now, and end this request. Do not try another way.",
+          );
+        case "unattended":
+        case "not_requestable":
+        case "closed":
+        case undefined:
+          return yield* refuse(
+            "This cannot be asked for here. Say in one line that you are not allowed to do that here, and end this request.",
+          );
+      }
+    }
+    const topic = yield* topics.ofDelivery(deliveryId);
+    if (topic !== undefined) {
+      const now = yield* Clock.currentTimeMillis;
+      for (const [topicId, until] of pendingAsks) {
+        if (until <= now) pendingAsks.delete(topicId);
+      }
+      pendingAsks.set(topic.topicId, now + PENDING_ASK_MS);
+    }
+    const dropped = [
+      ...(unknown.length === 0
+        ? []
+        : [
+            ` Left out, as not permissions: ${unknown.join(", ")}; if this request needs more, look the tools up with fwai_tool_permissions and ask for those once your owner answers.`,
+          ]),
+      ...(never.length === 0
+        ? []
+        : [` Left out, as no bot can be granted them: ${never.join(", ")}.`]),
+    ].join("");
+    return {
+      outcome: answer.outcome,
+      message: `Your owner was asked. Now tell the group in one line that you asked your owner for permission, and end this request without retrying the refused calls. If your owner approves, this request continues later in this conversation.${dropped}`,
+    };
+  });
+
+  const resolve: ChatBotService["Service"]["resolve"] = Effect.fn("ChatBotService.resolve")(
+    function* (input) {
+      if (input.botDeliveryId === undefined || input.subagent) {
+        return yield* new ChatBotToolError({
+          code: "not_group_chat_run",
+          message: "Only the run a group chat started in its own thread can mark messages handled.",
+        });
+      }
+      const result = yield* relay.resolve(input.botDeliveryId, input.seqs);
+      if (result.type === "unreachable") {
+        return yield* new ChatBotToolError({
+          code: "relay_unavailable",
+          message: "fwai Connect cannot be reached right now.",
+        });
+      }
+      if (result.type === "refused") {
+        return yield* new ChatBotToolError(
+          result.code === "not_own_message"
+            ? {
+                code: "not_own_message",
+                message:
+                  "Nothing was marked: every seq must be one of your own replies in this group, not taken back.",
+              }
+            : result.code === "not_permitted"
+              ? {
+                  code: "not_permitted",
+                  message:
+                    "This AI may not post in this group now (chat.messages.send), so it cannot mark its replies handled.",
+                }
+              : { code: "delivery_closed", message: "This group chat request is no longer open." },
+        );
+      }
+      return { resolved: result.value.resolved };
+    },
+  );
+
   const onEvent: ChatBotService["Service"]["onEvent"] = Effect.fn("ChatBotService.onEvent")(
     function* (stored) {
       const event = stored.event;
@@ -1739,7 +2463,11 @@ const make = Effect.gen(function* () {
         return;
       }
       if (event.type === "thread.archived" || event.type === "thread.deleted") {
-        // The relay binds a thread to one live bot; every match is told anyway.
+        // A card in a thread that is gone has nobody to show it to or retry it.
+        if (Option.isSome(confirmCards)) {
+          yield* confirmCards.value.withdrawByThread(event.threadId);
+        }
+        // A thread may be an AI in several groups: each of its bots goes.
         const bots = (yield* store.bots).filter(
           (candidate) => candidate.threadId === event.threadId && candidate.status !== "removed",
         );
@@ -1780,6 +2508,8 @@ const make = Effect.gen(function* () {
     attach,
     deliveryWorktrees,
     history,
+    groupRead,
+    resolve,
     attachmentLink: relay.attachment,
     isDeliveryActive: Effect.fn("ChatBotService.isDeliveryActive")(function* (deliveryId) {
       return yield* Effect.sync(() => active.has(deliveryId) && !cancelled.has(deliveryId));
@@ -1792,9 +2522,13 @@ const make = Effect.gen(function* () {
       );
     }),
     download: relay.download,
+    requestPermissions,
+    onConfirmCard,
     onEvent,
     recover,
     idle,
+    sessionPermissions,
+    permissionsChanged,
   });
 });
 
@@ -1819,6 +2553,14 @@ export const layerWatchers = Layer.effectDiscard(
     yield* follow("runtime-request.updated");
     yield* follow("thread.archived");
     yield* follow("thread.deleted");
+    const confirmCards = yield* Effect.serviceOption(FwaiConfirmCards.FwaiConfirmCards);
+    if (Option.isSome(confirmCards)) {
+      yield* confirmCards.value.waits.pipe(
+        Stream.runForEach(service.onConfirmCard),
+        Effect.catchCause((cause) => Effect.logWarning("Confirm card stream ended", { cause })),
+        Effect.forkScoped,
+      );
+    }
     yield* (endpoints.tunnelConnectedBroadcast ?? Stream.empty).pipe(
       // cloudflared opens several connections per reconnect; one sync covers them.
       Stream.debounce("3 seconds"),

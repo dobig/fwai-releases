@@ -2,6 +2,7 @@
 // production. Every action goes to the client the message came from, which holds the account here
 // in memory; the server only marks which environment is its own. Other accounts' and group chat
 // runs reach none of it.
+import { toolNotFound } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
@@ -255,8 +256,7 @@ it.effect("never reaches the account for a run no client started, a colleague or
     expect(text(fromColleague)).toBe(COLLABORATOR_TOOL_REFUSAL);
     const colleagueUnlink = yield* call(colleague, { action: "unlink" });
     expect(text(colleagueUnlink)).toBe(COLLABORATOR_TOOL_REFUSAL);
-    const fromGroup = yield* call(groupRun, { action: "unlink" });
-    expect(text(fromGroup)).toContain("this run cannot ask for it");
+    expect(yield* toolNotFound(call(groupRun, { action: "unlink" }))).toBe(true);
     expect(asked).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layerTool()));
 });

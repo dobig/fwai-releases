@@ -8,6 +8,8 @@ import {
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { chatGroupAccess, chatGroupAllows, chatOutranks } from "./chatGroups.ts";
+
 /** Copy for editing and taking back messages, the same on every client. */
 export const CHAT_MESSAGE_ACTION_COPY = {
   messageActions: msg({ context: "button, menu of actions on a chat message" })`Message actions`,
@@ -34,9 +36,6 @@ export interface ChatMessageActions {
 
 const NONE: ChatMessageActions = { edit: false, recall: false, delete: false };
 
-type Role = "owner" | "admin" | "member";
-const manages = (role: Role | undefined) => role === "owner" || role === "admin";
-
 /**
  * What the menu on a message offers. The relay decides again; this only keeps the menu from
  * offering what it would refuse. A sender past the recall window who runs the group deletes
@@ -47,7 +46,10 @@ export function chatMessageActions(input: {
   readonly message: Pick<ChatMessage, "authorKind" | "authorId" | "createdAt" | "recalled"> & {
     readonly seq?: number | undefined;
   };
-  readonly summary: Pick<ChatConversationSummary, "kind" | "canSend" | "members"> & {
+  readonly summary: Pick<
+    ChatConversationSummary,
+    "kind" | "canSend" | "members" | "permissions"
+  > & {
     readonly retainedFrom?: number | undefined;
   };
   readonly selfUserId: string | null;
@@ -69,16 +71,15 @@ export function chatMessageActions(input: {
     summary.retainedFrom === undefined ||
     message.seq >= summary.retainedFrom;
   if (!kept) return { edit, recall, delete: false };
-  const role = summary.members.find((member) => member.userId === selfUserId)?.role;
+  const access = chatGroupAccess(summary, selfUserId);
   const ownsBot = message.authorKind === "bot" && input.botOwnerId === selfUserId;
-  if (!manages(role)) return { edit, recall, delete: ownsBot };
+  if (!chatGroupAllows(access, "chat.messages.recall")) return { edit, recall, delete: ownsBot };
   const authorRole = summary.members.find((member) => member.userId === message.authorId)?.role;
   const remove =
     message.authorKind === "bot" ||
     own ||
-    role === "owner" ||
     authorRole === undefined ||
-    authorRole === "member";
+    chatOutranks(access.role, authorRole);
   return { edit, recall, delete: remove };
 }
 

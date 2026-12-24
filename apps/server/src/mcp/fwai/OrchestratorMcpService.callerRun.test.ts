@@ -171,6 +171,9 @@ const collaboratorRun = {
   actingAccountId: "bob",
 } as const;
 
+/** A group chat request's run: its trigger's account, and the delivery its work carries. */
+const groupRun = { ...collaboratorRun, originBotDeliveryId: "delivery-d1" } as const;
+
 it.each(["waiting", "completed"] as const)(
   "a task scheduled from a collaborator run that is %s keeps its ceiling and account",
   async (status) => {
@@ -273,7 +276,22 @@ interface Dispatched {
   readonly runtimeMode?: string;
   /** The mode a dispatch was held to by DispatchModeLimit. */
   readonly limit?: string;
+  /** The group chat delivery the run it starts carries. */
+  readonly originBotDeliveryId?: string;
 }
+
+const carriedDelivery = (command: object): string | undefined => {
+  const carrier =
+    "initialMessage" in command && typeof command.initialMessage === "object"
+      ? command.initialMessage
+      : command;
+  return carrier !== null &&
+    typeof carrier === "object" &&
+    "originBotDeliveryId" in carrier &&
+    typeof carrier.originBotDeliveryId === "string"
+    ? carrier.originBotDeliveryId
+    : undefined;
+};
 
 const agentScope = (fwaiRun?: McpInvocationContext.McpInvocationScope["fwaiRun"]) => ({
   ...scope(fwaiRun),
@@ -312,12 +330,14 @@ const withParent = <A, E>(
       dispatch: (command) =>
         Effect.gen(function* () {
           const limit = yield* DispatchModeLimit;
+          const originBotDeliveryId = carriedDelivery(command);
           dispatched.push({
             type: command.type,
             ...("runtimeMode" in command && typeof command.runtimeMode === "string"
               ? { runtimeMode: command.runtimeMode }
               : {}),
             ...(limit === undefined ? {} : { limit: limit.runtimeMode }),
+            ...(originBotDeliveryId === undefined ? {} : { originBotDeliveryId }),
           });
           return {
             sequence: 1,
@@ -371,11 +391,13 @@ type Request = {
   readonly options?: typeof YOLO;
 };
 
-const delegate = (request: Request, caller: "collaborator" | "owner" = "collaborator") =>
+const delegate = (request: Request, caller: "collaborator" | "owner" | "group" = "collaborator") =>
   withParent((service) =>
     Effect.gen(function* () {
       return yield* service.delegateTask(
-        agentScope(caller === "owner" ? undefined : collaboratorRun),
+        agentScope(
+          caller === "owner" ? undefined : caller === "group" ? groupRun : collaboratorRun,
+        ),
         {
           task: "Review the change.",
           target: yield* decodeTarget(
@@ -389,11 +411,15 @@ const delegate = (request: Request, caller: "collaborator" | "owner" = "collabor
     }),
   );
 
-const create = (request: Request, options: { readonly replay?: boolean } = {}) =>
+const create = (
+  request: Request,
+  options: { readonly replay?: boolean } = {},
+  fwaiRun: McpInvocationContext.McpInvocationScope["fwaiRun"] = collaboratorRun,
+) =>
   withParent(
     (service) =>
       Effect.gen(function* () {
-        return yield* service.createThreads(agentScope(collaboratorRun), {
+        return yield* service.createThreads(agentScope(fwaiRun), {
           threads: [
             {
               prompt: "Summarize the diff.",
@@ -452,7 +478,10 @@ it("create_threads replaying an accepted creation starts its first turn under th
 // owner's run on a collaborator's credential.
 const supervisedTargetId = ThreadId.make("thread-supervised-target");
 
-const sentFrom = async (caller: "background work" | "the owner's tainted run") => {
+const sentFrom = async (
+  caller: "background work" | "the owner's tainted run",
+  fwaiRun: McpInvocationContext.McpInvocationScope["fwaiRun"] = collaboratorRun,
+) => {
   const sent: Array<ThreadManagementService.ThreadManagementSendInput> = [];
   const parent = {
     ...ownerParent([]),
@@ -528,7 +557,7 @@ const sentFrom = async (caller: "background work" | "the owner's tainted run") =
   );
   await Effect.gen(function* () {
     const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-    yield* service.sendToThread(agentScope(collaboratorRun), {
+    yield* service.sendToThread(agentScope(fwaiRun), {
       threadId: supervisedTargetId,
       message: "Do the thing.",
     });
@@ -543,3 +572,39 @@ it.each(["background work", "the owner's tainted run"] as const)(
     expect(input).toMatchObject(collaboratorRun);
   },
 );
+
+// A run a group chat request's work starts carries its delivery, so it never acts as the owner.
+it.each(["background work", "the owner's tainted run"] as const)(
+  "t3_thread_send from %s of a group chat request carries its delivery",
+  async (caller) => {
+    const [input] = await sentFrom(caller, groupRun);
+    expect(input).toMatchObject(groupRun);
+    expect(input).not.toHaveProperty("botDeliveryId");
+  },
+);
+
+it.each([
+  ["a new creation", {}],
+  ["a replayed creation", { replay: true }],
+] as const)(
+  "create_threads from a group chat run starts %s for its delivery",
+  async (_, options) => {
+    const { outcome, dispatched } = await create({}, options, groupRun);
+    expect(refusedCode(outcome)).toBe("ok");
+    const starts = dispatched.filter(
+      (command) => command.type === "thread.create" || command.type === "message.dispatch",
+    );
+    expect(starts.length).toBeGreaterThan(0);
+    for (const command of starts) {
+      expect(command).toMatchObject({ originBotDeliveryId: "delivery-d1" });
+    }
+  },
+);
+
+it("delegate_task from a group chat run carries its delivery", async () => {
+  const { outcome, dispatched } = await delegate({}, "group");
+  expect(refusedCode(outcome)).toBe("ok");
+  expect(dispatched.find((command) => command.type === "delegated_task.request")).toMatchObject({
+    originBotDeliveryId: "delivery-d1",
+  });
+});

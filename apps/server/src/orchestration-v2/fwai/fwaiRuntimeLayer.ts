@@ -7,6 +7,7 @@ import * as ChatBotContent from "../../chatBot/ChatBotContent.ts";
 import * as ChatBotScheduleHook from "../../chatBot/ChatBotScheduleHook.ts";
 import * as ChatBotSchedules from "../../chatBot/ChatBotSchedules.ts";
 import * as ChatBotService from "../../chatBot/ChatBotService.ts";
+import * as ChatBotGrants from "../../chatBot/ChatBotGrants.ts";
 import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
 import * as ChatBotTopicStore from "../../chatBot/ChatBotTopicStore.ts";
 import * as ChatBotTopicTriage from "../../chatBot/ChatBotTopicTriage.ts";
@@ -15,6 +16,7 @@ import * as LinkRelay from "../../link/LinkRelay.ts";
 import * as LinkService from "../../link/LinkService.ts";
 import * as LinkStore from "../../link/LinkStore.ts";
 import * as LinkTurnContext from "../../link/LinkTurnContext.ts";
+import * as AgentWindowReminder from "../../personalAgent/agentWindowReminder.ts";
 import * as PersonalAgentRelay from "../../personalAgent/PersonalAgentRelay.ts";
 import * as PersonalAgentRuntimePolicy from "../../personalAgent/PersonalAgentRuntimePolicy.ts";
 import * as PersonalAgentScope from "../../personalAgent/PersonalAgentScope.ts";
@@ -23,6 +25,7 @@ import * as PersonalAgentStore from "../../personalAgent/PersonalAgentStore.ts";
 import * as PersonalAgentWorkspace from "../../personalAgent/PersonalAgentWorkspace.ts";
 import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
 import * as FwaiClientActions from "../../fwai/clientActions/FwaiClientActions.ts";
+import * as FwaiConfirmCards from "../../fwai/confirmCards/FwaiConfirmCards.ts";
 import * as FwaiDesktopCalls from "../../fwai/desktop/FwaiDesktopCalls.ts";
 import * as LocalExecHub from "../../fwai/localExec/LocalExecHub.ts";
 import * as FwaiNotificationCenter from "../../fwai/notifications/FwaiNotificationCenter.ts";
@@ -129,6 +132,9 @@ export const make = <
     ),
   ).pipe(Layer.provide(layers.eventSink));
 
+  // What each group AI may do here: its synced grant within this environment's cap.
+  const chatBotGrants = ChatBotGrants.layer.pipe(Layer.provide(ChatBotStore.layer));
+
   // Group chat bots: the service, its watchers and the store, over thread management. The
   // schedule hook is the same layer ScheduledTaskService gets in runtimeLayer.ts, so one instance.
   // Bindings answer the owner's clients from the same store and relay client as the service.
@@ -139,6 +145,7 @@ export const make = <
     ChatBotRelay.layer,
     ChatBotScheduleHook.layer,
     ChatBotAttachmentFiles.layer,
+    chatBotGrants,
   );
   // The schedules register with the hook before the watchers' first sync, which they follow.
   const chatBotCore = Layer.provideMerge(
@@ -154,7 +161,7 @@ export const make = <
       FwaiGroupBotShells.layer.pipe(Layer.provide(Layer.merge(layers.orchestrator, chatBotDeps))),
     ),
     chatBotCore,
-  ).pipe(Layer.provide(layers.eventSink));
+  ).pipe(Layer.provide(Layer.merge(layers.eventSink, FwaiConfirmCards.layer)));
 
   // Cloud sync's turn barrier: one barrier for the WS handlers and the turn context.
   // Cloud history snapshots before the turn, through the turn context's hook.
@@ -204,6 +211,8 @@ export const make = <
       FwaiDesktopCalls.layer,
       // The client whose message started a run, doing what only a client can for its tools.
       FwaiClientActions.layer,
+      // Tool calls held for the owner's approval; the same instance the chat bots follow.
+      FwaiConfirmCards.layer,
       // The computers' channels an agent here drives their sync through.
       FwaiSyncManageHub.layer,
       // Preferences pushed to clients and what they report back.
@@ -212,6 +221,8 @@ export const make = <
       // threads holding group chat content, for the MCP gate on collaborators' runs.
       ChatBotStore.layer,
       ChatBotContent.layer,
+      // The group gate reads each call's permissions from it.
+      chatBotGrants,
       ThreadAccessPolicy.layer.pipe(
         Layer.provide(Layer.merge(ProjectionStore.layer, ProjectStore.layer)),
       ),
@@ -222,6 +233,8 @@ export const make = <
       // The owner's full-access agents approve layout commands (server.ts gives the client RPC
       // the same layer).
       LayoutCommandApprovals.layerStore,
+      // A long reply in the personal agent's window is reminded to hand its work to a task.
+      AgentWindowReminder.layerWatcher.pipe(Layer.provide(layers.orchestrator)),
       // A delegated task's own worktree goes once its result reached the parent.
       Layer.provideMerge(
         DelegatedWorktreeReclaim.layerWatcher,

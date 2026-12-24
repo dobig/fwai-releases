@@ -4331,6 +4331,7 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <Fwai.FwaiChildThreadConfirmCards threadRef={activeThreadRef} /> {/* fwai: */}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host

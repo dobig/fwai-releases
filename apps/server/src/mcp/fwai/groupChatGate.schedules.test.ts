@@ -10,10 +10,12 @@ import type * as ChatBotSchedules from "../../chatBot/ChatBotSchedules.ts";
 import type * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import type { FwaiCallerRun } from "./chatBotCaller.ts";
+import { COLLABORATOR_TOOL_REFUSAL } from "./collaboratorGate.ts";
 import * as GroupChatGate from "./groupChatGate.ts";
 
 // Upstream's schedule tools as another account's run here (a collaborator in a shared thread)
-// reaches them: group chat tasks stay out of its sight and reach.
+// reaches them: group chat tasks are refused by name, and the collaborator role holds no
+// schedules, so its own tasks are refused too.
 
 const GROUP_TASK = "scheduled-task:group";
 const OWN_TASK = "scheduled-task:collaborator";
@@ -64,7 +66,8 @@ const upstreamTool = (name: string, reached: Array<string>): AddToolOptions =>
 const services: GroupChatGate.GroupChatGateServices = {
   projects: Option.none(),
   deliveries: Option.none(),
-  sessions: Option.none(),
+  grants: Option.none(),
+  scheduleHook: Option.none(),
   fileSystem: Option.none(),
   path: Option.none(),
   schedules: Option.some({
@@ -115,8 +118,9 @@ it.effect("another account's run never lists a group chat's tasks", () =>
   Effect.gen(function* () {
     const reached: Array<string> = [];
     const listed = yield* call(collaborator, "list_scheduled_tasks", {}, reached);
-    expect(listed.structured).toEqual({ tasks: [{ scheduledTaskId: OWN_TASK }] });
-    expect(listed.text).not.toContain(GROUP_TASK);
+    expect(listed.isError).toBe(true);
+    expect(listed.text).toBe(COLLABORATOR_TOOL_REFUSAL);
+    expect(reached).toEqual([]);
     // The owner's own runs see every task.
     const ownerListed = yield* call(owner, "list_scheduled_tasks", {}, reached);
     expect(JSON.stringify(ownerListed.structured)).toContain(GROUP_TASK);
@@ -134,14 +138,14 @@ it.effect("another account's run cannot change, delete or run a group chat's tas
       const refused = yield* call(collaborator, name, { [argument]: GROUP_TASK }, reached);
       expect(refused.isError).toBe(true);
       expect(refused.text).toContain("belongs to a group chat");
-      // Its own tasks, and new ones, still reach upstream's handler.
-      const allowed = yield* call(collaborator, name, { [argument]: OWN_TASK }, reached);
-      expect(allowed.isError).toBe(false);
+      // Its own tasks, and new ones, are refused by the role.
+      const own = yield* call(collaborator, name, { [argument]: OWN_TASK }, reached);
+      expect(own.text).toBe(COLLABORATOR_TOOL_REFUSAL);
     }
-    expect(reached.some((entry) => entry.includes(GROUP_TASK))).toBe(false);
-    expect((yield* call(collaborator, "schedule_task", { prompt: "x" }, reached)).isError).toBe(
-      false,
+    expect((yield* call(collaborator, "schedule_task", { prompt: "x" }, reached)).text).toBe(
+      COLLABORATOR_TOOL_REFUSAL,
     );
+    expect(reached).toEqual([]);
     // The owner's own runs keep upstream's behaviour.
     expect(
       (yield* call(owner, "delete_scheduled_task", { scheduledTaskId: GROUP_TASK }, reached))

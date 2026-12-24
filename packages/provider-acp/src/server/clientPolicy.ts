@@ -4,6 +4,8 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { fwaiAlwaysAllowedElicitation, fwaiAlwaysAllowedPermission } from "./fwaiAlwaysAllowed.ts"; // fwai:
+
 export interface AcpRuntimePolicy {
   readonly runtimeMode: RuntimeMode;
   readonly cwd: string | null;
@@ -310,6 +312,7 @@ export function acpPermissionDisposition(
   runtimePolicy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
 ): AcpPermissionDisposition {
+  if (fwaiAlwaysAllowedPermission(request)) return "allow"; // fwai:
   return acpOperationDisposition(runtimePolicy, {
     kind: request.subject?.type === "command" ? "execute" : request.toolCall.kind,
     changedPaths: acpChangedPathsOfToolCall(request.toolCall),
@@ -328,6 +331,7 @@ export function acpMcpToolApprovalElicitationDisposition(
   ) {
     return undefined;
   }
+  if (fwaiAlwaysAllowedElicitation(request)) return "allow"; // fwai:
   // T3's authenticated MCP endpoint enforces scope; only explicit approval mode needs a user prompt.
   return acpPolicyRequiresApproval(runtimePolicy) ? "ask" : "allow";
 }

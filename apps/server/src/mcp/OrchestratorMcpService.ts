@@ -169,6 +169,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as VaultService from "../vault/VaultService.ts";
 import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts"; // fwai:
 import * as FwaiCallerRun from "./fwai/callerRun.ts"; // fwai:
+import * as FwaiWindow from "./fwai/agentWindowDelegation.ts"; // fwai:
 import * as FwaiScheduledTask from "./fwai/scheduledTaskFields.ts"; // fwai:
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -3465,16 +3466,11 @@ const make = Effect.gen(function* () {
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
       }
-      const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
-      if (
-        input.target?.projectId !== undefined &&
-        input.target.projectId !== parent.thread.projectId
-      ) {
-        return yield* failure(
-          "invalid_request",
-          "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
-        );
-      }
+      const { scope, parent: fwaiCaller } = yield* loadThreadCaller(callerScope, "delegate_task"); // fwai: rebound below
+      const fwaiTarget = input.target?.projectId; // fwai: the window may name another project
+      const fwaiProject = yield* FwaiWindow.otherProject(fwaiCaller, fwaiTarget, requireProject); // fwai:
+      const parent = FwaiWindow.asParentIn(fwaiCaller, fwaiProject); // fwai: in the child's project
+      const fwaiWorktree = FwaiWindow.defaultBranchWorktree(gitDriver); // fwai:
       const parentRun =
         ThreadManagementService.latestActiveRun(parent) ??
         (yield* backgroundSubagentRun(scope, parent.thread.id));
@@ -3539,6 +3535,9 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...(repositories === undefined ? {} : { repositories }),
         };
+      } else if (/* fwai: */ fwaiProject !== undefined && input.isolation === "worktree") {
+        // fwai: from that project's default branch; the parent's commit is not in it
+        if (!isRetryOfAcceptedDelegation) workspaceStrategy = yield* fwaiWorktree(fwaiProject); // fwai:
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
@@ -3596,7 +3595,7 @@ const make = Effect.gen(function* () {
               type: "delegated_task.request",
               createdBy: "agent",
               creationSource: "mcp",
-              ...FwaiCallerRun.callerDelegatedRun(parentRun, scope), // fwai: held as the caller
+              ...FwaiCallerRun.callerRunIdentity(parentRun, scope), // fwai: held as the caller
               commandId,
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
@@ -3607,6 +3606,7 @@ const make = Effect.gen(function* () {
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+              ...(fwaiProject === undefined ? {} : { targetProjectId: fwaiProject.id }), // fwai:
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
@@ -3961,6 +3961,7 @@ const make = Effect.gen(function* () {
                       }),
                       text: request.prompt,
                       attachments: [],
+                      ...FwaiCallerRun.callerRunIdentity(parentRun, scope), // fwai: as the calling run
                     };
               const created = yield* threadManagement
                 .dispatch({

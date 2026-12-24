@@ -34,6 +34,8 @@ const DAILY = { id: "fixture-schedule-daily", name: "Daily build report" };
 const WEEKLY = { id: "fixture-schedule-deps", name: "Dependency check" };
 /** Runs on a webhook: each run reports a different merged pull request, at length. */
 const MERGED = { id: "fixture-schedule-merged", name: "PR merged" };
+/** Runs on a webhook too; its AI marked every report handled once the work was done. */
+const LABELED = { id: "fixture-schedule-labeled", name: "Issue labeled" };
 
 /** Small bundled PNGs, so images show without a relay or an upload. */
 export const FIXTURE_IMAGES: Readonly<Record<string, string>> = {
@@ -237,6 +239,19 @@ The 1.4 draft came out with 14 lines under New, 22 under Fixed and 3 under Faste
 Next: post the draft to the release crew group so everyone can comment before it goes out.`,
 ];
 
+/** What "Issue labeled" posted, each since resolved: short, as the report prompts ask. */
+const FIXTURE_LABELED_REPORTS: ReadonlyArray<string> = [
+  `🆕 New task #721: Group AI can mark its own reports resolved
+
+**Labels:** agent:todo, chat · **Opened by:** Alice Chen
+Scheduled report cards keep every run, so finished work crowds out what is still open. The AI should mark its own reports handled; they leave the card and stay in its history.
+Plan confirmed; the implementer starts once #719 merges.`,
+  `🙋 Needs you #722: Relay migration for chat message marks
+
+**Labels:** needs-human, relay · **PR:** #730
+The PR adds a column to \`relay_chat_messages\` and rebuilds one index, which is a protected path. Review the migration and approve the merge when it looks right.`,
+];
+
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
@@ -318,6 +333,11 @@ export function chatFixtureData(nowMs: number): ChatFixtureData {
       botRun: run,
       mentions,
     });
+  /** Its AI marked the run handled later, as `fwai_chat_resolve` does. */
+  const resolved = (seq: number, resolvedAt: string) => {
+    group[seq - 1] = { ...group[seq - 1]!, botResolved: { at: resolvedAt }, revision: 1 };
+    return seq;
+  };
   let delivery = 0;
   const scheduleRun = (
     schedule: { readonly id: string; readonly name: string },
@@ -388,8 +408,9 @@ export function chatFixtureData(nowMs: number): ChatFixtureData {
   );
   const merged = (index: number, daysAgo: number, minutesAgo: number) =>
     scheduleRun(MERGED, REVIEWER, ALICE, daysAgo, minutesAgo, FIXTURE_MERGED_REPORTS[index]!);
-  merged(0, 3, -90);
-  merged(1, 3, -240);
+  resolved(merged(0, 3, -90), at(1, 0));
+  resolved(merged(1, 3, -240), at(1, 0));
+  resolved(scheduleRun(LABELED, REVIEWER, ALICE, 3, -250, FIXTURE_LABELED_REPORTS[0]!), at(2, 0));
   scheduleRun(
     DAILY,
     PLANNER,
@@ -424,7 +445,8 @@ export function chatFixtureData(nowMs: number): ChatFixtureData {
     0,
     "**Build report**: 51 builds, 50 green, 1 failed (`android-e2e`, timeout). Median build 6m 40s.",
   );
-  merged(3, 1, -120);
+  resolved(merged(3, 1, -120), at(0, 100));
+  resolved(scheduleRun(LABELED, REVIEWER, ALICE, 1, -150, FIXTURE_LABELED_REPORTS[1]!), at(0, 100));
   say(ALICE, at(1, -360), "Build times this week, Saturday's spike is the cache reset.", {
     attachments: [CHART],
   });

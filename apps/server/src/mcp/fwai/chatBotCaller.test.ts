@@ -12,6 +12,14 @@ import * as Option from "effect/Option";
 
 import type * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import { callerRunFields } from "./chatBotCaller.ts";
+import type { FwaiCallerRun } from "./callerRun.ts";
+
+/** The identity `/mcp` auth read, without the modes every thread caller carries. */
+const identityOf = (run: FwaiCallerRun | undefined) => {
+  if (run === undefined) return undefined;
+  const { modes: _modes, runId: _runId, ...identity } = run;
+  return Object.keys(identity).length === 0 ? undefined : identity;
+};
 
 // Who an MCP call acts as. A bound thread may also be the owner's: a call is the group's whenever
 // it could come from the group's work, and when the runs cannot be read. The store here filters
@@ -96,7 +104,12 @@ const fields = (runs: ReadonlyArray<OrchestrationV2Run>, session = "session-1") 
       providerInstanceId: ProviderInstanceId.make("codex"),
     },
     issuedAt,
-  });
+  }).pipe(
+    Effect.map(({ fwaiRun }) => {
+      const identity = identityOf(fwaiRun);
+      return identity === undefined ? {} : { fwaiRun: identity };
+    }),
+  );
 
 it.effect("the group's own run is restricted, answers the group and keeps its ceiling", () =>
   Effect.gen(function* () {

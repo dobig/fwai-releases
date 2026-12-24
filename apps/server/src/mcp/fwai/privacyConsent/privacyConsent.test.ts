@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { toolNotFound } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import { expect, it } from "@effect/vitest";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -344,7 +345,7 @@ it.layer(layer)("fwai_privacy_consent", (it) => {
     }),
   );
 
-  it.effect("a collaborator's run is refused; a group chat run cannot use it unapproved", () =>
+  it.effect("a collaborator's run is refused; a group chat run is not offered it", () =>
     Effect.gen(function* () {
       const preferences = yield* FwaiClientPreferences.FwaiClientPreferences;
       const before = yield* preferences.pushed;
@@ -353,10 +354,8 @@ it.layer(layer)("fwai_privacy_consent", (it) => {
         const refused = yield* call(collaborator, args);
         expect(refused.isError).toBe(true);
         expect(JSON.stringify(refused.content)).toContain(COLLABORATOR_TOOL_REFUSAL);
-        // Off the group list: the bot's owner is asked first, and here no one can answer.
-        const group = yield* call(groupChatRun, args);
-        expect(group.isError).toBe(true);
-        expect(JSON.stringify(group.content)).toContain("needs your owner's approval");
+        // Neither target is ever a bot's: a group chat run is not offered the tool.
+        expect(yield* toolNotFound(call(groupChatRun, args))).toBe(true);
       }
       expect(yield* preferences.pushed).toEqual(before);
     }),

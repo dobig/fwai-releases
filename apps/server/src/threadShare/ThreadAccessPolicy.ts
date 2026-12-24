@@ -12,7 +12,7 @@ import {
   type OrchestrationV2ShellStreamItem,
   type ProjectId,
   type ProviderRequestKind,
-  type RuntimeMode,
+  RuntimeMode,
   type RuntimeRequestId,
   type RunId,
   type ThreadId,
@@ -22,6 +22,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -139,6 +140,8 @@ export function collaboratorRunNeedsApproval(
   return collaborating.length > 0 && collaborating.every((share) => share.requireApproval);
 }
 
+const isRuntimeMode = Schema.is(RuntimeMode);
+
 const APPROVAL_REQUEST_KINDS: ReadonlySet<string> = new Set<ProviderRequestKind>([
   "command",
   "file-read",
@@ -148,8 +151,9 @@ const APPROVAL_REQUEST_KINDS: ReadonlySet<string> = new Set<ProviderRequestKind>
 ]);
 
 /**
- * Questions are the collaborator's to answer. Approvals are the owner's while the collaborator's
- * share asks for them, else theirs too; anything else (auth, tool calls) stays the owner's.
+ * On a run the collaborator started, questions are theirs to answer. Approvals are the owner's
+ * while the collaborator's share asks for them, else theirs too; anything else (auth, tool calls)
+ * and every request of someone else's run stays the owner's.
  */
 function collaboratorMayAnswer(
   principal: AuthAccountPrincipal,
@@ -345,13 +349,16 @@ const make = Effect.gen(function* () {
       case "thread.interaction-mode.set":
         return;
       case "thread.runtime-mode.set": {
-        // The owner's later runs use the thread's mode too, so a collaborator who must ask the
-        // owner may only tighten it.
-        const ceiling = collaboratorRunNeedsApproval(principal, thread?.shares)
-          ? ("approval-required" as const)
-          : undefined;
-        const mode = fields.runtimeMode as RuntimeMode;
-        if (narrowerRuntimeMode(mode, ceiling) === mode) return;
+        // The owner's later runs use the thread's mode too, so a collaborator may only tighten it,
+        // and never above their own run's ceiling.
+        const mode = fields.runtimeMode;
+        const current = thread?.runtimeMode;
+        if (isRuntimeMode(mode) && isRuntimeMode(current)) {
+          const ceiling = collaboratorRunNeedsApproval(principal, thread?.shares)
+            ? narrowerRuntimeMode(current, "approval-required")
+            : current;
+          if (narrowerRuntimeMode(mode, ceiling) === mode) return;
+        }
         return yield* denied("Only the owner can loosen this thread's approvals.");
       }
     }
@@ -369,15 +376,20 @@ const make = Effect.gen(function* () {
       return yield* denied("You can only manage your own messages in this shared thread.");
     }
     if (fields.type === "runtime-request.respond" || fields.type === "thread.user-input.dismiss") {
-      const request =
+      // Only requests of a run the collaborator started; the request names its node, the node its run.
+      const context =
         typeof fields.requestId === "string"
           ? yield* projections
-              .getRuntimeRequest(threadId, fields.requestId as RuntimeRequestId)
+              .getRuntimeResponseContext(threadId, fields.requestId as RuntimeRequestId)
               .pipe(Effect.orElseSucceed(() => undefined))
           : undefined;
+      const request = context?.request;
+      const runId = context?.node?.runId ?? null;
       if (
         request !== undefined &&
+        runId !== null &&
         collaboratorMayAnswer(principal, thread?.shares, request.kind) &&
+        (yield* runsStartedBy(principal, threadId, [runId])) &&
         !(yield* groupChatRunWaits(threadId))
       ) {
         return;

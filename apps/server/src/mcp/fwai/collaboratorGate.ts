@@ -1,16 +1,20 @@
-// fwai: a run another account started here drives only its own thread and the subagents it
-// delegated, reads those and threads shared with that account, and never reaches group chat
-// content. Thread ids in arguments are checked before the tool runs; lists in results are cut.
-import { activeThreadShares, ThreadId } from "@t3tools/contracts";
-import { FWAI_CHAT_ACCOUNT_TOOLS, FWAI_OWNER_OPS_TOOLS } from "@t3tools/shared/fwaiMcpNames";
+// fwai: a run another account started here holds the collaborator role (every call, threaded or
+// not), drives only its own thread and the subagents it delegated, reads those and threads shared
+// with that account, and never reaches group chat content. Thread ids in arguments are checked
+// before the tool runs; lists in results are cut.
+import { activeThreadShares, RuntimeMode, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { McpSchema } from "effect/ai";
 
 import type * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import type * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import type * as McpInvocationContext from "../McpInvocationContext.ts";
+import { narrowerRuntimeMode } from "../../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import { isGroupChatCaller } from "./chatBotCaller.ts";
+import { collaboratorMayCall } from "./permissions/collaboratorRole.ts";
+import type { ToolCondition } from "./permissions/toolPermissions.ts";
 
 /** Threads no other account may reach whatever their shares; absent, none are held back. */
 export interface HeldBackThreads {
@@ -33,58 +37,7 @@ export const COLLABORATOR_TOOL_REFUSAL =
 export const isOtherAccountRun = (scope: McpInvocationContext.McpInvocationScope | undefined) =>
   scope?.fwaiRun?.actingAccountId !== undefined && !isGroupChatCaller(scope);
 
-/**
- * fwai's tools that act for the owner on the whole environment or account: link groups, projects,
- * workflow definitions, thread copies to the account's other environments.
- */
-const OWNER_ENVIRONMENT_TOOLS: ReadonlySet<string> = new Set([
-  "fwai_link_group",
-  "fwai_project_from_thread",
-  "fwai_project_layout_commands",
-  "fwai_project_publish",
-  "fwai_thread_copy",
-  "fwai_workflow_definitions",
-]);
-
-/**
- * Tools that act as the owner rather than on a thread: the owner's agent, shares, settings,
- * providers, accounts, environments, clients and saved connections, desktop, Connect, chat and
- * ops, new top-level threads (a collaborator cannot see or stop them), rewinds, and the rest above.
- */
-const isRefusedTool = (name: string) =>
-  name.startsWith("fwai_agent_") ||
-  name.startsWith("fwai_client_preferences_") ||
-  name.startsWith("fwai_provider_") ||
-  name === "fwai_vault" ||
-  name === "fwai_credentials" ||
-  name === "fwai_desktop" ||
-  name === "fwai_desktop_app" ||
-  name === "fwai_desktop_browser" ||
-  name === "fwai_client_connections" ||
-  name === "fwai_current_client" ||
-  name === "fwai_cloud_environment" ||
-  name === "fwai_account_environments" ||
-  name === "fwai_connect" ||
-  name === "fwai_personal_agent" ||
-  name === "fwai_local_device" ||
-  name === "fwai_local_device_settings" ||
-  name === "fwai_usage" ||
-  name === "fwai_gateway" ||
-  name.startsWith("fwai_group_") ||
-  name.startsWith("fwai_sync_") ||
-  OWNER_ENVIRONMENT_TOOLS.has(name) ||
-  FWAI_OWNER_OPS_TOOLS.has(name) ||
-  FWAI_CHAT_ACCOUNT_TOOLS.has(name) ||
-  name === "fwai_thread_shares" ||
-  name === "fwai_thread_rollback" ||
-  name === "fwai_privacy_consent" ||
-  name === "fwai_issue_update" ||
-  name === "t3_thread_organize" ||
-  name === "t3_thread_launch" ||
-  name === "create_threads" ||
-  name === "fwai_settings_read" ||
-  name === "fwai_settings_update" ||
-  name === "fwai_keybindings";
+const isRuntimeMode = Schema.is(RuntimeMode);
 
 /** Tools that only read the threads they name; a shared thread is enough for these. */
 const READ_TOOLS: ReadonlySet<string> = new Set([
@@ -265,6 +218,40 @@ const scheduleRefusal = Effect.fn("collaboratorGate.scheduleRefusal")(function* 
 });
 
 /**
+ * What the role check needs that only the thread knows: whether `t3_thread_configure` raises the
+ * target's run mode above the thread's current one or the run's own ceiling. A collaborator may
+ * only tighten it; an unreadable or deleted thread, or a mode that is not one, counts as raising.
+ * The caller checks the target is within reach first, so no other thread's mode is read.
+ */
+export const threadConfigureFacts = Effect.fn("collaboratorGate.callFacts")(function* (
+  name: string,
+  args: Record<string, unknown>,
+  scope: McpInvocationContext.McpInvocationScope,
+  services: CollaboratorGateServices,
+) {
+  const facts = new Set<ToolCondition>();
+  if (name !== "t3_thread_configure" || args.runtimeMode === undefined) return facts;
+  const target = trimmed(args.threadId)[0] ?? scope.thread?.threadId;
+  const current =
+    target === undefined || Option.isNone(services.projections)
+      ? undefined
+      : yield* services.projections.value.getThreadRecords(ThreadId.make(target), []).pipe(
+          Effect.map(({ thread }) => (thread.deletedAt === null ? thread.runtimeMode : undefined)),
+          Effect.orElseSucceed(() => undefined),
+        );
+  const requested = args.runtimeMode;
+  const ceiling = scope.fwaiRun?.runtimeModeCeiling;
+  if (
+    !isRuntimeMode(current) ||
+    !isRuntimeMode(requested) ||
+    narrowerRuntimeMode(requested, narrowerRuntimeMode(current, ceiling)) !== requested
+  ) {
+    facts.add("thread.runtimeModeWidens");
+  }
+  return facts;
+});
+
+/**
  * Runs `handle` for another account's run only on threads it may reach, and cuts thread lists in
  * the answer to those it may read. The owner's own runs never come here.
  */
@@ -275,11 +262,20 @@ export const collaboratorCall = Effect.fn("collaboratorGate.call")(function* <A,
   services: CollaboratorGateServices,
   handle: (payload: unknown) => Effect.Effect<A, E, R>,
 ) {
-  if (isRefusedTool(name)) return refusal(COLLABORATOR_TOOL_REFUSAL);
-  const reachAmong = makeReach(scope, services);
   const args = record(payload) ?? {};
+  const reachAmong = makeReach(scope, services);
   const named = threadIdsIn(payload);
   const allowedReach = READ_TOOLS.has(name) ? readable : drivable;
+  // Reach first, so the role's facts never read a thread out of reach.
+  if (named.length > 0) {
+    const reach = yield* reachAmong(named);
+    if (!named.every((id) => allowedReach(reach(id)))) {
+      return refusal(COLLABORATOR_THREAD_REFUSAL);
+    }
+  }
+  if (!collaboratorMayCall(name, args, yield* threadConfigureFacts(name, args, scope, services))) {
+    return refusal(COLLABORATOR_TOOL_REFUSAL);
+  }
   if (name === "schedule_task") {
     const refused = yield* scheduleRefusal(args, scope, services);
     if (refused !== undefined) return refusal(refused);
@@ -293,12 +289,6 @@ export const collaboratorCall = Effect.fn("collaboratorGate.call")(function* <A,
     if (task === undefined || task.threadId === null) return refusal(COLLABORATOR_THREAD_REFUSAL);
     const reach = yield* reachAmong([task.threadId]);
     if (!drivable(reach(task.threadId))) return refusal(COLLABORATOR_THREAD_REFUSAL);
-  }
-  if (named.length > 0) {
-    const reach = yield* reachAmong(named);
-    if (!named.every((id) => allowedReach(reach(id)))) {
-      return refusal(COLLABORATOR_THREAD_REFUSAL);
-    }
   }
   const result = yield* handle(payload);
   const structured = record(result)?.structuredContent;

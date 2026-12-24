@@ -28,6 +28,7 @@ import {
   makeAntigravityStdoutTransform,
 } from "../antigravityAuthSupport.ts";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { fwaiAlwaysAllowedPermission } from "@t3tools/provider-acp/server/fwaiAlwaysAllowed"; // fwai:
 import {
   acpPermissionDisposition,
   unknownRecord,
@@ -290,6 +291,7 @@ export function antigravityPermissionDisposition(
   policy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
 ) {
+  if (fwaiAlwaysAllowedPermission(request)) return "allow"; // fwai:
   const disposition = acpPermissionDisposition(policy, request);
   if (disposition === "deny") return "deny";
   // T3 authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.

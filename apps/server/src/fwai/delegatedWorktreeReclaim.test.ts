@@ -209,6 +209,33 @@ describe("which delegated tasks are reclaimed", () => {
     );
   });
 
+  it("in another project, takes only the window task's own worktree, never that project's root", () => {
+    const window = shell({
+      ...parentShell,
+      id: ThreadId.make("personal-agent-00000000-0000-4000-8000-000000000001"),
+      projectId: ProjectId.make("project-agent"),
+      worktreePath: null,
+    });
+    const lineage = {
+      rootThreadId: window.id,
+      parentThreadId: window.id,
+      relationshipToParent: "subagent" as const,
+    };
+    const inB = shell({ projectId: ProjectId.make("project-b"), lineage });
+    assert.equal(
+      ownWorktree({ child: inB, parent: window, startedByCollaborator: false }),
+      "/worktrees/child",
+    );
+    // A shared task runs at project B's root: nothing of it is the task's own.
+    assert.isNull(
+      ownWorktree({
+        child: shell({ ...inB, worktreePath: null }),
+        parent: window,
+        startedByCollaborator: false,
+      }),
+    );
+  });
+
   it("keeps the worktree of a child that is still running, and says why", () => {
     const input = {
       others: [],

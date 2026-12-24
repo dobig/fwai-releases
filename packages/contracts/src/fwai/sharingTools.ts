@@ -157,6 +157,7 @@ export const FwaiPersonalAgentPermissionsPatch = Schema.Struct({
   extraReadPaths: Schema.optional(PersonalAgentPermissions.fields.extraReadPaths),
   reply: Schema.optional(PersonalAgentPermissions.fields.reply),
   share: Schema.optional(PersonalAgentPermissions.fields.share),
+  /** Puts the agent's COLLEAGUES.md in each request's prompt; MEMORY.md stays private. */
   readMemory: Schema.optional(Schema.Boolean),
   usePriorRequests: Schema.optional(Schema.Boolean),
 });

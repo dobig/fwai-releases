@@ -2,15 +2,22 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   CHAT_COPY,
   chatActiveMembers,
+  chatCanRevokeInvitation,
   chatConversationTitle,
   chatCopy,
+  type ChatGroupAccess,
+  chatGroupAccess,
+  chatGroupAllows,
   chatMemberActions,
   chatPersonName,
   chatRoleText,
-  chatSelfRole,
   RelayChatConversations,
 } from "@t3tools/client-runtime/state/chat";
-import type { ChatConversationSummary, ChatParticipant } from "@t3tools/contracts";
+import type {
+  ChatConversationSummary,
+  ChatGroupPermission,
+  ChatParticipant,
+} from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import {
   EllipsisIcon,
@@ -38,6 +45,7 @@ import {
 } from "./chatPeople";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
 import { GroupLinkDialog, RenameGroupDialog } from "./FwaiChatGroupDialogs";
+import { BotCapSection } from "./FwaiChatBotCap";
 import { GroupBotSections } from "./FwaiChatBots";
 import { MuteRow } from "./FwaiChatMuteRow";
 
@@ -54,7 +62,7 @@ function MemberRow(props: {
   readonly summary: ChatConversationSummary;
   readonly member: ChatParticipant;
   readonly selfId: string | null;
-  readonly selfRole: ChatParticipant["role"] | null;
+  readonly access: ChatGroupAccess;
   readonly isExternal: (userId: string) => boolean | undefined;
   readonly onConfirm: (confirm: Confirm) => void;
 }) {
@@ -65,7 +73,7 @@ function MemberRow(props: {
   const self = member.userId === props.selfId;
   const external = !self && props.isExternal(member.userId) === true;
   const roleText = member.role === "member" ? null : chatRoleText(member.role, m);
-  const allowed = self ? [] : chatMemberActions(props.selfRole, member, props.summary.canSend);
+  const allowed = self ? [] : chatMemberActions(props.access, member, props.summary.canSend);
   const actions = {
     setRole: allowed.includes("makeAdmin") || allowed.includes("makeMember"),
     transfer: allowed.includes("makeOwner"),
@@ -140,7 +148,7 @@ function MemberRow(props: {
 function WaitingInvitations(props: {
   readonly summary: ChatConversationSummary;
   readonly selfId: string | null;
-  readonly manage: boolean;
+  readonly access: ChatGroupAccess;
 }) {
   const m = useMessages();
   const group = useAtomValue(chat.groupAtom(props.summary.id));
@@ -167,7 +175,7 @@ function WaitingInvitations(props: {
                 className="opacity-60"
               />
               <span className="min-w-0 flex-1 truncate text-muted-foreground">{name}</span>
-              {props.manage || invitation.inviterUserId === props.selfId ? (
+              {chatCanRevokeInvitation(invitation, props.access, props.selfId) ? (
                 <Button
                   size="xs"
                   variant="ghost-muted"
@@ -213,12 +221,12 @@ export function GroupDetailsCard(props: {
   const active = chatActiveMembers(summary);
   const member = summary.state === "active" && summary.readonlyReason !== "dissolved";
   // A dissolved group keeps everyone's last role, but nobody can act in it any more.
-  const selfRole = member ? chatSelfRole(summary, selfId) : null;
-  const manage = RelayChatConversations.chatCanManage(summary, selfId);
+  const access: ChatGroupAccess = member ? chatGroupAccess(summary, selfId) : { role: null };
+  const manage = (permission: ChatGroupPermission) =>
+    RelayChatConversations.chatCanManage(summary, selfId, permission);
   // The relay refuses invitations, renames, role changes and links in a group the caller cannot
   // send in; removing, handing over, leaving and dissolving still work.
   const grow = member && summary.canSend;
-  const owner = selfRole === "owner";
   const order = { owner: 0, admin: 1, member: 2 } as const;
   const sorted = [...active].sort(
     (a, b) =>
@@ -238,7 +246,7 @@ export function GroupDetailsCard(props: {
             {chatCopy.memberCount(active.length, m)}
           </div>
         </div>
-        {manage && grow ? (
+        {manage("chat.groups.update") && grow ? (
           <SharedTooltipTrigger
             label={m(CHAT_COPY.rename)}
             render={
@@ -277,7 +285,7 @@ export function GroupDetailsCard(props: {
                 summary={summary}
                 member={person}
                 selfId={selfId}
-                selfRole={selfRole}
+                access={access}
                 isExternal={isExternal}
                 onConfirm={setConfirm}
               />
@@ -295,31 +303,23 @@ export function GroupDetailsCard(props: {
           ) : null}
         </section>
         <GroupBotSections summary={summary} member={member} canSend={summary.canSend} />
-        {member ? <WaitingInvitations summary={summary} selfId={selfId} manage={manage} /> : null}
+        <BotCapSection summary={summary} member={member} />
+        {member ? <WaitingInvitations summary={summary} selfId={selfId} access={access} /> : null}
         {member ? (
           <div className="flex flex-col border-t border-border p-1.5">
-            {grow ? (
+            {grow && chatGroupAllows(access, "chat.members.invite") ? (
               <Button variant="ghost" className="justify-start" onClick={props.onInvite}>
                 <UserPlusIcon />
                 {m(CHAT_COPY.inviteContacts)}
               </Button>
             ) : null}
-            {manage && grow ? (
+            {manage("chat.links.manage") && grow ? (
               <Button variant="ghost" className="justify-start" onClick={() => setDialog("link")}>
                 <LinkIcon />
                 {m(CHAT_COPY.inviteLink)}
               </Button>
             ) : null}
-            {owner ? (
-              <Button
-                variant="ghost-destructive"
-                className="justify-start"
-                onClick={() => setConfirm({ kind: "dissolve" })}
-              >
-                <Trash2Icon />
-                {m(CHAT_COPY.dissolveGroup)}
-              </Button>
-            ) : (
+            {access.role !== null && access.role !== "owner" ? (
               <Button
                 variant="ghost-destructive"
                 className="justify-start"
@@ -328,7 +328,17 @@ export function GroupDetailsCard(props: {
                 <LogOutIcon />
                 {m(CHAT_COPY.leaveGroup)}
               </Button>
-            )}
+            ) : null}
+            {chatGroupAllows(access, "chat.groups.delete") ? (
+              <Button
+                variant="ghost-destructive"
+                className="justify-start"
+                onClick={() => setConfirm({ kind: "dissolve" })}
+              >
+                <Trash2Icon />
+                {m(CHAT_COPY.dissolveGroup)}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </div>

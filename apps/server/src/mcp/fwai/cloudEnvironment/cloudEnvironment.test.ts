@@ -1,6 +1,7 @@
 // fwai: the cloud environment and local device tools, through the same registration chain and
 // gates as production. The switch and its status go to the client the message came from; local
 // device reads stay on the server. Other accounts' and group chat runs reach none of them.
+import { toolNotFound } from "../../../../testkit/fwai/FwaiBotNever.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as McpProviderSessionsLive from "@t3tools/provider-core/server/McpProviderSessions";
@@ -246,11 +247,9 @@ it.effect("never reads or flips for a run no client started, a colleague or a gr
     expect(text(statusFromColleague)).toBe(COLLABORATOR_TOOL_REFUSAL);
     const fromColleague = yield* call(colleague, "fwai_cloud_environment", { action: "turn_off" });
     expect(text(fromColleague)).toBe(COLLABORATOR_TOOL_REFUSAL);
-    const fromGroup = yield* call(groupRun, "fwai_cloud_environment", { action: "turn_off" });
-    expect(text(fromGroup)).toContain("this run cannot ask for it");
-    const statusFromGroup = yield* call(groupRun, "fwai_cloud_environment", { action: "status" });
-    expect(statusFromGroup.isError).toBe(true);
-    expect(text(statusFromGroup)).toContain("this run cannot ask for it");
+    for (const action of ["turn_off", "status"]) {
+      expect(yield* toolNotFound(call(groupRun, "fwai_cloud_environment", { action }))).toBe(true);
+    }
     expect(asked).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layerTool()));
 });

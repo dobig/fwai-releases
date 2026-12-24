@@ -11,6 +11,12 @@ import {
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
+import {
+  fwaiConfirmCardAccess,
+  fwaiConfirmCardIdOf,
+} from "@t3tools/client-runtime/state/fwai-confirm-cards";
+
+import { fwaiConfirmCards } from "../../fwai/confirmCards/confirmCardsState";
 import { fwaiLocalExec } from "../../fwai/localExec/localExecState";
 import { useEnvironmentScope } from "../../state/session";
 import {
@@ -44,6 +50,11 @@ export function useFwaiApprovalAccess(
       ? NO_ENVIRONMENT
       : fwaiLocalExec.decide.permissionAtom(threadRef.environmentId),
   );
+  const canAnswerCard = useAtomValue(
+    threadRef === null
+      ? NO_ENVIRONMENT
+      : fwaiConfirmCards.answer.permissionAtom(threadRef.environmentId),
+  );
   const shared = useAtomValue(
     threadRef === null ? NO_ENVIRONMENT : isSharedEnvironmentAtom(threadRef.environmentId),
   );
@@ -51,6 +62,14 @@ export function useFwaiApprovalAccess(
     return fwaiLocalExecApprovalAccess({
       canOperate,
       canDecide: canDecideLocal,
+      sharedEnvironment: shared,
+    });
+  }
+  // A confirm card is only ever the owner's to answer (the permissions design §6a rule 9).
+  if (requestId !== undefined && fwaiConfirmCardIdOf(requestId) !== null) {
+    return fwaiConfirmCardAccess({
+      canOperate,
+      canAnswer: canAnswerCard,
       sharedEnvironment: shared,
     });
   }

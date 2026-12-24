@@ -1,5 +1,6 @@
 import {
   FWAI_CLIENT_ACTIONS_WS_METHODS as A,
+  FWAI_CONFIRM_CARD_WS_METHODS as K,
   FWAI_DESKTOP_WS_METHODS as D,
   FWAI_LOCAL_EXEC_CARD_WS_METHODS as M,
   FWAI_LOCAL_EXEC_CHANNEL_WS_METHODS as C,
@@ -28,4 +29,6 @@ export const FWAI_LOCAL_EXEC_RPC_AGGREGATES = {
   [D.desktopRespond]: "desktop-calls",
   [A.clientActionsServe]: "client-actions",
   [A.clientActionsRespond]: "client-actions",
+  [K.confirmCardsSubscribe]: "confirm-cards",
+  [K.confirmCardsAnswer]: "confirm-cards",
 } as const;

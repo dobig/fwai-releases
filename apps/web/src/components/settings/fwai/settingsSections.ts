@@ -1,5 +1,5 @@
 // fwai: fwai's settings pages, their search rows and where they sit in upstream's settings nav.
-import { CHAT_COPY } from "@t3tools/client-runtime/state/chat";
+import { CHAT_BOT_CEILING_COPY, CHAT_COPY } from "@t3tools/client-runtime/state/chat";
 import { msg } from "gt-react";
 
 import { FOCUS_COPY } from "../../../fwai/focus/focusCopy";
@@ -59,7 +59,9 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
     id: "personal-agent",
     title: msg("Personal agent"),
     to: "/settings/agent",
-    searchTerms: ["personal agent ask colleagues permissions read act environment on off"],
+    searchTerms: [
+      "personal agent ask colleagues permissions read act environment on off home page startup",
+    ],
     cloudOnly: true,
   },
   {
@@ -97,6 +99,13 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
       "messages chat group direct contacts colleagues conversations on off",
       "discoverable find me by email username add contact",
     ],
+    cloudOnly: true,
+  },
+  {
+    id: "group-ai-ceilings",
+    title: CHAT_BOT_CEILING_COPY.title,
+    to: "/settings/chat",
+    searchTerms: ["group ai bots ceiling limit machine computer environment permissions"],
     cloudOnly: true,
   },
   {
