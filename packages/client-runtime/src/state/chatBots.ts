@@ -15,9 +15,7 @@ import {
   CHAT_BOT_WEBHOOK_SCHEDULE,
   chatScheduleIsPending,
   type FwaiChatBotBindErrorReason,
-  type FwaiChatBotCandidateLineage,
   FWAI_CHAT_BOT_DELIVERY_THREAD_PREFIX,
-  fwaiChatBotThreadBlocker,
 } from "@t3tools/contracts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -927,16 +925,6 @@ export function chatBotDeliveryPhase(state: ChatBotDeliverySummary["state"]): Ch
   return state === "waiting_for_owner" ? "waiting" : state === "running" ? "working" : "queued";
 }
 
-/** A thread as the environment's shell lists it, enough to tell if it may become a group AI. */
-export interface ChatBotCandidateThread {
-  readonly id: string;
-  readonly archivedAt?: unknown;
-  readonly deletedAt?: unknown;
-  readonly lineage: FwaiChatBotCandidateLineage;
-  readonly delegatedFrom?: unknown;
-  readonly shareCount?: number | undefined;
-}
-
 /** The live bindings of one thread, one per group it is the AI of (dobig/fwai_code#723). */
 export function chatBotThreadBindings<
   T extends { readonly threadId: string; readonly status: string },
@@ -986,27 +974,5 @@ export function chatBotBoundThreadIds(
     bots
       .filter((bot) => bot.conversationId === conversationId && bot.status !== "removed")
       .map((bot) => bot.threadId),
-  );
-}
-
-/**
- * The threads the add sheets offer for an existing-thread AI: not gone, archived, shared, an
- * agent's own, or already a group's AI. The environment refuses the rest the same way.
- */
-export function chatBotCandidateThreads<T extends ChatBotCandidateThread>(
-  threads: ReadonlyArray<T>,
-  boundThreadIds: ReadonlySet<string>,
-): ReadonlyArray<T> {
-  return threads.filter(
-    (thread) =>
-      thread.deletedAt == null &&
-      !boundThreadIds.has(thread.id) &&
-      fwaiChatBotThreadBlocker({
-        id: thread.id,
-        archived: thread.archivedAt != null,
-        lineage: thread.lineage,
-        delegatedFrom: thread.delegatedFrom,
-        liveShareCount: thread.shareCount ?? 0,
-      }) === null,
   );
 }

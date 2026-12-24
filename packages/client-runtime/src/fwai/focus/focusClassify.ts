@@ -92,6 +92,22 @@ export interface FocusCompleted {
   readonly summary: string | null;
 }
 
+/** A finished task's conclusion: the last sentence of its latest message, on one line. */
+export function focusLastSentence(text: string | null): string | null {
+  if (text === null) return null;
+  const lines = text
+    .split("\n")
+    .map((line) => line.replace(/^[\s>*#-]+/, "").trim())
+    .filter((line) => line !== "");
+  const line = lines.at(-1);
+  if (line === undefined) return null;
+  // "0.2 s" and "1.0.33" are not sentence ends; CJK stops need no space after them.
+  const sentences = line
+    .split(/(?<=[.!?])\s+|(?<=[。！？])\s*/)
+    .filter((part) => part.trim() !== "");
+  return sentences.at(-1)?.trim() ?? line;
+}
+
 export interface FocusRunningProject {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;

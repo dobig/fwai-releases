@@ -292,6 +292,7 @@ import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { removeFwaiHiddenPaletteActions, useFwaiPaletteActions } from "../fwai/fwaiPaletteActions"; // fwai:
 import { useFwaiSyncPaletteSources } from "../fwai/sync/fwaiSyncPalette"; // fwai: cloud sync
+import * as FwaiHandBack from "../fwai/fwaiProjectHandBack"; // fwai: add-project hand-back
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
@@ -478,6 +479,7 @@ function OpenCommandPaletteDialog(props: {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
+  const fwaiHandBack = FwaiHandBack.useFwaiProjectHandBack(props.openIntent); // fwai:
   const { environments } = useEnvironments();
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const [workspaceFolder] = useState(() =>
@@ -667,7 +669,7 @@ function OpenCommandPaletteDialog(props: {
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
   const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
-    null,
+    fwaiHandBack?.environmentId ?? null, // fwai: hand-back
   );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
@@ -741,6 +743,7 @@ function OpenCommandPaletteDialog(props: {
     projectOpen: ReturnType<typeof captureProjectOpen>,
   ): Promise<void> => {
     if (!projectOpen.isCurrent()) return;
+    if (FwaiHandBack.fwaiHandBackProject(fwaiHandBack, projectRef)) return; // fwai:
     if (project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname))) return;
     if (router.latestLocation.pathname === projectOpen.pathname) {
       await openProjectNewThread(projectRef);
@@ -847,7 +850,7 @@ function OpenCommandPaletteDialog(props: {
       return compareAddProjectEnvironmentBaseOrder(left, right);
     });
 
-    return options;
+    return FwaiHandBack.fwaiHandBackEnvironmentOptions(fwaiHandBack, options); // fwai: hand-back
   })();
   const defaultAddProjectEnvironmentId =
     addProjectEnvironmentOptions
@@ -1207,6 +1210,7 @@ function OpenCommandPaletteDialog(props: {
   });
 
   const popView = useStableCallback((): void => {
+    if (FwaiHandBack.fwaiHandBackCancel(fwaiHandBack, viewStack.length, setOpen)) return; // fwai:
     viewGeneration.current += 1;
     browseNavigation.invalidate();
     cloneLookupGeneration.current += 1;
@@ -1331,7 +1335,7 @@ function OpenCommandPaletteDialog(props: {
           await startAddProjectBrowse(environmentId);
         },
       },
-      ...fwaiSyncSources(environmentId), // fwai: cloud sync
+      ...(fwaiHandBack ? [] : fwaiSyncSources(environmentId)), // fwai: cloud sync
     ];
 
     if (newProjectsRootFor(environmentId) !== null) {
@@ -2371,6 +2375,7 @@ function OpenCommandPaletteDialog(props: {
     closeProjectView: () => void,
     onProjectOpen: (claim: () => void) => void,
   ) => {
+    if (FwaiHandBack.fwaiHandBackRejects(fwaiHandBack, input.environmentId, messages)) return; // fwai:
     const environment = environments.find(
       (candidate) => candidate.environmentId === input.environmentId,
     );
@@ -2427,6 +2432,7 @@ function OpenCommandPaletteDialog(props: {
           reportProjectFailure(gt`Failed to unarchive project`, result, messages),
         );
       }
+      if (FwaiHandBack.fwaiHandBackExisting(fwaiHandBack, existing, closeProjectView)) return; // fwai:
       if (await moveDraftToAddedProject(existing, router.latestLocation.pathname)) {
         closeProjectView();
         return;
@@ -2836,6 +2842,7 @@ function OpenCommandPaletteDialog(props: {
     ) {
       return;
     }
+    if (FwaiHandBack.handBackClone(fwaiHandBack, addProjectCloneFlow, startResult, setOpen)) return; // fwai:
     if (palette.open) setOpen(false);
     const projectRef = scopeProjectRef(
       addProjectCloneFlow.environmentId,

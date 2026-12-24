@@ -23,6 +23,7 @@ import type { FocusThreadAccess } from "./focusApprovals.ts";
 import {
   classifyFocus,
   FOCUS_STUCK_AFTER_MS,
+  focusLastSentence,
   type FocusClassifyInput,
   type FocusEnvironment,
 } from "./focusClassify.ts";
@@ -422,5 +423,22 @@ describe("Focus decisions", () => {
       "summary",
     ]);
     expect(focusBadgeCount(decisions)).toBe(3);
+  });
+});
+
+describe("focusLastSentence", () => {
+  it("keeps a finished report's conclusion, not its first line", () => {
+    expect(
+      focusLastSentence(
+        "## Findings\n\n- The test raced the timer\n\nAll 46 tests pass. The branch is pushed.",
+      ),
+    ).toBe("The branch is pushed.");
+    expect(focusLastSentence("已修复。测试全部通过！")).toBe("测试全部通过！");
+    expect(focusLastSentence("Cold start is 1.9 s. Lazy loading saves about 0.2 s.")).toBe(
+      "Lazy loading saves about 0.2 s.",
+    );
+    expect(focusLastSentence("Removed 14 worktrees")).toBe("Removed 14 worktrees");
+    expect(focusLastSentence("\n> \n")).toBeNull();
+    expect(focusLastSentence(null)).toBeNull();
   });
 });

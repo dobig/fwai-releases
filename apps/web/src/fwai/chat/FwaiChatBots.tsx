@@ -19,7 +19,6 @@ import {
   chatBotNewGrantBase,
   chatBotPolicyOfWrite,
   chatBotRiskNoteText,
-  chatBotCandidateThreads,
   chatBotCopy,
   chatBotDeliveryPhase,
   chatBotDeliveryThreadOf,
@@ -57,6 +56,8 @@ import {
   type ChatMentionCandidate,
   chatPersonName,
   type RelayChatConversations,
+  type ChatBotProjectChoice,
+  resolveChatBotProjectChoice,
 } from "@t3tools/client-runtime/state/chat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -92,7 +93,7 @@ import {
   Trash2Icon,
   WifiOffIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { FwaiGroupConfirmCards } from "../confirmCards/FwaiGroupConfirmCards";
@@ -102,6 +103,9 @@ import { chat, chatBotsState } from "~/state/chat";
 import { useConnectedEnvironmentIds, useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { environmentSnapshotAtom } from "~/state/shell";
+import { useCommandPaletteStore } from "~/commandPaletteStore";
+import { useScratchProject } from "~/hooks/useScratchProject";
+import { openAddProjectForHandBack, releaseProjectHandBack } from "../fwaiProjectHandBack";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -130,6 +134,12 @@ import { BotGrantEditor, BotPermissionsSettings } from "./FwaiChatBotGrants";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
 import { DialogShell } from "./FwaiChatGroupDialogs";
 import { MessageAttachments } from "./FwaiChatAttachments";
+import {
+  ChatBotProjectPicker,
+  ChatBotThreadPicker,
+  useChatBotProjects,
+  useChatBotThreads,
+} from "./FwaiChatBotPickers";
 import { FwaiChatMarkdown } from "./FwaiChatMarkdown";
 import { ChatAuthorName, ChatMessageLayout } from "./FwaiChatMessageRow";
 
@@ -751,6 +761,8 @@ function OptionCard(props: {
       tabIndex={0}
       onClick={props.onSelect}
       onKeyDown={(event) => {
+        // Keys typed in a picker inside the card (its popup is portaled) bubble here too.
+        if (event.target !== event.currentTarget) return;
         if (event.key === " " || event.key === "Enter") {
           event.preventDefault();
           props.onSelect();
@@ -859,13 +871,17 @@ function AddBotForm(props: {
   const isExternal = useExternalCheck();
   const selfId = useChatSelfId();
   const bind = useAtomCommand(serverEnvironment.bindChatBot, { reportFailure: false });
+  const { openScratchProject } = useScratchProject();
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
   const [instructionsPublic, setInstructionsPublic] = useState(true);
   const [environmentId, setEnvironmentId] = useState<EnvironmentId>(props.initialEnvironmentId);
   const [mode, setMode] = useState<"new" | "existing">("new");
-  const [projectChoice, setProjectChoice] = useState<ProjectId | null>(null);
+  const [projectChoice, setProjectChoice] = useState<ChatBotProjectChoice | null>(null);
+  // A project "Add project" handed back, until it reaches this client.
+  const [handedBack, setHandedBack] = useState<ProjectId | null>(null);
   const [threadChoice, setThreadChoice] = useState<ThreadId | null>(null);
+  const [threadQuery, setThreadQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const access = useGroupAccess(props.summary);
@@ -879,24 +895,55 @@ function AddBotForm(props: {
     (member) => member.state === "active" && member.userId !== selfId,
   );
   const botState = useAtomValue(chatBotsState.stateAtom(environmentId));
-  const snapshot = useAtomValue(environmentSnapshotAtom(environmentId));
   const tunnel = botState?.tunnel === true;
-  const projects = snapshot?.projects ?? [];
-  const projectId = projectChoice ?? projects[0]?.id ?? null;
+  const projects = useChatBotProjects(
+    environmentId,
+    projectChoice?.kind === "project" ? projectChoice.projectId : null,
+  );
+  if (handedBack !== null && projects.projectIds.has(handedBack)) setHandedBack(null);
+  const project = resolveChatBotProjectChoice(projectChoice, projects, handedBack);
   const bound = chatBotBoundThreadIds(botState?.bots ?? [], props.summary.id);
-  const threads = chatBotCandidateThreads(snapshot?.threads ?? [], bound);
-  const threadId = threadChoice ?? threads[0]?.id ?? null;
+  const threads = useChatBotThreads({
+    environmentId,
+    boundThreadIds: bound,
+    choice: threadChoice,
+    query: threadQuery,
+    active: mode === "existing",
+  });
+  const threadId = threads.chosen?.id ?? null;
+  const addingProject = useAddProjectHandBack(environmentId, (projectId) => {
+    setMode("new");
+    setProjectChoice({ kind: "project", projectId });
+    setHandedBack(projectId);
+  });
+  // Escape closes an open picker, not the dialog: Base UI hands the dialog that key first.
+  const [openPicker, setOpenPicker] = useState<"project" | "thread" | null>(null);
+  const escapeTaken = () => {
+    if (openPicker === null) return false;
+    setOpenPicker(null);
+    return true;
+  };
   const external = chatExternalCount(props.summary.members, selfId, isExternal);
   const ceilingAdds = chatBotGrantCeilingAdds(grantDraft, grantBase);
   const ready =
     name.trim().length > 0 &&
     tunnel &&
     !ceilingLoading &&
-    (mode === "new" ? projectId !== null : threadId !== null);
+    (mode === "new" ? project !== null : threadId !== null);
   const submit = async () => {
     if (!ready || busy) return;
     setBusy(true);
     setError(null);
+    const projectId =
+      mode !== "new" || project === null
+        ? null
+        : project.kind === "project"
+          ? project.projectId
+          : ((await openScratchProject(environmentId))?.id ?? null);
+    if (mode === "new" && projectId === null) {
+      setBusy(false);
+      return;
+    }
     const write = chatBotGrantWriteOf(grantDraft, grantBase);
     const result = await bind({
       environmentId,
@@ -938,6 +985,8 @@ function AddBotForm(props: {
       description={chatBotCopy.addDetail(props.summary.title ?? m(CHAT_COPY.group), m)}
       onClose={props.onClose}
       busy={busy}
+      hidden={addingProject.hidden}
+      escapeTaken={escapeTaken}
       className="max-w-lg"
       footer={
         <>
@@ -988,7 +1037,9 @@ function AddBotForm(props: {
                 if (value !== null) {
                   setEnvironmentId(value as EnvironmentId);
                   setProjectChoice(null);
+                  setHandedBack(null);
                   setThreadChoice(null);
+                  setThreadQuery("");
                   // MCP servers are each environment's own, and so is what ★ adds confirmed.
                   setGrantDraft((draft) =>
                     chatBotGrantDraftWithoutUnconfirmed(
@@ -1028,25 +1079,17 @@ function AddBotForm(props: {
             title={m(CHAT_BOT_COPY.newThread)}
             onSelect={() => setMode("new")}
           >
-            {mode === "new" && projects.length > 0 ? (
+            {mode === "new" ? (
               <span className="mt-2 block" onClick={(event) => event.stopPropagation()}>
-                <Select
-                  value={projectId ?? ""}
-                  onValueChange={(value) => value !== null && setProjectChoice(value as ProjectId)}
-                >
-                  <SelectTrigger aria-label={m(CHAT_BOT_COPY.project)} size="sm">
-                    <SelectValue>
-                      {projects.find((project) => project.id === projectId)?.title ?? ""}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup>
-                    {projects.map((project) => (
-                      <SelectItem key={project.id} value={project.id}>
-                        {project.title}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
+                <ChatBotProjectPicker
+                  ariaLabel={m(CHAT_BOT_COPY.project)}
+                  available={projects}
+                  value={project}
+                  onChange={setProjectChoice}
+                  onAddProject={addingProject.open}
+                  open={openPicker === "project"}
+                  onOpenChange={(open) => setOpenPicker(open ? "project" : null)}
+                />
               </span>
             ) : null}
           </OptionCard>
@@ -1058,30 +1101,17 @@ function AddBotForm(props: {
           >
             {mode === "existing" ? (
               <span className="mt-2 block" onClick={(event) => event.stopPropagation()}>
-                {threads.length === 0 ? (
-                  <span className="text-xs text-muted-foreground">
-                    {m(CHAT_BOT_COPY.noThreads)}
-                  </span>
-                ) : (
-                  <Select
-                    value={threadId ?? ""}
-                    onValueChange={(value) => value !== null && setThreadChoice(value as ThreadId)}
-                  >
-                    <SelectTrigger aria-label={m(CHAT_BOT_COPY.thread)} size="sm">
-                      <SelectValue>
-                        {threads.find((thread) => thread.id === threadId)?.title ?? ""}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {threads.map((thread) => (
-                        <SelectItem key={thread.id} value={thread.id}>
-                          {projects.find((project) => project.id === thread.projectId)?.title ?? ""}{" "}
-                          / {thread.title}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                )}
+                <ChatBotThreadPicker
+                  environmentId={environmentId}
+                  ariaLabel={m(CHAT_BOT_COPY.thread)}
+                  emptyText={m(CHAT_BOT_COPY.noThreads)}
+                  threads={threads}
+                  query={threadQuery}
+                  onQueryChange={setThreadQuery}
+                  onChange={setThreadChoice}
+                  open={openPicker === "thread"}
+                  onOpenChange={(open) => setOpenPicker(open ? "thread" : null)}
+                />
               </span>
             ) : null}
           </OptionCard>
@@ -1141,6 +1171,33 @@ function AddBotForm(props: {
       </form>
     </DialogShell>
   );
+}
+
+/**
+ * "Add project" from the dialog: the command palette's add-project flow on this environment, the
+ * dialog hidden meanwhile and back with its fields when the palette closes, however it ends.
+ */
+function useAddProjectHandBack(
+  environmentId: EnvironmentId,
+  onProject: (projectId: ProjectId) => void,
+) {
+  const [session, setSession] = useState<number | null>(null);
+  const paletteSession = useCommandPaletteStore((state) => (state.open ? state.session : null));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the palette's hand-back when the dialog goes, so a later project reaches nobody
+  useEffect(() => {
+    if (session === null) return;
+    return () => releaseProjectHandBack(session);
+  }, [session]);
+  return {
+    hidden: session !== null && paletteSession === session,
+    open: () => {
+      // The dialog stays hidden until the palette closes, so its environment cannot change.
+      const opened = openAddProjectForHandBack(environmentId, (projectRef) =>
+        onProject(projectRef.projectId),
+      );
+      if (opened !== null) setSession(opened);
+    },
+  };
 }
 
 /** One environment in the picker, with "fwai Connect is off" when it cannot take an AI. */

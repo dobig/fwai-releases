@@ -370,10 +370,56 @@ function makeState(nowMs: number): FixtureState {
       `${runningTitles[index % runningTitles.length]} ${index + 1}`,
     );
   }
+  // Real reports end in a line or two of conclusion after longer work notes.
+  const finishedRuns: ReadonlyArray<readonly [title: string, report: string]> = [
+    [
+      "Fix the relay reconnect test",
+      "The test raced the socket close against the retry timer.\n\n- Waits on the close event instead of a fixed delay\n- Runs 200 times in a loop without a failure\n\nAll 46 relay tests pass and the branch is pushed.",
+    ],
+    [
+      "Bump expo-updates to 58.0.9",
+      "Updated the package and the lockfile. The fingerprint changed, so this needs a new native build before it can ship over the air.",
+    ],
+    [
+      "Thread list keyboard nav",
+      "Arrow keys now move between rows and Enter opens the thread. Home and End jump to the first and last row, and focus survives a list refresh.\n\nI did not change the mouse behaviour.",
+    ],
+    [
+      "Translate the Labs page",
+      "Added the eleven locales and ran `vp run i18n:check`, which passes. German and Polish strings are noticeably longer than English; they still fit on a 390-point screen without wrapping the switch labels.",
+    ],
+    [
+      "Investigate the slow sidebar on iPad",
+      "## Findings\n\n1. Every shell update re-rendered all 400 rows because the row props held a fresh callback each time.\n2. The project folder headers measured text on every frame while scrolling.\n\n## Change\n\nMemoised the row callbacks and cached the header widths. Scrolling a 400-thread sidebar now holds 120 fps on the iPad Pro simulator, up from about 70.",
+    ],
+    ["Clean up old worktrees", "Removed 14 merged worktrees and freed 38 GB."],
+    [
+      "Review PR #741",
+      "Left four comments: two naming nits, one missing test for the empty state, and a question about the retry budget. Nothing blocking.",
+    ],
+    [
+      "Draft the release notes for 1.0.33",
+      "The draft is in `docs/releases/1.0.33.md`. It covers Focus on web, the terms of service page and the agent memory fix, and leaves out the internal relay work. Please check the wording of the first paragraph before it goes out.",
+    ],
+    [
+      "Check the nightly build",
+      "The nightly build failed on the Android lint step because of an unused import in `ChatScheduleCard.tsx`. I removed it and reran the job, which passed in 11 minutes.",
+    ],
+    [
+      "Reproduce the duplicate push bug",
+      "Could not reproduce it on staging with two phones and a tablet over 30 minutes. The logs from the report show the same notification id twice, which points at the retry in the push worker rather than the client.",
+    ],
+    ["Update the onboarding screenshots", "Replaced all six screenshots in light and dark mode."],
+    [
+      "Profile cold start on Android",
+      "Cold start is 1.9 s on the Pixel 8 emulator. Most of it is the JS bundle parse (0.8 s) and the first environment connection (0.6 s); the rest is spread thin. Moving the chat module behind a lazy import would save about 0.2 s.",
+    ],
+  ];
   const finished: OrchestrationV2ThreadShell[] = [];
-  for (let index = 0; index < 12; index++) {
+  for (let index = 0; index < finishedRuns.length; index++) {
     const project = runningProjects[index % runningProjects.length]!;
-    const shell = thread(project, `Finished task ${index + 1}`, {
+    const [title, report] = finishedRuns[index]!;
+    const shell = thread(project, title, {
       status: "completed",
       activeRunId: null,
       latestRunCompletedAt: at(3 + index * 4),
@@ -381,7 +427,7 @@ function makeState(nowMs: number): FixtureState {
       latestVisibleMessage: {
         id: MessageId.make(`focus-fixture-finished-${index + 1}`),
         role: "assistant",
-        text: `Ran the checks.\n\nAll ${index + 3} tests pass and the branch is pushed.`,
+        text: report,
         updatedAt: at(3 + index * 4),
       },
     });
