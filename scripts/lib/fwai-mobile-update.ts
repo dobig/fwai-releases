@@ -445,6 +445,23 @@ export const publishDecision = (
   return pulledContent(history).has(contentId) ? "withdrawn" : "publish";
 };
 
+/**
+ * The groups about to be published whose runtime has never had a release on its channel, apart
+ * from the runtimes named as new. No installed app is known to run such a runtime, so an update
+ * there reaches nobody: either this machine computes the fingerprint differently from the build's,
+ * or native code changed and only a new build will run it.
+ */
+export const unknownRuntimeGroups = <Group extends Parameters<typeof groupOf>[0]>(
+  histories: ReadonlyMap<string, ReadonlyArray<OtaRelease>>,
+  groups: ReadonlyArray<Group>,
+  newRuntimes: ReadonlyArray<string>,
+) =>
+  groups.filter(
+    (group) =>
+      !newRuntimes.includes(group.runtimeVersion) &&
+      (histories.get(groupOf(group))?.length ?? 0) === 0,
+  );
+
 /** The newest earlier update whose content is neither live nor withdrawn. */
 export const withdrawTarget = (history: ReadonlyArray<OtaRelease>) => {
   const [live, ...older] = history;

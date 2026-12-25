@@ -63,6 +63,7 @@ import {
   signedBodyOf,
   type Signer,
   Stage,
+  unknownRuntimeGroups,
   withdrawTarget,
   decodeReleaseNotes,
 } from "./lib/fwai-mobile-update.ts";
@@ -381,21 +382,17 @@ const RuntimeVersion = Schema.Struct({
   runtimeVersion: Schema.String.check(Schema.isPattern(/^[0-9A-Za-z.-]{1,64}$/)),
 });
 
-const publishPlatform = Effect.fn("publishPlatform")(function* (
+/** The group's name in messages: channel/platform, plus the app when it is not the main one. */
+const labelOf = (target: { channel: string; platform: Platform; app: App }) =>
+  `${target.channel}/${target.platform}${target.app === "main" ? "" : ` (${target.app})`}`;
+
+/** The runtimeVersion (expo-updates fingerprint) the matching installed app reports. */
+const resolveRuntime = Effect.fn("resolveRuntime")(function* (
   settings: Settings,
-  signer: Signer,
-  histories: ReadonlyMap<string, ReadonlyArray<OtaRelease>>,
   stage: Stage,
-  app: App,
   appEnv: Readonly<Record<string, string>>,
   platform: Platform,
-  expoClient: unknown,
-  force: boolean,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const channel = channelForStage(stage);
-  const label = `${channel}/${platform}${app === "main" ? "" : ` (${app})`}`;
   const { runtimeVersion } = yield* decodeJson(
     RuntimeVersion,
     yield* runMobile(
@@ -408,7 +405,25 @@ const publishPlatform = Effect.fn("publishPlatform")(function* (
     ),
     "expo-updates runtimeversion:resolve",
   );
-  yield* Console.log(`${label}: runtime ${runtimeVersion}`);
+  return runtimeVersion;
+});
+
+const publishPlatform = Effect.fn("publishPlatform")(function* (
+  settings: Settings,
+  signer: Signer,
+  histories: ReadonlyMap<string, ReadonlyArray<OtaRelease>>,
+  stage: Stage,
+  app: App,
+  appEnv: Readonly<Record<string, string>>,
+  platform: Platform,
+  runtimeVersion: string,
+  expoClient: unknown,
+  force: boolean,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const channel = channelForStage(stage);
+  const label = labelOf({ channel, platform, app });
 
   const work = yield* fs.makeTempDirectoryScoped({ prefix: `fwai-ota-${platform}-` });
   const exportDir = path.join(work, "export");
@@ -493,6 +508,7 @@ export const publish = Effect.fn("publish")(function* (
   platform: Platform | "all",
   app: App | "all",
   force: boolean,
+  newRuntimes: ReadonlyArray<string>,
 ) {
   const targets = publishTargets(stage, platform, app);
   if (targets.length === 0) {
@@ -509,9 +525,36 @@ export const publish = Effect.fn("publish")(function* (
   }
   const signer = yield* loadSigner(settings);
   const histories = yield* listOtaReleases(settings);
+  const channel = channelForStage(stage);
+  // Every runtime first: one that no installed app runs stops the publish before anything goes out.
+  const apps = [];
   for (const each of new Set(targets.map((target) => target.app))) {
-    // config, export and runtime all run under one app's variables, so the manifest matches its group.
     const appEnv = yield* appEnvOf(settings, each);
+    const groups = [];
+    for (const target of targets.filter((target) => target.app === each)) {
+      const runtimeVersion = yield* resolveRuntime(settings, stage, appEnv, target.platform);
+      const group = { app: each, channel, platform: target.platform, runtimeVersion };
+      yield* Console.log(`${labelOf(group)}: runtime ${runtimeVersion}`);
+      groups.push(group);
+    }
+    apps.push({ app: each, appEnv, groups });
+  }
+  const unknown = unknownRuntimeGroups(
+    histories,
+    apps.flatMap((each) => each.groups),
+    newRuntimes,
+  );
+  if (unknown.length > 0) {
+    return yield* fail(
+      [
+        `no update was ever published for ${unknown.map((group) => `${labelOf(group)} runtime ${group.runtimeVersion}`).join(", ")}, so no installed app is known to run it.`,
+        'Either this machine computes the fingerprint differently from the app build\'s, or native code changed and only a new build runs it (docs/fwai/release.md, "Runtime check").',
+        "Once a build with exactly this runtime exists (its EXUpdates.bundle/fingerprint), publish with --new-runtime <runtime>; in the pipeline, set the repository variable FWAI_OTA_NEW_RUNTIME to it and re-run the job.",
+      ].join("\n"),
+    );
+  }
+  for (const { app: each, appEnv, groups } of apps) {
+    // config, export and runtime all run under one app's variables, so the manifest matches its group.
     const expoClient = yield* decodeJson(
       Schema.Unknown,
       yield* runMobile(
@@ -524,7 +567,7 @@ export const publish = Effect.fn("publish")(function* (
       ),
       "expo config",
     );
-    for (const target of targets.filter((target) => target.app === each)) {
+    for (const group of groups) {
       yield* Effect.scoped(
         publishPlatform(
           settings,
@@ -533,7 +576,8 @@ export const publish = Effect.fn("publish")(function* (
           stage,
           each,
           appEnv,
-          target.platform,
+          group.platform,
+          group.runtimeVersion,
           expoClient,
           force,
         ),
@@ -870,8 +914,28 @@ export const command = Command.make("fwai-mobile-update").pipe(
           Flag.withDescription("Publish even if the content is live or was withdrawn."),
           Flag.withDefault(false),
         ),
+        newRuntime: Flag.String("new-runtime").pipe(
+          Flag.withDescription(
+            "Runtimes (comma-separated) of a new build that have no update yet; others are refused.",
+          ),
+          Flag.optional,
+        ),
       },
-      ({ stage, platform, app, force }) => publish(stage, platform, app, force),
+      ({ stage, platform, app, force, newRuntime }) =>
+        publish(
+          stage,
+          platform,
+          app,
+          force,
+          Option.match(newRuntime, {
+            onNone: () => [],
+            onSome: (list) =>
+              list
+                .split(",")
+                .map((each) => each.trim())
+                .filter((each) => each !== ""),
+          }),
+        ),
     ).pipe(Command.withDescription("Export, sign and publish the current code as an update.")),
     Command.make(
       "withdraw",
