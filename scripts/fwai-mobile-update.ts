@@ -5,23 +5,18 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   buildManifest,
-  chainProblem,
   channelForStage,
   APP_ENV_FILES,
   App,
@@ -32,15 +27,11 @@ import {
   encodeReleaseNotes,
   encodeSignedResponse,
   generateRsaKeyPem,
-  groupHistories,
   groupOf,
   gzip,
-  keyMatchesCertificate,
-  LEAF_DAYS,
   LEAF_EXTENSIONS,
   LEAF_SUBJECT,
-  leafDaysLeft,
-  leafStatus,
+  LEAF_USAGE,
   manifestAsset,
   md5Hex,
   MetaFile,
@@ -48,7 +39,6 @@ import {
   type OtaFile,
   type OtaRelease,
   opensslConfig,
-  otaTag,
   parseEnvFile,
   Platform,
   publishDecision,
@@ -67,6 +57,28 @@ import {
   withdrawTarget,
   decodeReleaseNotes,
 } from "./lib/fwai-mobile-update.ts";
+import {
+  createRelease,
+  decodeJson,
+  downloadRelease as downloadOtaRelease,
+  issueLeaf as issueOtaLeaf,
+  type LeafProfile,
+  listReleases,
+  loadSigner as loadOtaSigner,
+  newUpdateId,
+  now,
+  otaHistories,
+  otaSettings,
+  type OtaSettings,
+  randomSerial,
+  readText,
+  run,
+  signLeaf as signOtaLeaf,
+  SYNC_NOTE,
+  writeLeaf,
+} from "./lib/fwai-ota-publisher.ts";
+
+export { writeLeaf };
 
 export class MobileUpdateError extends Schema.TaggedError<MobileUpdateError>()(
   "MobileUpdateError",
@@ -79,89 +91,16 @@ export class MobileUpdateError extends Schema.TaggedError<MobileUpdateError>()(
 
 const fail = (reason: string) => Effect.fail(new MobileUpdateError({ reason }));
 
-const now = DateTime.now.pipe(
-  Effect.map((time) => ({ date: DateTime.toDateUtc(time), iso: DateTime.formatIso(time) })),
-);
+const MOBILE_LEAF: LeafProfile = {
+  label: "mobile update",
+  dir: "mobile-updates",
+  subject: LEAF_SUBJECT,
+  extensions: LEAF_EXTENSIONS,
+  usage: LEAF_USAGE,
+};
 
-const newUpdateId = Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4());
-
-const randomSerial = Effect.flatMap(SecureRandom.SecureRandom, (random) =>
-  random.randomBytes(16),
-).pipe(Effect.map((bytes) => `0x${Buffer.from(bytes).toString("hex")}`));
-
-const SYNC_NOTE =
-  "ota.fwaii.com syncs every 10 minutes, so this takes effect within about 10 minutes.";
-
-const RepoRoot = Effect.service(Path.Path).pipe(
-  Effect.flatMap((path) => path.fromFileUrl(new URL("..", import.meta.url))),
-);
-
-export const Settings = Effect.gen(function* () {
-  const path = yield* Path.Path;
-  const root = yield* RepoRoot;
-  const home = yield* Config.String("HOME").pipe(Config.withDefault(""));
-  const signingDir = yield* Config.String("FWAI_SIGNING_DIR").pipe(
-    Config.withDefault(path.join(home, ".fwai-signing")),
-  );
-  return {
-    root,
-    repo: yield* Config.String("FWAI_RELEASE_REPO").pipe(Config.withDefault("dobig/fwai-releases")),
-    leafDir: path.join(signingDir, "mobile-updates"),
-    rootCert: yield* Config.String("FWAI_OTA_ROOT_CERT").pipe(
-      Config.withDefault(path.join(root, "apps/mobile/certs/fwai-updates-root.pem")),
-    ),
-    inActions: (yield* Config.String("GITHUB_ACTIONS").pipe(Config.withDefault(""))) === "true",
-    commit: yield* Config.String("GITHUB_SHA").pipe(Config.option),
-  };
-});
-type Settings = Effect.Success<typeof Settings>;
-
-/**
- * Runs a command; its stderr goes to ours. With `capture` its stdout is
- * returned instead of shown (private keys travel this way, never via disk).
- */
-const run = Effect.fn("run")(function* (
-  command: string,
-  args: ReadonlyArray<string>,
-  options: {
-    readonly cwd?: string;
-    readonly env?: Record<string, string>;
-    readonly stdin?: string;
-    readonly capture?: boolean;
-    readonly tty?: boolean;
-  } = {},
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const child = yield* spawner.spawn(
-        ChildProcess.make(command, [...args], {
-          ...(options.cwd ? { cwd: options.cwd } : {}),
-          ...(options.env ? { env: options.env, extendEnv: true } : {}),
-          // A detached child leaves our session and cannot open /dev/tty for age's passphrase.
-          ...(options.tty ? { detached: false } : {}),
-          stdin:
-            options.stdin === undefined
-              ? "ignore"
-              : Stream.make(new TextEncoder().encode(options.stdin)),
-          stdout: options.capture ? "pipe" : "inherit",
-          stderr: "inherit",
-        }),
-      );
-      const [stdout, exitCode] = yield* Effect.all(
-        [
-          child.stdout.pipe(Stream.decodeText(), Stream.mkString),
-          child.exitCode.pipe(Effect.map(Number)),
-        ],
-        { concurrency: "unbounded" },
-      );
-      if (exitCode !== 0) {
-        return yield* fail(`${command} ${args[0] ?? ""} exited with ${exitCode}`);
-      }
-      return stdout;
-    }),
-  );
-});
+export const Settings = otaSettings(MOBILE_LEAF);
+type Settings = OtaSettings;
 
 /** The app's identity variables (APP_ENV_FILES), the same ones its store build uses. */
 const appEnvOf = Effect.fn("appEnvOf")(function* (settings: Settings, app: App) {
@@ -202,130 +141,16 @@ const runMobile = Effect.fn("runMobile")(function* (
   );
 });
 
-const decodeJson = <S extends Schema.Top>(schema: S, text: string, what: string) =>
-  Schema.decodeEffect(Schema.fromJsonString(schema))(text).pipe(
-    Effect.mapError((cause) => new MobileUpdateError({ reason: `${what}: ${cause.message}` })),
-  );
-
-const readText = Effect.fn("readText")(function* (file: string, missing: string) {
-  const fs = yield* FileSystem.FileSystem;
-  if (!(yield* fs.exists(file))) return yield* fail(missing);
-  return yield* fs.readFileString(file);
-});
-
 /** The signing certificate and key, refused when the app would not trust them or they expire soon. */
-export const loadSigner = Effect.fn("loadSigner")(function* (settings: Settings) {
-  const path = yield* Path.Path;
-  const { date } = yield* now;
-  const certPem = yield* readText(
-    path.join(settings.leafDir, "leaf-cert.pem"),
-    `no signing certificate in ${settings.leafDir}: run issue-leaf (docs/fwai/release.md)`,
-  );
-  const keyPem = yield* readText(
-    path.join(settings.leafDir, "leaf-key.pem"),
-    `no signing key in ${settings.leafDir}: run issue-leaf (docs/fwai/release.md)`,
-  );
-  const rootPem = yield* readText(
-    settings.rootCert,
-    `no root certificate at ${settings.rootCert}: run init-root (docs/fwai/release.md)`,
-  );
-  if (!keyMatchesCertificate(keyPem, certPem)) {
-    return yield* fail(`${settings.leafDir}: leaf-key.pem does not belong to leaf-cert.pem`);
-  }
-  const problem = chainProblem(certPem, rootPem, date);
-  if (problem) return yield* fail(`${problem}; run rotate (docs/fwai/release.md)`);
-  const days = leafDaysLeft(certPem, date);
-  const status = leafStatus(days);
-  if (status === "refuse") {
-    return yield* fail(
-      `the signing certificate expires in ${days} day(s); run rotate before publishing (docs/fwai/release.md)`,
-    );
-  }
-  if (status === "warn") {
-    yield* Console.log(
-      `${settings.inActions ? "::warning::" : "warning: "}the mobile update signing certificate expires in ${days} day(s); run rotate (docs/fwai/release.md)`,
-    );
-  }
-  return { keyPem, certPem } satisfies Signer;
-});
-
-/** Every page of the release list (`gh api --paginate --slurp`). */
-const GitHubReleasePages = Schema.Array(
-  Schema.Array(
-    Schema.Struct({
-      id: Schema.Number,
-      tag_name: Schema.String,
-      draft: Schema.Boolean,
-      body: Schema.NullOr(Schema.String),
-    }),
-  ),
-);
+export const loadSigner = (settings: Settings) => loadOtaSigner(settings, MOBILE_LEAF);
 
 /** Every ota-* release this tool made: an old group's live release can be far down the list. */
 const listOtaReleases = Effect.fn("listOtaReleases")(function* (settings: Settings) {
-  const pages = yield* decodeJson(
-    GitHubReleasePages,
-    yield* run(
-      "gh",
-      ["api", "--paginate", "--slurp", `repos/${settings.repo}/releases?per_page=100`],
-      { capture: true },
-    ),
-    `releases of ${settings.repo}`,
-  );
-  const ota: Array<OtaRelease> = [];
-  for (const release of pages.flat()) {
-    if (release.draft || !release.tag_name.startsWith("ota-")) continue;
-    const record = decodeReleaseNotes(release.body);
-    if (record) {
-      ota.push({ tag: release.tag_name, id: release.id, record });
-    } else {
-      yield* Console.log(`ignoring ${release.tag_name}: not made by this tool`);
-    }
-  }
-  return groupHistories(ota);
+  return yield* otaHistories(yield* listReleases(settings), decodeReleaseNotes);
 });
 
 const historyOf = (histories: ReadonlyMap<string, ReadonlyArray<OtaRelease>>, group: string) =>
   histories.get(group) ?? [];
-
-/** Uploads a release as a draft, then publishes it, so the site never sees it half uploaded. */
-const createRelease = Effect.fn("createRelease")(function* (
-  settings: Settings,
-  dir: string,
-  record: ReleaseRecord,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const tag = otaTag(record);
-  const files = (yield* fs.readDirectory(dir)).toSorted().map((name) => path.join(dir, name));
-  yield* run("gh", [
-    "release",
-    "create",
-    tag,
-    ...files,
-    "-R",
-    settings.repo,
-    "--draft",
-    "--latest=false",
-    "--target",
-    "prod",
-    "--title",
-    tag,
-    "--notes",
-    encodeReleaseNotes(record),
-  ]);
-  yield* run("gh", [
-    "release",
-    "edit",
-    tag,
-    "-R",
-    settings.repo,
-    "--draft=false",
-    "--latest=false",
-  ]);
-  yield* Console.log(`published ${tag}. ${SYNC_NOTE}`);
-  return tag;
-});
 
 /** Downloads a published release and checks every file against its meta.json. */
 const downloadRelease = Effect.fn("downloadRelease")(function* (
@@ -333,21 +158,8 @@ const downloadRelease = Effect.fn("downloadRelease")(function* (
   tag: string,
   dir: string,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  yield* run("gh", ["release", "download", tag, "-R", settings.repo, "-D", dir]);
-  const meta = yield* decodeJson(
-    MetaFile,
-    yield* fs.readFileString(path.join(dir, "meta.json")),
-    `${tag} meta.json`,
-  );
-  for (const file of meta.files) {
-    const got = describeFile(yield* fs.readFile(path.join(dir, file.name)));
-    if (got.sha256 !== file.sha256 || got.size !== file.size) {
-      return yield* fail(`${tag}: ${file.name} does not match its meta.json`);
-    }
-  }
-  const signed = signedBodyOf(yield* fs.readFileString(path.join(dir, "manifest")));
+  const { meta, manifest } = yield* downloadOtaRelease(settings, tag, dir, MetaFile);
+  const signed = signedBodyOf(manifest);
   if (!signed) return yield* fail(`${tag}: manifest is not a signed update response`);
   return { meta, signed };
 });
@@ -365,7 +177,7 @@ const republish = Effect.fn("republish")(function* (
   const path = yield* Path.Path;
   yield* fs.writeFileString(path.join(dir, "manifest"), encodeSignedResponse(signed, signer));
   yield* fs.writeFileString(path.join(dir, "meta.json"), encodeMeta({ ...record, files }));
-  return yield* createRelease(settings, dir, record);
+  return yield* createRelease(settings, dir, record, encodeReleaseNotes(record));
 });
 
 const ExportMetadata = Schema.Struct({
@@ -760,95 +572,15 @@ export const initRoot = Effect.fn("initRoot")(function* (
 }, Effect.scoped);
 
 /** A signing certificate issued by the root; the root key arrives in memory only. */
-export const signLeaf = Effect.fn("signLeaf")(function* (
-  rootCert: string,
-  rootKeyPem: string,
-  days: number,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: "fwai-ota-leaf-" });
-  const config = path.join(dir, "openssl.cnf");
-  const csr = path.join(dir, "leaf.csr");
-  yield* fs.writeFileString(config, opensslConfig(LEAF_EXTENSIONS));
-  const keyPem = generateRsaKeyPem(2048);
-  yield* fs.writeFileString(
-    csr,
-    yield* run(
-      "openssl",
-      ["req", "-new", "-key", "/dev/stdin", "-subj", LEAF_SUBJECT, "-config", config],
-      { stdin: keyPem, capture: true },
-    ),
-  );
-  const certPem = yield* run(
-    "openssl",
-    [
-      "x509",
-      "-req",
-      "-in",
-      csr,
-      "-CA",
-      rootCert,
-      "-CAkey",
-      "/dev/stdin",
-      "-days",
-      String(days),
-      "-sha256",
-      "-set_serial",
-      yield* randomSerial,
-      "-extfile",
-      config,
-      "-extensions",
-      "ext",
-    ],
-    { stdin: rootKeyPem, capture: true },
-  );
-  return { keyPem, certPem } satisfies Signer;
-}, Effect.scoped);
-
-/** Replaces the signing key and certificate in the signing directory (700, files 600). */
-export const writeLeaf = Effect.fn("writeLeaf")(function* (leafDir: string, signer: Signer) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  yield* fs.makeDirectory(leafDir, { recursive: true, mode: 0o700 });
-  yield* fs.chmod(leafDir, 0o700);
-  for (const [name, pem] of [
-    ["leaf-key.pem", signer.keyPem],
-    ["leaf-cert.pem", signer.certPem],
-  ] as const) {
-    const file = path.join(leafDir, name);
-    yield* fs.writeFileString(`${file}.new`, pem, { mode: 0o600 });
-    yield* fs.chmod(`${file}.new`, 0o600);
-    yield* fs.rename(`${file}.new`, file);
-  }
-});
+export const signLeaf = (rootCert: string, rootKeyPem: string, days: number) =>
+  signOtaLeaf(rootCert, rootKeyPem, days, MOBILE_LEAF);
 
 /** Decrypts the root key into memory and issues a 180-day signing certificate to ~/.fwai-signing. */
 export const issueLeaf = Effect.fn("issueLeaf")(function* (
   rootKeyFile: string,
   identity: Option.Option<string>,
 ) {
-  const settings = yield* Settings;
-  const rootPem = yield* readText(
-    settings.rootCert,
-    `no root certificate at ${settings.rootCert}: run init-root first`,
-  );
-  const rootKeyPem = yield* run(
-    "age",
-    ["-d", ...(Option.isSome(identity) ? ["-i", identity.value] : []), rootKeyFile],
-    { capture: true, tty: true },
-  );
-  if (!keyMatchesCertificate(rootKeyPem, rootPem)) {
-    return yield* fail(`${rootKeyFile} is not the key of ${settings.rootCert}`);
-  }
-  const signer = yield* signLeaf(settings.rootCert, rootKeyPem, LEAF_DAYS);
-  const { date } = yield* now;
-  const problem = chainProblem(signer.certPem, rootPem, date);
-  if (problem) return yield* fail(`issued a certificate the app would refuse: ${problem}`);
-  yield* writeLeaf(settings.leafDir, signer);
-  yield* Console.log(
-    `signing certificate in ${settings.leafDir}, valid ${leafDaysLeft(signer.certPem, date)} days`,
-  );
+  yield* issueOtaLeaf(yield* Settings, MOBILE_LEAF, rootKeyFile, identity);
 });
 
 /** New signing certificate, then every live manifest and directive re-signed with it. */

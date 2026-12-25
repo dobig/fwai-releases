@@ -325,6 +325,10 @@
       "types": "./src/fwaiDesktopRuntime.ts",
       "import": "./src/fwaiDesktopRuntime.ts"
     },
+    "./fwaiDesktopUpdate": {
+      "types": "./src/fwaiDesktopUpdate.ts",
+      "import": "./src/fwaiDesktopUpdate.ts"
+    },
     "./relayUrl": {
       "types": "./src/relayUrl.ts",
       "import": "./src/relayUrl.ts"
