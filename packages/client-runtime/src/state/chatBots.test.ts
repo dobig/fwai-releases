@@ -2,6 +2,8 @@ import type { ChatBot, ChatBotDeliverySummary, ChatMessage } from "@t3tools/cont
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  chatBotBackgroundText,
+  chatBotDeliveryPhase,
   chatBotBoundThreadIds,
   chatBotThreadBindings,
   chatBotThreadDetail,
@@ -645,5 +647,25 @@ describe("chatCanOpenReplySideChat", () => {
         "usr_owner",
       ),
     ).toBe(false);
+  });
+});
+
+describe("a request in the background", () => {
+  const since = "2026-12-24T22:16:51.000Z";
+  it("reads as its own phase only while running, so nothing spins for it", () => {
+    expect(chatBotDeliveryPhase("running", { since })).toBe("background");
+    expect(chatBotDeliveryPhase("running")).toBe("working");
+    expect(chatBotDeliveryPhase("waiting_for_owner", { since })).toBe("waiting");
+    expect(chatBotDeliveryPhase("queued")).toBe("queued");
+  });
+
+  it("names its first task and how many others", () => {
+    expect(chatBotBackgroundText({ since })).toBe("In the background");
+    expect(chatBotBackgroundText({ since, note: "Grab a G4", tasks: 1 })).toBe(
+      "In the background: Grab a G4",
+    );
+    expect(chatBotBackgroundText({ since, note: "Grab a G4", tasks: 3 })).toBe(
+      "In the background: Grab a G4 (+2)",
+    );
   });
 });

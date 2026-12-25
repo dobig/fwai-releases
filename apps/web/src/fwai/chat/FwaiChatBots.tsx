@@ -20,6 +20,7 @@ import {
   chatBotPolicyOfWrite,
   chatBotRiskNoteText,
   chatBotCopy,
+  chatBotBackgroundText,
   chatBotDeliveryPhase,
   chatBotDeliveryThreadOf,
   chatCanOpenReplySideChat,
@@ -389,7 +390,7 @@ function BotDeliveryRow(props: {
   const stopChain = useAtomCommand(chat.stopBotChain, { reportFailure: false });
   const { delivery } = props;
   const bot = props.bots.find((item) => item.id === delivery.botId);
-  const phase = chatBotDeliveryPhase(delivery.state);
+  const phase = chatBotDeliveryPhase(delivery.state, delivery.background);
   const run = chatBotRunView(delivery.triggerSeq, props.messages, props.bots);
   const owner = chatPersonName(bot?.ownerUsername ?? null, m);
   const canCancel = chatCanCancelDelivery(delivery, bot, selfId, access);
@@ -431,7 +432,7 @@ function BotDeliveryRow(props: {
       >
         {phase === "waiting" ? (
           <AlertTriangleIcon aria-hidden className="size-3.5 text-warning-foreground" />
-        ) : (
+        ) : phase === "background" ? null : (
           <span
             aria-hidden
             className={cn(
@@ -440,13 +441,21 @@ function BotDeliveryRow(props: {
             )}
           />
         )}
-        <span className="font-medium text-foreground">
-          {phase === "waiting"
-            ? bot?.ownerUserId === selfId
-              ? m(CHAT_BOT_COPY.waitingForYou)
-              : chatBotCopy.waitingFor(owner, m)
-            : m(phase === "working" ? CHAT_BOT_COPY.working : CHAT_BOT_COPY.queued)}
-        </span>
+        {phase === "background" && delivery.background !== undefined ? (
+          // The note can be long: its icon stays beside it when the row wraps.
+          <span className="inline-flex min-w-0 items-start gap-2 font-medium text-foreground">
+            <ClockIcon aria-hidden className="mt-px size-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0">{chatBotBackgroundText(delivery.background, m)}</span>
+          </span>
+        ) : (
+          <span className="font-medium text-foreground">
+            {phase === "waiting"
+              ? bot?.ownerUserId === selfId
+                ? m(CHAT_BOT_COPY.waitingForYou)
+                : chatBotCopy.waitingFor(owner, m)
+              : m(phase === "working" ? CHAT_BOT_COPY.working : CHAT_BOT_COPY.queued)}
+          </span>
+        )}
         {phase !== "waiting" && bot !== undefined ? (
           <span>
             {bot.ownerUserId === selfId

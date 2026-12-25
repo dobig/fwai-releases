@@ -277,6 +277,15 @@ export const FIXTURE_RETRY_DELIVERY_ID = "fixture-delivery-retry-waiting";
 export const FIXTURE_RETRY_REQUEST = `@Planner the 2.4 changelog draft still has no migration notes. Take them from the "DB migrations" thread and add a section at the end, in the same format as 2.3.`;
 export const FIXTURE_WAITING_REQUEST = `@Planner before the 10:00 sync, pull last night's staging build numbers from the release dashboard and compare them with what the "Release notes 2.4" thread says shipped. The dashboard login is saved in your vault as STAGING_DASHBOARD_TOKEN.`;
 
+/** Bob's request Reviewer answered with progress; its e2e run goes on in the background. */
+const FIXTURE_BACKGROUND_DELIVERY_ID = "fixture-delivery-background";
+const FIXTURE_BACKGROUND_REQUEST = `@Reviewer the Android e2e suite keeps timing out on the shared runners. Grab a G4 runner, run the full suite on the release branch there, and tell us which tests still fail.`;
+const FIXTURE_BACKGROUND_PROGRESS = `Started. All shared runners are busy, so I queued a reservation for a G4 runner (position 3 in the queue, usually 10–20 minutes) and set the suite to start on it as soon as it is ours.
+
+While it waits I checked last night's runs: the timeouts are all in \`CheckoutFlowTest\` and \`OfflineSyncTest\`, both waiting on the emulator's network to come up. If they pass on the G4, the shared runners' emulator image is the problem, not the tests.
+
+I'll post the results here when the run finishes, or an update if the runner is still not free.`;
+
 /** Where your own AI (Planner) lives: a real thread here shows its model, else a made-up one. */
 export interface ChatFixtureOwnBotThread {
   readonly environmentId: string;
@@ -518,6 +527,18 @@ export function chatFixtureData(
     attachments: [SCREENSHOT],
     replyToSeq: longReply,
   });
+  const backgroundTrigger = say(BOB, at(0, 11), FIXTURE_BACKGROUND_REQUEST, {
+    mentions: [{ kind: "bot", id: REVIEWER.id }],
+  });
+  botSays(REVIEWER, at(0, 8), FIXTURE_BACKGROUND_PROGRESS, backgroundTrigger, {
+    deliveryId: FIXTURE_BACKGROUND_DELIVERY_ID,
+    hop: 1,
+    trigger: { kind: "user", userId: BOB.userId, username: BOB.username },
+    rootUserId: BOB.userId,
+    rootUsername: BOB.username,
+    startedAt: at(0, 11),
+    finishedAt: at(0, 8),
+  });
   const waitingTrigger = say(ALICE, at(0, 6), FIXTURE_WAITING_REQUEST, {
     mentions: [{ kind: "bot", id: PLANNER.id }],
   });
@@ -684,6 +705,22 @@ export function chatFixtureData(
       },
     ],
     deliveries: [
+      {
+        id: FIXTURE_BACKGROUND_DELIVERY_ID,
+        botId: REVIEWER.id,
+        chainId: "fixture-chain-background",
+        hop: 1,
+        triggerSeq: backgroundTrigger,
+        rootUserId: BOB.userId,
+        state: "running",
+        createdAt: at(0, 11),
+        updatedAt: at(0, 8),
+        background: {
+          since: at(0, 8),
+          note: "Reserve a G4 runner and run the Android e2e suite on it",
+          tasks: 2,
+        },
+      },
       {
         id: FIXTURE_WAITING_DELIVERY_ID,
         botId: PLANNER.id,

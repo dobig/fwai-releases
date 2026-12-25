@@ -18,6 +18,7 @@ import { exceededDispatchModeLimit } from "../DispatchModeLimit.ts";
 import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
 import { narrowerRuntimeMode } from "./fwaiRuntimePolicy.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
+import { wakeDeliveryFields } from "./fwaiWakeIdentity.ts";
 
 type MessageDispatchCommand = Extract<
   OrchestrationV2Command,
@@ -185,6 +186,22 @@ export const handoffContinuationFields = (
     : {}),
   ...(run?.unattended === true ? { continuationUnattended: true } : {}),
 });
+
+/**
+ * Who a provider's own wake-up acts as: the group request whose background work runs in the
+ * thread (a task's completion names its parent run instead), else the owner client below.
+ */
+export const wakeFields = (
+  request: {
+    readonly threadId: ThreadId;
+    readonly providerThreadId: OrchestrationV2Run["providerThreadId"];
+    readonly delegatedCompletion?: unknown;
+  },
+  runs: ReadonlyArray<OrchestrationV2Run>,
+) =>
+  (request.delegatedCompletion === undefined
+    ? wakeDeliveryFields(request.threadId, runs)
+    : undefined) ?? wakeOriginClientFields(runs, request.providerThreadId);
 
 /**
  * A provider's own wake-up (its background work finished) answers the client of the owner turn

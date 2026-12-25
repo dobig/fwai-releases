@@ -6,6 +6,7 @@ import {
   CHAT_MESSAGE_BODY_MAX_BYTES,
   type ChatMessageAttachment,
   type ChatBot,
+  type ChatBotDeliveryBackground,
   type ChatBotDeliveryFailure,
   type ChatBotEnvelope,
   CHAT_BOT_PERMISSION_REQUEST_TTL_SECONDS,
@@ -87,6 +88,16 @@ import {
 } from "./chatBotLanes.ts";
 import { TRIAGE_TOPICS_MAX } from "./chatBotTopicPrompt.ts";
 import { runFailure } from "./chatBotFailure.ts";
+import {
+  BACKGROUND_REPORT_PROMPT,
+  backgroundOf,
+  type DeliveryWork,
+  deliveryWork,
+  firstReportAt,
+  nextReportAt,
+  progressRoundOf,
+} from "./chatBotBackground.ts";
+import { registerWakeDeliveryResolver } from "../orchestration-v2/fwai/fwaiWakeIdentity.ts";
 import { type CheckedReplyFile, readCheckedReplyFile } from "./ChatBotReplyFiles.ts";
 import { chatBotPrompt, formatGroupInfo, formatGroupMessages } from "./chatBotPrompt.ts";
 import { forgetScreenshots } from "./chatBotScreenshots.ts";
@@ -294,6 +305,14 @@ interface ActiveDelivery {
   stopped: boolean;
   /** Approval kinds its owner allowed for the rest of the request: later ones are accepted. */
   readonly allowedForRun: Set<string>;
+  /** Its turns are over while work they started goes on. */
+  idleWithWork: boolean;
+  /** It went to the background and its work has not settled: its side chat's wakes are its turns. */
+  leftWork: boolean;
+  /** The background phase the relay was last told; null while its turns run. */
+  background: ChatBotDeliveryBackground | null;
+  /** The relay takes its progress: it shows it in the background and gives up its place. */
+  progressSupported: boolean;
 }
 
 interface Waiting {
@@ -310,6 +329,29 @@ interface Lane {
   readonly running: Map<string, ReadonlyArray<string>>;
   readonly parked: Set<string>;
 }
+
+const sameBackground = (
+  left: ChatBotDeliveryBackground | null,
+  right: ChatBotDeliveryBackground | null,
+) =>
+  left === right ||
+  (left !== null &&
+    right !== null &&
+    left.since === right.since &&
+    left.note === right.note &&
+    left.tasks === right.tasks);
+
+/** The same reading of a delivery's work: nothing it must act on changed. */
+const sameWork = (left: DeliveryWork, right: DeliveryWork) =>
+  left.state === right.state &&
+  (left.state !== "background" ||
+    right.state !== "background" ||
+    (left.resultRun.id === right.resultRun.id && left.notes.join("\n") === right.notes.join("\n")));
+
+const isoAt = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
+
+/** When it went to the background, for the wakes of a side chat several requests share. */
+const backgroundSince = (current: ActiveDelivery) => current.background?.since ?? "\uffff";
 
 /** A confirm card in a delivery's `waiting`, beside its runs' runtime requests. */
 const CARD_REQUEST_PREFIX = "confirm-card:";
@@ -425,6 +467,8 @@ const make = Effect.gen(function* () {
     Option.isNone(attachmentFiles) ? Effect.void : attachmentFiles.value.forget(deliveryId);
 
   const lanes = new Map<string, Lane>();
+  /** Whether the relay took a progress post last time it was asked; unknown until then. */
+  let progressRoute: boolean | undefined;
   /** fwai: topics whose request asked the owner, until the card would expire; kept unarchived. */
   const pendingAsks = new Map<string, number>();
   const active = new Map<string, ActiveDelivery>();
@@ -443,6 +487,20 @@ const make = Effect.gen(function* () {
       Effect.ignoreCause,
     ),
   );
+
+  // A wake in a side chat where a request's work runs in the background is that request's turn;
+  // with several, the one longest there.
+  const unregisterWakes = registerWakeDeliveryResolver((threadId) => {
+    let chosen: ActiveDelivery | undefined;
+    for (const current of active.values()) {
+      if (!current.leftWork || !isLive(current) || current.threadId !== threadId) continue;
+      if (chosen === undefined || backgroundSince(current) < backgroundSince(chosen)) {
+        chosen = current;
+      }
+    }
+    return chosen?.deliveryId;
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(unregisterWakes));
 
   /** Delivery side chats already archived, so pruning reads each once. */
   const archivedThreads = new Set<string>();
@@ -733,6 +791,24 @@ const make = Effect.gen(function* () {
     if (row.state !== "queued" || active.has(deliveryId)) {
       const runThread = yield* runThreadOf(row);
       yield* stopDeliveryRuns(runThread, deliveryId, stopText(reason));
+      // Its background commands live in its side chat's session, which only a stop of that
+      // thread ends: done only while no other open request shares it.
+      if (
+        stopping?.leftWork === true &&
+        runThread !== row.threadId &&
+        ![...active.values()].some(
+          (other) => other.deliveryId !== deliveryId && other.threadId === runThread,
+        )
+      ) {
+        yield* threads
+          .dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make(`chat-bot:stop-background:${deliveryId}`),
+            threadId: runThread,
+            reason: stopText(reason),
+          })
+          .pipe(Effect.ignore);
+      }
       // Its sessions' gateway routes were granted with the old permissions: they go now. The
       // bound thread's, and owner threads it only messaged, are the owner's.
       if (reason === "narrowed" && Option.isSome(mcpGateway)) {
@@ -1121,38 +1197,364 @@ const make = Effect.gen(function* () {
     yield* store.update(deliveryId, { state: posted.outcome === "ok" ? "done" : "cancelled" });
   });
 
-  /** Waits for the delivery's run and everything it started, unless the delivery is stopped. */
+  /** Its runs, subagents and background work in its thread, as `deliveryWork` reads them. */
+  const readWork = (current: ActiveDelivery) =>
+    threads
+      .getThreadRecords(current.threadId, ["runs", "messages", "subagents", "providerThreads"], {
+        messageRoles: ["user"],
+        monitorNotificationsOnly: true,
+      })
+      .pipe(
+        Effect.map((records): DeliveryWork =>
+          deliveryWork(
+            {
+              runs: records.runs ?? [],
+              messages: records.messages ?? [],
+              subagents: records.subagents ?? [],
+              providerThreads: records.providerThreads ?? [],
+            },
+            current.deliveryId,
+          ),
+        ),
+        Effect.orElseSucceed((): DeliveryWork => ({ state: "working" })),
+      );
+
+  /** Gives up its place in its bot's lane, its serial keys too: others may start meanwhile. */
+  const releasePlace = (current: ActiveDelivery) =>
+    Effect.suspend(() => {
+      const lane = lanes.get(current.botId);
+      if (lane === undefined || !lane.running.has(current.deliveryId)) return Effect.void;
+      lane.running.delete(current.deliveryId);
+      lane.parked.delete(current.deliveryId);
+      return pump(current.botId);
+    });
+
+  /**
+   * Posts the turn's answer as progress, once per turn; the files it attached go with it. The
+   * relay without the route says `unsupported`, and then the request waits as it always did.
+   */
+  const postProgress = Effect.fn("ChatBotService.postProgress")(function* (
+    current: ActiveDelivery,
+    run: OrchestrationV2Run,
+  ) {
+    const round = progressRoundOf(run);
+    const row = yield* store.get(current.deliveryId);
+    if (row === undefined || row.progressRounds.includes(round)) return "posted" as const;
+    if (run.status !== "completed") return "none" as const;
+    const body = yield* answerOf(current.threadId, current.deliveryId, run);
+    if (body === undefined) return "none" as const;
+    const attachmentIds = (row.attachments ?? [])
+      .map((file) => file.id)
+      .slice(0, CHAT_ATTACHMENTS_PER_MESSAGE_MAX);
+    const post = (payload: { readonly body: string; readonly attachmentIds?: Array<string> }) =>
+      relay.progress(current.deliveryId, { round, ...payload }).pipe(
+        Effect.filterOrFail((result) => result.outcome !== "unreachable"),
+        Effect.retry({ schedule: Schedule.exponential("2 seconds"), times: 4 }),
+        Effect.orElseSucceed(() => ({ outcome: "unreachable" as const, seq: null })),
+      );
+    let posted = yield* post({
+      body,
+      ...(attachmentIds.length === 0 ? {} : { attachmentIds }),
+    });
+    if (
+      attachmentIds.length > 0 &&
+      (posted.outcome === "attachments_gone" || posted.outcome === "not_permitted")
+    ) {
+      posted = yield* post({
+        body: appendReplyNote(
+          body,
+          posted.outcome === "attachments_gone" ? FILES_LOST_NOTE : FILES_NOT_PERMITTED_NOTE,
+        ),
+      });
+    }
+    switch (posted.outcome) {
+      case "unsupported":
+        return "unsupported" as const;
+      case "closed":
+        yield* stopDelivery(current.deliveryId, "cancelled");
+        return "closed" as const;
+      case "ok":
+        yield* store.update(current.deliveryId, {
+          progressRounds: [...row.progressRounds, round],
+          ...(attachmentIds.length === 0 ? {} : { attachments: [] }),
+        });
+        if (posted.seq !== null) {
+          yield* topics.noteReply(
+            current.deliveryId,
+            posted.seq,
+            ChatBotTopicStore.topicLine(row.envelope.bot.name, body),
+          );
+        }
+        return "posted" as const;
+      default:
+        // Unreachable, or not its to post now: the group hears the final answer instead.
+        return "none" as const;
+    }
+  });
+
+  /**
+   * Its turns are over while their work goes on: the turn's answer goes to the group as
+   * progress, the group sees it in the background, and its place goes to the next request.
+   * False while the relay cannot show it so: the request then waits as it always did.
+   */
+  const enterBackground = Effect.fn("ChatBotService.enterBackground")(function* (
+    current: ActiveDelivery,
+    work: Extract<DeliveryWork, { readonly state: "background" }>,
+  ) {
+    current.idleWithWork = true;
+    current.leftWork = true;
+    const posted = yield* postProgress(current, work.resultRun);
+    if (posted === "closed") return false;
+    if (posted === "unsupported") {
+      progressRoute = false;
+      current.progressSupported = false;
+    } else if (posted === "posted") {
+      progressRoute = true;
+      current.progressSupported = true;
+    }
+    if (!current.progressSupported && progressRoute !== true) return false;
+    current.progressSupported = true;
+    const row = yield* store.get(current.deliveryId);
+    if (row === undefined || !isLive(current)) return false;
+    const now = yield* Clock.currentTimeMillis;
+    const since = row.background?.since ?? isoAt(now);
+    const background = backgroundOf(since, work.notes);
+    const due = row.nextReportAt ?? isoAt(firstReportAt(Date.parse(since)));
+    if (!sameBackground(background, current.background) && current.waiting.size === 0) {
+      const reported = yield* relay.reportDelivery(
+        current.deliveryId,
+        "running",
+        undefined,
+        undefined,
+        background,
+      );
+      if (!isLive(current)) return false;
+      if (reported === "closed") {
+        yield* stopDelivery(current.deliveryId, "cancelled");
+        return false;
+      }
+      if (reported === "ok") current.background = background;
+    }
+    yield* store.update(current.deliveryId, { background, nextReportAt: due });
+    yield* releasePlace(current);
+    return true;
+  });
+
+  /** A turn of its runs started again: the group sees it working, not in the background. */
+  const leaveBackground = Effect.fn("ChatBotService.leaveBackground")(function* (
+    current: ActiveDelivery,
+  ) {
+    current.idleWithWork = false;
+    if (current.background === null) return;
+    current.background = null;
+    yield* store.update(current.deliveryId, { background: null });
+    if (current.waiting.size > 0 || !isLive(current)) return;
+    const reported = yield* relay.reportDelivery(
+      current.deliveryId,
+      "running",
+      undefined,
+      undefined,
+      null,
+    );
+    if (reported === "closed") yield* stopDelivery(current.deliveryId, "cancelled");
+  });
+
+  /**
+   * A due report: a turn of its own in its side chat that only reads how the work goes, held to
+   * the request's account and limits. Skipped while it waits for its owner; missed ones are not
+   * made up, the next is two hours on.
+   */
+  const sendReport = Effect.fn("ChatBotService.sendReport")(function* (current: ActiveDelivery) {
+    const row = yield* store.get(current.deliveryId);
+    if (row === undefined || !ChatBotStore.OPEN_STATES.includes(row.state)) return;
+    const now = yield* Clock.currentTimeMillis;
+    const next = isoAt(nextReportAt(now));
+    if (current.waiting.size > 0)
+      return yield* store.update(current.deliveryId, { nextReportAt: next });
+    const count = row.reportsSent + 1;
+    const held = yield* permissionsNow(row.botId);
+    const grantMode =
+      held === undefined || held.runtimeMode === null ? null : clampToManaged(held.runtimeMode);
+    const dispatched = yield* threads
+      .dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`chat-bot:report:${current.deliveryId}:${count}`),
+        messageId: MessageId.make(`chat-bot:report:${current.deliveryId}:${count}`),
+        threadId: current.threadId,
+        text: BACKGROUND_REPORT_PROMPT,
+        attachments: [],
+        createdBy: "agent",
+        creationSource: "server",
+        // Behind any turn of the side chat, another request's included; never steers it.
+        dispatchMode: { type: "queue_after_active" },
+        actingAccountId: row.envelope.rootUser.userId,
+        originBotDeliveryId: current.deliveryId,
+        botDeliveryId: current.deliveryId,
+        ...(row.envelope.trigger.kind === "schedule" ? { unattended: true } : {}),
+        ...(grantMode === null || grantMode === "full-access"
+          ? {}
+          : { runtimeModeCeiling: grantMode }),
+      })
+      .pipe(Effect.result);
+    if (dispatched._tag === "Failure") {
+      yield* Effect.logWarning("Could not start a group chat request's report", {
+        deliveryId: current.deliveryId,
+        error: dispatched.failure,
+      });
+    }
+    yield* store.update(current.deliveryId, { reportsSent: count, nextReportAt: next });
+  });
+
+  /**
+   * Waits until its work reads otherwise than `work`, or `until`: a turn of its started, its
+   * work settled, or what runs in the background changed. A due report starts a turn first.
+   */
+  const awaitChange = Effect.fn("ChatBotService.awaitChange")(function* (
+    current: ActiveDelivery,
+    afterSequence: number,
+    work: DeliveryWork,
+    until: number,
+  ) {
+    const changes = Stream.mergeAll(
+      (["run.updated", "subagent.updated", "provider-thread.updated"] as const).map((eventType) =>
+        threads.streamStoredEventsFrom({ threadId: current.threadId, afterSequence, eventType }),
+      ),
+      { concurrency: "unbounded" },
+    ).pipe(
+      Stream.mapEffect(() => readWork(current)),
+      Stream.filter((next) => !sameWork(next, work)),
+      Stream.runHead,
+      Effect.map(() => "changed" as const),
+      Effect.orElseSucceed(() => "changed" as const),
+    );
+    const row = yield* store.get(current.deliveryId);
+    const now = yield* Clock.currentTimeMillis;
+    const due =
+      current.background === null || row?.nextReportAt == null
+        ? undefined
+        : Date.parse(row.nextReportAt);
+    const deadline = Math.min(until, due ?? until);
+    const waited = yield* changes.pipe(
+      Effect.timeoutOption(Duration.millis(Math.max(0, deadline - now))),
+    );
+    if (Option.isSome(waited)) return "changed" as const;
+    if (due !== undefined && due <= until) {
+      yield* sendReport(current);
+      return "changed" as const;
+    }
+    return "timeout" as const;
+  });
+
+  /**
+   * Follows the delivery's turns until its work settles, unless it is stopped: a turn that ends
+   * with work still running posts its answer as progress and the request waits in the
+   * background, its place given up, its wakes its own turns.
+   */
   const follow = Effect.fn("ChatBotService.follow")(function* (
     current: ActiveDelivery,
-    runId: OrchestrationV2Run["id"],
+    _runId: OrchestrationV2Run["id"],
   ) {
     const shell = yield* threads
       .getThreadShell(current.threadId)
       .pipe(Effect.orElseSucceed(() => null));
     if (shell === null) return yield* reportFailed(current.deliveryId, { reason: "thread_gone" });
-    const settled = threads
-      .waitForThread({
-        projectId: shell.projectId,
-        threadId: current.threadId,
-        runId,
-        timeoutMs: DELIVERY_MAX_MS,
-        untilDelegatedWorkSettled: true,
-      })
-      .pipe(Effect.map((result) => ({ type: "settled" as const, result })));
+    const until = (yield* Clock.currentTimeMillis) + DELIVERY_MAX_MS;
+    const row = yield* store.get(current.deliveryId);
+    // Shown in the background before a restart: the relay took its progress then.
+    current.progressSupported =
+      row !== undefined && (row.background !== null || row.progressRounds.length > 0);
+    const settled = Effect.gen(function* () {
+      while (true) {
+        const now = yield* Clock.currentTimeMillis;
+        if (now >= until) return { type: "timeout" as const };
+        const latest = (yield* deliveryRuns(current.threadId, current.deliveryId)).at(-1);
+        let unread = false;
+        if (latest !== undefined) {
+          if (current.idleWithWork && !ThreadManagementService.isTerminalRunStatus(latest.status)) {
+            yield* leaveBackground(current);
+          }
+          // An ended run returns at once, unless a restart cut it: its continuation answers then.
+          const waited = yield* threads
+            .waitForThread({
+              projectId: shell.projectId,
+              threadId: current.threadId,
+              runId: latest.id,
+              timeoutMs: until - now,
+            })
+            .pipe(Effect.orElseSucceed(() => ({ timedOut: false, unread: true })));
+          if (waited.timedOut) return { type: "timeout" as const };
+          unread = "unread" in waited;
+        }
+        const afterSequence = yield* threads
+          .getThreadEventSequence(current.threadId)
+          .pipe(Effect.orElseSucceed(() => 0));
+        const work = yield* readWork(current);
+        if (work.state === "settled")
+          return { type: "settled" as const, resultRun: work.resultRun };
+        if (work.state === "background") {
+          yield* enterBackground(current, work);
+          if (!isLive(current)) return { type: "stopped" as const };
+        } else if (current.idleWithWork) {
+          yield* leaveBackground(current);
+        }
+        const latestNow = (yield* deliveryRuns(current.threadId, current.deliveryId)).at(-1);
+        // A turn still to run or running: wait for it as above, not for an event.
+        if (
+          !unread &&
+          work.state === "working" &&
+          latestNow !== undefined &&
+          !ThreadManagementService.isTerminalRunStatus(latestNow.status)
+        ) {
+          continue;
+        }
+        if ((yield* awaitChange(current, afterSequence, work, until)) === "timeout") {
+          return { type: "timeout" as const };
+        }
+      }
+    });
     const stopped = Deferred.await(current.stop).pipe(
       Effect.map((reason) => ({ type: "stopped" as const, reason })),
     );
     const outcome = yield* Effect.raceFirst(settled, stopped);
+    current.idleWithWork = false;
+    current.leftWork = false;
     if (outcome.type === "stopped") return;
-    if (outcome.result.timedOut) {
+    if (outcome.type === "timeout") {
       yield* stopDelivery(current.deliveryId, "timeout");
       return;
     }
-    yield* finish(
+    yield* finishAfterWork(current, outcome.resultRun);
+  });
+
+  /**
+   * Its work settled: the answer posts as the reply, unless the group already read it as the
+   * last progress, when the delivery only ends.
+   */
+  const finishAfterWork = Effect.fn("ChatBotService.finishAfterWork")(function* (
+    current: ActiveDelivery,
+    resultRun: OrchestrationV2Run | undefined,
+  ) {
+    const row = yield* store.get(current.deliveryId);
+    if (row === undefined || !ChatBotStore.OPEN_STATES.includes(row.state)) return;
+    const posted =
+      resultRun !== undefined &&
+      resultRun.status === "completed" &&
+      (row.progressRounds.includes(progressRoundOf(resultRun)) ||
+        (row.progressRounds.length > 0 &&
+          (yield* answerOf(current.threadId, current.deliveryId, resultRun)) === undefined));
+    if (!posted) return yield* finish(current.deliveryId, current.threadId, resultRun);
+    const mentionBotIds = (row.mentionBotIds ?? []).slice(0, CHAT_BOT_MENTIONS_MAX);
+    const closed = yield* relay.close(
       current.deliveryId,
-      current.threadId,
-      outcome.result.resultRun ?? outcome.result.run ?? undefined,
+      mentionBotIds.length === 0 ? {} : { mentionBotIds },
     );
+    // Left running: the next sync follows it again and ends it then.
+    if (closed === "unreachable" || closed === "unsupported") return;
+    yield* store.update(current.deliveryId, {
+      state: closed === "ok" ? "done" : "cancelled",
+      background: null,
+      nextReportAt: null,
+    });
   });
 
   const activate = Effect.fn("ChatBotService.activate")(function* (
@@ -1175,6 +1577,10 @@ const make = Effect.gen(function* () {
       stopped: false,
       stateLock: Semaphore.makeUnsafe(1),
       allowedForRun: new Set(),
+      idleWithWork: false,
+      leftWork: false,
+      background: null,
+      progressSupported: false,
     };
     active.set(deliveryId, current);
     return current;
@@ -1227,13 +1633,17 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** Whether a delivery of the topic waits or runs: its side chat stays open meanwhile. */
-  const topicBusy = (topicId: string) => {
-    const key = `topic:${topicId}`;
+  /**
+   * Whether a delivery of the topic waits or runs, in the background too (it gave up its lane
+   * place): its side chat stays open meanwhile.
+   */
+  const topicBusy = (topic: Pick<ChatBotTopicStore.ChatBotTopic, "topicId" | "threadId">) => {
+    const key = `topic:${topic.topicId}`;
     for (const lane of lanes.values()) {
       if (lane.waiting.some((entry) => entry.keys.includes(key))) return true;
       for (const keys of lane.running.values()) if (keys.includes(key)) return true;
     }
+    for (const current of active.values()) if (current.threadId === topic.threadId) return true;
     return false;
   };
 
@@ -1245,10 +1655,7 @@ const make = Effect.gen(function* () {
   const openedTopics = Effect.fn("ChatBotService.openedTopics")(function* (botId: string) {
     const opened: Array<ChatBotTopicStore.ChatBotTopic> = [];
     for (const topic of yield* topics.ofBot(botId)) {
-      if (
-        topicBusy(topic.topicId) ||
-        (yield* threads.hasReceipt(topicForkCommandId(topic.topicId)))
-      ) {
+      if (topicBusy(topic) || (yield* threads.hasReceipt(topicForkCommandId(topic.topicId)))) {
         opened.push(topic);
       }
     }
@@ -1261,7 +1668,7 @@ const make = Effect.gen(function* () {
    */
   const pruneTopics = Effect.fn("ChatBotService.pruneTopics")(function* (botId: string) {
     for (const topic of (yield* openedTopics(botId)).slice(TOPICS_KEPT)) {
-      if (archivedThreads.has(topic.threadId) || topicBusy(topic.topicId)) continue;
+      if (archivedThreads.has(topic.threadId) || topicBusy(topic)) continue;
       const now = yield* Clock.currentTimeMillis;
       const asked = pendingAsks.get(topic.topicId);
       if (asked !== undefined && asked <= now) pendingAsks.delete(topic.topicId);
@@ -1821,7 +2228,14 @@ const make = Effect.gen(function* () {
     if (current.timer !== undefined) yield* Fiber.interrupt(current.timer);
     current.timer = undefined;
     if (!isLive(current)) return;
-    const reported = yield* relay.reportDelivery(current.deliveryId, "running");
+    // The relay forgot its background phase while it waited: it is told it again.
+    const reported = yield* relay.reportDelivery(
+      current.deliveryId,
+      "running",
+      undefined,
+      undefined,
+      current.progressSupported ? current.background : undefined,
+    );
     if (!isLive(current)) return;
     if (reported === "closed") return yield* stopDelivery(current.deliveryId, "cancelled");
     yield* store.update(current.deliveryId, { state: "running" });

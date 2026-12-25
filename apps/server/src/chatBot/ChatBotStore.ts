@@ -1,4 +1,9 @@
-import { ChatBot, ChatBotEnvelope, ChatMessageAttachment } from "@t3tools/contracts";
+import {
+  ChatBot,
+  type ChatBotDeliveryBackground,
+  ChatBotEnvelope,
+  ChatMessageAttachment,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -45,6 +50,13 @@ export interface StoredDelivery {
   readonly runId: string | null;
   /** When its state last changed. */
   readonly updatedAt: string;
+  /** Its turns are over while its work goes on; null otherwise. */
+  readonly background: ChatBotDeliveryBackground | null;
+  /** Its turns already posted to the group as progress, by `progressRoundOf`. */
+  readonly progressRounds: ReadonlyArray<string>;
+  /** When its group next hears how the background work goes; null while none is due. */
+  readonly nextReportAt: string | null;
+  readonly reportsSent: number;
 }
 
 export interface DeliveryPatch {
@@ -53,6 +65,12 @@ export interface DeliveryPatch {
   readonly mentionBotIds?: ReadonlyArray<string>;
   readonly attachments?: ReadonlyArray<ChatMessageAttachment>;
   readonly uploadsLeft?: number;
+  /** Null clears it. */
+  readonly background?: ChatBotDeliveryBackground | null;
+  readonly progressRounds?: ReadonlyArray<string>;
+  /** Null clears it. */
+  readonly nextReportAt?: string | null;
+  readonly reportsSent?: number;
 }
 
 export class ChatBotStore extends Context.Service<
@@ -100,6 +118,12 @@ interface DeliveryRow {
   readonly reply_uploads_left: number | null;
   readonly run_id: string | null;
   readonly updated_at: string;
+  readonly background_since: string | null;
+  readonly background_note: string | null;
+  readonly background_tasks: number | null;
+  readonly progress_rounds_json: string | null;
+  readonly next_report_at: string | null;
+  readonly reports_sent: number | null;
 }
 
 const fromRow = (row: DeliveryRow): StoredDelivery | undefined => {
@@ -122,6 +146,20 @@ const fromRow = (row: DeliveryRow): StoredDelivery | undefined => {
     uploadsLeft: row.reply_uploads_left,
     runId: row.run_id,
     updatedAt: row.updated_at,
+    background:
+      row.background_since === null
+        ? null
+        : {
+            since: row.background_since,
+            ...(row.background_note === null ? {} : { note: row.background_note }),
+            ...(row.background_tasks === null ? {} : { tasks: row.background_tasks }),
+          },
+    progressRounds:
+      row.progress_rounds_json === null
+        ? []
+        : Option.getOrElse(decodeIds(row.progress_rounds_json), () => []),
+    nextReportAt: row.next_report_at,
+    reportsSent: row.reports_sent ?? 0,
   };
 };
 
@@ -205,6 +243,7 @@ export const layer = Layer.effect(
       }),
       update: Effect.fn("ChatBotStore.update")(function* (deliveryId, patch) {
         const at = yield* now;
+        const setBackground = patch.background === undefined ? 0 : 1;
         yield* sql`
           UPDATE fwai_chat_bot_deliveries SET
             state = COALESCE(${patch.state ?? null}, state),
@@ -216,6 +255,22 @@ export const layer = Layer.effect(
               patch.attachments === undefined ? null : encodeAttachments(patch.attachments)
             }, attachments_json),
             reply_uploads_left = COALESCE(${patch.uploadsLeft ?? null}, reply_uploads_left),
+            background_since = CASE WHEN ${setBackground} THEN ${
+              patch.background?.since ?? null
+            } ELSE background_since END,
+            background_note = CASE WHEN ${setBackground} THEN ${
+              patch.background?.note ?? null
+            } ELSE background_note END,
+            background_tasks = CASE WHEN ${setBackground} THEN ${
+              patch.background?.tasks ?? null
+            } ELSE background_tasks END,
+            progress_rounds_json = COALESCE(${
+              patch.progressRounds === undefined ? null : encodeIds(patch.progressRounds)
+            }, progress_rounds_json),
+            next_report_at = CASE WHEN ${patch.nextReportAt === undefined ? 0 : 1} THEN ${
+              patch.nextReportAt ?? null
+            } ELSE next_report_at END,
+            reports_sent = COALESCE(${patch.reportsSent ?? null}, reports_sent),
             updated_at = ${at}
           WHERE delivery_id = ${deliveryId}
         `.pipe(Effect.orDie);
@@ -292,6 +347,10 @@ export const layerMemory = Layer.effect(
                     uploadsLeft: null,
                     runId: null,
                     updatedAt: at,
+                    background: null,
+                    progressRounds: [],
+                    nextReportAt: null,
+                    reportsSent: 0,
                   },
                 ],
               ],

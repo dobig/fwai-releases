@@ -127,6 +127,10 @@ const rowFor = (deliveryId: string, chainId: string, state: ChatBotStore.ChatBot
   uploadsLeft: null,
   runId: null,
   updatedAt: "2026-12-01T00:01:00.000Z",
+  background: null,
+  progressRounds: [],
+  nextReportAt: null,
+  reportsSent: 0,
 });
 
 const reset = () => {

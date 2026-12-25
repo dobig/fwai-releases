@@ -127,6 +127,8 @@ const makeWorld = (): World => ({
 
 const layerFor = (world: World) => {
   const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
+    progress: () => Effect.succeed({ outcome: "unsupported" as const, seq: null }),
+    close: () => Effect.succeed("unsupported" as const),
     register: () => Effect.succeed({ type: "unreachable" as const }),
     addByBot: () => Effect.succeed({ type: "unreachable" as const }),
     attachment: () => Effect.succeed({ type: "unreachable" as const }),

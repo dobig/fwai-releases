@@ -8,6 +8,7 @@ export * from "./chatBotAddedByBot.ts";
 export * from "./chatBotBinding.ts";
 export * from "./chatBotGrants.ts";
 export * from "./chatBotPermissionRequests.ts";
+export * from "./chatBotProgress.ts";
 export * from "./chatBots.ts";
 export * from "./chatContactRequests.ts";
 export * from "./chatEvents.ts";
