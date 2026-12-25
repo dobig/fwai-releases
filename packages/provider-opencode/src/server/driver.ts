@@ -241,6 +241,7 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generateTranscriptionPostProcessing(input),
         v2: v2.generateTranscriptionPostProcessing(input),
       }),
+    generateUntrustedText: v1.generateUntrustedText, // fwai: neither runtime runs untrusted text
   };
 }
 

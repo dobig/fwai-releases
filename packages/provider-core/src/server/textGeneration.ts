@@ -11,6 +11,8 @@ import type * as Effect from "effect/Effect";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
+import type { GenerateUntrustedText } from "./fwai/untrustedText.ts"; // fwai:
+export type * from "./fwai/untrustedText.ts"; // fwai:
 
 export interface CommitMessageGenerationInput {
   cwd: string;
@@ -145,4 +147,7 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  // fwai: no tools and no file reads; a provider that cannot guarantee that fails.
+  readonly generateUntrustedText: GenerateUntrustedText; // fwai:
 }

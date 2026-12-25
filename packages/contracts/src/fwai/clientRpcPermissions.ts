@@ -13,6 +13,7 @@ import { FWAI_CONFIRM_CARD_RPC_SCOPES } from "./confirmCards.ts";
 import { FWAI_LOCAL_EXEC_RPC_SCOPES } from "./localExecRpc.ts";
 import { FWAI_LOCAL_SYNC_RPC_SCOPES } from "./localSyncRpc.ts";
 import { FWAI_NOTIFICATION_RPC_SCOPES } from "./notificationCenter.ts";
+import { FWAI_PLUGIN_RPC_SCOPES } from "./plugins.ts";
 import { FWAI_WS_METHODS as M } from "./rpc.ts";
 
 /** Spread into upstream's `CLIENT_GUARDED_RPC_SCOPES`. */
@@ -82,6 +83,17 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   // Seeing and answering confirm cards; owner sessions only (ThreadAccessPolicy).
   [M.confirmCardsSubscribe]: FWAI_CONFIRM_CARD_RPC_SCOPES[M.confirmCardsSubscribe],
   [M.confirmCardsAnswer]: FWAI_CONFIRM_CARD_RPC_SCOPES[M.confirmCardsAnswer],
+  // Installing and managing plugins changes what runs in every client; owner sessions only.
+  [M.pluginsPrepareZipUpload]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsPrepareZipUpload],
+  [M.pluginsInspectSource]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsInspectSource],
+  [M.pluginsConfirmInstall]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsConfirmInstall],
+  [M.pluginsInspectPendingRevision]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsInspectPendingRevision],
+  [M.pluginsApprovePendingRevision]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsApprovePendingRevision],
+  [M.pluginsDiscardPendingRevision]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsDiscardPendingRevision],
+  [M.pluginsSetEnabled]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsSetEnabled],
+  [M.pluginsUninstall]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsUninstall],
+  [M.pluginsBridgeWrite]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsBridgeWrite],
+  [M.pluginsBridgeModelGenerate]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsBridgeModelGenerate],
 } as const;
 
 const field = (input: unknown, key: string): unknown =>

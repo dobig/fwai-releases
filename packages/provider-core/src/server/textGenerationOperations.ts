@@ -7,6 +7,8 @@ import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/s
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
 import type { ProviderTextGeneration } from "./textGeneration.ts";
+import { untrustedTextOperations } from "./fwai/untrustedText.ts"; // fwai:
+export { untrustedTextUnsupported } from "./fwai/untrustedText.ts"; // fwai:
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -46,6 +48,8 @@ export interface Request<S extends Schema.Top> {
         readonly projectCwd: string;
       }
     | undefined;
+  // fwai: content from a plugin; only runners built with `supportsUntrustedText` receive it.
+  readonly untrusted?: boolean | undefined; // fwai:
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
@@ -125,6 +129,7 @@ export function fromRunner(
     readonly timesResponse?: boolean;
     /** The runner makes the model reply in `outputSchema`, so prompts need not ask for JSON. */
     readonly enforcesOutputSchema?: boolean;
+    readonly supportsUntrustedText?: boolean; // fwai: runs `untrusted` requests without tools
   },
 ): ProviderTextGeneration {
   const run: Runner = options?.timesResponse
@@ -251,5 +256,6 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    ...untrustedTextOperations(name, run, options), // fwai:
   } satisfies ProviderTextGeneration;
 }

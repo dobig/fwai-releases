@@ -56,6 +56,7 @@ import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
+import { fwaiPluginDocumentResponse } from "./fwai/plugins/pluginDocument.ts"; // fwai:
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
@@ -763,6 +764,7 @@ export const layerAssetRoute = HttpRouter.add(
         ),
       );
     }
+    if (asset.kind === "fwai-plugin") return yield* fwaiPluginDocumentResponse(asset, request); // fwai:
     return yield* assetFileResponse(
       { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },
       request.method === "GET" ? request.headers.range : undefined,

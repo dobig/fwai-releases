@@ -26,6 +26,7 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "generateThreadTitle",
   "generateReviewGuide",
   "generateTranscriptionPostProcessing",
+  "generateUntrustedText", // fwai: refused before any request
 ]);
 
 const openCodeTextGenerationErrorContext = {

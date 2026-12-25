@@ -228,6 +228,7 @@ import * as VaultChangedRoute from "./vault/sync/vaultChangedRoute.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as FwaiPeerLinksOff from "./fwai/peerLinksOff.ts"; // fwai:
 import * as FwaiThreadCopyRoute from "./fwai/threadCopy/threadCopyBundleRoute.ts"; // fwai:
+import * as FwaiPluginUploadRoute from "./fwai/plugins/pluginUploadRoute.ts"; // fwai:
 import * as FwaiSyncAgentRoute from "./fwai/sync/syncAgentRoute.ts"; // fwai:
 import * as FwaiDesktopLocalGrantRoute from "./fwai/desktop/localGrantRoute.ts"; // fwai:
 import * as FwaiLocalDevice from "./fwai/localDevice/FwaiLocalDevice.ts"; // fwai: cloud link
@@ -1031,6 +1032,7 @@ const layerMakeRoutes = Layer.mergeAll(
     // fwai: `vault.changed` hints from the relay.
     VaultChangedRoute.layer,
     FwaiThreadCopyRoute.layer, // fwai: thread copy bundles
+    FwaiPluginUploadRoute.layer, // fwai: plugin archive uploads
     FwaiSyncAgentRoute.layer, // fwai: cloud sync agent socket
     FwaiDesktopLocalGrantRoute.layer, // fwai: desktop calls on servers the desktop did not launch
     LinkThreadHttp.layer,

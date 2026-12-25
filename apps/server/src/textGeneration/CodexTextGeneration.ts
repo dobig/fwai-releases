@@ -37,6 +37,7 @@ import {
 } from "@t3tools/shared/model";
 import { getCodexServiceTierOptionValue } from "../codexModelOptions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { makeUntrustedCodex } from "./fwai/untrustedCodex.ts"; // fwai:
 
 const CODEX_TIMEOUT_MS = 180_000;
 const CODEX_MCP_LIST_TIMEOUT_MS = 10_000;
@@ -77,6 +78,7 @@ const CODEX_THREAD_SOURCE = {
   generateBranchName: "branch_name",
   generateReviewGuide: "review_guide",
   generateTranscriptionPostProcessing: "transcription_post_processing",
+  generateUntrustedText: "fwai_untrusted_text", // fwai:
 } as const satisfies Record<TextGenerationOperations.Operation, string>;
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (
@@ -260,6 +262,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return servers.filter((server) => server.enabled).map((server) => server.name);
   });
 
+  const fwaiSettings = { config: codexConfig, environment: resolvedEnvironment, resolveRuntime }; // fwai: plugin text
+  const fwaiUntrusted = yield* makeUntrustedCodex(fwaiSettings, listEnabledMcpServers); // fwai:
   const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
     operation,
     cwd,
@@ -268,6 +272,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     modelSelection,
     attachments,
     investigate,
+    untrusted, // fwai:
   }: TextGenerationOperations.Request<S>): Effect.fn.Return<
     S["Type"],
     TextGenerationError,
@@ -283,6 +288,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       Effect.onError(() => removeTempFileDir(schemaPath)),
     );
 
+    const fwaiRequest = { cwd, prompt, schemaPath, outputPath }; // fwai:
     const runCodexCommand = Effect.fn("runCodexJson.runCodexCommand")(function* () {
       const resolved = resolveRuntime
         ? yield* resolveRuntime.pipe(
@@ -320,6 +326,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ? undefined
           : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
         DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
+      const fwai = { model, reasoningEffort, source: codexThreadSourceArgs(snapshot, operation) }; // fwai:
+      if (untrusted) return yield* fwaiUntrusted.run({ ...fwaiRequest, ...fwai }); // fwai:
       const serviceTier =
         resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
       const binary = effectiveConfig.binaryPath || "codex";
@@ -486,5 +494,6 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
 
   return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
     enforcesOutputSchema: true,
+    supportsUntrustedText: true, // fwai: the instance's supportsUntrustedText gates the version
   });
 });
