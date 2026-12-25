@@ -116,8 +116,7 @@ if [ "$tag" = 1 ]; then
   echo "==> uploaded $(basename "$apk") to $release_repo v$version"
   cd "$root"
   . scripts/lib/fwai-ios-tag.sh
-  # scripts/fwai-sync-release-repo.sh ends each published commit with this line.
-  source_commit="$(git log -1 --format=%b "$commit" | sed -n 's/^Source: \(dobig\/fwai_code@[0-9a-f]\{40\}\)$/\1/p' | head -n 1)"
+  source_commit="$(fwai_release_source "$commit")"
   fwai_ios_tag "android/$version_code" "$commit" "$runtime_file" Android "$source_commit"
   git push --quiet origin "refs/tags/android/$version_code"
   echo "==> tagged ${commit:0:10} as android/$version_code"
