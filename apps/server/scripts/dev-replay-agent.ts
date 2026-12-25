@@ -72,6 +72,7 @@ export const SCENARIOS = [
   // scripts/metrics/web/client-metrics.ts: a heavy timeline that seeds fast, and a turn that streams for minutes.
   { id: "bench-heavy", name: "Heavy turn", file: "./dev-replay/bench_heavy_transcript.ndjson" },
   { id: "bench-stream", name: "Long stream", file: "./dev-replay/bench_stream_transcript.ndjson" },
+  { id: "fwai-options", name: "Options", file: "./dev-replay/fwai_options.ndjson" }, // fwai:
 ] as const;
 
 // Session setup and vendor state stay out: they would replace the replay agent's own models.

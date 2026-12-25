@@ -59,9 +59,7 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
     id: "personal-agent",
     title: msg("Personal agent"),
     to: "/settings/agent",
-    searchTerms: [
-      "personal agent ask colleagues permissions read act environment on off home page startup",
-    ],
+    searchTerms: ["personal agent ask colleagues permissions read act environment on off"],
     cloudOnly: true,
   },
   {

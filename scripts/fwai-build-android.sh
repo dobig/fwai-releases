@@ -10,11 +10,14 @@
 # update only over a lower code.
 # Signing reads $FWAI_SIGNING_DIR/android/keystore.env (default ~/.fwai-signing):
 # FWAI_ANDROID_KEYSTORE, FWAI_ANDROID_KEYSTORE_PASSWORD, FWAI_ANDROID_KEY_ALIAS and
-# FWAI_ANDROID_KEY_PASSWORD. Every update must be signed with that same key.
+# FWAI_ANDROID_KEY_PASSWORD. Every update must be signed with that same key;
+# FWAI_ANDROID_CERT_SHA256 (its certificate's digest) makes the build refuse any other.
 # --tag: after the build, upload the APK to the existing release v<version> in
 # dobig/fwai-releases, tag the built commit android/<versionCode> recording the
 # build's runtime (expo-updates fingerprint) and push the tag;
 # `scripts/fwai-ios-due.sh --platform android` compares against the newest one.
+# In dobig/fwai-releases (its Android workflow) the tag goes to that repository and
+# also names the dobig/fwai_code commit it was published from.
 # Needs a clean checkout.
 set -euo pipefail
 
@@ -98,6 +101,12 @@ gradle_args=(--init-script "$root/scripts/lib/fwai-android-release.init.gradle"
     -PreactNativeArchitectures=arm64-v8a)
 cp android/app/build/outputs/apk/release/app-release.apk "$apk"
 echo "==> built $apk"
+if [ -n "${FWAI_ANDROID_CERT_SHA256:-}" ]; then
+  apksigner="$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+  certs="$(PATH="$JAVA_HOME/bin:$PATH" "$apksigner" verify --print-certs "$apk")"
+  grep -qix ".*certificate SHA-256 digest: $FWAI_ANDROID_CERT_SHA256" <<<"$certs" ||
+    { echo "$apk is not signed with the certificate FWAI_ANDROID_CERT_SHA256 names; installed apps would refuse it" >&2; exit 1; }
+fi
 
 if [ "$tag" = 1 ]; then
   # expo-updates embeds the build's runtime (its fingerprint) in the APK.
@@ -107,7 +116,9 @@ if [ "$tag" = 1 ]; then
   echo "==> uploaded $(basename "$apk") to $release_repo v$version"
   cd "$root"
   . scripts/lib/fwai-ios-tag.sh
-  fwai_ios_tag "android/$version_code" "$commit" "$runtime_file" Android
+  # scripts/fwai-sync-release-repo.sh ends each published commit with this line.
+  source_commit="$(git log -1 --format=%b "$commit" | sed -n 's/^Source: \(dobig\/fwai_code@[0-9a-f]\{40\}\)$/\1/p' | head -n 1)"
+  fwai_ios_tag "android/$version_code" "$commit" "$runtime_file" Android "$source_commit"
   git push --quiet origin "refs/tags/android/$version_code"
   echo "==> tagged ${commit:0:10} as android/$version_code"
 fi

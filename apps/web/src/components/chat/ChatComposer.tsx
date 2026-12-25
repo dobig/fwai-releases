@@ -1428,12 +1428,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     };
   }, [backgroundThread, view]);
 
+  const fwaiPicks = Fwai.useHasPendingInlinePicks(composerDraftTarget, !isEditingQueuedMessage); // fwai:
   const composerSendState = deriveComposerSendState({
     prompt,
     imageCount: composerImages.length + composerFiles.length,
     existingAttachmentCount: editingQueuedAttachments?.length ?? 0,
     terminalContexts: composerTerminalContexts,
     elementContextCount:
+      (fwaiPicks ? 1 : 0) + // fwai: a reply's picks are something to send
       composerPreviewAnnotations.length +
       composerReviewComments.length +
       composerThreadContexts.length +
@@ -1561,6 +1563,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const hasMessageToSend = composerSendState.hasSendableContent || messageHasPreparingImages;
   const showResumeAction =
     canResume &&
+    !fwaiPicks && // fwai: a reply's picks take the send slot, not Resume
     !composerDraftHasUserContent(composerDraft) &&
     !messageHasPreparingImages &&
     !isEditingQueuedMessage;

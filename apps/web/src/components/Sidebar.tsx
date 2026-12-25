@@ -182,6 +182,7 @@ import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import * as FwaiSidebar from "../fwai/fwaiSidebar"; // fwai:
 import * as FwaiSections from "../fwai/fwaiSidebarSections"; // fwai:
 import { SharedThreadsSidebarSection } from "./sharing/SharedThreadsSidebarSection"; // fwai:
+import { SidebarPersonalAgentRow } from "./personalAgent/SidebarPersonalAgentRow"; // fwai:
 import { FwaiFocusSidebarRow } from "../fwai/focus/FwaiFocusSidebarRow"; // fwai: Focus
 import { FwaiChatSidebarToggle } from "../fwai/chat/FwaiChatSidebarToggle"; // fwai: chat
 import * as FwaiGroupBot from "../fwai/fwaiSidebarFolders"; // fwai: group bot and Automations folders
@@ -3654,6 +3655,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         )}
         fixedHeader={
           <SidebarGroup className="z-[1]">
+            {/* fwai: */}
+            <SidebarPersonalAgentRow routeThreadKey={routeRowThreadKey} />
             <FwaiFocusSidebarRow /* fwai: Focus */ />
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}

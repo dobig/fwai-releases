@@ -3,6 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import type { EnvironmentId } from "@t3tools/contracts";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { personalAgent } from "../state/personalAgent";
 import { serverEnvironment } from "../state/server";
 import { readCanShareWithOrganization } from "../state/sharing";
 import type { MenuThread } from "./fwaiSidebar";
@@ -10,7 +11,6 @@ import { fwaiSidebarThreadMenuFlags } from "./fwaiSidebarThreadMenu";
 import { readCanCopyThread } from "./threadCopy/threadCopyDialogState";
 import { SharedThreadsSidebarSection } from "../components/sharing/SharedThreadsSidebarSection";
 import { cn } from "../lib/utils";
-import { agentStateAtom } from "./agentTab/agentTabState";
 
 /**
  * Shared threads sit directly above Settled, and take over its bottom anchoring (`anchorBottom`)
@@ -67,6 +67,6 @@ export function fwaiSidebarThreads<T extends ListedThread>(
 export function useFwaiSidebarThreads<T extends ListedThread>(
   threads: ReadonlyArray<T>,
 ): ReadonlyArray<T> {
-  const agent = useAtomValue(agentStateAtom).agent;
+  const agent = useAtomValue(personalAgent.stateValueAtom).agent;
   return fwaiSidebarThreads(threads, agent);
 }

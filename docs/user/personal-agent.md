@@ -8,23 +8,10 @@ until you approve it.
 
 Open **Settings → Agent** in the environment the agent should run in, choose its provider and model,
 and turn it on. **Settings → Agent** also lists exactly what the agent can and cannot do; the agent is
-given the same list with every request. It gets its own thread in a **Personal agent** project. Open it
-on web and desktop from **Agent**, beside **Threads** and **Messages** at the top of the sidebar, or
-from the command palette; on mobile from the **Agent** tab, the first in the tab bar (move or hide it
-in **Settings → Navigation tabs**). The Agent sidebar lists the tasks the agent started, under
-**Waiting for you**, **Running** and **Recently done**, with colleagues' requests first; opening a
-task keeps you on the Agent side, and **Personal agent** at its top takes you back to the
-conversation. On mobile the **Agent** tab is the conversation itself, and **Tasks** at its top lists
-the same groups; a task opens over it, and Back returns to the agent. The count on **Agent** is what waits
-for you: requests, and tasks asking for an approval or an answer. While the agent is off, **Agent**
-offers to turn it on; the first time, set it up in **Settings → Agent**. Turn it off there, from any
-device.
-
-To open the agent whenever you start fwai, turn on **Use Agent as home page** in **Settings → Agent**.
-It is saved on each device. Links, notifications and reloading a page still open what they point to,
-and if the agent is off or cannot be reached, or the **Agent** tab is hidden, you start in
-**Threads** as usual. On mobile it applies when the app starts, not when it comes back from the
-background.
+given the same list with every request. It gets its own thread in a **Personal agent** project. Open it from **Personal agent** at the top of the sidebar or the command
+palette. The sidebar entry also counts the requests waiting for you, and its switch turns the agent on or
+off. Off works from any device. On uses the agent's last provider in the current environment; set it
+up in **Settings → Agent** the first time.
 
 Write **Your instructions** in the same place to tell it who you are, what you own and what it may
 say. They are added to every request it triages. They can narrow or guide it, but never give it more

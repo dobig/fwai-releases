@@ -223,13 +223,13 @@
       "types": "./src/relay/fixtures/fwaiChatFixture.ts",
       "default": "./src/relay/fixtures/fwaiChatFixture.ts"
     },
-    "./fwai/agent-tab/*": {
-      "types": "./src/fwai/agentTab/*.ts",
-      "default": "./src/fwai/agentTab/*.ts"
-    },
     "./fwai/focus/*": {
       "types": "./src/fwai/focus/*.ts",
       "default": "./src/fwai/focus/*.ts"
+    },
+    "./fwai/inline-options/*": {
+      "types": "./src/fwai/inlineOptions/*.ts",
+      "default": "./src/fwai/inlineOptions/*.ts"
     },
     "./fwai/client-preferences": {
       "types": "./src/fwai/clientPreferences.ts",

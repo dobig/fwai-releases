@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { t3CodeOrchestrationSections } from "../orchestrationInstructions.ts";
 import {
   FWAI_DELEGATE_LONG_WORK_LINE,
+  FWAI_INLINE_OPTIONS_SECTION,
   FWAI_NATIVE_SUBAGENT_LINE,
   FWAI_SCHEDULING_LINE,
   FWAI_SECRET_SENTENCE,
@@ -40,6 +41,15 @@ describe("fwai orchestration guidance", () => {
       const text = t3CodeOrchestrationSections(native).join("\n");
       assert.include(text, FWAI_SECRET_SENTENCE);
       assert.notInclude(text, "only the user can give");
+    }
+  });
+
+  // Every provider reads these sections; a silent no-op after an upstream rewording would bring
+  // back the duplicate question card.
+  it("tells every provider to offer a reply's choices as options blocks, once", () => {
+    for (const native of [true, false]) {
+      const text = t3CodeOrchestrationSections(native).join("\n");
+      assert.strictEqual(text.split(FWAI_INLINE_OPTIONS_SECTION).length, 2);
     }
   });
 
