@@ -167,6 +167,7 @@ export const SECURITY_SETTING_KEYS: ReadonlyArray<string> = [
   "setAgentMcpServerOff",
   "disabledSkills",
   "fwaiLocalExecEnabled",
+  "fwaiPluginsEnabled",
   "workflowsEnabled",
   "autoUpdateProviders",
   "observability",

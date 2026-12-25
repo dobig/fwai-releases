@@ -5,13 +5,26 @@ import {
   FwaiPluginsToolResult,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { Tool, Toolkit } from "effect/ai";
+import * as Fiber from "effect/Fiber";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as FwaiPluginService from "../../../fwai/plugins/FwaiPluginService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+/**
+ * `McpSchema.EnabledWhen`: listed and searchable only while Labs → Plugins is on here. Discovery
+ * only: FwaiPluginService refuses the calls too.
+ */
+const hiddenWhilePluginsOff = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope =
+    fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
+  return scope?.fwaiPlugins === true;
+};
 
 const PluginsTool = Tool.make("fwai_plugins", {
   description:
@@ -29,6 +42,7 @@ const PluginsTool = Tool.make("fwai_plugins", {
   ],
 })
   .annotate(Tool.Title, "Plugins")
-  .annotate(Tool.Destructive, true);
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, hiddenWhilePluginsOff);
 
 export const FwaiPluginsToolkit = Toolkit.make(PluginsTool);

@@ -1,5 +1,5 @@
-// fwai: the plugins of the account's own live environments. A shared environment's plugins are
-// its owner's: they are never subscribed to, listed or opened here.
+// fwai: the plugins of the account's own live environments with Labs → Plugins on. A shared
+// environment's plugins are its owner's: they are never subscribed to, listed or opened here.
 import {
   createFwaiPluginAtoms,
   FWAI_PLUGIN_LIST_INPUT,
@@ -30,17 +30,43 @@ export interface FwaiPluginEntry {
   readonly label: string;
 }
 
-/** Own live environments: where plugins can be listed, opened and managed. */
-export const fwaiPluginEnvironmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> =>
+/**
+ * Labs → Plugins on an environment: true or false once its server config is known, null before.
+ * A server older than the switch has no such setting and reads as off.
+ */
+const fwaiPluginsSwitchAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get): boolean | null => {
+    const config = get(environmentPresentations.serverConfigsAtom).get(environmentId);
+    return config === undefined ? null : config.settings.fwaiPluginsEnabled === true;
+  }).pipe(Atom.withLabel(`fwai-plugins:switch:${environmentId}`)),
+);
+
+/** Own live environments, whatever their switch says. */
+const fwaiOwnEnvironmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> =>
   [...get(liveShellEnvironmentIdsAtom)].filter(
     (environmentId) => !get(isSharedEnvironmentAtom(environmentId)),
   ),
+).pipe(Atom.withLabel("fwai-plugins:own-environments"));
+
+/** Own live environments with Labs → Plugins on: where plugins can be listed, opened and managed. */
+export const fwaiPluginEnvironmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> =>
+  get(fwaiOwnEnvironmentIdsAtom).filter(
+    (environmentId) => get(fwaiPluginsSwitchAtom(environmentId)) === true,
+  ),
 ).pipe(Atom.withLabel("fwai-plugins:environments"));
+
+/** Every own live environment has answered with Labs → Plugins off. */
+export const fwaiPluginsOffEverywhereAtom = Atom.make((get): boolean => {
+  const own = get(fwaiOwnEnvironmentIdsAtom);
+  return own.length > 0 && own.every((id) => get(fwaiPluginsSwitchAtom(id)) === false);
+}).pipe(Atom.withLabel("fwai-plugins:off-everywhere"));
 
 /** One environment's plugins; null until it answers or when it cannot (an older server). */
 export const fwaiPluginListAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): ReadonlyArray<FwaiPluginSummary> | null => {
     if (get(isSharedEnvironmentAtom(environmentId))) return [];
+    // Off, the server sends no plugins either; this also covers a server older than the switch.
+    if (get(fwaiPluginsSwitchAtom(environmentId)) === false) return [];
     const result = get(fwaiPlugins.state({ environmentId, input: FWAI_PLUGIN_LIST_INPUT }));
     return AsyncResult.isSuccess(result) ? result.value.plugins : null;
   }).pipe(Atom.withLabel(`fwai-plugins:list:${environmentId}`)),

@@ -36,6 +36,17 @@ export const FWAI_RENAMED_SETTINGS_PATHS: Readonly<Record<string, SettingsPath>>
   "/settings/sharing": FWAI_SHARING_SETTINGS_PATH,
 };
 
+/** What fwai adds to settings availability: Labs → Plugins on in an own live environment. */
+export interface FwaiSettingsSearchAvailability {
+  readonly fwaiPluginsOn?: boolean;
+}
+
+/** Settings → Plugins, in the nav and in search, only while Labs → Plugins is on somewhere. */
+export const fwaiSettingsPathAvailable = (
+  path: SettingsPath,
+  availability: FwaiSettingsSearchAvailability,
+) => path !== "/settings/plugins" || availability.fwaiPluginsOn === true;
+
 /** fwai's pages, listed just before the vault (Secrets) in the group that holds it. */
 export function withFwaiSettingsNav<Group extends { readonly paths: ReadonlyArray<SettingsPath> }>(
   groups: ReadonlyArray<Group>,
@@ -83,6 +94,12 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
     title: msg("Plugins"),
     to: "/settings/plugins",
     searchTerms: ["plugins apps extensions install zip url folder approve update enable disable"],
+  },
+  {
+    id: "plugins-labs",
+    title: msg("Plugins"),
+    to: "/settings/labs",
+    searchTerms: ["labs beta plugins apps extensions on off"],
   },
   {
     id: "secrets",

@@ -1,6 +1,7 @@
 // fwai: Settings → Plugins. Installs from a folder (desktop, its own environment), a .zip or an
 // HTTPS .zip URL, each through the review dialog; approves or discards waiting revisions; turns
-// plugins on and off and uninstalls them. Only the account's own environments are listed.
+// plugins on and off and uninstalls them. Only the account's own environments with Labs → Plugins on
+// are listed; with none, the page sends the user to Labs.
 import { useAtomValue } from "@effect/atom-react";
 import { FwaiPluginUploadError } from "@t3tools/client-runtime/fwai/plugins/pluginAtoms";
 import {
@@ -15,7 +16,7 @@ import type {
   FwaiPluginSummary,
 } from "@t3tools/contracts";
 import { FWAI_PLUGIN_MAX_ZIP_BYTES } from "@t3tools/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, EllipsisIcon, TriangleAlertIcon } from "lucide-react";
@@ -57,6 +58,7 @@ import { type FwaiPluginReviewApproval, FwaiPluginReviewDialog } from "./FwaiPlu
 import { FwaiPluginIcon } from "./fwaiPluginIcons";
 import {
   fwaiPluginEnvironmentIdsAtom,
+  fwaiPluginsOffEverywhereAtom,
   fwaiPluginListAtom,
   fwaiPluginPath,
   fwaiPlugins,
@@ -78,6 +80,7 @@ export function FwaiPluginsSettingsPanel(props: {
   const gt = useGT();
   const searchable = useSearchableSetting();
   const own = useAtomValue(fwaiPluginEnvironmentIdsAtom);
+  const offEverywhere = useAtomValue(fwaiPluginsOffEverywhereAtom);
   const { environments } = useEnvironments();
   const primary = usePrimaryEnvironmentId();
   const [selected, setSelected] = useState<EnvironmentId | null>(null);
@@ -110,6 +113,7 @@ export function FwaiPluginsSettingsPanel(props: {
       </Select>
     ) : null;
 
+  if (offEverywhere) return <Navigate to="/settings/labs" hash="plugins-labs" replace />;
   return (
     <SettingsPageContainer>
       {environmentId === null ? (

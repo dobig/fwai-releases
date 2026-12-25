@@ -22,6 +22,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import { requiredScopeForRpcMethod } from "../../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../../config.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import { FwaiPluginService, layer as pluginsLayer } from "./FwaiPluginService.ts";
 import {
@@ -59,6 +60,7 @@ describe("plugin access", () => {
       Layer.mergeAll(
         SqlitePersistence.layerMemory,
         SecureRandom.layerWebCrypto,
+        ServerSettings.ServerSettingsService.layerTest({ fwaiPluginsEnabled: true }),
         ServerConfig.layerTest(process.cwd(), { prefix: "fwai-plugin-doc-" }).pipe(
           Layer.provide(NodeServices.layer),
         ),

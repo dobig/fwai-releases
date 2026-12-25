@@ -90,7 +90,7 @@ import { withFwaiToolDescription } from "./toolDescriptions.ts";
 import * as ToolPermissionsHandlers from "./toolPermissions/handlers.ts";
 import { ToolPermissionsToolkit } from "./toolPermissions/tools.ts";
 
-export { callerLookup, callerRunFields } from "./callerRun.ts";
+export { invocationFields, invocationLookup } from "./invocationFields.ts";
 export { GROUP_CHAT_TOOLS } from "./groupChatGate.ts";
 export { withFwaiToolDescription } from "./toolDescriptions.ts";
 

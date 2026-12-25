@@ -25,6 +25,7 @@ import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as FwaiPluginService from "../../../fwai/plugins/FwaiPluginService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
@@ -65,6 +66,7 @@ const layer = McpToolAccess.HandlersLayer.layer(PluginsHandlers.layer).pipe(
     Layer.mergeAll(
       SqlitePersistence.layerMemory,
       SecureRandom.layerWebCrypto,
+      ServerSettings.ServerSettingsService.layerTest({ fwaiPluginsEnabled: true }),
       ServerConfig.layerTest(process.cwd(), { prefix: "fwai-plugins-tool-" }).pipe(
         Layer.provide(NodeServices.layer),
       ),
@@ -128,6 +130,17 @@ const failure = (message: RegExp) => ({
 });
 
 it.layer(layer)("fwai_plugins", (it) => {
+  it.effect("is refused, saying why, while Labs → Plugins is off", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* settings.updateSettings({ fwaiPluginsEnabled: false });
+      const refused = yield* callPlugins({ action: "list" });
+      yield* settings.updateSettings({ fwaiPluginsEnabled: true });
+      expect(refused).toMatchObject(failure(/Plugins are turned off/));
+      expect(yield* callPlugins({ action: "list" })).toMatchObject({ plugins: [] });
+    }),
+  );
+
   it.effect("create_or_update only stages a pending revision; the active one keeps serving", () =>
     Effect.gen(function* () {
       const installed = yield* install(manifest());

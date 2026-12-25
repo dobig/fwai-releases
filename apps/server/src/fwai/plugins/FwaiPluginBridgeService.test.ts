@@ -76,6 +76,7 @@ const layer = bridgeLayer.pipe(
         }),
       ),
       ServerSettings.layerTest({
+        fwaiPluginsEnabled: true,
         textGenerationModelSelection: {
           instanceId: ProviderInstanceId.make("claudeAgent"),
           model: "haiku",

@@ -34,6 +34,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
 import {
   canonicalJson,
@@ -50,6 +51,8 @@ import {
 import * as Store from "./pluginStore.ts";
 
 const STAGING_TTL_MS = 15 * 60 * 1000;
+const PLUGINS_OFF =
+  "Plugins are turned off on this environment. The owner turns them on in Settings → Labs → Plugins.";
 const UPLOAD_TTL_MS = 10 * 60 * 1000;
 
 export interface PluginCaller {
@@ -90,6 +93,11 @@ type KvWrite = {
   readonly by: "plugin" | "agent";
 };
 
+/**
+ * While Labs → Plugins (`fwaiPluginsEnabled`) is off, the service acts as if no plugin system
+ * existed: lists and subscriptions are empty, documents and uploads are unavailable and every
+ * other call fails `disabled`. Installed plugins and their data stay as they are for when it is on.
+ */
 export class FwaiPluginService extends Context.Service<
   FwaiPluginService,
   {
@@ -205,6 +213,21 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const pluginsOn = settings.getSettings.pipe(
+    Effect.map((current) => current.fwaiPluginsEnabled),
+    Effect.orElseSucceed(() => false),
+  );
+  const requireOn = Effect.flatMap(pluginsOn, (on) =>
+    on ? Effect.void : Effect.fail(Store.pluginError("disabled", PLUGINS_OFF)),
+  );
+  /** Every entry point but the listings, documents and uploads, which answer as if empty. */
+  const whileOn =
+    <Args extends ReadonlyArray<unknown>, A>(
+      run: (...args: Args) => Effect.Effect<A, FwaiPluginError>,
+    ) =>
+    (...args: Args) =>
+      Effect.andThen(requireOn, run(...args));
   const root = path.join(config.stateDir, "plugins");
   const stagingRoot = path.join(root, ".staging");
   const revisionDir = (pluginId: string, revision: string) =>
@@ -417,7 +440,12 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
   ) {
     yield* sweep;
     const upload = uploads.get(uploadId);
-    if (upload === undefined || upload.sessionId !== sessionId || upload.received) {
+    if (
+      upload === undefined ||
+      upload.sessionId !== sessionId ||
+      upload.received ||
+      !(yield* pluginsOn)
+    ) {
       return { ok: false, status: 404, detail: "Not Found" } as const;
     }
     upload.received = true;
@@ -633,6 +661,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
   const list: FwaiPluginService["Service"]["list"] = Effect.fn("FwaiPluginService.list")(
     function* (caller) {
       yield* ownerOnly(caller);
+      if (!(yield* pluginsOn)) return { plugins: [] };
       return { plugins: yield* orStoreFailed(Store.listPlugins(sql)) };
     },
   );
@@ -641,26 +670,47 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     Stream.unwrap(
       Effect.gen(function* () {
         yield* ownerOnly(caller);
-        // Subscribed before the snapshot is read, so no change between the two is lost.
+        // Subscribed before the switch and the snapshot are read, so no change between is lost.
         const subscription = yield* PubSub.subscribe(events);
-        const plugins = yield* orStoreFailed(Store.listPlugins(sql));
-        const watched =
-          input.pluginId === undefined
-            ? undefined
-            : plugins.find((plugin) => plugin.id === input.pluginId);
-        const kv =
-          watched === undefined
-            ? undefined
-            : yield* orStoreFailed(Store.listKv(sql, watched.id, watched.manifest));
-        const snapshot: FwaiPluginEvent = {
-          _tag: "snapshot",
-          plugins,
-          ...(kv === undefined ? {} : { kv }),
-        };
-        return Stream.concat(
-          Stream.make(snapshot),
+        const switches = yield* settings.subscribeChanges;
+        let on = yield* pluginsOn;
+        const snapshot = Effect.gen(function* () {
+          if (!on) return { _tag: "snapshot", plugins: [] } satisfies FwaiPluginEvent;
+          const plugins = yield* orStoreFailed(Store.listPlugins(sql));
+          const watched =
+            input.pluginId === undefined
+              ? undefined
+              : plugins.find((plugin) => plugin.id === input.pluginId);
+          const kv =
+            watched === undefined
+              ? undefined
+              : yield* orStoreFailed(Store.listKv(sql, watched.id, watched.manifest));
+          return {
+            _tag: "snapshot",
+            plugins,
+            ...(kv === undefined ? {} : { kv }),
+          } satisfies FwaiPluginEvent;
+        });
+        const first: FwaiPluginEvent = yield* snapshot;
+        const changes = Stream.merge(
           Stream.fromSubscription(subscription).pipe(
             Stream.filter((event) => event._tag !== "kv" || event.pluginId === input.pluginId),
+          ),
+          switches.pipe(Stream.map((current) => current.fwaiPluginsEnabled)),
+        );
+        // Turning the switch over sends a new snapshot: the plugins, or none while off.
+        return Stream.concat(
+          Stream.make(first),
+          changes.pipe(
+            Stream.mapEffect(
+              (change): Effect.Effect<ReadonlyArray<FwaiPluginEvent>, FwaiPluginError> => {
+                if (typeof change !== "boolean") return Effect.succeed(on ? [change] : []);
+                if (change === on) return Effect.succeed([]);
+                on = change;
+                return Effect.map(snapshot, (next) => [next]);
+              },
+            ),
+            Stream.flattenIterable,
           ),
         );
       }),
@@ -760,6 +810,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     "FwaiPluginService.readDocument",
   )(
     function* (pluginId, revision) {
+      if (!(yield* pluginsOn)) return { _tag: "unavailable" } as const;
       const row = yield* Store.getPlugin(sql, pluginId);
       if (
         row === null ||
@@ -811,8 +862,9 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     yield* ownerOnly(caller);
     return yield* removeAs(input.pluginId, false);
   });
-  const agentList: FwaiPluginService["Service"]["agentList"] = orStoreFailed(
-    Store.listPlugins(sql),
+  const agentList: FwaiPluginService["Service"]["agentList"] = Effect.andThen(
+    requireOn,
+    orStoreFailed(Store.listPlugins(sql)),
   );
   const agentSetEnabled: FwaiPluginService["Service"]["agentSetEnabled"] = Effect.fn(
     "FwaiPluginService.agentSetEnabled",
@@ -826,26 +878,26 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
   });
 
   return FwaiPluginService.of({
-    prepareZipUpload,
+    prepareZipUpload: whileOn(prepareZipUpload),
     receiveUpload,
-    inspectSource,
-    confirmInstall,
-    inspectPendingRevision,
-    approvePendingRevision,
-    discardPendingRevision,
-    setEnabled,
-    uninstall,
+    inspectSource: whileOn(inspectSource),
+    confirmInstall: whileOn(confirmInstall),
+    inspectPendingRevision: whileOn(inspectPendingRevision),
+    approvePendingRevision: whileOn(approvePendingRevision),
+    discardPendingRevision: whileOn(discardPendingRevision),
+    setEnabled: whileOn(setEnabled),
+    uninstall: whileOn(uninstall),
     list,
     subscribe,
-    stageAgentRevision,
+    stageAgentRevision: whileOn(stageAgentRevision),
     agentList,
-    agentSetEnabled,
-    agentUninstall,
-    requireUsable,
-    kvGet,
-    kvList,
-    kvSet,
-    kvDelete,
+    agentSetEnabled: whileOn(agentSetEnabled),
+    agentUninstall: whileOn(agentUninstall),
+    requireUsable: whileOn(requireUsable),
+    kvGet: whileOn(kvGet),
+    kvList: whileOn(kvList),
+    kvSet: whileOn(kvSet),
+    kvDelete: whileOn(kvDelete),
     readDocument,
   });
 });

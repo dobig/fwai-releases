@@ -19,6 +19,7 @@ import {
   filterAvailableSettingsSearchItems,
   getThreadAutoSettlementSearchAvailability,
 } from "./settingsSearch";
+import { useFwaiSettingsSearchAvailability } from "../../fwai/plugins/fwaiPluginsSettingsVisibility"; // fwai:
 
 /** Any environment whose server enables secret providers; gates the Secrets page, nav and search. */
 export function useHasSecretProvidersEnvironment() {
@@ -94,10 +95,12 @@ export function useAvailableSettingsSearchItems() {
     useMessages(),
   );
   const cloudPublicConfig = hasCloudPublicConfig() === true;
+  const fwaiAvailability = useFwaiSettingsSearchAvailability(); // fwai: Labs → Plugins
   const wslSettingsRowVisible =
     isWslSettingsRowVisible({ state: desktopWsl.data, error: desktopWsl.error }) === true;
 
   return filterAvailableSettingsSearchItems({
+    ...fwaiAvailability, // fwai:
     localEnvironmentDisabled,
     hasCloudPublicConfig: cloudPublicConfig,
     hasEnvironment,

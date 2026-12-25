@@ -75,6 +75,7 @@ import {
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { FWAI_SETTINGS_SECTION_ICONS, FwaiSettingsNavBadge } from "./fwai/FwaiSettingsNav"; // fwai:
+import { useFwaiSettingsPathShown } from "../../fwai/plugins/fwaiPluginsSettingsVisibility"; // fwai:
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -165,6 +166,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
   const maxResultIndex = Math.max(results.length - 1, 0);
+  const fwaiShown = useFwaiSettingsPathShown(); // fwai: Settings → Plugins follows Labs
   // Persist the clamp so a shrink-then-recover of results keeps the clamped highlight.
   if (activeResultIndex > maxResultIndex) {
     setScrollActiveResult(true);
@@ -524,7 +526,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
                       <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
                         <SidebarMenu>
-                          {group.paths.map((to) => {
+                          {group.paths.filter(fwaiShown /* fwai: */).map((to) => {
                             const Icon = SETTINGS_SECTION_ICONS[to];
                             const isActive = activePath === to || activePath.startsWith(`${to}/`);
                             return (

@@ -22,6 +22,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import {
   FwaiPluginService,
   layer as pluginsLayer,
@@ -43,6 +44,7 @@ const layer = pluginsLayer.pipe(
     Layer.mergeAll(
       SqlitePersistence.layerMemory,
       SecureRandom.layerWebCrypto,
+      ServerSettings.ServerSettingsService.layerTest({ fwaiPluginsEnabled: true }),
       ServerConfig.layerTest(process.cwd(), { prefix: "fwai-plugins-test-" }).pipe(
         Layer.provide(NodeServices.layer),
       ),
