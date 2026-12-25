@@ -10,6 +10,9 @@ import { useComposerAskCommand } from "../components/chat/useComposerAskCommand"
 import { useComposerTeamCommands } from "../components/chat/useComposerTeamCommands";
 import { extendReplacementRangeForTrailingSpace, type ComposerTrigger } from "../composer-logic";
 
+/** Picks on a reply's ```options blocks are something to send, even with no text. */
+export { useHasPendingInlinePicks } from "./inlineOptions/FwaiInlineOptions";
+
 /** A collaborator's answers in a colleague's shared thread (#20); the owner answers everything. */
 export interface FwaiComposerAccess {
   readonly answerQuestions: boolean;

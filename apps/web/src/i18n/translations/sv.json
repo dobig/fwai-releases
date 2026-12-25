@@ -24906,6 +24906,9 @@
   "6ae0105843518001": "Waiting for your review",
   "a2ef457f6d348474": "Failed",
   "4aa3f12a73157a63": "May be stuck",
+  "d698841156231ae6": "Rekommenderas",
+  "5636ff1d6b866528": ["Skicka (", ["answered"], "/", ["total"], ")"],
+  "777278a912b54c9d": "Välj alla rekommenderade",
   "d295e4a92a1ba975": [["appName"], " kan inte spara din inloggning"],
   "489eb22edc4d8f9c": [
     "Den här datorn saknar en systemnyckelring, så ",

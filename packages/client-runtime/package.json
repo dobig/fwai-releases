@@ -231,6 +231,10 @@
       "types": "./src/fwai/focus/*.ts",
       "default": "./src/fwai/focus/*.ts"
     },
+    "./fwai/inline-options/*": {
+      "types": "./src/fwai/inlineOptions/*.ts",
+      "default": "./src/fwai/inlineOptions/*.ts"
+    },
     "./fwai/client-preferences": {
       "types": "./src/fwai/clientPreferences.ts",
       "default": "./src/fwai/clientPreferences.ts"

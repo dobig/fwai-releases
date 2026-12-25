@@ -25188,6 +25188,9 @@
   "6ae0105843518001": "Waiting for your review",
   "a2ef457f6d348474": "Failed",
   "4aa3f12a73157a63": "May be stuck",
+  "d698841156231ae6": "Recommandé",
+  "5636ff1d6b866528": ["Envoyer (", ["answered"], "/", ["total"], ")"],
+  "777278a912b54c9d": "Choisir toutes les recommandations",
   "d295e4a92a1ba975": [["appName"], " ne peut pas conserver votre connexion"],
   "489eb22edc4d8f9c": [
     "Cet ordinateur n’a pas de trousseau système, donc ",

@@ -3606,6 +3606,8 @@ export default function ChatView(props: ChatViewProps) {
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
+  Fwai.useInlineOptionsSender(activeThreadRef, fwaiView, onComposerSendStable); // fwai:
+  Fwai.useInlineOptionsOptimistic(activeThreadRef, optimisticUserMessages); // fwai:
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,

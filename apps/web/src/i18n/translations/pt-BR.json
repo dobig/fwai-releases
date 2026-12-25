@@ -25077,6 +25077,9 @@
   "6ae0105843518001": "Waiting for your review",
   "a2ef457f6d348474": "Failed",
   "4aa3f12a73157a63": "May be stuck",
+  "d698841156231ae6": "Recomendado",
+  "5636ff1d6b866528": ["Enviar (", ["answered"], "/", ["total"], ")"],
+  "777278a912b54c9d": "Selecionar todas as recomendadas",
   "d295e4a92a1ba975": [["appName"], " não consegue manter seu login"],
   "489eb22edc4d8f9c": [
     "Este computador não tem um chaveiro do sistema, então ",
