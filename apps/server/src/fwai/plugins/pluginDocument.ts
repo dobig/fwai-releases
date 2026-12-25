@@ -1,7 +1,7 @@
 // fwai: a plugin's signed sandbox document, served on the asset route like an MCP app's. The
 // URL names one plugin revision; every request checks the plugin still serves it, reads its two
 // files once and re-hashes those bytes, then injects the approved CSP and the bridge bootstrap
-// into the same bytes. A mismatch marks the plugin broken and answers 409.
+// and the `window.fwai` SDK into the same bytes. A mismatch marks the plugin broken and answers 409.
 import type { FwaiPluginAssetResource } from "@t3tools/contracts";
 import {
   injectMcpAppCookieBootstrap,
@@ -10,6 +10,7 @@ import {
   injectMcpAppThemeBootstrap,
   readMcpAppCsp,
 } from "@t3tools/shared/mcpApp";
+import { injectFwaiPluginSdk } from "@t3tools/shared/fwaiPluginBridge";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -98,7 +99,9 @@ export const fwaiPluginDocumentResponse = Effect.fn("FwaiPluginDocument.response
     new TextDecoder().decode(document.html),
     readMcpAppCsp(document.summary.approvedCsp ?? undefined),
   );
-  const html = injectMcpAppCookieBootstrap(injectMcpAppThemeBootstrap(withPolicy));
+  const html = injectFwaiPluginSdk(
+    injectMcpAppCookieBootstrap(injectMcpAppThemeBootstrap(withPolicy)),
+  );
   const body = new TextEncoder().encode(
     proof === undefined || isFrameNavigation ? injectMcpAppDocumentBootstrap(html, proof) : html,
   );

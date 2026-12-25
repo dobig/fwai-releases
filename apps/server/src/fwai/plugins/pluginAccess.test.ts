@@ -124,6 +124,10 @@ describe("plugin access", () => {
       assert.include(body, "form-action 'none'");
       assert.include(body, issued.mcpAppDocumentProof!);
       assert.include(body, "<p>board</p>");
+      // The bridge SDK runs under the document's CSP and before the plugin's own code.
+      const sdkAt = body.indexOf('Object.defineProperty(window,"fwai"');
+      assert.isAbove(sdkAt, body.indexOf("form-action 'none'"));
+      assert.isBelow(sdkAt, body.indexOf("<p>board</p>"));
       yield* fs.writeFileString(
         path.join(
           config.stateDir,

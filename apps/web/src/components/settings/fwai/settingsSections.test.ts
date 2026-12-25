@@ -45,6 +45,7 @@ describe("settings nav", () => {
       expect(paths.slice(paths.indexOf("/settings/access"))).toEqual([
         "/settings/access",
         "/settings/agent",
+        "/settings/plugins",
         "/settings/secrets",
         "/settings/maintenance",
         "/settings/labs",

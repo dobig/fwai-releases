@@ -227,6 +227,10 @@
       "types": "./src/fwai/focus/*.ts",
       "default": "./src/fwai/focus/*.ts"
     },
+    "./fwai/plugins/*": {
+      "types": "./src/fwai/plugins/*.ts",
+      "default": "./src/fwai/plugins/*.ts"
+    },
     "./fwai/inline-options/*": {
       "types": "./src/fwai/inlineOptions/*.ts",
       "default": "./src/fwai/inlineOptions/*.ts"

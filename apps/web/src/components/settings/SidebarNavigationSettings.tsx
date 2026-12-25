@@ -11,6 +11,10 @@ import { Button } from "../ui/button";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import {
+  FwaiPluginNavigationItems, // fwai:
+  useFwaiPluginNavigationEntries, // fwai:
+} from "../../fwai/plugins/FwaiPluginSidebarItems"; // fwai:
 
 const NAVIGATION_ENTRY_ICONS = {
   pullRequests: PullRequestGlyph.pullRequest,
@@ -26,6 +30,9 @@ export function SidebarNavigationSettings() {
   const visibleCount = OPTIONAL_NAVIGATION_ENTRIES.filter(
     (entry) => !hidden.includes(entry),
   ).length;
+  const fwaiPlugins = useFwaiPluginNavigationEntries(); // fwai:
+  const shownCount = visibleCount + fwaiPlugins.visible; // fwai:
+  const totalCount = OPTIONAL_NAVIGATION_ENTRIES.length + fwaiPlugins.total; // fwai:
   return (
     <SettingsRow
       {...setting("navigation-entries")}
@@ -37,10 +44,10 @@ export function SidebarNavigationSettings() {
         </T>
       }
       resetAction={
-        hidden.length > 0 ? (
+        hidden.length > 0 || fwaiPlugins.hidden > 0 /* fwai: */ ? (
           <SettingResetButton
             ariaLabel={gt`Show all navigation entries`}
-            onClick={() => setHidden([])}
+            onClick={fwaiPlugins.alsoReset(() => setHidden([]))} /* fwai: */
           />
         ) : null
       }
@@ -52,12 +59,12 @@ export function SidebarNavigationSettings() {
                 variant="outline"
                 size="sm"
                 className="w-full justify-between sm:w-44"
-                aria-label={gt`Navigation entries: ${{ enabled: visibleCount }} of ${{ total: OPTIONAL_NAVIGATION_ENTRIES.length }} on`}
+                aria-label={gt`Navigation entries: ${{ enabled: shownCount }} of ${{ total: totalCount }} on`} /* fwai: */
               />
             }
           >
             <T>
-              <Var>{visibleCount}</Var> of <Var>{OPTIONAL_NAVIGATION_ENTRIES.length}</Var> on
+              <Var>{shownCount}</Var> of <Var>{totalCount /* fwai: */}</Var> on
             </T>
             <ChevronDownIcon aria-hidden />
           </MenuTrigger>
@@ -83,6 +90,7 @@ export function SidebarNavigationSettings() {
                 </MenuCheckboxItem>
               );
             })}
+            <FwaiPluginNavigationItems /* fwai: */ />
           </MenuPopup>
         </Menu>
       }

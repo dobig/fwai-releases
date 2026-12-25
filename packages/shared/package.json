@@ -297,6 +297,10 @@
       "types": "./src/fwaiChatPush.ts",
       "import": "./src/fwaiChatPush.ts"
     },
+    "./fwaiPluginBridge": {
+      "types": "./src/fwaiPluginBridge.ts",
+      "import": "./src/fwaiPluginBridge.ts"
+    },
     "./fwaiGateway": {
       "types": "./src/fwaiGateway.ts",
       "import": "./src/fwaiGateway.ts"

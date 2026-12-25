@@ -8,7 +8,7 @@ import { FWAI_FOCUS } from "../../../fwaiFeatures";
 import type { SettingsPath, SettingsSearchItem, SettingsSearchScope } from "../settingsSearch";
 
 /** Pages only fwai has. Thread sharing (#20) lives on upstream's Sharing & access page. */
-export type FwaiSettingsPath = "/settings/agent";
+export type FwaiSettingsPath = "/settings/agent" | "/settings/plugins";
 
 /** Where fwai's sharing sections live: upstream's Sharing & access, the single sharing entry. */
 export const FWAI_SHARING_SETTINGS_PATH = "/settings/access" satisfies SettingsPath;
@@ -21,12 +21,14 @@ export const FWAI_VAULT_SETTINGS = true;
 
 export const FWAI_SETTINGS_SECTION_LABELS: Readonly<Record<FwaiSettingsPath, string>> = {
   "/settings/agent": msg("Agent"),
+  "/settings/plugins": msg("Plugins"),
 };
 
 export const FWAI_SETTINGS_CATEGORY_SCOPES: Readonly<
   Record<FwaiSettingsPath, SettingsSearchScope | null>
 > = {
   "/settings/agent": null,
+  "/settings/plugins": null,
 };
 
 /** fwai's old Sharing page; its links open Sharing & access on the same section. */
@@ -38,7 +40,7 @@ export const FWAI_RENAMED_SETTINGS_PATHS: Readonly<Record<string, SettingsPath>>
 export function withFwaiSettingsNav<Group extends { readonly paths: ReadonlyArray<SettingsPath> }>(
   groups: ReadonlyArray<Group>,
 ): ReadonlyArray<Group> {
-  const fwaiPaths: ReadonlyArray<SettingsPath> = ["/settings/agent"];
+  const fwaiPaths: ReadonlyArray<SettingsPath> = ["/settings/agent", "/settings/plugins"];
   return groups.map((group) => {
     const at = group.paths.indexOf("/settings/secrets");
     return at === -1
@@ -75,6 +77,12 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
     to: "/settings/agent",
     searchTerms: ["block unblock agent requests colleagues"],
     cloudOnly: true,
+  },
+  {
+    id: "plugins",
+    title: msg("Plugins"),
+    to: "/settings/plugins",
+    searchTerms: ["plugins apps extensions install zip url folder approve update enable disable"],
   },
   {
     id: "secrets",

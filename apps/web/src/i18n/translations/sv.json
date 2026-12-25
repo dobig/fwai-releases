@@ -16091,6 +16091,7 @@
   "2d287723ff1c491a": [["provider"], "-instansen '", ["instanceId"], "' lades till."],
   "df0b1926f0b24578": "Lägg till leverantör",
   "c269e209043238c5": "Visa mer",
+  "3307ec3b8cb42568": ["Open plugin: ", ["name"]],
   "1db074b550de0ce3": "Välj en mapp i miljön där AI:n körs.",
   "f26ff5861e819ae9": "Fler leverantörer",
   "b52d5696e3dd83ca": "Ange manuellt",
@@ -23259,6 +23260,7 @@
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
   "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "60b330d6c0b5f65c": "Plugins",
   "60b223a4ed49fb07": "Datorns nyckel har ändrats. Uppdatera och jämför koden igen.",
   "93cd1976850fed52": ["Relay avvisade datorbegäran (", ["reason"], ")."],
   "2bd26446508bc312": "Den här datorbegäran finns inte längre.",
@@ -24554,6 +24556,180 @@
   "0d1a1ba1ccc80bb4": "Last updated",
   "bc78ff29841f9aa1": "Delete in the cloud too",
   "c67ac3260caca5f1": "Bring the files back",
+  "66a9aa764dc542be": [["name"], " plugin"],
+  "172508d0a6c6d2aa": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " could not start. Update the environment's server and open it again."
+  ],
+  "ad7c26c3fbd47b42": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " left its page and was stopped. Open it again to reload it."
+  ],
+  "2345a3ace019c902": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " needs a newer ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " server on this environment. Update the server to use it."
+  ],
+  "461243bd0c804d8e": "Manage plugins",
+  "19171bbe09bbb9ea": "This plugin is not installed on this environment.",
+  "24ec431e94e0151c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s files changed on disk. Install it again in Settings."
+  ],
+  "1d141cd4d5063e10": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is turned off. Turn it on in Settings."
+  ],
+  "0c6f2b42013c18f6": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is waiting for your review in Settings."
+  ],
+  "31fab43629c00658": "Read this environment's name and project names",
+  "42d66654289c5213": "Read your threads and their messages, and open a thread",
+  "0e01712b40f223c9": "Start threads and send messages, after you confirm each one",
+  "2e0cdc9f6145a794": "Generate text with this environment's model",
+  "2f804c7752806e2d": "Keep its own data on this environment",
+  "7c10664562610b91": "Connects to",
+  "62ac87105245d625": "Loads scripts, styles and media from",
+  "2502afb48d057369": "Embeds pages from",
+  "9f784d487390c0c2": "Uses as base URL",
+  "fbe14faa66129f13": "New",
+  "ee5b9e286789a55f": "Before",
+  "c7648dfcbeb5dcc1": "After",
+  "cc51ad60dd1485ee": "Install",
+  "a5453c775cf10e74": [
+    "Update ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "cfbf63d96999caef": [
+    "Install ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "12db88474e6cde9a": "No permissions requested",
+  "a17c2745b58ab041": [
+    "No longer asks to:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bdc2bb795a062d11": "It can read what your threads say and pass it to any domain it can reach.",
+  "fe36c8f065ecb2b4": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
+  "0a6148ae0c9a3f11": "It can send what it reads from your threads to that model's provider.",
+  "87837f9114afce57": "Network",
+  "f6a98baff6d9be49": "Requests no outside HTTP or WebSocket domains",
+  "c37953638cc46a6c": "Shown to your session agents",
+  "815a9900708a726e": "Stored data keys",
+  "ea0bcaafaab1f40f": "Data this version does not accept",
+  "33bd25c729731553": "Keep the existing data and approve",
+  "5049aa8c56b99dee": "Delete these keys and approve",
+  "61e92ab4649d1fd7": "Approve update",
+  "2d5faff33d46a9c7": [
+    "Let ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " start a thread in",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "ca3c040e9e4fa4e5": [
+    "Let ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " send this to ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "05914d3e75ec4da0": "Could not read the plugin",
+  "72681f5e9b48cb41": "The environment is offline.",
+  "3c934f15f8b0e77c": "This session could not authorize the upload.",
+  "22946ba2d0d8849c": "The upload did not reach the environment.",
+  "574d9b1aaa832cdc": "The environment refused the archive.",
+  "f50cb3c51b2af4ee": "A plugin archive is at most 10 MiB.",
+  "3b8342f6e8bdad4f": "Could not upload the plugin",
+  "e83b5fe93c86524d": "Could not read the update",
+  "a0e56128f9bb105f": "Could not approve the plugin",
+  "4e44a32d956edfd7": "Could not discard the update",
+  "2083b243c2165ce7": "Could not change the plugin",
+  "b01009080b1503fe": ["Uninstall ", ["name"], "?\nIts data on this environment is deleted too."],
+  "71637b31a51ffb16": ["Could not uninstall ", ["name"]],
+  "086122d53b22d6dd": "Install",
+  "fbe516c72d675e81": "Review",
+  "957374b11531ede3": ["Turn ", ["name"], " on or off"],
+  "fdcf26a33767bef3": ["More for ", ["name"]],
+  "d6879a19a37a01ca": "Plugin archive URL",
+  "8dc94d1cf1d8bc70": "Continue",
+  "b10843e83be99b24": "Connect one of your environments to install plugins on it",
+  "151dc85dc2c96f79": "From a folder…",
+  "cae3895a24e7ac21": "From a .zip file…",
+  "c2b0704ff008d0fb": "From a URL…",
+  "582e155f909e9bc4": "Loading plugins…",
+  "de329c80bb5b1d0d": "No plugins yet",
+  "43ac63c5b90ff24e": "Waiting for review",
+  "7732c6b8a8477e77": [
+    "Update ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " waiting"
+  ],
+  "47357a98b6f0c284": "Its files changed on disk, so it no longer loads. Install it again.",
+  "4b09b978ae78b758": "Discard the waiting update",
+  "cc0e82d6578ff61e": "Uninstall",
+  "086c2f1693c8f15f": "Install from a URL",
   "df72a93a856053c0": "Not syncing",
   "b134f0b607456aad": "Recent activity",
   "6a20bd0ad3f3070e": "No conflicts. When both sides change the same file, one version stays and the other is kept for 7 days so you can restore it.",
