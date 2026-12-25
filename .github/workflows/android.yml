@@ -1,0 +1,90 @@
+name: Android
+
+# Builds the prod Android APK (scripts/fwai-build-android.sh --tag): attaches
+# fwai-<version>-arm64.apk to the existing release v<version>, then tags this commit
+# android/<versionCode> with the build's runtime and the dobig/fwai_code commit it was
+# published from, which scripts/fwai-ios-due.sh --platform android reads there.
+# Run it by hand on prod, after the release build:
+#   gh workflow run android.yml -R dobig/fwai-releases --ref prod
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Android APK
+    if: github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # The release key lives only in this environment, which takes prod and staging
+    # and waits for a maintainer's approval.
+    environment: mobile-release
+    permissions:
+      contents: write
+    steps:
+      # Dependencies, Gradle caches and the NDK build take well over 10 GB.
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: false
+
+      - name: Install mobile dependencies
+        run: vp install --filter=@t3tools/mobile...
+
+      # Only in this job's temp directory; the always-run step below deletes it.
+      - name: Write release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FWAI_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.FWAI_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FWAI_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.FWAI_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for key in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!key}" ] || { echo "::error::the mobile-release environment has no FWAI_ANDROID_$key"; exit 1; }
+          done
+          umask 077
+          dir="$RUNNER_TEMP/fwai-signing"
+          mkdir -p "$dir/android"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$dir/android/fwai-release.jks"
+          printf '%s\n' "FWAI_ANDROID_KEYSTORE=$dir/android/fwai-release.jks" \
+            "FWAI_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" \
+            "FWAI_ANDROID_KEY_ALIAS=$KEY_ALIAS" \
+            "FWAI_ANDROID_KEY_PASSWORD=$KEY_PASSWORD" > "$dir/android/keystore.env"
+          echo "FWAI_SIGNING_DIR=$dir" >> "$GITHUB_ENV"
+
+      # The certificate of every APK released so far: Android installs an update
+      # only with the same signer, so the build refuses any other.
+      - name: Build, upload and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FWAI_ANDROID_CERT_SHA256: 414702327cb7a6c04cc457e3194d49c23d75a7478a4c1f7b566f7d6cf0f4a442
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          scripts/fwai-build-android.sh --tag
+
+      - name: Show signing certificate
+        run: |
+          set -euo pipefail
+          apksigner="$(printf '%s\n' "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          { echo '```'; "$apksigner" verify --print-certs apps/mobile/build/android-release/*.apk; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove release key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/fwai-signing"

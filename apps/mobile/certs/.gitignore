@@ -1,0 +1,2 @@
+# fwai: the mobile update root certificate is public and built into the app; apps/mobile/.gitignore ignores *.pem.
+!fwai-updates-root.pem

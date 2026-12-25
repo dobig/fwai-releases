@@ -9,6 +9,9 @@
 # dependencies installed (scripts/setup-worktree.ts).
 # --platform android asks the same of the Android APK, tagged android/<versionCode>
 # by `scripts/fwai-build-android.sh --tag`.
+# Builds made in dobig/fwai-releases' GitHub runners tag that repository's commit
+# instead, and name the commit here it was published from ("Source:
+# dobig/fwai_code@<sha>"); the newest tag of either repository counts.
 # Prints one line saying why; exits 0 when due, 1 when not, 2 on error.
 #
 #   scripts/fwai-ios-due.sh [--cn | --platform android] [<rev>]
@@ -50,25 +53,64 @@ cd "$(git rev-parse --show-toplevel)"
 # --force: a tag rewritten on origin (a plain tag made annotated) replaces the local copy.
 git fetch --quiet --force origin --tags
 target="$(git rev-parse --verify --quiet "$rev^{commit}")" || fail "unknown revision $rev"
-last="$(git tag -l "$prefix/*" --sort=-v:refname | head -n 1)"
-if [ -z "$last" ]; then
+
+# Only the tags and the commits they name, without trees: the published history shares
+# no commit with this one, so a plain fetch would download the whole tree.
+releases_repo="${FWAI_RELEASE_REPO:-dobig/fwai-releases}"
+releases_url="${FWAI_RELEASES_GIT_URL:-https://github.com/$releases_repo.git}"
+releases="$(mktemp -d "${TMPDIR:-/tmp}/fwai-ios-due.XXXXXX")"
+trap 'rm -rf "$releases"' EXIT
+git init --quiet --bare "$releases"
+git -C "$releases" remote add origin "$releases_url"
+git -C "$releases" config remote.origin.promisor true
+git -C "$releases" config remote.origin.partialclonefilter tree:0
+export GIT_TERMINAL_PROMPT=0
+listed="$(git -C "$releases" ls-remote --tags origin "refs/tags/$prefix/*")" ||
+  fail "could not read the tags of $releases_url"
+# A refspec that matches no tag fails the fetch.
+if [ -n "$listed" ]; then
+  git -C "$releases" fetch --quiet --no-tags --depth=1 --filter=tree:0 origin \
+    "+refs/tags/$prefix/*:refs/tags/$prefix/*" || fail "could not fetch the $prefix/* tags of $releases_url"
+fi
+
+ours="$(git tag -l "$prefix/*" --sort=-v:refname | head -n 1)"
+published="$(git -C "$releases" tag -l "$prefix/*" --sort=-v:refname | head -n 1)"
+if [ -z "$ours$published" ]; then
   echo "due: no $prefix/* tag marks a previous $label build"
   exit 0
+fi
+# An annotation's first line records the runtime; a published build's also names its source.
+if [ -n "$published" ] && [ "$(printf '%s\n' "$ours" "$published" | sort -V -r | head -n 1)" != "$ours" ]; then
+  last="$published in $releases_repo"
+  annotation=""
+  if [ "$(git -C "$releases" cat-file -t "refs/tags/$published")" = tag ]; then
+    annotation="$(git -C "$releases" for-each-ref --format='%(contents)' "refs/tags/$published")"
+  fi
+  base="$(printf '%s\n' "$annotation" | sed -n 's/^Source: [^@ ]*@\([0-9a-f]\{40\}\)$/\1/p' | head -n 1)"
+  if [ -z "$base" ]; then
+    echo "due: $last names no commit here it was built from"
+    exit 0
+  fi
+  git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --quiet origin "$base" 2>/dev/null ||
+    fail "$last was built from $base, which is not in origin"
+else
+  last="$ours"
+  base="refs/tags/$ours"
+  annotation=""
+  if [ "$(git cat-file -t "refs/tags/$ours")" = tag ]; then
+    annotation="$(git for-each-ref --format='%(contents)' "refs/tags/$ours")"
+  fi
 fi
 # The mobile app, every workspace package it may pull in, its patches, the prod
 # endpoints baked into it, and the build itself.
 paths=(apps/mobile packages patches deploy/stages/prod.env "$build_script")
-if git diff --quiet "$last" "$target" -- "${paths[@]}"; then
+if git diff --quiet "$base" "$target" -- "${paths[@]}"; then
   echo "not due: nothing the $label app is built from changed since $last"
   exit 1
 fi
-changes="$(git rev-list --count "$last..$target" -- "${paths[@]}") commit(s) change the $label app since $last"
+changes="$(git rev-list --count "$base..$target" -- "${paths[@]}") commit(s) change the $label app since $last"
 
-recorded=""
-if [ "$(git cat-file -t "refs/tags/$last")" = tag ]; then
-  recorded="$(git for-each-ref --format='%(contents)' "refs/tags/$last" |
-    sed -n '1s/^runtime \([0-9A-Za-z.-]\{1,64\}\)$/\1/p')"
-fi
+recorded="$(printf '%s\n' "$annotation" | sed -n '1s/^runtime \([0-9A-Za-z.-]\{1,64\}\)$/\1/p')"
 if [ -z "$recorded" ]; then
   echo "due: $changes, and $last records no runtime to compare"
   exit 0
