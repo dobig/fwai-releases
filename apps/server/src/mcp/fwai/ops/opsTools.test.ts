@@ -523,6 +523,7 @@ const layerServices = (log: Log, roots: typeof DEFAULT_ROOTS | null = DEFAULT_RO
     inMemory(ProjectStore.ProjectStoreV2, { getShell: () => Effect.succeedNone }),
     inMemory(ChatBotStore.ChatBotStore, {
       get: (deliveryId) => Effect.succeed(heldDelivery(deliveryId, "thread-bot", false)),
+      bots: Effect.succeed([]),
     }),
     McpToolAccessTestkit.liveThreadsLayer,
   ).pipe(Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()));

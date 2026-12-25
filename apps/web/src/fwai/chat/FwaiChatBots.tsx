@@ -595,6 +595,11 @@ function BotFailureNote(props: {
   const bot = group.bots.find((item) => item.id === delivery.botId);
   const failed = notice.phase === "failed";
   const { text, waiting } = chatBotFailureNoteText(notice, bot, selfId, m);
+  const canReview =
+    waiting &&
+    chatCanReviewApproval(delivery, bot, selfId) &&
+    bot !== undefined &&
+    connected.includes(bot.environmentId);
   const onRetry = () => {
     setBusy(true);
     void retry({ conversationId: props.summary.id, deliveryId: delivery.id }).then((result) => {
@@ -637,16 +642,14 @@ function BotFailureNote(props: {
             {m(waiting ? CHAT_BOT_COPY.cancel : CHAT_BOT_COPY.stop)}
           </Button>
         ) : null}
-        {waiting &&
-        chatCanReviewApproval(delivery, bot, selfId) &&
-        bot !== undefined &&
-        connected.includes(bot.environmentId) ? (
-          <OpenRequestButton bot={bot} deliveryId={delivery.id} kind="review" />
-        ) : null}
+        {canReview ? <OpenRequestButton bot={bot} deliveryId={delivery.id} kind="review" /> : null}
         {notice.canOpen && bot !== undefined && connected.includes(bot.environmentId) ? (
           <OpenRequestButton bot={bot} deliveryId={delivery.id} />
         ) : null}
       </div>
+      {canReview ? (
+        <FwaiGroupConfirmCards environmentId={bot.environmentId} deliveryId={delivery.id} />
+      ) : null}
       {failure !== undefined ? (
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-pretty">{chatBotFailureReasonText(failure.reason, m)}</span>

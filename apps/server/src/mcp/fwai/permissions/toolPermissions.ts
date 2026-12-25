@@ -959,6 +959,7 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, ToolPermissionRule>> = {
       bind: act(["chat.bots.add"], "writesEnvironment"),
       unbind: act(["chat.bots.remove"], "writesEnvironment"),
       approve: act(["chat.bots.approve"], "writesEnvironment"),
+      approve_for_run: act(["chat.bots.approve"], "writesEnvironment"),
       deny: act(["chat.bots.approve"], "writesEnvironment"),
       update: act(["account.bots.manage"], "writesEnvironment", "OC"),
       pause: act(["account.bots.manage"], "writesEnvironment", "OC"),

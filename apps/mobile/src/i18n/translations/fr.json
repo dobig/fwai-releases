@@ -8906,6 +8906,7 @@
   "380697d0e5b8e9a3": "Résolu",
   "67290a070fb17899": "1 exécution",
   "e389f8058e18ac7e": [["count"], " exécutions"],
+  "e3ba003d737c4bc9": [["asked"], ": ", ["request"]],
   "b6a46bfa592c2a4c": "Une demande du chat de groupe a sollicité ton IA",
   "4a85aacc4d265cc6": ["Une demande du chat de groupe a sollicité ", ["bot"]],
   "bd6f9688af0681ec": [
@@ -8940,9 +8941,23 @@
   "42aee0ec69753a62": [["person"], " dans « ", ["group"], " » a sollicité ", ["bot"]],
   "46212026b146cbd1": [["field"], " (", ["omitted"], " caractères omis)"],
   "00ea5efeb6106c03": ["Raccourci pour tenir sur la carte : ", ["fields"]],
+  "92ed4f58ec657f41": ["Nécessite : ", ["needs"]],
+  "b4be21274c40f26d": ["Utiliser l’outil ", ["tool"]],
+  "7c5ba1c93809cfef": "Voir les noms des entrées de ton coffre (pas leurs valeurs)",
+  "2988cf6a8648bd57": ["Utiliser « ", ["name"], " » de ton coffre"],
+  "8247bca5b7e2e63f": "Saisir dans une page un secret enregistré pour ce fil",
+  "153cfa4523956ae9": "Accéder à un autre fil que celui-ci",
+  "1b56ac443d638861": "Accéder à un autre projet que celui de ce fil",
+  "b10e5d417e105d4c": "Accéder à un autre environnement",
+  "b3706eec2c4b8466": "Accéder à un autre dépôt",
   "953935c9ea70bdcc": ["Note de l'IA (écrite par l'IA, non vérifiée) : ", ["note"]],
   "2b91d6b0a592223a": ["L'agent veut utiliser ", ["tool"], "."],
   "df86d0973b334280": "Votre approbation est requise",
+  "ca54d3288eac2625": "Une demande du chat de groupe attend ton approbation",
+  "448a766e3f6ccdfc": "Demande d’outil",
+  "6561bb1f12c22fbc": "Détails",
+  "8a27d1ca2971ec08": "Autoriser pour cette exécution",
+  "562e4b242f21f6f6": "En attente du propriétaire de l’IA",
   "6f0aa8d4c04fe3cf": "Une fois approuvé, cela reste en vigueur : cela change ce que l'environnement exécute désormais, dans tous les fils.",
   "036752fa9cf46dd7": "Approuver",
   "78d61a8baa0e024c": "Refuser",
@@ -15532,7 +15547,10 @@
     [
       "count",
       "plural",
-      { "one": "Could not settle 1 task.", "other": ["Could not settle ", ["count"], " tasks."] }
+      {
+        "one": "Could not settle 1 task.",
+        "other": ["Could not settle ", ["count"], " tasks."]
+      }
     ]
   ],
   "2475759b8342d24f": [
@@ -15546,11 +15564,25 @@
     ]
   ],
   "a78e085428c182d1": [
-    ["count", "plural", { "one": "Settled 1 task", "other": ["Settled ", ["count"], " tasks"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": "Settled 1 task",
+        "other": ["Settled ", ["count"], " tasks"]
+      }
+    ]
   ],
   "260dc9144ae5d710": "Reply",
   "3cd0c3ec69c24550": [
-    ["count", "plural", { "one": [["count"], " task"], "other": [["count"], " tasks"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ]
   ],
   "df2f115d1e02f3b6": ["+", ["count"]],
   "cdae9be0e1d7f2ff": ["Allow ", ["count"]],

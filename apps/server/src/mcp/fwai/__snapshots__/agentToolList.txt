@@ -94,7 +94,7 @@ fwai_code_chat_send 0fdc2197a89ea8
 fwai_code_chat_group 0b8e5d17c88002
 fwai_code_chat_contacts 03bd27ce8109b3
 fwai_code_chat_preferences 03116ea25d032d
-fwai_code_group_ai 1f21dcd50395fb
+fwai_code_group_ai 0a56ca08b1d8d7
 fwai_code_group_schedules 132c2abf28be27
 fwai_code_link_group 174ce3f1af42a3
 fwai_code_project_from_thread 1603479f4b000e

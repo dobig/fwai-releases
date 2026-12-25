@@ -140,6 +140,7 @@ const FWAI_GROUP_AI_ACTIONS = [
   "retry_delivery",
   "stop_chain",
   "approve",
+  "approve_for_run",
   "deny",
 ] as const;
 
@@ -168,11 +169,12 @@ export const FwaiGroupAiToolInput = Schema.Struct({
   policy: Schema.optional(FwaiGroupAiPolicyChange),
   deliveryId: Schema.optional(ChatBotDeliveryId).annotate({
     description:
-      "A group request, from `list`: open_delivery, cancel/retry_delivery, approve, deny.",
+      "A group request, from `list`: open_delivery, cancel/retry_delivery, approve, approve_for_run, deny.",
   }),
   chainId: Schema.optional(ChatBotChainId).annotate({ description: "stop_chain: the chain." }),
   requestId: Schema.optional(RuntimeRequestId).annotate({
-    description: "approve / deny: which approval, when the request waits on more than one.",
+    description:
+      "approve / approve_for_run / deny: which approval, when the request waits on more than one.",
   }),
   feedback: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2000))).annotate({
     description: "deny: told to the AI with the refusal.",
@@ -237,7 +239,7 @@ export const FwaiGroupAiToolResult = Schema.Union([
     threadId: Schema.NullOr(ThreadId),
   }),
   Schema.Struct({
-    action: Schema.Literals(["approve", "deny"]),
+    action: Schema.Literals(["approve", "approve_for_run", "deny"]),
     threadId: ThreadId,
     requestId: RuntimeRequestId,
     /** Set when `feedback` was left out because this approval takes none. */

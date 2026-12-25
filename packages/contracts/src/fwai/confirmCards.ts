@@ -34,6 +34,8 @@ const RequesterPlace = {
   bot: Schema.String,
   /** The group's title, when it has one. */
   group: Schema.optional(Schema.String),
+  /** The message that asked, cut short: what the request is for, in its asker's own words. */
+  request: Schema.optional(Schema.String),
 };
 
 /**
@@ -59,6 +61,25 @@ export const FwaiConfirmCardRequester = Schema.Union([
 ]);
 export type FwaiConfirmCardRequester = typeof FwaiConfirmCardRequester.Type;
 
+/**
+ * What approving the call lets it do, when the tool's permissions alone would not say it plainly;
+ * each client says it in its own language. Absent: the permissions' descriptions say it.
+ */
+export const FwaiConfirmCardNeed = Schema.Union([
+  /** The names of the owner's vault entries, never their values. */
+  Schema.Struct({ kind: Schema.Literal("vault-list") }),
+  /** One vault entry, by its name. */
+  Schema.Struct({ kind: Schema.Literal("vault-use"), name: Schema.String }),
+  /** A secret saved for this thread, typed into a page. */
+  Schema.Struct({ kind: Schema.Literal("secret-input") }),
+  /** Something past the calling thread: another thread, project, environment or repository. */
+  Schema.Struct({
+    kind: Schema.Literal("elsewhere"),
+    target: Schema.Literals(["thread", "project", "environment", "repository"]),
+  }),
+]);
+export type FwaiConfirmCardNeed = typeof FwaiConfirmCardNeed.Type;
+
 export const FwaiConfirmCard = Schema.Struct({
   cardId: FwaiConfirmCardId,
   /** The thread whose run made the call: the card shows in its timeline. */
@@ -76,6 +97,7 @@ export const FwaiConfirmCard = Schema.Struct({
   requester: Schema.optional(FwaiConfirmCardRequester),
   /** The question itself, when the call asks something its tool and arguments do not say. */
   question: Schema.optional(Schema.String),
+  need: Schema.optional(FwaiConfirmCardNeed),
   /** The AI's own reason, shown apart and marked as unchecked. */
   note: Schema.optional(Schema.String),
   /**
@@ -102,9 +124,16 @@ export const FwaiConfirmCardsSnapshot = Schema.Struct({
 });
 export type FwaiConfirmCardsSnapshot = typeof FwaiConfirmCardsSnapshot.Type;
 
+/**
+ * `approve_for_run`, on a group bot's card: this call and, until its request ends, every other
+ * call of the same tool in that request, whatever its arguments. On any other card, `approve`.
+ */
+export const FwaiConfirmCardDecision = Schema.Literals(["approve", "approve_for_run", "deny"]);
+export type FwaiConfirmCardDecision = typeof FwaiConfirmCardDecision.Type;
+
 export const FwaiConfirmCardAnswerInput = Schema.Struct({
   cardId: FwaiConfirmCardId,
-  decision: Schema.Literals(["approve", "deny"]),
+  decision: FwaiConfirmCardDecision,
 });
 export type FwaiConfirmCardAnswerInput = typeof FwaiConfirmCardAnswerInput.Type;
 

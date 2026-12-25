@@ -38,6 +38,8 @@ const APPROVING: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
   fwai_group_ai: {
     approve: "Approves, as you, what a group chat request is waiting on.",
+    approve_for_run:
+      "Approves, as you, what a group chat request is waiting on, and lets its later requests of the same kind through until it ends.",
   },
   fwai_group_schedules: {
     confirm: "Confirms, as you, a group's scheduled task so it runs on its schedule.",

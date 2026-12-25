@@ -12,7 +12,7 @@ import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { withVoiceTabHidden } from "../../voice-mode/voiceTabVisibility";
 import { fwaiHiddenByHand, withFwaiTabsHidden } from "../../../fwai/inbox/inboxTabs"; // fwai: chat, Inbox
-import { fwaiCloudConfigured } from "../../../fwai/fwaiCloud"; // fwai: Inbox
+import { fwaiInboxOfferedAtom } from "../../../fwai/confirmCards/confirmCardsState"; // fwai: Inbox
 import { focusTabEnabled } from "../../../fwai/focus/focusAvailability"; // fwai: Focus
 import { chat } from "../../../state/chat"; // fwai: chat
 import * as FwaiNavigation from "../../../fwai/chat/navigationSections"; // fwai: chat
@@ -62,7 +62,7 @@ export function useHiddenNavigationTabs() {
         saved?.voiceModeEnabled,
       ), // fwai: voice tab
       chatEnabled,
-      fwaiCloudConfigured(), // fwai: Inbox
+      useAtomValue(fwaiInboxOfferedAtom), // fwai: Inbox
       focusTabEnabled(saved), // fwai: Focus
     ), // fwai: chat
     selected,

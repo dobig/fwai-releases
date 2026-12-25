@@ -233,10 +233,14 @@ const waitingApprovals = Effect.fn("FwaiGroupAiTool.waitingApprovals")(function*
   return found;
 });
 
-/** The owner answers an approval a group request waits on, in the thread it waits in. */
+/**
+ * The owner answers an approval a group request waits on, in the thread it waits in.
+ * `approve_for_run` also approves the request's other approvals of the same kind, those waiting
+ * now and those it asks for until it ends, as the confirm card's answer does.
+ */
 const answerApproval = Effect.fn("FwaiGroupAiTool.answerApproval")(function* (
   input: FwaiGroupAiToolInput,
-  action: "approve" | "deny",
+  action: "approve" | "approve_for_run" | "deny",
 ) {
   const deliveryId = yield* need(input.deliveryId, "deliveryId", action);
   const row = yield* heldRequest(deliveryId);
@@ -261,11 +265,25 @@ const answerApproval = Effect.fn("FwaiGroupAiTool.answerApproval")(function* (
   const takesFeedback = capability.type === "live" && capability.supportsFeedback === true;
   const feedback = action === "deny" ? input.feedback : undefined;
   yield* pendingWrite({
-    action,
+    action: action === "deny" ? "deny" : "approve",
     threadId: chosen.threadId,
     requestId: RuntimeRequestId.make(chosen.request.id),
     ...(feedback !== undefined && takesFeedback ? { feedback } : {}),
   });
+  if (action === "approve_for_run") {
+    yield* optional(ChatBotService.ChatBotService, undefined, (service) =>
+      service.allowForRun(deliveryId, chosen.request.kind),
+    );
+    for (const other of approvals) {
+      if (other === chosen || other.request.kind !== chosen.request.kind) continue;
+      // One answered meanwhile elsewhere leaves the rest, and the chosen one, as they are.
+      yield* pendingWrite({
+        action: "approve",
+        threadId: other.threadId,
+        requestId: RuntimeRequestId.make(other.request.id),
+      }).pipe(Effect.ignore);
+    }
+  }
   return {
     action,
     threadId: chosen.threadId,
@@ -365,6 +383,7 @@ const writeGroupAi = Effect.fn("FwaiGroupAiTool.write")(function* (input: FwaiGr
       return { action: input.action, group: yield* firstGroup(groups) };
     }
     case "approve":
+    case "approve_for_run":
     case "deny":
       return yield* answerApproval(input, input.action);
     default:

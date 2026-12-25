@@ -397,6 +397,7 @@ const APPROVALS: ReadonlyArray<{
     approve: { action: "approve", deliveryId: "d-1" },
     narrow: { action: "deny", deliveryId: "d-1" },
   },
+  { name: "fwai_group_ai", approve: { action: "approve_for_run", deliveryId: "d-1" } },
   { name: "fwai_group_schedules", approve: { action: "confirm", scheduleId: "s-1" } },
   {
     name: "fwai_local_device",
@@ -505,6 +506,14 @@ describe("🔑 approvals for someone else (§7b)", () => {
       expect(group.question).toContain('Asked by: "carol (outside your organization)"');
       expect(group.question).toContain('Request: "command"');
       expect(group.question).toContain('"run req-cmd"');
+
+      const forRun = yield* call(scope(), "fwai_group_ai", {
+        action: "approve_for_run",
+        deliveryId: "d-1",
+      });
+      expect(forRun.question).toContain("later requests of the same kind");
+      expect(forRun.question).toContain('Group: "Release crew"');
+      expect(forRun.question).toContain('Request: "command"');
 
       const share = yield* call(scope(), "fwai_thread_shares", {
         action: "approve",

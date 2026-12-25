@@ -9,7 +9,7 @@ import {
   selectableHiddenTabs,
   withFwaiTabsHidden,
 } from "../../../fwai/inbox/inboxTabs"; // fwai: chat, Inbox
-import { fwaiCloudConfigured } from "../../../fwai/fwaiCloud"; // fwai: Inbox
+import { fwaiInboxOfferedAtom } from "../../../fwai/confirmCards/confirmCardsState"; // fwai: Inbox
 import { focusTabEnabled } from "../../../fwai/focus/focusAvailability"; // fwai: Focus
 import * as FwaiNavigation from "../../../fwai/chat/navigationSections"; // fwai: chat
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -72,6 +72,7 @@ function resolveWorkspaceTabsSelection(
   state: WorkspaceTabsState,
   preferences: MobilePreferencesResult,
   chatEnabled: boolean, // fwai: chat
+  inboxOffered: boolean, // fwai: Inbox
 ): WorkspaceTabsState {
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   const sections = FwaiNavigation.navigationSectionsFrom(preferences, chatEnabled); // fwai: chat
@@ -83,7 +84,7 @@ function resolveWorkspaceTabsSelection(
         saved?.voiceModeEnabled,
       ), // fwai: voice tab
       chatEnabled,
-      fwaiCloudConfigured(), // fwai: Inbox
+      inboxOffered, // fwai: Inbox
       focusTabEnabled(saved), // fwai: Focus
     ), // fwai: chat
     state.selectedTab,
@@ -122,6 +123,7 @@ function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
         get(stored),
         get(mobilePreferencesAtom),
         get(chat.enabledAtom), // fwai: chat
+        get(fwaiInboxOfferedAtom), // fwai: Inbox
       ),
     ),
     getScrollOffset: (tab: WorkspaceSearchTab) => scrollOffsets[tab],

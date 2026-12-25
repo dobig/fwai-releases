@@ -243,6 +243,11 @@ export class ChatBotService extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<{ readonly requestId: string; readonly threadId: ThreadId }>>;
     /** The bytes behind an attachment link; null once it no longer serves them. */
     readonly download: ChatBotRelay.ChatBotRelay["Service"]["download"];
+    /**
+     * Its owner allowed approvals of this kind for the rest of the request: later ones are
+     * accepted as they come, until it ends. False when it is not running here.
+     */
+    readonly allowForRun: (deliveryId: string, requestKind: string) => Effect.Effect<boolean>;
     /** A confirm card of a delivery's run opening or closing: it waits for its owner meanwhile. */
     readonly onConfirmCard: (wait: FwaiConfirmCards.ConfirmCardWait) => Effect.Effect<void>;
     /** Runtime requests and thread archive/delete events, from the event stream. */
@@ -287,6 +292,8 @@ interface ActiveDelivery {
   readonly stateLock: Semaphore.Semaphore;
   /** Stopped or ended: a report or card still in flight must not write over its final state. */
   stopped: boolean;
+  /** Approval kinds its owner allowed for the rest of the request: later ones are accepted. */
+  readonly allowedForRun: Set<string>;
 }
 
 interface Waiting {
@@ -1167,6 +1174,7 @@ const make = Effect.gen(function* () {
       ownerWaiting: false,
       stopped: false,
       stateLock: Semaphore.makeUnsafe(1),
+      allowedForRun: new Set(),
     };
     active.set(deliveryId, current);
     return current;
@@ -2466,6 +2474,22 @@ const make = Effect.gen(function* () {
         const deliveryId = runs[0]?.originBotDeliveryId;
         const current = deliveryId === undefined ? undefined : active.get(deliveryId);
         if (current === undefined) return;
+        if (event.payload.status === "pending" && current.allowedForRun.has(event.payload.kind)) {
+          const accepted = yield* threads
+            .dispatch({
+              type: "runtime-request.respond",
+              commandId: CommandId.make(
+                `chat-bot:allow-for-run:${current.deliveryId}:${event.payload.id}`,
+              ),
+              threadId: event.threadId,
+              requestId: RuntimeRequestId.make(event.payload.id),
+              decision: "accept",
+              createdBy: "system",
+              creationSource: "server",
+            })
+            .pipe(Effect.result);
+          if (accepted._tag === "Success") return;
+        }
         yield* markWaiting(
           current,
           event.payload.id,
@@ -2525,6 +2549,14 @@ const make = Effect.gen(function* () {
     attachmentLink: relay.attachment,
     isDeliveryActive: Effect.fn("ChatBotService.isDeliveryActive")(function* (deliveryId) {
       return yield* Effect.sync(() => active.has(deliveryId) && !cancelled.has(deliveryId));
+    }),
+    allowForRun: Effect.fn("ChatBotService.allowForRun")(function* (deliveryId, requestKind) {
+      return yield* Effect.sync(() => {
+        const current = active.get(deliveryId);
+        if (current === undefined || !isLive(current)) return false;
+        current.allowedForRun.add(requestKind);
+        return true;
+      });
     }),
     waitingRequests: Effect.fn("ChatBotService.waitingRequests")(function* (deliveryId) {
       return yield* Effect.sync(() =>

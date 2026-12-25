@@ -1,6 +1,7 @@
 // fwai: an MCP tool call asks its thread's owner through a confirm card (FwaiConfirmCards), never
 // through the provider: the card is shown and answered in fwai's own clients for every driver.
 import type {
+  FwaiConfirmCardNeed,
   FwaiConfirmCardRequester,
   FwaiPermissionId,
   ProviderApprovalPushHooks,
@@ -23,6 +24,7 @@ export interface ConfirmCallInput {
   /** Defaults to what the permission table says the call needs. */
   readonly permissions?: ReadonlyArray<FwaiPermissionId> | undefined;
   readonly question?: string | undefined;
+  readonly need?: FwaiConfirmCardNeed | undefined;
   readonly pushHooks?: ProviderApprovalPushHooks | undefined;
   readonly requester?: FwaiConfirmCardRequester | undefined;
   /** Keep an approval until `releaseConfirm`: see `ConfirmInput.hold`. */
@@ -52,6 +54,7 @@ const confirmInput = Effect.fnUntraced(function* (input: ConfirmCallInput) {
     args: input.args,
     permissions: input.permissions ?? [...(requiredPermissions(input.tool, input.args) ?? [])],
     question: input.question,
+    need: input.need,
     pushHooks: input.pushHooks,
     hold: input.hold,
     caller: {

@@ -9611,6 +9611,7 @@
   "380697d0e5b8e9a3": "Rozwiązane",
   "67290a070fb17899": "1 uruchomienie",
   "e389f8058e18ac7e": ["Uruchomienia: ", ["count"]],
+  "e3ba003d737c4bc9": [["asked"], ": ", ["request"]],
   "b6a46bfa592c2a4c": "Prośba z czatu grupowego trafiła do twojej AI",
   "4a85aacc4d265cc6": ["Prośba z czatu grupowego trafiła do ", ["bot"]],
   "bd6f9688af0681ec": [
@@ -9645,9 +9646,23 @@
   "42aee0ec69753a62": [["person"], " w „", ["group"], "” poprosił(a) ", ["bot"]],
   "46212026b146cbd1": [["field"], " (pominięto znaki: ", ["omitted"], ")"],
   "00ea5efeb6106c03": ["Skrócono, aby zmieścić na karcie: ", ["fields"]],
+  "92ed4f58ec657f41": ["Wymaga: ", ["needs"]],
+  "b4be21274c40f26d": ["Użyć narzędzia ", ["tool"]],
+  "7c5ba1c93809cfef": "Zobaczyć nazwy wpisów w twoim sejfie (bez ich wartości)",
+  "2988cf6a8648bd57": ["Użyć „", ["name"], "” z twojego sejfu"],
+  "8247bca5b7e2e63f": "Wpisać na stronie sekret zapisany dla tego wątku",
+  "153cfa4523956ae9": "Sięgnąć do innego wątku niż ten",
+  "1b56ac443d638861": "Sięgnąć do innego projektu niż projekt tego wątku",
+  "b10e5d417e105d4c": "Sięgnąć do innego środowiska",
+  "b3706eec2c4b8466": "Sięgnąć do innego repozytorium",
   "953935c9ea70bdcc": ["Notatka AI (napisana przez AI, niesprawdzona): ", ["note"]],
   "2b91d6b0a592223a": ["Agent chce użyć ", ["tool"], "."],
   "df86d0973b334280": "Wymaga Twojej zgody",
+  "ca54d3288eac2625": "Prośba z czatu grupowego czeka na twoją zgodę",
+  "448a766e3f6ccdfc": "Prośba o narzędzie",
+  "6561bb1f12c22fbc": "Szczegóły",
+  "8a27d1ca2971ec08": "Zezwól w tym przebiegu",
+  "562e4b242f21f6f6": "Czeka na właściciela AI",
   "6f0aa8d4c04fe3cf": "Po zatwierdzeniu działa na stałe: zmienia to, co środowisko uruchamia od teraz, we wszystkich wątkach.",
   "036752fa9cf46dd7": "Zatwierdź",
   "78d61a8baa0e024c": "Odrzuć",
@@ -16581,7 +16596,10 @@
     [
       "count",
       "plural",
-      { "one": "Could not settle 1 task.", "other": ["Could not settle ", ["count"], " tasks."] }
+      {
+        "one": "Could not settle 1 task.",
+        "other": ["Could not settle ", ["count"], " tasks."]
+      }
     ]
   ],
   "2475759b8342d24f": [
@@ -16595,11 +16613,25 @@
     ]
   ],
   "a78e085428c182d1": [
-    ["count", "plural", { "one": "Settled 1 task", "other": ["Settled ", ["count"], " tasks"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": "Settled 1 task",
+        "other": ["Settled ", ["count"], " tasks"]
+      }
+    ]
   ],
   "260dc9144ae5d710": "Reply",
   "3cd0c3ec69c24550": [
-    ["count", "plural", { "one": [["count"], " task"], "other": [["count"], " tasks"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ]
   ],
   "df2f115d1e02f3b6": ["+", ["count"]],
   "cdae9be0e1d7f2ff": ["Allow ", ["count"]],

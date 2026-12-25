@@ -631,6 +631,9 @@ function BotFailureNote(props: {
           />
         ) : null}
       </View>
+      {reviewable && bot !== undefined ? (
+        <FwaiGroupConfirmCards environmentId={bot.environmentId} deliveryId={delivery.id} />
+      ) : null}
       {failure !== undefined ? (
         <View className="gap-0.5">
           <Text className="text-xs text-foreground-muted">

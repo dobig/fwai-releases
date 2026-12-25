@@ -209,6 +209,8 @@ const layerProbe = (calls: Array<{ name: string; args: unknown }>, workspaceRoot
           // A run's request is open here unless a test holds another.
           get: (deliveryId) =>
             Effect.succeed(deliveries.get(deliveryId) ?? held(deliveryId, false)),
+          // Someone other than the bot's owner (olivia) asked: alice.
+          bots: Effect.succeed([{ id: "bot-1", ownerUserId: "olivia" } as never]),
         }),
       ),
     ),
@@ -485,6 +487,7 @@ const botOwner = (reply: "approves" | "declines", asked: Array<string>) =>
                   permissions: input.permissions,
                   requester: input.caller.requester,
                   question: input.question,
+                  need: input.need,
                   arguments: shown.arguments,
                   note: shown.note,
                 }),
@@ -681,7 +684,9 @@ it.effect(
         }
         // Held, but another project: the owner confirms it every time.
         yield* call(fullAccess, "list_issues", { projectId: "project-private" }, approve);
-        expect(asked.map((question) => question.split("\n")[1])).toEqual(["Tool: list_issues"]);
+        expect(asked.map((question) => question.split("\n")[1])).toEqual([
+          "Needs: Reach a project other than this thread's",
+        ]);
         expect(calls.map((entry) => entry.name)).toEqual([
           "html_preview",
           "device_open",

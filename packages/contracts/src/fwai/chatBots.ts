@@ -11,6 +11,7 @@ import {
 } from "../baseSchemas.ts";
 import { RuntimeMode } from "../providerPolicy.ts";
 import {
+  CHAT_GROUP_MEMBERS_MAX,
   CHAT_MESSAGE_BODY_MAX_BYTES,
   ChatAuthorKind,
   ChatConversationId,
@@ -374,6 +375,13 @@ export const ChatBotEnvelope = Schema.Struct({
   trigger: ChatBotTrigger,
   /** Whoever started the chain; group runs act as this account. */
   rootUser: ChatBotPerson,
+  /**
+   * fwai: everyone the chain passed through so far, its root first, then the owner of each AI
+   * that woke another. Absent from a relay older than this field.
+   */
+  chainUserIds: Schema.optional(
+    Schema.Array(ChatUserId).check(Schema.isMaxLength(CHAT_GROUP_MEMBERS_MAX)),
+  ),
   /** Oldest first, ending with the trigger. */
   context: Schema.Array(ChatBotContextMessage),
   /** Readable messages older than `context`; `chat_history` pages back through them. */
