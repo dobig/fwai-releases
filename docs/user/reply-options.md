@@ -1,0 +1,11 @@
+# Choices in a reply
+
+When an agent ends a reply with decisions for you, each question shows its choices as buttons right under it. The agent's suggested choice is marked **Recommended**.
+
+- **One question with one answer**: tap a choice and it is sent.
+- **Several questions, or one that takes several answers**: pick your answers, then tap **Send** at the end of the reply. **Select all recommended** picks every suggested choice without sending.
+- **Add a note**: type it in the message box before you send. It goes in the same message, after your answers. Sending from the message box also works, even with only some questions answered.
+- **Change your mind**: tap a choice again to clear it before you send. With a single question that sends on tap, tapping your choice again sends it again.
+- **If a send fails**, your choices stay picked and your note goes back in the message box, so you can send again.
+
+Your answers go out as an ordinary message, one line per question, so you can also just type a reply. Once anything is sent after the reply, its buttons stop taking answers and show what you picked. Only the newest reply takes answers, and people who can only view a shared thread see the buttons without being able to use them.

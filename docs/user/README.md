@@ -52,6 +52,7 @@ fwai is a control plane for coding agents. It gives the coding agents already in
 - [Subagents and delegation](./subagents.md) — Parallel fwai-delegated and provider-native subagents.
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
+- [Choices in a reply](./reply-options.md) — <!-- fwai: --> Answering an agent's questions with buttons under each one.
 - [Terminal](./terminal.md) — Integrated host terminals, scrollback limits, custom shells, and fish config.
 
 ### Workspace tools & media

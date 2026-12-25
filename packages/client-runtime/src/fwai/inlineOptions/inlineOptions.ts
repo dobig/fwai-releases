@@ -1,0 +1,398 @@
+// fwai: choices a reply offers in ```options blocks. The reply's own Markdown is the only
+// record: what the user picked is read back from the user message that follows it, so there is no
+// table, RPC or contract field. Web and mobile render the buttons; this module holds the rules.
+
+export interface InlineOption {
+  readonly label: string;
+  readonly recommended: boolean;
+}
+
+export interface InlineOptionsQuestion {
+  readonly id: string;
+  readonly label: string;
+  readonly multiple: boolean;
+  readonly options: ReadonlyArray<InlineOption>;
+}
+
+/** Question id → the labels of the options picked for it. */
+export type InlineOptionsSelections = Readonly<Record<string, ReadonlyArray<string>>>;
+
+export const NO_INLINE_OPTIONS_SELECTIONS: InlineOptionsSelections = {};
+
+const RECOMMENDED_MARKER = /\s*[(（]\s*(?:recommended|推荐)\s*[)）]\s*$/iu;
+const FIELD = /^([A-Za-z]+)\s*[:：]\s*(.*)$/u;
+const OPTION = /^[-*+]\s+(.+)$/u;
+
+/** The body of one ```options fence, or null when it is not a valid question. */
+export function parseInlineOptionsBlock(code: string): InlineOptionsQuestion | null {
+  let id: string | null = null;
+  let label: string | null = null;
+  let multiple = false;
+  const options: InlineOption[] = [];
+  for (const raw of code.split("\n")) {
+    const line = raw.trim();
+    if (line.length === 0) continue;
+    const option = OPTION.exec(line);
+    if (option) {
+      const text = option[1]!.trim();
+      const recommended = RECOMMENDED_MARKER.test(text);
+      const optionLabel = text.replace(RECOMMENDED_MARKER, "").trim();
+      if (optionLabel.length === 0) return null;
+      if (options.some((existing) => existing.label === optionLabel)) return null;
+      options.push({ label: optionLabel, recommended });
+      continue;
+    }
+    const field = FIELD.exec(line);
+    if (!field || options.length > 0) return null;
+    const value = field[2]!.trim();
+    switch (field[1]!.toLowerCase()) {
+      case "id":
+        id = value;
+        break;
+      case "label":
+        label = value;
+        break;
+      case "multiple":
+        if (!/^(?:true|false)$/iu.test(value)) return null;
+        multiple = value.toLowerCase() === "true";
+        break;
+      default:
+        return null;
+    }
+  }
+  if (!id || !label || options.length < 2) return null;
+  return { id, label, multiple, options };
+}
+
+const FENCE_OPEN = /^( *)(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/u;
+
+/** Each closed ```options fence in `markdown`, de-indented; fences inside other fences are code. */
+function optionsFenceBodies(markdown: string): ReadonlyArray<string> {
+  const bodies: string[] = [];
+  let open: { readonly marker: string; readonly indent: number; readonly options: boolean } | null =
+    null;
+  let body: string[] = [];
+  for (const line of markdown.split("\n")) {
+    if (open === null) {
+      const match = FENCE_OPEN.exec(line);
+      if (!match) continue;
+      open = {
+        marker: match[2]!,
+        indent: match[1]!.length,
+        options: match[3]!.toLowerCase() === "options",
+      };
+      body = [];
+      continue;
+    }
+    const trimmed = line.trim();
+    if (
+      trimmed.length >= open.marker.length &&
+      trimmed === open.marker[0]!.repeat(trimmed.length)
+    ) {
+      if (open.options) bodies.push(body.join("\n"));
+      open = null;
+      continue;
+    }
+    if (open.options) {
+      const indent = /^ */u.exec(line)![0].length;
+      body.push(line.slice(Math.min(indent, open.indent)));
+    }
+  }
+  return bodies;
+}
+
+export interface InlineOptionsMessage {
+  /** In the order the reply asks them. */
+  readonly questions: ReadonlyArray<InlineOptionsQuestion>;
+}
+
+const parsedMessages = new Map<string, InlineOptionsMessage | null>();
+const internedMessages = new Map<string, InlineOptionsMessage>();
+const PARSED_MESSAGE_CACHE_LIMIT = 64;
+
+function remember<V>(cache: Map<string, V>, key: string, value: V): V {
+  if (cache.size >= PARSED_MESSAGE_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+  cache.set(key, value);
+  return value;
+}
+
+/**
+ * The questions a reply asks with ```options blocks, or null when it asks none. A block with an
+ * `id` another block also uses is left out, so it shows as ordinary code. While a reply streams,
+ * each new text with the same questions returns the same object.
+ */
+export function parseInlineOptionsMessage(markdown: string): InlineOptionsMessage | null {
+  if (!markdown.includes("options")) return null;
+  const cached = parsedMessages.get(markdown);
+  if (cached !== undefined) return cached;
+  const questions = optionsFenceBodies(markdown).flatMap((body) => {
+    const question = parseInlineOptionsBlock(body);
+    return question ? [question] : [];
+  });
+  const counts = new Map<string, number>();
+  for (const question of questions) counts.set(question.id, (counts.get(question.id) ?? 0) + 1);
+  const unique = questions.filter((question) => counts.get(question.id) === 1);
+  if (unique.length === 0) return remember(parsedMessages, markdown, null);
+  const key = JSON.stringify(unique);
+  const message =
+    internedMessages.get(key) ?? remember(internedMessages, key, { questions: unique });
+  return remember(parsedMessages, markdown, message);
+}
+
+/** The reply's question a fence body renders, or null when the fence shows as code. */
+export function inlineOptionsQuestionForFence(
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+  code: string,
+): InlineOptionsQuestion | null {
+  const fence = parseInlineOptionsBlock(code);
+  if (fence === null) return null;
+  const question = questions.find((candidate) => candidate.id === fence.id);
+  return question && sameQuestion(question, fence) ? question : null;
+}
+
+function sameQuestion(left: InlineOptionsQuestion, right: InlineOptionsQuestion): boolean {
+  return (
+    left.label === right.label &&
+    left.multiple === right.multiple &&
+    left.options.length === right.options.length &&
+    left.options.every(
+      (option, index) =>
+        option.label === right.options[index]!.label &&
+        option.recommended === right.options[index]!.recommended,
+    )
+  );
+}
+
+export function toggleInlineOption(
+  question: InlineOptionsQuestion,
+  selections: InlineOptionsSelections,
+  optionLabel: string,
+): InlineOptionsSelections {
+  const current = selections[question.id] ?? [];
+  const picked = current.includes(optionLabel);
+  const next = question.multiple
+    ? picked
+      ? current.filter((label) => label !== optionLabel)
+      : question.options
+          .map((option) => option.label)
+          .filter((label) => label === optionLabel || current.includes(label))
+    : picked
+      ? []
+      : [optionLabel];
+  const { [question.id]: _previous, ...rest } = selections;
+  return next.length === 0 ? rest : { ...rest, [question.id]: next };
+}
+
+/** Whether every question has a recommended option, so "select all recommended" can answer all. */
+export function everyInlineQuestionHasRecommendation(
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+): boolean {
+  return questions.every((question) => question.options.some((option) => option.recommended));
+}
+
+export function recommendedInlineSelections(
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+): InlineOptionsSelections {
+  return Object.fromEntries(
+    questions.flatMap((question) => {
+      const recommended = question.options.filter((option) => option.recommended);
+      return recommended.length === 0
+        ? []
+        : [
+            [
+              question.id,
+              (question.multiple ? recommended : recommended.slice(0, 1)).map((o) => o.label),
+            ],
+          ];
+    }),
+  );
+}
+
+export function answeredInlineQuestionCount(
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+  selections: InlineOptionsSelections,
+): number {
+  return questions.filter((question) => (selections[question.id]?.length ?? 0) > 0).length;
+}
+
+/** A lone single-choice question sends on click; anything else waits for "Send". */
+export function inlineOptionsSendOnPick(questions: ReadonlyArray<InlineOptionsQuestion>): boolean {
+  return questions.length === 1 && !questions[0]!.multiple;
+}
+
+const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/u;
+
+/** `1. Storage: Local`, one line per answered question, in the reply's order. */
+export function formatInlineOptionsAnswer(
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+  selections: InlineOptionsSelections,
+): string {
+  return questions
+    .flatMap((question) => {
+      const picked = question.options
+        .map((option) => option.label)
+        .filter((label) => selections[question.id]?.includes(label));
+      if (picked.length === 0) return [];
+      const cjk = CJK.test(question.label) || picked.some((label) => CJK.test(label));
+      return [
+        `${question.id}. ${question.label}${cjk ? "：" : ": "}${picked.join(cjk ? "、" : ", ")}`,
+      ];
+    })
+    .join("\n");
+}
+
+/** The answer lines first, a blank line, then what the user typed in the composer. */
+export function composeInlineOptionsMessage(answer: string, typed: string): string {
+  const supplement = typed.trim();
+  if (answer.length === 0) return typed;
+  return supplement.length === 0 ? answer : `${answer}\n\n${supplement}`;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+const ANSWER_SEPARATOR = /^\s*(?:、|，|,)\s*/u;
+
+/**
+ * The labels `answer` lists, left to right. Labels may hold commas themselves, so each step takes
+ * the longest label that ends at a separator or at the end, not whatever lies between commas.
+ */
+function knownLabelsIn(answer: string, labels: ReadonlyArray<string>): ReadonlyArray<string> {
+  const longestFirst = [...labels].sort((left, right) => right.length - left.length);
+  const found: string[] = [];
+  let rest = answer;
+  while (rest.length > 0) {
+    const label = longestFirst.find(
+      (candidate) =>
+        rest.startsWith(candidate) &&
+        (rest.length === candidate.length || ANSWER_SEPARATOR.test(rest.slice(candidate.length))),
+    );
+    if (label === undefined) {
+      // Not one of the options: skip to the next separator and keep reading.
+      const next = /(?:、|，|,)\s*/u.exec(rest);
+      if (next === null) break;
+      rest = rest.slice(next.index + next[0].length);
+      continue;
+    }
+    found.push(label);
+    rest = rest.slice(label.length).replace(ANSWER_SEPARATOR, "");
+  }
+  return found;
+}
+
+/** What a user message answered, read from the lines `formatInlineOptionsAnswer` writes. */
+export function inlineSelectionsFromMessage(
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+  text: string,
+): InlineOptionsSelections {
+  const lines = text.split("\n").map((line) => line.trim());
+  const selections: Record<string, ReadonlyArray<string>> = {};
+  for (const question of questions) {
+    const line = new RegExp(
+      `^${escapeRegExp(question.id)}[.．、]\\s*${escapeRegExp(question.label)}\\s*[:：]\\s*(.+)$`,
+      "u",
+    );
+    const answer = lines.map((candidate) => line.exec(candidate)?.[1]?.trim()).find(Boolean);
+    if (!answer) continue;
+    const labels = question.options.map((option) => option.label);
+    const parts = knownLabelsIn(answer, labels);
+    const picked = question.multiple ? parts : parts.slice(0, 1);
+    if (picked.length > 0) selections[question.id] = labels.filter((l) => picked.includes(l));
+  }
+  return selections;
+}
+
+export interface InlineOptionsTimelineMessage {
+  readonly role: "user" | "assistant";
+  readonly messageId: string;
+  readonly streaming: boolean;
+  /** Read for user messages only. */
+  readonly text?: string | undefined;
+}
+
+export type InlineOptionsStatus =
+  | { readonly kind: "answerable" }
+  /** `answer` is the user message right after the reply, which shows what was picked. */
+  | { readonly kind: "readonly"; readonly answer: string | null };
+
+const READ_ONLY: InlineOptionsStatus = { kind: "readonly", answer: null };
+const ANSWERABLE: InlineOptionsStatus = { kind: "answerable" };
+
+/**
+ * Only the newest finished reply takes answers. Any later user message, picked or typed, closes it;
+ * so does a later reply.
+ */
+export function inlineOptionsStatus(
+  messages: ReadonlyArray<InlineOptionsTimelineMessage>,
+  messageId: string,
+): InlineOptionsStatus {
+  const index = messages.findIndex(
+    (message) => message.role === "assistant" && message.messageId === messageId,
+  );
+  if (index === -1) return READ_ONLY;
+  const later = messages.slice(index + 1);
+  const reply = later.find((message) => message.role === "user");
+  if (reply) return { kind: "readonly", answer: reply.text ?? null };
+  if (later.length > 0 || messages[index]!.streaming) return READ_ONLY;
+  return ANSWERABLE;
+}
+
+/** A user message this client has sent that the thread does not show yet (optimistic or queued). */
+export interface InlineOptionsPendingMessage {
+  readonly messageId: string;
+  readonly text: string;
+}
+
+/**
+ * The timeline with the client's not-yet-shown user messages after it. They are newer than
+ * anything the thread shows, so a reply they follow is already answered, and reads its picks
+ * from them.
+ */
+export function withPendingInlineOptionsMessages(
+  timeline: ReadonlyArray<InlineOptionsTimelineMessage>,
+  pending: ReadonlyArray<InlineOptionsPendingMessage>,
+): ReadonlyArray<InlineOptionsTimelineMessage> {
+  const unseen = pending.filter(
+    (message) => !timeline.some((shown) => shown.messageId === message.messageId),
+  );
+  return unseen.length === 0
+    ? timeline
+    : [
+        ...timeline,
+        ...unseen.map((message) => ({
+          role: "user" as const,
+          messageId: message.messageId,
+          streaming: false,
+          text: message.text,
+        })),
+      ];
+}
+
+interface TurnItemLike {
+  readonly item: {
+    readonly type: string;
+    readonly messageId?: string;
+    readonly streaming?: boolean;
+    readonly text?: string;
+  };
+}
+
+/** The thread's user and assistant messages, in timeline order, from its visible turn items. */
+export function inlineOptionsTimelineMessages(
+  rows: ReadonlyArray<TurnItemLike>,
+): ReadonlyArray<InlineOptionsTimelineMessage> {
+  return rows.flatMap(({ item }) =>
+    (item.type === "user_message" || item.type === "assistant_message") &&
+    item.messageId !== undefined
+      ? [
+          {
+            role: item.type === "user_message" ? ("user" as const) : ("assistant" as const),
+            messageId: item.messageId,
+            streaming: item.streaming === true,
+            text: item.type === "user_message" ? item.text : undefined,
+          },
+        ]
+      : [],
+  );
+}

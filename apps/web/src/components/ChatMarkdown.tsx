@@ -256,6 +256,7 @@ import {
   nodeToPlainText,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
+import * as FwaiOptions from "../fwai/inlineOptions/FwaiInlineOptions"; // fwai:
 
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
@@ -2080,11 +2081,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
       previewMarkdownFences,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    const fwaiScope = use(FwaiOptions.Scope); // fwai:
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
       return <pre {...props}>{children}</pre>;
     }
 
+    const fwaiOptions = FwaiOptions.fence(fwaiScope, codeBlock, node, text, isStreaming); // fwai:
+    if (fwaiOptions) return fwaiOptions; // fwai: a reply's ```options block as buttons
     const language = extractFenceLanguage(codeBlock.className);
     const fenceTitle = extractFenceTitle(extractPreCodeMeta(node));
     const highlightedCode = (

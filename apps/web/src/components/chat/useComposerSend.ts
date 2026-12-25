@@ -67,6 +67,7 @@ import {
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { recordPromptSent } from "../GitHubStarPrompt";
 import { FWAI_GITHUB_STAR_PROMPT } from "../../fwaiFeatures";
+import * as FwaiOptions from "../../fwai/inlineOptions/FwaiInlineOptions"; // fwai:
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
@@ -997,7 +998,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
     const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
-    if (!hasSendableContent) {
+    if (!hasSendableContent && !FwaiOptions.hasPicks(activeThread) /* fwai: */) {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
           expiredTerminalContextCount,
@@ -1046,7 +1047,7 @@ export function useComposerSend(input: ComposerSendInput) {
       threadContexts: composerThreadContextsSnapshot,
       environmentContexts: composerEnvironmentContextsSnapshot,
       messageText: messageTextForSend,
-    } = sendSnapshot;
+    } = FwaiOptions.withInlineOptions(activeThread, sendSnapshot); // fwai: picks, after commands
     let projectIsGitRepo = knownIsGitRepo;
     if (
       knownIsGitRepo === undefined &&

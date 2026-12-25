@@ -24749,6 +24749,9 @@
   "6ae0105843518001": "Waiting for your review",
   "a2ef457f6d348474": "Failed",
   "4aa3f12a73157a63": "May be stuck",
+  "d698841156231ae6": "Recommended",
+  "5636ff1d6b866528": ["Send (", ["answered"], "/", ["total"], ")"],
+  "777278a912b54c9d": "Select all recommended",
   "d295e4a92a1ba975": [["appName"], " cannot keep your sign-in"],
   "489eb22edc4d8f9c": [
     "This computer has no system keyring, so ",

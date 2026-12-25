@@ -131,8 +131,11 @@ workspaces=(ios/*.xcworkspace)
   { echo "expected one workspace in apps/mobile/ios, got: ${workspaces[*]}" >&2; exit 1; }
 scheme="$(basename "${workspaces[0]}" .xcworkspace)"
 
+# This build's own DerivedData, removed on exit; the default one keeps a copy per checkout path.
+derived="$(mktemp -d "${TMPDIR:-/tmp}/fwai-ios-derived.XXXXXX")"
+trap 'rm -rf "$derived"' EXIT
 xcodebuild archive -workspace "${workspaces[0]}" -scheme "$scheme" -configuration Release \
-  -destination 'generic/platform=iOS' -archivePath "$out/fwai.xcarchive" \
+  -destination 'generic/platform=iOS' -archivePath "$out/fwai.xcarchive" -derivedDataPath "$derived" \
   DEVELOPMENT_TEAM="$team_id" CURRENT_PROJECT_VERSION="$build" "${auth[@]}"
 
 cat >"$out/ExportOptions.plist" <<PLIST

@@ -25,6 +25,11 @@ import { FwaiLocalTargetBar as LocalTargetBar } from "./localTarget/FwaiLocalTar
 
 /** A child thread's confirm cards, above the parent's composer beside its child approvals. */
 export { FwaiChildThreadConfirmCards } from "./confirmCards/FwaiGroupConfirmCards";
+/** A reply's ```options buttons send through the thread's composer. */
+export {
+  useInlineOptionsOptimistic,
+  useInlineOptionsSender,
+} from "./inlineOptions/FwaiInlineOptions";
 import { useEnvironmentScope } from "../state/session";
 import { threadCapabilitiesAtom, threadCapabilitiesKey } from "../state/sharing";
 

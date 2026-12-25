@@ -21,10 +21,26 @@ export const FWAI_SECRET_SENTENCE =
   "- A login, token, PIN, pairing code or sudo password: look in env and project files first. Not there: call `secret_list`; if an entry fits, pass its `name` to `request_secret`, else open a `request_secret` card. Never a chat ask or a handoff.";
 
 const ORCHESTRATION_HEADING = "## T3 Code orchestration";
+const VISUALS_HEADING = "### Visuals and preview";
+
+// Clients show each ```options block as buttons, and send the picks as the user's next message.
+export const FWAI_INLINE_OPTIONS_SECTION = `### Choices in your reply
+
+Only in a top-level thread, replying to the user; never as a subagent, a delegated child or a group chat AI. When your reply ends with decisions only the user can make, ask each in your Markdown and put one fenced \`options\` block under it, which fwai shows as buttons. Don't ask them again with a question tool (\`AskUserQuestion\`, \`request_user_input\`); use one only when you must stop mid-task for the answer. Ask open questions in plain text.
+
+\`\`\`options
+id: 1
+label: Storage
+- Local (recommended)
+- Cloud
+\`\`\`
+
+\`id\` is unique in the reply, \`label\` a few words. Add \`multiple: true\` when several choices can apply. Mark the choice you advise \`(recommended)\`.`;
 
 /** Rewrites upstream's orchestration sections with fwai's subagent, delegation, scheduling and vault rules. */
 export const withFwaiOrchestrationGuidance = (upstream: string): string => {
   const section = upstream.replace(UPSTREAM_SECRET_SENTENCE, FWAI_SECRET_SENTENCE);
+  if (section.startsWith(VISUALS_HEADING)) return `${section}\n\n${FWAI_INLINE_OPTIONS_SECTION}`;
   if (!section.startsWith(ORCHESTRATION_HEADING)) return section;
   const added = [FWAI_DELEGATE_LONG_WORK_LINE, FWAI_SCHEDULING_LINE];
   const lines = section.split("\n");

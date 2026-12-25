@@ -26760,6 +26760,9 @@
   "6ae0105843518001": "Waiting for your review",
   "a2ef457f6d348474": "Failed",
   "4aa3f12a73157a63": "May be stuck",
+  "d698841156231ae6": "Zalecane",
+  "5636ff1d6b866528": ["Wyślij (", ["answered"], "/", ["total"], ")"],
+  "777278a912b54c9d": "Wybierz wszystkie zalecane",
   "d295e4a92a1ba975": [["appName"], " nie może zachować Twojego logowania"],
   "489eb22edc4d8f9c": [
     "Ten komputer nie ma systemowego pęku kluczy, więc ",
