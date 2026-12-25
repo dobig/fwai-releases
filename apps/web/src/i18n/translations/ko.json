@@ -23890,6 +23890,14 @@
   "ff2285becfbcadb7": "Sync and commands on this computer",
   "e4e2bf9798874911": "Unavailable while this computer's local environment is off. Folder sync and running cloud commands here both need it; turn it on under Environments.",
   "dd366ee448123d6a": "Unavailable",
+  "71aae436091d2d14": [["version"], " (내장)"],
+  "0889f0f612944fb7": [
+    "업데이트 ",
+    ["version"],
+    " (",
+    ["commit"],
+    ")가 시작되지 않아 이전 버전으로 돌아갔습니다."
+  ],
   "0dee81fb9e175b80": "컴퓨터에 fwai를 설치하면 그 컴퓨터에서 로컬 명령을 실행할 수 있습니다.",
   "5d286adcc07de80a": "로컬 명령을 실행할 온라인 컴퓨터가 없습니다.",
   "99ca7fb043d3df21": "온라인인 모든 컴퓨터가 클라우드 명령을 껐습니다.",

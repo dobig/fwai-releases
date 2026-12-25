@@ -5,6 +5,7 @@ import ReactDOM from "react-dom/client";
 import "@fontsource-variable/inter";
 import "./index.css";
 import "./fwai/cnEdge"; // fwai: CN edge route, before anything captures fetch/WebSocket
+import { confirmFwaiDesktopUiLoaded } from "./fwai/desktopHotUpdate/desktopHotUpdateBridge"; // fwai:
 
 import { trackKeyboardLayout } from "./keyboardLayout";
 import { hasCloudPublicConfig } from "./cloud/publicConfig";
@@ -49,6 +50,7 @@ export const startup = Promise.all([
         {ManagedAuthShell ? <ManagedAuthShell>{app}</ManagedAuthShell> : app}
       </React.StrictMode>,
     );
+    confirmFwaiDesktopUiLoaded(); // fwai: a new desktop hot update started
   })
   .catch((error: unknown) => {
     if (chunkLoadState.reloadScheduled) return;

@@ -26643,6 +26643,14 @@
   "ff2285becfbcadb7": "Sync and commands on this computer",
   "e4e2bf9798874911": "Unavailable while this computer's local environment is off. Folder sync and running cloud commands here both need it; turn it on under Environments.",
   "dd366ee448123d6a": "Unavailable",
+  "71aae436091d2d14": [["version"], " (встроенная)"],
+  "0889f0f612944fb7": [
+    "Обновление ",
+    ["version"],
+    " (",
+    ["commit"],
+    ") не запустилось, поэтому приложение вернулось к предыдущей версии."
+  ],
   "0dee81fb9e175b80": "Установите fwai на компьютер, чтобы выполнять на нём локальные команды.",
   "5d286adcc07de80a": "Нет компьютеров в сети для выполнения локальных команд.",
   "99ca7fb043d3df21": "Все компьютеры в сети отключили команды из облака.",

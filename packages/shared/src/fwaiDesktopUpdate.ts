@@ -1,6 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Checks X.509 chains and RSA signatures with node:crypto; Effect has neither.
 import * as NodeCrypto from "node:crypto";
 
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -32,7 +33,13 @@ export type FwaiDesktopUpdateChannel = typeof FwaiDesktopUpdateChannel.Type;
 export const fwaiDesktopUpdateManifestUrl = (
   channel: FwaiDesktopUpdateChannel,
   runtimeVersion: string,
-) => `${FWAI_DESKTOP_UPDATE_ORIGIN}/desktop/${channel}/${runtimeVersion}/manifest`;
+  origin: string = FWAI_DESKTOP_UPDATE_ORIGIN,
+) => `${origin}/desktop/${channel}/${runtimeVersion}/manifest`;
+
+export const fwaiDesktopUpdateAssetUrl = (
+  name: string,
+  origin: string = FWAI_DESKTOP_UPDATE_ORIGIN,
+) => `${origin}/assets/${name}`;
 
 const Sha256Hex = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
 const AssetName = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/));
@@ -138,6 +145,25 @@ export function fwaiDesktopUpdateCertificateProblem(
   return undefined;
 }
 
+/**
+ * When a response was signed, as far as its certificate shows: its manifest's `createdAt`, or the
+ * leaf's `validFrom` when a rotation re-signed it later. Undefined without a readable `createdAt`.
+ */
+export function fwaiDesktopUpdateSignedAt(responseText: string): Date | undefined {
+  const response = Option.getOrUndefined(decodeResponse(responseText));
+  const manifest = response ? Option.getOrUndefined(decodeManifest(response.manifest)) : undefined;
+  const createdAt = manifest ? Option.getOrUndefined(DateTime.make(manifest.createdAt)) : undefined;
+  if (!response || createdAt === undefined) return undefined;
+  let validFrom = Number.NEGATIVE_INFINITY;
+  try {
+    validFrom = new NodeCrypto.X509Certificate(response.certificate).validFromDate.getTime();
+  } catch {
+    // verifyFwaiDesktopUpdate names what is wrong with it.
+  }
+  const at = Math.max(DateTime.toEpochMillis(createdAt), validFrom);
+  return DateTime.toDateUtc(DateTime.makeUnsafe(at));
+}
+
 export type FwaiDesktopUpdateCheck =
   | { readonly ok: true; readonly manifest: FwaiDesktopUpdateManifest }
   | { readonly ok: false; readonly reason: string };
@@ -204,8 +230,9 @@ export function verifyFwaiDesktopUpdate(
   return { ok: true, manifest };
 }
 
-const sha256Hex = (bytes: Uint8Array) =>
+export const fwaiDesktopUpdateSha256 = (bytes: Uint8Array) =>
   NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+const sha256Hex = fwaiDesktopUpdateSha256;
 
 /**
  * Every file of the bundle, cut out of its asset; undefined when an asset or file is not the one

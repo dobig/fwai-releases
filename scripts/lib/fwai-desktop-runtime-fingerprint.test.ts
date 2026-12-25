@@ -173,6 +173,10 @@ it.layer(NodeServices.layer)("desktop runtime fingerprint", (it) => {
             ),
           ],
           ["packaging", changed("scripts/build-desktop-artifact.ts", "export const layout = 2;\n")],
+          [
+            "packaging",
+            changed("apps/mobile/certs/fwai-updates-root.pem", "-----BEGIN CERTIFICATE-----\n"),
+          ],
           ["contracts", changed("packages/contracts/src/ipc.ts", "export const bridge = 2;\n")],
           [
             "contracts",

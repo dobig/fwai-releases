@@ -13,6 +13,7 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import * as IpcChannels from "./ipc/channels.ts";
 import { makeFwaiSyncPreloadBridge } from "./fwai/sync/preloadBridge.ts"; // fwai:
 import { makeFwaiTrayPreloadBridge } from "./fwai/tray/preloadBridge.ts"; // fwai:
+import { makeFwaiHotUpdatePreloadBridge } from "./fwai/hotUpdate/preloadBridge.ts"; // fwai:
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
 declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
@@ -218,6 +219,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getFwaiSecureStorageAvailable: () => ipcRenderer.invoke(IpcChannels.FWAI_SECURE_STORAGE_CHANNEL),
   fwaiGatewayFetch: (request) =>
     ipcRenderer.invoke(IpcChannels.FWAI_GATEWAY_FETCH_CHANNEL, request),
+  fwaiHotUpdate: makeFwaiHotUpdatePreloadBridge(ipcRenderer), // fwai: hot updates, desktop window only
   fwaiSync: makeFwaiSyncPreloadBridge(ipcRenderer), // fwai:
   fwaiTray: makeFwaiTrayPreloadBridge(ipcRenderer), // fwai:
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),

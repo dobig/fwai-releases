@@ -1,3 +1,4 @@
+import type { FwaiDesktopHotUpdateBridge } from "./desktopHotUpdate.ts";
 import type { FwaiSyncDesktopBridge } from "./sync.ts";
 
 export interface DesktopFwaiGatewayRequest {
@@ -46,4 +47,6 @@ export interface FwaiDesktopBridge {
   fwaiSync?: FwaiSyncDesktopBridge;
   /** Tray and window close behavior; absent on builds without it. */
   fwaiTray?: FwaiDesktopTrayBridge;
+  /** Hot updates of the web client and local server; absent on builds without them. */
+  fwaiHotUpdate?: FwaiDesktopHotUpdateBridge;
 }

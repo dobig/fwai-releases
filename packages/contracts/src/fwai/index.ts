@@ -26,6 +26,7 @@ export * from "./confirmCards.ts";
 export * from "./credentialTools.ts";
 export * from "./desktopCalls.ts";
 export * from "./desktopClientActions.ts";
+export * from "./desktopHotUpdate.ts";
 export * from "./forgeTools.ts";
 export * from "./fwaiGateway.ts";
 export * from "./groupAiTools.ts";

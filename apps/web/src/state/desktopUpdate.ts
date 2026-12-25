@@ -9,6 +9,7 @@ import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 
 import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
+import { withFwaiHotUpdateState } from "../fwai/desktopHotUpdate/desktopHotUpdateBridge"; // fwai:
 
 type DesktopUpdateBridge = Pick<DesktopBridge, "getUpdateState" | "onUpdateState">;
 
@@ -33,7 +34,7 @@ export class DesktopUpdateStateReadError extends Schema.TaggedError<DesktopUpdat
 }
 
 function getDesktopUpdateBridge(): DesktopUpdateBridge | undefined {
-  return typeof window === "undefined" ? undefined : window.desktopBridge;
+  return typeof window === "undefined" ? undefined : withFwaiHotUpdateState(window.desktopBridge); // fwai: hot updates show as updates
 }
 
 function createDesktopUpdateStateAtom(getBridge: () => DesktopUpdateBridge | undefined) {

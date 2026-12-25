@@ -21,12 +21,17 @@ import { shellImportClosure, type WorkspacePackage } from "./fwai-desktop-runtim
 export const FINGERPRINT_INPUTS = {
   /** The shell: everything in apps/desktop except tests (its package.json without `version`). */
   shell: ["apps/desktop"],
-  /** What goes into the package beside the shell: layout, staged node_modules, the hooks preload. */
+  /**
+   * What goes into the package beside the shell: layout, staged node_modules, the hooks preload,
+   * and the update signing root the shell is built with (read from disk, outside any import).
+   */
   packaging: [
     "scripts/build-desktop-artifact.ts",
     "scripts/lib/cli-external-packages.ts",
     "scripts/lib/desktop-external-packages.ts",
     "scripts/lib/fwai-desktop-server-hooks-pack.ts",
+    "scripts/lib/fwai-desktop-hot-update-build.ts",
+    "apps/mobile/certs/fwai-updates-root.pem",
   ],
   /**
    * Shell ↔ web client (preload bridge) and shell ↔ server (bootstrap, fds, desktop calls): these

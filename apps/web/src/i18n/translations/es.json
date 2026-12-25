@@ -25115,6 +25115,14 @@
   "ff2285becfbcadb7": "Sync and commands on this computer",
   "e4e2bf9798874911": "Unavailable while this computer's local environment is off. Folder sync and running cloud commands here both need it; turn it on under Environments.",
   "dd366ee448123d6a": "Unavailable",
+  "71aae436091d2d14": [["version"], " (integrada)"],
+  "0889f0f612944fb7": [
+    "La actualización ",
+    ["version"],
+    " (",
+    ["commit"],
+    ") no se inició, así que la app volvió a la versión anterior."
+  ],
   "0dee81fb9e175b80": "Instala fwai en un ordenador para ejecutar comandos locales en él.",
   "5d286adcc07de80a": "No hay ningún ordenador en línea para ejecutar comandos locales.",
   "99ca7fb043d3df21": "Todos los ordenadores en línea han desactivado los comandos desde la nube.",

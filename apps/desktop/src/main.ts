@@ -82,6 +82,7 @@ import * as FwaiSync from "./fwai/sync/FwaiSync.ts"; // fwai:
 import * as FwaiTray from "./fwai/tray/FwaiTray.ts"; // fwai:
 import * as FwaiDesktopCalls from "./fwai/desktopCalls/FwaiDesktopCalls.ts"; // fwai:
 import * as FwaiRuntimeBundle from "./fwai/hotUpdate/FwaiRuntimeBundle.ts"; // fwai:
+import * as FwaiHotUpdates from "./fwai/hotUpdate/FwaiHotUpdates.ts"; // fwai:
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PreviewPasskeys from "./preview/Passkeys.ts";
 import * as DesktopWindow from "./window/DesktopWindow.ts";
@@ -232,6 +233,7 @@ const layerDesktopApplication = Layer.mergeAll(
   Layer.provideMerge(FwaiSync.layer), // fwai:
   Layer.provideMerge(FwaiTray.layer), // fwai:
   Layer.provideMerge(FwaiDesktopCalls.layer), // fwai: agents' desktop calls on local servers
+  Layer.provideMerge(FwaiHotUpdates.layer), // fwai: desktop hot updates
   Layer.provideMerge(DesktopCustomFrontend.layer),
   Layer.provideMerge(layerDesktopSnapShot),
   Layer.provideMerge(

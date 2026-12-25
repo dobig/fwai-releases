@@ -12,11 +12,6 @@ export const FWAI_DESKTOP_RUNTIME_MANIFEST_FILE = "manifest.json";
 /** Same layout as the package, so the server finds its client beside itself. */
 export const FWAI_DESKTOP_RUNTIME_SERVER_ENTRY = "apps/server/dist/bin.mjs";
 export const FWAI_DESKTOP_RUNTIME_CLIENT_DIR = "apps/server/dist/client";
-/**
- * `1` in the app's environment turns bundle loading on. Off by default until bundles are signed:
- * until then anything running as the user could stage one.
- */
-export const FWAI_DESKTOP_RUNTIME_ENABLE_ENV = "T3CODE_FWAI_RUNTIME_BUNDLES";
 
 export const FwaiDesktopRuntimeId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9][\w.-]{0,127}$/),
