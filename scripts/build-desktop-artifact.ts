@@ -50,6 +50,7 @@ import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 import { fwaiDesktopMutagenResources } from "./lib/fwai-desktop-mutagen.ts"; // fwai: cloud file sync
+import * as FwaiRuntime from "./lib/fwai-desktop-runtime-build.ts"; // fwai: desktop hot update
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -988,6 +989,7 @@ interface StagePackageJson {
   readonly buildVersion: string;
   readonly t3codeCommitHash: string;
   readonly t3codeWebAuthn?: MacWebAuthnEntitlements;
+  readonly fwaiDesktopRuntime?: FwaiRuntime.FwaiDesktopRuntimeShell; // fwai:
   readonly private: true;
   readonly packageManager: string;
   readonly description: string;
@@ -4124,6 +4126,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     options.platform === "win"
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
+  const fwaiRuntime = yield* FwaiRuntime.computeRecord(repoRoot, appVersion, commitHash); // fwai:
   const stagePackageJson: StagePackageJson = {
     // electron-builder names the Linux package after this; prod and staging must not replace each other.
     name: desktopIdentity.commandName,
@@ -4132,6 +4135,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     t3codeCommitHash: commitHash,
     // Read by apps/desktop/src/preview/Passkeys.ts; must match the signed entitlements.
     ...(macWebAuthn ? { t3codeWebAuthn: macWebAuthn } : {}),
+    fwaiDesktopRuntime: FwaiRuntime.toShellField(fwaiRuntime), // fwai: runtime bundles check it
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
@@ -4342,6 +4346,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     options.target === "dir",
   );
 
+  yield* FwaiRuntime.writeRecord(options, fwaiRuntime); // fwai:
   if (copiedArtifacts.length === 0) {
     return yield* new DesktopBuildNoArtifactsProducedError({
       distPath: stageDistDir,

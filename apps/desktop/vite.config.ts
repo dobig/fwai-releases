@@ -8,6 +8,7 @@ import { Rolldown } from "vite-plus/pack";
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { fwaiBrandPlugin } from "../../scripts/lib/fwai-brand-vite-plugin.ts"; // fwai:
+import { fwaiServerModuleHooksPack } from "../../scripts/lib/fwai-desktop-server-hooks-pack.ts"; // fwai:
 
 const repoEnv = loadRepoEnv();
 const domTests = ["src/preview/PickPreload.test.ts"];
@@ -194,6 +195,7 @@ export default defineConfig({
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/preview-pip-preload.ts"],
     },
+    fwaiServerModuleHooksPack, // fwai: preload for a server run from a runtime bundle
     {
       // Sandboxed preloads must be self-contained, without shared runtime chunks.
       format: "cjs",

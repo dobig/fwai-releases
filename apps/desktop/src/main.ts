@@ -81,6 +81,7 @@ import * as LoopbackTunnel from "./preview/LoopbackTunnel.ts";
 import * as FwaiSync from "./fwai/sync/FwaiSync.ts"; // fwai:
 import * as FwaiTray from "./fwai/tray/FwaiTray.ts"; // fwai:
 import * as FwaiDesktopCalls from "./fwai/desktopCalls/FwaiDesktopCalls.ts"; // fwai:
+import * as FwaiRuntimeBundle from "./fwai/hotUpdate/FwaiRuntimeBundle.ts"; // fwai:
 import * as PreviewManager from "./preview/Manager.ts";
 import * as PreviewPasskeys from "./preview/Passkeys.ts";
 import * as DesktopWindow from "./window/DesktopWindow.ts";
@@ -166,6 +167,7 @@ const layerDesktopFoundation = Layer.mergeAll(
   DesktopObservability.layer,
   DesktopRendererHistory.layer,
   AppleSpeech.layer,
+  FwaiRuntimeBundle.layer, // fwai: desktop hot update
 ).pipe(Layer.provideMerge(layerDesktopEnvironment));
 
 const layerDesktopSsh = layerDesktopSshEnvironment.pipe(
