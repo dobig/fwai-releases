@@ -1,10 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
+import { useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { isElectron } from "~/env";
+import { chat } from "~/state/chat";
 import { SidebarChromeFooter, SidebarChromeHeader } from "../../components/sidebar/SidebarChrome";
 import { SidebarContent, SidebarGroup } from "../../components/ui/sidebar";
-import { FwaiAgentSidebar } from "../agentTab/FwaiAgentSidebar";
-import { useSidebarSide } from "../agentTab/useSidebarSide";
+import { SidebarPersonalAgentRow } from "../../components/personalAgent/SidebarPersonalAgentRow";
+import { isChatPath } from "./chatRoutes";
 import { FwaiChatSidebarActions } from "./FwaiChatSidebarActions";
 import { FwaiChatSidebarResults, FwaiChatSidebarSearch } from "./FwaiChatSearch";
 import { FwaiChatSidebarList } from "./FwaiChatSidebarList";
@@ -19,6 +22,8 @@ function FwaiChatSidebar() {
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
+            {/* As the thread sidebar: no thread is routed on a chat page. */}
+            <SidebarPersonalAgentRow routeThreadKey={null} />
             <FwaiChatSidebarSearch actions={<FwaiChatSidebarActions />} />
             <FwaiChatSidebarToggle />
           </SidebarGroup>
@@ -32,12 +37,11 @@ function FwaiChatSidebar() {
 }
 
 /**
- * fwai: on the Agent side or a chat page while messages are on, that side's sidebar takes
- * the thread sidebar's place, which unmounts with its row work and thread shortcuts; otherwise
- * `threads` renders.
+ * fwai: while messages are on and a chat page shows, the chat sidebar takes the thread sidebar's
+ * place, which unmounts with its row work and thread shortcuts; otherwise `threads` renders.
  */
 export function FwaiChatSidebarSwitch(props: { readonly threads: ReactNode }) {
-  const side = useSidebarSide();
-  if (side === "agent") return <FwaiAgentSidebar />;
-  return side === "messages" ? <FwaiChatSidebar /> : props.threads;
+  const enabled = useAtomValue(chat.enabledAtom);
+  const pathname = useLocation({ select: (location) => location.pathname });
+  return enabled && isChatPath(pathname) ? <FwaiChatSidebar /> : props.threads;
 }
