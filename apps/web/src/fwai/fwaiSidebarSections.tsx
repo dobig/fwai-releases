@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { withoutPersonalAgentThreads } from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts";
 
@@ -47,26 +48,10 @@ interface ListedThread {
   readonly environmentId: string;
 }
 
-/**
- * The personal agent has its own row at the top, so its thread stays out of the list, and
- * colleague requests run in hidden per-request threads (#45).
- */
-export function fwaiSidebarThreads<T extends ListedThread>(
-  threads: ReadonlyArray<T>,
-  agent: { readonly threadId: string; readonly environmentId: string } | null,
-): ReadonlyArray<T> {
-  return threads.filter(
-    (thread) =>
-      !thread.id.startsWith("personal-agent-req-") &&
-      (agent === null ||
-        thread.id !== agent.threadId ||
-        thread.environmentId !== agent.environmentId),
-  );
-}
-
+/** The personal agent has its own row at the top, so its threads stay out of the list. */
 export function useFwaiSidebarThreads<T extends ListedThread>(
   threads: ReadonlyArray<T>,
 ): ReadonlyArray<T> {
   const agent = useAtomValue(personalAgent.stateValueAtom).agent;
-  return fwaiSidebarThreads(threads, agent);
+  return withoutPersonalAgentThreads(threads, agent);
 }

@@ -54,6 +54,7 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
+import { fwaiListed } from "../../fwai/fwaiThreadList"; // fwai:
 
 export function HomeRouteScreen() {
   const gt = useGT();
@@ -77,7 +78,7 @@ export function HomeRouteScreen() {
   );
   const threads = useLaunchingThreads(
     useAtomValueWhileVisible(
-      searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
+      fwaiListed(searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom), // fwai:
       visible,
     ),
   );

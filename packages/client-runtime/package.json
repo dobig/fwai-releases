@@ -239,6 +239,10 @@
       "types": "./src/fwai/clientPreferences.ts",
       "default": "./src/fwai/clientPreferences.ts"
     },
+    "./fwai/personal-agent-threads": {
+      "types": "./src/fwai/personalAgentThreads.ts",
+      "default": "./src/fwai/personalAgentThreads.ts"
+    },
     "./state/fwai-thread-copy": {
       "types": "./src/state/fwaiThreadCopy.ts",
       "default": "./src/state/fwaiThreadCopy.ts"
