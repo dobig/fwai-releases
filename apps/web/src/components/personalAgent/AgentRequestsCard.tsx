@@ -41,17 +41,9 @@ export const useAgentRequestsCardStore = create<{
   readonly toggle: (tab?: Tab) => void;
   readonly setOpen: (open: boolean) => void;
   readonly setTab: (tab: Tab) => void;
-  /** Chat views showing the card; a fallback host shows it only while there are none. */
-  readonly hosts: number;
-  readonly addHost: () => () => void;
 }>((set) => ({
   open: false,
   tab: "received",
-  hosts: 0,
-  addHost: () => {
-    set((state) => ({ hosts: state.hosts + 1 }));
-    return () => set((state) => ({ hosts: state.hosts - 1 }));
-  },
   toggle: (tab) =>
     set((state) => ({
       open: !state.open || (tab !== undefined && tab !== state.tab),
@@ -145,19 +137,8 @@ export function AgentRequestsToggle() {
  * details card it takes at most `requestsCardMaxHeight`. Too narrow for the column, both float,
  * and only one of them is open at a time.
  */
-export function AgentRequestsCard({
-  threadRef,
-  fallback = false,
-}: {
-  readonly threadRef: ScopedThreadRef | null;
-  /** For pages without a chat view (the Agent tab's): shown only while no chat view hosts it. */
-  readonly fallback?: boolean;
-}) {
+export function AgentRequestsCard({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
   const open = useAgentRequestsCardStore((state) => state.open);
-  const addHost = useAgentRequestsCardStore((state) => state.addHost);
-  const hosted = useAgentRequestsCardStore((state) => state.hosts > 0);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- counts the chat views hosting the card, so a fallback host never shows a second one
-  useLayoutEffect(() => (fallback ? undefined : addHost()), [fallback, addHost]);
   const signedIn = useOrganizationDirectory() !== null;
   const canvas = useChatCanvas();
   const detailsInline = useRightPanelStore((state) =>
@@ -172,7 +153,7 @@ export function AgentRequestsCard({
   );
   // The same column the thread details card would take, preview or not.
   const column = canvas ? canvas.preferredDetailsCard : null;
-  const visible = open && signedIn && (column !== null || !detailsPopover) && !(fallback && hosted);
+  const visible = open && signedIn && (column !== null || !detailsPopover);
   const inline = visible && column !== null && canvas !== null;
   const report = canvas?.reportRequestsCard;
   const [element, setElement] = useState<HTMLElement | null>(null);

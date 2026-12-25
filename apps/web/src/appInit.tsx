@@ -30,7 +30,6 @@ import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { FWAI_GITHUB_STAR_PROMPT } from "./fwaiFeatures"; // fwai:
 import { startOrgShareRequestAlerts } from "./components/sharing/OrgShareRequestAlerts"; // fwai:
 import { startAgentRequestNotifications } from "./components/personalAgent/agentRequestNotifications"; // fwai:
-import { startFwaiAgentHome } from "./fwai/agentTab/agentHome"; // fwai:
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
@@ -293,7 +292,6 @@ export function startAppServices(): AppRouter {
   startOrgShareRequestAlerts(appAtomRegistry, router); // fwai:
   startAgentRequestNotifications(appAtomRegistry, router); // fwai:
   startHostEnvironmentLookup();
-  startFwaiAgentHome(router); // fwai: Agent as home page
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,
   });
