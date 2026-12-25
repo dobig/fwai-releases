@@ -980,6 +980,22 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, ToolPermissionRule>> = {
     { arguments: [SECRET_REF], legacy: REFUSED },
   ),
 
+  // Plugins: their contracts, their data, and the agent's own plugins
+  fwai_plugins: byAction(
+    {
+      list: act(["fwai.plugins.read"], "reads"),
+      get: act(["fwai.plugins.read"], "reads"),
+      kv_list: act(["fwai.plugins.data.read"], "reads"),
+      kv_get: act(["fwai.plugins.data.read"], "reads"),
+      kv_set: act(["fwai.plugins.data.write"], "writes"),
+      kv_delete: act(["fwai.plugins.data.write"], "writes"),
+      create_or_update: act(["fwai.plugins.manage"], "writesEnvironment"),
+      set_enabled: act(["fwai.plugins.manage"], "writesEnvironment"),
+      remove: act(["fwai.plugins.manage"], "writesEnvironment"),
+    },
+    { legacy: REFUSED },
+  ),
+
   // The owner's account, through the client that started the turn
   fwai_chat_read: byAction(
     {

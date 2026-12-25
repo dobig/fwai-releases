@@ -51,6 +51,7 @@ describe("the permission catalog", () => {
       "fwai.agentSessions.read",
       "fwai.credentials.read",
       "fwai.groupAi.read",
+      "fwai.plugins.data.read",
       "fwai.vault.read",
     ]);
     expect(where((id) => spec(id).sensitiveAtScopeAll === true)).toEqual(["fwai.threads.read"]);

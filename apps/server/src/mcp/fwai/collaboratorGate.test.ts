@@ -309,6 +309,30 @@ it.effect("the environment's settings and shortcuts are refused to a collaborato
   }),
 );
 
+it.effect("every plugin action is refused to a collaborator's run", () =>
+  Effect.gen(function* () {
+    const pluginCalls = [
+      ["fwai_plugins", { action: "list" }],
+      ["fwai_plugins", { action: "get", pluginId: "todo" }],
+      ["fwai_plugins", { action: "kv_list", pluginId: "todo" }],
+      ["fwai_plugins", { action: "kv_get", pluginId: "todo", key: "items" }],
+      [
+        "fwai_plugins",
+        { action: "kv_set", pluginId: "todo", key: "items", value: [], expectedRevision: 0 },
+      ],
+      [
+        "fwai_plugins",
+        { action: "kv_delete", pluginId: "todo", key: "items", expectedRevision: 1 },
+      ],
+      ["fwai_plugins", { action: "create_or_update", manifest: {}, indexHtml: "<p></p>" }],
+      ["fwai_plugins", { action: "set_enabled", pluginId: "todo", enabled: false }],
+      ["fwai_plugins", { action: "remove", pluginId: "todo" }],
+    ] as const;
+    yield* refusedAll(mallory, pluginCalls, COLLABORATOR_TOOL_REFUSAL);
+    yield* allowedAll(owner, pluginCalls);
+  }),
+);
+
 it.effect("scheduled tasks are refused to a collaborator's run, its own thread's included", () =>
   Effect.gen(function* () {
     // A task would outlive the share and fire above the share's mode ceiling.

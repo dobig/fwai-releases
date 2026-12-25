@@ -40,6 +40,7 @@ export * from "./orchestrationV2.ts";
 export * from "./orchestratorMcp.ts";
 export * from "./personalAgent.ts";
 export * from "./plugins.ts";
+export * from "./pluginTools.ts";
 export * from "./previewStream.ts";
 export * from "./providerTools.ts";
 export * from "./privacyConsent.ts";

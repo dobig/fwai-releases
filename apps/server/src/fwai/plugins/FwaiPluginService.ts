@@ -147,6 +147,8 @@ export class FwaiPluginService extends Context.Service<
       readonly manifestJson: string;
       readonly html: Uint8Array;
     }) => Effect.Effect<FwaiPluginSummary, FwaiPluginError>;
+    /** Every plugin, for an agent's tool; its gate keeps other accounts' runs out. */
+    readonly agentList: Effect.Effect<ReadonlyArray<FwaiPluginSummary>, FwaiPluginError>;
     /** Agents may turn off or remove only plugins an agent created. */
     readonly agentSetEnabled: (input: {
       readonly pluginId: string;
@@ -809,6 +811,9 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     yield* ownerOnly(caller);
     return yield* removeAs(input.pluginId, false);
   });
+  const agentList: FwaiPluginService["Service"]["agentList"] = orStoreFailed(
+    Store.listPlugins(sql),
+  );
   const agentSetEnabled: FwaiPluginService["Service"]["agentSetEnabled"] = Effect.fn(
     "FwaiPluginService.agentSetEnabled",
   )(function* (input) {
@@ -833,6 +838,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     list,
     subscribe,
     stageAgentRevision,
+    agentList,
     agentSetEnabled,
     agentUninstall,
     requireUsable,

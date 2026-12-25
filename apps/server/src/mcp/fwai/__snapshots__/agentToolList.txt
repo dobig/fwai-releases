@@ -11,7 +11,7 @@ preview_recording_start 103257c6aae548
 preview_recording_stop 0b058192faa49d
 preview_snapshot 158ffa652e2b59
 orchestrator_capabilities 188870da7597aa
-delegate_task 0972c021b2318b
+delegate_task 0a796044a0d64a
 task_status 13acefa9ad1875
 task_cancel 1e6189e32d4519
 fwai_code_workflow_stop 191a5175e47105
@@ -94,7 +94,7 @@ fwai_code_chat_send 0fdc2197a89ea8
 fwai_code_chat_group 0b8e5d17c88002
 fwai_code_chat_contacts 03bd27ce8109b3
 fwai_code_chat_preferences 03116ea25d032d
-fwai_code_group_ai 108f9e2aa0a59a
+fwai_code_group_ai 1f21dcd50395fb
 fwai_code_group_schedules 132c2abf28be27
 fwai_code_link_group 174ce3f1af42a3
 fwai_code_project_from_thread 1603479f4b000e
@@ -109,6 +109,7 @@ fwai_code_device_hosts 0ce8e72f051d9c
 fwai_code_server_update 155381699c656a
 fwai_code_diagnostics 1c250740f9fa46
 fwai_code_speech_models 098785c4b6e33d
+fwai_code_plugins 0d566723a082c3
 fwai_code_workflow 0580667d951f1d
 fwai_code_attachment_prepare_upload 007bbb4a7d22e5
 fwai_code_attachment_discard 138cee3ae211d8

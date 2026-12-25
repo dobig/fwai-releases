@@ -1,0 +1,34 @@
+// fwai: agents read installed plugins' contracts and data, change data by compare-and-set, and
+// stage new plugin revisions the owner approves.
+import {
+  FwaiPluginsToolInput,
+  FwaiPluginsToolResult,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import { Tool, Toolkit } from "effect/ai";
+
+import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as FwaiPluginService from "../../../fwai/plugins/FwaiPluginService.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+
+const PluginsTool = Tool.make("fwai_plugins", {
+  description:
+    "Plugins installed in this environment: single-file HTML apps the user opens in their desktop, web and phone clients, each with an optional key-value store the app shows live. Before reading or writing a plugin's data, `get` it: its `agentGuide` says how the data is used and its `kvSchema` gives the exact keys and the shape of each value. list: every plugin. get: `pluginId`. kv_list: `pluginId`, optional `prefix`. kv_get: `pluginId`, `key`; a key that does not exist comes back `exists: false, revision: 0`. kv_set: `pluginId`, `key`, `value`, `expectedRevision`. kv_delete: `pluginId`, `key`, `expectedRevision`. `expectedRevision` is required: 0 for a new key, else the `revision` you just read; on a conflict, read the key again and decide with its current value. Data needs the plugin turned on and granted storage:kv. create_or_update: `manifest` and `indexHtml` build a new plugin or a new version of one; it only waits for the user to approve it in Settings → Plugins, and the version in use keeps running until then. set_enabled (`pluginId`, `enabled`) and remove (`pluginId`) work only on plugins an agent created. Create or change plugins and their data only when the user asks.",
+  parameters: FwaiPluginsToolInput,
+  success: FwaiPluginsToolResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ServerEnvironment.ServerEnvironment,
+    FwaiPluginService.FwaiPluginService,
+    SecureRandom.SecureRandom,
+  ],
+})
+  .annotate(Tool.Title, "Plugins")
+  .annotate(Tool.Destructive, true);
+
+export const FwaiPluginsToolkit = Toolkit.make(PluginsTool);

@@ -161,6 +161,14 @@ export const FWAI_PERMISSION_DESCRIPTIONS: Readonly<Record<FwaiPermissionId, str
   "fwai.groupAi.read": msg(
     "See this environment's bots and their requests in every group, and open their threads.",
   ),
+  "fwai.plugins.read": msg(
+    "List the environment's plugins and read their manifests, agent guides and kvSchemas.",
+  ),
+  "fwai.plugins.data.read": msg("Read the stored data of enabled plugins."),
+  "fwai.plugins.data.write": msg("Write and delete the stored data of enabled plugins."),
+  "fwai.plugins.manage": msg(
+    "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
+  ),
   "account.chat.read": msg("Read all of the owner's chats."),
   "account.chat.send": msg("Send, edit and recall the owner's messages."),
   "account.chat.clear": msg("Clear chats and turn chat off for the account."),
