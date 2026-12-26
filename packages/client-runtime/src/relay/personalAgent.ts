@@ -186,4 +186,21 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
   });
 });
 
-export const layer = Layer.effect(RelayPersonalAgent, make());
+const relayLayer = Layer.effect(RelayPersonalAgent, make());
+
+/**
+ * The inbox from somewhere other than the relay, in place of `relayLayer`. Only dev builds set it,
+ * to the local chat fixture (fixtures/fwaiPersonalAgentFixture.ts); nothing does in production.
+ */
+export class PersonalAgentLayerOverride extends Context.Reference<
+  Layer.Layer<RelayPersonalAgent> | undefined
+>("@t3tools/client-runtime/relay/personalAgent/PersonalAgentLayerOverride", {
+  defaultValue: () => undefined,
+}) {}
+
+export const layer = Layer.unwrap(
+  Effect.gen(function* (): Effect.fn.Return<typeof relayLayer> {
+    const override = yield* PersonalAgentLayerOverride;
+    return override ?? relayLayer;
+  }),
+);

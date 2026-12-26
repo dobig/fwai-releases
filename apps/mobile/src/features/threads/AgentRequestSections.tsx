@@ -43,6 +43,7 @@ import {
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { PersonalAgentHomeRow } from "../personalAgent/PersonalAgentHomeRow";
 import { ThreadListSectionDivider } from "./thread-list-items";
+import { FwaiDecisionCard, FwaiDecisionTitle } from "../../fwai/decisionCard/FwaiDecisionCard";
 
 type Pane = "screen" | "sidebar";
 
@@ -83,11 +84,11 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
   };
   const reject = () =>
     Dialog.prompt({
-      title: "Reject the request",
+      title: "Decline the request",
       message: `${from} sees your reason.`,
       placeholder: "Reason (optional)",
       initialValue: "",
-      confirmText: "Reject",
+      confirmText: "Decline",
       onConfirm: (reason) =>
         void send({
           decision: "reject",
@@ -132,21 +133,19 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
   const hasTask = editsTask && task.trim() !== "";
   const showsReply = !asksAccess && !hasTask && !needsTask;
   return (
-    <View className="gap-2 rounded-2xl border border-border bg-card p-4">
-      <Text className="font-t3-medium text-base text-foreground">
+    <FwaiDecisionCard>
+      <FwaiDecisionTitle
+        kind={asksAccess ? "permission" : "approval"}
+        {...(request.from.threadTitle ? { aside: `From “${request.from.threadTitle}”` } : {})}
+      >
         {request.forwardedFrom === null ? `From ${from}` : `From ${from} (forwarded)`}
-      </Text>
-      {request.from.threadTitle ? (
-        <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-          {`From “${request.from.threadTitle}”`}
-        </Text>
-      ) : null}
+      </FwaiDecisionTitle>
       <Text className="text-sm text-foreground" numberOfLines={6}>
         {request.body}
       </Text>
       {proposal === null ? (
         <Text className="text-xs text-foreground-muted">
-          Your agent has not prepared a proposal yet. You can still answer or reject it.
+          Your agent has not prepared a proposal yet. You can still answer or decline it.
         </Text>
       ) : (
         <>
@@ -257,7 +256,7 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
           />
         ) : null}
         <Button label="Forward…" tone="secondary" disabled={busy} onPress={forward} />
-        <Button label="Reject…" tone="secondary" disabled={busy} onPress={reject} />
+        <Button label="Decline…" tone="secondary" disabled={busy} onPress={reject} />
         {agent === null ? null : (
           <Button
             label="How your agent handled it"
@@ -274,7 +273,7 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
           />
         )}
       </View>
-    </View>
+    </FwaiDecisionCard>
   );
 }
 

@@ -4,6 +4,7 @@ import {
   CHAT_MESSAGE_PREVIEW_MAX_LENGTH,
   type ChatBot,
   type ChatBotDeliverySummary,
+  type ChatBotPermissionRequest,
   type ChatBotRun,
   type ChatBotSchedule,
   type ChatConversationSummary,
@@ -325,6 +326,8 @@ export interface ChatFixtureData {
   readonly failedDeliveries: ReadonlyArray<ChatBotDeliverySummary>;
   /** Requests still open: Planner waits for its owner's approval (`fwaiConfirmCardFixture.ts`). */
   readonly deliveries: ReadonlyArray<ChatBotDeliverySummary>;
+  /** The AIs' permission cards: Planner's for Sam to answer, Reviewer's that waits on Alice. */
+  readonly permissionRequests: ReadonlyArray<ChatBotPermissionRequest>;
 }
 
 /** The request Planner holds open, waiting for Sam (its owner) to approve two of its calls. */
@@ -332,6 +335,11 @@ export const FIXTURE_WAITING_DELIVERY_ID = "fixture-delivery-waiting";
 /** Bob's request that failed and that he retried: the retry now waits for Sam's approval. */
 export const FIXTURE_RETRY_DELIVERY_ID = "fixture-delivery-retry-waiting";
 export const FIXTURE_RETRY_REQUEST = `@Planner the 2.4 changelog draft still has no migration notes. Take them from the "DB migrations" thread and add a section at the end, in the same format as 2.3.`;
+/** Bob's request Planner could not do without asking Sam for more permissions. */
+const FIXTURE_PERMISSION_DELIVERY_ID = "fixture-delivery-permission";
+const FIXTURE_PERMISSION_REQUEST = `@Planner the sidebar is full of the 2.3 release threads. Read through them, keep anything still open in the "2.4 follow-ups" thread, and delete the rest so only 2.4 work shows.`;
+const FIXTURE_PERMISSION_REPLY = `I can't read or delete threads outside this one with what I'm allowed in this group, so I asked Sam for permission. I'll carry on as soon as they answer.`;
+const FIXTURE_PERMISSION_REASON = `Bob asked me to clean up the 2.3 release threads: I need to read them to move what is still open into "2.4 follow-ups", then delete the 14 finished ones. I'll only touch threads whose title starts with "2.3".`;
 export const FIXTURE_WAITING_REQUEST = `@Planner before the 10:00 sync, pull last night's staging build numbers from the release dashboard and compare them with what the "Release notes 2.4" thread says shipped. The dashboard login is saved in your vault as STAGING_DASHBOARD_TOKEN.`;
 
 /** Bob's request Reviewer answered with progress; its e2e run goes on in the background. */
@@ -599,14 +607,32 @@ export function chatFixtureData(
   const backgroundTrigger = say(BOB, at(0, 11), FIXTURE_BACKGROUND_REQUEST, {
     mentions: [{ kind: "bot", id: REVIEWER.id }],
   });
-  botSays(REVIEWER, at(0, 8), FIXTURE_BACKGROUND_PROGRESS, backgroundTrigger, {
-    deliveryId: FIXTURE_BACKGROUND_DELIVERY_ID,
+  const backgroundReply = botSays(
+    REVIEWER,
+    at(0, 8),
+    FIXTURE_BACKGROUND_PROGRESS,
+    backgroundTrigger,
+    {
+      deliveryId: FIXTURE_BACKGROUND_DELIVERY_ID,
+      hop: 1,
+      trigger: { kind: "user", userId: BOB.userId, username: BOB.username },
+      rootUserId: BOB.userId,
+      rootUsername: BOB.username,
+      startedAt: at(0, 11),
+      finishedAt: at(0, 8),
+    },
+  );
+  const permissionTrigger = say(BOB, at(0, 10), FIXTURE_PERMISSION_REQUEST, {
+    mentions: [{ kind: "bot", id: PLANNER.id }],
+  });
+  const permissionReply = botSays(PLANNER, at(0, 9), FIXTURE_PERMISSION_REPLY, permissionTrigger, {
+    deliveryId: FIXTURE_PERMISSION_DELIVERY_ID,
     hop: 1,
     trigger: { kind: "user", userId: BOB.userId, username: BOB.username },
     rootUserId: BOB.userId,
     rootUsername: BOB.username,
-    startedAt: at(0, 11),
-    finishedAt: at(0, 8),
+    startedAt: at(0, 10),
+    finishedAt: at(0, 9),
   });
   const waitingTrigger = say(ALICE, at(0, 6), FIXTURE_WAITING_REQUEST, {
     mentions: [{ kind: "bot", id: PLANNER.id }],
@@ -819,6 +845,51 @@ export function chatFixtureData(
         createdAt: at(0, 16),
         updatedAt: at(0, 15),
         retryOf: "fixture-delivery-retried",
+      },
+    ],
+    permissionRequests: [
+      {
+        id: "fixture-permission-planner",
+        botId: PLANNER.id,
+        conversationId: FIXTURE_GROUP_ID,
+        conversationTitle: "Release crew",
+        state: "pending",
+        requesters: [
+          {
+            deliveryId: FIXTURE_PERMISSION_DELIVERY_ID,
+            rootUserId: BOB.userId,
+            rootUsername: BOB.username,
+            triggerSeq: permissionTrigger,
+            replySeq: permissionReply,
+            excerpt: FIXTURE_PERMISSION_REQUEST,
+          },
+        ],
+        items: [
+          { permission: "fwai.threads.read", resource: "fwai_code_thread_list" },
+          { permission: "fwai.threads.delete", resource: "fwai_code_thread_delete" },
+        ],
+        reason: FIXTURE_PERMISSION_REASON,
+        createdAt: at(0, 9),
+        expiresAt: at(-1),
+        decidedAt: null,
+      },
+      {
+        id: "fixture-permission-reviewer",
+        botId: REVIEWER.id,
+        conversationId: FIXTURE_GROUP_ID,
+        state: "pending",
+        requesters: [
+          {
+            deliveryId: FIXTURE_BACKGROUND_DELIVERY_ID,
+            rootUserId: BOB.userId,
+            rootUsername: BOB.username,
+            triggerSeq: backgroundTrigger,
+            replySeq: backgroundReply,
+          },
+        ],
+        createdAt: at(0, 8),
+        expiresAt: at(-1),
+        decidedAt: null,
       },
     ],
   };

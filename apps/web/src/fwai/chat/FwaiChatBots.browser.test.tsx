@@ -2247,6 +2247,50 @@ describe("owner and group actions on AIs", () => {
       add: true,
     });
   });
+
+  it("declines, declines for 30 days and ignores from ⋯, each sent as before", async () => {
+    seed();
+    await page.viewport(1280, 900);
+    relay.permissionRequests = [
+      {
+        id: "card-1",
+        botId: "b1",
+        conversationId: "g1" as ChatBotPermissionRequest["conversationId"],
+        conversationTitle: "Release crew",
+        state: "pending",
+        requesters: [
+          {
+            deliveryId: "delivery-a",
+            rootUserId: "usr_bob" as ChatBotPermissionRequest["requesters"][number]["rootUserId"],
+            rootUsername: "bob",
+            triggerSeq: 4,
+            replySeq: 5,
+            excerpt: "does #321 risk a regression?",
+          },
+        ],
+        items: [{ permission: "fwai.threads.read" }],
+        createdAt: T0,
+        expiresAt: at(3600),
+        decidedAt: null,
+      },
+    ];
+    await using screen = await renderGroup();
+    const card = screen.getByRole("group", { name: "Permission request" });
+    // The group's name sits by the title; each permission says what it does and its id.
+    await expect.element(card.getByText("Release crew")).toBeVisible();
+    await expect.element(card.getByText("does #321 risk a regression?")).toBeVisible();
+    await expect.element(card.getByText("fwai.threads.read", { exact: true })).toBeVisible();
+    await userEvent.click(card.getByRole("button", { name: "Decline", exact: true }));
+    await expect.poll(() => relay.calls.at(-1)).toBe(`decide:card-1:{"decision":"deny"}`);
+    await userEvent.click(card.getByRole("button", { name: "More approval options" }));
+    await userEvent.click(
+      page.getByRole("menuitem", { name: "Decline, don't ask again for 30 days" }),
+    );
+    await expect.poll(() => relay.calls.at(-1)).toBe(`decide:card-1:{"decision":"deny_snooze"}`);
+    await userEvent.click(card.getByRole("button", { name: "More approval options" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Ignore" }));
+    await expect.poll(() => relay.calls.at(-1)).toBe(`decide:card-1:{"decision":"ignore"}`);
+  });
 });
 
 describe("the ceiling of each environment in settings", () => {

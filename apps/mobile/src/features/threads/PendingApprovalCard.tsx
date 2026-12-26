@@ -21,6 +21,7 @@ import { signedInFwaiUserId, useColleagueName, useFwaiAccount } from "../cloud/f
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { fwaiApprovalHeading as fwaiHeading } from "@t3tools/client-runtime/state/fwai-confirm-cards"; // fwai:
 import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
+import { FwaiApprovalLabel } from "../../fwai/decisionCard/FwaiDecisionCard"; // fwai:
 
 export interface PendingApprovalCardProps {
   readonly canOperateThread: boolean;
@@ -37,8 +38,8 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const m = useMessages();
   const locale = useFormattingLocale();
   const options: ReadonlyArray<ProviderApprovalOption> = props.approval.options ?? [
-    { decision: "accept", label: gt`Allow once` },
-    { decision: "acceptForSession", label: gt`Allow session` },
+    { decision: "accept", label: gt`Approve once` }, // fwai: unified wording
+    { decision: "acceptForSession", label: gt`Always allow this session` }, // fwai: unified wording
     {
       decision: "decline",
       label: gt({ context: "verb, rejects the approval request" })`Decline`,
@@ -54,9 +55,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
     !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
-      <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
-        <T>Approval needed</T>
-      </Text>
+      <FwaiApprovalLabel /* fwai: shield icon */ />
       <Text className="font-t3-bold text-lg text-foreground">
         {pushHooks ? m(PUSH_HOOKS_APPROVAL_QUESTION) : fwaiHeading(props.approval, m) /* fwai: */}
       </Text>

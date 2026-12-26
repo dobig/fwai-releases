@@ -31,6 +31,8 @@ import {
 } from "./fwaiChatFixtureData.ts";
 import { FwaiChatLayerOverride } from "../fwaiChatLayer.ts";
 import { ManagedRelayRequestFailedError } from "../managedRelay.ts";
+import { PersonalAgentLayerOverride } from "../personalAgent.ts";
+import * as PersonalAgentFixture from "./fwaiPersonalAgentFixture.ts";
 
 export { FIXTURE_DM_ID, FIXTURE_GROUP_ID, FIXTURE_SELF_ID } from "./fwaiChatFixtureData.ts";
 export { chatFixtureConfirmCards } from "./fwaiConfirmCardFixture.ts";
@@ -122,6 +124,9 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
             schedules: data.schedules,
             failedDeliveries: data.failedDeliveries,
             deliveries: data.deliveries,
+            permissionRequests: data.permissionRequests.filter(
+              (card) => card.conversationId === summary.id,
+            ),
             loaded: true,
           },
         ]),
@@ -333,13 +338,16 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     );
   const botsNow = (id: string) =>
     groupNow(id).pipe(
-      Effect.map(({ bots, deliveries, schedules, failedDeliveries, botCap }) => ({
-        bots,
-        deliveries,
-        schedules,
-        failedDeliveries,
-        botCap,
-      })),
+      Effect.map(
+        ({ bots, deliveries, schedules, failedDeliveries, botCap, permissionRequests }) => ({
+          bots,
+          deliveries,
+          schedules,
+          failedDeliveries,
+          botCap,
+          permissionRequests,
+        }),
+      ),
     );
   const updateBots = (
     id: string,
@@ -429,6 +437,18 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
   });
 
   const fail = () => Effect.fail(notInFixture());
+  const pausedPermissionBots = new Set<string>();
+  /** Sam's AIs' cards of every group, as the relay lists them for their owner. */
+  const ownPermissionCards = SubscriptionRef.get(groups).pipe(
+    Effect.map((map) => {
+      const requests = [...map.values()].flatMap((group) =>
+        group.permissionRequests.filter((card) =>
+          group.bots.some((bot) => bot.id === card.botId && bot.ownerUserId === FIXTURE_SELF_ID),
+        ),
+      );
+      return { requests, silenced: [], pausedBotIds: [...pausedPermissionBots] };
+    }),
+  );
 
   const chat = RelayChat.RelayChat.of({
     preferences,
@@ -564,10 +584,44 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
         failedDeliveries: group.failedDeliveries.filter((delivery) => delivery.id !== deliveryId),
       })),
     stopBotChain: fail,
-    botPermissionRequests: fail(),
-    decideBotPermission: fail,
-    cancelBotPermission: fail,
-    pauseBotPermissions: fail,
+    botPermissionRequests: ownPermissionCards,
+    decideBotPermission: (id, requestId, decision) =>
+      Effect.gen(function* () {
+        const decidedAt = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+        yield* updateGroup(id, (group) => ({
+          ...group,
+          permissionRequests: group.permissionRequests.map((card) =>
+            card.id !== requestId
+              ? card
+              : {
+                  ...card,
+                  state: decision.decision === "approve" ? "approved" : "denied",
+                  decidedAt,
+                  ...(decision.decision === "approve"
+                    ? { grantedOnce: decision.once, grantedAlways: decision.always }
+                    : {}),
+                  ...(decision.decision === "deny_snooze"
+                    ? { end: "snoozed" as const }
+                    : decision.decision === "ignore"
+                      ? { end: "ignored" as const }
+                      : {}),
+                },
+          ),
+        }));
+        return yield* ownPermissionCards;
+      }),
+    cancelBotPermission: (id, requestId) =>
+      updateBots(id, (group) => ({
+        ...group,
+        permissionRequests: group.permissionRequests.map((card) =>
+          card.id === requestId ? { ...card, state: "void", end: "cancelled" } : card,
+        ),
+      })),
+    pauseBotPermissions: (_id, botId, paused) =>
+      Effect.sync(() => {
+        if (paused) pausedPermissionBots.add(botId);
+        else pausedPermissionBots.delete(botId);
+      }).pipe(Effect.andThen(ownPermissionCards)),
     setBotScheduleEnabled: (id, _botId, scheduleId, enabled) =>
       updateBots(id, (group) => ({
         ...group,
@@ -595,6 +649,12 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
 /** The fixture's RelayChat and RelayChatConversations. */
 export const layer = (options: ChatFixtureOptions = {}) => Layer.unwrap(make(options));
 
-/** Provided to the connection layer, it puts the fixture in place of the relay's chat. */
+/**
+ * Provided to the connection layer, it puts the fixture in place of the relay's chat and of the
+ * personal agent inbox.
+ */
 export const layerOverride = (options: ChatFixtureOptions = {}) =>
-  Layer.succeed(FwaiChatLayerOverride, layer(options));
+  Layer.mergeAll(
+    Layer.succeed(FwaiChatLayerOverride, layer(options)),
+    Layer.succeed(PersonalAgentLayerOverride, PersonalAgentFixture.layer(options.ownBotThread)),
+  );

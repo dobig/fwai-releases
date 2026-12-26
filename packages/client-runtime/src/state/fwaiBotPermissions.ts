@@ -39,16 +39,16 @@ export const FWAI_BOT_PERMISSION_COPY = {
   ),
   approve: msg({ context: "button" })`Approve`,
   confirmHighRisk: msg({ context: "button, second confirmation" })`Confirm high-risk permissions`,
-  deny: msg({ context: "button" })`Deny`,
+  deny: msg({ context: "verb, refuses an approval request" })`Decline`,
   denySnooze: msg({
-    context: "button: deny and block the same request for 30 days",
-  })`Deny for 30 days`,
+    context: "button: decline and block the same request for 30 days",
+  })`Decline, don't ask again for 30 days`,
   ignore: msg({ context: "button: dismiss without telling the AI" })`Ignore`,
   cancel: msg({ context: "button: withdraw a waiting permission request" })`Withdraw`,
   approved: msg("Approved: the AI carries on with the request."),
   approvedRefused: msg("Approved, but the request could not continue now."),
-  denied: msg("Denied."),
-  deniedSnoozed: msg("Denied for 30 days."),
+  denied: msg("Declined."),
+  deniedSnoozed: msg("Declined for 30 days."),
   ignored: msg({ context: "a permission request dismissed without telling the AI" })`Ignored.`,
   expired: msg("Expired without an answer."),
   cancelled: msg("Withdrawn."),
@@ -90,8 +90,6 @@ export const fwaiBotPermissionCopy = {
         context: "a permission request someone withdrew",
       })`Withdrawn by ${{ person }}.`,
     ),
-  inGroup: (group: string, resolve: M = mSource) =>
-    resolve(msg({ context: "which group a permission request is in" })`In ${{ group }}`),
   asked: (bot: string, person: string, resolve: M = mSource) =>
     resolve(
       msg({

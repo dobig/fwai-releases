@@ -1,5 +1,7 @@
 // fwai: Android drawings for the SF Symbols plugin icons use (fwaiPluginIcons.ts), so settings
-// rows and lists can show a plugin's icon. Spread into AppSymbol.android.tsx's table.
+// rows and lists can show a plugin's icon, and for the decision cards' icons. Spread into
+// AppSymbol.android.tsx's table.
+import { FWAI_DECISION_ANDROID_SYMBOLS } from "../decisionCard/fwaiDecisionAndroidSymbols";
 import IconBolt from "@tabler/icons-react-native/IconBolt";
 import IconBookmark from "@tabler/icons-react-native/IconBookmark";
 import IconCalendar from "@tabler/icons-react-native/IconCalendar";
@@ -27,4 +29,5 @@ export const FWAI_PLUGIN_ANDROID_SYMBOLS = {
   "location.north.circle": IconCompass,
   flag: IconFlag,
   "square.stack.3d.up": IconStack2,
+  ...FWAI_DECISION_ANDROID_SYMBOLS,
 } as const;

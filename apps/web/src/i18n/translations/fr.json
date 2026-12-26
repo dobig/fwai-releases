@@ -3245,14 +3245,14 @@
   "697a2a006b941ac1": "Les autorisations à risque élevé ne sont accordées ici que pour cette fois ; accordez-les durablement dans les réglages de l'IA.",
   "88dc2732337df2cb": "Approuver",
   "f3f8f167058d3160": "Confirmer les autorisations à risque élevé",
-  "1c92ca6b1b9dd401": "Refuser",
-  "71a717d62bd3e1a1": "Refuser pendant 30 jours",
+  "eb5219d2d604a3b0": "Refuser",
+  "de29b2c48b11f31d": "Refuser et ne plus demander pendant 30 jours",
   "0d9542544471b0df": "Ignorer",
   "398d0e38e36b86a7": "Retirer",
   "6a8f78b95abb1186": "Approuvé : l'IA poursuit la demande.",
   "f7242e8b94f29640": "Approuvé, mais la demande ne peut pas continuer pour l'instant.",
-  "c4286d61992caace": "Refusé.",
-  "e3c5aef23fe78068": "Refusé pour 30 jours.",
+  "707009a1bca6163e": "Refusé.",
+  "29182be81b776189": "Refusé pour 30 jours.",
   "0d8d3037362d509b": "Ignoré.",
   "a1c536a7caa76f57": "Expiré sans réponse.",
   "4c314eb029c1074e": "Retiré.",
@@ -3293,7 +3293,6 @@
     "."
   ],
   "64c16f1f41b4e684": ["Retirée par ", ["person"], "."],
-  "c3286ec8f64605cd": ["Dans ", ["group"]],
   "bcc147e33c8372a5": [["bot"], " demande des autorisations pour continuer pour ", ["person"]],
   "900945ffa9e78b3d": "Permissions",
   "df272f6304cca002": "Preset",
@@ -24943,7 +24942,8 @@
     },
     " »"
   ],
-  "65947ad9a6cae20d": "Autoriser une fois",
+  "7c789ffa266850cb": "Refuser",
+  "6fd4c6d8b3c40fae": "Approuver une fois",
   "6c17e7240d09a459": "Enregistrer dans le coffre",
   "64509bf770e0c632": "Domaines",
   "9eda62107551fc6d": "Tous les projets",
@@ -26213,6 +26213,7 @@
   "ff2285becfbcadb7": "Sync and commands on this computer",
   "e4e2bf9798874911": "Unavailable while this computer's local environment is off. Folder sync and running cloud commands here both need it; turn it on under Environments.",
   "dd366ee448123d6a": "Unavailable",
+  "b50167792ad4e3ae": "Question de l’IA",
   "71aae436091d2d14": [["version"], " (intégrée)"],
   "0889f0f612944fb7": [
     "La mise à jour ",
@@ -26294,7 +26295,6 @@
   "66d798472680bf85": "Not sent.",
   "e052a3d9f70035e2": "Focus",
   "9b167b1ac79cb775": "Open Focus",
-  "ebdacb96fa2d82b1": "Allow for session",
   "dda12cd8f91bddff": "Answer",
   "76158ed2397c3621": "Reply",
   "a20343a3ea2c5f31": "Settle",
@@ -26321,8 +26321,8 @@
       }
     ]
   ],
-  "6f8985175ba42e00": ["Allow ", ["count"]],
-  "688bbc14c917a882": ["Allow all ", ["count"]],
+  "0da3849fde9e2b56": ["Approuver ", ["count"]],
+  "50a9e4b1c2260648": ["Tout approuver (", ["count"], ")"],
   "637062fe11f657ac": ["+", ["count"]],
   "73be52781ed1ada4": ["Completed · ", ["count"]],
   "b075dca8b142a16c": [
@@ -26379,7 +26379,7 @@
     },
     " »"
   ],
-  "f3836aaa3070597a": "Votre agent n’a pas encore préparé de proposition. Vous pouvez tout de même répondre ou refuser.",
+  "45019997ed3084c6": "Votre agent n’a pas encore préparé de proposition. Vous pouvez tout de même répondre ou refuser.",
   "5d1d3f54e70f76fd": [
     "Lire le dossier de ",
     {
@@ -26398,6 +26398,7 @@
   "7dcbf68ac2bf4cf7": "La réponse révélerait :",
   "03b89f18857395b5": "Rien de plus que le texte de la réponse.",
   "56a6cea252256bc1": "Envoyer à",
+  "0ef7f002b03c09b2": "Refuser",
   "a4620bf76d66be52": "Autoriser",
   "f61468b177b2655c": "Envoyer la réponse",
   "76b06da9bbe59471": "Modifier",
@@ -26467,7 +26468,7 @@
   "47f913a492ba49a1": "Je répondrais :",
   "d7e439532da61501": "Cela lui révèle :",
   "5cdbac5a24a5c12c": "Transférer",
-  "d0a3e7c01bf1a7a1": "Refuser…",
+  "b12011aefc31c16e": "Refuser…",
   "05df0aa18bce5f75": "Transférer…",
   "7c61a9a89f241696": "Envoyer comme réponse",
   "bebf24d71892a9b5": "Envoyer seulement la réponse",

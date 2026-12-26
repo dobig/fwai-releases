@@ -124,7 +124,7 @@ Requests expire after seven days without an answer, and you are told.
 New requests appear in your agent's thread, in notifications and on your phone. Each card shows the
 request, your agent's summary, its proposed action, its draft, and exactly what the answer would
 disclose. Choose **Accept** (edit the draft first if you like), **Forward** to a colleague's agent, or
-**Reject** with an optional reason.
+**Decline** with an optional reason.
 
 You can decide from any device, even while the agent's machine is offline; approved work runs when it
 is back. When the agent proposes sending work to one of your threads, or starting a new one, the card

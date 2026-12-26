@@ -43,6 +43,10 @@ import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { isSharedEnvironmentAtom } from "../../state/sharing";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  FwaiDecisionCard,
+  FwaiDecisionCardActions,
+} from "../../fwai/decisionCard/FwaiDecisionCard";
 import { WorkLogRow } from "../chat/WorkLog";
 import { useColleagueName } from "../sharing/colleagues";
 import { Button } from "../ui/button";
@@ -159,34 +163,43 @@ function VaultApprovalRequest(props: {
       setError(knownCopy(secretRequestFailureMessage(squashAtomCommandFailure(result), m), m));
     }
   };
+  const prompt = vaultApprovalPrompt(
+    { requesterName, entryName: display.entryName, threadTitle },
+    m,
+  );
   return (
-    <div
+    <FwaiDecisionCard
+      kind="permission"
       data-v2-item-type={item.type}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
+      aria-label={prompt}
+      title={prompt}
+      className="my-1.5"
     >
-      <p className="text-sm font-medium text-foreground">
-        {vaultApprovalPrompt({ requesterName, entryName: display.entryName, threadTitle }, m)}
-      </p>
       {error !== null ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-destructive">
           {error}
         </p>
       ) : null}
-      <div className="flex min-w-0 items-center justify-end gap-2">
+      <FwaiDecisionCardActions>
         <Button
           type="button"
-          size="sm"
-          variant="ghost-muted"
+          size="sm-multiline"
+          variant="outline"
           disabled={submitting}
           onClick={() => void decide("deny")}
         >
-          <T>Deny</T>
+          <T context="verb, refuses an approval request">Decline</T>
         </Button>
-        <Button type="button" size="sm" disabled={submitting} onClick={() => void decide("allow")}>
-          <T>Allow once</T>
+        <Button
+          type="button"
+          size="sm-multiline"
+          disabled={submitting}
+          onClick={() => void decide("allow")}
+        >
+          <T>Approve once</T>
         </Button>
-      </div>
-    </div>
+      </FwaiDecisionCardActions>
+    </FwaiDecisionCard>
   );
 }
 

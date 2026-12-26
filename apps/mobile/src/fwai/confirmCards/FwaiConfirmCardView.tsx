@@ -20,6 +20,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { FwaiDecisionCard, FwaiDecisionTitle } from "../decisionCard/FwaiDecisionCard";
 
 export function FwaiConfirmCardView(props: {
   readonly card: FwaiConfirmCard;
@@ -38,21 +39,23 @@ export function FwaiConfirmCardView(props: {
   const disabled = !props.canAnswer || props.busy !== null;
   const detailsLabel = m(FWAI_CONFIRM_CARD_COPY.details);
   return (
-    <View className="gap-2 rounded-[20px] border border-warning-border bg-card-alt p-4">
-      <View className="flex-row items-center gap-2">
-        <Text className="min-w-0 flex-1 font-t3-bold text-base text-foreground">
-          {props.title ?? fwaiConfirmCardTitle(card, m)}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={detailsLabel}
-          accessibilityState={{ expanded: open }}
-          hitSlop={10}
-          onPress={() => setOpen((value) => !value)}
-        >
-          <SymbolView name="info.circle" size={20} tintColorClassName="accent-foreground-muted" />
-        </Pressable>
-      </View>
+    <FwaiDecisionCard>
+      <FwaiDecisionTitle
+        kind="approval"
+        trailing={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={detailsLabel}
+            accessibilityState={{ expanded: open }}
+            hitSlop={10}
+            onPress={() => setOpen((value) => !value)}
+          >
+            <SymbolView name="info.circle" size={20} tintColorClassName="accent-foreground-muted" />
+          </Pressable>
+        }
+      >
+        {props.title ?? fwaiConfirmCardTitle(card, m)}
+      </FwaiDecisionTitle>
       {fwaiConfirmCardLineItems(card, m).map((line) => (
         <Text
           key={line.id}
@@ -135,6 +138,6 @@ export function FwaiConfirmCardView(props: {
         </Text>
       )}
       {props.footer}
-    </View>
+    </FwaiDecisionCard>
   );
 }

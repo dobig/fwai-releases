@@ -34,8 +34,8 @@ another machine cannot be filled.
 ## Shared threads
 
 When a collaborator's message starts a run in a thread you shared, and that run asks for an entry,
-you are asked first: "<account> wants to use <name> in <thread>", **Allow once** or **Deny**, on
-every device and by push. Each use asks again. Allowing hands the value to their agent.
+you are asked first: "<account> wants to use <name> in <thread>", **Approve once** or **Decline**, on
+every device and by push. Each use asks again. Approving hands the value to their agent.
 
 If a share lets the collaborator's agent run commands without your approval, that agent can read
 your saved secrets without asking. Share with that setting only with people you trust with them.

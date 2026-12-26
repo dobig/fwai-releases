@@ -80,8 +80,8 @@ in the AI's thread, or from the Inbox on the phone and the bell on the desktop a
 list every card waiting for you even without a cloud environment.
 
 - **Approve** lets this one call through.
-- **Allow for this run** also lets every later call of the same tool through until this request
-  ends, whatever its arguments. The next request asks again.
+- **Allow for this run** (under ⋯ on the desktop and the web) also lets every later call of the
+  same tool through until this request ends, whatever its arguments. The next request asks again.
 - **Decline** refuses it, and the AI says so in the group.
 
 A request you started yourself, in a group or from your own scheduled task, waits for you only
@@ -104,8 +104,9 @@ sits under its reply, only you see it, and all your waiting requests are also in
   were.
 - When you approve, the AI carries on with the same request in its side chat; nobody has to mention
   it again. Messages others sent in the meantime are context for it, not new orders.
-- **Deny** tells it you did not allow it, and it says so in the group. **Deny for 30 days** also
-  stops it asking for that permission for 30 days. **Ignore** declines without telling it.
+- **Decline** tells it you did not allow it, and it says so in the group. **Decline, don't ask
+  again for 30 days** also stops it asking for that permission for 30 days. **Ignore** declines
+  without telling it. On the desktop and the web, these last two are under ⋯.
 - A request nobody answers expires after an hour, as if ignored.
 
 A permission above the group's AI limits must first be widened by a group admin. Approving one

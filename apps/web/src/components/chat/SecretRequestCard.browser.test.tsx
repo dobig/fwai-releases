@@ -197,7 +197,7 @@ describe("SecretRequestCard vault approval", () => {
       .toBeVisible();
     await expect.element(screen.getByRole("textbox")).not.toBeInTheDocument();
     await expect.element(screen.getByText("Save to vault")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Allow once" }));
+    await userEvent.click(screen.getByRole("button", { name: "Approve once" }));
 
     expect(testState.answer).toHaveBeenCalledTimes(1);
     expect(testState.answer.mock.calls[0]?.[0]).toEqual({

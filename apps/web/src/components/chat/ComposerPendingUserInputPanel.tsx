@@ -24,6 +24,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { isInSideChatPane } from "~/lib/sideChatPane";
 import { ComposerBanner } from "./ComposerBanner";
 import ChatMarkdown from "../ChatMarkdown";
+import { FwaiAiQuestionLabel } from "../../fwai/decisionCard/FwaiDecisionCard"; // fwai:
 
 interface PendingUserInputPanelProps {
   pendingUserInputs: PendingUserInput[];
@@ -248,6 +249,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
         className="px-4 py-1.5"
       >
         <ComposerBanner.Content>
+          <FwaiAiQuestionLabel /* fwai: */ />
           <span
             className={cn(
               "min-w-0 text-muted-foreground",

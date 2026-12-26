@@ -48,6 +48,7 @@ import { serverEnvironment } from "../../../state/server";
 import { useIsSharedEnvironment } from "../../../state/sharing";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useColleagueName } from "../../cloud/fwaiAccount";
+import { FwaiDecisionCard, FwaiDecisionTitle } from "../../../fwai/decisionCard/FwaiDecisionCard";
 
 const KINDS: ReadonlyArray<VaultEntryKind> = ["password", "token", "note"];
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
@@ -160,10 +161,10 @@ function VaultApprovalRequest(props: {
     }
   };
   return (
-    <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
-      <Text className="font-t3-bold text-base text-foreground">
+    <FwaiDecisionCard className="mb-3">
+      <FwaiDecisionTitle kind="permission">
         {vaultApprovalPrompt({ requesterName, entryName: display.entryName, threadTitle })}
-      </Text>
+      </FwaiDecisionTitle>
       {error !== null ? (
         <Text
           accessibilityRole="alert"
@@ -175,19 +176,19 @@ function VaultApprovalRequest(props: {
       ) : null}
       <View className="flex-row flex-wrap gap-2.5">
         <Button
-          label={gt`Allow once`}
+          label={gt`Approve once`}
           tone="primary"
           disabled={submitting}
           onPress={() => void decide("allow")}
         />
         <Button
-          label={gt`Deny`}
+          label={gt({ context: "verb, rejects the approval request" })`Decline`}
           tone="danger"
           disabled={submitting}
           onPress={() => void decide("deny")}
         />
       </View>
-    </View>
+    </FwaiDecisionCard>
   );
 }
 

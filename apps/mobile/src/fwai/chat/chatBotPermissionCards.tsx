@@ -36,11 +36,13 @@ import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { chat } from "../../state/chat";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { FwaiDecisionCard, FwaiDecisionTitle } from "../decisionCard/FwaiDecisionCard";
 import { useBotMachineAccess, useEnvironmentName, useMachineCeiling } from "./ChatBotCeiling";
 import { reportChatResult, useChatSelfId } from "./chatPeople";
 
@@ -110,6 +112,7 @@ function OwnerCard(props: {
   const machine = useMachineCeiling(props.bot.environmentId, reachable);
   const allowOnce = useAtomCommand(serverEnvironment.allowChatBotOnce, { reportFailure: false });
   const high = selected.some(fwaiPermissionIsHighRisk);
+  const canApprove = !busy && selected.length > 0 && !(reachable && machine.ceiling === undefined);
   const send = async (decision: RelayChatBotPermissionDecisionRequest) => {
     setBusy(true);
     setFailure(null);
@@ -184,11 +187,6 @@ function OwnerCard(props: {
       <Text className="text-sm text-foreground">
         {fwaiBotPermissionCopy.asked(props.bot.name, live.map(nameOf).join(", "), m)}
       </Text>
-      {card.conversationTitle === undefined ? null : (
-        <Text className="text-xs text-foreground-muted">
-          {fwaiBotPermissionCopy.inGroup(card.conversationTitle ?? "", m)}
-        </Text>
-      )}
       {live.map((entry) =>
         entry.excerpt === undefined || entry.excerpt === "" ? null : (
           <Text
@@ -265,10 +263,12 @@ function OwnerCard(props: {
           <Text className="text-sm text-foreground">{card.reason}</Text>
         </View>
       )}
-      <View className="flex-row flex-wrap items-center gap-1.5">
-        <Action
-          primary
-          disabled={busy || selected.length === 0 || (reachable && machine.ceiling === undefined)}
+      <View className="gap-2 pt-0.5">
+        <Button
+          size="compact"
+          tone="primary"
+          fullWidth
+          disabled={!canApprove}
           label={m(
             confirming === "always"
               ? FWAI_BOT_PERMISSION_COPY.confirmHighRisk
@@ -276,8 +276,10 @@ function OwnerCard(props: {
           )}
           onPress={() => approve("always")}
         />
-        <Action
-          disabled={busy || selected.length === 0 || (reachable && machine.ceiling === undefined)}
+        <Button
+          size="compact"
+          fullWidth
+          disabled={!canApprove}
           label={m(
             confirming === "once"
               ? FWAI_BOT_PERMISSION_COPY.confirmHighRisk
@@ -285,17 +287,25 @@ function OwnerCard(props: {
           )}
           onPress={() => approve("once")}
         />
-        <Action
+        <Button
+          size="compact"
+          tone="danger"
+          fullWidth
           disabled={busy}
           label={m(FWAI_BOT_PERMISSION_COPY.deny)}
           onPress={() => void send({ decision: "deny" })}
         />
-        <Action
+        <Button
+          size="compact"
+          fullWidth
           disabled={busy}
           label={m(FWAI_BOT_PERMISSION_COPY.denySnooze)}
           onPress={() => void send({ decision: "deny_snooze" })}
         />
-        <Action
+        <Button
+          size="compact"
+          tone="text"
+          fullWidth
           disabled={busy}
           label={m(FWAI_BOT_PERMISSION_COPY.ignore)}
           onPress={() => void send({ decision: "ignore" })}
@@ -329,13 +339,10 @@ function PermissionCard(props: {
     props.openDeliveryIds,
   );
   return (
-    <View
-      className="mt-1.5 gap-1.5 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2"
-      testID={`fwai-permission-card-${card.id}`}
-    >
-      <Text className="font-t3-medium text-sm text-foreground">
+    <FwaiDecisionCard className="mt-1.5" testID={`fwai-permission-card-${card.id}`}>
+      <FwaiDecisionTitle kind="permission" aside={card.conversationTitle}>
         {m(FWAI_BOT_PERMISSION_COPY.title)}
-      </Text>
+      </FwaiDecisionTitle>
       {outcome !== null ? (
         <Text className="text-xs text-foreground-muted">{outcome}</Text>
       ) : view === "owner" && bot !== undefined ? (
@@ -355,7 +362,7 @@ function PermissionCard(props: {
           />
         </View>
       ) : null}
-    </View>
+    </FwaiDecisionCard>
   );
 }
 
@@ -438,7 +445,10 @@ export function BotPermissionRequestsList(props: {
         </Text>
       ) : (
         pending.map((card) => (
-          <View key={card.id} className="rounded-xl border border-border px-3 py-2">
+          <FwaiDecisionCard key={card.id}>
+            <FwaiDecisionTitle kind="permission" aside={card.conversationTitle}>
+              {m(FWAI_BOT_PERMISSION_COPY.title)}
+            </FwaiDecisionTitle>
             <OwnerCard
               card={card}
               bot={props.bot}
@@ -446,7 +456,7 @@ export function BotPermissionRequestsList(props: {
               botCap={card.conversationId === props.bot.conversationId ? props.botCap : null}
               onAnswered={setView}
             />
-          </View>
+          </FwaiDecisionCard>
         ))
       )}
     </View>
