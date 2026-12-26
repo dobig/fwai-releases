@@ -1,4 +1,4 @@
-// fwai: Focus is an experiment for dev and Preview builds only (dobig/fwai_code#682). A production
+// fwai: Focus is open on dev and Preview builds only (the phased feature table). A production
 // build, or one whose variant is missing or unknown, never shows its switch or tab and never
 // subscribes, whatever this device saved.
 import Constants from "expo-constants";

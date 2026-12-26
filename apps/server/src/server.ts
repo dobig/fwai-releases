@@ -227,6 +227,7 @@ import * as ChatBotEnvelopeRoute from "./chatBot/chatBotEnvelopeRoute.ts"; // fw
 import * as VaultChangedRoute from "./vault/sync/vaultChangedRoute.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as FwaiPeerLinksOff from "./fwai/peerLinksOff.ts"; // fwai:
+import * as FwaiFeatureGate from "./fwai/fwaiFeatureGate.ts"; // fwai:
 import * as FwaiThreadCopyRoute from "./fwai/threadCopy/threadCopyBundleRoute.ts"; // fwai:
 import * as FwaiPluginUploadRoute from "./fwai/plugins/pluginUploadRoute.ts"; // fwai:
 import * as FwaiSyncAgentRoute from "./fwai/sync/syncAgentRoute.ts"; // fwai:
@@ -1135,7 +1136,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(ProviderMaintenanceRunner.layer),
   Layer.provide(layerCommandReadiness),
-  Layer.provide(FwaiPeerLinksOff.layerHttp), // fwai: upstream peer link routes answer 403
+  Layer.provide([FwaiPeerLinksOff.layerHttp, FwaiFeatureGate.layerHttp]), // fwai: peer links 403, closed phased features 404
   Layer.provide(ServerHttp.layerBrowserApiCors),
   Layer.provide(ServerHttp.layerHttpCompression),
 );

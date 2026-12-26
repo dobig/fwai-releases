@@ -1,6 +1,6 @@
 // fwai: upstream features fwai keeps off. Each is unregistered at its source too; these hide the
 // controls that would otherwise switch them on (docs/fwai/upstream-ledger.tsv).
-import { isFocusBuild } from "./fwai/focus/focusAvailability";
+import { fwaiWebFeatureOpen } from "./fwai/fwaiFeatureEnvironment";
 
 /** Upstream's links between environments (peer links), separate from fwai's linked threads. */
 export const FWAI_PEER_LINKS = false;
@@ -21,8 +21,5 @@ export const FWAI_UPDATE_TRACK = false;
 /** Upstream's Labs thread groups, next to fwai's link groups; the server holds the setting off. */
 export const FWAI_THREAD_GROUPS = false;
 
-/** fwai's Focus view (dobig/fwai_code#683): local dev and staging builds only, behind a Labs switch. */
-export const FWAI_FOCUS = isFocusBuild({
-  dev: import.meta.env.DEV,
-  stage: import.meta.env.VITE_T3CODE_FWAI_STAGE,
-});
+/** fwai's Focus view, open as far as the phased feature table says. */
+export const FWAI_FOCUS = fwaiWebFeatureOpen("focus");

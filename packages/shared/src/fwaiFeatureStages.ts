@@ -1,0 +1,33 @@
+// fwai: the one table of phased features. Clients, the server, the relay and
+// the promote list (scripts/fwai-feature-stages.ts, which loads this file from two commits) all
+// read it, so it stays plain data with no runtime imports.
+import type { FwaiStage } from "./fwaiDesktopIdentity.ts";
+
+/**
+ * Each big feature built in phases, and the farthest environment it is open in: `dev` opens it on
+ * dev only, `staging` on dev and staging, `prod` everywhere. Remove a feature once it is on prod
+ * and stable.
+ */
+export const FWAI_FEATURE_STAGES = {
+  /** The Focus view; users still turn it on in Labs. */
+  focus: "staging",
+} as const satisfies Readonly<Record<string, FwaiStage>>;
+
+export type FwaiFeature = keyof typeof FWAI_FEATURE_STAGES;
+
+const REACH: Readonly<Record<FwaiStage, number>> = { dev: 0, staging: 1, prod: 2 };
+
+/** The environment a build or deploy names; nothing, or a name it cannot read, counts as prod. */
+export function fwaiFeatureEnvironment(value: unknown): FwaiStage {
+  const name = typeof value === "string" ? value.trim() : "";
+  return name === "dev" || name === "staging" ? name : "prod";
+}
+
+/** Whether a feature that goes as far as `featureStage` is open in `environment`. */
+export function fwaiStageReaches(featureStage: FwaiStage, environment: FwaiStage): boolean {
+  return REACH[environment] <= REACH[featureStage];
+}
+
+export function fwaiFeatureOpen(feature: FwaiFeature, environment: FwaiStage): boolean {
+  return fwaiStageReaches(FWAI_FEATURE_STAGES[feature], environment);
+}

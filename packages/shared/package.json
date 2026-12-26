@@ -321,6 +321,10 @@
       "types": "./src/fwaiDesktopIdentity.ts",
       "import": "./src/fwaiDesktopIdentity.ts"
     },
+    "./fwaiFeatureStages": {
+      "types": "./src/fwaiFeatureStages.ts",
+      "import": "./src/fwaiFeatureStages.ts"
+    },
     "./fwaiDesktopRuntime": {
       "types": "./src/fwaiDesktopRuntime.ts",
       "import": "./src/fwaiDesktopRuntime.ts"

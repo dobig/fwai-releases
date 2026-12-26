@@ -14,6 +14,7 @@ import type * as Stream from "effect/Stream";
 import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import { refuseGroupBotGuestShare } from "../chatBotGuestShare.ts";
+import { refuseClosedFeatureRpc } from "../fwaiFeatureGate.ts";
 import { refusePeerLinkRpc } from "../peerLinksOff.ts";
 import { refuseSecretProviderRpc } from "../secretProvidersOff.ts";
 
@@ -51,7 +52,8 @@ export const guard = <A, E, R>(effect: Effect.Effect<A, E, R>, method: string, p
 
 /**
  * Gives `effect`, the connection's RpcServer, the session's FwaiCallAuthorization: upstream's peer
- * link and secret provider RPCs are refused, then a shared thread's access policy applies.
+ * link and secret provider RPCs and closed phased features' RPCs are refused, then a shared
+ * thread's access policy applies.
  */
 export const provide =
   (principal: AuthAccountPrincipal | undefined, sessionId?: AuthSessionId) =>
@@ -72,6 +74,7 @@ export const provide =
               : shell,
           authorize: (method, payload) =>
             refusePeerLinkRpc(method).pipe(
+              Effect.andThen(refuseClosedFeatureRpc(method)),
               Effect.andThen(refuseSecretProviderRpc(method, payload)),
               Effect.andThen(refuseGroupBotGuestShare(chatBots, method, payload)),
               Effect.andThen(policy.authorizeCall(principal, method, payload)),
