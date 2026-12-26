@@ -59,6 +59,7 @@ import {
   otaHistories,
   otaSettings,
   type OtaSettings,
+  pruneDevReleases,
   readText,
   run,
   type Signer,
@@ -367,7 +368,7 @@ export const publish = Effect.fn("publish")(function* (stage: Stage, force: bool
   yield* Console.log(
     `${label}: ${packed.files.length} files in ${packed.assets.length} assets (${packed.releaseAssetCount} uploads)`,
   );
-  return yield* republish(
+  const tag = yield* republish(
     settings,
     signer,
     work,
@@ -385,6 +386,8 @@ export const publish = Effect.fn("publish")(function* (stage: Stage, force: bool
       commit,
     },
   );
+  if (stage === "dev") yield* pruneDevReleases(settings, decodeDesktopReleaseNotes);
+  return tag;
 }, Effect.scoped);
 
 export const withdraw = Effect.fn("withdraw")(function* (stage: Stage, runtimeVersion: string) {
@@ -416,7 +419,7 @@ export const withdraw = Effect.fn("withdraw")(function* (stage: Stage, runtimeVe
   // A new id and createdAt: the app only moves to an update newer than the one it runs.
   const json = reissueDesktopManifest(signed, yield* newUpdateId, createdAt);
   if (json === undefined) return yield* fail(`${target.tag}: its manifest is not a desktop update`);
-  return yield* republish(settings, signer, dir, json, meta.files, {
+  const tag = yield* republish(settings, signer, dir, json, meta.files, {
     kind: "withdraw",
     type: "manifest",
     channel,
@@ -427,6 +430,8 @@ export const withdraw = Effect.fn("withdraw")(function* (stage: Stage, runtimeVe
     withdrawn: live.record.contentId,
     commit: yield* sourceCommit(settings),
   });
+  if (stage === "dev") yield* pruneDevReleases(settings, decodeDesktopReleaseNotes);
+  return tag;
 }, Effect.scoped);
 
 export const rollback = Effect.fn("rollback")(function* (stage: Stage, runtimeVersion: string) {
@@ -451,7 +456,7 @@ export const rollback = Effect.fn("rollback")(function* (stage: Stage, runtimeVe
     createdAt,
     commit,
   });
-  return yield* republish(settings, signer, dir, encodeDesktopManifest(directive), [], {
+  const tag = yield* republish(settings, signer, dir, encodeDesktopManifest(directive), [], {
     kind: "rollback",
     type: "directive",
     channel,
@@ -462,6 +467,8 @@ export const rollback = Effect.fn("rollback")(function* (stage: Stage, runtimeVe
     withdrawn: live?.record.contentId ?? null,
     commit,
   });
+  if (stage === "dev") yield* pruneDevReleases(settings, decodeDesktopReleaseNotes);
+  return tag;
 }, Effect.scoped);
 
 /**
@@ -618,7 +625,9 @@ export const rotate = Effect.fn("rotate")(function* (
 }, Effect.scoped);
 
 const stageFlag = Flag.Literals("stage", Stage.literals).pipe(
-  Flag.withDescription("staging publishes to channel preview, prod to production."),
+  Flag.withDescription(
+    "dev publishes to channel dev (newest 3 releases kept per group), staging to preview, prod to production.",
+  ),
 );
 const runtimeFlag = Flag.String("runtime").pipe(
   Flag.withDescription("The desktop runtime fingerprint of the group; see list."),

@@ -14,6 +14,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   describeFile,
+  devReleasesToPrune,
   groupHistories,
   keyMatchesCertificate,
   LEAF_DAYS,
@@ -241,6 +242,43 @@ export const otaHistories = Effect.fn("otaHistories")(function* <R extends OtaRe
     }
   }
   return groupHistories(ota);
+});
+
+const isDevMeta = Schema.decodeOption(
+  Schema.fromJsonString(Schema.Struct({ channel: Schema.Literal("dev") })),
+);
+
+/**
+ * Deletes each dev group's releases beyond the newest few (devReleasesToPrune), so dev's many
+ * publishes never push staging and prod out of the newest 100 releases the site reads. A release
+ * is deleted only when its meta.json, what the site goes by, also says channel dev.
+ */
+export const pruneDevReleases = Effect.fn("pruneDevReleases")(function* <R extends OtaRecord>(
+  settings: OtaSettings,
+  decode: (body: string | null | undefined) => R | undefined,
+) {
+  const histories = yield* otaHistories(yield* listReleases(settings), decode);
+  for (const release of devReleasesToPrune([...histories.values()].flat())) {
+    const meta = yield* run(
+      "gh",
+      ["release", "download", release.tag, "-R", settings.repo, "-p", "meta.json", "-O", "-"],
+      { capture: true },
+    );
+    if (Option.isNone(isDevMeta(meta))) {
+      yield* Console.log(`keeping ${release.tag}: its meta.json is not channel dev`);
+      continue;
+    }
+    yield* run("gh", [
+      "release",
+      "delete",
+      release.tag,
+      "-R",
+      settings.repo,
+      "--yes",
+      "--cleanup-tag",
+    ]);
+    yield* Console.log(`deleted ${release.tag} (dev keeps the newest releases of each group)`);
+  }
 });
 
 /** Uploads a release as a draft, then publishes it, so the site never sees it half uploaded. */

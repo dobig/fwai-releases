@@ -70,6 +70,7 @@ import {
   otaHistories,
   otaSettings,
   type OtaSettings,
+  pruneDevReleases,
   randomSerial,
   readText,
   run,
@@ -396,6 +397,7 @@ export const publish = Effect.fn("publish")(function* (
       );
     }
   }
+  if (stage === "dev") yield* pruneDevReleases(settings, decodeReleaseNotes);
 });
 
 export const withdraw = Effect.fn("withdraw")(function* (
@@ -427,7 +429,7 @@ export const withdraw = Effect.fn("withdraw")(function* (
   if (signed.type !== "manifest" || json === undefined) {
     return yield* fail(`${target.tag}: its manifest part is not an update manifest`);
   }
-  return yield* republish(settings, signer, dir, { type: "manifest", json }, meta.files, {
+  const tag = yield* republish(settings, signer, dir, { type: "manifest", json }, meta.files, {
     kind: "withdraw",
     type: "manifest",
     channel,
@@ -438,6 +440,8 @@ export const withdraw = Effect.fn("withdraw")(function* (
     withdrawn: live.record.contentId,
     commit: Option.getOrNull(settings.commit),
   });
+  if (stage === "dev") yield* pruneDevReleases(settings, decodeReleaseNotes);
+  return tag;
 }, Effect.scoped);
 
 export const rollback = Effect.fn("rollback")(function* (
@@ -455,7 +459,7 @@ export const rollback = Effect.fn("rollback")(function* (
   )[0];
   const createdAt = (yield* now).iso;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "fwai-ota-rollback-" });
-  return yield* republish(
+  const tag = yield* republish(
     settings,
     signer,
     dir,
@@ -473,6 +477,8 @@ export const rollback = Effect.fn("rollback")(function* (
       commit: Option.getOrNull(settings.commit),
     },
   );
+  if (stage === "dev") yield* pruneDevReleases(settings, decodeReleaseNotes);
+  return tag;
 }, Effect.scoped);
 
 export const list = Effect.fn("list")(function* (stage: Stage) {
@@ -613,7 +619,9 @@ export const rotate = Effect.fn("rotate")(function* (
 });
 
 const stageFlag = Flag.Literals("stage", Stage.literals).pipe(
-  Flag.withDescription("staging publishes to channel preview, prod to production."),
+  Flag.withDescription(
+    "dev publishes to channel dev (newest 3 releases kept per group), staging to preview, prod to production.",
+  ),
 );
 const platformFlag = Flag.Literals("platform", Platform.literals);
 const appFlag = Flag.Literals("app", [...App.literals, "all"] as const).pipe(

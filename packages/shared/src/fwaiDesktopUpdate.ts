@@ -23,7 +23,7 @@ export const FWAI_DESKTOP_UPDATE_ALGORITHM = "rsa-v1_5-sha256";
 export const FWAI_DESKTOP_UPDATE_EKU = "2.25.319299485347006457000459390775621228600";
 export const CODE_SIGNING_EKU = "1.3.6.1.5.5.7.3.3";
 
-export const FwaiDesktopUpdateChannel = Schema.Literals(["preview", "production"]);
+export const FwaiDesktopUpdateChannel = Schema.Literals(["dev", "preview", "production"]);
 export type FwaiDesktopUpdateChannel = typeof FwaiDesktopUpdateChannel.Type;
 
 /**

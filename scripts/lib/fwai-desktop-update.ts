@@ -358,13 +358,14 @@ export const reissueDesktopManifest = (json: string, id: string, createdAt: stri
 
 /**
  * The newest full release the channel's installed apps come from: production's newest released
- * `vX.Y.Z`, preview's newest staging draft (`vX.Y.Z-preview.*`, see release.yml).
+ * `vX.Y.Z`, preview's newest staging draft (`vX.Y.Z-preview.*`, see release.yml), dev's newest
+ * `vX.Y.Z-dev.*` draft.
  */
 export const fullReleaseOf = (releases: ReadonlyArray<GitHubRelease>, channel: Channel) =>
   releases.find((release) =>
     channel === "production"
       ? !release.draft && release.prerelease !== true && /^v\d+\.\d+\.\d+$/.test(release.tag_name)
-      : release.draft && /^v\d+\.\d+\.\d+-preview\./.test(release.tag_name),
+      : release.draft && new RegExp(`^v\\d+\\.\\d+\\.\\d+-${channel}\\.`).test(release.tag_name),
   );
 
 /** release.yml's `Source: dobig/fwai_code@<sha>` names the commit as repo@sha. */

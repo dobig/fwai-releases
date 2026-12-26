@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -28,11 +29,13 @@ import {
 import {
   buildManifest,
   chainProblem,
+  channelForStage,
   CODE_SIGNING_EKU,
   contentIdOf,
   decodeMultipart,
   decodeReleaseNotes,
   describeFile,
+  devReleasesToPrune,
   encodeManifest,
   encodeMeta,
   encodeReleaseNotes,
@@ -131,6 +134,90 @@ describe("mobile update release format", () => {
         createdAt: "2026-12-16T09:05:03.042Z",
       }),
     ).toBe("ota-production-android-bdd5c5fa6ef6-20261216T090503Z");
+  });
+
+  it("--stage dev publishes channel dev as ota-dev-*, built as the dev app", () => {
+    expect(["dev", "staging", "prod"].map((stage) => channelForStage(stage as never))).toEqual([
+      "dev",
+      "preview",
+      "production",
+    ]);
+    expect(
+      otaTag({
+        channel: channelForStage("dev"),
+        platform: "ios",
+        runtimeVersion: "bdd5c5fa6ef6c4c5223b28e19181aa394a16a86f",
+        createdAt: "2026-12-25T09:05:03.042Z",
+      }),
+    ).toBe("ota-dev-ios-bdd5c5fa6ef6-20261225T090503Z");
+    expect(mobileEnv("dev", {})).toEqual({ APP_VARIANT: "dev", EXPO_NO_GIT_STATUS: "1" });
+    expect(
+      publishTargets("dev", "all", "all").map((each) => `${each.app}/${each.platform}`),
+    ).toEqual(["main/ios", "main/android"]);
+  });
+
+  it("prunes each dev group to its newest 3, keeping a withdraw's target and every other release", () => {
+    let id = 0;
+    const release = (
+      tag: string,
+      record: Partial<ReleaseRecord> & Pick<ReleaseRecord, "channel">,
+    ): OtaRelease => {
+      id += 1;
+      return {
+        tag,
+        id,
+        record: {
+          kind: "publish",
+          type: "manifest",
+          platform: "ios",
+          runtimeVersion: "rv",
+          createdAt: `2026-12-${String(id).padStart(2, "0")}T00:00:00.000Z`,
+          contentId: `c${id}`,
+          withdrawn: null,
+          commit: null,
+          ...record,
+        },
+      };
+    };
+    const dev = (n: number, record: Partial<ReleaseRecord> = {}) =>
+      release(`ota-dev-ios-rv-${n}`, { channel: "dev", ...record });
+    const tags = (releases: ReadonlyArray<OtaRelease>) =>
+      releases.map((each) => each.tag).toSorted();
+
+    const published = [1, 2, 3, 4, 5].map((n) => dev(n));
+    expect(tags(devReleasesToPrune(published))).toEqual(["ota-dev-ios-rv-1", "ota-dev-ios-rv-2"]);
+    expect(devReleasesToPrune(published.slice(0, 3))).toEqual([]);
+
+    // Withdrawn d4 back to c3: d4 and c3 are both out, so a second withdraw goes back to b2.
+    id = 0;
+    const [a, b, c, d] = [1, 2, 3, 4].map((n) => dev(n));
+    const back = dev(5, { kind: "withdraw", contentId: c!.record.contentId, withdrawn: "c4" });
+    expect(tags(devReleasesToPrune([a!, b!, c!, d!, back]))).toEqual(["ota-dev-ios-rv-1"]);
+
+    // Every group but dev's, and any tag that is not ota-dev-*, stays whatever its age.
+    id = 0;
+    const others = [
+      release("ota-dev-ios-rv-0", { channel: "preview" }),
+      ...[1, 2, 3, 4, 5].map((n) => release(`ota-preview-ios-rv-${n}`, { channel: "preview" })),
+      ...[1, 2, 3, 4, 5].map((n) =>
+        release(`ota-production-android-rv-${n}`, { channel: "production", platform: "android" }),
+      ),
+      ...[
+        "v1.0.30",
+        "v1.0.31-preview.1",
+        "ota-preview-ios-x",
+        "ota-production-ios-x",
+        "ota-devx",
+      ].map((tag) => release(tag, { channel: "dev", runtimeVersion: "rv2" })),
+      ...[1, 2, 3].map((n) =>
+        release(`ota-dev-ios-rv2-${n}`, { channel: "dev", runtimeVersion: "rv2" }),
+      ),
+    ];
+    expect(devReleasesToPrune(others)).toEqual([]);
+    expect(tags(devReleasesToPrune([...others, ...published]))).toEqual([
+      "ota-dev-ios-rv-1",
+      "ota-dev-ios-rv-2",
+    ]);
   });
 
   it("publishes the CN app's iOS group only on prod, under its own identity", () => {
@@ -285,7 +372,7 @@ if (args[0] === "api") {
   );
 } else if (args[0] === "release" && args[1] === "create") {
   const tag = args[2];
-  const id = allReleases().length + 1;
+  const id = Math.max(0, ...allReleases().map((release) => release.id)) + 1;
   const files = [];
   for (let i = 3; i < args.length && !args[i].startsWith("-"); i++) files.push(args[i]);
   NodeFS.mkdirSync(NodePath.join(releaseDir(tag), "assets"), { recursive: true });
@@ -307,6 +394,11 @@ if (args[0] === "api") {
     draft: args.includes("--draft=false") ? false : release.draft,
     latest: args.includes("--latest=false") ? false : release.latest,
   });
+} else if (args[0] === "release" && args[1] === "download" && flag("-O") === "-") {
+  process.stdout.write(NodeFS.readFileSync(NodePath.join(releaseDir(args[2]), "assets", flag("-p"))));
+} else if (args[0] === "release" && args[1] === "delete") {
+  if (!args.includes("--yes") || !args.includes("--cleanup-tag")) process.exit(2);
+  NodeFS.rmSync(releaseDir(args[2]), { recursive: true });
 } else if (args[0] === "release" && args[1] === "download") {
   const dir = flag("-D");
   NodeFS.mkdirSync(dir, { recursive: true });
@@ -610,145 +702,209 @@ describe("mobile update signing and releases", () => {
     ).pipe(Effect.provide(TestLayer)),
   );
 
-  it.live("withdraw, rollback and rotate publish signed releases the site takes as newest", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const box = yield* sandbox();
-        const keyFile = path.join(box.offline, "root-key.age");
-        yield* box.provide(initRoot(keyFile, Option.some(box.recipient)));
-        yield* box.provide(issueLeaf(keyFile, Option.some(box.identity)));
-        const leafDir = path.join(box.env.FWAI_SIGNING_DIR, "mobile-updates");
-        const firstSigner: Signer = {
-          keyPem: yield* fs.readFileString(path.join(leafDir, "leaf-key.pem")),
-          certPem: yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem")),
-        };
+  it.live(
+    "withdraw, rollback and rotate publish signed releases the site takes as newest; dev keeps 3",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const box = yield* sandbox();
+          const keyFile = path.join(box.offline, "root-key.age");
+          yield* box.provide(initRoot(keyFile, Option.some(box.recipient)));
+          yield* box.provide(issueLeaf(keyFile, Option.some(box.identity)));
+          const leafDir = path.join(box.env.FWAI_SIGNING_DIR, "mobile-updates");
+          const firstSigner: Signer = {
+            keyPem: yield* fs.readFileString(path.join(leafDir, "leaf-key.pem")),
+            certPem: yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem")),
+          };
 
-        let nextId = 0;
-        /** Writes a published release straight into the fake gh's store. */
-        const seed = Effect.fn("test.seed")(function* (
-          group: Pick<ReleaseRecord, "channel" | "platform" | "runtimeVersion">,
-          createdAt: string,
-          content: string,
-        ) {
-          const file = describeFile(bytes(content));
-          const manifest = buildManifest({
-            id: NodeCrypto.randomUUID(),
-            createdAt,
-            runtimeVersion: group.runtimeVersion,
-            launchAsset: manifestAsset(file, "key", undefined),
-            assets: [],
-            expoClient: {},
+          let nextId = 0;
+          /** Writes a published release straight into the fake gh's store. */
+          const seed = Effect.fn("test.seed")(function* (
+            group: Pick<ReleaseRecord, "channel" | "platform" | "runtimeVersion">,
+            createdAt: string,
+            content: string,
+          ) {
+            const file = describeFile(bytes(content));
+            const manifest = buildManifest({
+              id: NodeCrypto.randomUUID(),
+              createdAt,
+              runtimeVersion: group.runtimeVersion,
+              launchAsset: manifestAsset(file, "key", undefined),
+              assets: [],
+              expoClient: {},
+            });
+            const record: ReleaseRecord = {
+              ...group,
+              kind: "publish",
+              type: "manifest",
+              createdAt,
+              contentId: contentIdOf({ bundleFile: content, assets: [], expoClient: {} }),
+              withdrawn: null,
+              commit: null,
+            };
+            const tag = otaTag(record);
+            const assets = path.join(box.ghDir, "releases", tag, "assets");
+            yield* fs.makeDirectory(assets, { recursive: true });
+            yield* fs.writeFileString(path.join(assets, file.name), content);
+            yield* fs.writeFileString(
+              path.join(assets, "manifest"),
+              encodeSignedResponse(
+                { type: "manifest", json: encodeManifest(manifest) },
+                firstSigner,
+              ),
+            );
+            yield* fs.writeFileString(
+              path.join(assets, "meta.json"),
+              encodeMeta({ ...record, files: [file] }),
+            );
+            yield* fs.writeFileString(
+              path.join(box.ghDir, "releases", tag, "release.json"),
+              JSON.stringify({
+                id: ++nextId,
+                tag_name: tag,
+                draft: false,
+                body: encodeReleaseNotes(record),
+              }),
+            );
+            return { tag, manifest, file, contentId: record.contentId };
           });
-          const record: ReleaseRecord = {
-            ...group,
-            kind: "publish",
-            type: "manifest",
-            createdAt,
-            contentId: contentIdOf({ bundleFile: content, assets: [], expoClient: {} }),
-            withdrawn: null,
-            commit: null,
-          };
-          const tag = otaTag(record);
-          const assets = path.join(box.ghDir, "releases", tag, "assets");
-          yield* fs.makeDirectory(assets, { recursive: true });
-          yield* fs.writeFileString(path.join(assets, file.name), content);
-          yield* fs.writeFileString(
-            path.join(assets, "manifest"),
-            encodeSignedResponse({ type: "manifest", json: encodeManifest(manifest) }, firstSigner),
-          );
-          yield* fs.writeFileString(
-            path.join(assets, "meta.json"),
-            encodeMeta({ ...record, files: [file] }),
-          );
-          yield* fs.writeFileString(
-            path.join(box.ghDir, "releases", tag, "release.json"),
-            JSON.stringify({
-              id: ++nextId,
-              tag_name: tag,
-              draft: false,
-              body: encodeReleaseNotes(record),
-            }),
-          );
-          return { tag, manifest, file, contentId: record.contentId };
-        });
 
-        /** The release the site would serve for a group, as the fake gh holds it. */
-        const live = Effect.fn("test.live")(function* (group: string) {
-          const releases = [];
-          for (const tag of yield* fs.readDirectory(path.join(box.ghDir, "releases"))) {
-            const dir = path.join(box.ghDir, "releases", tag);
-            const release = JSON.parse(yield* fs.readFileString(path.join(dir, "release.json")));
-            const record = decodeReleaseNotes(release.body);
-            if (record && !release.draft)
-              releases.push({ tag, id: release.id, record, release, dir });
+          /** The release the site would serve for a group, as the fake gh holds it. */
+          const live = Effect.fn("test.live")(function* (group: string) {
+            const releases = [];
+            for (const tag of yield* fs.readDirectory(path.join(box.ghDir, "releases"))) {
+              const dir = path.join(box.ghDir, "releases", tag);
+              const release = JSON.parse(yield* fs.readFileString(path.join(dir, "release.json")));
+              const record = decodeReleaseNotes(release.body);
+              if (record && !release.draft)
+                releases.push({ tag, id: release.id, record, release, dir });
+            }
+            const newest = groupHistories(releases).get(group)?.[0];
+            assert(newest, `nothing live for ${group}`);
+            const found = releases.find((each) => each.tag === newest.tag);
+            assert(found);
+            const assets = path.join(found.dir, "assets");
+            return {
+              ...found,
+              response: yield* fs.readFileString(path.join(assets, "manifest")),
+              meta: JSON.parse(yield* fs.readFileString(path.join(assets, "meta.json"))),
+              assets: (yield* fs.readDirectory(assets)).toSorted(),
+            };
+          });
+
+          const ios = { channel: "preview", platform: "ios", runtimeVersion: "rv-ios" } as const;
+          const android = {
+            channel: "production",
+            platform: "android",
+            runtimeVersion: "rv-android",
+          } as const;
+          const a = yield* seed(ios, "2026-12-01T00:00:00.000Z", "bundle A");
+          yield* seed(ios, "2026-12-02T00:00:00.000Z", "bundle B");
+          const androidLive = yield* seed(android, "2026-12-02T00:00:00.000Z", "bundle Z");
+          const devIos = { channel: "dev", platform: "ios", runtimeVersion: "rv-ios" } as const;
+          const devSeeds = yield* Effect.forEach([3, 4, 5, 6, 7], (day) =>
+            seed(devIos, `2026-12-0${day}T00:00:00.000Z`, `dev bundle ${day}`),
+          );
+          const [d3, d4] = devSeeds.map((each) => each.tag);
+          // Its notes say dev but its meta.json, what the site goes by, does not: never deleted.
+          const d4Meta = path.join(box.ghDir, "releases", d4!, "assets", "meta.json");
+          yield* fs.writeFileString(
+            d4Meta,
+            (yield* fs.readFileString(d4Meta)).replace('"channel": "dev"', '"channel": "preview"'),
+          );
+
+          yield* box.provide(withdraw("staging", "ios", "rv-ios"));
+          const withdrawn = yield* live("preview/ios/rv-ios");
+          const back = checkResponse(withdrawn.response);
+          expect(back.name).toBe("manifest");
+          expect(back.body.launchAsset).toEqual(a.manifest.launchAsset);
+          expect(back.body.id).not.toBe(a.manifest.id);
+          expect(back.body.createdAt > "2026-12-02T00:00:00.000Z").toBe(true);
+          expect(withdrawn.meta.createdAt).toBe(back.body.createdAt);
+          expect(withdrawn.meta.files).toEqual([a.file]);
+          expect(withdrawn.assets).toEqual([a.file.name, "manifest", "meta.json"].toSorted());
+          expect(withdrawn.record).toMatchObject({
+            kind: "withdraw",
+            contentId: a.contentId,
+          });
+          expect(withdrawn.release).toMatchObject({ draft: false, latest: false, target: "prod" });
+          expect(withdrawn.tag).toMatch(/^ota-preview-ios-rv-ios-\d{8}T\d{6}Z$/);
+
+          yield* box.provide(rollback("staging", "ios", "rv-ios"));
+          const rolledBack = yield* live("preview/ios/rv-ios");
+          const directive = checkResponse(rolledBack.response);
+          expect(directive.name).toBe("directive");
+          expect(directive.body).toEqual({
+            type: "rollBackToEmbedded",
+            parameters: { commitTime: rolledBack.record.createdAt },
+          });
+          expect(rolledBack.meta.files).toEqual([]);
+          expect(rolledBack.record.withdrawn).toBe(a.contentId);
+
+          const releaseTags = Effect.map(
+            fs.readDirectory(path.join(box.ghDir, "releases")),
+            (each) => each.toSorted(),
+          );
+          /** The real clock moved on, so each step gets a tag of its own (tags name the second). */
+          const later =
+            (minutes: number) =>
+            <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+              Effect.clockWith((real) => {
+                const ms = minutes * 60_000;
+                const nanos = BigInt(ms) * 1_000_000n;
+                const clock: Clock.Clock = {
+                  currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe() + ms,
+                  currentTimeMillis: Effect.map(real.currentTimeMillis, (now) => now + ms),
+                  currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe() + nanos,
+                  currentTimeNanos: Effect.map(real.currentTimeNanos, (now) => now + nanos),
+                  monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+                  monotonicTimeNanos: real.monotonicTimeNanos,
+                  sleep: (duration) => real.sleep(duration),
+                };
+                return Effect.provideService(effect, Clock.Clock, clock);
+              });
+          const before = yield* releaseTags;
+          yield* box.provide(withdraw("dev", "ios", "rv-ios")).pipe(later(1));
+          const devWithdrawn = yield* live("dev/ios/rv-ios");
+          expect(devWithdrawn.record).toMatchObject({ kind: "withdraw", channel: "dev" });
+          expect(devWithdrawn.tag).toMatch(/^ota-dev-ios-rv-ios-\d{8}T\d{6}Z$/);
+          expect(devWithdrawn.meta.files).toEqual([devSeeds[3]!.file]);
+          // Kept: the new one, d7 and d6 (newest 3), d5 (what a second withdraw goes back to), d4.
+          expect(yield* releaseTags).toEqual(
+            [...before.filter((tag) => tag !== d3), devWithdrawn.tag].toSorted(),
+          );
+
+          yield* box.provide(rollback("dev", "ios", "rv-ios")).pipe(later(2));
+          const devRolledBack = yield* live("dev/ios/rv-ios");
+          expect(devRolledBack.record).toMatchObject({ kind: "rollback", type: "directive" });
+          // After two cleanups, withdraw still finds an earlier update.
+          yield* box.provide(withdraw("dev", "ios", "rv-ios")).pipe(later(3));
+          const devBack = yield* live("dev/ios/rv-ios");
+          expect(devBack.meta.files).toEqual([devSeeds[2]!.file]);
+          const devTags = (yield* releaseTags).filter((tag) => tag.startsWith("ota-dev-"));
+          expect(devTags).toEqual(
+            [d4!, devWithdrawn.tag, devRolledBack.tag, devBack.tag].toSorted(),
+          );
+          expect((yield* releaseTags).filter((tag) => !tag.startsWith("ota-dev-"))).toEqual(
+            before.filter((tag) => !tag.startsWith("ota-dev-")),
+          );
+
+          yield* box.provide(rotate(keyFile, Option.some(box.identity)));
+          const newCert = yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem"));
+          expect(newCert).not.toBe(firstSigner.certPem);
+          const rotatedIos = yield* live("preview/ios/rv-ios");
+          const rotatedAndroid = yield* live("production/android/rv-android");
+          for (const rotated of [rotatedIos, rotatedAndroid]) {
+            expect(rotated.record.kind).toBe("rotate");
+            expect(checkResponse(rotated.response).chain).toBe(newCert.trim());
           }
-          const newest = groupHistories(releases).get(group)?.[0];
-          assert(newest, `nothing live for ${group}`);
-          const found = releases.find((each) => each.tag === newest.tag);
-          assert(found);
-          const assets = path.join(found.dir, "assets");
-          return {
-            ...found,
-            response: yield* fs.readFileString(path.join(assets, "manifest")),
-            meta: JSON.parse(yield* fs.readFileString(path.join(assets, "meta.json"))),
-            assets: (yield* fs.readDirectory(assets)).toSorted(),
-          };
-        });
-
-        const ios = { channel: "preview", platform: "ios", runtimeVersion: "rv-ios" } as const;
-        const android = {
-          channel: "production",
-          platform: "android",
-          runtimeVersion: "rv-android",
-        } as const;
-        const a = yield* seed(ios, "2026-12-01T00:00:00.000Z", "bundle A");
-        yield* seed(ios, "2026-12-02T00:00:00.000Z", "bundle B");
-        const androidLive = yield* seed(android, "2026-12-02T00:00:00.000Z", "bundle Z");
-
-        yield* box.provide(withdraw("staging", "ios", "rv-ios"));
-        const withdrawn = yield* live("preview/ios/rv-ios");
-        const back = checkResponse(withdrawn.response);
-        expect(back.name).toBe("manifest");
-        expect(back.body.launchAsset).toEqual(a.manifest.launchAsset);
-        expect(back.body.id).not.toBe(a.manifest.id);
-        expect(back.body.createdAt > "2026-12-02T00:00:00.000Z").toBe(true);
-        expect(withdrawn.meta.createdAt).toBe(back.body.createdAt);
-        expect(withdrawn.meta.files).toEqual([a.file]);
-        expect(withdrawn.assets).toEqual([a.file.name, "manifest", "meta.json"].toSorted());
-        expect(withdrawn.record).toMatchObject({
-          kind: "withdraw",
-          contentId: a.contentId,
-        });
-        expect(withdrawn.release).toMatchObject({ draft: false, latest: false, target: "prod" });
-        expect(withdrawn.tag).toMatch(/^ota-preview-ios-rv-ios-\d{8}T\d{6}Z$/);
-
-        yield* box.provide(rollback("staging", "ios", "rv-ios"));
-        const rolledBack = yield* live("preview/ios/rv-ios");
-        const directive = checkResponse(rolledBack.response);
-        expect(directive.name).toBe("directive");
-        expect(directive.body).toEqual({
-          type: "rollBackToEmbedded",
-          parameters: { commitTime: rolledBack.record.createdAt },
-        });
-        expect(rolledBack.meta.files).toEqual([]);
-        expect(rolledBack.record.withdrawn).toBe(a.contentId);
-
-        yield* box.provide(rotate(keyFile, Option.some(box.identity)));
-        const newCert = yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem"));
-        expect(newCert).not.toBe(firstSigner.certPem);
-        const rotatedIos = yield* live("preview/ios/rv-ios");
-        const rotatedAndroid = yield* live("production/android/rv-android");
-        for (const rotated of [rotatedIos, rotatedAndroid]) {
-          expect(rotated.record.kind).toBe("rotate");
-          expect(checkResponse(rotated.response).chain).toBe(newCert.trim());
-        }
-        expect(checkResponse(rotatedIos.response).body).toEqual(directive.body);
-        expect(checkResponse(rotatedAndroid.response).body).toEqual(androidLive.manifest);
-        expect(rotatedAndroid.meta.files).toEqual([androidLive.file]);
-        expect(rotatedAndroid.assets).toContain(androidLive.file.name);
-      }),
-    ).pipe(Effect.provide(TestLayer)),
+          expect(checkResponse(rotatedIos.response).body).toEqual(directive.body);
+          expect(checkResponse(rotatedAndroid.response).body).toEqual(androidLive.manifest);
+          expect(rotatedAndroid.meta.files).toEqual([androidLive.file]);
+          expect(rotatedAndroid.assets).toContain(androidLive.file.name);
+        }),
+      ).pipe(Effect.provide(TestLayer)),
   );
 });

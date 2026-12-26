@@ -31,6 +31,7 @@ import {
   DESKTOP_LEAF,
   desktopContentId,
   encodeDesktopResponse,
+  fullReleaseOf,
   MAX_RELEASE_ASSETS,
   packBundle,
   PACK_COUNT,
@@ -210,6 +211,19 @@ describe("desktop update bundles", () => {
     const tight = packBundle(files, { maxAssets: 100 });
     expect(tight.assets.length).toBeLessThanOrEqual(PACK_COUNT);
     expect(tight.releaseAssetCount).toBeLessThanOrEqual(2 + 2 * PACK_COUNT);
+  });
+
+  it("bases each channel on its own full release: dev on the newest vX.Y.Z-dev.* draft", () => {
+    const releases = [
+      { tag_name: "ota-dev-desktop-abc-20261225T000000Z", draft: false },
+      { tag_name: "v1.0.36-dev.20261225.9", draft: true },
+      { tag_name: "v1.0.36-preview.20261225.8", draft: true },
+      { tag_name: "v1.0.35-dev.20261224.7", draft: true },
+      { tag_name: "v1.0.35", draft: false },
+    ].map((release, i) => ({ id: i, body: null, ...release }));
+    expect(fullReleaseOf(releases, "dev")?.tag_name).toBe("v1.0.36-dev.20261225.9");
+    expect(fullReleaseOf(releases, "preview")?.tag_name).toBe("v1.0.36-preview.20261225.8");
+    expect(fullReleaseOf(releases, "production")?.tag_name).toBe("v1.0.35");
   });
 });
 

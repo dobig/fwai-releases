@@ -14,12 +14,14 @@ import {
   releaseNotesDecoder,
   releaseRecordSchema,
   type Stage,
+  channelForStage,
 } from "./fwai-ota-release.ts";
 
 export {
   Channel,
   channelForStage,
   describeFile,
+  devReleasesToPrune,
   encodeMeta,
   generateRsaKeyPem,
   groupHistories,
@@ -59,7 +61,7 @@ export const Platform = Schema.Literals(["ios", "android"]);
 export type Platform = typeof Platform.Type;
 
 /** The APP_VARIANT the stage's store build uses, so the runtime fingerprint matches it. */
-export const appVariantForStage = (stage: Stage) => (stage === "prod" ? "production" : "preview");
+export const appVariantForStage = (stage: Stage) => channelForStage(stage);
 
 /**
  * `main` is the store app; `cn` the China mainland app (scripts/fwai-build-ios.sh --cn),
