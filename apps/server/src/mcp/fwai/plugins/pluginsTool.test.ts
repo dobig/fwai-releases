@@ -1,5 +1,5 @@
-// fwai: fwai_plugins from the tool call to the real FwaiPluginService: staging only pending
-// revisions, the agent-only lifecycle, the KV store's guards and compare-and-set with its pushes,
+// fwai: fwai_plugins from the tool call to the real FwaiPluginService: the guide, staging only
+// pending revisions, the agent-only lifecycle, the KV store's guards and compare-and-set with its pushes,
 // and the per-call fence around everything a plugin wrote.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -31,6 +31,11 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as PluginsHandlers from "./handlers.ts";
 import { makePluginFence } from "./pluginFence.ts";
+import {
+  FWAI_PLUGIN_GUIDE,
+  PLUGIN_GUIDE_EXAMPLE_HTML,
+  PLUGIN_GUIDE_EXAMPLE_MANIFEST,
+} from "./pluginGuide.ts";
 import { FwaiPluginsToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment:plugins-tool");
@@ -139,6 +144,27 @@ it.layer(layer)("fwai_plugins", (it) => {
       expect(refused).toMatchObject(failure(/Plugins are turned off/));
       expect(yield* callPlugins({ action: "list" })).toMatchObject({ plugins: [] });
     }),
+  );
+
+  it.effect(
+    "guide returns the plugin guide only while Labs → Plugins is on; its example stages",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* callPlugins({ action: "guide" })).toEqual({ guide: FWAI_PLUGIN_GUIDE });
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ fwaiPluginsEnabled: false });
+        const refused = yield* callPlugins({ action: "guide" });
+        yield* settings.updateSettings({ fwaiPluginsEnabled: true });
+        expect(refused).toMatchObject(failure(/Plugins are turned off/));
+
+        expect(
+          yield* callPlugins({
+            action: "create_or_update",
+            manifest: { ...PLUGIN_GUIDE_EXAMPLE_MANIFEST, id: "guide-example" },
+            indexHtml: PLUGIN_GUIDE_EXAMPLE_HTML,
+          }),
+        ).toMatchObject({ staged: { pluginId: "guide-example", activeRevision: null } });
+      }),
   );
 
   it.effect("create_or_update only stages a pending revision; the active one keeps serving", () =>

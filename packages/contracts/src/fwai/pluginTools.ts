@@ -13,6 +13,7 @@ import {
 } from "./plugins.ts";
 
 const FWAI_PLUGINS_TOOL_ACTIONS = [
+  "guide",
   "list",
   "get",
   "create_or_update",
@@ -107,6 +108,8 @@ export const FwaiPluginsToolKvEntry = Schema.Struct({
 export type FwaiPluginsToolKvEntry = typeof FwaiPluginsToolKvEntry.Type;
 
 export const FwaiPluginsToolResult = Schema.Union([
+  /** How to write a plugin: our own text, so not fenced. */
+  Schema.Struct({ guide: Schema.String }),
   Schema.Struct({ notice: Notice, plugins: Schema.Array(FwaiPluginsToolListEntry) }),
   Schema.Struct({ notice: Notice, plugin: FwaiPluginsToolPlugin }),
   Schema.Struct({ notice: Notice, entries: Schema.Array(FwaiPluginsToolKvEntry) }),

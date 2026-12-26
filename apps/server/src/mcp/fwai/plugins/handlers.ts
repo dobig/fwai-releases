@@ -14,12 +14,19 @@ import * as FwaiPluginService from "../../../fwai/plugins/FwaiPluginService.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { environmentAccess } from "../environmentAccess.ts";
 import { failed, invalid } from "../secretInput.ts";
+import { FWAI_PLUGIN_GUIDE } from "./pluginGuide.ts";
 import { makePluginFence, type PluginFence } from "./pluginFence.ts";
 import { FwaiPluginsToolkit } from "./tools.ts";
 
 type Input = FwaiPluginsToolInput;
 
-const READ_ACTIONS: ReadonlySet<Input["action"]> = new Set(["list", "get", "kv_list", "kv_get"]);
+const READ_ACTIONS: ReadonlySet<Input["action"]> = new Set([
+  "guide",
+  "list",
+  "get",
+  "kv_list",
+  "kv_get",
+]);
 const KV_WRITE_ACTIONS: ReadonlySet<Input["action"]> = new Set(["kv_set", "kv_delete"]);
 
 const AGENT_GUIDE_SUMMARY_CHARS = 200;
@@ -103,6 +110,10 @@ const usableKv = (pluginId: string) =>
 const read = Effect.fn("FwaiPluginsTool.read")(function* (input: Input) {
   yield* environmentAccess;
   const plugins = yield* FwaiPluginService.FwaiPluginService;
+  if (input.action === "guide") {
+    yield* plugins.requireEnabled.pipe(Effect.mapError(pluginFailure));
+    return { guide: FWAI_PLUGIN_GUIDE };
+  }
   const fence = yield* makePluginFence;
   switch (input.action) {
     case "list": {
@@ -184,6 +195,11 @@ const writeKv = Effect.fn("FwaiPluginsTool.writeKv")(function* (input: Input) {
   return { revision: deleted.revision, deleted: true };
 });
 
+export const stagedMessage = (activeRevision: string | null) =>
+  activeRevision === null
+    ? "Staged for the user's approval in Settings → Plugins; the plugin is not installed until they approve it. Tell the user it is waiting for them."
+    : "Staged for the user's approval in Settings → Plugins; the version in use keeps running until they approve it. Tell the user it is waiting for them.";
+
 const encoder = new TextEncoder();
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -209,10 +225,7 @@ const manage = Effect.fn("FwaiPluginsTool.manage")(function* (input: Input) {
           pendingRevision: staged.pendingRevision ?? "",
           activeRevision: staged.activeRevision,
         },
-        message:
-          staged.activeRevision === null
-            ? "Staged for the user's approval in Settings → Plugins; the plugin is not installed until they approve it. Tell the user it is waiting for them."
-            : "Staged for the user's approval in Settings → Plugins; the version in use keeps running until they approve it. Tell the user it is waiting for them.",
+        message: stagedMessage(staged.activeRevision),
       };
     }
     case "set_enabled": {
