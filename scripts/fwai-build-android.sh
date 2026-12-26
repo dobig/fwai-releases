@@ -12,9 +12,11 @@
 # FWAI_ANDROID_KEYSTORE, FWAI_ANDROID_KEYSTORE_PASSWORD, FWAI_ANDROID_KEY_ALIAS and
 # FWAI_ANDROID_KEY_PASSWORD. Every update must be signed with that same key;
 # FWAI_ANDROID_CERT_SHA256 (its certificate's digest) makes the build refuse any other.
-# --tag: after the build, upload the APK to the existing release v<version> in
-# dobig/fwai-releases, tag the built commit android/<versionCode> recording the
-# build's runtime (expo-updates fingerprint) and push the tag;
+# --tag: after the build, check that prod's OTA channel has an update for the APK's
+# runtime (scripts/lib/fwai-ota-runtime.sh; an APK without one would take no OTA
+# update), upload it to the existing release v<version> in dobig/fwai-releases, tag
+# the built commit android/<versionCode> recording that runtime (expo-updates
+# fingerprint) and push the tag;
 # `scripts/fwai-ios-due.sh --platform android` compares against the newest one.
 # In dobig/fwai-releases (its Android workflow) the tag goes to that repository and
 # also names the dobig/fwai_code commit it was published from.
@@ -112,6 +114,12 @@ if [ "$tag" = 1 ]; then
   # expo-updates embeds the build's runtime (its fingerprint) in the APK.
   runtime_file="$out/fingerprint"
   unzip -p "$apk" assets/fingerprint >"$runtime_file" || true
+  runtime="$(tr -d '[:space:]' <"$runtime_file")"
+  [ -n "$runtime" ] || { echo "error: $apk records no runtime; not uploading it" >&2; exit 1; }
+  echo "==> runtime $runtime"
+  . "$root/scripts/lib/fwai-ota-runtime.sh"
+  fwai_ota_runtime_check prod android "$runtime" ||
+    { echo "error: stopping before the upload: installed copies of this APK would take no OTA update. For a native change, publish its first update with --new-runtime (docs/fwai/release.md, \"Runtime check\"), then build again" >&2; exit 1; }
   gh release upload "v$version" "$apk" -R "$release_repo" --clobber
   echo "==> uploaded $(basename "$apk") to $release_repo v$version"
   cd "$root"
