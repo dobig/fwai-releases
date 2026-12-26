@@ -155,6 +155,8 @@ export class FwaiPluginService extends Context.Service<
       readonly manifestJson: string;
       readonly html: Uint8Array;
     }) => Effect.Effect<FwaiPluginSummary, FwaiPluginError>;
+    /** Fails `disabled` while Labs → Plugins is off. */
+    readonly requireEnabled: Effect.Effect<void, FwaiPluginError>;
     /** Every plugin, for an agent's tool; its gate keeps other accounts' runs out. */
     readonly agentList: Effect.Effect<ReadonlyArray<FwaiPluginSummary>, FwaiPluginError>;
     /** Agents may turn off or remove only plugins an agent created. */
@@ -890,6 +892,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     list,
     subscribe,
     stageAgentRevision: whileOn(stageAgentRevision),
+    requireEnabled: requireOn,
     agentList,
     agentSetEnabled: whileOn(agentSetEnabled),
     agentUninstall: whileOn(agentUninstall),

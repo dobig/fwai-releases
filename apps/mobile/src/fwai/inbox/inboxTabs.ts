@@ -2,6 +2,7 @@ import {
   NAVIGATION_TAB_ORDER,
   resolveHiddenNavigationTabs,
   toggleNavigationTabVisibility,
+  type AvailablePluginTabs,
   type NavigationTab,
 } from "../../features/layout/workspace/navigation-tab-order";
 import type { Preferences } from "../../persistence/mobile-preferences";
@@ -29,17 +30,28 @@ type TabPreferences = Pick<Preferences, "hiddenNavigationTabs" | "fwaiNavigation
  * hidden until the user shows them there. A list saved before they were hidden by default never
  * brings them back into the bar.
  */
-export function fwaiHiddenByHand(saved: TabPreferences | undefined): ReadonlyArray<NavigationTab> {
-  const hidden = resolveHiddenNavigationTabs(saved?.hiddenNavigationTabs);
+export function fwaiHiddenByHand(
+  saved: TabPreferences | undefined,
+  availablePluginTabs: AvailablePluginTabs,
+): ReadonlyArray<NavigationTab> {
+  const hidden = resolveHiddenNavigationTabs(saved?.hiddenNavigationTabs, availablePluginTabs);
   return (saved?.fwaiNavigationTabsVersion ?? 0) >= FWAI_NAVIGATION_TABS_VERSION
     ? hidden
     : [...new Set([...hidden, ...FWAI_MOBILE_TABS_HIDDEN_BY_DEFAULT])];
 }
 
 /** The preferences that show or hide a tab from Navigation tabs. */
-export function fwaiToggleHiddenTab(current: TabPreferences, tab: NavigationTab) {
+export function fwaiToggleHiddenTab(
+  current: TabPreferences,
+  tab: NavigationTab,
+  availablePluginTabs: AvailablePluginTabs,
+) {
   return {
-    hiddenNavigationTabs: toggleNavigationTabVisibility(fwaiHiddenByHand(current), tab),
+    hiddenNavigationTabs: toggleNavigationTabVisibility(
+      fwaiHiddenByHand(current, availablePluginTabs),
+      tab,
+      availablePluginTabs,
+    ),
     fwaiNavigationTabsVersion: FWAI_NAVIGATION_TABS_VERSION,
   };
 }

@@ -1,11 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
 import {
-  NAVIGATION_TAB_ICONS,
-  WORKSPACE_TAB_LABELS,
   useNavigationTabOrder,
   useHiddenNavigationTabs,
 } from "../layout/workspace/navigation-tabs";
+import { useWorkspaceTabPresentation } from "../../fwai/plugins/fwaiWorkspaceTabs"; // fwai: plugins
 import { currentWorkspaceSelections } from "../layout/workspace/workspace-selection-store";
 import { rememberedSettingsPage } from "../layout/workspace/workspace-tab-navigation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
@@ -338,17 +337,19 @@ function useSettingsIndexSections(): SettingsListSection[] {
 }
 
 function useOverflowRows(): SettingsListRow[] {
-  const m = useMessages();
+  const presentation = useWorkspaceTabPresentation(); // fwai: plugins
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
   const tabs =
-    Platform.OS === "android" && layout.usesSplitView ? [] : overflowNavigationTabs(order, hidden);
+    Platform.OS === "android" && layout.usesSplitView
+      ? []
+      : overflowNavigationTabs(order, hidden, presentation.pluginTabIds); // fwai: plugins
   const selectTab = useSelectWorkspaceTab();
   return tabs.map((tab) => ({
     id: tab,
-    icon: NAVIGATION_TAB_ICONS[tab],
-    label: m(WORKSPACE_TAB_LABELS[tab]),
+    icon: presentation.icon(tab), // fwai: plugins
+    label: presentation.label(tab), // fwai: plugins
     onPress: () => selectTab(tab),
   }));
 }

@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
 import { isFwaiAdoptedClientPreferences } from "@t3tools/client-runtime/fwai/client-preferences"; // fwai:
+import { type FwaiPluginTabCache, isFwaiPluginTabCache } from "../fwai/plugins/pluginTabsModel"; // fwai: plugin tabs
 import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
 import {
   PullRequestListControls,
@@ -215,6 +216,7 @@ export interface Preferences {
   readonly fwaiThreadListAutomationsExpanded?: boolean; // fwai: the Automations folder; collapsed by default
   readonly fwaiNavigationTabsVersion?: number; // fwai: tabs hidden by default, see fwai/inbox/inboxTabs
   readonly fwaiFocusEnabled?: boolean; // fwai: the Focus tab, Labs; see fwai/focus/focusAvailability
+  readonly fwaiPluginTabs?: FwaiPluginTabCache; // fwai: plugin tabs kept through offline starts, see fwai/plugins
   readonly fwaiClientPreferencesAdopted?: Readonly<Record<string, string>>; // fwai: pushes adopted, see fwai/clientPreferences
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
@@ -335,6 +337,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     fwaiThreadListAutomationsExpanded?: boolean; // fwai: the Automations folder
     fwaiNavigationTabsVersion?: number; // fwai: tabs hidden by default
     fwaiFocusEnabled?: boolean; // fwai: the Focus tab
+    fwaiPluginTabs?: FwaiPluginTabCache; // fwai: plugin tabs
     fwaiClientPreferencesAdopted?: Readonly<Record<string, string>>; // fwai: pushes adopted
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
@@ -582,6 +585,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.fwaiNavigationTabsVersion = parsed.fwaiNavigationTabsVersion; // fwai:
   if (/* fwai: the Focus tab */ typeof parsed.fwaiFocusEnabled === "boolean")
     preferences.fwaiFocusEnabled = parsed.fwaiFocusEnabled; // fwai:
+  if (/* fwai: plugin tabs */ isFwaiPluginTabCache(parsed.fwaiPluginTabs))
+    preferences.fwaiPluginTabs = parsed.fwaiPluginTabs; // fwai:
   if (/* fwai: */ isFwaiAdoptedClientPreferences(parsed.fwaiClientPreferencesAdopted))
     preferences.fwaiClientPreferencesAdopted = parsed.fwaiClientPreferencesAdopted; // fwai:
   if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {

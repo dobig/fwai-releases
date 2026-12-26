@@ -1,3 +1,4 @@
+import { type FwaiPluginTabId, isFwaiPluginTab } from "@t3tools/client-runtime/fwai/plugins/tabs";
 import type { NavigationTab } from "../../features/layout/workspace/navigation-tab-order";
 import { BASE_NAVIGATION_SECTIONS } from "./navigationSectionCount";
 
@@ -9,11 +10,11 @@ export function withChatTabHidden(
   return chatEnabled || hidden.includes("messages") ? hidden : [...hidden, "messages"];
 }
 
-export type FwaiPageTab = "messages" | "inbox" | "focus";
+export type FwaiPageTab = "messages" | "inbox" | "focus" | FwaiPluginTabId;
 
 /** fwai: tabs that are one page with no list search, beside upstream's usage and workflows. */
 export function isFwaiPageTab(tab: string): tab is FwaiPageTab {
-  return tab === "messages" || tab === "inbox" || tab === "focus";
+  return tab === "messages" || tab === "inbox" || tab === "focus" || isFwaiPluginTab(tab);
 }
 
 /**

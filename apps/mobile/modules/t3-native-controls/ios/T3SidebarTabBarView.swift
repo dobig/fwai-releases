@@ -45,6 +45,15 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   }
   var selectedTab = "threads" { didSet { updateSelection() } }
   var badges: [String: String] = [:] { didSet { if badges != oldValue { updateBadges() } } } // fwai: chat
+  // fwai: plugin tabs, `plugin:<env>:<id>` to its title and SF Symbol; their items are built here.
+  var tabMetadata: [String: [String: String]] = [:] {
+    didSet {
+      guard tabMetadata != oldValue else { return }
+      fwaiPluginItems = Dictionary(uniqueKeysWithValues: tabMetadata.map { ($0.key, fwaiPluginItem($0.key, $0.value)) })
+      updateItems()
+    }
+  }
+  private var fwaiPluginItems: [String: UITabBarItem] = [:] // fwai: plugin tabs
   var selectedColor: UIColor = .systemBlue { didSet { tabBar.tintColor = selectedColor } }
   var compact = false {
     didSet {
@@ -142,12 +151,20 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
 
   private func updateItems() {
     tabBar.items = tabs.enumerated().compactMap { index, tab in
-      guard let item = itemsByTab[tab] else { return nil }
+      guard let item = itemsByTab[tab] ?? fwaiPluginItems[tab] else { return nil } // fwai: plugin tabs
       item.tag = index
       return item
     }
     updateBadges() // fwai: chat
     updateSelection()
+  }
+
+  // fwai: plugin tabs, an item from the metadata JS sends; rebuilt when it changes.
+  private func fwaiPluginItem(_ tab: String, _ metadata: [String: String]) -> UITabBarItem {
+    let item = UITabBarItem(title: nil, image: tabIcon(UIImage(systemName: metadata["symbol"] ?? "puzzlepiece.extension")), tag: 0)
+    item.accessibilityLabel = metadata["title"]
+    item.accessibilityIdentifier = "workspace-tab-\(tab)"
+    return item
   }
 
   private func updateBadges() { // fwai: chat, unread counts on tabs such as Messages
@@ -185,7 +202,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   }
 
   private func updateSelection() {
-    guard let item = itemsByTab[selectedTab], tabBar.items?.contains(item) == true else { return }
+    guard let item = itemsByTab[selectedTab] ?? fwaiPluginItems[selectedTab], tabBar.items?.contains(item) == true else { return } // fwai: plugin tabs
     guard tabBar.selectedItem !== item else { return }
     tabBar.selectedItem = item
   }

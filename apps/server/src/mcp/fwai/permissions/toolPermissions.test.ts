@@ -477,8 +477,9 @@ describe("the tool permission table", () => {
     ]);
   });
 
-  it("maps fwai_plugins' nine actions to the plugin permissions, none for other accounts' runs", () => {
+  it("maps fwai_plugins' ten actions to the plugin permissions, none for other accounts' runs", () => {
     const expected: Record<string, readonly [FwaiPermissionId, string]> = {
+      guide: ["fwai.plugins.read", "reads"],
       list: ["fwai.plugins.read", "reads"],
       get: ["fwai.plugins.read", "reads"],
       kv_list: ["fwai.plugins.data.read", "reads"],

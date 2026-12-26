@@ -1,4 +1,4 @@
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { OPTIONAL_NAVIGATION_ENTRIES } from "@t3tools/client-runtime/navigation-entries";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
@@ -13,11 +13,9 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
-import {
-  NAVIGATION_TAB_ICONS,
-  WORKSPACE_TAB_LABELS,
-  useEnabledNavigationTabs,
-} from "../layout/workspace/navigation-tabs";
+import { useEnabledNavigationTabs } from "../layout/workspace/navigation-tabs";
+import { useWorkspaceTabPresentation } from "../../fwai/plugins/fwaiWorkspaceTabs"; // fwai: plugins
+import { useFwaiPluginTabIds } from "../../fwai/plugins/pluginState"; // fwai: plugins
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import * as FwaiNavigation from "../../fwai/chat/navigationSections"; // fwai: chat
@@ -25,7 +23,8 @@ import * as FwaiTabs from "../../fwai/inbox/inboxTabs"; // fwai: tabs hidden by 
 
 export function SettingsNavigationRouteScreen() {
   const gt = useGT();
-  const m = useMessages();
+  const tabs = useWorkspaceTabPresentation(); // fwai: plugins
+  const pluginTabs = useFwaiPluginTabIds(); // fwai: plugins
   const insets = useSafeAreaInsets();
   const order = FwaiNavigation.useListedNavigationTabs(); // fwai: the tabs the bar holds now
   const { layout } = useAdaptiveWorkspaceLayout();
@@ -34,10 +33,11 @@ export function SettingsNavigationRouteScreen() {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const hidden = FwaiTabs.fwaiHiddenByHand(
     AsyncResult.isSuccess(preferences) ? preferences.value : undefined,
+    pluginTabs,
   ); // fwai: Pull requests, Issues and Usage hidden by default
   const sections = FwaiNavigation.useNavigationSectionCount(); // fwai: chat
   const customizable = FwaiNavigation.fwaiNavigationCustomizable(sections); // fwai: chat
-  const tabOrder = FwaiNavigation.tabOrderFor(sections, order); // fwai: chat
+  const tabOrder = FwaiNavigation.tabOrderFor(sections, order, pluginTabs); // fwai: chat
   const ready = AsyncResult.isSuccess(preferences) && !preferences.waiting;
   const save = useAtomCommand(saveMobilePreferences);
   return (
@@ -60,12 +60,12 @@ export function SettingsNavigationRouteScreen() {
             .map((tab, index) => (
               <View key={tab} className="flex-row items-center gap-3 px-4 py-3">
                 <SymbolView
-                  name={NAVIGATION_TAB_ICONS[tab]}
+                  name={tabs.icon(tab)} // fwai: plugins
                   size={22}
                   tintColorClassName="accent-icon"
                 />
                 <View className="flex-1">
-                  <Text>{m(WORKSPACE_TAB_LABELS[tab])}</Text>
+                  <Text>{tabs.label(tab)}</Text>
                   <Text className="text-xs text-foreground-muted">
                     {hidden.includes(tab)
                       ? gt({ context: "navigation tab visibility status" })`Hidden`
@@ -80,13 +80,14 @@ export function SettingsNavigationRouteScreen() {
                   icon={hidden.includes(tab) ? "eye.slash" : "eye"}
                   accessibilityLabel={
                     hidden.includes(tab)
-                      ? gt`Show ${{ tab: m(WORKSPACE_TAB_LABELS[tab]) }}`
-                      : gt`Hide ${{ tab: m(WORKSPACE_TAB_LABELS[tab]) }}`
+                      ? gt`Show ${{ tab: tabs.label(tab) }}`
+                      : gt`Hide ${{ tab: tabs.label(tab) }}`
                   }
                   disabled={!ready || FwaiNavigation.isLastShownTab(order, hidden, tab)} // fwai:
                   onPress={() => {
                     void save({
-                      transform: (current) => FwaiTabs.fwaiToggleHiddenTab(current, tab), // fwai:
+                      transform: (current) =>
+                        FwaiTabs.fwaiToggleHiddenTab(current, tab, pluginTabs), // fwai:
                     });
                   }}
                 />
@@ -94,7 +95,7 @@ export function SettingsNavigationRouteScreen() {
                   <>
                     <IconButton
                       icon="arrow.up"
-                      accessibilityLabel={gt`Move ${{ tab: m(WORKSPACE_TAB_LABELS[tab]) }} up`}
+                      accessibilityLabel={gt`Move ${{ tab: tabs.label(tab) }} up`}
                       disabled={!ready || index === 0}
                       onPress={() => {
                         void save({
@@ -103,6 +104,7 @@ export function SettingsNavigationRouteScreen() {
                               tabOrder(current.navigationTabOrder), // fwai: chat
                               tab,
                               index - 1,
+                              pluginTabs, // fwai: plugins
                             ),
                           }),
                         });
@@ -110,7 +112,7 @@ export function SettingsNavigationRouteScreen() {
                     />
                     <IconButton
                       icon="arrow.down"
-                      accessibilityLabel={gt`Move ${{ tab: m(WORKSPACE_TAB_LABELS[tab]) }} down`}
+                      accessibilityLabel={gt`Move ${{ tab: tabs.label(tab) }} down`}
                       disabled={!ready || index === order.length - 1}
                       onPress={() => {
                         void save({
@@ -119,6 +121,7 @@ export function SettingsNavigationRouteScreen() {
                               tabOrder(current.navigationTabOrder), // fwai: chat
                               tab,
                               index + 1,
+                              pluginTabs, // fwai: plugins
                             ),
                           }),
                         });

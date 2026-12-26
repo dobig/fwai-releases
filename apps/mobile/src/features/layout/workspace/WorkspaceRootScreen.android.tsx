@@ -4,6 +4,7 @@ import { useAndroidFloatingTabs } from "../../settings/appearance/AppearancePref
 import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { useEnabledNavigationTabs } from "./navigation-tabs";
 import { NAVIGATION_TAB_ORDER } from "./navigation-tab-order";
+import { useFwaiPluginTabIds } from "../../../fwai/plugins/pluginState"; // fwai: plugins
 import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
 import { useMemo, type ReactNode } from "react";
 import { View } from "react-native";
@@ -30,12 +31,10 @@ import { WorkspaceTabPanes } from "./WorkspaceTabPanes";
 import { WorkspaceAppBarScope } from "../../../components/ui/WorkspaceAppBar.android";
 import { usePaneRole } from "../../../components/ui/Pane";
 import { AndroidWorkspaceSidebar } from "./AndroidWorkspaceSidebar.android";
-import { workspaceUsesColumns, type WorkspaceTab } from "./workspace-tabs-state";
+import { tabStateOf, workspaceUsesColumns, type WorkspaceTab } from "./workspace-tabs-state";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { isFwaiPageTab } from "../../../fwai/chat/chatTab"; // fwai: chat
-
-const TABS: readonly WorkspaceTab[] = NAVIGATION_TAB_ORDER;
 
 export function WorkspaceRootScreen() {
   return usePaneRole() === "sidebar" ? <AndroidWorkspaceSidebar /> : <WorkspaceRoot />;
@@ -48,8 +47,13 @@ function WorkspaceRoot() {
   const controls = useWorkspaceTabControls()!;
   const tab = useWorkspaceTabsSelector((state) => state.selectedTab)!;
   const searchResting = useWorkspaceTabsSelector(
-    (state) => state.tabs[state.selectedTab].searchMode === "resting",
+    (state) => tabStateOf(state, state.selectedTab).searchMode === "resting", // fwai: plugins
   );
+  const pluginTabs = useFwaiPluginTabIds(); // fwai: plugins
+  const tabs = useMemo(
+    (): readonly WorkspaceTab[] => [...NAVIGATION_TAB_ORDER, ...pluginTabs],
+    [pluginTabs],
+  ); // fwai: plugins, a pane for each plugin tab
   const enabled = useEnabledNavigationTabs();
   const insets = useSafeAreaInsets();
   const { fabClearance, fabSize } = useAndroidControlSizing();
@@ -131,7 +135,7 @@ function WorkspaceRoot() {
           <WorkspaceAppBarScope enabled={!layout.usesSplitView}>
             <SafeAreaInsetsContext value={paneInsets}>
               <WorkspaceTabPanes
-                tabs={TABS}
+                tabs={tabs}
                 selected={tab}
                 renderTab={(tab) => (
                   <WorkspaceTabsContext value={paneContext}>

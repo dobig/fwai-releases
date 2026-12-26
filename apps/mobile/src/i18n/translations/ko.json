@@ -14816,5 +14816,25 @@
   "f4a411a403743659": "Waiting for sign-in approval…",
   "b8923b9425591bdf": "Signing in to fwai Connect…",
   "56945e7080513fbb": "Your cloud environment is ready",
-  "f3e5f2380223f8f6": "It is connected and keeps working while your computers sleep."
+  "f3e5f2380223f8f6": "It is connected and keeps working while your computers sleep.",
+  "0e06284995eff721": [["name"], "을(를) 사용할 수 없음"],
+  "d7fc8d7cc0ffe0a2": [["environment"], "에 연결하는 중…"],
+  "03f60bfa49fac05f": [["environment"], "이(가) 오프라인입니다"],
+  "e7bdc78778e3f20d": [["environment"], "에서 다시 켜면 여기서 사용할 수 있습니다."],
+  "44888dd04a0a69e5": [["environment"], "이(가) 돌아오면 ", ["name"], "이(가) 열립니다."],
+  "6c19d250ac613984": [["plugin"], "이(가) ", ["project"], "에서 스레드를 시작하도록 허용할까요?"],
+  "89273b7a4c0b1e9a": [["plugin"], "이(가) ", ["thread"], "에 메시지를 보내도록 허용할까요?"],
+  "61c2ba9e1fb7d61a": "시작",
+  "8f07b81c7db00fe1": [
+    ["name"],
+    "을(를) 사용하려면 이 환경의 ",
+    ["product"],
+    " 서버를 최신 버전으로 업데이트하세요."
+  ],
+  "6c28f4fa1ee40441": [
+    ["name"],
+    "이(가) 페이지를 벗어나 중지되었습니다. 다시 열면 새로 불러옵니다."
+  ],
+  "d0e62610c536a412": [["name"], "을(를) 불러올 수 없음"],
+  "66a9aa764dc542be": [["name"], " 플러그인"]
 }

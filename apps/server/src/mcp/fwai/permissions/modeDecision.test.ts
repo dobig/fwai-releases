@@ -92,6 +92,7 @@ const MATRIX: ReadonlyArray<{
       ["preview_snapshot"],
       ["device_list"],
       ["fwai_desktop", { action: "read" }],
+      ["fwai_plugins", { action: "guide" }],
       ["fwai_plugins", { action: "list" }],
       ["fwai_plugins", { action: "get" }],
     ],
@@ -428,7 +429,7 @@ describe("modeDecision (the permissions design §7d)", () => {
       for (const action of ["create_or_update", "set_enabled", "remove"]) {
         expect(botNeverPermission("fwai_plugins", { action }), action).toBe("fwai.plugins.manage");
       }
-      for (const action of ["list", "get", "kv_list", "kv_get", "kv_set", "kv_delete"]) {
+      for (const action of ["guide", "list", "get", "kv_list", "kv_get", "kv_set", "kv_delete"]) {
         expect(botNeverPermission("fwai_plugins", { action }), action).toBeUndefined();
       }
       // Bots may be granted the data permissions; reading it is a sensitive read.

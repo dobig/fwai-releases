@@ -6,8 +6,9 @@ import {
   NAVIGATION_TAB_LABELS,
   effectiveHiddenNavigationTabs,
   enabledNavigationTabs,
-  type NavigationTab,
+  type BuiltinNavigationTab,
 } from "./navigation-tab-order";
+import { useFwaiPluginTabIds } from "../../../fwai/plugins/pluginState"; // fwai: plugins
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { withVoiceTabHidden } from "../../voice-mode/voiceTabVisibility";
@@ -39,7 +40,7 @@ export const NAVIGATION_TAB_ICONS = {
   messages: "bubble.left.and.bubble.right", // fwai: chat
   inbox: "tray", // fwai: notification center
   focus: "target", // fwai: Focus
-} as const satisfies Readonly<Record<NavigationTab, AppSymbolName>>;
+} as const satisfies Readonly<Record<BuiltinNavigationTab, AppSymbolName>>;
 
 export function useNavigationTabOrder() {
   const preferences = useAtomValue(mobilePreferencesAtom);
@@ -47,7 +48,8 @@ export function useNavigationTabOrder() {
     ? preferences.value.navigationTabOrder
     : undefined;
   const sections = FwaiNavigation.useNavigationSectionCount(); // fwai: chat
-  return FwaiNavigation.resolveFwaiWorkspaceTabOrder(saved, sections); // fwai: chat
+  const pluginTabs = useFwaiPluginTabIds(); // fwai: plugins
+  return FwaiNavigation.resolveFwaiWorkspaceTabOrder(saved, sections, pluginTabs); // fwai: chat
 }
 
 export function useHiddenNavigationTabs() {
@@ -55,10 +57,11 @@ export function useHiddenNavigationTabs() {
   const selected = useWorkspaceTabsSelector((state) => state.selectedTab) ?? "threads";
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   const chatEnabled = useAtomValue(chat.enabledAtom); // fwai: chat
+  const pluginTabs = useFwaiPluginTabIds(); // fwai: plugins
   return effectiveHiddenNavigationTabs(
     withFwaiTabsHidden(
       withVoiceTabHidden(
-        fwaiHiddenByHand(saved), // fwai: Pull requests, Issues and Usage hidden by default
+        fwaiHiddenByHand(saved, pluginTabs), // fwai: Pull requests, Issues and Usage hidden by default
         saved?.voiceModeEnabled,
       ), // fwai: voice tab
       chatEnabled,
@@ -67,11 +70,12 @@ export function useHiddenNavigationTabs() {
     ), // fwai: chat
     selected,
     saved?.sharedSlotTab,
+    pluginTabs, // fwai: plugins
   );
 }
 
 export function useEnabledNavigationTabs() {
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
-  return enabledNavigationTabs(order, hidden);
+  return enabledNavigationTabs(order, hidden, useFwaiPluginTabIds()); // fwai: plugins
 }

@@ -101,6 +101,7 @@ import { installUiRuntimeMemoryWarningGc } from "./lib/useUiRuntimeMemoryWarning
 import { SubscriptionUsageCoordinator } from "./widgets/SubscriptionUsageCoordinator";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator";
 import { FwaiChatPushCoordinator } from "./fwai/chat/FwaiChatPushCoordinator"; // fwai: chat push
+import { FwaiPluginTabsRecorder } from "./fwai/plugins/FwaiPluginTabsRecorder"; // fwai: plugin tabs
 import { installSubscriptionUsageRefresh } from "./widgets/useSubscriptionUsage";
 import { GlobalVoiceInputControl } from "./features/voice-input/GlobalVoiceInputControl";
 import {
@@ -405,6 +406,7 @@ function AppContent() {
       <FwaiAttestationCoordinator />
       <ConnectDeviceApprovalCoordinator />
       <FwaiChatPushCoordinator /* fwai: chat push */ />
+      <FwaiPluginTabsRecorder /* fwai: plugin tabs */ />
       <GestureHandlerRootView
         className="flex-1"
         onTouchStartCapture={perfProbe?.touchStart}

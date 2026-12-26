@@ -49,6 +49,7 @@ public final class T3NativeControlsModule: Module {
       Prop("compact") { (view: T3SidebarTabBarView, value: Bool) in view.compact = value }
       Prop("appearance") { (view: T3SidebarTabBarView, value: String) in view.appearance = value }
       Prop("badges") { (view: T3SidebarTabBarView, value: [String: String]) in view.badges = value } // fwai: chat
+      Prop("tabMetadata") { (view: T3SidebarTabBarView, value: [String: [String: String]]) in view.tabMetadata = value } // fwai: plugin tabs
     }
 
     View(T3LayoutMetricsView.self) {

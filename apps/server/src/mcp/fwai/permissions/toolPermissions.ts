@@ -985,6 +985,7 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, ToolPermissionRule>> = {
   // Plugins: their contracts, their data, and the agent's own plugins
   fwai_plugins: byAction(
     {
+      guide: act(["fwai.plugins.read"], "reads"),
       list: act(["fwai.plugins.read"], "reads"),
       get: act(["fwai.plugins.read"], "reads"),
       kv_list: act(["fwai.plugins.data.read"], "reads"),
