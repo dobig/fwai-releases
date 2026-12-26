@@ -62,6 +62,7 @@ const world = (input: {
       bots: Effect.succeed([bot]),
     } as unknown as ChatBotStore.ChatBotStore["Service"]),
     grants: Option.some({
+      ceiling: Effect.succeed({ ceiling: DEFAULT_CHAT_BOT_MACHINE_CEILING, isDefault: true }),
       effective: () =>
         Effect.succeed(ChatBotGrants.effectiveOf(bot, DEFAULT_CHAT_BOT_MACHINE_CEILING)),
     } as unknown as ChatBotGrants.ChatBotGrants["Service"]),

@@ -28,6 +28,8 @@ import { FOCUS_COPY } from "./focus/focusCopy";
 import { FOCUS_PATH, useFocusEnabled } from "./focus/focusSetting";
 import { requestAddContactDialog } from "./chat/FwaiChatContactRequests";
 import { focusChatSearch } from "./chat/chatSearchState";
+import { fwaiPluginPaletteActions } from "./plugins/fwaiPluginPaletteActions";
+import { fwaiOpenablePluginsAtom, fwaiPluginEnvironmentIdsAtom } from "./plugins/pluginState";
 import { chat } from "../state/chat";
 import { serverEnvironment } from "../state/server";
 import { canShareWithOrganizationAtom, isSharedEnvironmentAtom } from "../state/sharing";
@@ -69,7 +71,9 @@ export function useFwaiPaletteActions(input: {
   const canOpenMessages = useAtomValue(chat.enabledAtom);
   const canOpenFocus = useFocusEnabled();
   const m = useMessages();
-  return buildFwaiPaletteActions({
+  const plugins = useAtomValue(fwaiOpenablePluginsAtom);
+  const canManagePlugins = useAtomValue(fwaiPluginEnvironmentIdsAtom).length > 0;
+  const actions = buildFwaiPaletteActions({
     activeThread: input.activeThread,
     access: {
       canShareWithOrganization,
@@ -84,6 +88,17 @@ export function useFwaiPaletteActions(input: {
     m,
     navigate: input.navigate,
   });
+  return {
+    ...actions,
+    personalAgent: [
+      ...actions.personalAgent,
+      ...fwaiPluginPaletteActions(gt, {
+        plugins,
+        canManage: canManagePlugins,
+        navigate: input.navigate,
+      }),
+    ],
+  };
 }
 
 export function buildFwaiPaletteActions(input: {

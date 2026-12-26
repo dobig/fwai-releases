@@ -20,7 +20,7 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
 import * as TextGenerators from "./TextGenerators.ts";
-import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
+import * as FwaiUntrustedText from "./fwai/untrustedTextRouting.ts"; // fwai:
 
 export type {
   BranchNameGenerationInput,
@@ -37,7 +37,7 @@ export type {
   TranscriptionPostProcessingResult,
 } from "@t3tools/provider-core/server/textGeneration";
 
-export class TextGeneration extends Context.Service<TextGeneration, ProviderTextGeneration>()(
+export class TextGeneration extends Context.Service<TextGeneration, FwaiUntrustedText.Service>()(
   "t3/textGeneration/TextGeneration",
 ) {}
 
@@ -47,7 +47,8 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
-  | "generateTranscriptionPostProcessing";
+  | "generateTranscriptionPostProcessing" // fwai: ends with untrusted text below
+  | typeof FwaiUntrustedText.UNTRUSTED_TEXT; // fwai:
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -87,7 +88,7 @@ export const make = Effect.gen(function* () {
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {
       return yield* invoke(
-        TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
+        FwaiUntrustedText.textGeneratorService(textGenerator), // fwai: also runs untrusted text
         selection,
       );
     }
@@ -97,6 +98,7 @@ export const make = Effect.gen(function* () {
       instances.some(
         (instance) => instance.instanceId === instanceId && instance.investigatesCheckout === true,
       );
+    const untrustedOk = yield* FwaiUntrustedText.untrustedTextInstances(operation, instances); // fwai:
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
     const selectedDisabled = selected?.enabled === false;
@@ -105,9 +107,11 @@ export const make = Effect.gen(function* () {
       operation === "generateReviewGuide" &&
       (textGenerator !== undefined ||
         (selected !== undefined && !investigates(selected.instanceId)));
+    const cannotRunUntrusted = FwaiUntrustedText.cannotRun(operation, untrustedOk, selection); // fwai:
     // Only a failed probe counts: a pending one is also not installed yet.
     const unusable =
       cannotInvestigate ||
+      cannotRunUntrusted || // fwai:
       selectedDisabled ||
       (selected?.enabled === true &&
         (!isProviderTextGenerationCapable(selected) ||
@@ -144,6 +148,7 @@ export const make = Effect.gen(function* () {
               provider.models.find((candidate) => candidate.slug === model)
                 ?.supportsTextGeneration !== false &&
               (operation !== "generateReviewGuide" || investigates(instanceId)) &&
+              (operation !== FwaiUntrustedText.UNTRUSTED_TEXT || untrustedOk.has(instanceId)) && // fwai:
               !exhaustedUsageWindow(provider, now, model)
             );
           },
@@ -159,6 +164,8 @@ export const make = Effect.gen(function* () {
           "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
       });
     }
+    const untrustedRejected = cannotRunUntrusted && selection.instanceId === rejectedId; // fwai:
+    if (untrustedRejected) return yield* FwaiUntrustedText.noUntrustedTextInstance(); // fwai:
     if (selectedDisabled && selection.instanceId === selected.instanceId) {
       return yield* new TextGenerationError({
         operation,
@@ -174,6 +181,7 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
+    ...FwaiUntrustedText.untrustedTextMethods(generate), // fwai:
     generateCommitMessage: Effect.fn("TextGeneration.generateCommitMessage")(function (input) {
       return generate(
         "generateCommitMessage",

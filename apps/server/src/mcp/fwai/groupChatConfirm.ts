@@ -9,15 +9,29 @@ import { PENDING_RETRY_TEXT } from "../../fwai/confirmCards/confirmCardText.ts";
 
 const cut = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max)}…`);
 
-/** Who asked, as the owner knows them from the group, and which of their bots. */
+/** How much of the message that asked a card quotes. */
+const REQUEST_MAX = 160;
+
+/** The message that asked, on one line and cut short; none when the request holds no text. */
+const requestText = (envelope: ChatBotStore.StoredDelivery["envelope"]) => {
+  const message = envelope.context.find((entry) => entry.seq === envelope.triggerSeq);
+  const body =
+    message?.body ?? (envelope.trigger.kind === "schedule" ? envelope.trigger.prompt : undefined);
+  const line = body?.replace(/\s+/g, " ").trim();
+  return line === undefined || line.length === 0 ? undefined : cut(line, REQUEST_MAX);
+};
+
+/** Who asked, as the owner knows them from the group, which of their bots, and for what. */
 export const groupRequester = (
   row: ChatBotStore.StoredDelivery | undefined,
 ): FwaiConfirmCardRequester => {
   if (row === undefined) return { kind: "generic" };
   const { envelope } = row;
+  const request = requestText(envelope);
   const place = {
     bot: envelope.bot.name,
     ...(envelope.conversation.title === null ? {} : { group: envelope.conversation.title }),
+    ...(request === undefined ? {} : { request }),
   };
   const person = `@${envelope.rootUser.username ?? envelope.rootUser.userId}`;
   switch (envelope.trigger.kind) {

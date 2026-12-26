@@ -192,7 +192,8 @@ const beforeCollaboratorRefused = (name: string) =>
   name === "create_threads" ||
   name === "fwai_settings_read" ||
   name === "fwai_settings_update" ||
-  name === "fwai_keybindings";
+  name === "fwai_keybindings" ||
+  name === "fwai_plugins";
 
 // `fwai_settings_update` fields an agent writes with `fwai.settings.write` alone.
 const ORDINARY_SETTING_KEYS = [
@@ -474,6 +475,31 @@ describe("the tool permission table", () => {
       "confirmDeletions",
       "discardDeletions",
     ]);
+  });
+
+  it("maps fwai_plugins' nine actions to the plugin permissions, none for other accounts' runs", () => {
+    const expected: Record<string, readonly [FwaiPermissionId, string]> = {
+      list: ["fwai.plugins.read", "reads"],
+      get: ["fwai.plugins.read", "reads"],
+      kv_list: ["fwai.plugins.data.read", "reads"],
+      kv_get: ["fwai.plugins.data.read", "reads"],
+      kv_set: ["fwai.plugins.data.write", "writes"],
+      kv_delete: ["fwai.plugins.data.write", "writes"],
+      create_or_update: ["fwai.plugins.manage", "writesEnvironment"],
+      set_enabled: ["fwai.plugins.manage", "writesEnvironment"],
+      remove: ["fwai.plugins.manage", "writesEnvironment"],
+    };
+    expect(sorted(Object.keys(TOOL_PERMISSIONS.fwai_plugins?.actions ?? {}))).toEqual(
+      sorted(Object.keys(expected)),
+    );
+    for (const [action, [permission, access]] of Object.entries(expected)) {
+      expect(requiredPermissions("fwai_plugins", { action }), action).toEqual(
+        new Set([permission]),
+      );
+      expect(toolAccess("fwai_plugins", { action }), action).toBe(access);
+    }
+    expect(requiredPermissions("fwai_plugins", {})).toBeUndefined();
+    expect(TOOL_PERMISSIONS.fwai_plugins?.legacy).toEqual({ collaborator: "refused" });
   });
 
   it("adds what actions and arguments need to the tool's own", () => {

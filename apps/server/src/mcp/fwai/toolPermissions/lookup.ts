@@ -74,6 +74,10 @@ export type CallerView =
   | (Common & {
       readonly kind: "groupBot";
       readonly held: Pick<ChatBotEffectivePermissions, "chat" | "fwai" | "requestable" | "snoozed">;
+      /** Its owner started the request (the gate's `groupRunHeld`), as `groupCallDecision` reads it. */
+      readonly ownerAsked?: boolean | undefined;
+      /** The administrator's ceiling here (`scope.runtimeModeCeiling`). */
+      readonly broadestRuntimeMode?: RuntimeMode | undefined;
       /** Whether this run may ask its owner now (the gate's `runRequestable`). */
       readonly requestable: boolean;
       /** This environment's machine ceiling; approving past it adds to it. */
@@ -281,6 +285,8 @@ const judgeBot = (
     subagent: caller.subagent,
     unattended: caller.modesUnreadable || caller.unattended,
     reachesElsewhere: caller.reachesElsewhere(name, ownReach(name, args)),
+    ownerAsked: caller.ownerAsked,
+    broadestRuntimeMode: caller.broadestRuntimeMode,
     facts,
   });
   const note = name === "schedule_task" ? OWNER_ONLY_FIELDS_NOTE : undefined;

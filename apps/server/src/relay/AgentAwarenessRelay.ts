@@ -59,6 +59,7 @@ import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as FwaiCards from "../fwai/confirmCards/confirmCardAwareness.ts"; // fwai:
+import { isRequestThreadId as fwaiIsRequestThread } from "../personalAgent/personalAgentPolicy.ts"; // fwai:
 
 export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,
@@ -609,6 +610,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   });
 
   const publishThreadUnsafe = Effect.fn("publishThreadUnsafe")(function* (threadId: ThreadId) {
+    if (fwaiIsRequestThread(threadId)) return; // fwai: colleague request threads are not listed, so they raise no alerts
     const publishAgentActivity = yield* readPublishAgentActivityEnabled;
     if (!publishAgentActivity) {
       yield* cancelPublishRetries;

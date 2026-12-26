@@ -12,6 +12,7 @@ import * as ProcessDiagnostics from "../../src/diagnostics/ProcessDiagnostics.ts
 import * as ProcessResourceMonitor from "../../src/diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "../../src/diagnostics/TraceDiagnostics.ts";
 import * as FwaiNotificationCenter from "../../src/fwai/notifications/FwaiNotificationCenter.ts";
+import * as FwaiPluginService from "../../src/fwai/plugins/FwaiPluginService.ts";
 import * as CloudLink from "../../src/cloud/CloudLink.ts";
 import * as FwaiClientPreferences from "../../src/fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as IssueTrackerConnections from "../../src/issue/IssueTrackerConnections.ts";
@@ -136,6 +137,8 @@ const layerOpsUnused = Layer.mergeAll(
   Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),
   Layer.mock(SpeechService.SpeechService)({}),
   Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({}),
+  // `fwai_plugins`' service.
+  Layer.mock(FwaiPluginService.FwaiPluginService)({}),
 );
 
 /** The group AI service `fwai_group_ai` and `fwai_group_schedules` declare, never called here. */

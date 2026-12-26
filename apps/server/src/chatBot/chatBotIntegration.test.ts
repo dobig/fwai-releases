@@ -129,6 +129,8 @@ it.effect(
     Effect.gen(function* () {
       const dispatched = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
       const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
+        progress: () => Effect.succeed({ outcome: "unsupported" as const, seq: null }),
+        close: () => Effect.succeed("unsupported" as const),
         register: () => Effect.succeed({ type: "unreachable" as const }),
         addByBot: () => Effect.succeed({ type: "unreachable" as const }),
         attachment: () => Effect.succeed({ type: "unreachable" as const }),
@@ -291,6 +293,8 @@ it.effect(
     Effect.gen(function* () {
       const fullAccessPolicy = { ...policy, fullAccess: true };
       const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
+        progress: () => Effect.succeed({ outcome: "unsupported" as const, seq: null }),
+        close: () => Effect.succeed("unsupported" as const),
         register: () => Effect.succeed({ type: "unreachable" as const }),
         addByBot: () => Effect.succeed({ type: "unreachable" as const }),
         attachment: () => Effect.succeed({ type: "unreachable" as const }),
@@ -518,6 +522,8 @@ it.effect(
       });
       const deliveries = [asked("p1", "alice", 3), asked("p2", "bob", 4), asked("p3", "carol", 5)];
       const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
+        progress: () => Effect.succeed({ outcome: "unsupported" as const, seq: null }),
+        close: () => Effect.succeed("unsupported" as const),
         register: () => Effect.succeed({ type: "unreachable" as const }),
         addByBot: () => Effect.succeed({ type: "unreachable" as const }),
         attachment: () => Effect.succeed({ type: "unreachable" as const }),

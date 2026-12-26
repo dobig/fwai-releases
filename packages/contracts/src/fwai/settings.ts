@@ -21,6 +21,8 @@ export const FwaiServerSettingsFields = {
   ),
   /** "Allow cloud environments to run commands on this computer" (local execution). */
   fwaiLocalExecEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Labs → Plugins: the plugin system for every client of this environment. Off, it acts as absent. */
+  fwaiPluginsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Preferences pushed to this environment's clients; set through FwaiClientPreferences. */
   fwaiClientPreferences: FwaiClientPreferencesPush.pipe(
     Schema.withDecodingDefault(Effect.succeed(EMPTY_FWAI_CLIENT_PREFERENCES_PUSH)),
@@ -34,6 +36,7 @@ export const FwaiServerSettingsPatchFields = {
   fwaiGatewayCodex: Schema.optionalKey(Schema.Boolean),
   fwaiGatewayProjectId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   fwaiLocalExecEnabled: Schema.optionalKey(Schema.Boolean),
+  fwaiPluginsEnabled: Schema.optionalKey(Schema.Boolean),
   fwaiClientPreferences: Schema.optionalKey(FwaiClientPreferencesPush),
   /** Replaces the Usage tab's model filter whole; null clears it. */
   usageModelFilter: Schema.optional(Schema.NullOr(UsageModelFilter)),

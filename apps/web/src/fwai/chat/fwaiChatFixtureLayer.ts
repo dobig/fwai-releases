@@ -1,6 +1,8 @@
+import { fwaiConfirmCardFixtureAtom } from "@t3tools/client-runtime/state/fwai-confirm-cards";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { makeBlobScope } from "./chatBlobUrls";
 
 // fwai: a dev server started with T3CODE_FWAI_CHAT_FIXTURE=1 shows the local chat fixture in place
@@ -14,12 +16,18 @@ export const layerWebChatFixture =
   import.meta.env.DEV && import.meta.env.VITE_T3CODE_FWAI_CHAT_FIXTURE === "1"
     ? Layer.unwrap(
         Effect.promise(() => import("@t3tools/client-runtime/fwai/chat-fixture")).pipe(
-          Effect.map((fixture) =>
-            fixture.layerOverride({
-              attachmentScope: makeBlobScope(),
-              ownBotThread: fixtureOwnBotThread(),
-            }),
-          ),
+          Effect.map((fixture) => {
+            const ownBotThread = fixtureOwnBotThread();
+            // Planner's open request waits on these cards, in its environment and thread.
+            appAtomRegistry.set(fwaiConfirmCardFixtureAtom, {
+              environmentId: ownBotThread?.environmentId ?? "fixture-environment",
+              cards: fixture.chatFixtureConfirmCards(
+                Date.now(),
+                ownBotThread?.threadId ?? "fixture-thread-planner",
+              ),
+            });
+            return fixture.layerOverride({ attachmentScope: makeBlobScope(), ownBotThread });
+          }),
         ),
       )
     : Layer.empty;

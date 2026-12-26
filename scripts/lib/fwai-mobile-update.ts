@@ -1,9 +1,50 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Signs, hashes and checks certificates with node:crypto and gzips with node:zlib; Effect has neither.
+// oxlint-disable effecttsgo/node-builtin-import -- Signs and hashes with node:crypto; Effect has no such service.
 import * as NodeCrypto from "node:crypto";
-import * as NodeZlib from "node:zlib";
 
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import {
+  encodeReleaseNotes as encodeOtaReleaseNotes,
+  groupOf,
+  leafChainProblem,
+  leafExtensions,
+  metaFileSchema,
+  type OtaFile,
+  type OtaRelease as SharedOtaRelease,
+  releaseNotesDecoder,
+  releaseRecordSchema,
+  type Stage,
+} from "./fwai-ota-release.ts";
+
+export {
+  Channel,
+  channelForStage,
+  describeFile,
+  encodeMeta,
+  generateRsaKeyPem,
+  groupHistories,
+  gzip,
+  keyMatchesCertificate,
+  LEAF_DAYS,
+  LEAF_REFUSE_DAYS,
+  LEAF_WARN_DAYS,
+  leafDaysLeft,
+  leafStatus,
+  type LeafStatus,
+  newestFirst,
+  opensslConfig,
+  type OtaFile,
+  otaTag,
+  publishDecision,
+  type PublishDecision,
+  ReleaseKind,
+  ROOT_DAYS,
+  ROOT_EXTENSIONS,
+  ROOT_SUBJECT,
+  Stage,
+  groupOf,
+  withdrawTarget,
+} from "./fwai-ota-release.ts";
 
 // The pure half of scripts/fwai-mobile-update.ts: the release format the OTA site
 // serves (docs/fwai/release.md "Mobile updates (OTA)") and expo-updates reads.
@@ -14,18 +55,9 @@ export const OTA_ASSET_URL = "https://ota.fwaii.com/assets/";
 export const OTA_KEY_ID = "main";
 export const OTA_ALGORITHM = "rsa-v1_5-sha256";
 export const CODE_SIGNING_EKU = "1.3.6.1.5.5.7.3.3";
-export const LEAF_WARN_DAYS = 30;
-export const LEAF_REFUSE_DAYS = 14;
-
-export const Stage = Schema.Literals(["staging", "prod"]);
-export type Stage = typeof Stage.Type;
 export const Platform = Schema.Literals(["ios", "android"]);
 export type Platform = typeof Platform.Type;
-export const Channel = Schema.Literals(["preview", "production"]);
-export type Channel = typeof Channel.Type;
 
-export const channelForStage = (stage: Stage): Channel =>
-  stage === "prod" ? "production" : "preview";
 /** The APP_VARIANT the stage's store build uses, so the runtime fingerprint matches it. */
 export const appVariantForStage = (stage: Stage) => (stage === "prod" ? "production" : "preview");
 
@@ -77,23 +109,9 @@ export const publishTargets = (
   );
 };
 
-export interface OtaFile {
-  /** base64url SHA-256: the manifest's `hash` and the asset's name on the OTA site. */
-  readonly name: string;
-  readonly sha256: string;
-  readonly size: number;
-}
-
-export const describeFile = (bytes: Uint8Array): OtaFile => {
-  const digest = NodeCrypto.createHash("sha256").update(bytes).digest();
-  return { name: digest.toString("base64url"), sha256: digest.toString("hex"), size: bytes.length };
-};
-
 /** expo export names assets by their md5, which expo-updates uses as the asset key. */
 export const md5Hex = (bytes: Uint8Array) =>
   NodeCrypto.createHash("md5").update(bytes).digest("hex");
-
-export const gzip = (bytes: Uint8Array) => new Uint8Array(NodeZlib.gzipSync(bytes, { level: 9 }));
 
 const CONTENT_TYPES: Record<string, string> = {
   png: "image/png",
@@ -307,72 +325,12 @@ export const signedBodyOf = (response: string): SignedBody | undefined => {
   return directive ? { type: "directive", json: directive.body } : undefined;
 };
 
-export const encodeMeta = (meta: {
-  readonly channel: Channel;
-  readonly platform: Platform;
-  readonly runtimeVersion: string;
-  readonly createdAt: string;
-  readonly files: ReadonlyArray<OtaFile>;
-}) =>
-  `${JSON.stringify(
-    {
-      channel: meta.channel,
-      platform: meta.platform,
-      runtimeVersion: meta.runtimeVersion,
-      createdAt: meta.createdAt,
-      files: meta.files.map(({ name, sha256, size }) => ({ name, sha256, size })),
-    },
-    null,
-    2,
-  )}\n`;
+export const MetaFile = metaFileSchema(Platform);
 
-export const MetaFile = Schema.Struct({
-  channel: Channel,
-  platform: Platform,
-  runtimeVersion: Schema.String,
-  createdAt: Schema.String,
-  files: Schema.Array(
-    Schema.Struct({ name: Schema.String, sha256: Schema.String, size: Schema.Number }),
-  ),
-});
-
-/** ota-<channel>-<platform>-<runtimeVersion, 12 chars>-<UTC timestamp> */
-export const otaTag = (input: {
-  readonly channel: Channel;
-  readonly platform: Platform;
-  readonly runtimeVersion: string;
-  readonly createdAt: string;
-}) =>
-  `ota-${input.channel}-${input.platform}-${input.runtimeVersion.slice(0, 12)}-${input.createdAt
-    .replace(/\.\d+Z$/, "Z")
-    .replace(/[-:]/g, "")}`;
-
-export const ReleaseKind = Schema.Literals(["publish", "withdraw", "rollback", "rotate"]);
-export type ReleaseKind = typeof ReleaseKind.Type;
-
-/**
- * What a release is, kept in its notes: the site reads only meta.json, so this
- * is for the publisher (live content, what was withdrawn) and for people.
- */
-export const ReleaseRecord = Schema.Struct({
-  kind: ReleaseKind,
-  type: Schema.Literals(["manifest", "directive"]),
-  channel: Channel,
-  platform: Platform,
-  runtimeVersion: Schema.String,
-  createdAt: Schema.String,
-  /** contentIdOf the manifest; null for a directive. */
-  contentId: Schema.NullOr(Schema.String),
-  /** Content this release took off the air (withdraw, rollback). */
-  withdrawn: Schema.NullOr(Schema.String),
-  commit: Schema.NullOr(Schema.String),
-});
+export const ReleaseRecord = releaseRecordSchema(Platform);
 export type ReleaseRecord = typeof ReleaseRecord.Type;
 
-const RECORD_PATTERN = /<!-- fwai-ota (\{.*\}) -->/;
-const decodeRecord = Schema.decodeUnknownOption(Schema.fromJsonString(ReleaseRecord));
-
-const KIND_TEXT: Record<ReleaseKind, string> = {
+const KIND_TEXT: Record<ReleaseRecord["kind"], string> = {
   publish: "Update",
   withdraw: "Withdrawal (back to the previous update)",
   rollback: "Rollback to the update built into the app",
@@ -380,137 +338,36 @@ const KIND_TEXT: Record<ReleaseKind, string> = {
 };
 
 export const encodeReleaseNotes = (record: ReleaseRecord) =>
-  [
+  encodeOtaReleaseNotes(record, [
     `${KIND_TEXT[record.kind]} for the fwai mobile app: channel ${record.channel}, ${record.platform}, runtime ${record.runtimeVersion}.`,
     "Served by https://ota.fwaii.com/manifest after its next sync (every 10 minutes).",
-    "",
-    `<!-- fwai-ota ${JSON.stringify(record)} -->`,
-    "",
-  ].join("\n");
+  ]);
 
-export const decodeReleaseNotes = (body: string | null | undefined) => {
-  const json = RECORD_PATTERN.exec(body ?? "")?.[1];
-  return json === undefined ? undefined : Option.getOrUndefined(decodeRecord(json));
-};
+export const decodeReleaseNotes = releaseNotesDecoder(ReleaseRecord);
 
-export interface OtaRelease {
-  readonly tag: string;
-  readonly id: number;
-  readonly record: ReleaseRecord;
-}
+export type OtaRelease = SharedOtaRelease<ReleaseRecord>;
 
-export const groupOf = (record: {
-  readonly channel: string;
-  readonly platform: string;
-  readonly runtimeVersion: string;
-}) => `${record.channel}/${record.platform}/${record.runtimeVersion}`;
-
-/** The site's order: newest createdAt wins, then the higher release id. */
-export const newestFirst = (releases: ReadonlyArray<OtaRelease>) =>
-  releases.toSorted((a, b) =>
-    a.record.createdAt === b.record.createdAt
-      ? b.id - a.id
-      : a.record.createdAt < b.record.createdAt
-        ? 1
-        : -1,
+/**
+ * The groups about to be published whose runtime has never had a release on its channel, apart
+ * from the runtimes named as new. No installed app is known to run such a runtime, so an update
+ * there reaches nobody: either this machine computes the fingerprint differently from the build's,
+ * or native code changed and only a new build will run it.
+ */
+export const unknownRuntimeGroups = <Group extends Parameters<typeof groupOf>[0]>(
+  histories: ReadonlyMap<string, ReadonlyArray<OtaRelease>>,
+  groups: ReadonlyArray<Group>,
+  newRuntimes: ReadonlyArray<string>,
+) =>
+  groups.filter(
+    (group) =>
+      !newRuntimes.includes(group.runtimeVersion) &&
+      (histories.get(groupOf(group))?.length ?? 0) === 0,
   );
 
-/** Each group's releases, newest (live) first. */
-export const groupHistories = (releases: ReadonlyArray<OtaRelease>) => {
-  const groups = new Map<string, Array<OtaRelease>>();
-  for (const release of newestFirst(releases)) {
-    const key = groupOf(release.record);
-    groups.set(key, [...(groups.get(key) ?? []), release]);
-  }
-  return groups;
-};
-
-const pulledContent = (history: ReadonlyArray<OtaRelease>) => {
-  const pulled = new Set<string>();
-  for (const release of history) {
-    if (release.record.withdrawn !== null) pulled.add(release.record.withdrawn);
-  }
-  return pulled;
-};
-
-export type PublishDecision = "publish" | "live" | "withdrawn";
-
-/** Same content as the live update, or content someone withdrew, is not published again. */
-export const publishDecision = (
-  history: ReadonlyArray<OtaRelease>,
-  contentId: string,
-): PublishDecision => {
-  const live = history[0];
-  if (live?.record.type === "manifest" && live.record.contentId === contentId) return "live";
-  return pulledContent(history).has(contentId) ? "withdrawn" : "publish";
-};
-
-/** The newest earlier update whose content is neither live nor withdrawn. */
-export const withdrawTarget = (history: ReadonlyArray<OtaRelease>) => {
-  const [live, ...older] = history;
-  if (!live) return undefined;
-  const pulled = pulledContent(history);
-  if (live.record.contentId !== null) pulled.add(live.record.contentId);
-  return older.find(
-    (release) =>
-      release.record.type === "manifest" &&
-      release.record.contentId !== null &&
-      !pulled.has(release.record.contentId),
-  );
-};
-
-/** OpenSSL extension sections; expo-updates checks exactly these bits. */
-export const ROOT_EXTENSIONS = [
-  "basicConstraints = critical, CA:true",
-  "keyUsage = critical, keyCertSign, cRLSign",
-  "subjectKeyIdentifier = hash",
-].join("\n");
-export const LEAF_EXTENSIONS = [
-  "basicConstraints = critical, CA:false",
-  "keyUsage = critical, digitalSignature",
-  "extendedKeyUsage = critical, codeSigning",
-  "subjectKeyIdentifier = hash",
-  "authorityKeyIdentifier = keyid",
-].join("\n");
-export const ROOT_SUBJECT = "/O=fwai/CN=fwai mobile updates root";
+export const LEAF_EXTENSIONS = leafExtensions("codeSigning");
 export const LEAF_SUBJECT = "/O=fwai/CN=fwai mobile updates signing";
-export const ROOT_DAYS = 7305;
-export const LEAF_DAYS = 180;
-
-export const opensslConfig = (extensions: string) =>
-  `[req]\ndistinguished_name = dn\n[dn]\n[ext]\n${extensions}\n`;
-
-export const generateRsaKeyPem = (modulusLength: number) =>
-  NodeCrypto.generateKeyPairSync("rsa", { modulusLength }).privateKey.export({
-    type: "pkcs8",
-    format: "pem",
-  }) as string;
-
-export const keyMatchesCertificate = (keyPem: string, certPem: string) =>
-  new NodeCrypto.X509Certificate(certPem).checkPrivateKey(NodeCrypto.createPrivateKey(keyPem));
+export const LEAF_USAGE = { name: "codeSigning", oid: CODE_SIGNING_EKU, forbidden: [] };
 
 /** Why the app would refuse this signing certificate under this root, or undefined. */
-export const chainProblem = (leafPem: string, rootPem: string, now: Date) => {
-  const leaf = new NodeCrypto.X509Certificate(leafPem);
-  const root = new NodeCrypto.X509Certificate(rootPem);
-  if (!root.ca) return "the root certificate is not a CA";
-  if (root.subject !== root.issuer || !root.verify(root.publicKey))
-    return "the root certificate is not self-signed";
-  if (leaf.ca) return "the signing certificate is a CA";
-  if (!leaf.checkIssued(root) || !leaf.verify(root.publicKey))
-    return "the signing certificate was not issued by the root certificate";
-  if (!(leaf.keyUsage ?? []).includes(CODE_SIGNING_EKU))
-    return "the signing certificate has no codeSigning extended key usage";
-  if (leaf.validFromDate > now) return "the signing certificate is not valid yet";
-  return undefined;
-};
-
-export const leafDaysLeft = (certPem: string, now: Date) =>
-  Math.floor(
-    (new NodeCrypto.X509Certificate(certPem).validToDate.getTime() - now.getTime()) / 86_400_000,
-  );
-
-export type LeafStatus = "ok" | "warn" | "refuse";
-
-export const leafStatus = (daysLeft: number): LeafStatus =>
-  daysLeft < LEAF_REFUSE_DAYS ? "refuse" : daysLeft < LEAF_WARN_DAYS ? "warn" : "ok";
+export const chainProblem = (leafPem: string, rootPem: string, now: Date) =>
+  leafChainProblem(leafPem, rootPem, now, LEAF_USAGE);

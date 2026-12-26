@@ -2,6 +2,7 @@
 // tool, its permissions and its arguments. The AI's own reason is shown apart, marked unchecked.
 import {
   FWAI_CONFIRM_CARD_ARGUMENTS_MAX,
+  type FwaiConfirmCardNeed,
   type FwaiConfirmCardRequester,
   type FwaiPermissionId,
   fwaiPermissionSpec,
@@ -98,13 +99,47 @@ const requesterText = (requester: FwaiConfirmCardRequester) => {
     return `A group chat request asked ${requester.bot ?? "your AI"}`;
   }
   const group = requester.group === undefined ? "" : ` in "${requester.group}"`;
-  switch (requester.kind) {
-    case "schedule":
-      return `The scheduled task "${requester.scheduleName}"${group}, made by ${requester.person}, asked ${requester.bot}`;
-    case "agent":
-      return `${requester.agentName} (another AI)${group}, for ${requester.person}, asked ${requester.bot}`;
-    case "user":
-      return `${requester.person}${group} asked ${requester.bot}`;
+  const asked = (() => {
+    switch (requester.kind) {
+      case "schedule":
+        return `The scheduled task "${requester.scheduleName}"${group}, made by ${requester.person}, asked ${requester.bot}`;
+      case "agent":
+        return `${requester.agentName} (another AI)${group}, for ${requester.person}, asked ${requester.bot}`;
+      case "user":
+        return `${requester.person}${group} asked ${requester.bot}`;
+    }
+  })();
+  return requester.request === undefined ? asked : `${asked}: ${requester.request}`;
+};
+
+const NEED_TARGET = {
+  thread: "a thread other than this one",
+  project: "a project other than this thread's",
+  environment: "another environment",
+  repository: "another repository",
+} as const;
+
+/** What approving it lets the call do, in English: the same data clients put in their own words. */
+const cardNeedText = (input: {
+  readonly tool: string;
+  readonly permissions: ReadonlyArray<FwaiPermissionId>;
+  readonly need?: FwaiConfirmCardNeed | undefined;
+}) => {
+  switch (input.need?.kind) {
+    case "vault-list":
+      return "See the names of the entries in your vault (not their values)";
+    case "vault-use":
+      return `Use "${input.need.name}" from your vault`;
+    case "secret-input":
+      return "Type a secret saved for this thread into a page";
+    case "elsewhere":
+      return `Reach ${NEED_TARGET[input.need.target]}`;
+    case undefined:
+      return input.permissions.length === 0
+        ? `Use the tool ${agentMcpToolName(input.tool)}`
+        : input.permissions
+            .map((permission) => fwaiPermissionSpec(permission).description)
+            .join(" ");
   }
 };
 
@@ -114,6 +149,7 @@ export const cardSummary = (input: {
   readonly permissions: ReadonlyArray<FwaiPermissionId>;
   readonly requester?: FwaiConfirmCardRequester | undefined;
   readonly question?: string | undefined;
+  readonly need?: FwaiConfirmCardNeed | undefined;
   readonly arguments: string;
   readonly truncated?: ReadonlyArray<{ readonly field: string; readonly omitted: number }>;
   readonly note?: string | undefined;
@@ -121,13 +157,14 @@ export const cardSummary = (input: {
   [
     input.requester === undefined
       ? "An agent asks for your approval."
-      : `${requesterText(input.requester)} for something that needs your approval.`,
+      : requesterText(input.requester),
+    `Needs: ${cardNeedText(input)}`,
     ...(input.question === undefined ? [] : [input.question]),
+    ...(isLasting(input.permissions) ? [LASTING_TEXT] : []),
     `Tool: ${agentMcpToolName(input.tool)}`,
     ...input.permissions.map(
-      (permission) => `Needs ${permission}: ${fwaiPermissionSpec(permission).description}`,
+      (permission) => `Permission ${permission}: ${fwaiPermissionSpec(permission).description}`,
     ),
-    ...(isLasting(input.permissions) ? [LASTING_TEXT] : []),
     // Before the arguments, which can be long: a card that clips its text keeps the note.
     ...(input.note === undefined
       ? []

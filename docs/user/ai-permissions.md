@@ -71,6 +71,26 @@ or MCP servers stops the requests it is working on.
   something above the ceiling offers to raise the ceiling for every group AI on that environment;
   lowering it keeps the grants but marks them not in effect.
 
+## When a group AI waits for your approval
+
+Below full access, or past its own thread, a call an AI is allowed to make can still wait for you.
+The card says who asked it for what, in which group, and what it needs; ⓘ shows the tool, its
+arguments and the AI's own note, which nobody checked. Answer it under the request in the group,
+in the AI's thread, or from the Inbox on the phone and the bell on the desktop and the web, which
+list every card waiting for you even without a cloud environment.
+
+- **Approve** lets this one call through.
+- **Allow for this run** also lets every later call of the same tool through until this request
+  ends, whatever its arguments. The next request asks again.
+- **Decline** refuses it, and the AI says so in the group.
+
+A request you started yourself, in a group or from your own scheduled task, waits for you only
+where your own full-access thread would: the AI holds everything its environment's ceiling allows
+for it, and calls past its thread run without a card. A call your full-access thread confirms,
+such as publishing a project, still asks, and from a scheduled task it is refused. Where your
+organization limits the run mode, it waits wherever your own thread at that limit would. A request that
+reached your AI through someone else's AI is theirs too, and asks as anyone else's does.
+
 ## When a group AI asks you for a permission
 
 A **Developer** or **Everything** AI that lacks a permission it needs asks you instead of failing.

@@ -35,6 +35,8 @@ import { cn } from "../../lib/cn";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { fwaiGroupApprovalsAtom } from "../confirmCards/confirmCardsState";
+import { FwaiInboxApprovals } from "./FwaiInboxApprovals";
 import { FWAI_INBOX_TAB_LABEL } from "./inboxCopy";
 import {
   inboxComputerOnline,
@@ -52,7 +54,9 @@ export function FwaiInboxTab() {
   const gt = useGT();
   const m = useMessages();
   const view = useAtomValue(inboxViewAtom);
+  const approvals = useAtomValue(fwaiGroupApprovalsAtom);
   const { items, computers, environmentId } = view;
+  const notifications = items.length > 0 && environmentId !== null;
   const clear = useAtomCommand(fwaiNotifications.clear, QUIET);
   const clearItems = (refs: ReadonlyArray<FwaiNotificationRef>) => {
     if (environmentId !== null && refs.length > 0)
@@ -76,7 +80,7 @@ export function FwaiInboxTab() {
           : undefined
       }
     >
-      {items.length === 0 || environmentId === null ? (
+      {!notifications && approvals.length === 0 ? (
         <ScreenScrollView
           contentInsetAdjustmentBehavior="automatic"
           contentContainerClassName="flex-grow justify-center px-8"
@@ -90,24 +94,27 @@ export function FwaiInboxTab() {
           className="flex-1"
           contentContainerClassName="pb-6"
         >
-          {inboxSections(items).map((section) => (
-            <View key={section.key}>
-              {section.headed ? <InboxSectionHeading section={section.key} /> : null}
-              {section.items.map((item) => {
-                const computer = computers.get(item.deviceId);
-                return (
-                  <InboxRow
-                    key={inboxItemKey(item)}
-                    item={item}
-                    environmentId={environmentId}
-                    computerName={computer?.name ?? null}
-                    online={inboxComputerOnline(computers, item)}
-                    onClear={() => clearItems([notificationRef(item)])}
-                  />
-                );
-              })}
-            </View>
-          ))}
+          <FwaiInboxApprovals approvals={approvals} />
+          {environmentId === null
+            ? null
+            : inboxSections(items).map((section) => (
+                <View key={section.key}>
+                  {section.headed ? <InboxSectionHeading section={section.key} /> : null}
+                  {section.items.map((item) => {
+                    const computer = computers.get(item.deviceId);
+                    return (
+                      <InboxRow
+                        key={inboxItemKey(item)}
+                        item={item}
+                        environmentId={environmentId}
+                        computerName={computer?.name ?? null}
+                        online={inboxComputerOnline(computers, item)}
+                        onClear={() => clearItems([notificationRef(item)])}
+                      />
+                    );
+                  })}
+                </View>
+              ))}
         </ScreenScrollView>
       )}
     </SettingsScreen>

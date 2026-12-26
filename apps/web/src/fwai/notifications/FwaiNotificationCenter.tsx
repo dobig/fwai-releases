@@ -26,6 +26,8 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "../../components
 import { toastManager } from "../../components/ui/toast";
 import { useClientSettings } from "../../hooks/useSettings";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
+import { FwaiGroupApprovals } from "../confirmCards/FwaiGroupApprovals";
+import { fwaiGroupApprovalsAtom } from "../confirmCards/groupApprovalsState";
 import { desktopSyncAtom, desktopSyncBridge, openSyncDialog } from "../sync/desktopSyncState";
 import { confirmSync, errorText } from "../sync/syncCopy";
 import {
@@ -39,10 +41,16 @@ import {
 // The confirmation dialog takes focus and clicks outside the list; the list stays open behind it.
 let confirming = 0;
 
-/** The bell, its count, and the list; on a desktop, and wherever a cloud environment is connected. */
+/**
+ * The bell, its count, and the list; on a desktop, wherever a cloud environment is connected, and
+ * whenever a group AI waits for this account's approval.
+ */
 export function FwaiNotificationBell(props: { readonly actions?: NotificationActions }) {
   const view = useAtomValue(notificationCenterViewAtom);
-  if (desktopSyncBridge() === null && view.environmentId === null) return null;
+  const approvals = useAtomValue(fwaiGroupApprovalsAtom);
+  if (desktopSyncBridge() === null && view.environmentId === null && approvals.length === 0) {
+    return null;
+  }
   return <NotificationBell actions={props.actions ?? cloudNotificationActions} />;
 }
 
@@ -64,8 +72,11 @@ function NotificationBell({ actions }: { readonly actions: NotificationActions }
       }),
     [isMobile, setCenter, setOpen, setOpenMobile],
   );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the bell goes with its last approval, answered here or on another device; the next one must not find the list still open
+  useEffect(() => () => setCenter({ open: false, focusId: null }), [setCenter]);
 
-  const count = notificationBadgeCount(items);
+  const approvals = useAtomValue(fwaiGroupApprovalsAtom);
+  const count = notificationBadgeCount(items) + approvals.length;
   const onOpenChange = (open: boolean) => {
     if (!open && confirming > 0) return;
     // Info items count as read once the list that showed them closes, on every device.
@@ -96,23 +107,31 @@ function NotificationBell({ actions }: { readonly actions: NotificationActions }
                 </Button>
               ) : null}
             </div>
-            {items.length === 0 || environmentId === null ? (
-              <EmptyNotifications reason={view.empty ?? "nothing"} />
-            ) : (
-              <ul className="flex flex-col overflow-y-auto">
-                {items.map((item) => (
-                  <NotificationRow
-                    key={`${item.deviceId}/${item.id}`}
-                    environmentId={environmentId}
-                    act={actions.act}
-                    item={item}
-                    computer={computers.get(item.deviceId)}
-                    focused={item.id === center.focusId}
-                    onClear={() => void actions.clear(environmentId, [notificationRef(item)])}
-                  />
-                ))}
-              </ul>
-            )}
+            <div className="flex min-h-0 flex-col overflow-y-auto">
+              <FwaiGroupApprovals
+                approvals={approvals}
+                onOpen={() => setNotificationCenterOpen(false)}
+              />
+              {items.length === 0 || environmentId === null ? (
+                approvals.length > 0 ? null : (
+                  <EmptyNotifications reason={view.empty ?? "nothing"} />
+                )
+              ) : (
+                <ul className="flex flex-col">
+                  {items.map((item) => (
+                    <NotificationRow
+                      key={`${item.deviceId}/${item.id}`}
+                      environmentId={environmentId}
+                      act={actions.act}
+                      item={item}
+                      computer={computers.get(item.deviceId)}
+                      focused={item.id === center.focusId}
+                      onClear={() => void actions.clear(environmentId, [notificationRef(item)])}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         </PopoverPopup>
       </Popover>
@@ -120,7 +139,11 @@ function NotificationBell({ actions }: { readonly actions: NotificationActions }
         <span className="pointer-events-none absolute -top-0.5 -right-0.5 flex">
           <Badge
             size="sm"
-            variant={items.some((item) => item.kind === "action") ? "warning" : "default"}
+            variant={
+              approvals.length > 0 || items.some((item) => item.kind === "action")
+                ? "warning"
+                : "default"
+            }
           >
             {count > 9 ? "9+" : count}
           </Badge>

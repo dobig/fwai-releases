@@ -8,6 +8,7 @@ import {
   CHAT_BOT_COPY,
   CHAT_COPY,
   chatBotCopy,
+  chatBotBackgroundText,
   chatBotDeliveryPhase,
   chatBotDeliveryThreadOf,
   chatCanOpenReplySideChat,
@@ -451,7 +452,7 @@ export function BotDeliveryRow(props: {
   const { delivery } = props;
   const access = chatGroupAccess(props.summary, selfId);
   const bot = group.bots.find((item) => item.id === delivery.botId);
-  const phase = chatBotDeliveryPhase(delivery.state);
+  const phase = chatBotDeliveryPhase(delivery.state, delivery.background);
   const run = chatBotRunView(delivery.triggerSeq, props.messages, group.bots);
   const owner = chatPersonName(bot?.ownerUsername ?? null, m);
   const canCancel = chatCanCancelDelivery(delivery, bot, selfId, access);
@@ -494,16 +495,28 @@ export function BotDeliveryRow(props: {
             size={13}
             tintColorClassName="accent-warning-foreground"
           />
-        ) : (
+        ) : phase === "background" ? null : (
           <AppActivityIndicator size="small" animating={phase === "working"} />
         )}
-        <Text className="font-t3-medium text-sm text-foreground">
-          {phase === "waiting"
-            ? bot?.ownerUserId === selfId
-              ? m(CHAT_BOT_COPY.waitingForYou)
-              : chatBotCopy.waitingFor(owner, m)
-            : m(phase === "working" ? CHAT_BOT_COPY.working : CHAT_BOT_COPY.queued)}
-        </Text>
+        {phase === "background" && delivery.background !== undefined ? (
+          // The note can be long: its icon stays beside it when the row wraps.
+          <View className="shrink flex-row items-start gap-2">
+            <View className="pt-0.5">
+              <SymbolView name="clock" size={13} tintColorClassName="accent-foreground-muted" />
+            </View>
+            <Text className="shrink font-t3-medium text-sm text-foreground">
+              {chatBotBackgroundText(delivery.background, m)}
+            </Text>
+          </View>
+        ) : (
+          <Text className="font-t3-medium text-sm text-foreground">
+            {phase === "waiting"
+              ? bot?.ownerUserId === selfId
+                ? m(CHAT_BOT_COPY.waitingForYou)
+                : chatBotCopy.waitingFor(owner, m)
+              : m(phase === "working" ? CHAT_BOT_COPY.working : CHAT_BOT_COPY.queued)}
+          </Text>
+        )}
         {/* The actions wrap together, never one alone under the status. */}
         {canReview || canCancel ? (
           <View className="flex-row items-center gap-2">
@@ -631,6 +644,9 @@ function BotFailureNote(props: {
           />
         ) : null}
       </View>
+      {reviewable && bot !== undefined ? (
+        <FwaiGroupConfirmCards environmentId={bot.environmentId} deliveryId={delivery.id} />
+      ) : null}
       {failure !== undefined ? (
         <View className="gap-0.5">
           <Text className="text-xs text-foreground-muted">

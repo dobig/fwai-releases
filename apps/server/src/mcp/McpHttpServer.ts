@@ -348,7 +348,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
-  const fwaiCaller = yield* FwaiMcp.callerLookup; // fwai: group chat runs
+  const fwaiCaller = yield* FwaiMcp.invocationLookup; // fwai: runs, Labs → Plugins
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
@@ -449,7 +449,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
-      ...(yield* FwaiMcp.callerRunFields(fwaiCaller, limited)), // fwai: group chat runs
+      ...(yield* FwaiMcp.invocationFields(fwaiCaller, limited)), // fwai: runs, Labs → Plugins
     };
   });
   // Untraced: a span here would wrap the tool call; the HTTP server span already covers it.

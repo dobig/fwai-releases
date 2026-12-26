@@ -181,6 +181,7 @@ export interface McpInvocationScope {
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
   readonly fwaiRun?: import("./fwai/callerRun.ts").FwaiCallerRun | undefined; // fwai: the calling run
+  readonly fwaiPlugins?: boolean; // fwai: Labs → Plugins is on here
 }
 
 /**

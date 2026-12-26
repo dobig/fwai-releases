@@ -243,6 +243,15 @@ jobs:
           sha256sum "${archives[@]}" > SHA256SUMS
           cat SHA256SUMS
 
+      # Every build must have computed this commit's runtime fingerprint; desktop runtime
+      # bundles (hot updates) are published against the fwai-desktop-runtime.json it leaves.
+      - name: Record the desktop runtime
+        run: |
+          set -euo pipefail
+          source_line="$(git log -1 --format=%b | sed -n 's/^Source: //p')"
+          node scripts/fwai-desktop-runtime.ts release-manifest --assets release-assets \
+            --version "$VERSION" --commit "${source_line:-$GITHUB_SHA}"
+
       # A latest*.yml on a staging release would let prod installs update onto a staging build.
       - name: Refuse updater metadata on staging
         if: github.ref_name == 'staging'

@@ -3,22 +3,14 @@
 // parent's view. The answer goes to the environment that holds the card.
 import { useAtomValue } from "@effect/atom-react";
 import {
-  FWAI_CONFIRM_CARD_COPY,
-  fwaiConfirmCardLineItems,
-  fwaiConfirmCardNote,
   fwaiConfirmCardsOfDelivery,
   fwaiConfirmCardsOfDescendants,
-  fwaiConfirmCardToolLabel,
-  fwaiConfirmCardTruncatedText,
 } from "@t3tools/client-runtime/state/fwai-confirm-cards";
-import { PUSH_HOOKS_APPROVAL_QUESTION } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, FwaiConfirmCard, ScopedThreadRef } from "@t3tools/contracts";
-import { T, useMessages, Var } from "gt-react";
-import { ShieldAlertIcon } from "lucide-react";
+import { T, Var } from "gt-react";
 
-import { PushHooksApprovalDetails } from "../../components/chat/PushHooksApprovalDetails";
-import { Button } from "../../components/ui/button";
 import { environmentThreadShells } from "../../state/threads";
+import { FwaiConfirmCardView } from "./FwaiConfirmCardView";
 import {
   useFwaiCanAnswerConfirmCards,
   useFwaiConfirmCardAnswer,
@@ -31,7 +23,6 @@ function FwaiConfirmCardList(props: {
   readonly titleOf?: (card: FwaiConfirmCard) => string | undefined;
   readonly className: string;
 }) {
-  const m = useMessages();
   const canAnswer = useFwaiCanAnswerConfirmCards(props.environmentId);
   const { respond, busy } = useFwaiConfirmCardAnswer(props.environmentId);
   if (props.cards.length === 0) return null;
@@ -39,71 +30,23 @@ function FwaiConfirmCardList(props: {
     <div className={props.className} data-fwai-confirm-cards="">
       {props.cards.map((card) => {
         const title = props.titleOf?.(card);
-        const note = fwaiConfirmCardNote(card, m);
-        const cut = fwaiConfirmCardTruncatedText(card, m);
-        const disabled = !canAnswer || busy.includes(card.cardId);
         return (
-          <div
+          <FwaiConfirmCardView
             key={card.cardId}
-            className="flex flex-col gap-1.5 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2 text-xs"
-            data-fwai-confirm-card={card.cardId}
-          >
-            <div className="flex items-center gap-1.5 font-medium text-foreground">
-              <ShieldAlertIcon aria-hidden className="size-3.5 text-warning-foreground" />
-              {title === undefined ? (
-                <span>{m(FWAI_CONFIRM_CARD_COPY.title)}</span>
-              ) : (
-                <span>
-                  <T>
-                    Approval needed from <Var>{title}</Var>
-                  </T>
-                </span>
-              )}
-              <span className="font-mono text-muted-foreground">
-                {fwaiConfirmCardToolLabel(card)}
-              </span>
-            </div>
-            {fwaiConfirmCardLineItems(card, m).map((line) => (
-              <span key={line.id} className="text-pretty text-muted-foreground">
-                {line.text}
-              </span>
-            ))}
-            {card.pushHooks === undefined ? null : (
-              <>
-                <span className="text-foreground">{m(PUSH_HOOKS_APPROVAL_QUESTION)}</span>
-                <PushHooksApprovalDetails pushHooks={card.pushHooks} />
-              </>
-            )}
-            {card.pushHooks === undefined ? (
-              <pre className="max-h-40 overflow-auto rounded bg-muted/50 p-1.5 font-mono text-2xs break-all whitespace-pre-wrap">
-                {card.arguments}
-              </pre>
-            ) : null}
-            {cut === null ? null : <span className="text-warning-foreground">{cut}</span>}
-            {note === null ? null : <span className="text-muted-foreground italic">{note}</span>}
-            <div className="flex items-center gap-2">
-              <Button
-                size="micro"
-                disabled={disabled}
-                onClick={() => void respond(card, "approve")}
-              >
-                {m(FWAI_CONFIRM_CARD_COPY.approve)}
-              </Button>
-              <Button
-                size="micro"
-                variant="outline"
-                disabled={disabled}
-                onClick={() => void respond(card, "deny")}
-              >
-                {m(FWAI_CONFIRM_CARD_COPY.deny)}
-              </Button>
-              {canAnswer ? null : (
-                <span className="text-muted-foreground">
-                  <T>Waiting for the owner</T>
-                </span>
-              )}
-            </div>
-          </div>
+            card={card}
+            canAnswer={canAnswer}
+            busy={busy.includes(card.cardId)}
+            onAnswer={(decision) => void respond(card, decision)}
+            {...(title === undefined
+              ? {}
+              : {
+                  title: (
+                    <T>
+                      Approval needed from <Var>{title}</Var>
+                    </T>
+                  ),
+                })}
+          />
         );
       })}
     </div>

@@ -25,6 +25,7 @@ export type ModeRow =
   | "forgeWrite"
   | "forgeMerge"
   | "environmentWrite"
+  | "pluginDataWrite"
   | "ownerWork"
   | "chatSend"
   | "chatClearSocial"
@@ -43,6 +44,7 @@ export const MODE_ROWS: ReadonlyArray<ModeRow> = [
   "forgeWrite",
   "forgeMerge",
   "environmentWrite",
+  "pluginDataWrite",
   "ownerWork",
   "chatSend",
   "chatClearSocial",
@@ -221,6 +223,7 @@ export const modeCall = (
       return permissions.includes("fwai.pulls.merge") ? "forgeMerge" : "forgeWrite";
     }
     if (permissions.every(threadPermission)) return "threadWrite";
+    if (permissions.every((id) => id === "fwai.plugins.data.write")) return "pluginDataWrite";
     return "environmentWrite";
   })();
   return {
@@ -246,6 +249,7 @@ const BELOW_FULL_ACCESS: Readonly<Record<ModeRow, "allow" | "confirm" | "refuse"
   forgeWrite: "confirm",
   forgeMerge: "confirm",
   environmentWrite: "confirm",
+  pluginDataWrite: "confirm",
   ownerWork: "refuse",
   chatSend: "confirm",
   chatClearSocial: "confirm",
@@ -255,12 +259,13 @@ const BELOW_FULL_ACCESS: Readonly<Record<ModeRow, "allow" | "confirm" | "refuse"
   runOnLocal: "confirm",
 };
 
-/** Auto (`auto`) runs what stays in the thread and its repository unasked. */
+/** Auto (`auto`) runs what stays in the thread and its repository, and plugin data, unasked. */
 const AUTO_ALLOWS: ReadonlySet<ModeRow> = new Set([
   "sensitiveRead",
   "browserDevice",
   "threadWrite",
   "forgeWrite",
+  "pluginDataWrite",
 ]);
 
 /** Full access confirms only these rows, and the §7c set. */

@@ -10,6 +10,7 @@ import {
 import { ProjectFaviconPath } from "./project.ts";
 import { ToolActivityNativeAppReference } from "./providerRuntime.ts";
 import { EnvironmentThemeId } from "./server.ts";
+import { FwaiPluginAssetResource } from "./fwai/plugins.ts"; // fwai:
 
 const ASSET_PATH_MAX_LENGTH = 4096;
 
@@ -78,6 +79,7 @@ export const AssetResource = Schema.Union([
     url: TrimmedNonEmptyString.check(Schema.isMaxLength(2048)),
     repository: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(512))),
   }),
+  FwaiPluginAssetResource, // fwai: a plugin's signed sandbox document
 ]);
 export type AssetResource = typeof AssetResource.Type;
 

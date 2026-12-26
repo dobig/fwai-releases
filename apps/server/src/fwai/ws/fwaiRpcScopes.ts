@@ -9,6 +9,7 @@ import {
   FWAI_CLIENT_PREFERENCES_RPC_SCOPES,
   FWAI_LOCAL_EXEC_RPC_SCOPES,
   FWAI_NOTIFICATION_RPC_SCOPES,
+  FWAI_PLUGIN_RPC_SCOPES,
   FWAI_SYNC_MANAGE_RPC_SCOPES,
   FWAI_WS_METHODS as M,
 } from "@t3tools/contracts";
@@ -65,4 +66,8 @@ export const FWAI_RPC_REQUIRED_SCOPES = {
   ...FWAI_CLIENT_PREFERENCES_RPC_SCOPES,
   // The client a run started from, serving its tools; owner sessions only (ThreadAccessPolicy).
   ...FWAI_CLIENT_ACTIONS_RPC_SCOPES,
+  // Plugin state and its read bridge; collaborators are refused by ThreadAccessPolicy.
+  [M.pluginsSubscribe]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsSubscribe],
+  [M.pluginsList]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsList],
+  [M.pluginsBridgeRead]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsBridgeRead],
 } as const satisfies Readonly<Partial<Record<(typeof M)[keyof typeof M], AuthEnvironmentScope>>>;

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts";
+import {
+  FWAI_PERMISSIONS,
+  type ProviderInteractionMode,
+  type RuntimeMode,
+} from "@t3tools/contracts";
 import { FWAI_RUN_ON_LOCAL_TOOL } from "@t3tools/shared/fwaiMcpNames";
 
 import {
@@ -11,8 +15,10 @@ import {
   modeCall,
   modeDecision,
 } from "./modeDecision.ts";
+import { botNeverPermission } from "./botNever.ts";
 import {
   TOOL_PERMISSIONS,
+  legacyTools,
   type ToolArgumentRule,
   type ToolCondition,
   type ToolPermissionRule,
@@ -86,6 +92,8 @@ const MATRIX: ReadonlyArray<{
       ["preview_snapshot"],
       ["device_list"],
       ["fwai_desktop", { action: "read" }],
+      ["fwai_plugins", { action: "list" }],
+      ["fwai_plugins", { action: "get" }],
     ],
     main: ["✅", "✅", "✅", "✅", "✅"],
   },
@@ -95,6 +103,8 @@ const MATRIX: ReadonlyArray<{
     calls: [
       ["fwai_credentials", { action: "read" }],
       ["fwai_vault", { action: "list" }],
+      ["fwai_plugins", { action: "kv_list" }],
+      ["fwai_plugins", { action: "kv_get" }],
     ],
     main: ["❌", "🟨", "🟨", "✅", "✅"],
   },
@@ -165,8 +175,21 @@ const MATRIX: ReadonlyArray<{
       ["t3_workflow", { action: "start" }],
       ["t3_workflow", { action: "signal" }],
       ["t3_workflow", { action: "store_set" }],
+      // An agent's own plugins: a revision waiting for approval, turning one off, removing it.
+      ["fwai_plugins", { action: "create_or_update" }],
+      ["fwai_plugins", { action: "set_enabled" }],
+      ["fwai_plugins", { action: "remove" }],
     ],
     main: ["❌", "🟨", "🟨", "🟨", "✅"],
+  },
+  {
+    name: "插件数据写",
+    row: "pluginDataWrite",
+    calls: [
+      ["fwai_plugins", { action: "kv_set" }],
+      ["fwai_plugins", { action: "kv_delete" }],
+    ],
+    main: ["❌", "🟨", "🟨", "✅", "✅"],
   },
   {
     name: "环境写：第 7c 节子集（⚙、对外暴露、不可撤销、⏻）",
@@ -364,6 +387,58 @@ describe("modeDecision (the permissions design §7d)", () => {
         "✅",
         "✅",
       ]);
+    });
+  });
+
+  describe("plugins (fwai_plugins)", () => {
+    const WRITES = ["kv_set", "kv_delete", "create_or_update", "set_enabled", "remove"];
+
+    it("auto and full access read and write plugin data unasked, a scheduled task's run too", () => {
+      for (const action of ["kv_list", "kv_get", "kv_set", "kv_delete"]) {
+        const call = callOf("fwai_plugins", { action });
+        for (const run of [{}, { unattended: true }, { subagent: true }]) {
+          expect(row(call, run).slice(3), `${action} ${JSON.stringify(run)}`).toEqual(["✅", "✅"]);
+        }
+        // Below auto a person confirms it, so a scheduled task's run cannot.
+        expect(row(call, { unattended: true }).slice(1, 3), action).toEqual(["❌", "❌"]);
+      }
+    });
+
+    it("plan mode writes nothing", () => {
+      for (const action of WRITES) {
+        for (const runtimeMode of RUNTIME_MODE_ORDER) {
+          expect(
+            modeDecision({
+              interactionMode: "plan",
+              runtimeMode,
+              unattended: false,
+              subagent: false,
+              call: callOf("fwai_plugins", { action }),
+            }),
+            `${action} ${runtimeMode}`,
+          ).toEqual({ kind: "refuse", reason: "plan" });
+        }
+      }
+    });
+
+    it("another account's run is refused every action, and no group bot ever manages plugins", () => {
+      expect(
+        legacyTools(({ collaborator }) => collaborator === "refused").has("fwai_plugins"),
+      ).toBe(true);
+      for (const action of ["create_or_update", "set_enabled", "remove"]) {
+        expect(botNeverPermission("fwai_plugins", { action }), action).toBe("fwai.plugins.manage");
+      }
+      for (const action of ["list", "get", "kv_list", "kv_get", "kv_set", "kv_delete"]) {
+        expect(botNeverPermission("fwai_plugins", { action }), action).toBeUndefined();
+      }
+      // Bots may be granted the data permissions; reading it is a sensitive read.
+      expect(FWAI_PERMISSIONS["fwai.plugins.manage"].bot).toBe("never");
+      expect(FWAI_PERMISSIONS["fwai.plugins.data.read"]).toMatchObject({
+        bot: "grantable",
+        sensitiveRead: true,
+      });
+      expect(FWAI_PERMISSIONS["fwai.plugins.data.write"].bot).toBe("grantable");
+      expect(FWAI_PERMISSIONS["fwai.plugins.read"].bot).toBe("grantable");
     });
   });
 

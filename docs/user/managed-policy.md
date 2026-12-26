@@ -122,8 +122,8 @@ When `maxRuntimeMode` is set, users cannot modify provider launch settings (`bin
 
 ### Updates
 
-- `mode`: `"auto"` or `"off"` (when updates are managed externally).
-- `feedUrl`: Custom update mirror matching GitHub Release layout (`latest*.yml` and installers at root; `fwai-*` archives and `SHA256SUMS` under `v<version>/`).
+- `mode`: `"auto"` or `"off"` (when updates are managed externally). `"off"` also turns off the desktop app's smaller updates of its interface and local server.
+- `feedUrl`: Custom update mirror (the desktop app then takes only full releases, from the mirror) matching GitHub Release layout (`latest*.yml` and installers at root; `fwai-*` archives and `SHA256SUMS` under `v<version>/`).
 
 ## What a policy does not cover
 

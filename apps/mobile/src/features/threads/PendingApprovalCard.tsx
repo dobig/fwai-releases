@@ -19,6 +19,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { signedInFwaiUserId, useColleagueName, useFwaiAccount } from "../cloud/fwaiAccount";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
+import { fwaiApprovalHeading as fwaiHeading } from "@t3tools/client-runtime/state/fwai-confirm-cards"; // fwai:
 import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 
 export interface PendingApprovalCardProps {
@@ -57,9 +58,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
         <T>Approval needed</T>
       </Text>
       <Text className="font-t3-bold text-lg text-foreground">
-        {pushHooks
-          ? m(PUSH_HOOKS_APPROVAL_QUESTION)
-          : (props.approval.appName ?? props.approval.requestKind)}
+        {pushHooks ? m(PUSH_HOOKS_APPROVAL_QUESTION) : fwaiHeading(props.approval, m) /* fwai: */}
       </Text>
       {props.approval.requestedByAccountId === undefined ? null : (
         <ApprovalRequester accountId={props.approval.requestedByAccountId} />

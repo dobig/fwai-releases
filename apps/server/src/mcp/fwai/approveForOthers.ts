@@ -277,7 +277,7 @@ const subjectOf = Effect.fn("fwai.approveForOthers.subject")(function* (
     if (Option.isNone(services.localExec) || executionId === undefined) return undefined;
     return yield* localCommandSubject(services.localExec.value, executionId);
   }
-  if (name === "fwai_group_ai" && action === "approve") {
+  if (name === "fwai_group_ai" && (action === "approve" || action === "approve_for_run")) {
     const deliveryId = text(args.deliveryId);
     if (deliveryId === undefined) return undefined;
     return yield* groupRequestSubject(services, projections, deliveryId, text(args.requestId));

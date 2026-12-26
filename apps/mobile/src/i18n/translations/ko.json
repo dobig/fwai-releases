@@ -7930,6 +7930,7 @@
   "023c8a3f8bf6929e": "Removed",
   "608f04b2cfeea011": "Working",
   "2da79d14b760b816": "Waiting its turn",
+  "f59450801dd159fd": "백그라운드에서 진행 중",
   "7e889854d863d2b3": "Stop",
   "b009f3e1298d3afb": "Cancel",
   "316a366d951b407c": "Stop chain",
@@ -7978,6 +7979,8 @@
   "543a5e2d30d79956": [["count"], "개 그룹의 AI: ", ["groups"]],
   "92e65e183cc8e50e": ["took ", ["duration"]],
   "17768355ad5a8248": ["In ", ["owner"], "'s thread"],
+  "a81a1a569fd336bf": ["백그라운드에서 진행 중: ", ["note"]],
+  "4028be318d9a1734": ["백그라운드에서 진행 중: ", ["note"], " (외 ", ["more"], " 개)"],
   "a40b9293963637a2": ["Waiting for ", ["owner"], " to approve"],
   "3e6c9219da190ead": [["person"], " mentioned it"],
   "6c6ae0d0a2e2d791": ["Woken by ", ["bot"], " · from ", ["root"]],
@@ -8287,6 +8290,7 @@
   "380697d0e5b8e9a3": "처리됨",
   "67290a070fb17899": "1회 실행",
   "e389f8058e18ac7e": [["count"], "회 실행"],
+  "e3ba003d737c4bc9": [["asked"], ": ", ["request"]],
   "b6a46bfa592c2a4c": "그룹 채팅 요청이 내 AI에게 요청했습니다",
   "4a85aacc4d265cc6": ["그룹 채팅 요청이 ", ["bot"], "에게 요청했습니다"],
   "bd6f9688af0681ec": [
@@ -8331,9 +8335,23 @@
   "42aee0ec69753a62": ["\"", ["group"], "\"의 ", ["person"], "님이 ", ["bot"], "에게 요청했습니다"],
   "46212026b146cbd1": [["field"], " (", ["omitted"], "자 생략)"],
   "00ea5efeb6106c03": ["카드에 맞게 줄임: ", ["fields"]],
+  "92ed4f58ec657f41": ["필요한 권한: ", ["needs"]],
+  "b4be21274c40f26d": [["tool"], " 도구 사용"],
+  "7c5ba1c93809cfef": "보관함 항목 이름 보기(값은 제외)",
+  "2988cf6a8648bd57": ["보관함의 \"", ["name"], "\" 사용"],
+  "8247bca5b7e2e63f": "이 스레드용으로 저장한 비밀 값을 페이지에 입력",
+  "153cfa4523956ae9": "이 스레드가 아닌 다른 스레드에 접근",
+  "1b56ac443d638861": "이 스레드의 프로젝트가 아닌 다른 프로젝트에 접근",
+  "b10e5d417e105d4c": "다른 환경에 접근",
+  "b3706eec2c4b8466": "다른 저장소에 접근",
   "953935c9ea70bdcc": ["AI 메모(AI가 작성, 확인되지 않음): ", ["note"]],
   "2b91d6b0a592223a": ["에이전트가 ", ["tool"], "을(를) 사용하려고 합니다."],
   "df86d0973b334280": "승인이 필요합니다",
+  "ca54d3288eac2625": "그룹 채팅 요청에 승인이 필요합니다",
+  "448a766e3f6ccdfc": "도구 요청",
+  "6561bb1f12c22fbc": "세부 정보",
+  "8a27d1ca2971ec08": "이번 실행 동안 허용",
+  "562e4b242f21f6f6": "AI 소유자를 기다리는 중",
   "6f0aa8d4c04fe3cf": "승인하면 계속 적용됩니다: 이후 환경이 실행하는 내용이 모든 스레드에서 바뀝니다.",
   "036752fa9cf46dd7": "승인",
   "78d61a8baa0e024c": "거절",
@@ -10973,6 +10991,10 @@
   "8895bd851a926a55": "See the personal agent's settings.",
   "30b539646d9b4e4a": "Change the personal agent and what it may do.",
   "b3d60a6f0a4d6340": "See this environment's bots and their requests in every group, and open their threads.",
+  "f4847157c572f06d": "List the environment's plugins and read their manifests, agent guides and kvSchemas.",
+  "52e9a500734848a6": "Read the stored data of enabled plugins.",
+  "5f3e80ae88711bef": "Write and delete the stored data of enabled plugins.",
+  "9d984641594e3157": "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
   "8d812835c4e2d334": "Read all of the owner's chats.",
   "be22f8775f607ebd": "Send, edit and recall the owner's messages.",
   "9e8511f38c29e508": "Clear chats and turn chat off for the account.",
@@ -14622,7 +14644,10 @@
     [
       "count",
       "plural",
-      { "one": "Could not settle 1 task.", "other": ["Could not settle ", ["count"], " tasks."] }
+      {
+        "one": "Could not settle 1 task.",
+        "other": ["Could not settle ", ["count"], " tasks."]
+      }
     ]
   ],
   "2475759b8342d24f": [
@@ -14636,11 +14661,25 @@
     ]
   ],
   "a78e085428c182d1": [
-    ["count", "plural", { "one": "Settled 1 task", "other": ["Settled ", ["count"], " tasks"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": "Settled 1 task",
+        "other": ["Settled ", ["count"], " tasks"]
+      }
+    ]
   ],
   "260dc9144ae5d710": "Reply",
   "3cd0c3ec69c24550": [
-    ["count", "plural", { "one": [["count"], " task"], "other": [["count"], " tasks"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ]
   ],
   "df2f115d1e02f3b6": ["+", ["count"]],
   "cdae9be0e1d7f2ff": ["Allow ", ["count"]],

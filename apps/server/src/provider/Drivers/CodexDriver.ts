@@ -87,6 +87,7 @@ import {
   withCodexGatewayLaunchArgs,
 } from "../../fwaiGateway/FwaiGatewayRoute.ts"; // fwai:
 import { fwaiCliDownloadSourceFor } from "../../fwai/cliDownloadSource/fwaiMaintenance.ts"; // fwai:
+import { codexUntrustedSupport as codexUntrusted } from "../../textGeneration/fwai/untrustedSupport.ts"; // fwai:
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("codex");
@@ -414,6 +415,7 @@ export const CodexDriver: ProviderDriver<
       processEnv,
       snapshot.getSnapshot,
     );
+    const fwaiUntrusted = yield* codexUntrusted(snapshot.getSnapshot, effectiveConfig, processEnv); // fwai:
     const probeSkills = yield* makeCodexSkillsProbe(codexHelper).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
@@ -563,6 +565,7 @@ export const CodexDriver: ProviderDriver<
       orchestrationAdapter,
       textGeneration,
       investigatesCheckout: true,
+      supportsUntrustedText: fwaiUntrusted, // fwai:
     } satisfies ProviderInstance;
   }),
 };

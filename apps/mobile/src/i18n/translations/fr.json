@@ -8523,6 +8523,7 @@
   "023c8a3f8bf6929e": "Removed",
   "608f04b2cfeea011": "Working",
   "2da79d14b760b816": "Waiting its turn",
+  "f59450801dd159fd": "En arrière-plan",
   "7e889854d863d2b3": "Stop",
   "b009f3e1298d3afb": "Cancel",
   "316a366d951b407c": "Stop chain",
@@ -8571,6 +8572,8 @@
   "543a5e2d30d79956": ["IA dans ", ["count"], " groupes : ", ["groups"]],
   "92e65e183cc8e50e": ["took ", ["duration"]],
   "17768355ad5a8248": ["In ", ["owner"], "'s thread"],
+  "a81a1a569fd336bf": ["En arrière-plan : ", ["note"]],
+  "4028be318d9a1734": ["En arrière-plan : ", ["note"], " (+", ["more"], ")"],
   "a40b9293963637a2": ["Waiting for ", ["owner"], " to approve"],
   "3e6c9219da190ead": [["person"], " mentioned it"],
   "6c6ae0d0a2e2d791": ["Woken by ", ["bot"], " · from ", ["root"]],
@@ -8906,6 +8909,7 @@
   "380697d0e5b8e9a3": "Résolu",
   "67290a070fb17899": "1 exécution",
   "e389f8058e18ac7e": [["count"], " exécutions"],
+  "e3ba003d737c4bc9": [["asked"], ": ", ["request"]],
   "b6a46bfa592c2a4c": "Une demande du chat de groupe a sollicité ton IA",
   "4a85aacc4d265cc6": ["Une demande du chat de groupe a sollicité ", ["bot"]],
   "bd6f9688af0681ec": [
@@ -8940,9 +8944,23 @@
   "42aee0ec69753a62": [["person"], " dans « ", ["group"], " » a sollicité ", ["bot"]],
   "46212026b146cbd1": [["field"], " (", ["omitted"], " caractères omis)"],
   "00ea5efeb6106c03": ["Raccourci pour tenir sur la carte : ", ["fields"]],
+  "92ed4f58ec657f41": ["Nécessite : ", ["needs"]],
+  "b4be21274c40f26d": ["Utiliser l’outil ", ["tool"]],
+  "7c5ba1c93809cfef": "Voir les noms des entrées de ton coffre (pas leurs valeurs)",
+  "2988cf6a8648bd57": ["Utiliser « ", ["name"], " » de ton coffre"],
+  "8247bca5b7e2e63f": "Saisir dans une page un secret enregistré pour ce fil",
+  "153cfa4523956ae9": "Accéder à un autre fil que celui-ci",
+  "1b56ac443d638861": "Accéder à un autre projet que celui de ce fil",
+  "b10e5d417e105d4c": "Accéder à un autre environnement",
+  "b3706eec2c4b8466": "Accéder à un autre dépôt",
   "953935c9ea70bdcc": ["Note de l'IA (écrite par l'IA, non vérifiée) : ", ["note"]],
   "2b91d6b0a592223a": ["L'agent veut utiliser ", ["tool"], "."],
   "df86d0973b334280": "Votre approbation est requise",
+  "ca54d3288eac2625": "Une demande du chat de groupe attend ton approbation",
+  "448a766e3f6ccdfc": "Demande d’outil",
+  "6561bb1f12c22fbc": "Détails",
+  "8a27d1ca2971ec08": "Autoriser pour cette exécution",
+  "562e4b242f21f6f6": "En attente du propriétaire de l’IA",
   "6f0aa8d4c04fe3cf": "Une fois approuvé, cela reste en vigueur : cela change ce que l'environnement exécute désormais, dans tous les fils.",
   "036752fa9cf46dd7": "Approuver",
   "78d61a8baa0e024c": "Refuser",
@@ -11621,6 +11639,10 @@
   "8895bd851a926a55": "See the personal agent's settings.",
   "30b539646d9b4e4a": "Change the personal agent and what it may do.",
   "b3d60a6f0a4d6340": "See this environment's bots and their requests in every group, and open their threads.",
+  "f4847157c572f06d": "List the environment's plugins and read their manifests, agent guides and kvSchemas.",
+  "52e9a500734848a6": "Read the stored data of enabled plugins.",
+  "5f3e80ae88711bef": "Write and delete the stored data of enabled plugins.",
+  "9d984641594e3157": "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
   "8d812835c4e2d334": "Read all of the owner's chats.",
   "be22f8775f607ebd": "Send, edit and recall the owner's messages.",
   "9e8511f38c29e508": "Clear chats and turn chat off for the account.",
@@ -15528,7 +15550,10 @@
     [
       "count",
       "plural",
-      { "one": "Could not settle 1 task.", "other": ["Could not settle ", ["count"], " tasks."] }
+      {
+        "one": "Could not settle 1 task.",
+        "other": ["Could not settle ", ["count"], " tasks."]
+      }
     ]
   ],
   "2475759b8342d24f": [
@@ -15542,11 +15567,25 @@
     ]
   ],
   "a78e085428c182d1": [
-    ["count", "plural", { "one": "Settled 1 task", "other": ["Settled ", ["count"], " tasks"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": "Settled 1 task",
+        "other": ["Settled ", ["count"], " tasks"]
+      }
+    ]
   ],
   "260dc9144ae5d710": "Reply",
   "3cd0c3ec69c24550": [
-    ["count", "plural", { "one": [["count"], " task"], "other": [["count"], " tasks"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task"],
+        "other": [["count"], " tasks"]
+      }
+    ]
   ],
   "df2f115d1e02f3b6": ["+", ["count"]],
   "cdae9be0e1d7f2ff": ["Allow ", ["count"]],

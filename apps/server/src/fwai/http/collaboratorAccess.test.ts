@@ -59,7 +59,9 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
+  AuthSettingsWriteScope,
   AuthTerminalOperateScope,
+  FWAI_PLUGIN_UPLOAD_ROUTE_PREFIX,
   SPEECH_STREAM_PATH,
   THREAD_COPY_BUNDLE_ROUTE_PREFIX,
   WS_METHODS,
@@ -72,6 +74,8 @@ import * as ServerSettings from "../../serverSettings.ts";
 import * as ThreadAccessPolicy from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadCopyBundleRoute from "../threadCopy/threadCopyBundleRoute.ts";
 import * as ThreadCopyBundles from "../threadCopy/ThreadCopyBundles.ts";
+import { FwaiPluginService } from "../plugins/FwaiPluginService.ts";
+import * as PluginUploadRoute from "../plugins/pluginUploadRoute.ts";
 
 class CollaboratorTestApi extends HttpApi.make("environment")
   .add(EnvironmentHttpApi.groups.orchestration)
@@ -410,4 +414,52 @@ it.effect("keeps a collaborator off both thread copy RPCs, even on a thread shar
       ),
     ),
   ),
+);
+
+// Plugin archives: the upload asks for settings write, which a share never grants, and refuses a
+// collaborator session before the body is read.
+const pluginUpload = (principal: AuthAccountPrincipal | undefined) =>
+  Effect.gen(function* () {
+    let received = false;
+    const services = yield* Layer.build(
+      HttpRouter.serve(
+        PluginUploadRoute.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+                authenticateWebSocketUpgrade: () =>
+                  Effect.succeed({
+                    sessionId: AuthSessionId.make("session-upload"),
+                    scopes: [
+                      AuthOrchestrationReadScope,
+                      AuthOrchestrationOperateScope,
+                      AuthSettingsWriteScope,
+                    ],
+                    ...(principal === undefined ? {} : { principal }),
+                  } as never),
+              }),
+              Layer.mock(FwaiPluginService)({
+                receiveUpload: () =>
+                  Effect.sync(() => (received = true)).pipe(
+                    Effect.as({ ok: false as const, status: 404, detail: "Not Found" }),
+                  ),
+              }),
+            ),
+          ),
+        ),
+        { disableListenLog: true, disableLogger: true },
+      ).pipe(Layer.provideMerge(NodeHttpServer.layerTest)),
+    );
+    const response = yield* Context.get(services, HttpClient.HttpClient).post(
+      `${FWAI_PLUGIN_UPLOAD_ROUTE_PREFIX}/7c9e6679-7425-40de-944b-e07fc1f90ae7`,
+    );
+    return { status: response.status, received };
+  });
+
+it.effect("refuses a plugin archive upload to a collaborator before it is read", () =>
+  Effect.gen(function* () {
+    expect(yield* pluginUpload(bob)).toEqual({ status: 403, received: false });
+    expect(yield* pluginUpload(owner)).toEqual({ status: 404, received: true });
+    expect(ThreadAccessPolicy.COLLABORATOR_SCOPES).not.toContain(AuthSettingsWriteScope);
+  }),
 );

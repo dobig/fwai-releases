@@ -167,7 +167,9 @@ import {
   RelayChatBotCapRequest,
   RelayChatBotScheduleDropQuery,
   RelayChatBotsResponse,
+  RelayChatBotCloseRequest,
 } from "./chatBots.ts";
+import { RelayChatBotProgressRequest } from "./chatBotProgress.ts";
 import {
   ChatBotPermissionRequestId,
   RelayChatBotPermissionAskRequest,
@@ -1051,6 +1053,30 @@ const FwaiChatBotsGroup = HttpApiGroup.make("fwaiChatBots")
       },
     )
       .annotate(OpenApi.Summary, "Post a delivery's final reply to its group")
+      .middleware(RelayEnvironmentAuth),
+    HttpApiEndpoint.post(
+      "progressChatBotDelivery",
+      "/v1/environment/chat-bot-deliveries/:deliveryId/progress",
+      {
+        params: RelayChatBotDeliveryParams,
+        payload: RelayChatBotProgressRequest,
+        success: RelayChatBotReplyResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "Post a turn's progress while its delivery goes on")
+      .middleware(RelayEnvironmentAuth),
+    HttpApiEndpoint.post(
+      "closeChatBotDelivery",
+      "/v1/environment/chat-bot-deliveries/:deliveryId/close",
+      {
+        params: RelayChatBotDeliveryParams,
+        payload: RelayChatBotCloseRequest,
+        success: RelayChatBotDeliveryResponse,
+        error: RelayChatBotErrors,
+      },
+    )
+      .annotate(OpenApi.Summary, "End a delivery whose last progress was its answer")
       .middleware(RelayEnvironmentAuth),
     HttpApiEndpoint.put(
       "reportChatBotDelivery",

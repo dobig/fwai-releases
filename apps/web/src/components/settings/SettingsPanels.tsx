@@ -144,6 +144,7 @@ import { FWAI_UPDATE_TRACK } from "~/fwaiFeatures"; // fwai:
 import { FwaiChatSettingsSection } from "~/fwai/chat/FwaiChatSettingsSection"; // fwai: chat
 import { FwaiChatBotCeilingSettings } from "~/fwai/chat/FwaiChatBotCeiling"; // fwai: group AIs
 import { FwaiQuitOnWindowCloseRow } from "~/fwai/desktopTray/FwaiQuitOnWindowCloseRow"; // fwai: tray
+import { useFwaiHotUpdateRollbackNote } from "~/fwai/desktopHotUpdate/desktopHotUpdateState"; // fwai:
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
 import { confirmAndInstallLocalUpdate, downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
@@ -288,6 +289,7 @@ function AboutVersionSection() {
   };
 
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
+  const rollbackNote = useFwaiHotUpdateRollbackNote(); // fwai:
   const disabledReason = getDesktopUpdateDisabledReason(updateState, updatesDenial, messages);
   const buttonTooltip =
     action === "none" && disabledReason !== null
@@ -337,7 +339,7 @@ function AboutVersionSection() {
       <SettingsRow
         id={setting("app-version").id}
         title={<AboutVersionTitle />}
-        description={description}
+        description={(action === "none" ? rollbackNote : null) ?? description} // fwai: hot update went back
         managed={updatesDenial}
         control={
           <Tooltip>

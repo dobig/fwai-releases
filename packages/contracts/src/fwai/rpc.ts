@@ -42,6 +42,7 @@ import {
 } from "./clientPreferences.ts";
 import { FWAI_LOCAL_SYNC_RPCS, FWAI_LOCAL_SYNC_WS_METHODS } from "./localSyncRpc.ts";
 import { FWAI_NOTIFICATION_RPCS, FWAI_NOTIFICATION_WS_METHODS } from "./notificationCenter.ts";
+import { FWAI_PLUGIN_RPCS, FWAI_PLUGIN_WS_METHODS } from "./plugins.ts";
 import { FWAI_SYNC_MANAGE_CHANNEL_RPCS, FWAI_SYNC_MANAGE_WS_METHODS } from "./syncManageChannel.ts";
 import {
   LinkChain,
@@ -196,6 +197,8 @@ export const FWAI_WS_METHODS = {
   ...FWAI_CLIENT_ACTIONS_WS_METHODS,
   // Confirm cards: tool calls held for the owner's approval.
   ...FWAI_CONFIRM_CARD_WS_METHODS,
+  // Plugins: installed HTML apps, their bridge, KV store and text generation.
+  ...FWAI_PLUGIN_WS_METHODS,
 } as const;
 
 const WsFwaiGatewaySubscribeRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewaySubscribe, {
@@ -580,4 +583,5 @@ export const FWAI_WS_RPCS = [
   ...FWAI_CLIENT_PREFERENCES_RPCS,
   ...FWAI_CLIENT_ACTIONS_RPCS,
   ...FWAI_CONFIRM_CARD_RPCS,
+  ...FWAI_PLUGIN_RPCS,
 ] as const;

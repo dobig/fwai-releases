@@ -46,6 +46,11 @@ jobs:
       - name: Install mobile dependencies
         run: vp install --filter=@t3tools/mobile...
 
+      # Every installed app and OTA update has the build Mac's runtimes, whose install
+      # differs from a clean one in one package (scripts/fwai-mobile-mac-compat.sh).
+      - name: Match the build Mac's install
+        run: scripts/fwai-mobile-mac-compat.sh
+
       # Only in this job's temp directory; the always-run step below deletes it.
       - name: Write release key
         env:

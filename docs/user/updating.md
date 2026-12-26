@@ -12,6 +12,14 @@ Click the **Update** button at the bottom of the sidebar (web or desktop) to upd
 - Confirmation dialogs show which machines are skipped (offline or manual-only) and how many active threads will pause/resume.
 - Choose **Later** on the desktop restart countdown to restart when ready.
 
+## Smaller desktop updates <!-- fwai: -->
+
+Many desktop releases change only fwai's interface and its local server. The desktop app takes those as a small download instead of a new installer, through the same update button, and uses them after you restart it (the update button's restart, or quitting and opening fwai). It never restarts on its own to install one. <!-- fwai: -->
+
+- **Settings → About** shows the version with the update's short commit, or **(built-in)** when the app runs what its installer shipped. <!-- fwai: -->
+- If an update fails to start, the app goes back to the version it ran before and does not try that update again; the version row says so. <!-- fwai: -->
+- Installing a newer full release replaces any of these updates. <!-- fwai: -->
+
 ## Continue threads after restarts
 
 **Settings → Maintenance → Continue threads after restarts** is enabled by default. After an update, crash, or reboot (once fwai starts again), supported active threads automatically resume—and threads waiting on subagents or monitors are woken and notified that background work stopped.

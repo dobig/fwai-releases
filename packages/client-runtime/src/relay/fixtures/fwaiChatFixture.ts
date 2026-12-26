@@ -33,6 +33,7 @@ import { FwaiChatLayerOverride } from "../fwaiChatLayer.ts";
 import { ManagedRelayRequestFailedError } from "../managedRelay.ts";
 
 export { FIXTURE_DM_ID, FIXTURE_GROUP_ID, FIXTURE_SELF_ID } from "./fwaiChatFixtureData.ts";
+export { chatFixtureConfirmCards } from "./fwaiConfirmCardFixture.ts";
 
 export interface ChatFixtureOptions {
   /**
@@ -120,6 +121,7 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
             bots: data.bots.filter((bot) => bot.conversationId === summary.id),
             schedules: data.schedules,
             failedDeliveries: data.failedDeliveries,
+            deliveries: data.deliveries,
             loaded: true,
           },
         ]),

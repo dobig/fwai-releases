@@ -11,6 +11,7 @@ import {
 } from "../baseSchemas.ts";
 import { RuntimeMode } from "../providerPolicy.ts";
 import {
+  CHAT_GROUP_MEMBERS_MAX,
   CHAT_MESSAGE_BODY_MAX_BYTES,
   ChatAuthorKind,
   ChatConversationId,
@@ -34,6 +35,10 @@ import {
   ChatBotPermissionRequestFields,
   ChatBotPermissionRequestId,
 } from "./chatBotPermissionRequests.ts";
+import {
+  ChatBotDeliveryBackgroundFields,
+  ChatBotDeliveryBackgroundStateFields,
+} from "./chatBotProgress.ts";
 import { ChatGroupPermission } from "./chatGroupPermissions.ts";
 
 // fwai: AI members of group chats. A bot is a thread on its owner's environment.
@@ -271,6 +276,7 @@ export const ChatBotDeliverySummary = Schema.Struct({
   scheduleId: Schema.optional(ChatBotScheduleId),
   /** fwai: the permission card this delivery continues once its owner approved it. */
   continuationOf: Schema.optional(ChatBotPermissionRequestId),
+  ...ChatBotDeliveryBackgroundFields,
 });
 export type ChatBotDeliverySummary = typeof ChatBotDeliverySummary.Type;
 
@@ -374,6 +380,13 @@ export const ChatBotEnvelope = Schema.Struct({
   trigger: ChatBotTrigger,
   /** Whoever started the chain; group runs act as this account. */
   rootUser: ChatBotPerson,
+  /**
+   * fwai: everyone the chain passed through so far, its root first, then the owner of each AI
+   * that woke another. Absent from a relay older than this field.
+   */
+  chainUserIds: Schema.optional(
+    Schema.Array(ChatUserId).check(Schema.isMaxLength(CHAT_GROUP_MEMBERS_MAX)),
+  ),
   /** Oldest first, ending with the trigger. */
   context: Schema.Array(ChatBotContextMessage),
   /** Readable messages older than `context`; `chat_history` pages back through them. */
@@ -497,6 +510,17 @@ export const RelayChatBotReplyRequest = Schema.Struct({
 });
 export type RelayChatBotReplyRequest = typeof RelayChatBotReplyRequest.Type;
 
+/**
+ * `POST …/chat-bot-deliveries/:id/close`: ends a delivery whose last progress was its answer. The
+ * AIs its last turn named (`fwai_chat_mention`) are woken from that progress, as a reply's are.
+ */
+export const RelayChatBotCloseRequest = Schema.Struct({
+  mentionBotIds: Schema.optional(
+    Schema.Array(ChatBotId).check(Schema.isMaxLength(CHAT_BOT_MENTIONS_MAX)),
+  ),
+});
+export type RelayChatBotCloseRequest = typeof RelayChatBotCloseRequest.Type;
+
 export const RelayChatBotReplyResponse = Schema.Struct({
   seq: ChatSeq,
   /** False when this retried an earlier reply. */
@@ -521,6 +545,7 @@ export const RelayChatBotDeliveryStateRequest = Schema.Struct({
   failure: Schema.optional(ChatBotDeliveryFailure),
   /** With `waiting_for_owner`: the thread the approval waits in, the request's side chat. */
   threadId: Schema.optional(ThreadId),
+  ...ChatBotDeliveryBackgroundStateFields,
 });
 export type RelayChatBotDeliveryStateRequest = typeof RelayChatBotDeliveryStateRequest.Type;
 

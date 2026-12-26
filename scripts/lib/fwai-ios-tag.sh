@@ -28,3 +28,10 @@ fwai_ios_tag() {
   [ -z "$source" ] || messages+=(-m "Source: $source")
   git ${ident[@]+"${ident[@]}"} tag -a "$tag" "${messages[@]}" "$commit"
 }
+
+# fwai_release_source <commit>: the dobig/fwai_code@<sha> a dobig/fwai-releases
+# commit was published from (scripts/fwai-sync-release-repo.sh ends each one with
+# "Source: dobig/fwai_code@<sha>"); empty for a commit of dobig/fwai_code itself.
+fwai_release_source() {
+  git log -1 --format=%b "$1" | sed -n 's/^Source: \(dobig\/fwai_code@[0-9a-f]\{40\}\)$/\1/p' | head -n 1
+}

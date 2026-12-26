@@ -9,6 +9,8 @@ const COPY_BLOCKED = "Copy was blocked. The text is selected so you can copy it 
 const UPDATE_DOWNLOAD_FAILED = "The update download failed. Try Download update again.";
 const UPDATE_INSTALL_FAILED = "The update install failed. Try Restart to update again.";
 
+import { withFwaiHotUpdateBridge } from "../fwai/desktopHotUpdate/desktopHotUpdateBridge"; // fwai: inside our hunk
+
 /** The update button only appears when the desktop updater has a newer build to offer. */
 function updateActionFor(state: DesktopUpdateState | null | undefined) {
   switch (state?.status) {
@@ -259,7 +261,7 @@ export function showBootError(error: unknown) {
   reload.addEventListener("click", () => window.location.reload());
   const update = element("button", { id: "boot-error-update", type: "button", hidden: true });
   const updateNote = element("p", { id: "boot-error-update-note", hidden: true });
-  if (bridge) mountUpdateButton(bridge, update, updateNote, announce);
+  if (bridge) mountUpdateButton(withFwaiHotUpdateBridge(bridge), update, updateNote, announce); // fwai: hot updates too
 
   let report = "(no error message)";
   try {

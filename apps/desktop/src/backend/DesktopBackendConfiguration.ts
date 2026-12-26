@@ -35,6 +35,7 @@ import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "../wsl/DesktopWslServerTree.ts";
 import { fwaiSyncBackendEnv } from "../fwai/sync/syncLocation.ts"; // fwai:
 import { cnEdgeBackendEnv } from "../fwai/cnEdgeBackendEnv.ts"; // fwai:
+import * as FwaiRuntimeBundle from "../fwai/hotUpdate/FwaiRuntimeBundle.ts"; // fwai:
 
 export class DesktopBackendObservabilitySettingsReadError extends Schema.TaggedError<DesktopBackendObservabilitySettingsReadError>()(
   "DesktopBackendObservabilitySettingsReadError",
@@ -583,7 +584,9 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       ...buildObservabilityFragment(input.observabilitySettings),
     };
 
-    return {
+    const fwaiRuntime = yield* FwaiRuntimeBundle.current; // fwai: in step with DesktopApp
+    return FwaiRuntimeBundle.withRuntimeBundle(environment, fwaiRuntime, {
+      // fwai: a runtime bundle swaps in its server entry (fwai/hotUpdate/FwaiRuntimeBundle.ts).
       executablePath: process.execPath,
       // Packaged builds have a separate cache; --require prevents cache settings leaking to provider subprocesses.
       args: [
@@ -613,7 +616,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       httpBaseUrl: backendExposure.httpBaseUrl,
       captureOutput: true,
       preflightFailure: Option.none(),
-    } satisfies DesktopBackendManager.DesktopBackendStartConfig;
+    } satisfies DesktopBackendManager.DesktopBackendStartConfig); // fwai:
   },
 );
 

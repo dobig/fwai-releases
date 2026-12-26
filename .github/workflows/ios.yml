@@ -1,0 +1,179 @@
+name: iOS
+
+# Builds an iOS app with scripts/fwai-build-ios.sh and uploads it to App Store Connect
+# for TestFlight: production (com.fwaii.code) and cn (com.fwaii.code-cn) from prod,
+# tagged ios/<build> and ios-cn/<build> with the build's runtime and the
+# dobig/fwai_code commit it was published from (scripts/fwai-ios-due.sh reads them);
+# preview (com.fwaii.code.preview) from staging, untagged. Before uploading it stops
+# when no OTA update of the stage matches the build's runtime, unless
+# new_native_version is set. upload=false archives, signs and checks only.
+# Run it by hand:
+#   gh workflow run ios.yml -R dobig/fwai-releases --ref prod -f app=production
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: production and cn run from prod, preview from staging
+        type: choice
+        options: [production, cn, preview]
+        required: true
+      upload:
+        description: Upload to App Store Connect (off archives, signs and checks only)
+        type: boolean
+        default: true
+      new_native_version:
+        description: A new native version; upload even though no OTA update matches its runtime yet
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ inputs.app }}
+  cancel-in-progress: false
+
+jobs:
+  # Before the approval prompt: what the branch holds is what its stage serves.
+  branch:
+    name: Branch check
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the branch
+        env:
+          APP: ${{ inputs.app }}
+          REF: ${{ github.ref }}
+        run: |
+          case "$APP" in
+            preview) want=staging ;;
+            production | cn) want=prod ;;
+            *) echo "::error::unknown app $APP"; exit 1 ;;
+          esac
+          [ "$REF" = "refs/heads/$want" ] || { echo "::error::$APP builds run only from $want, not $REF"; exit 1; }
+
+  build:
+    name: iOS ${{ inputs.app }}
+    needs: branch
+    runs-on: xcode-27
+    timeout-minutes: 120
+    # The signing identities, profiles and App Store Connect keys live only in this
+    # environment, which takes prod and staging and waits for a maintainer's approval.
+    environment: mobile-release
+    permissions:
+      contents: write
+    env:
+      # The Xcode our build Mac uses; the build fails when the runner lacks it.
+      XCODE_APP: /Applications/Xcode_27.3.app
+      # Whose secrets: production and preview are on the main team, cn on its own.
+      TEAM: ${{ inputs.app == 'cn' && 'CN' || 'MAIN' }}
+      PROFILES: ${{ inputs.app == 'cn' && 'CN' || inputs.app == 'preview' && 'PREVIEW' || 'PRODUCTION' }}
+    steps:
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: false
+
+      - name: Install mobile dependencies
+        run: vp install --filter=@t3tools/mobile...
+
+      # Every installed app and OTA update has the build Mac's runtimes, whose install
+      # differs from a clean one in one package (scripts/fwai-mobile-mac-compat.sh).
+      - name: Match the build Mac's install
+        run: scripts/fwai-mobile-mac-compat.sh
+
+      # Only in this job's temp directory and a temporary keychain; the always-run
+      # step below deletes both.
+      - name: Write signing files
+        env:
+          UPLOAD: ${{ inputs.upload }}
+          P12_BASE64: ${{ secrets[format('FWAI_IOS_{0}_P12_BASE64', env.TEAM)] }}
+          P12_PASSWORD: ${{ secrets[format('FWAI_IOS_{0}_P12_PASSWORD', env.TEAM)] }}
+          PROFILES_BASE64: ${{ secrets[format('FWAI_IOS_{0}_PROFILES', env.PROFILES)] }}
+          ASC_KEY_ID: ${{ secrets[format('FWAI_IOS_{0}_ASC_KEY_ID', env.TEAM)] }}
+          ASC_ISSUER_ID: ${{ secrets[format('FWAI_IOS_{0}_ASC_ISSUER_ID', env.TEAM)] }}
+          ASC_KEY_P8: ${{ secrets[format('FWAI_IOS_{0}_ASC_KEY_P8', env.TEAM)] }}
+        run: |
+          set -euo pipefail
+          names=("${TEAM}_P12_BASE64" "${TEAM}_P12_PASSWORD" "${PROFILES}_PROFILES")
+          values=("$P12_BASE64" "$P12_PASSWORD" "$PROFILES_BASE64")
+          if [ "$UPLOAD" = true ]; then
+            names+=("${TEAM}_ASC_KEY_ID" "${TEAM}_ASC_ISSUER_ID" "${TEAM}_ASC_KEY_P8")
+            values+=("$ASC_KEY_ID" "$ASC_ISSUER_ID" "$ASC_KEY_P8")
+          fi
+          for i in "${!names[@]}"; do
+            [ -n "${values[$i]}" ] || { echo "::error::the mobile-release environment has no FWAI_IOS_${names[$i]} (docs/fwai/release.md)"; exit 1; }
+          done
+          umask 077
+          dir="$RUNNER_TEMP/fwai-signing"
+          mkdir -p "$dir/profiles" "$dir/private_keys"
+          printf '%s' "$PROFILES_BASE64" | tr -d '[:space:]' | base64 -d | tar -xz -C "$dir/profiles"
+          keychain="$dir/fwai-ios.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$keychain_password"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$P12_BASE64" | tr -d '[:space:]' | base64 -d > "$dir/identity.p12"
+          security import "$dir/identity.p12" -k "$keychain" -f pkcs12 -P "$P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+          rm -f "$dir/identity.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+          # fwai-build-ios.sh unlocks it and puts it first in the search list.
+          mkdir -p "$dir/ios"
+          printf '%s\n' "FWAI_IOS_KEYCHAIN=$keychain" "FWAI_IOS_KEYCHAIN_PASSWORD=$keychain_password" > "$dir/ios/keychain.env"
+          grep -q 'Apple Distribution' <<<"$(security find-identity -v -p codesigning "$keychain")" ||
+            { echo "::error::FWAI_IOS_${TEAM}_P12_BASE64 holds no valid Apple Distribution identity"; exit 1; }
+          {
+            echo "FWAI_SIGNING_DIR=$dir"
+            echo "FWAI_IOS_PROFILES_DIR=$dir/profiles"
+          } >> "$GITHUB_ENV"
+          if [ "$UPLOAD" = true ]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$dir/private_keys/AuthKey_$ASC_KEY_ID.p8"
+            {
+              echo "ASC_KEY_ID=$ASC_KEY_ID"
+              echo "ASC_ISSUER_ID=$ASC_ISSUER_ID"
+              echo "ASC_KEY_PATH=$dir/private_keys/AuthKey_$ASC_KEY_ID.p8"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Build, check and upload
+        env:
+          APP: ${{ inputs.app }}
+          UPLOAD: ${{ inputs.upload }}
+          NEW_NATIVE_VERSION: ${{ inputs.new_native_version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$APP:$UPLOAD" in
+            production:true) args=(--tag) ;;
+            cn:true) args=(--cn --tag) ;;
+            preview:true) args=(--variant preview) ;;
+            production:*) args=(--no-upload) ;;
+            cn:*) args=(--cn --no-upload) ;;
+            preview:*) args=(--variant preview --no-upload) ;;
+          esac
+          [ "$NEW_NATIVE_VERSION" != true ] || args+=(--new-native-version)
+          # The summary keeps the script's own lines (runtime, OTA check, signatures), also on a failure.
+          summary() { { echo '```'; grep -E '^(==> |error: )' "$RUNNER_TEMP/fwai-ios-build.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; }
+          trap summary EXIT
+          scripts/fwai-build-ios.sh "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/fwai-ios-build.log"
+
+      - name: Remove signing files
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/fwai-signing/fwai-ios.keychain-db"
+          [ ! -e "$keychain" ] || security delete-keychain "$keychain" || true
+          rm -rf "$RUNNER_TEMP/fwai-signing" "$RUNNER_TEMP/fwai-ios-build.log" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"

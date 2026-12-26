@@ -27,6 +27,12 @@ vi.mock("../../state/preferences", async () => {
   return { mobilePreferencesAtom };
 });
 vi.mock("../../features/voice-mode/availability", () => ({ voiceModeAvailable: () => true }));
+// No group AI waits for approval: the Inbox shows as the stage's cloud environment says.
+vi.mock("../confirmCards/confirmCardsState", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const { fwaiCloudConfigured } = await import("../fwaiCloud");
+  return { fwaiInboxOfferedAtom: Atom.make(() => fwaiCloudConfigured()) };
+});
 vi.mock("../../features/layout/workspace/WorkspaceTabsContext", () => ({
   useWorkspaceTabsSelector: () => undefined,
 }));

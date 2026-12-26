@@ -15,6 +15,7 @@ export function isAppModalPage(pathname: string) {
 }
 
 export function isSidebarUtilityPage(pathname: string) {
+  if (/^\/plugins\//.test(pathname)) return true; // fwai: plugin pages
   return (
     pathname.startsWith("/projects/") || /^\/(pull-requests|issues|workflows)\/?$/.test(pathname)
   );

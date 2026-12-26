@@ -3313,6 +3313,7 @@
   "380697d0e5b8e9a3": "Résolu",
   "67290a070fb17899": "1 exécution",
   "e389f8058e18ac7e": [["count"], " exécutions"],
+  "e3ba003d737c4bc9": [["asked"], ": ", ["request"]],
   "b6a46bfa592c2a4c": "Une demande du chat de groupe a sollicité ton IA",
   "4a85aacc4d265cc6": ["Une demande du chat de groupe a sollicité ", ["bot"]],
   "bd6f9688af0681ec": [
@@ -3347,9 +3348,23 @@
   "42aee0ec69753a62": [["person"], " dans « ", ["group"], " » a sollicité ", ["bot"]],
   "46212026b146cbd1": [["field"], " (", ["omitted"], " caractères omis)"],
   "00ea5efeb6106c03": ["Raccourci pour tenir sur la carte : ", ["fields"]],
+  "92ed4f58ec657f41": ["Nécessite : ", ["needs"]],
+  "b4be21274c40f26d": ["Utiliser l’outil ", ["tool"]],
+  "7c5ba1c93809cfef": "Voir les noms des entrées de ton coffre (pas leurs valeurs)",
+  "2988cf6a8648bd57": ["Utiliser « ", ["name"], " » de ton coffre"],
+  "8247bca5b7e2e63f": "Saisir dans une page un secret enregistré pour ce fil",
+  "153cfa4523956ae9": "Accéder à un autre fil que celui-ci",
+  "1b56ac443d638861": "Accéder à un autre projet que celui de ce fil",
+  "b10e5d417e105d4c": "Accéder à un autre environnement",
+  "b3706eec2c4b8466": "Accéder à un autre dépôt",
   "953935c9ea70bdcc": ["Note de l'IA (écrite par l'IA, non vérifiée) : ", ["note"]],
   "2b91d6b0a592223a": ["L'agent veut utiliser ", ["tool"], "."],
   "df86d0973b334280": "Votre approbation est requise",
+  "ca54d3288eac2625": "Une demande du chat de groupe attend ton approbation",
+  "448a766e3f6ccdfc": "Demande d’outil",
+  "6561bb1f12c22fbc": "Détails",
+  "8a27d1ca2971ec08": "Autoriser pour cette exécution",
+  "562e4b242f21f6f6": "En attente du propriétaire de l’IA",
   "6f0aa8d4c04fe3cf": "Une fois approuvé, cela reste en vigueur : cela change ce que l'environnement exécute désormais, dans tous les fils.",
   "036752fa9cf46dd7": "Approuver",
   "78d61a8baa0e024c": "Refuser",
@@ -6055,6 +6070,10 @@
   "8895bd851a926a55": "See the personal agent's settings.",
   "30b539646d9b4e4a": "Change the personal agent and what it may do.",
   "b3d60a6f0a4d6340": "See this environment's bots and their requests in every group, and open their threads.",
+  "f4847157c572f06d": "List the environment's plugins and read their manifests, agent guides and kvSchemas.",
+  "52e9a500734848a6": "Read the stored data of enabled plugins.",
+  "5f3e80ae88711bef": "Write and delete the stored data of enabled plugins.",
+  "9d984641594e3157": "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
   "8d812835c4e2d334": "Read all of the owner's chats.",
   "be22f8775f607ebd": "Send, edit and recall the owner's messages.",
   "9e8511f38c29e508": "Clear chats and turn chat off for the account.",
@@ -16247,6 +16266,7 @@
   "2d287723ff1c491a": ["L’instance ", ["provider"], " '", ["instanceId"], "' a été ajoutée."],
   "df0b1926f0b24578": "Ajouter un fournisseur",
   "c269e209043238c5": "Afficher plus",
+  "3307ec3b8cb42568": ["Open plugin: ", ["name"]],
   "1db074b550de0ce3": "Choisissez un dossier dans l'environnement où l'IA s'exécute.",
   "f26ff5861e819ae9": "Plus de fournisseurs",
   "b52d5696e3dd83ca": "Saisir manuellement",
@@ -23526,6 +23546,7 @@
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
   "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "60b330d6c0b5f65c": "Plugins",
   "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
   "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
   "2bd26446508bc312": "Cette demande de machine n'existe plus.",
@@ -24363,6 +24384,7 @@
   "023c8a3f8bf6929e": "Removed",
   "608f04b2cfeea011": "Working",
   "2da79d14b760b816": "Waiting its turn",
+  "f59450801dd159fd": "En arrière-plan",
   "7e889854d863d2b3": "Stop",
   "b009f3e1298d3afb": "Cancel",
   "316a366d951b407c": "Stop chain",
@@ -24404,6 +24426,8 @@
   "543a5e2d30d79956": ["IA dans ", ["count"], " groupes : ", ["groups"]],
   "92e65e183cc8e50e": ["took ", ["duration"]],
   "17768355ad5a8248": ["In ", ["owner"], "'s thread"],
+  "a81a1a569fd336bf": ["En arrière-plan : ", ["note"]],
+  "4028be318d9a1734": ["En arrière-plan : ", ["note"], " (+", ["more"], ")"],
   "a40b9293963637a2": ["Waiting for ", ["owner"], " to approve"],
   "3e6c9219da190ead": [["person"], " mentioned it"],
   "6c6ae0d0a2e2d791": ["Woken by ", ["bot"], " · from ", ["root"]],
@@ -24833,6 +24857,181 @@
   "0d1a1ba1ccc80bb4": "Last updated",
   "bc78ff29841f9aa1": "Delete in the cloud too",
   "c67ac3260caca5f1": "Bring the files back",
+  "66a9aa764dc542be": [["name"], " plugin"],
+  "172508d0a6c6d2aa": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " could not start. Update the environment's server and open it again."
+  ],
+  "ad7c26c3fbd47b42": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " left its page and was stopped. Open it again to reload it."
+  ],
+  "2345a3ace019c902": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " needs a newer ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " server on this environment. Update the server to use it."
+  ],
+  "461243bd0c804d8e": "Manage plugins",
+  "19171bbe09bbb9ea": "This plugin is not installed on this environment.",
+  "24ec431e94e0151c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s files changed on disk. Install it again in Settings."
+  ],
+  "1d141cd4d5063e10": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is turned off. Turn it on in Settings."
+  ],
+  "0c6f2b42013c18f6": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is waiting for your review in Settings."
+  ],
+  "31fab43629c00658": "Read this environment's name and project names",
+  "42d66654289c5213": "Read your threads and their messages, and open a thread",
+  "0e01712b40f223c9": "Start threads and send messages, after you confirm each one",
+  "2e0cdc9f6145a794": "Generate text with this environment's model",
+  "2f804c7752806e2d": "Keep its own data on this environment",
+  "7c10664562610b91": "Connects to",
+  "62ac87105245d625": "Loads scripts, styles and media from",
+  "2502afb48d057369": "Embeds pages from",
+  "9f784d487390c0c2": "Uses as base URL",
+  "fbe14faa66129f13": "New",
+  "ee5b9e286789a55f": "Before",
+  "c7648dfcbeb5dcc1": "After",
+  "cc51ad60dd1485ee": "Install",
+  "a5453c775cf10e74": [
+    "Update ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "cfbf63d96999caef": [
+    "Install ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "12db88474e6cde9a": "No permissions requested",
+  "a17c2745b58ab041": [
+    "No longer asks to:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bdc2bb795a062d11": "It can read what your threads say and pass it to any domain it can reach.",
+  "fe36c8f065ecb2b4": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
+  "0a6148ae0c9a3f11": "It can send what it reads from your threads to that model's provider.",
+  "87837f9114afce57": "Network",
+  "f6a98baff6d9be49": "Requests no outside HTTP or WebSocket domains",
+  "c37953638cc46a6c": "Shown to your session agents",
+  "815a9900708a726e": "Stored data keys",
+  "ea0bcaafaab1f40f": "Data this version does not accept",
+  "33bd25c729731553": "Keep the existing data and approve",
+  "5049aa8c56b99dee": "Delete these keys and approve",
+  "61e92ab4649d1fd7": "Approve update",
+  "2d5faff33d46a9c7": [
+    "Let ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " start a thread in",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "ca3c040e9e4fa4e5": [
+    "Let ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " send this to ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "?"
+  ],
+  "b72fb763e3b6a5b2": "De petites apps qui s’ouvrent depuis la barre latérale ; désactiver cette option les masque et conserve leurs données.",
+  "05914d3e75ec4da0": "Could not read the plugin",
+  "72681f5e9b48cb41": "The environment is offline.",
+  "3c934f15f8b0e77c": "This session could not authorize the upload.",
+  "22946ba2d0d8849c": "The upload did not reach the environment.",
+  "574d9b1aaa832cdc": "The environment refused the archive.",
+  "f50cb3c51b2af4ee": "A plugin archive is at most 10 MiB.",
+  "3b8342f6e8bdad4f": "Could not upload the plugin",
+  "e83b5fe93c86524d": "Could not read the update",
+  "a0e56128f9bb105f": "Could not approve the plugin",
+  "4e44a32d956edfd7": "Could not discard the update",
+  "2083b243c2165ce7": "Could not change the plugin",
+  "b01009080b1503fe": ["Uninstall ", ["name"], "?\nIts data on this environment is deleted too."],
+  "71637b31a51ffb16": ["Could not uninstall ", ["name"]],
+  "086122d53b22d6dd": "Install",
+  "fbe516c72d675e81": "Review",
+  "957374b11531ede3": ["Turn ", ["name"], " on or off"],
+  "fdcf26a33767bef3": ["More for ", ["name"]],
+  "d6879a19a37a01ca": "Plugin archive URL",
+  "8dc94d1cf1d8bc70": "Continue",
+  "b10843e83be99b24": "Connect one of your environments to install plugins on it",
+  "151dc85dc2c96f79": "From a folder…",
+  "cae3895a24e7ac21": "From a .zip file…",
+  "c2b0704ff008d0fb": "From a URL…",
+  "582e155f909e9bc4": "Loading plugins…",
+  "de329c80bb5b1d0d": "No plugins yet",
+  "43ac63c5b90ff24e": "Waiting for review",
+  "7732c6b8a8477e77": [
+    "Update ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " waiting"
+  ],
+  "47357a98b6f0c284": "Its files changed on disk, so it no longer loads. Install it again.",
+  "4b09b978ae78b758": "Discard the waiting update",
+  "cc0e82d6578ff61e": "Uninstall",
+  "086c2f1693c8f15f": "Install from a URL",
   "df72a93a856053c0": "Not syncing",
   "b134f0b607456aad": "Recent activity",
   "6a20bd0ad3f3070e": "No conflicts. When both sides change the same file, one version stays and the other is kept for 7 days so you can restore it.",
@@ -25035,6 +25234,14 @@
   "ff2285becfbcadb7": "Sync and commands on this computer",
   "e4e2bf9798874911": "Unavailable while this computer's local environment is off. Folder sync and running cloud commands here both need it; turn it on under Environments.",
   "dd366ee448123d6a": "Unavailable",
+  "71aae436091d2d14": [["version"], " (intégrée)"],
+  "0889f0f612944fb7": [
+    "La mise à jour ",
+    ["version"],
+    " (",
+    ["commit"],
+    ") n’a pas démarré, l’app est revenue à la version précédente."
+  ],
   "0dee81fb9e175b80": "Installez fwai sur un ordinateur pour y exécuter des commandes locales.",
   "5d286adcc07de80a": "Aucun ordinateur n’est en ligne pour exécuter des commandes locales.",
   "99ca7fb043d3df21": "Tous les ordinateurs en ligne ont désactivé les commandes venant du cloud.",

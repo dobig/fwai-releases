@@ -16,7 +16,7 @@ import { useThreadTeamActions } from "../features/threads/thread-links";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { chat } from "../state/chat";
 import { fwaiChatPaletteItems } from "./fwaiChatPaletteItems";
-import { fwaiCloudConfigured } from "./fwaiCloud";
+import { fwaiInboxOfferedAtom } from "./confirmCards/confirmCardsState";
 import { FWAI_INBOX_TAB_LABEL } from "./inbox/inboxCopy";
 import { useCanShareThread } from "../state/sharing";
 import { canCopyThreadAtom } from "./threadCopy/threadCopyState";
@@ -54,6 +54,7 @@ export function useFwaiPaletteActions(
   const teamActions = useThreadTeamActions(activeThreadRef?.environmentId ?? null);
   const { ask, link } = teamActions;
   const chatEnabled = useAtomValue(chat.enabledAtom);
+  const inboxOffered = useAtomValue(fwaiInboxOfferedAtom);
   const canCopy = useAtomValue(
     canCopyThreadAtom(activeThreadRef?.environmentId ?? ("" as EnvironmentId)),
   );
@@ -66,7 +67,7 @@ export function useFwaiPaletteActions(
         selectTab,
         navigate: (screen) => navigation.navigate(screen),
       }),
-      ...(fwaiCloudConfigured()
+      ...(inboxOffered
         ? [
             {
               key: "inbox",
@@ -182,6 +183,7 @@ export function useFwaiPaletteActions(
     link,
     canCopy,
     chatEnabled,
+    inboxOffered,
     selectTab,
   ]);
 }

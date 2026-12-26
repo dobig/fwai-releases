@@ -35,16 +35,20 @@ const REDACTIONS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b[A-Za-z]:\\(?:[^\s"'`:;,)\\]+\\?)+/g, "[path]"],
 ];
 
-/** The provider's error as the group may read it: one paragraph, cleaned and cut. */
-function cleanFailureDetail(text: string): string | undefined {
+/** Text from this computer as the group may read it: one paragraph, cleaned and cut to `max`. */
+export function cleanForGroup(text: string, max: number): string | undefined {
   let cleaned = text.replace(/\s+/g, " ").trim();
   for (const [pattern, replacement] of REDACTIONS) {
     cleaned = cleaned.replace(pattern, replacement);
   }
   if (cleaned.length === 0) return undefined;
-  if (cleaned.length <= CHAT_BOT_FAILURE_DETAIL_MAX_LENGTH) return cleaned;
-  return `${cleaned.slice(0, CHAT_BOT_FAILURE_DETAIL_MAX_LENGTH - 1).trimEnd()}…`;
+  if (cleaned.length <= max) return cleaned;
+  return `${cleaned.slice(0, max - 1).trimEnd()}…`;
 }
+
+/** The provider's error as the group may read it. */
+const cleanFailureDetail = (text: string) =>
+  cleanForGroup(text, CHAT_BOT_FAILURE_DETAIL_MAX_LENGTH);
 
 /**
  * Why a run gave no answer: a failed run is the model's or provider's error, its newest error

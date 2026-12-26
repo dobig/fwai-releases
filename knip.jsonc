@@ -45,6 +45,7 @@
         "fwai-brand-check.ts",
         "fwai-brand-translations.ts",
         "fwai-upstream-hosts-check.ts", // fwai: built-output upstream host check, run by hand.
+        "fwai-desktop-runtime.ts", // fwai: the release repo's release.yml runs it by path.
         // fwai: the server's dev launcher (apps/server/scripts/dev.ts) passes it to node by path.
         "lib/fwai-brand-node-hooks.ts",
         "knip-schemas.ts",

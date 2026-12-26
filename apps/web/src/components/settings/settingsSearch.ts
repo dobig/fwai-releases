@@ -1887,11 +1887,12 @@ export function useSearchableSetting() {
 }
 
 export function filterAvailableSettingsSearchItems(
-  availability: SettingsSearchAvailability,
+  availability: SettingsSearchAvailability & FwaiSettings.FwaiSettingsSearchAvailability, // fwai:
 ): ReadonlyArray<SettingsSearchItem> {
   const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
   return items.filter(
     (item) =>
+      FwaiSettings.fwaiSettingsPathAvailable(item.to, availability) && // fwai:
       (!item.cloudOnly || availability.hasCloudPublicConfig) &&
       (!item.environmentOnly || availability.hasEnvironment) &&
       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&

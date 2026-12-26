@@ -4,36 +4,35 @@
 // environment's owner can give it, and an environment shared with this account shows none.
 import { useAtomValue } from "@effect/atom-react";
 import {
-  createFwaiConfirmCardAtoms,
+  answerFwaiConfirmCardFixture,
   fwaiConfirmCardAccess,
   fwaiConfirmCardAnswerFailure,
-  fwaiConfirmCardIdOf,
-  fwaiConfirmCardLineItems,
-  fwaiConfirmCardPendingApproval,
+  fwaiConfirmCardFixtureAtom,
   fwaiConfirmCardsOfDelivery,
   fwaiConfirmCardsOfDescendants,
   fwaiConfirmCardsOfThread,
+  withFwaiConfirmCardFixture,
 } from "@t3tools/client-runtime/state/fwai-confirm-cards";
 import type {
   EnvironmentId,
   FwaiConfirmCard,
-  ProviderApprovalDecision,
-  RuntimeRequestId,
+  FwaiConfirmCardDecision,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useMessages, Var } from "gt-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { connectionAtomRuntime } from "../../connection/runtime";
-import { PendingApprovalCard } from "../../features/threads/PendingApprovalCard";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useIsSharedEnvironment } from "../../state/sharing";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { fwaiConfirmCards } from "./confirmCardsState";
+import { FwaiConfirmCardView } from "./FwaiConfirmCardView";
 
-export const fwaiConfirmCards = createFwaiConfirmCardAtoms(connectionAtomRuntime);
+export { fwaiConfirmCards };
 
 const QUIET = { reportFailure: false } as const;
 const NONE: ReadonlyArray<FwaiConfirmCard> = [];
@@ -46,7 +45,11 @@ function useCards(environmentId: EnvironmentId | null): ReadonlyArray<FwaiConfir
       ? NO_CARDS
       : fwaiConfirmCards.cards({ environmentId, input: {} }),
   );
-  return AsyncResult.isSuccess(result) ? result.value : NONE;
+  const fixture = useAtomValue(fwaiConfirmCardFixtureAtom);
+  const cards = AsyncResult.isSuccess(result) ? result.value : NONE;
+  return environmentId === null || shared
+    ? cards
+    : withFwaiConfirmCardFixture(cards, environmentId, fixture);
 }
 
 function useCanAnswer(environmentId: EnvironmentId): boolean {
@@ -59,67 +62,91 @@ function useCanAnswer(environmentId: EnvironmentId): boolean {
   }).canRespond;
 }
 
+/** Answers one card at a time; says why when the answer did not arrive. */
+function useAnswer(environmentId: EnvironmentId) {
+  const m = useMessages();
+  const answer = useAtomCommand(fwaiConfirmCards.answer, QUIET);
+  const [busy, setBusy] = useState<{
+    readonly cardId: string;
+    readonly decision: FwaiConfirmCardDecision;
+  } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const respond = async (card: FwaiConfirmCard, decision: FwaiConfirmCardDecision) => {
+    if (busy !== null) return;
+    const fixture = answerFwaiConfirmCardFixture(
+      appAtomRegistry.get(fwaiConfirmCardFixtureAtom),
+      card.cardId,
+      decision,
+    );
+    if (fixture !== null) {
+      appAtomRegistry.set(fwaiConfirmCardFixtureAtom, fixture);
+      return;
+    }
+    setBusy({ cardId: card.cardId, decision });
+    setFailure(null);
+    const result = await answer({ environmentId, input: { cardId: card.cardId, decision } });
+    setFailure(fwaiConfirmCardAnswerFailure(result, m));
+    setBusy(null);
+  };
+  return { respond, busy, failure };
+}
+
+/** One card, answered in place: in the group, above the composer, in the Inbox. */
+export function FwaiConfirmCardItem(props: {
+  readonly environmentId: EnvironmentId;
+  readonly card: FwaiConfirmCard;
+  readonly title?: ReactNode;
+  readonly footer?: ReactNode;
+}) {
+  const canAnswer = useCanAnswer(props.environmentId);
+  const { respond, busy, failure } = useAnswer(props.environmentId);
+  return (
+    <View className="gap-1">
+      <FwaiConfirmCardView
+        card={props.card}
+        canAnswer={canAnswer}
+        busy={busy?.cardId === props.card.cardId ? busy.decision : null}
+        onAnswer={(decision) => void respond(props.card, decision)}
+        title={props.title}
+        footer={props.footer}
+      />
+      {failure === null ? null : (
+        <Text accessibilityRole="alert" className="font-sans text-xs text-destructive">
+          {failure}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 function CardList(props: {
   readonly environmentId: EnvironmentId;
   readonly cards: ReadonlyArray<FwaiConfirmCard>;
   readonly titleOf?: (card: FwaiConfirmCard) => string | undefined;
   readonly className: string;
 }) {
-  const m = useMessages();
-  const canAnswer = useCanAnswer(props.environmentId);
-  const answer = useAtomCommand(fwaiConfirmCards.answer, QUIET);
-  const [responding, setResponding] = useState<RuntimeRequestId | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
   if (props.cards.length === 0) return null;
-  const respond = async (requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => {
-    const cardId = fwaiConfirmCardIdOf(requestId);
-    if (cardId === null || !canAnswer || responding !== null) return;
-    setResponding(requestId);
-    setFailure(null);
-    const approve = decision === "accept" || decision === "acceptForSession";
-    const result = await answer({
-      environmentId: props.environmentId,
-      input: { cardId, decision: approve ? "approve" : "deny" },
-    });
-    setFailure(fwaiConfirmCardAnswerFailure(result, m));
-    setResponding(null);
-    return result;
-  };
   return (
     <View className={props.className}>
       {props.cards.map((card) => {
         const title = props.titleOf?.(card);
-        // The push hooks view replaces the approval's text, which says who asked.
-        const requester =
-          card.pushHooks === undefined
-            ? undefined
-            : fwaiConfirmCardLineItems(card, m).find((line) => line.id === "requester");
         return (
-          <View key={card.cardId} className="gap-1">
-            {title === undefined ? null : (
-              <Text className="font-sans text-xs font-medium text-foreground">
-                <T>
-                  Approval needed from <Var>{title}</Var>
-                </T>
-              </Text>
-            )}
-            {requester === undefined ? null : (
-              <Text className="font-sans text-xs text-foreground-muted">{requester.text}</Text>
-            )}
-            <PendingApprovalCard
-              canOperateThread={canAnswer}
-              approval={fwaiConfirmCardPendingApproval(card, m)}
-              respondingApprovalId={responding}
-              onRespond={respond}
-            />
-          </View>
+          <FwaiConfirmCardItem
+            key={card.cardId}
+            environmentId={props.environmentId}
+            card={card}
+            {...(title === undefined
+              ? {}
+              : {
+                  title: (
+                    <T>
+                      Approval needed from <Var>{title}</Var>
+                    </T>
+                  ),
+                })}
+          />
         );
       })}
-      {failure === null ? null : (
-        <Text accessibilityRole="alert" className="font-sans text-xs text-destructive">
-          {failure}
-        </Text>
-      )}
     </View>
   );
 }

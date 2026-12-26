@@ -297,6 +297,10 @@
       "types": "./src/fwaiChatPush.ts",
       "import": "./src/fwaiChatPush.ts"
     },
+    "./fwaiPluginBridge": {
+      "types": "./src/fwaiPluginBridge.ts",
+      "import": "./src/fwaiPluginBridge.ts"
+    },
     "./fwaiGateway": {
       "types": "./src/fwaiGateway.ts",
       "import": "./src/fwaiGateway.ts"
@@ -316,6 +320,14 @@
     "./fwaiDesktopIdentity": {
       "types": "./src/fwaiDesktopIdentity.ts",
       "import": "./src/fwaiDesktopIdentity.ts"
+    },
+    "./fwaiDesktopRuntime": {
+      "types": "./src/fwaiDesktopRuntime.ts",
+      "import": "./src/fwaiDesktopRuntime.ts"
+    },
+    "./fwaiDesktopUpdate": {
+      "types": "./src/fwaiDesktopUpdate.ts",
+      "import": "./src/fwaiDesktopUpdate.ts"
     },
     "./relayUrl": {
       "types": "./src/relayUrl.ts",

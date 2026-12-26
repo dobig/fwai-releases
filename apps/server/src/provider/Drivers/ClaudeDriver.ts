@@ -71,6 +71,7 @@ import {
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { claudeStatusEnvironment } from "../../fwaiGateway/FwaiGatewayRoute.ts"; // fwai:
+import { claudeUntrustedSupport } from "../../textGeneration/fwai/untrustedSupport.ts"; // fwai:
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
@@ -568,6 +569,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       orchestrationAdapter,
       textGeneration,
       investigatesCheckout: true,
+      supportsUntrustedText: claudeUntrustedSupport, // fwai:
       consumeResetCredit,
       auth,
     } satisfies ProviderInstance;

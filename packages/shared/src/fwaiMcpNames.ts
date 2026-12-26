@@ -108,6 +108,7 @@ export const FWAI_MCP_TOOLS: ReadonlySet<string> = new Set([
   "fwai_group_schedules",
   "fwai_chat_resolve",
   "fwai_workflow_definitions",
+  "fwai_plugins",
   ...FWAI_OWNER_OPS_TOOLS,
   ...FWAI_CHAT_ACCOUNT_TOOLS,
 ]);

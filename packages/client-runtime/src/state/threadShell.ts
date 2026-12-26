@@ -29,6 +29,7 @@ import {
   threadRuntimeIsActive,
 } from "./models.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
+import * as FwaiAgentThreads from "../fwai/personalAgentThreads.ts"; // fwai:
 import {
   type EnvironmentCatalogState,
   enabledEnvironmentIds,
@@ -1059,7 +1060,7 @@ export function createEnvironmentThreadShellAtoms(input: {
    * was archived or deleted, for pickers and palettes.
    */
   const visibleThreadShellsAtom = Atom.make((get) => {
-    const threads = get(threadShellsAtom);
+    const threads = FwaiAgentThreads.withoutPersonalAgentRequestThreads(get(threadShellsAtom)); // fwai:
     const hidden = get(hiddenThreadKeysAtom);
     const movedCopies = get(movedCopyKeysAtom);
     if (hidden.size === 0 && movedCopies.size === 0) return threads;
@@ -1118,6 +1119,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       const subagentRequests = get(pendingSubagentRequestsAtom(environmentId));
       const connectionPhase = get(input.connectionPhaseAtom(environmentId));
       for (const thread of get(environmentThreadsAtom(environmentId))) {
+        if (FwaiAgentThreads.isPersonalAgentRequestThreadId(thread.id)) continue; // fwai:
         if (
           thread.archivedAt !== null ||
           isShownUnderParent({ environmentId, threadId: thread.id }, thread.lineage, underParent) ||
