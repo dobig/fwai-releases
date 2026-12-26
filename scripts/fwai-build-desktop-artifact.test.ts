@@ -5,6 +5,10 @@ import * as Effect from "effect/Effect";
 
 import { createBuildConfig, resolveDesktopIdentity } from "./build-desktop-artifact.ts";
 
+it("refuses to build the desktop app for dev, which has no installed identity yet", () => {
+  assert.throws(() => resolveDesktopIdentity({ T3CODE_FWAI_STAGE: "dev" }), /no dev desktop app/u);
+});
+
 it.layer(NodeServices.layer)("fwai desktop artifact names", (it) => {
   it.effect("names release AppImages after the stage's command, without a version", () =>
     Effect.gen(function* () {

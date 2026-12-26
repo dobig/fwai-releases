@@ -8,7 +8,12 @@ describe("fwai desktop identity", () => {
     expect(parseFwaiStage("  ")).toBe("prod");
     expect(parseFwaiStage("prod")).toBe("prod");
     expect(parseFwaiStage(" staging ")).toBe("staging");
+    expect(parseFwaiStage("dev")).toBe("dev");
     expect(() => parseFwaiStage("Staging")).toThrow(/T3CODE_FWAI_STAGE/u);
+  });
+
+  it("refuses a dev desktop identity instead of falling back to prod's", () => {
+    expect(() => fwaiDesktopIdentity("dev")).toThrow(/no dev desktop app/u);
   });
 
   it("keeps prod's installed names", () => {
