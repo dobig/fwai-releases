@@ -239,6 +239,10 @@
       "types": "./src/fwai/clientPreferences.ts",
       "default": "./src/fwai/clientPreferences.ts"
     },
+    "./fwai/side-chat-reply": {
+      "types": "./src/fwai/sideChatReply.ts",
+      "default": "./src/fwai/sideChatReply.ts"
+    },
     "./fwai/personal-agent-threads": {
       "types": "./src/fwai/personalAgentThreads.ts",
       "default": "./src/fwai/personalAgentThreads.ts"

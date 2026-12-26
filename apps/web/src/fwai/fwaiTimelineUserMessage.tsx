@@ -1,6 +1,7 @@
 import type { EnvironmentId, RunId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 
 import { LinkTaskReceivedRow } from "../components/chat/LinkGroupsControls";
+export { SideChatRequestSource } from "./chat/SideChatRequestSource";
 import {
   ColleagueAvatar,
   useColleagueName,

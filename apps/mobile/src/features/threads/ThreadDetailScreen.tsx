@@ -1744,7 +1744,7 @@ function ThreadDetailBody(
                     resumePosition={resumePosition}
                     openAtLastUserMessage={openAtLastUserMessage}
                     jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
-                    onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
+                    onJumpedToMessage={FwaiDetail.jumpLanded(props, canCiteAssistantText)} // fwai:
                     contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
                     keyboardOffset={composerKeyboardOffset}
                     sendingWithKeyboard={sendingWithKeyboard}

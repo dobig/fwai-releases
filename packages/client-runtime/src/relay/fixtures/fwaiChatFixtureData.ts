@@ -37,6 +37,11 @@ const WEEKLY = { id: "fixture-schedule-deps", name: "Dependency check" };
 const MERGED = { id: "fixture-schedule-merged", name: "PR merged" };
 /** Runs on a webhook too; its AI marked every report handled once the work was done. */
 const LABELED = { id: "fixture-schedule-labeled", name: "Issue labeled" };
+/**
+ * The reader's own AI's webhook task that fired many times, every run in one side chat: "Side
+ * chat" under an early run lands on its answer far up that side chat.
+ */
+const LABEL_EVENTS = { id: "fixture-schedule-label-events", name: "Label events (webhook)" };
 /** The reader's own AI's long-named task with long reports, one resolved. */
 const READINESS = {
   id: "fixture-schedule-readiness",
@@ -94,6 +99,24 @@ T3CODE_FWAI_CHAT_RETENTION=dry-run
 - The Android composer jumps when the keyboard opens with a draft.
 
 I'd ship once the snapshot tests are green; nothing else blocks the release.`;
+
+/** What "Label events" posted for each labeled issue, oldest first. */
+const FIXTURE_LABEL_EVENT_REPORTS: ReadonlyArray<string> = [
+  "**Needs you: #861** Composer loses the draft when a pasted image fails. Labeled `bug` by Alice; I reproduced it on web and desktop, a fix is a one-line guard in the paste handler.",
+  "**No action: #862** Labeled `question`: Bob asked whether scheduled tasks run while the laptop sleeps. I answered on the issue (they wait for it to wake) and linked the docs.",
+  "**Needs you: #864** Labeled `release-blocker`: the Android build fails on the new signing step. The keystore path changed in CI; the PR needs your approval to touch the deploy script.",
+  "**No action: #865** Labeled `duplicate` of #858. I closed it with a link and moved the two extra screenshots over.",
+  "**Needs you: #868** Labeled `design`: the group info sheet clips long AI names on iPhone SE. Two layouts are in the issue; pick one and I'll implement it.",
+  "**No action: #869** Labeled `docs`: the self-hosting guide still says Node 20. I opened #870 updating it to Node 24.",
+  '**Needs you: #872** Labeled `security`: an expired pairing link still shows the environment name. The fix is ready in #873 but changes the error copy, so it needs your review.\n\n- Repro: open a pairing link after 15 minutes\n- Expected: a generic "link expired" page\n- Risk: low, the copy is shared with the CLI',
+  "**No action: #875** Labeled `good first issue`: typo in the Settings → Messages footer. Left a pointer to the translation file.",
+  "**Needs you: #879** Labeled `regression`: search no longer finds AI replies older than a week. It started with yesterday's index migration; rolling back is safe, rebuilding the index takes about 10 minutes.",
+  "**Needs you: #881** Labeled `bug`: the side chat opens at its end instead of the reply you clicked. A fix is planned in #886.",
+  "**No action: #883** Labeled `wontfix` by Bob: dark mode for the marketing site is out of scope this quarter. I added the reasoning to the issue and closed it.",
+  "**Needs you: #884** Labeled `bug`: desktop notifications fire twice after a reconnect. The relay replays the last push on resume; deduplicating by message id fixes it, and the patch touches the notification service.",
+  "**No action: #885** Labeled `question`: Alice asked how to export a thread as Markdown. I replied with the command palette entry and a screenshot.",
+  "**Needs you: #887** Labeled `performance`: opening a group with 2,000 messages takes 3 seconds on Android. Most of it is Markdown parsing on the first render; caching parsed replies cuts it to 400 ms, but it costs about 8 MB of memory.",
+];
 
 /** What "PR merged" posted for each pull request, oldest first: long, as real reports are. */
 const FIXTURE_MERGED_REPORTS: ReadonlyArray<string> = [
@@ -357,6 +380,12 @@ export interface ChatFixtureOwnBotThread {
   readonly threadId: string;
 }
 
+/** The delivery of your AI's failed request, as a dev side chat seeded for it names it. */
+const FIXTURE_OWN_FAILED_DELIVERY_ID = "fixture-delivery-planner-failed";
+
+/** The delivery of the `index`th "Label events" run, as a dev side chat seeded for it names it. */
+const fixtureLabelEventDeliveryId = (index: number) => `fixture-delivery-label-${index + 1}`;
+
 /** The fixture as of `nowMs`. */
 export function chatFixtureData(
   nowMs: number,
@@ -497,6 +526,32 @@ export function chatFixtureData(
     at(3, -20),
     "The two failures are the flaky iOS snapshot tests. I'll take them this week.",
     { replyToSeq: firstRun },
+  );
+  // A webhook that fired all morning: more runs than a side chat's first page, one side chat.
+  FIXTURE_LABEL_EVENT_REPORTS.forEach((report, index) => {
+    const minutesAgo = -25 - index * 6;
+    const fired = system(SELF, at(3, minutesAgo), `Scheduled task "${LABEL_EVENTS.name}" ran`, {
+      type: "schedule_fired",
+      actor: SELF,
+      bot: PLANNER,
+      scheduleName: LABEL_EVENTS.name,
+    });
+    botSays(PLANNER, at(3, minutesAgo - 2), report, fired, {
+      deliveryId: fixtureLabelEventDeliveryId(index),
+      hop: 1,
+      trigger: { kind: "schedule", scheduleId: LABEL_EVENTS.id, scheduleName: LABEL_EVENTS.name },
+      rootUserId: SELF.userId,
+      rootUsername: SELF.username,
+      startedAt: at(3, minutesAgo),
+      finishedAt: at(3, minutesAgo - 2),
+    });
+  });
+  // Your own AI's request that failed: its "Open" lands on the request in the side chat.
+  const ownFailedTrigger = say(
+    SELF,
+    at(3, -110),
+    `@${PLANNER.name} which of this morning's labeled issues block the release?`,
+    { mentions: [{ kind: "bot", id: PLANNER.id }] },
   );
   const merged = (index: number, daysAgo: number, minutesAgo: number) =>
     scheduleRun(MERGED, REVIEWER, ALICE, daysAgo, minutesAgo, FIXTURE_MERGED_REPORTS[index]!);
@@ -783,6 +838,13 @@ export function chatFixtureData(
     ],
     schedules: [
       schedule(DAILY, PLANNER.id, SELF, "Every day at 09:00", "Post yesterday's build numbers."),
+      schedule(
+        LABEL_EVENTS,
+        PLANNER.id,
+        SELF,
+        "On a webhook",
+        "When an issue is labeled, say whether it needs me and why.",
+      ),
       schedule(WEEKLY, REVIEWER.id, ALICE, "Every Monday at 10:00", "List dependency updates."),
       schedule(
         READINESS,
@@ -793,6 +855,18 @@ export function chatFixtureData(
       ),
     ],
     failedDeliveries: [
+      {
+        id: FIXTURE_OWN_FAILED_DELIVERY_ID,
+        botId: PLANNER.id,
+        chainId: "fixture-chain-planner-failed",
+        hop: 1,
+        triggerSeq: ownFailedTrigger,
+        rootUserId: SELF.userId,
+        state: "failed",
+        createdAt: at(3, -110),
+        updatedAt: at(3, -111),
+        failure: { reason: "model_error", detail: "The provider's rate limit was reached." },
+      },
       {
         id: "fixture-delivery-failed",
         botId: REVIEWER.id,

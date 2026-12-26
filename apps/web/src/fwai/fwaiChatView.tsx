@@ -31,6 +31,7 @@ export {
   useInlineOptionsOptimistic,
   useInlineOptionsSender,
 } from "./inlineOptions/FwaiInlineOptions";
+export { useSideChatReplyQuoter } from "./chat/sideChatReply";
 import { useEnvironmentScope } from "../state/session";
 import { threadCapabilitiesAtom, threadCapabilitiesKey } from "../state/sharing";
 

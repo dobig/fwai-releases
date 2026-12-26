@@ -40,6 +40,11 @@ You find its topics under its thread in the **Group bot** folder, the latest act
 each of its replies in the group (**Side chat**, shown only to you). The ten latest active topics stay
 open; older ones are archived and come back when someone replies to them.
 
+**Side chat** opens the topic at the answer you tapped, even far up a long side chat, and quotes it
+in the message box if that is empty, so what you write there is about that answer. Remove the quote
+like any other to write freely. **Open** under a request that failed opens its topic at that
+request.
+
 In the group, each scheduled task shows as one card where its latest run landed, listing its three
 latest runs one line each. Tap a line to read that run in full and reply to it; **See all** lists
 every run. A run someone replied to stays where it was, as a card of its own, so the reply keeps its

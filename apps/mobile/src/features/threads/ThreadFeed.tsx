@@ -7,6 +7,7 @@ import { readAloudController } from "../read-aloud/playback";
 import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
 import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
 import { InlineOptionsReply, replyOf } from "../../fwai/inlineOptions/FwaiInlineOptions"; // fwai:
+import * as FwaiSideChat from "../../fwai/chat/SideChatReplyHighlight"; // fwai:
 import {
   markReadAloudUserScroll,
   readAloudFeedScrolled,
@@ -5168,6 +5169,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           ) : props.preparingWorktree && info.index === setupAnchorIndex ? (
             <WorktreePreparingHeader />
           ) : null}
+          <FwaiSideChat.SideChatReplyHighlight feed={props} entry={info.item} /* fwai: */ />
         </ThreadMediaVisibility>
       </MessageImageGalleryScope>
     </DisclosureRow>
@@ -5282,6 +5284,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onItemSizeChanged={handleItemSizeChanged}
             onScroll={handleScroll}
             onScrollBeginDrag={(event) => {
+              FwaiSideChat.stopSideChatReplyJump(); // fwai: the user takes the scroll
               isDraggingRef.current = true;
               keyboardDismissDragOriginRef.current =
                 Platform.OS === "ios" && KeyboardController.isVisible()

@@ -978,6 +978,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
           messageId: citationRequest.citation.messageId,
           entries: timelineEntries,
           rows,
+          key: citationRequest.key, // fwai:
         })
       : null,
     viewport: timelineViewportElement,

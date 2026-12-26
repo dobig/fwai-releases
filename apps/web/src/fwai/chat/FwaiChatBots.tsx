@@ -63,6 +63,7 @@ import {
   type ChatBotProjectChoice,
   resolveChatBotProjectChoice,
 } from "@t3tools/client-runtime/state/chat";
+import { sideChatReplyTarget } from "@t3tools/client-runtime/fwai/side-chat-reply";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   type ChatBot,
@@ -153,6 +154,7 @@ import {
   useChatBotThreads,
 } from "./FwaiChatBotPickers";
 import { FwaiChatMarkdown } from "./FwaiChatMarkdown";
+import { openSideChatReply } from "./sideChatReply";
 import { ChatAuthorName, ChatMessageLayout } from "./FwaiChatMessageRow";
 
 export { BotAvatar };
@@ -382,7 +384,12 @@ export function BotReplyRow(props: {
             </Button>
           ) : null}
           {sideChat && bot !== undefined && message.botRun !== undefined ? (
-            <OpenRequestButton bot={bot} deliveryId={message.botRun.deliveryId} kind="sideChat" />
+            <OpenRequestButton
+              bot={bot}
+              deliveryId={message.botRun.deliveryId}
+              kind="sideChat"
+              reply={message}
+            />
           ) : null}
         </div>
       ) : null}
@@ -550,13 +557,15 @@ export function BotDeliveries(props: {
 
 /**
  * For the AI's owner: the side chat the request ran in (its topic's), or the AI's thread when it
- * ran there. The environment knows which; an older one is asked nothing and the id decides.
+ * ran there. The environment knows which, and at which message: `reply`'s answer, quoted for
+ * "Side chat", or the failed request; an older one is asked nothing and the id decides.
  * `review`: the request waits there for their approval.
  */
 function OpenRequestButton(props: {
   readonly bot: ChatBot;
   readonly deliveryId: string;
   readonly kind?: "review" | "open" | "sideChat";
+  readonly reply?: Pick<ChatMessage, "body" | "createdAt">;
 }) {
   const m = useMessages();
   const navigate = useNavigate();
@@ -568,9 +577,27 @@ function OpenRequestButton(props: {
   const onOpen = () => {
     void lookup({
       environmentId: props.bot.environmentId,
-      input: { deliveryId: props.deliveryId },
+      input: {
+        deliveryId: props.deliveryId,
+        ...(props.reply === undefined ? {} : { sentAt: props.reply.createdAt }),
+      },
     }).then((result) => {
-      const known = result._tag === "Success" ? result.value.threadId : null;
+      const found = result._tag === "Success" ? result.value : null;
+      const known = found?.threadId ?? null;
+      const target =
+        known === null || kind === "review"
+          ? null
+          : sideChatReplyTarget(found, kind === "sideChat" ? "sideChat" : "open");
+      if (known !== null && target !== null) {
+        openSideChatReply(navigate, {
+          environmentId: props.bot.environmentId,
+          threadId: known,
+          messageId: target.messageId,
+          quote: target.quote,
+          hint: props.reply?.body ?? "",
+        });
+        return;
+      }
       const threadId =
         known ??
         chatBotDeliveryThreadOf(props.bot, props.deliveryId, (id) =>

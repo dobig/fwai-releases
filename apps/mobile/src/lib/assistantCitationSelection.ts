@@ -62,7 +62,8 @@ function citationText(markdown: string): string {
   );
 }
 
-function citationSegments(
+// fwai: exported for the quote a side chat opening makes of a whole answer
+export function citationSegments(
   markdown: string,
   path = "",
   definitions = markdownReferenceDefinitions(markdown),
