@@ -4,10 +4,12 @@ import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { fwaiUpdatesConfig } from "./fwaiUpdatesConfig.ts"; // fwai:
 import { fwaiAppVersion } from "./fwaiAppVersion.ts"; // fwai:
+import { fwaiMobileDevEndpointsEnv } from "../../scripts/lib/fwai-dev-endpoints.ts"; // fwai:
 
 type AppVariant = "development" | "preview" | "production";
 
 const repoEnv = loadRepoEnv();
+Object.assign(repoEnv, fwaiMobileDevEndpointsEnv(process.env, repoEnv.APP_VARIANT)); // fwai: dev stack
 repoEnv.T3CODE_MOBILE_VERSION = fwaiAppVersion(repoEnv); // fwai: release version, not "2.6.1" below
 Object.assign(process.env, repoEnv);
 // Expo's TypeScript setup otherwise installs `typescript` on every start; we typecheck with tsrs.
