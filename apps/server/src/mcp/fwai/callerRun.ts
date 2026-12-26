@@ -2,6 +2,7 @@
 // McpHttpServer's auth, before any tool is listed or called, so a collaborator run's runtime mode
 // ceiling and the group chat allowlist hold for every tool, upstream's included.
 import {
+  linkOriginIsFenced,
   OrchestratorMcpFailure,
   type OrchestrationV2Run,
   OrchestrationV2ThreadShell,
@@ -56,6 +57,8 @@ export interface FwaiCallerRun {
   readonly unattended?: true | undefined;
   /** The calling run's id: the thread's active run, else its latest. */
   readonly runId?: string | undefined;
+  /** The calling thread was started by a link paired below full access, which fences it. */
+  readonly fencedLink?: true | undefined;
   /**
    * The calling thread's modes, its runtime mode under `runtimeModeCeiling`, as the request read
    * them; absent when its runs could not be read.
@@ -302,6 +305,9 @@ export const callerRunFields = (
         interactionMode: records.thread.interactionMode,
       },
       ...(calling === undefined ? {} : { runId: calling.id }),
+      ...(records.thread.linkOrigin !== undefined && linkOriginIsFenced(records.thread.linkOrigin)
+        ? { fencedLink: true }
+        : {}),
       ...(calling?.unattended === true ? { unattended: true } : {}),
       ...(runtimeModeCeiling === undefined ? {} : { runtimeModeCeiling }),
       ...(actingAccountId === undefined ? {} : { actingAccountId }),

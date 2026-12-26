@@ -10,6 +10,7 @@ import {
   FWAI_MCP_SERVER_NAME,
   FWAI_RUN_ON_LOCAL_TOOL,
   agentFacingMcpText,
+  agentMcpToolName,
 } from "@t3tools/shared/fwaiMcpNames";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Clock from "effect/Clock";
@@ -29,6 +30,7 @@ import {
 } from "../../../fwaiGateway/FwaiGatewayRoute.ts";
 import { fwaiGatewayProjectFor, isFwaiGatewayRouted } from "../../../fwaiGateway/routeEnv.ts";
 import { agentWindowInstructions } from "../../../personalAgent/agentWindowInstructions.ts";
+import { pluginToolsRevision } from "../../../fwai/plugins/tools/pluginToolsRevision.ts";
 
 export { agentFacingMcpText };
 
@@ -49,6 +51,8 @@ export const withReadOnlyMcpTools = (upstream: ReadonlyArray<string>): ReadonlyA
     "mcp__t3-code__secret_list", // vault entry names only
     // Reads the permission table: plan mode never asks before it.
     "mcp__t3-code__fwai_tool_permissions",
+    // A plugin's read-only tool; fwai's mode gate decides it.
+    "mcp__t3-code__fwai_plugin_query",
   ].map(agentFacingMcpText);
 
 // The personal agent (#22) may read only the roots its owner granted.
@@ -244,11 +248,15 @@ export const withGroupScheduleTools = (
 /** `run_on_local` as Claude names it. */
 const RUN_ON_LOCAL_TOOL = `mcp__${FWAI_MCP_SERVER_NAME}__${FWAI_RUN_ON_LOCAL_TOOL}`;
 
+/** The plugin tools as Claude names them: fwai's server decides them, so Claude never asks. */
+const PLUGIN_TOOLS: ReadonlyArray<string> = ["fwai_plugin_query", "fwai_plugin_call"].map(
+  (tool) => `mcp__${FWAI_MCP_SERVER_NAME}__${agentMcpToolName(tool)}`,
+);
+
 /**
- * Plan mode and approval modes ask through `canUseTool`: a group run's schedule tools are allowed
- * there unless one of the user's own ask rules names them. So is `run_on_local` wherever the
- * turn is not in full access, because LocalExecService then asks for the command itself; in full
- * access, and with approvals off, Claude's own handling stays.
+ * What `canUseTool` allows unless one of the user's own ask rules names it: the plugin tools (fwai's
+ * mode gate decides them), a group run's schedule tools, and `run_on_local` outside full access and
+ * with approvals on, since LocalExecService then asks for the command itself.
  */
 export const allows = (
   turn: {
@@ -265,6 +273,7 @@ export const allows = (
   if (options.matchedAskRule !== undefined) return undefined;
   const { runtimePolicy } = turn;
   const allowed =
+    PLUGIN_TOOLS.includes(toolName) ||
     (runtimePolicy.approveGroupScheduleTools === true &&
       GROUP_SCHEDULE_WRITE_TOOLS.includes(toolName)) ||
     (toolName === RUN_ON_LOCAL_TOOL &&
@@ -286,3 +295,58 @@ export const agentWindowSystemPrompt = (input: {
       : agentWindowInstructions(input.fwaiThreadId, { toolSearch: true });
   return rules === undefined ? [] : [rules];
 };
+
+/** The plugin tool revision each live query's tools were loaded at. */
+const pluginToolsLoadedAt = new WeakMap<object, number>();
+
+export { pluginToolsRevision };
+
+/** A query just opened lists fwai's tools as they were at `revision`, read before the open. */
+export const notePluginToolsLoaded = (query: object, revision: number) => {
+  pluginToolsLoadedAt.set(query, revision);
+};
+
+const PLUGIN_TOOLS_RELOAD_TIMEOUT = "10 seconds";
+
+/**
+ * Before a normal turn reuses a live query: once plugins' tools changed since its tools were
+ * loaded, reconnects fwai's server so Claude lists them again, as an MCP sign-in does. Never while
+ * the query runs background work or holds a wake, which then waits for a later turn. Claude adds
+ * new tools this way but keeps the text of one it had. A failure is logged and tried next turn.
+ */
+export const reloadPluginTools = Effect.fn("FwaiClaudeAdapter.reloadPluginTools")(function* <
+  M,
+  E1,
+  E2,
+  E3,
+>(
+  query: {
+    readonly reconnectMcpServer: (server: string) => Effect.Effect<void, E1>;
+  },
+  mcpSession: unknown,
+  live: {
+    readonly work: Effect.Effect<boolean, E2>;
+    readonly wakeup: boolean;
+    readonly buffers: Effect.Effect<ReadonlyMap<string, { readonly messages: ReadonlyArray<M> }>>;
+    readonly holds: (messages: ReadonlyArray<M>) => Effect.Effect<boolean, E3>;
+    readonly nativeThreadId: string;
+  },
+) {
+  if (mcpSession === undefined) return;
+  const revision = pluginToolsRevision();
+  if ((pluginToolsLoadedAt.get(query) ?? 0) === revision) return;
+  if (live.wakeup) return;
+  const buffered = (yield* live.buffers).get(live.nativeThreadId)?.messages ?? [];
+  const busy = yield* Effect.all([live.work, live.holds(buffered)]).pipe(
+    Effect.map(([work, wake]) => work || wake),
+    Effect.orElseSucceed(() => true),
+  );
+  if (busy) return;
+  yield* query.reconnectMcpServer(MCP_SERVER_NAME).pipe(
+    Effect.timeout(PLUGIN_TOOLS_RELOAD_TIMEOUT),
+    Effect.tap(() => Effect.sync(() => pluginToolsLoadedAt.set(query, revision))),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Claude could not reload fwai's tools for plugins' tools", { cause }),
+    ),
+  );
+});

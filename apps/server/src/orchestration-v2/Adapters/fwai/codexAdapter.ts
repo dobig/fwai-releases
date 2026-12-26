@@ -8,6 +8,7 @@ import {
   agentMcpToolName,
 } from "@t3tools/shared/fwaiMcpNames";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
@@ -20,6 +21,7 @@ import {
   isFwaiGatewayRouted,
 } from "../../../fwaiGateway/routeEnv.ts";
 import { agentWindowInstructions } from "../../../personalAgent/agentWindowInstructions.ts";
+import { pluginToolsRevision } from "../../../fwai/plugins/tools/pluginToolsRevision.ts";
 
 /** The names the adapter registers the built-in MCP server under. */
 export const MCP_SERVER_NAME = FWAI_MCP_SERVER_NAME;
@@ -36,14 +38,24 @@ export const OWN_TOOL_APPROVALS = {
     [FWAI_RUN_ON_LOCAL_TOOL]: { approval_mode: "approve" },
     // Reads the permission table only: a read-only sandbox never blocks it.
     [agentMcpToolName("fwai_tool_permissions")]: { approval_mode: "approve" },
+    // A plugin's tools: fwai's mode gate decides them, so Codex never asks first.
+    [agentMcpToolName("fwai_plugin_query")]: { approval_mode: "approve" },
+    [agentMcpToolName("fwai_plugin_call")]: { approval_mode: "approve" },
   },
 } as const;
 
 /** Tool names as Codex sees them: agent-facing `fwai_code_*`. */
 const agentToolNames = (tools: ReadonlyArray<string>) => tools.map(agentMcpToolName);
 
-/** Upstream's direct-only tools under their agent-facing names. */
-export const directOnlyToolNames = agentToolNames(McpProviderSession.CODEX_DIRECT_ONLY_T3_TOOLS);
+/**
+ * Upstream's direct-only tools under their agent-facing names, and the plugin tools, so Codex
+ * keeps their live catalog out of its own deferral; sessions without tool plugins list neither.
+ */
+export const directOnlyToolNames = agentToolNames([
+  ...McpProviderSession.CODEX_DIRECT_ONLY_T3_TOOLS,
+  "fwai_plugin_query",
+  "fwai_plugin_call",
+]);
 
 /**
  * The app-server's environment, with the thread's quota project for the fwai Gateway provider's
@@ -181,4 +193,127 @@ export const agentWindow = (input: {
       ? agentWindowInstructions(input.fwaiThreadId, { toolSearch: false })
       : undefined;
   return value === undefined ? {} : { z_fwai_agent_window: { kind: "application", value } };
+};
+
+export { pluginToolsRevision };
+
+/** The plugin tool revision a loaded native thread's tools were listed at. */
+export interface LoadedTools {
+  readonly fwaiPluginTools?: number;
+}
+
+/**
+ * A `loadedConfig` entry's revision: kept through an in-place resume, which lists no tools and
+ * happens on every model or mode change, and recorded only on a fresh load (start, fork, or a
+ * resume with no entry), with the value read before its request was sent.
+ */
+export const loadedTools = (
+  previous: LoadedTools | undefined,
+  read: number | undefined,
+): LoadedTools => {
+  const revision = previous === undefined ? read : previous.fwaiPluginTools;
+  return revision === undefined ? {} : { fwaiPluginTools: revision };
+};
+
+const OWN_SERVER_RELOAD_TIMEOUT = "5 seconds";
+
+interface ServerStatus {
+  readonly name: string;
+  readonly status: string;
+  readonly threadId?: string | null | undefined;
+}
+
+/**
+ * Reloading one thread so Codex lists fwai's tools again once plugins' tools changed:
+ * `config/mcpServer/reload` does nothing for a connected server, so the thread is unloaded and
+ * resumed, as for a changed config. Its other threads' turns are left alone.
+ */
+export const pluginToolsReloads = () => {
+  const waiters = new Map<
+    string,
+    {
+      readonly starting: Set<string>;
+      readonly done: Set<string>;
+      readonly all: Deferred.Deferred<void>;
+    }
+  >();
+  return {
+    /** Fed by the startup status handler: a server is done at a status after its own "starting". */
+    status: (payload: ServerStatus) =>
+      Effect.suspend(() => {
+        const waiter = payload.threadId == null ? undefined : waiters.get(payload.threadId);
+        if (waiter === undefined || !OWN_SERVERS.has(payload.name)) return Effect.void;
+        if (payload.status === "starting") {
+          waiter.starting.add(payload.name);
+          return Effect.void;
+        }
+        if (!waiter.starting.has(payload.name)) return Effect.void;
+        waiter.done.add(payload.name);
+        return waiter.done.size === OWN_SERVERS.size
+          ? Deferred.succeed(waiter.all, undefined)
+          : Effect.void;
+      }),
+    /** Whether this turn reloads the thread first: only between turns, with nothing running. */
+    due: Effect.fn("FwaiCodexAdapter.pluginToolsReloadDue")(function* <
+      P extends { readonly forkedFrom: unknown },
+      E,
+    >(
+      pinned: LoadedTools | undefined,
+      mcpSession: unknown,
+      turnInput: {
+        readonly nativeThreadHasTurns?: boolean | undefined;
+        readonly providerThread: P;
+        readonly restartContinuationOfRunId?: unknown;
+        readonly resume?: true | undefined;
+      },
+      live: {
+        readonly retry: boolean;
+        readonly goal: boolean;
+        readonly orphan: boolean;
+        readonly work: ((providerThread: P) => Effect.Effect<boolean, E>) | undefined;
+      },
+    ) {
+      if (mcpSession === undefined || pinned === undefined) return false;
+      if ((pinned.fwaiPluginTools ?? 0) === pluginToolsRevision()) return false;
+      // `lastRunOrdinal` is set for a first turn too, and resuming an unpersisted thread fails.
+      const hasTurns =
+        turnInput.nativeThreadHasTurns === true || turnInput.providerThread.forkedFrom != null;
+      if (!hasTurns) return false;
+      if (turnInput.restartContinuationOfRunId !== undefined || turnInput.resume === true) {
+        return false;
+      }
+      if (live.retry || live.goal || live.orphan) return false;
+      // Unloading would end the thread's terminals and subagents.
+      if (live.work === undefined) return true;
+      return !(yield* live.work(turnInput.providerThread).pipe(Effect.orElseSucceed(() => true)));
+    }),
+    /** Registered before the unsubscribe, so no status of the reload is missed. */
+    waiter: (threadId: string) => {
+      const all = Deferred.makeUnsafe<void>();
+      waiters.set(threadId, { starting: new Set(), done: new Set(), all });
+      return { threadId, all };
+    },
+    /** Waits a short while for fwai's servers before turn/start; a timeout goes on with the turn. */
+    ready: (
+      waiter: { readonly threadId: string; readonly all: Deferred.Deferred<void> } | undefined,
+    ) =>
+      waiter === undefined
+        ? Effect.void
+        : Deferred.await(waiter.all).pipe(
+            Effect.timeoutOption(OWN_SERVER_RELOAD_TIMEOUT),
+            Effect.flatMap((ready) =>
+              ready._tag === "Some"
+                ? Effect.void
+                : Effect.logWarning("Codex did not report fwai's servers ready after a reload", {
+                    threadId: waiter.threadId,
+                  }),
+            ),
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (waiters.get(waiter.threadId)?.all === waiter.all)
+                  waiters.delete(waiter.threadId);
+              }),
+            ),
+          ),
+  };
 };

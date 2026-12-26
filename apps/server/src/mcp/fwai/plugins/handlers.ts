@@ -31,7 +31,7 @@ const KV_WRITE_ACTIONS: ReadonlySet<Input["action"]> = new Set(["kv_set", "kv_de
 
 const AGENT_GUIDE_SUMMARY_CHARS = 200;
 
-const pluginFailure = (error: FwaiPluginError) =>
+export const pluginFailure = (error: FwaiPluginError) =>
   error.code === "unsupported" ? failed(error.message) : invalid(error.message);
 
 const requireField = <A>(value: A | undefined, action: string, field: string) =>
@@ -39,9 +39,25 @@ const requireField = <A>(value: A | undefined, action: string, field: string) =>
     ? Effect.fail(invalid(`\`${action}\` needs \`${field}\`.`))
     : Effect.succeed(value);
 
+/** A manifest's tools as agents read them: only those sessions can call now, with full schemas. */
+const toolsView = (fence: PluginFence, manifest: FwaiPluginManifest) =>
+  manifest.tools === undefined
+    ? {}
+    : {
+        tools: fence.wrapJson({
+          tools: manifest.tools,
+          ...(manifest.toolDomains === undefined ? {} : { toolDomains: manifest.toolDomains }),
+        }),
+      };
+
+/** Usable: the plugin is on, intact and serves this manifest. */
+const servesTools = (plugin: FwaiPluginSummary) =>
+  plugin.enabled && plugin.activeRevision !== null && plugin.integrityError === null;
+
 const manifestView = (
   fence: PluginFence,
   manifest: FwaiPluginManifest | null,
+  tools: "usable" | "count" | "none" = "none",
 ): FwaiPluginsToolManifest | null =>
   manifest === null
     ? null
@@ -54,6 +70,10 @@ const manifestView = (
         csp: manifest.csp === undefined ? null : fence.wrapJson(manifest.csp),
         agentGuide: manifest.agentGuide === undefined ? null : fence.wrap(manifest.agentGuide),
         kvSchema: manifest.kvSchema === undefined ? null : fence.wrapJson(manifest.kvSchema),
+        ...(tools === "usable" ? toolsView(fence, manifest) : {}),
+        ...(tools === "count" && manifest.tools !== undefined
+          ? { toolCount: manifest.tools.length }
+          : {}),
       };
 
 const pluginView = (fence: PluginFence, plugin: FwaiPluginSummary) => ({
@@ -63,9 +83,9 @@ const pluginView = (fence: PluginFence, plugin: FwaiPluginSummary) => ({
   activeRevision: plugin.activeRevision,
   approvedPermissions: plugin.approvedPermissions,
   integrityError: plugin.integrityError,
-  manifest: manifestView(fence, plugin.manifest),
+  manifest: manifestView(fence, plugin.manifest, servesTools(plugin) ? "usable" : "none"),
   pendingRevision: plugin.pendingRevision,
-  pendingManifest: manifestView(fence, plugin.pendingManifest),
+  pendingManifest: manifestView(fence, plugin.pendingManifest, "count"),
 });
 
 const listEntry = (fence: PluginFence, plugin: FwaiPluginSummary) => {
@@ -89,6 +109,10 @@ const listEntry = (fence: PluginFence, plugin: FwaiPluginSummary) => {
               : guide,
           ),
     kvKeys: Object.keys(manifest?.kvSchema ?? {}).map(fence.wrap),
+    ...(servesTools(plugin) && plugin.manifest !== null ? toolsView(fence, plugin.manifest) : {}),
+    ...(plugin.pendingManifest?.tools === undefined
+      ? {}
+      : { pendingToolCount: plugin.pendingManifest.tools.length }),
   };
 };
 
@@ -195,10 +219,15 @@ const writeKv = Effect.fn("FwaiPluginsTool.writeKv")(function* (input: Input) {
   return { revision: deleted.revision, deleted: true };
 });
 
-export const stagedMessage = (activeRevision: string | null) =>
-  activeRevision === null
-    ? "Staged for the user's approval in Settings → Plugins; the plugin is not installed until they approve it. Tell the user it is waiting for them."
-    : "Staged for the user's approval in Settings → Plugins; the version in use keeps running until they approve it. Tell the user it is waiting for them.";
+const TOOLS_AFTER_APPROVAL =
+  " Its tools become usable in your sessions from the user's next message after they approve it.";
+
+export const stagedMessage = (activeRevision: string | null, withTools = false) =>
+  `${
+    activeRevision === null
+      ? "Staged for the user's approval in Settings → Plugins; the plugin is not installed until they approve it. Tell the user it is waiting for them."
+      : "Staged for the user's approval in Settings → Plugins; the version in use keeps running until they approve it. Tell the user it is waiting for them."
+  }${withTools ? TOOLS_AFTER_APPROVAL : ""}`;
 
 const encoder = new TextEncoder();
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -217,6 +246,7 @@ const manage = Effect.fn("FwaiPluginsTool.manage")(function* (input: Input) {
         .stageAgentRevision({
           manifestJson,
           html: encoder.encode(indexHtml),
+          ...(input.toolsJs === undefined ? {} : { tools: encoder.encode(input.toolsJs) }),
         })
         .pipe(Effect.mapError(pluginFailure));
       return {
@@ -225,7 +255,7 @@ const manage = Effect.fn("FwaiPluginsTool.manage")(function* (input: Input) {
           pendingRevision: staged.pendingRevision ?? "",
           activeRevision: staged.activeRevision,
         },
-        message: stagedMessage(staged.activeRevision),
+        message: stagedMessage(staged.activeRevision, staged.pendingManifest?.tools !== undefined),
       };
     }
     case "set_enabled": {

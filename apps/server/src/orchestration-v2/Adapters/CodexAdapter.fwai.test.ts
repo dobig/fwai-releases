@@ -243,7 +243,7 @@ it.effect("resumes an unloaded thread for a rollback with the attestation", () =
 );
 
 it.effect(
-  "approves only run_on_local on Codex's side, on both registrations of fwai's server",
+  "approves only run_on_local and the read and plugin tools on Codex's side, on both of fwai's servers",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -263,6 +263,8 @@ it.effect(
         const approvals = {
           run_on_local: { approval_mode: "approve" },
           fwai_code_tool_permissions: { approval_mode: "approve" },
+          fwai_code_plugin_query: { approval_mode: "approve" },
+          fwai_code_plugin_call: { approval_mode: "approve" },
         };
         for (const server of ["mcp_servers.fwai-code", "mcp_servers.fwai-code-direct"]) {
           assert.deepEqual(Reflect.get(Object(config[server]), "tools"), approvals, server);

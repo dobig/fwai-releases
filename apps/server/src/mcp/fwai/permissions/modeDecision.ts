@@ -26,6 +26,7 @@ export type ModeRow =
   | "forgeMerge"
   | "environmentWrite"
   | "pluginDataWrite"
+  | "pluginToolCall"
   | "ownerWork"
   | "chatSend"
   | "chatClearSocial"
@@ -45,6 +46,7 @@ export const MODE_ROWS: ReadonlyArray<ModeRow> = [
   "forgeMerge",
   "environmentWrite",
   "pluginDataWrite",
+  "pluginToolCall",
   "ownerWork",
   "chatSend",
   "chatClearSocial",
@@ -223,6 +225,7 @@ export const modeCall = (
       return permissions.includes("fwai.pulls.merge") ? "forgeMerge" : "forgeWrite";
     }
     if (permissions.every(threadPermission)) return "threadWrite";
+    if (permissions.every((id) => id === "fwai.plugins.tools.call")) return "pluginToolCall";
     if (permissions.every((id) => id === "fwai.plugins.data.write")) return "pluginDataWrite";
     return "environmentWrite";
   })();
@@ -250,6 +253,8 @@ const BELOW_FULL_ACCESS: Readonly<Record<ModeRow, "allow" | "confirm" | "refuse"
   forgeMerge: "confirm",
   environmentWrite: "confirm",
   pluginDataWrite: "confirm",
+  // The owner approved these tools at install for use without asking, unattended runs too.
+  pluginToolCall: "allow",
   ownerWork: "refuse",
   chatSend: "confirm",
   chatClearSocial: "confirm",

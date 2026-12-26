@@ -3,6 +3,7 @@
 // pluginGuide.test.ts checks it against the bridge, the permissions, the icons and the manifest.
 import {
   FWAI_PLUGIN_MAX_HTML_BYTES,
+  FWAI_PLUGIN_MAX_TOOLS_JS_BYTES,
   FWAI_PLUGIN_MAX_KV_KEY_BYTES,
   FWAI_PLUGIN_MAX_KV_KEYS,
   FWAI_PLUGIN_MAX_KV_SCHEMA_BYTES,
@@ -48,7 +49,80 @@ export const PLUGIN_GUIDE_EXAMPLE_MANIFEST = {
       },
     },
   },
+  tools: [
+    {
+      name: "add_todo",
+      title: "Add a task",
+      description:
+        "Adds a task to the user's todo list. Use it whenever the user asks you to note, remember or add something to do.",
+      inputSchema: {
+        type: "object",
+        required: ["text"],
+        additionalProperties: false,
+        properties: {
+          text: {
+            type: "string",
+            minLength: 1,
+            maxLength: 200,
+            description: "The task, as the user said it.",
+          },
+        },
+      },
+    },
+    {
+      name: "list_todos",
+      title: "List tasks",
+      description: "Lists the user's tasks, open ones first, with the id each one has.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          includeDone: { type: "boolean", description: "Also list finished tasks." },
+        },
+      },
+      readOnly: true,
+    },
+    {
+      name: "complete_todo",
+      title: "Finish a task",
+      description: "Marks a task done by its id from list_todos.",
+      inputSchema: {
+        type: "object",
+        required: ["id"],
+        additionalProperties: false,
+        properties: { id: { type: "string", minLength: 1, maxLength: 64 } },
+      },
+    },
+  ],
 } as const satisfies FwaiPluginManifest;
+
+export const PLUGIN_GUIDE_EXAMPLE_TOOLS_JS = `// The same "todos" key the page shows: the page updates live when a tool writes it.
+export async function add_todo(args, fwai) {
+  const todo = { id: fwai.randomId(), text: args.text, done: false };
+  await fwai.storage.update("todos", (todos) => [...(todos ?? []), todo]);
+  return { added: todo };
+}
+
+export async function list_todos(args, fwai) {
+  const entry = await fwai.storage.get("todos");
+  const todos = entry === null ? [] : entry.value;
+  const open = todos.filter((todo) => !todo.done);
+  return args.includeDone ? [...open, ...todos.filter((todo) => todo.done)] : open;
+}
+
+export async function complete_todo(args, fwai) {
+  let found = false;
+  await fwai.storage.update("todos", (todos) =>
+    (todos ?? []).map((todo) => {
+      if (todo.id !== args.id) return todo;
+      found = true;
+      return { ...todo, done: true };
+    }),
+  );
+  if (!found) throw new Error("No task has id " + args.id + "; call list_todos first.");
+  return { done: args.id };
+}
+`;
 
 export const PLUGIN_GUIDE_EXAMPLE_HTML = `<!doctype html>
 <html lang="en">
@@ -174,17 +248,18 @@ start().catch((error) => { notice.textContent = error.message; });
 
 export const FWAI_PLUGIN_GUIDE = `# Building a fwai plugin
 
-A plugin is a small single-page web app the user opens from the sidebar of their fwai clients (desktop and web; it must also work at phone width). It runs in a sandboxed frame with no network by default, and talks to fwai only through the window.fwai API below, limited to the permissions the user approved. A plugin is exactly two files:
+A plugin is a small single-page web app the user opens from the sidebar of their fwai clients (desktop and web; it must also work at phone width). It runs in a sandboxed frame with no network by default, and talks to fwai only through the window.fwai API below, limited to the permissions the user approved. A plugin is two files, and optionally a third:
 
 - manifest.json: who it is, what it may do, and the shape of the data it stores.
 - index.html: the whole app in one file (inline CSS and JS), at most ${kib(FWAI_PLUGIN_MAX_HTML_BYTES)}. No other files: images go in as data: URLs or inline SVG.
+- tools.js (optional): functions the user's sessions can call, so agents use the plugin directly (see Tools). Add it whenever the user wants you or other agents to act on the plugin, such as "let you note todos for me".
 
 ## Workflow
 
 1. Plan the smallest plugin that does what the user asked: which data it keeps, which permissions it needs. Ask only what you cannot decide yourself.
 2. Write manifest.json and index.html. Start from the example at the end.
-3. Call this tool with action "create_or_update", passing "manifest" (the manifest as a JSON object) and "indexHtml" (the file as a string). The server validates both; an "invalid_manifest" or "too_large" error says what to fix. Fix it and call again.
-4. A valid call only stages the plugin. Tell the user it is waiting for them in Settings → Plugins (Review), where they see its permissions, network domains and agentGuide before they install it. Nothing runs until they approve; once approved it is on and in the sidebar.
+3. Call this tool with action "create_or_update", passing "manifest" (the manifest as a JSON object), "indexHtml" (the file as a string) and, with tools, "toolsJs" (tools.js as a string). The server validates all of them and loads tools.js once; an "invalid_manifest" or "too_large" error says what to fix. Fix it and call again.
+4. A valid call only stages the plugin. Tell the user it is waiting for them in Settings → Plugins (Review), where they see its permissions, network domains, agentGuide and every tool before they install it. Nothing runs until they approve; once approved it is on and in the sidebar, and its tools are in fwai_code_plugin_call and fwai_code_plugin_query from the user's next message on, in this session and new ones.
 5. You cannot see the page. Ask the user to open it and tell you what is wrong, then fix and stage again.
 
 Updating: call create_or_update with the same id and a higher version. The new revision waits for approval while the version in use keeps running. The review shows permissions the update adds (marked New), the agentGuide before and after, kvSchema keys added, removed or changed, and stored keys the new kvSchema no longer accepts, which the user either keeps or deletes. So keep data compatible: add optional properties instead of renaming keys or tightening types. Read the current plugin with "get" first (its manifest; you cannot read its index.html back, so keep your source or rewrite it whole). You may update any plugin, but "set_enabled" and "remove" work only on plugins an agent created.
@@ -215,6 +290,7 @@ Updating: call create_or_update with the same id and a higher version. The new r
 - csp: outside origins the page may reach (see Sandbox). Leave it out for no network.
 - agentGuide: at most 2000 characters, for agents that later read or change the plugin's data through this tool: what each key means, how to add or change an item, which values are allowed. The user sees it at review.
 - kvSchema: the exact keys the plugin stores, each with a JSON Schema for its value; at most ${FWAI_PLUGIN_MAX_KV_SCHEMA_KEYS} keys and ${kib(FWAI_PLUGIN_MAX_KV_SCHEMA_BYTES)}. See Data.
+- tools, toolDomains: the functions tools.js gives sessions and the origins they may fetch. See Tools.
 
 ## Permissions
 
@@ -309,6 +385,52 @@ storage:kv keeps JSON values under string keys on the environment, shared by eve
 - Subscribe first, then read: call storage.subscribe, then storage.get or storage.list, so a change made in between still reaches you. A change for a key you have at a newer revision is stale; ignore it.
 - Data stays when the plugin is turned off or Labs → Plugins is switched off, and is deleted when it is uninstalled.
 
+## Tools
+
+tools.js gives the user's sessions tools of the plugin's own. Agents see each one in the description of fwai_code_plugin_call (fwai_code_plugin_query for read-only ones) as "<plugin id>.<name>(<arguments>): <description>" and call it with { plugin, tool, arguments }, without asking the user each time: they approved it at install. Tools run on the environment, also while the page is closed, from the phone and from scheduled tasks; they share the plugin's storage:kv data with the page, which updates live.
+
+Declare each tool in manifest.tools, 1 to 16 of them, at most 32 KiB in all:
+
+~~~json
+{ "name": "add_todo", "title": "Add a task", "description": "Adds a task. Use it whenever the user asks you to note something to do.", "inputSchema": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string", "maxLength": 200 } } } }
+~~~
+
+- name (required): lower-case letters, digits and underscores, starting with a letter, at most 32 characters, unique. tools.js exports an async function of that name.
+- description (required): 1 to 600 characters, for an agent: what the tool does and which requests it is for. It is all an agent reads before calling it.
+- title: at most 60 characters; the user's timeline shows "<plugin name>: <title>".
+- inputSchema (required): a JSON Schema with type "object", in the kvSchema subset (see Data); give every argument a description where its meaning is not obvious. Arguments that do not match are refused before your code runs.
+- readOnly: true for a tool that only reads. The server holds it to that: no storage writes, fetch only with GET and HEAD. Agents can then use it in plan mode too.
+- Names, titles, descriptions, schema property names and enum values hold no control characters; only descriptions may hold a line break, which agents see as a space.
+- toolDomains: only with tools, the https origins tools.js may fetch, 1 to 16, each exactly an origin such as "https://api.example.com": no path, port, IP address or local name. It is separate from csp, which is for the page, and the user sees it at review. Leave it out for no network.
+
+tools.js is one ES module of at most ${kib(FWAI_PLUGIN_MAX_TOOLS_JS_BYTES)} with no imports and no top-level await, present exactly when manifest.tools is; every declared tool must be an exported function.
+
+~~~ts
+export async function name(args: object, fwai: ToolFwai): Promise<string | JsonValue>; // a throw is the tool's error
+interface ToolFwai {
+  storage: { // storage:kv; the same store as the page
+    get(key: string): Promise<KvEntry | null>;
+    list(options?: { prefix?: string }): Promise<{ entries: KvEntry[] }>;
+    set(key: string, value: unknown, options?: { expectedRevision?: number }): Promise<{ revision: number }>;
+    delete(key: string, options?: { expectedRevision?: number }): Promise<{ revision: number }>;
+    // Reads the key, awaits fn(its value, or undefined), writes what fn returns at the revision it read;
+    // tries again up to 5 times on kv_conflict. fn must return a value; a throw ends it.
+    update(key: string, fn: (value: unknown) => unknown | Promise<unknown>): Promise<{ revision: number }>;
+  };
+  // Only origins in toolDomains. Accept-Encoding is always identity; Set-Cookie is removed.
+  fetch(url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ status: number; headers: Record<string, string>; text: string }>;
+  randomId(): string;
+  now(): number; // milliseconds since 1970
+  log(text: string): void; // the server's debug log
+}
+~~~
+
+Limits per call: arguments 64 KiB; the result, a string or JSON, at most 32 KiB (larger fails, never cut); 2 s of computing per step and 5 s in all (waiting on storage or fetch does not count); 30 s in all; 32 MiB of memory; 100 storage and fetch calls, 10 of them fetches, 4 at once; a fetch 10 s, a 256 KiB body, a 1 MiB answer and 3 redirects; 2 calls of one plugin at once and 60 a minute; 20 log lines of 500 characters. Fetch refuses Host, Cookie, Content-Length, Connection, Transfer-Encoding, Upgrade, Expect, Accept-Encoding and Proxy-* headers, and drops Authorization on a redirect to another origin.
+
+Not available to tools: threads, the model, environment info, timers, background work, files and processes; process, require, setTimeout, fetch, crypto and console are undefined. Keep a tool short and finish within the call.
+
+Turning the plugin off, updating it or switching Labs → Plugins off stops its running calls. An update with tools waits for the user's review like any other, and the version in use keeps its tools until then. Everything a tool returns or throws reaches agents fenced as plugin data.
+
 ## Sandbox
 
 The page runs in an opaque-origin sandbox (allow-scripts allow-forms) under a Content-Security-Policy:
@@ -330,7 +452,9 @@ The page runs in an opaque-origin sandbox (allow-scripts allow-forms) under a Co
 - Render data with textContent and createElement, never innerHTML, insertAdjacentHTML or document.write with stored or thread data: agents and other writers put text there too.
 - Keep the plugin's own copy short. Show an empty state, errors from rejected calls, and progress for slow calls.
 
-## Example: Todo (storage:kv)
+## Example: Todo (storage:kv and tools)
+
+The page and the tools share the "todos" key, so a task an agent adds shows up in the open page at once.
 
 manifest:
 
@@ -343,11 +467,17 @@ index.html:
 ~~~html
 ${PLUGIN_GUIDE_EXAMPLE_HTML}~~~
 
+tools.js:
+
+~~~js
+${PLUGIN_GUIDE_EXAMPLE_TOOLS_JS}~~~
+
 ## Before you stage
 
 - permissions lists only what the page calls; csp lists only origins it reaches.
 - Every stored key is in kvSchema, and agentGuide explains each one.
 - Every write passes expectedRevision and handles kv_conflict; the page subscribes before it reads.
 - No innerHTML with data; it works at phone width and in light and dark.
+- Each tool's description says which requests it is for; readOnly is set on tools that only read; tools.js exports every declared tool; toolDomains lists only origins tools.js fetches.
 - On an update: the same id, a higher version, and data the old version wrote still matches.
 `;

@@ -7973,6 +7973,26 @@
   "65dacd78e64ee408": "Ce navigateur ne peut pas décoder le flux de cet appareil (WebCodecs indisponible).",
   "d3136d981487784d": "Votre DNS ou votre pare-feu bloque peut-être T3 Connect. Essayez un autre réseau, comme un autre Wi-Fi ou les données mobiles.",
   "6fe2a1d2cdd2b639": "Il est peut-être surchargé, en veille ou hors réseau.",
+  "ac27a4cc2aba23ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Outils de plugins utilisés ", ["count"], " fois"],
+        "other": ["Outils de plugins utilisés ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "7bb290691c862545": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative d'utiliser des outils de plugins ", ["count"], " fois"],
+        "other": ["Tentative d'utiliser des outils de plugins ", ["count"], " fois"]
+      }
+    ]
+  ],
   "94bf1f38fc8b649e": [["host"], " n’a pas confirmé le message dans les 60 secondes."],
   "43f8b64a91308514": "URL Git",
   "6e7f53f8debf9323": "URL",
@@ -11643,6 +11663,8 @@
   "52e9a500734848a6": "Read the stored data of enabled plugins.",
   "5f3e80ae88711bef": "Write and delete the stored data of enabled plugins.",
   "9d984641594e3157": "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
+  "140861befd867f63": "Exécuter les outils en lecture seule des plugins activés.",
+  "d05e28ac58ed4e2e": "Exécuter n'importe quel outil des plugins activés.",
   "8d812835c4e2d334": "Read all of the owner's chats.",
   "be22f8775f607ebd": "Send, edit and recall the owner's messages.",
   "9e8511f38c29e508": "Clear chats and turn chat off for the account.",

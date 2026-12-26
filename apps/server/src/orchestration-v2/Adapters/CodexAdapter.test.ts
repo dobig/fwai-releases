@@ -1635,7 +1635,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         tool_timeout_sec: 3_900,
         http_headers: { Authorization: "Bearer secret-codex-token" },
         tools: FwaiCodex.OWN_TOOL_APPROVALS.tools, // fwai:
-        disabled_tools: ["fwai_code_thread_wait", "delegate_task"],
+        disabled_tools: FwaiCodex.directOnlyToolNames, // fwai: and the plugin tools
       });
       assert.deepEqual(config["mcp_servers.fwai-code-direct"], {
         url: "http://127.0.0.1:43123/mcp",
@@ -1645,7 +1645,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           "t3-direct-tools": "1",
         },
         tools: FwaiCodex.OWN_TOOL_APPROVALS.tools, // fwai:
-        enabled_tools: ["fwai_code_thread_wait", "delegate_task"],
+        enabled_tools: FwaiCodex.directOnlyToolNames, // fwai: and the plugin tools
         omit_tools_from: ["code_mode", "deferred"],
       });
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),

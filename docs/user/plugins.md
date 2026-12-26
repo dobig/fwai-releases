@@ -10,6 +10,8 @@ Turn on **Settings → Labs → Plugins** for the environment that will host the
 
 Ask an agent in any thread, in any project and with any provider, for example: "Make me a pomodoro timer plugin that remembers today's sessions." The agent reads fwai's plugin guide, writes the plugin and submits it to you. It does not install anything itself.
 
+To have your agents use a plugin directly, say so: "Make a todo plugin so you can note my todos." The agent then gives the plugin tools of its own.
+
 The plugin then waits in **Settings → Plugins**, marked **Waiting for review**. Open **Review** to see:
 
 - **Permissions**: what it may do, with a warning for anything that reads your threads or uses your model quota.
@@ -20,6 +22,12 @@ The plugin then waits in **Settings → Plugins**, marked **Waiting for review**
 Choose **Install** to approve it (**Approve update** for a new version). It turns on and appears in the sidebar and the command palette. If it does not work as you expected, tell the agent what you see; it submits a fixed version for you to review again.
 
 When an agent changes a plugin, the new version waits in the same place (**Update … waiting**) while the current one keeps running. The review marks permissions, tools and tool domains the update adds as **New** and tools it changes as **Changed**, lists the tools it removes, says when the tools' code changed, shows the agent notes before and after, lists the stored data keys it adds, removes or changes, and shows stored data the new version no longer accepts, which you can keep or delete.
+
+## Use a plugin's tools
+
+Once you approve a plugin with tools, every session on that environment can use them from your next message on, in the thread where you asked for it and in new ones, with any provider: "note down: send the test build tomorrow" adds the task, and an open plugin page shows it at once. Sessions use the tools without asking you each time, also while the page is closed, from your phone and in scheduled tasks. A tool that can change data does not run in plan mode. The timeline shows each call as the plugin's name and the tool's title.
+
+Tools are only for your own threads: group chat AIs, other accounts' runs on a shared thread and a colleague's request to your personal agent do not get them, and neither does work a linked environment started below full access. Turning the plugin off, or Labs → Plugins, takes its tools away at once.
 
 ## What a plugin may do
 
@@ -46,7 +54,7 @@ Hide a plugin from the sidebar on one device in **Settings → Navigation**.
 
 ## Write one yourself
 
-A plugin is a folder with two files: `manifest.json` and `index.html`, the whole app in one file (at most 5 MiB). Install it from **Settings → Plugins**: **From a folder…** (desktop, on its own environment), **From a .zip file…** (the two files at the archive's root or in one folder) or **From a URL…** (an `https://` link to such a .zip).
+A plugin is a folder with two files: `manifest.json` and `index.html`, the whole app in one file (at most 5 MiB), and optionally a third, `tools.js`, with tools for your sessions. Install it from **Settings → Plugins**: **From a folder…** (desktop, on its own environment), **From a .zip file…** (the two files at the archive's root or in one folder) or **From a URL…** (an `https://` link to such a .zip).
 
 ```json
 {
@@ -71,4 +79,48 @@ The page talks to fwai through `window.fwai`; every call returns a promise and a
 - `fwai.storage.get(key)`, `.list()`, `.set(key, value, { expectedRevision })`, `.delete(key, { expectedRevision })` and `.subscribe(listener)`: the plugin's data. Pass the revision you read so a write made meanwhile, by another window or an agent, fails with `kv_conflict` instead of being overwritten.
 - `fwai.threads.list()`, `.getMessages({ threadId })`, `.subscribe(listener)`, `.create({ projectId, prompt })`, `.sendMessage({ threadId, text })`, `fwai.navigation.openThread({ threadId })`, `fwai.environment.getInfo()` and `fwai.model.generate({ prompt })`, each with its permission.
 
-The sandbox has no `localStorage`, cookies, popups, `alert`, form submission or page navigation, and no `eval`. Ask any agent for "the fwai plugin guide" for the full reference, with every method's parameters, limits and error codes, and a complete example.
+The sandbox has no `localStorage`, cookies, popups, `alert`, form submission or page navigation, and no `eval`.
+
+### Tools
+
+`tools.js` is one JavaScript module with no imports, at most 256 KiB, that exports an async function for each tool `manifest.tools` declares:
+
+```json
+"tools": [
+  {
+    "name": "add_todo",
+    "title": "Add a task",
+    "description": "Adds a task. Use it whenever the user asks you to note something to do.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["text"],
+      "properties": { "text": { "type": "string", "maxLength": 200 } }
+    }
+  },
+  {
+    "name": "list_todos",
+    "description": "Lists the open tasks.",
+    "inputSchema": { "type": "object" },
+    "readOnly": true
+  }
+]
+```
+
+```js
+export async function add_todo(args, fwai) {
+  const todo = { id: fwai.randomId(), text: args.text, done: false };
+  await fwai.storage.update("todos", (todos) => [...(todos ?? []), todo]);
+  return { added: todo };
+}
+
+export async function list_todos(args, fwai) {
+  const entry = await fwai.storage.get("todos");
+  return (entry === null ? [] : entry.value).filter((todo) => !todo.done);
+}
+```
+
+- `name` is lower-case letters, digits and underscores; `description` tells agents what the tool is for; `inputSchema` is a JSON Schema of type `object` for its arguments. `readOnly: true` marks a tool that only reads: fwai then refuses it any write and any request other than GET and HEAD.
+- A tool gets the arguments and `fwai`: `fwai.storage` (`get`, `list`, `set`, `delete`, and `update(key, fn)`, which retries on a conflicting write), `fwai.fetch(url, { method, headers, body })` for the `https` origins listed in `toolDomains`, `fwai.randomId()`, `fwai.now()` and `fwai.log(text)`. It returns text or JSON; a thrown error is the tool's error.
+- Tools run on the environment in an isolated engine with no timers, files, processes, threads or model, for at most 30 seconds, with a result of at most 32 KiB.
+
+Ask any agent for "the fwai plugin guide" for the full reference, with every method's parameters, limits and error codes, and a complete example.

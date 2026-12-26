@@ -2610,6 +2610,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const fwai = yield* FwaiCodex.attestation(ensureInitialized, client); // fwai:
         // A failed open is discarded, so the next turn spawns the updated binary.
         if (adapterOptions.compatibility !== undefined) yield* ensureInitialized;
+        const fwaiReloads = FwaiCodex.pluginToolsReloads(); // fwai: reloads for plugins' tools
         // Failing the event stream makes the session manager release this app-server.
         // Queue.fail lets readers take items already buffered before they see the failure.
         // Buffered events drain before the session manager drops this runtime; refuse work meanwhile.
@@ -2745,18 +2746,20 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // fails every turn once one names a stdio MCP server the config no longer defines.
         const loadedConfig = new Map<
           string,
-          { servers: ReadonlySet<string>; backgroundCompaction: boolean }
+          { servers: ReadonlySet<string>; backgroundCompaction: boolean } & FwaiCodex.LoadedTools // fwai:
         >();
         const recordLoad = (
           id: string,
           names: CodexMcpServerNames,
           backgroundCompaction: boolean,
+          fwaiTools?: number, // fwai: plugin tools revision, read before the request
         ) => {
           const previous = loadedConfig.get(id);
           loadedConfig.set(id, {
             servers: new Set([...(previous?.servers ?? []), ...names.all]),
             // An in-place resume cannot change async compaction.
             backgroundCompaction: previous?.backgroundCompaction ?? backgroundCompaction,
+            ...FwaiCodex.loadedTools(previous, fwaiTools), // fwai: only a fresh load records it
           });
         };
         /** Codex acceptForSession covers only the exact command or patch, not future commands. */
@@ -6040,6 +6043,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         yield* client.handleServerNotification("mcpServer/startupStatus/updated", (payload) =>
           Effect.gen(function* () {
+            yield* fwaiReloads.status(payload); // fwai:
             if (payload.threadId == null) return;
             if ((yield* Ref.get(subagentThreads)).has(payload.threadId)) return;
             const starting = startingMcpServers.get(payload.threadId) ?? new Set<string>();
@@ -8796,6 +8800,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           mcpServerNames: CodexMcpServerNames,
           params: Record<string, unknown> & ReturnType<typeof codexThreadRuntimeParams>,
         ) {
+          const fwaiTools = FwaiCodex.pluginToolsRevision(); // fwai: read before the request
           const resume = client.raw.request("thread/resume", { threadId, ...params });
           return yield* resume.pipe(
             Effect.catchTags({
@@ -8822,6 +8827,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   threadId,
                   mcpServerNames,
                   params.config["features.async_compaction"] === true,
+                  fwaiTools, // fwai:
                 ),
               ),
             ),
@@ -8911,14 +8917,22 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const pinned = loadedConfig.get(threadId);
             const asyncCompaction = yield* backgroundCompactionEnabled;
             // Reloading without the server list would lose the user's disabled MCP overrides.
+            /* fwai: */ const fwaiReload = yield* fwaiReloads.due(pinned, mcpSession, turnInput, {
+              retry: turnContinuations.get(threadId)?.retry !== undefined, // fwai:
+              goal: goalsByNativeThread.get(threadId)?.status === "active", // fwai:
+              orphan: orphanTurns.has(threadId), // fwai:
+              work: runtime.hasPendingBackgroundWorkForThread, // fwai:
+            }); // fwai:
             if (
               pinned !== undefined &&
               mcpServerNames !== undefined &&
               (pinned.backgroundCompaction !== asyncCompaction ||
+                fwaiReload || // fwai: plugins' tools changed since it loaded
                 [...pinned.servers].some((name) => !mcpServerNames.all.includes(name)))
             ) {
               // Only a fresh load drops the removed server's override or changes async compaction.
               // Like withLoadedThread, resume with the thread's saved model and cwd.
+              const fwaiReady = fwaiReload ? fwaiReloads.waiter(threadId) : undefined; // fwai:
               yield* unsubscribeNativeThread(threadId);
               loadedConfig.delete(threadId);
               yield* resumeNativeThread(threadId, mcpServerNames, {
@@ -8932,6 +8946,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
+              yield* fwaiReloads.ready(fwaiReady); // fwai: before turn/start, with a timeout
             }
             const turnStartParams = yield* buildCodexTurnStartParams({
               fwaiThreadId: turnInput.threadId, // fwai:
@@ -9572,10 +9587,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   readMcpServerNames(threadInput.runtimePolicy.cwd),
                   adapterOptions.models ?? Effect.succeed([]),
                   backgroundCompactionEnabled,
+                  Effect.sync(FwaiCodex.pluginToolsRevision), // fwai: read before the request
                 ]),
               ),
               /* fwai: */ Effect.flatMap(
-                ([mcpSession, attestation, mcpServerNames, models, backgroundCompaction]) =>
+                ([mcpSession, attestation, mcpServerNames, models, backgroundCompaction, tools]) =>
                   client
                     .request("thread/start", {
                       ...codexThreadRuntimeParams({
@@ -9596,7 +9612,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     .pipe(
                       Effect.tap((response) =>
                         Effect.sync(() => {
-                          recordLoad(response.thread.id, mcpServerNames, backgroundCompaction);
+                          recordLoad(
+                            response.thread.id,
+                            mcpServerNames,
+                            backgroundCompaction,
+                            tools,
+                          ); // fwai:
                         }),
                       ),
                     ),
@@ -10937,6 +10958,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const boundary = yield* resolveCodexForkBoundary(threadInput);
               const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);
               const forkBackgroundCompaction = yield* backgroundCompactionEnabled;
+              const fwaiTools = FwaiCodex.pluginToolsRevision(); // fwai: read before the request
               const fork = client.request("thread/fork", {
                 threadId,
                 excludeTurns: true,
@@ -10983,7 +11005,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     }),
                 ),
               );
-              recordLoad(response.thread.id, mcpServerNames, forkBackgroundCompaction);
+              recordLoad(response.thread.id, mcpServerNames, forkBackgroundCompaction, fwaiTools); // fwai:
               let forkedThread = response.thread;
               if (boundary.rollbackTurnCount > 0) {
                 const { historyMode } = yield* ensureInitialized.pipe(

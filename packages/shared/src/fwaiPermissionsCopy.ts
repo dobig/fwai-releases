@@ -169,6 +169,8 @@ export const FWAI_PERMISSION_DESCRIPTIONS: Readonly<Record<FwaiPermissionId, str
   "fwai.plugins.manage": msg(
     "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
   ),
+  "fwai.plugins.tools.query": msg("Run the read-only tools of enabled plugins."),
+  "fwai.plugins.tools.call": msg("Run any tool of enabled plugins."),
   "account.chat.read": msg("Read all of the owner's chats."),
   "account.chat.send": msg("Send, edit and recall the owner's messages."),
   "account.chat.clear": msg("Clear chats and turn chat off for the account."),

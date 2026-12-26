@@ -589,6 +589,10 @@
       "types": "./src/fwaiPermissionsCopy.ts",
       "import": "./src/fwaiPermissionsCopy.ts"
     },
+    "./fwaiPluginToolLabel": {
+      "types": "./src/fwaiPluginToolLabel.ts",
+      "import": "./src/fwaiPluginToolLabel.ts"
+    },
     "./fwaiPeerLinks": {
       "types": "./src/fwaiPeerLinks.ts",
       "import": "./src/fwaiPeerLinks.ts"

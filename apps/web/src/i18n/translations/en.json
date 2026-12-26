@@ -2897,6 +2897,26 @@
   "65dacd78e64ee408": "This browser cannot decode this device's stream (WebCodecs unavailable).",
   "d3136d981487784d": "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",
+  "ac27a4cc2aba23ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used plugin tools ", ["count"], " time"],
+        "other": ["Used plugin tools ", ["count"], " times"]
+      }
+    ]
+  ],
+  "7bb290691c862545": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use plugin tools ", ["count"], " time"],
+        "other": ["Tried to use plugin tools ", ["count"], " times"]
+      }
+    ]
+  ],
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
@@ -5934,6 +5954,8 @@
   "52e9a500734848a6": "Read the stored data of enabled plugins.",
   "5f3e80ae88711bef": "Write and delete the stored data of enabled plugins.",
   "9d984641594e3157": "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
+  "140861befd867f63": "Run the read-only tools of enabled plugins.",
+  "d05e28ac58ed4e2e": "Run any tool of enabled plugins.",
   "8d812835c4e2d334": "Read all of the owner's chats.",
   "be22f8775f607ebd": "Send, edit and recall the owner's messages.",
   "9e8511f38c29e508": "Clear chats and turn chat off for the account.",

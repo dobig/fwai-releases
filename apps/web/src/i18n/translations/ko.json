@@ -2596,6 +2596,26 @@
   "65dacd78e64ee408": "이 브라우저는 이 기기의 스트림을 디코딩할 수 없습니다(WebCodecs 사용 불가).",
   "d3136d981487784d": "DNS 또는 방화벽이 T3 Connect를 차단하고 있을 수 있습니다. 다른 Wi-Fi나 모바일 데이터 같은 다른 네트워크를 사용해 보세요.",
   "6fe2a1d2cdd2b639": "과부하 상태이거나, 절전 중이거나, 네트워크에 연결되어 있지 않을 수 있습니다.",
+  "ac27a4cc2aba23ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["플러그인 도구를 ", ["count"], " 번 사용함"],
+        "other": ["플러그인 도구를 ", ["count"], " 번 사용함"]
+      }
+    ]
+  ],
+  "7bb290691c862545": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["플러그인 도구 사용을 ", ["count"], " 번 시도함"],
+        "other": ["플러그인 도구 사용을 ", ["count"], " 번 시도함"]
+      }
+    ]
+  ],
   "94bf1f38fc8b649e": [["host"], "이(가) 60초 안에 메시지를 확인하지 않았습니다."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
@@ -5628,6 +5648,8 @@
   "52e9a500734848a6": "Read the stored data of enabled plugins.",
   "5f3e80ae88711bef": "Write and delete the stored data of enabled plugins.",
   "9d984641594e3157": "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
+  "140861befd867f63": "활성화된 플러그인의 읽기 전용 도구를 실행합니다.",
+  "d05e28ac58ed4e2e": "활성화된 플러그인의 모든 도구를 실행합니다.",
   "8d812835c4e2d334": "Read all of the owner's chats.",
   "be22f8775f607ebd": "Send, edit and recall the owner's messages.",
   "9e8511f38c29e508": "Clear chats and turn chat off for the account.",

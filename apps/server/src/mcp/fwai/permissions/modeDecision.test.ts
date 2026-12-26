@@ -95,6 +95,7 @@ const MATRIX: ReadonlyArray<{
       ["fwai_plugins", { action: "guide" }],
       ["fwai_plugins", { action: "list" }],
       ["fwai_plugins", { action: "get" }],
+      ["fwai_plugin_query", { plugin: "todo", tool: "list" }],
     ],
     main: ["✅", "✅", "✅", "✅", "✅"],
   },
@@ -191,6 +192,12 @@ const MATRIX: ReadonlyArray<{
       ["fwai_plugins", { action: "kv_delete" }],
     ],
     main: ["❌", "🟨", "🟨", "✅", "✅"],
+  },
+  {
+    name: "插件 tool 调用",
+    row: "pluginToolCall",
+    calls: [["fwai_plugin_call", { plugin: "todo", tool: "add" }]],
+    main: ["❌", "✅", "✅", "✅", "✅"],
   },
   {
     name: "环境写：第 7c 节子集（⚙、对外暴露、不可撤销、⏻）",

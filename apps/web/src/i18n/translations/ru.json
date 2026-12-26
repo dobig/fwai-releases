@@ -3532,6 +3532,26 @@
   "65dacd78e64ee408": "Этот браузер не может декодировать поток этого устройства (WebCodecs недоступен).",
   "d3136d981487784d": "Ваш DNS или файрвол может блокировать T3 Connect. Попробуйте другую сеть, например другой Wi-Fi или мобильный интернет.",
   "6fe2a1d2cdd2b639": "Возможно, он перегружен, спит или отключён от сети.",
+  "ac27a4cc2aba23ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Использованы инструменты плагинов: ", ["count"], " раз"],
+        "other": ["Использованы инструменты плагинов: ", ["count"], " раз"]
+      }
+    ]
+  ],
+  "7bb290691c862545": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Попытки использовать инструменты плагинов: ", ["count"], " раз"],
+        "other": ["Попытки использовать инструменты плагинов: ", ["count"], " раз"]
+      }
+    ]
+  ],
   "94bf1f38fc8b649e": [["host"], " не подтвердил сообщение в течение 60 секунд."],
   "43f8b64a91308514": "URL Git",
   "6e7f53f8debf9323": "URL",
@@ -6684,6 +6704,8 @@
   "52e9a500734848a6": "Read the stored data of enabled plugins.",
   "5f3e80ae88711bef": "Write and delete the stored data of enabled plugins.",
   "9d984641594e3157": "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
+  "140861befd867f63": "Запускать инструменты только для чтения включённых плагинов.",
+  "d05e28ac58ed4e2e": "Запускать любые инструменты включённых плагинов.",
   "8d812835c4e2d334": "Read all of the owner's chats.",
   "be22f8775f607ebd": "Send, edit and recall the owner's messages.",
   "9e8511f38c29e508": "Clear chats and turn chat off for the account.",

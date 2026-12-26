@@ -92,7 +92,7 @@ export const Settings = Effect.gen(function* () {
   const path = yield* Path.Path;
   return {
     ...settings,
-    /** Where `vp run build:desktop` leaves the bundle; tests point it elsewhere. */
+    /** Where `vp run --filter t3 build` leaves the bundle; tests point it elsewhere. */
     serverDist: yield* Config.String("FWAI_DESKTOP_SERVER_DIST").pipe(
       Config.withDefault(path.join(settings.root, BUNDLE_DIR)),
     ),
@@ -166,10 +166,33 @@ const fullReleaseRuntime = Effect.fn("fullReleaseRuntime")(function* (
   return { tag: full.tag_name, record };
 }, Effect.scoped);
 
+/** The channel's full release, once this checkout's runtime is the one its apps run. */
+const installedRuntime = Effect.fn("installedRuntime")(function* (
+  settings: Settings,
+  releases: ReadonlyArray<GitHubRelease>,
+  channel: ReturnType<typeof channelForStage>,
+) {
+  const full = yield* fullReleaseRuntime(settings, releases, channel);
+  const local = yield* computeDesktopRuntimeFingerprint({
+    repoRoot: settings.root,
+    version: full.record.version,
+  });
+  if (local.fingerprint !== full.record.fingerprint) {
+    return yield* new DesktopNeedsFullReleaseError({
+      reason: [
+        `this checkout's desktop runtime ${local.fingerprint} is not ${full.tag}'s ${full.record.fingerprint}: ${changedRuntimeParts(full.record, local).join(", ")} changed.`,
+        "Only a full release (a new version) ships that; a hot update would reach no installed app.",
+      ].join("\n"),
+    });
+  }
+  return full;
+});
+
 /**
  * Builds the bundle the way release.yml's JS bundle job does: the stage's endpoints, and the
  * release packages at the full release's version, which the local server reports. Those
- * package.json files are put back afterwards.
+ * package.json files are put back afterwards. Only the server and its web client: the Electron
+ * shell is not in the bundle, and its build needs libsecret headers the Linux runners lack.
  */
 const buildBundle = Effect.fn("buildBundle")(function* (
   settings: Settings,
@@ -187,7 +210,7 @@ const buildBundle = Effect.fn("buildBundle")(function* (
         'git diff --quiet HEAD -- "$@" || { echo "$*: commit or discard these first; the build sets their version" >&2; exit 1; }',
         "trap 'git checkout -q HEAD -- \"$@\"' EXIT",
         'node scripts/update-release-package-versions.ts "$version"',
-        "vp run build:desktop",
+        "vp run --filter t3 build",
         'grep -rqF "$T3CODE_RELAY_URL" apps/server/dist/client/assets || { echo "the web client has no relay URL" >&2; exit 1; }',
       ].join("\n"),
       "fwai-desktop-update-build",
@@ -289,21 +312,9 @@ export const publish = Effect.fn("publish")(function* (stage: Stage, force: bool
   const { releases, histories } = yield* listDesktopReleases(settings);
 
   // The installed apps' runtime first: a bundle for any other one would reach nobody.
-  const full = yield* fullReleaseRuntime(settings, releases, channel);
-  const local = yield* computeDesktopRuntimeFingerprint({
-    repoRoot: settings.root,
-    version: full.record.version,
-  });
+  const full = yield* installedRuntime(settings, releases, channel);
   const runtimeVersion = full.record.fingerprint;
   const label = labelOf(channel, runtimeVersion);
-  if (local.fingerprint !== runtimeVersion) {
-    return yield* new DesktopNeedsFullReleaseError({
-      reason: [
-        `this checkout's desktop runtime ${local.fingerprint} is not ${full.tag}'s ${runtimeVersion}: ${changedRuntimeParts(full.record, local).join(", ")} changed.`,
-        "Only a full release (a new version) ships that; a hot update would reach no installed app.",
-      ].join("\n"),
-    });
-  }
   yield* Console.log(`${label}: ${full.tag} ${full.record.version}`);
 
   const history = historyOf(histories, groupOf({ channel, platform: "desktop", runtimeVersion }));
@@ -474,6 +485,67 @@ export const list = Effect.fn("list")(function* (stage: Stage) {
   yield* Console.log(SYNC_NOTE);
 });
 
+/**
+ * What a push ships besides its services: `full` (prod's new version: installers, no hot update),
+ * `hot` (a hot update for the installed apps) or `skip` (staging apps run another runtime: nothing).
+ */
+type ReleasePlan = "full" | "hot" | "skip";
+
+const DesktopPackage = Schema.Struct({ version: Schema.String });
+
+/**
+ * Decides before anything deploys. prod goes by this checkout's version (apps/desktop/package.json):
+ * not released yet is a full release; released with the desktop runtime unchanged is a hot update;
+ * released with another runtime fails, since only a new version ships that. staging never builds
+ * installers: a hot update when its apps' runtime is this one, else nothing.
+ */
+export const plan = Effect.fn("plan")(function* (stage: Stage) {
+  const settings = yield* Settings;
+  const path = yield* Path.Path;
+  const releases = yield* listReleases(settings);
+  const decided = (mode: ReleasePlan, why: string) =>
+    Console.error(why).pipe(Effect.andThen(Console.log(mode)), Effect.as(mode));
+  if (stage !== "prod") {
+    return yield* installedRuntime(settings, releases, channelForStage(stage)).pipe(
+      Effect.flatMap((full) =>
+        decided("hot", `${full.tag}'s desktop runtime is this checkout's: a hot update`),
+      ),
+      Effect.catchTags({
+        DesktopNeedsFullReleaseError: (error) =>
+          decided("skip", `no desktop hot update: ${error.reason}`),
+      }),
+    );
+  }
+  const { version } = yield* decodeJson(
+    DesktopPackage,
+    yield* readText(path.join(settings.root, "apps/desktop/package.json"), "no apps/desktop"),
+    "apps/desktop/package.json",
+  );
+  const tag = `v${version}`;
+  if (!releases.some((release) => release.tag_name === tag)) {
+    return yield* decided("full", `${tag} is not released yet: a full release, no hot update`);
+  }
+  const full = yield* installedRuntime(settings, releases, "production").pipe(
+    Effect.catchTags({
+      DesktopNeedsFullReleaseError: (error) =>
+        Effect.fail(
+          new DesktopNeedsFullReleaseError({
+            reason: `${tag} is already released, and ${error.reason}\nBump the version (node scripts/update-release-package-versions.ts X.Y.Z) in a PR, then promote again.`,
+          }),
+        ),
+    }),
+  );
+  if (full.tag !== tag) {
+    return yield* new DesktopNeedsFullReleaseError({
+      reason: `${tag} is released, but the newest full release is ${full.tag}: set apps/desktop/package.json to a new version`,
+    });
+  }
+  return yield* decided(
+    "hot",
+    `${tag} is released and its desktop runtime is unchanged: a hot update, no installers`,
+  );
+});
+
 /** Decrypts the root key into memory and issues a 180-day desktop signing certificate. */
 export const issueLeaf = Effect.fn("issueLeaf")(function* (
   rootKeyFile: string,
@@ -567,6 +639,11 @@ export const command = Command.make("fwai-desktop-update").pipe(
       { rootKey: rootKeyFlag, identity: identityFlag },
       ({ rootKey, identity }) => rotate(rootKey, identity),
     ).pipe(Command.withDescription("issue-leaf, then re-sign every live desktop update with it.")),
+    Command.make("plan", { stage: stageFlag }, ({ stage }) => plan(stage)).pipe(
+      Command.withDescription(
+        `Print what a push ships: full, hot or skip; exits ${NEEDS_FULL_RELEASE_EXIT_CODE} when prod must bump the version.`,
+      ),
+    ),
   ]),
 );
 

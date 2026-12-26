@@ -59,6 +59,8 @@ const BORN_FWAI: ReadonlySet<string> = new Set([
   "fwai_thread_copy",
   "fwai_workflow_definitions",
   "fwai_plugins",
+  "fwai_plugin_query",
+  "fwai_plugin_call",
   ...FWAI_OWNER_OPS_TOOLS,
   ...FWAI_CHAT_ACCOUNT_TOOLS,
 ]);
