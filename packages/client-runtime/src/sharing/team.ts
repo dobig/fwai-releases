@@ -3,6 +3,7 @@ import type {
   FwaiGatewayOrganizationMember,
   FwaiGatewayOrganizationResponse,
 } from "@t3tools/shared/fwaiGateway";
+import { type M, mSource, msg } from "gt-i18n";
 
 export interface TeamMember {
   readonly userId: string;
@@ -68,16 +69,19 @@ export function groupTeamStructure(input: {
 }
 
 /** Why the current thread cannot be shared from a quick action, or null when it can. */
-export function quickShareBlockReason(input: {
-  readonly hasThread: boolean;
-  /** The thread runs on a colleague's environment: this session only collaborates on it. */
-  readonly isSharedEnvironment: boolean;
-  /** `threadShare.grant` is allowed (the session holds `access:write`). */
-  readonly canGrant: boolean;
-}): string | null {
-  if (!input.hasThread) return "Open a thread to share it.";
-  if (input.isSharedEnvironment) return "Only the thread's owner can share it.";
-  if (!input.canGrant) return "This session cannot share threads.";
+export function quickShareBlockReason(
+  input: {
+    readonly hasThread: boolean;
+    /** The thread runs on a colleague's environment: this session only collaborates on it. */
+    readonly isSharedEnvironment: boolean;
+    /** `threadShare.grant` is allowed (the session holds `access:write`). */
+    readonly canGrant: boolean;
+  },
+  resolve: M = mSource,
+): string | null {
+  if (!input.hasThread) return resolve(msg("Open a thread to share it."));
+  if (input.isSharedEnvironment) return resolve(msg("Only the thread's owner can share it."));
+  if (!input.canGrant) return resolve(msg("This session cannot share threads."));
   return null;
 }
 

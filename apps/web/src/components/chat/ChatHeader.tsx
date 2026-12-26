@@ -40,6 +40,8 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope } from "../../state/session"; // fwai: operate scope read in fwaiChatHeader
+import { useProjectTitle } from "../../fwai/generalMode/assistantProject"; // fwai:
+import { useProfessionalMode } from "../../fwai/generalMode/professionalMode"; // fwai:
 import { ProjectFavicon } from "../ProjectFavicon";
 import {
   WorkspaceBreadcrumb,
@@ -97,12 +99,14 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const named = useProjectTitle()(activeProject); // fwai:
+  const professionalMode = useProfessionalMode(); // fwai:
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject
     ? activeProject.isScratch
       ? gt`No project`
-      : resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings)
+      : named(resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings)) // fwai:
     : undefined;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -189,7 +193,7 @@ export const ChatHeader = memo(function ChatHeader({
     setRenaming({
       environmentId: activeThreadEnvironmentId,
       threadId: activeThreadId,
-      title: activeThreadTitle,
+      title: FwaiHeader.storedThreadTitle(activeThreadRef) ?? activeThreadTitle, // fwai:
     });
   };
   const closeRename = () => {
@@ -245,6 +249,7 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const handleHeaderContextMenu = (event: ReactMouseEvent) => {
     if (renamingTitle !== null) return;
+    if (!isServerThread && !professionalMode) return; // fwai:
     if (!isServerThread && onOpenProjectSettings === undefined) return;
     event.preventDefault();
     if (!isServerThread) {
@@ -300,7 +305,7 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {activeProject ? (
+        {professionalMode && activeProject ? ( // fwai:
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               {onNewThreadInProject === undefined ? (

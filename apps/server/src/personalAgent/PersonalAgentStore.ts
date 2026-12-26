@@ -1,6 +1,7 @@
 import {
   AgentNeed,
   EMPTY_PERSONAL_AGENT_PERMISSIONS,
+  ModelSelection,
   type PersonalAgentProjectOverrides,
   PersonalAgentAskOrigin,
   PersonalAgentPermissions,
@@ -37,8 +38,21 @@ export const PersonalAgentConfig = Schema.Struct({
   askOrigins: Schema.Array(
     Schema.Struct({ requestId: Schema.String, origin: PersonalAgentAskOrigin }),
   ).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /**
+   * An automatic turn-on that is not finished: written before the relay is asked, dropped by the
+   * write that finishes it. While the relay names this thread, it is to be set up or given back.
+   */
+  claim: Schema.NullOr(
+    Schema.Struct({
+      threadId: ThreadId,
+      modelSelection: ModelSelection,
+      /** The grants it brings; null keeps the owner's own. */
+      permissions: Schema.NullOr(PersonalAgentPermissions),
+    }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
 });
 export type PersonalAgentConfig = typeof PersonalAgentConfig.Type;
+export type PersonalAgentClaim = NonNullable<PersonalAgentConfig["claim"]>;
 
 export const EMPTY_PERSONAL_AGENT_CONFIG: PersonalAgentConfig = {
   enabled: false,
@@ -50,6 +64,7 @@ export const EMPTY_PERSONAL_AGENT_CONFIG: PersonalAgentConfig = {
   instructions: "",
   askOrigins: [],
   requestScopes: [],
+  claim: null,
 };
 
 export class PersonalAgentStoreError extends Schema.TaggedError<PersonalAgentStoreError>()(

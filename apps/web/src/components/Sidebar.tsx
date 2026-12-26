@@ -25,6 +25,7 @@ import {
   type DragStartEvent,
   type Modifier,
 } from "@dnd-kit/core";
+import { useDragAccessibility } from "~/fwai/useDragAccessibility"; // fwai:
 import { SortableContext } from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
@@ -186,6 +187,8 @@ import { SidebarPersonalAgentRow } from "./personalAgent/SidebarPersonalAgentRow
 import { FwaiFocusSidebarRow } from "../fwai/focus/FwaiFocusSidebarRow"; // fwai: Focus
 import { FwaiChatSidebarToggle } from "../fwai/chat/FwaiChatSidebarToggle"; // fwai: chat
 import * as FwaiGroupBot from "../fwai/fwaiSidebarFolders"; // fwai: group bot and Automations folders
+import * as GeneralMode from "../fwai/generalMode/generalModeSidebar"; // fwai: general mode
+import { useProfessionalMode } from "../fwai/generalMode/professionalMode"; // fwai:
 import * as FwaiSync from "../fwai/sync/FwaiSyncEntryPoints"; // fwai: cloud sync
 import * as FwaiSidebarMenu from "../fwai/fwaiSidebarThreadMenu"; // fwai: full thread menu
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -906,7 +909,7 @@ function useSidebarLookups() {
   const environments = useEnvironmentIdentities();
   const serverConfigs = useServerConfigs();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
-  const projectGroups = useSidebarProjectGroups();
+  const projectGroups = GeneralMode.useModeProjectGroups(useSidebarProjectGroups()); // fwai:
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentLabelById = new Map(
@@ -1082,13 +1085,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const boringSidebarEnabled = GeneralMode.useBoringSidebar(); // fwai:
   const manualProjectOrder = useClientSettings(
     (settings) => settings.sidebarProjectSortOrder === "manual",
   );
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const groupTintEnabled = useClientSettings((settings) => settings.sidebarThreadGroupTint);
-  const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
+  const storedRowLayout = GeneralMode.useSidebarStoredRowLayout(); // fwai:
+  const professionalMode = useProfessionalMode(); // fwai:
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
@@ -1202,7 +1206,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys: chosenScopeProjectKeys,
   } = resolveSidebarProjectScope({
     groups: projectGroups,
-    keys: persistedProjectScopeKeys,
+    keys: GeneralMode.modeProjectScopeKeys(persistedProjectScopeKeys, professionalMode), // fwai:
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
@@ -1372,7 +1376,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
-              { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...(professionalMode // fwai:
+                ? [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }] // fwai:
+                : []), // fwai:
               ...FwaiSync.fwaiSyncProjectMenuItems(group.memberProjects, messages), // fwai: cloud sync
             ],
             position,
@@ -2114,6 +2120,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     onDrop: dropThreadContextDrag,
     commitReleasePosition: true,
   };
+  const dragAccessibility = useDragAccessibility(); // fwai:
   const dndSensors = useSensors(useSensor(SidebarPointerSensor, pointerSensorOptions));
   const sectionByThreadKeyRef = useRef(sectionByThreadKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed list data to refs read by stable drag and sweep callbacks
@@ -3203,6 +3210,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 hasPath: Boolean(workspacePath),
                 hasBranch: Boolean(session.branch),
                 hasProject: projectGroup != null,
+                professionalMode, // fwai:
               },
               messages,
             ),
@@ -3596,6 +3604,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : null;
 
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    const picksProject = !professionalMode && !event?.shiftKey; // fwai: general mode picks first
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
@@ -3608,6 +3617,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     if (
+      !picksProject && // fwai:
       shouldCreateNewThreadInCurrentProject(
         event?.shiftKey ?? false,
         scopeGroups.length,
@@ -3659,7 +3669,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <SidebarPersonalAgentRow routeThreadKey={routeRowThreadKey} />
             <FwaiFocusSidebarRow /* fwai: Focus */ />
             <SidebarThreadHeader
-              hasProjects={projectGroups.length > 0}
+              hasProjects={professionalMode && projectGroups.length > 0} // fwai:
               projectScope={
                 <SidebarProjectScopeMenu
                   scopeGroups={scopeGroups}
@@ -3676,10 +3686,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 />
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
+              newThreadDisabled={professionalMode && projects.length === 0} // fwai:
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={
+                professionalMode && // fwai:
                 !shouldCreateNewThreadInCurrentProject(
                   false,
                   scopeGroups.length,
@@ -3707,6 +3718,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext
+                accessibility={dragAccessibility} // fwai:
                 sensors={dndSensors}
                 autoScroll={false}
                 onDragStart={(event) => {
@@ -3791,7 +3803,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {projects.length === 0 ? (
+              {professionalMode && projects.length === 0 ? ( // fwai:
                 <>
                   <span>
                     <T>No projects yet</T>
@@ -3831,6 +3843,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
           {!isSearchingThreads ? (
             <DndContext
+              accessibility={dragAccessibility} // fwai:
               sensors={dndSensors}
               autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
               collisionDetection={dndCollisionDetection}

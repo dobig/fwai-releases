@@ -119,6 +119,7 @@ import {
 } from "./WelcomeAgentSetup";
 import { ACPRegistryIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
+import { WelcomeProfessionalModeOption } from "../../fwai/generalMode/ProfessionalModeSettings"; // fwai:
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { QRCodeSvg } from "../ui/qr-code";
@@ -355,6 +356,7 @@ export function WelcomePage({
             {projectsOpen && showPhone && MOBILE_APP_URL !== null ? ( // fwai: no store link yet
               <PhoneSection environmentId={environmentId} mobileAppUrl={MOBILE_APP_URL} />
             ) : null}
+            <WelcomeProfessionalModeOption /* fwai: general mode */ />
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {projectsOpen ? (
                 <span />

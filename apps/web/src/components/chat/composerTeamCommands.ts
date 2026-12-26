@@ -1,6 +1,9 @@
 import type { ShareQuickPicks } from "@t3tools/client-runtime/sharing/share-targets";
 import type { FwaiGatewayOrganizationMember } from "@t3tools/shared/fwaiGateway";
 import type { ThreadShareTarget } from "@t3tools/contracts";
+import { mSource, msg } from "gt-react";
+
+import type { MessageResolver } from "../../i18n/messages";
 
 const MEMBER_SUGGESTION_LIMIT = 8;
 
@@ -9,6 +12,8 @@ const ORGANIZATION_ALIASES = ["whole organization", "organization", "everyone"];
 
 export interface ShareSuggestion {
   readonly target: ThreadShareTarget;
+  /** The target's name as shown and typed; `target.label` is stored with the share. */
+  readonly label: string;
   readonly description: string;
 }
 
@@ -24,7 +29,9 @@ export function shareSuggestions(input: {
   readonly members: ReadonlyArray<FwaiGatewayOrganizationMember>;
   readonly picks: ShareQuickPicks;
   readonly signedInUserId: string | null;
+  readonly resolve?: MessageResolver;
 }): ReadonlyArray<ShareSuggestion> {
+  const { resolve = mSource } = input;
   const query = normalize(input.query);
   const members = input.members
     .filter(
@@ -34,7 +41,8 @@ export function shareSuggestions(input: {
     .slice(0, MEMBER_SUGGESTION_LIMIT)
     .map((member): ShareSuggestion => ({
       target: { kind: "account", id: member.user_id, label: member.username },
-      description: member.role === "owner" ? "Organization owner" : "Colleague",
+      label: member.username,
+      description: resolve(member.role === "owner" ? msg("Organization owner") : msg("Colleague")),
     }));
   const projects = input.picks.projects
     .filter((project) =>
@@ -43,7 +51,11 @@ export function shareSuggestions(input: {
         .split(/\s+/)
         .some((word) => word.startsWith(query)),
     )
-    .map((project): ShareSuggestion => ({ target: project, description: "Project" }));
+    .map((project): ShareSuggestion => ({
+      target: project,
+      label: project.label,
+      description: resolve(msg("Project")),
+    }));
   const organization = input.picks.organization;
   return [
     ...members,
@@ -52,11 +64,15 @@ export function shareSuggestions(input: {
       ? []
       : [
           {
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- stored with the share
             target: { ...organization, label: "Whole organization" },
+            label: resolve(msg("Whole organization")),
             description:
               input.picks.role === "owner"
-                ? `Everyone in ${organization.label}`
-                : `Everyone in ${organization.label}, an owner approves`,
+                ? resolve(msg`Everyone in ${{ organization: organization.label }}`)
+                : resolve(
+                    msg`Everyone in ${{ organization: organization.label }}, an owner approves`,
+                  ),
           },
         ]),
   ];
@@ -71,6 +87,7 @@ export function resolveShareTarget(input: {
   readonly members: ReadonlyArray<FwaiGatewayOrganizationMember>;
   readonly picks: ShareQuickPicks;
   readonly signedInUserId: string | null;
+  readonly resolve?: MessageResolver;
 }): ThreadShareTarget | null {
   const name = normalize(input.name);
   if (name === "") return null;
@@ -86,7 +103,9 @@ export function resolveShareTarget(input: {
   const organization = input.picks.organization;
   if (
     organization !== null &&
-    (ORGANIZATION_ALIASES.includes(name) || organization.label.toLowerCase() === name)
+    (ORGANIZATION_ALIASES.includes(name) ||
+      name === normalize((input.resolve ?? mSource)(msg("Whole organization"))) ||
+      organization.label.toLowerCase() === name)
   ) {
     return organization;
   }

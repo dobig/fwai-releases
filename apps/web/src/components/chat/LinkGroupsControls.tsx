@@ -28,6 +28,10 @@ import { Link2Icon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useProjectTitle } from "~/fwai/generalMode/assistantProject";
+import { useAssistantThreadTitle } from "~/fwai/generalMode/assistantThread";
+import { failureCopy } from "~/fwai/knownCopy";
+import type { MessageResolver } from "~/i18n/messages";
 import { readLocalApi } from "~/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useQuietThreadShell } from "~/state/entities";
@@ -52,6 +56,7 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } fro
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { isLiveLinkRun, linkPeerThreadIds } from "@t3tools/client-runtime/link-groups";
+import { T, Var, msg, part, plural, useGT, useMessages } from "gt-react";
 import { openLinkChainDialog, openLinkThreadsDialog } from "./linkGroupsDialogState";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -68,10 +73,11 @@ function useThreadTitle(
   /** What the group recorded for a member in another environment, which may not be connected. */
   fallback?: string,
 ): string {
+  const gt = useGT();
   const shell = useQuietThreadShell(
     threadId === null ? null : scopeThreadRef(environmentId, threadId),
   );
-  return shell?.title.trim() || fallback?.trim() || "Unknown thread";
+  return shell?.title.trim() || fallback?.trim() || gt`Unknown thread`;
 }
 
 const memberKey = (member: Pick<LinkMember, "environmentId" | "threadId">) =>
@@ -81,9 +87,13 @@ const isSelf = (member: LinkMember, environmentId: EnvironmentId, threadId: Thre
   member.environmentId === environmentId && member.threadId === threadId;
 
 /** Where a member runs, for one in another environment: its owner, or "Another environment". */
-function remoteMemberLabel(member: LinkMember, environmentId: EnvironmentId): string | null {
+function remoteMemberLabel(
+  member: LinkMember,
+  environmentId: EnvironmentId,
+  m: MessageResolver,
+): string | null {
   if (member.environmentId === environmentId) return null;
-  return member.owner === undefined ? "Another environment" : member.owner;
+  return member.owner === undefined ? m(msg("Another environment")) : member.owner;
 }
 
 /** `environmentId` only for a member in another environment, as the link commands expect. */
@@ -97,6 +107,8 @@ const memberTarget = (member: LinkMember, environmentId: EnvironmentId) => ({
  * to their environment; one of my own environments is already connected.
  */
 function useOpenLinkMember() {
+  const m = useMessages();
+  const gt = useGT();
   const navigate = useNavigate();
   const openShared = useAtomCommand(sharedThreads.open, { reportFailure: false });
   return async (member: LinkMember) => {
@@ -111,16 +123,18 @@ function useOpenLinkMember() {
         environmentId: member.environmentId,
         label:
           member.owner === undefined
-            ? "A colleague's environment"
-            : `${member.owner}'s environment`,
+            ? // oxlint-disable-next-line t3code/no-untranslated-copy -- saved as the connection's name
+              "A colleague's environment"
+            : // oxlint-disable-next-line t3code/no-untranslated-copy -- saved as the connection's name
+              `${member.owner}'s environment`,
       });
       if (result._tag === "Failure") {
         if (isAtomCommandInterrupted(result)) return;
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: "Could not open the linked thread",
-          description: error instanceof Error ? error.message : "Try again.",
+          title: gt`Could not open the linked thread`,
+          description: failureCopy(error, m, gt`Try again.`),
         });
         return;
       }
@@ -134,6 +148,8 @@ function useOpenLinkMember() {
 
 /** Header chip for a thread in at least one link group; its menu opens the other members. */
 export function LinkGroupsHeaderChip({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const m = useMessages();
   const openMember = useOpenLinkMember();
   const snapshot = useLinkGroupsSnapshot(threadRef.environmentId);
   const groups = linkGroupsForThread(snapshot, threadRef.threadId);
@@ -146,12 +162,21 @@ export function LinkGroupsHeaderChip({ threadRef }: { readonly threadRef: Scoped
           <Button
             size="xs"
             variant="ghost-muted"
-            aria-label={`Linked with ${peerCount} thread${peerCount === 1 ? "" : "s"}`}
+            aria-label={gt`${plural(
+              { count: peerCount },
+              {
+                one: part`Linked with ${{ count: peerCount }} thread`,
+                other: part`Linked with ${{ count: peerCount }} threads`,
+              },
+            )}`}
           />
         }
       >
         <Link2Icon aria-hidden />
-        <span className="@max-md:sr-only">Linked · </span>
+        <span className="@max-md:sr-only">
+          <T context="this thread is linked with others">Linked</T>
+          {" · "}
+        </span>
         {peerCount}
       </MenuTrigger>
       <MenuPopup align="end" className="min-w-60 max-w-(--available-width)">
@@ -159,7 +184,9 @@ export function LinkGroupsHeaderChip({ threadRef }: { readonly threadRef: Scoped
           <MenuGroup key={group.linkId}>
             <MenuGroupLabel>
               {group.name}
-              {group.status === "paused" ? " · Paused" : ""}
+              {group.status === "paused"
+                ? ` · ${gt({ context: "a group of linked threads is paused" })`Paused`}`
+                : ""}
             </MenuGroupLabel>
             {group.members
               .filter((member) => !isSelf(member, threadRef.environmentId, threadRef.threadId))
@@ -167,7 +194,7 @@ export function LinkGroupsHeaderChip({ threadRef }: { readonly threadRef: Scoped
                 <LinkMemberMenuItem
                   key={memberKey(member)}
                   member={member}
-                  location={remoteMemberLabel(member, threadRef.environmentId)}
+                  location={remoteMemberLabel(member, threadRef.environmentId, m)}
                   onOpen={() => void openMember(member)}
                 />
               ))}
@@ -204,7 +231,8 @@ function LinkMemberMenuItem({
 interface PurposeEdit {
   readonly linkId: LinkGroup["linkId"];
   readonly member: { readonly threadId: ThreadId; readonly environmentId?: EnvironmentId };
-  readonly title: string;
+  /** Null for the open thread. */
+  readonly title: string | null;
   readonly purpose: string;
 }
 
@@ -216,6 +244,7 @@ export function ThreadLinkGroupsSection({
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
+  const gt = useGT();
   const snapshot = useLinkGroupsSnapshot(environmentId);
   const canCreate = useAtomValue(serverEnvironment.createLinkGroup.permissionAtom(environmentId));
   const canEdit = useAtomValue(serverEnvironment.setLinkMember.permissionAtom(environmentId));
@@ -224,6 +253,7 @@ export function ThreadLinkGroupsSection({
   const pauseLinkGroup = useAtomCommand(serverEnvironment.pauseLinkGroup, "pause link group");
   const resumeLinkGroup = useAtomCommand(serverEnvironment.resumeLinkGroup, "resume link group");
   const endLinkGroup = useAtomCommand(serverEnvironment.endLinkGroup, "dissolve link group");
+  const m = useMessages();
   const openMember = useOpenLinkMember();
   const [busyLinkId, setBusyLinkId] = useState<string | null>(null);
   const [editing, setEditing] = useState<PurposeEdit | null>(null);
@@ -242,8 +272,8 @@ export function ThreadLinkGroupsSection({
     const confirmed = await settlePromise(() =>
       api.dialogs.confirm(
         [
-          `Dissolve "${group.name}"?`,
-          "Its agents can no longer assign each other tasks. Past tasks keep their history.",
+          gt`Dissolve "${{ group: group.name }}"?`,
+          gt`Its agents can no longer assign each other tasks. Past tasks keep their history.`,
         ].join("\n"),
         { variant: "destructive" },
       ),
@@ -264,7 +294,7 @@ export function ThreadLinkGroupsSection({
   return (
     <ThreadDetailsSection
       headingId="thread-details-links-heading"
-      title="Linked"
+      title={gt({ context: "this thread is linked with others" })`Linked`}
       data-thread-link-groups-panel
       actions={
         canCreate ? (
@@ -275,14 +305,16 @@ export function ThreadLinkGroupsSection({
                   size="icon-xs"
                   variant="ghost"
                   part="icon"
-                  aria-label="Link with…"
+                  aria-label={gt`Link with…`}
                   onClick={() => openLinkThreadsDialog(scopeThreadRef(environmentId, threadId))}
                 />
               }
             >
               <PlusIcon className="size-3.5" />
             </TooltipTrigger>
-            <TooltipPopup>Link with…</TooltipPopup>
+            <TooltipPopup>
+              <T>Link with…</T>
+            </TooltipPopup>
           </Tooltip>
         ) : null
       }
@@ -297,7 +329,11 @@ export function ThreadLinkGroupsSection({
               <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">
                 {group.name}
               </span>
-              {group.status === "paused" ? <Badge variant="warning">Paused</Badge> : null}
+              {group.status === "paused" ? (
+                <Badge variant="warning">
+                  <T context="a group of linked threads is paused">Paused</T>
+                </Badge>
+              ) : null}
               {canEdit ? (
                 <Menu>
                   <MenuTrigger
@@ -306,7 +342,7 @@ export function ThreadLinkGroupsSection({
                         size="icon-xs"
                         variant="ghost"
                         part="icon"
-                        aria-label={`Manage ${group.name}`}
+                        aria-label={gt`Manage ${{ name: group.name }}`}
                         disabled={busy}
                       />
                     }
@@ -320,12 +356,12 @@ export function ThreadLinkGroupsSection({
                           setEditing({
                             linkId: group.linkId,
                             member: { threadId },
-                            title: "this thread",
+                            title: null,
                             purpose: self.purpose,
                           })
                         }
                       >
-                        Edit this thread's purpose
+                        <T>Edit this thread's purpose</T>
                       </MenuItem>
                     ) : null}
                     {canCreate && group.members.length < LINK_MAX_MEMBERS ? (
@@ -336,7 +372,7 @@ export function ThreadLinkGroupsSection({
                           })
                         }
                       >
-                        Add threads…
+                        <T>Add threads…</T>
                       </MenuItem>
                     ) : null}
                     {group.status === "active" ? (
@@ -347,7 +383,7 @@ export function ThreadLinkGroupsSection({
                           )
                         }
                       >
-                        Pause group
+                        <T>Pause group</T>
                       </MenuItem>
                     ) : (
                       <MenuItem
@@ -357,7 +393,7 @@ export function ThreadLinkGroupsSection({
                           )
                         }
                       >
-                        Resume group
+                        <T>Resume group</T>
                       </MenuItem>
                     )}
                     <MenuItem
@@ -370,23 +406,23 @@ export function ThreadLinkGroupsSection({
                         )
                       }
                     >
-                      Leave group
+                      <T>Leave group</T>
                     </MenuItem>
                     <MenuItem variant="destructive" onClick={() => void dissolve(group)}>
-                      Dissolve group
+                      <T>Dissolve group</T>
                     </MenuItem>
                   </MenuPopup>
                 </Menu>
               ) : null}
             </div>
-            <ul aria-label={`Members of ${group.name}`} className="m-0 list-none p-0">
+            <ul aria-label={gt`Members of ${{ name: group.name }}`} className="m-0 list-none p-0">
               {group.members
                 .filter((member) => !isSelf(member, environmentId, threadId))
                 .map((member) => (
                   <LinkPeerRow
                     key={memberKey(member)}
                     member={member}
-                    location={remoteMemberLabel(member, environmentId)}
+                    location={remoteMemberLabel(member, environmentId, m)}
                     canEdit={canEdit}
                     disabled={busy}
                     onOpen={() => void openMember(member)}
@@ -440,6 +476,7 @@ function LinkPeerRow({
   readonly onEditPurpose: (title: string) => void;
   readonly onRemove: () => void;
 }) {
+  const gt = useGT();
   const title = useThreadTitle(member.environmentId, member.threadId, member.title);
   const detail = [location, member.purpose].filter((part) => part !== null && part !== "");
   return (
@@ -449,7 +486,7 @@ function LinkPeerRow({
         variant="ghost"
         part="row"
         multiline
-        aria-label={`Open ${title}`}
+        aria-label={gt`Open ${{ title }}`}
         className="min-w-0 flex-1"
         onClick={onOpen}
       >
@@ -470,7 +507,7 @@ function LinkPeerRow({
                 size="icon-xs"
                 variant="ghost"
                 part="icon"
-                aria-label={`Manage ${title}`}
+                aria-label={gt`Manage ${{ title }}`}
                 disabled={disabled}
               />
             }
@@ -478,9 +515,11 @@ function LinkPeerRow({
             <MoreHorizontalIcon className="size-3.5" />
           </MenuTrigger>
           <MenuPopup align="end">
-            <MenuItem onClick={() => onEditPurpose(title)}>Edit purpose</MenuItem>
+            <MenuItem onClick={() => onEditPurpose(title)}>
+              <T>Edit purpose</T>
+            </MenuItem>
             <MenuItem variant="destructive" onClick={onRemove}>
-              Remove from group
+              <T>Remove from group</T>
             </MenuItem>
           </MenuPopup>
         </Menu>
@@ -498,20 +537,29 @@ function LinkPurposeDialog({
   readonly onCancel: () => void;
   readonly onSave: (purpose: string) => void;
 }) {
+  const gt = useGT();
   const [purpose, setPurpose] = useState(edit.purpose);
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onCancel())}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Purpose of {edit.title}</DialogTitle>
+          <DialogTitle>
+            {edit.title === null ? (
+              <T>Purpose of this thread</T>
+            ) : (
+              <T>
+                Purpose of <Var>{edit.title}</Var>
+              </T>
+            )}
+          </DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <Input
-            aria-label="Purpose"
+            aria-label={gt`Purpose`}
             autoFocus
             value={purpose}
             maxLength={300}
-            placeholder="What this thread works on"
+            placeholder={gt`What this thread works on`}
             onChange={(event) => setPurpose(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") onSave(purpose);
@@ -520,10 +568,10 @@ function LinkPurposeDialog({
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onCancel}>
-            Cancel
+            <T>Cancel</T>
           </Button>
           <Button size="sm" onClick={() => onSave(purpose)}>
-            Save
+            <T>Save</T>
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -532,11 +580,11 @@ function LinkPurposeDialog({
 }
 
 const LINK_TASK_STATUS_LABEL: Record<LinkTaskDisplayStatus, string> = {
-  queued: "Queued",
-  running: "Running",
-  completed: "Completed",
-  failed: "Failed",
-  stopped: "Stopped",
+  queued: msg("Queued"),
+  running: msg("Running"),
+  completed: msg("Completed"),
+  failed: msg("Failed"),
+  stopped: msg("Stopped"),
 };
 
 /** A task this thread assigned to a linked thread, in place of the subagent card. */
@@ -552,6 +600,7 @@ export function LinkTaskSentRow({
   readonly detail: string | null;
   readonly onOpenThread: (threadId: ThreadId) => void;
 }) {
+  const m = useMessages();
   const peerThreadId = agent.assignee?.threadId ?? agent.childThreadId;
   const title = useThreadTitle(agent.assignee?.environmentId ?? environmentId, peerThreadId);
   const canStop = useAtomValue(serverEnvironment.stopLinkTask.permissionAtom(environmentId));
@@ -573,8 +622,10 @@ export function LinkTaskSentRow({
       icon={<Link2Icon aria-hidden className="size-3.5 text-muted-foreground" />}
       label={
         <>
-          Task for {title}
-          <span className="text-muted-foreground"> · {LINK_TASK_STATUS_LABEL[status]}</span>
+          <T>
+            Task for <Var>{title}</Var>
+          </T>
+          <span className="text-muted-foreground"> · {m(LINK_TASK_STATUS_LABEL[status])}</span>
         </>
       }
       trailing={
@@ -610,15 +661,15 @@ function LinkTaskActions(props: {
     <span className="flex shrink-0 items-center gap-2 text-xs">
       {props.onOpen === null ? null : (
         <InlineButton tone="muted" onClick={props.onOpen}>
-          Open thread
+          <T>Open thread</T>
         </InlineButton>
       )}
       <InlineButton tone="muted" onClick={props.onViewChain}>
-        View chain
+        <T>View chain</T>
       </InlineButton>
       {props.onStop === null ? null : (
         <InlineButton tone="destructive" disabled={props.stopping} onClick={props.onStop}>
-          Stop
+          <T>Stop</T>
         </InlineButton>
       )}
     </span>
@@ -646,8 +697,20 @@ export function LinkTaskReceivedRow({
   const stopLinkTask = useAtomCommand(serverEnvironment.stopLinkTask, "stop linked task");
   const [stopping, setStopping] = useState(false);
   const linkTask = run?.linkTask;
+  const requesterRef = linkTask
+    ? scopeThreadRef(linkTask.requester.environmentId, linkTask.requester.threadId)
+    : null;
+  const requesterThread = useQuietThreadShell(requesterRef);
+  const threadTitleOf = useAssistantThreadTitle(requesterRef);
+  const projectTitleOf = useProjectTitle();
   if (run === null || linkTask === undefined) return null;
   const { requester, sender } = linkTask;
+  const projectTitle = requesterThread
+    ? projectTitleOf({
+        environmentId: requesterThread.environmentId,
+        id: requesterThread.projectId,
+      })(sender.projectTitle)
+    : sender.projectTitle;
 
   const stop = async () => {
     setStopping(true);
@@ -664,8 +727,10 @@ export function LinkTaskReceivedRow({
         icon={<Link2Icon aria-hidden className="size-3.5 text-muted-foreground" />}
         label={
           <>
-            Task from {sender.threadTitle}
-            <span className="text-muted-foreground"> ({sender.projectTitle})</span>
+            <T>
+              Task from <Var>{threadTitleOf(sender.threadTitle)}</Var>
+            </T>
+            <span className="text-muted-foreground"> ({projectTitle})</span>
           </>
         }
         trailing={

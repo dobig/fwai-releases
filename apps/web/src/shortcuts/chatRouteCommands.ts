@@ -20,6 +20,7 @@ import {
 } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
+import { readProfessionalMode } from "../fwai/generalMode/professionalMode"; // fwai:
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
 import {
   pickableProjectGroups,
@@ -154,6 +155,8 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
+        /* fwai: general mode picks first */ // prettier-ignore
+        if (!readProfessionalMode()) { claim(event); openCommandPalette({ open: "new-thread-in" }); return; } // fwai:
         const groups = readProjectGroups();
         const settings = getClientSettings();
         const scopeKeys = resolveSidebarProjectScopeKeys({

@@ -205,6 +205,7 @@ describe("ThreadAccessPolicy.authorizeCall", () => {
       );
       assert.isFalse(yield* allowed(dispatch, { type: "thread.settle", threadId: sharedThread }));
       assert.isFalse(yield* allowed(WS_METHODS.threadShareGrant, { threadId: sharedThread }));
+      assert.isFalse(yield* allowed(WS_METHODS.personalAgentEnableAutomatically, {}));
       assert.isFalse(yield* allowed(WS_METHODS.terminalOpen, { threadId: sharedThread }));
       assert.isTrue(yield* allowed(WS_METHODS.terminalOpen, { threadId: sharedThread }, owner));
     }).pipe(Effect.provide(layerPolicy)),

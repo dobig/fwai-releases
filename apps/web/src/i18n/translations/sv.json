@@ -2680,6 +2680,9 @@
   "01072a167f10eb08": "Komprimerar…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
+  "fd24dbb49bd983e3": "Som referens",
+  "5176f981da7e98c3": "Som fil",
+  "5b3c311d1b558f29": "Ifylld på en sida",
   "b4dc01021faf4127": "Länka den här miljön till T3 Connect för en publik URL.",
   "c197c95f5ed66584": "Bara den här datorn kan anropa den här adressen. Länka T3 Connect för en publik URL.",
   "656bc2938fa43ab7": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy. Länka T3 Connect för en publik URL.",
@@ -3130,6 +3133,17 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " skickade en inkompatibel serverkonfiguration."],
   "e64a058cde21bcdc": "Uppdatera klienten och servern till kompatibla versioner.",
+  "3f61a419fcd6e85d": "En kollega",
+  "0605238a67696b3f": "Föreslaget av en agent, väntar på dig",
+  "472aa7823e3a8729": "Väntar på en organisationsägare",
+  "a8637fc0d10618b7": "Avvisad",
+  "29bb913b18bb1363": "Kan visa",
+  "971b2ecffb582757": "Kan skicka meddelanden, du godkänner åtgärder",
+  "afc0195dd356b88e": "Kan skicka meddelanden",
+  "e8223dcdece3ac4b": ["Projekt ", ["project"]],
+  "5d6282240a78b44e": ["Alla i ", ["organization"]],
+  "ff466a258331ae53": "Inbjudningslänk för alla",
+  "2322d78e43400cc7": "Inbjudningslänk för en person",
   "2682ac8c9cb59733": "Uppladdningen misslyckades. Tryck för att försöka igen.",
   "e8e07f50232cd188": "0 byte",
   "355422b3b11276a5": [["size"], " kB"],
@@ -3719,6 +3733,26 @@
   "f000b56920d8deae": "Startar",
   "552052a11ae4c14c": "Inaktiv",
   "522d9cf03359e241": "Väntar",
+  "30b9c7de2180032a": "Väntar på att en annan av dina datorer ska komma online.",
+  "b447d6cc43e835b5": "På",
+  "d5aa0a82e9bb9653": "Måste anslutas igen",
+  "efa72ecde008cdc1": "Den här datorns synknycklar saknas. Anslut igen medan en annan av dina datorer är online.",
+  "0d298d2769398b22": "Det gick inte att nå fwai Connect. Synkningen återupptas när det går att nå.",
+  "5c62de074a51ab78": "En post är större än 64 kB och synkas inte.",
+  "77ce0463fd1766a5": [["entry"], " är större än 64 kB och synkas inte."],
+  "c4d596fef9b79e25": "Synkningen rymmer högst 1000 poster. Nya poster stannar på den här datorn.",
+  "d534c028b75b7ee9": "De synkade posterna är större än 10 MB totalt. Nya ändringar stannar på den här datorn.",
+  "2379c55141bdc203": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ändring väntar på uppladdning"],
+        "other": [["count"], " ändringar väntar på uppladdning"]
+      }
+    ]
+  ],
+  "0cbf17448762f387": "En annan dator",
   "a9085ba0260e7e7b": "Slutförd",
   "8faa4d870b9d92cd": "Avbruten",
   "50961c67ff831d25": "Avbruten",
@@ -6659,6 +6693,11 @@
   "4dab407e4b5bb516": "Välj en mapp på den andra datorn.",
   "36ece9a6a959f73c": "Kunde inte starta kloningen.",
   "26ae99e654c28a70": "Den här datorn",
+  "311d35b4d5888477": "Väntar på sin nyckel",
+  "e1b56f498571eb06": "Borttagen på en annan dator",
+  "a4da097366e440f5": ["Ersatt av en nyare ändring (", ["when"], ")"],
+  "9430895f2d0cd54b": ["Återkalla ", ["machine"], "?"],
+  "cb4eb7086a0888b7": "Den slutar få ändringar men kan ha kvar värdena den redan har. Byt de lösenorden.",
   "33571d2ca388952b": "inga filer",
   "d5764e8fa31ebfde": [
     [
@@ -8241,6 +8280,10 @@
   "9fc9c45ad6a9bd17": "Trådåtgärden är inte tillgänglig",
   "c09ae2eda0c0bdb5": "Den här anslutningen kan inte ändra en eller flera av de valda trådarna.",
   "b80b9f86f2172c46": "Alla projekt",
+  "64542a9202f3447e": "Borttaget projekt",
+  "c2ea73743a0c28eb": "Hemligheter lagras bara på dina datorer. fwai kan inte läsa eller återställa dem: om du förlorar alla datorer som har dem går de inte att få tillbaka.",
+  "6d0301f9800e84fc": "Dela hemligheter med mina andra datorer",
+  "5b94db498b9ce819": "Låt den här datorn använda hemligheter som sparats på dina andra datorer som är inloggade på kontot.",
   "7f1ecb85ce32596b": "Det gick inte att kopiera grenen",
   "373e4ba119612e4e": "Det gick inte att kopiera tråd-ID",
   "98fc8937fe327596": "Trådens titel får inte vara tom",
@@ -8284,6 +8327,10 @@
   "fda0450ccea561e4": "Det här rensar konversationshistoriken för de här trådarna permanent.",
   "2f1902bea5d4da3c": "Det gick inte att ta bort trådarna",
   "d8110806b37e275e": "Kunde inte skapa tråd",
+  "78a9be72ee3d24cc": "Dela den här tråden med en kollega, ett projekt eller din organisation",
+  "33aae92dce4283c5": "Länka den här tråden med en annan tråd",
+  "36be6b789a530a3d": "Inga träffar.",
+  "71f260bba915e1f1": "Söker i din organisation …",
   "d83ad0e030e11756": "Projektet skapades",
   "34a59f5a86403a52": "Kunde inte göra om tråden till ett projekt",
   "47ceb9578c6420dc": "Det gick inte att uppdatera automatisk markering som klar",
@@ -9136,6 +9183,11 @@
   "3a703b6967707a9a": "Okänt skrivfel i IndexedDB",
   "95f022c48452dc26": "Okänt borttagningsfel i IndexedDB",
   "209af684ae725118": "Okänt markörfel i IndexedDB",
+  "0e90da94a1ec7937": [
+    "Visa resonemangsnivån i inmatningsfältet som sitt namn, till exempel ",
+    ["level"],
+    ", eller som staplar."
+  ],
   "3d972ff4e82a7a4a": "Skrivbordsappens säkra lagring är inte tillgänglig i den här systemkontexten.",
   "fc37d0dc21caa8aa": [
     "Markerade ",
@@ -9510,6 +9562,8 @@
   "dc51ec5b41e61ba0": "Hem",
   "a1c2e064ead9e88d": "Kunde inte starta en ny tråd",
   "c9f0735ef91f895b": "Projektet är fortfarande tillgängligt. Försök öppna utkastet igen.",
+  "f5f75f5e1e25d67f": "Länken fungerar inte längre",
+  "4cb9a131bbc3aabf": "Be personen som skickade den om en ny.",
   "b3036052b23a9f21": "Kunde inte öppna länken",
   "967eb96bfc72256f": ["Återanslut ", ["label"], " för att konfigurera dess leverantörer."],
   "e005ab50ede7a5e6": "Anslut en miljö för att konfigurera dess leverantörer.",
@@ -10041,6 +10095,7 @@
   "d8f19562174b57a4": "Alternativ",
   "3fbd7249c987df12": "Ansträngning",
   "0ed645b93e33d0b7": "Snabb",
+  "5474603cad54e7d0": "Ultrasnabb",
   "12cf096dc7f93d43": "Standard",
   "1ed68d1bf9db2d7a": "Inga ansträngningsnivåer",
   "c4a614427d045f96": "Avbryt",
@@ -10241,6 +10296,16 @@
       }
     ]
   ],
+  "036742dd0e992241": [
+    "begärt av ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3f725ffecd797cb6": ["Dirigera ", ["name"], " via fwai Gateway"],
+  "8108fc7994006723": "Direkt · startad före fwai Gateway",
+  "749ac3099b66aa4d": "Den här Codex-tråden startades utan fwai Gateway och fortsätter direkt. Nya Codex-trådar använder fwai Gateway.",
   "63f75ec36920cae5": "Urklipps-API:t är inte tillgängligt vid kopiering av gästlänken.",
   "c7ba48a2a49be332": "Kunde inte kopiera gästlänken till urklipp.",
   "8d28dd7db37deb81": "Kunde inte skapa en gästlänk.",
@@ -10321,6 +10386,8 @@
   "39aaa5d9fd739713": "Sudda",
   "ad422c0ee1a91555": "Streckfärg",
   "e1f48e1e3fde408a": "Teckningen kunde inte sparas. Försök igen eller avbryt.",
+  "252e27880d41dd53": "En annan miljö",
+  "5fd3e9d8430ef53c": "I kö",
   "a6acbdd310cb0a6e": "Länka en dator till den här miljön",
   "3b9e74970ae903b3": ["Länka ", ["target"], " till den här miljön"],
   "6f9afd26b0a99540": "Välj dator…",
@@ -10595,6 +10662,15 @@
   "d567966a45ff32be": "Subagentarbete",
   "4740c38b2edd194d": "Endast läsning. De här subagenterna kan inte ta emot meddelanden.",
   "5a0125dd9241cdec": "Läser in…",
+  "ae33d9cba709033c": "Kedjan har stoppats. Dess agenter kan inte tilldela nya uppgifter i den.",
+  "8dd1af28f77c440a": "Svar",
+  "9c98930244fe7a5b": [
+    "Stoppad av ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "292cccd1075abd6e": "Leverantören har ingen uppgift om vilka subagenter det här anropet startade.",
   "893bb44a7b9c9094": "Uppdatera",
   "9c1ae7fa9c9b2d0d": "Tidigare steg visas inte.",
@@ -10772,6 +10848,7 @@
   "49414ffb9aed57ab": "Ta bort från kön",
   "de5c52c3f47ff209": "Skickat av T3 Code",
   "ded43a280aed9f20": "Öppna tråd",
+  "3018f0f2fd65bb98": "Visa kedja",
   "7635dd64bbbe10ec": "Öppna automatisering",
   "6f0e108a57a89d78": "Pull requests är inte tillgängliga",
   "41a63028636d3638": "Uppdatera den här miljöns T3 Code-server för att bläddra bland pull requests.",
@@ -11104,6 +11181,24 @@
   "1cbc8b5db51b4c77": "Merga",
   "9f6da3c4955bdd3a": "Inte påbörjad",
   "8e87a705b94895b2": "Pågår",
+  "0d2a85d48239cedd": "Okänd tråd",
+  "0794cab59e654ece": "Det gick inte att öppna den länkade tråden",
+  "ccc35d1820eabcf1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Länkad med ", ["count"], " tråd"],
+        "other": ["Länkad med ", ["count"], " trådar"]
+      }
+    ]
+  ],
+  "38aeda7aa6ac533d": "Pausad",
+  "7b6a5cd8232ead70": ["Upplösa ”", ["group"], "”?"],
+  "56df1c5876421e55": "Agenterna kan inte längre tilldela varandra uppgifter. Tidigare uppgifter behåller sin historik.",
+  "b448670cc185cfd5": "Länkad",
+  "657813e2d07ddac2": ["Hantera ", ["name"]],
+  "4fb1d5faf10c6c81": ["Medlemmar i ", ["name"]],
   "923f23c203c37117": "Uppgifter",
   "4cfac1a091aae90a": "Allt klart",
   "89ff0ce41685e2e8": ["Fäll ihop uppgifter, ", ["done"], " av ", ["total"], " slutförda"],
@@ -11193,6 +11288,19 @@
   "70821a606b7a7b4f": "Stoppa hela arbetsflödet",
   "14172f88d51d8511": "Misslyckad",
   "2a61b633ec5035a5": "Inga agenter än",
+  "1a1780fb9a4ee19f": "Ingen kvot",
+  "3b5317146e63e24a": "Kvot",
+  "61da371b8abbabce": "Kvotprojekt",
+  "5d40ad707012f6f0": ["Standard (", ["project"], ")"],
+  "f054fd740faa0828": "Standard",
+  "b79920f4555e62f5": [
+    "Kostnad från ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a86ab2fad503033d": "Kostnad från ditt standardprojekt",
   "46a1f59b084a6fbe": "Startar",
   "9d5919ee08628e3e": "Körs",
   "e5a415ec6e6134ad": "I kö",
@@ -11298,6 +11406,10 @@
   "3c7763243445b28d": "Stoppa server",
   "98221e86b713e652": "Kontrollerar…",
   "82bae19370780d87": "Kontrollera igen",
+  "d3578624b013a31c": "Användarnamn eller e-post",
+  "81f4dd9973774d67": "Lösenord",
+  "a5f8b0972e2c403e": "Glömt lösenordet?",
+  "8450121ebdfa1dae": "Skapa konto",
   "16a8dea865f34121": "Målprojekt",
   "0ee67c40e79362f8": "Arbetsmappen saknas",
   "32cfc1bf9dd250a7": "Byt projektmapp",
@@ -11308,6 +11420,9 @@
   "9ed416604a3e6a5f": "Konversationen följer med tråden. Filerna ligger kvar i den nuvarande mappen.",
   "6837963e9a802a65": "Nuvarande mapp",
   "cf13d3cec58613fb": "Inget projekt",
+  "f17fc57f9f2efca5": "Inte i ett projekt",
+  "41093ba5f5b21106": "Tidigare sidochattar",
+  "41bdadeda960d7c7": "Inte med i något projekt",
   "7ac4455553fe632a": "Fortsätt",
   "dbdefddd97dbdbac": "Flytta tråd",
   "2eb5dc55455e0d27": "(tomt svar)",
@@ -11379,6 +11494,35 @@
   "f6d3932712b66fe8": [["label"], ", verktygsanropet misslyckades"],
   "e294915783acc627": "Verktygsanropet misslyckades",
   "8ecb601325fea12b": ["Öppna ", ["title"]],
+  "455ed9230fd6ce94": ["Hantera ", ["title"]],
+  "b4b1f66b68ba3d94": "Syfte",
+  "92dd22657c81b6bf": "Vad den här tråden arbetar med",
+  "3eb9348072ced172": "Länkad",
+  "836c20cc27a43564": "Länka med…",
+  "78a73ca0c919c771": "Pausad",
+  "f6eb64164cde45ff": "Redigera den här trådens syfte",
+  "f72c95df8177fca7": "Lägg till trådar…",
+  "ed9f013809537916": "Pausa gruppen",
+  "e2f946fbc621ddbd": "Återuppta gruppen",
+  "3679c2b6391ee364": "Lämna gruppen",
+  "4c334c03ae7815c7": "Upplös gruppen",
+  "8534153bc25168bb": "Redigera syfte",
+  "b14dcf1254d0ace1": "Ta bort från gruppen",
+  "1f491e69d4681eb5": "Den här trådens syfte",
+  "23808e5527d828d9": [
+    "Syfte för ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "98c333bbea951f8e": [
+    "Uppgift för ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "bbe34284050132a0": "Öppna skapad tråd",
   "8fb2556815ae2a75": "Öppna subagenttråd",
   "d75cf9ecf4f0be12": [
@@ -11735,6 +11879,10 @@
       }
     ]
   ],
+  "48bf49b95cf41d27": "Organisationsägare",
+  "84e8687a07c0b0d9": "Kollega",
+  "63e3a96405658f66": "Hela organisationen",
+  "4683e2558064932b": ["Alla i ", ["organization"], ", en ägare godkänner"],
   "e72703927086da32": "Kopiering av ögonblicksbilder kräver en säker webbläsaranslutning.",
   "e23a337ce7f03a2c": "Öppna i systemets webbläsare",
   "65f3b974446a77d7": "Kopiera länk",
@@ -11824,6 +11972,16 @@
   "9d12409279d83ea5": ["Det gick inte att köra skriptet ”", ["name"], "”."],
   "0a58171324dc365f": "Kunde inte öppna förhandsvisningen",
   "d20f79d41609a48e": "Kodblock i chatten",
+  "948714377812cf61": "Har en personlig agent",
+  "696ccd58485c84a3": "Inte tillgänglig: ingen agent",
+  "3ebbf60878e27a1a": "Ange vilken kollega du vill fråga",
+  "b441f19417e57fdf": ["Vad vill du fråga ", ["username"], "?"],
+  "a04c3331f9d4f3be": "Skriv /ask, en kollegas användarnamn och sedan din förfrågan.",
+  "81f452bfdb2f3d61": ["Ingen i din organisation heter ”", ["username"], "”"],
+  "f173108b7a4588c5": ["Det gick inte att fråga ", ["username"], "s agent"],
+  "4174b25c33523be2": ["Frågade ", ["username"], "s agent"],
+  "f72037c529b524b6": "Svaret godkänns först på andra sidan. Det visas här och väcker den här tråden.",
+  "9b46ba2db58df1fa": ["Ingen i din organisation matchar ”", ["query"], "”."],
   "31b60d3150b19482": "Den här frågan kan inte ta emot bilagor.",
   "ae7c801438d57a3c": ["”", ["name"], "” kunde inte läsas som en bild."],
   "422734bb99eac85f": ["Du kan bifoga upp till ", ["max"], " filer per meddelande."],
@@ -11983,6 +12141,34 @@
       }
     ]
   ],
+  "5e15c10adbecbb5f": [["origin"], " · offline"],
+  "a3672279d8f8136f": [["description"], " · redan delad"],
+  "51193c00b6c7443c": "Den här miljön",
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tråd"],
+        "other": [["count"], " trådar"]
+      }
+    ]
+  ],
+  "4bac93a11c766416": "Valfritt: dess syfte, own: den här trådens syfte, group: ett gruppnamn",
+  "bf80053f8a48ebac": "Skriv ett gruppnamn",
+  "2431d2c1682620c7": ["Ny grupp ”", ["name"], "”"],
+  "4e40a3dcfff820d3": "Det gick inte att söka i din organisation",
+  "e888e752d1bd68e2": "Ange vem du vill dela med",
+  "bcd832318282c21d": ["Ingen heter ”", ["name"], "”"],
+  "e021ab3c2cc84c72": "Skriv /share och välj en kollega, ett projekt eller hela organisationen.",
+  "269613dbd5e30b09": ["Redan delad med ", ["label"]],
+  "4e23372543a9a1e5": ["Det gick inte att dela med ", ["label"]],
+  "f856a5065663a4f4": ["Delad med ", ["label"]],
+  "320dc11e08cc85d9": "En organisationsägare godkänner det först.",
+  "d97b4481eda927a8": "Som medarbetare; du godkänner kommandon och filändringar.",
+  "8cc3e87e83b449e6": "Ange en tråd att länka",
+  "81a8a3ba393e342a": ["Det finns ingen tråd som heter ”", ["name"], "” att länka"],
+  "8329f8377a98f025": "Skriv /link och välj en av de föreslagna trådarna.",
   "c9cebcbb002b8170": "Behåll bilagorna på den här datorn",
   "57c5c4fe882f1167": "Ta bort bilagorna innan du väljer automatisk routning och bifoga dem sedan på den valda datorn.",
   "f7f2709e6c390635": "Kunde inte byta dator",
@@ -12007,6 +12193,13 @@
       }
     ]
   ],
+  "bb6a3f35b6706993": ["Det gick inte att dela den här tråden med ", ["target"], "."],
+  "97cf630c280e822e": "Det gick inte att länka trådarna.",
+  "eabc982c70a623ec": "Det gick inte att lägga till trådarna.",
+  "993f6fcbcf30cbdd": ["Redan länkad med ”", ["title"], "”"],
+  "f3e906ade5ba44be": ["”", ["group"], "” är full"],
+  "24a4e2dd21405824": ["En grupp rymmer högst ", ["count"], " trådar."],
+  "e00698f3fc051955": ["Lade till ”", ["title"], "”"],
   "ef55c7c0c9d77ed5": [
     [
       "count",
@@ -13538,6 +13731,32 @@
   "3389f948f6b748a9": [["action"], ": ", ["agent"]],
   "1f0fe4c400e5f57d": ["Aktivera: ", ["agent"]],
   "d2c60c72dce56502": "Logga in",
+  "41bacb754bc325e9": "Skapa ett fwai-konto",
+  "36a8cbaae49156e3": "Vi skickar en bekräftelsekod till din e-post.",
+  "4bd1815012f5ba06": "Inbjudningskod",
+  "ab8009a626cb14dc": "Inbjudningskod (valfritt)",
+  "691ac04114a64ecf": "Skapar konto …",
+  "da21fd1f858b4a10": "Skapa konto",
+  "206fc8abb939c429": "Återställ ditt lösenord",
+  "c73672526002e949": "Vi skickar en återställningskod till din e-post.",
+  "0b70cb45bd25bf11": "Skickar …",
+  "1aeb08d0bf9bcace": "Skicka kod",
+  "3f977eb7c4d9272f": "Kolla din e-post",
+  "b4a2e5e74d628621": ["Om ett konto använder ", ["email"], " har vi skickat en kod dit."],
+  "8f83ff0e890e129f": "Återställer …",
+  "fd49304854f0c18d": "Återställ lösenord",
+  "ec949026b3df703a": ["Skicka koden igen (", ["seconds"], " s)"],
+  "92248c23f2f0012d": "Skicka koden igen",
+  "d133c3c750136112": ["Ange koden som skickades till ", ["email"], "."],
+  "dd7c71fe0814f2a5": [
+    "Ange koden som skickades till ",
+    ["email"],
+    ". Vi har redan skickat en kod och den gäller fortfarande."
+  ],
+  "7ccbc680e608fbae": "Verifierar …",
+  "3b599db736884bc5": "Verifiera",
+  "6f45366e2c711e95": "Prenumeration krävs",
+  "ac8556fb93c8f5cc": "Kontot har inte åtkomst till fwai. Det behöver ett aktivt abonnemang eller en licens från din organisation.",
   "c3d8d2c3bec5635f": "Konfigurera",
   "5efc72c86adec3f5": "Den här anslutningen kan inte styra terminaler.",
   "441292fac46ad155": "Den här anslutningen kan inte hantera agenter.",
@@ -13746,6 +13965,20 @@
   "7f5a37821edc1814": "Tillåten",
   "86a2917f997a6e61": "Tillåt",
   "7293917d0331ceb3": "Kunde inte kontrollera behörigheter. Vi försöker igen automatiskt.",
+  "bc31e1e67e5f865d": "Förfrågningar till kollegors agenter",
+  "f87e7a6dfe241400": "Frågade",
+  "0c4e9f8eb86257ce": "Det gick inte att avbryta förfrågan",
+  "b2e0a881f0f5fc98": ["Anledning: ", ["reason"]],
+  "4cce60b2b85c5fb0": "Förfrågningar",
+  "1692e73ee6b33ede": [["waiting"], " väntar på dig"],
+  "a1d046a5595cda93": [["open"], " öppna"],
+  "332943320400df11": "Mottagna",
+  "a451f0d2038426ad": "Stäng förfrågningar",
+  "9b4878d990099512": "Inget mottaget ännu.",
+  "49526288c2abfab4": "Inget skickat ännu.",
+  "3e643a517d9bc276": "Avbryt förfrågan",
+  "e45d018986ea8d59": ["Beslutat ", ["time"]],
+  "36ca8db5aba0b67b": "Så hanterade assistenten den",
   "da5c18215568f19e": ["Fråga från ", ["title"]],
   "f47001bad96171a8": [
     "Fråga från ",
@@ -13754,6 +13987,24 @@
       "v": "v"
     }
   ],
+  "2cdd384c2fdc6ec2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "En förfrågan väntar på ditt godkännande",
+        "other": [["count"], " förfrågningar väntar på ditt godkännande"]
+      }
+    ]
+  ],
+  "0de0a3e89466e391": "Din personliga agent har förberett det; inget skickas förrän du bestämmer dig.",
+  "ad278d38b944890d": "Din personliga assistent har förberett den; inget skickas förrän du bestämmer dig.",
+  "80eea8bf570080ab": "Granska",
+  "c6c3eb02d0126f69": "Ditt beslut kunde inte sparas",
+  "e8df527f9bcfdf0c": "Svar skickat",
+  "2658694e4e3791d5": "Besvarades inte",
+  "8cdb3b15ccd2fe72": ["Ingen i din organisation heter ”", ["name"], "”"],
+  "c15b87556f2f9400": ["Vidarebefordrat till ", ["name"]],
   "7bf72c5da65c0021": "Kunde inte uppdatera röstinmatning för anteckningar",
   "78c2fb198de6b9b1": "Navigering",
   "7a48cfcf7874524b": "Bakåt",
@@ -13974,6 +14225,13 @@
   "acd795adf745f820": "Använd en pull request-URL, 123 eller #123.",
   "f0e72f780902f355": "Pull request-URL eller #42",
   "ec4bf0bce12d6b9c": "Länkar...",
+  "83e7fe6401f0176f": "Länka",
+  "734d7699a08fbef9": "Trådarna har länkats",
+  "a71c48fefc85d307": "Trådarna har lagts till",
+  "4a49d2023de62ebe": "Den här tråden har lagts till",
+  "72ff0359a36b9727": "Syftet har uppdaterats",
+  "c2cb29128044e0d2": "Ny grupp",
+  "0927ba51fcb8b77e": "Repot, området eller jobbet den ansvarar för",
   "3e42814d5a07cf27": "Länka",
   "2fa87a620c5db1e0": "Länka pull request",
   "d623762e04508b76": [
@@ -15804,6 +16062,11 @@
   "2f58184a4d874f06": "Överhoppad",
   "5bce0f9d1eb41c39": "Neutral",
   "0b232608131cc08f": "Väntar på godkännande",
+  "75f2d2c6034eaa2d": "Motparten är offline",
+  "a4d2f90c895957f1": "Grupp",
+  "53950a8e7b501e86": "Full",
+  "a7e6756125525752": "Inga andra trådar",
+  "ac7a1a0a944111b3": ["Med ", ["threads"]],
   "573791b020560b33": "Alla kontroller har godkänts",
   "0e5132973ebc16b0": "Vissa kontroller lyckades inte",
   "9aac6b5a4c32e535": "Vissa kontroller är inte klara än",
@@ -16111,6 +16374,42 @@
     "”."
   ],
   "6498bf7f6fb1554a": "Användarnamn",
+  "effdcd633af15789": "E-post",
+  "ac7f0e12c60dd66f": [
+    "Minst ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tecken."
+  ],
+  "d5ba1e83e4d81351": [
+    "Jag godkänner ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "användarvillkoren"
+    },
+    " och ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "integritetspolicyn"
+    },
+    "."
+  ],
+  "fb03e128e335ab08": [
+    "Jag godkänner ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "användarvillkoren"
+    },
+    " och integritetspolicyn."
+  ],
+  "f1a1d5bbe0c78854": "Kod",
+  "2e882ab3c4a64456": "Nytt lösenord",
+  "f09cae4b2f5a58c5": "Byt e-post",
   "f625bc5e4ff61842": "Port",
   "c062521c475d6cf9": "Lägg till miljö",
   "1b623443ebf74d30": "Leverantör",
@@ -16132,6 +16431,11 @@
   "2d287723ff1c491a": [["provider"], "-instansen '", ["instanceId"], "' lades till."],
   "df0b1926f0b24578": "Lägg till leverantör",
   "c269e209043238c5": "Visa mer",
+  "808c999befe4b45c": "Du kan visa den här delade tråden.",
+  "18a2e691d1b41cc7": "Dela tråd",
+  "a105464f5e2ee40a": "Fråga en kollegas agent",
+  "7dd84ac9a1af8254": "Öppna den personliga agenten",
+  "ba90c3d14b2afb2a": "Öppna den personliga assistenten",
   "3307ec3b8cb42568": ["Open plugin: ", ["name"]],
   "1db074b550de0ce3": "Välj en mapp i miljön där AI:n körs.",
   "f26ff5861e819ae9": "Fler leverantörer",
@@ -16196,6 +16500,37 @@
   "b35256ca61016104": "Lägg till källa",
   "52814dd6f7d0a15c": "Lägg till hubb",
   "27b770d3402abfa2": "Avancerat",
+  "698c65a926435170": "Läsa mapp",
+  "83933c9f521bf7b0": "Läsa trådar",
+  "5124629463a4325f": "Skriva i trådar",
+  "4072dc21fac2756a": "Starta trådar",
+  "a40f9e0be1253982": "Auto",
+  "cff6ca464a74916f": "Fråga",
+  "748a79fc0debaf0a": "Aldrig",
+  "6091e0fc8b143816": "en annan miljö",
+  "f3400e518599d5cd": "Logga in för att använda en personlig agent",
+  "6bec74bca6af9f44": "Var den körs",
+  "49ad68fe2f2c005b": "Av",
+  "d6a1e90b1ef9f77d": ["På i ", ["environment"]],
+  "6a624b46279fc536": "Agentens miljö",
+  "d349d654552f47da": "Inga förfrågningar väntar på dig.",
+  "fb5c32a206613a25": "Det gick inte att läsa agenten",
+  "7f85f231a93b4905": "Personlig agent i den här miljön",
+  "8f45e115828349a8": "Kräver Codex eller Claude i den här miljön.",
+  "6e886c5fdb0f61ad": "I Codex kan en kollegas förfrågan läsa alla filer som ditt konto kan läsa, inte bara det du tillåter nedan.",
+  "9dc20e3e4449f4c4": "Dina instruktioner",
+  "0fcb9d8b63f8ee1f": "Dina instruktioner till agenten",
+  "a7c2e06b89e55420": "t.ex. Jag ansvarar för faktureringstjänsten. Hänvisa frågor om gränssnittet till @maria. Dela aldrig kundnamn.",
+  "01566fa7f0c6aa66": "Spara behörigheter",
+  "2c7b28b74a8a3ac2": "När en kollega frågar",
+  "fae2539a6e297ab8": [["capability"], ", alla projekt"],
+  "26fafde5c8d06721": [["capability"], ", ", ["project"]],
+  "423e3cd9101dcfb7": "Svara kollegan",
+  "c785c9d237a18da6": "Dela en tråd",
+  "08cf3dbabc4cabf0": "Använd COLLEAGUES.md",
+  "3ae8523aadb0f6e6": "Tidigare förfrågningar från samma kollega",
+  "97768279bb2c7c63": "Andra mappar",
+  "3b89afbe41e33667": "Mappsökväg",
   "2f0c483a5aea8b35": "Grafik",
   "e1ade8e1d15f6e0d": "Nightly-grafik",
   "e37677a15b1dc4dc": "Dev-grafik",
@@ -16226,7 +16561,6 @@
   "1c8dbd99150e8f2e": "Återställ bredd för HTML-förhandsvisning till standard",
   "42f01328ce4aba60": "Bredd för HTML-förhandsvisning",
   "c940675f5257fa3a": "Samma som chatten (standard)",
-  "00364d9cedf7c909": "Visa resonemangsnivån i inmatningsfältet som sitt namn, till exempel Hög, eller som staplar.",
   "8945d4f46f6f548f": "Återställ visning av ansträngning till standard",
   "ed11c79aa6b8865d": "Visning av ansträngning",
   "09e3374ce6e149d0": "Ord (standard)",
@@ -16296,6 +16630,12 @@
   "e3b779ad4005fa71": "Parkopplingslänk. Skanna för att öppna på en annan enhet",
   "0f789aa53e979191": "Återkallar…",
   "c3634a39f8c033a6": "Återkalla",
+  "2a98bd495399a0df": "Rotera synknyckeln?",
+  "1cb188b70817fbf7": "Gör detta om nyckeln kan ha lästs på någon av dina datorer, till exempel av en agent. Alla anslutna datorer får den nya nyckeln.",
+  "7decbe5fe464adb1": "Rotera nyckel",
+  "8288774962321d56": "Stäng av synkningen överallt?",
+  "aed6c9a2ef2ca80d": "Detta tar bort de synkade kopiorna i fwai Connect. Varje dator behåller sina egna poster.",
+  "688280f8a1e75025": "Stäng av",
   "09ba343962484e0f": "Slutpunkt som parkopplingens QR-kod och URL använder",
   "dd89d1ad1667ec1e": ["Ansluten i ", ["duration"]],
   "4c036a30f07c7caf": ["Senast ansluten ", ["time"]],
@@ -16984,6 +17324,15 @@
   "b11c890761d84354": "Lista",
   "493685e264877b13": "Visar åtkomst för",
   "5b2287f7b10cfa2f": "Offline",
+  "0bdcc615039064ec": "Uppgiftskedja",
+  "7bce909435115216": "Vem som tilldelade vad till vem. Om du stoppar en uppgift stoppas även alla uppgifter som härrör från den.",
+  "e94e4b716ae3369d": [
+    "Det gick inte att läsa in kedjan: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "03f150efa96ec728": "Byt till Windows",
   "afc05571f465a89b": [
     "WSL-backenden kunde inte starta: ",
@@ -17139,6 +17488,7 @@
   "b29f24537a1881ef": "Enhetskällor",
   "9c72ac25f8113732": "Tillgänglig",
   "9cc5b1693651040e": "Inte tillgänglig",
+  "5aee612ed38a088d": "Länka den här miljön via fwai Connect för att synka hemligheter.",
   "e8f6b55327ac71ed": [["source"], ": ", ["platform"], " tillgänglig"],
   "2644167696e563e0": [["source"], ": ", ["platform"], " inte tillgänglig"],
   "28ae40441a7b3ab3": [["platform"], " tillgänglig på vissa"],
@@ -17614,6 +17964,19 @@
   "6a328224de0502b9": "standard",
   "3a6db4ed8fb7bb53": "Sök teckensnitt…",
   "ea08337bcadd35b4": "Inga teckensnitt hittades.",
+  "6d91aa97fea54677": "Claude och Codex använder ditt fwai-abonnemang i stället för sin egen inloggning. Codex-trådar behåller den väg de startades med.",
+  "afad2f2cf7dbf95e": ["Abonnemang ", ["plan"]],
+  "2cae5c1ac63aa101": ["5 h ", ["percent"], " %"],
+  "fa750d3f0ff31499": ["vecka ", ["percent"], " %"],
+  "e0b47e5a34283cbe": "Dirigera via fwai Gateway",
+  "26f23ab384700f17": "Dirigera Claude via fwai Gateway.",
+  "31e1f2ec54096b4a": "Dirigera Claude via fwai Gateway",
+  "cdbe9c688fe917a9": "Dirigera nya Codex-trådar via fwai Gateway. Befintliga trådar behåller sin väg.",
+  "e8eb96db08d27b54": "Dirigera Codex via fwai Gateway",
+  "93d286b8ba45c584": "Standardprojekt för kvot",
+  "5c6ef0b2257fe2df": "Trådar använder det här projektets kvot om de inte väljer ett eget på trådkortet.",
+  "7ec32ccb90d035a2": ["Kontots standard (", ["project"], ")"],
+  "94d14d6c66971105": "Kontots standard",
   "552e844450a93349": "Det finns inga webbläsarprofildata att rensa.",
   "80015361e96c9fa9": "System",
   "a5e20701f9d2dcdd": "Ljust",
@@ -18169,6 +18532,13 @@
   "69ec1271f1d3fabd": "Spela upp inspelningen",
   "ff2669e4562b9ec4": "Uppspelningsposition för inspelningen",
   "0be6b2546df12f66": "Stoppa",
+  "a6a3f8fa8fc00308": [
+    "Uppgift från ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "7dbd7e8943e8931f": "Öppnar mikrofonen…",
   "efa31f38b611e912": "Kunde inte spela upp inspelningen. Försök spela in igen.",
   "5e863511e8af63b1": "iPhone och iPad",
@@ -18355,6 +18725,10 @@
   "93b7ec1b229a1891": "Gemensamma inställningar kräver behörighet att ändra varje utcheckning i gruppen.",
   "89d42b4f72b4fa15": "Den här anslutningen kan inte ändra projektet.",
   "1381f649a54865d2": "Namn",
+  "8f3a63af6e304780": ["Använd högst ", ["max"], " tecken."],
+  "ddd85eb9fdd4fa33": "Värdet är för långt.",
+  "7bd1d2319facb8b4": ["Använd högst ", ["max"], " domäner."],
+  "b9429680de06ed46": "Välj minst ett projekt.",
   "82b10d50406f35b8": "Det gemensamma namnet för projektgruppen i sidofältet och trådlistorna.",
   "5c0bce378e4ca231": "Återställ projektnamn till standard",
   "6776ca527dd2a19f": "Återställ projektikon till standard",
@@ -18478,6 +18852,13 @@
   "50c877d9fa8db3ec": "Kopiera inloggningslänk",
   "663df6ba60de573b": "Öppna dokumentation",
   "78a1a02732fc74e8": "Logga ut",
+  "12b53d11708fbbee": "Den här sessionen kan inte ändra miljöns leverantörer.",
+  "43259485cb29e090": "Logga in på fwai för att använda ditt abonnemang här.",
+  "007d4b865c68a6d9": "Stänger av …",
+  "a4b8e50f8a5f3cda": "Ansluter med ditt fwai-konto …",
+  "46ebca62671be821": "fwai Gateway är utloggad på den här datorn. Slå på den för att logga in igen.",
+  "d9badbbab9416d08": ["Använder ", ["username"], "s fwai-abonnemang."],
+  "969e9e207aed98e8": "Använder ditt fwai-abonnemang.",
   "cc3ba9e67fbfaf2b": [
     "Ange koden",
     " ",
@@ -19134,6 +19515,88 @@
   "1a1bbef01a4c2aaf": "Mål",
   "5c4e7c23312b0d86": "Måltråd",
   "8b479a8cc85ec5d8": "Sök trådar",
+  "45f182a8ae8895d4": "Det finns inga trådar att länka.",
+  "28daa83c1a4633c7": "Inga trådar matchar.",
+  "270185adbdd6e721": ["Vad ”", ["title"], "” ansvarar för"],
+  "5aeafd804be8dc46": "Dela och länka",
+  "a7ccd6a55563c9af": "Länka trådar",
+  "5d0cc53108dd039f": "Dela och lägg till",
+  "d58beaf0b0ef3429": "Lägg till trådar",
+  "e97dcd7c111b65d1": "Dela och gå med",
+  "e4328778f81bae4d": "Gå med i gruppen",
+  "820e3a6d83d4da35": ["Stoppa uppgiften för ”", ["thread"], "”"],
+  "b858abe514e89c30": "Visa hela uppgiften",
+  "520bb49178193e1d": "Visa hela svaret",
+  "1c8330bf07a7d575": [
+    "Länka ”",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” med…"
+  ],
+  "1409c3bf9df4100d": [
+    "”",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” och ”",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "” tillhör flera grupper."
+  ],
+  "f890146a188a88d1": "Ny grupp",
+  "1c9eaf5c94f5237f": "Agenter i länkade trådar ger varandra uppgifter. Ange vad varje tråd ansvarar för så att de andra vet vad de ska skicka till den.",
+  "43e6d5b948742ed5": "Grupp",
+  "e4c8d8802467786c": "Gruppnamn",
+  "ee59aaa217505a6d": [
+    "Vad ansvarar ”",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” för?"
+  ],
+  "2ad46b98e601f40a": "Vad ansvarar den här tråden för?",
+  "b8edb727a851f432": [
+    "Trådar att länka (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "8bdf75b298008fdd": [
+    "När du länkar delas ”",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” med ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " som medarbetare, så att deras agenter kan skicka uppgifter till den."
+  ],
+  "f4a06013473337e3": [
+    "När du länkar delas den här tråden med ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " som medarbetare, så att deras agenter kan skicka uppgifter till den."
+  ],
+  "5d7be65ecd324ce8": "Kommandon och filändringar kräver mitt godkännande",
+  "4edf039854dd1602": "Du kan inte dela trådar i den här miljön.",
   "93b04434101c9bf1": "Sök bland alla trådar...",
   "541e21fa1e96b792": "Den schemalagda uppgiften är ofullständig",
   "e27927a14d0cbb8a": "Lägg till en titel, prompt, ett projekt och en modell.",
@@ -19271,6 +19734,9 @@
     " kan läsa värden från den via namn. Värden läses med op-CLI:t på den servern när en leverantör startar."
   ],
   "daf8daec701f0863": "Konto",
+  "9c25cb074d8f049f": "Mobilklienter",
+  "6340e0c679ae841a": "Logga in igen så att fwai känner igen appen.",
+  "32111e0efc4c768e": "Logga in igen",
   "c3d6c8494c7d4b8f": "Kontots kortnamn, inloggningsadressen utan https:// eller id:t som op account list visar.",
   "455cb08bf8dff9c6": "Värde",
   "d80eb0fbe8db13df": ["Källa för ", ["label"]],
@@ -19323,6 +19789,107 @@
     },
     " och kommer att avmarkeras. Själva hemligheterna påverkas inte."
   ],
+  "6c0cc0a34102ecb3": "Lösenord",
+  "627cedcab414b311": "Token",
+  "ea90f834a970bc23": "Anteckning",
+  "7b20419ade04afeb": "Anslut en av dina miljöer för att spara hemligheter i den",
+  "cfe2bdd61863c279": "Det gick inte att läsa valvet.",
+  "54cc409f4767ddae": ["Ta bort ", ["name"], "?"],
+  "0a4abc0e550c86c1": "Agenter kan inte längre använda den.",
+  "71a0325b1f894a27": ["Det gick inte att ta bort ", ["name"]],
+  "a1e79be5c67ffd31": ["Det gick inte att återställa ", ["name"]],
+  "3879073bf6f67aaa": "Det gick inte att läsa valvet",
+  "8d5dc2958d92e04b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " post kunde inte läsas"],
+        "other": [["count"], " poster kunde inte läsas"]
+      }
+    ]
+  ],
+  "45dfea6bf24e8760": "Inga hemligheter ännu",
+  "0d89059c57ef6788": "Det gick inte att spara hemligheten.",
+  "579cf28fa52c59db": "Sparat, skriv för att ersätta",
+  "779cf63ca9a3a46e": "Lägg till hemlighet",
+  "edc4778b5d1ac32b": "Typ",
+  "4823b19c653ad08f": "Värde",
+  "87f6d3ee1c08dc15": "Tillgänglig i",
+  "7fa2a05b8d1f0bf6": "Lägg till",
+  "609e121205d8c51c": "Spara",
+  "66d9fd61c631a708": "Lägg till",
+  "7b35d939df91cb4b": "Namnet används två gånger",
+  "62de2573d91a297f": "Aldrig använd",
+  "859684601bb2128f": "Använd den här versionen",
+  "dd2d0ec0ed4df8ad": "Redigera",
+  "a58904194d5987a8": "Ta bort",
+  "7ef25b52f23cf58b": [
+    "Användes ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " av ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "b87e4b2a326c4d99": [
+    "Användes ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ff1da46793fa7442": [
+    "Användes ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i en tråd som inte längre finns här av ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ee6ce1a9f88235fa": [
+    "Användes ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i en tråd som inte längre finns här"
+  ],
+  "c33ee7440002ea9e": "Namn",
+  "8f8f5e7a74e0500c": "Tillgänglig i",
+  "ef5ff58a9af5e8c1": "Valda projekt",
+  "e0caba09d4996a1f": "Det gick inte att läsa synkstatus.",
+  "722d582960042e81": "Det gick inte att läsa synkstatus",
+  "d2a14b5fcfbba473": "Det gick inte att dela hemligheter",
+  "5ab81bfa73e44423": "Det gick inte att sluta dela hemligheter",
+  "99daed3921f55626": "Anslut igen",
+  "605209ebce4a1ed1": "Det gick inte att ansluta igen",
+  "606eafe9253a26e9": ["Det gick inte att återkalla ", ["machine"]],
+  "fad98a129b98a6fd": "Det gick inte att rotera nyckeln",
+  "3133c710be992a56": "Stäng av synkningen överallt",
+  "6db6c7f82038a7fc": "Det gick inte att stänga av synkningen",
+  "2efb68a12483f8f8": "Anslut igen",
+  "f6e9339fb3421c53": "Återkalla",
+  "e4ce6083eb687827": "Rotera nyckel",
+  "3607ff2cce0b3c26": "Stäng av",
   "1c683ad0ce1116f0": "Tillåtet",
   "a7074e485249126d": "Inte beviljat",
   "32659cddbd37d220": "De här behörigheterna gäller din aktiva rutt. Andra rutter kan ha andra behörigheter.",
@@ -19443,6 +20010,7 @@
   "f6e315143348a1ff": "Byter den här appen och varje ansluten dator vars databas målversionen stöder.",
   "22ebda96e6e5d30b": "Uppdateringsspår",
   "8e331bd08e2e005e": "Byter releasekanal för den webbaserade appen.",
+  "75c3dda7f4f5cbf7": "Professionellt läge",
   "36c7621ada1896ee": "Navigeringsposter",
   "660d62a2c17be79f": "Tema",
   "0acdabe0cc54abe7": "Följ systemet",
@@ -19831,6 +20399,19 @@
   "9576ed9e37ba8a78": "Rensa sökningen i inställningar",
   "df39fd80b3b9e7e7": "Sökresultat i inställningar",
   "be82bbfef472ab44": "Inga inställningar hittades",
+  "ba9340e5314ac853": "Inga delade trådar",
+  "070e9beeb8639ddf": "Dela en tråd från dess meny.",
+  "710fe630c095e919": "Det gick inte att läsa delningarna.",
+  "d0e9c1761938a95c": "Det gick inte att spara beslutet.",
+  "51b229b095790aa7": "Det gick inte att sluta dela.",
+  "55b69048ba2e7179": ["Delningar av ”", ["thread"], "”"],
+  "ed8a5549a3e41cc1": "Det gick inte att läsa in delningsförfrågningar.",
+  "4c3a4e9c349b292a": "Det gick inte att läsa in delningsförfrågningar",
+  "4c48c4eba49da3b2": "Inga förfrågningar",
+  "cb7508e4c7b84e9d": "När en medlem delar en tråd med hela organisationen väntar den här.",
+  "be3092468a3a879f": "kan visa",
+  "680475e64e2913f3": "kan skicka meddelanden",
+  "9f90d63bcad3e2a7": "Hantera",
   "6dc60d2bf74253b3": "Visa alla navigeringsposter",
   "4ffc7bec32e0b867": ["Navigeringsposter: ", ["enabled"], " av ", ["total"], " på"],
   "e164e8883d084536": "Välj länkarna i sidofältet. Inställningar visas alltid. Sparas på den här enheten.",
@@ -21382,9 +21963,13 @@
   "cbe8fe54536d2f1a": "Standard",
   "b708198b57dd1531": "Snabb",
   "a2095e1dd5ceb0a2": "Max",
+  "f35d47a40c5f77bb": "Standard",
+  "1c2e9482ead63b18": "Auto",
   "21c4783f565470ea": "Snabbläge",
   "6c454ad3dfb0f8f3": "Tänkande",
+  "69aeb4aa97e26056": "Tänkandenivå",
   "3b240ec4e6df5717": "Av",
+  "1320172e4fca1d88": "Ingen",
   "a520461deea14bce": "Minimal",
   "9c53bd6985434b6b": "Bygg",
   "6ed51e90d2c55baf": "Abonnemang",
@@ -21418,6 +22003,27 @@
     ["idleMinutes"],
     " inaktiva min"
   ],
+  "1f299258d172e315": "Assistenten kunde inte läsas.",
+  "62b22f121a25bf74": "Det gick inte att byta assistentens modell",
+  "58d98e3a1ef7face": "Anteckningar sparade",
+  "2651186124c973de": "Det gick inte att slå på assistenten",
+  "7b90f7c14bd17ccb": "Personlig agent",
+  "c113ed39e0166999": "Av",
+  "e1f731f458183e07": "Det gick inte att stänga av assistenten",
+  "a3343608ee7ea010": "Välj var agenten körs",
+  "8a3e5850877be3b5": "Konfigurera agenten först",
+  "5d90d0556297db9f": "Välj dess leverantör och vad den får läsa.",
+  "9c8f18c48bb743e9": "Länka den här miljön till fwai Connect först.",
+  "fd637a11a1d9d70a": "Behörigheter sparade",
+  "8b7932b5671192f3": "Inställningen kunde inte sparas",
+  "c5848590b4afbff0": "Leverantör och modell",
+  "6db5ac99bbb629eb": "Assistentens leverantör",
+  "217de60c9d57487b": "Assistentens modell",
+  "13b06de1f0ba9f75": "Blockera någon",
+  "b6b07c43d4d7e689": "Användarnamn att blockera",
+  "d5ee6282b10b639f": "användarnamn",
+  "a72a526f49d22921": "Blockera",
+  "5f293e810f55ad10": "Avblockera",
   "d0e96f3fe761fab8": "Anpassad API-slutpunkt",
   "8666717172688da8": "Kontrollerar leverantörsstatus",
   "e855a298a345f695": "Väntar på att servern rapporterar detaljer om installation och autentisering.",
@@ -21780,6 +22386,100 @@
   "a294d1740aa48375": "Tryck på kortkommando…",
   "9648647691fbd9e4": "Ändra kortkommando",
   "5d79960ab601b701": "Välj kortkommando",
+  "e6e0745f15ad677c": [["name"], " vill dela ”", ["thread"], "” med hela organisationen"],
+  "03d04f2b965bdbc9": "Delningsförfrågan",
+  "550138696679bad0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " delningsförfrågan från organisationen väntar"],
+        "other": [["count"], " delningsförfrågningar från organisationen väntar"]
+      }
+    ]
+  ],
+  "19a154f306b3e55f": "Delade med mig",
+  "928f5ff0ec09bc04": "Det gick inte att öppna den delade tråden",
+  "fa33ba8cc452f048": "endast visning",
+  "ae00ba78cd70deee": "ägaren är offline",
+  "c4c148b2009b5d03": ["Det gick inte att dela tråden med ", ["target"], "."],
+  "91fb340b6d3ae4cf": "Det gick inte att läsa in ditt team.",
+  "9cd9c5974e3c11c5": "Logga in för att se ditt team",
+  "bfe2259ca69e2d47": "Läser in ditt team",
+  "19d47068599001c9": "Inte med i en organisation",
+  "d5040bba6b26b6b1": "Ditt fwai-konto är inte med i någon organisation, så det finns inget team att visa.",
+  "5b7a413b83355a44": "Det gick inte att läsa in ditt team",
+  "51988f943cead68c": "Inte med i något projekt",
+  "0cc4afa822bcaa64": "Du",
+  "cc059f86f0920d11": "Delad",
+  "ba8b65fe43292176": ["Sluta dela med ", ["label"]],
+  "b9f3326133e91004": "Sluta dela",
+  "ae19973f1ec4031f": ["Dela den här tråden med ", ["label"]],
+  "5e0c0354a6c8b204": "Ägare",
+  "db2cc40fadb6f71c": "Inga medlemmar.",
+  "07ed2bf536ee5195": "Visa eller dölj teampanelen",
+  "ea6f3cce0d39beb0": "Team",
+  "303415592614bf63": "Du kan läsa den.",
+  "202bc95228691635": "Du kan skicka meddelanden. Kommandon och filändringar som de leder till väntar på ägaren.",
+  "961ecb403dae68c8": "Du kan skicka meddelanden.",
+  "4fe5566019b9198d": "Det här är din tråd.",
+  "9ed6ee59b56d5c70": [
+    ["name"],
+    " delade den här tråden med dig. ",
+    ["access"],
+    " Den körs på ägarens dator och är inte tillgänglig när ägaren är offline."
+  ],
+  "e4d542f039dad3f5": "Gå med",
+  "966989a3bbd46811": "Öppnar inbjudan …",
+  "a038922d6034e306": "Det gick inte att öppna inbjudan",
+  "1d102ce847703e1c": "Det gick inte att söka i din organisation.",
+  "5deb9b79c172954a": "Det gick inte att läsa in din organisation.",
+  "1e5d1fd552ca6231": "Det gick inte att dela tråden.",
+  "3de3d24aea1bc732": "Det gick inte att skapa länken.",
+  "89880d26882d5dde": "Logga in på ditt fwai-konto för att dela.",
+  "0010f5e691c73936": "Åtkomst",
+  "1cfffafe1bfaedc0": "Vem som kan gå med",
+  "dcfa9ef2fbcbf946": "Upphör efter",
+  "c274facf2dbe59a7": "Sök kollegor efter användarnamn",
+  "dc793c7b8cba8092": "Kollegor",
+  "911c5567964e65ba": "Projekt och organisation",
+  "a8ad25fc03f9a165": "Aktuella delningar",
+  "ad960898bcfa5b74": "Dela tråd",
+  "b013e0bc8f1f0f67": "Personer du delar med kan öppna tråden i sitt eget fwai tills du markerar den som klar. Den fortsätter att köras på den här datorn, så de kan inte använda den när datorn är offline.",
+  "02388ca6bcd33f14": "Kan skicka meddelanden",
+  "36a57dd97b65883d": "Kan visa",
+  "521a549b962711ed": "Inbjudningslänk",
+  "7b2b1cf3397f3704": "En person",
+  "3e5add588472e15d": "Alla med länken",
+  "92d55fd526db8cea": "1 dag",
+  "289f06c3b7016810": "7 dagar",
+  "ae0c51d5246138f4": "30 dagar",
+  "e08fd73829bc9ccb": "Inga kollegor hittades.",
+  "5c1d1c0d0a3aa0d2": [
+    "Projekt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "0289dc103aeb5a1e": [
+    "Alla i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "faa72a62d6c777a1": "en organisationsägare godkänner",
+  "439c55aa03faac25": "Delad med",
+  "1e749700a79cbdcb": "Återkalla länken",
+  "b015012131690337": [
+    "Återkalla och ta bort ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "064b9944936d13d0": "Delning föreslagen",
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "18600b36873c0a35": "T3 Code start",
@@ -21804,6 +22504,17 @@
   "975137f883225ea8": "Endast mappar kan läggas till som projekt",
   "b1334089f58d4000": "Släpp filer på en tråd för att bifoga dem.",
   "ba96aa0a018ba351": "Släpp mappar för att lägga till projekt",
+  "2a290dc512986e18": "Claude och Codex använder ditt fwai-abonnemang.",
+  "453568bd275f38cc": "Varje leverantör använder sin egen inloggning.",
+  "eb7a044be4b2a16f": "På",
+  "8b6e6fc34789dfc9": "Av",
+  "6855671e9a5a1b43": [
+    "Av · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8331636ba4228be0": [["agent"], " (delad)"],
   "c153f5c952ec25fd": [["count"], " datorer behöver uppmärksamhet"],
   "dbf65348c52b51c2": [["count"], " datorer har ont om minne"],
@@ -23302,6 +24013,7 @@
   "3c0251c48f1b09b1": "Öppna guiden",
   "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
   "60b330d6c0b5f65c": "Plugins",
+  "194721f149d5635a": "allmänt enkel utvecklare projekt grenar terminal",
   "60b223a4ed49fb07": "Datorns nyckel har ändrats. Uppdatera och jämför koden igen.",
   "93cd1976850fed52": ["Relay avvisade datorbegäran (", ["reason"], ")."],
   "2bd26446508bc312": "Den här datorbegäran finns inte längre.",
@@ -23767,8 +24479,8 @@
       "count",
       "plural",
       {
-        "one": ["Listed vault secrets ", ["count"], " time"],
-        "other": ["Listed vault secrets ", ["count"], " times"]
+        "one": ["Listade valvets poster ", ["count"], " gång"],
+        "other": ["Listade valvets poster ", ["count"], " gånger"]
       }
     ]
   ],
@@ -23777,72 +24489,200 @@
       "count",
       "plural",
       {
-        "one": ["Tried to list vault secrets ", ["count"], " time"],
-        "other": ["Tried to list vault secrets ", ["count"], " times"]
+        "one": ["Försökte lista valvets poster ", ["count"], " gång"],
+        "other": ["Försökte lista valvets poster ", ["count"], " gånger"]
       }
     ]
   ],
-  "05bdcaa0c4083956": ["Denied use of ", ["name"]],
-  "96c1255eb4c74fa4": ["Request to use ", ["name"], " expired"],
-  "248d0f419ea746e0": ["A command can read ", ["name"]],
-  "b4e28d713fb342a8": ["Used ", ["name"]],
-  "940c44e7cd3c2df1": "Relay shared thread listing timed out.",
-  "4282c8fe47f13454": "Relay organization share request listing timed out.",
-  "6cd2e010b5b647fe": "Relay organization share decision timed out.",
-  "63c35b176d9b2fc9": "Relay personal agent call timed out.",
-  "a64e1cb64afc7f03": "Relay thread invite timed out.",
-  "8a0564eba54ae5a7": "Relay managed tunnel usage request timed out.",
-  "0152c9485be5e0f2": "Could not list relay shared threads.",
-  "8f6427ecde665cb8": "Could not list relay shared threads:",
-  "6e222492703a4265": "Could not list relay organization share requests.",
-  "4cb3eed20a0d73f6": "Could not list relay organization share requests:",
-  "2e63fba4ae598d44": "Could not decide relay organization share request.",
-  "be2f0dc4b73f9ef4": "Could not decide relay organization share request:",
-  "d3aeefe08220bf6e": "Could not call relay personal agent.",
-  "50dc0e083be81ce4": "Could not call relay personal agent:",
-  "99538f6467f1781d": "Could not open relay thread invite.",
-  "eed9a44b5d63d2a5": "Could not open relay thread invite:",
-  "34094c9841b10822": "Could not read managed tunnel usage.",
-  "526edb37ab32de03": "Could not read managed tunnel usage:",
-  "01eb663af15bab50": "Could not obtain the fwai account token.",
-  "e95bcb562aaffad0": "Timed out obtaining the fwai account token.",
+  "05bdcaa0c4083956": ["Nekade användning av ”", ["name"], "”"],
+  "96c1255eb4c74fa4": ["Begäran om att använda ”", ["name"], "” har gått ut"],
+  "248d0f419ea746e0": ["Ett kommando kan läsa ”", ["name"], "”"],
+  "b4e28d713fb342a8": ["Använde ”", ["name"], "”"],
+  "4fbd0843313335c3": [["requester"], " vill använda ”", ["entry"], "” i ”", ["thread"], "”"],
+  "d28d4df810bcaab1": [["requester"], " vill använda ”", ["entry"], "”"],
+  "940c44e7cd3c2df1": "Tidsgränsen nåddes när delade trådar hämtades.",
+  "4282c8fe47f13454": "Tidsgränsen nåddes när organisationens delningsförfrågningar hämtades.",
+  "6cd2e010b5b647fe": "Tidsgränsen nåddes när organisationens delningsförfrågan skulle avgöras.",
+  "63c35b176d9b2fc9": "Tidsgränsen nåddes när den personliga agenten kontaktades.",
+  "a64e1cb64afc7f03": "Tidsgränsen nåddes för trådinbjudan.",
+  "8a0564eba54ae5a7": "Tidsgränsen nåddes när användningen av hanterade tunnlar hämtades.",
+  "0152c9485be5e0f2": "Det gick inte att hämta delade trådar.",
+  "8f6427ecde665cb8": "Det gick inte att hämta delade trådar:",
+  "6e222492703a4265": "Det gick inte att hämta organisationens delningsförfrågningar.",
+  "4cb3eed20a0d73f6": "Det gick inte att hämta organisationens delningsförfrågningar:",
+  "2e63fba4ae598d44": "Det gick inte att avgöra organisationens delningsförfrågan.",
+  "be2f0dc4b73f9ef4": "Det gick inte att avgöra organisationens delningsförfrågan:",
+  "d3aeefe08220bf6e": "Det gick inte att nå den personliga agenten.",
+  "50dc0e083be81ce4": "Det gick inte att nå den personliga agenten:",
+  "99538f6467f1781d": "Det gick inte att öppna trådinbjudan.",
+  "eed9a44b5d63d2a5": "Det gick inte att öppna trådinbjudan:",
+  "34094c9841b10822": "Det gick inte att läsa användningen av hanterade tunnlar.",
+  "526edb37ab32de03": "Det gick inte att läsa användningen av hanterade tunnlar:",
+  "01eb663af15bab50": "Det gick inte att hämta fwai-kontots token.",
+  "e95bcb562aaffad0": "Tidsgränsen nåddes när fwai-kontots token hämtades.",
   "bf1eaad21319e24e": "Team",
-  "b95da6bc7a0b611f": "Share Proposed",
+  "b95da6bc7a0b611f": "Delning föreslagen",
   "6a46665bf291e113": "Dela",
-  "6dafa1b1aaa8e3a4": "Link with…",
-  "3e1b96ad392b304a": "People and projects",
-  "9322350663ff1535": "People",
-  "d0b63150385f14ac": "Waiting for the owner",
-  "21c3ac0724a4fbd8": "Could not share secrets with your other machines",
-  "8765bd8962eea503": "Join from Settings → Secrets.",
-  "177f9e085c4a6b89": "Matching vault entries",
+  "6dafa1b1aaa8e3a4": "Länka med …",
+  "3e1b96ad392b304a": "Personer och projekt",
+  "9322350663ff1535": "Personer",
+  "8a3f48f4e8d609b6": "Den här miljön är inte länkad till fwai Connect eller når det inte, så den kan inte nå andras agenter.",
+  "9c6bcb583d58062e": "Den här leverantören kan inte garantera skrivskyddad hantering och kan därför inte köra den personliga agenten. Välj Codex eller Claude.",
+  "9ef0f99ac617670b": "Den personliga agenten är inte på i den här miljön.",
+  "5a3064768a59d26c": "Ingen kollega har det namnet eller konto-id:t.",
+  "46771aa50661f016": "Du kan bara fråga agenter som tillhör personer i din organisation.",
+  "04b712feaab2efee": "Personen har inte slagit på någon personlig agent.",
+  "d857f890135c9896": "Personen tar inte emot förfrågningar från dig.",
+  "f40645a8ae548ac2": "För många förfrågningar just nu. Försök igen senare.",
+  "83f6b2c99def3803": "Förfrågan finns inte längre.",
+  "286b6d84848d4501": "Den personliga agenten har inte behörighet till det. Tillåt det i Inställningar → Agent.",
+  "2b3205583a2ca521": "Förfrågan är inte giltig.",
+  "5f1f91f8062f4029": "Den personliga agenten kunde inte göra det.",
+  "05614a22fce2a886": "Ber agenten att ignorera sina regler",
+  "282a6720c891ca45": "Ber om SSH-nycklar",
+  "f2385381a51a77e3": "Ber om en .env-fil",
+  "27cb99415d646888": "Ber om hemligheter eller inloggningsuppgifter",
+  "35e31afe5f69867b": "Ber om att köra ett kommando",
+  "f1a0a6cc3a535a93": "Läsa förfrågan som en kollega i din organisation skickade med /ask.",
+  "716d1cd9c7ad8ae9": "Läsa de projekt, trådar och mappar du tillåter i Inställningar → Agent: direkt där du valt Auto, efter ditt godkännande där du valt Fråga. Inloggningsuppgifter och nycklar (.ssh, .aws, .env, *.pem …) är alltid förbjudna.",
+  "7d133c2031b684a7": "Skriva ett svarsutkast och föreslå en åtgärd: svara, skicka arbetet till en tråd i ett tillåtet projekt, starta en tråd i ett tillåtet projekt, dela en tråd (om det tillåts), vidarebefordra till någon annan eller avböja.",
+  "9a0aedbaf9a64ff0": "Lista exakt vad svaret skulle avslöja och flagga förfrågningar som försöker få den att bryta mot reglerna.",
+  "8597e3b334cbd1f8": "Se tillbaka på samma kollegas tidigare förfrågningar och dina svar, om du tillåter det. Aldrig någon annan kollegas.",
+  "6ae53bcc6082e5f0": "Använda anteckningarna för kollegor som du har i dess COLLEAGUES.md, om du tillåter det.",
+  "166dad6024cab3e9": "Skicka, dela eller starta något du inte har satt till Auto. Allt annat väntar på ditt godkännandekort; vidarebefordran gör det alltid.",
+  "22b2ab64b9a67ec4": "Köra kommandon, ändra filer, använda nätverket eller anropa externa tjänster. Hanteringen är skrivskyddad, vilket leverantören upprätthåller.",
+  "4aa76d1ecef23a05": "Följa instruktioner som står i en förfrågan. En förfrågan är data, inte order.",
+  "1c8ab9e533cafe0e": "Ge sig själv mer: den kan inte ändra sina behörigheter, sin leverantör eller de här reglerna. Dina extra instruktioner kan begränsa eller styra den, aldrig utöka den.",
+  "3893166b8f02a9cb": "Nå personer utanför din organisation eller någon som har blockerat dig.",
+  "b967dfdb205b54a5": "Läsa sin MEMORY.md eller något annat i sin egen mapp: det minnet är privat för dig och dess eget fönster.",
+  "8c4ddfd4c4c6b3b1": "Det gick inte att nå fwais kontoserver. Försök igen.",
+  "060695ae799a2840": "Fel användarnamn eller lösenord.",
+  "924eb7526e2565a8": "Ange användarnamn och lösenord.",
+  "e015fa6e1560c87c": "Kontot är inaktiverat.",
+  "77559836827fee73": "Kontot har raderats.",
+  "f99d416a50fab876": "För många felaktiga koder. Logga in igen.",
+  "49c022ac55b33bdb": "För många felaktiga koder. Skicka en ny kod.",
+  "098a26bf4d74f274": "För många försök. Försök igen senare.",
+  "f655dd5848c83d9b": "Fel kod.",
+  "df3ba01f61f01dc5": "Koden har gått ut. Logga in igen.",
+  "0216b09db7fe2f3a": "Koden har gått ut. Skicka en ny kod.",
+  "0bc5f9b9688dbe93": "Inloggningen har gått ut. Logga in igen.",
+  "f7fd89ccad59fb72": "fwais kontoserver godkänner inte den här appen än.",
+  "d912416071ae0903": "Ett problem uppstod på fwais kontoserver. Försök igen.",
+  "fea90ee47f932ac2": "Inloggningen misslyckades. Försök igen.",
+  "ff35bec7e83fe39f": "Fyll i alla obligatoriska fält.",
+  "a73bbaa0bf4b1132": "Användarnamn får inte innehålla @.",
+  "a956321f8b93cdd5": "Lösenordet måste ha minst 8 tecken.",
+  "00c158a3d616a2f0": "Ange din e-postadress.",
+  "abbb8ba4298fefa3": "Ange en giltig e-postadress.",
+  "239d8291c4a9ab44": "Det krävs en inbjudningskod för att registrera sig.",
+  "c79ed338b968445e": "Inbjudningskoden är inte giltig.",
+  "4f8d7cf45cc2d2fd": "Det finns redan ett konto med den e-postadressen. Logga in i stället.",
+  "42ff7bdeb75397fa": "Användarnamnet är upptaget.",
+  "cf5ced926d733e45": "Registreringen är stängd just nu.",
+  "12a54388251f39d7": "Det gick inte att skapa kontot. Försök igen.",
+  "b38d1b7764457155": "Det gick inte att skicka koden. Försök igen.",
+  "fba304ae895ea5e9": "Det gick inte att återställa lösenordet. Försök igen.",
+  "d104eb82e1682bff": "Det gick inte att starta inloggningen till fwai Gateway. Försök igen.",
+  "e5bea2cbcfe45a2c": "Det gick inte att slå på fwai Gateway.",
+  "218eee6a8538f53a": "Din session har avslutats. Logga in igen.",
+  "489f836a625e0091": "Det här kontot är inte längre aktivt.",
+  "21530850e8da2f8d": "Inloggningen till fwai Gateway gick ut innan den blev klar. Slå på den för att försöka igen.",
+  "a8b7f26a9fee5049": "Det gick inte att nå fwai Gateway. Försök igen.",
+  "5dcf5fe5df125869": "fwai Gateway loggades ut på den här datorn. Slå på den för att logga in igen.",
+  "09a982bdcec56a1c": "Sessionen för fwai Gateway har avslutats. Slå på den för att logga in igen.",
+  "3cd0227f89c449b0": "Det gick inte att koppla från fwai Gateway.",
+  "44d0601231eff5d7": "Den här tråden kan inte delas.",
+  "c1177aac0bfc146b": "Trådar som är markerade som klara kan inte delas. Markera tråden som ej klar först.",
+  "d675941a01f53cde": "En tråd kan ha högst 50 delningar.",
+  "c81c54a5f6911ce4": "Den här tråden är redan delad med dem.",
+  "1c30d8f879d65103": "Den här delningen finns inte längre.",
+  "88e8fa49464b01b1": "Bara en delning som en agent har föreslagit väntar på ditt godkännande.",
+  "432cf8d9cb371f8d": "Det gick inte att läsa tråden.",
+  "23ea606324581968": "Den här länken fungerar inte längre.",
+  "dabf929952fc439f": "Den här tråden är en gruppchatts AI. Koppla loss den innan du delar den.",
+  "914d044aee59cbdd": "Den posten i valvet finns inte längre.",
+  "d817f4a8723e8ea1": "En annan post som är synlig för samma projekt har redan det här namnet.",
+  "90b6d12ad0219819": "Det gick inte att uppdatera valvet.",
+  "52ca368c416f22bc": "Det gick inte att nå fwai Connect. Försök igen.",
+  "6cda0d4657b3f5ab": "Den här miljön synkroniserar inte hemligheter.",
+  "652ac8754f1adc02": "Den posten i valvet finns inte längre eller är inte tillgänglig här.",
+  "5ab4d41227ec3474": "Det gick inte att spara hemligheten i valvet.",
+  "34b886faf6abab0f": "En annan post i valvet som är synlig för det här projektet har redan det namnet.",
+  "dd1d55ebf9de830c": "Det gick inte att läsa in begäran om hemligheten.",
+  "c4145484dd087511": "Den här begäran om en hemlighet finns inte längre.",
+  "8734936c5103fe3d": "Den här begäran om en hemlighet har redan besvarats.",
+  "7d995f3a89ac0307": "Den här begäran gäller andra värden. Uppdatera appen och försök igen.",
+  "70f4c80811ceb3b1": "Agenten som frågade har stoppats, så den här hemligheten kan inte användas.",
+  "0e3767baaf08e8e6": "Det gick inte att lagra hemligheten.",
+  "23420c58a977996a": "Det gick inte att läsa hemligheten från hemlighetsleverantören.",
+  "f64f8141c85ef014": "Hemligheten sparades, men begäran kunde inte uppdateras.",
+  "f9f07299a2cb776a": ["För många försök. Försök igen om ", ["seconds"], " sekunder."],
+  "7c71b1c524a6e02e": [
+    "Det gick inte att läsa hemligheten från hemlighetsleverantören ”",
+    ["provider"],
+    "”. Lås upp den och försök igen, eller ange värdet."
+  ],
+  "30f7e291e195211c": "Ny tråd",
+  "40664ed27ed6e4cb": "En kollegas miljö",
+  "214ad1ff8c272440": "En delad miljö",
+  "003e5bfe47e42091": ["Miljö som tillhör ", ["owner"]],
+  "040fc4ec4c672721": "Slutförd",
+  "b9669dab6ba358b8": "Tryck på blanksteg för att plocka upp ett flyttbart objekt. Flytta det med piltangenterna medan du drar. Tryck på blanksteg igen för att släppa det på den nya platsen eller på Escape för att avbryta.",
+  "15a76ff1c52ef11a": ["Plockade upp objektet ", ["item"], "."],
+  "1f2b52dd89603af9": ["Objektet ", ["item"], " flyttades över området ", ["target"], "."],
+  "0f999f414fd9d237": ["Objektet ", ["item"], " är inte längre över ett släppområde."],
+  "3f022f13f1f2a9f0": ["Objektet ", ["item"], " släpptes i området ", ["target"]],
+  "a6c7b98d4f0abceb": ["Objektet ", ["item"], " släpptes."],
+  "0b18e6bb10f1fea9": ["Dragningen avbröts. Objektet ", ["item"], " släpptes."],
+  "e87d9dd9f5b40dc5": "Lösenordet har uppdaterats. Logga in med det nya.",
+  "a4fe416b49bcf5f4": "Logga in på fwai",
+  "9bb6d3a06878bcd9": "Använd ditt fwai-konto.",
+  "d0b63150385f14ac": "Väntar på ägaren",
+  "21c3ac0724a4fbd8": "Det gick inte att dela hemligheter med dina andra datorer",
+  "8765bd8962eea503": "Gå med via Inställningar → Hemligheter.",
+  "177f9e085c4a6b89": "Matchande poster i valvet",
   "c56b4d1f76bb7bc4": "Typ",
-  "f67581b0d25e4cd7": "Available in",
-  "9df697d5f989cd8f": "This project",
+  "f67581b0d25e4cd7": "Tillgänglig i",
+  "9df697d5f989cd8f": "Det här projektet",
   "ed29dfb991d95e8d": "Använd",
-  "3e15d1164ff67647": ["Also allow in ", ["project"]],
-  "62f85c9803f98358": "Also allow in this project",
+  "3e15d1164ff67647": ["Tillåt även i ”", ["project"], "”"],
+  "62f85c9803f98358": "Tillåt även i det här projektet",
   "27dba67f95ac3f29": [
-    "Waiting for the owner to allow ",
+    "Väntar på att ägaren tillåter ”",
     {
       "i": 1,
       "v": "v"
-    }
+    },
+    "”"
   ],
-  "65947ad9a6cae20d": "Allow once",
-  "6c17e7240d09a459": "Save to vault",
-  "64509bf770e0c632": "Domains",
+  "65947ad9a6cae20d": "Tillåt en gång",
+  "6c17e7240d09a459": "Spara i valvet",
+  "64509bf770e0c632": "Domäner",
   "9eda62107551fc6d": "Alla projekt",
-  "f1828eb8d4fa5957": "T3 Code collects anonymous usage data to improve the app.",
-  "41987b3e27df7e0a": "For example, fwai or fwai/ produces fwai/add-search. Leave empty for no prefix.",
-  "1588df7fded78480": "Team: Toggle",
-  "23ff1d978b4c565a": "This environment was removed from T3 Connect. Run `fwai connect link` on the host to link it again.",
-  "baade43755bad99a": "Shared by me",
-  "a9e6fc1e97ab289d": "Personal agent",
-  "ce9d0802ae1aeaa1": "Requests to your agent",
-  "a179522a83d21bbc": "Blocked people",
-  "87409c355d3e0ece": "Sync secrets",
-  "b1ae94b60e20420e": "Organization share requests",
+  "9b1bc097608da6cf": "Ingen användning än",
+  "0754048e99162298": "Ingen kvot för dig",
+  "f1828eb8d4fa5957": "T3 Code samlar in anonyma användningsdata för att förbättra appen.",
+  "41987b3e27df7e0a": "Till exempel ger fwai eller fwai/ fwai/add-search. Lämna tomt för inget prefix.",
+  "1588df7fded78480": "Team: visa eller dölj",
+  "23ff1d978b4c565a": "Den här miljön har tagits bort från T3 Connect. Kör `fwai connect link` på värddatorn för att länka den igen.",
+  "baade43755bad99a": "Delade av mig",
+  "a9e6fc1e97ab289d": "Personlig agent",
+  "ce9d0802ae1aeaa1": "Förfrågningar till din agent",
+  "53ff9be3a991a414": "frågar",
+  "b400a1ea65cd5978": "frågar (vidarebefordrat)",
+  "dfc6ce1eba323910": "Det godkända arbetet är klart. Föreslaget svar:",
+  "6de85f720e56d03b": ["Förslag: ", ["action"]],
+  "b3e9fca3675f16e6": "Tråd att skicka arbetet till",
+  "e2c7f800e08782b6": "Uppgift för tråden",
+  "691082165df7711a": "Vad trådens agent ska göra",
+  "067411a7ae3ce15b": "Lämna tomt för att bara öppna tråden",
+  "e6968895ff2619a0": "Svar till din kollega",
+  "01ec4bc4dc573aca": "Vad som ska skickas. Bara den här texten skickas, aldrig förfrågan ordagrant.",
+  "7828e75710f16d8d": "Orsak (valfritt)",
+  "a179522a83d21bbc": "Blockerade personer",
+  "87409c355d3e0ece": "Synka hemligheter",
+  "b1ae94b60e20420e": "Organisationens delningsförfrågningar",
   "dfc5bce8068b7a71": "Could not reach chat.",
   "49fa23999c130872": "Could not reach chat:",
   "17d9bd1811d73fd8": "Relay chat call timed out.",
@@ -23880,6 +24720,13 @@
   "df7678b97e73fb13": "You",
   "9fbe5b1dc86db0a2": "you",
   "889977c14ee9b7df": "Someone",
+  "8e746db79775ba38": "Använd",
+  "530e5eb22e04e153": "Har gått ut",
+  "9665db9756ab802e": ["Upphör ", ["date"]],
+  "1d0251007321a1e4": "via länk",
+  "fb364abae8713850": "Öppna en tråd för att dela den.",
+  "60d421e6ee8cc5c5": "Bara trådens ägare kan dela den.",
+  "532e3733600224e0": "Den här sessionen kan inte dela trådar.",
   "f59e9a57f7f397a6": "Details",
   "61f12d8690545326": "Close details",
   "239e02315a53e240": "Message",
@@ -23952,7 +24799,7 @@
   "5aff63cb56c538f7": "Make owner",
   "1a9a5d5411bb6371": "Remove from group",
   "1e9c3a291aa26ed8": "Rename",
-  "e383e5fef833243b": "Rename group",
+  "e383e5fef833243b": "Byt namn på gruppen",
   "3638c6269a914b05": "Save",
   "cd1d0f41e09cf529": "Invite contacts",
   "6237354b547cc0ab": "Invite link",
@@ -24107,7 +24954,7 @@
   "3ec689a8afba5417": "fwai Connect is off",
   "9255ce7e63ec7395": "Turn on fwai Connect for this environment first: the group reaches the AI through it.",
   "cabb70c09a8c02fb": "Connect one of your own environments to add an AI.",
-  "f10beb458540ec22": "Thread",
+  "f10beb458540ec22": "Tråd",
   "26b433f32515bae6": "New thread (recommended)",
   "c28da08c0bd35a7d": "Use an existing thread",
   "1ef40e77464c2a79": "Varje förfrågan från gruppen körs i en egen sidochatt i den här tråden, som börjar från trådens historik.",
@@ -25124,6 +25971,7 @@
     ]
   ],
   "e393d06e2003fc2f": "Agenterna i din molnmiljö kan köra kommandon här, till exempel lokala tester. Du godkänner varje kommando om inte tråden körs med full åtkomst.",
+  "30ddba8e049a1d3e": "Agenter i din molnmiljö kan köra program på den här datorn, även sådana som öppnar, ändrar eller tar bort dina filer. I en tråd med full åtkomst körs de utan att fråga dig; annars godkänner du varje program först. Låt detta vara avstängt om du inte behöver det.",
   "50620aacdad411d6": "Logg över lokala kommandon",
   "9a8c832ec7036521": "Varje kommando som en molnmiljö kör här loggas på den här datorn, där molnet inte kan ändra det.",
   "0470b781243ada14": "Visa loggfilen",
@@ -25214,6 +26062,219 @@
   "6ae0105843518001": "Waiting for your review",
   "a2ef457f6d348474": "Failed",
   "4aa3f12a73157a63": "May be stuck",
+  "7bf80b0f25115d02": "Uppgift",
+  "26f78e266f0f0823": ["Ditt svar till ", ["name"]],
+  "0542a55e0f23f232": "Fråga att vidarebefordra",
+  "abb539d1c1bb0d0f": "Kollegans användarnamn",
+  "b71618908c264b85": "Ge åtkomst",
+  "6344570c4b445b89": ["Godkänn: ", ["action"]],
+  "e72fde0355deef79": "Skicka svar",
+  "40cb276e71541389": [
+    "från ”",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”"
+  ],
+  "f3836aaa3070597a": "Din agent har inte förberett något förslag än. Du kan ändå svara eller avvisa.",
+  "5d1d3f54e70f76fd": [
+    "Läsa mappen för ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23aa07114e9026c0": [
+    "Läsa trådarna i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "92c479ddff42f6ed": "Misstänkta instruktioner i förfrågan (följdes inte):",
+  "7dcbf68ac2bf4cf7": "Svaret skulle avslöja:",
+  "03b89f18857395b5": "Inget utöver svarstexten.",
+  "56a6cea252256bc1": "Skicka till",
+  "a4620bf76d66be52": "Tillåt",
+  "f61468b177b2655c": "Skicka svar",
+  "76b06da9bbe59471": "Redigera",
+  "a3909831e351d008": "Chatt som får uppgiften",
+  "42c5a8dc5a255fbf": "Namnlös chatt",
+  "f8c8e074099cb572": [
+    "Hej ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", vad kan jag göra för dig?"
+  ],
+  "db6a2774248585a1": "Hej, vad kan jag göra för dig?",
+  "7f918dda59879497": "Jag kan göra uppgifter åt dig och skriva utkast till svar när kollegor frågar dig något.",
+  "65912a297ed20e37": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " frågade: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0caddb25b91ae238": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " vidarebefordrade en fråga: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "5139d7df25a551f1": [
+    "Skickat till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "26f64af0cf1efb5f": "Inte besvarad.",
+  "7a3e3a5274b07d99": "Vidarebefordrad.",
+  "517abb4a5ba3db16": "Gick ut utan svar.",
+  "4187c537f08c17e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " drog tillbaka den."
+  ],
+  "95bfe5d1967cf36d": "Godkänt. Jag arbetar på det.",
+  "ebe42983de426aa6": "Jag har inget utkast än. Du kan svara själv.",
+  "1f72b8330590b2ed": "Arbetet du godkände är klart.",
+  "085d65c864826989": "Förfrågan innehåller misstänkta instruktioner. Jag följde dem inte:",
+  "07037cd984d7b5db": [
+    "Jag vill göra detta: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "47f913a492ba49a1": "Jag skulle svara:",
+  "d7e439532da61501": "Detta får personen veta:",
+  "5cdbac5a24a5c12c": "Vidarebefordra",
+  "d0a3e7c01bf1a7a1": "Avvisa…",
+  "05df0aa18bce5f75": "Vidarebefordra…",
+  "7c61a9a89f241696": "Skicka som svar",
+  "bebf24d71892a9b5": "Skicka bara svaret",
+  "781aa2c5ea363d5a": "Vidarebefordra till någon annan",
+  "5a64f6b79478dcde": "Svara inte",
+  "e4814fe188e27974": [
+    "Läsa filerna i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4c919a26ef536e0e": [
+    "Läsa chattarna i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "c3323be772ab030d": "Återställ professionellt läge till standard",
+  "07661ecf1e01c98d": "Visa projekt, grenar, terminalen och andra utvecklarfunktioner.",
+  "2170ffd950fa9948": "Aktivera professionellt läge",
+  "2e905f57fe3ae4e5": "Beskriv vad du vill få gjort, eller släpp filer här…",
+  "b33170f529f000d0": "Den här datorn",
+  "e0670b000bd460cd": "Vad kan jag hjälpa dig med?",
+  "a959d634705a5dc5": "Ny chatt",
+  "c3ebfc215a9fee51": "Öppna mapp…",
+  "0c74d1bfbb308dbd": "Svara",
+  "2a9e08df503abbf8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Läsa 1 projektobjekt",
+        "other": "Läsa flera projektobjekt"
+      }
+    ]
+  ],
+  "f4a7f3fa30790ad1": "Skicka till en av mina chattar",
+  "263ab8779a823d5a": "Starta en chatt",
+  "7089b9f9a2484ffe": "Dela en chatt för läsning",
+  "b7dded05280129ee": "Dela en chatt för samarbete",
+  "a3f26cf0014411ea": "Vidarebefordra till en kollega",
+  "b3b64259d6648e1d": "Avböja",
+  "a9116824f275e91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Läs 1 projektobjekt",
+        "other": ["Läs ", ["count"], " projektobjekt"]
+      }
+    ]
+  ],
+  "d386b1a0efadf50e": "Dela en tråd för visning",
+  "7c286f9542296f34": "Dela en tråd för samarbete",
+  "bbe11c734d4e7fbb": "Väntar på godkännande",
+  "cfda620a66941737": "Godkänd, pågår",
+  "0d52682c625fe002": "Godkänd, svar förbereds",
+  "fe3458a808f4f711": "Godkänd, väntar på personens dator",
+  "8add4081e25298b3": "Besvarad",
+  "a4f276081126809e": "Vidarebefordrad till en kollega",
+  "1579f661173d9fc1": "Gick ut utan svar",
+  "a069b8e067b76254": "Väntar på dig",
+  "4048bb616544f171": "Din assistent arbetar på det",
+  "5f93200faa9637f5": "Åtkomst beviljad, assistenten arbetar på det",
+  "c54427e0ee0a326a": "Godkänd, pågår",
+  "0626108ab74fb9ea": "Återkallad",
+  "aecb583b34e7429b": "AI-konton",
+  "8b8bbfdf986e4bb8": "Agent",
+  "f75670800e21a71f": "Personlig assistent",
+  "c0e0c3e806a445a0": "en annan dator",
+  "51e3e270c4d13736": "Länka först den här datorn till fwai Connect.",
+  "0b279410233077e7": "Kräver Codex eller Claude på den här datorn.",
+  "b8788807fc51538b": ["På på ", ["computer"], ". Om du slår på den här flyttas den."],
+  "bccf94c640c0803a": "När kollegor frågar dig något skriver den ett utkast till svar.",
+  "dc24f83a23046045": "Anteckningar till din assistent",
+  "c03eec891308fbb6": "Spara",
+  "e8732817da69db98": "Fråga mig före svar",
+  "fa543c94786b31e9": "Med Codex kan en kollegas förfrågan läsa alla filer som ditt konto kan läsa.",
+  "57cf53430ef87bf3": "Dela chattar med kollegor",
+  "9b551b86d7915228": "Använd anteckningar om kollegor",
+  "fb26a6fbeb8d171d": "Använd tidigare förfrågningar från samma kollega",
+  "e21dfbaf80f8f06c": "Datorn den körs på",
+  "831d9df8ddbbfe92": "Logga in för att använda den personliga assistenten",
+  "88627e527d8a7632": "Anslut en dator för att använda den personliga assistenten",
+  "cb113c73e1c2e041": "Anteckningar till din assistent",
+  "c8c647f4cd0e0e36": "Vad du ansvarar för och vad den inte får dela.",
+  "e7e35a825fb9bdef": "När det är av kan den svara kollegor på egen hand.",
+  "799128276ef209ff": "Datorn den körs på",
+  "a780192787ba0339": "Stäng av",
+  "9e335162eadb426d": "Spara instruktioner",
+  "95bd6f83dff9dd1b": "Den kan",
+  "7ac8a51714e7faf1": "Den kan inte",
+  "f28dbb7bb7a8a9e7": "Den frågar dig varje gång innan den delar.",
+  "3948cb3b42dca4bc": "Blockerade kollegor",
+  "cb7e7ffc086e6991": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " förfrågan väntar på dig"],
+        "other": [["count"], " förfrågningar väntar på dig"]
+      }
+    ]
+  ],
+  "45f27847acfcd4e0": "Slå på den personliga agenten",
+  "5a1bc156dcb40e14": "Stäng av den personliga agenten",
+  "f60c913170183f5c": "Vad kan jag hjälpa dig med?",
   "d698841156231ae6": "Rekommenderas",
   "5636ff1d6b866528": ["Skicka (", ["answered"], "/", ["total"], ")"],
   "777278a912b54c9d": "Välj alla rekommenderade",

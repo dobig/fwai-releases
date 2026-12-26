@@ -9,6 +9,7 @@ import {
   MAX_TERMINALS_PER_GROUP,
   type ThreadTerminalGroup,
 } from "./types";
+import { drawerForMode, drawersFollowMode } from "./fwai/generalMode/generalModeTerminals"; // fwai:
 
 interface ThreadTerminalUiState {
   terminalOpen: boolean;
@@ -17,6 +18,7 @@ interface ThreadTerminalUiState {
   activeTerminalId: string;
   terminalGroups: ThreadTerminalGroup[];
   activeTerminalGroupId: string;
+  fwaiParkedOpen?: true; // fwai: general mode
 }
 
 const TERMINAL_UI_STATE_STORAGE_KEY = "t3code:terminal-state:v1";
@@ -503,7 +505,7 @@ function updateTerminalUiStateByThreadKey(
 
   const threadKey = terminalThreadKey(threadRef);
   const current = selectThreadTerminalUiState(terminalUiStateByThreadKey, threadRef);
-  const next = updater(current);
+  const next = drawerForMode(updater(current), current); // fwai:
   if (next === current) {
     return terminalUiStateByThreadKey;
   }
@@ -844,3 +846,5 @@ export const useTerminalUiStateStore = create<TerminalUiStateStoreState>()(
     },
   ),
 );
+
+drawersFollowMode(useTerminalUiStateStore); // fwai:

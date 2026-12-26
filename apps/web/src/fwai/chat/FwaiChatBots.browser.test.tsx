@@ -1742,7 +1742,7 @@ describe("group AIs", () => {
       { locale: "zh" },
     );
     await expect.element(screen.getByText(/用时 38s/)).toBeVisible();
-    await expect.element(screen.getByText("由 Reviewer 唤起 · 起因 bob")).toBeVisible();
+    await expect.element(screen.getByText("由 Reviewer 唤醒 · 起因 bob")).toBeVisible();
     await expect.element(screen.getByText("等待 alice 审批")).toBeVisible();
     await shot("web-ai-timeline-zh");
   });

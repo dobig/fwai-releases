@@ -355,10 +355,32 @@ export const PersonalAgentSetEnabledInput = Schema.Struct({
 });
 export type PersonalAgentSetEnabledInput = typeof PersonalAgentSetEnabledInput.Type;
 
-/** Changes the agent's model or the owner's instructions; omitted fields stay as they are. */
+/** General mode's turn-on after a new sign-in: only while the account has no agent. */
+export const PersonalAgentEnableAutomaticallyInput = Schema.Struct({
+  /** Best first; the first whose provider can run now is used. Each must confine reads. */
+  modelSelections: Schema.NonEmptyArray(ModelSelection),
+});
+export type PersonalAgentEnableAutomaticallyInput =
+  typeof PersonalAgentEnableAutomaticallyInput.Type;
+
+/** The permissions that are one switch each. */
+export const PersonalAgentPermissionsPatch = Schema.Struct({
+  reply: Schema.optionalKey(PersonalAgentPermissions.fields.reply),
+  share: Schema.optionalKey(PersonalAgentPermissions.fields.share),
+  readMemory: Schema.optionalKey(Schema.Boolean),
+  usePriorRequests: Schema.optionalKey(Schema.Boolean),
+});
+export type PersonalAgentPermissionsPatch = typeof PersonalAgentPermissionsPatch.Type;
+
+/**
+ * Changes the agent's model, the owner's instructions or single permissions; omitted fields stay
+ * as they are.
+ */
 export const PersonalAgentConfigureInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   instructions: Schema.optional(AgentText(PERSONAL_AGENT_INSTRUCTIONS_MAX_LENGTH)),
+  /** An environment older than this field ignores it; its answer shows whether it applied. */
+  permissions: Schema.optional(PersonalAgentPermissionsPatch),
 });
 export type PersonalAgentConfigureInput = typeof PersonalAgentConfigureInput.Type;
 

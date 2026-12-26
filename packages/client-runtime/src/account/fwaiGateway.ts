@@ -11,6 +11,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Layer from "effect/Layer";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -181,11 +182,62 @@ export async function hasFwaiGatewayQuota(options: FwaiGatewayClientOptions): Pr
     ).pipe(Effect.provide(options.httpClient)),
   );
   if (subscription.subscription.active) return true;
-  if (Option.isSome(organization)) {
-    const quota = FwaiGateway.organizationQuotaFromResponse(organization.value);
-    if (quota !== null && quota.projects.some((project) => project.usable)) return true;
+  return Option.isSome(organization) && organizationAllows(organization.value);
+}
+
+const organizationAllows = (response: FwaiGateway.FwaiGatewayOrganizationResponse) =>
+  FwaiGateway.organizationQuotaFromResponse(response)?.projects.some(({ usable }) => usable) ===
+  true;
+
+/** The gateway's answer for an account outside any organization; a bare 404 is not one. */
+const isNotOrganizationMember = (error: FwaiGateway.FwaiGatewayError) =>
+  error.status === 404 && error.code === "not_org_member";
+
+export type FwaiGatewayQuota = "available" | "none" | "unknown";
+
+/**
+ * `hasFwaiGatewayQuota` for callers that act on its absence: `none` only when the gateway answered
+ * for both the plan and the organization. Never rejects; anything it could not read is `unknown`.
+ */
+export async function readFwaiGatewayQuota(
+  options: FwaiGatewayClientOptions,
+): Promise<FwaiGatewayQuota> {
+  const read = async (accessToken: string) => {
+    const [plan, organization] = await Effect.runPromise(
+      Effect.all(
+        [
+          Effect.result(FwaiGateway.getSubscription(options.gateway, accessToken)),
+          FwaiGateway.getOrganization(options.gateway, accessToken).pipe(
+            Effect.map(organizationAllows),
+            Effect.catchIf(isNotOrganizationMember, () => Effect.succeed(false)),
+            Effect.result,
+          ),
+        ],
+        { concurrency: 2 },
+      ).pipe(Effect.provide(options.httpClient)),
+    );
+    const allowed =
+      (Result.isSuccess(plan) && plan.success.subscription.active) ||
+      (Result.isSuccess(organization) && organization.success);
+    const failures = [
+      ...(Result.isFailure(plan) ? [plan.failure] : []),
+      ...(Result.isFailure(organization) ? [organization.failure] : []),
+    ];
+    return {
+      quota: allowed ? "available" : failures.length === 0 ? "none" : "unknown",
+      unauthorized: failures.some((failure) => failure.status === 401),
+    } as const;
+  };
+  try {
+    const accessToken = await options.getAccessToken();
+    if (accessToken === null) return "unknown";
+    const first = await read(accessToken);
+    if (first.quota !== "unknown" || !first.unauthorized) return first.quota;
+    const refreshed = (await options.refreshAccessToken?.(accessToken)) ?? null;
+    return refreshed === null ? "unknown" : (await read(refreshed)).quota;
+  } catch {
+    return "unknown";
   }
-  return false;
 }
 
 export {
@@ -374,9 +426,8 @@ const readColleagues = (
       })),
       nextCursor: page.next_cursor,
     })),
-    Effect.catchIf(
-      (error) => error.status === 404 && error.code === "not_org_member",
-      () => Effect.succeed({ inOrganization: false, members: [], nextCursor: null }),
+    Effect.catchIf(isNotOrganizationMember, () =>
+      Effect.succeed({ inOrganization: false, members: [], nextCursor: null }),
     ),
     Effect.map((colleagues) => ({ action: "gateway_account" as const, colleagues })),
   );

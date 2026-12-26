@@ -12,6 +12,8 @@ import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
+import { SpeedName } from "~/fwai/SpeedName"; // fwai:
+import { withSpeedName } from "~/fwai/storedNames"; // fwai:
 import { cn } from "~/lib/utils";
 import {
   Menu,
@@ -107,6 +109,7 @@ export function describeComposerEffort(
     },
     resolve,
   );
+  display.label = withSpeedName(display, resolve); // fwai:
   // The same reasoning control the column lists, wherever the agent put it among its options.
   const reasoning =
     columnControls(visibility.selectDescriptors, visibility.booleanDescriptors).effort
@@ -609,7 +612,7 @@ function SpeedSegment(props: {
       {speed === "Fast" || speed === "Ultrafast" ? (
         <FastBolt ultra={speed === "Ultrafast"} />
       ) : null}
-      {props.label}
+      <SpeedName label={props.label} /> {/* fwai: */}
     </>
   );
   if (!props.description) return <button {...buttonProps}>{content}</button>;

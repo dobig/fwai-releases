@@ -13,6 +13,7 @@ import {
 import * as Schema from "effect/Schema";
 import type { AsyncResult } from "effect/reactivity";
 
+import { failureCopy } from "~/fwai/knownCopy";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { toastManager } from "../ui/toast";
@@ -23,15 +24,12 @@ import {
   type LinkGroupChoice,
   linkCommandPlan,
 } from "@t3tools/client-runtime/link-groups";
+import { useGT, useMessages } from "gt-react";
 import { openLinkGroupChoiceDialog, openLinkThreadsDialog } from "./linkGroupsDialogState";
 
 const isThreadShareError = Schema.is(ThreadShareError);
 const isDuplicateShare = (error: unknown) =>
   isThreadShareError(error) && error.reason === "duplicate";
-
-function failureMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message.trim() !== "" ? error.message : fallback;
-}
 
 export type LinkThreadsSubmitResult =
   | { readonly _tag: "Success" }
@@ -46,6 +44,8 @@ export type LinkThreadsSubmitResult =
  * `/link` both go through here.
  */
 export function useLinkThreadsSubmit() {
+  const m = useMessages();
+  const gt = useGT();
   const createLinkGroup = useAtomCommand(serverEnvironment.createLinkGroup, {
     reportFailure: false,
   });
@@ -70,7 +70,7 @@ export function useLinkThreadsSubmit() {
     ): LinkThreadsSubmitResult =>
       isAtomCommandInterrupted(result)
         ? { _tag: "Interrupted" }
-        : { _tag: "Failure", message: failureMessage(squashAtomCommandFailure(result), fallback) };
+        : { _tag: "Failure", message: failureCopy(squashAtomCommandFailure(result), m, fallback) };
 
     for (const grant of input.plan.grants) {
       const shared = await grantThreadShare({
@@ -79,7 +79,10 @@ export function useLinkThreadsSubmit() {
       });
       // A share the caller did not know about (the detail was not loaded) is kept as it is.
       if (shared._tag === "Failure" && !isDuplicateShare(squashAtomCommandFailure(shared))) {
-        return fail(shared, `Could not share this thread with ${grant.target.label}.`);
+        return fail(
+          shared,
+          gt`Could not share this thread with ${{ target: grant.target.label }}.`,
+        );
       }
     }
     if (input.linkId === null) {
@@ -93,7 +96,7 @@ export function useLinkThreadsSubmit() {
           ],
         },
       });
-      if (result._tag === "Failure") return fail(result, "Could not link the threads.");
+      if (result._tag === "Failure") return fail(result, gt`Could not link the threads.`);
       return { _tag: "Success" };
     }
     for (const member of input.plan.members) {
@@ -101,7 +104,7 @@ export function useLinkThreadsSubmit() {
         environmentId: threadRef.environmentId,
         input: { linkId: input.linkId, ...member },
       });
-      if (result._tag === "Failure") return fail(result, "Could not add the threads.");
+      if (result._tag === "Failure") return fail(result, gt`Could not add the threads.`);
     }
     return { _tag: "Success" };
   };
@@ -113,6 +116,7 @@ export function useLinkThreadsSubmit() {
  * through (or handed over to a dialog), so the composer knows to clear.
  */
 export function useRunLinkCommand() {
+  const gt = useGT();
   const submitLink = useLinkThreadsSubmit();
   return async (
     threadRef: ScopedThreadRef,
@@ -140,15 +144,15 @@ export function useRunLinkCommand() {
       case "linked":
         toastManager.add({
           type: "info",
-          title: `Already linked with ${candidate.title}`,
+          title: gt`Already linked with ${{ title: candidate.title }}`,
           description: plan.name,
         });
         return true;
       case "full":
         toastManager.add({
           type: "error",
-          title: `${plan.name} is full`,
-          description: `A group holds at most ${LINK_MAX_MEMBERS} threads.`,
+          title: gt`${{ group: plan.name }} is full`,
+          description: gt`A group holds at most ${{ count: LINK_MAX_MEMBERS }} threads.`,
         });
         return false;
     }
@@ -160,19 +164,19 @@ export function useRunLinkCommand() {
     });
     if (result._tag === "Interrupted") return false;
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: "Could not link", description: result.message });
+      toastManager.add({ type: "error", title: gt`Could not link`, description: result.message });
       return false;
     }
     toastManager.add({
       type: "success",
       title:
         plan.kind === "create"
-          ? "Threads linked"
+          ? gt`Threads linked`
           : plan.addsCandidate
-            ? `Added ${candidate.title}`
+            ? gt`Added ${{ title: candidate.title }}`
             : plan.addsCurrent
-              ? "Added this thread"
-              : "Purpose updated",
+              ? gt`Added this thread`
+              : gt`Purpose updated`,
       description: plan.name,
     });
     return true;

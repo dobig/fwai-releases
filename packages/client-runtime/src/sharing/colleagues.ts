@@ -1,5 +1,7 @@
+import { msg } from "gt-i18n";
+
 /** Shown for a gateway account whose username cannot be resolved. Never fall back to an email. */
-export const UNKNOWN_COLLEAGUE_NAME = "A colleague";
+export const UNKNOWN_COLLEAGUE_NAME = msg("A colleague");
 
 export function colleagueInitial(username: string): string {
   const first = username.trim().codePointAt(0);

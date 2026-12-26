@@ -2,6 +2,8 @@
 
 fwai separates **device preferences** (saved locally per browser/device, like Appearance and Confirmations) from **server settings** (stored on each environment, like Threads, Worktrees, and Source control).
 
+On web and desktop, project settings are shown only in [professional mode](./README.md#general-and-professional-mode). <!-- fwai: -->
+
 ## Scope and inheritance
 
 Use the **"Applying settings for …"** selector at the top of Settings (web/desktop) or the header filter (mobile) to choose which **environment(s)** and **project** you are editing:

@@ -26,6 +26,25 @@ agent's own folder, and does not load Claude's auto memory. Codex cannot limit w
 on Codex the agent could read any file your account can, `MEMORY.md` included; it is only told not
 to. Choose Claude if that matters. Providers that cannot block commands and writes cannot run the agent.
 
+## Without professional mode
+
+On web and desktop, with **Professional mode** off, the agent is called your personal assistant. The app
+opens on its conversation, and it has a larger entry at the top of the sidebar while it is on; off, it is
+not in the sidebar. New chats never start in its folder. Colleagues'
+requests appear there as its messages: send the reply, edit it first, forward the question to someone else,
+or don't reply. **Settings → Personal assistant** turns it on or off and holds your notes for it; the rest is under
+**Advanced**. Permissions per project and extra folders are not shown, but what you set still applies. Turn
+on **Professional mode** in **Settings → General** to change them.
+
+When you sign in to fwai this way and your account has no assistant yet, it turns itself on, on the
+computer you signed in on, as soon as that computer is linked to fwai Connect and Claude can run there. It may then read your projects and threads,
+message threads and start new ones for a colleague's request without asking; replies and sharing still
+wait for you. If you set it up there before, your permissions stay as they were. Once you turn it
+off, it stays off on all your computers until you turn it on.
+
+Removing the computer it runs on from your account frees it: turn it on in another computer, or sign in
+there.
+
 ## Your agent window
 
 In its own window your agent works for you with your authority: it can read and message your

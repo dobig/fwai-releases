@@ -35,6 +35,7 @@ import { usePrimaryEnvironmentId } from "../state/environments";
 import { environmentServerConfigsAtom } from "../state/server";
 import { readIsSharedEnvironment } from "../state/sharing";
 import { runFwaiThreadMenuAction } from "./fwaiSidebar";
+import { readProfessionalMode } from "./generalMode/professionalMode";
 
 /** What the full menu needs beyond upstream's sidebar state; see `fwaiSidebarThreadMenuFlags`. */
 export interface FwaiSidebarThreadMenuExtras {
@@ -44,6 +45,7 @@ export interface FwaiSidebarThreadMenuExtras {
   /** The environment offers Find in thread; it only acts on the open thread. */
   readonly canFind: boolean;
   readonly sharedEnvironment: boolean;
+  readonly professionalMode?: boolean;
 }
 
 /**
@@ -80,6 +82,7 @@ export function fwaiSidebarThreadMenuFlags(
     canFind:
       appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.threadFind === true,
     sharedEnvironment: readIsSharedEnvironment(environmentId),
+    professionalMode: readProfessionalMode(),
   };
 }
 

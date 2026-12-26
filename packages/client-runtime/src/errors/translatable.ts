@@ -1,5 +1,6 @@
 import { isMsg, mSource, type M, type Msg } from "gt-i18n";
 import * as Schema from "effect/Schema";
+import { joinSentences } from "../fwai/joinSentences.ts"; // fwai:
 
 /** What `msg()` returns: plain text, or an object that carries the text's values or context. */
 export type Marked = string | Msg;
@@ -19,7 +20,7 @@ export function markedTextEnglish(text: MarkedText): string {
 }
 
 export function resolveMarkedText(text: MarkedText, resolve: M = mSource): string {
-  return text.map((sentence) => resolve(sentence)).join(" ");
+  return joinSentences(text.map((sentence) => resolve(sentence))); // fwai:
 }
 
 /** `detail` in English plus the marked text, for errors whose `message` reads `detail`. */

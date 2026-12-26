@@ -3,6 +3,7 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
+import { generalModeMenuItems } from "../fwai/generalMode/generalModeThreadMenu"; // fwai:
 import { fwaiCopyToEnvironmentItems } from "../fwai/threadCopy/threadCopyMenu"; // fwai:
 
 export type ThreadActionMenuId =
@@ -56,10 +57,11 @@ export function buildDraftActionMenuItems(
     readonly hasPath: boolean;
     readonly hasBranch: boolean;
     readonly hasProject: boolean;
+    readonly professionalMode?: boolean; // fwai:
   },
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<DraftActionMenuId>> {
-  return [
+  const items: ReadonlyArray<ContextMenuItem<DraftActionMenuId>> = /* fwai: */ [
     {
       id: "copy",
       label: resolve(msg({ context: "submenu of things to copy" })`Copy`),
@@ -103,9 +105,11 @@ export function buildDraftActionMenuItems(
       separatorBefore: true,
     },
   ];
+  return generalModeMenuItems(items, options.professionalMode); // fwai:
 }
 
 export interface ThreadActionMenuState {
+  readonly professionalMode?: boolean; // fwai: false trims the menu
   readonly canOperate: boolean;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
@@ -718,6 +722,7 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
-  const items = withShortcutDetails(menuItems, state.shortcutLabel);
+  const modeItems = generalModeMenuItems(menuItems, state.professionalMode); // fwai:
+  const items = withShortcutDetails(modeItems, state.shortcutLabel); // fwai:
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }

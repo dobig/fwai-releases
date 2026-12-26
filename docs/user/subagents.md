@@ -2,6 +2,8 @@
 
 fwai supports running parallel agents—either spawned natively by a provider or delegated through fwai's orchestration tools—so a parent thread can split up research, implementation, or reviews across models, worktrees, or machines.
 
+On web and desktop, the **Subagents** tab and thread details are shown only in [professional mode](./README.md#general-and-professional-mode).
+
 ## Two kinds of subagents
 
 | Type                         | How it starts                                                                                       | Interactive?                                | Where approvals go                                       |

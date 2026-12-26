@@ -16,7 +16,7 @@ import {
   chatSearchQueryReady,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { SearchIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -26,6 +26,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { SharedTooltipTrigger } from "../../components/ui/shared-tooltip";
 import { TimeLabel } from "./FwaiChatSidebarRow";
 import { formatChatTimestampTooltip } from "~/timestampFormat";
+import { useProfessionalMode } from "../generalMode/professionalMode";
 import { useClientSettings } from "~/hooks/useSettings";
 import { Button } from "../../components/ui/button";
 import { SidebarGroup, SidebarInput } from "../../components/ui/sidebar";
@@ -245,6 +246,8 @@ function useOpenSearchHit() {
  */
 export function FwaiChatSidebarSearch(props: { readonly actions?: ReactNode }) {
   const m = useMessages();
+  const gt = useGT();
+  const professionalMode = useProfessionalMode();
   const [query, setQuery] = useAtom(chatSidebarQueryAtom);
   const focusRequest = useAtomValue(chatSearchFocusAtom);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -269,7 +272,11 @@ export function FwaiChatSidebarSearch(props: { readonly actions?: ReactNode }) {
               setQuery("");
             }
           }}
-          placeholder={m(CHAT_SEARCH_COPY.searchMessages)}
+          placeholder={
+            professionalMode
+              ? m(CHAT_SEARCH_COPY.searchMessages)
+              : gt({ context: "search field placeholder" })`Search`
+          }
           aria-label={m(CHAT_SEARCH_COPY.searchMessages)}
           className="min-w-0 flex-1"
         />

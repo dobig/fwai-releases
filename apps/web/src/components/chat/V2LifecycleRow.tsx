@@ -4,6 +4,7 @@ import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
 import { use, type ReactNode } from "react";
+import { reasoningLevelName } from "../../fwai/storedNames"; // fwai:
 import { useThreadShell, useProject } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -805,6 +806,7 @@ export function useModelSwitchNote(
   environmentId: EnvironmentId,
   modelSwitch: OrchestrationV2ModelSwitch | undefined,
 ) {
+  const m = useMessages(); // fwai:
   const providers =
     useAtomValue(
       modelSwitch ? serverEnvironment.providersValueAtom(environmentId) : noSwitchProviders,
@@ -816,7 +818,8 @@ export function useModelSwitchNote(
     const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
     const model = provider?.models.find((candidate) => candidate.slug === selection.model);
     const modelName = model ? getTriggerDisplayModelName(model, provider?.driver) : selection.model;
-    return [change.modelChanged ? modelName : null, effort].filter(Boolean).join(" ");
+    const level = effort && reasoningLevelName(effort, m); // fwai:
+    return [change.modelChanged ? modelName : null, level].filter(Boolean).join(" "); // fwai: level
   };
   const { from, to } = modelSwitch;
   const label = `${describe(from, change.effort?.from)} → ${describe(to, change.effort?.to)}`;

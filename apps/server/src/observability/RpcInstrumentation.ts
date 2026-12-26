@@ -135,6 +135,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.linksGetChain]: "links",
   [WS_METHODS.personalAgentGetState]: "personalAgent",
   [WS_METHODS.personalAgentSetEnabled]: "personalAgent",
+  [WS_METHODS.personalAgentEnableAutomatically]: "personalAgent", // fwai:
   [WS_METHODS.personalAgentSetPermissions]: "personalAgent",
   [WS_METHODS.personalAgentConfigure]: "personalAgent",
   [WS_METHODS.personalAgentAsk]: "personalAgent",

@@ -25,6 +25,7 @@ import * as ProviderSessionManager from "../../src/orchestration-v2/ProviderSess
 import * as ProviderAuthService from "../../src/provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "../../src/provider/providerInstallation.ts";
 import * as ProviderInstanceRegistry from "../../src/provider/ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "../../src/provider/ProviderInstanceRegistryMutator.ts";
 import * as ProviderMaintenanceRunner from "../../src/provider/providerMaintenanceRunner.ts";
 import * as FwaiLocalSync from "../../src/fwai/localSync/FwaiLocalSync.ts";
 import * as FwaiSyncBarrier from "../../src/fwai/sync/FwaiSyncBarrier.ts";
@@ -120,6 +121,8 @@ export const layerVaultAndCredentialsUnused = Layer.mergeAll(
 const layerProviderSetup = Layer.mergeAll(
   Layer.mock(AcpRegistrySupport.AcpRegistryCatalog)({}),
   Layer.mock(ProviderInstallation.ProviderInstallation)({}),
+  // The personal agent's, which its tools reach.
+  Layer.mock(ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator)({}),
   Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   // The provider tool's gateway Sign in card; nothing is announced here.
   Layer.succeed(McpSignInNotices.McpSignInNotices, {

@@ -22,10 +22,13 @@ import {
 } from "@t3tools/contracts";
 import { threadInviteUrl } from "@t3tools/shared/threadInvites";
 import { Building2Icon, FolderIcon, LinkIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { T, Var, useGT, useMessages } from "gt-react";
 
+import { failureCopy } from "~/fwai/knownCopy";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { configuredHostedAppUrl } from "~/hostedPairing";
+import type { MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useQuietThreadProjection } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
@@ -79,9 +82,6 @@ type MembersState = {
   readonly error: string | null;
 };
 
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback;
-
 function sameTarget(share: ThreadShare, target: ThreadShareTarget) {
   return share.target.kind === target.kind && share.target.id === target.id;
 }
@@ -93,6 +93,8 @@ function ThreadShareDialog({
   readonly threadRef: ScopedThreadRef;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
   const shares = projection?.thread.shares ?? [];
   const directory = useOrganizationDirectory();
@@ -148,10 +150,17 @@ function ThreadShareDialog({
         loading: false,
         error: isNotOrganizationMemberError(error)
           ? null
-          : errorMessage(error, "Could not search your organization."),
+          : failureCopy(error, m, gt`Could not search your organization.`),
       }));
     }
   };
+
+  const unloadable = useEffectEvent((failure: unknown) =>
+    failureCopy(failure, m, gt`Could not load your organization.`),
+  );
+  const unsearchable = useEffectEvent((failure: unknown) =>
+    failureCopy(failure, m, gt`Could not search your organization.`),
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the gateway's organization and first members page when the dialog opens
   useEffect(() => {
@@ -173,7 +182,7 @@ function ThreadShareDialog({
             ? { status: "none" }
             : {
                 status: "failed",
-                message: errorMessage(error, "Could not load your organization."),
+                message: unloadable(error),
               },
         );
       },
@@ -189,9 +198,7 @@ function ThreadShareDialog({
         setMembers((current) => ({
           ...current,
           loading: false,
-          error: isNotOrganizationMemberError(error)
-            ? null
-            : errorMessage(error, "Could not search your organization."),
+          error: isNotOrganizationMemberError(error) ? null : unsearchable(error),
         }));
       },
     );
@@ -216,7 +223,9 @@ function ThreadShareDialog({
     });
     setBusyKey(null);
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-    setActionError(errorMessage(squashAtomCommandFailure(result), "Could not share the thread."));
+    setActionError(
+      failureCopy(squashAtomCommandFailure(result), m, gt`Could not share the thread.`),
+    );
   };
 
   const makeLink = async () => {
@@ -238,7 +247,9 @@ function ThreadShareDialog({
       setCreatedLink(threadInviteUrl(configuredHostedAppUrl(), result.value.token));
       return;
     }
-    setActionError(errorMessage(squashAtomCommandFailure(result), "Could not create the link."));
+    setActionError(
+      failureCopy(squashAtomCommandFailure(result), m, gt`Could not create the link.`),
+    );
   };
 
   const revoke = async (share: ThreadShare, removeJoined = false) => {
@@ -254,7 +265,7 @@ function ThreadShareDialog({
     });
     setBusyKey(null);
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-    setActionError(errorMessage(squashAtomCommandFailure(result), "Could not stop sharing."));
+    setActionError(failureCopy(squashAtomCommandFailure(result), m, gt`Could not stop sharing.`));
   };
 
   const decide = async (share: ThreadShare, approve: boolean) => {
@@ -267,13 +278,13 @@ function ThreadShareDialog({
     setBusyKey(null);
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
     setActionError(
-      errorMessage(squashAtomCommandFailure(result), "Could not record the decision."),
+      failureCopy(squashAtomCommandFailure(result), m, gt`Could not record the decision.`),
     );
   };
 
   const organizationView: OrganizationState =
     directory === null
-      ? { status: "failed", message: "Sign in to your fwai account to share." }
+      ? { status: "failed", message: gt`Sign in to your fwai account to share.` }
       : organization;
   const picks = organizationView.status === "ready" ? organizationView.picks : null;
   const visibleMembers = members.members.filter((member) => member.user_id !== signedInUserId);
@@ -288,7 +299,7 @@ function ThreadShareDialog({
         disabled={!canShare || existing !== undefined || busyKey !== null}
         onClick={() => void grant(target)}
       >
-        {existing !== undefined ? "Shared" : "Share"}
+        {existing !== undefined ? gt`Shared` : gt`Share`}
       </Button>
     );
   };
@@ -302,17 +313,21 @@ function ThreadShareDialog({
     >
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Share thread</DialogTitle>
+          <DialogTitle>
+            <T>Share thread</T>
+          </DialogTitle>
           <DialogDescription>
-            People you share with open this thread in their own fwai until you settle it. It keeps
-            running on this computer, so they cannot use it while this computer is offline.
+            <T>
+              People you share with open this thread in their own fwai until you settle it. It keeps
+              running on this computer, so they cannot use it while this computer is offline.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
               <ToggleGroup
-                aria-label="Access"
+                aria-label={gt`Access`}
                 className="w-full *:flex-1"
                 value={[role]}
                 onValueChange={(next) => {
@@ -320,13 +335,17 @@ function ThreadShareDialog({
                   if (value === "viewer" || value === "collaborator") setRole(value);
                 }}
               >
-                <Toggle value="collaborator">Can send messages</Toggle>
-                <Toggle value="viewer">Can view</Toggle>
+                <Toggle value="collaborator">
+                  <T>Can send messages</T>
+                </Toggle>
+                <Toggle value="viewer">
+                  <T>Can view</T>
+                </Toggle>
               </ToggleGroup>
               {role === "collaborator" ? (
                 <div className="flex items-center justify-between gap-3">
                   <Label htmlFor="thread-share-approval">
-                    Commands and file changes need my approval
+                    <T>Commands and file changes need my approval</T>
                   </Label>
                   <Switch
                     id="thread-share-approval"
@@ -338,30 +357,42 @@ function ThreadShareDialog({
             </div>
 
             <div className="flex flex-col gap-2">
-              <p className="font-medium text-xs text-muted-foreground">Invite link</p>
+              <p className="font-medium text-xs text-muted-foreground">
+                <T>Invite link</T>
+              </p>
               <div className="flex flex-wrap gap-2">
                 <ToggleGroup
-                  aria-label="Who can join"
+                  aria-label={gt`Who can join`}
                   value={[linkMode]}
                   onValueChange={(next) => {
                     const value = next[0];
                     if (value === "single" || value === "multi") setLinkMode(value);
                   }}
                 >
-                  <Toggle value="single">One person</Toggle>
-                  <Toggle value="multi">Anyone with the link</Toggle>
+                  <Toggle value="single">
+                    <T>One person</T>
+                  </Toggle>
+                  <Toggle value="multi">
+                    <T>Anyone with the link</T>
+                  </Toggle>
                 </ToggleGroup>
                 <ToggleGroup
-                  aria-label="Expires after"
+                  aria-label={gt`Expires after`}
                   value={[linkExpiry]}
                   onValueChange={(next) => {
                     const value = next[0];
                     if (value === "1d" || value === "7d" || value === "30d") setLinkExpiry(value);
                   }}
                 >
-                  <Toggle value="1d">1 day</Toggle>
-                  <Toggle value="7d">7 days</Toggle>
-                  <Toggle value="30d">30 days</Toggle>
+                  <Toggle value="1d">
+                    <T>1 day</T>
+                  </Toggle>
+                  <Toggle value="7d">
+                    <T>7 days</T>
+                  </Toggle>
+                  <Toggle value="30d">
+                    <T>30 days</T>
+                  </Toggle>
                 </ToggleGroup>
                 <Button
                   size="sm"
@@ -369,18 +400,18 @@ function ThreadShareDialog({
                   disabled={!canShare || busyKey !== null}
                   onClick={() => void makeLink()}
                 >
-                  Create link
+                  <T>Create link</T>
                 </Button>
               </div>
               {createdLink !== null ? (
                 <div className="flex items-center gap-2">
-                  <Input aria-label="Invite link" readOnly value={createdLink} />
+                  <Input aria-label={gt`Invite link`} readOnly value={createdLink} />
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => copyToClipboard(createdLink, undefined)}
                   >
-                    {isCopied ? "Copied" : "Copy"}
+                    {isCopied ? gt`Copied` : gt`Copy`}
                   </Button>
                 </div>
               ) : null}
@@ -394,8 +425,8 @@ function ThreadShareDialog({
               <>
                 <div className="flex flex-col gap-2">
                   <Input
-                    aria-label="Search colleagues by username"
-                    placeholder="Search colleagues by username"
+                    aria-label={gt`Search colleagues by username`}
+                    placeholder={gt`Search colleagues by username`}
                     value={members.query}
                     onChange={(event) => {
                       const query = event.target.value;
@@ -409,7 +440,7 @@ function ThreadShareDialog({
                   />
                   <ul
                     className="flex max-h-48 flex-col gap-1 overflow-y-auto"
-                    aria-label="Colleagues"
+                    aria-label={gt`Colleagues`}
                   >
                     {visibleMembers.map((member) => (
                       <li key={member.user_id} className="flex items-center gap-2 text-sm">
@@ -423,7 +454,9 @@ function ThreadShareDialog({
                       </li>
                     ))}
                     {!members.loading && visibleMembers.length === 0 && members.error === null ? (
-                      <li className="text-muted-foreground text-xs">No colleagues found.</li>
+                      <li className="text-muted-foreground text-xs">
+                        <T>No colleagues found.</T>
+                      </li>
                     ) : null}
                   </ul>
                   {members.error !== null ? (
@@ -434,11 +467,15 @@ function ThreadShareDialog({
                 </div>
 
                 {picks !== null && (picks.projects.length > 0 || picks.organization !== null) ? (
-                  <ul className="flex flex-col gap-1" aria-label="Projects and organization">
+                  <ul className="flex flex-col gap-1" aria-label={gt`Projects and organization`}>
                     {picks.projects.map((project) => (
                       <li key={project.id} className="flex items-center gap-2 text-sm">
                         <FolderIcon aria-hidden className="size-4 text-muted-foreground" />
-                        <span className="truncate">Project {project.label}</span>
+                        <span className="truncate">
+                          <T>
+                            Project <Var>{project.label}</Var>
+                          </T>
+                        </span>
                         {targetAction(project)}
                       </li>
                     ))}
@@ -446,11 +483,13 @@ function ThreadShareDialog({
                       <li className="flex items-center gap-2 text-sm">
                         <Building2Icon aria-hidden className="size-4 text-muted-foreground" />
                         <span className="min-w-0 truncate">
-                          Everyone in {picks.organization.label}
+                          <T>
+                            Everyone in <Var>{picks.organization.label}</Var>
+                          </T>
                           {shareWaitsForOrgOwner(picks.role, "organization") ? (
                             <span className="text-muted-foreground">
-                              {" "}
-                              · an organization owner approves
+                              {" · "}
+                              <T>an organization owner approves</T>
                             </span>
                           ) : null}
                         </span>
@@ -464,8 +503,10 @@ function ThreadShareDialog({
 
             {shares.length > 0 ? (
               <div className="flex flex-col gap-1">
-                <p className="font-medium text-xs text-muted-foreground">Shared with</p>
-                <ul className="flex flex-col gap-1" aria-label="Current shares">
+                <p className="font-medium text-xs text-muted-foreground">
+                  <T>Shared with</T>
+                </p>
+                <ul className="flex flex-col gap-1" aria-label={gt`Current shares`}>
                   {shares.map((share) => (
                     <ShareRow
                       key={share.id}
@@ -490,7 +531,7 @@ function ThreadShareDialog({
         </DialogPanel>
         <DialogFooter>
           <Button size="sm" onClick={onClose} disabled={busyKey !== null}>
-            Done
+            <T>Done</T>
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -498,9 +539,12 @@ function ThreadShareDialog({
   );
 }
 
-const shareDetail = (share: ThreadShare) =>
-  describeShareDetail(share, new Date().toISOString(), (expiresAt) =>
-    new Date(expiresAt).toLocaleDateString(),
+const shareDetail = (share: ThreadShare, m: MessageResolver) =>
+  describeShareDetail(
+    share,
+    new Date().toISOString(),
+    (expiresAt) => new Date(expiresAt).toLocaleDateString(),
+    m,
   );
 
 export function ShareRow({
@@ -521,6 +565,8 @@ export function ShareRow({
   /** Approves or rejects a share an agent proposed. */
   readonly onDecide: (approve: boolean) => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   return (
     <li className="flex items-center gap-2 text-sm">
       {share.target.kind === "account" ? (
@@ -533,8 +579,8 @@ export function ShareRow({
         <Building2Icon aria-hidden className="size-4 text-muted-foreground" />
       )}
       <span className="flex min-w-0 flex-col">
-        <span className="truncate">{shareTargetLabel(share)}</span>
-        <span className="truncate text-muted-foreground text-xs">{shareDetail(share)}</span>
+        <span className="truncate">{shareTargetLabel(share, m)}</span>
+        <span className="truncate text-muted-foreground text-xs">{shareDetail(share, m)}</span>
       </span>
       {share.status === "proposed" ? (
         <span className="ml-auto flex gap-1">
@@ -544,10 +590,10 @@ export function ShareRow({
             disabled={!canRevoke || busy}
             onClick={() => onDecide(false)}
           >
-            Reject
+            <T>Reject</T>
           </Button>
           <Button size="xs" disabled={!canRevoke || busy} onClick={() => onDecide(true)}>
-            Approve
+            <T>Approve</T>
           </Button>
         </span>
       ) : share.target.kind === "link" && joinedCount > 0 ? (
@@ -558,7 +604,7 @@ export function ShareRow({
             disabled={!canRevoke || busy}
             onClick={() => onRevoke(false)}
           >
-            Revoke link
+            <T>Revoke link</T>
           </Button>
           <Button
             size="xs"
@@ -566,7 +612,9 @@ export function ShareRow({
             disabled={!canRevoke || busy}
             onClick={() => onRevoke(true)}
           >
-            Revoke and remove {joinedCount}
+            <T>
+              Revoke and remove <Var>{joinedCount}</Var>
+            </T>
           </Button>
         </span>
       ) : (
@@ -577,7 +625,9 @@ export function ShareRow({
           disabled={!canRevoke || busy}
           onClick={() => onRevoke(false)}
         >
-          {share.status === "pending_approval" ? "Cancel" : "Revoke"}
+          {share.status === "pending_approval"
+            ? gt`Cancel`
+            : gt({ context: "button, stops sharing a thread" })`Revoke`}
         </Button>
       )}
     </li>

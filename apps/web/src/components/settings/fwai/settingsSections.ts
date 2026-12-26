@@ -62,6 +62,12 @@ export function withFwaiSettingsNav<Group extends { readonly paths: ReadonlyArra
 
 export const FWAI_SETTINGS_SEARCH_ITEMS = [
   {
+    id: "professional-mode",
+    title: msg("Professional mode"),
+    to: "/settings/general",
+    searchTerms: [msg("Interface"), msg("general simple developer projects branches terminal")],
+  },
+  {
     id: "shared-by-me",
     title: msg("Shared by me"),
     to: FWAI_SHARING_SETTINGS_PATH,

@@ -27,6 +27,8 @@ import { WorkLogBlock, WorkLogRow } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
+import { AssistantSaid } from "../../fwai/generalMode/AssistantSaid"; // fwai:
+import { useAssistantTimelineRows } from "../../fwai/generalMode/assistantTimeline"; // fwai:
 import {
   type AssistantCitation,
   type EnvironmentId,
@@ -782,7 +784,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = useStableRows(rawRows, listIdentityKey);
+  const stableRows = useStableRows(rawRows, listIdentityKey); // fwai: renamed from rows
+  /* fwai: colleague requests in the assistant's thread */ // prettier-ignore
+  const rows = useAssistantTimelineRows(stableRows, { threadKey: listIdentityKey, loading: hideEmptyPlaceholder, hasMoreHistory: historyControls?.hasMoreHistory === true }); // fwai:
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -2218,6 +2222,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "working" ? <WorkingTimelineRow row={row} /> : null}
       {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
       {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
+      {row.kind === "fwai-assistant" ? <AssistantSaid row={row} /> : null /* fwai: */}
     </div>
   );
 });

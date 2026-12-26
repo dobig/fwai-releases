@@ -97,6 +97,8 @@ import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { useFwaiRowSwipe } from "../../fwai/fwaiSidebarRowSwipe"; // fwai:
+import { useProfessionalMode } from "../../fwai/generalMode/professionalMode"; // fwai:
+import { ThreadSearchPullRequestNumber } from "../../fwai/generalMode/modeThreadStatus"; // fwai:
 import { FwaiChatBotRowBadge } from "../../fwai/chat/FwaiChatBotThreadChip"; // fwai: chat
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -137,7 +139,6 @@ import {
   terminalStatusFromRunningIds,
   type TerminalStatusIndicator,
   useLinkedThreadPullRequestWithSupport,
-  ThreadSearchPullRequestNumber,
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
@@ -169,6 +170,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { assistantThreadTitle } from "../../fwai/generalMode/assistantThread"; // fwai:
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -356,10 +358,11 @@ function SidebarThreadTooltip({
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
   const gt = useGT();
   const m = useMessages();
+  const professionalMode = useProfessionalMode(); // fwai: general mode names no branch, worktree or terminal
   return (
     <>
       <ThreadHoverCard
-        title={thread.title}
+        title={assistantThreadTitle(thread, professionalMode, m)} // fwai:
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -403,20 +406,20 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
-        {thread.branch ? (
+        {professionalMode && thread.branch ? ( // fwai:
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
             <MiddleTruncate value={thread.branch} className="flex" />
           </div>
         ) : null}
-        {worktreePath ? (
+        {professionalMode && worktreePath ? ( // fwai:
           <div className="flex min-w-0 items-center gap-2">
             <FolderGit2Icon className="size-3 shrink-0 stroke-muted-foreground" />
             <MiddleTruncate value={formatWorktreePathForDisplay(worktreePath)} className="flex" />
           </div>
         ) : null}
         <SidebarThreadHostPressureLine environmentId={thread.environmentId} threadId={thread.id} />
-        {branchMismatch ? (
+        {professionalMode && branchMismatch ? ( // fwai:
           <div className="flex min-w-0 items-start gap-2 text-warning">
             <CircleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0 stroke-current" />
             <div className="min-w-0 flex-1 wrap-break-word">
@@ -456,7 +459,7 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
-        {terminalStatus ? (
+        {professionalMode && terminalStatus ? ( // fwai:
           <div className="flex min-w-0 items-center gap-2">
             <TerminalIcon
               aria-hidden
@@ -1351,10 +1354,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     ) : null;
 
+  const professionalMode = useProfessionalMode(); // fwai:
+  const rowTitle = assistantThreadTitle(thread, professionalMode, messages); // fwai:
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: rowTitle, // fwai:
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName: professionalMode ? props.projectDisplayName : null, // fwai:
     isActive: props.isActive,
   });
 
@@ -1418,11 +1423,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       : "text-secondary-label/70",
               ),
       )}
-      dir={textDirection(thread.title)}
+      dir={textDirection(rowTitle)} // fwai:
     >
-      {thread.title}
+      {rowTitle /* fwai: */}
       {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+        <ActivityShimmerOverlay className="truncate">{rowTitle /* fwai: */}</ActivityShimmerOverlay>
       ) : null}
     </span>
   );
@@ -1951,7 +1956,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder ? null : (
+            {inFolder || !professionalMode ? null : ( // fwai:
               <span
                 className={cn(
                   "flex shrink-0 items-center transition-opacity",
@@ -1968,7 +1973,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
-            {outline ? projectFavicon : null}
+            {outline && professionalMode ? projectFavicon : null /* fwai: */}
             {draftIndicator}
             {title}
             {outline ? (
@@ -2362,14 +2367,16 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   onFileDropThreads: (threadRef: ScopedThreadRef, files: File[]) => void;
 }) {
   const messages = useMessages();
+  const professionalMode = useProfessionalMode(); // fwai:
   const thread =
     useThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ?? props.thread;
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: assistantThreadTitle(thread, professionalMode, messages), // fwai:
     statusLabel: null,
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName: professionalMode ? props.projectDisplayName : null, // fwai:
     isActive: props.isRouteActive,
   });
+  const shownTitle = assistantThreadTitle(thread, professionalMode, messages); // fwai:
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   // Results only drag out as chat context; the row keeps its own listbox attributes.
   const { listeners: dragListeners, setNodeRef: setDragNodeRef } = useDraggable({
@@ -2500,7 +2507,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        {props.project ? (
+        {professionalMode && props.project ? ( // fwai:
           <ProjectFavicon
             project={props.project}
             fallbackProjects={projectIconFallbacks}
@@ -2527,9 +2534,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                     : "text-foreground",
               )}
             >
-              {thread.title}
+              {shownTitle /* fwai: */}
               {isRegeneratingTitle ? (
-                <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+                <ActivityShimmerOverlay className="truncate">{shownTitle}</ActivityShimmerOverlay>
               ) : null}
             </span>
             <span id={`${props.resultId}-pr`} className="contents">

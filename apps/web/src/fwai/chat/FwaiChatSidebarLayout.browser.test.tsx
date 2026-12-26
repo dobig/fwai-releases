@@ -10,6 +10,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { getClientSettings, __setClientSettingsForTests } from "../../hooks/useSettings";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 
 /** With VITE_FWAI_CHAT_SHOTS=1, review screenshots land in the gitignored __screenshots__. */
@@ -151,6 +152,8 @@ function measure(column: HTMLElement) {
 describe("sidebar layout across Threads and Messages", () => {
   it("keeps the personal agent and search rows in place and swaps only the buttons", async () => {
     await page.viewport(1100, 700);
+    // General mode shows its assistant row only while the assistant is on.
+    __setClientSettingsForTests({ ...getClientSettings(), fwaiProfessionalMode: true });
     // Each side at its own route, side by side, as switching would show them.
     const column = (side: "threads" | "messages") => (
       <AppAtomRegistryProvider>

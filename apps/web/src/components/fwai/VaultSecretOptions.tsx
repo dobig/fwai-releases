@@ -14,7 +14,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   secretRequestVaultOptions,
-  VAULT_KIND_LABELS,
   vaultApprovalPrompt,
   vaultDraftForRequest,
   vaultEntryDetails,
@@ -34,10 +33,12 @@ import type {
   VaultRequestMatch,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { T, useGT, Var } from "gt-react";
+import { type Msg, T, Var, msg, useGT, useMessages } from "gt-react";
 import { KeyRoundIcon, LockIcon, MinusIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react";
 
+import { useNamedProjects } from "../../fwai/generalMode/assistantProject";
+import { knownCopy } from "../../fwai/knownCopy";
 import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { isSharedEnvironmentAtom } from "../../state/sharing";
@@ -49,6 +50,12 @@ import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
+
+const KIND_LABELS: Readonly<Record<VaultEntryKind, string | Msg>> = {
+  password: msg({ context: "kind of saved secret" })`Password`,
+  token: msg({ context: "kind of saved secret" })`Token`,
+  note: msg({ context: "kind of saved secret" })`Note`,
+};
 
 const KINDS: ReadonlyArray<VaultEntryKind> = ["password", "token", "note"];
 
@@ -66,8 +73,9 @@ export function useVaultSecretRequestRow(
   display: SecretRequestDisplay,
 ): ReactNode {
   const { item } = props;
+  const m = useMessages();
   const sharedEnvironment = useAtomValue(isSharedEnvironmentAtom(props.environmentId));
-  const vaultDisplay = vaultRequestDisplay(item, props.visibility);
+  const vaultDisplay = vaultRequestDisplay(item, props.visibility, m);
   if (vaultDisplay !== null) {
     return vaultDisplay.kind === "approval-pending" ? (
       <VaultApprovalRequest
@@ -115,6 +123,7 @@ function VaultApprovalRequest(props: {
   readonly sharedEnvironment: boolean;
 }) {
   const { item, display } = props;
+  const m = useMessages();
   const permitted = useAtomValue(
     serverEnvironment.answerVaultApproval.permissionAtom(props.environmentId),
   );
@@ -147,7 +156,7 @@ function VaultApprovalRequest(props: {
       input: { threadId: item.threadId, turnItemId: item.id, decision },
     }).finally(() => setSubmitting(false));
     if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
-      setError(secretRequestFailureMessage(squashAtomCommandFailure(result)));
+      setError(knownCopy(secretRequestFailureMessage(squashAtomCommandFailure(result), m), m));
     }
   };
   return (
@@ -156,7 +165,7 @@ function VaultApprovalRequest(props: {
       className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
     >
       <p className="text-sm font-medium text-foreground">
-        {vaultApprovalPrompt({ requesterName, entryName: display.entryName, threadTitle })}
+        {vaultApprovalPrompt({ requesterName, entryName: display.entryName, threadTitle }, m)}
       </p>
       {error !== null ? (
         <p role="alert" className="text-xs text-destructive">
@@ -222,7 +231,7 @@ export function useVaultSecretOptions(input: {
   const typed = input.source === null;
   const vault = useVaultMatches(environmentId, item);
   const projectId = useThreadShell(scopeThreadRef(environmentId, item.threadId))?.projectId ?? null;
-  const projects = useProjects();
+  const projects = useNamedProjects(useProjects());
   const projectTitle = (id: ProjectId) =>
     projects.find((project) => project.environmentId === environmentId && project.id === id)?.title;
   const [saveDraft, setSaveDraft] = useState<VaultDraft | null>(null);
@@ -285,11 +294,12 @@ export function VaultSecretMatches(props: {
 }
 
 export function VaultSaveToVault(props: { readonly vault: VaultSecretOptions }) {
+  const m = useMessages();
   const gt = useGT();
   const formId = useId();
   const { vault, options, saveDraft, setSaveDraft, editSave, projectId, projectTitle, submitting } =
     props.vault;
-  const saveIssue = saveDraft === null ? null : vaultSaveFromRequestIssue(saveDraft);
+  const saveIssue = saveDraft === null ? null : vaultSaveFromRequestIssue(saveDraft, m);
   return (
     <>
       {vault !== null && options.offerSaveToVault ? (
@@ -320,7 +330,7 @@ export function VaultSaveToVault(props: { readonly vault: VaultSecretOptions }) 
           >
             {KINDS.map((kind) => (
               <Toggle key={kind} value={kind}>
-                {VAULT_KIND_LABELS[kind]}
+                {m(KIND_LABELS[kind])}
               </Toggle>
             ))}
           </ToggleGroup>
@@ -331,7 +341,7 @@ export function VaultSaveToVault(props: { readonly vault: VaultSecretOptions }) 
             <Input
               id={`${formId}-name`}
               value={saveDraft.name}
-              placeholder={vaultNamePlaceholder(saveDraft)}
+              placeholder={vaultNamePlaceholder(saveDraft, m)}
               autoComplete="off"
               onChange={(event) => editSave({ name: event.currentTarget.value })}
             />
@@ -395,6 +405,7 @@ function VaultMatchRow(props: {
   readonly onUse: (alsoAllowProject: boolean) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { entry, inScope } = props.match;
   const details = vaultEntryDetails(entry);
   return (
@@ -406,7 +417,7 @@ function VaultMatchRow(props: {
         <span className="truncate text-sm text-foreground">{entry.name}</span>
         {details || !inScope ? (
           <span className="truncate text-xs text-muted-foreground">
-            {[details, inScope ? "" : vaultScopeLabel(entry.scope, props.projectTitle)]
+            {[details, inScope ? "" : vaultScopeLabel(entry.scope, props.projectTitle, m)]
               .filter(Boolean)
               .join(" · ")}
           </span>

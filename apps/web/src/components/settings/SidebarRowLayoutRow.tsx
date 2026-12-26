@@ -105,7 +105,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../ui/dialog";
-import { SettingResetButton, SettingsRow } from "./settingsLayout";
+import { ProfessionalSettingsRow } from "../../fwai/generalMode/ProfessionalSettingsRow"; // fwai:
+import { SettingResetButton } from "./settingsLayout"; // fwai:
 import { useSearchableSetting } from "./settingsSearch";
 
 function saveLayout(layout: SidebarRowLayout) {
@@ -131,7 +132,7 @@ export function SidebarRowLayoutRow() {
   const doneRef = useRef<HTMLButtonElement>(null);
   const sensorRef = useRef<SidebarPointerSensor | null>(null);
   return (
-    <SettingsRow
+    <ProfessionalSettingsRow // fwai:
       {...searchableSetting("sidebar-row-layout")}
       description={gt`Choose what sidebar thread cards show, and where.`}
       resetAction={

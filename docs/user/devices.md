@@ -2,6 +2,8 @@
 
 Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread, and let agents inspect and drive them via `device_*` tools and the `agent-device` CLI.
 
+On web and desktop, devices are offered only in [professional mode](./README.md#general-and-professional-mode). <!-- fwai: -->
+
 ## Open a device
 
 Open the right panel in a project thread and choose **Device** (first-time setup starts the device hub, checks iOS/Android tools, and asks whether agents may control devices).

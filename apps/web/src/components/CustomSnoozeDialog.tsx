@@ -18,6 +18,7 @@ import { Popover, PopoverTrigger, PopoverPopup } from "./ui/popover";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Toggle, ToggleGroup } from "./ui/toggle-group";
+import { useProfessionalMode } from "../fwai/generalMode/professionalMode"; // fwai:
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "./ui/select";
 import {
   NumberField,
@@ -44,6 +45,7 @@ function startOfLocalDay(ms: number) {
 
 export function CustomSnoozeDialog() {
   const gt = useGT();
+  const professionalMode = useProfessionalMode(); // fwai:
   const locale = useFormattingLocale();
   const id = useId();
   const navigate = useNavigate();
@@ -245,7 +247,7 @@ export function CustomSnoozeDialog() {
             <Button
               type="button"
               variant="ghost-muted"
-              className="sm:mr-auto"
+              className={professionalMode ? "sm:mr-auto" : "hidden"} // fwai:
               onClick={() => {
                 finishCustomSnooze(null);
                 void navigate({

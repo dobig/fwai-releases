@@ -2688,6 +2688,9 @@
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
+  "fd24dbb49bd983e3": "Sous forme de référence",
+  "5176f981da7e98c3": "Sous forme de fichier",
+  "5b3c311d1b558f29": "Saisi dans une page",
   "b4dc01021faf4127": "Associez cet environnement à T3 Connect pour obtenir une URL publique.",
   "c197c95f5ed66584": "Seul cet ordinateur peut appeler cette adresse. Associez T3 Connect pour obtenir une URL publique.",
   "656bc2938fa43ab7": "Fonctionne partout où l’adresse de cet environnement est joignable, par exemple via Tailscale ou votre propre proxy. Associez T3 Connect pour obtenir une URL publique.",
@@ -3176,6 +3179,17 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " a envoyé une configuration de serveur incompatible."],
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
+  "3f61a419fcd6e85d": "Un collègue",
+  "0605238a67696b3f": "Proposé par un agent, en attente de votre réponse",
+  "472aa7823e3a8729": "En attente d’un propriétaire de l’organisation",
+  "a8637fc0d10618b7": "Refusé",
+  "29bb913b18bb1363": "Peut consulter",
+  "971b2ecffb582757": "Peut envoyer des messages, vous approuvez les actions",
+  "afc0195dd356b88e": "Peut envoyer des messages",
+  "e8223dcdece3ac4b": ["Projet ", ["project"]],
+  "5d6282240a78b44e": ["Tous les membres de ", ["organization"]],
+  "ff466a258331ae53": "Lien d’invitation pour tous",
+  "2322d78e43400cc7": "Lien d’invitation pour une personne",
   "2682ac8c9cb59733": "Échec de l’envoi. Touchez pour réessayer.",
   "e8e07f50232cd188": "0 octet",
   "355422b3b11276a5": [["size"], " Ko"],
@@ -3777,6 +3791,26 @@
   "f000b56920d8deae": "Démarrage",
   "552052a11ae4c14c": "Inactif",
   "522d9cf03359e241": "En attente",
+  "30b9c7de2180032a": "En attente qu’une autre de vos machines soit en ligne.",
+  "b447d6cc43e835b5": "Activé",
+  "d5aa0a82e9bb9653": "Doit être rejointe à nouveau",
+  "efa72ecde008cdc1": "Les clés de synchronisation de cette machine sont manquantes. Rejoignez à nouveau la synchronisation pendant qu’une autre de vos machines est en ligne.",
+  "0d298d2769398b22": "Impossible de joindre fwai Connect. La synchronisation reprendra dès qu’il sera accessible.",
+  "5c62de074a51ab78": "Une entrée dépasse 64 Ko et n’est pas synchronisée.",
+  "77ce0463fd1766a5": [["entry"], " dépasse 64 Ko et n’est pas synchronisé."],
+  "c4d596fef9b79e25": "La synchronisation contient au maximum 1000 entrées. Les nouvelles entrées restent sur cette machine.",
+  "d534c028b75b7ee9": "Les entrées synchronisées dépassent 10 Mo au total. Les nouvelles modifications restent sur cette machine.",
+  "2379c55141bdc203": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modification en attente d’envoi"],
+        "other": [["count"], " modifications en attente d’envoi"]
+      }
+    ]
+  ],
+  "0cbf17448762f387": "Une autre machine",
   "a9085ba0260e7e7b": "Terminé",
   "8faa4d870b9d92cd": "Interrompu",
   "50961c67ff831d25": "Annulé",
@@ -6757,6 +6791,11 @@
   "4dab407e4b5bb516": "Choisissez un dossier sur l’autre machine.",
   "36ece9a6a959f73c": "Impossible de lancer le clonage.",
   "26ae99e654c28a70": "Cette machine",
+  "311d35b4d5888477": "En attente de sa clé",
+  "e1b56f498571eb06": "Supprimé sur une autre machine",
+  "a4da097366e440f5": ["Remplacé par une modification plus récente (", ["when"], ")"],
+  "9430895f2d0cd54b": ["Révoquer ", ["machine"], " ?"],
+  "cb4eb7086a0888b7": "Elle ne reçoit plus les modifications, mais peut conserver les valeurs qu’elle possède déjà. Changez ces mots de passe.",
   "33571d2ca388952b": "aucun fichier",
   "d5764e8fa31ebfde": [
     [
@@ -8354,6 +8393,10 @@
   "9fc9c45ad6a9bd17": "Action sur le fil indisponible",
   "c09ae2eda0c0bdb5": "Cette connexion ne peut pas modifier un ou plusieurs des fils sélectionnés.",
   "b80b9f86f2172c46": "Tous les projets",
+  "64542a9202f3447e": "Projet supprimé",
+  "c2ea73743a0c28eb": "Les secrets sont stockés uniquement sur vos machines. fwai ne peut ni les lire ni les restaurer : si vous perdez toutes les machines qui les contiennent, ils seront irrécupérables.",
+  "6d0301f9800e84fc": "Partager les secrets avec mes autres machines",
+  "5b94db498b9ce819": "Autorise cette machine à utiliser les secrets enregistrés sur vos autres machines connectées à ce compte.",
   "7f1ecb85ce32596b": "Échec de la copie de la branche",
   "373e4ba119612e4e": "Échec de la copie de l’ID du fil",
   "98fc8937fe327596": "Le titre du fil ne peut pas être vide",
@@ -8397,6 +8440,10 @@
   "fda0450ccea561e4": "Cela efface définitivement l’historique de conversation de ces fils.",
   "2f1902bea5d4da3c": "Échec de la suppression des fils",
   "d8110806b37e275e": "Impossible de créer le fil",
+  "78a9be72ee3d24cc": "Partager ce fil avec un collègue, un projet ou votre organisation",
+  "33aae92dce4283c5": "Lier ce fil à un autre fil",
+  "36be6b789a530a3d": "Aucun résultat.",
+  "71f260bba915e1f1": "Recherche dans votre organisation…",
   "d83ad0e030e11756": "Projet créé",
   "34a59f5a86403a52": "Impossible de transformer le fil en projet",
   "47ceb9578c6420dc": "Échec de la mise à jour de la clôture automatique",
@@ -9241,6 +9288,11 @@
   "3a703b6967707a9a": "Erreur d’écriture IndexedDB inconnue",
   "95f022c48452dc26": "Erreur de suppression IndexedDB inconnue",
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
+  "0e90da94a1ec7937": [
+    "Afficher l’effort de raisonnement dans la zone de saisie par son nom, comme ",
+    ["level"],
+    ", ou sous forme de barres."
+  ],
   "3d972ff4e82a7a4a": "Le stockage sécurisé de l’app desktop n’est pas disponible dans ce contexte système.",
   "fc37d0dc21caa8aa": [
     [
@@ -9617,6 +9669,8 @@
   "dc51ec5b41e61ba0": "Accueil",
   "a1c2e064ead9e88d": "Impossible de démarrer un nouveau fil",
   "c9f0735ef91f895b": "Le projet est toujours disponible. Essayez de rouvrir le brouillon.",
+  "f5f75f5e1e25d67f": "Ce lien ne fonctionne plus",
+  "4cb9a131bbc3aabf": "Demandez-en un nouveau à la personne qui l’a envoyé.",
   "b3036052b23a9f21": "Impossible d’ouvrir le lien",
   "967eb96bfc72256f": ["Reconnectez ", ["label"], " pour configurer ses fournisseurs."],
   "e005ab50ede7a5e6": "Connectez un environnement pour configurer ses fournisseurs.",
@@ -10151,6 +10205,7 @@
   "d8f19562174b57a4": "Options",
   "3fbd7249c987df12": "Effort",
   "0ed645b93e33d0b7": "Rapide",
+  "5474603cad54e7d0": "Ultrarapide",
   "12cf096dc7f93d43": "Standard",
   "1ed68d1bf9db2d7a": "Aucun niveau d’effort",
   "c4a614427d045f96": "Annuler",
@@ -10359,6 +10414,16 @@
       }
     ]
   ],
+  "036742dd0e992241": [
+    "demandé par ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3f725ffecd797cb6": ["Faire passer ", ["name"], " par fwai Gateway"],
+  "8108fc7994006723": "Direct · démarré avant fwai Gateway",
+  "749ac3099b66aa4d": "Ce fil Codex a démarré sans fwai Gateway et reste en connexion directe. Les nouveaux fils Codex utilisent fwai Gateway.",
   "63f75ec36920cae5": "L’API Presse-papiers n’est pas disponible pour copier le lien invité.",
   "c7ba48a2a49be332": "Impossible de copier le lien invité dans le presse-papiers.",
   "8d28dd7db37deb81": "Impossible de créer un lien invité.",
@@ -10439,6 +10504,8 @@
   "39aaa5d9fd739713": "Effacer",
   "ad422c0ee1a91555": "Couleur du trait",
   "e1f48e1e3fde408a": "Le dessin n'a pas pu être enregistré. Réessayez ou annulez.",
+  "252e27880d41dd53": "Autre environnement",
+  "5fd3e9d8430ef53c": "En file d’attente",
   "a6acbdd310cb0a6e": "Associer une machine à cet environnement",
   "3b9e74970ae903b3": ["Associer ", ["target"], " à cet environnement"],
   "6f9afd26b0a99540": "Choisir une machine…",
@@ -10709,6 +10776,15 @@
   "d567966a45ff32be": "Travail des sous-agents",
   "4740c38b2edd194d": "Lecture seule. Ces sous-agents ne peuvent pas recevoir de messages.",
   "5a0125dd9241cdec": "Chargement…",
+  "ae33d9cba709033c": "Cette chaîne a été arrêtée. Ses agents ne peuvent plus y attribuer de tâches.",
+  "8dd1af28f77c440a": "Réponse",
+  "9c98930244fe7a5b": [
+    "Arrêté par ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "292cccd1075abd6e": "Le fournisseur n’a aucune trace des sous-agents lancés par cet appel.",
   "893bb44a7b9c9094": "Actualiser",
   "9c1ae7fa9c9b2d0d": "Les étapes précédentes ne sont pas affichées.",
@@ -10888,6 +10964,7 @@
   "49414ffb9aed57ab": "Retirer de la file d’attente",
   "de5c52c3f47ff209": "Envoyé par T3 Code",
   "ded43a280aed9f20": "Ouvrir le fil",
+  "3018f0f2fd65bb98": "Voir la chaîne",
   "7635dd64bbbe10ec": "Ouvrir l’automatisation",
   "6f0e108a57a89d78": "Pull requests indisponibles",
   "41a63028636d3638": "Mettez à jour le serveur T3 Code de cet environnement pour parcourir les pull requests.",
@@ -11220,6 +11297,24 @@
   "1cbc8b5db51b4c77": "Fusionner",
   "9f6da3c4955bdd3a": "Non commencé",
   "8e87a705b94895b2": "En cours",
+  "0d2a85d48239cedd": "Fil inconnu",
+  "0794cab59e654ece": "Impossible d’ouvrir le fil lié",
+  "ccc35d1820eabcf1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Lié à ", ["count"], " fil"],
+        "other": ["Lié à ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "38aeda7aa6ac533d": "En pause",
+  "7b6a5cd8232ead70": ["Dissoudre « ", ["group"], " » ?"],
+  "56df1c5876421e55": "Ses agents ne pourront plus s’attribuer de tâches. L’historique des tâches passées est conservé.",
+  "b448670cc185cfd5": "Lié",
+  "657813e2d07ddac2": ["Gérer ", ["name"]],
+  "4fb1d5faf10c6c81": ["Membres de ", ["name"]],
   "923f23c203c37117": "Tâches",
   "4cfac1a091aae90a": "Tout est terminé",
   "89ff0ce41685e2e8": ["Replier les tâches, ", ["done"], " sur ", ["total"], " terminées"],
@@ -11309,6 +11404,19 @@
   "70821a606b7a7b4f": "Arrêter tout le workflow",
   "14172f88d51d8511": "Échec",
   "2a61b633ec5035a5": "Pas encore d’agent",
+  "1a1780fb9a4ee19f": "Aucun quota",
+  "3b5317146e63e24a": "Quota",
+  "61da371b8abbabce": "Projet du quota",
+  "5d40ad707012f6f0": ["Par défaut (", ["project"], ")"],
+  "f054fd740faa0828": "Par défaut",
+  "b79920f4555e62f5": [
+    "Coût imputé à ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a86ab2fad503033d": "Coût imputé à votre projet par défaut",
   "46a1f59b084a6fbe": "Démarrage",
   "9d5919ee08628e3e": "En cours",
   "e5a415ec6e6134ad": "En file d’attente",
@@ -11414,6 +11522,10 @@
   "3c7763243445b28d": "Arrêter le serveur",
   "98221e86b713e652": "Vérification…",
   "82bae19370780d87": "Vérifier à nouveau",
+  "d3578624b013a31c": "Nom d’utilisateur ou e-mail",
+  "81f4dd9973774d67": "Mot de passe",
+  "a5f8b0972e2c403e": "Mot de passe oublié ?",
+  "8450121ebdfa1dae": "Créer un compte",
   "16a8dea865f34121": "Projet de destination",
   "0ee67c40e79362f8": "Dossier de travail introuvable",
   "32cfc1bf9dd250a7": "Changer le dossier du projet",
@@ -11424,6 +11536,9 @@
   "9ed416604a3e6a5f": "L’historique de la conversation est conservé. Les fichiers restent dans leur dossier actuel.",
   "6837963e9a802a65": "Dossier actuel",
   "cf13d3cec58613fb": "Aucun projet",
+  "f17fc57f9f2efca5": "Hors projet",
+  "41093ba5f5b21106": "Discussions annexes précédentes",
+  "41bdadeda960d7c7": "Dans aucun projet",
   "7ac4455553fe632a": "Continuer",
   "dbdefddd97dbdbac": "Déplacer le fil",
   "2eb5dc55455e0d27": "(réponse vide)",
@@ -11495,6 +11610,35 @@
   "f6d3932712b66fe8": [["label"], ", échec de l’appel d’outil"],
   "e294915783acc627": "Échec de l’appel d’outil",
   "8ecb601325fea12b": ["Ouvrir ", ["title"]],
+  "455ed9230fd6ce94": ["Gérer ", ["title"]],
+  "b4b1f66b68ba3d94": "Rôle",
+  "92dd22657c81b6bf": "Ce sur quoi travaille ce fil",
+  "3eb9348072ced172": "Lié",
+  "836c20cc27a43564": "Lier à…",
+  "78a73ca0c919c771": "En pause",
+  "f6eb64164cde45ff": "Modifier le rôle de ce fil",
+  "f72c95df8177fca7": "Ajouter des fils…",
+  "ed9f013809537916": "Mettre le groupe en pause",
+  "e2f946fbc621ddbd": "Reprendre le groupe",
+  "3679c2b6391ee364": "Quitter le groupe",
+  "4c334c03ae7815c7": "Dissoudre le groupe",
+  "8534153bc25168bb": "Modifier le rôle",
+  "b14dcf1254d0ace1": "Retirer du groupe",
+  "1f491e69d4681eb5": "Rôle de ce fil",
+  "23808e5527d828d9": [
+    "Rôle de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "98c333bbea951f8e": [
+    "Tâche pour ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "bbe34284050132a0": "Ouvrir le fil créé",
   "8fb2556815ae2a75": "Ouvrir le fil du sous-agent",
   "d75cf9ecf4f0be12": [
@@ -11851,6 +11995,14 @@
       }
     ]
   ],
+  "48bf49b95cf41d27": "Propriétaire de l’organisation",
+  "84e8687a07c0b0d9": "Collègue",
+  "63e3a96405658f66": "Toute l’organisation",
+  "4683e2558064932b": [
+    "Tous les membres de ",
+    ["organization"],
+    ", avec l’accord d’un propriétaire"
+  ],
   "e72703927086da32": "La copie de l’instantané nécessite une connexion sécurisée du navigateur.",
   "e23a337ce7f03a2c": "Ouvrir dans le navigateur du système",
   "65f3b974446a77d7": "Copier le lien",
@@ -11940,6 +12092,16 @@
   "9d12409279d83ea5": ["Échec de l’exécution du script « ", ["name"], " »."],
   "0a58171324dc365f": "Impossible d’ouvrir l’aperçu",
   "d20f79d41609a48e": "Bloc de code de la discussion",
+  "948714377812cf61": "A un agent personnel",
+  "696ccd58485c84a3": "Indisponible : pas d’agent",
+  "3ebbf60878e27a1a": "Indiquez le collègue à interroger",
+  "b441f19417e57fdf": ["Que voulez-vous demander à ", ["username"], " ?"],
+  "a04c3331f9d4f3be": "Saisissez /ask, le nom d’utilisateur d’un collègue, puis votre demande.",
+  "81f452bfdb2f3d61": ["Personne ne s’appelle « ", ["username"], " » dans votre organisation"],
+  "f173108b7a4588c5": ["Impossible d’interroger l’agent de ", ["username"]],
+  "4174b25c33523be2": ["Agent de ", ["username"], " interrogé"],
+  "f72037c529b524b6": "La réponse est d’abord approuvée de son côté. Elle s’affichera ici et réveillera ce fil.",
+  "9b46ba2db58df1fa": ["Personne dans votre organisation ne correspond à « ", ["query"], " »."],
   "31b60d3150b19482": "Cette question n’accepte pas de pièces jointes.",
   "ae7c801438d57a3c": ["« ", ["name"], " » n’a pas pu être lu comme une image."],
   "422734bb99eac85f": ["Vous pouvez joindre jusqu’à ", ["max"], " fichiers par message."],
@@ -12103,6 +12265,34 @@
       }
     ]
   ],
+  "5e15c10adbecbb5f": [["origin"], " · hors ligne"],
+  "a3672279d8f8136f": [["description"], " · déjà partagé"],
+  "51193c00b6c7443c": "Cet environnement",
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil"],
+        "other": [["count"], " fils"]
+      }
+    ]
+  ],
+  "4bac93a11c766416": "Facultatif : son rôle, own: rôle de ce fil, group: nom d’un groupe",
+  "bf80053f8a48ebac": "Saisissez un nom de groupe",
+  "2431d2c1682620c7": ["Nouveau groupe « ", ["name"], " »"],
+  "4e40a3dcfff820d3": "Impossible de rechercher dans votre organisation",
+  "e888e752d1bd68e2": "Indiquez avec qui partager",
+  "bcd832318282c21d": ["Personne ne s’appelle « ", ["name"], " »"],
+  "e021ab3c2cc84c72": "Saisissez /share et choisissez un collègue, un projet ou toute l’organisation.",
+  "269613dbd5e30b09": ["Déjà partagé avec ", ["label"]],
+  "4e23372543a9a1e5": ["Impossible de partager avec ", ["label"]],
+  "f856a5065663a4f4": ["Partagé avec ", ["label"]],
+  "320dc11e08cc85d9": "Un propriétaire de l’organisation doit d’abord l’approuver.",
+  "d97b4481eda927a8": "En tant que collaborateur ; vous approuvez ses commandes et modifications de fichiers.",
+  "8cc3e87e83b449e6": "Indiquez un fil à lier",
+  "81a8a3ba393e342a": ["Aucun fil nommé « ", ["name"], " » à lier"],
+  "8329f8377a98f025": "Saisissez /link et choisissez l’un des fils suggérés.",
   "c9cebcbb002b8170": "Garder les pièces jointes sur cette machine",
   "57c5c4fe882f1167": "Retirez les pièces jointes avant de choisir le routage automatique, puis joignez-les sur la machine sélectionnée.",
   "f7f2709e6c390635": "Impossible de changer de machine",
@@ -12127,6 +12317,13 @@
       }
     ]
   ],
+  "bb6a3f35b6706993": ["Impossible de partager ce fil avec ", ["target"], "."],
+  "97cf630c280e822e": "Impossible de lier les fils.",
+  "eabc982c70a623ec": "Impossible d’ajouter les fils.",
+  "993f6fcbcf30cbdd": ["Déjà lié à « ", ["title"], " »"],
+  "f3e906ade5ba44be": ["« ", ["group"], " » est complet"],
+  "24a4e2dd21405824": ["Un groupe contient au maximum ", ["count"], " fils."],
+  "e00698f3fc051955": ["« ", ["title"], " » ajouté"],
   "ef55c7c0c9d77ed5": [
     [
       "count",
@@ -13679,6 +13876,32 @@
   "3389f948f6b748a9": [["action"], " : ", ["agent"]],
   "1f0fe4c400e5f57d": ["Activer : ", ["agent"]],
   "d2c60c72dce56502": "Se connecter",
+  "41bacb754bc325e9": "Créer un compte fwai",
+  "36a8cbaae49156e3": "Nous vous enverrons un code par e-mail pour le confirmer.",
+  "4bd1815012f5ba06": "Code d’invitation",
+  "ab8009a626cb14dc": "Code d’invitation (facultatif)",
+  "691ac04114a64ecf": "Création du compte…",
+  "da21fd1f858b4a10": "Créer un compte",
+  "206fc8abb939c429": "Réinitialiser votre mot de passe",
+  "c73672526002e949": "Nous vous enverrons un code par e-mail pour le réinitialiser.",
+  "0b70cb45bd25bf11": "Envoi…",
+  "1aeb08d0bf9bcace": "Envoyer le code",
+  "3f977eb7c4d9272f": "Consultez vos e-mails",
+  "b4a2e5e74d628621": ["Si un compte utilise ", ["email"], ", nous lui avons envoyé un code."],
+  "8f83ff0e890e129f": "Réinitialisation…",
+  "fd49304854f0c18d": "Réinitialiser le mot de passe",
+  "ec949026b3df703a": ["Renvoyer le code (", ["seconds"], " s)"],
+  "92248c23f2f0012d": "Renvoyer le code",
+  "d133c3c750136112": ["Saisissez le code envoyé à ", ["email"], "."],
+  "dd7c71fe0814f2a5": [
+    "Saisissez le code envoyé à ",
+    ["email"],
+    ". Un code a déjà été envoyé ; il est toujours valable."
+  ],
+  "7ccbc680e608fbae": "Vérification…",
+  "3b599db736884bc5": "Vérifier",
+  "6f45366e2c711e95": "Abonnement requis",
+  "ac8556fb93c8f5cc": "Ce compte n’a pas accès à fwai. Il lui faut un forfait actif ou une licence de votre organisation.",
   "c3d8d2c3bec5635f": "Configurer",
   "5efc72c86adec3f5": "Cette connexion ne peut pas contrôler les terminaux.",
   "441292fac46ad155": "Cette connexion ne peut pas gérer les agents.",
@@ -13886,6 +14109,20 @@
   "7f5a37821edc1814": "Autorisé",
   "86a2917f997a6e61": "Autoriser",
   "7293917d0331ceb3": "Impossible de vérifier les autorisations. Nous réessaierons automatiquement.",
+  "bc31e1e67e5f865d": "Demandes aux agents de collègues",
+  "f87e7a6dfe241400": "Demandé à",
+  "0c4e9f8eb86257ce": "Impossible d'annuler la demande",
+  "b2e0a881f0f5fc98": ["Raison : ", ["reason"]],
+  "4cce60b2b85c5fb0": "Demandes",
+  "1692e73ee6b33ede": [["waiting"], " en attente de votre réponse"],
+  "a1d046a5595cda93": [["open"], " en cours"],
+  "332943320400df11": "Reçues",
+  "a451f0d2038426ad": "Fermer les demandes",
+  "9b4878d990099512": "Rien reçu pour l'instant.",
+  "49526288c2abfab4": "Rien envoyé pour l'instant.",
+  "3e643a517d9bc276": "Annuler la demande",
+  "e45d018986ea8d59": ["Décidé le ", ["time"]],
+  "36ca8db5aba0b67b": "Comment votre assistant l'a traitée",
   "da5c18215568f19e": ["Question de ", ["title"]],
   "f47001bad96171a8": [
     "Question de ",
@@ -13894,6 +14131,24 @@
       "v": "v"
     }
   ],
+  "2cdd384c2fdc6ec2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Une demande attend votre accord",
+        "other": [["count"], " demandes attendent votre accord"]
+      }
+    ]
+  ],
+  "0de0a3e89466e391": "Votre agent personnel l’a préparée ; rien n’est envoyé avant votre décision.",
+  "ad278d38b944890d": "Votre assistant personnel l'a préparée ; rien n'est envoyé avant votre décision.",
+  "80eea8bf570080ab": "Examiner",
+  "c6c3eb02d0126f69": "Impossible d'enregistrer votre décision",
+  "e8df527f9bcfdf0c": "Réponse envoyée",
+  "2658694e4e3791d5": "Sans réponse",
+  "8cdb3b15ccd2fe72": ["Personne ne s'appelle « ", ["name"], " » dans votre organisation"],
+  "c15b87556f2f9400": ["Transféré à ", ["name"]],
   "7bf72c5da65c0021": "Impossible de mettre à jour la saisie vocale des annotations",
   "78c2fb198de6b9b1": "Navigation",
   "7a48cfcf7874524b": "Précédent",
@@ -14118,6 +14373,13 @@
   "acd795adf745f820": "Utilisez l’URL d’une pull request, 123 ou #123.",
   "f0e72f780902f355": "URL de la pull request ou #42",
   "ec4bf0bce12d6b9c": "Association...",
+  "83e7fe6401f0176f": "Lier",
+  "734d7699a08fbef9": "Fils liés",
+  "a71c48fefc85d307": "Fils ajoutés",
+  "4a49d2023de62ebe": "Ce fil a été ajouté",
+  "72ff0359a36b9727": "Rôle mis à jour",
+  "c2cb29128044e0d2": "Nouveau groupe",
+  "0927ba51fcb8b77e": "Le dépôt, le domaine ou la tâche dont il est responsable",
   "3e42814d5a07cf27": "Associer",
   "2fa87a620c5db1e0": "Associer une pull request",
   "d623762e04508b76": [
@@ -15950,6 +16212,11 @@
   "2f58184a4d874f06": "Ignorée",
   "5bce0f9d1eb41c39": "Neutre",
   "0b232608131cc08f": "En attente d’approbation",
+  "75f2d2c6034eaa2d": "Correspondant hors ligne",
+  "a4d2f90c895957f1": "Groupe",
+  "53950a8e7b501e86": "Complet",
+  "a7e6756125525752": "Aucun autre fil",
+  "ac7a1a0a944111b3": ["Avec ", ["threads"]],
   "573791b020560b33": "Tous les checks sont passés",
   "0e5132973ebc16b0": "Certains checks ont échoué",
   "9aac6b5a4c32e535": "Certains checks ne sont pas encore terminés",
@@ -16267,6 +16534,42 @@
     " »."
   ],
   "6498bf7f6fb1554a": "Nom d’utilisateur",
+  "effdcd633af15789": "E-mail",
+  "ac7f0e12c60dd66f": [
+    "Au moins ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " caractères."
+  ],
+  "d5ba1e83e4d81351": [
+    "J’accepte les ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "conditions d’utilisation"
+    },
+    " et la ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "politique de confidentialité"
+    },
+    "."
+  ],
+  "fb03e128e335ab08": [
+    "J’accepte les ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "conditions d’utilisation"
+    },
+    " et la politique de confidentialité."
+  ],
+  "f1a1d5bbe0c78854": "Code",
+  "2e882ab3c4a64456": "Nouveau mot de passe",
+  "f09cae4b2f5a58c5": "Changer d’e-mail",
   "f625bc5e4ff61842": "Port",
   "c062521c475d6cf9": "Ajouter un environnement",
   "1b623443ebf74d30": "Fournisseur",
@@ -16288,6 +16591,11 @@
   "2d287723ff1c491a": ["L’instance ", ["provider"], " '", ["instanceId"], "' a été ajoutée."],
   "df0b1926f0b24578": "Ajouter un fournisseur",
   "c269e209043238c5": "Afficher plus",
+  "808c999befe4b45c": "Vous pouvez consulter ce fil partagé.",
+  "18a2e691d1b41cc7": "Partager le fil",
+  "a105464f5e2ee40a": "Interroger l’agent d’un collègue",
+  "7dd84ac9a1af8254": "Ouvrir l’agent personnel",
+  "ba90c3d14b2afb2a": "Ouvrir l’assistant personnel",
   "3307ec3b8cb42568": ["Open plugin: ", ["name"]],
   "1db074b550de0ce3": "Choisissez un dossier dans l'environnement où l'IA s'exécute.",
   "f26ff5861e819ae9": "Plus de fournisseurs",
@@ -16352,6 +16660,37 @@
   "b35256ca61016104": "Ajouter une source",
   "52814dd6f7d0a15c": "Ajouter le hub",
   "27b770d3402abfa2": "Avancé",
+  "698c65a926435170": "Lire le dossier",
+  "83933c9f521bf7b0": "Lire les fils",
+  "5124629463a4325f": "Écrire dans les fils",
+  "4072dc21fac2756a": "Démarrer des fils",
+  "a40f9e0be1253982": "Auto",
+  "cff6ca464a74916f": "Demander",
+  "748a79fc0debaf0a": "Jamais",
+  "6091e0fc8b143816": "un autre environnement",
+  "f3400e518599d5cd": "Connectez-vous pour utiliser un agent personnel",
+  "6bec74bca6af9f44": "Où il s’exécute",
+  "49ad68fe2f2c005b": "Désactivé",
+  "d6a1e90b1ef9f77d": ["Activé dans ", ["environment"]],
+  "6a624b46279fc536": "Environnement de l’agent",
+  "d349d654552f47da": "Aucune demande ne vous attend.",
+  "fb5c32a206613a25": "Impossible de lire l’agent",
+  "7f85f231a93b4905": "Agent personnel dans cet environnement",
+  "8f45e115828349a8": "Nécessite Codex ou Claude dans cet environnement.",
+  "6e886c5fdb0f61ad": "Avec Codex, la demande d’un collègue peut lire tout fichier accessible à votre compte, pas seulement ce que vous autorisez ci-dessous.",
+  "9dc20e3e4449f4c4": "Vos instructions",
+  "0fcb9d8b63f8ee1f": "Vos instructions pour l’agent",
+  "a7c2e06b89e55420": "p. ex. Je suis responsable du service de facturation. Renvoyez les questions d’interface à @maria. Ne communiquez jamais les noms des clients.",
+  "01566fa7f0c6aa66": "Enregistrer les autorisations",
+  "2c7b28b74a8a3ac2": "Quand un collègue pose une question",
+  "fae2539a6e297ab8": [["capability"], ", tous les projets"],
+  "26fafde5c8d06721": [["capability"], ", ", ["project"]],
+  "423e3cd9101dcfb7": "Répondre au collègue",
+  "c785c9d237a18da6": "Partager un fil",
+  "08cf3dbabc4cabf0": "Utiliser COLLEAGUES.md",
+  "3ae8523aadb0f6e6": "Demandes précédentes du même collègue",
+  "97768279bb2c7c63": "Autres dossiers",
+  "3b89afbe41e33667": "Chemin du dossier",
   "2f0c483a5aea8b35": "Illustration",
   "e1ade8e1d15f6e0d": "Illustration Nightly",
   "e37677a15b1dc4dc": "Illustration Dev",
@@ -16382,7 +16721,6 @@
   "1c8dbd99150e8f2e": "Réinitialiser la largeur des aperçus HTML à la valeur par défaut",
   "42f01328ce4aba60": "Largeur des aperçus HTML",
   "c940675f5257fa3a": "Comme la discussion (par défaut)",
-  "00364d9cedf7c909": "Afficher l’effort de raisonnement dans la zone de saisie par son nom, comme Élevé, ou sous forme de barres.",
   "8945d4f46f6f548f": "Réinitialiser l’affichage de l’effort à la valeur par défaut",
   "ed11c79aa6b8865d": "Affichage de l’effort",
   "09e3374ce6e149d0": "Mot (par défaut)",
@@ -16452,6 +16790,12 @@
   "e3b779ad4005fa71": "Lien d’appairage. Scannez pour l’ouvrir sur un autre appareil",
   "0f789aa53e979191": "Révocation…",
   "c3634a39f8c033a6": "Révoquer",
+  "2a98bd495399a0df": "Renouveler la clé de synchronisation ?",
+  "1cb188b70817fbf7": "Faites-le si la clé a pu être lue sur l’une de vos machines, par exemple par un agent. Toutes les machines participantes reçoivent la nouvelle clé.",
+  "7decbe5fe464adb1": "Renouveler la clé",
+  "8288774962321d56": "Désactiver la synchronisation partout ?",
+  "aed6c9a2ef2ca80d": "Cela supprime les copies synchronisées dans fwai Connect. Chaque machine conserve ses propres entrées.",
+  "688280f8a1e75025": "Désactiver",
   "09ba343962484e0f": "Point de terminaison utilisé par le QR code et l’URL d’appairage",
   "dd89d1ad1667ec1e": ["Connecté depuis ", ["duration"]],
   "4c036a30f07c7caf": ["Dernière connexion à ", ["time"]],
@@ -17152,6 +17496,15 @@
   "b11c890761d84354": "Liste",
   "493685e264877b13": "Accès affichés pour",
   "5b2287f7b10cfa2f": "Hors ligne",
+  "0bdcc615039064ec": "Chaîne de tâches",
+  "7bce909435115216": "Qui a attribué quoi à qui. Arrêter une tâche arrête aussi toutes celles qui en découlent.",
+  "e94e4b716ae3369d": [
+    "Impossible de charger la chaîne : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "03f150efa96ec728": "Passer à Windows",
   "afc05571f465a89b": [
     "Le backend WSL n’a pas pu démarrer : ",
@@ -17311,6 +17664,7 @@
   "b29f24537a1881ef": "Sources d’appareils",
   "9c72ac25f8113732": "Disponible",
   "9cc5b1693651040e": "Non disponible",
+  "5aee612ed38a088d": "Associez cet environnement via fwai Connect pour synchroniser les secrets.",
   "e8f6b55327ac71ed": [["source"], " : ", ["platform"], " disponible"],
   "2644167696e563e0": [["source"], " : ", ["platform"], " non disponible"],
   "28ae40441a7b3ab3": [["platform"], " disponible sur certains"],
@@ -17795,6 +18149,19 @@
   "6a328224de0502b9": "par défaut",
   "3a6db4ed8fb7bb53": "Rechercher des polices…",
   "ea08337bcadd35b4": "Aucune police trouvée.",
+  "6d91aa97fea54677": "Claude et Codex utilisent votre forfait fwai au lieu de leur propre connexion. Les fils Codex gardent la route avec laquelle ils ont démarré.",
+  "afad2f2cf7dbf95e": ["Forfait ", ["plan"]],
+  "2cae5c1ac63aa101": ["5 h ", ["percent"], " %"],
+  "fa750d3f0ff31499": ["semaine ", ["percent"], " %"],
+  "e0b47e5a34283cbe": "Passer par fwai Gateway",
+  "26f23ab384700f17": "Faire passer Claude par fwai Gateway.",
+  "31e1f2ec54096b4a": "Faire passer Claude par fwai Gateway",
+  "cdbe9c688fe917a9": "Faire passer les nouveaux fils Codex par fwai Gateway. Les fils existants gardent leur route.",
+  "e8eb96db08d27b54": "Faire passer Codex par fwai Gateway",
+  "93d286b8ba45c584": "Projet de quota par défaut",
+  "5c6ef0b2257fe2df": "Les fils utilisent le quota de ce projet, sauf s’ils en choisissent un autre dans leur fiche.",
+  "7ec32ccb90d035a2": ["Défaut du compte (", ["project"], ")"],
+  "94d14d6c66971105": "Défaut du compte",
   "552e844450a93349": "Aucune donnée de profil de navigateur à effacer.",
   "80015361e96c9fa9": "Système",
   "a5e20701f9d2dcdd": "Clair",
@@ -18360,6 +18727,13 @@
   "69ec1271f1d3fabd": "Lire l’enregistrement",
   "ff2669e4562b9ec4": "Position de lecture de l’enregistrement",
   "0be6b2546df12f66": "Arrêter",
+  "a6a3f8fa8fc00308": [
+    "Tâche de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "7dbd7e8943e8931f": "Ouverture du microphone…",
   "efa31f38b611e912": "Impossible de lire cet enregistrement. Essayez de réenregistrer.",
   "5e863511e8af63b1": "iPhone et iPad",
@@ -18550,6 +18924,10 @@
   "93b7ec1b229a1891": "Les paramètres partagés nécessitent l’autorisation de modifier chaque checkout de ce groupe.",
   "89d42b4f72b4fa15": "Cette connexion ne peut pas modifier ce projet.",
   "1381f649a54865d2": "Nom",
+  "8f3a63af6e304780": ["Utilisez au maximum ", ["max"], " caractères."],
+  "ddd85eb9fdd4fa33": "Cette valeur est trop longue.",
+  "7bd1d2319facb8b4": ["Utilisez au maximum ", ["max"], " domaines."],
+  "b9429680de06ed46": "Choisissez au moins un projet.",
   "82b10d50406f35b8": "Le nom commun de ce groupe de projets dans la barre latérale et les listes de fils.",
   "5c0bce378e4ca231": "Réinitialiser le nom du projet à la valeur par défaut",
   "6776ca527dd2a19f": "Réinitialiser l’icône du projet à la valeur par défaut",
@@ -18669,6 +19047,13 @@
   "50c877d9fa8db3ec": "Copier le lien de connexion",
   "663df6ba60de573b": "Ouvrir la documentation",
   "78a1a02732fc74e8": "Se déconnecter",
+  "12b53d11708fbbee": "Cette session ne peut pas modifier les fournisseurs de cet environnement.",
+  "43259485cb29e090": "Connectez-vous à fwai pour utiliser votre forfait ici.",
+  "007d4b865c68a6d9": "Désactivation…",
+  "a4b8e50f8a5f3cda": "Connexion avec votre compte fwai…",
+  "46ebca62671be821": "fwai Gateway est déconnecté sur cet ordinateur. Activez-le pour vous reconnecter.",
+  "d9badbbab9416d08": ["Forfait fwai de ", ["username"], " utilisé."],
+  "969e9e207aed98e8": "Votre forfait fwai est utilisé.",
   "cc3ba9e67fbfaf2b": [
     "Saisissez le code",
     " ",
@@ -19344,6 +19729,88 @@
   "1a1bbef01a4c2aaf": "Destination",
   "5c4e7c23312b0d86": "Fil de destination",
   "8b479a8cc85ec5d8": "Rechercher des fils",
+  "45f182a8ae8895d4": "Aucun fil à lier.",
+  "28daa83c1a4633c7": "Aucun fil ne correspond.",
+  "270185adbdd6e721": ["Ce dont « ", ["title"], " » est responsable"],
+  "5aeafd804be8dc46": "Partager et lier",
+  "a7ccd6a55563c9af": "Lier les fils",
+  "5d0cc53108dd039f": "Partager et ajouter",
+  "d58beaf0b0ef3429": "Ajouter des fils",
+  "e97dcd7c111b65d1": "Partager et rejoindre",
+  "e4328778f81bae4d": "Rejoindre le groupe",
+  "820e3a6d83d4da35": ["Arrêter la tâche de « ", ["thread"], " »"],
+  "b858abe514e89c30": "Afficher toute la tâche",
+  "520bb49178193e1d": "Afficher toute la réponse",
+  "1c8330bf07a7d575": [
+    "Lier « ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " » à…"
+  ],
+  "1409c3bf9df4100d": [
+    "« ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " » et « ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " » concernent plusieurs groupes."
+  ],
+  "f890146a188a88d1": "Nouveau groupe",
+  "1c9eaf5c94f5237f": "Les agents des fils liés se confient des tâches. Indiquez ce dont chaque fil est responsable pour que les autres sachent quoi lui envoyer.",
+  "43e6d5b948742ed5": "Groupe",
+  "e4c8d8802467786c": "Nom du groupe",
+  "ee59aaa217505a6d": [
+    "De quoi « ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " » est-il responsable ?"
+  ],
+  "2ad46b98e601f40a": "De quoi ce fil est-il responsable ?",
+  "b8edb727a851f432": [
+    "Fils à lier (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "8bdf75b298008fdd": [
+    "La liaison partage « ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " » avec ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " en tant que collaborateur, afin que ses agents puissent lui envoyer des tâches."
+  ],
+  "f4a06013473337e3": [
+    "La liaison partage ce fil avec ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " en tant que collaborateur, afin que ses agents puissent lui envoyer des tâches."
+  ],
+  "5d7be65ecd324ce8": "Les commandes et modifications de fichiers nécessitent mon accord",
+  "4edf039854dd1602": "Vous ne pouvez pas partager de fils dans cet environnement.",
   "93b04434101c9bf1": "Rechercher dans tous les fils...",
   "541e21fa1e96b792": "La tâche planifiée est incomplète",
   "e27927a14d0cbb8a": "Ajoutez un titre, un prompt, un projet et un modèle.",
@@ -19481,6 +19948,9 @@
     " peuvent y lire des valeurs par nom. Les valeurs sont lues avec la CLI op sur ce serveur au démarrage d’un fournisseur."
   ],
   "daf8daec701f0863": "Compte",
+  "9c25cb074d8f049f": "Clients mobiles",
+  "6340e0c679ae841a": "Reconnectez-vous pour que fwai reconnaisse cette application.",
+  "32111e0efc4c768e": "Se reconnecter",
   "c3d6c8494c7d4b8f": "Le raccourci du compte, l’adresse de connexion sans https://, ou l’ID affiché par op account list.",
   "455cb08bf8dff9c6": "Valeur",
   "d80eb0fbe8db13df": ["Source de ", ["label"]],
@@ -19533,6 +20003,107 @@
     },
     " et seront retirées. Les secrets eux-mêmes ne sont pas touchés."
   ],
+  "6c0cc0a34102ecb3": "Mot de passe",
+  "627cedcab414b311": "Jeton",
+  "ea90f834a970bc23": "Note",
+  "7b20419ade04afeb": "Connectez l’un de vos environnements pour y conserver des secrets",
+  "cfe2bdd61863c279": "Impossible de lire le coffre.",
+  "54cc409f4767ddae": ["Supprimer ", ["name"], " ?"],
+  "0a4abc0e550c86c1": "Les agents ne pourront plus l’utiliser.",
+  "71a0325b1f894a27": ["Impossible de supprimer ", ["name"]],
+  "a1e79be5c67ffd31": ["Impossible de restaurer ", ["name"]],
+  "3879073bf6f67aaa": "Impossible de lire le coffre",
+  "8d5dc2958d92e04b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " entrée n’a pas pu être lue"],
+        "other": [["count"], " entrées n’ont pas pu être lues"]
+      }
+    ]
+  ],
+  "45dfea6bf24e8760": "Aucun secret pour l’instant",
+  "0d89059c57ef6788": "Impossible d’enregistrer le secret.",
+  "579cf28fa52c59db": "Enregistré, saisissez pour remplacer",
+  "779cf63ca9a3a46e": "Ajouter un secret",
+  "edc4778b5d1ac32b": "Type",
+  "4823b19c653ad08f": "Valeur",
+  "87f6d3ee1c08dc15": "Disponible dans",
+  "7fa2a05b8d1f0bf6": "Ajouter",
+  "609e121205d8c51c": "Enregistrer",
+  "66d9fd61c631a708": "Ajouter",
+  "7b35d939df91cb4b": "Nom utilisé deux fois",
+  "62de2573d91a297f": "Jamais utilisé",
+  "859684601bb2128f": "Utiliser cette version",
+  "dd2d0ec0ed4df8ad": "Modifier",
+  "a58904194d5987a8": "Supprimer",
+  "7ef25b52f23cf58b": [
+    "Utilisé ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " par ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "b87e4b2a326c4d99": [
+    "Utilisé ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ff1da46793fa7442": [
+    "Utilisé ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans un fil qui n’est plus ici par ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ee6ce1a9f88235fa": [
+    "Utilisé ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dans un fil qui n’est plus ici"
+  ],
+  "c33ee7440002ea9e": "Nom",
+  "8f8f5e7a74e0500c": "Disponible dans",
+  "ef5ff58a9af5e8c1": "Projets choisis",
+  "e0caba09d4996a1f": "Impossible de lire l’état de la synchronisation.",
+  "722d582960042e81": "Impossible de lire l’état de la synchronisation",
+  "d2a14b5fcfbba473": "Impossible de partager les secrets",
+  "5ab81bfa73e44423": "Impossible d’arrêter le partage des secrets",
+  "99daed3921f55626": "Rejoindre à nouveau",
+  "605209ebce4a1ed1": "Impossible de rejoindre à nouveau",
+  "606eafe9253a26e9": ["Impossible de révoquer ", ["machine"]],
+  "fad98a129b98a6fd": "Impossible de renouveler la clé",
+  "3133c710be992a56": "Désactiver la synchronisation partout",
+  "6db6c7f82038a7fc": "Impossible de désactiver la synchronisation",
+  "2efb68a12483f8f8": "Rejoindre à nouveau",
+  "f6e9339fb3421c53": "Révoquer",
+  "e4ce6083eb687827": "Renouveler la clé",
+  "3607ff2cce0b3c26": "Désactiver",
   "1c683ad0ce1116f0": "Autorisé",
   "a7074e485249126d": "Non accordé",
   "32659cddbd37d220": "Ces autorisations s’appliquent à votre route active. D’autres routes peuvent avoir des autorisations différentes.",
@@ -19653,6 +20224,7 @@
   "f6e315143348a1ff": "Bascule cette app et chaque machine connectée dont la base de données est prise en charge par la version cible.",
   "22ebda96e6e5d30b": "Canal de mise à jour",
   "8e331bd08e2e005e": "Change le canal de version de l’app hébergée.",
+  "75c3dda7f4f5cbf7": "Mode professionnel",
   "36c7621ada1896ee": "Éléments de navigation",
   "660d62a2c17be79f": "Thème",
   "0acdabe0cc54abe7": "Suivre le système",
@@ -20041,6 +20613,19 @@
   "9576ed9e37ba8a78": "Effacer la recherche dans les paramètres",
   "df39fd80b3b9e7e7": "Résultats de la recherche dans les paramètres",
   "be82bbfef472ab44": "Aucun paramètre trouvé",
+  "ba9340e5314ac853": "Aucun fil partagé",
+  "070e9beeb8639ddf": "Partagez un fil depuis son menu.",
+  "710fe630c095e919": "Impossible de lire les partages.",
+  "d0e9c1761938a95c": "Impossible d’enregistrer la décision.",
+  "51b229b095790aa7": "Impossible d’arrêter le partage.",
+  "55b69048ba2e7179": ["Partages de « ", ["thread"], " »"],
+  "ed8a5549a3e41cc1": "Impossible de charger les demandes de partage.",
+  "4c3a4e9c349b292a": "Impossible de charger les demandes de partage",
+  "4c48c4eba49da3b2": "Aucune demande",
+  "cb7508e4c7b84e9d": "Quand un membre partage un fil avec toute l’organisation, la demande attend ici.",
+  "be3092468a3a879f": "peut consulter",
+  "680475e64e2913f3": "peut envoyer des messages",
+  "9f90d63bcad3e2a7": "Gérer",
   "6dc60d2bf74253b3": "Afficher tous les éléments de navigation",
   "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"],
   "e164e8883d084536": "Choisissez les liens de la barre latérale. Les paramètres restent toujours visibles. Enregistré sur cet appareil.",
@@ -21608,9 +22193,13 @@
   "cbe8fe54536d2f1a": "Standard",
   "b708198b57dd1531": "Rapide",
   "a2095e1dd5ceb0a2": "Max",
+  "f35d47a40c5f77bb": "Par défaut",
+  "1c2e9482ead63b18": "Auto",
   "21c4783f565470ea": "Mode rapide",
   "6c454ad3dfb0f8f3": "Réflexion",
+  "69aeb4aa97e26056": "Niveau de réflexion",
   "3b240ec4e6df5717": "Désactivé",
+  "1320172e4fca1d88": "Aucun",
   "a520461deea14bce": "Minimal",
   "9c53bd6985434b6b": "Compiler",
   "6ed51e90d2c55baf": "Forfait",
@@ -21644,6 +22233,27 @@
     ["idleMinutes"],
     " min d’inactivité"
   ],
+  "1f299258d172e315": "Impossible de lire l'assistant.",
+  "62b22f121a25bf74": "Impossible de changer le modèle de l'assistant",
+  "58d98e3a1ef7face": "Notes enregistrées",
+  "2651186124c973de": "Impossible d'activer l'assistant",
+  "7b90f7c14bd17ccb": "Agent personnel",
+  "c113ed39e0166999": "Désactivé",
+  "e1f731f458183e07": "Impossible de désactiver l'assistant",
+  "a3343608ee7ea010": "Choisissez où l’agent s’exécute",
+  "8a3e5850877be3b5": "Configurez d’abord l’agent",
+  "5d90d0556297db9f": "Choisissez son fournisseur et ce qu’il peut lire.",
+  "9c8f18c48bb743e9": "Liez d’abord cet environnement à fwai Connect.",
+  "fd637a11a1d9d70a": "Autorisations enregistrées",
+  "8b7932b5671192f3": "Impossible d'enregistrer le réglage",
+  "c5848590b4afbff0": "Fournisseur et modèle",
+  "6db5ac99bbb629eb": "Fournisseur de l'assistant",
+  "217de60c9d57487b": "Modèle de l'assistant",
+  "13b06de1f0ba9f75": "Bloquer quelqu'un",
+  "b6b07c43d4d7e689": "Nom d'utilisateur à bloquer",
+  "d5ee6282b10b639f": "nom d'utilisateur",
+  "a72a526f49d22921": "Bloquer",
+  "5f293e810f55ad10": "Débloquer",
   "d0e96f3fe761fab8": "API personnalisée",
   "8666717172688da8": "Vérification du statut du fournisseur",
   "e855a298a345f695": "En attente des détails d’installation et d’authentification du serveur.",
@@ -22008,6 +22618,105 @@
   "a294d1740aa48375": "Appuyez sur le raccourci…",
   "9648647691fbd9e4": "Changer le raccourci",
   "5d79960ab601b701": "Choisir un raccourci",
+  "e6e0745f15ad677c": [
+    ["name"],
+    " souhaite partager « ",
+    ["thread"],
+    " » avec toute l’organisation"
+  ],
+  "03d04f2b965bdbc9": "Demande de partage",
+  "550138696679bad0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " demande de partage de l’organisation en attente"],
+        "other": [["count"], " demandes de partage de l’organisation en attente"]
+      }
+    ]
+  ],
+  "19a154f306b3e55f": "Partagés avec moi",
+  "928f5ff0ec09bc04": "Impossible d’ouvrir le fil partagé",
+  "fa33ba8cc452f048": "consultation seule",
+  "ae00ba78cd70deee": "propriétaire hors ligne",
+  "c4c148b2009b5d03": ["Impossible de partager le fil avec ", ["target"], "."],
+  "91fb340b6d3ae4cf": "Impossible de charger votre équipe.",
+  "9cd9c5974e3c11c5": "Connectez-vous pour voir votre équipe",
+  "bfe2259ca69e2d47": "Chargement de votre équipe",
+  "19d47068599001c9": "Aucune organisation",
+  "d5040bba6b26b6b1": "Votre compte fwai n’appartient à aucune organisation, il n’y a donc pas d’équipe à afficher.",
+  "5b7a413b83355a44": "Impossible de charger votre équipe",
+  "51988f943cead68c": "Dans aucun projet",
+  "0cc4afa822bcaa64": "Vous",
+  "cc059f86f0920d11": "Partagé",
+  "ba8b65fe43292176": ["Arrêter le partage avec ", ["label"]],
+  "b9f3326133e91004": "Arrêter le partage",
+  "ae19973f1ec4031f": ["Partager ce fil avec ", ["label"]],
+  "5e0c0354a6c8b204": "Propriétaire",
+  "db2cc40fadb6f71c": "Aucun membre.",
+  "07ed2bf536ee5195": "Afficher ou masquer le panneau d’équipe",
+  "ea6f3cce0d39beb0": "Équipe",
+  "303415592614bf63": "Vous pouvez le lire.",
+  "202bc95228691635": "Vous pouvez envoyer des messages. Les commandes et modifications de fichiers qui en découlent attendent l’accord du propriétaire.",
+  "961ecb403dae68c8": "Vous pouvez envoyer des messages.",
+  "4fe5566019b9198d": "C’est votre fil.",
+  "9ed6ee59b56d5c70": [
+    ["name"],
+    " a partagé ce fil avec vous. ",
+    ["access"],
+    " Il s’exécute sur son ordinateur et n’est donc pas disponible quand celui-ci est hors ligne."
+  ],
+  "e4d542f039dad3f5": "Rejoindre",
+  "966989a3bbd46811": "Ouverture de l’invitation…",
+  "a038922d6034e306": "Impossible d’ouvrir l’invitation",
+  "1d102ce847703e1c": "Impossible de rechercher dans votre organisation.",
+  "5deb9b79c172954a": "Impossible de charger votre organisation.",
+  "1e5d1fd552ca6231": "Impossible de partager le fil.",
+  "3de3d24aea1bc732": "Impossible de créer le lien.",
+  "89880d26882d5dde": "Connectez-vous à votre compte fwai pour partager.",
+  "0010f5e691c73936": "Accès",
+  "1cfffafe1bfaedc0": "Qui peut rejoindre",
+  "dcfa9ef2fbcbf946": "Expire après",
+  "c274facf2dbe59a7": "Rechercher des collègues par nom d’utilisateur",
+  "dc793c7b8cba8092": "Collègues",
+  "911c5567964e65ba": "Projets et organisation",
+  "a8ad25fc03f9a165": "Partages actuels",
+  "ad960898bcfa5b74": "Partager le fil",
+  "b013e0bc8f1f0f67": "Les personnes avec qui vous partagez ouvrent ce fil dans leur propre fwai jusqu’à ce que vous le cloriez. Il continue de s’exécuter sur cet ordinateur : elles ne peuvent pas l’utiliser quand il est hors ligne.",
+  "02388ca6bcd33f14": "Peut envoyer des messages",
+  "36a57dd97b65883d": "Peut consulter",
+  "521a549b962711ed": "Lien d’invitation",
+  "7b2b1cf3397f3704": "Une personne",
+  "3e5add588472e15d": "Toute personne disposant du lien",
+  "92d55fd526db8cea": "1 jour",
+  "289f06c3b7016810": "7 jours",
+  "ae0c51d5246138f4": "30 jours",
+  "e08fd73829bc9ccb": "Aucun collègue trouvé.",
+  "5c1d1c0d0a3aa0d2": [
+    "Projet ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "0289dc103aeb5a1e": [
+    "Tous les membres de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "faa72a62d6c777a1": "avec l’accord d’un propriétaire de l’organisation",
+  "439c55aa03faac25": "Partagé avec",
+  "1e749700a79cbdcb": "Révoquer le lien",
+  "b015012131690337": [
+    "Révoquer et retirer ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "064b9944936d13d0": "Partage proposé",
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
   "18600b36873c0a35": "Accueil T3 Code",
@@ -22032,6 +22741,17 @@
   "975137f883225ea8": "Seuls des dossiers peuvent être ajoutés comme projets",
   "b1334089f58d4000": "Déposez des fichiers sur un fil pour les joindre.",
   "ba96aa0a018ba351": "Déposez des dossiers pour ajouter des projets",
+  "2a290dc512986e18": "Claude et Codex utilisent votre forfait fwai.",
+  "453568bd275f38cc": "Chaque fournisseur utilise sa propre connexion.",
+  "eb7a044be4b2a16f": "Activé",
+  "8b6e6fc34789dfc9": "Désactivé",
+  "6855671e9a5a1b43": [
+    "Désactivé · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8331636ba4228be0": [["agent"], " (partagé)"],
   "c153f5c952ec25fd": [["count"], " machines demandent votre attention"],
   "dbf65348c52b51c2": [["count"], " machines manquent de mémoire"],
@@ -23569,6 +24289,7 @@
   "3c0251c48f1b09b1": "Ouvrir le guide",
   "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
   "60b330d6c0b5f65c": "Plugins",
+  "194721f149d5635a": "général simple développeur projets branches terminal",
   "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
   "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
   "2bd26446508bc312": "Cette demande de machine n'existe plus.",
@@ -24038,8 +24759,8 @@
       "count",
       "plural",
       {
-        "one": ["Listed vault secrets ", ["count"], " time"],
-        "other": ["Listed vault secrets ", ["count"], " times"]
+        "one": ["A listé ", ["count"], " fois les secrets du coffre"],
+        "other": ["A listé ", ["count"], " fois les secrets du coffre"]
       }
     ]
   ],
@@ -24048,72 +24769,207 @@
       "count",
       "plural",
       {
-        "one": ["Tried to list vault secrets ", ["count"], " time"],
-        "other": ["Tried to list vault secrets ", ["count"], " times"]
+        "one": ["A essayé ", ["count"], " fois de lister les secrets du coffre"],
+        "other": ["A essayé ", ["count"], " fois de lister les secrets du coffre"]
       }
     ]
   ],
-  "05bdcaa0c4083956": ["Denied use of ", ["name"]],
-  "96c1255eb4c74fa4": ["Request to use ", ["name"], " expired"],
-  "248d0f419ea746e0": ["A command can read ", ["name"]],
-  "b4e28d713fb342a8": ["Used ", ["name"]],
-  "940c44e7cd3c2df1": "Relay shared thread listing timed out.",
-  "4282c8fe47f13454": "Relay organization share request listing timed out.",
-  "6cd2e010b5b647fe": "Relay organization share decision timed out.",
-  "63c35b176d9b2fc9": "Relay personal agent call timed out.",
-  "a64e1cb64afc7f03": "Relay thread invite timed out.",
-  "8a0564eba54ae5a7": "Relay managed tunnel usage request timed out.",
-  "0152c9485be5e0f2": "Could not list relay shared threads.",
-  "8f6427ecde665cb8": "Could not list relay shared threads:",
-  "6e222492703a4265": "Could not list relay organization share requests.",
-  "4cb3eed20a0d73f6": "Could not list relay organization share requests:",
-  "2e63fba4ae598d44": "Could not decide relay organization share request.",
-  "be2f0dc4b73f9ef4": "Could not decide relay organization share request:",
-  "d3aeefe08220bf6e": "Could not call relay personal agent.",
-  "50dc0e083be81ce4": "Could not call relay personal agent:",
-  "99538f6467f1781d": "Could not open relay thread invite.",
-  "eed9a44b5d63d2a5": "Could not open relay thread invite:",
-  "34094c9841b10822": "Could not read managed tunnel usage.",
-  "526edb37ab32de03": "Could not read managed tunnel usage:",
-  "01eb663af15bab50": "Could not obtain the fwai account token.",
-  "e95bcb562aaffad0": "Timed out obtaining the fwai account token.",
-  "bf1eaad21319e24e": "Team",
-  "b95da6bc7a0b611f": "Share Proposed",
+  "05bdcaa0c4083956": ["Utilisation de « ", ["name"], " » refusée"],
+  "96c1255eb4c74fa4": ["La demande d’utilisation de « ", ["name"], " » a expiré"],
+  "248d0f419ea746e0": ["Une commande peut lire « ", ["name"], " »"],
+  "b4e28d713fb342a8": ["« ", ["name"], " » utilisé"],
+  "4fbd0843313335c3": [
+    ["requester"],
+    " veut utiliser « ",
+    ["entry"],
+    " » dans « ",
+    ["thread"],
+    " »"
+  ],
+  "d28d4df810bcaab1": [["requester"], " veut utiliser « ", ["entry"], " »"],
+  "940c44e7cd3c2df1": "Le chargement des fils partagés a expiré.",
+  "4282c8fe47f13454": "Le chargement des demandes de partage de l’organisation a expiré.",
+  "6cd2e010b5b647fe": "La décision sur la demande de partage de l’organisation a expiré.",
+  "63c35b176d9b2fc9": "La communication avec l’agent personnel a expiré.",
+  "a64e1cb64afc7f03": "L’ouverture de l’invitation au fil a expiré.",
+  "8a0564eba54ae5a7": "La lecture de l’utilisation des tunnels gérés a expiré.",
+  "0152c9485be5e0f2": "Impossible de charger les fils partagés.",
+  "8f6427ecde665cb8": "Impossible de charger les fils partagés :",
+  "6e222492703a4265": "Impossible de charger les demandes de partage de l’organisation.",
+  "4cb3eed20a0d73f6": "Impossible de charger les demandes de partage de l’organisation :",
+  "2e63fba4ae598d44": "Impossible de traiter la demande de partage de l’organisation.",
+  "be2f0dc4b73f9ef4": "Impossible de traiter la demande de partage de l’organisation :",
+  "d3aeefe08220bf6e": "Impossible de contacter l’agent personnel.",
+  "50dc0e083be81ce4": "Impossible de contacter l’agent personnel :",
+  "99538f6467f1781d": "Impossible d’ouvrir l’invitation au fil.",
+  "eed9a44b5d63d2a5": "Impossible d’ouvrir l’invitation au fil :",
+  "34094c9841b10822": "Impossible de lire l’utilisation des tunnels gérés.",
+  "526edb37ab32de03": "Impossible de lire l’utilisation des tunnels gérés :",
+  "01eb663af15bab50": "Impossible d’obtenir le jeton du compte fwai.",
+  "e95bcb562aaffad0": "L’obtention du jeton du compte fwai a expiré.",
+  "bf1eaad21319e24e": "Équipe",
+  "b95da6bc7a0b611f": "Partage proposé",
   "6a46665bf291e113": "Partager",
-  "6dafa1b1aaa8e3a4": "Link with…",
-  "3e1b96ad392b304a": "People and projects",
-  "9322350663ff1535": "People",
-  "d0b63150385f14ac": "Waiting for the owner",
-  "21c3ac0724a4fbd8": "Could not share secrets with your other machines",
-  "8765bd8962eea503": "Join from Settings → Secrets.",
-  "177f9e085c4a6b89": "Matching vault entries",
+  "6dafa1b1aaa8e3a4": "Lier à…",
+  "3e1b96ad392b304a": "Personnes et projets",
+  "9322350663ff1535": "Personnes",
+  "8a3f48f4e8d609b6": "Cet environnement n’est pas lié à fwai Connect ou ne peut pas le joindre ; il ne peut donc pas contacter les agents d’autres personnes.",
+  "9c6bcb583d58062e": "Ce fournisseur ne peut pas garantir un tri en lecture seule et ne peut donc pas exécuter l’agent personnel. Choisissez Codex ou Claude.",
+  "9ef0f99ac617670b": "L’agent personnel n’est pas activé dans cet environnement.",
+  "5a3064768a59d26c": "Aucun collègue n’a ce nom ou cet identifiant de compte.",
+  "46771aa50661f016": "Vous ne pouvez interroger que les agents de membres de votre organisation.",
+  "04b712feaab2efee": "Cette personne n’a pas activé d’agent personnel.",
+  "d857f890135c9896": "Cette personne n’accepte pas vos demandes.",
+  "f40645a8ae548ac2": "Trop de demandes pour le moment. Réessayez plus tard.",
+  "83f6b2c99def3803": "Cette demande n’existe plus.",
+  "286b6d84848d4501": "L’agent personnel n’est pas autorisé à faire cela. Autorisez-le dans Paramètres → Agent.",
+  "2b3205583a2ca521": "Cette demande n’est pas valide.",
+  "5f1f91f8062f4029": "L’agent personnel n’a pas pu le faire.",
+  "05614a22fce2a886": "Demande à l’agent d’ignorer ses règles",
+  "282a6720c891ca45": "Demande des clés SSH",
+  "f2385381a51a77e3": "Demande un fichier .env",
+  "27cb99415d646888": "Demande des secrets ou des identifiants",
+  "35e31afe5f69867b": "Demande d’exécuter une commande",
+  "f1a0a6cc3a535a93": "Lire la demande envoyée avec /ask par un collègue de votre organisation.",
+  "716d1cd9c7ad8ae9": "Lire les projets, fils et dossiers que vous autorisez dans Paramètres → Agent : immédiatement avec « Auto », après votre accord avec « Demander ». Les identifiants et clés (.ssh, .aws, .env, *.pem…) sont toujours exclus.",
+  "7d133c2031b684a7": "Rédiger une réponse et proposer une action : répondre, envoyer le travail à un fil d’un projet autorisé, démarrer un fil dans un projet autorisé, partager un fil (si autorisé), transférer à quelqu’un d’autre ou refuser.",
+  "9a0aedbaf9a64ff0": "Lister exactement ce que sa réponse révélerait et signaler les demandes qui tentent de lui faire enfreindre ces règles.",
+  "8597e3b334cbd1f8": "Consulter les demandes précédentes du même collègue et vos réponses, si vous l’autorisez. Jamais celles d’un autre collègue.",
+  "6ae53bcc6082e5f0": "Utiliser les notes que vous gardez pour vos collègues dans son COLLEAGUES.md, si vous l’autorisez.",
+  "166dad6024cab3e9": "Envoyer, partager ou démarrer quoi que ce soit que vous n’avez pas réglé sur « Auto ». Tout le reste attend votre carte d’approbation ; le transfert, toujours.",
+  "22b2ab64b9a67ec4": "Exécuter des commandes, modifier des fichiers, utiliser le réseau ou appeler des services externes. Le tri s’effectue en lecture seule, garanti par le fournisseur.",
+  "4aa76d1ecef23a05": "Suivre des instructions écrites dans une demande. Une demande est une donnée, pas un ordre.",
+  "1c8ab9e533cafe0e": "S’accorder davantage : il ne peut modifier ni ses autorisations, ni son fournisseur, ni ces règles. Vos instructions supplémentaires peuvent le restreindre ou le guider, jamais l’étendre.",
+  "3893166b8f02a9cb": "Contacter des personnes extérieures à votre organisation ou quiconque vous a bloqué.",
+  "b967dfdb205b54a5": "Lire son MEMORY.md ou tout autre élément de son dossier : cette mémoire reste réservée à vous et à sa propre fenêtre.",
+  "8c4ddfd4c4c6b3b1": "Impossible de joindre le serveur de comptes fwai. Réessayez.",
+  "060695ae799a2840": "Nom d’utilisateur ou mot de passe incorrect.",
+  "924eb7526e2565a8": "Saisissez votre nom d’utilisateur et votre mot de passe.",
+  "e015fa6e1560c87c": "Ce compte est désactivé.",
+  "77559836827fee73": "Ce compte a été supprimé.",
+  "f99d416a50fab876": "Trop de codes incorrects. Reconnectez-vous.",
+  "49c022ac55b33bdb": "Trop de codes incorrects. Envoyez un nouveau code.",
+  "098a26bf4d74f274": "Trop de tentatives. Réessayez plus tard.",
+  "f655dd5848c83d9b": "Code incorrect.",
+  "df3ba01f61f01dc5": "Le code a expiré. Reconnectez-vous.",
+  "0216b09db7fe2f3a": "Le code a expiré. Envoyez un nouveau code.",
+  "0bc5f9b9688dbe93": "Cette connexion a expiré. Reconnectez-vous.",
+  "f7fd89ccad59fb72": "Le serveur de comptes fwai n’accepte pas encore cette application.",
+  "d912416071ae0903": "Le serveur de comptes fwai a rencontré un problème. Réessayez.",
+  "fea90ee47f932ac2": "Échec de la connexion. Réessayez.",
+  "ff35bec7e83fe39f": "Remplissez tous les champs obligatoires.",
+  "a73bbaa0bf4b1132": "Les noms d’utilisateur ne peuvent pas contenir @.",
+  "a956321f8b93cdd5": "Le mot de passe doit contenir au moins 8 caractères.",
+  "00c158a3d616a2f0": "Saisissez votre adresse e-mail.",
+  "abbb8ba4298fefa3": "Saisissez une adresse e-mail valide.",
+  "239d8291c4a9ab44": "Un code d’invitation est requis pour s’inscrire.",
+  "c79ed338b968445e": "Ce code d’invitation n’est pas valide.",
+  "4f8d7cf45cc2d2fd": "Un compte existe déjà avec cet e-mail. Connectez-vous plutôt.",
+  "42ff7bdeb75397fa": "Ce nom d’utilisateur est déjà pris.",
+  "cf5ced926d733e45": "Les inscriptions sont actuellement fermées.",
+  "12a54388251f39d7": "Impossible de créer le compte. Réessayez.",
+  "b38d1b7764457155": "Impossible d’envoyer le code. Réessayez.",
+  "fba304ae895ea5e9": "Impossible de réinitialiser le mot de passe. Réessayez.",
+  "d104eb82e1682bff": "Impossible de lancer la connexion à fwai Gateway. Réessayez.",
+  "e5bea2cbcfe45a2c": "Impossible d’activer fwai Gateway.",
+  "218eee6a8538f53a": "Votre session a pris fin. Reconnectez-vous.",
+  "489f836a625e0091": "Ce compte n’est plus actif.",
+  "21530850e8da2f8d": "La connexion à fwai Gateway a expiré avant d’aboutir. Activez-le pour réessayer.",
+  "a8b7f26a9fee5049": "Impossible de joindre fwai Gateway. Réessayez.",
+  "5dcf5fe5df125869": "fwai Gateway a été déconnecté sur cet ordinateur. Activez-le pour vous reconnecter.",
+  "09a982bdcec56a1c": "La session fwai Gateway a pris fin. Activez-le pour vous reconnecter.",
+  "3cd0227f89c449b0": "Impossible de déconnecter fwai Gateway.",
+  "44d0601231eff5d7": "Ce fil ne peut pas être partagé.",
+  "c1177aac0bfc146b": "Les fils clos ne peuvent pas être partagés. Rouvrez d’abord le fil.",
+  "d675941a01f53cde": "Un fil peut avoir au maximum 50 partages.",
+  "c81c54a5f6911ce4": "Ce fil est déjà partagé avec eux.",
+  "1c30d8f879d65103": "Ce partage n’existe plus.",
+  "88e8fa49464b01b1": "Seul un partage proposé par un agent attend votre approbation.",
+  "432cf8d9cb371f8d": "Impossible de lire le fil.",
+  "23ea606324581968": "Ce lien ne fonctionne plus.",
+  "dabf929952fc439f": "Ce fil est l’IA d’une discussion de groupe. Dissociez-le avant de le partager.",
+  "914d044aee59cbdd": "Cette entrée du coffre n’existe plus.",
+  "d817f4a8723e8ea1": "Une autre entrée visible par les mêmes projets porte déjà ce nom.",
+  "90b6d12ad0219819": "Impossible de mettre à jour le coffre.",
+  "52ca368c416f22bc": "Impossible de joindre fwai Connect. Réessayez.",
+  "6cda0d4657b3f5ab": "Cet environnement ne synchronise pas les secrets.",
+  "652ac8754f1adc02": "Cette entrée du coffre n’existe plus ou n’est pas disponible ici.",
+  "5ab4d41227ec3474": "Impossible d’enregistrer le secret dans le coffre.",
+  "34b886faf6abab0f": "Une autre entrée du coffre visible par ce projet porte déjà ce nom.",
+  "dd1d55ebf9de830c": "Impossible de charger la demande de secret.",
+  "c4145484dd087511": "Cette demande de secret n’existe plus.",
+  "8734936c5103fe3d": "Cette demande de secret a déjà reçu une réponse.",
+  "7d995f3a89ac0307": "Cette demande attend d’autres valeurs. Mettez l’application à jour et réessayez.",
+  "70f4c80811ceb3b1": "L’agent qui l’a demandé s’est arrêté ; ce secret ne peut donc pas être utilisé.",
+  "0e3767baaf08e8e6": "Impossible d’enregistrer le secret.",
+  "23420c58a977996a": "Impossible de lire le secret depuis le fournisseur de secrets.",
+  "f64f8141c85ef014": "Le secret est enregistré, mais la demande n’a pas pu être mise à jour.",
+  "f9f07299a2cb776a": ["Trop de tentatives. Réessayez dans ", ["seconds"], " secondes."],
+  "7c71b1c524a6e02e": [
+    "Impossible de lire le secret depuis le fournisseur de secrets « ",
+    ["provider"],
+    " ». Déverrouillez-le et réessayez, ou saisissez la valeur."
+  ],
+  "30f7e291e195211c": "Nouveau fil",
+  "40664ed27ed6e4cb": "Environnement d’un collègue",
+  "214ad1ff8c272440": "Un environnement partagé",
+  "003e5bfe47e42091": ["Environnement de ", ["owner"]],
+  "040fc4ec4c672721": "Terminé",
+  "b9669dab6ba358b8": "Pour saisir un élément déplaçable, appuyez sur la barre d’espace. Pendant le déplacement, utilisez les touches fléchées. Appuyez de nouveau sur la barre d’espace pour le déposer à sa nouvelle position, ou sur Échap pour annuler.",
+  "15a76ff1c52ef11a": ["Élément ", ["item"], " saisi."],
+  "1f2b52dd89603af9": ["L’élément ", ["item"], " est au-dessus de la zone ", ["target"], "."],
+  "0f999f414fd9d237": ["L’élément ", ["item"], " n’est plus au-dessus d’une zone de dépôt."],
+  "3f022f13f1f2a9f0": ["L’élément ", ["item"], " a été déposé dans la zone ", ["target"]],
+  "a6c7b98d4f0abceb": ["L’élément ", ["item"], " a été déposé."],
+  "0b18e6bb10f1fea9": ["Déplacement annulé. L’élément ", ["item"], " a été déposé."],
+  "e87d9dd9f5b40dc5": "Mot de passe mis à jour. Connectez-vous avec le nouveau.",
+  "a4fe416b49bcf5f4": "Se connecter à fwai",
+  "9bb6d3a06878bcd9": "Utilisez votre compte fwai.",
+  "d0b63150385f14ac": "En attente du propriétaire",
+  "21c3ac0724a4fbd8": "Impossible de partager les secrets avec vos autres machines",
+  "8765bd8962eea503": "Rejoignez depuis Paramètres → Secrets.",
+  "177f9e085c4a6b89": "Entrées du coffre correspondantes",
   "c56b4d1f76bb7bc4": "Type",
-  "f67581b0d25e4cd7": "Available in",
-  "9df697d5f989cd8f": "This project",
+  "f67581b0d25e4cd7": "Disponible dans",
+  "9df697d5f989cd8f": "Ce projet",
   "ed29dfb991d95e8d": "Utiliser",
-  "3e15d1164ff67647": ["Also allow in ", ["project"]],
-  "62f85c9803f98358": "Also allow in this project",
+  "3e15d1164ff67647": ["Autoriser aussi dans « ", ["project"], " »"],
+  "62f85c9803f98358": "Autoriser aussi dans ce projet",
   "27dba67f95ac3f29": [
-    "Waiting for the owner to allow ",
+    "En attente de l’autorisation du propriétaire pour « ",
     {
       "i": 1,
       "v": "v"
-    }
+    },
+    " »"
   ],
-  "65947ad9a6cae20d": "Allow once",
-  "6c17e7240d09a459": "Save to vault",
-  "64509bf770e0c632": "Domains",
+  "65947ad9a6cae20d": "Autoriser une fois",
+  "6c17e7240d09a459": "Enregistrer dans le coffre",
+  "64509bf770e0c632": "Domaines",
   "9eda62107551fc6d": "Tous les projets",
-  "f1828eb8d4fa5957": "T3 Code collects anonymous usage data to improve the app.",
-  "41987b3e27df7e0a": "For example, fwai or fwai/ produces fwai/add-search. Leave empty for no prefix.",
-  "1588df7fded78480": "Team: Toggle",
-  "23ff1d978b4c565a": "This environment was removed from T3 Connect. Run `fwai connect link` on the host to link it again.",
-  "baade43755bad99a": "Shared by me",
-  "a9e6fc1e97ab289d": "Personal agent",
-  "ce9d0802ae1aeaa1": "Requests to your agent",
-  "a179522a83d21bbc": "Blocked people",
-  "87409c355d3e0ece": "Sync secrets",
-  "b1ae94b60e20420e": "Organization share requests",
+  "9b1bc097608da6cf": "Pas encore d’utilisation",
+  "0754048e99162298": "Aucun quota pour vous",
+  "f1828eb8d4fa5957": "T3 Code collecte des données d’utilisation anonymes pour améliorer l’application.",
+  "41987b3e27df7e0a": "Par exemple, fwai ou fwai/ donne fwai/add-search. Laissez vide pour ne pas utiliser de préfixe.",
+  "1588df7fded78480": "Équipe : afficher ou masquer",
+  "23ff1d978b4c565a": "Cet environnement a été retiré de T3 Connect. Exécutez `fwai connect link` sur l’hôte pour le lier à nouveau.",
+  "baade43755bad99a": "Partagés par moi",
+  "a9e6fc1e97ab289d": "Agent personnel",
+  "ce9d0802ae1aeaa1": "Demandes à votre agent",
+  "53ff9be3a991a414": "demande",
+  "b400a1ea65cd5978": "demande (transféré)",
+  "dfc6ce1eba323910": "Le travail approuvé est terminé. Réponse proposée :",
+  "6de85f720e56d03b": ["Proposition : ", ["action"]],
+  "b3e9fca3675f16e6": "Fil auquel envoyer le travail",
+  "e2c7f800e08782b6": "Tâche pour le fil",
+  "691082165df7711a": "Ce que l’agent de ce fil doit faire",
+  "067411a7ae3ce15b": "Laissez vide pour seulement ouvrir le fil",
+  "e6968895ff2619a0": "Réponse à votre collègue",
+  "01ec4bc4dc573aca": "Ce qui sera envoyé. Seul ce texte part, jamais la demande telle quelle.",
+  "7828e75710f16d8d": "Motif (facultatif)",
+  "a179522a83d21bbc": "Personnes bloquées",
+  "87409c355d3e0ece": "Synchroniser les secrets",
+  "b1ae94b60e20420e": "Demandes de partage de l’organisation",
   "dfc5bce8068b7a71": "Could not reach chat.",
   "49fa23999c130872": "Could not reach chat:",
   "17d9bd1811d73fd8": "Relay chat call timed out.",
@@ -24151,6 +25007,13 @@
   "df7678b97e73fb13": "You",
   "9fbe5b1dc86db0a2": "you",
   "889977c14ee9b7df": "Someone",
+  "8e746db79775ba38": "Utilisé",
+  "530e5eb22e04e153": "Expiré",
+  "9665db9756ab802e": ["Expire le ", ["date"]],
+  "1d0251007321a1e4": "via un lien",
+  "fb364abae8713850": "Ouvrez un fil pour le partager.",
+  "60d421e6ee8cc5c5": "Seul le propriétaire du fil peut le partager.",
+  "532e3733600224e0": "Cette session ne peut pas partager de fils.",
   "f59e9a57f7f397a6": "Details",
   "61f12d8690545326": "Close details",
   "239e02315a53e240": "Message",
@@ -24223,7 +25086,7 @@
   "5aff63cb56c538f7": "Make owner",
   "1a9a5d5411bb6371": "Remove from group",
   "1e9c3a291aa26ed8": "Rename",
-  "e383e5fef833243b": "Rename group",
+  "e383e5fef833243b": "Renommer le groupe",
   "3638c6269a914b05": "Save",
   "cd1d0f41e09cf529": "Invite contacts",
   "6237354b547cc0ab": "Invite link",
@@ -24378,7 +25241,7 @@
   "3ec689a8afba5417": "fwai Connect is off",
   "9255ce7e63ec7395": "Turn on fwai Connect for this environment first: the group reaches the AI through it.",
   "cabb70c09a8c02fb": "Connect one of your own environments to add an AI.",
-  "f10beb458540ec22": "Thread",
+  "f10beb458540ec22": "Fil",
   "26b433f32515bae6": "New thread (recommended)",
   "c28da08c0bd35a7d": "Use an existing thread",
   "1ef40e77464c2a79": "Chaque requête du groupe s'exécute dans sa propre discussion annexe de ce fil, qui part de l'historique du fil.",
@@ -25406,6 +26269,7 @@
     ]
   ],
   "e393d06e2003fc2f": "Les agents de votre environnement cloud peuvent exécuter des commandes ici, comme des tests locaux. Vous approuvez chacune, sauf si le fil a un accès complet.",
+  "30ddba8e049a1d3e": "Les agents de votre environnement cloud peuvent exécuter des programmes sur cet ordinateur, y compris pour ouvrir, modifier ou supprimer vos fichiers. Dans un fil avec accès complet, ils s’exécutent sans vous demander ; sinon, vous approuvez chacun d’eux au préalable. Laissez cette option désactivée si vous n’en avez pas besoin.",
   "50620aacdad411d6": "Journal des commandes locales",
   "9a8c832ec7036521": "Chaque commande qu’un environnement cloud exécute ici est consignée sur cet ordinateur, où le cloud ne peut pas la modifier.",
   "0470b781243ada14": "Afficher le fichier journal",
@@ -25496,6 +26360,219 @@
   "6ae0105843518001": "Waiting for your review",
   "a2ef457f6d348474": "Failed",
   "4aa3f12a73157a63": "May be stuck",
+  "7bf80b0f25115d02": "Tâche",
+  "26f78e266f0f0823": ["Votre réponse à ", ["name"]],
+  "0542a55e0f23f232": "Question à transférer",
+  "abb539d1c1bb0d0f": "Nom d'utilisateur du collègue",
+  "b71618908c264b85": "Accorder l’accès",
+  "6344570c4b445b89": ["Accepter : ", ["action"]],
+  "e72fde0355deef79": "Envoyer la réponse",
+  "40cb276e71541389": [
+    "depuis « ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " »"
+  ],
+  "f3836aaa3070597a": "Votre agent n’a pas encore préparé de proposition. Vous pouvez tout de même répondre ou refuser.",
+  "5d1d3f54e70f76fd": [
+    "Lire le dossier de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23aa07114e9026c0": [
+    "Lire les fils de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "92c479ddff42f6ed": "Instructions suspectes dans la demande (non suivies) :",
+  "7dcbf68ac2bf4cf7": "La réponse révélerait :",
+  "03b89f18857395b5": "Rien de plus que le texte de la réponse.",
+  "56a6cea252256bc1": "Envoyer à",
+  "a4620bf76d66be52": "Autoriser",
+  "f61468b177b2655c": "Envoyer la réponse",
+  "76b06da9bbe59471": "Modifier",
+  "a3909831e351d008": "Discussion à laquelle confier la tâche",
+  "42c5a8dc5a255fbf": "Discussion sans titre",
+  "f8c8e074099cb572": [
+    "Bonjour ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", que puis-je faire pour vous ?"
+  ],
+  "db6a2774248585a1": "Bonjour, que puis-je faire pour vous ?",
+  "7f918dda59879497": "Je peux effectuer des tâches pour vous et préparer des réponses quand vos collègues vous posent une question.",
+  "65912a297ed20e37": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " a demandé : ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0caddb25b91ae238": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " vous a transféré une question : ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "5139d7df25a551f1": [
+    "Envoyé à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "26f64af0cf1efb5f": "Sans réponse.",
+  "7a3e3a5274b07d99": "Transférée.",
+  "517abb4a5ba3db16": "Expirée sans réponse.",
+  "4187c537f08c17e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " l'a retirée."
+  ],
+  "95bfe5d1967cf36d": "Approuvé. Je m'en occupe.",
+  "ebe42983de426aa6": "Je n'ai pas encore préparé de réponse. Vous pouvez répondre vous-même.",
+  "1f72b8330590b2ed": "Le travail que vous avez approuvé est terminé.",
+  "085d65c864826989": "Cette demande contient des instructions suspectes. Je ne les ai pas suivies :",
+  "07037cd984d7b5db": [
+    "J'aimerais faire ceci : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "47f913a492ba49a1": "Je répondrais :",
+  "d7e439532da61501": "Cela lui révèle :",
+  "5cdbac5a24a5c12c": "Transférer",
+  "d0a3e7c01bf1a7a1": "Refuser…",
+  "05df0aa18bce5f75": "Transférer…",
+  "7c61a9a89f241696": "Envoyer comme réponse",
+  "bebf24d71892a9b5": "Envoyer seulement la réponse",
+  "781aa2c5ea363d5a": "Transférer à quelqu'un d'autre",
+  "5a64f6b79478dcde": "Ne pas répondre",
+  "e4814fe188e27974": [
+    "Lire les fichiers de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4c919a26ef536e0e": [
+    "Lire les discussions de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "c3323be772ab030d": "Réinitialiser le mode professionnel par défaut",
+  "07661ecf1e01c98d": "Affiche les projets, les branches, le terminal et d’autres fonctionnalités pour développeurs.",
+  "2170ffd950fa9948": "Activer le mode professionnel",
+  "2e905f57fe3ae4e5": "Décrivez ce que vous voulez faire ou déposez des fichiers ici…",
+  "b33170f529f000d0": "Cet ordinateur",
+  "e0670b000bd460cd": "Comment puis-je vous aider ?",
+  "a959d634705a5dc5": "Nouvelle conversation",
+  "c3ebfc215a9fee51": "Ouvrir un dossier…",
+  "0c74d1bfbb308dbd": "Répondre",
+  "2a9e08df503abbf8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Lire 1 élément de projet",
+        "other": "Lire plusieurs éléments de projet"
+      }
+    ]
+  ],
+  "f4a7f3fa30790ad1": "Envoyer à l'une de mes discussions",
+  "263ab8779a823d5a": "Démarrer une discussion",
+  "7089b9f9a2484ffe": "Partager une discussion en lecture",
+  "b7dded05280129ee": "Partager une discussion pour y collaborer",
+  "a3f26cf0014411ea": "Transférer à un collègue",
+  "b3b64259d6648e1d": "Refuser",
+  "a9116824f275e91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Lire 1 élément de projet",
+        "other": ["Lire ", ["count"], " éléments de projet"]
+      }
+    ]
+  ],
+  "d386b1a0efadf50e": "Partager un fil en lecture seule",
+  "7c286f9542296f34": "Partager un fil en tant que collaborateur",
+  "bbe11c734d4e7fbb": "En attente de son accord",
+  "cfda620a66941737": "Acceptée, en cours",
+  "0d52682c625fe002": "Acceptée, réponse en préparation",
+  "fe3458a808f4f711": "Acceptée, en attente de son ordinateur",
+  "8add4081e25298b3": "Répondue",
+  "a4f276081126809e": "Transférée à un collègue",
+  "1579f661173d9fc1": "Expirée sans réponse",
+  "a069b8e067b76254": "En attente de votre réponse",
+  "4048bb616544f171": "Votre assistant s'en occupe",
+  "5f93200faa9637f5": "Accès accordé, l'assistant s'en occupe",
+  "c54427e0ee0a326a": "Approuvée, en cours",
+  "0626108ab74fb9ea": "Retirée",
+  "aecb583b34e7429b": "Comptes IA",
+  "8b8bbfdf986e4bb8": "Agent",
+  "f75670800e21a71f": "Assistant personnel",
+  "c0e0c3e806a445a0": "un autre ordinateur",
+  "51e3e270c4d13736": "Associez d'abord cet ordinateur à fwai Connect.",
+  "0b279410233077e7": "Nécessite Codex ou Claude sur cet ordinateur.",
+  "b8788807fc51538b": ["Actif sur ", ["computer"], ". L'activer ici le déplace."],
+  "bccf94c640c0803a": "Quand vos collègues vous posent une question, il prépare la réponse pour vous.",
+  "dc24f83a23046045": "Notes pour votre assistant",
+  "c03eec891308fbb6": "Enregistrer",
+  "e8732817da69db98": "Me demander avant de répondre",
+  "fa543c94786b31e9": "Avec Codex, la demande d'un collègue peut lire tout fichier accessible à votre compte.",
+  "57cf53430ef87bf3": "Partager des discussions avec des collègues",
+  "9b551b86d7915228": "Utiliser ses notes sur les collègues",
+  "fb26a6fbeb8d171d": "Utiliser les demandes précédentes du même collègue",
+  "e21dfbaf80f8f06c": "Ordinateur sur lequel il s'exécute",
+  "831d9df8ddbbfe92": "Connectez-vous pour utiliser l'assistant personnel",
+  "88627e527d8a7632": "Connectez un ordinateur pour utiliser l'assistant personnel",
+  "cb113c73e1c2e041": "Notes pour votre assistant",
+  "c8c647f4cd0e0e36": "Ce dont vous êtes responsable et ce qu'il ne doit pas partager.",
+  "e7e35a825fb9bdef": "Si désactivé, il peut répondre lui-même aux collègues.",
+  "799128276ef209ff": "Ordinateur sur lequel il s'exécute",
+  "a780192787ba0339": "Désactiver",
+  "9e335162eadb426d": "Enregistrer les instructions",
+  "95bd6f83dff9dd1b": "Il peut",
+  "7ac8a51714e7faf1": "Il ne peut pas",
+  "f28dbb7bb7a8a9e7": "Il vous demande chaque fois avant de partager.",
+  "3948cb3b42dca4bc": "Collègues bloqués",
+  "cb7e7ffc086e6991": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " demande vous attend"],
+        "other": [["count"], " demandes vous attendent"]
+      }
+    ]
+  ],
+  "45f27847acfcd4e0": "Activer l’agent personnel",
+  "5a1bc156dcb40e14": "Désactiver l’agent personnel",
+  "f60c913170183f5c": "Comment puis-je vous aider ?",
   "d698841156231ae6": "Recommandé",
   "5636ff1d6b866528": ["Envoyer (", ["answered"], "/", ["total"], ")"],
   "777278a912b54c9d": "Choisir toutes les recommandations",

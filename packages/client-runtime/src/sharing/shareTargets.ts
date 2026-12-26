@@ -5,6 +5,9 @@ import {
   type ThreadShareTargetKind,
 } from "@t3tools/contracts";
 import type { FwaiGatewayOrganizationResponse } from "@t3tools/shared/fwaiGateway";
+import { mSource, msg, type M } from "gt-i18n";
+
+const WHOLE_ORGANIZATION = msg("Whole organization");
 
 export type OrganizationRole = "owner" | "member";
 
@@ -43,35 +46,51 @@ export function shareWaitsForOrgOwner(
 }
 
 /** A short note for a share that does not grant access yet, or null when it is active. */
-export function describeShareStatus(share: Pick<ThreadShare, "status">): string | null {
+export function describeShareStatus(
+  share: Pick<ThreadShare, "status">,
+  resolve: M = mSource,
+): string | null {
   switch (share.status) {
     case "active":
       return null;
     case "proposed":
-      return "Proposed by an agent, waiting for you";
+      return resolve(msg("Proposed by an agent, waiting for you"));
     case "pending_approval":
-      return "Waiting for an organization owner";
+      return resolve(msg("Waiting for an organization owner"));
     case "rejected":
-      return "Rejected";
+      return resolve(msg({ context: "a proposed share" })`Rejected`);
   }
 }
 
-function describeShareRole(share: Pick<ThreadShare, "role" | "requireApproval">): string {
-  if (share.role === "viewer") return "Can view";
-  return share.requireApproval ? "Can send messages, you approve actions" : "Can send messages";
+function describeShareRole(
+  share: Pick<ThreadShare, "role" | "requireApproval">,
+  resolve: M,
+): string {
+  if (share.role === "viewer") return resolve(msg("Can view"));
+  return share.requireApproval
+    ? resolve(msg("Can send messages, you approve actions"))
+    : resolve(msg("Can send messages"));
 }
 
 /** Who a share is with, as the share dialog lists it. */
-export function shareTargetLabel(share: Pick<ThreadShare, "target" | "link">): string {
+export function shareTargetLabel(
+  share: Pick<ThreadShare, "target" | "link">,
+  resolve: M = mSource,
+): string {
   switch (share.target.kind) {
     case "project":
-      return `Project ${share.target.label}`;
+      return resolve(msg`Project ${{ project: share.target.label }}`);
     case "organization":
-      return `Everyone in ${share.target.label}`;
+      // `/share` stores this label for a picked organization, in place of the organization's name.
+      return share.target.label === WHOLE_ORGANIZATION
+        ? resolve(WHOLE_ORGANIZATION)
+        : resolve(msg`Everyone in ${{ organization: share.target.label }}`);
     case "link":
-      return share.link?.mode === "multi" ? "Invite link for anyone" : "Invite link for one person";
+      return share.link?.mode === "multi"
+        ? resolve(msg("Invite link for anyone"))
+        : resolve(msg("Invite link for one person"));
     case "account":
-      return share.target.label || "Someone";
+      return share.target.label || resolve(msg("Someone"));
   }
 }
 
@@ -80,20 +99,22 @@ export function describeShareDetail(
   share: ThreadShare,
   now: string,
   formatExpiry: (expiresAt: string) => string,
+  resolve: M = mSource,
 ): string {
-  const parts = [describeShareRole(share)];
+  const parts = [describeShareRole(share, resolve)];
   const link = share.link;
   if (share.target.kind === "link" && link !== undefined) {
     parts.push(
       link.closedAt !== undefined
-        ? "Used"
+        ? resolve(msg({ context: "an invite link that was used" })`Used`)
         : !isThreadShareLinkOpen(share, now)
-          ? "Expired"
-          : `Expires ${formatExpiry(link.expiresAt)}`,
+          ? resolve(msg({ context: "an invite link" })`Expired`)
+          : resolve(msg`Expires ${{ date: formatExpiry(link.expiresAt) }}`),
     );
   }
-  if (share.viaShareId !== undefined) parts.push("via link");
-  const status = describeShareStatus(share);
+  if (share.viaShareId !== undefined)
+    parts.push(resolve(msg({ context: "joined through an invite link" })`via link`));
+  const status = describeShareStatus(share, resolve);
   if (status !== null) parts.push(status);
   return parts.join(" · ");
 }

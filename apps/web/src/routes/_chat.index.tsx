@@ -7,7 +7,7 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
-import { NoProjectsHero } from "../components/NoProjectsHero";
+import { NoProjectsPage } from "../fwai/generalMode/NoProjectsPage"; // fwai:
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
 import { HostedEmptyState } from "../components/HostedEmptyState";
@@ -16,10 +16,11 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { useChatProjects } from "../fwai/generalMode/useChatProjects"; // fwai:
+import { AssistantHomeGate } from "../fwai/generalMode/AssistantHomeGate"; // fwai:
 import {
   readProject,
   useAllEnvironmentShellsBootstrapped,
-  useProjects,
   useVisibleThreadShells,
 } from "../state/entities";
 import {
@@ -40,11 +41,11 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return <IndexDraftLanding />;
+  return <AssistantHomeGate newChat={<IndexDraftLanding />} />; // fwai: general mode opens on the assistant
 }
 
 function IndexDraftLanding() {
-  const projects = useProjects();
+  const projects = useChatProjects(); // fwai: not the assistant's
   const threads = useVisibleThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const primary = usePrimaryEnvironment();
@@ -120,7 +121,7 @@ function IndexDraftLanding() {
     ) : null;
   }
   // A pending environment cannot prove the workspace is empty.
-  return bootstrapped ? <NoProjectsHero /> : null;
+  return bootstrapped ? <NoProjectsPage /> : null; // fwai:
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

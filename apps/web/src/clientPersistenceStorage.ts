@@ -1,5 +1,6 @@
 import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts";
 
+import { rememberMode, withKnownMode } from "./fwai/generalMode/firstMode"; // fwai:
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 
 const CLIENT_SETTINGS_STORAGE_KEY = "t3code:client-settings:v1";
@@ -13,7 +14,8 @@ export function readBrowserClientSettings(): ClientSettings | null {
     return null;
   }
 
-  return getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema);
+  const settings = getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema); // fwai:
+  return withKnownMode(settings, CLIENT_SETTINGS_STORAGE_KEY); // fwai:
 }
 
 export function writeBrowserClientSettings(settings: ClientSettings): void {
@@ -22,6 +24,7 @@ export function writeBrowserClientSettings(settings: ClientSettings): void {
   }
 
   setLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, settings, ClientSettingsSchema);
+  rememberMode(settings); // fwai:
 }
 
 /** Storage events fire only for other tabs' writes; a null key means storage was cleared. */

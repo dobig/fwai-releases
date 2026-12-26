@@ -1,6 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { UsersIcon } from "lucide-react";
 import { create } from "zustand";
+import { T, useGT } from "gt-react";
 
 import { selectActiveRightPanel, useRightPanelStore } from "~/rightPanelStore";
 import { Toggle } from "../ui/toggle";
@@ -27,6 +28,7 @@ export function TeamPanelToggle({
   readonly threadRef: ScopedThreadRef;
   readonly shortcutLabel: string | null;
 }) {
+  const gt = useGT();
   const team = useIsTeamEdition();
   const open = useRightPanelStore(
     (state) => selectActiveRightPanel(state.byThreadKey, threadRef) === "team",
@@ -39,14 +41,17 @@ export function TeamPanelToggle({
           className="shrink-0 [-webkit-app-region:no-drag]"
           pressed={open}
           onPressedChange={() => toggleTeamPanel(threadRef)}
-          aria-label="Toggle team panel"
+          aria-label={gt`Toggle team panel`}
           variant="ghost"
           size="sm"
         >
           <UsersIcon className="size-4" />
         </Toggle>
       </TooltipTrigger>
-      <TooltipPopup side="bottom">Team{shortcutLabel ? ` (${shortcutLabel})` : ""}</TooltipPopup>
+      <TooltipPopup side="bottom">
+        <T context="panel listing the members of your organization">Team</T>
+        {shortcutLabel ? ` (${shortcutLabel})` : ""}
+      </TooltipPopup>
     </Tooltip>
   );
 }

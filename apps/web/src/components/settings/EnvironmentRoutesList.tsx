@@ -7,6 +7,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
+import { useDragAccessibility } from "~/fwai/useDragAccessibility"; // fwai:
 import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
   SortableContext,
@@ -121,6 +122,7 @@ ${{ address }}`,
     });
   };
 
+  const dragAccessibility = useDragAccessibility(); // fwai:
   const handleDragEnd = (event: DragEndEvent) => {
     if (event.over === null || event.active.id === event.over.id) return;
     const next = arrayMove(
@@ -137,6 +139,7 @@ ${{ address }}`,
   return (
     <div className="mt-2 border-t border-border/50 py-2">
       <DndContext
+        accessibility={dragAccessibility} // fwai:
         sensors={sensors}
         collisionDetection={closestCenter}
         modifiers={[restrictToVerticalAxis, restrictToParentElement]}

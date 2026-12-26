@@ -3,7 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { useGT, useMessages, type GT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import {
   BotMessageSquareIcon,
   FocusIcon,
@@ -26,6 +26,7 @@ import { FWAI_CONNECT_MCP_ACCESS } from "../fwaiFeatures";
 import { CHAT_CONTACTS_PATH, CHAT_HOME_PATH, isChatPath } from "./chat/chatRoutes";
 import { FOCUS_COPY } from "./focus/focusCopy";
 import { FOCUS_PATH, useFocusEnabled } from "./focus/focusSetting";
+import { useProfessionalMode } from "./generalMode/professionalMode";
 import { requestAddContactDialog } from "./chat/FwaiChatContactRequests";
 import { focusChatSearch } from "./chat/chatSearchState";
 import { fwaiPluginPaletteActions } from "./plugins/fwaiPluginPaletteActions";
@@ -49,6 +50,8 @@ export interface FwaiPaletteAccess {
   readonly isShared: boolean;
   readonly canOpenPersonalAgent: boolean;
   readonly canLink: boolean;
+  /** General mode calls the personal agent an assistant. */
+  readonly professionalMode: boolean;
   /** The account turned messages and group chats on. */
   readonly canOpenMessages: boolean;
   /** This build has Focus and its Labs switch is on. */
@@ -58,7 +61,7 @@ export interface FwaiPaletteAccess {
 export function useFwaiPaletteActions(input: {
   readonly activeThread: EnvironmentThreadShell | null;
   readonly navigate: AnyRouter["navigate"];
-}): FwaiPaletteActions {
+}): FwaiPaletteActions & { readonly professionalMode: boolean } {
   const gt = useGT();
   const environmentId = input.activeThread?.environmentId ?? ("" as EnvironmentId);
   const canShareWithOrganization = useAtomValue(canShareWithOrganizationAtom(environmentId));
@@ -72,7 +75,9 @@ export function useFwaiPaletteActions(input: {
   const canOpenFocus = useFocusEnabled();
   const m = useMessages();
   const plugins = useAtomValue(fwaiOpenablePluginsAtom);
-  const canManagePlugins = useAtomValue(fwaiPluginEnvironmentIdsAtom).length > 0;
+  const hasPluginEnvironment = useAtomValue(fwaiPluginEnvironmentIdsAtom).length > 0;
+  // General mode does not list the plugins' settings page.
+  const professionalMode = useProfessionalMode();
   const actions = buildFwaiPaletteActions({
     activeThread: input.activeThread,
     access: {
@@ -81,20 +86,21 @@ export function useFwaiPaletteActions(input: {
       isShared,
       canOpenPersonalAgent,
       canLink,
+      professionalMode,
       canOpenMessages,
       canOpenFocus,
     },
-    gt,
     m,
     navigate: input.navigate,
   });
   return {
     ...actions,
+    professionalMode,
     personalAgent: [
       ...actions.personalAgent,
       ...fwaiPluginPaletteActions(gt, {
         plugins,
-        canManage: canManagePlugins,
+        canManage: hasPluginEnvironment && professionalMode,
         navigate: input.navigate,
       }),
     ],
@@ -104,11 +110,10 @@ export function useFwaiPaletteActions(input: {
 export function buildFwaiPaletteActions(input: {
   readonly activeThread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "lineage"> | null;
   readonly access: FwaiPaletteAccess;
-  readonly gt: GT;
-  readonly m?: MessageResolver;
+  readonly m: MessageResolver;
   readonly navigate: AnyRouter["navigate"];
 }): FwaiPaletteActions {
-  const { activeThread, gt } = input;
+  const { activeThread, m } = input;
   const { canShareWithOrganization, canAskPersonalAgent, isShared, canOpenPersonalAgent, canLink } =
     input.access;
   const sharing: CommandPaletteActionItem[] = [];
@@ -122,7 +127,7 @@ export function buildFwaiPaletteActions(input: {
         kind: "action",
         value: "action:share-thread-with-organization",
         searchTerms: ["share", "organization", "team", "colleague", "project", "collaborator"],
-        title: gt`Share thread`,
+        title: m(msg("Share thread")),
         icon: <UsersIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           openThreadShareDialog(threadRef);
@@ -133,7 +138,7 @@ export function buildFwaiPaletteActions(input: {
       kind: "action",
       value: "action:toggle-team-panel",
       searchTerms: ["team", "organization", "members", "colleagues", "projects", "share"],
-      title: gt`Team`,
+      title: m(msg("Team")),
       icon: <UsersIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "team.toggle",
       run: async () => {
@@ -146,7 +151,7 @@ export function buildFwaiPaletteActions(input: {
         kind: "action",
         value: "action:ask-colleague-agent",
         searchTerms: ["ask", "colleague", "agent", "personal agent", "question", "team"],
-        title: gt`Ask a colleague's agent`,
+        title: m(msg("Ask a colleague's agent")),
         icon: <BotMessageSquareIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           useComposerDraftStore.getState().setPrompt(threadRef, "/ask ");
@@ -158,7 +163,7 @@ export function buildFwaiPaletteActions(input: {
         kind: "action",
         value: "action:link-threads",
         searchTerms: ["link", "threads", "group", "peer", "assign", "collaborate"],
-        title: gt`Link with…`,
+        title: m(msg("Link with…")),
         icon: <Link2Icon className={ITEM_ICON_CLASS} />,
         run: async () => {
           openLinkThreadsDialog(threadRef);
@@ -172,7 +177,9 @@ export function buildFwaiPaletteActions(input: {
       kind: "action",
       value: "action:personal-agent",
       searchTerms: ["personal agent", "agent", "ask", "requests", "inbox", "approve"],
-      title: gt`Open personal agent`,
+      title: m(
+        input.access.professionalMode ? msg("Open personal agent") : msg("Open personal assistant"),
+      ),
       icon: <BotMessageSquareIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await openPersonalAgent({ navigate: input.navigate });
@@ -180,12 +187,12 @@ export function buildFwaiPaletteActions(input: {
     });
   }
 
-  if (input.access.canOpenFocus === true && input.m !== undefined) {
+  if (input.access.canOpenFocus === true) {
     personalAgent.push({
       kind: "action",
       value: "action:open-focus",
       searchTerms: ["focus", "waiting", "approvals", "questions", "pending", "all tasks"],
-      title: input.m(FOCUS_COPY.open),
+      title: m(FOCUS_COPY.open),
       icon: <FocusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await input.navigate({ to: FOCUS_PATH });
@@ -198,7 +205,7 @@ export function buildFwaiPaletteActions(input: {
       kind: "action",
       value: "action:open-messages",
       searchTerms: ["messages", "chat", "group", "direct", "contacts", "conversations"],
-      title: gt`Open messages`,
+      title: m(msg("Open messages")),
       icon: <MessagesSquareIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await input.navigate({ to: CHAT_HOME_PATH });
@@ -208,7 +215,7 @@ export function buildFwaiPaletteActions(input: {
       kind: "action",
       value: "action:search-messages",
       searchTerms: ["search", "find", "messages", "chat", "conversations"],
-      title: gt({ context: "button or field, search chat messages" })`Search messages`,
+      title: m(msg({ context: "button or field, search chat messages" })`Search messages`),
       icon: <SearchIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         // The chat sidebar, and so its search field, shows on chat pages only.
@@ -220,9 +227,11 @@ export function buildFwaiPaletteActions(input: {
       kind: "action",
       value: "action:add-contact",
       searchTerms: ["add", "contact", "friend", "username", "email", "request"],
-      title: gt({
-        context: "button, ask someone by username or email to be a contact",
-      })`Add contact`,
+      title: m(
+        msg({
+          context: "button, ask someone by username or email to be a contact",
+        })`Add contact`,
+      ),
       icon: <UserPlusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await input.navigate({ to: CHAT_CONTACTS_PATH });
@@ -236,13 +245,22 @@ export function buildFwaiPaletteActions(input: {
 
 const HIDDEN_WHILE_CONNECT_MCP_OFF = new Set(["action:use-in-another-app"]);
 
-/** Drops upstream palette actions for features fwai keeps off (Connect MCP access). */
+/** They open a settings page general mode does not list. */
+const HIDDEN_IN_GENERAL_MODE = new Set(["action:project-settings"]);
+
+/** Drops upstream palette actions for features fwai keeps off, or that general mode leaves out. */
 export function removeFwaiHiddenPaletteActions(
   items: Array<{ readonly value: string }>,
+  professionalMode: boolean,
   connectMcpAccess: boolean = FWAI_CONNECT_MCP_ACCESS,
 ): void {
-  if (connectMcpAccess) return;
   for (let index = items.length - 1; index >= 0; index--) {
-    if (HIDDEN_WHILE_CONNECT_MCP_OFF.has(items[index]!.value)) items.splice(index, 1);
+    const { value } = items[index]!;
+    if (
+      (!connectMcpAccess && HIDDEN_WHILE_CONNECT_MCP_OFF.has(value)) ||
+      (!professionalMode && HIDDEN_IN_GENERAL_MODE.has(value))
+    ) {
+      items.splice(index, 1);
+    }
   }
 }

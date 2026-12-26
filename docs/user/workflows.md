@@ -4,6 +4,8 @@ Workflows (Labs) are durable TypeScript scripts that chain agents, code steps, s
 
 Use a **scheduled task** for a single prompt on a timer or webhook; use a **workflow** for multi-stage pipelines (e.g., triage → fix → approval → release).
 
+On web and desktop, **Settings → Labs** is listed only in [professional mode](./README.md#general-and-professional-mode).
+
 ## Enable workflows
 
 Turn on **Settings → Labs → Workflows** on the server that will run them (or set `"workflowsEnabled": true` in `~/.fwai/userdata/settings.json` on headless servers). Existing runs pause while disabled and resume when re-enabled.

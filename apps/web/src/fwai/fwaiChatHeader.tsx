@@ -20,9 +20,12 @@ import { clearTitlebarControls } from "../components/chat/titlebarClearance";
 import { ThreadShareIndicator } from "../components/sharing/ThreadShareIndicator";
 import { FwaiChatBotThreadChip } from "./chat/FwaiChatBotThreadChip";
 import { FwaiSyncThreadChip } from "./sync/FwaiSyncEntryPoints";
+import { readThreadShell } from "../state/entities";
 import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import { isSharedEnvironmentAtom } from "../state/sharing";
+import { environmentThreadDetails } from "../state/threads";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 
 export type { FwaiGatewayThreadRoute, ThreadFwaiGateway };
 
@@ -97,3 +100,8 @@ export function FwaiThreadDetailsSections(props: {
     </>
   );
 }
+
+/** What a rename starts from: the header shows some titles translated. An archived thread has no shell. */
+export const storedThreadTitle = (threadRef: ScopedThreadRef): string | undefined =>
+  readThreadShell(threadRef)?.title ??
+  appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(threadRef))?.projection.thread.title;

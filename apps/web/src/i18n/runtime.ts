@@ -1,6 +1,7 @@
 import { onLocaleChange, setLocale } from "gt-react";
 
-import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
+import { languageSettingKnown, readLanguageSetting } from "../fwai/firstLanguage"; // fwai:
+import { subscribeClientSettings, subscribeClientSettingsHydration } from "../hooks/useSettings"; // fwai:
 import { DEFAULT_LOCALE, resolveWebLocaleSelection } from "./locales";
 
 const listeners = new Set<() => void>();
@@ -35,7 +36,7 @@ function applyFormatting(next: string | undefined) {
 function applyLanguageSetting(): void {
   // Not desktopBridge.getSystemLocale(): that is the regional/time locale, not the UI language.
   const selection = resolveWebLocaleSelection(
-    getClientSettings().language,
+    readLanguageSetting(), // fwai:
     navigator.languages,
     window.desktopBridge?.getPreferredSystemLanguages(),
   );
@@ -54,11 +55,13 @@ export function startI18n(): void {
     if (requested?.catalogLocale === locale) applyFormatting(requested.formattingLocale);
   });
   subscribeClientSettings(applyLanguageSetting);
+  subscribeClientSettingsHydration(applyLanguageSetting); // fwai:
   window.addEventListener("languagechange", applyLanguageSetting);
   applyLanguageSetting();
 }
 
 export async function whenLocaleReady(): Promise<void> {
+  await languageSettingKnown(); // fwai:
   // Settings hydration can supersede the initial selection while its catalog loads.
   let current;
   do {
