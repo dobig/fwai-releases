@@ -76,6 +76,12 @@ import {
 } from "./relayShares.ts";
 import { RelayManagedTunnelUsage } from "./relayTunnels.ts";
 import {
+  RELAY_MESSAGES_SYNC_PATH,
+  RelayMessagesConflictError,
+  RelayMessagesSyncRequest,
+  RelayMessagesSyncResponse,
+} from "./relayMessages.ts";
+import {
   ChatConversationId,
   ChatInvitationId,
   ChatInviteId,
@@ -490,6 +496,25 @@ const FwaiVaultGroup = HttpApiGroup.make("fwaiVault")
     OpenApi.Description,
     "End-to-end encrypted vault sync between an account's environments.",
   );
+
+/** Caps a sync request's body at `RELAY_MESSAGES_MAX_REQUEST_BYTES` while it is parsed. */
+export class RelayMessagesBodyLimit extends HttpApiMiddleware.Service<RelayMessagesBodyLimit>()(
+  "RelayMessagesBodyLimit",
+) {}
+
+/** The message channel between environments and the relay; see relayMessages.ts. */
+export const FwaiMessagesGroup = HttpApiGroup.make("fwaiMessages")
+  .add(
+    HttpApiEndpoint.post("syncMessages", RELAY_MESSAGES_SYNC_PATH, {
+      payload: RelayMessagesSyncRequest,
+      success: RelayMessagesSyncResponse,
+      error: [...RelayAuthAndInternalErrors, RelayMessagesConflictError],
+    })
+      .annotate(OpenApi.Summary, "Send, acknowledge and receive channel messages")
+      .middleware(RelayMessagesBodyLimit)
+      .middleware(RelayEnvironmentAuth),
+  )
+  .annotate(OpenApi.Description, "The one message channel between an environment and the relay.");
 
 /** Linked threads across environments (#21). */
 const FwaiLinksGroup = HttpApiGroup.make("fwaiLinks")
@@ -1407,6 +1432,7 @@ export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
     FwaiChatGroup,
     FwaiChatBotsGroup,
     FwaiChatBotPermissionsGroup,
+    FwaiMessagesGroup,
   )
   .annotate(OpenApi.Title, "fwai Relay API")
   .annotate(OpenApi.Version, "1.0.0")
@@ -1415,3 +1441,5 @@ export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
     "fwai's additions to the relay control plane: sharing, personal agents, vault sync, linked threads, tunnel usage and chat.",
   );
 export type FwaiRelayApi = typeof FwaiRelayApi;
+
+export * from "./relayMessages.ts";

@@ -233,6 +233,8 @@ import * as FwaiSyncAgentRoute from "./fwai/sync/syncAgentRoute.ts"; // fwai:
 import * as FwaiDesktopLocalGrantRoute from "./fwai/desktop/localGrantRoute.ts"; // fwai:
 import * as FwaiLocalDevice from "./fwai/localDevice/FwaiLocalDevice.ts"; // fwai: cloud link
 import * as FwaiLocalSync from "./fwai/localSync/FwaiLocalSync.ts"; // fwai: cloud sync
+import * as FwaiRelayMessages from "./fwai/relayMessages/RelayMessageChannel.ts"; // fwai:
+import * as FwaiRelayMessagesWake from "./fwai/relayMessages/wakeRoute.ts"; // fwai:
 import * as FwaiSecretProvidersOff from "./fwai/secretProvidersOff.ts"; // fwai:
 import * as FwaiCloudReadyNotice from "./fwai/notifications/cloudReadyNotice.ts"; // fwai:
 import * as CloudLink from "./cloud/CloudLink.ts";
@@ -956,6 +958,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
     ),
   ), // fwai: the receiver tells the desktop app about held sync
   Layer.provideMerge(FwaiLocalDevice.layer.pipe(Layer.provide(layerHostPowerMonitor))), // fwai:
+  Layer.provideMerge(FwaiRelayMessages.layerLive), // fwai: the message channel to the relay
   Layer.provideMerge(FwaiGatewayAuth.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provideMerge(FwaiAttestation.layer),
   Layer.provideMerge(layerServerEnvironment),
@@ -1035,6 +1038,7 @@ const layerMakeRoutes = Layer.mergeAll(
     FwaiPluginUploadRoute.layer, // fwai: plugin archive uploads
     FwaiSyncAgentRoute.layer, // fwai: cloud sync agent socket
     FwaiDesktopLocalGrantRoute.layer, // fwai: desktop calls on servers the desktop did not launch
+    FwaiRelayMessagesWake.layer, // fwai: the relay wakes the message channel
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,

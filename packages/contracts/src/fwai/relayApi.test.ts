@@ -260,6 +260,12 @@ const expected = [
     "/v1/chat/conversations/:id/bots/:botId/permission-requests",
     "RelayDpopClientAuth",
   ],
+  [
+    "fwaiMessages",
+    "POST",
+    "/v1/environment/messages/sync",
+    "RelayMessagesBodyLimit,RelayEnvironmentAuth",
+  ],
 ];
 
 describe("FwaiRelayApi", () => {

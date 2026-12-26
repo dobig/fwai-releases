@@ -82,6 +82,7 @@
         "src/fwai/plugins/tools/toolWorker.ts", // fwai: bundled into toolWorkerSource.generated.ts.
         // graphqlgen reads its config.
         "graphql.config.ts",
+        "src/fwai/relayMessages/e2e/desktopProcess.ts", // fwai: the message channel's end-to-end run
       ],
       // The generated operations export every selection's class.
       "ignoreIssues": {
