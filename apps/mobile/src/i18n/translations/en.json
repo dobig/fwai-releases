@@ -11881,6 +11881,8 @@
   "8bac05ba4a2e72e0": ["Could not migrate the local connection catalog: ", ["cause"]],
   "fae7a198c6fa085d": ["Could not load the mobile device identity: ", ["cause"]],
   "4a7775ae5fe46d1b": [["feature"], " environments are only available in the desktop app."],
+  "a56969d02bc288ee": "Environment",
+  "fdeb2e5b4e9e82d8": "Commit",
   "a529cfe8047031a4": "Updated",
   "18a2e691d1b41cc7": "Share thread",
   "a105464f5e2ee40a": "Ask a colleague's agent",

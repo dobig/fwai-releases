@@ -6,17 +6,23 @@ name: iOS
 # dobig/fwai_code commit it was published from (scripts/fwai-ios-due.sh reads them);
 # preview (com.fwaii.code.preview) from staging, untagged. Before uploading it stops
 # when no OTA update of the stage matches the build's runtime, unless
-# new_native_version is set. upload=false archives, signs and checks only.
+# new_native_version is set. dev ("fwai Dev", com.fwaii.code.devstage) from main,
+# tagged ios-dev/<build> with its runtime: dobig/fwai_code's dev mobile update
+# starts it with `runtime` when native code changed, and later merges reach it as
+# dev updates. upload=false archives, signs and checks only.
 # Run it by hand:
 #   gh workflow run ios.yml -R dobig/fwai-releases --ref prod -f app=production
+
+# The dev mobile update finds the runs it started by this title (scripts/lib/fwai-mobile-dev-build.ts).
+run-name: iOS ${{ inputs.app }}${{ inputs.runtime && format(' runtime {0}', inputs.runtime) || '' }}
 
 on:
   workflow_dispatch:
     inputs:
       app:
-        description: production and cn run from prod, preview from staging
+        description: production and cn run from prod, preview from staging, dev from main
         type: choice
-        options: [production, cn, preview]
+        options: [production, cn, preview, dev]
         required: true
       upload:
         description: Upload to App Store Connect (off archives, signs and checks only)
@@ -26,13 +32,19 @@ on:
         description: A new native version; upload even though no OTA update matches its runtime yet
         type: boolean
         default: false
+      runtime:
+        description: Stop unless the app's runtime is this one (set by the dev mobile update)
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
+# A newer fwai Dev build replaces one still running or waiting for approval.
 concurrency:
   group: ios-${{ inputs.app }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ inputs.app == 'dev' }}
 
 jobs:
   # Before the approval prompt: what the branch holds is what its stage serves.
@@ -47,6 +59,7 @@ jobs:
         run: |
           case "$APP" in
             preview) want=staging ;;
+            dev) want=main ;;
             production | cn) want=prod ;;
             *) echo "::error::unknown app $APP"; exit 1 ;;
           esac
@@ -58,16 +71,16 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 120
     # The signing identities, profiles and App Store Connect keys live only in this
-    # environment, which takes prod and staging and waits for a maintainer's approval.
+    # environment, which takes prod, staging and main and waits for a maintainer's approval.
     environment: mobile-release
     permissions:
       contents: write
     env:
       # The Xcode our build Mac uses; the build fails when the runner lacks it.
       XCODE_APP: /Applications/Xcode_27.3.app
-      # Whose secrets: production and preview are on the main team, cn on its own.
+      # Whose secrets: production, preview and dev are on the main team, cn on its own.
       TEAM: ${{ inputs.app == 'cn' && 'CN' || 'MAIN' }}
-      PROFILES: ${{ inputs.app == 'cn' && 'CN' || inputs.app == 'preview' && 'PREVIEW' || 'PRODUCTION' }}
+      PROFILES: ${{ inputs.app == 'cn' && 'CN' || inputs.app == 'preview' && 'PREVIEW' || inputs.app == 'dev' && 'DEV' || 'PRODUCTION' }}
     steps:
       - name: Select Xcode
         run: |
@@ -153,6 +166,7 @@ jobs:
           APP: ${{ inputs.app }}
           UPLOAD: ${{ inputs.upload }}
           NEW_NATIVE_VERSION: ${{ inputs.new_native_version }}
+          RUNTIME: ${{ inputs.runtime }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -160,11 +174,14 @@ jobs:
             production:true) args=(--tag) ;;
             cn:true) args=(--cn --tag) ;;
             preview:true) args=(--variant preview) ;;
+            dev:true) args=(--variant dev --tag) ;;
             production:*) args=(--no-upload) ;;
             cn:*) args=(--cn --no-upload) ;;
             preview:*) args=(--variant preview --no-upload) ;;
+            dev:*) args=(--variant dev --no-upload) ;;
           esac
           [ "$NEW_NATIVE_VERSION" != true ] || args+=(--new-native-version)
+          [ -z "$RUNTIME" ] || args+=(--expect-runtime "$RUNTIME")
           # The summary keeps the script's own lines (runtime, OTA check, signatures), also on a failure.
           summary() { { echo '```'; grep -E '^(==> |error: )' "$RUNNER_TEMP/fwai-ios-build.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; }
           trap summary EXIT

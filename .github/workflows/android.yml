@@ -6,24 +6,38 @@ name: Android
 # published from, which scripts/fwai-ios-due.sh --platform android reads there.
 # Run it by hand on prod, after the release build:
 #   gh workflow run android.yml -R dobig/fwai-releases --ref prod
+# From main it builds "fwai Dev" (com.fwaii.code.devstage, scripts/fwai-build-android.sh
+# --variant dev --tag): the APK goes to the draft release fwai-dev-android and the commit
+# is tagged android-dev/<versionCode>. dobig/fwai_code's dev mobile update starts it with
+# `runtime` when native code changed.
+
+# The dev mobile update finds the runs it started by this title (scripts/lib/fwai-mobile-dev-build.ts).
+run-name: Android ${{ github.ref_name == 'main' && 'dev' || 'production' }}${{ inputs.runtime && format(' runtime {0}', inputs.runtime) || '' }}
 
 on:
   workflow_dispatch:
+    inputs:
+      runtime:
+        description: Stop unless the APK's runtime is this one (set by the dev mobile update)
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
+# A newer fwai Dev build replaces one still running or waiting for approval.
 concurrency:
   group: android-${{ github.ref_name }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref_name == 'main' }}
 
 jobs:
   build:
     name: Android APK
-    if: github.ref == 'refs/heads/prod'
+    if: github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    # The release key lives only in this environment, which takes prod and staging
+    # The release key lives only in this environment, which takes prod, staging and main
     # and waits for a maintainer's approval.
     environment: mobile-release
     permissions:
@@ -79,10 +93,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FWAI_ANDROID_CERT_SHA256: 414702327cb7a6c04cc457e3194d49c23d75a7478a4c1f7b566f7d6cf0f4a442
+          VARIANT: ${{ github.ref_name == 'main' && 'dev' || 'production' }}
+          RUNTIME: ${{ inputs.runtime }}
         run: |
           set -euo pipefail
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          scripts/fwai-build-android.sh --tag
+          args=(--tag --variant "$VARIANT")
+          [ -z "$RUNTIME" ] || args+=(--expect-runtime "$RUNTIME")
+          scripts/fwai-build-android.sh "${args[@]}"
 
       - name: Show signing certificate
         run: |

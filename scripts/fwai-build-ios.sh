@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the iOS app and upload it to App Store Connect for TestFlight.
 #
-#   ASC_KEY_ID=... ASC_ISSUER_ID=... scripts/fwai-build-ios.sh [--cn] [--tag] [--variant production|preview]
-#     [--no-upload] [--new-native-version]
+#   ASC_KEY_ID=... ASC_ISSUER_ID=... scripts/fwai-build-ios.sh [--cn] [--tag] [--variant production|preview|dev]
+#     [--no-upload] [--new-native-version] [--expect-runtime <rv>]
 #
 # production (the default) is "fwai" (com.fwaii.code) against prod
 # (deploy/stages/prod.env). preview is the separate "fwai Preview" app
@@ -11,6 +11,15 @@
 # `scripts/fwai-mobile-update.sh publish --stage staging`, so it takes staging's
 # preview-channel updates; its builds go to ../build/testflight-preview. It
 # takes neither --cn nor --tag.
+# dev is "fwai Dev" (com.fwaii.code.devstage) against dev (deploy/stages/dev.env),
+# taking the dev channel's updates; its builds go to ../build/testflight-dev. Its
+# --tag is ios-dev/<build>: `scripts/fwai-mobile-update.sh publish --stage dev`
+# publishes only to the runtime the newest one records, and starts a build when
+# the runtime moved on (docs/fwai/release.md, "fwai Dev"). It takes no --cn.
+# preview and dev builds also show their commit in Settings > About
+# (scripts/lib/fwai-mobile-build-commit.sh).
+# --expect-runtime: stop before building unless the app's runtime is this one
+# (the runtime a dev publish asked a build for).
 # --cn: the China mainland app, com.fwaii.code-cn on Apple team J5684F7M8G (the
 # id our ICP filing names), signed with that team's key from
 # $FWAI_SIGNING_DIR/ios-cn/asc.env; its builds go to ../build/testflight-cn.
@@ -23,7 +32,8 @@
 #
 # Between the archive and the upload it checks the archive's runtime against the
 # stage's OTA channel (scripts/lib/fwai-ota-runtime.sh): a build whose runtime no
-# update was published for would take none, so it stops there.
+# update was published for would take none, so it stops there. dev skips it: its
+# updates follow its builds.
 # --new-native-version uploads it anyway, for a new native version whose updates
 # come after it. --no-upload exports the signed .ipa to <out>/export and checks
 # its signature instead of uploading (and fails at the end on a runtime mismatch).
@@ -41,12 +51,13 @@
 # App Manager key is enough.
 set -euo pipefail
 
-usage="usage: scripts/fwai-build-ios.sh [--cn] [--tag] [--variant production|preview] [--no-upload] [--new-native-version]"
+usage="usage: scripts/fwai-build-ios.sh [--cn] [--tag] [--variant production|preview|dev] [--no-upload] [--new-native-version] [--expect-runtime <rv>]"
 tag=0
 cn=0
 upload=1
 new_native=0
 variant=production
+expect_runtime=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --tag) tag=1 ;;
@@ -56,6 +67,9 @@ while [ $# -gt 0 ]; do
     --variant)
       [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
       variant="$2"; shift ;;
+    --expect-runtime)
+      [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+      expect_runtime="$2"; shift ;;
     *) echo "$usage" >&2; exit 2 ;;
   esac
   shift
@@ -63,22 +77,26 @@ done
 case "$variant" in
   production) stage=prod ;;
   preview) stage=staging ;;
-  *) echo "--variant must be production or preview, not '$variant'" >&2; exit 2 ;;
+  dev) stage=dev ;;
+  *) echo "--variant must be production, preview or dev, not '$variant'" >&2; exit 2 ;;
 esac
 # ios/<build> tags mark production builds (scripts/fwai-ios-due.sh reads them),
-# and the CN app has no preview.
+# ios-dev/<build> fwai Dev's, and the CN app has no preview.
 if [ "$variant" = preview ] && [ "$tag" = 1 ]; then
-  echo "--tag is for production builds, not --variant preview" >&2; exit 2
+  echo "--tag is for production and dev builds, not --variant preview" >&2; exit 2
 fi
-if [ "$variant" = preview ] && [ "$cn" = 1 ]; then
-  echo "--cn has no preview app: drop --variant preview" >&2; exit 2
+if [ "$variant" != production ] && [ "$cn" = 1 ]; then
+  echo "--cn has no $variant app: drop --variant $variant" >&2; exit 2
 fi
 if [ "$upload" = 0 ] && [ "$tag" = 1 ]; then
   echo "--tag marks an uploaded build: drop --no-upload or --tag" >&2; exit 2
 fi
-# In GitHub Actions the branch is the stage the build is made against.
-if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${GITHUB_REF:-}" != "refs/heads/$stage" ]; then
-  echo "a $variant build runs only from $stage, not ${GITHUB_REF:-an unknown ref}" >&2; exit 2
+# In GitHub Actions the branch is the stage the build is made against; fwai Dev
+# follows main, the branch dev deploys from (ios.yml's branch check).
+branch="$stage"
+[ "$variant" != dev ] || branch=main
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${GITHUB_REF:-}" != "refs/heads/$branch" ]; then
+  echo "a $variant build runs only from $branch, not ${GITHUB_REF:-an unknown ref}" >&2; exit 2
 fi
 signing="ios"
 tag_prefix="ios"
@@ -87,6 +105,7 @@ if [ "$cn" = 1 ]; then
   signing="ios-cn"
   tag_prefix="ios-cn"
 fi
+[ "$variant" != dev ] || tag_prefix="ios-dev"
 team_id="${T3CODE_FWAI_IOS_TEAM_ID:-3MYY669SXY}"
 profiles_dir="${FWAI_IOS_PROFILES_DIR:-}"
 asc_env="${FWAI_SIGNING_DIR:-$HOME/.fwai-signing}/$signing/asc.env"
@@ -134,6 +153,8 @@ if [ "$tag" = 1 ] && [ -n "$(git status --porcelain)" ]; then
 fi
 . scripts/lib/fwai-stage.sh
 . scripts/lib/fwai-ota-runtime.sh
+. scripts/lib/fwai-ios-tag.sh
+. scripts/lib/fwai-mobile-build-commit.sh
 fwai_load_stage "$stage"
 export APP_VARIANT="$variant" EXPO_NO_GIT_STATUS=1
 
@@ -141,7 +162,7 @@ export APP_VARIANT="$variant" EXPO_NO_GIT_STATUS=1
 build="${FWAI_IOS_BUILD_NUMBER:-$(date -u +%y%m%d%H%M)}"
 suffix=""
 [ "$cn" = 0 ] || suffix=-cn
-[ "$variant" = production ] || suffix=-preview
+[ "$variant" = production ] || suffix="-$variant"
 out="${FWAI_IOS_OUT:-$root/apps/mobile/build/testflight$suffix}"
 rm -rf "$out"
 mkdir -p "$out"
@@ -230,6 +251,18 @@ for plist in ios/*/Info.plist; do
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" "$plist"
   fi
 done
+if [ -n "$expect_runtime" ] || [ "$variant" != production ]; then
+  planned="$(fwai_mobile_build_runtime ios)" || { echo "error: expo-updates could not resolve the runtime" >&2; exit 1; }
+  if [ -n "$expect_runtime" ] && [ "$planned" != "$expect_runtime" ]; then
+    echo "error: this checkout's runtime is $planned, not the expected $expect_runtime; not building" >&2
+    exit 1
+  fi
+  if [ "$variant" != production ]; then
+    shown="$(fwai_mobile_source_commit "$commit")"
+    fwai_mobile_embed_commit "$planned" "$shown"
+    echo "==> runtime $planned, showing commit ${shown:0:10} in About"
+  fi
+fi
 
 # Prebuild names the workspace and scheme after the app (fwaiPreview for preview).
 workspaces=(ios/*.xcworkspace)
@@ -251,8 +284,12 @@ if [ -z "$runtime" ]; then
   runtime_ok=0
 else
   echo "==> runtime $runtime"
-  result="$(fwai_ota_runtime_check "$stage" ios "$runtime")" || runtime_ok=0
-  echo "==> $result"
+  if [ "$variant" = dev ]; then
+    echo "==> fwai Dev: dev updates follow this build's ios-dev tag"
+  else
+    result="$(fwai_ota_runtime_check "$stage" ios "$runtime")" || runtime_ok=0
+    echo "==> $result"
+  fi
 fi
 if [ "$runtime_ok" = 0 ] && [ "$new_native" = 1 ]; then
   echo "==> --new-native-version: going on; publish its OTA update (scripts/fwai-mobile-update.sh publish --stage $stage) so installed builds get updates"
@@ -301,7 +338,6 @@ fi
 echo "==> uploaded build $build; it shows in TestFlight once App Store Connect has processed it"
 if [ "$tag" = 1 ]; then
   cd "$root"
-  . scripts/lib/fwai-ios-tag.sh
   fwai_ios_tag "$tag_prefix/$build" "$commit" "$fingerprint" iOS "$(fwai_release_source "$commit")"
   git push --quiet origin "refs/tags/$tag_prefix/$build"
   echo "==> tagged ${commit:0:10} as $tag_prefix/$build"

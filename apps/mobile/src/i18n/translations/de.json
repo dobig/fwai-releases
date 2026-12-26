@@ -12146,6 +12146,8 @@
   "8bac05ba4a2e72e0": ["Der lokale Verbindungskatalog konnte nicht migriert werden: ", ["cause"]],
   "fae7a198c6fa085d": ["Die Identität des Mobilgeräts konnte nicht geladen werden: ", ["cause"]],
   "4a7775ae5fe46d1b": [["feature"], "-Umgebungen sind nur in der Desktop-App verfügbar."],
+  "a56969d02bc288ee": "Umgebung",
+  "fdeb2e5b4e9e82d8": "Commit",
   "a529cfe8047031a4": "Aktualisiert",
   "18a2e691d1b41cc7": "Thread teilen",
   "a105464f5e2ee40a": "Agenten eines Kollegen fragen",

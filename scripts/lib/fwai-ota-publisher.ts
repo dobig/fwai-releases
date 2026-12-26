@@ -90,7 +90,11 @@ export const otaSettings = Effect.fn("otaSettings")(function* (profile: LeafProf
       Config.withDefault(path.join(root, "apps/mobile/certs/fwai-updates-root.pem")),
     ),
     inActions: (yield* Config.String("GITHUB_ACTIONS").pipe(Config.withDefault(""))) === "true",
-    commit: yield* Config.String("GITHUB_SHA").pipe(Config.option),
+    // FWAI_OTA_COMMIT: a workflow_run job's GITHUB_SHA is main's head, not the commit it publishes.
+    commit: yield* Config.String("FWAI_OTA_COMMIT").pipe(
+      Config.orElse(() => Config.String("GITHUB_SHA")),
+      Config.option,
+    ),
   };
 });
 export type OtaSettings = Effect.Success<ReturnType<typeof otaSettings>>;

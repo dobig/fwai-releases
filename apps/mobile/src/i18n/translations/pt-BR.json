@@ -12069,6 +12069,8 @@
   "8bac05ba4a2e72e0": ["Não foi possível migrar o catálogo local de conexões: ", ["cause"]],
   "fae7a198c6fa085d": ["Não foi possível carregar a identidade do dispositivo móvel: ", ["cause"]],
   "4a7775ae5fe46d1b": ["Ambientes ", ["feature"], " só estão disponíveis no app desktop."],
+  "a56969d02bc288ee": "Ambiente",
+  "fdeb2e5b4e9e82d8": "Commit",
   "a529cfe8047031a4": "Atualizado",
   "18a2e691d1b41cc7": "Compartilhar thread",
   "a105464f5e2ee40a": "Perguntar ao agente de um colega",

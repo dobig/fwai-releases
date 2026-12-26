@@ -15,6 +15,12 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Command } from "effect/cli";
 
 import {
+  devBuildDecision,
+  newestDevBuildTag,
+  runtimeOfTagMessage,
+} from "./lib/fwai-mobile-dev-build.ts";
+
+import {
   command,
   initRoot,
   issueLeaf,
@@ -54,6 +60,7 @@ import {
   publishTargets,
   type ReleaseRecord,
   type Signer,
+  signedBodyOf,
   withdrawTarget,
 } from "./lib/fwai-mobile-update.ts";
 
@@ -70,6 +77,7 @@ describe("mobile update release format", () => {
       launchAsset: manifestAsset(bundle, "bundlemd5", undefined),
       assets: [manifestAsset(icon, "iconmd5", "png")],
       expoClient: { name: "fwai", extra: { fwai: { cnEdge: null } } },
+      commit: null,
     });
 
     expect(bundle.name).toBe(NodeCrypto.createHash("sha256").update("bundle").digest("base64url"));
@@ -150,7 +158,11 @@ describe("mobile update release format", () => {
         createdAt: "2026-12-25T09:05:03.042Z",
       }),
     ).toBe("ota-dev-ios-bdd5c5fa6ef6-20261225T090503Z");
-    expect(mobileEnv("dev", {})).toEqual({ APP_VARIANT: "dev", EXPO_NO_GIT_STATUS: "1" });
+    expect(mobileEnv("dev", {})).toEqual({
+      APP_VARIANT: "dev",
+      EXPO_NO_GIT_STATUS: "1",
+      T3CODE_FWAI_MOBILE_COMMIT: "",
+    });
     expect(
       publishTargets("dev", "all", "all").map((each) => `${each.app}/${each.platform}`),
     ).toEqual(["main/ios", "main/android"]);
@@ -235,8 +247,13 @@ describe("mobile update release format", () => {
       T3CODE_FWAI_IOS_BUNDLE_ID: "com.fwaii.code-cn",
       APP_VARIANT: "production",
       EXPO_NO_GIT_STATUS: "1",
+      T3CODE_FWAI_MOBILE_COMMIT: "",
     });
-    expect(mobileEnv("staging", {})).toEqual({ APP_VARIANT: "preview", EXPO_NO_GIT_STATUS: "1" });
+    expect(mobileEnv("staging", {})).toEqual({
+      APP_VARIANT: "preview",
+      EXPO_NO_GIT_STATUS: "1",
+      T3CODE_FWAI_MOBILE_COMMIT: "",
+    });
     expect(parseEnvFile("# c\n\nA=1\nB_2=x.y-z\n")).toEqual({ A: "1", B_2: "x.y-z" });
     expect(parseEnvFile("A=$(touch x)")).toBeUndefined();
     expect(parseEnvFile("export A=1")).toBeUndefined();
@@ -316,6 +333,33 @@ describe("mobile update release format", () => {
     );
   });
 
+  it("starts a fwai Dev build again only after a cancelled or superseded one", () => {
+    const run = (runtime: string, status: string, conclusion: string | null) => ({
+      display_title: `iOS dev runtime ${runtime}`,
+      status,
+      conclusion,
+      html_url: `https://github.test/${runtime}/${conclusion}`,
+    });
+    const decide = (runs: ReadonlyArray<ReturnType<typeof run>>, builtRuntime = "rv-1") =>
+      devBuildDecision({ platform: "ios", runtime: "rv-2", builtRuntime, runs }).kind;
+    expect(decide([], "rv-2")).toBe("current");
+    expect(decide([run("rv-2", "completed", "cancelled"), run("rv-3", "in_progress", null)])).toBe(
+      "start",
+    );
+    // rv-2 was built before, but a later build moved fwai Dev to rv-1.
+    expect(decide([run("rv-2", "completed", "success")])).toBe("start");
+    expect(decide([run("rv-2", "queued", null), run("rv-2", "completed", "failure")])).toBe(
+      "running",
+    );
+    expect(decide([run("rv-2", "completed", "timed_out")])).toBe("failed");
+
+    const ref = (tag: string) => ({ ref: `refs/tags/${tag}`, object: { sha: tag, type: "tag" } });
+    const refs = [ref("ios-dev/2612261130"), ref("ios-dev/999"), ref("ios-dev/x"), ref("ios/1")];
+    expect(newestDevBuildTag(refs, "ios")?.ref).toBe("refs/tags/ios-dev/2612261130");
+    expect(runtimeOfTagMessage("runtime abc123\n\niOS build 1")).toBe("abc123");
+    expect(runtimeOfTagMessage("no runtime recorded")).toBeUndefined();
+  });
+
   it("warns under 30 days of signing certificate validity and refuses under 14", () => {
     expect([30, 29, 14, 13].map(leafStatus)).toEqual(["ok", "warn", "warn", "refuse"]);
   });
@@ -361,7 +405,47 @@ const allReleases = () =>
     ? NodeFS.readdirSync(NodePath.join(root, "releases")).map(readRelease).toSorted((a, b) => b.id - a.id)
     : [];
 
-if (args[0] === "api") {
+const devFile = (name, fallback) =>
+  NodeFS.existsSync(NodePath.join(root, name))
+    ? JSON.parse(NodeFS.readFileSync(NodePath.join(root, name), "utf8"))
+    : fallback;
+const apiPath = args.find((arg) => arg.startsWith("repos/")) ?? "";
+
+// fwai Dev builds: tags.json maps "ios-dev/<build>" to its runtime; runs.json holds workflow runs.
+if (args[0] === "api" && apiPath.includes("/git/matching-refs/tags/")) {
+  const prefix = apiPath.slice(apiPath.indexOf("/git/matching-refs/tags/") + 24);
+  const refs = Object.keys(devFile("tags.json", {}))
+    .filter((tag) => tag.startsWith(prefix))
+    .map((tag) => ({ ref: "refs/tags/" + tag, object: { sha: tag.replace("/", "_"), type: "tag" } }));
+  process.stdout.write(JSON.stringify([refs]));
+} else if (args[0] === "api" && apiPath.includes("/git/tags/")) {
+  const tag = apiPath.slice(apiPath.lastIndexOf("/") + 1).replace("_", "/");
+  const runtime = devFile("tags.json", {})[tag];
+  process.stdout.write(JSON.stringify({ message: "runtime " + runtime + "\n\nbuild " + tag + "\n" }));
+} else if (args[0] === "api" && apiPath.includes("/actions/workflows/")) {
+  const workflow = apiPath.split("/actions/workflows/")[1].split("/")[0];
+  const runs = devFile("runs.json", []).filter((run) => run.workflow === workflow).toReversed();
+  process.stdout.write(JSON.stringify({ total_count: runs.length, workflow_runs: runs }));
+} else if (args[0] === "workflow" && args[1] === "run") {
+  // As GitHub names the run (run-name in the release repository's ios.yml and android.yml).
+  const inputs = Object.fromEntries(
+    args.flatMap((arg, at) => (args[at - 1] === "-f" ? [arg.split("=")] : [])),
+  );
+  if (flag("--ref") !== "main") process.exit(2);
+  // A token without Actions permission.
+  if (NodeFS.existsSync(NodePath.join(root, "dispatch-forbidden"))) process.exit(1);
+  const label = args[2] === "ios.yml" ? "iOS " + inputs.app : "Android dev";
+  const runs = devFile("runs.json", []);
+  runs.push({
+    workflow: args[2],
+    display_title: label + " runtime " + inputs.runtime,
+    status: "waiting",
+    conclusion: null,
+    html_url: "https://github.test/runs/" + (runs.length + 1),
+  });
+  NodeFS.mkdirSync(root, { recursive: true });
+  NodeFS.writeFileSync(NodePath.join(root, "runs.json"), JSON.stringify(runs));
+} else if (args[0] === "api") {
   // Pages of 2, not GitHub's 100, so a test's few releases already span several pages.
   const pages = [];
   const releases = allReleases();
@@ -496,10 +580,15 @@ describe("mobile update signing and releases", () => {
           : command,
       );
     });
-    const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    const provide = <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+      extraEnv: Record<string, string> = {},
+    ) =>
       effect.pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+        Effect.provide(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...env, ...extraEnv } })),
+        ),
       );
     return { dir, env, offline, identity, recipient, ghDir, runtimes, provide };
   });
@@ -734,6 +823,7 @@ describe("mobile update signing and releases", () => {
               launchAsset: manifestAsset(file, "key", undefined),
               assets: [],
               expoClient: {},
+              commit: null,
             });
             const record: ReleaseRecord = {
               ...group,
@@ -906,5 +996,161 @@ describe("mobile update signing and releases", () => {
           expect(rotatedAndroid.assets).toContain(androidLive.file.name);
         }),
       ).pipe(Effect.provide(TestLayer)),
+  );
+
+  /** A sandbox with a root and signing certificate, the publish command and fwai Dev fixtures. */
+  const devSandbox = Effect.fn("test.devSandbox")(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const box = yield* sandbox();
+    const keyFile = path.join(box.offline, "root-key.age");
+    yield* box.provide(initRoot(keyFile, Option.some(box.recipient)));
+    yield* box.provide(issueLeaf(keyFile, Option.some(box.identity)));
+    yield* fs.makeDirectory(box.ghDir, { recursive: true });
+    const summary = path.join(box.dir, "step-summary.md");
+    const runCli = Command.runWith(command, { version: "0.0.0" });
+    const runsFile = path.join(box.ghDir, "runs.json");
+    interface FakeRun {
+      readonly workflow: string;
+      readonly display_title: string;
+      readonly status: string;
+      readonly conclusion: string | null;
+    }
+    return {
+      publish: (stage: string, commit: string, args: ReadonlyArray<string> = []) =>
+        box.provide(runCli(["publish", "--stage", stage, ...args]), {
+          FWAI_OTA_COMMIT: commit,
+          GITHUB_STEP_SUMMARY: summary,
+        }),
+      setRuntimes: (runtimes: Record<string, string>) =>
+        fs.writeFileString(box.runtimes, JSON.stringify(runtimes)),
+      setBuilds: (builds: Record<string, string>) =>
+        fs.writeFileString(path.join(box.ghDir, "tags.json"), JSON.stringify(builds)),
+      runs: Effect.gen(function* () {
+        if (!(yield* fs.exists(runsFile))) return [];
+        const runs: Array<FakeRun> = JSON.parse(yield* fs.readFileString(runsFile));
+        return runs;
+      }),
+      setRuns: (runs: ReadonlyArray<FakeRun>) => fs.writeFileString(runsFile, JSON.stringify(runs)),
+      summary: fs
+        .exists(summary)
+        .pipe(
+          Effect.flatMap((exists) => (exists ? fs.readFileString(summary) : Effect.succeed(""))),
+        ),
+      clearSummary: fs.writeFileString(summary, ""),
+      forbidDispatch: fs.writeFileString(path.join(box.ghDir, "dispatch-forbidden"), ""),
+      tags: Effect.gen(function* () {
+        const dir = path.join(box.ghDir, "releases");
+        return (yield* fs.exists(dir)) ? (yield* fs.readDirectory(dir)).toSorted() : [];
+      }),
+      manifestOf: (tag: string) =>
+        fs
+          .readFileString(path.join(box.ghDir, "releases", tag, "assets", "manifest"))
+          .pipe(Effect.map((response) => JSON.parse(signedBodyOf(response)!.json))),
+    };
+  });
+
+  it.live(
+    "dev publishes only to the newest fwai Dev build's runtime; a new runtime starts one build",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const dev = yield* devSandbox();
+          yield* dev.setRuntimes({ ios: "rv-ios-1", android: "rv-android-1" });
+          yield* dev.setBuilds({ "ios-dev/2612260900": "rv-ios-1" });
+
+          // iOS matches its build and publishes; Android has no build, so one is started.
+          yield* dev.publish("dev", "c0ffee0001");
+          const first = yield* dev.tags;
+          expect(first).toEqual([expect.stringMatching(/^ota-dev-ios-rv-ios-1-/)]);
+          expect((yield* dev.manifestOf(first[0]!)).extra.fwai).toEqual({ commit: "c0ffee0001" });
+          expect((yield* dev.runs).map((run) => [run.workflow, run.display_title])).toEqual([
+            ["android.yml", "Android dev runtime rv-android-1"],
+          ]);
+          expect(yield* dev.summary).toContain(
+            "dev/android: runtime rv-android-1 has no fwai Dev build yet, so its update is skipped; started a fwai Dev build",
+          );
+
+          // Only the commit differs: nothing to publish, and the waiting build is not started again.
+          yield* dev.clearSummary;
+          yield* dev.publish("dev", "c0ffee0002");
+          expect(yield* dev.tags).toEqual(first);
+          expect(yield* dev.runs).toHaveLength(1);
+          expect(yield* dev.summary).toContain("already running or waiting for approval");
+
+          // A failed build of that runtime is left for a person to re-run.
+          yield* dev.setRuns([
+            { ...(yield* dev.runs)[0]!, status: "completed", conclusion: "failure" },
+          ]);
+          yield* dev.clearSummary;
+          yield* dev.publish("dev", "c0ffee0003");
+          expect(yield* dev.runs).toHaveLength(1);
+          expect(yield* dev.summary).toContain("the fwai Dev build for it failed, re-run it");
+
+          // Native iOS code changed: the update is skipped and one iOS build is started.
+          yield* dev.setRuntimes({ ios: "rv-ios-2", android: "rv-android-1" });
+          yield* dev.publish("dev", "c0ffee0004");
+          expect(yield* dev.tags).toEqual(first);
+          expect((yield* dev.runs).map((run) => run.display_title)).toEqual([
+            "Android dev runtime rv-android-1",
+            "iOS dev runtime rv-ios-2",
+          ]);
+
+          // Once that build exists, its runtime takes updates again and nothing more is built.
+          yield* dev.setBuilds({
+            "ios-dev/2612260900": "rv-ios-1",
+            "ios-dev/2612261130": "rv-ios-2",
+            "android-dev/29973000": "rv-android-1",
+          });
+          yield* dev.publish("dev", "c0ffee0005");
+          const after = yield* dev.tags;
+          expect(after.filter((tag) => !first.includes(tag))).toEqual([
+            expect.stringMatching(/^ota-dev-android-rv-android-1-/),
+            expect.stringMatching(/^ota-dev-ios-rv-ios-2-/),
+          ]);
+          expect(yield* dev.runs).toHaveLength(2);
+        }),
+      ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("a fwai Dev build that cannot be started still lets the other platform publish", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dev = yield* devSandbox();
+        yield* dev.setRuntimes({ ios: "rv-ios-1", android: "rv-android-1" });
+        yield* dev.setBuilds({ "ios-dev/2612260900": "rv-ios-1" });
+        yield* dev.forbidDispatch;
+        yield* dev.publish("dev", "c0ffee0001");
+        expect(yield* dev.tags).toEqual([expect.stringMatching(/^ota-dev-ios-rv-ios-1-/)]);
+        expect(yield* dev.summary).toContain(
+          "could not start a fwai Dev build (gh workflow exited with 1); start it by hand: workflow run android.yml",
+        );
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("staging and prod never start a fwai Dev build; prod manifests carry no commit", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dev = yield* devSandbox();
+        yield* dev.setRuntimes({ ios: "rv-ios", android: "rv-android" });
+        yield* dev.setBuilds({});
+        const refused = yield* dev.publish("staging", "c0ffee0001").pipe(Effect.flip);
+        expect(refused.message).toContain("no update was ever published");
+        yield* dev.publish("staging", "c0ffee0001", ["--new-runtime", "rv-ios,rv-android"]);
+        yield* dev.publish("prod", "c0ffee0001", [
+          "--app",
+          "main",
+          "--new-runtime",
+          "rv-ios,rv-android",
+        ]);
+        expect(yield* dev.runs).toEqual([]);
+        const tags = yield* dev.tags;
+        const preview = tags.find((tag) => tag.startsWith("ota-preview-ios-"))!;
+        const production = tags.find((tag) => tag.startsWith("ota-production-ios-"))!;
+        expect((yield* dev.manifestOf(preview)).extra.fwai).toEqual({ commit: "c0ffee0001" });
+        expect((yield* dev.manifestOf(production)).extra).not.toHaveProperty("fwai");
+      }),
+    ).pipe(Effect.provide(TestLayer)),
   );
 });

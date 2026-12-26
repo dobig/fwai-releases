@@ -7,6 +7,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -78,6 +79,17 @@ import {
   SYNC_NOTE,
   writeLeaf,
 } from "./lib/fwai-ota-publisher.ts";
+import {
+  devBuildDecision,
+  devBuildDispatchArgs,
+  devBuildReport,
+  devBuildTagPrefix,
+  devBuildWorkflow,
+  GitRefs,
+  newestDevBuildTag,
+  runtimeOfTagMessage,
+  WorkflowRuns,
+} from "./lib/fwai-mobile-dev-build.ts";
 
 export { writeLeaf };
 
@@ -283,6 +295,7 @@ const publishPlatform = Effect.fn("publishPlatform")(function* (
     launchAsset: manifestAsset(bundle.file, bundle.key, undefined),
     assets,
     expoClient,
+    commit: channel === "production" ? null : Option.getOrNull(settings.commit),
   });
   const contentId = contentIdOf({ bundleFile: path.basename(exported.bundle), assets, expoClient });
   const history = historyOf(histories, groupOf({ channel, platform, runtimeVersion }));
@@ -314,6 +327,97 @@ const publishPlatform = Effect.fn("publishPlatform")(function* (
       commit: Option.getOrNull(settings.commit),
     },
   );
+});
+
+const TagObject = Schema.Struct({ message: Schema.String });
+
+/** The newest fwai Dev build of a platform (its ios-dev/ or android-dev/ tag) and its runtime. */
+const newestDevBuild = Effect.fn("newestDevBuild")(function* (
+  settings: Settings,
+  platform: Platform,
+) {
+  const prefix = devBuildTagPrefix(platform);
+  const pages = yield* decodeJson(
+    Schema.Array(GitRefs),
+    yield* run(
+      "gh",
+      ["api", "--paginate", "--slurp", `repos/${settings.repo}/git/matching-refs/tags/${prefix}/`],
+      { capture: true },
+    ),
+    `${prefix}/* tags of ${settings.repo}`,
+  );
+  const ref = newestDevBuildTag(pages.flat(), platform);
+  if (!ref) return undefined;
+  const tag = ref.ref.slice("refs/tags/".length);
+  if (ref.object.type !== "tag") return { tag, runtime: undefined };
+  const { message } = yield* decodeJson(
+    TagObject,
+    yield* run("gh", ["api", `repos/${settings.repo}/git/tags/${ref.object.sha}`], {
+      capture: true,
+    }),
+    `tag ${tag}`,
+  );
+  return { tag, runtime: runtimeOfTagMessage(message) };
+});
+
+const appendStepSummary = Effect.fn("appendStepSummary")(function* (line: string) {
+  const file = yield* Config.String("GITHUB_STEP_SUMMARY").pipe(Config.option);
+  if (Option.isNone(file) || file.value === "") return;
+  yield* (yield* FileSystem.FileSystem).writeFileString(file.value, `${line}\n`, { flag: "a" });
+});
+
+/**
+ * Dev only: true when the platform's runtime is the one the newest fwai Dev build runs. Otherwise
+ * native code changed, so the update is skipped (not a failure) and, unless a build of this
+ * runtime is already running, waiting or failed, one build is started.
+ */
+const devBuildMatches = Effect.fn("devBuildMatches")(function* (
+  settings: Settings,
+  platform: Platform,
+  runtime: string,
+) {
+  const built = yield* newestDevBuild(settings, platform);
+  const workflow = devBuildWorkflow(platform);
+  const runs =
+    built?.runtime === runtime
+      ? []
+      : (yield* decodeJson(
+          WorkflowRuns,
+          yield* run(
+            "gh",
+            [
+              "api",
+              `repos/${settings.repo}/actions/workflows/${workflow}/runs?branch=main&event=workflow_dispatch&per_page=100`,
+            ],
+            { capture: true },
+          ),
+          `${workflow} runs of ${settings.repo}`,
+        )).workflow_runs;
+  const decision = devBuildDecision({ platform, runtime, builtRuntime: built?.runtime, runs });
+  // A build that cannot be started (token, environment) must not hold back the other platform.
+  const notStarted =
+    decision.kind === "start"
+      ? yield* run("gh", devBuildDispatchArgs(settings.repo, platform, runtime)).pipe(
+          Effect.as(undefined),
+          Effect.catchTags({ OtaUpdateError: (error) => Effect.succeed(error.reason) }),
+        )
+      : undefined;
+  const report = devBuildReport({
+    platform,
+    runtime,
+    built,
+    decision,
+    workflowUrl: `https://github.com/${settings.repo}/actions/workflows/${workflow}`,
+  });
+  const line =
+    notStarted === undefined
+      ? report
+      : `${report.slice(0, report.indexOf("; started"))}; could not start a fwai Dev build (${notStarted}); start it by hand: ${devBuildDispatchArgs(settings.repo, platform, runtime).join(" ")}`;
+  const annotation =
+    decision.kind === "failed" || notStarted !== undefined ? "::warning::" : "::notice::";
+  yield* Console.log((settings.inActions && decision.kind !== "current" ? annotation : "") + line);
+  yield* appendStepSummary(line);
+  return decision.kind === "current";
 });
 
 export const publish = Effect.fn("publish")(function* (
@@ -348,15 +452,22 @@ export const publish = Effect.fn("publish")(function* (
       const runtimeVersion = yield* resolveRuntime(settings, stage, appEnv, target.platform);
       const group = { app: each, channel, platform: target.platform, runtimeVersion };
       yield* Console.log(`${labelOf(group)}: runtime ${runtimeVersion}`);
+      if (stage === "dev" && !(yield* devBuildMatches(settings, target.platform, runtimeVersion))) {
+        continue;
+      }
       groups.push(group);
     }
     apps.push({ app: each, appEnv, groups });
   }
-  const unknown = unknownRuntimeGroups(
-    histories,
-    apps.flatMap((each) => each.groups),
-    newRuntimes,
-  );
+  // Dev publishes only to the runtime of the newest fwai Dev build (devBuildMatches).
+  const unknown =
+    stage === "dev"
+      ? []
+      : unknownRuntimeGroups(
+          histories,
+          apps.flatMap((each) => each.groups),
+          newRuntimes,
+        );
   if (unknown.length > 0) {
     return yield* fail(
       [
@@ -620,7 +731,7 @@ export const rotate = Effect.fn("rotate")(function* (
 
 const stageFlag = Flag.Literals("stage", Stage.literals).pipe(
   Flag.withDescription(
-    "dev publishes to channel dev (newest 3 releases kept per group), staging to preview, prod to production.",
+    "dev publishes to channel dev (newest 3 releases kept per group) for the newest fwai Dev build's runtime, staging to preview, prod to production.",
   ),
 );
 const platformFlag = Flag.Literals("platform", Platform.literals);

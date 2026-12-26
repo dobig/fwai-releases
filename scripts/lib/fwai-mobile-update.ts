@@ -89,11 +89,16 @@ export const parseEnvFile = (text: string): Record<string, string> | undefined =
   return env;
 };
 
-/** The variables of an apps/mobile command; the app's own cannot change the variant. */
+/**
+ * The variables of an apps/mobile command; the app's own cannot change the variant. The build
+ * commit stays out: the runtime and the update's config would change with every commit
+ * (scripts/lib/fwai-mobile-build-commit.sh); an update carries its commit in the manifest instead.
+ */
 export const mobileEnv = (stage: Stage, appEnv: Readonly<Record<string, string>>) => ({
   ...appEnv,
   APP_VARIANT: appVariantForStage(stage),
   EXPO_NO_GIT_STATUS: "1",
+  T3CODE_FWAI_MOBILE_COMMIT: "",
 });
 
 /** The groups one publish makes. Staging has no CN build, so it never gets CN updates. */
@@ -161,7 +166,7 @@ export interface UpdateManifest {
   readonly launchAsset: ManifestAsset;
   readonly assets: ReadonlyArray<ManifestAsset>;
   readonly metadata: Record<string, never>;
-  readonly extra: { readonly expoClient: unknown };
+  readonly extra: { readonly expoClient: unknown; readonly fwai?: { readonly commit: string } };
 }
 
 export const buildManifest = (input: {
@@ -171,6 +176,8 @@ export const buildManifest = (input: {
   readonly launchAsset: ManifestAsset;
   readonly assets: ReadonlyArray<ManifestAsset>;
   readonly expoClient: unknown;
+  /** Settings > About shows it (dev and preview); contentIdOf never sees it. */
+  readonly commit: string | null;
 }): UpdateManifest => ({
   id: input.id,
   createdAt: input.createdAt,
@@ -178,7 +185,10 @@ export const buildManifest = (input: {
   launchAsset: input.launchAsset,
   assets: input.assets,
   metadata: {},
-  extra: { expoClient: input.expoClient },
+  extra: {
+    expoClient: input.expoClient,
+    ...(input.commit === null ? {} : { fwai: { commit: input.commit } }),
+  },
 });
 
 export const encodeManifest = (manifest: UpdateManifest) => JSON.stringify(manifest);
