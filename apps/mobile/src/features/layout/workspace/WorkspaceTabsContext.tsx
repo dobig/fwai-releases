@@ -12,6 +12,8 @@ import {
 import { fwaiInboxOfferedAtom } from "../../../fwai/confirmCards/confirmCardsState"; // fwai: Inbox
 import { focusTabEnabled } from "../../../fwai/focus/focusAvailability"; // fwai: Focus
 import * as FwaiNavigation from "../../../fwai/chat/navigationSections"; // fwai: chat
+import { fwaiPluginTabIdsAtom } from "../../../fwai/plugins/pluginState"; // fwai: plugins
+import type { AvailablePluginTabs } from "./navigation-tab-order"; // fwai: plugins
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { withVoiceTabHidden } from "../../voice-mode/voiceTabVisibility";
 import {
@@ -21,6 +23,7 @@ import {
 } from "./navigation-tab-order";
 import {
   initialWorkspaceTabsState,
+  tabStateOf,
   workspaceTabsReducer,
   type WorkspaceSearchTab,
   type WorkspaceTab,
@@ -73,14 +76,19 @@ function resolveWorkspaceTabsSelection(
   preferences: MobilePreferencesResult,
   chatEnabled: boolean, // fwai: chat
   inboxOffered: boolean, // fwai: Inbox
+  pluginTabs: AvailablePluginTabs, // fwai: plugins
 ): WorkspaceTabsState {
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   const sections = FwaiNavigation.navigationSectionsFrom(preferences, chatEnabled); // fwai: chat
-  const order = FwaiNavigation.resolveFwaiWorkspaceTabOrder(saved?.navigationTabOrder, sections); // fwai: chat
+  const order = FwaiNavigation.resolveFwaiWorkspaceTabOrder(
+    saved?.navigationTabOrder,
+    sections,
+    pluginTabs,
+  ); // fwai: chat, plugins
   const hidden = effectiveHiddenNavigationTabs(
     withFwaiTabsHidden(
       withVoiceTabHidden(
-        fwaiHiddenByHand(saved), // fwai: Pull requests, Issues and Usage hidden by default
+        fwaiHiddenByHand(saved, pluginTabs), // fwai: Pull requests, Issues and Usage hidden by default
         saved?.voiceModeEnabled,
       ), // fwai: voice tab
       chatEnabled,
@@ -89,11 +97,13 @@ function resolveWorkspaceTabsSelection(
     ), // fwai: chat
     state.selectedTab,
     saved?.sharedSlotTab,
+    pluginTabs, // fwai: plugins
   );
   const selected = resolveSelectedNavigationTab(
     order,
     selectableHiddenTabs(hidden),
     state.selectedTab,
+    pluginTabs, // fwai: plugins
   ); // fwai: tabs opened from Settings
   return selected && selected !== state.selectedTab
     ? workspaceTabsReducer(state, { type: "select", tab: selected })
@@ -104,7 +114,7 @@ function resolveWorkspaceTabsSelection(
 // they read the current selection from the registry at call time.
 function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
   const stored = Atom.make(initialWorkspaceTabsState(selectedTab));
-  const scrollOffsets: Record<WorkspaceSearchTab, number> = {
+  const scrollOffsets: Partial<Record<WorkspaceSearchTab, number>> = {
     threads: 0,
     pullRequests: 0,
     issues: 0,
@@ -124,9 +134,10 @@ function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
         get(mobilePreferencesAtom),
         get(chat.enabledAtom), // fwai: chat
         get(fwaiInboxOfferedAtom), // fwai: Inbox
+        get(fwaiPluginTabIdsAtom), // fwai: plugins
       ),
     ),
-    getScrollOffset: (tab: WorkspaceSearchTab) => scrollOffsets[tab],
+    getScrollOffset: (tab: WorkspaceSearchTab) => scrollOffsets[tab] ?? 0, // fwai: plugins
     recordScrollOffset: (tab: WorkspaceSearchTab, offset: number) => {
       scrollOffsets[tab] = offset;
     },
@@ -157,7 +168,10 @@ export function WorkspaceTabsProvider(props: {
     getScrollOffset: model.getScrollOffset,
     recordScrollOffset: model.recordScrollOffset,
     cancelSearch: (tab: WorkspaceSearchTab) => {
-      model.recordScrollOffset(tab, registry.get(model.resolved).tabs[tab].searchEntryOffset);
+      model.recordScrollOffset(
+        tab,
+        tabStateOf(registry.get(model.resolved), tab).searchEntryOffset,
+      ); // fwai: plugins
       dispatch({ type: "cancel", tab });
     },
   };

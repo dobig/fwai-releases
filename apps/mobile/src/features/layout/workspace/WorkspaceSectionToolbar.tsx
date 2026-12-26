@@ -1,14 +1,11 @@
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
-import {
-  NAVIGATION_TAB_ICONS,
-  WORKSPACE_TAB_LABELS,
-  useNavigationTabOrder,
-  useHiddenNavigationTabs,
-} from "./navigation-tabs";
+import { useNavigationTabOrder, useHiddenNavigationTabs } from "./navigation-tabs";
+import { useWorkspaceTabPresentation } from "../../../fwai/plugins/fwaiWorkspaceTabs"; // fwai: plugins
+import { useFwaiPluginTabIds } from "../../../fwai/plugins/pluginState"; // fwai: plugins
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
@@ -19,7 +16,8 @@ const ISSUE_ICON = require("../../../../assets/icons/issue.png");
 
 export function WorkspaceTabToolbarButtons() {
   const gt = useGT();
-  const m = useMessages();
+  const tabs = useWorkspaceTabPresentation(); // fwai: plugins
+  const pluginTabs = useFwaiPluginTabIds(); // fwai: plugins
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const workspace = useWorkspaceTabs()!;
@@ -29,21 +27,22 @@ export function WorkspaceTabToolbarButtons() {
     workspace.state.selectedTab,
     workspace.settingsOpen,
     hidden,
+    pluginTabs, // fwai: plugins
   );
   const selectedTint = useControlTheme().colors["--color-primary"];
   return (
     <>
-      {visibleNavigationTabs(order, hidden).map((tab) => (
+      {visibleNavigationTabs(order, hidden, pluginTabs).map((tab) => (
         <Toolbar.Button
           key={tab}
           identifier={`workspace-tab-${tab}`}
-          accessibilityLabel={m(WORKSPACE_TAB_LABELS[tab])}
+          accessibilityLabel={tabs.label(tab)} // fwai: plugins
           icon={
             tab === "pullRequests"
               ? { type: "image", source: PULL_REQUEST_ICON, tinted: true }
               : tab === "issues"
                 ? { type: "image", source: ISSUE_ICON, tinted: true }
-                : NAVIGATION_TAB_ICONS[tab]
+                : tabs.icon(tab) // fwai: plugins
           }
           tintColor={selected === tab ? selectedTint : undefined}
           onPress={() => selectTab(tab)}

@@ -3,6 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { tabStateOf } from "../layout/workspace/workspace-tabs-state"; // fwai: plugins
 import {
   leaveWorkspaceThreadPosition,
   workspaceThreadKeepsPosition,
@@ -480,7 +481,8 @@ function ThreadDetailBody(
   const workspace = useWorkspaceTabs();
   const sidebarSearchActive =
     deviceType === "duo-unfolded" &&
-    workspace?.state.tabs[workspace.state.selectedTab].searchMode === "active";
+    (workspace ? tabStateOf(workspace.state, workspace.state.selectedTab).searchMode : null) ===
+      "active"; // fwai: plugins
   // Keep the last input owner through keyboard dismissal, so closing sidebar
   // search cannot briefly lift the composer into the keyboard's closing frame.
   const [composerOwnsKeyboard, setComposerOwnsKeyboard] = useState(false);

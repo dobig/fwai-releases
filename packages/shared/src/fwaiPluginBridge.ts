@@ -30,6 +30,27 @@ export const FWAI_PLUGIN_NOTIFICATIONS = {
   threads: "fwai/notifications/threads",
 } as const;
 
+/** Both frames of a plugin view, on every client: never allow-same-origin. */
+export const FWAI_PLUGIN_FRAME_SANDBOX = "allow-scripts allow-forms";
+
+/**
+ * The CSP source for exactly the signed document: its origin and path. A path without a
+ * trailing slash matches only itself, and CSP ignores the query, which carries the color scheme.
+ */
+function fwaiPluginFrameSource(src: string): string {
+  const url = new URL(src);
+  const escaped = url.pathname.replace(
+    /[;,\s']/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
+  );
+  return `${url.origin}${escaped}`;
+}
+
+/** The relay frame's policy: it may frame the signed plugin document and nothing else. */
+export function fwaiPluginRelayCsp(src: string): string {
+  return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${fwaiPluginFrameSource(src)};`;
+}
+
 const SDK = `<script>(function(){
 var host=window.parent,next=0,pending=new Map();
 var listeners={theme:new Set(),storage:new Set(),threads:new Set()};

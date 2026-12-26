@@ -14,6 +14,7 @@ import IconApps from "@tabler/icons-react-native/IconApps";
 import IconArchive from "@tabler/icons-react-native/IconArchive";
 import IconBellOff from "@tabler/icons-react-native/IconBellOff"; // fwai: chat mute
 import IconInbox from "@tabler/icons-react-native/IconInbox"; // fwai: Inbox tab
+import { FWAI_PLUGIN_ANDROID_SYMBOLS } from "../../fwai/plugins/fwaiPluginAndroidSymbols"; // fwai: plugin icons
 import IconCalendarClock from "@tabler/icons-react-native/IconCalendarClock";
 import IconArrowBackUp from "@tabler/icons-react-native/IconArrowBackUp";
 import IconArrowDown from "@tabler/icons-react-native/IconArrowDown";
@@ -337,6 +338,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   xmark: IconX,
   "xmark.circle": IconCircleX,
   "xmark.circle.fill": IconCircleXFilled,
+  ...FWAI_PLUGIN_ANDROID_SYMBOLS, // fwai: plugin icons
 } satisfies Partial<
   Record<
     | SFSymbol
