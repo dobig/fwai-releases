@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
 
 import "@fontsource-variable/inter";
 import "./index.css";
+import "./fwai/fwaiContentWidth.css"; // fwai: chat and document widths grow with their pane
 import "./fwai/cnEdge"; // fwai: CN edge route, before anything captures fetch/WebSocket
 import { confirmFwaiDesktopUiLoaded } from "./fwai/desktopHotUpdate/desktopHotUpdateBridge"; // fwai:
 

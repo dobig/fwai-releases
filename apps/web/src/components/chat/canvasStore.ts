@@ -4,6 +4,7 @@ import type { ThreadPanelPresentation } from "../../rightPanelLayout";
 import type { DetailsCardMeasurement } from "./ChatCanvasContext";
 import { resolveChatCanvasLayout, type ChatCanvasPreview } from "./chatCanvasLayout";
 import { resolveThreadDetailsCardLayout } from "./threadDetailsCardLayout";
+import { fwaiMaxChatWidthBesideCard } from "~/fwai/fwaiContentWidth"; // fwai: lane beside the details card
 
 interface CanvasEdges {
   readonly left: number;
@@ -163,7 +164,7 @@ export function resolveChatCanvasModel({
       container,
       preview,
       padding: measurements.padding,
-      maxChatWidth: measurements.maxChatWidth,
+      maxChatWidth: fwaiMaxChatWidthBesideCard(measurements, card), // fwai:
       maxHtmlPreviewWidth: measurements.maxHtmlPreviewWidth,
       minChatWidth: measurements.minChatWidth,
       composerHeight: measurements.composerHeight,

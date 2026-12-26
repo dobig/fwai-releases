@@ -426,7 +426,7 @@ export function AttachmentFilePreview(props: {
             <ChatMarkdown
               text={maskMarkdownFrontmatter(content.text)}
               cwd={undefined}
-              className="mx-auto max-w-4xl px-6 py-5"
+              className="mx-auto max-w-(--fwai-doc-width) px-6 py-5" // fwai:
             />
           </div>
         </ScrollArea>

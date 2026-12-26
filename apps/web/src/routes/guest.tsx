@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { GuestPage } from "../components/guest/GuestPage";
+import { FwaiGuestPage } from "../fwai/FwaiGuestPage"; // fwai: guest page as one pane
 
 export const Route = createFileRoute("/guest")({
-  component: GuestPage,
+  component: FwaiGuestPage, // fwai:
 });

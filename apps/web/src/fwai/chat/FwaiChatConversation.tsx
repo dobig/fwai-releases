@@ -1287,7 +1287,10 @@ export function FwaiChatConversation(props: { readonly summary: ChatConversation
           </Button>
         ) : null}
       </WorkspacePageHeader>
-      <div className={cn("relative flex min-h-0 flex-1 flex-col", cardOpen && wide && "pr-76")}>
+      <div
+        data-fwai-content-pane=""
+        className={cn("relative flex min-h-0 flex-1 flex-col", cardOpen && wide && "pr-76")}
+      >
         <Timeline
           key={summary.id}
           summary={summary}
