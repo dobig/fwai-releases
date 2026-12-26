@@ -36,6 +36,11 @@ const WEEKLY = { id: "fixture-schedule-deps", name: "Dependency check" };
 const MERGED = { id: "fixture-schedule-merged", name: "PR merged" };
 /** Runs on a webhook too; its AI marked every report handled once the work was done. */
 const LABELED = { id: "fixture-schedule-labeled", name: "Issue labeled" };
+/** The reader's own AI's long-named task with long reports, one resolved. */
+const READINESS = {
+  id: "fixture-schedule-readiness",
+  name: "Weekly release readiness summary for the mobile, desktop and web apps",
+};
 
 /** Small bundled PNGs, so images show without a relay or an upload. */
 export const FIXTURE_IMAGES: Readonly<Record<string, string>> = {
@@ -250,6 +255,58 @@ Plan confirmed; the implementer starts once #719 merges.`,
 
 **Labels:** needs-human, relay · **PR:** #730
 The PR adds a column to \`relay_chat_messages\` and rebuilds one index, which is a protected path. Review the migration and approve the merge when it looks right.`,
+];
+
+/** What the readiness task posted: long, with a table and a checklist. */
+const FIXTURE_READINESS_REPORTS: ReadonlyArray<string> = [
+  `📦 **Release readiness, week 50**: 1.4.0 is ready to ship to staging.
+
+| Surface | Build | Tests | Blockers |
+| --- | --- | --- | --- |
+| Web | ✅ green | 1,284 passed | none |
+| Desktop | ✅ green | 312 passed | none |
+| iOS | ⚠️ green, 1 flaky | 418 passed, 1 retried | none |
+| Android | ✅ green | 402 passed | none |
+
+**What changed since last week**
+- Group AIs can now pause their own scheduled tasks from the group details.
+- Search results open the exact run of a scheduled task, even when its card no longer lists it.
+- The relay keeps bot replies in order when two AIs answer the same message.
+
+**Checklist**
+- [x] Changelog drafted and reviewed by Alice
+- [x] Staging relay migrated and smoke-tested
+- [x] OTA runtime unchanged on iOS (fingerprint matches 1.3.2)
+- [ ] App Store screenshots refreshed for the new chat layout
+
+**Risks**
+The flaky iOS snapshot test (\`ChatTimelineSnapshot\`) retried once on Tuesday. It is a known timing issue in the simulator and does not affect the build itself. Bob is taking it this sprint.
+
+Next: promote to staging on Monday morning, then to production on Wednesday if nothing new comes up.`,
+  `📦 **Release readiness, week 51**: 1.4.1 has one open blocker.
+
+| Surface | Build | Tests | Blockers |
+| --- | --- | --- | --- |
+| Web | ✅ green | 1,291 passed | none |
+| Desktop | ❌ red | 309 passed, 3 failed | notarization |
+| iOS | ✅ green | 421 passed | none |
+| Android | ✅ green | 405 passed | none |
+
+**Blocker: desktop notarization**
+The macOS build fails at notarization since Thursday: Apple rejects the helper binary because it is signed without the hardened runtime flag. The signing script passes \`--options runtime\` to the app bundle but not to the nested helper. Fix is in review (#742) and needs one more approval.
+
+**What changed since last week**
+- Messages can be recalled for two minutes after sending, on every client.
+- Group invitations show who invited you and which organization the group belongs to.
+- Reconnecting after sleep catches up missed messages without reloading the whole conversation.
+
+**Checklist**
+- [x] Changelog drafted
+- [ ] Desktop build green
+- [ ] Staging promoted
+- [ ] Release notes posted to the group
+
+Next: once #742 merges, rebuild desktop and rerun the release checks. If it is not merged by Tuesday, we ship 1.4.1 for web and mobile only and follow with desktop.`,
 ];
 
 const MINUTE = 60_000;
@@ -474,6 +531,10 @@ export function chatFixtureData(
   );
   resolved(merged(3, 1, -120), at(0, 100));
   resolved(scheduleRun(LABELED, REVIEWER, ALICE, 1, -150, FIXTURE_LABELED_REPORTS[1]!), at(0, 100));
+  resolved(
+    scheduleRun(READINESS, PLANNER, SELF, 1, -300, FIXTURE_READINESS_REPORTS[0]!),
+    at(0, 100),
+  );
   say(ALICE, at(1, -360), "Build times this week, Saturday's spike is the cache reset.", {
     attachments: [CHART],
   });
@@ -496,6 +557,14 @@ export function chatFixtureData(
     "**Build report**: 47 builds, all green. Median build 5m 58s, the fastest this month.",
   );
   scheduleRun(WEEKLY, REVIEWER, ALICE, 0, 240, "No dependency updates since the last check.");
+  scheduleRun(READINESS, PLANNER, SELF, 0, 230, FIXTURE_READINESS_REPORTS[1]!);
+  // A run that never replied: only its note says it ran.
+  system(SELF, at(0, 215), `Scheduled task "${DAILY.name}" ran`, {
+    type: "schedule_fired",
+    actor: SELF,
+    bot: PLANNER,
+    scheduleName: DAILY.name,
+  });
   merged(4, 0, 200);
   merged(5, 0, 90);
   const lastRead = say(
@@ -689,6 +758,13 @@ export function chatFixtureData(
     schedules: [
       schedule(DAILY, PLANNER.id, SELF, "Every day at 09:00", "Post yesterday's build numbers."),
       schedule(WEEKLY, REVIEWER.id, ALICE, "Every Monday at 10:00", "List dependency updates."),
+      schedule(
+        READINESS,
+        PLANNER.id,
+        SELF,
+        "Every Friday at 16:00",
+        "Summarize whether each app is ready to release.",
+      ),
     ],
     failedDeliveries: [
       {

@@ -141,6 +141,14 @@ export const ChatBotMentionPolicy = Schema.Literals([
 ]);
 export type ChatBotMentionPolicy = typeof ChatBotMentionPolicy.Type;
 
+/**
+ * How a group shows the bot's scheduled task runs: `card` folds each task's runs into one card,
+ * `inline` leaves each run in place as one line that opens in full, `full` shows each run as a
+ * message.
+ */
+export const ChatBotScheduleDisplay = Schema.Literals(["card", "inline", "full"]);
+export type ChatBotScheduleDisplay = typeof ChatBotScheduleDisplay.Type;
+
 export const ChatBotPolicy = Schema.Struct({
   /** Who may wake it, checked for everyone in a chain, the person who started it first. */
   mentionPolicy: ChatBotMentionPolicy,
@@ -162,8 +170,17 @@ export const ChatBotPolicy = Schema.Struct({
       Schema.isLessThanOrEqualTo(CHAT_BOT_CONCURRENT_DELIVERIES_MAX),
     ),
   ),
+  /**
+   * Absent from older clients and relays, which means `card`; the relay keeps the current value
+   * when an update leaves it out.
+   */
+  scheduleDisplay: Schema.optional(ChatBotScheduleDisplay),
 });
 export type ChatBotPolicy = typeof ChatBotPolicy.Type;
+
+export const chatBotScheduleDisplay = (
+  policy: Pick<ChatBotPolicy, "scheduleDisplay">,
+): ChatBotScheduleDisplay => policy.scheduleDisplay ?? "card";
 
 /** How many requests the bot works on at once. */
 export const chatBotConcurrentDeliveries = (policy: ChatBotPolicy): number =>

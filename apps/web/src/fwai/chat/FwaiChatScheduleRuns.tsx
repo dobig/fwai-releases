@@ -1,5 +1,5 @@
 // fwai: a group scheduled task's card in the timeline, one line per run, and the dialog that
-// opens a run in full or lists every run.
+// opens a run in full or lists every run; or a run folded in place to a line of its own.
 import {
   CHAT_COPY,
   CHAT_SCHEDULE_CARD_ROWS,
@@ -13,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/state/chat";
 import type { ChatConversationSummary, ChatMessage } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react";
-import { ChevronLeftIcon, ClockIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, ClockIcon } from "lucide-react";
 import { useRef } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -81,6 +81,109 @@ function RunLine(props: { readonly run: ChatMessage; readonly onOpen: () => void
         </time>
       </button>
     </li>
+  );
+}
+
+/**
+ * A run folded in place: its task, the first line of its reply, whether its AI resolved it and
+ * when it came. Opens the run in full where it is, and folds it again from above it.
+ */
+export function ScheduleRunInlineLine(props: {
+  readonly run: ChatMessage;
+  readonly scheduleName: string;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}) {
+  const m = useMessages();
+  const locale = useLocale();
+  const nowMinute = useNowMinute();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const { run } = props;
+  return (
+    <button
+      type="button"
+      aria-expanded={props.expanded}
+      onClick={props.onToggle}
+      data-chat-schedule-inline={run.seq}
+      className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-start text-sm outline-none transition-colors any-hover:hover:bg-accent/50 focus-visible:bg-accent/50"
+    >
+      <ClockIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="max-w-[40%] min-w-0 shrink-0 truncate font-medium text-foreground">
+        {props.scheduleName}
+      </span>
+      <span
+        dir="auto"
+        className={
+          props.expanded
+            ? "min-w-0 flex-1"
+            : run.botResolved === undefined
+              ? "min-w-0 flex-1 truncate text-foreground"
+              : "min-w-0 flex-1 truncate text-muted-foreground"
+        }
+      >
+        {props.expanded ? null : chatScheduleRunTitle(run, m)}
+      </span>
+      {run.botResolved === undefined ? null : (
+        <Badge variant="outline" size="sm" data-chat-schedule-run-resolved={run.seq}>
+          {m(CHAT_SCHEDULE_RUN_COPY.resolved)}
+        </Badge>
+      )}
+      <time
+        dateTime={run.createdAt}
+        className="shrink-0 text-xs text-muted-foreground tabular-nums"
+      >
+        {chatScheduleRunTime(
+          run.createdAt,
+          Date.parse(`${nowMinute}:00.000Z`),
+          (iso) => formatShortTimestamp(iso, timestampFormat),
+          m,
+          locale,
+        )}
+      </time>
+      <ChevronDownIcon
+        aria-hidden
+        className={
+          props.expanded
+            ? "size-3.5 shrink-0 rotate-180 text-muted-foreground"
+            : "size-3.5 shrink-0 text-muted-foreground"
+        }
+      />
+    </button>
+  );
+}
+
+/** A run folded in place, under the AI that ran it. */
+export function ScheduleRunFoldedRow(props: {
+  readonly summary: ChatConversationSummary;
+  readonly message: ChatMessage;
+  readonly scheduleName: string;
+  readonly focused: boolean;
+  readonly onExpand: () => void;
+}) {
+  const selfId = useChatSelfId();
+  const m = useMessages();
+  const { message } = props;
+  const bot = useChatGroupBots(props.summary).bots.find((item) => item.id === message.authorId);
+  const name = bot?.name ?? message.authorUsername ?? "AI";
+  return (
+    <ChatMessageLayout
+      startsRun
+      at={message.createdAt}
+      avatar={<BotAvatar botId={message.authorId} name={name} size="row" />}
+      author={<BotAuthor summary={props.summary} bot={bot} fallbackName={name} />}
+      meta={bot === undefined ? null : `· ${chatBotOwnerText(bot, selfId, m)}`}
+      focused={props.focused}
+      data-chat-message={message.seq}
+    >
+      <div className="mt-1 max-w-xl">
+        <ScheduleRunInlineLine
+          run={message}
+          scheduleName={props.scheduleName}
+          expanded={false}
+          onToggle={props.onExpand}
+        />
+      </div>
+    </ChatMessageLayout>
   );
 }
 

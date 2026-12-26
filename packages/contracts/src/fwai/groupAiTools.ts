@@ -25,6 +25,7 @@ import {
   ChatBotMentionPolicy,
   ChatBotName,
   ChatBotSchedule,
+  ChatBotScheduleDisplay,
   ChatBotScheduleId,
   ChatBotTrigger,
 } from "./chatBots.ts";
@@ -71,6 +72,10 @@ export const FwaiGroupAiPolicyChange = Schema.Struct({
       Schema.isLessThanOrEqualTo(CHAT_BOT_CONCURRENT_DELIVERIES_MAX),
     ),
   ).annotate({ description: "Requests it works on at once." }),
+  scheduleDisplay: Schema.optional(ChatBotScheduleDisplay).annotate({
+    description:
+      "How the group shows its scheduled task runs: `card` (one card per task), `inline` (each run in place as one line that expands) or `full` (each run as a message).",
+  }),
 });
 export type FwaiGroupAiPolicyChange = typeof FwaiGroupAiPolicyChange.Type;
 

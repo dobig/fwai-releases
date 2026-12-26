@@ -9,6 +9,7 @@ import {
   type ChatBotDeliverySummary,
   type ChatBotMentionOutcome,
   type ChatBotMentionPolicy,
+  type ChatBotScheduleDisplay,
   type ChatBotSchedule,
   type ChatBotStatus,
   type ChatMessage,
@@ -65,6 +66,19 @@ export const CHAT_BOT_COPY = {
   mentionAll: msg({ context: "option, who can mention an AI" })`Everyone`,
   mentionOrg: msg({ context: "option, who can mention an AI" })`My organization`,
   mentionSelected: msg({ context: "option, who can mention an AI" })`Chosen people`,
+  scheduleDisplay: msg({
+    context: "setting label, how a group shows the messages an AI's scheduled tasks post",
+  })`Scheduled task messages`,
+  scheduleDisplayCard: msg({
+    context: "option, every run of a scheduled task merged into one card in the group",
+  })`Merged card`,
+  scheduleDisplayInline: msg({
+    context:
+      "option, each run of a scheduled task stays where it was posted as one line that expands",
+  })`Folded in place`,
+  scheduleDisplayFull: msg({
+    context: "option, each run of a scheduled task shown in full like any message",
+  })`Expanded`,
   concurrentDeliveries: msg({
     context: "setting label, how many group requests an AI works on at the same time",
   })`Requests at once`,
@@ -406,6 +420,26 @@ export const CHAT_BOT_MENTION_POLICIES: ReadonlyArray<ChatBotMentionPolicy> = [
   "org_members_only",
   "selected",
 ];
+
+export const CHAT_BOT_SCHEDULE_DISPLAYS: ReadonlyArray<ChatBotScheduleDisplay> = [
+  "card",
+  "inline",
+  "full",
+];
+
+export function chatBotScheduleDisplayText(
+  display: ChatBotScheduleDisplay,
+  resolve: M = mSource,
+): string {
+  switch (display) {
+    case "card":
+      return resolve(CHAT_BOT_COPY.scheduleDisplayCard);
+    case "inline":
+      return resolve(CHAT_BOT_COPY.scheduleDisplayInline);
+    case "full":
+      return resolve(CHAT_BOT_COPY.scheduleDisplayFull);
+  }
+}
 
 /** The choices for how many requests an AI works on at once, as their labels. */
 export const CHAT_BOT_CONCURRENCY_CHOICES: ReadonlyArray<string> = Array.from(

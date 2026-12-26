@@ -1,7 +1,13 @@
-// fwai: a group's scheduled task shows as one card in the timeline, where its newest open run
-// landed: one line per run, each opening that run in full. Runs its AI marked resolved leave the
-// card for its history. Display only: unread counts, pushes and reads see every run.
-import type { ChatMessage } from "@t3tools/contracts";
+// fwai: a group's scheduled task shows as its bot's owner chose (`ChatBotPolicy.scheduleDisplay`):
+// as one card in the timeline, where its newest open run landed, one line per run, each opening
+// that run in full, with runs its AI marked resolved left to the card's history; or each run in
+// place, folded to one line or in full. Display only: unread counts, pushes and reads see every run.
+import {
+  type ChatBot,
+  type ChatBotScheduleDisplay,
+  type ChatMessage,
+  chatBotScheduleDisplay,
+} from "@t3tools/contracts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -83,30 +89,49 @@ export interface ChatScheduleFold<T> {
    * jump to it opens the run in full.
    */
   readonly hiddenScheduleOf: ReadonlyMap<number, string>;
+  /** Each run of a bot that shows its runs in place, by seq: folded to a line, or in full. */
+  readonly inPlace: ReadonlyMap<number, Exclude<ChatBotScheduleDisplay, "card">>;
+}
+
+/** How each bot of a group shows its runs, by bot id; one not among them shows a card. */
+export function chatScheduleDisplayOf(
+  bots: ReadonlyArray<Pick<ChatBot, "id" | "policy">>,
+): (botId: string) => ChatBotScheduleDisplay {
+  const byBot = new Map(bots.map((bot) => [bot.id, chatBotScheduleDisplay(bot.policy)]));
+  return (botId) => byBot.get(botId) ?? "card";
 }
 
 /**
- * Folds each task's runs into its newest open one; another run someone answered stays in place
- * for its answer, as a card of one. Resolved runs are listed only in the card's history. A run that replied drops its "task ran" note, as its card says the
- * same; one with no reply keeps it, with what failed under it. `fold` false leaves everything as
- * it is.
+ * Folds each task's runs into its newest open one (an answered one stays as a card of one);
+ * resolved runs are only in the card's history, and a run that replied drops its "task ran" note.
+ * A bot set to `inline` or `full` (`displayOf`) keeps each run in place; `inline` drops the note.
+ * `fold` false leaves everything as it is.
  */
 export function chatFoldScheduleRuns<T extends FoldMessage>(
   messages: ReadonlyArray<T>,
   fold: boolean,
+  displayOf: (botId: string) => ChatBotScheduleDisplay = () => "card",
 ): ChatScheduleFold<T> {
   const byTask = new Map<string, Array<{ readonly message: T; readonly name: string }>>();
+  const inPlace = new Map<number, Exclude<ChatBotScheduleDisplay, "card">>();
+  const notes = new Set<number>();
   if (fold) {
     for (const message of messages) {
       const run = chatScheduleRunOf(message);
       if (run === null) continue;
+      const display = displayOf(message.authorId);
+      if (display !== "card") {
+        inPlace.set(message.seq, display);
+        if (display === "inline" && message.replyToSeq !== null) notes.add(message.replyToSeq);
+        continue;
+      }
       const runs = byTask.get(run.scheduleId) ?? [];
       runs.push({ message, name: run.scheduleName });
       byTask.set(run.scheduleId, runs);
     }
   }
-  if (byTask.size === 0) {
-    return { messages, cards: new Map(), heldBy: new Map(), hiddenScheduleOf: new Map() };
+  if (byTask.size === 0 && notes.size === 0) {
+    return { messages, cards: new Map(), heldBy: new Map(), hiddenScheduleOf: new Map(), inPlace };
   }
   const answered = new Set<number>();
   for (const message of messages) {
@@ -114,7 +139,6 @@ export function chatFoldScheduleRuns<T extends FoldMessage>(
   }
   const cards = new Map<number, ChatScheduleCard<T>>();
   const heldBy = new Map<number, number>();
-  const notes = new Set<number>();
   const hiddenScheduleOf = new Map<number, string>();
   for (const [scheduleId, task] of byTask) {
     // Timelines run oldest first; the newest run's name is the task's name now.
@@ -152,7 +176,7 @@ export function chatFoldScheduleRuns<T extends FoldMessage>(
       !hiddenScheduleOf.has(message.seq) &&
       !(notes.has(message.seq) && message.system?.type === "schedule_fired"),
   );
-  return { messages: shown, cards, heldBy, hiddenScheduleOf };
+  return { messages: shown, cards, heldBy, hiddenScheduleOf, inPlace };
 }
 
 /** The card listing all of a task's runs, as "See all" opens it: never an answered run's own. */
@@ -192,14 +216,30 @@ export type ChatScheduleTimelineEntry<T> = {
   readonly card: ChatScheduleCard<T>;
 };
 
+/** A run shown in place, folded to a line or in full as a message. */
+export type ChatScheduleRunTimelineEntry<T> = {
+  readonly kind: "scheduleRun";
+  readonly message: T;
+  readonly startsRun: boolean;
+  readonly display: Exclude<ChatBotScheduleDisplay, "card">;
+  readonly scheduleName: string;
+};
+
 /** `chatTimelineEntries` of a fold, with each card as one entry where it shows. */
 export function chatScheduleTimelineEntries<T extends FoldMessage>(
   fold: ChatScheduleFold<T>,
-): ReadonlyArray<ChatTimelineEntry<T> | ChatScheduleTimelineEntry<T>> {
+): ReadonlyArray<
+  ChatTimelineEntry<T> | ChatScheduleTimelineEntry<T> | ChatScheduleRunTimelineEntry<T>
+> {
   return chatTimelineEntries(fold.messages).map((entry) => {
     if (entry.kind !== "message") return entry;
     const card = fold.cards.get(entry.message.seq);
-    return card === undefined ? entry : { ...entry, kind: "schedule" as const, card };
+    if (card !== undefined) return { ...entry, kind: "schedule" as const, card };
+    const display = fold.inPlace.get(entry.message.seq);
+    const run = display === undefined ? null : chatScheduleRunOf(entry.message);
+    return display === undefined || run === null
+      ? entry
+      : { ...entry, kind: "scheduleRun" as const, display, scheduleName: run.scheduleName };
   });
 }
 

@@ -36,15 +36,17 @@ const describeRow = (row: Row) =>
         ? `${row.message.seq}:${row.startsRun ? "start" : "join"}`
         : row.kind === "schedule"
           ? `${row.card.answered ? "card*" : "card"}:${row.card.runs.map((item) => item.seq).join(",")}`
-          : row.kind === "pending"
-            ? `pending:${row.startsRun ? "start" : "join"}`
-            : row.kind === "expired"
-              ? `expired:${row.key}`
-              : row.kind === "failures"
-                ? `failures:${row.seq}`
-                : row.kind === "offline"
-                  ? `offline:${row.seq}`
-                  : `delivery:${row.delivery.id}`;
+          : row.kind === "scheduleRun"
+            ? `${row.display}:${row.message.seq}`
+            : row.kind === "pending"
+              ? `pending:${row.startsRun ? "start" : "join"}`
+              : row.kind === "expired"
+                ? `expired:${row.key}`
+                : row.kind === "failures"
+                  ? `failures:${row.seq}`
+                  : row.kind === "offline"
+                    ? `offline:${row.seq}`
+                    : `delivery:${row.delivery.id}`;
 const timeline = (messages: ReadonlyArray<ChatMessage>, pending: Array<string> = []) => ({
   ...RelayChatConversations.EMPTY_CHAT_TIMELINE_STATE,
   messages,
@@ -246,5 +248,30 @@ describe("rowsOf", () => {
     expect(rows.map(describeRow)).toEqual(["day:2026-12-05", "card:2"]);
     expect(rowIndexOf(rows, 1)).toBe(1);
     expect(rowIndexOf(rows, 2)).toBe(1);
+  });
+
+  it("lands a jump on a run its AI keeps in place", () => {
+    const run = (seq: number) =>
+      message(seq, "b1", at(5, 9, seq), {
+        authorKind: "bot",
+        botRun: {
+          deliveryId: `d${seq}`,
+          hop: 1,
+          trigger: { kind: "schedule", scheduleId: "s1", scheduleName: "Daily sweep" },
+          finishedAt: at(5, 9, seq),
+        },
+      });
+    const rows = rowsOf(
+      timeline([run(1), message(2, "alice", at(5, 9, 2)), run(3)]),
+      [],
+      "me",
+      new Map(),
+      new Map(),
+      "group",
+      () => "inline",
+    );
+    expect(rows.map(describeRow)).toEqual(["day:2026-12-05", "inline:1", "2:start", "inline:3"]);
+    expect(rowIndexOf(rows, 1)).toBe(1);
+    expect(rowIndexOf(rows, 3)).toBe(3);
   });
 });

@@ -25,6 +25,7 @@ import {
   chatSystemText,
   chatMessageRuns,
   chatFoldScheduleRuns,
+  chatScheduleDisplayOf,
   type ChatScheduleFold,
   chatScheduleRunHidden,
   chatScheduleTaskCard,
@@ -119,7 +120,13 @@ import {
   useBotMentionCandidates,
   useChatGroupBots,
 } from "./FwaiChatBots";
-import { ScheduleCardRow, ScheduleRunsDialog, type ScheduleRunsOpen } from "./FwaiChatScheduleRuns";
+import {
+  ScheduleCardRow,
+  ScheduleRunFoldedRow,
+  ScheduleRunInlineLine,
+  ScheduleRunsDialog,
+  type ScheduleRunsOpen,
+} from "./FwaiChatScheduleRuns";
 
 /**
  * One message. A person's or an AI's message is a row with an avatar and author line when it
@@ -139,6 +146,8 @@ function MessageRow(props: {
   readonly replying: boolean;
   readonly onTap: (message: ChatMessage, event: MouseEvent<HTMLElement>) => void;
   readonly onEdit: (message: ChatMessage) => void;
+  /** fwai: a scheduled run shown in place, folded from `lead` or in full. */
+  readonly scheduleRun?: { readonly lead?: React.ReactNode; readonly resolved: boolean };
 }) {
   const m = useMessages();
   const { message } = props;
@@ -169,6 +178,10 @@ function MessageRow(props: {
           focused={props.focused}
           replying={props.replying}
           onClick={onClick}
+          {...(props.scheduleRun?.lead === undefined
+            ? {}
+            : { lead: props.scheduleRun.lead, hideTrigger: true })}
+          resolved={props.scheduleRun?.resolved === true}
         />
         {notices !== null ? <div className="pl-11">{notices}</div> : null}
       </>
@@ -828,6 +841,8 @@ function useSearchJump(
   fold: ChatScheduleFold<ChatMessage>,
   /** fwai: opens such a run in full when its card does not list it. */
   openRun: (open: ScheduleRunsOpen) => void,
+  /** fwai: opens a run folded in place where it is. */
+  expandRun: (seq: number) => void,
 ): number | null {
   const [jump, setJump] = useAtom(chatJumpAtom);
   const jumpTo = useAtomCommand(chat.jumpTo, { reportFailure: false });
@@ -849,6 +864,7 @@ function useSearchJump(
       ? focus.seq
       : null;
   const hiddenTask = card?.scheduleId;
+  const folded = focus !== null && fold.inPlace.get(focus.seq) === "inline" ? focus.seq : null;
   // A run of a task with every run resolved has no card to land on: it opens on its own.
   const cardless = focus === null ? undefined : fold.hiddenScheduleOf.get(focus.seq);
   if (focus !== null && cardless !== undefined) {
@@ -864,9 +880,10 @@ function useSearchJump(
     if (hidden !== null && hiddenTask !== undefined) {
       openRun({ scheduleId: hiddenTask, seq: hidden });
     }
+    if (folded !== null) expandRun(folded);
     const timer = setTimeout(() => setFocus(null), FOCUS_MS);
     return () => clearTimeout(timer);
-  }, [focus, rendered, seq, hidden, hiddenTask, openRun]);
+  }, [focus, rendered, seq, hidden, hiddenTask, folded, openRun, expandRun]);
   return seq;
 }
 
@@ -891,9 +908,21 @@ function Timeline(props: {
   const hasOlder = around?.hasOlder ?? timeline.hasOlder;
   const loadingOlder = around?.loading ?? timeline.loadingOlder;
   const bySeq = new Map(shown.map((message) => [message.seq, message]));
-  // a group's scheduled tasks as one card each; a search window shows every run.
+  const groupState = useChatGroupBots(summary);
+  const groupBots = groupState.bots;
+  // a group's scheduled runs as each AI's owner chose; a search window shows every run.
   const folding = summary.kind === "group" && around === null;
-  const fold = chatFoldScheduleRuns(shown, folding);
+  const fold = chatFoldScheduleRuns(shown, folding, chatScheduleDisplayOf(groupBots));
+  // Runs folded in place that the reader opened, on this screen only.
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
+  const toggleRun = (seq: number) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(seq)) next.add(seq);
+      return next;
+    });
+  const expandRun = (seq: number) =>
+    setExpanded((current) => (current.has(seq) ? current : new Set(current).add(seq)));
   const [runs, setRuns] = useState<ScheduleRunsOpen | null>(null);
   const runsCard = runs === null ? undefined : chatScheduleTaskCard(fold, runs.scheduleId);
   const openRun = runs?.seq == null ? undefined : bySeq.get(runs.seq);
@@ -911,14 +940,12 @@ function Timeline(props: {
   const runsName =
     runsCard?.scheduleName ??
     (openRun?.botRun?.trigger?.kind === "schedule" ? openRun.botRun.trigger.scheduleName : "");
-  const focusSeq = useSearchJump(summary.id, bySeq, fold, setRuns);
+  const focusSeq = useSearchJump(summary.id, bySeq, fold, setRuns, expandRun);
   const localHistory = useAtomValue(chat.localHistoryValueAtom);
   // Where the relay had dropped what this device missed; not in a search window.
   const gaps = new Set(around === null ? timeline.gapAt : []);
   const gapAtEnd = gaps.has(timeline.syncedSeq + 1);
   const selfMember = summary.members.find((member) => member.userId === selfId);
-  const groupState = useChatGroupBots(summary);
-  const groupBots = groupState.bots;
   const replyTap = useChatReplyTap(summary, groupBots, props.editing);
   const failureNotices =
     summary.kind === "group"
@@ -1014,6 +1041,10 @@ function Timeline(props: {
           const notices = timeline.botMentionNotices.filter((notice) => notice.seq === message.seq);
           const focused = message.seq === focusSeq;
           const card = entry.kind === "schedule" ? entry.card : null;
+          const folded =
+            entry.kind === "scheduleRun" &&
+            entry.display === "inline" &&
+            !expanded.has(message.seq);
           return (
             <div
               key={message.seq}
@@ -1040,6 +1071,21 @@ function Timeline(props: {
                     </div>
                   ) : null}
                 </>
+              ) : folded && entry.kind === "scheduleRun" ? (
+                <>
+                  <ScheduleRunFoldedRow
+                    summary={summary}
+                    message={message}
+                    scheduleName={entry.scheduleName}
+                    focused={focused}
+                    onExpand={() => toggleRun(message.seq)}
+                  />
+                  {notices.length > 0 ? (
+                    <div className="pl-11">
+                      <BotMentionNotices summary={summary} notices={notices} />
+                    </div>
+                  ) : null}
+                </>
               ) : (
                 <MessageRow
                   summary={summary}
@@ -1054,6 +1100,25 @@ function Timeline(props: {
                   replying={message.seq === replyTap.replyingTo}
                   onTap={replyTap.tap}
                   onEdit={props.onEdit}
+                  {...(entry.kind === "scheduleRun"
+                    ? {
+                        scheduleRun: {
+                          resolved: message.botResolved !== undefined,
+                          ...(entry.display === "inline"
+                            ? {
+                                lead: (
+                                  <ScheduleRunInlineLine
+                                    run={message}
+                                    scheduleName={entry.scheduleName}
+                                    expanded
+                                    onToggle={() => toggleRun(message.seq)}
+                                  />
+                                ),
+                              }
+                            : {}),
+                        },
+                      }
+                    : {})}
                 />
               )}
               {message.recalled === undefined ? (

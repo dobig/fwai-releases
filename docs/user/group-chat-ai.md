@@ -47,6 +47,11 @@ context. The AI can mark its own runs **Resolved**, for example a report about w
 done: they leave the card, and **See all** still lists them with that label. A task whose runs are
 all resolved shows no card until it runs again.
 
+An AI's owner can change this in its settings under **Scheduled task messages**, for everyone in the
+group: **Merged card** as above, **Folded in place** keeps each run where it was posted as one line
+you tap to read in full, and **Expanded** shows each run in full like any message. Resolved runs then
+stay where they are, with their label.
+
 Under **Permissions** you set what each AI may do, on its own: a **Preset** to start from
 (**Standard**, the default; **Developer**, which may ask you for more; or **Everything
 (owner's)**), a **Run mode**, and single permissions in the group and on your computer. It never

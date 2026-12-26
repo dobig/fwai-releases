@@ -7,6 +7,7 @@ import { colleagueAvatarColor } from "@t3tools/client-runtime/sharing/colleagues
 import {
   CHAT_BOT_COPY,
   CHAT_COPY,
+  CHAT_SCHEDULE_RUN_COPY,
   chatBotCopy,
   chatBotBackgroundText,
   chatBotDeliveryPhase,
@@ -304,6 +305,10 @@ export function BotReplyRow(props: {
   readonly onInnerPress?: () => void;
   /** Opened from a scheduled task's card, which already names the task: no chip says what woke it. */
   readonly hideTrigger?: boolean;
+  /** Above the reply: the line a scheduled run folded in place collapses from. */
+  readonly lead?: React.ReactNode;
+  /** A scheduled run in place its AI marked handled. */
+  readonly resolved?: boolean;
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
@@ -328,8 +333,10 @@ export function BotReplyRow(props: {
   const request = useOpenRequest();
   const sideChat = chatCanOpenReplySideChat(message, bot, selfId) && request.reachable(bot);
   const trigger = props.hideTrigger === true ? null : run.trigger;
+  const resolved = props.resolved === true && props.lead === undefined;
   const chips =
     trigger !== null ||
+    resolved ||
     (run.hop !== null && run.hop > 1) ||
     woken.length > 0 ||
     canStop ||
@@ -346,6 +353,7 @@ export function BotReplyRow(props: {
           {meta.join(" · ")}
         </Text>
       ) : null}
+      {props.lead === undefined ? null : <View className="pt-1 pb-1.5">{props.lead}</View>}
       <ChatMarkdown
         text={message.body}
         {...(props.onInnerPress === undefined ? {} : { onInnerPress: props.onInnerPress })}
@@ -363,6 +371,7 @@ export function BotReplyRow(props: {
       {chips ? (
         <View className="flex-row flex-wrap items-center gap-1.5 pt-1">
           {trigger !== null ? <TriggerChip trigger={trigger} selfId={selfId} /> : null}
+          {resolved ? <ChatBadge tone="muted" label={m(CHAT_SCHEDULE_RUN_COPY.resolved)} /> : null}
           {run.hop !== null && run.hop > 1 ? (
             <MetaChip>
               <Text className="text-xs text-foreground-muted">{chatBotCopy.hop(run.hop, m)}</Text>

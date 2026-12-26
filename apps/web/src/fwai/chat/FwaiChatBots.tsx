@@ -7,7 +7,9 @@ import {
   CHAT_BOT_GRANT_COPY,
   CHAT_BOT_CONCURRENCY_CHOICES,
   CHAT_BOT_MENTION_POLICIES,
+  CHAT_BOT_SCHEDULE_DISPLAYS,
   CHAT_COPY,
+  CHAT_SCHEDULE_RUN_COPY,
   chatBindFailureText,
   chatBotBoundThreadIds,
   chatBotCeilingAddsText,
@@ -38,6 +40,7 @@ import {
   chatBotReplyDurationMs,
   chatBotReplyRunView,
   chatBotRunView,
+  chatBotScheduleDisplayText,
   chatBotStatusText,
   chatBotTakesRequests,
   type ChatBotTriggerView,
@@ -71,6 +74,7 @@ import {
   type ChatMessage,
   CHAT_BOT_INSTRUCTIONS_MAX_LENGTH,
   chatBotConcurrentDeliveries,
+  chatBotScheduleDisplay,
   chatScheduleIsPending,
   DEFAULT_CHAT_BOT_POLICY,
   type EnvironmentId,
@@ -283,6 +287,10 @@ export function BotReplyRow(props: {
   readonly onClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
   /** Opened from a scheduled task's card, which already names the task: no chip says what woke it. */
   readonly hideTrigger?: boolean;
+  /** Above the reply: the line a scheduled run folded in place collapses from. */
+  readonly lead?: React.ReactNode;
+  /** A scheduled run in place its AI marked handled. */
+  readonly resolved?: boolean;
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
@@ -309,8 +317,10 @@ export function BotReplyRow(props: {
     bot !== undefined &&
     connected.includes(bot.environmentId);
   const trigger = props.hideTrigger === true ? null : run.trigger;
+  const resolved = props.resolved === true && props.lead === undefined;
   const chips =
     trigger !== null ||
+    resolved ||
     (run.hop !== null && run.hop > 1) ||
     woken.length > 0 ||
     canStop ||
@@ -329,6 +339,7 @@ export function BotReplyRow(props: {
       data-chat-message={message.seq}
       data-chat-bot-reply={message.seq}
     >
+      {props.lead === undefined ? null : <div className="mt-1 mb-1.5 max-w-xl">{props.lead}</div>}
       <div dir="auto" className="min-w-0 text-foreground">
         <FwaiChatMarkdown text={message.body} />
       </div>
@@ -345,6 +356,11 @@ export function BotReplyRow(props: {
       {chips ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           {trigger !== null ? <TriggerChip trigger={trigger} selfId={selfId} /> : null}
+          {resolved ? (
+            <Badge variant="outline" size="sm" data-chat-schedule-run-resolved={message.seq}>
+              {m(CHAT_SCHEDULE_RUN_COPY.resolved)}
+            </Badge>
+          ) : null}
           {run.hop !== null && run.hop > 1 ? <Chip>{chatBotCopy.hop(run.hop, m)}</Chip> : null}
           {woken.map((mention) => (
             <Chip key={mention.id} primary>
@@ -1475,6 +1491,26 @@ function BotSettingsDialog(props: {
             {CHAT_BOT_CONCURRENCY_CHOICES.map((option) => (
               <Toggle key={option} value={option}>
                 {option}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+        </SettingRow>
+        <SettingRow label={m(CHAT_BOT_COPY.scheduleDisplay)}>
+          <ToggleGroup
+            aria-label={m(CHAT_BOT_COPY.scheduleDisplay)}
+            value={[chatBotScheduleDisplay(bot.policy)]}
+            disabled={!editable}
+            data-chat-bot-schedule-display=""
+            onValueChange={(next) => {
+              const picked = CHAT_BOT_SCHEDULE_DISPLAYS.find((option) => option === next[0]);
+              if (picked !== undefined && picked !== chatBotScheduleDisplay(bot.policy)) {
+                setPolicy({ scheduleDisplay: picked });
+              }
+            }}
+          >
+            {CHAT_BOT_SCHEDULE_DISPLAYS.map((option) => (
+              <Toggle key={option} value={option}>
+                {chatBotScheduleDisplayText(option, m)}
               </Toggle>
             ))}
           </ToggleGroup>
