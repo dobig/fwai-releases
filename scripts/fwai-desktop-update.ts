@@ -5,6 +5,7 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -77,6 +78,9 @@ import { releasePackageFiles } from "./lib/tagged-source-version.ts";
 
 /** `publish` exits with this when the installed apps' runtime differs: only a full release ships it. */
 export const NEEDS_FULL_RELEASE_EXIT_CODE = 3;
+/** `due` exits 0 when due, 1 when not, 2 on error, as scripts/fwai-ios-due.sh does. */
+const DUE_NOT_DUE_EXIT_CODE = 1;
+const DUE_ERROR_EXIT_CODE = 2;
 
 export class DesktopNeedsFullReleaseError extends Schema.TaggedError<DesktopNeedsFullReleaseError>()(
   "DesktopNeedsFullReleaseError",
@@ -460,6 +464,33 @@ export const rollback = Effect.fn("rollback")(function* (stage: Stage, runtimeVe
   });
 }, Effect.scoped);
 
+/**
+ * Whether this checkout needs a full release to reach the channel's installed apps: one line,
+ * `due: …` when its runtime is not the newest full release's, `not due: …` when it is.
+ */
+export const due = Effect.fn("due")(function* (stage: Stage) {
+  const settings = yield* Settings;
+  const channel = channelForStage(stage);
+  const releases = yield* listReleases(settings);
+  return yield* fullReleaseRuntime(settings, releases, channel).pipe(
+    Effect.flatMap((full) =>
+      computeDesktopRuntimeFingerprint({
+        repoRoot: settings.root,
+        version: full.record.version,
+      }).pipe(
+        Effect.map((local) =>
+          local.fingerprint === full.record.fingerprint
+            ? `not due: desktop runtime ${local.fingerprint.slice(0, 12)} is ${full.tag}'s; a hot update can ship the changes`
+            : `due: desktop runtime ${local.fingerprint.slice(0, 12)} is not ${full.tag}'s ${full.record.fingerprint.slice(0, 12)}: ${changedRuntimeParts(full.record, local).join(", ")} changed`,
+        ),
+      ),
+    ),
+    Effect.catchTags({
+      DesktopNeedsFullReleaseError: (error) => Effect.succeed(`due: ${error.reason}`),
+    }),
+  );
+});
+
 export const list = Effect.fn("list")(function* (stage: Stage) {
   const settings = yield* Settings;
   const channel = channelForStage(stage);
@@ -626,6 +657,35 @@ export const command = Command.make("fwai-desktop-update").pipe(
     Command.make("rollback", { stage: stageFlag, runtime: runtimeFlag }, ({ stage, runtime }) =>
       rollback(stage, runtime),
     ).pipe(Command.withDescription("Send the group back to the web client and server in the app.")),
+    Command.make("due", { stage: stageFlag }, ({ stage }) =>
+      due(stage).pipe(
+        Effect.flatMap((line) =>
+          Console.log(line).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                process.exitCode = line.startsWith("due: ") ? 0 : DUE_NOT_DUE_EXIT_CODE;
+              }),
+            ),
+          ),
+        ),
+        // One line for scripts/fwai-promote-changes.sh, never a trace.
+        Effect.catchCause((cause) => {
+          const error = Cause.squash(cause);
+          const message = error instanceof Error ? error.message : String(error);
+          return Console.error(`error: ${message.split("\n")[0]}`).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                process.exitCode = DUE_ERROR_EXIT_CODE;
+              }),
+            ),
+          );
+        }),
+      ),
+    ).pipe(
+      Command.withDescription(
+        "Print whether this checkout needs a full release for the channel's installed apps.",
+      ),
+    ),
     Command.make("list", { stage: stageFlag }, ({ stage }) => list(stage)).pipe(
       Command.withDescription("Show the channel's full release and each group's live release."),
     ),

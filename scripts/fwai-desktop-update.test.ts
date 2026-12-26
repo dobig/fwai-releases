@@ -23,7 +23,7 @@ import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Command } from "effect/cli";
 
-import { command, NEEDS_FULL_RELEASE_EXIT_CODE, plan } from "./fwai-desktop-update.ts";
+import { command, due, NEEDS_FULL_RELEASE_EXIT_CODE, plan } from "./fwai-desktop-update.ts";
 import { computeDesktopRuntimeFingerprint } from "./lib/fwai-desktop-runtime-fingerprint.ts";
 import {
   type BundleFile,
@@ -438,6 +438,8 @@ NodeFS.rmSync(dist, { recursive: true, force: true });
 NodeFS.cpSync(source, dist, { recursive: true });
 `;
 
+const HOST_PATH = process.env.PATH ?? "";
+
 describe("desktop update releases", () => {
   const sandbox = Effect.fn("test.sandbox")(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -773,6 +775,91 @@ describe("desktop update releases", () => {
           expect(Number(exit)).toBe(NEEDS_FULL_RELEASE_EXIT_CODE);
         }),
       ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("due says whether only a full release reaches the channel's installed apps", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = yield* sandbox();
+        const runtime = yield* fingerprint("1.0.34");
+        const short = runtime.fingerprint.slice(0, 12);
+        expect(yield* box.provide(due("prod"))).toBe(
+          "due: no full desktop release on production yet: publish one before any hot update",
+        );
+        yield* box.seedFullRelease("v1.0.34", false, {
+          ...runtime,
+          commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+        });
+        expect(yield* box.provide(due("prod"))).toBe(
+          `not due: desktop runtime ${short} is v1.0.34's; a hot update can ship the changes`,
+        );
+        yield* box.seedFullRelease("v1.0.35", false, {
+          ...runtime,
+          fingerprint: "c".repeat(64),
+          parts: { ...runtime.parts, shell: "0".repeat(64) },
+          commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+        });
+        expect(yield* box.provide(due("prod"))).toBe(
+          `due: desktop runtime ${short} is not v1.0.35's ${"c".repeat(12)}: shell changed`,
+        );
+        expect((yield* box.releases).length).toBe(2);
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("due exits 0 when due, 1 when not, and 2 with one line on an error", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = yield* sandbox();
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const bin = path.join(box.dir, "bin");
+        yield* fs.makeDirectory(bin);
+        const setGh = (script: string) =>
+          fs
+            .writeFileString(path.join(bin, "gh"), script)
+            .pipe(Effect.andThen(fs.chmod(path.join(bin, "gh"), 0o755)));
+        const cli = Effect.fn("test.dueCli")(function* () {
+          const out = path.join(box.dir, "due.out");
+          const err = path.join(box.dir, "due.err");
+          const exit = yield* spawner.exitCode(
+            ChildProcess.make(
+              "bash",
+              [
+                "-c",
+                'bash "$0" due --stage prod >"$1" 2>"$2"',
+                path.resolve(import.meta.dirname, "fwai-desktop-update.sh"),
+                out,
+                err,
+              ],
+              {
+                env: { ...box.env, FAKE_GH_DIR: box.ghDir, PATH: `${bin}:${HOST_PATH}` },
+                extendEnv: true,
+              },
+            ),
+          );
+          return {
+            exit: Number(exit),
+            out: yield* fs.readFileString(out),
+            err: yield* fs.readFileString(err),
+          };
+        });
+        yield* setGh(`#!/bin/sh\nexec node ${json(path.join(box.dir, "gh.mjs"))} "$@"\n`);
+        expect(yield* cli()).toMatchObject({ exit: 0, out: expect.stringMatching(/^due: /) });
+        const runtime = yield* fingerprint("1.0.34");
+        yield* box.seedFullRelease("v1.0.34", false, {
+          ...runtime,
+          commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+        });
+        expect(yield* cli()).toMatchObject({ exit: 1, out: expect.stringMatching(/^not due: /) });
+
+        yield* setGh("#!/bin/sh\necho 'HTTP 404: Not Found' >&2\nexit 1\n");
+        const failed = yield* cli();
+        expect(failed).toMatchObject({ exit: 2, out: "" });
+        expect(failed.err).toBe("HTTP 404: Not Found\nerror: gh api exited with 1\n");
+      }),
+    ).pipe(Effect.provide(TestLayer)),
   );
 
   it.live("skips the full release's own commit, and rotate re-signs without changing a byte", () =>
