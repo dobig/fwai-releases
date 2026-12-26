@@ -381,6 +381,7 @@ export default defineConfig({
       "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
       "*.icon/**",
+      ...FwaiLint.FWAI_GENERATED_FILES, // fwai:
     ],
     sortPackageJson: {},
     overrides: [
@@ -412,6 +413,7 @@ export default defineConfig({
       // These re-export nitrogen output, which exists only after a native prepare.
       "apps/mobile-nitro/Modules/**/*.nitro.ts",
       ...FwaiLint.FWAI_UNREGISTERED_WEB_FILES, // fwai: Clerk-only files kept for porting
+      ...FwaiLint.FWAI_GENERATED_FILES, // fwai:
     ],
     plugins: [
       "eslint",

@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import type { FwaiOrganizationQuota } from "../../fwaiAccount/session";
 import type { MessageResolver } from "../../i18n/messages";
@@ -31,6 +31,7 @@ export function QuotaProjectSelect({
   readonly ariaLabel: string;
   readonly className?: string;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const projects = quotaProjectsWith(quota, value);
   const selected = projects.find((project) => project.id === value);
@@ -51,7 +52,7 @@ export function QuotaProjectSelect({
               <span className="flex min-w-0 flex-col">
                 <span className="truncate">{quotaProjectName(project, m)}</span>
                 <span className="text-muted-foreground text-xs">
-                  {project.usable ? (usage ?? "No usage yet") : "No allowance for you"}
+                  {project.usable ? (usage ?? gt`No usage yet`) : gt`No allowance for you`}
                 </span>
               </span>
             </SelectItem>

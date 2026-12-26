@@ -32,6 +32,7 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   [M.threadShareCreateLink]: AuthAccessWriteScope,
   // The personal agent's environment and permissions are grants (#22, #23).
   [M.personalAgentSetEnabled]: AuthAccessWriteScope,
+  [M.personalAgentEnableAutomatically]: AuthAccessWriteScope,
   [M.personalAgentSetPermissions]: AuthAccessWriteScope,
   [M.personalAgentConfigure]: AuthAccessWriteScope,
   [M.personalAgentAsk]: AuthOrchestrationOperateScope,

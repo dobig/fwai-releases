@@ -8,6 +8,7 @@ import {
 import { useGT } from "gt-react";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 
+import { useProfessionalMode } from "~/fwai/generalMode/professionalMode"; // fwai:
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
@@ -63,6 +64,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
+  const professionalMode = useProfessionalMode(); // fwai:
   const ownerDocument = useOwnerWindow().document;
   const closeFromPanelByPointer = useRef(false);
   const threadPanelToggle = (
@@ -100,8 +102,8 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
-      {showThreadPanelControl ? threadPanelControl : null}
-      {showTerminalControl ? (
+      {professionalMode && showThreadPanelControl ? threadPanelControl : null /* fwai: */}
+      {professionalMode && showTerminalControl ? ( // fwai:
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}
           label={

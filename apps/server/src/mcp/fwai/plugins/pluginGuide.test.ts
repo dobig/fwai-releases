@@ -13,6 +13,7 @@ import {
   FWAI_PLUGIN_GUIDE,
   PLUGIN_GUIDE_EXAMPLE_HTML,
   PLUGIN_GUIDE_EXAMPLE_MANIFEST,
+  PLUGIN_GUIDE_EXAMPLE_TOOLS_JS,
 } from "./pluginGuide.ts";
 
 const decodeManifest = Schema.decodeSync(FwaiPluginManifest);
@@ -64,6 +65,7 @@ describe("the plugin guide", () => {
     expect(() => decodeManifest(PLUGIN_GUIDE_EXAMPLE_MANIFEST)).not.toThrow();
     expect(FWAI_PLUGIN_GUIDE).toContain(JSON.stringify(PLUGIN_GUIDE_EXAMPLE_MANIFEST, null, 2));
     expect(FWAI_PLUGIN_GUIDE).toContain(PLUGIN_GUIDE_EXAMPLE_HTML);
+    expect(FWAI_PLUGIN_GUIDE).toContain(PLUGIN_GUIDE_EXAMPLE_TOOLS_JS);
     const script = /<script>([\s\S]*)<\/script>/.exec(PLUGIN_GUIDE_EXAMPLE_HTML)?.[1] ?? "";
     expect(script).toContain("fwai.storage.subscribe");
     expect(() => new Function(script)).not.toThrow();
@@ -109,9 +111,10 @@ describe("the plugin guide", () => {
       );
       const manifest = (csp: object) => JSON.stringify({ ...PLUGIN_GUIDE_EXAMPLE_MANIFEST, csp });
       const html = new TextEncoder().encode(PLUGIN_GUIDE_EXAMPLE_HTML);
-      yield* makeBundle(manifest({ connectDomains: [R] }), html);
+      const tools = new TextEncoder().encode(PLUGIN_GUIDE_EXAMPLE_TOOLS_JS);
+      yield* makeBundle(manifest({ connectDomains: [R] }), html, tools);
       const error = yield* Effect.flip(
-        makeBundle(manifest({ connectDomains: [R], resourceDomains: [] }), html),
+        makeBundle(manifest({ connectDomains: [R], resourceDomains: [] }), html, tools),
       );
       expect(error.code).toBe("invalid_manifest");
     }),

@@ -367,6 +367,9 @@ export const FWAI_PERMISSIONS = {
   "fwai.plugins.manage": never(
     "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
   ),
+  // No group chat AI gets plugin tools; not sensitive: the owner approved this code for unasked use.
+  "fwai.plugins.tools.query": never("Run the read-only tools of enabled plugins."),
+  "fwai.plugins.tools.call": never("Run any tool of enabled plugins."),
 
   // The owner's account, only through the client that started the turn (the permissions design §3a).
   "account.chat.read": never("Read all of the owner's chats.", { sensitiveRead: true }),

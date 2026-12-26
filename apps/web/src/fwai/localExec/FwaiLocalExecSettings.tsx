@@ -13,6 +13,7 @@ import { Switch } from "../../components/ui/switch";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useProfessionalMode } from "../generalMode/professionalMode";
 import { fwaiLocalExec, fwaiLocalTarget } from "./localExecState";
 
 const QUIET = { reportFailure: false } as const;
@@ -25,6 +26,7 @@ export function FwaiLocalExecSettings() {
 
 function Rows({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const professional = useProfessionalMode();
   const result = useAtomValue(fwaiLocalTarget.localDevice({ environmentId, input: {} }));
   const canSet = useAtomValue(fwaiLocalExec.setLocalExecEnabled.permissionAtom(environmentId));
   const setEnabled = useAtomCommand(fwaiLocalExec.setLocalExecEnabled, QUIET);
@@ -68,15 +70,22 @@ function Rows({ environmentId }: { readonly environmentId: EnvironmentId }) {
       <SettingsRow
         title={title}
         description={
-          count > 0
-            ? gt`${plural(
-                { count },
-                {
-                  one: "A command from your cloud environment is running here now.",
-                  other: part`${{ count }} commands from your cloud environment are running here now.`,
-                },
-              )}`
-            : gt`Your cloud environment's agents can run commands here, such as local tests. You approve each one unless the thread runs with full access.`
+          // General mode has no log row below to show an error in.
+          error !== null && !professional ? (
+            <span role="alert">{error}</span>
+          ) : count > 0 ? (
+            gt`${plural(
+              { count },
+              {
+                one: "A command from your cloud environment is running here now.",
+                other: part`${{ count }} commands from your cloud environment are running here now.`,
+              },
+            )}`
+          ) : professional ? (
+            gt`Your cloud environment's agents can run commands here, such as local tests. You approve each one unless the thread runs with full access.`
+          ) : (
+            gt`Agents in your cloud environment can run programs on this computer, including ones that open, change or delete your files. In a thread with full access they run without asking you; otherwise you approve each one first. Keep this off if you do not need it.`
+          )
         }
         status={count > 0 ? gt({ context: "local command status" })`Running` : null}
         control={
@@ -88,21 +97,23 @@ function Rows({ environmentId }: { readonly environmentId: EnvironmentId }) {
           />
         }
       />
-      <SettingsRow
-        title={gt`Local command log`}
-        description={
-          error !== null ? (
-            <span role="alert">{error}</span>
-          ) : (
-            gt`Every command a cloud environment runs here is recorded on this computer, where the cloud cannot change it.`
-          )
-        }
-        control={
-          <Button size="sm" variant="outline" onClick={() => void showLog()}>
-            {gt`Show log file`}
-          </Button>
-        }
-      />
+      {professional ? (
+        <SettingsRow
+          title={gt`Local command log`}
+          description={
+            error !== null ? (
+              <span role="alert">{error}</span>
+            ) : (
+              gt`Every command a cloud environment runs here is recorded on this computer, where the cloud cannot change it.`
+            )
+          }
+          control={
+            <Button size="sm" variant="outline" onClick={() => void showLog()}>
+              {gt`Show log file`}
+            </Button>
+          }
+        />
+      ) : null}
     </>
   );
 }

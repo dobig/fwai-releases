@@ -15,6 +15,15 @@ fwai is a control plane for coding agents. It gives the coding agents already in
 - **Working together**: Share threads with your fwai organization, link threads so their agents hand work to each other, and ask a colleague's personal agent with `/ask`.
 - **Permission modes**: Control per thread whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**).
 
+## General and professional mode
+
+The web and desktop apps have two modes. The mobile apps have only one.
+
+- **General mode** is where new users start. It opens on your [personal assistant](./personal-agent.md#without-professional-mode) while that is on, leads with chats that need no project, and leaves out developer features such as Git branches, terminals, thread details, pull requests, issues and usage. **Settings** lists fewer pages, and **Providers** is called **AI accounts** there.
+- **Professional mode** shows everything these guides describe.
+
+Switch with **Professional mode** in **Settings → General → Interface**, or **Enable professional mode** on the [Welcome page](./welcome-page.md). If you used fwai on a device or browser before it had modes, that device or browser starts in professional mode. Each keeps its own choice, and nothing you set up is lost when you switch.
+
 ## Prerequisites and expectations
 
 - **Bring your own subscription or API keys**: You need at least **one installed, authenticated provider** on the host machine before starting a thread (Codex via ChatGPT and Google Antigravity can install and sign in directly from fwai).
@@ -72,7 +81,6 @@ fwai is a control plane for coding agents. It gives the coding agents already in
 - [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup/dev/settle scripts, and schema reference.
 - [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.
-- [Plugins](./plugins.md) — <!-- fwai: --> Small sidebar apps (Labs) an agent builds for you, the permissions you approve, and writing your own.
 - [Text generation models](./text-generation.md) — Fast/cheap API models for titles, commits, PR descriptions, and voice cleanup.
 - [MCP servers and skills](./tools.md) — Adding MCP servers to agent sessions and hiding skills, in `settings.json`.
 - [Appearance and themes](./appearance.md) — Built-in themes, custom palettes/CSS, background images, LaTeX math, and environment themes.

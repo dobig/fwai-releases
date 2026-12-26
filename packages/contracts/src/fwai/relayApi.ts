@@ -34,6 +34,8 @@ import { VaultEntryId } from "./vault.ts";
 import {
   RelayAgentAvailabilityRequest,
   RelayAgentAvailabilityResponse,
+  RelayAgentClaimRequest,
+  RelayAgentClaimResponse,
   RelayAgentColleaguesResponse,
   RelayAgentCreateRequest,
   RelayAgentCreateResponse,
@@ -350,6 +352,16 @@ const FwaiPersonalAgentGroup = HttpApiGroup.make("fwaiPersonalAgent")
       error: RelayAuthAndInternalErrors,
     })
       .annotate(OpenApi.Summary, "Make this environment the account's agent environment, or stop")
+      .middleware(RelayEnvironmentAuth),
+    HttpApiEndpoint.post("claimAgentEnvironment", "/v1/environment/agent/claim", {
+      payload: RelayAgentClaimRequest,
+      success: RelayAgentClaimResponse,
+      error: RelayAuthAndInternalErrors,
+    })
+      .annotate(
+        OpenApi.Summary,
+        "Make this environment the agent environment, unless one is set or the owner turned it off",
+      )
       .middleware(RelayEnvironmentAuth),
     HttpApiEndpoint.post("createAgentRequest", "/v1/environment/agent-requests", {
       payload: RelayAgentCreateRequest,

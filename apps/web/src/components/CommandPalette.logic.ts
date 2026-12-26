@@ -43,6 +43,7 @@ import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import { formatRelativeTimeLabel } from "../timestampFormat";
 import { type Project, type SidebarThreadSummary, type Thread } from "../types";
+import { shownThreadTitle } from "../fwai/storedNames"; // fwai:
 
 export const RECENT_THREAD_LIMIT = 12;
 export const ITEM_ICON_CLASS = "size-4 text-icon-muted";
@@ -533,7 +534,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
           searchableProjectTitle,
           input.environmentLabelOf?.(thread),
         ),
-        title: thread.title,
+        title: shownThreadTitle(thread.title, resolve), // fwai:
         description,
         descriptionBelow: true,
         timestamp: formatRelativeTimeLabel(

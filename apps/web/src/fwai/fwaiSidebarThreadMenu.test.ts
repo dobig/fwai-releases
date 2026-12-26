@@ -65,6 +65,20 @@ describe("buildFwaiSidebarThreadMenuItems", () => {
     expect(open.map((item) => item.id)).toContain("find");
   });
 
+  it("leaves the developer entries out in general mode, and nothing else", () => {
+    const ids = (professionalMode: boolean) =>
+      buildFwaiSidebarThreadMenuItems({ ...state, professionalMode }).map((item) => item.id);
+    expect(ids(true)).toEqual(buildFwaiSidebarThreadMenuItems(state).map((item) => item.id));
+    const general = new Set(ids(false));
+    expect(ids(true).filter((id) => !general.has(id))).toEqual([
+      "new-thread-on-branch",
+      "link-threads",
+      "auto-settle",
+      "copy",
+      "project-settings",
+    ]);
+  });
+
   it("lets a colleague in a shared environment manage nothing", () => {
     const items = flatten(buildFwaiSidebarThreadMenuItems({ ...state, sharedEnvironment: true }));
     expect(items.map((item) => item.id)).not.toContain("share-guest");

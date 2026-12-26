@@ -238,6 +238,15 @@ export const setIntegrityError = Effect.fn("FwaiPluginStore.setIntegrityError")(
     WHERE plugin_id = ${pluginId}`;
 });
 
+export const clearIntegrityError = Effect.fn("FwaiPluginStore.clearIntegrityError")(function* (
+  sql: SqlClient.SqlClient,
+  pluginId: string,
+  now: string,
+) {
+  yield* sql`UPDATE fwai_plugins SET integrity_error = NULL, updated_at = ${now}
+    WHERE plugin_id = ${pluginId}`;
+});
+
 export const deletePlugin = Effect.fn("FwaiPluginStore.delete")(function* (
   sql: SqlClient.SqlClient,
   pluginId: string,

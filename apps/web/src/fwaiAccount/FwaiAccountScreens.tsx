@@ -11,6 +11,7 @@ import {
   VAULT_SYNC_JOIN_CHOICE_LABEL,
 } from "@t3tools/client-runtime/vault";
 import { type SubmitEvent, useEffect, useState } from "react";
+import { T, Var, useGT, useMessages } from "gt-react";
 
 import { VAULT_JOIN_ON_LINK_STORAGE_KEY, VaultJoinOnLinkSchema } from "../cloud/connectAutoEnable";
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -18,6 +19,7 @@ import { Button } from "../components/ui/button";
 import { Checkbox } from "../components/ui/checkbox";
 import { isElectron } from "../env";
 import { removeLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
+import { knownCopy } from "../fwai/knownCopy";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
@@ -38,10 +40,11 @@ function usePending() {
 }
 
 function ErrorAlert({ message }: { readonly message: string | null }) {
+  const m = useMessages();
   if (!message) return null;
   return (
     <Alert variant="error">
-      <AlertDescription>{message}</AlertDescription>
+      <AlertDescription>{knownCopy(message, m)}</AlertDescription>
     </Alert>
   );
 }
@@ -77,6 +80,7 @@ export function FwaiSignedOutScreen({
   readonly session: FwaiAccountSession;
   readonly error: string | null;
 }) {
+  const gt = useGT();
   const [mode, setMode] = useState<"signIn" | "register" | "resetPassword">("signIn");
   const [username, setUsername] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -94,7 +98,7 @@ export function FwaiSignedOutScreen({
         onBack={() => setMode("signIn")}
         onReset={(email) => {
           setUsername(email);
-          setNotice("Password updated. Sign in with your new password.");
+          setNotice(gt`Password updated. Sign in with your new password.`);
           setMode("signIn");
         }}
       />
@@ -142,6 +146,8 @@ function FwaiSignInScreen({
   readonly onCreateAccount: () => void;
   readonly onForgotPassword: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const [password, setPassword] = useState("");
   const [joinSecretSharing, setJoinSecretSharing] = useState(false);
   const [pending, run] = usePending();
@@ -161,10 +167,12 @@ function FwaiSignInScreen({
 
   return (
     <StandalonePage>
-      <StandalonePageHeader title="Sign in to fwai" description="Use your fwai account." />
+      <StandalonePageHeader title={gt`Sign in to fwai`} description={gt`Use your fwai account.`} />
       <form className="mt-6 space-y-4" onSubmit={submit}>
         <div className="space-y-2">
-          <Label htmlFor="fwai-username">Username or email</Label>
+          <Label htmlFor="fwai-username">
+            <T>Username or email</T>
+          </Label>
           <Input
             id="fwai-username"
             nativeInput
@@ -179,9 +187,11 @@ function FwaiSignInScreen({
         </div>
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <Label htmlFor="fwai-password">Password</Label>
+            <Label htmlFor="fwai-password">
+              <T>Password</T>
+            </Label>
             <Button variant="link" size="xs" disabled={pending} onClick={onForgotPassword}>
-              Forgot password?
+              <T>Forgot password?</T>
             </Button>
           </div>
           <Input
@@ -202,9 +212,9 @@ function FwaiSignInScreen({
               onCheckedChange={(checked) => setJoinSecretSharing(checked === true)}
             />
             <span className="flex flex-col gap-1">
-              <span>{VAULT_SYNC_JOIN_CHOICE_LABEL}</span>
+              <span>{m(VAULT_SYNC_JOIN_CHOICE_LABEL)}</span>
               <span className="text-xs text-muted-foreground">
-                {VAULT_SYNC_JOIN_CHOICE_DESCRIPTION}
+                {m(VAULT_SYNC_JOIN_CHOICE_DESCRIPTION)}
               </span>
             </span>
           </label>
@@ -217,10 +227,10 @@ function FwaiSignInScreen({
         ) : null}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending || username.trim() === "" || password === ""}>
-            {pending ? "Signing in..." : "Sign in"}
+            {pending ? gt`Signing in...` : gt`Sign in`}
           </Button>
           <Button variant="outline" disabled={pending} onClick={onCreateAccount}>
-            Create account
+            <T>Create account</T>
           </Button>
         </div>
       </form>
@@ -237,6 +247,7 @@ function FwaiRegisterScreen({
   readonly onBack: () => void;
   readonly onCreated: (username: string) => void;
 }) {
+  const gt = useGT();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -279,12 +290,14 @@ function FwaiRegisterScreen({
   return (
     <StandalonePage>
       <StandalonePageHeader
-        title="Create a fwai account"
-        description="We will email you a code to confirm it."
+        title={gt`Create a fwai account`}
+        description={gt`We will email you a code to confirm it.`}
       />
       <form className="mt-6 space-y-4" onSubmit={submit}>
         <div className="space-y-2">
-          <Label htmlFor="fwai-register-username">Username</Label>
+          <Label htmlFor="fwai-register-username">
+            <T>Username</T>
+          </Label>
           <Input
             id="fwai-register-username"
             nativeInput
@@ -298,7 +311,9 @@ function FwaiRegisterScreen({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="fwai-register-email">Email</Label>
+          <Label htmlFor="fwai-register-email">
+            <T>Email</T>
+          </Label>
           <Input
             id="fwai-register-email"
             nativeInput
@@ -313,7 +328,9 @@ function FwaiRegisterScreen({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="fwai-register-password">Password</Label>
+          <Label htmlFor="fwai-register-password">
+            <T>Password</T>
+          </Label>
           <Input
             id="fwai-register-password"
             nativeInput
@@ -324,13 +341,15 @@ function FwaiRegisterScreen({
             onChange={(event) => setPassword(event.currentTarget.value)}
           />
           <p className="text-xs text-muted-foreground">
-            At least {FWAI_PASSWORD_MIN_LENGTH} characters.
+            <T>
+              At least <Var>{FWAI_PASSWORD_MIN_LENGTH}</Var> characters.
+            </T>
           </p>
         </div>
         {inviteField !== "hidden" ? (
           <div className="space-y-2">
             <Label htmlFor="fwai-register-invite">
-              {inviteField === "required" ? "Invite code" : "Invite code (optional)"}
+              {inviteField === "required" ? gt`Invite code` : gt`Invite code (optional)`}
             </Label>
             <Input
               id="fwai-register-invite"
@@ -352,38 +371,51 @@ function FwaiRegisterScreen({
             onCheckedChange={(checked) => setAgreed(checked === true)}
           />
           <span>
-            I agree to the{" "}
-            <a
-              className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
-              href={TERMS_OF_SERVICE_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              Terms of Service
-            </a>{" "}
-            and{" "}
             {PRIVACY_POLICY_URL ? (
-              <a
-                className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
-                href={PRIVACY_POLICY_URL}
-                target="_blank"
-                rel="noreferrer noopener"
-              >
-                Privacy Policy
-              </a>
+              <T>
+                I agree to the{" "}
+                <a
+                  className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+                  href={TERMS_OF_SERVICE_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  Terms of Service
+                </a>{" "}
+                and{" "}
+                <a
+                  className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+                  href={PRIVACY_POLICY_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  Privacy Policy
+                </a>
+                .
+              </T>
             ) : (
-              "Privacy Policy"
+              <T>
+                I agree to the{" "}
+                <a
+                  className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+                  href={TERMS_OF_SERVICE_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  Terms of Service
+                </a>{" "}
+                and Privacy Policy.
+              </T>
             )}
-            .
           </span>
         </label>
         <ErrorAlert message={error} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending || !filled || !agreed}>
-            {pending ? "Creating account..." : "Create account"}
+            {pending ? gt`Creating account...` : gt`Create account`}
           </Button>
           <Button variant="outline" disabled={pending} onClick={onBack}>
-            Back
+            <T>Back</T>
           </Button>
         </div>
       </form>
@@ -402,6 +434,7 @@ function FwaiResetPasswordScreen({
   readonly onBack: () => void;
   readonly onReset: (email: string) => void;
 }) {
+  const gt = useGT();
   const [email, setEmail] = useState(initialEmail);
   // The address the code went to; the code step is shown once there is one.
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -428,8 +461,8 @@ function FwaiResetPasswordScreen({
     return (
       <StandalonePage>
         <StandalonePageHeader
-          title="Reset your password"
-          description="We will email you a code to reset it."
+          title={gt`Reset your password`}
+          description={gt`We will email you a code to reset it.`}
         />
         <form
           className="mt-6 space-y-4"
@@ -439,7 +472,9 @@ function FwaiResetPasswordScreen({
           }}
         >
           <div className="space-y-2">
-            <Label htmlFor="fwai-reset-email">Email</Label>
+            <Label htmlFor="fwai-reset-email">
+              <T>Email</T>
+            </Label>
             <Input
               id="fwai-reset-email"
               nativeInput
@@ -456,10 +491,10 @@ function FwaiResetPasswordScreen({
           <ErrorAlert message={error} />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={pending || email.trim() === ""}>
-              {pending ? "Sending..." : "Send code"}
+              {pending ? gt`Sending...` : gt`Send code`}
             </Button>
             <Button variant="outline" disabled={pending} onClick={onBack}>
-              Back
+              <T>Back</T>
             </Button>
           </div>
         </form>
@@ -483,12 +518,14 @@ function FwaiResetPasswordScreen({
   return (
     <StandalonePage>
       <StandalonePageHeader
-        title="Check your email"
-        description={`If an account uses ${sentTo}, we sent it a code.`}
+        title={gt`Check your email`}
+        description={gt`If an account uses ${{ email: sentTo }}, we sent it a code.`}
       />
       <form className="mt-6 space-y-4" onSubmit={submit}>
         <div className="space-y-2">
-          <Label htmlFor="fwai-reset-code">Code</Label>
+          <Label htmlFor="fwai-reset-code">
+            <T>Code</T>
+          </Label>
           <Input
             id="fwai-reset-code"
             nativeInput
@@ -501,7 +538,9 @@ function FwaiResetPasswordScreen({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="fwai-reset-password">New password</Label>
+          <Label htmlFor="fwai-reset-password">
+            <T>New password</T>
+          </Label>
           <Input
             id="fwai-reset-password"
             nativeInput
@@ -512,16 +551,18 @@ function FwaiResetPasswordScreen({
             onChange={(event) => setPassword(event.currentTarget.value)}
           />
           <p className="text-xs text-muted-foreground">
-            At least {FWAI_PASSWORD_MIN_LENGTH} characters.
+            <T>
+              At least <Var>{FWAI_PASSWORD_MIN_LENGTH}</Var> characters.
+            </T>
           </p>
         </div>
         <ErrorAlert message={error} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending || code.trim() === "" || password === ""}>
-            {pending ? "Resetting..." : "Reset password"}
+            {pending ? gt`Resetting...` : gt`Reset password`}
           </Button>
           <Button variant="outline" disabled={pending || secondsLeft > 0} onClick={sendCode}>
-            {secondsLeft > 0 ? `Resend code (${secondsLeft}s)` : "Resend code"}
+            {secondsLeft > 0 ? gt`Resend code (${{ seconds: secondsLeft }}s)` : gt`Resend code`}
           </Button>
           <Button
             variant="outline"
@@ -531,7 +572,7 @@ function FwaiResetPasswordScreen({
               setSentTo(null);
             }}
           >
-            Change email
+            <T>Change email</T>
           </Button>
         </div>
       </form>
@@ -550,6 +591,7 @@ export function FwaiSignInCodeScreen({
   readonly codeSent: boolean;
   readonly error: string | null;
 }) {
+  const gt = useGT();
   const [code, setCode] = useState("");
   const [pending, run] = usePending();
 
@@ -561,16 +603,18 @@ export function FwaiSignInCodeScreen({
   return (
     <StandalonePage>
       <StandalonePageHeader
-        title="Check your email"
+        title={gt`Check your email`}
         description={
           codeSent
-            ? `Enter the code sent to ${emailHint}.`
-            : `Enter the code sent to ${emailHint}. We already sent a code; it still works.`
+            ? gt`Enter the code sent to ${{ email: emailHint }}.`
+            : gt`Enter the code sent to ${{ email: emailHint }}. We already sent a code; it still works.`
         }
       />
       <form className="mt-6 space-y-4" onSubmit={submit}>
         <div className="space-y-2">
-          <Label htmlFor="fwai-code">Code</Label>
+          <Label htmlFor="fwai-code">
+            <T>Code</T>
+          </Label>
           <Input
             id="fwai-code"
             nativeInput
@@ -585,10 +629,10 @@ export function FwaiSignInCodeScreen({
         <ErrorAlert message={error} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending || code.trim() === ""}>
-            {pending ? "Verifying..." : "Verify"}
+            {pending ? gt`Verifying...` : gt`Verify`}
           </Button>
           <Button variant="outline" disabled={pending} onClick={() => session.cancelCode()}>
-            Back
+            <T>Back</T>
           </Button>
         </div>
       </form>
@@ -603,6 +647,7 @@ export function FwaiSubscriptionRequiredScreen({
   readonly session: FwaiAccountSession;
   readonly user: FwaiAccountUser;
 }) {
+  const gt = useGT();
   const [checking, runCheck] = usePending();
   const [signingOut, runSignOut] = usePending();
 
@@ -610,22 +655,22 @@ export function FwaiSubscriptionRequiredScreen({
     <StandalonePage>
       <StandalonePageHeader
         context={user.email ?? user.username}
-        title="Subscription required"
-        description="This account does not have access to fwai. It needs an active plan or a licence from your organisation."
+        title={gt`Subscription required`}
+        description={gt`This account does not have access to fwai. It needs an active plan or a licence from your organisation.`}
       />
       <div className="mt-6 flex flex-wrap gap-2">
         <Button
           disabled={checking || signingOut}
           onClick={() => runCheck(() => session.checkAccess({ force: true }))}
         >
-          {checking ? "Checking..." : "Check again"}
+          {checking ? gt`Checking...` : gt`Check again`}
         </Button>
         <Button
           variant="outline"
           disabled={signingOut}
           onClick={() => runSignOut(() => session.signOut())}
         >
-          Sign out
+          <T>Sign out</T>
         </Button>
       </div>
     </StandalonePage>

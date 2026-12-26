@@ -18,7 +18,7 @@ import {
   type SecretRequestAnswerInput,
   type VaultEntryId,
 } from "@t3tools/contracts";
-import { mSource, msg } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import type { SecretRequestItem, SecretRequestReply } from "./secretRequest.ts";
@@ -50,9 +50,9 @@ export const VAULT_KIND_LABELS: Readonly<Record<VaultEntryKind, string>> = {
 };
 
 export const VAULT_DELIVERY_LABELS: Readonly<Record<VaultDelivery, string>> = {
-  secretRef: "As a reference",
-  file: "As a file",
-  form_fill: "Typed into a page",
+  secretRef: msg("As a reference"),
+  file: msg("As a file"),
+  form_fill: msg("Typed into a page"),
 };
 
 export function vaultDraftFromEntry(entry: VaultEntrySummary): VaultDraft {
@@ -86,9 +86,12 @@ function vaultNameFallback(draft: Pick<VaultDraft, "kind" | "domains">): string 
   return draft.kind === "password" ? parseVaultDomains(draft.domains)[0] : undefined;
 }
 
-export function vaultNamePlaceholder(draft: Pick<VaultDraft, "kind" | "domains">): string {
+export function vaultNamePlaceholder(
+  draft: Pick<VaultDraft, "kind" | "domains">,
+  resolve: M = mSource,
+): string {
   if (draft.kind === "token") return "GITHUB_TOKEN";
-  return vaultNameFallback(draft) ?? "Name";
+  return vaultNameFallback(draft) ?? resolve(msg("Name"));
 }
 
 function resolvedName(draft: VaultDraft): string {
@@ -107,20 +110,27 @@ export type VaultDraftIssue =
 export function vaultDraftIssue(
   draft: VaultDraft,
   mode: "create" | "edit",
+  resolve: M = mSource,
 ): VaultDraftIssue | null {
   const name = resolvedName(draft);
   if (name === "" || (mode === "create" && draft.value === "")) return { kind: "incomplete" };
   if (name.length > VAULT_NAME_MAX_LENGTH) {
-    return { kind: "invalid", message: `Use at most ${VAULT_NAME_MAX_LENGTH} characters.` };
+    return {
+      kind: "invalid",
+      message: resolve(msg`Use at most ${{ max: VAULT_NAME_MAX_LENGTH }} characters.`),
+    };
   }
   if (draft.value.length > VAULT_VALUE_MAX_LENGTH) {
-    return { kind: "invalid", message: "That value is too long." };
+    return { kind: "invalid", message: resolve(msg("That value is too long.")) };
   }
   if (parseVaultDomains(draft.domains).length > VAULT_DOMAINS_MAX) {
-    return { kind: "invalid", message: `Use at most ${VAULT_DOMAINS_MAX} domains.` };
+    return {
+      kind: "invalid",
+      message: resolve(msg`Use at most ${{ max: VAULT_DOMAINS_MAX }} domains.`),
+    };
   }
   if (draft.scope !== "global" && draft.scope.projects.length === 0) {
-    return { kind: "invalid", message: "Choose at least one project." };
+    return { kind: "invalid", message: resolve(msg("Choose at least one project.")) };
   }
   return null;
 }
@@ -182,9 +192,10 @@ export function toggleVaultScopeProject(scope: VaultScope, projectId: ProjectId)
 export function vaultScopeLabel(
   scope: VaultScope,
   projectTitle: (projectId: ProjectId) => string | undefined,
+  resolve: M = mSource,
 ): string {
-  if (scope === "global") return "All projects";
-  return scope.projects.map((id) => projectTitle(id) ?? "Removed project").join(", ");
+  if (scope === "global") return resolve(msg("All projects"));
+  return scope.projects.map((id) => projectTitle(id) ?? resolve(msg("Removed project"))).join(", ");
 }
 
 export function sortVaultEntries(
@@ -228,8 +239,11 @@ export function vaultDraftForRequest(
 }
 
 /** The card's own input carries the value, so the draft's `value` is ignored. */
-export function vaultSaveFromRequestIssue(draft: VaultDraft): VaultDraftIssue | null {
-  return vaultDraftIssue({ ...draft, value: "" }, "edit");
+export function vaultSaveFromRequestIssue(
+  draft: VaultDraft,
+  resolve: M = mSource,
+): VaultDraftIssue | null {
+  return vaultDraftIssue({ ...draft, value: "" }, "edit", resolve);
 }
 
 export function vaultSaveFromRequest(draft: VaultDraft): VaultSaveFromRequest {
@@ -242,30 +256,33 @@ export function vaultEntryDetails(entry: Pick<VaultEntrySummary, "username" | "d
 }
 
 /** Shown wherever sync is offered: what fwai Connect can and cannot do with the vault. */
-export const VAULT_SYNC_NOTICE =
-  "Secrets are stored only on your machines. fwai can't read or restore them: if you lose every machine that has them, they can't be recovered.";
+export const VAULT_SYNC_NOTICE = msg(
+  "Secrets are stored only on your machines. fwai can't read or restore them: if you lose every machine that has them, they can't be recovered.",
+);
 
-export const VAULT_SYNC_JOIN_CHOICE_LABEL = "Share secrets with my other machines";
-export const VAULT_SYNC_JOIN_CHOICE_DESCRIPTION =
-  "Allow this machine to use the secrets saved on your other machines signed in to this account.";
+export const VAULT_SYNC_JOIN_CHOICE_LABEL = msg("Share secrets with my other machines");
+export const VAULT_SYNC_JOIN_CHOICE_DESCRIPTION = msg(
+  "Allow this machine to use the secrets saved on your other machines signed in to this account.",
+);
 
 export const VAULT_SYNC_STATE_PRESENTATION: Readonly<
   Record<VaultSyncState, { readonly label: string; readonly description?: string }>
 > = {
   unavailable: {
-    label: "Not available",
-    description: "Link this environment through fwai Connect to sync secrets.",
+    label: msg("Not available"),
+    description: msg("Link this environment through fwai Connect to sync secrets."),
   },
-  off: { label: "Off" },
+  off: { label: msg("Off") },
   waiting: {
-    label: "Waiting",
-    description: "Waiting for another of your machines to come online.",
+    label: msg("Waiting"),
+    description: msg("Waiting for another of your machines to come online."),
   },
-  on: { label: "On" },
+  on: { label: msg("On") },
   needs_rejoin: {
-    label: "Needs rejoining",
-    description:
+    label: msg("Needs rejoining"),
+    description: msg(
       "This machine's sync keys are missing. Rejoin while another of your machines is online.",
+    ),
   },
 };
 
@@ -292,25 +309,37 @@ export function vaultSyncActions(state: VaultSyncState): ReadonlyArray<VaultSync
   }
 }
 
-export function vaultSyncProblemMessage(problem: NonNullable<VaultSyncStatus["problem"]>): string {
-  const entry = problem.entryName ?? "An entry";
+export function vaultSyncProblemMessage(
+  problem: NonNullable<VaultSyncStatus["problem"]>,
+  resolve: M = mSource,
+): string {
   switch (problem.reason) {
     case "relay_unreachable":
-      return "Could not reach fwai Connect. Sync resumes when it is reachable.";
+      return resolve(msg("Could not reach fwai Connect. Sync resumes when it is reachable."));
     case "quota_entry_size":
-      return `${entry} is over 64 KB and does not sync.`;
+      return problem.entryName === undefined
+        ? resolve(msg("An entry is over 64 KB and does not sync."))
+        : resolve(msg`${{ entry: problem.entryName }} is over 64 KB and does not sync.`);
     case "quota_entry_count":
-      return "Sync holds at most 1000 entries. New entries stay on this machine.";
+      return resolve(msg("Sync holds at most 1000 entries. New entries stay on this machine."));
     case "quota_total_size":
-      return "Synced entries are over 10 MB in total. New changes stay on this machine.";
+      return resolve(
+        msg("Synced entries are over 10 MB in total. New changes stay on this machine."),
+      );
   }
 }
 
-export function vaultSyncPendingLabel(pendingUploads: number): string | null {
+export function vaultSyncPendingLabel(pendingUploads: number, resolve: M = mSource): string | null {
   if (pendingUploads <= 0) return null;
-  return pendingUploads === 1
-    ? "1 change waiting to upload"
-    : `${pendingUploads} changes waiting to upload`;
+  return resolve(
+    msg`${plural(
+      { count: pendingUploads },
+      {
+        one: part`${{ count: pendingUploads }} change waiting to upload`,
+        other: part`${{ count: pendingUploads }} changes waiting to upload`,
+      },
+    )}`,
+  );
 }
 
 export interface VaultSyncEnvironmentRow {
@@ -324,17 +353,18 @@ export interface VaultSyncEnvironmentRow {
 export function vaultSyncEnvironmentRows(
   status: Pick<VaultSyncStatus, "state" | "environments">,
   labelOf: (environmentId: VaultSyncEnvironment["environmentId"]) => string | undefined,
+  resolve: M = mSource,
 ): ReadonlyArray<VaultSyncEnvironmentRow> {
   const canRevoke = vaultSyncActions(status.state).includes("revoke");
   return status.environments
     .map((environment) => ({
       environmentId: environment.environmentId,
-      label: labelOf(environment.environmentId) ?? "Another machine",
+      label: labelOf(environment.environmentId) ?? resolve(msg("Another machine")),
       detail: environment.isThis
-        ? "This machine"
+        ? resolve(msg("This machine"))
         : environment.hasKey
           ? undefined
-          : "Waiting for its key",
+          : resolve(msg("Waiting for its key")),
       canRevoke: canRevoke && !environment.isThis,
       isThis: environment.isThis,
     }))
@@ -352,10 +382,11 @@ export function vaultSyncEnvironmentRows(
 export function vaultPreviousVersionLabel(
   previous: NonNullable<VaultEntrySummary["previous"]>,
   relative: string,
+  resolve: M = mSource,
 ): string {
   return previous.reason === "deleted"
-    ? "Deleted on another machine"
-    : `Replaced by a newer change ${relative}`;
+    ? resolve(msg("Deleted on another machine"))
+    : resolve(msg`Replaced by a newer change ${{ when: relative }}`);
 }
 
 export interface VaultSyncConfirmation {
@@ -366,24 +397,30 @@ export interface VaultSyncConfirmation {
 }
 
 export const vaultSyncConfirmations = {
-  revoke: (machine: string): VaultSyncConfirmation => ({
-    title: `Revoke ${machine}?`,
-    message:
-      "It stops receiving changes, but it may still hold the values it already has. Change those passwords.",
-    confirmText: "Revoke",
+  revoke: (machine: string, resolve: M = mSource): VaultSyncConfirmation => ({
+    title: resolve(msg`Revoke ${{ machine }}?`),
+    message: resolve(
+      msg(
+        "It stops receiving changes, but it may still hold the values it already has. Change those passwords.",
+      ),
+    ),
+    confirmText: resolve(msg("Revoke")),
     destructive: true,
   }),
   rotate: {
-    title: "Rotate the sync key?",
-    message:
+    title: msg("Rotate the sync key?"),
+    message: msg(
       "Do this if the key may have been read on one of your machines, for example by an agent. Every joined machine gets the new key.",
-    confirmText: "Rotate key",
+    ),
+    confirmText: msg("Rotate key"),
     destructive: false,
   },
   turnOff: {
-    title: "Turn off sync everywhere?",
-    message: "This deletes the synced copies in fwai Connect. Every machine keeps its own entries.",
-    confirmText: "Turn off",
+    title: msg("Turn off sync everywhere?"),
+    message: msg(
+      "This deletes the synced copies in fwai Connect. Every machine keeps its own entries.",
+    ),
+    confirmText: msg("Turn off"),
     destructive: true,
   },
 } as const;
@@ -494,9 +531,16 @@ export function vaultRequestDisplay(
   }
 }
 
-export const vaultApprovalPrompt = (input: {
-  readonly requesterName: string;
-  readonly entryName: string;
-  readonly threadTitle: string | undefined;
-}) =>
-  `${input.requesterName} wants to use ${input.entryName}${input.threadTitle ? ` in ${input.threadTitle}` : ""}`;
+export const vaultApprovalPrompt = (
+  input: {
+    readonly requesterName: string;
+    readonly entryName: string;
+    readonly threadTitle: string | undefined;
+  },
+  resolve: M = mSource,
+) => {
+  const { requesterName: requester, entryName: entry, threadTitle: thread } = input;
+  return thread
+    ? resolve(msg`${{ requester }} wants to use ${{ entry }} in ${{ thread }}`)
+    : resolve(msg`${{ requester }} wants to use ${{ entry }}`);
+};

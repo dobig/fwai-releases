@@ -89,6 +89,7 @@ import {
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivityCopy";
 import { isHostPath } from "@t3tools/shared/path";
+import type { AssistantSaidRow } from "../../fwai/generalMode/assistantTimeline"; // fwai:
 
 export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "message") {
@@ -580,6 +581,7 @@ function timelineEntryHistoryOrdinal(entry: TimelineEntry | undefined): number |
 }
 
 type MessagesTimelineRowContent =
+  | AssistantSaidRow // fwai:
   | {
       kind: "worktree-setup";
       id: string;
@@ -3215,6 +3217,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
   if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
 
   switch (a.kind) {
+    case "fwai-assistant": // fwai: added after these rows are compared
+      return false; // fwai:
     case "working":
       return (
         a.createdAt === (b as typeof a).createdAt &&

@@ -107,3 +107,75 @@ describe("FwaiSafeJsonSchema", () => {
     }
   });
 });
+
+describe("FwaiPluginManifest tools", () => {
+  const base = { id: "todo", name: "Todo", version: "1", entry: "index.html", permissions: [] };
+  const tool = (overrides: Record<string, unknown> = {}) => ({
+    name: "add",
+    description: "Adds a todo.\nOne per call.",
+    inputSchema: { type: "object", properties: { text: { type: "string" } } },
+    ...overrides,
+  });
+  const withTools = (tools: unknown, toolDomains?: unknown) =>
+    isManifest({ ...base, tools, ...(toolDomains === undefined ? {} : { toolDomains }) });
+
+  it("accepts declared tools and refuses names, lists and schemas it cannot show safely", () => {
+    expect(withTools([tool(), tool({ name: "list", title: "List", readOnly: true })])).toBe(true);
+    const nested = (description: string) => ({
+      type: "object",
+      properties: { items: { type: "array", items: { type: "string", description } } },
+    });
+    for (const [name, tools] of [
+      ["an empty list", []],
+      ["17 tools", Array.from({ length: 17 }, (_, index) => tool({ name: `t${index}` }))],
+      ["a repeated name", [tool(), tool()]],
+      ["an upper-case name", [tool({ name: "Add" })]],
+      ["a name over 32", [tool({ name: "a".repeat(33) })]],
+      ["an empty description", [tool({ description: "" })]],
+      ["a non-object inputSchema", [tool({ inputSchema: { type: "string" } })]],
+      ["a newline in a title", [tool({ title: "Add\nall" })]],
+      ["a bidi override in a description", [tool({ description: "safe\u202Eevil" })]],
+      ["a C1 control in a title", [tool({ title: "Add\u0085" })]],
+      [
+        "a control in a property name",
+        [tool({ inputSchema: { type: "object", properties: { "a\u0000b": {} } } })],
+      ],
+      [
+        "an isolate in an enum string",
+        [tool({ inputSchema: { type: "object", properties: { k: { enum: ["\u2066x"] } } } })],
+      ],
+      ["a control in a nested description", [tool({ inputSchema: nested("x\u0007") })]],
+      ["a line separator in a title", [tool({ title: "Add\u2028all" })]],
+      ["a paragraph separator in a description", [tool({ description: "one\u2029two" })]],
+      [
+        "a line separator in a property name",
+        [tool({ inputSchema: { type: "object", properties: { "a\u2028b": {} } } })],
+      ],
+    ] as const) {
+      expect(withTools(tools), name).toBe(false);
+    }
+    expect(withTools([tool({ inputSchema: nested("Line one\nline two") })])).toBe(true);
+  });
+
+  it("takes only public https origins as toolDomains", () => {
+    expect(withTools([tool()], ["https://api.example.com"])).toBe(true);
+    for (const domain of [
+      "http://api.example.com",
+      "https://api.example.com/",
+      "https://api.example.com:8443",
+      "https://user@api.example.com",
+      "https://api.example.com.",
+      "https://127.0.0.1",
+      "https://[::1]",
+      "https://localhost",
+      "https://printer.local",
+      "https://app.localhost",
+      "https://db.internal",
+      "https://intranet",
+      "api.example.com",
+    ]) {
+      expect(withTools([tool()], [domain]), domain).toBe(false);
+    }
+    expect(withTools([tool()], [])).toBe(false);
+  });
+});

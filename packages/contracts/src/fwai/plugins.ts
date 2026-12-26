@@ -27,6 +27,10 @@ export const FWAI_PLUGIN_MAX_MODEL_PROMPT_BYTES = 64 * 1024;
 export const FWAI_PLUGIN_MAX_MODEL_SCHEMA_BYTES = 16 * 1024;
 export const FWAI_PLUGIN_MAX_MODEL_TEXT_BYTES = 32 * 1024;
 export const FWAI_PLUGIN_UPLOAD_ROUTE_PREFIX = "/api/fwai/plugins/upload";
+export const FWAI_PLUGIN_MAX_TOOLS_JS_BYTES = 256 * 1024;
+const FWAI_PLUGIN_MAX_TOOLS = 16;
+const FWAI_PLUGIN_MAX_TOOLS_BYTES = 32 * 1024;
+const FWAI_PLUGIN_MAX_TOOL_DOMAINS = 16;
 
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength;
 const maxBytes = (limit: number) =>
@@ -324,6 +328,109 @@ const KvSchemaRecord = Schema.Record(FwaiPluginKvKey, FwaiSafeJsonSchema).check(
   }),
 );
 
+// C0 and C1 controls and the bidi override and isolate characters, which can make text that the
+// review shows differ from what a model reads, and the U+2028/U+2029 line breaks. Only
+// descriptions may hold a newline, and only as \n.
+const UNSAFE_TEXT = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/u;
+const UNSAFE_LINE = /[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/u;
+const plainLine = Schema.makeFilter((value: string) =>
+  UNSAFE_LINE.test(value) ? "Must not hold control or bidi characters." : true,
+);
+const plainText = Schema.makeFilter((value: string) =>
+  UNSAFE_TEXT.test(value) ? "Must not hold control or bidi characters but newlines." : true,
+);
+
+/** Why a tool's inputSchema holds unsafe text, in property names, enum and const strings, or descriptions. */
+function toolSchemaTextIssue(node: unknown): string | undefined {
+  if (!isRecord(node)) return undefined;
+  const line = (value: unknown) => typeof value === "string" && UNSAFE_LINE.test(value);
+  if (typeof node.description === "string" && UNSAFE_TEXT.test(node.description)) {
+    return "Schema descriptions must not hold control or bidi characters but newlines.";
+  }
+  if (line(node.const) || (Array.isArray(node.enum) && node.enum.some(line))) {
+    return "enum and const strings must not hold control or bidi characters.";
+  }
+  const children: Array<unknown> = [];
+  if (isRecord(node.properties)) {
+    for (const [name, child] of Object.entries(node.properties)) {
+      if (UNSAFE_LINE.test(name)) return "Property names must not hold control or bidi characters.";
+      children.push(child);
+    }
+  }
+  if (Array.isArray(node.required) && node.required.some(line)) {
+    return "required names must not hold control or bidi characters.";
+  }
+  children.push(node.items);
+  if (Array.isArray(node.anyOf)) children.push(...node.anyOf);
+  if (Array.isArray(node.oneOf)) children.push(...node.oneOf);
+  for (const child of children) {
+    const issue = toolSchemaTextIssue(child);
+    if (issue !== undefined) return issue;
+  }
+  return undefined;
+}
+
+export const FwaiPluginToolName = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9_]*$/),
+  Schema.isMaxLength(32),
+);
+
+/** One function `tools.js` exports for sessions, as the manifest declares it. */
+export const FwaiPluginTool = Schema.Struct({
+  name: FwaiPluginToolName,
+  title: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(60), plainLine)),
+  description: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(600), plainText),
+  inputSchema: FwaiSafeJsonSchema.check(
+    Schema.makeFilter((schema) =>
+      schema.type === "object" ? true : 'inputSchema has type "object".',
+    ),
+    Schema.makeFilter((schema) => toolSchemaTextIssue(schema) ?? true),
+  ),
+  /** Held to it on the server: no storage writes, and fetch only with GET and HEAD. */
+  readOnly: Schema.optionalKey(Schema.Boolean),
+});
+export type FwaiPluginTool = typeof FwaiPluginTool.Type;
+
+const FwaiPluginTools = Schema.Array(FwaiPluginTool).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(FWAI_PLUGIN_MAX_TOOLS),
+  Schema.makeFilter((tools) =>
+    new Set(tools.map((tool) => tool.name)).size === tools.length ? true : "Tool names are unique.",
+  ),
+  Schema.makeFilter((tools) =>
+    utf8Bytes(JSON.stringify(tools)) <= FWAI_PLUGIN_MAX_TOOLS_BYTES
+      ? true
+      : `tools is at most ${FWAI_PLUGIN_MAX_TOOLS_BYTES} bytes.`,
+  ),
+);
+
+const RESERVED_SUFFIXES = [".localhost", ".local", ".internal"];
+
+/** Why an entry is not an https origin on a public host name, or undefined when it is one. */
+function fwaiPluginToolDomainIssue(entry: string): string | undefined {
+  if (!URL.canParse(entry)) return `${entry} is not a URL.`;
+  const url = new URL(entry);
+  if (url.origin !== entry) return `${entry} is not an origin such as https://api.example.com.`;
+  if (url.protocol !== "https:") return `${entry} is not https.`;
+  if (url.port !== "") return `${entry} names a port.`;
+  const host = url.hostname;
+  if (host.endsWith(".")) return `${entry} ends with a dot.`;
+  if (host.startsWith("[") || /^\d+(\.\d+){3}$/.test(host)) return `${entry} is an address.`;
+  if (host.split(".").length < 2) return `${entry} is not a public host name.`;
+  if (host === "localhost" || RESERVED_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
+    return `${entry} is not a public host name.`;
+  }
+  return undefined;
+}
+
+/** The origins a plugin's tools may fetch; separate from `csp`, which governs the page. */
+const FwaiPluginToolDomains = Schema.Array(
+  Schema.String.check(
+    Schema.isMaxLength(256),
+    Schema.makeFilter((entry: string) => fwaiPluginToolDomainIssue(entry) ?? true),
+  ),
+).check(Schema.isMinLength(1), Schema.isMaxLength(FWAI_PLUGIN_MAX_TOOL_DOMAINS));
+
 export const FwaiPluginManifest = Schema.Struct({
   id: FwaiPluginId,
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40)),
@@ -339,6 +446,10 @@ export const FwaiPluginManifest = Schema.Struct({
   agentGuide: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))),
   /** The exact keys the plugin stores and the shape of each value. */
   kvSchema: Schema.optionalKey(KvSchemaRecord),
+  /** Functions `tools.js` gives sessions; present exactly when the package has `tools.js`. */
+  tools: Schema.optionalKey(FwaiPluginTools),
+  /** Only with `tools`: the https origins its tools may reach. */
+  toolDomains: Schema.optionalKey(FwaiPluginToolDomains),
 });
 export type FwaiPluginManifest = typeof FwaiPluginManifest.Type;
 
@@ -390,6 +501,19 @@ export const FwaiPluginInspection = Schema.Struct({
   incompatibleKvKeys: Schema.Array(Schema.String),
   /** The KV sequence these keys were read at; `delete_incompatible` must name it. */
   inspectedKvSeq: Schema.NullOr(Schema.Number),
+  /** Present when either revision has tools; `changed` compares title, description, inputSchema and readOnly. */
+  toolsDiff: Schema.optionalKey(
+    Schema.Struct({
+      added: Schema.Array(Schema.String),
+      removed: Schema.Array(Schema.String),
+      changed: Schema.Array(Schema.String),
+      /** Only against an active revision: `tools.js` is not the code that runs now. */
+      codeChanged: Schema.Boolean,
+    }),
+  ),
+  toolDomainsDiff: Schema.optionalKey(
+    Schema.Struct({ added: Schema.Array(Schema.String), removed: Schema.Array(Schema.String) }),
+  ),
 });
 export type FwaiPluginInspection = typeof FwaiPluginInspection.Type;
 
@@ -444,6 +568,8 @@ export const FwaiPluginSource = Schema.Union([
 export type FwaiPluginSource = typeof FwaiPluginSource.Type;
 
 const PluginRef = { pluginId: FwaiPluginId };
+/** Sent by clients that show a package's tools; a revision with tools is refused without it. */
+const ToolsReview = { reviewedTools: Schema.optionalKey(Schema.Literal(true)) };
 const KvGuard = {
   incompatibleKvAction: Schema.optionalKey(FwaiPluginIncompatibleKvAction),
   /** Required with `delete_incompatible`: the `inspectedKvSeq` the owner saw. */
@@ -468,6 +594,7 @@ export const FwaiPluginConfirmInstallInput = Schema.Struct({
   inspectionId: Schema.String,
   expectedRevision: Schema.String,
   ...KvGuard,
+  ...ToolsReview,
 });
 export type FwaiPluginConfirmInstallInput = typeof FwaiPluginConfirmInstallInput.Type;
 export const FwaiPluginRefInput = Schema.Struct(PluginRef);
@@ -475,6 +602,7 @@ export const FwaiPluginApprovePendingInput = Schema.Struct({
   ...PluginRef,
   expectedRevision: Schema.String,
   ...KvGuard,
+  ...ToolsReview,
 });
 export type FwaiPluginApprovePendingInput = typeof FwaiPluginApprovePendingInput.Type;
 export const FwaiPluginSetEnabledInput = Schema.Struct({ ...PluginRef, enabled: Schema.Boolean });

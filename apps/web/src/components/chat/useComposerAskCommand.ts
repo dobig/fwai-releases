@@ -7,8 +7,10 @@ import {
 import type { EnvironmentId, PersonalAgentAskOrigin, ThreadId } from "@t3tools/contracts";
 import type { FwaiGatewayOrganizationMember } from "@t3tools/shared/fwaiGateway";
 import { useEffect, useRef, useState } from "react";
+import { useGT, useMessages } from "gt-react";
 
 import type { ComposerTrigger } from "../../composer-logic";
+import { failureCopy } from "~/fwai/knownCopy";
 import { useDebouncedValue } from "~/state/queries";
 import { personalAgent } from "~/state/personalAgent";
 import { serverEnvironment } from "~/state/server";
@@ -28,9 +30,6 @@ const NO_MEMBERS: ReadonlyArray<FwaiGatewayOrganizationMember> = [];
 
 type AskTargetItem = Extract<ComposerCommandItem, { type: "ask-target" }>;
 
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback;
-
 /**
  * `/ask <username> <request>` (#22): a people picker from the organization directory, and sending
  * the request to that person's agent instead of to this thread's provider.
@@ -42,6 +41,8 @@ export function useComposerAskCommand(input: {
   /** Where a reply opens a new thread if this one never starts or is gone. */
   readonly origin: PersonalAgentAskOrigin | null;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { environmentId, threadId, trigger, origin } = input;
   const isShared = useAtomValue(isSharedEnvironmentAtom(environmentId));
   const canAsk = useAtomValue(serverEnvironment.askPersonalAgent.permissionAtom(environmentId));
@@ -99,8 +100,8 @@ export function useComposerAskCommand(input: {
         accountId: member.user_id,
         label: member.username,
         description: search.askable.has(member.user_id)
-          ? "Has a personal agent"
-          : "Unavailable: no agent",
+          ? gt`Has a personal agent`
+          : gt`Unavailable: no agent`,
       }))
     : [];
 
@@ -111,8 +112,11 @@ export function useComposerAskCommand(input: {
     if (username === "" || body === "") {
       toastManager.add({
         type: "error",
-        title: username === "" ? "Name a colleague to ask" : `What do you want to ask ${username}?`,
-        description: "Type /ask, a colleague's username, then your request.",
+        title:
+          username === ""
+            ? gt`Name a colleague to ask`
+            : gt`What do you want to ask ${{ username }}?`,
+        description: gt`Type /ask, a colleague's username, then your request.`,
       });
       return false;
     }
@@ -127,7 +131,10 @@ export function useComposerAskCommand(input: {
           ?.user_id ?? null;
     }
     if (accountId === null) {
-      toastManager.add({ type: "error", title: `No one named "${username}" in your organization` });
+      toastManager.add({
+        type: "error",
+        title: gt`No one named "${{ username }}" in your organization`,
+      });
       return false;
     }
     const result = await ask({
@@ -143,15 +150,15 @@ export function useComposerAskCommand(input: {
       if (isAtomCommandInterrupted(result)) return false;
       toastManager.add({
         type: "error",
-        title: `Could not ask ${username}'s agent`,
-        description: errorMessage(squashAtomCommandFailure(result), "Try again."),
+        title: gt`Could not ask ${{ username }}'s agent`,
+        description: failureCopy(squashAtomCommandFailure(result), m, gt`Try again.`),
       });
       return false;
     }
     toastManager.add({
       type: "success",
-      title: `Asked ${username}'s agent`,
-      description: "They approve the answer first. It will show here and wake this thread.",
+      title: gt`Asked ${{ username }}'s agent`,
+      description: gt`They approve the answer first. It will show here and wake this thread.`,
     });
     return true;
   };
@@ -162,7 +169,9 @@ export function useComposerAskCommand(input: {
       candidate === null || candidate.kind !== "ask-target" || available,
     items,
     isLoading: active && search.query !== query,
-    emptyState: active ? `No one in your organization matches "${trigger.query.trim()}".` : null,
+    emptyState: active
+      ? gt`No one in your organization matches "${{ query: trigger.query.trim() }}".`
+      : null,
     rememberPick: (item: AskTargetItem) => {
       pickedRef.current = item;
     },

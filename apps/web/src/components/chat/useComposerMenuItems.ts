@@ -37,7 +37,8 @@ import {
 } from "@t3tools/client-runtime/providerSkills";
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
-import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
+import { useEnvironmentMachines } from "~/state/environments"; // fwai: not the identities
+import { environmentSummaries } from "~/state/presentation"; // fwai:
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
 import {
   pullRequestEnvironment,
@@ -147,7 +148,7 @@ export function useComposerMenuItems({
     { titlesOnly: true },
   );
   // The user's machines feed `@` machine matches; the catalog summary is cheap and stable.
-  const environmentIdentities = useEnvironmentIdentities();
+  const environmentIdentities = useAtomValue(environmentSummaries.identitiesAtom); // fwai: a mention sends the stored name
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
   const workspaceEntries = useComposerPathSearch(
@@ -287,7 +288,7 @@ export function useComposerMenuItems({
           label: "/model",
           description: messages(MODEL_COMMAND_DESCRIPTION),
         },
-        ...Fwai.fwaiSlashCommandItems(fwaiCommands, composerTrigger, gt), // fwai:
+        ...Fwai.fwaiSlashCommandItems(fwaiCommands, composerTrigger, messages), // fwai:
         ...(sideChatAvailable
           ? ([
               {
@@ -456,7 +457,7 @@ export function useComposerMenuItems({
         pullRequestTriggerNumber !== debouncedPullRequestNumber ||
         exactPullRequestLookup.isPending));
   const emptyState = (() => {
-    const fwaiEmptyState = Fwai.fwaiMenuEmptyState(composerTriggerKind, fwaiCommands, gt); // fwai:
+    const fwaiEmptyState = Fwai.fwaiMenuEmptyState(composerTriggerKind, fwaiCommands, messages); // fwai:
     if (fwaiEmptyState !== undefined) return fwaiEmptyState; // fwai:
     if (composerTriggerKind === "skill") {
       return gt`No skills found. Try / to browse provider commands.`;

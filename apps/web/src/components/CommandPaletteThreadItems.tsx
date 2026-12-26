@@ -41,11 +41,14 @@ import type { SidebarThreadSummary } from "../types";
 import { buildThreadActionItems, ITEM_ICON_CLASS } from "./CommandPalette.logic";
 import { useEnvironmentLookups, useProjectLookups } from "./CommandPaletteLookups";
 import { ThreadCommandSubtitle } from "./ThreadCommandSubtitle";
+import { useProjectTitle } from "../fwai/generalMode/assistantProject"; // fwai:
+import { useNameThreads } from "../fwai/generalMode/assistantThread"; // fwai:
+import { useProfessionalMode } from "../fwai/generalMode/professionalMode"; // fwai:
+import { ThreadRowTrailingStatus } from "./ThreadStatusIndicators"; // fwai:
 import {
   ThreadRowLeadingStatus,
-  ThreadRowTrailingStatus,
   ThreadSearchPullRequestNumber,
-} from "./ThreadStatusIndicators";
+} from "../fwai/generalMode/modeThreadStatus"; // fwai:
 
 function useProviderEntryByEnvironmentAndInstanceId() {
   const { environments } = useEnvironments();
@@ -122,6 +125,9 @@ function useThreadActionItems(input: {
   readonly runThread: (thread: SidebarThreadSummary) => Promise<void>;
 }) {
   const { activeThread, runThread } = input;
+  const professionalMode = useProfessionalMode(); // fwai:
+  const nameThreads = useNameThreads(); // fwai:
+  const titleOf = useProjectTitle(); // fwai:
   const messages = useMessages();
   const gt = useGT();
   const threads = useVisibleThreadShells();
@@ -131,7 +137,7 @@ function useThreadActionItems(input: {
   const { projectByKey } = useProjectLookups();
   return buildThreadActionItems(
     {
-      threads,
+      threads: nameThreads(threads), // fwai: the assistant's name
       ...(environments.length > 1
         ? {
             environmentLabelOf: (thread: (typeof threads)[number]) =>
@@ -149,6 +155,9 @@ function useThreadActionItems(input: {
         </>
       ),
       renderDescription: (thread, { projectTitle }) => {
+        const threadProject = projectByKey.get(`${thread.environmentId}:${thread.projectId}`); // fwai:
+        const unnamed = !professionalMode && threadProject?.isScratch === true; // fwai: no "No project"
+        const shownProject = unnamed ? null : titleOf(threadProject)(projectTitle ?? null); // fwai:
         const modelInstanceId =
           thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
         const providerEntry =
@@ -158,7 +167,7 @@ function useThreadActionItems(input: {
         return (
           <ThreadCommandSubtitle
             project={projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null}
-            projectTitle={projectTitle ?? null}
+            projectTitle={shownProject} // fwai:
             environmentLabel={
               projectEnvironmentLocationById.get(thread.environmentId)?.label ??
               gt({ context: "machine location" })`Remote`

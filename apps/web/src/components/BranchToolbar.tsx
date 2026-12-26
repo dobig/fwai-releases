@@ -60,7 +60,9 @@ import {
 } from "./BranchToolbarBranchSelector";
 import { BranchToolbarEnvironmentSelector } from "./BranchToolbarEnvironmentSelector";
 import { openAddProjectToMachine } from "./AddProjectToMachineDialog";
-import { type AddProjectTarget, useAddProjectTargets } from "../hooks/useAddProjectTargets";
+import type { AddProjectTarget } from "../hooks/useAddProjectTargets"; // fwai:
+import { useAddProjectTargets } from "../fwai/generalMode/useModeAddProjectTargets"; // fwai:
+import { NewChatFolder } from "../fwai/generalMode/NewChatFolder"; // fwai:
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
@@ -905,6 +907,7 @@ export const BranchToolbar = memo(function BranchToolbar({
       data-compact={labelsOverflow ? "" : undefined}
       className={cn("gap-1 text-xs font-normal text-foreground/70 dark:text-muted-foreground")}
     >
+      {isServerThread ? null : <NewChatFolder project={activeProject} /> /* fwai: */}
       {showGitControls ? (
         <div className="contents @xl/composer-surface:hidden">
           <RunContextSelector {...runContextProps} />

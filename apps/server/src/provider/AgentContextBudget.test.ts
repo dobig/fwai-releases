@@ -105,6 +105,7 @@ import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
 import * as GroupChatGate from "../mcp/fwai/groupChatGate.ts"; // fwai:
+import * as FwaiPluginTools from "../mcp/fwai/plugins/sessionTools.ts"; // fwai:
 import * as FwaiMcpToolkitSupport from "../../testkit/fwai/FwaiMcpToolkitSupport.ts"; // fwai:
 
 const layerOfflineHttpClient = Layer.succeed(
@@ -350,6 +351,8 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           ["fwai_code_background_wait", { "anthropic/alwaysLoad": true }], // fwai: agent-facing name
           ["request_secret", { "anthropic/alwaysLoad": true }],
           ["secret_list", { "anthropic/alwaysLoad": true }], // fwai: vault before request_secret
+          ["fwai_code_plugin_query", { "anthropic/alwaysLoad": true }], // fwai: plugins' tools
+          ["fwai_code_plugin_call", { "anthropic/alwaysLoad": true }], // fwai: plugins' tools
           ["send_to_user", { "anthropic/alwaysLoad": true }],
         ]);
       }),
@@ -376,6 +379,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
                 );
               })
               .filter(GroupChatGate.offeredOutsideGroupChatRuns) // fwai:
+              .filter(FwaiPluginTools.offeredWithoutToolPlugins) // fwai: only with tool plugins
               .map(({ tool }) => ({
                 name: tool.name,
                 description: tool.description,

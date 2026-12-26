@@ -3,8 +3,12 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { ManagedRelayAuthProvider } from "../cloud/managedAuth";
 import { FwaiLocalCloudLink } from "../fwai/cloudLink/FwaiLocalCloudLink";
+import { FwaiNewSignInSetup } from "../fwai/generalMode/FwaiNewSignInSetup";
+import { watchNewSignIns } from "../fwai/generalMode/watchNewSignIns";
 import { FwaiAttestationSync } from "../fwaiGateway/FwaiAttestationSync";
+import { I18nProvider } from "../i18n/I18nProvider";
 import { isGuestPage } from "../guestPage";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import {
   FwaiAccountLoadingScreen,
   FwaiSignedOutScreen,
@@ -35,6 +39,7 @@ function FwaiAccountGate({
 }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the stored account session once
   useEffect(() => {
+    watchNewSignIns(session);
     void session.start();
   }, [session]);
 
@@ -62,30 +67,46 @@ function FwaiAccountGate({
   }
 
   if (guestPage) return children;
+  // These screens stand above AppRoot, which provides the translations to everything else.
   switch (state.status) {
     case "loading":
       return <FwaiAccountLoadingScreen />;
     case "signedOut":
-      return <FwaiSignedOutScreen session={session} error={state.error} />;
+      return (
+        <I18nProvider>
+          <FwaiSignedOutScreen session={session} error={state.error} />
+        </I18nProvider>
+      );
     case "codeRequired":
       return (
-        <FwaiSignInCodeScreen
-          session={session}
-          emailHint={state.emailHint}
-          codeSent={state.codeSent}
-          error={state.error}
-        />
+        <I18nProvider>
+          <FwaiSignInCodeScreen
+            session={session}
+            emailHint={state.emailHint}
+            codeSent={state.codeSent}
+            error={state.error}
+          />
+        </I18nProvider>
       );
     case "signedIn":
       if (!fwaiAccessPermitsUse(state.access)) {
-        return <FwaiSubscriptionRequiredScreen session={session} user={state.user} />;
+        return (
+          <I18nProvider>
+            <FwaiSubscriptionRequiredScreen session={session} user={state.user} />
+          </I18nProvider>
+        );
       }
       if (state.access === "checking" && signedInHere) return <FwaiAccountLoadingScreen />;
       return (
         <>
           {children}
-          <FwaiAttestationSync accountId={state.user.id} />
-          <FwaiLocalCloudLink username={state.user.username} />
+          {/* Outside AppRoot's provider these would open their own server connection and see its
+              state at different times. */}
+          <AppAtomRegistryProvider>
+            <FwaiAttestationSync accountId={state.user.id} />
+            <FwaiLocalCloudLink accountId={state.user.id} username={state.user.username} />
+            <FwaiNewSignInSetup accountId={state.user.id} username={state.user.username} />
+          </AppAtomRegistryProvider>
         </>
       );
   }

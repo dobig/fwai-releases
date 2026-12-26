@@ -143,6 +143,9 @@ import { environmentSessionStatesAtom } from "~/state/session";
 import { FWAI_UPDATE_TRACK } from "~/fwaiFeatures"; // fwai:
 import { FwaiChatSettingsSection } from "~/fwai/chat/FwaiChatSettingsSection"; // fwai: chat
 import { FwaiChatBotCeilingSettings } from "~/fwai/chat/FwaiChatBotCeiling"; // fwai: group AIs
+import { ProfessionalSettingsRow } from "~/fwai/generalMode/ProfessionalSettingsRow"; // fwai:
+import { ProfessionalSettingsSection } from "~/fwai/generalMode/ProfessionalSettingsSection"; // fwai:
+import { ProfessionalModeSettingsSection } from "~/fwai/generalMode/ProfessionalModeSettings"; // fwai: general mode
 import { FwaiQuitOnWindowCloseRow } from "~/fwai/desktopTray/FwaiQuitOnWindowCloseRow"; // fwai: tray
 import { useFwaiHotUpdateRollbackNote } from "~/fwai/desktopHotUpdate/desktopHotUpdateState"; // fwai:
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
@@ -496,6 +499,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
 
   const changedSettingLabels = [
+    ...(settings.fwaiProfessionalMode ? [gt`Professional mode`] : []), // fwai: general mode
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
     ...(theme !== "system" ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
@@ -718,6 +722,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       return;
     }
     updateSettings({
+      fwaiProfessionalMode: DEFAULT_UNIFIED_SETTINGS.fwaiProfessionalMode, // fwai: general mode
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
@@ -879,6 +884,7 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <ProfessionalModeSettingsSection /* fwai: general mode */ />
       <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
         <SettingsRow
@@ -900,7 +906,7 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
       <FwaiChatSettingsSection /* fwai: chat */ />
 
-      <SettingsSection id="sidebar" title={gt`Sidebar`}>
+      <ProfessionalSettingsSection id="sidebar" title={gt`Sidebar`} /* fwai: general mode */>
         <SidebarNavigationSettings />
         <SettingsRow
           {...setting("project-grouping")}
@@ -1008,7 +1014,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
-      </SettingsSection>
+      </ProfessionalSettingsSection /* fwai: */>
 
       <SettingsSection id="confirmations" title={gt`Confirmations`}>
         <SettingsRow
@@ -1088,7 +1094,7 @@ export function GeneralSettingsPanel() {
             />
           }
         />
-        <SettingsRow
+        <ProfessionalSettingsRow // fwai:
           {...setting("terminal-close-confirmation")}
           description={<T>Ask before closing terminals and stopping their running processes.</T>}
           resetAction={

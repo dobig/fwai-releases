@@ -2,6 +2,8 @@
 
 fwai drives your Claude Code installation, login, skills, and plugins.
 
+Outside [professional mode](./README.md#general-and-professional-mode), the web and desktop apps call **Settings → Providers** **AI accounts**. <!-- fwai: -->
+
 ## Set up Claude Code
 
 Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in **Settings → Providers**. fwai installs Claude Code with Anthropic's installer if it is missing, then starts Claude Code's own sign-in.

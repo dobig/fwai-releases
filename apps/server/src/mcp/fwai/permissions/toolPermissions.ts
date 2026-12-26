@@ -998,6 +998,9 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, ToolPermissionRule>> = {
     },
     { legacy: REFUSED },
   ),
+  // Plugins' own tools, approved by the owner for use without asking
+  fwai_plugin_query: tool(["fwai.plugins.tools.query"], "reads", { legacy: REFUSED }),
+  fwai_plugin_call: tool(["fwai.plugins.tools.call"], "writes", { legacy: REFUSED }),
 
   // The owner's account, through the client that started the turn
   fwai_chat_read: byAction(

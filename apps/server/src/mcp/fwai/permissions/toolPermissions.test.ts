@@ -193,7 +193,9 @@ const beforeCollaboratorRefused = (name: string) =>
   name === "fwai_settings_read" ||
   name === "fwai_settings_update" ||
   name === "fwai_keybindings" ||
-  name === "fwai_plugins";
+  name === "fwai_plugins" ||
+  name === "fwai_plugin_query" ||
+  name === "fwai_plugin_call";
 
 // `fwai_settings_update` fields an agent writes with `fwai.settings.write` alone.
 const ORDINARY_SETTING_KEYS = [

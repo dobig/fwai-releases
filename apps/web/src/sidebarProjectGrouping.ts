@@ -13,6 +13,7 @@ import {
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { msg, mSource, type Msg } from "gt-react";
+import { assistantProjectTitle } from "./fwai/generalMode/assistantProject"; // fwai:
 
 import type { MessageResolver } from "./i18n/messages";
 import type { Project } from "./types";
@@ -172,6 +173,7 @@ export function buildSidebarProjectSnapshots(
     resolveEnvironmentLabel: (environmentId: EnvironmentId) => string | null;
     isDesktopLocalEnvironment?: (environmentId: EnvironmentId) => boolean;
     isWslEnvironment?: (environmentId: EnvironmentId) => boolean;
+    assistantKey?: ReadonlySet<string>; // fwai: useAssistantProjectKeys()
   },
   resolve: MessageResolver = mSource,
 ): SidebarProjectSnapshot[] {
@@ -223,7 +225,7 @@ export function buildSidebarProjectSnapshots(
     return {
       ...representative,
       projectKey: group.key,
-      displayName: group.label,
+      displayName: assistantProjectTitle(group.label, representative, input.assistantKey, resolve), // fwai:
       groupedProjectCount: members.length,
       environmentPresence:
         hasLocal && hasRemote ? "mixed" : hasRemote ? "remote-only" : "local-only",

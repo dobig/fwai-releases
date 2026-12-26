@@ -291,6 +291,9 @@ import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { removeFwaiHiddenPaletteActions, useFwaiPaletteActions } from "../fwai/fwaiPaletteActions"; // fwai:
+import { shownReference } from "../fwai/storedNames"; // fwai:
+import * as GeneralMode from "../fwai/generalMode/generalModePalette"; // fwai: general mode
+import { useModeProjectGroups } from "../fwai/generalMode/generalModeSidebar"; // fwai:
 import { useFwaiSyncPaletteSources } from "../fwai/sync/fwaiSyncPalette"; // fwai: cloud sync
 import * as FwaiHandBack from "../fwai/fwaiProjectHandBack"; // fwai: add-project hand-back
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
@@ -624,6 +627,8 @@ function OpenCommandPaletteDialog(props: {
           },
   });
   const fwaiSyncSources = useFwaiSyncPaletteSources(); // fwai: cloud sync
+  const trimGeneralModeActions = GeneralMode.useGeneralModePaletteActions(); // fwai:
+  const openFolder = GeneralMode.useOpenFolderFlow(); // fwai: general mode's Open folder…
   const copyActiveThreadReference = async () => {
     if (activeThreadReferenceCopyTarget === null) return;
     await copyActiveReference(activeThreadReferenceCopyTarget, { notifySuccess: true });
@@ -769,7 +774,7 @@ function OpenCommandPaletteDialog(props: {
   const [isRemoteProjectLookingUp, setIsRemoteProjectLookingUp] = useState(false);
   const [isRemoteProjectCloning, setIsRemoteProjectCloning] = useState(false);
   const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
-  const projectGroups = useSortedProjectGroups(environmentLabelById);
+  const projectGroups = useModeProjectGroups(useSortedProjectGroups(environmentLabelById)); // fwai:
   const contextualProjectRef = resolveThreadActionProjectRef({
     activeDraftThread,
     activeThread: activeThread ?? undefined,
@@ -1103,7 +1108,7 @@ function OpenCommandPaletteDialog(props: {
     true,
   );
 
-  const openingOrderThreadItems = useOrderWhileOpen(
+  const openingOrderThreadItems = /* fwai: */ GeneralMode.useNewThreadRows(
     (() => {
       const isScratch = (project: CommandPaletteProject) =>
         isScratchProject(project, scratchWorkspaceRootFor(project.environmentId));
@@ -1164,11 +1169,12 @@ function OpenCommandPaletteDialog(props: {
     })(),
     rowOrderKey("new-thread-in"),
     true,
+    openFolder.open, // fwai:
   );
   // Root search suggestions copy these numbers; the picker renumbers its shown rows below.
   const projectJumpItems = new Map(
     enumerateCommandPaletteItems(
-      openingOrderThreadItems.filter((item) => item.value !== NEW_THREAD_NO_PROJECT_VALUE),
+      openingOrderThreadItems.filter((item) => !GeneralMode.isFixedNewThreadRow(item.value)), // fwai:
     ).map((item) => [item.value, item] as const),
   );
   const projectThreadItems = openingOrderThreadItems.map(
@@ -1211,6 +1217,7 @@ function OpenCommandPaletteDialog(props: {
 
   const popView = useStableCallback((): void => {
     if (FwaiHandBack.fwaiHandBackCancel(fwaiHandBack, viewStack.length, setOpen)) return; // fwai:
+    if (openFolder.reset()) setAddProjectEnvironmentId(null); // fwai: back to the default computer
     viewGeneration.current += 1;
     browseNavigation.invalidate();
     cloneLookupGeneration.current += 1;
@@ -1255,6 +1262,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const startAddProjectBrowse = async (environmentId: EnvironmentId): Promise<void> => {
+    openFolder.reset(); // fwai:
     const initialQuery = getAddProjectInitialQueryForEnvironment(environmentId);
     const initialBrowsePath = getBrowseDirectoryPath(initialQuery);
     const browseCwd = getBrowseCwdForEnvironment(environmentId);
@@ -1422,6 +1430,7 @@ function OpenCommandPaletteDialog(props: {
       });
     }
 
+    trimGeneralModeActions(sourceItems, false); // fwai:
     return [{ value: `sources:${environmentId}`, label: gt`Sources`, items: sourceItems }];
   };
 
@@ -1576,6 +1585,7 @@ function OpenCommandPaletteDialog(props: {
     if (defaultOption) startNewProject(defaultOption.environmentId, null);
   };
 
+  const currentPickerEntry = projectPickerEntries.find((entry) => entry.isPreferred); // fwai:
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   if (projects.length > 0) {
@@ -1770,7 +1780,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:copy-thread-reference",
       searchTerms: [...activeThreadReferenceCopyTarget.paletteSearchTerms],
       title: activeThreadReferenceCopyTarget.paletteTitle,
-      description: activeThreadReferenceCopyTarget.description,
+      description: shownReference(activeThreadReferenceCopyTarget, messages), // fwai:
       icon: <LinkIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "thread.copyReference",
       run: copyActiveThreadReference,
@@ -1787,7 +1797,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:copy-thread-link",
       searchTerms: [...target.paletteSearchTerms],
       title: target.paletteTitle,
-      description: target.description,
+      description: shownReference(target, messages), // fwai:
       icon: <LinkIcon className={ITEM_ICON_CLASS} />,
       run: () => copyActiveReference(target, { notifySuccess: true }),
     });
@@ -2083,7 +2093,6 @@ function OpenCommandPaletteDialog(props: {
       );
     },
   });
-  removeFwaiHiddenPaletteActions(actionItems); // fwai: Connect MCP access is off
 
   if (workflowsReachable) {
     actionItems.push({
@@ -2193,6 +2202,11 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  removeFwaiHiddenPaletteActions(actionItems, fwaiActions.professionalMode); // fwai:
+  /* fwai: Open folder…'s computers, one line */ // prettier-ignore
+  const openFolderGroups = [{ value: GeneralMode.OPEN_FOLDER_COMPUTERS, label: gt`Environments`, items: orderedAddProjectEnvironmentOptions.map((option) => buildEnvironmentItem(option, `action:open-folder:${option.environmentId}`, (environmentId) => void openFolder.browse(environmentId))) }]; // fwai:
+  const inScratch = currentPickerEntry?.targetProject.isScratch === true; // fwai:
+  trimGeneralModeActions(actionItems, inScratch, contextualProjectRef); // fwai:
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
@@ -2229,7 +2243,7 @@ function OpenCommandPaletteDialog(props: {
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
   const searchedGroups = filterCommandPaletteGroups(
     {
-      activeGroups,
+      activeGroups: GeneralMode.withLiveOpenFolderGroups(activeGroups, openFolderGroups), // fwai:
       query: deferredQuery,
       isInSubmenu: currentView !== null,
       ...(deferredQuery.trim().length > 0
@@ -2279,7 +2293,7 @@ function OpenCommandPaletteDialog(props: {
         group.items.filter(
           (item): item is CommandPaletteActionItem =>
             item.kind === "action" &&
-            item.value !== NEW_THREAD_NO_PROJECT_VALUE &&
+            !GeneralMode.isFixedNewThreadRow(item.value) && // fwai:
             item.value !== addProjectAction.value,
         ),
       ).map((item) => [item.value, item] as const),
@@ -2442,7 +2456,7 @@ function OpenCommandPaletteDialog(props: {
         existing.id,
         clientSettings.sidebarThreadSortOrder,
       );
-      if (latestThread && latestThread.settledOverride !== "settled") {
+      if (/* fwai: */ openFolder.opensLatestThread(latestThread)) {
         await navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(
@@ -3397,8 +3411,8 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  const handleOpenProjectFromFileManager = async () => {
-    if (!canOpenProjectFromFileManager || isPickingProjectFolder) {
+  const handleOpenProjectFromFileManager = async (/* fwai: */ ownFolder = false) => {
+    if (/* fwai: */ (!ownFolder && !canOpenProjectFromFileManager) || isPickingProjectFolder) {
       return;
     }
     const api = readLocalApi();
@@ -3547,6 +3561,8 @@ function OpenCommandPaletteDialog(props: {
     await submitBrowseFolder(pickedPath, closeProjectView, "picked");
   };
 
+  /* fwai: Open folder…, one line */ // prettier-ignore
+  GeneralMode.useOpenFolderHandler(openFolder, { ownComputer: window.desktopBridge !== undefined && browseEnvironmentId !== null && browseEnvironmentId === primaryEnvironmentId, entry: addProjectEntry, connectEnvironment: openConnectionSettings, pickNative: () => handleOpenProjectFromFileManager(true), browse: startAddProjectBrowse, chooseEnvironment: () => pushPaletteView({ addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />, groups: openFolderGroups }) }); // fwai:
   const submitButtonId = useId();
   const browseSubmitLabel =
     isCloneDestinationStep && !canCloneProject

@@ -22,10 +22,30 @@ export const RELAY_AGENT_ENVELOPE_ROUTE = "/api/agent/envelope";
 
 export const RelayAgentEnableRequest = Schema.Struct({
   enabled: Schema.Boolean,
-  /** The agent thread on this environment; required when enabling. */
+  /** The agent thread on this environment; required when enabling and with `setupFailed`. */
   threadId: Schema.optional(ThreadId),
+  /**
+   * With `enabled: false`: the environment gives back the claim it made for `threadId`, and
+   * nothing else. Any other turning off is the owner's, and ends automatic turn-on for the account.
+   */
+  setupFailed: Schema.optional(Schema.Boolean),
 });
 export type RelayAgentEnableRequest = typeof RelayAgentEnableRequest.Type;
+
+/**
+ * The automatic turn-on, its own endpoint so that a relay without it refuses instead of
+ * replacing another environment.
+ */
+export const RelayAgentClaimRequest = Schema.Struct({ threadId: ThreadId });
+export type RelayAgentClaimRequest = typeof RelayAgentClaimRequest.Type;
+
+export const RelayAgentClaimResponse = Schema.Struct({
+  /** This call made the environment the agent environment. */
+  claimed: Schema.Boolean,
+  /** Who has the agent now; null once its owner turned it off. */
+  agent: Schema.NullOr(AgentEnvironmentRecord),
+});
+export type RelayAgentClaimResponse = typeof RelayAgentClaimResponse.Type;
 
 export const RelayAgentRecordResponse = Schema.Struct({
   agent: Schema.NullOr(AgentEnvironmentRecord),

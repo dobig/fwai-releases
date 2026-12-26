@@ -11,6 +11,13 @@ export const isPersonalAgentRequestThreadId = (threadId: string): boolean =>
 export const personalAgentRequestThreadId = (requestId: string): ThreadId =>
   ThreadId.make(`${REQUEST_THREAD_PREFIX}${requestId}`);
 
+const WINDOW_THREAD_ID =
+  /^personal-agent-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** The agent's window, named so by the server: known by its id while the agent is off, too. */
+export const isPersonalAgentWindowThreadId = (threadId: string): boolean =>
+  WINDOW_THREAD_ID.test(threadId);
+
 /** The list without request threads; the same array when it holds none. */
 export function withoutPersonalAgentRequestThreads<T extends { readonly id: string }>(
   threads: ReadonlyArray<T>,

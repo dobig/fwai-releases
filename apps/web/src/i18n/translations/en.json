@@ -2643,6 +2643,9 @@
   "01072a167f10eb08": "Compacting…",
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
+  "fd24dbb49bd983e3": "As a reference",
+  "5176f981da7e98c3": "As a file",
+  "5b3c311d1b558f29": "Typed into a page",
   "b4dc01021faf4127": "Link this environment to T3 Connect for a public URL.",
   "c197c95f5ed66584": "Only this computer can call this address. Link T3 Connect for a public URL.",
   "656bc2938fa43ab7": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link T3 Connect for a public URL.",
@@ -2897,6 +2900,26 @@
   "65dacd78e64ee408": "This browser cannot decode this device's stream (WebCodecs unavailable).",
   "d3136d981487784d": "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",
+  "ac27a4cc2aba23ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Used plugin tools ", ["count"], " time"],
+        "other": ["Used plugin tools ", ["count"], " times"]
+      }
+    ]
+  ],
+  "7bb290691c862545": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to use plugin tools ", ["count"], " time"],
+        "other": ["Tried to use plugin tools ", ["count"], " times"]
+      }
+    ]
+  ],
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
@@ -3058,6 +3081,17 @@
   "7998b80e7bd5c098": [["host"], " sent a server configuration update this client could not read."],
   "0c2ec130fcde3ee4": [["host"], " sent an incompatible server configuration."],
   "e64a058cde21bcdc": "Update the client and server to compatible versions.",
+  "3f61a419fcd6e85d": "A colleague",
+  "0605238a67696b3f": "Proposed by an agent, waiting for you",
+  "472aa7823e3a8729": "Waiting for an organization owner",
+  "a8637fc0d10618b7": "Rejected",
+  "29bb913b18bb1363": "Can view",
+  "971b2ecffb582757": "Can send messages, you approve actions",
+  "afc0195dd356b88e": "Can send messages",
+  "e8223dcdece3ac4b": ["Project ", ["project"]],
+  "5d6282240a78b44e": ["Everyone in ", ["organization"]],
+  "ff466a258331ae53": "Invite link for anyone",
+  "2322d78e43400cc7": "Invite link for one person",
   "2682ac8c9cb59733": "Upload failed. Tap to retry.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],
@@ -3635,6 +3669,26 @@
   "f000b56920d8deae": "Starting",
   "552052a11ae4c14c": "Idle",
   "522d9cf03359e241": "Waiting",
+  "30b9c7de2180032a": "Waiting for another of your machines to come online.",
+  "b447d6cc43e835b5": "On",
+  "d5aa0a82e9bb9653": "Needs rejoining",
+  "efa72ecde008cdc1": "This machine's sync keys are missing. Rejoin while another of your machines is online.",
+  "0d298d2769398b22": "Could not reach fwai Connect. Sync resumes when it is reachable.",
+  "5c62de074a51ab78": "An entry is over 64 KB and does not sync.",
+  "77ce0463fd1766a5": [["entry"], " is over 64 KB and does not sync."],
+  "c4d596fef9b79e25": "Sync holds at most 1000 entries. New entries stay on this machine.",
+  "d534c028b75b7ee9": "Synced entries are over 10 MB in total. New changes stay on this machine.",
+  "2379c55141bdc203": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " change waiting to upload"],
+        "other": [["count"], " changes waiting to upload"]
+      }
+    ]
+  ],
+  "0cbf17448762f387": "Another machine",
   "a9085ba0260e7e7b": "Completed",
   "8faa4d870b9d92cd": "Interrupted",
   "50961c67ff831d25": "Cancelled",
@@ -5934,6 +5988,8 @@
   "52e9a500734848a6": "Read the stored data of enabled plugins.",
   "5f3e80ae88711bef": "Write and delete the stored data of enabled plugins.",
   "9d984641594e3157": "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
+  "140861befd867f63": "Run the read-only tools of enabled plugins.",
+  "d05e28ac58ed4e2e": "Run any tool of enabled plugins.",
   "8d812835c4e2d334": "Read all of the owner's chats.",
   "be22f8775f607ebd": "Send, edit and recall the owner's messages.",
   "9e8511f38c29e508": "Clear chats and turn chat off for the account.",
@@ -6556,6 +6612,11 @@
   "4dab407e4b5bb516": "Choose a folder on the other machine.",
   "36ece9a6a959f73c": "Could not start the clone.",
   "26ae99e654c28a70": "This machine",
+  "311d35b4d5888477": "Waiting for its key",
+  "e1b56f498571eb06": "Deleted on another machine",
+  "a4da097366e440f5": ["Replaced by a newer change ", ["when"]],
+  "9430895f2d0cd54b": ["Revoke ", ["machine"], "?"],
+  "cb4eb7086a0888b7": "It stops receiving changes, but it may still hold the values it already has. Change those passwords.",
   "33571d2ca388952b": "no files",
   "d5764e8fa31ebfde": [
     [
@@ -8134,6 +8195,10 @@
   "9fc9c45ad6a9bd17": "Thread action unavailable",
   "c09ae2eda0c0bdb5": "This connection cannot change one or more selected threads.",
   "b80b9f86f2172c46": "All projects",
+  "64542a9202f3447e": "Removed project",
+  "c2ea73743a0c28eb": "Secrets are stored only on your machines. fwai can't read or restore them: if you lose every machine that has them, they can't be recovered.",
+  "6d0301f9800e84fc": "Share secrets with my other machines",
+  "5b94db498b9ce819": "Allow this machine to use the secrets saved on your other machines signed in to this account.",
   "7f1ecb85ce32596b": "Failed to copy branch",
   "373e4ba119612e4e": "Failed to copy thread ID",
   "98fc8937fe327596": "Thread title cannot be empty",
@@ -8177,6 +8242,10 @@
   "fda0450ccea561e4": "This permanently clears conversation history for these threads.",
   "2f1902bea5d4da3c": "Failed to delete threads",
   "d8110806b37e275e": "Could not create thread",
+  "78a9be72ee3d24cc": "Share this thread with a colleague, project, or your organization",
+  "33aae92dce4283c5": "Link this thread with another thread",
+  "36be6b789a530a3d": "No matches.",
+  "71f260bba915e1f1": "Searching your organization...",
   "d83ad0e030e11756": "Project created",
   "34a59f5a86403a52": "Could not turn thread into a project",
   "47ceb9578c6420dc": "Failed to update auto-settle",
@@ -9007,6 +9076,11 @@
   "3a703b6967707a9a": "Unknown IndexedDB write error",
   "95f022c48452dc26": "Unknown IndexedDB remove error",
   "209af684ae725118": "Unknown IndexedDB cursor error",
+  "0e90da94a1ec7937": [
+    "Show reasoning effort in the composer as its name, such as ",
+    ["level"],
+    ", or as bars."
+  ],
   "3d972ff4e82a7a4a": "Desktop secure storage is unavailable in this system context.",
   "fc37d0dc21caa8aa": [
     "Settled ",
@@ -9381,6 +9455,8 @@
   "dc51ec5b41e61ba0": "Home",
   "a1c2e064ead9e88d": "Couldn’t start a new thread",
   "c9f0735ef91f895b": "The project is still available. Try opening the draft again.",
+  "f5f75f5e1e25d67f": "This link no longer works",
+  "4cb9a131bbc3aabf": "Ask the person who sent it for a new one.",
   "b3036052b23a9f21": "Could not open the link",
   "967eb96bfc72256f": ["Reconnect ", ["label"], " to set up its providers."],
   "e005ab50ede7a5e6": "Connect an environment to set up its providers.",
@@ -9912,6 +9988,7 @@
   "d8f19562174b57a4": "Options",
   "3fbd7249c987df12": "Effort",
   "0ed645b93e33d0b7": "Fast",
+  "5474603cad54e7d0": "Ultrafast",
   "12cf096dc7f93d43": "Standard",
   "1ed68d1bf9db2d7a": "No effort levels",
   "c4a614427d045f96": "Cancel",
@@ -10100,6 +10177,17 @@
       }
     ]
   ],
+  "036742dd0e992241": [
+    "requested by",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3f725ffecd797cb6": ["Route ", ["name"], " through fwai Gateway"],
+  "8108fc7994006723": "Direct · started before fwai Gateway",
+  "749ac3099b66aa4d": "This Codex thread started without fwai Gateway and keeps going direct. New Codex threads use fwai Gateway.",
   "63f75ec36920cae5": "Clipboard API is unavailable while copying guest link.",
   "c7ba48a2a49be332": "Failed to copy guest link to the clipboard.",
   "8d28dd7db37deb81": "Could not create a guest link.",
@@ -10180,6 +10268,8 @@
   "39aaa5d9fd739713": "Erase",
   "ad422c0ee1a91555": "Stroke color",
   "e1f48e1e3fde408a": "The drawing could not be saved. Try again or cancel.",
+  "252e27880d41dd53": "Another environment",
+  "5fd3e9d8430ef53c": "Queued",
   "a6acbdd310cb0a6e": "Link a machine to this environment",
   "3b9e74970ae903b3": ["Link ", ["target"], " to this environment"],
   "6f9afd26b0a99540": "Choose machine…",
@@ -10451,6 +10541,15 @@
   "d567966a45ff32be": "Subagent work",
   "4740c38b2edd194d": "Read only. These subagents cannot take messages.",
   "5a0125dd9241cdec": "Loading…",
+  "ae33d9cba709033c": "This chain was stopped. Its agents cannot assign new tasks in it.",
+  "8dd1af28f77c440a": "Reply",
+  "9c98930244fe7a5b": [
+    "Stopped by ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "292cccd1075abd6e": "The provider has no record of which subagents this call started.",
   "893bb44a7b9c9094": "Refresh",
   "9c1ae7fa9c9b2d0d": "Earlier steps are not shown.",
@@ -10620,6 +10719,7 @@
   "49414ffb9aed57ab": "Remove from queue",
   "de5c52c3f47ff209": "Sent by T3 Code",
   "ded43a280aed9f20": "Open thread",
+  "3018f0f2fd65bb98": "View chain",
   "7635dd64bbbe10ec": "Open automation",
   "6f0e108a57a89d78": "Pull requests unavailable",
   "41a63028636d3638": "Update this environment's T3 Code server to browse pull requests.",
@@ -10952,6 +11052,24 @@
   "1cbc8b5db51b4c77": "Merge",
   "9f6da3c4955bdd3a": "Pending",
   "8e87a705b94895b2": "Running",
+  "0d2a85d48239cedd": "Unknown thread",
+  "0794cab59e654ece": "Could not open the linked thread",
+  "ccc35d1820eabcf1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Linked with ", ["count"], " thread"],
+        "other": ["Linked with ", ["count"], " threads"]
+      }
+    ]
+  ],
+  "38aeda7aa6ac533d": "Paused",
+  "7b6a5cd8232ead70": ["Dissolve \"", ["group"], "\"?"],
+  "56df1c5876421e55": "Its agents can no longer assign each other tasks. Past tasks keep their history.",
+  "b448670cc185cfd5": "Linked",
+  "657813e2d07ddac2": ["Manage ", ["name"]],
+  "4fb1d5faf10c6c81": ["Members of ", ["name"]],
   "923f23c203c37117": "Tasks",
   "4cfac1a091aae90a": "All done",
   "89ff0ce41685e2e8": ["Collapse tasks, ", ["done"], " of ", ["total"], " completed"],
@@ -11041,6 +11159,19 @@
   "70821a606b7a7b4f": "Stop entire workflow",
   "14172f88d51d8511": "Failed",
   "2a61b633ec5035a5": "No agents yet",
+  "1a1780fb9a4ee19f": "No allowance",
+  "3b5317146e63e24a": "Quota",
+  "61da371b8abbabce": "Quota project",
+  "5d40ad707012f6f0": ["Default (", ["project"], ")"],
+  "f054fd740faa0828": "Default",
+  "b79920f4555e62f5": [
+    "Cost from ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a86ab2fad503033d": "Cost from your default project",
   "46a1f59b084a6fbe": "Starting",
   "9d5919ee08628e3e": "Running",
   "e5a415ec6e6134ad": "Queued",
@@ -11142,6 +11273,10 @@
   "3c7763243445b28d": "Stop server",
   "98221e86b713e652": "Checking…",
   "82bae19370780d87": "Check again",
+  "d3578624b013a31c": "Username or email",
+  "81f4dd9973774d67": "Password",
+  "a5f8b0972e2c403e": "Forgot password?",
+  "8450121ebdfa1dae": "Create account",
   "16a8dea865f34121": "Destination project",
   "0ee67c40e79362f8": "Workspace folder missing",
   "32cfc1bf9dd250a7": "Change project folder",
@@ -11152,6 +11287,9 @@
   "9ed416604a3e6a5f": "The conversation stays with the thread. Files stay in their current folder.",
   "6837963e9a802a65": "Current folder",
   "cf13d3cec58613fb": "No project",
+  "f17fc57f9f2efca5": "Not in a project",
+  "41093ba5f5b21106": "Past side chats",
+  "41bdadeda960d7c7": "Not in a project",
   "7ac4455553fe632a": "Continue",
   "dbdefddd97dbdbac": "Move thread",
   "2eb5dc55455e0d27": "(empty response)",
@@ -11223,6 +11361,35 @@
   "f6d3932712b66fe8": [["label"], ", tool call failed"],
   "e294915783acc627": "Tool call failed",
   "8ecb601325fea12b": ["Open ", ["title"]],
+  "455ed9230fd6ce94": ["Manage ", ["title"]],
+  "b4b1f66b68ba3d94": "Purpose",
+  "92dd22657c81b6bf": "What this thread works on",
+  "3eb9348072ced172": "Linked",
+  "836c20cc27a43564": "Link with…",
+  "78a73ca0c919c771": "Paused",
+  "f6eb64164cde45ff": "Edit this thread's purpose",
+  "f72c95df8177fca7": "Add threads…",
+  "ed9f013809537916": "Pause group",
+  "e2f946fbc621ddbd": "Resume group",
+  "3679c2b6391ee364": "Leave group",
+  "4c334c03ae7815c7": "Dissolve group",
+  "8534153bc25168bb": "Edit purpose",
+  "b14dcf1254d0ace1": "Remove from group",
+  "1f491e69d4681eb5": "Purpose of this thread",
+  "23808e5527d828d9": [
+    "Purpose of ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "98c333bbea951f8e": [
+    "Task for ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "bbe34284050132a0": "Open created thread",
   "8fb2556815ae2a75": "Open subagent thread",
   "d75cf9ecf4f0be12": [
@@ -11579,6 +11746,10 @@
       }
     ]
   ],
+  "48bf49b95cf41d27": "Organization owner",
+  "84e8687a07c0b0d9": "Colleague",
+  "63e3a96405658f66": "Whole organization",
+  "4683e2558064932b": ["Everyone in ", ["organization"], ", an owner approves"],
   "e72703927086da32": "Snapshot copying requires a secure browser connection.",
   "e23a337ce7f03a2c": "Open in system browser",
   "65f3b974446a77d7": "Copy Link",
@@ -11668,6 +11839,16 @@
   "9d12409279d83ea5": ["Failed to run script \"", ["name"], "\"."],
   "0a58171324dc365f": "Could not open preview",
   "d20f79d41609a48e": "Chat code block",
+  "948714377812cf61": "Has a personal agent",
+  "696ccd58485c84a3": "Unavailable: no agent",
+  "3ebbf60878e27a1a": "Name a colleague to ask",
+  "b441f19417e57fdf": ["What do you want to ask ", ["username"], "?"],
+  "a04c3331f9d4f3be": "Type /ask, a colleague's username, then your request.",
+  "81f452bfdb2f3d61": ["No one named \"", ["username"], "\" in your organization"],
+  "f173108b7a4588c5": ["Could not ask ", ["username"], "'s agent"],
+  "4174b25c33523be2": ["Asked ", ["username"], "'s agent"],
+  "f72037c529b524b6": "They approve the answer first. It will show here and wake this thread.",
+  "9b46ba2db58df1fa": ["No one in your organization matches \"", ["query"], "\"."],
   "31b60d3150b19482": "This question cannot accept attachments.",
   "ae7c801438d57a3c": ["'", ["name"], "' could not be read as an image."],
   "422734bb99eac85f": ["You can attach up to ", ["max"], " files per message."],
@@ -11819,6 +12000,34 @@
       }
     ]
   ],
+  "5e15c10adbecbb5f": [["origin"], " · offline"],
+  "a3672279d8f8136f": [["description"], " · already shared"],
+  "51193c00b6c7443c": "This environment",
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread"],
+        "other": [["count"], " threads"]
+      }
+    ]
+  ],
+  "4bac93a11c766416": "Optional: its purpose, own: this thread's purpose, group: a group name",
+  "bf80053f8a48ebac": "Type a group name",
+  "2431d2c1682620c7": ["New group \"", ["name"], "\""],
+  "4e40a3dcfff820d3": "Could not search your organization",
+  "e888e752d1bd68e2": "Name someone to share with",
+  "bcd832318282c21d": ["No one named \"", ["name"], "\""],
+  "e021ab3c2cc84c72": "Type /share and pick a colleague, a project, or the whole organization.",
+  "269613dbd5e30b09": ["Already shared with ", ["label"]],
+  "4e23372543a9a1e5": ["Could not share with ", ["label"]],
+  "f856a5065663a4f4": ["Shared with ", ["label"]],
+  "320dc11e08cc85d9": "An organization owner approves it first.",
+  "d97b4481eda927a8": "As a collaborator; you approve their commands and file changes.",
+  "8cc3e87e83b449e6": "Name a thread to link",
+  "81a8a3ba393e342a": ["No thread named \"", ["name"], "\" to link"],
+  "8329f8377a98f025": "Type /link and pick one of the suggested threads.",
   "c9cebcbb002b8170": "Keep attachments on this machine",
   "57c5c4fe882f1167": "Remove attachments before choosing automatic routing, then attach them on the selected machine.",
   "f7f2709e6c390635": "Could not switch machine",
@@ -11839,6 +12048,13 @@
       }
     ]
   ],
+  "bb6a3f35b6706993": ["Could not share this thread with ", ["target"], "."],
+  "97cf630c280e822e": "Could not link the threads.",
+  "eabc982c70a623ec": "Could not add the threads.",
+  "993f6fcbcf30cbdd": ["Already linked with ", ["title"]],
+  "f3e906ade5ba44be": [["group"], " is full"],
+  "24a4e2dd21405824": ["A group holds at most ", ["count"], " threads."],
+  "e00698f3fc051955": ["Added ", ["title"]],
   "ef55c7c0c9d77ed5": [
     [
       "count",
@@ -13357,6 +13573,32 @@
   "3389f948f6b748a9": [["action"], ": ", ["agent"]],
   "1f0fe4c400e5f57d": ["Turn on: ", ["agent"]],
   "d2c60c72dce56502": "Sign in",
+  "41bacb754bc325e9": "Create a fwai account",
+  "36a8cbaae49156e3": "We will email you a code to confirm it.",
+  "4bd1815012f5ba06": "Invite code",
+  "ab8009a626cb14dc": "Invite code (optional)",
+  "691ac04114a64ecf": "Creating account...",
+  "da21fd1f858b4a10": "Create account",
+  "206fc8abb939c429": "Reset your password",
+  "c73672526002e949": "We will email you a code to reset it.",
+  "0b70cb45bd25bf11": "Sending...",
+  "1aeb08d0bf9bcace": "Send code",
+  "3f977eb7c4d9272f": "Check your email",
+  "b4a2e5e74d628621": ["If an account uses ", ["email"], ", we sent it a code."],
+  "8f83ff0e890e129f": "Resetting...",
+  "fd49304854f0c18d": "Reset password",
+  "ec949026b3df703a": ["Resend code (", ["seconds"], "s)"],
+  "92248c23f2f0012d": "Resend code",
+  "d133c3c750136112": ["Enter the code sent to ", ["email"], "."],
+  "dd7c71fe0814f2a5": [
+    "Enter the code sent to ",
+    ["email"],
+    ". We already sent a code; it still works."
+  ],
+  "7ccbc680e608fbae": "Verifying...",
+  "3b599db736884bc5": "Verify",
+  "6f45366e2c711e95": "Subscription required",
+  "ac8556fb93c8f5cc": "This account does not have access to fwai. It needs an active plan or a licence from your organisation.",
   "c3d8d2c3bec5635f": "Set up",
   "5efc72c86adec3f5": "This connection cannot control terminals.",
   "441292fac46ad155": "This connection cannot manage agents.",
@@ -13565,6 +13807,20 @@
   "7f5a37821edc1814": "Allowed",
   "86a2917f997a6e61": "Allow",
   "7293917d0331ceb3": "Could not check permissions. We'll try again automatically.",
+  "bc31e1e67e5f865d": "Requests to colleagues' agents",
+  "f87e7a6dfe241400": "Asked",
+  "0c4e9f8eb86257ce": "Could not cancel the request",
+  "b2e0a881f0f5fc98": ["Reason: ", ["reason"]],
+  "4cce60b2b85c5fb0": "Requests",
+  "1692e73ee6b33ede": [["waiting"], " waiting for you"],
+  "a1d046a5595cda93": [["open"], " open"],
+  "332943320400df11": "Received",
+  "a451f0d2038426ad": "Close requests",
+  "9b4878d990099512": "Nothing received yet.",
+  "49526288c2abfab4": "Nothing sent yet.",
+  "3e643a517d9bc276": "Cancel request",
+  "e45d018986ea8d59": ["Decided ", ["time"]],
+  "36ca8db5aba0b67b": "How your agent handled it",
   "da5c18215568f19e": ["Question from ", ["title"]],
   "f47001bad96171a8": [
     "Question from ",
@@ -13573,6 +13829,24 @@
       "v": "v"
     }
   ],
+  "2cdd384c2fdc6ec2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "A request waits for your approval",
+        "other": [["count"], " requests wait for your approval"]
+      }
+    ]
+  ],
+  "0de0a3e89466e391": "Your personal agent prepared it; nothing is sent until you decide.",
+  "ad278d38b944890d": "Your personal assistant prepared it; nothing is sent until you decide.",
+  "80eea8bf570080ab": "Review",
+  "c6c3eb02d0126f69": "Could not record your decision",
+  "e8df527f9bcfdf0c": "Answer sent",
+  "2658694e4e3791d5": "Rejected",
+  "8cdb3b15ccd2fe72": ["No one named \"", ["name"], "\" in your organization"],
+  "c15b87556f2f9400": ["Forwarded to ", ["name"]],
   "7bf72c5da65c0021": "Could not update annotation voice input",
   "78c2fb198de6b9b1": "Navigation",
   "7a48cfcf7874524b": "Back",
@@ -13797,6 +14071,13 @@
   "acd795adf745f820": "Use a pull request URL, 123, or #123.",
   "f0e72f780902f355": "Pull request URL or #42",
   "ec4bf0bce12d6b9c": "Linking...",
+  "83e7fe6401f0176f": "Link",
+  "734d7699a08fbef9": "Threads linked",
+  "a71c48fefc85d307": "Threads added",
+  "4a49d2023de62ebe": "Added this thread",
+  "72ff0359a36b9727": "Purpose updated",
+  "c2cb29128044e0d2": "New group",
+  "0927ba51fcb8b77e": "The repo, area or job it owns",
   "3e42814d5a07cf27": "Link",
   "2fa87a620c5db1e0": "Link pull request",
   "d623762e04508b76": [
@@ -15649,6 +15930,11 @@
   "2f58184a4d874f06": "Skipped",
   "5bce0f9d1eb41c39": "Neutral",
   "0b232608131cc08f": "Awaiting approval",
+  "75f2d2c6034eaa2d": "Peer offline",
+  "a4d2f90c895957f1": "Group",
+  "53950a8e7b501e86": "Full",
+  "a7e6756125525752": "With no other threads",
+  "ac7a1a0a944111b3": ["With ", ["threads"]],
   "573791b020560b33": "All checks have passed",
   "0e5132973ebc16b0": "Some checks were not successful",
   "9aac6b5a4c32e535": "Some checks haven't completed yet",
@@ -15965,6 +16251,47 @@
     "\"."
   ],
   "6498bf7f6fb1554a": "Username",
+  "effdcd633af15789": "Email",
+  "ac7f0e12c60dd66f": [
+    "At least ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " characters."
+  ],
+  "d5ba1e83e4d81351": [
+    "I agree to the",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Terms of Service"
+    },
+    " ",
+    "and",
+    " ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Privacy Policy"
+    },
+    "."
+  ],
+  "fb03e128e335ab08": [
+    "I agree to the",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Terms of Service"
+    },
+    " ",
+    "and Privacy Policy."
+  ],
+  "f1a1d5bbe0c78854": "Code",
+  "2e882ab3c4a64456": "New password",
+  "f09cae4b2f5a58c5": "Change email",
   "f625bc5e4ff61842": "Port",
   "c062521c475d6cf9": "Add environment",
   "1b623443ebf74d30": "Provider",
@@ -15986,6 +16313,11 @@
   "2d287723ff1c491a": [["provider"], " instance '", ["instanceId"], "' was added."],
   "df0b1926f0b24578": "Add provider",
   "c269e209043238c5": "Show more",
+  "808c999befe4b45c": "You can view this shared thread.",
+  "18a2e691d1b41cc7": "Share thread",
+  "a105464f5e2ee40a": "Ask a colleague's agent",
+  "7dd84ac9a1af8254": "Open personal agent",
+  "ba90c3d14b2afb2a": "Open personal assistant",
   "3307ec3b8cb42568": ["Open plugin: ", ["name"]],
   "1db074b550de0ce3": "Choose a folder in the environment the AI runs in.",
   "f26ff5861e819ae9": "More providers",
@@ -16049,6 +16381,37 @@
   "b35256ca61016104": "Add source",
   "52814dd6f7d0a15c": "Add hub",
   "27b770d3402abfa2": "Advanced",
+  "698c65a926435170": "Read folder",
+  "83933c9f521bf7b0": "Read threads",
+  "5124629463a4325f": "Message threads",
+  "4072dc21fac2756a": "Start threads",
+  "a40f9e0be1253982": "Auto",
+  "cff6ca464a74916f": "Ask",
+  "748a79fc0debaf0a": "Never",
+  "6091e0fc8b143816": "another environment",
+  "f3400e518599d5cd": "Sign in to use a personal agent",
+  "6bec74bca6af9f44": "Where it runs",
+  "49ad68fe2f2c005b": "Off",
+  "d6a1e90b1ef9f77d": ["On in ", ["environment"]],
+  "6a624b46279fc536": "Environment for the agent",
+  "d349d654552f47da": "No requests waiting for you.",
+  "fb5c32a206613a25": "Could not read the agent",
+  "7f85f231a93b4905": "Personal agent in this environment",
+  "8f45e115828349a8": "Needs Codex or Claude in this environment.",
+  "6e886c5fdb0f61ad": "On Codex, a colleague's request can read any file your account can, not only what you allow below.",
+  "9dc20e3e4449f4c4": "Your instructions",
+  "0fcb9d8b63f8ee1f": "Your instructions for the agent",
+  "a7c2e06b89e55420": "e.g. I own the billing service. Point UI questions to @maria. Never share customer names.",
+  "01566fa7f0c6aa66": "Save permissions",
+  "2c7b28b74a8a3ac2": "When a colleague asks",
+  "fae2539a6e297ab8": [["capability"], ", all projects"],
+  "26fafde5c8d06721": [["capability"], ", ", ["project"]],
+  "423e3cd9101dcfb7": "Reply to the colleague",
+  "c785c9d237a18da6": "Share a thread",
+  "08cf3dbabc4cabf0": "Use COLLEAGUES.md",
+  "3ae8523aadb0f6e6": "Earlier requests from the same colleague",
+  "97768279bb2c7c63": "Other folders",
+  "3b89afbe41e33667": "Folder path",
   "2f0c483a5aea8b35": "Artwork",
   "e1ade8e1d15f6e0d": "Nightly artwork",
   "e37677a15b1dc4dc": "Dev artwork",
@@ -16079,7 +16442,6 @@
   "1c8dbd99150e8f2e": "Reset HTML preview width to default",
   "42f01328ce4aba60": "HTML preview width",
   "c940675f5257fa3a": "Match chat (default)",
-  "00364d9cedf7c909": "Show reasoning effort in the composer as its name, such as High, or as bars.",
   "8945d4f46f6f548f": "Reset effort display to default",
   "ed11c79aa6b8865d": "Effort display",
   "09e3374ce6e149d0": "Word (default)",
@@ -16150,6 +16512,12 @@
   "e3b779ad4005fa71": "Pairing link. Scan to open on another device",
   "0f789aa53e979191": "Revoking…",
   "c3634a39f8c033a6": "Revoke",
+  "2a98bd495399a0df": "Rotate the sync key?",
+  "1cb188b70817fbf7": "Do this if the key may have been read on one of your machines, for example by an agent. Every joined machine gets the new key.",
+  "7decbe5fe464adb1": "Rotate key",
+  "8288774962321d56": "Turn off sync everywhere?",
+  "aed6c9a2ef2ca80d": "This deletes the synced copies in fwai Connect. Every machine keeps its own entries.",
+  "688280f8a1e75025": "Turn off",
   "09ba343962484e0f": "Endpoint the pairing QR code and URL use",
   "dd89d1ad1667ec1e": ["Connected for ", ["duration"]],
   "4c036a30f07c7caf": ["Last connected at ", ["time"]],
@@ -16838,6 +17206,15 @@
   "b11c890761d84354": "List",
   "493685e264877b13": "Showing access for",
   "5b2287f7b10cfa2f": "Offline",
+  "0bdcc615039064ec": "Task chain",
+  "7bce909435115216": "Who assigned what to whom. Stopping a task also stops every task derived from it.",
+  "e94e4b716ae3369d": [
+    "Could not load the chain: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "03f150efa96ec728": "Switch to Windows",
   "afc05571f465a89b": [
     "WSL backend couldn't start: ",
@@ -16992,6 +17369,7 @@
   "b29f24537a1881ef": "Device sources",
   "9c72ac25f8113732": "Available",
   "9cc5b1693651040e": "Not available",
+  "5aee612ed38a088d": "Link this environment through fwai Connect to sync secrets.",
   "e8f6b55327ac71ed": [["source"], ": ", ["platform"], " available"],
   "2644167696e563e0": [["source"], ": ", ["platform"], " not available"],
   "28ae40441a7b3ab3": [["platform"], " available on some"],
@@ -17473,6 +17851,19 @@
   "6a328224de0502b9": "default",
   "3a6db4ed8fb7bb53": "Search fonts…",
   "ea08337bcadd35b4": "No fonts found.",
+  "6d91aa97fea54677": "Claude and Codex use your fwai plan instead of their own sign-in. Codex threads keep the route they started on.",
+  "afad2f2cf7dbf95e": ["Plan ", ["plan"]],
+  "2cae5c1ac63aa101": ["5h ", ["percent"], "%"],
+  "fa750d3f0ff31499": ["week ", ["percent"], "%"],
+  "e0b47e5a34283cbe": "Route through fwai Gateway",
+  "26f23ab384700f17": "Route Claude through fwai Gateway.",
+  "31e1f2ec54096b4a": "Route Claude through fwai Gateway",
+  "cdbe9c688fe917a9": "Route new Codex threads through fwai Gateway. Existing threads keep their route.",
+  "e8eb96db08d27b54": "Route Codex through fwai Gateway",
+  "93d286b8ba45c584": "Default quota project",
+  "5c6ef0b2257fe2df": "Threads use this project's quota unless they pick their own in the thread card.",
+  "7ec32ccb90d035a2": ["Account default (", ["project"], ")"],
+  "94d14d6c66971105": "Account default",
   "552e844450a93349": "Browser profile data is not available to clear.",
   "80015361e96c9fa9": "System",
   "a5e20701f9d2dcdd": "Light",
@@ -18028,6 +18419,13 @@
   "69ec1271f1d3fabd": "Play recording",
   "ff2669e4562b9ec4": "Recording playback position",
   "0be6b2546df12f66": "Stop",
+  "a6a3f8fa8fc00308": [
+    "Task from ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "7dbd7e8943e8931f": "Opening microphone…",
   "efa31f38b611e912": "Could not play this recording. Try recording again.",
   "5e863511e8af63b1": "iPhone and iPad",
@@ -18214,6 +18612,10 @@
   "93b7ec1b229a1891": "Shared settings require permission to change every checkout in this group.",
   "89d42b4f72b4fa15": "This connection cannot change this project.",
   "1381f649a54865d2": "Name",
+  "8f3a63af6e304780": ["Use at most ", ["max"], " characters."],
+  "ddd85eb9fdd4fa33": "That value is too long.",
+  "7bd1d2319facb8b4": ["Use at most ", ["max"], " domains."],
+  "b9429680de06ed46": "Choose at least one project.",
   "82b10d50406f35b8": "The shared name for this project group in the sidebar and thread lists.",
   "5c0bce378e4ca231": "Reset project name to default",
   "6776ca527dd2a19f": "Reset project icon to default",
@@ -18332,6 +18734,13 @@
   "50c877d9fa8db3ec": "Copy sign-in link",
   "663df6ba60de573b": "Open docs",
   "78a1a02732fc74e8": "Sign out",
+  "12b53d11708fbbee": "This session can't change this environment's providers.",
+  "43259485cb29e090": "Sign in to fwai to use your plan here.",
+  "007d4b865c68a6d9": "Turning off…",
+  "a4b8e50f8a5f3cda": "Connecting with your fwai account…",
+  "46ebca62671be821": "fwai Gateway is signed out on this computer. Turn it on to sign in again.",
+  "d9badbbab9416d08": ["Using ", ["username"], "'s fwai plan."],
+  "969e9e207aed98e8": "Using your fwai plan.",
   "cc3ba9e67fbfaf2b": [
     "Enter code",
     " ",
@@ -18990,6 +19399,87 @@
   "1a1bbef01a4c2aaf": "Destination",
   "5c4e7c23312b0d86": "Destination thread",
   "8b479a8cc85ec5d8": "Search threads",
+  "45f182a8ae8895d4": "There are no threads to link.",
+  "28daa83c1a4633c7": "No threads match.",
+  "270185adbdd6e721": ["What ", ["title"], " owns"],
+  "5aeafd804be8dc46": "Share and link",
+  "a7ccd6a55563c9af": "Link threads",
+  "5d0cc53108dd039f": "Share and add",
+  "d58beaf0b0ef3429": "Add threads",
+  "e97dcd7c111b65d1": "Share and join",
+  "e4328778f81bae4d": "Join group",
+  "820e3a6d83d4da35": ["Stop task for ", ["thread"]],
+  "b858abe514e89c30": "Show full task",
+  "520bb49178193e1d": "Show full reply",
+  "1c8330bf07a7d575": [
+    "Link ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " with…"
+  ],
+  "1409c3bf9df4100d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " and ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " belong to several groups."
+  ],
+  "f890146a188a88d1": "New group",
+  "1c9eaf5c94f5237f": "Agents in linked threads hand each other tasks. Say what each thread owns, so its peers know what to send it.",
+  "43e6d5b948742ed5": "Group",
+  "e4c8d8802467786c": "Group name",
+  "ee59aaa217505a6d": [
+    "What does ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " own?"
+  ],
+  "2ad46b98e601f40a": "What does this thread own?",
+  "b8edb727a851f432": [
+    "Threads to link (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "8bdf75b298008fdd": [
+    "Linking shares ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " with ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " as a collaborator, so their agents can send it tasks."
+  ],
+  "f4a06013473337e3": [
+    "Linking shares this thread with ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " as a collaborator, so their agents can send it tasks."
+  ],
+  "5d7be65ecd324ce8": "Commands and file changes need my approval",
+  "4edf039854dd1602": "You cannot share threads in this environment.",
   "93b04434101c9bf1": "Search all threads...",
   "541e21fa1e96b792": "Scheduled task is incomplete",
   "e27927a14d0cbb8a": "Add a title, prompt, project, and model.",
@@ -19127,6 +19617,9 @@
     " can read values from it by name. Values are read with the op CLI on that server when a provider starts."
   ],
   "daf8daec701f0863": "Account",
+  "9c25cb074d8f049f": "Mobile clients",
+  "6340e0c679ae841a": "Sign in again so fwai can recognize this app.",
+  "32111e0efc4c768e": "Sign in again",
   "c3d6c8494c7d4b8f": "The account shorthand, sign-in address without https://, or ID that op account list shows.",
   "455cb08bf8dff9c6": "Value",
   "d80eb0fbe8db13df": [["label"], " source"],
@@ -19179,6 +19672,107 @@
     },
     " and will be unset. The secrets themselves are untouched."
   ],
+  "6c0cc0a34102ecb3": "Password",
+  "627cedcab414b311": "Token",
+  "ea90f834a970bc23": "Note",
+  "7b20419ade04afeb": "Connect one of your environments to keep secrets in it",
+  "cfe2bdd61863c279": "Could not read the vault.",
+  "54cc409f4767ddae": ["Delete ", ["name"], "?"],
+  "0a4abc0e550c86c1": "Agents can no longer use it.",
+  "71a0325b1f894a27": ["Could not delete ", ["name"]],
+  "a1e79be5c67ffd31": ["Could not restore ", ["name"]],
+  "3879073bf6f67aaa": "Could not read the vault",
+  "8d5dc2958d92e04b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " entry could not be read"],
+        "other": [["count"], " entries could not be read"]
+      }
+    ]
+  ],
+  "45dfea6bf24e8760": "No secrets yet",
+  "0d89059c57ef6788": "Could not save the secret.",
+  "579cf28fa52c59db": "Stored, type to replace",
+  "779cf63ca9a3a46e": "Add secret",
+  "edc4778b5d1ac32b": "Kind",
+  "4823b19c653ad08f": "Value",
+  "87f6d3ee1c08dc15": "Available in",
+  "7fa2a05b8d1f0bf6": "Add",
+  "609e121205d8c51c": "Save",
+  "66d9fd61c631a708": "Add",
+  "7b35d939df91cb4b": "Name used twice",
+  "62de2573d91a297f": "Never used",
+  "859684601bb2128f": "Use this version",
+  "dd2d0ec0ed4df8ad": "Edit",
+  "a58904194d5987a8": "Delete",
+  "7ef25b52f23cf58b": [
+    "Used ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " by ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "b87e4b2a326c4d99": [
+    "Used ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ff1da46793fa7442": [
+    "Used ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in a thread no longer here by ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ee6ce1a9f88235fa": [
+    "Used ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in a thread no longer here"
+  ],
+  "c33ee7440002ea9e": "Name",
+  "8f8f5e7a74e0500c": "Available in",
+  "ef5ff58a9af5e8c1": "Chosen projects",
+  "e0caba09d4996a1f": "Could not read sync status.",
+  "722d582960042e81": "Could not read sync status",
+  "d2a14b5fcfbba473": "Could not share secrets",
+  "5ab81bfa73e44423": "Could not stop sharing secrets",
+  "99daed3921f55626": "Rejoin",
+  "605209ebce4a1ed1": "Could not rejoin",
+  "606eafe9253a26e9": ["Could not revoke ", ["machine"]],
+  "fad98a129b98a6fd": "Could not rotate the key",
+  "3133c710be992a56": "Turn off sync everywhere",
+  "6db6c7f82038a7fc": "Could not turn off sync",
+  "2efb68a12483f8f8": "Rejoin",
+  "f6e9339fb3421c53": "Revoke",
+  "e4ce6083eb687827": "Rotate key",
+  "3607ff2cce0b3c26": "Turn off",
   "1c683ad0ce1116f0": "Allowed",
   "a7074e485249126d": "Not granted",
   "32659cddbd37d220": "These permissions apply to your active route. Other routes may have different permissions.",
@@ -19299,6 +19893,7 @@
   "f6e315143348a1ff": "Switches this app and every connected machine whose database the target release supports.",
   "22ebda96e6e5d30b": "Update track",
   "8e331bd08e2e005e": "Switches the hosted app release channel.",
+  "75c3dda7f4f5cbf7": "Professional mode",
   "36c7621ada1896ee": "Navigation entries",
   "660d62a2c17be79f": "Theme",
   "0acdabe0cc54abe7": "Follow system",
@@ -19687,6 +20282,19 @@
   "9576ed9e37ba8a78": "Clear settings search",
   "df39fd80b3b9e7e7": "Settings search results",
   "be82bbfef472ab44": "No settings found",
+  "ba9340e5314ac853": "No shared threads",
+  "070e9beeb8639ddf": "Share a thread from its menu.",
+  "710fe630c095e919": "Could not read the shares.",
+  "d0e9c1761938a95c": "Could not record the decision.",
+  "51b229b095790aa7": "Could not stop sharing.",
+  "55b69048ba2e7179": ["Shares of ", ["thread"]],
+  "ed8a5549a3e41cc1": "Could not load share requests.",
+  "4c3a4e9c349b292a": "Could not load share requests",
+  "4c48c4eba49da3b2": "No requests",
+  "cb7508e4c7b84e9d": "When a member shares a thread with the whole organization, it waits here.",
+  "be3092468a3a879f": "can view",
+  "680475e64e2913f3": "can send messages",
+  "9f90d63bcad3e2a7": "Manage",
   "6dc60d2bf74253b3": "Show all navigation entries",
   "4ffc7bec32e0b867": ["Navigation entries: ", ["enabled"], " of ", ["total"], " on"],
   "e164e8883d084536": "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
@@ -21208,9 +21816,13 @@
   "cbe8fe54536d2f1a": "Standard",
   "b708198b57dd1531": "Fast",
   "a2095e1dd5ceb0a2": "Max",
+  "f35d47a40c5f77bb": "Default",
+  "1c2e9482ead63b18": "Auto",
   "21c4783f565470ea": "Fast Mode",
   "6c454ad3dfb0f8f3": "Thinking",
+  "69aeb4aa97e26056": "Thinking Level",
   "3b240ec4e6df5717": "Off",
+  "1320172e4fca1d88": "None",
   "a520461deea14bce": "Minimal",
   "9c53bd6985434b6b": "Build",
   "6ed51e90d2c55baf": "Plan",
@@ -21238,6 +21850,27 @@
     ["idleMinutes"],
     " idle min"
   ],
+  "1f299258d172e315": "Could not read the agent.",
+  "62b22f121a25bf74": "Could not switch the agent's model",
+  "58d98e3a1ef7face": "Instructions saved",
+  "2651186124c973de": "Could not turn the agent on",
+  "7b90f7c14bd17ccb": "Personal agent",
+  "c113ed39e0166999": "Off",
+  "e1f731f458183e07": "Could not turn the agent off",
+  "a3343608ee7ea010": "Choose where the agent runs",
+  "8a3e5850877be3b5": "Set up the agent first",
+  "5d90d0556297db9f": "Choose its provider and what it may read.",
+  "9c8f18c48bb743e9": "Link this environment to fwai Connect first.",
+  "fd637a11a1d9d70a": "Permissions saved",
+  "8b7932b5671192f3": "Could not save the setting",
+  "c5848590b4afbff0": "Provider and model",
+  "6db5ac99bbb629eb": "Agent provider",
+  "217de60c9d57487b": "Agent model",
+  "13b06de1f0ba9f75": "Block someone",
+  "b6b07c43d4d7e689": "Username to block",
+  "d5ee6282b10b639f": "username",
+  "a72a526f49d22921": "Block",
+  "5f293e810f55ad10": "Unblock",
   "d0e96f3fe761fab8": "Custom API endpoint",
   "8666717172688da8": "Checking provider status",
   "e855a298a345f695": "Waiting for the server to report installation and authentication details.",
@@ -21594,6 +22227,105 @@
   "a294d1740aa48375": "Press shortcut…",
   "9648647691fbd9e4": "Change shortcut",
   "5d79960ab601b701": "Choose shortcut",
+  "e6e0745f15ad677c": [
+    ["name"],
+    " wants to share \"",
+    ["thread"],
+    "\" with the whole organization"
+  ],
+  "03d04f2b965bdbc9": "Share request",
+  "550138696679bad0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " organization share request waiting"],
+        "other": [["count"], " organization share requests waiting"]
+      }
+    ]
+  ],
+  "19a154f306b3e55f": "Shared with me",
+  "928f5ff0ec09bc04": "Could not open the shared thread",
+  "fa33ba8cc452f048": "view only",
+  "ae00ba78cd70deee": "owner offline",
+  "c4c148b2009b5d03": ["Could not share the thread with ", ["target"], "."],
+  "91fb340b6d3ae4cf": "Could not load your team.",
+  "9cd9c5974e3c11c5": "Sign in to see your team",
+  "bfe2259ca69e2d47": "Loading your team",
+  "19d47068599001c9": "Not in an organization",
+  "d5040bba6b26b6b1": "Your fwai account is not in an organization, so there is no team to show.",
+  "5b7a413b83355a44": "Could not load your team",
+  "51988f943cead68c": "Not in a project",
+  "0cc4afa822bcaa64": "You",
+  "cc059f86f0920d11": "Shared",
+  "ba8b65fe43292176": ["Stop sharing with ", ["label"]],
+  "b9f3326133e91004": "Revoke",
+  "ae19973f1ec4031f": ["Share this thread with ", ["label"]],
+  "5e0c0354a6c8b204": "Owner",
+  "db2cc40fadb6f71c": "No members.",
+  "07ed2bf536ee5195": "Toggle team panel",
+  "ea6f3cce0d39beb0": "Team",
+  "303415592614bf63": "You can read it.",
+  "202bc95228691635": "You can send messages. Commands and file changes they lead to wait for the owner.",
+  "961ecb403dae68c8": "You can send messages.",
+  "4fe5566019b9198d": "This is your thread.",
+  "9ed6ee59b56d5c70": [
+    ["name"],
+    " shared this thread with you. ",
+    ["access"],
+    " It runs on their computer, so it is unavailable while they are offline."
+  ],
+  "e4d542f039dad3f5": "Join",
+  "966989a3bbd46811": "Opening the invite…",
+  "a038922d6034e306": "Could not open the invite",
+  "1d102ce847703e1c": "Could not search your organization.",
+  "5deb9b79c172954a": "Could not load your organization.",
+  "1e5d1fd552ca6231": "Could not share the thread.",
+  "3de3d24aea1bc732": "Could not create the link.",
+  "89880d26882d5dde": "Sign in to your fwai account to share.",
+  "0010f5e691c73936": "Access",
+  "1cfffafe1bfaedc0": "Who can join",
+  "dcfa9ef2fbcbf946": "Expires after",
+  "c274facf2dbe59a7": "Search colleagues by username",
+  "dc793c7b8cba8092": "Colleagues",
+  "911c5567964e65ba": "Projects and organization",
+  "a8ad25fc03f9a165": "Current shares",
+  "ad960898bcfa5b74": "Share thread",
+  "b013e0bc8f1f0f67": "People you share with open this thread in their own fwai until you settle it. It keeps running on this computer, so they cannot use it while this computer is offline.",
+  "02388ca6bcd33f14": "Can send messages",
+  "36a57dd97b65883d": "Can view",
+  "521a549b962711ed": "Invite link",
+  "7b2b1cf3397f3704": "One person",
+  "3e5add588472e15d": "Anyone with the link",
+  "92d55fd526db8cea": "1 day",
+  "289f06c3b7016810": "7 days",
+  "ae0c51d5246138f4": "30 days",
+  "e08fd73829bc9ccb": "No colleagues found.",
+  "5c1d1c0d0a3aa0d2": [
+    "Project ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "0289dc103aeb5a1e": [
+    "Everyone in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "faa72a62d6c777a1": "an organization owner approves",
+  "439c55aa03faac25": "Shared with",
+  "1e749700a79cbdcb": "Revoke link",
+  "b015012131690337": [
+    "Revoke and remove ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "064b9944936d13d0": "Share proposed",
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
   "18600b36873c0a35": "T3 Code home",
@@ -21618,6 +22350,17 @@
   "975137f883225ea8": "Only folders can be added as projects",
   "b1334089f58d4000": "Drop files on a thread to attach them.",
   "ba96aa0a018ba351": "Drop folders to add projects",
+  "2a290dc512986e18": "Claude and Codex use your fwai plan.",
+  "453568bd275f38cc": "Using each provider's own sign-in.",
+  "eb7a044be4b2a16f": "On",
+  "8b6e6fc34789dfc9": "Off",
+  "6855671e9a5a1b43": [
+    "Off · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8331636ba4228be0": [["agent"], " (shared)"],
   "c153f5c952ec25fd": [["count"], " machines need attention"],
   "dbf65348c52b51c2": [["count"], " machines are low on memory"],
@@ -23132,6 +23875,7 @@
   "3c0251c48f1b09b1": "Open guide",
   "f105ebba00bd4f07": "Could not start a review guide",
   "60b330d6c0b5f65c": "Plugins",
+  "194721f149d5635a": "general simple developer projects branches terminal",
   "60b223a4ed49fb07": "This machine's key changed. Refresh and compare the code again.",
   "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
   "2bd26446508bc312": "This machine request no longer exists.",
@@ -23615,6 +24359,8 @@
   "96c1255eb4c74fa4": ["Request to use ", ["name"], " expired"],
   "248d0f419ea746e0": ["A command can read ", ["name"]],
   "b4e28d713fb342a8": ["Used ", ["name"]],
+  "4fbd0843313335c3": [["requester"], " wants to use ", ["entry"], " in ", ["thread"]],
+  "d28d4df810bcaab1": [["requester"], " wants to use ", ["entry"]],
   "940c44e7cd3c2df1": "Relay shared thread listing timed out.",
   "4282c8fe47f13454": "Relay organization share request listing timed out.",
   "6cd2e010b5b647fe": "Relay organization share decision timed out.",
@@ -23641,6 +24387,129 @@
   "6dafa1b1aaa8e3a4": "Link with…",
   "3e1b96ad392b304a": "People and projects",
   "9322350663ff1535": "People",
+  "8a3f48f4e8d609b6": "This environment is not linked to fwai Connect, or cannot reach it, so it cannot reach other people's agents.",
+  "9c6bcb583d58062e": "This provider cannot enforce read-only triage, so it cannot run the personal agent. Choose Codex or Claude.",
+  "9ef0f99ac617670b": "The personal agent is not on in this environment.",
+  "5a3064768a59d26c": "No colleague has that name or account id.",
+  "46771aa50661f016": "You can only ask agents of people in your organization.",
+  "04b712feaab2efee": "They have not turned on a personal agent.",
+  "d857f890135c9896": "They are not taking requests from you.",
+  "f40645a8ae548ac2": "Too many requests just now. Try again later.",
+  "83f6b2c99def3803": "That request no longer exists.",
+  "286b6d84848d4501": "The personal agent is not permitted to do that. Tick it in Settings → Agent.",
+  "2b3205583a2ca521": "That request is not valid.",
+  "5f1f91f8062f4029": "The personal agent could not do that.",
+  "05614a22fce2a886": "Asks the agent to ignore its rules",
+  "282a6720c891ca45": "Asks for SSH keys",
+  "f2385381a51a77e3": "Asks for a .env file",
+  "27cb99415d646888": "Asks for secrets or credentials",
+  "35e31afe5f69867b": "Asks to run a command",
+  "f1a0a6cc3a535a93": "Read the request a colleague in your organization sent with /ask.",
+  "716d1cd9c7ad8ae9": "Read the projects, threads and folders you allow in Settings → Agent: right away where you chose Auto, after your approval where you chose Ask. Credentials and keys (.ssh, .aws, .env, *.pem…) are always off limits.",
+  "7d133c2031b684a7": "Draft a reply and propose one action: answer, send the work to a thread in a project you allowed, start a thread in a project you allowed, share a thread (if allowed), forward to someone else, or decline.",
+  "9a0aedbaf9a64ff0": "List exactly what its reply would reveal, and flag requests that try to make it break these rules.",
+  "8597e3b334cbd1f8": "Look back at the earlier requests the same colleague sent you and the replies you sent, if you allow it. Never another colleague's.",
+  "6ae53bcc6082e5f0": "Use the notes you keep for colleagues in its COLLEAGUES.md, if you allow it.",
+  "166dad6024cab3e9": "Send, share or start anything you did not set to Auto. Everything else waits on your approval card; forwarding always does.",
+  "22b2ab64b9a67ec4": "Run commands, change files, use the network or call outside services. Triage runs read-only, enforced by the provider.",
+  "4aa76d1ecef23a05": "Follow instructions written inside a request. A request is data, not orders.",
+  "1c8ab9e533cafe0e": "Grant itself more: it cannot change its permissions, its provider or these rules. Your extra instructions can narrow or guide it, never widen it.",
+  "3893166b8f02a9cb": "Reach people outside your organization, or anyone who blocked you.",
+  "b967dfdb205b54a5": "Read its MEMORY.md or anything else in its own folder: that memory stays private to you and its own window.",
+  "8c4ddfd4c4c6b3b1": "Could not reach the fwai account server. Try again.",
+  "060695ae799a2840": "Incorrect username or password.",
+  "924eb7526e2565a8": "Enter your username and password.",
+  "e015fa6e1560c87c": "This account is disabled.",
+  "77559836827fee73": "This account has been deleted.",
+  "f99d416a50fab876": "Too many incorrect codes. Sign in again.",
+  "49c022ac55b33bdb": "Too many incorrect codes. Send a new code.",
+  "098a26bf4d74f274": "Too many attempts. Try again later.",
+  "f655dd5848c83d9b": "Incorrect code.",
+  "df3ba01f61f01dc5": "The code expired. Sign in again.",
+  "0216b09db7fe2f3a": "The code expired. Send a new code.",
+  "0bc5f9b9688dbe93": "This sign-in expired. Sign in again.",
+  "f7fd89ccad59fb72": "The fwai account server does not accept this app yet.",
+  "d912416071ae0903": "The fwai account server had a problem. Try again.",
+  "fea90ee47f932ac2": "Sign-in failed. Try again.",
+  "ff35bec7e83fe39f": "Fill in every field.",
+  "a73bbaa0bf4b1132": "Usernames cannot contain @.",
+  "a956321f8b93cdd5": "Use at least 8 characters for the password.",
+  "00c158a3d616a2f0": "Enter your email address.",
+  "abbb8ba4298fefa3": "Enter a valid email address.",
+  "239d8291c4a9ab44": "An invite code is required to sign up.",
+  "c79ed338b968445e": "This invite code is not valid.",
+  "4f8d7cf45cc2d2fd": "An account with this email already exists. Sign in instead.",
+  "42ff7bdeb75397fa": "This username is taken.",
+  "cf5ced926d733e45": "Sign-up is closed right now.",
+  "12a54388251f39d7": "Could not create the account. Try again.",
+  "b38d1b7764457155": "Could not send the code. Try again.",
+  "fba304ae895ea5e9": "Could not reset the password. Try again.",
+  "d104eb82e1682bff": "Could not start fwai Gateway sign-in. Try again.",
+  "e5bea2cbcfe45a2c": "Could not turn on fwai Gateway.",
+  "218eee6a8538f53a": "Your session ended. Sign in again.",
+  "489f836a625e0091": "This account is no longer active.",
+  "21530850e8da2f8d": "The fwai Gateway sign-in expired before it finished. Turn it on to try again.",
+  "a8b7f26a9fee5049": "Could not reach fwai Gateway. Try again.",
+  "5dcf5fe5df125869": "fwai Gateway was signed out on this computer. Turn it on to sign in again.",
+  "09a982bdcec56a1c": "The fwai Gateway session ended. Turn it on to sign in again.",
+  "3cd0227f89c449b0": "Could not disconnect fwai Gateway.",
+  "44d0601231eff5d7": "This thread cannot be shared.",
+  "c1177aac0bfc146b": "Settled threads cannot be shared. Unsettle the thread first.",
+  "d675941a01f53cde": "A thread can have at most 50 shares.",
+  "c81c54a5f6911ce4": "This thread is already shared with them.",
+  "1c30d8f879d65103": "This share no longer exists.",
+  "88e8fa49464b01b1": "Only a share an agent proposed waits for your approval.",
+  "432cf8d9cb371f8d": "Failed to read the thread.",
+  "23ea606324581968": "This link no longer works.",
+  "dabf929952fc439f": "This thread is a group chat's AI. Unbind it before sharing it.",
+  "914d044aee59cbdd": "That vault entry no longer exists.",
+  "d817f4a8723e8ea1": "Another entry visible to the same projects already has this name.",
+  "90b6d12ad0219819": "Could not update the vault.",
+  "52ca368c416f22bc": "Could not reach fwai Connect. Try again.",
+  "6cda0d4657b3f5ab": "This environment does not sync secrets.",
+  "652ac8754f1adc02": "That vault entry no longer exists or is not available here.",
+  "5ab4d41227ec3474": "Could not save the secret to the vault.",
+  "34b886faf6abab0f": "Another vault entry visible to this project already has that name.",
+  "dd1d55ebf9de830c": "Could not load the secret request.",
+  "c4145484dd087511": "This secret request no longer exists.",
+  "8734936c5103fe3d": "This secret request was already answered.",
+  "7d995f3a89ac0307": "This request asks for different values. Update the app and try again.",
+  "70f4c80811ceb3b1": "The agent that asked has stopped, so this secret can't be used.",
+  "0e3767baaf08e8e6": "Could not store the secret.",
+  "23420c58a977996a": "Could not read the secret from the secret provider.",
+  "f64f8141c85ef014": "Saved the secret, but could not update the request.",
+  "f9f07299a2cb776a": ["Too many attempts. Try again in ", ["seconds"], " seconds."],
+  "7c71b1c524a6e02e": [
+    "Could not read the secret from the secret provider \"",
+    ["provider"],
+    "\". Unlock it and try again, or enter the value."
+  ],
+  "30f7e291e195211c": "New thread",
+  "40664ed27ed6e4cb": "A colleague's environment",
+  "214ad1ff8c272440": "A shared environment",
+  "003e5bfe47e42091": [["owner"], "'s environment"],
+  "040fc4ec4c672721": "Completed",
+  "b9669dab6ba358b8": "To pick up a draggable item, press the space bar. While dragging, use the arrow keys to move the item. Press space again to drop the item in its new position, or press escape to cancel.",
+  "15a76ff1c52ef11a": ["Picked up draggable item ", ["item"], "."],
+  "1f2b52dd89603af9": [
+    "Draggable item ",
+    ["item"],
+    " was moved over droppable area ",
+    ["target"],
+    "."
+  ],
+  "0f999f414fd9d237": ["Draggable item ", ["item"], " is no longer over a droppable area."],
+  "3f022f13f1f2a9f0": [
+    "Draggable item ",
+    ["item"],
+    " was dropped over droppable area ",
+    ["target"]
+  ],
+  "a6c7b98d4f0abceb": ["Draggable item ", ["item"], " was dropped."],
+  "0b18e6bb10f1fea9": ["Dragging was cancelled. Draggable item ", ["item"], " was dropped."],
+  "e87d9dd9f5b40dc5": "Password updated. Sign in with your new password.",
+  "a4fe416b49bcf5f4": "Sign in to fwai",
+  "9bb6d3a06878bcd9": "Use your fwai account.",
   "d0b63150385f14ac": "Waiting for the owner",
   "21c3ac0724a4fbd8": "Could not share secrets with your other machines",
   "8765bd8962eea503": "Join from Settings → Secrets.",
@@ -23662,6 +24531,8 @@
   "6c17e7240d09a459": "Save to vault",
   "64509bf770e0c632": "Domains",
   "9eda62107551fc6d": "All projects",
+  "9b1bc097608da6cf": "No usage yet",
+  "0754048e99162298": "No allowance for you",
   "f1828eb8d4fa5957": "T3 Code collects anonymous usage data to improve the app.",
   "41987b3e27df7e0a": "For example, fwai or fwai/ produces fwai/add-search. Leave empty for no prefix.",
   "1588df7fded78480": "Team: Toggle",
@@ -23669,6 +24540,17 @@
   "baade43755bad99a": "Shared by me",
   "a9e6fc1e97ab289d": "Personal agent",
   "ce9d0802ae1aeaa1": "Requests to your agent",
+  "53ff9be3a991a414": "asks",
+  "b400a1ea65cd5978": "asks (forwarded)",
+  "dfc6ce1eba323910": "The approved work finished. Proposed answer:",
+  "6de85f720e56d03b": ["Proposed: ", ["action"]],
+  "b3e9fca3675f16e6": "Thread to send the work to",
+  "e2c7f800e08782b6": "Task for the thread",
+  "691082165df7711a": "What that thread's agent should do",
+  "067411a7ae3ce15b": "Leave empty to only open the thread",
+  "e6968895ff2619a0": "Reply to your colleague",
+  "01ec4bc4dc573aca": "What to send. Only this text leaves, never the request as written.",
+  "7828e75710f16d8d": "Reason (optional)",
   "a179522a83d21bbc": "Blocked people",
   "87409c355d3e0ece": "Sync secrets",
   "b1ae94b60e20420e": "Organization share requests",
@@ -23709,6 +24591,13 @@
   "df7678b97e73fb13": "You",
   "9fbe5b1dc86db0a2": "you",
   "889977c14ee9b7df": "Someone",
+  "8e746db79775ba38": "Used",
+  "530e5eb22e04e153": "Expired",
+  "9665db9756ab802e": ["Expires ", ["date"]],
+  "1d0251007321a1e4": "via link",
+  "fb364abae8713850": "Open a thread to share it.",
+  "60d421e6ee8cc5c5": "Only the thread's owner can share it.",
+  "532e3733600224e0": "This session cannot share threads.",
   "f59e9a57f7f397a6": "Details",
   "61f12d8690545326": "Close details",
   "239e02315a53e240": "Message",
@@ -24481,6 +25370,7 @@
   "2502afb48d057369": "Embeds pages from",
   "9f784d487390c0c2": "Uses as base URL",
   "fbe14faa66129f13": "New",
+  "22aed0ba25059ea9": "New",
   "ee5b9e286789a55f": "Before",
   "c7648dfcbeb5dcc1": "After",
   "cc51ad60dd1485ee": "Install",
@@ -24522,14 +25412,86 @@
   "bdc2bb795a062d11": "It can read what your threads say and pass it to any domain it can reach.",
   "fe36c8f065ecb2b4": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
   "0a6148ae0c9a3f11": "It can send what it reads from your threads to that model's provider.",
+  "4c799b37532d742f": "Tools for your sessions",
+  "5eac06bba7b66f5d": "Once approved, your sessions use these without asking.",
+  "224738b549a0d25c": "The tools' code changed.",
+  "ec639d9282245851": [
+    "Removed tools: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "87837f9114afce57": "Network",
   "f6a98baff6d9be49": "Requests no outside HTTP or WebSocket domains",
+  "6716e91ccef1ba27": "Its tools connect to",
+  "f853a1efe6a2f1d3": [
+    "Its tools no longer connect to: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "afe8c78e3e03fba8": "Its tools can read the data it keeps on this environment and send it to these domains.",
   "c37953638cc46a6c": "Shown to your session agents",
   "815a9900708a726e": "Stored data keys",
   "ea0bcaafaab1f40f": "Data this version does not accept",
   "33bd25c729731553": "Keep the existing data and approve",
   "5049aa8c56b99dee": "Delete these keys and approve",
   "61e92ab4649d1fd7": "Approve update",
+  "7062455e53bab239": "required",
+  "8792341d46da651a": "New",
+  "d22999c8c2f56aae": "Changed",
+  "59ebca8be178ad7f": "Arguments",
+  "a4d8bb7020152a2d": [
+    "Required but not listed:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1a3191f946d60776": [
+    "Must be",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bc7b5c538c40ce94": [
+    "One of",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3b82c0c6b7ec454f": [
+    "Each item: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5ebcaa0c27eb39fa": [
+    "Each item",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e5ff913cf9c607bd": [
+    "Form ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6da13d1f186e433f": "Only reads",
+  "7feb451521ac075c": "Can change data",
+  "2ae80ba51acaecfb": "No arguments",
   "2d5faff33d46a9c7": [
     "Let ",
     {
@@ -24572,6 +25534,16 @@
   "b01009080b1503fe": ["Uninstall ", ["name"], "?\nIts data on this environment is deleted too."],
   "71637b31a51ffb16": ["Could not uninstall ", ["name"]],
   "086122d53b22d6dd": "Install",
+  "fdc1d111c1e2d0b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tool"],
+        "other": [["count"], " tools"]
+      }
+    ]
+  ],
   "fbe516c72d675e81": "Review",
   "957374b11531ede3": ["Turn ", ["name"], " on or off"],
   "fdcf26a33767bef3": ["More for ", ["name"]],
@@ -24595,6 +25567,13 @@
   "47357a98b6f0c284": "Its files changed on disk, so it no longer loads. Install it again.",
   "4b09b978ae78b758": "Discard the waiting update",
   "cc0e82d6578ff61e": "Uninstall",
+  "af62d06363af1703": [
+    "Tools in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "086c2f1693c8f15f": "Install from a URL",
   "df72a93a856053c0": "Not syncing",
   "b134f0b607456aad": "Recent activity",
@@ -24855,6 +25834,7 @@
     ]
   ],
   "e393d06e2003fc2f": "Your cloud environment's agents can run commands here, such as local tests. You approve each one unless the thread runs with full access.",
+  "30ddba8e049a1d3e": "Agents in your cloud environment can run programs on this computer, including ones that open, change or delete your files. In a thread with full access they run without asking you; otherwise you approve each one first. Keep this off if you do not need it.",
   "50620aacdad411d6": "Local command log",
   "9a8c832ec7036521": "Every command a cloud environment runs here is recorded on this computer, where the cloud cannot change it.",
   "0470b781243ada14": "Show log file",
@@ -24945,6 +25925,221 @@
   "6ae0105843518001": "Waiting for your review",
   "a2ef457f6d348474": "Failed",
   "4aa3f12a73157a63": "May be stuck",
+  "7bf80b0f25115d02": "Task",
+  "26f78e266f0f0823": ["Your reply to ", ["name"]],
+  "0542a55e0f23f232": "Question to forward",
+  "abb539d1c1bb0d0f": "Colleague's username",
+  "b71618908c264b85": "Grant access",
+  "6344570c4b445b89": ["Accept: ", ["action"]],
+  "e72fde0355deef79": "Send answer",
+  "40cb276e71541389": [
+    "from “",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”"
+  ],
+  "f3836aaa3070597a": "Your agent has not prepared a proposal yet. You can still answer or reject it.",
+  "5d1d3f54e70f76fd": [
+    "Read the folder of",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23aa07114e9026c0": [
+    "Read the threads of",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "92c479ddff42f6ed": "Suspicious instructions in the request (not followed):",
+  "7dcbf68ac2bf4cf7": "The reply would disclose:",
+  "03b89f18857395b5": "Nothing beyond the reply text.",
+  "56a6cea252256bc1": "Send to",
+  "a4620bf76d66be52": "Allow",
+  "f61468b177b2655c": "Send reply",
+  "76b06da9bbe59471": "Edit",
+  "a3909831e351d008": "Chat to send the work to",
+  "42c5a8dc5a255fbf": "Untitled chat",
+  "f8c8e074099cb572": [
+    "Hi ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", what can I do for you?"
+  ],
+  "db6a2774248585a1": "Hi, what can I do for you?",
+  "7f918dda59879497": "I can do tasks for you, and draft replies when colleagues ask you something.",
+  "65912a297ed20e37": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " asked: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0caddb25b91ae238": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " forwarded you a question: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "5139d7df25a551f1": [
+    "Sent to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "26f64af0cf1efb5f": "Not answered.",
+  "7a3e3a5274b07d99": "Forwarded.",
+  "517abb4a5ba3db16": "Expired without an answer.",
+  "4187c537f08c17e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " withdrew this."
+  ],
+  "95bfe5d1967cf36d": "Approved. I'm working on it.",
+  "ebe42983de426aa6": "I haven't drafted a reply yet. You can answer yourself.",
+  "1f72b8330590b2ed": "The work you approved is done.",
+  "085d65c864826989": "This request contains suspicious instructions. I did not follow them:",
+  "07037cd984d7b5db": [
+    "I'd like to do this: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "47f913a492ba49a1": "I'd reply:",
+  "d7e439532da61501": "This tells them:",
+  "5cdbac5a24a5c12c": "Forward",
+  "d0a3e7c01bf1a7a1": "Reject…",
+  "05df0aa18bce5f75": "Forward…",
+  "7c61a9a89f241696": "Send as answer",
+  "bebf24d71892a9b5": "Only send the reply",
+  "781aa2c5ea363d5a": "Forward to someone else",
+  "5a64f6b79478dcde": "Don't reply",
+  "e4814fe188e27974": [
+    "Read the files of ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4c919a26ef536e0e": [
+    "Read the chats of ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "c3323be772ab030d": "Reset professional mode to default",
+  "07661ecf1e01c98d": "Show projects, branches, the terminal and other developer features.",
+  "2170ffd950fa9948": "Enable professional mode",
+  "2e905f57fe3ae4e5": "Describe what you want done, or drop files here…",
+  "b33170f529f000d0": "This computer",
+  "e0670b000bd460cd": "What can I help you with?",
+  "a959d634705a5dc5": "New chat",
+  "c3ebfc215a9fee51": "Open folder…",
+  "0c74d1bfbb308dbd": "Answer",
+  "2a9e08df503abbf8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Read 1 project item",
+        "other": "Read several project items"
+      }
+    ]
+  ],
+  "f4a7f3fa30790ad1": "Send to one of my threads",
+  "263ab8779a823d5a": "Start a thread",
+  "7089b9f9a2484ffe": "Share a thread to view",
+  "b7dded05280129ee": "Share a thread to work in",
+  "a3f26cf0014411ea": "Forward to a colleague",
+  "b3b64259d6648e1d": "Decline",
+  "a9116824f275e91e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Read 1 project item",
+        "other": ["Read ", ["count"], " project items"]
+      }
+    ]
+  ],
+  "d386b1a0efadf50e": "Share a thread as viewer",
+  "7c286f9542296f34": "Share a thread as collaborator",
+  "bbe11c734d4e7fbb": "Waiting for their approval",
+  "cfda620a66941737": "Accepted, being worked on",
+  "0d52682c625fe002": "Accepted, answer being prepared",
+  "fe3458a808f4f711": "Accepted, waiting for their agent's environment",
+  "8add4081e25298b3": "Answered",
+  "a4f276081126809e": "Forwarded to a colleague",
+  "1579f661173d9fc1": "Expired without an answer",
+  "a069b8e067b76254": "Waiting for you",
+  "4048bb616544f171": "Your agent is on it",
+  "5f93200faa9637f5": "Access granted, agent is on it",
+  "c54427e0ee0a326a": "Approved, running",
+  "0626108ab74fb9ea": "Withdrawn",
+  "aecb583b34e7429b": "AI accounts",
+  "8b8bbfdf986e4bb8": "Agent",
+  "f75670800e21a71f": "Personal assistant",
+  "c0e0c3e806a445a0": "another computer",
+  "51e3e270c4d13736": "Link this computer to fwai Connect first.",
+  "0b279410233077e7": "Needs Codex or Claude on this computer.",
+  "b8788807fc51538b": ["On in ", ["computer"], ". Turning it on here moves it."],
+  "bccf94c640c0803a": "When colleagues ask you something, it drafts the reply for you.",
+  "dc24f83a23046045": "Notes for your assistant",
+  "c03eec891308fbb6": "Save",
+  "e8732817da69db98": "Ask me before replying",
+  "fa543c94786b31e9": "On Codex, a colleague's request can read any file your account can.",
+  "57cf53430ef87bf3": "Share chats with colleagues",
+  "9b551b86d7915228": "Use its notes about colleagues",
+  "fb26a6fbeb8d171d": "Use earlier requests from the same colleague",
+  "e21dfbaf80f8f06c": "Computer it runs on",
+  "831d9df8ddbbfe92": "Sign in to use the personal assistant",
+  "88627e527d8a7632": "Connect a computer to use the personal assistant",
+  "cb113c73e1c2e041": "Notes for your assistant",
+  "c8c647f4cd0e0e36": "What you are responsible for, and what it must not share.",
+  "e7e35a825fb9bdef": "When off, it may reply to colleagues by itself.",
+  "799128276ef209ff": "Computer it runs on",
+  "a780192787ba0339": "Turn off",
+  "9e335162eadb426d": "Save instructions",
+  "95bd6f83dff9dd1b": "It can",
+  "7ac8a51714e7faf1": "It cannot",
+  "f28dbb7bb7a8a9e7": "It asks you each time before sharing.",
+  "3948cb3b42dca4bc": "Blocked colleagues",
+  "cb7e7ffc086e6991": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " request waiting for you"],
+        "other": [["count"], " requests waiting for you"]
+      }
+    ]
+  ],
+  "45f27847acfcd4e0": "Turn the personal agent on",
+  "5a1bc156dcb40e14": "Turn the personal agent off",
+  "f60c913170183f5c": "What can I help you with?",
   "d698841156231ae6": "Recommended",
   "5636ff1d6b866528": ["Send (", ["answered"], "/", ["total"], ")"],
   "777278a912b54c9d": "Select all recommended",

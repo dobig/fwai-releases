@@ -2,6 +2,10 @@ import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  generalModeSettingsItems,
+  generalModeSettingsNav,
+} from "../../../fwai/generalMode/generalModeSettings";
+import {
   filterAvailableSettingsSearchItems,
   movedSettingsPath,
   searchSettings,
@@ -83,6 +87,49 @@ describe("settings search", () => {
   it("offers no update track", () => {
     expect(ids("update track")).not.toContain("update-track");
     expect(ids("nightly")).not.toContain("update-track");
+  });
+});
+
+describe("general mode", () => {
+  it("lists only its own pages, and search offers rows of no other", () => {
+    const paths = generalModeSettingsNav(settingsNavGroups(true, true)).flatMap(
+      (group) => group.paths,
+    );
+    expect(paths).toEqual([
+      "/settings/general",
+      "/settings/appearance",
+      "/settings/voice",
+      "/settings/agent",
+      "/settings/providers",
+      "/settings/scheduled-tasks",
+      "/settings/connections",
+      "/settings/access",
+      "/settings/secrets",
+      "/settings/about",
+      "/settings/archived",
+    ]);
+    const items = generalModeSettingsItems(filterAvailableSettingsSearchItems(everything));
+    expect(items.filter((item) => !paths.includes(item.to))).toEqual([]);
+    const rows: ReadonlyArray<string> = items.map((item) => item.id);
+    for (const hidden of [
+      "project-grouping",
+      "terminal-close-confirmation",
+      "agent-requests",
+      "sidebar-row-layout",
+      "thread-details-items",
+    ])
+      expect(rows).not.toContain(hidden);
+    // These still change something there: a setup terminal, the computer under a chat's composer,
+    // a pull request link's preview and the usage limits over the composer.
+    for (const kept of [
+      "terminal-font",
+      "composer-context",
+      "pull-request-routing",
+      "usage-limits-show-used",
+    ])
+      expect(rows).toContain(kept);
+    expect(rows).toContain("agent-blocked");
+    expect(searchSettings("ai accounts", items).map((item) => item.id)).toContain("providers");
   });
 });
 

@@ -28,6 +28,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import { T, useGT, useMessages } from "gt-react";
+import { knownCopy } from "../../fwai/knownCopy"; // fwai:
 import {
   ArrowUpRightIcon,
   CheckIcon,
@@ -182,7 +183,7 @@ function PendingSecretRequestForm(props: {
     if (!isAtomCommandInterrupted(result)) {
       pipe(
         squashAtomCommandFailure(result),
-        (failure) => secretRequestFailureMessage(failure, messages),
+        (failure) => knownCopy(secretRequestFailureMessage(failure, messages), messages), // fwai:
         setError,
       );
     }

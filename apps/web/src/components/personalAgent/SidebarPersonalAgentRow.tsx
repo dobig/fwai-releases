@@ -8,7 +8,12 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import { BotMessageSquareIcon } from "lucide-react";
 import { useState } from "react";
+import { T, part, plural, useGT, useMessages } from "gt-react";
 
+import { failureCopy } from "~/fwai/knownCopy";
+import { assistantUsedByHand } from "~/fwai/generalMode/assistantByHand";
+import { AssistantSidebarRow } from "~/fwai/generalMode/AssistantSidebarRow";
+import { useProfessionalMode } from "~/fwai/generalMode/professionalMode";
 import { cn } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { personalAgent } from "~/state/personalAgent";
@@ -21,15 +26,14 @@ import { toastManager } from "../ui/toast";
 import { useAgentRequestsCardStore } from "./AgentRequestsCard";
 import { openPersonalAgent } from "./openPersonalAgent";
 
-const errorMessage = (error: unknown) =>
-  error instanceof Error && error.message ? error.message : "Try again.";
-
 /** The signed-in person's own agent, above their threads (#22), with a quick on/off switch. */
 export function SidebarPersonalAgentRow({
   routeThreadKey,
 }: {
   readonly routeThreadKey: string | null;
 }) {
+  const gt = useGT();
+  const professional = useProfessionalMode();
   const router = useRouter();
   const signedIn = useOrganizationDirectory() !== null;
   const state = useAtomValue(personalAgent.stateValueAtom);
@@ -40,6 +44,7 @@ export function SidebarPersonalAgentRow({
   const active =
     agent !== null &&
     routeThreadKey === scopedThreadKey(scopeThreadRef(agent.environmentId, agent.threadId));
+  if (!professional) return <AssistantSidebarRow active={active} />;
   return (
     <div
       className={cn(
@@ -55,9 +60,13 @@ export function SidebarPersonalAgentRow({
       >
         <BotMessageSquareIcon aria-hidden className="size-4 shrink-0" />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate">Personal agent</span>
+          <span className="truncate">
+            <T>Personal agent</T>
+          </span>
           {agent === null ? (
-            <span className="truncate text-2xs text-sidebar-muted-foreground">Off</span>
+            <span className="truncate text-2xs text-sidebar-muted-foreground">
+              <T context="the personal agent is off">Off</T>
+            </span>
           ) : null}
         </span>
       </button>
@@ -65,7 +74,13 @@ export function SidebarPersonalAgentRow({
         <button
           type="button"
           className="cursor-pointer"
-          aria-label={`${waiting} requests waiting for you`}
+          aria-label={gt`${plural(
+            { count: waiting },
+            {
+              one: part`${{ count: waiting }} request waiting for you`,
+              other: part`${{ count: waiting }} requests waiting for you`,
+            },
+          )}`}
           onClick={() => useAgentRequestsCardStore.getState().toggle("received")}
         >
           <Badge size="sm" variant="info">
@@ -75,7 +90,9 @@ export function SidebarPersonalAgentRow({
       ) : null}
       <Switch
         size="sm"
-        aria-label={agent === null ? "Turn the personal agent on" : "Turn the personal agent off"}
+        aria-label={
+          agent === null ? gt`Turn the personal agent on` : gt`Turn the personal agent off`
+        }
         checked={agent !== null}
         disabled={toggle.busy}
         onCheckedChange={(checked) => void toggle.set(checked)}
@@ -89,6 +106,8 @@ export function SidebarPersonalAgentRow({
  * thread in the primary environment; one never set up there opens Settings → Agent instead.
  */
 function usePersonalAgentToggle() {
+  const gt = useGT();
+  const m = useMessages();
   const router = useRouter();
   const environmentId = usePrimaryEnvironmentId();
   const disable = useAtomCommand(personalAgent.disable, { reportFailure: false });
@@ -111,39 +130,46 @@ function usePersonalAgentToggle() {
       if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
         toastManager.add({
           type: "error",
-          title: "Could not turn the agent off",
-          description: errorMessage(squashAtomCommandFailure(result)),
+          title: gt`Could not turn the agent off`,
+          description: failureCopy(squashAtomCommandFailure(result), m, gt`Try again.`),
         });
       }
       return;
     }
     if (environmentId === null) {
-      openSettings("Choose where the agent runs");
+      openSettings(gt`Choose where the agent runs`);
       return;
     }
     const current = await getState({ environmentId, input: {} });
     if (current._tag === "Failure") {
       if (!isAtomCommandInterrupted(current)) {
-        openSettings("Set up the agent first", errorMessage(squashAtomCommandFailure(current)));
+        openSettings(
+          gt`Set up the agent first`,
+          failureCopy(squashAtomCommandFailure(current), m, gt`Try again.`),
+        );
       }
       return;
     }
     if (!current.value.relayLinked || current.value.providerInstanceId === null) {
       openSettings(
-        "Set up the agent first",
+        gt`Set up the agent first`,
         current.value.relayLinked
-          ? "Choose its provider and what it may read."
-          : "Link this environment to fwai Connect first.",
+          ? gt`Choose its provider and what it may read.`
+          : gt`Link this environment to fwai Connect first.`,
       );
       return;
     }
     const result = await setEnabled({ environmentId, input: { enabled: true } });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      openSettings("Could not turn the agent on", errorMessage(squashAtomCommandFailure(result)));
+      openSettings(
+        gt`Could not turn the agent on`,
+        failureCopy(squashAtomCommandFailure(result), m, gt`Try again.`),
+      );
     }
   };
 
   const set = async (enabled: boolean) => {
+    assistantUsedByHand();
     setBusy(true);
     await apply(enabled);
     await refresh();

@@ -135,6 +135,7 @@ it("pre-approves the personal agent's read-only tools under the names Claude cal
     "mcp__fwai-code__fwai_code_agent_prior_request_read",
     "mcp__fwai-code__secret_list",
     "mcp__fwai-code__fwai_code_tool_permissions",
+    "mcp__fwai-code__fwai_code_plugin_query",
   ]);
 });
 

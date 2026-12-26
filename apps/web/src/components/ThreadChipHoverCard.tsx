@@ -13,6 +13,7 @@ import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadHoverCard } from "./ThreadHoverCard";
 import { ThreadPullRequestsMiniList } from "./ThreadStatusIndicators";
 import { MiddleTruncate } from "./ui/middle-truncate";
+import { useProfessionalMode } from "~/fwai/generalMode/professionalMode"; // fwai:
 
 type ChipProject = NonNullable<ReturnType<typeof useProject>>;
 
@@ -39,6 +40,7 @@ export function ThreadChipHoverCard(props: {
   const model = shell
     ? provider?.models.find((entry) => entry.slug === shell.modelSelection.model)
     : undefined;
+  const professionalMode = useProfessionalMode(); // fwai:
   const modelLabel = model
     ? getTriggerDisplayModelName(model, provider?.driver)
     : shell?.modelSelection.model.trim();
@@ -68,7 +70,7 @@ export function ThreadChipHoverCard(props: {
           </div>
         </div>
       ) : null}
-      {shell?.branch ? (
+      {professionalMode && shell?.branch ? ( // fwai:
         <div className="flex min-w-0 items-center gap-2">
           <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
           <MiddleTruncate value={shell.branch} className="flex" />

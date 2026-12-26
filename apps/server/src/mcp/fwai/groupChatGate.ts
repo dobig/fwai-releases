@@ -77,6 +77,7 @@ import {
   ownerOnlySchedule,
   ownReach,
 } from "./groupChatRules.ts";
+import { PLUGIN_TOOL_ENABLED } from "./plugins/sessionTools.ts";
 import { FWAI_TOOL_PERMISSIONS_TOOL } from "./toolPermissions/lookup.ts";
 
 export { GROUP_CHAT_MAIN_RUN_ONLY } from "./groupChatRules.ts";
@@ -875,9 +876,12 @@ export const groupChatTool =
         }),
       };
     }
+    // The plugin tools' own already leave group chat runs out; kept by reference for budgets.
     const enabledWhen: typeof own =
       GROUP_CHAT_ENABLED_BY_TOOL.get(name) ??
-      ((client) => groupChatOffers(name, currentScope()) && (own === undefined || own(client)));
+      (own !== undefined && PLUGIN_TOOL_ENABLED.has(own)
+        ? own
+        : (client) => groupChatOffers(name, currentScope()) && (own === undefined || own(client)));
     return {
       ...options,
       annotations: Context.add(options.annotations, McpSchema.EnabledWhen, enabledWhen),

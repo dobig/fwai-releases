@@ -7,16 +7,21 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { personalAgentRequestThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads";
-import { requesterStatusLabel } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
+import { msg, useMessages } from "gt-react";
 import { InboxIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { create } from "zustand";
 
+import { failureCopy } from "~/fwai/knownCopy";
+import { receivedRequestStatusCopy, sentRequestStatusCopy } from "~/fwai/generalMode/assistantCopy";
+import { AssistantRequestMessage } from "~/fwai/generalMode/AssistantSaid";
+import { useShowsAgentRequests } from "~/fwai/generalMode/assistantThread";
+import { useProfessionalMode } from "~/fwai/generalMode/professionalMode";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { selectThreadPanelOpen, useRightPanelStore } from "~/rightPanelStore";
@@ -54,33 +59,8 @@ export const useAgentRequestsCardStore = create<{
   setTab: (tab) => set({ tab }),
 }));
 
-const errorMessage = (error: unknown) =>
-  error instanceof Error && error.message ? error.message : "Try again.";
-
 const byNewest = (left: AgentRequest, right: AgentRequest) =>
   right.createdAt.localeCompare(left.createdAt);
-
-function ownerStatusLabel(request: AgentRequest): string {
-  if (agentRequestAwaitsOwner(request)) return "Waiting for you";
-  switch (request.status) {
-    case "pending":
-      return "Your agent is on it";
-    case "accepted":
-      return request.decision?.action.kind === "grant_access"
-        ? "Access granted, agent is on it"
-        : "Approved, running";
-    case "replied":
-      return "Answered";
-    case "rejected":
-      return "Declined";
-    case "forwarded":
-      return "Forwarded";
-    case "expired":
-      return "Expired";
-    case "cancelled":
-      return "Withdrawn";
-  }
-}
 
 const shortTime = (iso: string) =>
   new Date(iso).toLocaleString(undefined, {
@@ -100,13 +80,15 @@ function useAgentRequestCounts() {
 }
 
 /** The header button that opens the requests card. */
-export function AgentRequestsToggle() {
+export function AgentRequestsToggle({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
+  const m = useMessages();
+  const shows = useShowsAgentRequests(threadRef);
   // Personal agents are organization-only; the header reserves room for it in the team edition.
   const signedIn = useIsTeamEdition();
   const open = useAgentRequestsCardStore((state) => state.open);
   const toggle = useAgentRequestsCardStore((state) => state.toggle);
   const { waiting, sentOpen } = useAgentRequestCounts();
-  if (!signedIn) return null;
+  if (!signedIn || !shows) return null;
   return (
     <Tooltip>
       <TooltipTrigger render={<span className="relative mr-1 flex shrink-0" />}>
@@ -114,7 +96,7 @@ export function AgentRequestsToggle() {
           className="shrink-0 [-webkit-app-region:no-drag]"
           pressed={open}
           onPressedChange={() => toggle()}
-          aria-label="Requests"
+          aria-label={m(msg("Requests"))}
           variant="ghost"
           size="sm"
         >
@@ -125,8 +107,9 @@ export function AgentRequestsToggle() {
         ) : null}
       </TooltipTrigger>
       <TooltipPopup side="bottom">
-        Requests{waiting > 0 ? ` · ${waiting} waiting for you` : ""}
-        {sentOpen > 0 ? ` · ${sentOpen} open` : ""}
+        {m(msg("Requests"))}
+        {waiting > 0 ? ` · ${m(msg`${{ waiting }} waiting for you`)}` : ""}
+        {sentOpen > 0 ? ` · ${m(msg`${{ open: sentOpen }} open`)}` : ""}
       </TooltipPopup>
     </Tooltip>
   );
@@ -140,21 +123,25 @@ export function AgentRequestsToggle() {
  */
 export function AgentRequestsCard({ threadRef }: { readonly threadRef: ScopedThreadRef | null }) {
   const open = useAgentRequestsCardStore((state) => state.open);
+  const m = useMessages();
+  const shows = useShowsAgentRequests(threadRef);
   const signedIn = useOrganizationDirectory() !== null;
   const canvas = useChatCanvas();
+  // General mode has no details card, whatever professional mode left open.
+  const professional = useProfessionalMode();
   const detailsInline = useRightPanelStore((state) =>
-    threadRef === null
+    threadRef === null || !professional
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
   const detailsPopover = useRightPanelStore((state) =>
-    threadRef === null
+    threadRef === null || !professional
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
   );
   // The same column the thread details card would take, preview or not.
   const column = canvas ? canvas.preferredDetailsCard : null;
-  const visible = open && signedIn && (column !== null || !detailsPopover);
+  const visible = open && shows && signedIn && (column !== null || !detailsPopover);
   const inline = visible && column !== null && canvas !== null;
   const report = canvas?.reportRequestsCard;
   const [element, setElement] = useState<HTMLElement | null>(null);
@@ -177,7 +164,7 @@ export function AgentRequestsCard({ threadRef }: { readonly threadRef: ScopedThr
   if (!inline) {
     return (
       <aside
-        aria-label="Requests"
+        aria-label={m(msg("Requests"))}
         className="fixed right-3 bottom-3 z-40 flex max-h-[60dvh] w-80 max-w-[calc(100vw-1.5rem)]"
       >
         <RequestsCardBody />
@@ -188,7 +175,7 @@ export function AgentRequestsCard({ threadRef }: { readonly threadRef: ScopedThr
   return (
     <aside
       ref={setElement}
-      aria-label="Requests"
+      aria-label={m(msg("Requests"))}
       className="absolute z-20 flex"
       style={{
         right: column.right,
@@ -203,6 +190,7 @@ export function AgentRequestsCard({ threadRef }: { readonly threadRef: ScopedThr
 }
 
 function RequestsCardBody() {
+  const m = useMessages();
   const tab = useAgentRequestsCardStore((state) => state.tab);
   const setTab = useAgentRequestsCardStore((state) => state.setTab);
   const setOpen = useAgentRequestsCardStore((state) => state.setOpen);
@@ -214,8 +202,8 @@ function RequestsCardBody() {
       <header className="flex items-center gap-1 border-b px-2 py-1.5">
         {(
           [
-            ["received", "Received", waiting],
-            ["sent", "Sent", sentOpen],
+            ["received", m(msg("Received")), waiting],
+            ["sent", m(msg("Sent")), sentOpen],
           ] as const
         ).map(([value, label, count]) => (
           <Button
@@ -236,7 +224,7 @@ function RequestsCardBody() {
           className="ml-auto"
           size="icon-xs"
           variant="ghost"
-          aria-label="Close requests"
+          aria-label={m(msg("Close requests"))}
           onClick={() => setOpen(false)}
         >
           <XIcon className="size-3.5" />
@@ -245,7 +233,7 @@ function RequestsCardBody() {
       <ScrollArea scrollFade className="min-h-0">
         {requests.length === 0 ? (
           <p className="px-3 py-4 text-sm text-muted-foreground">
-            {tab === "received" ? "Nothing received yet." : "Nothing sent yet."}
+            {tab === "received" ? m(msg("Nothing received yet.")) : m(msg("Nothing sent yet."))}
           </p>
         ) : (
           <ul className="flex flex-col">
@@ -260,8 +248,11 @@ function RequestsCardBody() {
 }
 
 function RequestRow({ request, role }: { readonly request: AgentRequest; readonly role: Tab }) {
+  const m = useMessages();
   const [expanded, setExpanded] = useState(role === "received" && agentRequestAwaitsOwner(request));
-  const label = role === "received" ? ownerStatusLabel(request) : requesterStatusLabel(request);
+  const label = m(
+    role === "received" ? receivedRequestStatusCopy(request) : sentRequestStatusCopy(request),
+  );
   const highlight =
     role === "received" ? agentRequestAwaitsOwner(request) : isAgentRequestOpen(request.status);
   return (
@@ -297,6 +288,7 @@ function RequestRow({ request, role }: { readonly request: AgentRequest; readonl
 }
 
 function SentDetails({ request }: { readonly request: AgentRequest }) {
+  const m = useMessages();
   const cancel = useAtomCommand(personalAgent.cancel, { reportFailure: false });
   const navigate = useNavigate();
   return (
@@ -323,7 +315,7 @@ function SentDetails({ request }: { readonly request: AgentRequest }) {
             })
           }
         >
-          Open thread
+          {m(msg("Open thread"))}
         </Button>
         {request.status === "pending" ? (
           <Button
@@ -334,14 +326,18 @@ function SentDetails({ request }: { readonly request: AgentRequest }) {
                 if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
                   toastManager.add({
                     type: "error",
-                    title: "Could not cancel the request",
-                    description: errorMessage(squashAtomCommandFailure(result)),
+                    title: m(msg("Could not cancel the request")),
+                    description: failureCopy(
+                      squashAtomCommandFailure(result),
+                      m,
+                      m(msg("Try again.")),
+                    ),
                   });
                 }
               })
             }
           >
-            Cancel request
+            {m(msg("Cancel request"))}
           </Button>
         ) : null}
       </div>
@@ -350,6 +346,8 @@ function SentDetails({ request }: { readonly request: AgentRequest }) {
 }
 
 function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
+  const m = useMessages();
+  const professional = useProfessionalMode();
   const navigate = useNavigate();
   const agent = useAtomValue(personalAgent.stateValueAtom).agent;
   const openHandling = (environmentId: EnvironmentId) =>
@@ -360,7 +358,11 @@ function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
   return (
     <div className="flex flex-col gap-2 px-3 pb-3 text-sm">
       {agentRequestAwaitsOwner(request) ? (
-        <AgentApprovalCard request={request} />
+        professional ? (
+          <AgentApprovalCard request={request} />
+        ) : (
+          <AssistantRequestMessage request={request} />
+        )
       ) : (
         <>
           {request.proposal ? (
@@ -373,14 +375,14 @@ function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
           ) : null}
           {request.decision ? (
             <p className="text-2xs text-muted-foreground">
-              Decided {shortTime(request.decision.at)}
+              {m(msg`Decided ${{ time: shortTime(request.decision.at) }}`)}
             </p>
           ) : null}
         </>
       )}
       {agent !== null ? (
         <Button size="xs" variant="outline" onClick={() => openHandling(agent.environmentId)}>
-          How your agent handled it
+          {m(msg("How your agent handled it"))}
         </Button>
       ) : null}
     </div>

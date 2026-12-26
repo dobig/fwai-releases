@@ -8,7 +8,9 @@ import {
 import type { ThreadShare } from "@t3tools/contracts";
 import type { RelayOrgShareRequest } from "@t3tools/contracts/relay";
 import { useEffect, useEffectEvent, useState } from "react";
+import { T, useGT, useMessages } from "gt-react";
 
+import { failureCopy } from "~/fwai/knownCopy";
 import { useQuietThreadShells } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { sharedThreads } from "~/state/sharing";
@@ -20,11 +22,9 @@ import { Button } from "../ui/button";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback;
-
 /** Threads shared with colleagues (#20), the first sections of upstream's Sharing & access. */
 export function SharingSettingsSections() {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const signedIn = useOrganizationDirectory() !== null;
   const sharedThreadShells = useQuietThreadShells().filter(
@@ -37,7 +37,10 @@ export function SharingSettingsSections() {
         title={searchableSetting("shared-by-me").title}
       >
         {sharedThreadShells.length === 0 ? (
-          <SettingsRow title="No shared threads" description="Share a thread from its menu." />
+          <SettingsRow
+            title={gt`No shared threads`}
+            description={gt`Share a thread from its menu.`}
+          />
         ) : (
           sharedThreadShells.map((thread) => (
             // Keyed by the count so a share added or ended elsewhere reads the list again.
@@ -54,6 +57,8 @@ export function SharingSettingsSections() {
 }
 
 function SharedByMeRow({ thread }: { readonly thread: EnvironmentThreadShell }) {
+  const gt = useGT();
+  const m = useMessages();
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const listShares = useAtomCommand(serverEnvironment.listThreadShares, { reportFailure: false });
   const revokeShare = useAtomCommand(serverEnvironment.revokeThreadShare, {
@@ -69,6 +74,10 @@ function SharedByMeRow({ thread }: { readonly thread: EnvironmentThreadShell }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const unreadable = useEffectEvent((failure: unknown) =>
+    failureCopy(failure, m, gt`Could not read the shares.`),
+  );
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the shell carries only a share count, so read the shares from the owner's environment
   useEffect(() => {
     let active = true;
@@ -81,7 +90,7 @@ function SharedByMeRow({ thread }: { readonly thread: EnvironmentThreadShell }) 
         setShares(result.value.shares);
         setError(null);
       } else if (!isAtomCommandInterrupted(result)) {
-        setError(errorMessage(squashAtomCommandFailure(result), "Could not read the shares."));
+        setError(unreadable(squashAtomCommandFailure(result)));
       }
     });
     return () => {
@@ -101,7 +110,9 @@ function SharedByMeRow({ thread }: { readonly thread: EnvironmentThreadShell }) 
       return;
     }
     if (!isAtomCommandInterrupted(result)) {
-      setError(errorMessage(squashAtomCommandFailure(result), "Could not record the decision."));
+      setError(
+        failureCopy(squashAtomCommandFailure(result), m, gt`Could not record the decision.`),
+      );
     }
   };
 
@@ -117,22 +128,25 @@ function SharedByMeRow({ thread }: { readonly thread: EnvironmentThreadShell }) 
       return;
     }
     if (!isAtomCommandInterrupted(result)) {
-      setError(errorMessage(squashAtomCommandFailure(result), "Could not stop sharing."));
+      setError(failureCopy(squashAtomCommandFailure(result), m, gt`Could not stop sharing.`));
     }
   };
 
   return (
     <SettingsRow
-      title={thread.title || "Untitled thread"}
+      title={thread.title || gt`Untitled thread`}
       description={error ?? undefined}
       control={
         <Button size="sm" variant="outline" onClick={() => openThreadShareDialog(threadRef)}>
-          Manage
+          <T>Manage</T>
         </Button>
       }
     >
       {shares !== null && shares.length > 0 ? (
-        <ul className="flex flex-col gap-1 pt-2" aria-label={`Shares of ${thread.title}`}>
+        <ul
+          className="flex flex-col gap-1 pt-2"
+          aria-label={gt`Shares of ${{ thread: thread.title }}`}
+        >
           {shares.map((share) => (
             <ShareRow
               key={share.id}
@@ -152,6 +166,8 @@ function SharedByMeRow({ thread }: { readonly thread: EnvironmentThreadShell }) 
 
 /** Whole-organization shares members asked for. Only org owners see this; the relay says who. */
 function OrganizationShareRequestsSection() {
+  const m = useMessages();
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const { requests } = useAtomValue(sharedThreads.orgShareRequestsValueAtom);
   const refresh = useAtomCommand(sharedThreads.refreshOrgShareRequests, { reportFailure: false });
@@ -162,7 +178,9 @@ function OrganizationShareRequestsSection() {
   const applyLoad = (result: Awaited<ReturnType<typeof refresh>>) => {
     if (result._tag === "Success") setError(null);
     else if (!isAtomCommandInterrupted(result)) {
-      setError(errorMessage(squashAtomCommandFailure(result), "Could not load share requests."));
+      setError(
+        failureCopy(squashAtomCommandFailure(result), m, gt`Could not load share requests.`),
+      );
     }
   };
   const load = async () => applyLoad(await refresh());
@@ -178,7 +196,9 @@ function OrganizationShareRequestsSection() {
     const result = await decide({ requestId: request.id, decision });
     setBusyId(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      setError(errorMessage(squashAtomCommandFailure(result), "Could not record the decision."));
+      setError(
+        failureCopy(squashAtomCommandFailure(result), m, gt`Could not record the decision.`),
+      );
     }
     await load();
   };
@@ -191,22 +211,22 @@ function OrganizationShareRequestsSection() {
       title={searchableSetting("org-share-requests").title}
     >
       {error !== null ? (
-        <SettingsRow title="Could not load share requests" description={error} />
+        <SettingsRow title={gt`Could not load share requests`} description={error} />
       ) : null}
       {requests !== undefined && requests.length === 0 ? (
         <SettingsRow
-          title="No requests"
-          description="When a member shares a thread with the whole organization, it waits here."
+          title={gt`No requests`}
+          description={gt`When a member shares a thread with the whole organization, it waits here.`}
         />
       ) : null}
       {requests?.map((request) => (
         <SettingsRow
           key={request.id}
-          title={request.title || "Untitled thread"}
+          title={request.title || gt`Untitled thread`}
           description={
             <span className="inline-flex flex-wrap items-center gap-1">
               <Colleague userId={request.ownerSub} />
-              <span>· {request.role === "viewer" ? "can view" : "can send messages"}</span>
+              <span>· {request.role === "viewer" ? gt`can view` : gt`can send messages`}</span>
             </span>
           }
           control={
@@ -217,14 +237,14 @@ function OrganizationShareRequestsSection() {
                 disabled={busyId !== null}
                 onClick={() => void respond(request, "reject")}
               >
-                Reject
+                <T>Reject</T>
               </Button>
               <Button
                 size="sm"
                 disabled={busyId !== null}
                 onClick={() => void respond(request, "approve")}
               >
-                Approve
+                <T>Approve</T>
               </Button>
             </span>
           }

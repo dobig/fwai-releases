@@ -13,8 +13,13 @@ import { applyAppearanceContrast } from "./appearanceContrast";
 import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "./appearanceFonts";
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startFwaiDesktopSyncHost } from "./fwai/sync/desktopSyncHost"; // fwai:
+import { assistantProjectKeysAtom, readProjectTitle } from "./fwai/generalMode/assistantProject"; // fwai:
+import { readProfessionalMode } from "./fwai/generalMode/professionalMode"; // fwai:
 import { startFwaiClientPreferences } from "./fwai/clientPreferences/fwaiClientPreferences"; // fwai:
 import { startFwaiClientActions } from "./fwai/clientActions/fwaiClientActions"; // fwai:
+import { startAssistantHome } from "./fwai/generalMode/assistantHome"; // fwai:
+import { readAssistantThreadTitle } from "./fwai/generalMode/assistantThread"; // fwai:
+import { personalAgent } from "./state/personalAgent"; // fwai:
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
 import { setServerRelayTelemetry } from "./cloud/publicConfig";
@@ -168,6 +173,7 @@ function startDocumentTitle(router: AppRouter): void {
               scopeProjectRef(thread.environmentId, thread.projectId),
             ),
           );
+    const named = readProfessionalMode() ? project : null; // fwai: general mode names no project
     const title = resolveWindowTitle({
       appDisplayName: resolveServerBackedAppDisplayName({
         baseName: APP_BASE_NAME,
@@ -176,8 +182,8 @@ function startDocumentTitle(router: AppRouter): void {
         primaryServerVersion:
           appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
       }),
-      projectTitle: project?.isScratch ? m(msg("No project")) : (project?.title ?? null),
-      threadTitle: thread?.title ?? null,
+      projectTitle: named?.isScratch ? m(msg("No project")) : readProjectTitle(named, m), // fwai:
+      threadTitle: thread && readAssistantThreadTitle(thread, m), // fwai: the assistant's name
       ...(getClientSettings().screenReaderWindowTitle && {
         screenReader: {
           threadStatus: thread === null ? null : resolveWindowTitleThreadStatus(thread, m),
@@ -222,6 +228,8 @@ function startDocumentTitle(router: AppRouter): void {
   onLocaleChange(write);
   router.subscribe("onResolved", updateOpenThread);
   useComposerDraftStore.subscribe(updateOpenThread);
+  appAtomRegistry.subscribe(personalAgent.stateValueAtom, write); // fwai:
+  appAtomRegistry.subscribe(assistantProjectKeysAtom, write); // fwai:
 }
 
 /**
@@ -324,6 +332,7 @@ export function startAppServices(): AppRouter {
     pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
   });
   startMainAppLocationTracking(router);
+  startAssistantHome(router); // fwai: general mode opens on the assistant
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();

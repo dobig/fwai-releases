@@ -4,6 +4,8 @@ fwai can run any coding agent from the official [ACP Registry](https://agentclie
 
 fwai negotiates ACP v2 preview when supported and falls back to ACP v1 automatically. For `claude-agent-acp`, set `CLAUDE_AGENT_ACP_EXPERIMENTAL_V2=0` in the instance's environment overrides if you need ACP v1.
 
+Outside [professional mode](./README.md#general-and-professional-mode), the web and desktop apps call **Settings → Providers** **AI accounts**. <!-- fwai: -->
+
 ## Add an agent
 
 - **From the ACP Registry**: Open **Settings → Providers → Add provider → Show more**, search for an agent compatible with your server, click **Add**, and complete sign-in. Registry agents are third-party code—review an agent's source and license before adding it.

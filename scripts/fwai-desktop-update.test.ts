@@ -23,7 +23,7 @@ import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Command } from "effect/cli";
 
-import { command, NEEDS_FULL_RELEASE_EXIT_CODE } from "./fwai-desktop-update.ts";
+import { command, NEEDS_FULL_RELEASE_EXIT_CODE, plan } from "./fwai-desktop-update.ts";
 import { computeDesktopRuntimeFingerprint } from "./lib/fwai-desktop-runtime-fingerprint.ts";
 import {
   type BundleFile,
@@ -895,5 +895,76 @@ describe("desktop update releases", () => {
         expect((yield* box.releases).length).toBe(count);
       }),
     ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live(
+    "plans prod: a new version is a full release, a released one with its runtime a hot update, any other stops",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const box = yield* sandbox();
+          const version: string = JSON.parse(
+            NodeFS.readFileSync(new URL("../apps/desktop/package.json", import.meta.url), "utf8"),
+          ).version;
+          const runtime = yield* fingerprint(version);
+          const record = {
+            ...runtime,
+            commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+          };
+
+          yield* box.seedFullRelease("v0.9.0", false, { ...record, version: "0.9.0" });
+          expect(yield* box.provide(plan("prod"))).toBe("full");
+
+          yield* box.seedFullRelease(`v${version}`, false, record);
+          expect(yield* box.provide(plan("prod"))).toBe("hot");
+
+          yield* fs.writeFileString(
+            path.join(box.ghDir, "releases", `v${version}`, "assets", "fwai-desktop-runtime.json"),
+            json({
+              ...record,
+              fingerprint: "c".repeat(64),
+              parts: { ...runtime.parts, migrations: "1".repeat(64) },
+            }),
+          );
+          const stopped = yield* box.provide(plan("prod")).pipe(Effect.flip);
+          expect(stopped).toMatchObject({ _tag: "DesktopNeedsFullReleaseError" });
+          expect(stopped.message).toContain(`v${version} is already released`);
+          expect(stopped.message).toContain("migrations changed");
+          expect(stopped.message).toContain("Bump the version");
+
+          // Planning builds, signs and publishes nothing.
+          expect(yield* fs.readFileString(box.buildLog)).toBe("");
+          expect(
+            (yield* box.releases).filter((release) => release.tag_name.startsWith("ota-")),
+          ).toEqual([]);
+        }),
+      ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live(
+    "plans staging: a hot update for its apps' runtime, otherwise nothing and no failure",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const box = yield* sandbox();
+          const runtime = yield* fingerprint("1.0.34");
+          const record = {
+            ...runtime,
+            commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+          };
+          expect(yield* box.provide(plan("staging"))).toBe("skip");
+
+          yield* box.seedFullRelease("v1.0.34-preview.20261224.7", true, {
+            ...record,
+            fingerprint: "c".repeat(64),
+          });
+          expect(yield* box.provide(plan("staging"))).toBe("skip");
+
+          yield* box.seedFullRelease("v1.0.34-preview.20261225.8", true, record);
+          expect(yield* box.provide(plan("staging"))).toBe("hot");
+        }),
+      ).pipe(Effect.provide(TestLayer)),
   );
 });

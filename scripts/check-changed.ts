@@ -43,6 +43,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 import { vitePlusCommand } from "./check-changed-command.ts";
+import { fwaiCheckSteps } from "./lib/fwai-check-changed.ts"; // fwai:
 
 const GiB = 1024 ** 3;
 
@@ -659,6 +660,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
         ]
       : []),
     ...(runKnip ? [command("knip", ["run", "knip:check"])] : []),
+    ...fwaiCheckSteps(files).map(([name, args]) => command(name, args)), // fwai:
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),

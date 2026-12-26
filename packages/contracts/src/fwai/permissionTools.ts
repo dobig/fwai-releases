@@ -247,6 +247,8 @@ export const FWAI_PERMISSION_TOOLS: Readonly<
   "fwai.plugins.data.read": ["fwai_code_plugins"],
   "fwai.plugins.data.write": ["fwai_code_plugins"],
   "fwai.plugins.manage": ["fwai_code_plugins"],
+  "fwai.plugins.tools.query": ["fwai_code_plugin_query"],
+  "fwai.plugins.tools.call": ["fwai_code_plugin_call"],
   "account.chat.read": ["fwai_code_chat_preferences", "fwai_code_chat_read"],
   "account.chat.send": ["fwai_code_chat_send"],
   "account.chat.clear": ["fwai_code_chat_preferences", "fwai_code_chat_send"],

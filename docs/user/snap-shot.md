@@ -4,6 +4,8 @@ Capture any window on your desktop—along with its app name, window title, and 
 
 Available in the desktop app on **macOS**, **Windows**, and **Linux (Wayland)** (X11 is not supported). Off by default.
 
+**Settings → SnapShots** is listed only in [professional mode](./README.md#general-and-professional-mode). <!-- fwai: -->
+
 ## Setup and usage
 
 1. Enable **Settings → SnapShots** and complete the platform permission and shortcut steps.

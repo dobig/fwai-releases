@@ -111,7 +111,7 @@ import {
   extendReplacementRangeForTrailingSpace,
   replaceTextRange,
 } from "../../composer-logic";
-import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import { useComposerPlaceholder } from "../../fwai/generalMode/generalModeChat"; // fwai:
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
@@ -690,6 +690,7 @@ function createComposerCitationVoiceDraft(input: {
 
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
   const gt = useGT();
+  const DEFAULT_COMPOSER_PLACEHOLDER = useComposerPlaceholder(); // fwai: by mode
   const m = useMessages();
   const {
     composerDraftTarget,

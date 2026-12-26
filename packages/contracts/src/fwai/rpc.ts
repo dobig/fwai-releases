@@ -60,6 +60,7 @@ import {
   PersonalAgentAskInput,
   PersonalAgentAskResult,
   PersonalAgentConfigureInput,
+  PersonalAgentEnableAutomaticallyInput,
   PersonalAgentError,
   PersonalAgentPermissions,
   PersonalAgentSetEnabledInput,
@@ -157,6 +158,7 @@ export const FWAI_WS_METHODS = {
   linksGetChain: "links.getChain",
   personalAgentGetState: "personalAgent.getState",
   personalAgentSetEnabled: "personalAgent.setEnabled",
+  personalAgentEnableAutomatically: "personalAgent.enableAutomatically",
   personalAgentSetPermissions: "personalAgent.setPermissions",
   personalAgentConfigure: "personalAgent.configure",
   personalAgentAsk: "personalAgent.ask",
@@ -327,6 +329,14 @@ const WsPersonalAgentSetEnabledRpc = Rpc.make(FWAI_WS_METHODS.personalAgentSetEn
   success: PersonalAgentState,
   error: personalAgentError,
 });
+const WsPersonalAgentEnableAutomaticallyRpc = Rpc.make(
+  FWAI_WS_METHODS.personalAgentEnableAutomatically,
+  {
+    payload: PersonalAgentEnableAutomaticallyInput,
+    success: PersonalAgentState,
+    error: personalAgentError,
+  },
+);
 const WsPersonalAgentSetPermissionsRpc = Rpc.make(FWAI_WS_METHODS.personalAgentSetPermissions, {
   payload: PersonalAgentPermissions,
   success: PersonalAgentState,
@@ -537,6 +547,7 @@ export const FWAI_WS_RPCS = [
   WsLinksGetChainRpc,
   WsPersonalAgentGetStateRpc,
   WsPersonalAgentSetEnabledRpc,
+  WsPersonalAgentEnableAutomaticallyRpc,
   WsPersonalAgentSetPermissionsRpc,
   WsPersonalAgentConfigureRpc,
   WsPersonalAgentAskRpc,

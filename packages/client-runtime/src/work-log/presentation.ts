@@ -27,6 +27,7 @@ import {
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivity";
 import { toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
+import { fwaiPluginToolTitle } from "@t3tools/shared/fwaiPluginToolLabel"; // fwai:
 
 import {
   summarizeT3ToolCalls,
@@ -328,6 +329,8 @@ export function resolveWorkEntryToolPresentation(
     entry.toolData,
     resolve,
   );
+  const plugin = fwaiPluginToolTitle(workEntryToolName(entry), workEntryToolInput(entry), output); // fwai:
+  if (plugin && presentation) return { ...presentation, displayName: plugin }; // fwai:
   if (definition === null || presentation === null || failed || status !== "completed") {
     return presentation;
   }

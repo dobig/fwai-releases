@@ -19,6 +19,7 @@ import {
   type OrchestrationV2ServerCommand,
   type PersonalAgentAskInput,
   type PersonalAgentConfigureInput,
+  type PersonalAgentEnableAutomaticallyInput,
   type PersonalAgentPermissions,
   type PersonalAgentSetEnabledInput,
   type PersonalAgentState,
@@ -45,6 +46,12 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ThreadShareService from "../threadShare/ThreadShareService.ts";
+import {
+  automaticPermissions,
+  canRunNow,
+  finishClaim,
+  makeApplyCurrentSettings,
+} from "./automaticSetup.ts";
 import {
   assignmentText,
   canEnforceReadOnlyTriage,
@@ -87,6 +94,13 @@ export class PersonalAgentService extends Context.Service<
     readonly getState: Effect.Effect<PersonalAgentState>;
     readonly setEnabled: (
       input: PersonalAgentSetEnabledInput,
+    ) => Effect.Effect<PersonalAgentState, PersonalAgentError>;
+    /**
+     * Turns the agent on here only if the account has none and its owner never turned it
+     * off; refused, it changes nothing and returns the state as it is.
+     */
+    readonly enableAutomatically: (
+      input: PersonalAgentEnableAutomaticallyInput,
     ) => Effect.Effect<PersonalAgentState, PersonalAgentError>;
     readonly configure: (
       input: PersonalAgentConfigureInput,
@@ -198,7 +212,11 @@ const make = Effect.gen(function* () {
   const lastSync = yield* Ref.make<RelayAgentSyncResponse | null>(null);
   const relayLinked = yield* Ref.make(false);
   const handling = yield* Semaphore.make(1);
+  const switching = yield* Semaphore.make(1);
+  /** Held while a claim's thread is made, so a model chosen meanwhile applies on top of it. */
+  const settingUp = yield* Semaphore.make(1);
   const crypto = yield* SecureRandom.SecureRandom;
+  const applyCurrentSettings = yield* makeApplyCurrentSettings;
   const scope = yield* PersonalAgentScope.PersonalAgentScope;
 
   const environmentId = environment.getEnvironmentId;
@@ -265,8 +283,29 @@ const make = Effect.gen(function* () {
       dispatchMode: { type: "queue_after_active" },
     });
 
+  const newAgentThreadId = crypto.uuidV4().pipe(
+    Effect.orDie,
+    Effect.map((uuid) => ThreadId.make(`personal-agent-${uuid}`)),
+  );
+
+  const switchThreadModel = Effect.fn("PersonalAgentService.switchThreadModel")(function* (
+    threadId: ThreadId,
+    modelSelection: ModelSelection,
+  ) {
+    yield* dispatch({
+      type: "thread.model-selection.set",
+      commandId: CommandId.make(
+        `personal-agent:model:${yield* crypto.uuidV4().pipe(Effect.orDie)}`,
+      ),
+      threadId,
+      modelSelection,
+    }).pipe(Effect.mapError(() => fail("failed", "Could not switch the agent's model.")));
+  });
+
   const ensureThread = Effect.fn("PersonalAgentService.ensureThread")(function* (
     modelSelection: ModelSelection | undefined,
+    /** The thread a claim named to the relay; the caller saves it once the setup is done. */
+    claimedThreadId?: ThreadId,
   ) {
     let config = yield* store.get;
     if (config.projectId === null || !(yield* workspace.projectExists(config.projectId))) {
@@ -280,19 +319,12 @@ const make = Effect.gen(function* () {
     } else if (config.directory !== null) {
       yield* workspace.upgradeFiles(config.directory);
     }
-    const shell =
-      config.threadId === null
-        ? null
-        : yield* orchestrator
-            .getThreadShell(config.threadId)
-            .pipe(Effect.orElseSucceed(() => null));
-    if (shell !== null && shell.deletedAt === null && shell.archivedAt === null) {
-      return config.threadId!;
-    }
+    const existing = claimedThreadId ?? config.threadId;
+    if (existing !== null && (yield* liveShell(existing)) !== null) return existing;
     if (modelSelection === undefined) {
       return yield* fail("invalid", "Choose the model the personal agent runs on.");
     }
-    const threadId = ThreadId.make(`personal-agent-${yield* crypto.uuidV4().pipe(Effect.orDie)}`);
+    const threadId = claimedThreadId ?? (yield* newAgentThreadId);
     yield* dispatch({
       type: "thread.create",
       commandId: CommandId.make(`personal-agent:create:${threadId}`),
@@ -314,9 +346,20 @@ const make = Effect.gen(function* () {
       threadId,
       enabled: false,
     }).pipe(Effect.ignore);
-    yield* persist((current) => ({ ...current, threadId }));
+    if (claimedThreadId === undefined) yield* persist((current) => ({ ...current, threadId }));
     return threadId;
   });
+
+  /**
+   * Changes the agent one at a time, reads the relay again before the next change may start, and
+   * then handles what the relay had waiting.
+   */
+  const changing = <E>(change: Effect.Effect<void, E>) =>
+    switching
+      .withPermits(1)(change.pipe(Effect.andThen(reconcile)))
+      .pipe(Effect.flatMap(handleSynced), Effect.andThen(getState));
+
+  const dropClaim = persist((config) => ({ ...config, claim: null }));
 
   const setEnabled: PersonalAgentService["Service"]["setEnabled"] = Effect.fn(
     "PersonalAgentService.setEnabled",
@@ -324,9 +367,8 @@ const make = Effect.gen(function* () {
     if (!input.enabled) {
       const response = yield* relay.setAgent({ enabled: false });
       if (response === null) return yield* fail("relay_unavailable");
-      yield* persist((config) => ({ ...config, enabled: false }));
-      yield* syncNow;
-      return yield* getState;
+      yield* persist((config) => ({ ...config, enabled: false, claim: null }));
+      return;
     }
     const config = yield* store.get;
     const instanceId = input.modelSelection?.instanceId ?? config.providerInstanceId;
@@ -338,6 +380,8 @@ const make = Effect.gen(function* () {
       return yield* fail("provider_not_read_only");
     }
     const threadId = yield* ensureThread(input.modelSelection);
+    // Dropped before the relay names this thread, or a crash would leave a claim that matches it.
+    if (config.claim !== null) yield* dropClaim;
     const response = yield* relay.setAgent({ enabled: true, threadId });
     if (response === null) return yield* fail("relay_unavailable");
     yield* persist((current) => ({
@@ -345,8 +389,88 @@ const make = Effect.gen(function* () {
       enabled: response.agent?.environmentId !== undefined,
       providerInstanceId: instance.instanceId,
     }));
-    yield* syncNow;
-    return yield* getState;
+  }, changing);
+
+  /** Gives a claim back; the relay ignores it once the agent is another thread's. */
+  const release = Effect.fn("PersonalAgentService.release")(function* (threadId: ThreadId) {
+    const released = yield* relay.setAgent({ enabled: false, setupFailed: true, threadId });
+    if (released === null) return yield* fail("relay_unavailable");
+    yield* Ref.update(lastSync, (synced) => synced && { ...synced, agent: released.agent });
+  });
+
+  /** The local half of a claim, wherever an earlier attempt stopped. */
+  const setUp = Effect.fn("PersonalAgentService.setUp")(function* ({
+    threadId,
+    modelSelection,
+  }: PersonalAgentStore.PersonalAgentClaim) {
+    if ((yield* registry.getInstance(modelSelection.instanceId)) === undefined) {
+      return yield* fail("invalid", "That provider is not available.");
+    }
+    yield* ensureThread(modelSelection, threadId);
+    const running = (yield* liveShell(threadId))?.modelSelection;
+    if (
+      running?.instanceId !== modelSelection.instanceId ||
+      running.model !== modelSelection.model
+    ) {
+      yield* switchThreadModel(threadId, modelSelection);
+    }
+    yield* persist(finishClaim);
+  });
+
+  /**
+   * The relay names this environment for the stored claim: finishes its setup or gives it back. A
+   * give-back the relay did not confirm keeps the claim, so the next attempt or sync settles it.
+   */
+  const settleClaim = Effect.gen(function* () {
+    const { claim } = yield* store.get;
+    if (claim !== null) yield* setUp(claim);
+  }).pipe(
+    settingUp.withPermits(1),
+    Effect.catch(
+      Effect.fnUntraced(function* (error) {
+        const { claim } = yield* store.get;
+        if (claim !== null) yield* release(claim.threadId);
+        yield* dropClaim;
+        return yield* error;
+      }),
+    ),
+    Effect.withSpan("PersonalAgentService.settleClaim"),
+  );
+
+  const claimAndSetUp = Effect.fn("PersonalAgentService.claimAndSetUp")(function* (
+    modelSelection: ModelSelection,
+  ) {
+    // Settles what an earlier attempt left, and learns who has the agent now.
+    if ((yield* reconcile) === null) return yield* fail("relay_unavailable");
+    if ((yield* Ref.get(lastSync))?.agent !== null) return;
+    const config = yield* store.get;
+    const live = config.threadId !== null && (yield* liveShell(config.threadId)) !== null;
+    const threadId = live ? config.threadId! : yield* newAgentThreadId;
+    const claim = { threadId, modelSelection, permissions: automaticPermissions(config) };
+    yield* persist((current) => ({ ...current, claim }));
+    const answer = yield* relay.claimAgent({ threadId });
+    // It may have been granted all the same, so the claim stays for the next sync to settle.
+    if (answer === null) return yield* fail("relay_unavailable");
+    yield* answer.claimed ? settleClaim : dropClaim;
+  });
+
+  const enableAutomatically: PersonalAgentService["Service"]["enableAutomatically"] = Effect.fn(
+    "PersonalAgentService.enableAutomatically",
+  )(function* ({ modelSelections }) {
+    yield* applyCurrentSettings.pipe(
+      Effect.mapError(() => fail("failed", "Could not read the settings.")),
+    );
+    for (const modelSelection of modelSelections) {
+      const instance = yield* registry.getInstance(modelSelection.instanceId);
+      if (instance === undefined) continue;
+      if (!confinesReadsToGrantedPaths(instance.driverKind)) {
+        return yield* fail("provider_not_read_only");
+      }
+      if (!(yield* canRunNow(instance))) continue;
+      // A client that leaves must not stop it halfway.
+      return yield* changing(claimAndSetUp(modelSelection).pipe(Effect.uninterruptible));
+    }
+    return yield* fail("invalid", "No provider that can run the agent is available.");
   });
 
   /** The owner switches the agent's model or edits their instructions; both apply to the next turn. */
@@ -361,28 +485,42 @@ const make = Effect.gen(function* () {
       }
       const config = yield* store.get;
       if (config.threadId !== null) {
-        yield* dispatch({
-          type: "thread.model-selection.set",
-          commandId: CommandId.make(
-            `personal-agent:model:${yield* crypto.uuidV4().pipe(Effect.orDie)}`,
-          ),
-          threadId: config.threadId,
-          modelSelection: input.modelSelection,
-        }).pipe(Effect.mapError(() => fail("failed", "Could not switch the agent's model.")));
+        yield* switchThreadModel(config.threadId, input.modelSelection);
       }
-      yield* persist((current) => ({ ...current, providerInstanceId: instance.instanceId }));
+      const { modelSelection } = input;
+      yield* persist((current) => ({
+        ...current,
+        providerInstanceId: instance.instanceId,
+        // The owner's choice wins over the claim's, and keeps the owner's own grants.
+        claim: current.claim && { ...current.claim, modelSelection, permissions: null },
+      }));
     }
     if (input.instructions !== undefined) {
       const instructions = input.instructions.trim();
       yield* persist((current) => ({ ...current, instructions }));
     }
+    const patch = input.permissions;
+    if (patch !== undefined) {
+      yield* persist((current) => ({
+        ...current,
+        permissions: { ...current.permissions, ...patch },
+        claim: current.claim && {
+          ...current.claim,
+          permissions: current.claim.permissions && { ...current.claim.permissions, ...patch },
+        },
+      }));
+    }
     return yield* getState;
-  });
+  }, settingUp.withPermits(1));
 
   const setPermissions: PersonalAgentService["Service"]["setPermissions"] = Effect.fn(
     "PersonalAgentService.setPermissions",
   )(function* (permissions) {
-    yield* persist((config) => ({ ...config, permissions }));
+    yield* persist((config) => ({
+      ...config,
+      permissions,
+      claim: config.claim && { ...config.claim, permissions: null },
+    }));
     return yield* getState;
   });
 
@@ -476,7 +614,7 @@ const make = Effect.gen(function* () {
     function* (callerThreadId) {
       yield* requireAgentThread(callerThreadId);
       const synced = yield* relay.sync;
-      if (synced === null) return yield* fail("relay_unavailable");
+      if (synced === null || synced === "unlinked") return yield* fail("relay_unavailable");
       yield* Ref.set(lastSync, synced);
       return synced.inbox;
     },
@@ -545,7 +683,7 @@ const make = Effect.gen(function* () {
     requestId: string,
   ) {
     const synced = yield* relay.sync;
-    if (synced === null) return yield* fail("relay_unavailable");
+    if (synced === null || synced === "unlinked") return yield* fail("relay_unavailable");
     const request = synced.inbox.find((candidate) => candidate.id === requestId);
     if (request === undefined) return yield* fail("not_found", "That request is no longer open.");
     return request.body;
@@ -1086,25 +1224,51 @@ const make = Effect.gen(function* () {
         ),
       );
 
-  const syncNow = Effect.gen(function* () {
+  /** Takes over who the relay says has the agent; null while it cannot be asked. */
+  const reconcile = Effect.gen(function* () {
     const synced = yield* relay.sync;
-    yield* Ref.set(relayLinked, synced !== null);
-    if (synced === null) return;
-    yield* Ref.set(lastSync, synced);
-    const isAgentEnvironment = synced.agent?.environmentId === (yield* environmentId);
-    const config = yield* store.get;
-    // Turned on elsewhere: this environment stops taking requests; its thread stays as history.
-    if (config.enabled !== isAgentEnvironment) {
-      yield* store
-        .update((current) => ({ ...current, enabled: isAgentEnvironment }))
-        .pipe(Effect.ignore);
+    yield* Ref.set(relayLinked, synced !== null && synced !== "unlinked");
+    if (synced === null) return null;
+    if (synced === "unlinked") {
+      // Removed from the account, so another computer may have the agent. Linked again, the next
+      // sync says who does.
+      yield* Ref.set(lastSync, null);
+      if ((yield* store.get).enabled) yield* persist((current) => ({ ...current, enabled: false }));
+      return null;
     }
-    for (const request of synced.outbox) yield* handle("outbox", request);
-    for (const request of synced.inbox) yield* handle("inbox", request);
+    yield* Ref.set(lastSync, synced);
+    const { agent } = synced;
+    const isAgentEnvironment = agent?.environmentId === (yield* environmentId);
+    const { claim } = yield* store.get;
+    if (isAgentEnvironment && claim?.threadId === agent.threadId) {
+      yield* settleClaim.pipe(Effect.uninterruptible);
+    } else {
+      if (claim !== null) yield* dropClaim;
+      // Nothing was ever set up here: a claim whose answer got lost, and nothing to finish it with.
+      if (isAgentEnvironment && (yield* store.get).threadId === null) {
+        yield* release(agent.threadId);
+      }
+    }
+    // Turned on elsewhere: this environment stops taking requests; its thread stays as history.
+    // Named by the relay without a thread here, nothing could take one.
+    const config = yield* store.get;
+    const enabled = isAgentEnvironment && config.threadId !== null;
+    if (config.enabled !== enabled) yield* persist((current) => ({ ...current, enabled }));
+    return synced;
   }).pipe(
-    Effect.catchCause((cause) => Effect.logWarning("Personal agent sync failed", { cause })),
-    Effect.withSpan("PersonalAgentService.sync"),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Personal agent sync failed", { cause }).pipe(Effect.as(null)),
+    ),
   );
+
+  const handleSynced = Effect.fnUntraced(function* (synced: RelayAgentSyncResponse | null) {
+    for (const request of synced?.outbox ?? []) yield* handle("outbox", request);
+    for (const request of synced?.inbox ?? []) yield* handle("inbox", request);
+  });
+
+  const syncNow = switching
+    .withPermits(1)(reconcile)
+    .pipe(Effect.flatMap(handleSynced), Effect.withSpan("PersonalAgentService.sync"));
 
   const receive: PersonalAgentService["Service"]["receive"] = Effect.fn(
     "PersonalAgentService.receive",
@@ -1147,6 +1311,7 @@ const make = Effect.gen(function* () {
   return PersonalAgentService.of({
     getState,
     setEnabled,
+    enableAutomatically,
     configure,
     setPermissions,
     ask,

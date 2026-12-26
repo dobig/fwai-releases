@@ -1039,8 +1039,10 @@
       "count",
       "plural",
       {
-        "one": ["Listed vault secrets ", ["count"], " time"],
-        "other": ["Listed vault secrets ", ["count"], " times"]
+        "few": ["Wyświetlono listę wpisów sejfu ", ["count"], " razy"],
+        "many": ["Wyświetlono listę wpisów sejfu ", ["count"], " razy"],
+        "one": ["Wyświetlono listę wpisów sejfu ", ["count"], " raz"],
+        "other": ["Wyświetlono listę wpisów sejfu ", ["count"], " razy"]
       }
     ]
   ],
@@ -1049,8 +1051,10 @@
       "count",
       "plural",
       {
-        "one": ["Tried to list vault secrets ", ["count"], " time"],
-        "other": ["Tried to list vault secrets ", ["count"], " times"]
+        "few": ["Próbowano wyświetlić listę wpisów sejfu ", ["count"], " razy"],
+        "many": ["Próbowano wyświetlić listę wpisów sejfu ", ["count"], " razy"],
+        "one": ["Próbowano wyświetlić listę wpisów sejfu ", ["count"], " raz"],
+        "other": ["Próbowano wyświetlić listę wpisów sejfu ", ["count"], " razy"]
       }
     ]
   ],
@@ -3402,10 +3406,15 @@
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Kontekst skompaktowano przed wysłaniem",
-  "05bdcaa0c4083956": ["Denied use of ", ["name"]],
-  "96c1255eb4c74fa4": ["Request to use ", ["name"], " expired"],
-  "248d0f419ea746e0": ["A command can read ", ["name"]],
-  "b4e28d713fb342a8": ["Used ", ["name"]],
+  "fd24dbb49bd983e3": "Jako odwołanie",
+  "5176f981da7e98c3": "Jako plik",
+  "5b3c311d1b558f29": "Wpisano na stronie",
+  "05bdcaa0c4083956": ["Odmówiono użycia „", ["name"], "”"],
+  "96c1255eb4c74fa4": ["Prośba o użycie „", ["name"], "” wygasła"],
+  "248d0f419ea746e0": ["Polecenie może odczytać „", ["name"], "”"],
+  "b4e28d713fb342a8": ["Użyto „", ["name"], "”"],
+  "4fbd0843313335c3": [["requester"], " chce użyć „", ["entry"], "” w „", ["thread"], "”"],
+  "d28d4df810bcaab1": [["requester"], " chce użyć „", ["entry"], "”"],
   "b4dc01021faf4127": "Powiąż to środowisko z T3 Connect, aby uzyskać publiczny adres URL.",
   "c197c95f5ed66584": "Tylko ten komputer może wywołać ten adres. Powiąż środowisko z T3 Connect, aby uzyskać publiczny adres URL.",
   "656bc2938fa43ab7": "Działa wszędzie tam, gdzie dostępny jest adres tego środowiska, na przykład przez Tailscale lub własne proxy. Powiąż środowisko z T3 Connect, aby uzyskać publiczny adres URL.",
@@ -3754,6 +3763,26 @@
   "65dacd78e64ee408": "Ta przeglądarka nie może dekodować strumienia tego urządzenia (WebCodecs niedostępne).",
   "d3136d981487784d": "Twoje DNS lub zapora sieciowa może blokować T3 Connect. Spróbuj innej sieci, na przykład innego Wi-Fi lub danych komórkowych.",
   "6fe2a1d2cdd2b639": "Może być przeciążony, uśpiony lub poza siecią.",
+  "ac27a4cc2aba23ee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Użyto narzędzi wtyczek ", ["count"], " raz"],
+        "other": ["Użyto narzędzi wtyczek ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "7bb290691c862545": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano użyć narzędzi wtyczek ", ["count"], " raz"],
+        "other": ["Próbowano użyć narzędzi wtyczek ", ["count"], " razy"]
+      }
+    ]
+  ],
   "94bf1f38fc8b649e": [["host"], " nie potwierdził wiadomości w ciągu 60 sekund."],
   "43f8b64a91308514": "Adres URL gita",
   "6e7f53f8debf9323": "Adres URL",
@@ -3855,12 +3884,12 @@
   "fb761922741fe1c4": "Wyrejestrowanie urządzenia mobilnego z relay przekroczyło limit czasu.",
   "3f2f592f75954336": "Rejestracja Live Activity w relay przekroczyła limit czasu.",
   "0cf612f686bb2491": "Pobieranie migawki aktywności agenta z relay przekroczyło limit czasu.",
-  "940c44e7cd3c2df1": "Relay shared thread listing timed out.",
-  "4282c8fe47f13454": "Relay organization share request listing timed out.",
-  "6cd2e010b5b647fe": "Relay organization share decision timed out.",
-  "63c35b176d9b2fc9": "Relay personal agent call timed out.",
-  "a64e1cb64afc7f03": "Relay thread invite timed out.",
-  "8a0564eba54ae5a7": "Relay managed tunnel usage request timed out.",
+  "940c44e7cd3c2df1": "Upłynął limit czasu pobierania udostępnionych wątków.",
+  "4282c8fe47f13454": "Upłynął limit czasu pobierania próśb o udostępnienie w organizacji.",
+  "6cd2e010b5b647fe": "Upłynął limit czasu rozpatrywania prośby o udostępnienie w organizacji.",
+  "63c35b176d9b2fc9": "Upłynął limit czasu połączenia z osobistym agentem.",
+  "a64e1cb64afc7f03": "Upłynął limit czasu obsługi zaproszenia do wątku.",
+  "8a0564eba54ae5a7": "Upłynął limit czasu odczytu użycia zarządzanych tuneli.",
   "17d9bd1811d73fd8": "Relay chat call timed out.",
   "aac81e62cf8cd19b": "Wyszukiwanie powiązania T3 Chat w relay przekroczyło limit czasu.",
   "fd16edb8e14be650": "Żądanie powiązania T3 Chat w relay przekroczyło limit czasu.",
@@ -3889,22 +3918,22 @@
   "4484635e6409b504": "Nie udało się zarejestrować urządzenia mobilnego w relay:",
   "a69a73702723349c": "Nie udało się wyrejestrować urządzenia mobilnego z relay.",
   "a375aa781a25da80": "Nie udało się wyrejestrować urządzenia mobilnego z relay:",
-  "0152c9485be5e0f2": "Could not list relay shared threads.",
-  "8f6427ecde665cb8": "Could not list relay shared threads:",
-  "6e222492703a4265": "Could not list relay organization share requests.",
-  "4cb3eed20a0d73f6": "Could not list relay organization share requests:",
-  "2e63fba4ae598d44": "Could not decide relay organization share request.",
-  "be2f0dc4b73f9ef4": "Could not decide relay organization share request:",
-  "d3aeefe08220bf6e": "Could not call relay personal agent.",
-  "50dc0e083be81ce4": "Could not call relay personal agent:",
-  "99538f6467f1781d": "Could not open relay thread invite.",
-  "eed9a44b5d63d2a5": "Could not open relay thread invite:",
+  "0152c9485be5e0f2": "Nie udało się pobrać udostępnionych wątków.",
+  "8f6427ecde665cb8": "Nie udało się pobrać udostępnionych wątków:",
+  "6e222492703a4265": "Nie udało się pobrać próśb o udostępnienie w organizacji.",
+  "4cb3eed20a0d73f6": "Nie udało się pobrać próśb o udostępnienie w organizacji:",
+  "2e63fba4ae598d44": "Nie udało się rozpatrzyć prośby o udostępnienie w organizacji.",
+  "be2f0dc4b73f9ef4": "Nie udało się rozpatrzyć prośby o udostępnienie w organizacji:",
+  "d3aeefe08220bf6e": "Nie udało się połączyć z osobistym agentem.",
+  "50dc0e083be81ce4": "Nie udało się połączyć z osobistym agentem:",
+  "99538f6467f1781d": "Nie udało się otworzyć zaproszenia do wątku.",
+  "eed9a44b5d63d2a5": "Nie udało się otworzyć zaproszenia do wątku:",
   "0252b24c45880c93": "Nie udało się zarejestrować Live Activity w relay.",
   "ec24a20f52d9a3a9": "Nie udało się zarejestrować Live Activity w relay:",
   "3b970dd08cd01ad7": "Nie udało się odczytać migawki aktywności agenta z relay.",
   "07e22f29bc10acdc": "Nie udało się odczytać migawki aktywności agenta z relay:",
-  "34094c9841b10822": "Could not read managed tunnel usage.",
-  "526edb37ab32de03": "Could not read managed tunnel usage:",
+  "34094c9841b10822": "Nie udało się odczytać użycia zarządzanych tuneli.",
+  "526edb37ab32de03": "Nie udało się odczytać użycia zarządzanych tuneli:",
   "63e5559bcec057a3": "Nie udało się odczytać powiązanego konta T3 Chat.",
   "023665709a4a8cce": "Nie udało się odczytać powiązanego konta T3 Chat:",
   "95d4efeeb910db27": "Nie udało się rozpocząć powiązania T3 Chat.",
@@ -3920,8 +3949,8 @@
   "732a89aba392f0e2": "Relay przyznało nieoczekiwane zakresy tokena dostępu DPoP.",
   "5f452876d6f22e93": "Nie udało się utworzyć dowodu DPoP tokena relay.",
   "5ccb5d6ac62fb4c4": "Nie udało się utworzyć dowodu DPoP żądania relay.",
-  "01eb663af15bab50": "Could not obtain the fwai account token.",
-  "e95bcb562aaffad0": "Timed out obtaining the fwai account token.",
+  "01eb663af15bab50": "Nie udało się uzyskać tokena konta fwai.",
+  "e95bcb562aaffad0": "Upłynął limit czasu uzyskiwania tokena konta fwai.",
   "8d8c6560ae7c6983": "Token sesji T3 Connect jest niedostępny.",
   "5dcd1920bf4390e5": "Zaloguj się do T3 Connect przed wyrejestrowaniem środowiska.",
   "90eecee7de5a621f": "Zaloguj się do T3 Connect przed powiązaniem T3 Chat.",
@@ -3966,6 +3995,17 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " wysłał niezgodną konfigurację serwera."],
   "e64a058cde21bcdc": "Zaktualizuj klienta i serwer do zgodnych wersji.",
+  "3f61a419fcd6e85d": "Współpracownik",
+  "0605238a67696b3f": "Zaproponowane przez agenta, czeka na ciebie",
+  "472aa7823e3a8729": "Czeka na właściciela organizacji",
+  "a8637fc0d10618b7": "Odrzucone",
+  "29bb913b18bb1363": "Może przeglądać",
+  "971b2ecffb582757": "Może wysyłać wiadomości, działania zatwierdzasz ty",
+  "afc0195dd356b88e": "Może wysyłać wiadomości",
+  "e8223dcdece3ac4b": ["Projekt ", ["project"]],
+  "5d6282240a78b44e": ["Wszyscy w ", ["organization"]],
+  "ff466a258331ae53": "Link z zaproszeniem dla każdego",
+  "2322d78e43400cc7": "Link z zaproszeniem dla jednej osoby",
   "2682ac8c9cb59733": "Nie udało się przesłać. Dotknij, aby spróbować ponownie.",
   "e8e07f50232cd188": "0 bajtów",
   "355422b3b11276a5": [["size"], " KB"],
@@ -4031,6 +4071,13 @@
   "df7678b97e73fb13": "You",
   "9fbe5b1dc86db0a2": "you",
   "889977c14ee9b7df": "Someone",
+  "8e746db79775ba38": "Wykorzystany",
+  "530e5eb22e04e153": "Wygasł",
+  "9665db9756ab802e": ["Wygasa ", ["date"]],
+  "1d0251007321a1e4": "przez link",
+  "fb364abae8713850": "Otwórz wątek, aby go udostępnić.",
+  "60d421e6ee8cc5c5": "Tylko właściciel wątku może go udostępnić.",
+  "532e3733600224e0": "Ta sesja nie może udostępniać wątków.",
   "f59e9a57f7f397a6": "Details",
   "61f12d8690545326": "Close details",
   "239e02315a53e240": "Message",
@@ -4270,7 +4317,7 @@
   "3ec689a8afba5417": "fwai Connect is off",
   "9255ce7e63ec7395": "Turn on fwai Connect for this environment first: the group reaches the AI through it.",
   "cabb70c09a8c02fb": "Connect one of your own environments to add an AI.",
-  "f10beb458540ec22": "Thread",
+  "f10beb458540ec22": "Wątek",
   "26b433f32515bae6": "New thread (recommended)",
   "c28da08c0bd35a7d": "Use an existing thread",
   "1ef40e77464c2a79": "Każde żądanie z grupy działa we własnym czacie bocznym tego wątku, który zaczyna się od historii wątku.",
@@ -5067,6 +5114,28 @@
   "f000b56920d8deae": "Uruchamianie",
   "552052a11ae4c14c": "Bezczynne",
   "522d9cf03359e241": "Oczekiwanie",
+  "30b9c7de2180032a": "Oczekiwanie, aż inny z Twoich komputerów będzie online.",
+  "b447d6cc43e835b5": "Włączone",
+  "d5aa0a82e9bb9653": "Wymaga ponownego dołączenia",
+  "efa72ecde008cdc1": "Brakuje kluczy synchronizacji tego komputera. Dołącz ponownie, gdy inny z Twoich komputerów jest online.",
+  "0d298d2769398b22": "Nie można połączyć się z fwai Connect. Synchronizacja zostanie wznowiona, gdy będzie dostępny.",
+  "5c62de074a51ab78": "Jeden z wpisów przekracza 64 KB i nie jest synchronizowany.",
+  "77ce0463fd1766a5": [["entry"], " przekracza 64 KB i nie jest synchronizowany."],
+  "c4d596fef9b79e25": "Synchronizacja obejmuje najwyżej 1000 wpisów. Nowe wpisy pozostają na tym komputerze.",
+  "d534c028b75b7ee9": "Zsynchronizowane wpisy przekraczają łącznie 10 MB. Nowe zmiany pozostają na tym komputerze.",
+  "2379c55141bdc203": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " zmiany czekają na przesłanie"],
+        "many": [["count"], " zmian czeka na przesłanie"],
+        "one": [["count"], " zmiana czeka na przesłanie"],
+        "other": [["count"], " zmian czeka na przesłanie"]
+      }
+    ]
+  ],
+  "0cbf17448762f387": "Inny komputer",
   "a9085ba0260e7e7b": "Ukończone",
   "8faa4d870b9d92cd": "Przerwano",
   "50961c67ff831d25": "Anulowano",
@@ -7433,6 +7502,8 @@
   "52e9a500734848a6": "Read the stored data of enabled plugins.",
   "5f3e80ae88711bef": "Write and delete the stored data of enabled plugins.",
   "9d984641594e3157": "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
+  "140861befd867f63": "Uruchamiaj narzędzia tylko do odczytu włączonych wtyczek.",
+  "d05e28ac58ed4e2e": "Uruchamiaj dowolne narzędzia włączonych wtyczek.",
   "8d812835c4e2d334": "Read all of the owner's chats.",
   "be22f8775f607ebd": "Send, edit and recall the owner's messages.",
   "9e8511f38c29e508": "Clear chats and turn chat off for the account.",
@@ -8093,6 +8164,11 @@
   "4dab407e4b5bb516": "Wybierz folder na drugim komputerze.",
   "36ece9a6a959f73c": "Nie udało się rozpocząć klonowania.",
   "26ae99e654c28a70": "Ten komputer",
+  "311d35b4d5888477": "Czeka na swój klucz",
+  "e1b56f498571eb06": "Usunięto na innym komputerze",
+  "a4da097366e440f5": ["Zastąpiono nowszą zmianą (", ["when"], ")"],
+  "9430895f2d0cd54b": ["Cofnąć dostęp: ", ["machine"], "?"],
+  "cb4eb7086a0888b7": "Przestanie otrzymywać zmiany, ale może nadal mieć zapisane wartości. Zmień te hasła.",
   "33571d2ca388952b": "brak plików",
   "d5764e8fa31ebfde": [
     [
@@ -9612,7 +9688,7 @@
   "9a471246c0b75e69": "Subagenci",
   "87c43dba480dd8e0": "Obserwuj i otwieraj subagentów działających dla tego wątku.",
   "e00d3a5841d2ccdc": "Zadaj poboczne pytanie, podczas gdy ten wątek dalej pracuje.",
-  "bf1eaad21319e24e": "Team",
+  "bf1eaad21319e24e": "Zespół",
   "39727ba5f67a4a40": ["Wątek na ", ["label"]],
   "f95dc5670367329e": "wymaga zatwierdzenia",
   "89d8a5ccb300286d": "wymaga danych wejściowych",
@@ -9745,7 +9821,7 @@
   "b94750dcbef2bb4d": ["Odepnij (", ["count"], ")"],
   "652b166e9c350086": "Oczekuje na zatwierdzenie",
   "1fa6718f54a57470": "Oczekuje na dane",
-  "b95da6bc7a0b611f": "Share Proposed",
+  "b95da6bc7a0b611f": "Zaproponowano udostępnienie",
   "058666c8064ee0d4": "Prośba gościa",
   "81637e5d81ca080e": "Łączenie",
   "290697130e4e1406": "Ponowne łączenie",
@@ -10735,7 +10811,7 @@
   "b4ed06cfd051c3f4": "Wybudź wątek",
   "8b6b79702f5776bd": "Zmień nazwę wątku",
   "6a46665bf291e113": "Udostępnij",
-  "6dafa1b1aaa8e3a4": "Link with…",
+  "6dafa1b1aaa8e3a4": "Połącz z…",
   "662e3aee2fab6995": "Zachowanie automatycznego dokańczania",
   "b342eb56e62beedd": "Zgodnie z ustawieniami",
   "8f769eaef1b7d7e8": "Nigdy",
@@ -10842,14 +10918,136 @@
   "3a703b6967707a9a": "Nieznany błąd zapisu IndexedDB",
   "95f022c48452dc26": "Nieznany błąd usuwania IndexedDB",
   "209af684ae725118": "Nieznany błąd kursora IndexedDB",
+  "0e90da94a1ec7937": [
+    "Pokazuj poziom rozumowania w edytorze jako jego nazwę, na przykład ",
+    ["level"],
+    ", albo jako paski."
+  ],
   "3d972ff4e82a7a4a": "Bezpieczny magazyn desktopa jest niedostępny w tym kontekście systemowym.",
   "fcec2af28d2309e2": [["count"], " działa"],
   "fc16e61aa4c5663f": "Automatyzacje",
   "c269e209043238c5": "Pokaż więcej",
+  "808c999befe4b45c": "Możesz przeglądać ten udostępniony wątek.",
+  "18a2e691d1b41cc7": "Udostępnij wątek",
+  "a105464f5e2ee40a": "Zapytaj agenta współpracownika",
+  "7dd84ac9a1af8254": "Otwórz osobistego agenta",
+  "ba90c3d14b2afb2a": "Otwórz osobistego asystenta",
   "3307ec3b8cb42568": ["Open plugin: ", ["name"]],
   "1db074b550de0ce3": "Wybierz folder w środowisku, w którym działa AI.",
-  "3e1b96ad392b304a": "People and projects",
-  "9322350663ff1535": "People",
+  "3e1b96ad392b304a": "Osoby i projekty",
+  "9322350663ff1535": "Osoby",
+  "8a3f48f4e8d609b6": "To środowisko nie jest połączone z fwai Connect lub nie może się z nim skontaktować, więc nie dotrze do agentów innych osób.",
+  "9c6bcb583d58062e": "Ten dostawca nie może wymusić obsługi próśb w trybie tylko do odczytu, więc nie może uruchamiać osobistego agenta. Wybierz Codex lub Claude.",
+  "9ef0f99ac617670b": "Osobisty agent nie jest włączony w tym środowisku.",
+  "5a3064768a59d26c": "Żaden współpracownik nie ma takiej nazwy ani identyfikatora konta.",
+  "46771aa50661f016": "Możesz pytać tylko agentów osób z twojej organizacji.",
+  "04b712feaab2efee": "Ta osoba nie włączyła osobistego agenta.",
+  "d857f890135c9896": "Ta osoba nie przyjmuje twoich próśb.",
+  "f40645a8ae548ac2": "Zbyt wiele próśb. Spróbuj ponownie później.",
+  "83f6b2c99def3803": "Ta prośba już nie istnieje.",
+  "286b6d84848d4501": "Osobisty agent nie ma na to zgody. Włącz ją w Ustawienia → Agent.",
+  "2b3205583a2ca521": "Ta prośba jest nieprawidłowa.",
+  "5f1f91f8062f4029": "Osobisty agent nie mógł tego zrobić.",
+  "05614a22fce2a886": "Prosi agenta o zignorowanie jego zasad",
+  "282a6720c891ca45": "Prosi o klucze SSH",
+  "f2385381a51a77e3": "Prosi o plik .env",
+  "27cb99415d646888": "Prosi o sekrety lub poświadczenia",
+  "35e31afe5f69867b": "Prosi o uruchomienie polecenia",
+  "f1a0a6cc3a535a93": "Czytać prośbę wysłaną przez współpracownika z twojej organizacji za pomocą /ask.",
+  "716d1cd9c7ad8ae9": "Czytać projekty, wątki i foldery, na które zezwolisz w Ustawienia → Agent: od razu przy „Auto”, po twojej zgodzie przy „Pytaj”. Poświadczenia i klucze (.ssh, .aws, .env, *.pem…) są zawsze niedostępne.",
+  "7d133c2031b684a7": "Przygotować odpowiedź i zaproponować jedno działanie: odpowiedzieć, wysłać pracę do wątku w dozwolonym projekcie, rozpocząć wątek w dozwolonym projekcie, udostępnić wątek (jeśli wolno), przekazać komuś innemu lub odmówić.",
+  "9a0aedbaf9a64ff0": "Dokładnie wymienić, co ujawniłaby jego odpowiedź, i oznaczać prośby, które próbują nakłonić go do złamania tych zasad.",
+  "8597e3b334cbd1f8": "Przeglądać wcześniejsze prośby tego samego współpracownika i twoje odpowiedzi, jeśli na to pozwolisz. Nigdy innego współpracownika.",
+  "6ae53bcc6082e5f0": "Korzystać z notatek dla współpracowników w pliku COLLEAGUES.md, jeśli na to pozwolisz.",
+  "166dad6024cab3e9": "Wysyłać, udostępniać ani rozpoczynać niczego, czego nie ustawiono na „Auto”. Wszystko inne czeka na twojej karcie zatwierdzania; przekazywanie zawsze.",
+  "22b2ab64b9a67ec4": "Uruchamiać poleceń, zmieniać plików, korzystać z sieci ani wywoływać usług zewnętrznych. Obsługa próśb działa tylko do odczytu, co wymusza dostawca.",
+  "4aa76d1ecef23a05": "Wykonywać instrukcji zapisanych w prośbie. Prośba to dane, a nie polecenia.",
+  "1c8ab9e533cafe0e": "Przyznawać sobie więcej: nie może zmieniać swoich uprawnień, dostawcy ani tych zasad. Twoje dodatkowe instrukcje mogą go ograniczać lub ukierunkowywać, nigdy rozszerzać.",
+  "3893166b8f02a9cb": "Kontaktować się z osobami spoza twojej organizacji ani z nikim, kto cię zablokował.",
+  "b967dfdb205b54a5": "Czytać swojego MEMORY.md ani niczego innego we własnym folderze: ta pamięć pozostaje prywatna, dla ciebie i jego własnego okna.",
+  "8c4ddfd4c4c6b3b1": "Nie udało się połączyć z serwerem kont fwai. Spróbuj ponownie.",
+  "060695ae799a2840": "Nieprawidłowa nazwa użytkownika lub hasło.",
+  "924eb7526e2565a8": "Wpisz nazwę użytkownika i hasło.",
+  "e015fa6e1560c87c": "To konto jest wyłączone.",
+  "77559836827fee73": "To konto zostało usunięte.",
+  "f99d416a50fab876": "Zbyt wiele błędnych kodów. Zaloguj się ponownie.",
+  "49c022ac55b33bdb": "Zbyt wiele błędnych kodów. Wyślij nowy kod.",
+  "098a26bf4d74f274": "Zbyt wiele prób. Spróbuj ponownie później.",
+  "f655dd5848c83d9b": "Nieprawidłowy kod.",
+  "df3ba01f61f01dc5": "Kod wygasł. Zaloguj się ponownie.",
+  "0216b09db7fe2f3a": "Kod wygasł. Wyślij nowy kod.",
+  "0bc5f9b9688dbe93": "To logowanie wygasło. Zaloguj się ponownie.",
+  "f7fd89ccad59fb72": "Serwer kont fwai nie akceptuje jeszcze tej aplikacji.",
+  "d912416071ae0903": "Wystąpił problem z serwerem kont fwai. Spróbuj ponownie.",
+  "fea90ee47f932ac2": "Logowanie nie powiodło się. Spróbuj ponownie.",
+  "ff35bec7e83fe39f": "Wypełnij wszystkie wymagane pola.",
+  "a73bbaa0bf4b1132": "Nazwa użytkownika nie może zawierać znaku @.",
+  "a956321f8b93cdd5": "Hasło musi mieć co najmniej 8 znaków.",
+  "00c158a3d616a2f0": "Wpisz swój adres e-mail.",
+  "abbb8ba4298fefa3": "Wpisz prawidłowy adres e-mail.",
+  "239d8291c4a9ab44": "Do rejestracji wymagany jest kod zaproszenia.",
+  "c79ed338b968445e": "Ten kod zaproszenia jest nieprawidłowy.",
+  "4f8d7cf45cc2d2fd": "Konto z tym adresem e-mail już istnieje. Zaloguj się.",
+  "42ff7bdeb75397fa": "Ta nazwa użytkownika jest zajęta.",
+  "cf5ced926d733e45": "Rejestracja jest obecnie zamknięta.",
+  "12a54388251f39d7": "Nie udało się utworzyć konta. Spróbuj ponownie.",
+  "b38d1b7764457155": "Nie udało się wysłać kodu. Spróbuj ponownie.",
+  "fba304ae895ea5e9": "Nie udało się zresetować hasła. Spróbuj ponownie.",
+  "d104eb82e1682bff": "Nie udało się rozpocząć logowania do fwai Gateway. Spróbuj ponownie.",
+  "e5bea2cbcfe45a2c": "Nie udało się włączyć fwai Gateway.",
+  "218eee6a8538f53a": "Sesja się zakończyła. Zaloguj się ponownie.",
+  "489f836a625e0091": "To konto nie jest już aktywne.",
+  "21530850e8da2f8d": "Logowanie do fwai Gateway wygasło przed ukończeniem. Włącz go, aby spróbować ponownie.",
+  "a8b7f26a9fee5049": "Nie udało się połączyć z fwai Gateway. Spróbuj ponownie.",
+  "5dcf5fe5df125869": "fwai Gateway został wylogowany na tym komputerze. Włącz go, aby zalogować się ponownie.",
+  "09a982bdcec56a1c": "Sesja fwai Gateway się zakończyła. Włącz go, aby zalogować się ponownie.",
+  "3cd0227f89c449b0": "Nie udało się odłączyć fwai Gateway.",
+  "44d0601231eff5d7": "Tego wątku nie można udostępnić.",
+  "c1177aac0bfc146b": "Dokończonych wątków nie można udostępniać. Najpierw cofnij dokończenie wątku.",
+  "d675941a01f53cde": "Wątek można udostępnić najwyżej 50 razy.",
+  "c81c54a5f6911ce4": "Ten wątek jest już im udostępniony.",
+  "1c30d8f879d65103": "To udostępnienie już nie istnieje.",
+  "88e8fa49464b01b1": "Na Twoje zatwierdzenie czekają tylko udostępnienia zaproponowane przez agenta.",
+  "432cf8d9cb371f8d": "Nie udało się odczytać wątku.",
+  "23ea606324581968": "Ten link już nie działa.",
+  "dabf929952fc439f": "Ten wątek jest AI czatu grupowego. Odłącz go przed udostępnieniem.",
+  "914d044aee59cbdd": "Ten wpis sejfu już nie istnieje.",
+  "d817f4a8723e8ea1": "Inny wpis widoczny dla tych samych projektów ma już tę nazwę.",
+  "90b6d12ad0219819": "Nie udało się zaktualizować sejfu.",
+  "52ca368c416f22bc": "Nie udało się połączyć z fwai Connect. Spróbuj ponownie.",
+  "6cda0d4657b3f5ab": "To środowisko nie synchronizuje sekretów.",
+  "652ac8754f1adc02": "Ten wpis sejfu już nie istnieje lub nie jest tu dostępny.",
+  "5ab4d41227ec3474": "Nie udało się zapisać sekretu w sejfie.",
+  "34b886faf6abab0f": "Inny wpis sejfu widoczny dla tego projektu ma już tę nazwę.",
+  "dd1d55ebf9de830c": "Nie udało się wczytać prośby o sekret.",
+  "c4145484dd087511": "Ta prośba o sekret już nie istnieje.",
+  "8734936c5103fe3d": "Na tę prośbę o sekret już odpowiedziano.",
+  "7d995f3a89ac0307": "Ta prośba wymaga innych wartości. Zaktualizuj aplikację i spróbuj ponownie.",
+  "70f4c80811ceb3b1": "Agent, który o to prosił, został zatrzymany, więc nie można użyć tego sekretu.",
+  "0e3767baaf08e8e6": "Nie udało się zapisać sekretu.",
+  "23420c58a977996a": "Nie udało się odczytać sekretu od dostawcy sekretów.",
+  "f64f8141c85ef014": "Zapisano sekret, ale nie udało się zaktualizować prośby.",
+  "f9f07299a2cb776a": ["Zbyt wiele prób. Spróbuj ponownie za ", ["seconds"], " s."],
+  "7c71b1c524a6e02e": [
+    "Nie udało się odczytać sekretu od dostawcy sekretów „",
+    ["provider"],
+    "”. Odblokuj go i spróbuj ponownie albo wpisz wartość."
+  ],
+  "30f7e291e195211c": "Nowy wątek",
+  "40664ed27ed6e4cb": "Środowisko współpracownika",
+  "214ad1ff8c272440": "Udostępnione środowisko",
+  "003e5bfe47e42091": ["Środowisko użytkownika ", ["owner"]],
+  "040fc4ec4c672721": "Ukończone",
+  "b9669dab6ba358b8": "Aby podnieść element, naciśnij spację. Podczas przeciągania przesuwaj go klawiszami strzałek. Naciśnij spację ponownie, aby upuścić go w nowym miejscu, lub Escape, aby anulować.",
+  "15a76ff1c52ef11a": ["Podniesiono element ", ["item"], "."],
+  "1f2b52dd89603af9": ["Element ", ["item"], " jest nad obszarem ", ["target"], "."],
+  "0f999f414fd9d237": ["Element ", ["item"], " nie jest już nad obszarem upuszczania."],
+  "3f022f13f1f2a9f0": ["Upuszczono element ", ["item"], " w obszarze ", ["target"]],
+  "a6c7b98d4f0abceb": ["Upuszczono element ", ["item"], "."],
+  "0b18e6bb10f1fea9": ["Anulowano przeciąganie. Upuszczono element ", ["item"], "."],
+  "e87d9dd9f5b40dc5": "Hasło zaktualizowane. Zaloguj się nowym hasłem.",
+  "a4fe416b49bcf5f4": "Zaloguj się do fwai",
+  "9bb6d3a06878bcd9": "Użyj swojego konta fwai.",
   "fc37d0dc21caa8aa": [
     "Dokończono ",
     [
@@ -11046,6 +11244,10 @@
   "6e01e12de3f3f856": "Ten komputer nie może rozpoczynać wątków bez projektu.",
   "2154e532c4f5d9e7": "Rozpoczynanie triażu…",
   "d8110806b37e275e": "Nie udało się utworzyć wątku",
+  "78a9be72ee3d24cc": "Udostępnij ten wątek współpracownikowi, projektowi lub organizacji",
+  "33aae92dce4283c5": "Połącz ten wątek z innym wątkiem",
+  "36be6b789a530a3d": "Brak wyników.",
+  "71f260bba915e1f1": "Przeszukiwanie organizacji…",
   "47ceb9578c6420dc": "Nie udało się zaktualizować automatycznego dokańczania",
   "73a5d7d37a9886ae": "Działania na wątkach niedostępne",
   "26510fdbb3f18bcb": "Ten wątek nie został jeszcze wczytany.",
@@ -11346,6 +11548,8 @@
   "dc51ec5b41e61ba0": "Strona główna",
   "a1c2e064ead9e88d": "Nie udało się rozpocząć nowego wątku",
   "c9f0735ef91f895b": "Projekt jest nadal dostępny. Spróbuj otworzyć szkic ponownie.",
+  "f5f75f5e1e25d67f": "Ten link już nie działa",
+  "4cb9a131bbc3aabf": "Poproś osobę, która go wysłała, o nowy.",
   "b3036052b23a9f21": "Nie udało się otworzyć linku",
   "967eb96bfc72256f": ["Połącz ponownie ", ["label"], ", aby skonfigurować jego dostawców."],
   "e005ab50ede7a5e6": "Połącz środowisko, aby skonfigurować jego dostawców.",
@@ -11971,6 +12175,7 @@
   "d8f19562174b57a4": "Opcje",
   "3fbd7249c987df12": "Wysiłek",
   "0ed645b93e33d0b7": "Szybki",
+  "5474603cad54e7d0": "Ultra szybki",
   "12cf096dc7f93d43": "Standardowy",
   "1ed68d1bf9db2d7a": "Brak poziomów wysiłku",
   "c4a614427d045f96": "Anuluj",
@@ -12199,6 +12404,16 @@
       }
     ]
   ],
+  "036742dd0e992241": [
+    "na prośbę: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3f725ffecd797cb6": ["Kieruj ", ["name"], " przez fwai Gateway"],
+  "8108fc7994006723": "Bezpośrednio · rozpoczęto przed fwai Gateway",
+  "749ac3099b66aa4d": "Ten wątek Codex rozpoczęto bez fwai Gateway i nadal łączy się bezpośrednio. Nowe wątki Codex używają fwai Gateway.",
   "63f75ec36920cae5": "Clipboard API jest niedostępne podczas kopiowania linku gościa.",
   "c7ba48a2a49be332": "Nie udało się skopiować linku gościa do schowka.",
   "8d28dd7db37deb81": "Nie udało się utworzyć linku gościa.",
@@ -12281,6 +12496,8 @@
   "39aaa5d9fd739713": "Gumka",
   "ad422c0ee1a91555": "Kolor linii",
   "e1f48e1e3fde408a": "Nie udało się zapisać rysunku. Spróbuj ponownie lub anuluj.",
+  "252e27880d41dd53": "Inne środowisko",
+  "5fd3e9d8430ef53c": "W kolejce",
   "a6acbdd310cb0a6e": "Powiąż komputer z tym środowiskiem",
   "3b9e74970ae903b3": ["Powiąż ", ["target"], " z tym środowiskiem"],
   "6f9afd26b0a99540": "Wybierz komputer…",
@@ -12571,6 +12788,15 @@
   "d567966a45ff32be": "Praca subagenta",
   "4740c38b2edd194d": "Tylko do odczytu. Te subagenty nie mogą przyjmować wiadomości.",
   "5a0125dd9241cdec": "Wczytywanie…",
+  "ae33d9cba709033c": "Ten łańcuch został zatrzymany. Jego agenci nie mogą przydzielać w nim nowych zadań.",
+  "8dd1af28f77c440a": "Odpowiedź",
+  "9c98930244fe7a5b": [
+    "Zatrzymane przez: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "292cccd1075abd6e": "Dostawca nie ma zapisu, które subagenty uruchomiło to wywołanie.",
   "9c1ae7fa9c9b2d0d": "Wcześniejsze kroki nie są widoczne.",
   "19074843c7d134dc": "Brak transkrypcji.",
@@ -12746,6 +12972,7 @@
   "49414ffb9aed57ab": "Usuń z kolejki",
   "de5c52c3f47ff209": "Wysłane przez T3 Code",
   "ded43a280aed9f20": "Otwórz wątek",
+  "3018f0f2fd65bb98": "Pokaż łańcuch",
   "7635dd64bbbe10ec": "Otwórz automatyzację",
   "a5f0bcfda41e0b8c": "Wznów czytanie",
   "945aec5c9eb93728": "Wstrzymaj czytanie",
@@ -13123,6 +13350,26 @@
   "1cbc8b5db51b4c77": "Scal",
   "9f6da3c4955bdd3a": "Nie rozpoczęto",
   "8e87a705b94895b2": "W toku",
+  "0d2a85d48239cedd": "Nieznany wątek",
+  "0794cab59e654ece": "Nie udało się otworzyć połączonego wątku",
+  "ccc35d1820eabcf1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Połączono z ", ["count"], " wątkiem"],
+        "few": ["Połączono z ", ["count"], " wątkami"],
+        "many": ["Połączono z ", ["count"], " wątkami"],
+        "other": ["Połączono z ", ["count"], " wątkami"]
+      }
+    ]
+  ],
+  "38aeda7aa6ac533d": "Wstrzymano",
+  "7b6a5cd8232ead70": ["Rozwiązać „", ["group"], "”?"],
+  "56df1c5876421e55": "Jej agenci nie będą już mogli przydzielać sobie zadań. Historia wcześniejszych zadań zostanie zachowana.",
+  "b448670cc185cfd5": "Połączono",
+  "657813e2d07ddac2": ["Zarządzaj: ", ["name"]],
+  "4fb1d5faf10c6c81": ["Członkowie: ", ["name"]],
   "923f23c203c37117": "Zadania",
   "4cfac1a091aae90a": "Wszystko gotowe",
   "89ff0ce41685e2e8": ["Zwiń zadania, ukończono ", ["done"], " z ", ["total"]],
@@ -13217,6 +13464,19 @@
   ],
   "14172f88d51d8511": "Niepowodzenie",
   "2a61b633ec5035a5": "Nie ma jeszcze agentów",
+  "1a1780fb9a4ee19f": "Brak limitu",
+  "3b5317146e63e24a": "Limit",
+  "61da371b8abbabce": "Projekt limitu",
+  "5d40ad707012f6f0": ["Domyślny (", ["project"], ")"],
+  "f054fd740faa0828": "Domyślny",
+  "b79920f4555e62f5": [
+    "Koszt z projektu: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a86ab2fad503033d": "Koszt z twojego projektu domyślnego",
   "46a1f59b084a6fbe": "Rozpoczynanie",
   "9d5919ee08628e3e": "W toku",
   "e5a415ec6e6134ad": "W kolejce",
@@ -13317,6 +13577,10 @@
   "56a3cb02e961194c": "Brak subagentów",
   "98221e86b713e652": "Sprawdzanie…",
   "82bae19370780d87": "Sprawdź ponownie",
+  "d3578624b013a31c": "Nazwa użytkownika lub e-mail",
+  "81f4dd9973774d67": "Hasło",
+  "a5f8b0972e2c403e": "Nie pamiętasz hasła?",
+  "8450121ebdfa1dae": "Utwórz konto",
   "16a8dea865f34121": "Projekt docelowy",
   "0ee67c40e79362f8": "Brak folderu roboczego",
   "32cfc1bf9dd250a7": "Zmień folder projektu",
@@ -13327,6 +13591,9 @@
   "9ed416604a3e6a5f": "Historia rozmowy zostanie w wątku. Pliki pozostaną w bieżącym folderze.",
   "6837963e9a802a65": "Bieżący folder",
   "cf13d3cec58613fb": "Brak projektu",
+  "f17fc57f9f2efca5": "Poza projektem",
+  "41093ba5f5b21106": "Poprzednie czaty boczne",
+  "41bdadeda960d7c7": "Poza projektem",
   "7ac4455553fe632a": "Kontynuuj",
   "dbdefddd97dbdbac": "Przenieś wątek",
   "2eb5dc55455e0d27": "(pusta odpowiedź)",
@@ -13349,7 +13616,7 @@
   "77dfbefcf82a7a2e": "Prośba o uprawnienie",
   "d59f43c16eeb635a": "Zatwierdzenie dostępu aplikacji",
   "bc19acf16bc1916c": "Prośba o dostęp aplikacji",
-  "d0b63150385f14ac": "Waiting for the owner",
+  "d0b63150385f14ac": "Oczekiwanie na właściciela",
   "b7419ed1c775db7e": "Proces dostawcy nie istnieje. Przerwij lub zrestartuj uruchomienie, aby odpowiedzieć.",
   "d7dd8bda8962c48f": "Wklejony tekst",
   "799ec087e40f686e": "Plik",
@@ -13399,6 +13666,35 @@
   "f6d3932712b66fe8": [["label"], ", wywołanie narzędzia nie powiodło się"],
   "e294915783acc627": "Wywołanie narzędzia nie powiodło się",
   "8ecb601325fea12b": ["Otwórz ", ["title"]],
+  "455ed9230fd6ce94": ["Zarządzaj: ", ["title"]],
+  "b4b1f66b68ba3d94": "Cel",
+  "92dd22657c81b6bf": "Czym zajmuje się ten wątek",
+  "3eb9348072ced172": "Połączono",
+  "836c20cc27a43564": "Połącz z…",
+  "78a73ca0c919c771": "Wstrzymano",
+  "f6eb64164cde45ff": "Edytuj cel tego wątku",
+  "f72c95df8177fca7": "Dodaj wątki…",
+  "ed9f013809537916": "Wstrzymaj grupę",
+  "e2f946fbc621ddbd": "Wznów grupę",
+  "3679c2b6391ee364": "Opuść grupę",
+  "4c334c03ae7815c7": "Rozwiąż grupę",
+  "8534153bc25168bb": "Edytuj cel",
+  "b14dcf1254d0ace1": "Usuń z grupy",
+  "1f491e69d4681eb5": "Cel tego wątku",
+  "23808e5527d828d9": [
+    "Cel: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "98c333bbea951f8e": [
+    "Zadanie dla: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "bbe34284050132a0": "Otwórz utworzony wątek",
   "8fb2556815ae2a75": "Otwórz wątek subagenta",
   "d75cf9ecf4f0be12": [
@@ -13775,6 +14071,10 @@
       }
     ]
   ],
+  "48bf49b95cf41d27": "Właściciel organizacji",
+  "84e8687a07c0b0d9": "Współpracownik",
+  "63e3a96405658f66": "Cała organizacja",
+  "4683e2558064932b": ["Wszyscy w ", ["organization"], ", zatwierdza właściciel"],
   "e72703927086da32": "Kopiowanie migawki wymaga bezpiecznego połączenia przeglądarki.",
   "e23a337ce7f03a2c": "Otwórz w przeglądarce systemowej",
   "65f3b974446a77d7": "Skopiuj link",
@@ -13874,6 +14174,16 @@
   "9d12409279d83ea5": ["Nie udało się uruchomić skryptu \\\"", ["name"], "\\\"."],
   "0a58171324dc365f": "Nie udało się otworzyć podglądu",
   "d20f79d41609a48e": "Blok kodu w czacie",
+  "948714377812cf61": "Ma osobistego agenta",
+  "696ccd58485c84a3": "Niedostępne: brak agenta",
+  "3ebbf60878e27a1a": "Podaj współpracownika, którego chcesz zapytać",
+  "b441f19417e57fdf": ["O co chcesz zapytać: ", ["username"], "?"],
+  "a04c3331f9d4f3be": "Wpisz /ask, nazwę użytkownika współpracownika, a potem swoją prośbę.",
+  "81f452bfdb2f3d61": ["W twojej organizacji nie ma osoby „", ["username"], "”"],
+  "f173108b7a4588c5": ["Nie udało się zapytać agenta użytkownika ", ["username"]],
+  "4174b25c33523be2": ["Zapytano agenta użytkownika ", ["username"]],
+  "f72037c529b524b6": "Najpierw druga strona zatwierdza odpowiedź. Pojawi się tutaj i wybudzi ten wątek.",
+  "9b46ba2db58df1fa": ["Nikt w twojej organizacji nie pasuje do „", ["query"], "”."],
   "31b60d3150b19482": "To pytanie nie może przyjmować załączników.",
   "422734bb99eac85f": ["Możesz załączyć do ", ["max"], " plików na wiadomość."],
   "ae7c801438d57a3c": ["Nie udało się odczytać '", ["name"], "' jako obrazu."],
@@ -14044,6 +14354,36 @@
       }
     ]
   ],
+  "5e15c10adbecbb5f": [["origin"], " · offline"],
+  "a3672279d8f8136f": [["description"], " · już udostępniono"],
+  "51193c00b6c7443c": "To środowisko",
+  "d95855c349d15cb6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wątek"],
+        "few": [["count"], " wątki"],
+        "many": [["count"], " wątków"],
+        "other": [["count"], " wątku"]
+      }
+    ]
+  ],
+  "4bac93a11c766416": "Opcjonalnie: jego cel, own: cel tego wątku, group: nazwa grupy",
+  "bf80053f8a48ebac": "Wpisz nazwę grupy",
+  "2431d2c1682620c7": ["Nowa grupa „", ["name"], "”"],
+  "4e40a3dcfff820d3": "Nie udało się przeszukać organizacji",
+  "e888e752d1bd68e2": "Podaj, komu udostępnić",
+  "bcd832318282c21d": ["Nie ma osoby „", ["name"], "”"],
+  "e021ab3c2cc84c72": "Wpisz /share i wybierz współpracownika, projekt lub całą organizację.",
+  "269613dbd5e30b09": ["Już udostępniono: ", ["label"]],
+  "4e23372543a9a1e5": ["Nie udało się udostępnić: ", ["label"]],
+  "f856a5065663a4f4": ["Udostępniono: ", ["label"]],
+  "320dc11e08cc85d9": "Najpierw musi to zatwierdzić właściciel organizacji.",
+  "d97b4481eda927a8": "Jako współpracownik; ty zatwierdzasz polecenia i zmiany plików.",
+  "8cc3e87e83b449e6": "Podaj wątek do połączenia",
+  "81a8a3ba393e342a": ["Brak wątku „", ["name"], "” do połączenia"],
+  "8329f8377a98f025": "Wpisz /link i wybierz jeden z sugerowanych wątków.",
   "c9cebcbb002b8170": "Zachowaj załączniki na tym komputerze",
   "57c5c4fe882f1167": "Usuń załączniki przed wyborem automatycznego routingu, a potem załącz je na wybranym komputerze.",
   "f7f2709e6c390635": "Nie udało się przełączyć komputera",
@@ -14082,6 +14422,13 @@
       }
     ]
   ],
+  "bb6a3f35b6706993": ["Nie udało się udostępnić tego wątku: ", ["target"], "."],
+  "97cf630c280e822e": "Nie udało się połączyć wątków.",
+  "eabc982c70a623ec": "Nie udało się dodać wątków.",
+  "993f6fcbcf30cbdd": ["Już połączono z „", ["title"], "”"],
+  "f3e906ade5ba44be": ["Grupa „", ["group"], "” jest pełna"],
+  "24a4e2dd21405824": ["Grupa mieści maksymalnie ", ["count"], " wątków."],
+  "e00698f3fc051955": ["Dodano „", ["title"], "”"],
   "ef55c7c0c9d77ed5": [
     [
       "count",
@@ -14272,8 +14619,8 @@
   "b46b0a7d4c171cdd": "Zaloguj się, aby kontynuować autoryzację T3 Connect dla Twojego CLI.",
   "b3a5fbbe45a4bf16": "Publikuj",
   "08f25beb431e8577": "Połącz urządzenia",
-  "21c3ac0724a4fbd8": "Could not share secrets with your other machines",
-  "8765bd8962eea503": "Join from Settings → Secrets.",
+  "21c3ac0724a4fbd8": "Nie udało się udostępnić sekretów innym Twoim komputerom",
+  "8765bd8962eea503": "Dołącz w Ustawienia → Sekrety.",
   "b0ad338a0a19ec63": "T3 Connect włączone",
   "550072068803281e": "To środowisko jest dostępne dla Twoich pozostałych urządzeń przez T3 Connect.",
   "383fb443fa6bb964": "To środowisko publikuje aktywność agenta do Twoich klientów mobilnych.",
@@ -15171,26 +15518,65 @@
   "ba30c99f384b47e2": ["'", ["path"], "' nie istnieje."],
   "889dc706634b035f": "Nie udało się wczytać folderu.",
   "5b1c5de444b1e917": "Nie udało się pobrać pliku",
-  "177f9e085c4a6b89": "Matching vault entries",
+  "177f9e085c4a6b89": "Pasujące wpisy sejfu",
   "c56b4d1f76bb7bc4": "Rodzaj",
-  "f67581b0d25e4cd7": "Available in",
-  "9df697d5f989cd8f": "This project",
+  "f67581b0d25e4cd7": "Dostępne w",
+  "9df697d5f989cd8f": "Ten projekt",
   "ed29dfb991d95e8d": "Użycie",
-  "3e15d1164ff67647": ["Also allow in ", ["project"]],
-  "62f85c9803f98358": "Also allow in this project",
+  "3e15d1164ff67647": ["Zezwól też w „", ["project"], "”"],
+  "62f85c9803f98358": "Zezwól też w tym projekcie",
   "27dba67f95ac3f29": [
-    "Waiting for the owner to allow ",
+    "Oczekiwanie, aż właściciel zezwoli na „",
     {
       "i": 1,
       "v": "v"
-    }
+    },
+    "”"
   ],
   "7c5eb60743d53f71": "Odrzuć",
-  "65947ad9a6cae20d": "Allow once",
-  "6c17e7240d09a459": "Save to vault",
+  "65947ad9a6cae20d": "Zezwól raz",
+  "6c17e7240d09a459": "Zapisz w sejfie",
   "6498bf7f6fb1554a": "Nazwa użytkownika",
-  "64509bf770e0c632": "Domains",
+  "effdcd633af15789": "E-mail",
+  "ac7f0e12c60dd66f": [
+    "Co najmniej ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " znaków."
+  ],
+  "d5ba1e83e4d81351": [
+    "Akceptuję ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Warunki korzystania"
+    },
+    " i ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "Politykę prywatności"
+    },
+    "."
+  ],
+  "fb03e128e335ab08": [
+    "Akceptuję ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": "Warunki korzystania"
+    },
+    " i Politykę prywatności."
+  ],
+  "f1a1d5bbe0c78854": "Kod",
+  "2e882ab3c4a64456": "Nowe hasło",
+  "f09cae4b2f5a58c5": "Zmień e-mail",
+  "64509bf770e0c632": "Domeny",
   "9eda62107551fc6d": "Wszystkie projekty",
+  "9b1bc097608da6cf": "Brak użycia",
+  "0754048e99162298": "Brak limitu dla ciebie",
   "d498e8e9a32fe62b": "Nie udało się połączyć z serwerem.",
   "0f6d03b1323bca27": "Coś poszło nie tak. Spróbuj ponownie.",
   "7227c80299491e90": "Wysłano",
@@ -15287,6 +15673,10 @@
   "72676bb6ee0259c2": "Stan",
   "b41dac24853bef0c": "Udział",
   "b80b9f86f2172c46": "Wszystkie projekty",
+  "64542a9202f3447e": "Usunięty projekt",
+  "c2ea73743a0c28eb": "Sekrety są przechowywane tylko na Twoich komputerach. fwai nie może ich odczytać ani przywrócić: jeśli utracisz wszystkie komputery, na których są, nie da się ich odzyskać.",
+  "6d0301f9800e84fc": "Udostępniaj sekrety moim innym komputerom",
+  "5b94db498b9ce819": "Pozwól temu komputerowi używać sekretów zapisanych na innych Twoich komputerach zalogowanych na to konto.",
   "5bcb1854d06fdb27": [["hidden"], " ukrytych"],
   "e339f34bb2e4ad66": "Dowolny",
   "2b234896c0ffea22": [
@@ -15663,6 +16053,32 @@
   "3389f948f6b748a9": [["action"], ": ", ["agent"]],
   "1f0fe4c400e5f57d": ["Włącz: ", ["agent"]],
   "d2c60c72dce56502": "Zaloguj się",
+  "41bacb754bc325e9": "Utwórz konto fwai",
+  "36a8cbaae49156e3": "Wyślemy ci e-mailem kod potwierdzający.",
+  "4bd1815012f5ba06": "Kod zaproszenia",
+  "ab8009a626cb14dc": "Kod zaproszenia (opcjonalnie)",
+  "691ac04114a64ecf": "Tworzenie konta…",
+  "da21fd1f858b4a10": "Utwórz konto",
+  "206fc8abb939c429": "Zresetuj hasło",
+  "c73672526002e949": "Wyślemy ci e-mailem kod do zresetowania.",
+  "0b70cb45bd25bf11": "Wysyłanie…",
+  "1aeb08d0bf9bcace": "Wyślij kod",
+  "3f977eb7c4d9272f": "Sprawdź pocztę",
+  "b4a2e5e74d628621": ["Jeśli jakieś konto używa adresu ", ["email"], ", wysłaliśmy na niego kod."],
+  "8f83ff0e890e129f": "Resetowanie…",
+  "fd49304854f0c18d": "Zresetuj hasło",
+  "ec949026b3df703a": ["Wyślij kod ponownie (", ["seconds"], " s)"],
+  "92248c23f2f0012d": "Wyślij kod ponownie",
+  "d133c3c750136112": ["Wpisz kod wysłany na adres ", ["email"], "."],
+  "dd7c71fe0814f2a5": [
+    "Wpisz kod wysłany na adres ",
+    ["email"],
+    ". Kod został już wysłany i nadal działa."
+  ],
+  "7ccbc680e608fbae": "Weryfikowanie…",
+  "3b599db736884bc5": "Zweryfikuj",
+  "6f45366e2c711e95": "Wymagana subskrypcja",
+  "ac8556fb93c8f5cc": "To konto nie ma dostępu do fwai. Potrzebuje aktywnego planu lub licencji od twojej organizacji.",
   "c3d8d2c3bec5635f": "Skonfiguruj",
   "5efc72c86adec3f5": "To połączenie nie może sterować terminalami.",
   "441292fac46ad155": "To połączenie nie może zarządzać agentami.",
@@ -15795,7 +16211,7 @@
     },
     "."
   ],
-  "f1828eb8d4fa5957": "T3 Code collects anonymous usage data to improve the app.",
+  "f1828eb8d4fa5957": "T3 Code zbiera anonimowe dane o użytkowaniu, aby ulepszać aplikację.",
   "b33f35083757b42c": [
     "Zobacz",
     " ",
@@ -15901,6 +16317,20 @@
   "7f5a37821edc1814": "Dozwolone",
   "86a2917f997a6e61": "Zezwól",
   "7293917d0331ceb3": "Nie udało się sprawdzić uprawnień. Spróbujemy ponownie automatycznie.",
+  "bc31e1e67e5f865d": "Prośby do agentów współpracowników",
+  "f87e7a6dfe241400": "Zapytano",
+  "0c4e9f8eb86257ce": "Nie udało się anulować prośby",
+  "b2e0a881f0f5fc98": ["Powód: ", ["reason"]],
+  "4cce60b2b85c5fb0": "Prośby",
+  "1692e73ee6b33ede": ["Czeka na Ciebie: ", ["waiting"]],
+  "a1d046a5595cda93": ["Otwarte: ", ["open"]],
+  "332943320400df11": "Otrzymane",
+  "a451f0d2038426ad": "Zamknij prośby",
+  "9b4878d990099512": "Nic jeszcze nie otrzymano.",
+  "49526288c2abfab4": "Nic jeszcze nie wysłano.",
+  "3e643a517d9bc276": "Anuluj prośbę",
+  "e45d018986ea8d59": ["Zdecydowano ", ["time"]],
+  "36ca8db5aba0b67b": "Jak zajął się tym asystent",
   "da5c18215568f19e": ["Pytanie od ", ["title"]],
   "f47001bad96171a8": [
     "Pytanie od ",
@@ -15909,6 +16339,26 @@
       "v": "v"
     }
   ],
+  "2cdd384c2fdc6ec2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Prośba czeka na Twoją zgodę",
+        "few": [["count"], " prośby czekają na Twoją zgodę"],
+        "many": [["count"], " próśb czeka na Twoją zgodę"],
+        "other": [["count"], " prośby czekają na Twoją zgodę"]
+      }
+    ]
+  ],
+  "0de0a3e89466e391": "Przygotował to twój osobisty agent; nic nie zostanie wysłane, dopóki nie zdecydujesz.",
+  "ad278d38b944890d": "Przygotował to Twój osobisty asystent; nic nie zostanie wysłane, dopóki nie zdecydujesz.",
+  "80eea8bf570080ab": "Sprawdź",
+  "c6c3eb02d0126f69": "Nie udało się zapisać decyzji",
+  "e8df527f9bcfdf0c": "Wysłano odpowiedź",
+  "2658694e4e3791d5": "Pozostawiono bez odpowiedzi",
+  "8cdb3b15ccd2fe72": ["W Twojej organizacji nie ma osoby „", ["name"], "”"],
+  "c15b87556f2f9400": ["Przekazano do: ", ["name"]],
   "7bf72c5da65c0021": "Nie udało się zaktualizować wprowadzania głosowego adnotacji",
   "78c2fb198de6b9b1": "Nawigacja",
   "7a48cfcf7874524b": "Wstecz",
@@ -16134,6 +16584,13 @@
   "acd795adf745f820": "Użyj adresu URL pull requesta, 123 lub #123.",
   "f0e72f780902f355": "Adres URL pull requesta lub #42",
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
+  "83e7fe6401f0176f": "Połącz",
+  "734d7699a08fbef9": "Połączono wątki",
+  "a71c48fefc85d307": "Dodano wątki",
+  "4a49d2023de62ebe": "Dodano ten wątek",
+  "72ff0359a36b9727": "Zaktualizowano cel",
+  "c2cb29128044e0d2": "Nowa grupa",
+  "0927ba51fcb8b77e": "Repozytorium, obszar lub zadanie, za które odpowiada",
   "3e42814d5a07cf27": "Podlinkuj",
   "d623762e04508b76": [
     {
@@ -18161,6 +18618,11 @@
   "2f58184a4d874f06": "Pominięte",
   "5bce0f9d1eb41c39": "Neutralne",
   "0b232608131cc08f": "Oczekujące na zatwierdzenie",
+  "75f2d2c6034eaa2d": "Druga strona offline",
+  "a4d2f90c895957f1": "Grupa",
+  "53950a8e7b501e86": "Pełna",
+  "a7e6756125525752": "Bez innych wątków",
+  "ac7a1a0a944111b3": ["Razem z: ", ["threads"]],
   "573791b020560b33": "Wszystkie sprawdzenia zakończyły się powodzeniem",
   "0e5132973ebc16b0": "Niektóre sprawdzenia nie zakończyły się powodzeniem",
   "9aac6b5a4c32e535": "Niektóre sprawdzenia jeszcze się nie zakończyły",
@@ -18576,6 +19038,37 @@
   "b35256ca61016104": "Dodaj źródło",
   "52814dd6f7d0a15c": "Dodaj hub",
   "27b770d3402abfa2": "Zaawansowane",
+  "698c65a926435170": "Odczyt folderu",
+  "83933c9f521bf7b0": "Odczyt wątków",
+  "5124629463a4325f": "Pisanie do wątków",
+  "4072dc21fac2756a": "Rozpoczynanie wątków",
+  "a40f9e0be1253982": "Auto",
+  "cff6ca464a74916f": "Pytaj",
+  "748a79fc0debaf0a": "Nigdy",
+  "6091e0fc8b143816": "inne środowisko",
+  "f3400e518599d5cd": "Zaloguj się, aby korzystać z osobistego agenta",
+  "6bec74bca6af9f44": "Gdzie działa",
+  "49ad68fe2f2c005b": "Wyłączony",
+  "d6a1e90b1ef9f77d": ["Włączony w: ", ["environment"]],
+  "6a624b46279fc536": "Środowisko agenta",
+  "d349d654552f47da": "Żadne prośby na ciebie nie czekają.",
+  "fb5c32a206613a25": "Nie udało się odczytać agenta",
+  "7f85f231a93b4905": "Osobisty agent w tym środowisku",
+  "8f45e115828349a8": "Wymaga Codex lub Claude w tym środowisku.",
+  "6e886c5fdb0f61ad": "W Codex prośba współpracownika może odczytać każdy plik dostępny dla twojego konta, a nie tylko to, na co zezwolisz poniżej.",
+  "9dc20e3e4449f4c4": "Twoje instrukcje",
+  "0fcb9d8b63f8ee1f": "Twoje instrukcje dla agenta",
+  "a7c2e06b89e55420": "np. Odpowiadam za usługę rozliczeń. Pytania o interfejs kieruj do @maria. Nigdy nie podawaj nazw klientów.",
+  "01566fa7f0c6aa66": "Zapisz uprawnienia",
+  "2c7b28b74a8a3ac2": "Gdy pyta współpracownik",
+  "fae2539a6e297ab8": [["capability"], ", wszystkie projekty"],
+  "26fafde5c8d06721": [["capability"], ", ", ["project"]],
+  "423e3cd9101dcfb7": "Odpowiedź współpracownikowi",
+  "c785c9d237a18da6": "Udostępnianie wątku",
+  "08cf3dbabc4cabf0": "Używaj COLLEAGUES.md",
+  "3ae8523aadb0f6e6": "Wcześniejsze prośby tego samego współpracownika",
+  "97768279bb2c7c63": "Inne foldery",
+  "3b89afbe41e33667": "Ścieżka folderu",
   "2f0c483a5aea8b35": "Grafika",
   "e1ade8e1d15f6e0d": "Grafika Nightly",
   "e37677a15b1dc4dc": "Grafika deweloperska",
@@ -18606,7 +19099,6 @@
   "1c8dbd99150e8f2e": "Przywróć domyślną szerokość podglądu HTML",
   "42f01328ce4aba60": "Szerokość podglądu HTML",
   "c940675f5257fa3a": "Dopasuj do czatu (domyślnie)",
-  "00364d9cedf7c909": "Pokazuj poziom rozumowania w edytorze jako jego nazwę, na przykład Wysoki, albo jako paski.",
   "8945d4f46f6f548f": "Przywróć domyślne wyświetlanie poziomu rozumowania",
   "ed11c79aa6b8865d": "Wyświetlanie poziomu rozumowania",
   "09e3374ce6e149d0": "Słowo (domyślnie)",
@@ -18686,6 +19178,12 @@
   "e3b779ad4005fa71": "Link parowania. Zeskanuj, aby otworzyć na innym urządzeniu",
   "0f789aa53e979191": "Unieważnianie…",
   "c3634a39f8c033a6": "Unieważnij",
+  "2a98bd495399a0df": "Zmienić klucz synchronizacji?",
+  "1cb188b70817fbf7": "Zrób to, jeśli klucz mógł zostać odczytany na jednym z Twoich komputerów, na przykład przez agenta. Każdy dołączony komputer otrzyma nowy klucz.",
+  "7decbe5fe464adb1": "Zmień klucz",
+  "8288774962321d56": "Wyłączyć synchronizację wszędzie?",
+  "aed6c9a2ef2ca80d": "Spowoduje to usunięcie zsynchronizowanych kopii w fwai Connect. Każdy komputer zachowa własne wpisy.",
+  "688280f8a1e75025": "Wyłącz",
   "09ba343962484e0f": "Punkt końcowy używany przez kod QR i adres URL parowania",
   "a04b8b310b86dada": "Kopiuj tylko kod",
   "dd89d1ad1667ec1e": ["Połączono od ", ["duration"]],
@@ -18786,7 +19284,7 @@
   "5247ed94e26abd56": "Przywróć domyślne nazywanie gałęzi",
   "9a835a956650e76e": "Nazywanie gałęzi worktreea",
   "74676ac4a7cd9524": "Prefiks gałęzi",
-  "41987b3e27df7e0a": "For example, fwai or fwai/ produces fwai/add-search. Leave empty for no prefix.",
+  "41987b3e27df7e0a": "Na przykład fwai lub fwai/ daje fwai/add-search. Pozostaw puste, aby nie używać prefiksu.",
   "d6f4fc131b68cf58": "Przywróć domyślny prefiks gałęzi",
   "b61b6fd318d4cd4c": "Bez prefiksu",
   "ea59a37d51ad7dd7": "Instrukcje nazywania gałęzi",
@@ -19412,6 +19910,15 @@
   "b11c890761d84354": "Lista",
   "493685e264877b13": "Pokazywanie dostępu dla",
   "5b2287f7b10cfa2f": "Offline",
+  "0bdcc615039064ec": "Łańcuch zadań",
+  "7bce909435115216": "Kto komu co przydzielił. Zatrzymanie zadania zatrzymuje też wszystkie zadania z niego wynikające.",
+  "e94e4b716ae3369d": [
+    "Nie udało się wczytać łańcucha: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "03f150efa96ec728": "Przełącz na Windows",
   "afc05571f465a89b": [
     "Backend WSL nie mógł wystartować: ",
@@ -19569,6 +20076,7 @@
   "b29f24537a1881ef": "Źródła urządzeń",
   "9c72ac25f8113732": "Dostępne",
   "9cc5b1693651040e": "Niedostępne",
+  "5aee612ed38a088d": "Połącz to środowisko przez fwai Connect, aby synchronizować sekrety.",
   "e8f6b55327ac71ed": [["source"], ": ", ["platform"], " dostępne"],
   "2644167696e563e0": [["source"], ": ", ["platform"], " niedostępne"],
   "28ae40441a7b3ab3": [["platform"], " dostępne na niektórych"],
@@ -20092,6 +20600,19 @@
   "dda62607690bac8e": "Kod i terminal wymagają czcionki o stałej szerokości, dlatego bieżąca czcionka została zachowana.",
   "3a6db4ed8fb7bb53": "Szukaj czcionek…",
   "ea08337bcadd35b4": "Nie znaleziono czcionek.",
+  "6d91aa97fea54677": "Claude i Codex używają twojego planu fwai zamiast własnego logowania. Wątki Codex zachowują trasę, z którą je rozpoczęto.",
+  "afad2f2cf7dbf95e": ["Plan ", ["plan"]],
+  "2cae5c1ac63aa101": ["5 godz. ", ["percent"], "%"],
+  "fa750d3f0ff31499": ["tydzień ", ["percent"], "%"],
+  "e0b47e5a34283cbe": "Kieruj przez fwai Gateway",
+  "26f23ab384700f17": "Kieruj Claude przez fwai Gateway.",
+  "31e1f2ec54096b4a": "Kieruj Claude przez fwai Gateway",
+  "cdbe9c688fe917a9": "Kieruj nowe wątki Codex przez fwai Gateway. Istniejące wątki zachowują swoją trasę.",
+  "e8eb96db08d27b54": "Kieruj Codex przez fwai Gateway",
+  "93d286b8ba45c584": "Domyślny projekt limitu",
+  "5c6ef0b2257fe2df": "Wątki korzystają z limitu tego projektu, chyba że na karcie wątku wybrano inny.",
+  "7ec32ccb90d035a2": ["Domyślny dla konta (", ["project"], ")"],
+  "94d14d6c66971105": "Domyślny dla konta",
   "552e844450a93349": "Brak danych profilu przeglądarki do wyczyszczenia.",
   "80015361e96c9fa9": "Systemowy",
   "a5e20701f9d2dcdd": "Jasny",
@@ -20315,7 +20836,7 @@
   "b9dfc7a0e0eda610": "Ponownie otwórz zamkniętą kartę",
   "e18fd44f484b3828": "Podgląd: Przejdź do adresu URL",
   "12d674360d35e41c": "Podgląd: Znajdź na stronie",
-  "1588df7fded78480": "Team: Toggle",
+  "1588df7fded78480": "Zespół: przełącz",
   "1ff0e38c0910f5b9": ["Wątek: Przejdź do: ", ["n"]],
   "e4578896f73e2944": ["Selektor modeli: Przejdź do: ", ["n"]],
   "c173c8bbc749f2b9": ["Uruchom skrypt: ", ["name"]],
@@ -20665,6 +21186,13 @@
   "13b2645dcf3f466a": "Nagraj dziesięć sekund i odtwórz. Dźwięk zostaje na tym urządzeniu.",
   "e4595b357d43aeeb": "Anuluj test mikrofonu",
   "0be6b2546df12f66": "Zatrzymaj",
+  "a6a3f8fa8fc00308": [
+    "Zadanie od: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "7dbd7e8943e8931f": "Otwieranie mikrofonu…",
   "efa31f38b611e912": "Nie udało się odtworzyć tego nagrania. Spróbuj nagrać ponownie.",
   "5e863511e8af63b1": "iPhone i iPad",
@@ -20874,6 +21402,10 @@
   "93b7ec1b229a1891": "Ustawienia współdzielone wymagają uprawnienia do zmiany każdego checkoutu w tej grupie.",
   "89d42b4f72b4fa15": "To połączenie nie może zmieniać tego projektu.",
   "1381f649a54865d2": "Nazwa",
+  "8f3a63af6e304780": ["Maksymalna liczba znaków: ", ["max"], "."],
+  "ddd85eb9fdd4fa33": "Ta wartość jest za długa.",
+  "7bd1d2319facb8b4": ["Maksymalna liczba domen: ", ["max"], "."],
+  "b9429680de06ed46": "Wybierz co najmniej jeden projekt.",
   "82b10d50406f35b8": "Współdzielona nazwa tej grupy projektów w panelu bocznym i listach wątków.",
   "5c0bce378e4ca231": "Resetuj nazwę projektu do wartości domyślnej",
   "6776ca527dd2a19f": "Resetuj ikonę projektu do wartości domyślnej",
@@ -20991,6 +21523,13 @@
   "50c877d9fa8db3ec": "Skopiuj link logowania",
   "663df6ba60de573b": "Otwórz dokumentację",
   "78a1a02732fc74e8": "Wyloguj się",
+  "12b53d11708fbbee": "Ta sesja nie może zmieniać dostawców w tym środowisku.",
+  "43259485cb29e090": "Zaloguj się do fwai, aby używać tutaj swojego planu.",
+  "007d4b865c68a6d9": "Wyłączanie…",
+  "a4b8e50f8a5f3cda": "Łączenie za pomocą konta fwai…",
+  "46ebca62671be821": "fwai Gateway jest wylogowany na tym komputerze. Włącz go, aby zalogować się ponownie.",
+  "d9badbbab9416d08": ["Używany jest plan fwai użytkownika ", ["username"], "."],
+  "969e9e207aed98e8": "Używany jest twój plan fwai.",
   "cc3ba9e67fbfaf2b": [
     "Wpisz kod",
     " ",
@@ -21658,7 +22197,7 @@
   "ab9e1df2e5b6ad0b": "T3 Connect jest włączone, ale inne urządzenia nie mogą uzyskać dostępu do tego środowiska.",
   "62af7bbbac72b205": "T3 Connect jest włączone. Dostępność nie została jeszcze sprawdzona.",
   "fecead165d17a845": "T3 Connect jest poza synchronizacją. To środowisko jest powiązane tylko w celu publikowania aktywności agenta, więc inne urządzenia nie mogą się połączyć. Włącz T3 Connect, aby to naprawić.",
-  "23ff1d978b4c565a": "This environment was removed from T3 Connect. Run `fwai connect link` on the host to link it again.",
+  "23ff1d978b4c565a": "To środowisko usunięto z T3 Connect. Uruchom `fwai connect link` na hoście, aby połączyć je ponownie.",
   "a34cfac991ecd766": "Uruchom `t3 connect link` na hoście, a następnie uruchom tam ponownie T3 Code.",
   "6e2e0ba1e1976ebf": "Zaloguj się, aby wysyłać aktywność do powiadomień mobilnych i Live Activities.",
   "ca17332d83eb1bd3": "Wysyła aktywność do powiadomień mobilnych i Live Activities bez T3 Connect.",
@@ -21775,6 +22314,88 @@
   "1a1bbef01a4c2aaf": "Miejsce docelowe",
   "5c4e7c23312b0d86": "Wątek docelowy",
   "8b479a8cc85ec5d8": "Szukaj w wątkach",
+  "45f182a8ae8895d4": "Brak wątków do połączenia.",
+  "28daa83c1a4633c7": "Brak pasujących wątków.",
+  "270185adbdd6e721": ["Za co odpowiada „", ["title"], "”"],
+  "5aeafd804be8dc46": "Udostępnij i połącz",
+  "a7ccd6a55563c9af": "Połącz wątki",
+  "5d0cc53108dd039f": "Udostępnij i dodaj",
+  "d58beaf0b0ef3429": "Dodaj wątki",
+  "e97dcd7c111b65d1": "Udostępnij i dołącz",
+  "e4328778f81bae4d": "Dołącz do grupy",
+  "820e3a6d83d4da35": ["Zatrzymaj zadanie dla „", ["thread"], "”"],
+  "b858abe514e89c30": "Pokaż całe zadanie",
+  "520bb49178193e1d": "Pokaż całą odpowiedź",
+  "1c8330bf07a7d575": [
+    "Połącz „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” z…"
+  ],
+  "1409c3bf9df4100d": [
+    "„",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” i „",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "” należą do kilku grup."
+  ],
+  "f890146a188a88d1": "Nowa grupa",
+  "1c9eaf5c94f5237f": "Agenci w połączonych wątkach przekazują sobie zadania. Opisz, za co odpowiada każdy wątek, aby pozostałe wiedziały, co mu wysłać.",
+  "43e6d5b948742ed5": "Grupa",
+  "e4c8d8802467786c": "Nazwa grupy",
+  "ee59aaa217505a6d": [
+    "Za co odpowiada „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”?"
+  ],
+  "2ad46b98e601f40a": "Za co odpowiada ten wątek?",
+  "b8edb727a851f432": [
+    "Wątki do połączenia (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "8bdf75b298008fdd": [
+    "Połączenie udostępnia „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” do współpracy (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "), aby ich agenci mogli wysyłać mu zadania."
+  ],
+  "f4a06013473337e3": [
+    "Połączenie udostępnia ten wątek do współpracy (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "), aby ich agenci mogli wysyłać mu zadania."
+  ],
+  "5d7be65ecd324ce8": "Polecenia i zmiany plików wymagają mojej zgody",
+  "4edf039854dd1602": "Nie możesz udostępniać wątków w tym środowisku.",
   "93b04434101c9bf1": "Szukaj we wszystkich wątkach...",
   "541e21fa1e96b792": "Zaplanowane zadanie jest niekompletne",
   "e27927a14d0cbb8a": "Dodaj tytuł, prompt, projekt i model.",
@@ -21917,6 +22538,9 @@
     " mogą odczytywać z niej wartości po nazwie. Wartości są odczytywane za pomocą CLI op na tym serwerze przy uruchamianiu dostawcy."
   ],
   "daf8daec701f0863": "Konto",
+  "9c25cb074d8f049f": "Klienci mobilni",
+  "6340e0c679ae841a": "Zaloguj się ponownie, aby fwai rozpoznał tę aplikację.",
+  "32111e0efc4c768e": "Zaloguj się ponownie",
   "c3d6c8494c7d4b8f": "Skrót konta, adres logowania bez https:// lub identyfikator pokazywany przez op account list.",
   "455cb08bf8dff9c6": "Wartość",
   "d80eb0fbe8db13df": ["Źródło ", ["label"]],
@@ -21969,6 +22593,109 @@
     },
     " i zostaną usunięte. Sekrety pozostają nietknięte."
   ],
+  "6c0cc0a34102ecb3": "Hasło",
+  "627cedcab414b311": "Token",
+  "ea90f834a970bc23": "Notatka",
+  "7b20419ade04afeb": "Połącz jedno ze swoich środowisk, aby przechowywać w nim sekrety",
+  "cfe2bdd61863c279": "Nie udało się odczytać sejfu.",
+  "54cc409f4767ddae": ["Usunąć ", ["name"], "?"],
+  "0a4abc0e550c86c1": "Agenci nie będą już mogli tego używać.",
+  "71a0325b1f894a27": ["Nie udało się usunąć ", ["name"]],
+  "a1e79be5c67ffd31": ["Nie udało się przywrócić ", ["name"]],
+  "3879073bf6f67aaa": "Nie udało się odczytać sejfu",
+  "8d5dc2958d92e04b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Nie udało się odczytać ", ["count"], " wpisów"],
+        "many": ["Nie udało się odczytać ", ["count"], " wpisów"],
+        "one": ["Nie udało się odczytać ", ["count"], " wpisu"],
+        "other": ["Nie udało się odczytać ", ["count"], " wpisu"]
+      }
+    ]
+  ],
+  "45dfea6bf24e8760": "Brak sekretów",
+  "0d89059c57ef6788": "Nie udało się zapisać sekretu.",
+  "579cf28fa52c59db": "Zapisano, wpisz, aby zastąpić",
+  "779cf63ca9a3a46e": "Dodaj sekret",
+  "edc4778b5d1ac32b": "Rodzaj",
+  "4823b19c653ad08f": "Wartość",
+  "87f6d3ee1c08dc15": "Dostępne w",
+  "7fa2a05b8d1f0bf6": "Dodaj",
+  "609e121205d8c51c": "Zapisz",
+  "66d9fd61c631a708": "Dodaj",
+  "7b35d939df91cb4b": "Nazwa użyta dwukrotnie",
+  "62de2573d91a297f": "Nigdy nie użyto",
+  "859684601bb2128f": "Użyj tej wersji",
+  "dd2d0ec0ed4df8ad": "Edytuj",
+  "a58904194d5987a8": "Usuń",
+  "7ef25b52f23cf58b": [
+    "Użyto ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " w ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " przez ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "b87e4b2a326c4d99": [
+    "Użyto ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " w ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ff1da46793fa7442": [
+    "Użyto ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " w nieistniejącym już wątku przez ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "ee6ce1a9f88235fa": [
+    "Użyto ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " w nieistniejącym już wątku"
+  ],
+  "c33ee7440002ea9e": "Nazwa",
+  "8f8f5e7a74e0500c": "Dostępne w",
+  "ef5ff58a9af5e8c1": "Wybrane projekty",
+  "e0caba09d4996a1f": "Nie udało się odczytać stanu synchronizacji.",
+  "722d582960042e81": "Nie udało się odczytać stanu synchronizacji",
+  "d2a14b5fcfbba473": "Nie udało się udostępnić sekretów",
+  "5ab81bfa73e44423": "Nie udało się zakończyć udostępniania sekretów",
+  "99daed3921f55626": "Dołącz ponownie",
+  "605209ebce4a1ed1": "Nie udało się dołączyć ponownie",
+  "606eafe9253a26e9": ["Nie udało się cofnąć dostępu: ", ["machine"]],
+  "fad98a129b98a6fd": "Nie udało się zmienić klucza",
+  "3133c710be992a56": "Wyłącz synchronizację wszędzie",
+  "6db6c7f82038a7fc": "Nie udało się wyłączyć synchronizacji",
+  "2efb68a12483f8f8": "Dołącz ponownie",
+  "f6e9339fb3421c53": "Cofnij",
+  "e4ce6083eb687827": "Zmień klucz",
+  "3607ff2cce0b3c26": "Wyłącz",
   "1c683ad0ce1116f0": "Dozwolone",
   "a7074e485249126d": "Nie przyznano",
   "32659cddbd37d220": "Te uprawnienia dotyczą Twojej aktywnej trasy. Inne trasy mogą mieć inne uprawnienia.",
@@ -22097,6 +22824,7 @@
   "f6e315143348a1ff": "Przełącza tę aplikację i każdy połączony komputer, którego bazę danych obsługuje docelowe wydanie.",
   "22ebda96e6e5d30b": "Kanał aktualizacji",
   "8e331bd08e2e005e": "Przełącza kanał wydań aplikacji hostowanej.",
+  "75c3dda7f4f5cbf7": "Tryb profesjonalny",
   "36c7621ada1896ee": "Elementy nawigacji",
   "660d62a2c17be79f": "Motyw",
   "0acdabe0cc54abe7": "Zgodnie z systemem",
@@ -22507,6 +23235,19 @@
     ]
   ],
   "be82bbfef472ab44": "Nie znaleziono ustawień",
+  "ba9340e5314ac853": "Brak udostępnionych wątków",
+  "070e9beeb8639ddf": "Udostępnij wątek z jego menu.",
+  "710fe630c095e919": "Nie udało się odczytać udostępnień.",
+  "d0e9c1761938a95c": "Nie udało się zapisać decyzji.",
+  "51b229b095790aa7": "Nie udało się zakończyć udostępniania.",
+  "55b69048ba2e7179": ["Udostępnienia: „", ["thread"], "”"],
+  "ed8a5549a3e41cc1": "Nie udało się wczytać próśb o udostępnienie.",
+  "4c3a4e9c349b292a": "Nie udało się wczytać próśb o udostępnienie",
+  "4c48c4eba49da3b2": "Brak próśb",
+  "cb7508e4c7b84e9d": "Gdy członek udostępnia wątek całej organizacji, prośba czeka tutaj.",
+  "be3092468a3a879f": "może przeglądać",
+  "680475e64e2913f3": "może wysyłać wiadomości",
+  "9f90d63bcad3e2a7": "Zarządzaj",
   "6dc60d2bf74253b3": "Pokaż wszystkie elementy nawigacji",
   "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]],
   "e164e8883d084536": "Wybierz linki widoczne na pasku bocznym. Ustawienia są zawsze widoczne. Zapisano na tym urządzeniu.",
@@ -24043,9 +24784,13 @@
   "cbe8fe54536d2f1a": "Standardowy",
   "b708198b57dd1531": "Szybki",
   "a2095e1dd5ceb0a2": "Maks",
+  "f35d47a40c5f77bb": "Domyślny",
+  "1c2e9482ead63b18": "Automatyczny",
   "21c4783f565470ea": "Tryb szybki",
   "6c454ad3dfb0f8f3": "Myślenie",
+  "69aeb4aa97e26056": "Poziom myślenia",
   "3b240ec4e6df5717": "Wył.",
+  "1320172e4fca1d88": "Brak",
   "a520461deea14bce": "Minimalny",
   "9c53bd6985434b6b": "Budowanie",
   "6ed51e90d2c55baf": "Planowanie",
@@ -24088,6 +24833,27 @@
     ["idleMinutes"],
     " min bezczynności"
   ],
+  "1f299258d172e315": "Nie udało się odczytać asystenta.",
+  "62b22f121a25bf74": "Nie udało się zmienić modelu asystenta",
+  "58d98e3a1ef7face": "Zapisano notatki",
+  "2651186124c973de": "Nie udało się włączyć asystenta",
+  "7b90f7c14bd17ccb": "Osobisty agent",
+  "c113ed39e0166999": "Wyłączony",
+  "e1f731f458183e07": "Nie udało się wyłączyć asystenta",
+  "a3343608ee7ea010": "Wybierz, gdzie działa agent",
+  "8a3e5850877be3b5": "Najpierw skonfiguruj agenta",
+  "5d90d0556297db9f": "Wybierz jego dostawcę i to, co może czytać.",
+  "9c8f18c48bb743e9": "Najpierw połącz to środowisko z fwai Connect.",
+  "fd637a11a1d9d70a": "Zapisano uprawnienia",
+  "8b7932b5671192f3": "Nie udało się zapisać ustawienia",
+  "c5848590b4afbff0": "Dostawca i model",
+  "6db5ac99bbb629eb": "Dostawca asystenta",
+  "217de60c9d57487b": "Model asystenta",
+  "13b06de1f0ba9f75": "Zablokuj osobę",
+  "b6b07c43d4d7e689": "Nazwa użytkownika do zablokowania",
+  "d5ee6282b10b639f": "nazwa użytkownika",
+  "a72a526f49d22921": "Zablokuj",
+  "5f293e810f55ad10": "Odblokuj",
   "d0e96f3fe761fab8": "Niestandardowy punkt końcowy API",
   "8666717172688da8": "Sprawdzanie statusu dostawcy",
   "e855a298a345f695": "Oczekiwanie, aż serwer zgłosi szczegóły instalacji i uwierzytelnienia.",
@@ -24477,6 +25243,102 @@
   "a294d1740aa48375": "Naciśnij skrót…",
   "9648647691fbd9e4": "Zmień skrót",
   "5d79960ab601b701": "Wybierz skrót",
+  "e6e0745f15ad677c": [["name"], " chce udostępnić „", ["thread"], "” całej organizacji"],
+  "03d04f2b965bdbc9": "Prośba o udostępnienie",
+  "550138696679bad0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Oczekuje ", ["count"], " prośba o udostępnienie organizacji"],
+        "few": ["Oczekują ", ["count"], " prośby o udostępnienie organizacji"],
+        "many": ["Oczekuje ", ["count"], " próśb o udostępnienie organizacji"],
+        "other": ["Oczekuje ", ["count"], " prośby o udostępnienie organizacji"]
+      }
+    ]
+  ],
+  "19a154f306b3e55f": "Udostępnione mi",
+  "928f5ff0ec09bc04": "Nie udało się otworzyć udostępnionego wątku",
+  "fa33ba8cc452f048": "tylko podgląd",
+  "ae00ba78cd70deee": "właściciel offline",
+  "c4c148b2009b5d03": ["Nie udało się udostępnić wątku: ", ["target"], "."],
+  "91fb340b6d3ae4cf": "Nie udało się wczytać zespołu.",
+  "9cd9c5974e3c11c5": "Zaloguj się, aby zobaczyć swój zespół",
+  "bfe2259ca69e2d47": "Wczytywanie zespołu",
+  "19d47068599001c9": "Poza organizacją",
+  "d5040bba6b26b6b1": "Twoje konto fwai nie należy do organizacji, więc nie ma zespołu do pokazania.",
+  "5b7a413b83355a44": "Nie udało się wczytać zespołu",
+  "51988f943cead68c": "Poza projektem",
+  "0cc4afa822bcaa64": "Ty",
+  "cc059f86f0920d11": "Udostępniono",
+  "ba8b65fe43292176": ["Zakończ udostępnianie: ", ["label"]],
+  "b9f3326133e91004": "Zakończ udostępnianie",
+  "ae19973f1ec4031f": ["Udostępnij ten wątek: ", ["label"]],
+  "5e0c0354a6c8b204": "Właściciel",
+  "db2cc40fadb6f71c": "Brak członków.",
+  "07ed2bf536ee5195": "Pokaż lub ukryj panel zespołu",
+  "ea6f3cce0d39beb0": "Zespół",
+  "303415592614bf63": "Możesz go czytać.",
+  "202bc95228691635": "Możesz wysyłać wiadomości. Wynikające z nich polecenia i zmiany plików czekają na właściciela.",
+  "961ecb403dae68c8": "Możesz wysyłać wiadomości.",
+  "4fe5566019b9198d": "To twój wątek.",
+  "9ed6ee59b56d5c70": [
+    ["name"],
+    " udostępnia ci ten wątek. ",
+    ["access"],
+    " Działa na komputerze tej osoby, więc jest niedostępny, gdy jest ona offline."
+  ],
+  "e4d542f039dad3f5": "Dołącz",
+  "966989a3bbd46811": "Otwieranie zaproszenia…",
+  "a038922d6034e306": "Nie udało się otworzyć zaproszenia",
+  "1d102ce847703e1c": "Nie udało się przeszukać organizacji.",
+  "5deb9b79c172954a": "Nie udało się wczytać organizacji.",
+  "1e5d1fd552ca6231": "Nie udało się udostępnić wątku.",
+  "3de3d24aea1bc732": "Nie udało się utworzyć linku.",
+  "89880d26882d5dde": "Zaloguj się na konto fwai, aby udostępniać.",
+  "0010f5e691c73936": "Dostęp",
+  "1cfffafe1bfaedc0": "Kto może dołączyć",
+  "dcfa9ef2fbcbf946": "Wygasa po",
+  "c274facf2dbe59a7": "Szukaj współpracowników po nazwie użytkownika",
+  "dc793c7b8cba8092": "Współpracownicy",
+  "911c5567964e65ba": "Projekty i organizacja",
+  "a8ad25fc03f9a165": "Bieżące udostępnienia",
+  "ad960898bcfa5b74": "Udostępnij wątek",
+  "b013e0bc8f1f0f67": "Osoby, którym udostępnisz wątek, otwierają go we własnym fwai, dopóki go nie dokończysz. Nadal działa na tym komputerze, więc nie mogą z niego korzystać, gdy komputer jest offline.",
+  "02388ca6bcd33f14": "Może wysyłać wiadomości",
+  "36a57dd97b65883d": "Może przeglądać",
+  "521a549b962711ed": "Link z zaproszeniem",
+  "7b2b1cf3397f3704": "Jedna osoba",
+  "3e5add588472e15d": "Każdy, kto ma link",
+  "92d55fd526db8cea": "1 dzień",
+  "289f06c3b7016810": "7 dni",
+  "ae0c51d5246138f4": "30 dni",
+  "e08fd73829bc9ccb": "Nie znaleziono współpracowników.",
+  "5c1d1c0d0a3aa0d2": [
+    "Projekt ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "0289dc103aeb5a1e": [
+    "Wszyscy w ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "faa72a62d6c777a1": "zatwierdza właściciel organizacji",
+  "439c55aa03faac25": "Udostępniono",
+  "1e749700a79cbdcb": "Unieważnij link",
+  "b015012131690337": [
+    "Unieważnij i usuń ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "064b9944936d13d0": "Zaproponowano udostępnienie",
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
   "18600b36873c0a35": "Strona główna T3 Code",
@@ -24503,6 +25365,17 @@
   "975137f883225ea8": "Tylko foldery można dodawać jako projekty",
   "b1334089f58d4000": "Upuść pliki na wątek, aby je załączyć.",
   "ba96aa0a018ba351": "Upuść foldery, aby dodać projekty",
+  "2a290dc512986e18": "Claude i Codex używają twojego planu fwai.",
+  "453568bd275f38cc": "Każdy dostawca używa własnego logowania.",
+  "eb7a044be4b2a16f": "Włączony",
+  "8b6e6fc34789dfc9": "Wyłączony",
+  "6855671e9a5a1b43": [
+    "Wyłączony · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "8331636ba4228be0": [["agent"], " (współdzielony)"],
   "c153f5c952ec25fd": [
     [
@@ -26181,12 +27054,24 @@
   "3c0251c48f1b09b1": "Otwórz przewodnik",
   "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
   "60b330d6c0b5f65c": "Plugins",
-  "baade43755bad99a": "Shared by me",
-  "a9e6fc1e97ab289d": "Personal agent",
-  "ce9d0802ae1aeaa1": "Requests to your agent",
-  "a179522a83d21bbc": "Blocked people",
-  "87409c355d3e0ece": "Sync secrets",
-  "b1ae94b60e20420e": "Organization share requests",
+  "194721f149d5635a": "ogólne prosty programista projekty gałęzie terminal",
+  "baade43755bad99a": "Udostępnione przeze mnie",
+  "a9e6fc1e97ab289d": "Osobisty agent",
+  "ce9d0802ae1aeaa1": "Prośby do Twojego agenta",
+  "53ff9be3a991a414": "pyta",
+  "b400a1ea65cd5978": "pyta (przekazano)",
+  "dfc6ce1eba323910": "Zatwierdzona praca jest skończona. Proponowana odpowiedź:",
+  "6de85f720e56d03b": ["Propozycja: ", ["action"]],
+  "b3e9fca3675f16e6": "Wątek, do którego trafi praca",
+  "e2c7f800e08782b6": "Zadanie dla wątku",
+  "691082165df7711a": "Co ma zrobić agent tego wątku",
+  "067411a7ae3ce15b": "Zostaw puste, aby tylko otworzyć wątek",
+  "e6968895ff2619a0": "Odpowiedź dla współpracownika",
+  "01ec4bc4dc573aca": "Co wysłać. Wychodzi tylko ten tekst, nigdy prośba w oryginalnym brzmieniu.",
+  "7828e75710f16d8d": "Powód (opcjonalnie)",
+  "a179522a83d21bbc": "Zablokowane osoby",
+  "87409c355d3e0ece": "Synchronizuj sekrety",
+  "b1ae94b60e20420e": "Prośby o udostępnienie w organizacji",
   "8df7cab528d61531": "wykorzystano",
   "aaece382549a115a": [["name"], ": wykorzystano ", ["used"], "%"],
   "4817dcff4ca87b3a": ["Do tej pory wykorzystano ", ["elapsed"], "%"],
@@ -26476,6 +27361,7 @@
   "2502afb48d057369": "Embeds pages from",
   "9f784d487390c0c2": "Uses as base URL",
   "fbe14faa66129f13": "New",
+  "22aed0ba25059ea9": "Nowa",
   "ee5b9e286789a55f": "Before",
   "c7648dfcbeb5dcc1": "After",
   "cc51ad60dd1485ee": "Install",
@@ -26517,14 +27403,86 @@
   "bdc2bb795a062d11": "It can read what your threads say and pass it to any domain it can reach.",
   "fe36c8f065ecb2b4": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
   "0a6148ae0c9a3f11": "It can send what it reads from your threads to that model's provider.",
+  "4c799b37532d742f": "Narzędzia dla twoich sesji",
+  "5eac06bba7b66f5d": "Po zatwierdzeniu twoje sesje używają ich bez pytania.",
+  "224738b549a0d25c": "Kod narzędzi się zmienił.",
+  "ec639d9282245851": [
+    "Usunięte narzędzia: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "87837f9114afce57": "Network",
   "f6a98baff6d9be49": "Requests no outside HTTP or WebSocket domains",
+  "6716e91ccef1ba27": "Jego narzędzia łączą się z",
+  "f853a1efe6a2f1d3": [
+    "Jego narzędzia nie łączą się już z: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "afe8c78e3e03fba8": "Jego narzędzia mogą odczytać dane, które przechowuje w tym środowisku, i wysłać je do tych domen.",
   "c37953638cc46a6c": "Shown to your session agents",
   "815a9900708a726e": "Stored data keys",
   "ea0bcaafaab1f40f": "Data this version does not accept",
   "33bd25c729731553": "Keep the existing data and approve",
   "5049aa8c56b99dee": "Delete these keys and approve",
   "61e92ab4649d1fd7": "Approve update",
+  "7062455e53bab239": "wymagany",
+  "8792341d46da651a": "Nowe",
+  "d22999c8c2f56aae": "Zmienione",
+  "59ebca8be178ad7f": "Argumenty",
+  "a4d8bb7020152a2d": [
+    "Wymagane, ale niewymienione:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1a3191f946d60776": [
+    "Musi być",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bc7b5c538c40ce94": [
+    "Jedno z",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3b82c0c6b7ec454f": [
+    "Każdy element: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5ebcaa0c27eb39fa": [
+    "Każdy element",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e5ff913cf9c607bd": [
+    "Postać ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6da13d1f186e433f": "Tylko odczyt",
+  "7feb451521ac075c": "Może zmieniać dane",
+  "2ae80ba51acaecfb": "Brak argumentów",
   "2d5faff33d46a9c7": [
     "Let ",
     {
@@ -26567,6 +27525,18 @@
   "b01009080b1503fe": ["Uninstall ", ["name"], "?\nIts data on this environment is deleted too."],
   "71637b31a51ffb16": ["Could not uninstall ", ["name"]],
   "086122d53b22d6dd": "Install",
+  "fdc1d111c1e2d0b6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " narzędzia"],
+        "many": [["count"], " narzędzi"],
+        "one": [["count"], " narzędzie"],
+        "other": [["count"], " narzędzi"]
+      }
+    ]
+  ],
   "fbe516c72d675e81": "Review",
   "957374b11531ede3": ["Turn ", ["name"], " on or off"],
   "fdcf26a33767bef3": ["More for ", ["name"]],
@@ -26590,6 +27560,13 @@
   "47357a98b6f0c284": "Its files changed on disk, so it no longer loads. Install it again.",
   "4b09b978ae78b758": "Discard the waiting update",
   "cc0e82d6578ff61e": "Uninstall",
+  "af62d06363af1703": [
+    "Narzędzia w ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "086c2f1693c8f15f": "Install from a URL",
   "df72a93a856053c0": "Not syncing",
   "b134f0b607456aad": "Recent activity",
@@ -26864,6 +27841,7 @@
     ]
   ],
   "e393d06e2003fc2f": "Agenci twojego środowiska w chmurze mogą tu uruchamiać polecenia, np. testy lokalne. Każde zatwierdzasz, chyba że wątek działa z pełnym dostępem.",
+  "30ddba8e049a1d3e": "Agenci w Twoim środowisku w chmurze mogą uruchamiać na tym komputerze programy, także takie, które otwierają, zmieniają lub usuwają Twoje pliki. W wątku z pełnym dostępem działają bez pytania; w pozostałych najpierw zatwierdzasz każdy z nich. Pozostaw wyłączone, jeśli tego nie potrzebujesz.",
   "50620aacdad411d6": "Dziennik poleceń lokalnych",
   "9a8c832ec7036521": "Każde polecenie uruchomione tu przez środowisko w chmurze jest zapisywane na tym komputerze, gdzie chmura nie może go zmienić.",
   "0470b781243ada14": "Pokaż plik dziennika",
@@ -26956,6 +27934,225 @@
   "6ae0105843518001": "Waiting for your review",
   "a2ef457f6d348474": "Failed",
   "4aa3f12a73157a63": "May be stuck",
+  "7bf80b0f25115d02": "Zadanie",
+  "26f78e266f0f0823": ["Twoja odpowiedź dla: ", ["name"]],
+  "0542a55e0f23f232": "Pytanie do przekazania",
+  "abb539d1c1bb0d0f": "Nazwa użytkownika współpracownika",
+  "b71618908c264b85": "Przyznaj dostęp",
+  "6344570c4b445b89": ["Zaakceptuj: ", ["action"]],
+  "e72fde0355deef79": "Wyślij odpowiedź",
+  "40cb276e71541389": [
+    "z „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”"
+  ],
+  "f3836aaa3070597a": "Twój agent nie przygotował jeszcze propozycji. Nadal możesz odpowiedzieć lub odrzucić.",
+  "5d1d3f54e70f76fd": [
+    "Odczyt folderu: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "23aa07114e9026c0": [
+    "Odczyt wątków: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "92c479ddff42f6ed": "Podejrzane instrukcje w prośbie (niewykonane):",
+  "7dcbf68ac2bf4cf7": "Odpowiedź ujawniłaby:",
+  "03b89f18857395b5": "Nic poza treścią odpowiedzi.",
+  "56a6cea252256bc1": "Wyślij do",
+  "a4620bf76d66be52": "Zezwól",
+  "f61468b177b2655c": "Wyślij odpowiedź",
+  "76b06da9bbe59471": "Edytuj",
+  "a3909831e351d008": "Czat, do którego trafi zadanie",
+  "42c5a8dc5a255fbf": "Czat bez tytułu",
+  "f8c8e074099cb572": [
+    "Cześć, ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "! Co mogę dla Ciebie zrobić?"
+  ],
+  "db6a2774248585a1": "Cześć! Co mogę dla Ciebie zrobić?",
+  "7f918dda59879497": "Mogę wykonywać za Ciebie zadania i przygotowywać odpowiedzi, gdy współpracownicy o coś pytają.",
+  "65912a297ed20e37": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pyta: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "0caddb25b91ae238": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " przekazuje Ci pytanie: ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "5139d7df25a551f1": [
+    "Wysłano do: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "26f64af0cf1efb5f": "Bez odpowiedzi.",
+  "7a3e3a5274b07d99": "Przekazano.",
+  "517abb4a5ba3db16": "Wygasło bez odpowiedzi.",
+  "4187c537f08c17e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wycofuje tę prośbę."
+  ],
+  "95bfe5d1967cf36d": "Zatwierdzono. Pracuję nad tym.",
+  "ebe42983de426aa6": "Nie mam jeszcze szkicu odpowiedzi. Możesz odpowiedzieć samodzielnie.",
+  "1f72b8330590b2ed": "Zatwierdzona praca jest gotowa.",
+  "085d65c864826989": "Ta prośba zawiera podejrzane polecenia. Nie zostały wykonane:",
+  "07037cd984d7b5db": [
+    "Chcę zrobić to: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "47f913a492ba49a1": "Proponowana odpowiedź:",
+  "d7e439532da61501": "Ta osoba dowie się:",
+  "5cdbac5a24a5c12c": "Przekaż",
+  "d0a3e7c01bf1a7a1": "Odrzuć…",
+  "05df0aa18bce5f75": "Przekaż…",
+  "7c61a9a89f241696": "Wyślij jako odpowiedź",
+  "bebf24d71892a9b5": "Wyślij tylko odpowiedź",
+  "781aa2c5ea363d5a": "Przekaż komuś innemu",
+  "5a64f6b79478dcde": "Nie odpowiadaj",
+  "e4814fe188e27974": [
+    "Odczyt plików: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4c919a26ef536e0e": [
+    "Odczyt czatów: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "c3323be772ab030d": "Przywróć domyślne ustawienie trybu profesjonalnego",
+  "07661ecf1e01c98d": "Pokazuje projekty, gałęzie, terminal i inne funkcje dla programistów.",
+  "2170ffd950fa9948": "Włącz tryb profesjonalny",
+  "2e905f57fe3ae4e5": "Opisz, co chcesz zrobić, lub upuść tu pliki…",
+  "b33170f529f000d0": "Ten komputer",
+  "e0670b000bd460cd": "W czym mogę pomóc?",
+  "a959d634705a5dc5": "Nowy czat",
+  "c3ebfc215a9fee51": "Otwórz folder…",
+  "0c74d1bfbb308dbd": "Odpowiedzieć",
+  "2a9e08df503abbf8": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Odczytać 1 element projektu",
+        "few": "Odczytać kilka elementów projektów",
+        "many": "Odczytać kilka elementów projektów",
+        "other": "Odczytać kilka elementów projektów"
+      }
+    ]
+  ],
+  "f4a7f3fa30790ad1": "Wysłać do jednego z moich czatów",
+  "263ab8779a823d5a": "Rozpocząć czat",
+  "7089b9f9a2484ffe": "Udostępnić czat do podglądu",
+  "b7dded05280129ee": "Udostępnić czat do współpracy",
+  "a3f26cf0014411ea": "Przekazać współpracownikowi",
+  "b3b64259d6648e1d": "Odmówić",
+  "a9116824f275e91e": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Odczytaj ", ["count"], " elementy projektów"],
+        "many": ["Odczytaj ", ["count"], " elementów projektów"],
+        "one": "Odczytaj 1 element projektu",
+        "other": ["Odczytaj ", ["count"], " elementu projektów"]
+      }
+    ]
+  ],
+  "d386b1a0efadf50e": "Udostępnij wątek tylko do wglądu",
+  "7c286f9542296f34": "Udostępnij wątek do współpracy",
+  "bbe11c734d4e7fbb": "Czeka na zgodę tej osoby",
+  "cfda620a66941737": "Przyjęto, w toku",
+  "0d52682c625fe002": "Przyjęto, odpowiedź w przygotowaniu",
+  "fe3458a808f4f711": "Przyjęto, czeka na komputer tej osoby",
+  "8add4081e25298b3": "Udzielono odpowiedzi",
+  "a4f276081126809e": "Przekazano współpracownikowi",
+  "1579f661173d9fc1": "Wygasło bez odpowiedzi",
+  "a069b8e067b76254": "Czeka na Ciebie",
+  "4048bb616544f171": "Asystent się tym zajmuje",
+  "5f93200faa9637f5": "Przyznano dostęp, asystent się tym zajmuje",
+  "c54427e0ee0a326a": "Zatwierdzono, w toku",
+  "0626108ab74fb9ea": "Wycofano",
+  "aecb583b34e7429b": "Konta AI",
+  "8b8bbfdf986e4bb8": "Agent",
+  "f75670800e21a71f": "Osobisty asystent",
+  "c0e0c3e806a445a0": "inny komputer",
+  "51e3e270c4d13736": "Najpierw połącz ten komputer z fwai Connect.",
+  "0b279410233077e7": "Wymaga Codex lub Claude na tym komputerze.",
+  "b8788807fc51538b": ["Działa na: ", ["computer"], ". Włączenie tutaj go przeniesie."],
+  "bccf94c640c0803a": "Gdy współpracownicy o coś pytają, przygotowuje odpowiedź.",
+  "dc24f83a23046045": "Notatki dla asystenta",
+  "c03eec891308fbb6": "Zapisz",
+  "e8732817da69db98": "Pytaj mnie przed odpowiedzią",
+  "fa543c94786b31e9": "W Codex prośba współpracownika może odczytać każdy plik dostępny dla Twojego konta.",
+  "57cf53430ef87bf3": "Udostępnianie czatów współpracownikom",
+  "9b551b86d7915228": "Używaj notatek o współpracownikach",
+  "fb26a6fbeb8d171d": "Używaj wcześniejszych próśb tej samej osoby",
+  "e21dfbaf80f8f06c": "Komputer, na którym działa",
+  "831d9df8ddbbfe92": "Zaloguj się, aby korzystać z osobistego asystenta",
+  "88627e527d8a7632": "Połącz komputer, aby korzystać z osobistego asystenta",
+  "cb113c73e1c2e041": "Notatki dla asystenta",
+  "c8c647f4cd0e0e36": "Za co odpowiadasz i czego nie może udostępniać.",
+  "e7e35a825fb9bdef": "Po wyłączeniu może samodzielnie odpowiadać współpracownikom.",
+  "799128276ef209ff": "Komputer, na którym działa",
+  "a780192787ba0339": "Wyłącz",
+  "9e335162eadb426d": "Zapisz instrukcje",
+  "95bd6f83dff9dd1b": "Może",
+  "7ac8a51714e7faf1": "Nie może",
+  "f28dbb7bb7a8a9e7": "Za każdym razem pyta przed udostępnieniem.",
+  "3948cb3b42dca4bc": "Zablokowani współpracownicy",
+  "cb7e7ffc086e6991": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " prośba czeka na Ciebie"],
+        "few": [["count"], " prośby czekają na Ciebie"],
+        "many": [["count"], " próśb czeka na Ciebie"],
+        "other": [["count"], " prośby czekają na Ciebie"]
+      }
+    ]
+  ],
+  "45f27847acfcd4e0": "Włącz osobistego agenta",
+  "5a1bc156dcb40e14": "Wyłącz osobistego agenta",
+  "f60c913170183f5c": "W czym mogę pomóc?",
   "d698841156231ae6": "Zalecane",
   "5636ff1d6b866528": ["Wyślij (", ["answered"], "/", ["total"], ")"],
   "777278a912b54c9d": "Wybierz wszystkie zalecane",

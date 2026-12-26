@@ -16,7 +16,9 @@ This app has three variants:
 
 Run commands from `apps/mobile`.
 
-fwai Connect is optional and disabled in a fresh clone. Public configuration belongs in the
+The development client signs in to and relays through the dev stack
+(`deploy/stages/dev.env`) unless configured otherwise; `T3CODE_FWAI_DEV_STAGE=staging vp run dev:client`
+picks another stack, and `none` runs without an account. Public configuration belongs in the
 repository-root `.env` or `.env.local`, not an `apps/mobile/.env` file. See
 [`../../.env.example`](../../.env.example).
 

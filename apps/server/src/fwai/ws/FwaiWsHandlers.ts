@@ -130,6 +130,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.linksGetChain]: (input) => links.getChain(input.chainId),
     [M.personalAgentGetState]: (_input) => personalAgent.getState,
     [M.personalAgentSetEnabled]: (input) => personalAgent.setEnabled(input),
+    [M.personalAgentEnableAutomatically]: (input) => personalAgent.enableAutomatically(input),
     [M.personalAgentSetPermissions]: (input) => personalAgent.setPermissions(input),
     [M.personalAgentConfigure]: (input) => personalAgent.configure(input),
     [M.personalAgentAsk]: (input) =>

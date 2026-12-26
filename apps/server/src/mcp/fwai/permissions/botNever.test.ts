@@ -21,6 +21,8 @@ describe("what a group chat bot can never do", () => {
       "fwai_link_activity",
       "fwai_link_assign",
       "fwai_link_peers",
+      "fwai_plugin_call",
+      "fwai_plugin_query",
       "fwai_privacy_consent",
       "fwai_provider_update",
       "fwai_thread_copy",

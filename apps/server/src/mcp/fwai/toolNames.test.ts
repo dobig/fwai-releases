@@ -142,9 +142,14 @@ it.effect("an fwai_ tool missing from FWAI_MCP_TOOLS stops the server from start
 );
 
 it("Codex's direct-only registration matches upstream's tools by their agent-facing names", () => {
-  expect(FwaiCodex.directOnlyToolNames).toEqual(["fwai_code_thread_wait", "delegate_task"]);
+  expect(FwaiCodex.directOnlyToolNames).toEqual([
+    "fwai_code_thread_wait",
+    "delegate_task",
+    "fwai_code_plugin_query",
+    "fwai_code_plugin_call",
+  ]);
   for (const name of FwaiCodex.directOnlyToolNames) {
-    expect(FwaiToolRegistration.hasAgentToolName(CODEX_DIRECT_ONLY_T3_TOOL_SET, name)).toBe(true);
+    expect(FwaiToolRegistration.isCodexDirectTool(CODEX_DIRECT_ONLY_T3_TOOL_SET, name)).toBe(true);
   }
   expect(
     FwaiToolRegistration.hasAgentToolName(CODEX_DIRECT_ONLY_T3_TOOL_SET, "t3_thread_wait"),

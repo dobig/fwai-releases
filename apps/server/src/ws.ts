@@ -2506,7 +2506,7 @@ export const layerServerConfigWsRpc = (options: {
             onSome: (root) => ({ scratchWorkspaceRoot: root }),
           }),
           newProjectsRoot: managedFolders.namedProjectsRoot,
-          ...(yield* FwaiCliSourceConfig.fwaiServerConfigFields), // fwai:
+          ...(yield* FwaiCliSourceConfig.fwaiServerConfigFields(currentSession)), // fwai:
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };

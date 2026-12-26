@@ -15695,6 +15695,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 );
             }
             if ((yield* Ref.get(queryContext)) === existing && !existing.stopping) {
+              /* fwai: */ yield* FwaiClaude.reloadPluginTools(existing.query, mcpSession, {
+                work: liveProcessRunsBackgroundWork(existing), // fwai:
+                wakeup: scheduledWakeupsByNativeThread.has(nativeThreadId), // fwai:
+                buffers: Ref.get(wakeBuffers), // fwai:
+                holds: (messages) => holdsBufferedWake(nativeThreadId, messages), // fwai:
+                nativeThreadId, // fwai:
+              }); // fwai:
               return existing;
             }
           }
@@ -15849,6 +15856,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd));
           // After MCP setup, restore the launch or resume label until Claude's first message.
           const openPhase = shouldResume ? "resume" : "launch";
+          const fwaiPluginTools = FwaiClaude.pluginToolsRevision(); // fwai: read before the open
           // Read right before opening so an update during startup counts too.
           const openQueryRuntime = reportStartupPhase(openPhase).pipe(
             Effect.andThen(readProgram),
@@ -15885,6 +15893,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
           );
           yield* fwaiAttest.opened(attested); // fwai:
+          FwaiClaude.notePluginToolsLoaded(querySession, fwaiPluginTools); // fwai:
           // A new session's spawn applied this turn's title. A resume keeps the session's stored
           // title, so the last applied one stays authoritative until a turn compares again.
           if (!shouldResume) {

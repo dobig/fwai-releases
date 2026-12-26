@@ -21,6 +21,7 @@ const expected = [
   ["fwaiPersonalAgent", "POST", "/v1/agent-requests/:id/decision", "RelayDpopClientAuth"],
   ["fwaiPersonalAgent", "POST", "/v1/agent-requests/:id/cancel", "RelayDpopClientAuth"],
   ["fwaiPersonalAgent", "PUT", "/v1/environment/agent", "RelayEnvironmentAuth"],
+  ["fwaiPersonalAgent", "POST", "/v1/environment/agent/claim", "RelayEnvironmentAuth"],
   ["fwaiPersonalAgent", "POST", "/v1/environment/agent-requests", "RelayEnvironmentAuth"],
   ["fwaiPersonalAgent", "GET", "/v1/environment/agent-colleagues", "RelayEnvironmentAuth"],
   ["fwaiPersonalAgent", "GET", "/v1/environment/agent-requests", "RelayEnvironmentAuth"],

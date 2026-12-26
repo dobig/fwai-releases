@@ -1,43 +1,36 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  acceptDecision,
-  actionLabel,
-  findOrganizationMember,
   proposedTask,
   requestsAwaitingDecision,
   requestsForThread,
-  requesterStatusLabel,
-  withSendTarget,
 } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  AgentDecision,
-  AgentProposedAction,
-  AgentRequest,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { AgentRequest, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { T, Var, msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import { useProjects, useQuietThreadShells } from "~/state/entities";
+import { useNamedProjects } from "~/fwai/generalMode/assistantProject";
+import { useProjects } from "~/state/entities";
+import { failureCopy, knownCopy } from "~/fwai/knownCopy";
+import { professionalActionCopy, sentRequestStatusCopy } from "~/fwai/generalMode/assistantCopy";
+import { useProfessionalMode } from "~/fwai/generalMode/professionalMode";
 import { personalAgent } from "~/state/personalAgent";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { Colleague, useOrganizationDirectory } from "../sharing/colleagues";
+import { Colleague } from "../sharing/colleagues";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { ChildThreadQuestions } from "./ChildThreadQuestions";
 import { toastManager } from "../ui/toast";
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback;
+import { useAgentApproval } from "./useAgentApproval";
 
 /** Requests waiting for the signed-in person's decision; empty without any. */
 export function AgentApprovalList({ emptyText }: { readonly emptyText?: string }) {
+  const gt = useGT();
   const state = useAtomValue(personalAgent.stateValueAtom);
   const awaiting = requestsAwaitingDecision(state.inbox);
   if (awaiting.length === 0) {
@@ -46,7 +39,7 @@ export function AgentApprovalList({ emptyText }: { readonly emptyText?: string }
     );
   }
   return (
-    <ul className="flex flex-col gap-3" aria-label="Requests to your agent">
+    <ul className="flex flex-col gap-3" aria-label={gt`Requests to your agent`}>
       {awaiting.map((request) => (
         <li key={`${request.id}:${request.updatedAt}`}>
           <AgentApprovalCard request={request} />
@@ -61,109 +54,94 @@ export function AgentApprovalList({ emptyText }: { readonly emptyText?: string }
  * the agent's environment is offline; the agent's draft, if any, is only a starting point.
  */
 export function AgentApprovalCard({ request }: { readonly request: AgentRequest }) {
-  const decide = useAtomCommand(personalAgent.decide, { reportFailure: false });
-  const directory = useOrganizationDirectory();
+  const gt = useGT();
+  const m = useMessages();
   const proposal = request.proposal;
   const [text, setText] = useState(proposal?.draft ?? "");
   const [task, setTask] = useState(() => proposedTask(request));
   const [targetThreadId, setTargetThreadId] = useState<ThreadId | null>(null);
-  const targets = useSendTargets(proposal?.action ?? null);
-  const projectTitles = new Map(useProjects().map((project) => [project.id, project.title]));
+  const approval = useAgentApproval(request, { text, task, targetThreadId });
+  const { afterWork, asksAccess, busy, editsTask, needsTask, proposesAction, showsReply, targets } =
+    approval;
+  const projectTitles = new Map(
+    useNamedProjects(useProjects()).map((project) => [project.id, project.title]),
+  );
   const [mode, setMode] = useState<"idle" | "reject" | "forward">("idle");
   const [reason, setReason] = useState("");
   const [forwardTo, setForwardTo] = useState("");
-  const [busy, setBusy] = useState(false);
 
-  const send = async (decision: AgentDecision, done: string) => {
-    setBusy(true);
-    const result = await decide({ requestId: request.id, decision });
-    setBusy(false);
-    if (result._tag === "Success") {
-      toastManager.add({ type: "success", title: done });
-      return;
-    }
-    if (isAtomCommandInterrupted(result)) return;
-    toastManager.add({
-      type: "error",
-      title: "Could not record your decision",
-      description: errorMessage(squashAtomCommandFailure(result), "Try again."),
-    });
-  };
-
-  const forward = async () => {
-    if (directory === null) return;
-    const name = forwardTo.trim().replace(/^@/u, "");
-    const member = await findOrganizationMember(directory, name);
-    if (member === undefined) {
-      toastManager.add({ type: "error", title: `No one named "${name}" in your organization` });
-      return;
-    }
-    await send(
-      { decision: "forward", toAccountId: member.user_id, text: text.trim() || request.body },
-      `Forwarded to ${member.username}`,
-    );
-  };
-
-  const afterWork =
-    request.status === "accepted" && request.decision?.action.kind !== "grant_access";
-  const asksAccess = !afterWork && proposal?.action.kind === "grant_access";
-  // Approving does what the agent proposed only for real actions; answer and decline send text.
-  const proposesAction =
-    !afterWork &&
-    proposal !== null &&
-    proposal.action.kind !== "answer" &&
-    proposal.action.kind !== "decline";
-  // A send or start hands a task to a thread's agent; the colleague hears back after the work.
-  const editsTask = proposesAction && task !== null;
-  const needsTask = editsTask && proposal?.action.kind === "send_to_thread";
-  const hasTask = editsTask && task.trim() !== "";
-  const showsReply = !asksAccess && !hasTask && !needsTask;
   return (
     <article className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <header className="flex flex-wrap items-center gap-1 text-muted-foreground">
         <Colleague userId={request.from.accountId} />
-        <span>{request.forwardedFrom === null ? "asks" : "asks (forwarded)"}</span>
-        {request.from.threadTitle ? <span>· from “{request.from.threadTitle}”</span> : null}
+        <span>
+          {request.forwardedFrom === null
+            ? gt({ context: "after a colleague's name" })`asks`
+            : gt({ context: "after a colleague's name" })`asks (forwarded)`}
+        </span>
+        {request.from.threadTitle ? (
+          <span>
+            ·{" "}
+            <T>
+              from “<Var>{request.from.threadTitle}</Var>”
+            </T>
+          </span>
+        ) : null}
       </header>
       <blockquote className="whitespace-pre-wrap border-l-2 pl-2 text-foreground">
         {request.body}
       </blockquote>
       {proposal === null ? (
         <p className="text-muted-foreground">
-          Your agent has not prepared a proposal yet. You can still answer or reject it.
+          <T>Your agent has not prepared a proposal yet. You can still answer or reject it.</T>
         </p>
       ) : (
         <div className="flex flex-col gap-1">
           <p>{proposal.summary}</p>
           <p className="text-muted-foreground">
             {afterWork
-              ? "The approved work finished. Proposed answer:"
-              : `Proposed: ${actionLabel(proposal.action)}`}
+              ? gt`The approved work finished. Proposed answer:`
+              : gt`Proposed: ${{ action: m(professionalActionCopy(proposal.action)) }}`}
           </p>
           {proposal.action.kind === "grant_access" && !afterWork ? (
             <ul className="list-disc pl-5">
               {proposal.action.needs.map((need) => (
                 <li key={`${need.kind}:${need.projectId}`}>
-                  {need.kind === "read_folder" ? "Read the folder of " : "Read the threads of "}
-                  {projectTitles.get(need.projectId) ?? need.projectId}
+                  {need.kind === "read_folder" ? (
+                    <T>
+                      Read the folder of{" "}
+                      <Var>{projectTitles.get(need.projectId) ?? need.projectId}</Var>
+                    </T>
+                  ) : (
+                    <T>
+                      Read the threads of{" "}
+                      <Var>{projectTitles.get(need.projectId) ?? need.projectId}</Var>
+                    </T>
+                  )}
                 </li>
               ))}
             </ul>
           ) : null}
           {proposal.suspicious.length > 0 ? (
             <div role="alert" className="rounded-md border border-warning/40 bg-warning/8 p-2">
-              <p className="font-medium">Suspicious instructions in the request (not followed):</p>
+              <p className="font-medium">
+                <T>Suspicious instructions in the request (not followed):</T>
+              </p>
               <ul className="list-disc pl-5">
                 {proposal.suspicious.map((item) => (
-                  <li key={item}>{item}</li>
+                  <li key={item}>{knownCopy(item, m)}</li>
                 ))}
               </ul>
             </div>
           ) : null}
           <div>
-            <p className="font-medium">The reply would disclose:</p>
+            <p className="font-medium">
+              <T>The reply would disclose:</T>
+            </p>
             {proposal.disclosure.length === 0 ? (
-              <p className="text-muted-foreground">Nothing beyond the reply text.</p>
+              <p className="text-muted-foreground">
+                <T>Nothing beyond the reply text.</T>
+              </p>
             ) : (
               <ul className="list-disc pl-5">
                 {proposal.disclosure.map((item) => (
@@ -176,14 +154,16 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
       )}
       {targets.length > 1 && proposal?.action.kind === "send_to_thread" ? (
         <label className="flex items-center gap-2">
-          <span className="text-muted-foreground">Send to</span>
+          <span className="text-muted-foreground">
+            <T>Send to</T>
+          </span>
           <Select
             value={targetThreadId ?? proposal.action.threadId}
             onValueChange={(value) => {
               if (value !== null) setTargetThreadId(value as ThreadId);
             }}
           >
-            <SelectTrigger aria-label="Thread to send the work to" className="w-64" size="sm">
+            <SelectTrigger aria-label={gt`Thread to send the work to`} className="w-64" size="sm">
               <SelectValue>
                 {targets.find(
                   (thread) =>
@@ -192,13 +172,13 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
                       (proposal.action.kind === "send_to_thread"
                         ? proposal.action.threadId
                         : null)),
-                )?.title ?? "Thread"}
+                )?.title ?? gt`Thread`}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup>
               {targets.map((thread) => (
                 <SelectItem key={thread.id} value={thread.id}>
-                  {thread.title || "Untitled thread"}
+                  {thread.title || gt`Untitled thread`}
                 </SelectItem>
               ))}
             </SelectPopup>
@@ -207,59 +187,56 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
       ) : null}
       {editsTask ? (
         <Textarea
-          aria-label="Task for the thread"
-          value={task}
+          aria-label={gt`Task for the thread`}
+          value={task ?? ""}
           onChange={(event) => setTask(event.target.value)}
           placeholder={
-            needsTask ? "What that thread's agent should do" : "Leave empty to only open the thread"
+            needsTask
+              ? gt`What that thread's agent should do`
+              : gt`Leave empty to only open the thread`
           }
         />
       ) : null}
       {showsReply ? (
         <Textarea
-          aria-label="Reply to your colleague"
+          aria-label={gt`Reply to your colleague`}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="What to send. Only this text leaves, never the request as written."
+          placeholder={gt`What to send. Only this text leaves, never the request as written.`}
         />
       ) : null}
       {mode === "reject" ? (
         <div className="flex gap-2">
           <Input
-            aria-label="Reason (optional)"
+            aria-label={gt`Reason (optional)`}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="Reason (optional)"
+            placeholder={gt`Reason (optional)`}
           />
           <Button
             size="sm"
             variant="destructive"
             disabled={busy}
-            onClick={() =>
-              void send(
-                { decision: "reject", ...(reason.trim() ? { reason: reason.trim() } : {}) },
-                "Rejected",
-              )
-            }
+            onClick={() => void approval.reject(reason)}
           >
-            Reject
+            <T>Reject</T>
           </Button>
         </div>
       ) : null}
       {mode === "forward" ? (
         <div className="flex gap-2">
           <Input
-            aria-label="Colleague's username"
+            aria-label={gt`Colleague's username`}
             value={forwardTo}
             onChange={(event) => setForwardTo(event.target.value)}
-            placeholder="Colleague's username"
+            placeholder={gt`Colleague's username`}
           />
           <Button
             size="sm"
             disabled={busy || forwardTo.trim() === ""}
-            onClick={() => void forward()}
+            onClick={() => void approval.forward(forwardTo, text)}
           >
-            Forward
+            <T>Forward</T>
           </Button>
         </div>
       ) : null}
@@ -270,7 +247,7 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           disabled={busy}
           onClick={() => setMode(mode === "reject" ? "idle" : "reject")}
         >
-          Reject…
+          <T>Reject…</T>
         </Button>
         <Button
           size="sm"
@@ -278,71 +255,28 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           disabled={busy}
           onClick={() => setMode(mode === "forward" ? "idle" : "forward")}
         >
-          Forward…
+          <T>Forward…</T>
         </Button>
         {proposesAction && showsReply ? (
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || text.trim() === ""}
-            onClick={() =>
-              void send(
-                { decision: "accept", action: { kind: "answer" }, text: text.trim() },
-                "Answer sent",
-              )
-            }
+            disabled={!approval.canAnswer}
+            onClick={() => void approval.answer()}
           >
-            Send as answer
+            <T>Send as answer</T>
           </Button>
         ) : null}
-        <Button
-          size="sm"
-          disabled={
-            busy ||
-            (needsTask && !hasTask) ||
-            (!proposesAction && !asksAccess && text.trim() === "")
-          }
-          onClick={() =>
-            void send(
-              withSendTarget(
-                acceptDecision(request, text.trim(), editsTask ? task : undefined),
-                targetThreadId,
-              ),
-              proposesAction ? "Accepted" : "Answer sent",
-            )
-          }
-        >
+        <Button size="sm" disabled={!approval.canAccept} onClick={() => void approval.accept()}>
           {asksAccess
-            ? "Grant access"
-            : proposesAction
-              ? `Accept: ${actionLabel(proposal.action)}`
-              : "Send answer"}
+            ? gt`Grant access`
+            : proposesAction && proposal !== null
+              ? gt`Accept: ${{ action: m(professionalActionCopy(proposal.action)) }}`
+              : gt`Send answer`}
         </Button>
       </footer>
     </article>
   );
-}
-
-/**
- * Live threads in the proposed thread's project, on the agent's environment, when this client is
- * connected to it. Elsewhere (a phone, the environment offline) the proposed thread stands.
- */
-function useSendTargets(action: AgentProposedAction | null) {
-  const agent = useAtomValue(personalAgent.stateValueAtom).agent;
-  const threads = useQuietThreadShells();
-  if (action?.kind !== "send_to_thread" || agent === null) return [];
-  const local = threads.filter(
-    (thread) =>
-      thread.environmentId === agent.environmentId &&
-      thread.archivedAt === null &&
-      thread.id !== agent.threadId,
-  );
-  const projectId = local.find((thread) => thread.id === action.threadId)?.projectId;
-  return projectId === undefined
-    ? []
-    : local
-        .filter((thread) => thread.projectId === projectId)
-        .map((thread) => ({ id: thread.id, title: thread.title }));
 }
 
 /** What this thread asked other people's agents, with status, reply and Cancel. */
@@ -353,6 +287,7 @@ function ThreadAgentRequestCards({
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
+  const m = useMessages();
   const state = useAtomValue(personalAgent.stateValueAtom);
   const cancel = useAtomCommand(personalAgent.cancel, { reportFailure: false });
   const requests = requestsForThread(state.outbox, { environmentId, threadId }).slice(0, 5);
@@ -360,14 +295,14 @@ function ThreadAgentRequestCards({
   return (
     <ul
       className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pb-2"
-      aria-label="Requests to colleagues' agents"
+      aria-label={m(msg("Requests to colleagues' agents"))}
     >
       {requests.map((request) => (
         <li key={request.id} className="rounded-lg border p-2 text-sm">
           <div className="flex flex-wrap items-center gap-1">
-            <span className="text-muted-foreground">Asked</span>
+            <span className="text-muted-foreground">{m(msg("Asked"))}</span>
             <Colleague userId={request.toAccountId} />
-            <span className="text-muted-foreground">· {requesterStatusLabel(request)}</span>
+            <span className="text-muted-foreground">· {m(sentRequestStatusCopy(request))}</span>
             {request.status === "pending" ? (
               <Button
                 className="ml-auto"
@@ -378,14 +313,18 @@ function ThreadAgentRequestCards({
                     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
                       toastManager.add({
                         type: "error",
-                        title: "Could not cancel the request",
-                        description: errorMessage(squashAtomCommandFailure(result), "Try again."),
+                        title: m(msg("Could not cancel the request")),
+                        description: failureCopy(
+                          squashAtomCommandFailure(result),
+                          m,
+                          m(msg("Try again.")),
+                        ),
                       });
                     }
                   })
                 }
               >
-                Cancel
+                {m(msg("Cancel"))}
               </Button>
             ) : null}
           </div>
@@ -394,7 +333,9 @@ function ThreadAgentRequestCards({
             <p className="mt-1 whitespace-pre-wrap">{request.reply.text}</p>
           ) : null}
           {request.status === "rejected" && request.decision?.reason ? (
-            <p className="mt-1 text-muted-foreground">Reason: {request.decision.reason}</p>
+            <p className="mt-1 text-muted-foreground">
+              {m(msg`Reason: ${{ reason: request.decision.reason }}`)}
+            </p>
           ) : null}
         </li>
       ))}
@@ -404,7 +345,7 @@ function ThreadAgentRequestCards({
 
 /**
  * Above a thread's composer: the approval cards in the personal agent thread, and the requests
- * any thread sent to colleagues' agents.
+ * any thread sent to colleagues' agents. In general mode the approvals are the agent's messages.
  */
 export function ThreadPersonalAgentPanel({
   environmentId,
@@ -413,12 +354,13 @@ export function ThreadPersonalAgentPanel({
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
+  const professional = useProfessionalMode();
   const agent = useAtomValue(personalAgent.stateValueAtom).agent;
   const isAgentThread = agent?.environmentId === environmentId && agent.threadId === threadId;
   return (
     <>
       <ChildThreadQuestions threadRef={{ environmentId, threadId }} />
-      {isAgentThread ? (
+      {professional && isAgentThread ? (
         <div className="mx-auto max-h-[50vh] w-full max-w-3xl overflow-y-auto px-4 pb-2">
           <AgentApprovalList />
         </div>

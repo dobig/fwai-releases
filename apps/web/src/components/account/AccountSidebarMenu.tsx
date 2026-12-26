@@ -8,6 +8,7 @@ import {
   UserRoundIcon,
 } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
+import { T } from "gt-react";
 
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { getFwaiAccountSession } from "../../fwaiAccount/session";
@@ -52,27 +53,28 @@ function SignedInAccountSidebarMenu() {
               ) : null}
               <MenuItem onClick={() => setPage("mobile-clients")}>
                 <SmartphoneIcon />
-                Mobile clients
+                <T>Mobile clients</T>
               </MenuItem>
               <MenuItem onClick={() => setPage("t3-connect")}>
                 <ServerIcon />
+                {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
                 fwai Connect
               </MenuItem>
               <MenuSeparator />
               {signInAgain ? (
                 <>
                   <div className="max-w-64 px-2 py-1 text-xs text-muted-foreground">
-                    Sign in again so fwai can recognize this app.
+                    <T>Sign in again so fwai can recognize this app.</T>
                   </div>
                   <MenuItem onClick={() => void signOut()}>
                     <LogInIcon />
-                    Sign in again
+                    <T>Sign in again</T>
                   </MenuItem>
                 </>
               ) : null}
               <MenuItem onClick={() => setConfirmSignOut(true)}>
                 <LogOutIcon />
-                Sign out
+                <T>Sign out</T>
               </MenuItem>
             </MenuPopup>
           </Menu>

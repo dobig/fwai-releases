@@ -1,5 +1,7 @@
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
+import { PastSideChatsList, PastSideChatsMenu } from "../fwai/generalMode/PastSideChats"; // fwai:
+import { useModeSurfaceActions } from "../fwai/generalMode/generalModeTerminals"; // fwai:
 import {
   preloadPullRequestDetailPanel,
   preloadRightPanelSurface,
@@ -32,6 +34,8 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
+import { shownSideChatTitle } from "~/fwai/storedNames"; // fwai:
+import { useDragAccessibility } from "~/fwai/useDragAccessibility"; // fwai:
 import { restrictToFirstScrollableAncestor, restrictToHorizontalAxis } from "@dnd-kit/modifiers";
 import {
   horizontalListSortingStrategy,
@@ -392,12 +396,13 @@ function RightPanelEmptyState(props: {
   subagentsAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
+  pastSideChats: ReactNode; // fwai:
 }) {
   const gt = useGT();
   const messages = useMessages();
   const [highlight, setHighlight] = useState(-1);
 
-  const actions = [
+  const allActions = /* fwai: */ [
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -486,6 +491,7 @@ function RightPanelEmptyState(props: {
       : []),
   ] as const;
 
+  const actions = useModeSurfaceActions()(allActions); // fwai:
   type SurfaceAction = (typeof actions)[number];
 
   const availableActions = actions.filter((action) => action.available);
@@ -651,6 +657,7 @@ function RightPanelEmptyState(props: {
             ),
           )}
         </div>
+        {props.pastSideChats /* fwai: */}
       </div>
     </div>
   );
@@ -1008,6 +1015,7 @@ function SortableTabList(props: {
     surfaceIds.findIndex((id) => id === selectedIds[0]),
     selectedIds.length,
   );
+  const dragAccessibility = useDragAccessibility(); // fwai:
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     if (!mounted.current || !over) return;
     const activeId = String(active.id);
@@ -1017,6 +1025,7 @@ function SortableTabList(props: {
   };
   return (
     <DndContext
+      accessibility={dragAccessibility} // fwai:
       sensors={sensors}
       collisionDetection={closestCenter}
       modifiers={TAB_DRAG_MODIFIERS}
@@ -1127,9 +1136,11 @@ function RightPanelTab(
           ? "needs input"
           : "running";
   const tabActivityState = sideChatState ?? subagentsTabState;
+  const tabTitle = surface.kind === "thread" ? shownSideChatTitle(title, messages) : title; // fwai:
+  const closeLabel = gt`Close ${{ title: tabTitle }}`; // fwai:
   const content = (
     <>
-      <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(surface)}>
+      <PanelTabCloseButton label={closeLabel /* fwai: */} onClick={() => onClose(surface)}>
         <SurfaceIcon
           surface={surface}
           previewUrl={props.previewUrl}
@@ -1208,7 +1219,7 @@ function RightPanelTab(
               aria-label={
                 tabActivityState === null
                   ? undefined
-                  : gt`${{ title }}, ${{ state: messages(SIDE_CHAT_STATE_LABELS[tabActivityState]) }}`
+                  : gt`${{ title: tabTitle }}, ${{ state: messages(SIDE_CHAT_STATE_LABELS[tabActivityState]) }}` // fwai:
               }
               onPointerEnter={
                 props.active ? undefined : () => preloadRightPanelSurface(surface.kind)
@@ -1220,7 +1231,7 @@ function RightPanelTab(
                 className={cn("truncate", isPreviewFileSurface(surface) && "italic")}
                 dir={sideChatShell === null ? undefined : textDirection(title)}
               >
-                {title}
+                {tabTitle /* fwai: */}
               </span>
             </button>
           }
@@ -1234,7 +1245,7 @@ function RightPanelTab(
             ) : sideChatShell === null ? (
               title
             ) : (
-              <div dir={textDirection(title)}>{title}</div>
+              <div dir={textDirection(title)}>{tabTitle}</div> // fwai:
             )
           }
         />
@@ -1353,7 +1364,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     });
   };
 
-  const addSurfaceActions = [
+  const allAddSurfaceActions = /* fwai: */ [
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -1438,6 +1449,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         ]
       : []),
   ] as const;
+  const addSurfaceActions = useModeSurfaceActions()(allAddSurfaceActions); // fwai:
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
@@ -1904,6 +1916,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                         </SurfaceMenuItem>
                       );
                     })}
+                    <PastSideChatsMenu panel={props} /> {/* fwai: */}
                   </MenuPopup>
                 </Menu>
               ) : null}
@@ -1994,6 +2007,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             subagentsAvailable={props.subagentsAvailable === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
+            pastSideChats={<PastSideChatsList panel={props} />} // fwai:
           />
         ) : (
           props.children

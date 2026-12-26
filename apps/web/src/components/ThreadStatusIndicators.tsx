@@ -5,6 +5,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
+import { threadStatusLabel } from "~/fwai/threadStatusCopy"; // fwai:
 import { useStableCallback } from "~/hooks/useStableCallback";
 
 import { pullRequestDetailToVcsStatus } from "@t3tools/client-runtime/state/pull-requests";
@@ -1208,7 +1209,7 @@ function ThreadStatusLabel({
   compact?: boolean;
 }) {
   const m = useMessages();
-  const label = m(status.label);
+  const label = m(threadStatusLabel(status.label)); // fwai:
   if (compact) {
     return (
       <SharedTooltipTrigger
@@ -1250,6 +1251,8 @@ function ThreadStatusLabel({
     </SharedTooltipTrigger>
   );
 }
+
+export { ThreadStatusLabel }; // fwai:
 
 export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummary }) {
   const gt = useGT();

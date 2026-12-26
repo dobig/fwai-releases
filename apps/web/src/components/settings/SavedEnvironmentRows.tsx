@@ -541,7 +541,7 @@ export function SavedBackendListRow({
         onOpenChange={setRenameOpen}
         target={{
           environmentId,
-          label: environment.label,
+          label: environment.entry.target.label, // fwai: the stored name
           serverConfig: isConnected ? environment.serverConfig : null,
         }}
       />

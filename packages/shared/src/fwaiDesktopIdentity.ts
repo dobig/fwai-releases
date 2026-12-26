@@ -3,7 +3,7 @@
  * install beside production without sharing its bundle, deep links, data or CLI command.
  * Development builds keep their own `.dev` names and do not use this.
  */
-export type FwaiStage = "prod" | "staging";
+export type FwaiStage = "prod" | "staging" | "dev";
 
 export interface FwaiDesktopIdentity {
   readonly stage: FwaiStage;
@@ -58,10 +58,14 @@ export const FWAI_DESKTOP_SCHEMES = [PROD.scheme, STAGING.scheme] as const;
 export function parseFwaiStage(value: string | undefined): FwaiStage {
   const stage = value?.trim() ?? "";
   if (stage === "" || stage === "prod") return "prod";
-  if (stage === "staging") return "staging";
-  throw new Error(`T3CODE_FWAI_STAGE must be "prod" or "staging", got "${stage}".`);
+  if (stage === "staging" || stage === "dev") return stage;
+  throw new Error(`T3CODE_FWAI_STAGE must be "prod", "staging" or "dev", got "${stage}".`);
 }
 
+/** dev has no installed desktop identity yet; a dev desktop build fails rather than install as prod. */
 export function fwaiDesktopIdentity(stage: FwaiStage): FwaiDesktopIdentity {
+  if (stage === "dev") {
+    throw new Error("There is no dev desktop app yet: build the desktop app for prod or staging.");
+  }
   return stage === "staging" ? STAGING : PROD;
 }

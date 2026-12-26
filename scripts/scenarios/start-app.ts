@@ -19,6 +19,7 @@ import { Argument, Command } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { ScenarioError } from "./shell.ts";
+import { FWAI_ACCOUNT_FREE_ENV } from "../lib/fwai-dev-endpoints.ts"; // fwai:
 
 // The dev runner's web port is 5733 plus an offset. Mirror of BASE_WEB_PORT in dev-runner.ts.
 const BASE_WEB_PORT = 5733;
@@ -132,6 +133,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
     ),
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     ...SCENARIO_MACHINE_ENV,
+    ...FWAI_ACCOUNT_FREE_ENV, // fwai: scenarios pair without a fwai account
   };
   const devRunner = (mode: string, args: ReadonlyArray<string>) => [
     "scripts/dev-runner.ts",

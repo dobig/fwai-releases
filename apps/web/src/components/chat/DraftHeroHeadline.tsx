@@ -57,6 +57,8 @@ import {
 import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { InlineButton } from "../ui/button";
+import { GeneralModeHeadline } from "~/fwai/generalMode/generalModeChat"; // fwai:
+import { useProfessionalMode } from "~/fwai/generalMode/professionalMode"; // fwai:
 import { DraftProjectName } from "./DraftProjectName";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 import { TriageDraftHero } from "./TriageDraftHero";
@@ -82,6 +84,7 @@ export function DraftHeroHeadline({
   activeProjectTitle,
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
+  const professionalMode = useProfessionalMode(); // fwai:
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const { environments } = useEnvironments();
@@ -247,6 +250,8 @@ export function DraftHeroHeadline({
       />
     );
   }
+
+  if (!professionalMode) return <GeneralModeHeadline />; // fwai:
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">

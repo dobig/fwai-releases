@@ -35,6 +35,7 @@ import {
   FWAI_PLUGIN_GUIDE,
   PLUGIN_GUIDE_EXAMPLE_HTML,
   PLUGIN_GUIDE_EXAMPLE_MANIFEST,
+  PLUGIN_GUIDE_EXAMPLE_TOOLS_JS,
 } from "./pluginGuide.ts";
 import { FwaiPluginsToolkit } from "./tools.ts";
 
@@ -162,8 +163,12 @@ it.layer(layer)("fwai_plugins", (it) => {
             action: "create_or_update",
             manifest: { ...PLUGIN_GUIDE_EXAMPLE_MANIFEST, id: "guide-example" },
             indexHtml: PLUGIN_GUIDE_EXAMPLE_HTML,
+            toolsJs: PLUGIN_GUIDE_EXAMPLE_TOOLS_JS,
           }),
-        ).toMatchObject({ staged: { pluginId: "guide-example", activeRevision: null } });
+        ).toMatchObject({
+          staged: { pluginId: "guide-example", activeRevision: null },
+          message: expect.stringContaining("from the user's next message after they approve it"),
+        });
       }),
   );
 

@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { withoutPersonalAgentThreads } from "@t3tools/client-runtime/fwai/personal-agent-threads";
+import {
+  isPersonalAgentWindowThreadId,
+  withoutPersonalAgentThreads,
+} from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts";
 
@@ -9,6 +12,7 @@ import { serverEnvironment } from "../state/server";
 import { readCanShareWithOrganization } from "../state/sharing";
 import type { MenuThread } from "./fwaiSidebar";
 import { fwaiSidebarThreadMenuFlags } from "./fwaiSidebarThreadMenu";
+import { useProfessionalMode } from "./generalMode/professionalMode";
 import { readCanCopyThread } from "./threadCopy/threadCopyDialogState";
 import { SharedThreadsSidebarSection } from "../components/sharing/SharedThreadsSidebarSection";
 import { cn } from "../lib/utils";
@@ -48,10 +52,17 @@ interface ListedThread {
   readonly environmentId: string;
 }
 
-/** The personal agent has its own row at the top, so its threads stay out of the list. */
+/**
+ * The personal agent has its own row at the top, so its threads stay out of the list. General mode
+ * lists its window neither while it is off nor on a computer it has left.
+ */
 export function useFwaiSidebarThreads<T extends ListedThread>(
   threads: ReadonlyArray<T>,
 ): ReadonlyArray<T> {
   const agent = useAtomValue(personalAgent.stateValueAtom).agent;
-  return withoutPersonalAgentThreads(threads, agent);
+  const professionalMode = useProfessionalMode();
+  const listed = withoutPersonalAgentThreads(threads, agent);
+  if (professionalMode || !listed.some((thread) => isPersonalAgentWindowThreadId(thread.id)))
+    return listed;
+  return listed.filter((thread) => !isPersonalAgentWindowThreadId(thread.id));
 }
