@@ -17,6 +17,7 @@ import {
   type FwaiPluginSource,
   type FwaiPluginSourceKind,
   type FwaiPluginSummary,
+  type FwaiPluginTool,
   FWAI_PLUGIN_UPLOAD_ROUTE_PREFIX,
   FwaiPluginError,
 } from "@t3tools/contracts";
@@ -46,9 +47,11 @@ import {
   readStoredBundle,
   readStoredFiles,
   readZipBundle,
+  sha256Hex,
   writeBundle,
 } from "./pluginFiles.ts";
 import * as Store from "./pluginStore.ts";
+import * as PluginToolWorkers from "./tools/PluginToolWorkers.ts";
 
 const STAGING_TTL_MS = 15 * 60 * 1000;
 const PLUGINS_OFF =
@@ -91,7 +94,36 @@ type KvWrite = {
   readonly key: string;
   readonly expectedRevision?: number | undefined;
   readonly by: "plugin" | "agent";
+  /** A tool's write: inside the write's transaction, the plugin must still serve this revision. */
+  readonly activeRevision?: string | undefined;
 };
+
+/** One tool sessions may use now: its plugin is on, intact and at `revision`, and so is the switch. */
+export interface FwaiPluginToolEntry {
+  readonly pluginId: string;
+  readonly pluginName: string;
+  readonly revision: string;
+  readonly tool: FwaiPluginTool;
+}
+
+export interface FwaiPluginToolCatalog {
+  readonly entries: ReadonlyArray<FwaiPluginToolEntry>;
+  /** `readOnly` tools, and the others. */
+  readonly counts: { readonly query: number; readonly call: number };
+}
+
+const EMPTY_TOOL_CATALOG: FwaiPluginToolCatalog = {
+  entries: [],
+  counts: { query: 0, call: 0 },
+};
+
+/** The active revision's `tools.js`, read and hashed with the rest of its files. */
+export interface FwaiPluginToolsModule {
+  readonly summary: FwaiPluginSummary;
+  readonly revision: string;
+  readonly manifest: FwaiPluginManifest;
+  readonly source: string;
+}
 
 /**
  * While Labs → Plugins (`fwaiPluginsEnabled`) is off, the service acts as if no plugin system
@@ -154,6 +186,7 @@ export class FwaiPluginService extends Context.Service<
     readonly stageAgentRevision: (input: {
       readonly manifestJson: string;
       readonly html: Uint8Array;
+      readonly tools?: Uint8Array | undefined;
     }) => Effect.Effect<FwaiPluginSummary, FwaiPluginError>;
     /** Fails `disabled` while Labs → Plugins is off. */
     readonly requireEnabled: Effect.Effect<void, FwaiPluginError>;
@@ -190,6 +223,22 @@ export class FwaiPluginService extends Context.Service<
      * plugin broken until it is installed again.
      */
     readonly readDocument: (pluginId: string, revision: string) => Effect.Effect<PluginDocument>;
+    /** The tools sessions may use now, kept in memory; no query. */
+    readonly toolCatalog: Effect.Effect<FwaiPluginToolCatalog>;
+    /** The catalog each time it changes, from the next change on. */
+    readonly toolCatalogChanges: Stream.Stream<FwaiPluginToolCatalog>;
+    /**
+     * For a tool call: the active revision's files, re-hashed as `readDocument` does; a mismatch
+     * marks the plugin broken and publishes it.
+     */
+    readonly readToolsModule: (
+      pluginId: string,
+    ) => Effect.Effect<FwaiPluginToolsModule, FwaiPluginError>;
+    /** The plugin, when the switch is on and it is still enabled, intact and at `revision`. */
+    readonly requireToolRevision: (
+      pluginId: string,
+      revision: string,
+    ) => Effect.Effect<FwaiPluginSummary, FwaiPluginError>;
   }
 >()("t3/fwai/plugins/FwaiPluginService") {}
 
@@ -199,6 +248,7 @@ const storeFailed = (cause: unknown) =>
   );
 
 const isPluginError = Schema.is(FwaiPluginError);
+const decodeStoredManifest = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 /** Store and file errors become one plugin error; plugin errors pass through. */
 const orStoreFailed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -234,9 +284,57 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
   const stagingRoot = path.join(root, ".staging");
   const revisionDir = (pluginId: string, revision: string) =>
     path.join(root, pluginId, "revisions", revision);
+  const workers = yield* PluginToolWorkers.PluginToolWorkers;
   const events = yield* PubSub.unbounded<FwaiPluginEvent>();
-  const publish = (event: FwaiPluginEvent) => PubSub.publish(events, event).pipe(Effect.asVoid);
   const lifecycle = yield* Semaphore.make(1);
+
+  // The tool catalog follows every published plugin change and the switch, so reading it needs
+  // no query; it changes only when what sessions may use changes.
+  const known = new Map<string, FwaiPluginSummary>();
+  let switchOn = false;
+  let catalog = EMPTY_TOOL_CATALOG;
+  let catalogKey = canonicalJson(catalog.entries);
+  const catalogChanges = yield* PubSub.unbounded<FwaiPluginToolCatalog>();
+  const refreshCatalog = Effect.suspend(() => {
+    const entries: Array<FwaiPluginToolEntry> = [];
+    if (switchOn) {
+      for (const plugin of [...known.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+        if (
+          !plugin.enabled ||
+          plugin.activeRevision === null ||
+          plugin.integrityError !== null ||
+          plugin.manifest?.tools === undefined
+        ) {
+          continue;
+        }
+        for (const tool of plugin.manifest.tools) {
+          entries.push({
+            pluginId: plugin.id,
+            pluginName: plugin.manifest.name,
+            revision: plugin.activeRevision,
+            tool,
+          });
+        }
+      }
+    }
+    const key = canonicalJson(entries);
+    if (key === catalogKey) return Effect.void;
+    catalogKey = key;
+    const readOnly = entries.filter((entry) => entry.tool.readOnly === true).length;
+    catalog = { entries, counts: { query: readOnly, call: entries.length - readOnly } };
+    return PubSub.publish(catalogChanges, catalog).pipe(Effect.asVoid);
+  });
+  const publish = (event: FwaiPluginEvent) =>
+    PubSub.publish(events, event).pipe(
+      Effect.andThen(
+        Effect.suspend(() => {
+          if (event._tag === "plugin") known.set(event.plugin.id, event.plugin);
+          else if (event._tag === "removed") known.delete(event.pluginId);
+          else return Effect.void;
+          return refreshCatalog;
+        }),
+      ),
+    );
   const inspections = new Map<string, Staged>();
   const uploads = new Map<string, Upload>();
   const fileServices = Effect.provideService(FileSystem.FileSystem, fs);
@@ -282,6 +380,76 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     }
   });
 
+  const sha256 = (bytes: Uint8Array | null) => (bytes === null ? null : sha256Hex(bytes));
+
+  /** What the review shows of tools: present only when either revision has them. */
+  const toolDiffs = Effect.fn("FwaiPluginService.toolDiffs")(function* (
+    bundle: PluginBundle,
+    existing: FwaiPluginSummary | null,
+  ) {
+    const before = existing?.manifest ?? null;
+    const beforeTools = new Map((before?.tools ?? []).map((tool) => [tool.name, tool]));
+    const afterTools = bundle.manifest.tools ?? [];
+    const comparable = (tool: FwaiPluginTool) =>
+      canonicalJson({
+        title: tool.title ?? null,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        readOnly: tool.readOnly === true,
+      });
+    const activeTools =
+      existing?.activeRevision === null || existing === null
+        ? null
+        : yield* withFiles(readStoredFiles(revisionDir(existing.id, existing.activeRevision))).pipe(
+            Effect.map((files) => files.tools),
+            Effect.orElseSucceed(() => null),
+          );
+    const toolsDiff =
+      before?.tools === undefined && bundle.manifest.tools === undefined
+        ? undefined
+        : {
+            added: afterTools
+              .filter((tool) => !beforeTools.has(tool.name))
+              .map((tool) => tool.name),
+            removed: [...beforeTools.keys()].filter(
+              (name) => !afterTools.some((tool) => tool.name === name),
+            ),
+            changed: afterTools
+              .filter((tool) => {
+                const old = beforeTools.get(tool.name);
+                return old !== undefined && comparable(old) !== comparable(tool);
+              })
+              .map((tool) => tool.name),
+            codeChanged:
+              existing?.activeRevision !== null &&
+              existing !== null &&
+              sha256(activeTools) !== sha256(bundle.tools),
+          };
+    const beforeDomains = before?.toolDomains ?? [];
+    const afterDomains = bundle.manifest.toolDomains ?? [];
+    const toolDomainsDiff =
+      before?.toolDomains === undefined && bundle.manifest.toolDomains === undefined
+        ? undefined
+        : {
+            added: afterDomains.filter((domain) => !beforeDomains.includes(domain)),
+            removed: beforeDomains.filter((domain) => !afterDomains.includes(domain)),
+          };
+    return {
+      ...(toolsDiff === undefined ? {} : { toolsDiff }),
+      ...(toolDomainsDiff === undefined ? {} : { toolDomainsDiff }),
+    };
+  });
+
+  /** Loads `tools.js` once with no host functions; its declared tools must be exported functions. */
+  const inspectTools = (bundle: PluginBundle) =>
+    bundle.tools === null || bundle.manifest.tools === undefined
+      ? Effect.void
+      : workers.inspect(
+          bundle.manifest.id,
+          new TextDecoder().decode(bundle.tools),
+          bundle.manifest.tools.map((tool) => tool.name),
+        );
+
   const inspectionFor = Effect.fn("FwaiPluginService.inspection")(function* (
     bundle: PluginBundle,
     existingRow: Store.PluginRow | null,
@@ -318,6 +486,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
       },
       incompatibleKvKeys: incompatible,
       inspectedKvSeq: existing?.kvSeq ?? null,
+      ...(yield* toolDiffs(bundle, existing)),
     } satisfies FwaiPluginInspection;
   });
 
@@ -375,6 +544,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
       readonly sourceRef: (existing: Store.PluginRow | null) => string | null;
       readonly incompatibleKvAction?: string | undefined;
       readonly expectedKvSeq?: number | undefined;
+      readonly reviewedTools?: true | undefined;
     }) {
       if (input.revision !== input.expectedRevision) {
         return yield* Store.pluginError(
@@ -395,6 +565,13 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
                 : cause,
             ),
           );
+          // A client that cannot show tools cannot approve them.
+          if (bundle.manifest.tools !== undefined && input.reviewedTools !== true) {
+            return yield* Store.pluginError(
+              "unsupported",
+              "Update fwai to review this plugin's tools.",
+            );
+          }
           const existing = yield* Store.getPlugin(sql, bundle.manifest.id);
           const deleted = yield* applyKvAction(existing, bundle.manifest, input, now);
           const target = revisionDir(bundle.manifest.id, bundle.revision);
@@ -520,7 +697,10 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
           return { bundle, sourceKind: "local" as const, sourceRef: source.path };
         }
       }
-    }).pipe(Effect.onError(() => fs.remove(directory, { recursive: true }).pipe(Effect.ignore)));
+    }).pipe(
+      Effect.tap((loaded) => inspectTools(loaded.bundle)),
+      Effect.onError(() => fs.remove(directory, { recursive: true }).pipe(Effect.ignore)),
+    );
     yield* withFiles(writeBundle(directory, loaded.bundle));
     inspections.set(inspectionId, {
       pluginId: loaded.bundle.manifest.id,
@@ -555,6 +735,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
       sourceRef: () => staged.sourceRef,
       incompatibleKvAction: input.incompatibleKvAction,
       expectedKvSeq: input.expectedKvSeq,
+      reviewedTools: input.reviewedTools,
     });
     inspections.delete(input.inspectionId);
     yield* fs.remove(staged.directory, { recursive: true }).pipe(Effect.ignore);
@@ -579,6 +760,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     const bundle = yield* withFiles(
       readStoredBundle(revisionDir(row.plugin_id, revision), revision),
     );
+    yield* inspectTools(bundle);
     return yield* inspectionFor(bundle, row.active_revision === null ? null : row);
   }, orStoreFailed);
 
@@ -596,6 +778,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
       sourceRef: (existing) => existing?.source_ref ?? null,
       incompatibleKvAction: input.incompatibleKvAction,
       expectedKvSeq: input.expectedKvSeq,
+      reviewedTools: input.reviewedTools,
     });
   });
 
@@ -722,7 +905,8 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     "FwaiPluginService.stageAgentRevision",
   )(
     function* (input) {
-      const bundle = yield* makeBundle(input.manifestJson, input.html);
+      const bundle = yield* makeBundle(input.manifestJson, input.html, input.tools ?? null);
+      yield* inspectTools(bundle);
       yield* withFiles(writeBundle(revisionDir(bundle.manifest.id, bundle.revision), bundle));
       const previous = yield* Store.getPlugin(sql, bundle.manifest.id);
       const summary = yield* Store.stagePending(sql, {
@@ -774,10 +958,32 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     orStoreFailed,
   );
 
+  const requireToolRevision: FwaiPluginService["Service"]["requireToolRevision"] = Effect.fn(
+    "FwaiPluginService.requireToolRevision",
+  )(function* (pluginId, revision) {
+    yield* requireOn;
+    const row = yield* Store.requirePlugin(sql, pluginId);
+    if (row.enabled !== 1 || row.active_revision !== revision || row.integrity_error !== null) {
+      return yield* Store.pluginError(
+        "disabled",
+        "The plugin was turned off or changed during this call.",
+      );
+    }
+    return Store.summaryOf(row);
+  }, orStoreFailed);
+
+  /** A tool's write checks its revision in the same transaction as the write. */
+  const guardWrite = (input: KvWrite) =>
+    input.activeRevision === undefined
+      ? Effect.void
+      : requireToolRevision(input.pluginId, input.activeRevision);
+
   const kvSet: FwaiPluginService["Service"]["kvSet"] = Effect.fn("FwaiPluginService.kvSet")(
     function* (input) {
       const now = yield* Store.nowIso;
-      const entry = yield* sql.withTransaction(Store.setKv(sql, { ...input, now }));
+      const entry = yield* sql.withTransaction(
+        Effect.andThen(guardWrite(input), Store.setKv(sql, { ...input, now })),
+      );
       yield* publish({
         _tag: "kv",
         pluginId: input.pluginId,
@@ -794,7 +1000,9 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     "FwaiPluginService.kvDelete",
   )(function* (input) {
     const now = yield* Store.nowIso;
-    const revision = yield* sql.withTransaction(Store.deleteKv(sql, { ...input, now }));
+    const revision = yield* sql.withTransaction(
+      Effect.andThen(guardWrite(input), Store.deleteKv(sql, { ...input, now })),
+    );
     if (revision === null) {
       return { revision: (yield* Store.requirePlugin(sql, input.pluginId)).kv_seq };
     }
@@ -827,7 +1035,7 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
       );
       if (
         files._tag === "Some" &&
-        contentRevision(files.value.manifestBytes, files.value.html) === revision
+        contentRevision(files.value.manifestBytes, files.value.html, files.value.tools) === revision
       ) {
         return { _tag: "ok", html: files.value.html, summary: Store.summaryOf(row) } as const;
       }
@@ -850,6 +1058,80 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
         Effect.as({ _tag: "unavailable" } as const),
       ),
     ),
+  );
+
+  const markBroken = Effect.fn("FwaiPluginService.markBroken")(function* (pluginId: string) {
+    yield* Store.setIntegrityError(
+      sql,
+      pluginId,
+      "The plugin's files changed on disk.",
+      yield* Store.nowIso,
+    );
+    const row = yield* Store.getPlugin(sql, pluginId);
+    if (row !== null) yield* publish({ _tag: "plugin", plugin: Store.summaryOf(row) });
+  });
+
+  const readToolsModule: FwaiPluginService["Service"]["readToolsModule"] = Effect.fn(
+    "FwaiPluginService.readToolsModule",
+  )(function* (pluginId) {
+    const row = yield* Store.requirePlugin(sql, pluginId);
+    const summary = Store.summaryOf(row);
+    if (!summary.enabled || row.active_revision === null) {
+      return yield* Store.pluginError("disabled", "This plugin is turned off.");
+    }
+    if (row.integrity_error !== null) {
+      return yield* Store.pluginError("integrity_error", row.integrity_error);
+    }
+    const revision = row.active_revision;
+    const files = yield* withFiles(readStoredFiles(revisionDir(pluginId, revision))).pipe(
+      Effect.option,
+    );
+    if (
+      files._tag === "None" ||
+      contentRevision(files.value.manifestBytes, files.value.html, files.value.tools) !== revision
+    ) {
+      yield* Effect.logWarning("plugin files no longer match their revision", {
+        pluginId,
+        revision,
+      });
+      yield* markBroken(pluginId);
+      return yield* Store.pluginError("integrity_error", "The plugin's files changed on disk.");
+    }
+    if (summary.manifest?.tools === undefined || files.value.tools === null) {
+      return yield* Store.pluginError("not_found", "This plugin has no tools.");
+    }
+    return {
+      summary,
+      revision,
+      manifest: summary.manifest,
+      source: new TextDecoder().decode(files.value.tools),
+    };
+  }, orStoreFailed);
+
+  // An older server ignores `tools`, hashes without `tools.js` and marks such a plugin broken.
+  // Back on this version, a plugin whose files and manifest are as approved works again.
+  const recheckIntegrity = Effect.gen(function* () {
+    const rows = yield* sql<Store.PluginRow>`SELECT * FROM fwai_plugins
+      WHERE integrity_error IS NOT NULL AND active_revision IS NOT NULL`;
+    for (const row of rows) {
+      const revision = row.active_revision!;
+      const bundle = yield* withFiles(
+        readStoredBundle(revisionDir(row.plugin_id, revision), revision),
+      ).pipe(Effect.option);
+      if (bundle._tag === "None" || row.active_manifest_json === null) continue;
+      const stored = decodeStoredManifest(row.active_manifest_json);
+      if (
+        stored._tag === "None" ||
+        canonicalJson(stored.value) !== canonicalJson(bundle.value.manifest)
+      ) {
+        continue;
+      }
+      yield* Store.clearIntegrityError(sql, row.plugin_id, yield* Store.nowIso);
+      yield* Effect.logInfo("plugin files match their revision again", { pluginId: row.plugin_id });
+    }
+  }).pipe(
+    lifecycle.withPermits(1),
+    Effect.catch((cause) => Effect.logWarning("plugin integrity re-check failed", { cause })),
   );
 
   const setEnabled: FwaiPluginService["Service"]["setEnabled"] = Effect.fn(
@@ -879,6 +1161,23 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     return yield* removeAs(input.pluginId, true);
   });
 
+  yield* recheckIntegrity;
+  for (const plugin of yield* Store.listPlugins(sql).pipe(Effect.orElseSucceed(() => []))) {
+    known.set(plugin.id, plugin);
+  }
+  // Subscribed before the switch is read, so no change between is lost.
+  const switches = yield* settings.subscribeChanges;
+  switchOn = yield* pluginsOn;
+  yield* refreshCatalog;
+  yield* switches.pipe(
+    Stream.runForEach((current) => {
+      if (current.fwaiPluginsEnabled === switchOn) return Effect.void;
+      switchOn = current.fwaiPluginsEnabled;
+      return refreshCatalog;
+    }),
+    Effect.forkScoped,
+  );
+
   return FwaiPluginService.of({
     prepareZipUpload: whileOn(prepareZipUpload),
     receiveUpload,
@@ -902,7 +1201,14 @@ const make = Effect.fn("FwaiPluginService.make")(function* () {
     kvSet: whileOn(kvSet),
     kvDelete: whileOn(kvDelete),
     readDocument,
+    toolCatalog: Effect.sync(() => catalog),
+    toolCatalogChanges: Stream.fromPubSub(catalogChanges),
+    readToolsModule: whileOn(readToolsModule),
+    requireToolRevision,
   });
 });
 
-export const layer = Layer.effect(FwaiPluginService, make());
+/** The service with the tool workers it inspects `tools.js` in, which the tool runner shares. */
+export const layer = Layer.effect(FwaiPluginService, make()).pipe(
+  Layer.provideMerge(PluginToolWorkers.layer),
+);

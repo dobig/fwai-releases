@@ -32,6 +32,7 @@ import * as FwaiNotificationCenter from "../../fwai/notifications/FwaiNotificati
 import * as FwaiPluginBridgeService from "../../fwai/plugins/FwaiPluginBridgeService.ts";
 import * as FwaiPluginService from "../../fwai/plugins/FwaiPluginService.ts";
 import * as FwaiPluginThreads from "../../fwai/plugins/FwaiPluginThreads.ts";
+import * as PluginToolRunner from "../../fwai/plugins/tools/PluginToolRunner.ts";
 import * as FwaiClientPreferences from "../../fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiSyncBarrier from "../../fwai/sync/FwaiSyncBarrier.ts";
@@ -214,14 +215,18 @@ export const make = <
       localExec,
       // The notification center every computer reports to, in a cloud environment.
       FwaiNotificationCenter.layer,
-      // Installed plugins and the bridge their frames call; one plugin service for both.
+      // Installed plugins, the bridge their frames call and the runner of their tools; one plugin
+      // service for all three.
       Layer.provideMerge(
-        FwaiPluginBridgeService.layer.pipe(
-          Layer.provide(
-            FwaiPluginThreads.layer.pipe(
-              Layer.provide(Layer.merge(layers.threadManagement, layers.threadLaunch)),
+        Layer.merge(
+          FwaiPluginBridgeService.layer.pipe(
+            Layer.provide(
+              FwaiPluginThreads.layer.pipe(
+                Layer.provide(Layer.merge(layers.threadManagement, layers.threadLaunch)),
+              ),
             ),
           ),
+          PluginToolRunner.layer,
         ),
         FwaiPluginService.layer,
       ),
