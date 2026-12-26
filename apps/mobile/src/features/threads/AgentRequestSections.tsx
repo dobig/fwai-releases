@@ -10,6 +10,10 @@ import {
   withSendTarget,
 } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
+  personalAgentRequestThreadId,
+  withoutPersonalAgentRequestThreads,
+} from "@t3tools/client-runtime/fwai/personal-agent-threads";
+import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -36,6 +40,7 @@ import {
   ChildThreadQuestions,
   type ChildThreadQuestionsHeightStyle,
 } from "../personalAgent/ChildThreadQuestions";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { PersonalAgentHomeRow } from "../personalAgent/PersonalAgentHomeRow";
 import { ThreadListSectionDivider } from "./thread-list-items";
 
@@ -55,6 +60,8 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
   const { request } = props;
   const from = useColleagueName(request.from.accountId);
   const decideCommand = useAtomCommand(personalAgent.decide, { reportFailure: false });
+  const agent = useAtomValue(personalAgent.stateValueAtom).agent;
+  const selectDetail = useSelectWorkspaceDetail();
   const directory = useOrganizationDirectory();
   const projectTitles = new Map(useProjects().map((project) => [project.id, project.title]));
   const proposal = request.proposal;
@@ -251,6 +258,21 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
         ) : null}
         <Button label="Forward…" tone="secondary" disabled={busy} onPress={forward} />
         <Button label="Reject…" tone="secondary" disabled={busy} onPress={reject} />
+        {agent === null ? null : (
+          <Button
+            label="How your agent handled it"
+            tone="text"
+            onPress={() =>
+              selectDetail({
+                name: "Thread",
+                params: {
+                  environmentId: String(agent.environmentId),
+                  threadId: String(personalAgentRequestThreadId(request.id)),
+                },
+              })
+            }
+          />
+        )}
       </View>
     </View>
   );
@@ -266,7 +288,7 @@ function SendTargetRow(props: {
   readonly onChange: (threadId: ThreadId) => void;
 }) {
   const agent = useAtomValue(personalAgent.stateValueAtom).agent;
-  const threads = useThreadShells();
+  const threads = withoutPersonalAgentRequestThreads(useThreadShells());
   const local = threads.filter(
     (thread) =>
       thread.environmentId === agent?.environmentId &&

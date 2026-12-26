@@ -29,6 +29,9 @@ import * as FwaiConfirmCards from "../../fwai/confirmCards/FwaiConfirmCards.ts";
 import * as FwaiDesktopCalls from "../../fwai/desktop/FwaiDesktopCalls.ts";
 import * as LocalExecHub from "../../fwai/localExec/LocalExecHub.ts";
 import * as FwaiNotificationCenter from "../../fwai/notifications/FwaiNotificationCenter.ts";
+import * as FwaiPluginBridgeService from "../../fwai/plugins/FwaiPluginBridgeService.ts";
+import * as FwaiPluginService from "../../fwai/plugins/FwaiPluginService.ts";
+import * as FwaiPluginThreads from "../../fwai/plugins/FwaiPluginThreads.ts";
 import * as FwaiClientPreferences from "../../fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiSyncBarrier from "../../fwai/sync/FwaiSyncBarrier.ts";
@@ -84,6 +87,9 @@ export const make = <
   IA,
   IE,
   IR,
+  LA,
+  LE,
+  LR,
 >(layers: {
   readonly orchestrator: Layer.Layer<OA, OE, OR>;
   readonly eventSink: Layer.Layer<EA, EE, ER>;
@@ -92,6 +98,7 @@ export const make = <
   readonly threadManagement: Layer.Layer<TA, TE, TR>;
   readonly scheduledTasks: Layer.Layer<QA, QE, QR>;
   readonly threadImport: Layer.Layer<IA, IE, IR>;
+  readonly threadLaunch: Layer.Layer<LA, LE, LR>;
 }) => {
   const linkService = LinkService.layer.pipe(
     // The same layer reference as RunExecutionService's, so both share one binding.
@@ -207,6 +214,17 @@ export const make = <
       localExec,
       // The notification center every computer reports to, in a cloud environment.
       FwaiNotificationCenter.layer,
+      // Installed plugins and the bridge their frames call; one plugin service for both.
+      Layer.provideMerge(
+        FwaiPluginBridgeService.layer.pipe(
+          Layer.provide(
+            FwaiPluginThreads.layer.pipe(
+              Layer.provide(Layer.merge(layers.threadManagement, layers.threadLaunch)),
+            ),
+          ),
+        ),
+        FwaiPluginService.layer,
+      ),
       // Calls into the desktop app on this computer, for its MCP tools.
       FwaiDesktopCalls.layer,
       // The client whose message started a run, doing what only a client can for its tools.

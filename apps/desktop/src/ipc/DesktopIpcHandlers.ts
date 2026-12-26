@@ -13,6 +13,7 @@ import { getClientSettings, setClientSettings } from "./methods/clientSettings.t
 import { getConnectionCatalog, setConnectionCatalog } from "./methods/connectionCatalog.ts";
 import * as FwaiAccountIpc from "./methods/fwaiAccount.ts";
 import { installFwaiSync } from "../fwai/sync/ipc.ts"; // fwai:
+import * as FwaiHotUpdateIpc from "../fwai/hotUpdate/ipc.ts"; // fwai:
 import {
   getHostEnvironmentId,
   getLocalEnvironmentEnabled,
@@ -199,9 +200,10 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);
   yield* ipc.handle(setUpdateChannel);
-  yield* ipc.handle(downloadUpdate);
-  yield* ipc.handle(installUpdate);
-  yield* ipc.handle(checkForUpdate);
+  yield* ipc.handle(FwaiHotUpdateIpc.withHotUpdateDownload(downloadUpdate)); // fwai:
+  yield* ipc.handle(FwaiHotUpdateIpc.withHotUpdateInstall(installUpdate)); // fwai:
+  yield* FwaiHotUpdateIpc.installFwaiHotUpdateIpc(); // fwai:
+  yield* ipc.handle(FwaiHotUpdateIpc.withHotUpdateCheck(checkForUpdate)); // fwai:
   yield* ipc.handle(getCliCommandState);
   yield* ipc.handle(installCliCommand);
   yield* ipc.handle(uninstallCliCommand);

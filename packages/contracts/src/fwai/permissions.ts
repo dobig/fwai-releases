@@ -357,6 +357,16 @@ export const FWAI_PERMISSIONS = {
     "See this environment's bots and their requests in every group, and open their threads.",
     { sensitiveRead: true },
   ),
+  "fwai.plugins.read": grantable(
+    "List the environment's plugins and read their manifests, agent guides and kvSchemas.",
+  ),
+  "fwai.plugins.data.read": grantable("Read the stored data of enabled plugins.", {
+    sensitiveRead: true,
+  }),
+  "fwai.plugins.data.write": grantable("Write and delete the stored data of enabled plugins."),
+  "fwai.plugins.manage": never(
+    "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
+  ),
 
   // The owner's account, only through the client that started the turn (the permissions design §3a).
   "account.chat.read": never("Read all of the owner's chats.", { sensitiveRead: true }),

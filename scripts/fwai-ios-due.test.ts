@@ -69,7 +69,12 @@ function makeRepo() {
     git("push", "-q", "origin", `refs/tags/${name}`);
   };
   // A build made in dobig/fwai-releases' runners: its tag names the commit here it was published from.
-  const publishedTag = (name: string, fingerprint: string, source: string | null) => {
+  const publishedTag = (
+    name: string,
+    fingerprint: string,
+    source: string | null,
+    label = "Android",
+  ) => {
     const file = NodePath.join(base, "fingerprint");
     NodeFS.writeFileSync(file, fingerprint);
     const options = {
@@ -84,11 +89,12 @@ function makeRepo() {
       "bash",
       [
         "-c",
-        '. "$1" && fwai_ios_tag "$2" HEAD "$3" Android ${4:+"$4"}',
+        '. "$1" && fwai_ios_tag "$2" HEAD "$3" "$4" ${5:+"$5"}',
         "bash",
         tagLib,
         name,
         file,
+        label,
         source === null ? "" : `dobig/fwai_code@${source}`,
       ],
       options,
@@ -292,6 +298,38 @@ describe("fwai-ios-due.sh", () => {
     });
   });
 
+  it("compares iOS and CN builds from the commits their dobig/fwai-releases tags name", () => {
+    const repo = makeRepo();
+    repo.tag("ios/2612200731", repo.runtime("n1"));
+    repo.tag("ios-cn/2612240251", repo.runtime("n1", "com.fwaii.code-cn"));
+    const built = repo.commit("native", { "apps/mobile/native.txt": "n2" });
+    repo.publishedTag("ios/2612251200", repo.runtime("n2"), built, "iOS");
+    repo.publishedTag("ios-cn/2612251300", repo.runtime("n2", "com.fwaii.code-cn"), built, "iOS");
+    repo.commit("js", { "apps/mobile/app.js": "js 2\n" });
+    expect(repo.run(["HEAD"])).toEqual({
+      status: 1,
+      out: `not due: 1 commit(s) change the iOS app since ios/2612251200 in dobig/fwai-releases, but runtime ${repo.runtime("n2")} is the one ios/2612251200 in dobig/fwai-releases records; the changes reach users through prod's OTA update`,
+    });
+    expect(repo.run(["--cn", "HEAD"])).toEqual({
+      status: 1,
+      out: `not due: 1 commit(s) change the iOS app since ios-cn/2612251300 in dobig/fwai-releases, but runtime ${repo.runtime("n2", "com.fwaii.code-cn")} is the one ios-cn/2612251300 in dobig/fwai-releases records; the changes reach users through prod's OTA update`,
+    });
+
+    repo.commit("native again", { "apps/mobile/native.txt": "n3" });
+    expect(repo.run(["HEAD"])).toMatchObject({
+      status: 0,
+      out: expect.stringContaining(
+        `differs from ios/2612251200 in dobig/fwai-releases's ${repo.runtime("n2")}`,
+      ),
+    });
+    expect(repo.run(["--cn", "HEAD"])).toMatchObject({
+      status: 0,
+      out: expect.stringContaining(
+        `differs from ios-cn/2612251300 in dobig/fwai-releases's ${repo.runtime("n2", "com.fwaii.code-cn")}`,
+      ),
+    });
+  });
+
   it("is due when a published tag names no commit it was built from", () => {
     const repo = makeRepo();
     repo.publishedTag("android/26122600", `android-${repo.runtime("n1")}`, null);
@@ -420,5 +458,27 @@ describe("fwai_ios_tag", () => {
     expect(repo.git("for-each-ref", "--format=%(contents)", "refs/tags/android/26122413")).toBe(
       "runtime 6b95b173766201de4a20e3dccea9d5ee02e150e4\n\nAndroid build 26122413\n\nSource: dobig/fwai_code@6b95b173766201de4a20e3dccea9d5ee02e150e4\n\n",
     );
+  });
+
+  it("reads the source a dobig/fwai-releases commit names, and none from a commit here", () => {
+    const repo = makeRepo();
+    const source = () =>
+      NodeChildProcess.execFileSync(
+        "bash",
+        ["-c", '. "$1" && fwai_release_source HEAD', "bash", tagLib],
+        { cwd: repo.root, encoding: "utf8" },
+      );
+    expect(source()).toBe("");
+    const sha = "6b95b173766201de4a20e3dccea9d5ee02e150e4";
+    repo.git(
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "fwai 1.0.34 (prod)",
+      "-m",
+      `Source: dobig/fwai_code@${sha}`,
+    );
+    expect(source()).toBe(`dobig/fwai_code@${sha}\n`);
   });
 });

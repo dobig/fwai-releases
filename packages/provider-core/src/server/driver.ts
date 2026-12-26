@@ -77,6 +77,8 @@ export interface ProviderInstance {
   readonly textGeneration: ProviderTextGeneration;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
+  // fwai: whether `generateUntrustedText` runs here now (CLI version, sign-in).
+  readonly supportsUntrustedText?: Effect.Effect<boolean>; // fwai:
   readonly auth?: ProviderAuthController;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {

@@ -10,6 +10,7 @@ import {
   type FwaiConfirmCardRequester,
   FwaiConfirmCardError,
   FwaiConfirmCardId,
+  type FwaiConfirmCardNeed,
   type FwaiConfirmCardsSnapshot,
   type FwaiPermissionId,
   type ProviderApprovalPushHooks,
@@ -64,6 +65,8 @@ export interface ConfirmInput {
   readonly caller: ConfirmCaller;
   /** The question itself, when the call asks something its tool and arguments do not say. */
   readonly question?: string | undefined;
+  /** What approving it lets the call do, when its permissions do not say it plainly. */
+  readonly need?: FwaiConfirmCardNeed | undefined;
   readonly pushHooks?: ProviderApprovalPushHooks | undefined;
   /**
    * An approval stays for the same call until `release`: a call whose own question ends it with
@@ -103,7 +106,7 @@ export class FwaiConfirmCards extends Context.Service<
     ) => Stream.Stream<FwaiConfirmCardsSnapshot, FwaiConfirmCardError>;
     /** Closes a card as denied for the server's own reasons (its request was stopped). */
     readonly withdraw: (cardId: FwaiConfirmCardId) => Effect.Effect<void>;
-    /** Closes every card of a group delivery, once it ended or was stopped. */
+    /** Closes every card of a group delivery, and drops what it was allowed for the run, once it ended or was stopped. */
     readonly withdrawByDelivery: (deliveryId: string) => Effect.Effect<void>;
     /** Closes every card of a thread, once it is archived or deleted. */
     readonly withdrawByThread: (threadId: ThreadId) => Effect.Effect<void>;
@@ -166,6 +169,11 @@ const make = Effect.gen(function* () {
       readonly deliveryId: string | undefined;
     }
   >();
+  /**
+   * The tools the owner allowed for the rest of a group request (`approve_for_run`), by delivery:
+   * in memory, gone once the request ends or the server restarts.
+   */
+  const runGrants = new Map<string, Set<string>>();
   const cards = yield* Ref.make<ReadonlyArray<FwaiConfirmCard>>([]);
   const snapshots = yield* PubSub.unbounded<FwaiConfirmCardsSnapshot>();
   const waitEvents = yield* PubSub.unbounded<ConfirmCardWait>();
@@ -254,6 +262,7 @@ const make = Effect.gen(function* () {
       lasting: isLasting(permissions),
       ...(input.caller.requester === undefined ? {} : { requester: input.caller.requester }),
       ...(input.question === undefined ? {} : { question: input.question }),
+      ...(input.need === undefined ? {} : { need: input.need }),
       ...(note === undefined ? {} : { note }),
       arguments: shown,
       ...(truncated.length === 0 ? {} : { truncated }),
@@ -262,6 +271,7 @@ const make = Effect.gen(function* () {
         permissions,
         requester: input.caller.requester,
         question: input.question,
+        need: input.need,
         arguments: shown,
         truncated,
         note,
@@ -308,6 +318,10 @@ const make = Effect.gen(function* () {
   const confirm: FwaiConfirmCards["Service"]["confirm"] = Effect.fn("FwaiConfirmCards.confirm")(
     function* (input) {
       const key = callKey(input);
+      const deliveryId = input.caller.deliveryId;
+      if (deliveryId !== undefined && runGrants.get(deliveryId)?.has(input.tool) === true) {
+        return "approved";
+      }
       const now = yield* Clock.currentTimeMillis;
       const kept = decisions.get(key);
       if (kept !== undefined) {
@@ -373,9 +387,22 @@ const make = Effect.gen(function* () {
           message: "This card was already answered, withdrawn or expired.",
         });
       }
-      const decision = input.decision === "approve" ? "approved" : "denied";
+      const decision = input.decision === "deny" ? "denied" : "approved";
       // Kept for a retry only when no call is waiting to take it now.
       yield* settle(input.cardId, decision, { keep: entry.waiters === 0, reason: "answered" });
+      const deliveryId = entry.card.deliveryId;
+      if (input.decision !== "approve_for_run" || deliveryId === undefined) return;
+      const tools = runGrants.get(deliveryId) ?? new Set<string>();
+      tools.add(entry.card.tool);
+      runGrants.set(deliveryId, tools);
+      // The same tool's other cards in this request are covered by the same answer.
+      for (const other of entries.values()) {
+        if (other.card.deliveryId !== deliveryId || other.card.tool !== entry.card.tool) continue;
+        yield* settle(other.card.cardId, "approved", {
+          keep: other.waiters === 0,
+          reason: "answered",
+        });
+      }
     },
   );
 
@@ -413,7 +440,10 @@ const make = Effect.gen(function* () {
     subscribe,
     withdraw,
     withdrawByDelivery: Effect.fn("FwaiConfirmCards.withdrawByDelivery")((deliveryId: string) =>
-      withdrawWhere((card) => card.deliveryId === deliveryId),
+      Effect.suspend(() => {
+        runGrants.delete(deliveryId);
+        return withdrawWhere((card) => card.deliveryId === deliveryId);
+      }),
     ),
     withdrawByThread: Effect.fn("FwaiConfirmCards.withdrawByThread")((threadId: ThreadId) =>
       withdrawWhere((card) => card.threadId === threadId),

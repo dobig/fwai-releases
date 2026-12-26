@@ -96,6 +96,8 @@ interface PendingRequest {
   readonly threadId: ThreadId;
   /** As the provider reports it: group chat MCP approvals leave it unset. */
   readonly supportsFeedback?: boolean;
+  /** An MCP elicitation unless given. */
+  readonly kind?: string;
 }
 
 /** The environment's group AIs and requests, the relay's view, and what the threads were sent. */
@@ -104,6 +106,8 @@ const world = {
   unbound: [] as Array<string>,
   rows: [] as Array<ChatBotStore.StoredDelivery>,
   pending: [] as Array<PendingRequest>,
+  /** The kinds `allowForRun` was told to let through, per delivery. */
+  allowed: [] as Array<readonly [string, string]>,
   /** ChatBotService's waiting map: what each delivery's own runs wait on. */
   waiting: new Map<string, Array<{ requestId: string; threadId: ThreadId }>>(),
   dispatched: [] as Array<Record<string, unknown>>,
@@ -123,6 +127,10 @@ const rowFor = (deliveryId: string, chainId: string, state: ChatBotStore.ChatBot
   uploadsLeft: null,
   runId: null,
   updatedAt: "2026-12-01T00:01:00.000Z",
+  background: null,
+  progressRounds: [],
+  nextReportAt: null,
+  reportsSent: 0,
 });
 
 const reset = () => {
@@ -140,6 +148,7 @@ const reset = () => {
   ];
   world.waiting = new Map([["delivery-1", [{ requestId: approval, threadId: sideChat }]]]);
   world.dispatched = [];
+  world.allowed = [];
   world.edits = [];
   world.failed = [
     {
@@ -220,9 +229,15 @@ const layerGroupServices = Layer.mergeAll(
   inMemory(ChatBotStore.ChatBotStore, {
     open: Effect.sync(() => world.rows),
     get: (deliveryId) => Effect.sync(() => world.rows.find((row) => row.deliveryId === deliveryId)),
+    bots: Effect.sync(() => world.bots as never),
   }),
   inMemory(ChatBotService.ChatBotService, {
     waitingRequests: (deliveryId) => Effect.sync(() => world.waiting.get(deliveryId) ?? []),
+    allowForRun: (deliveryId, kind) =>
+      Effect.sync(() => {
+        world.allowed.push([deliveryId, kind]);
+        return true;
+      }),
   }),
   inMemory(ChatBotSchedules.ChatBotSchedules, {
     groupTaskIds: Effect.sync(() => new Set(world.schedules.map((task) => task.id))),
@@ -270,7 +285,7 @@ const layerThreads = Layer.effect(
                 .filter((request) => request.threadId === input.threadId)
                 .map((request) => ({
                   id: request.id,
-                  kind: "mcp-elicitation",
+                  kind: request.kind ?? "mcp-elicitation",
                   status: "pending",
                   responseCapability: {
                     type: "live",
@@ -811,6 +826,40 @@ it.effect("approves and denies only what the delivery's own runs wait on, child 
     });
     expect(text(notWaiting)).toContain("not waiting for your approval");
     expect(world.dispatched).toHaveLength(3);
+  }).pipe(Effect.scoped, Effect.provide(layerTool())),
+);
+
+it.effect("approves for the run: the request's other waiting approvals of that kind too", () =>
+  Effect.gen(function* () {
+    reset();
+    const second = RuntimeRequestId.make("request:group-approval-2");
+    const command = RuntimeRequestId.make("request:group-command");
+    world.pending.push(
+      { id: second, threadId: childThread },
+      { id: command, threadId: sideChat, kind: "command" },
+    );
+    world.waiting.set("delivery-1", [
+      { requestId: approval, threadId: sideChat },
+      { requestId: second, threadId: childThread },
+      { requestId: command, threadId: sideChat },
+    ]);
+    const approved = yield* ok(fromSchedule, "fwai_group_ai", {
+      action: "approve_for_run",
+      deliveryId: "delivery-1",
+      requestId: approval,
+    });
+    expect(approved).toEqual({
+      action: "approve_for_run",
+      threadId: sideChat,
+      requestId: approval,
+    });
+    expect(world.allowed).toEqual([["delivery-1", "mcp-elicitation"]]);
+    expect(world.dispatched).toMatchObject([
+      { threadId: sideChat, requestId: approval, decision: "accept" },
+      { threadId: childThread, requestId: second, decision: "accept" },
+    ]);
+    // Another kind, and another request's approval in the same side chat, still wait.
+    expect(world.pending.map((request) => request.id)).toEqual([otherApproval, command]);
   }).pipe(Effect.scoped, Effect.provide(layerTool())),
 );
 

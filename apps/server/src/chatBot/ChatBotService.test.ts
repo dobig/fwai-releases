@@ -33,6 +33,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as FwaiConfirmCards from "../fwai/confirmCards/FwaiConfirmCards.ts";
@@ -52,6 +53,8 @@ import * as ChatBotTopicTriage from "./ChatBotTopicTriage.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { deliveryTabIds, rememberDeliveryTab } from "./chatBotDeliveryTabs.ts";
 import { deliveryThreadIdFor, serialKeysOf, topicThreadIdFor } from "./chatBotLanes.ts";
+import { BACKGROUND_REPORT_PROMPT } from "./chatBotBackground.ts";
+import { wakeDeliveryFields } from "../orchestration-v2/fwai/fwaiWakeIdentity.ts";
 
 // The environment's side of group chat bots, against a fake relay and a fake thread runtime
 // that log every call in order, so each test reads what happened in the order it happened.
@@ -190,6 +193,14 @@ interface World {
   }>;
   askAnswer: RelayChatBotPermissionAskResponse;
   askFailure: { readonly type: "unreachable"; readonly unsupported?: true } | null;
+  /** Moves on every change to the bot thread's runs, tasks or background work. */
+  readonly version: SubscriptionRef.SubscriptionRef<number>;
+  /** Background work of the side chats' sessions, by thread. */
+  readonly backgroundTasks: Map<string, Array<Record<string, unknown>>>;
+  /** Answers to progress posts, in order, before the relay takes them. */
+  readonly progresses: Array<ChatBotRelay.ChatBotProgressOutcome>;
+  /** Runs a restart cut whose continuation is still to come: it names the run that continues. */
+  readonly continuations: Map<string, Deferred.Deferred<RunId>>;
 }
 
 const makeWorld = Effect.gen(function* () {
@@ -229,6 +240,10 @@ const makeWorld = Effect.gen(function* () {
     asks: [],
     askAnswer: { outcome: "submitted", requestId: "card-1" },
     askFailure: null,
+    version: yield* SubscriptionRef.make(0),
+    backgroundTasks: new Map(),
+    progresses: [],
+    continuations: new Map(),
   };
   return world;
 });
@@ -285,8 +300,32 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
       say("relay:sync");
       return world.syncs.shift() ?? syncResponse();
     }),
-    reportDelivery: (deliveryId, state, failure, reportedThreadId) =>
+    progress: (deliveryId, progress) =>
       Effect.sync(() => {
+        if (progress.attachmentIds !== undefined) {
+          say(`relay:progress-files:${deliveryId}:[${progress.attachmentIds.join(",")}]`);
+        }
+        say(`relay:progress:${deliveryId}:${progress.round}:${progress.body}`);
+        return { outcome: world.progresses.shift() ?? "ok", seq: null };
+      }),
+    close: (deliveryId, request) =>
+      Effect.sync(() => {
+        if (request.mentionBotIds !== undefined) {
+          say(`relay:close-mentions:${deliveryId}:[${request.mentionBotIds.join(",")}]`);
+        }
+        say(`relay:close:${deliveryId}`);
+        return world.closed.has(deliveryId) ? "closed" : "ok";
+      }),
+    reportDelivery: (deliveryId, state, failure, reportedThreadId, background) =>
+      Effect.sync(() => {
+        if (background !== undefined) {
+          say(
+            background === null
+              ? `relay:background-off:${deliveryId}`
+              : `relay:background:${deliveryId}:${background.note ?? ""}:${background.tasks ?? 0}`,
+          );
+          if (state === "running") return world.closed.has(deliveryId) ? "closed" : "ok";
+        }
         if (state === "failed") world.failures.set(deliveryId, failure);
         if (state === "waiting_for_owner") world.waitingThreads.set(deliveryId, reportedThreadId);
         say(`relay:${state}:${deliveryId}`);
@@ -359,6 +398,9 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
             (filter?.runIds === undefined || filter.runIds.includes(run.id)),
         ),
         messages: [],
+        providerThreads: [
+          { pendingBackgroundTasks: world.backgroundTasks.get(recordsThreadId) ?? [] },
+        ],
         turnItems: world.runs.flatMap((run) => [
           ...(world.answers.has(run.id)
             ? [
@@ -395,8 +437,11 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
           const deliveryId = command.botDeliveryId ?? "none";
           say(`dispatch:${deliveryId}:${command.actingAccountId}:${command.originBotDeliveryId}`);
           world.prompts.set(deliveryId, command.text);
+          const taken = world.runs.filter((run) => run.botDeliveryId === command.botDeliveryId);
           const run = {
-            id: RunId.make(`run-${deliveryId}`),
+            id: RunId.make(
+              taken.length === 0 ? `run-${deliveryId}` : `run-${deliveryId}-${taken.length + 1}`,
+            ),
             threadId: command.threadId,
             ordinal: world.runs.length + 1,
             status: "running",
@@ -440,10 +485,24 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
         }
         return {} as never;
       }),
+    getThreadEventSequence: () => Effect.succeed(0),
+    streamStoredEventsFrom: (input) => {
+      if (input?.eventType === "run.updated") say(`watch:${input.threadId}`);
+      return SubscriptionRef.changes(world.version).pipe(Stream.map(() => ({}) as never));
+    },
+    // Follows a run a restart cut to its continuation, as the real wait does.
     waitForThread: (input) =>
       Effect.gen(function* () {
-        yield* Deferred.await(world.settle.get(input.runId!)!);
-        const run = world.runs.find((candidate) => candidate.id === input.runId)!;
+        let runId = input.runId!;
+        while (true) {
+          const settle = world.settle.get(runId);
+          if (settle !== undefined) yield* Deferred.await(settle);
+          const continuation = world.continuations.get(runId);
+          if (continuation === undefined) break;
+          say(`await-continuation:${runId}`);
+          runId = yield* Deferred.await(continuation);
+        }
+        const run = world.runs.find((candidate) => candidate.id === runId)!;
         return { threadId: input.threadId, run, timedOut: false, resultRun: run };
       }),
     // Stops every task of the thread, the owner's too: a delivery must never call it.
@@ -1856,6 +1915,58 @@ it.effect("after a restart mid-run every unfinished request answers once, none t
         }
         assert.strictEqual(world.runs.length, 3, "nothing ran again");
         assert.strictEqual(world.forks.length, 3);
+      }),
+    );
+  }),
+);
+
+it.effect("a turn a restart cut waits for its continuation, whose answer is the reply", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        const store = yield* ChatBotStore.ChatBotStore;
+        yield* store.replaceBots([bot]);
+        yield* store.hold(envelope("d1"));
+        yield* store.update("d1", { state: "running", runId: "run-d1" });
+        const thread = deliveryThreadIdFor("d1");
+        world.forks.push({ commandId: "chat-bot:fork:d1", threadId: thread, title: "d1", at: 0 });
+        // Recovery marked the turn interrupted and queued its continuation, not there yet.
+        world.runs.push({
+          id: RunId.make("run-d1"),
+          threadId: thread,
+          ordinal: 1,
+          status: "interrupted",
+          userMessageId: "chat-bot:d1",
+          botDeliveryId: "d1",
+          originBotDeliveryId: "d1",
+        } as unknown as OrchestrationV2Run);
+        const continued = yield* Deferred.make<RunId>();
+        world.continuations.set("run-d1", continued);
+        yield* service.recover;
+        let first: string;
+        do first = yield* Queue.take(world.log);
+        while (first !== "await-continuation:run-d1" && !first.startsWith("relay:failed:d1"));
+        assert.strictEqual(first, "await-continuation:run-d1");
+        world.runs.push({
+          id: RunId.make("run-d1-2"),
+          threadId: thread,
+          ordinal: 2,
+          status: "running",
+          userMessageId: "restart:run-d1",
+          restartContinuationOfRunId: "run-d1",
+          botDeliveryId: "d1",
+          originBotDeliveryId: "d1",
+        } as unknown as OrchestrationV2Run);
+        world.settle.set(RunId.make("run-d1-2"), yield* Deferred.make<void>());
+        yield* Deferred.succeed(continued, RunId.make("run-d1-2"));
+        world.runs[1] = { ...world.runs[1]!, status: "completed" };
+        world.answers.set(RunId.make("run-d1-2"), "Picked up after the restart: done.");
+        yield* Deferred.succeed(world.settle.get(RunId.make("run-d1-2"))!, undefined);
+        const seen = yield* until(world, "relay:reply:d1:Picked up after the restart: done.:[]");
+        assert.isFalse(seen.some((entry) => entry.startsWith("relay:failed:")));
+        yield* service.idle;
+        assert.strictEqual(yield* stateOf("d1"), "done");
       }),
     );
   }),
@@ -3276,3 +3387,404 @@ it.effect("a continuation told of a denial says so and never asks again", () =>
     );
   }),
 );
+
+describe("a request whose work goes on in the background", () => {
+  const sideChat = (topicId: string) => topicThreadIdFor(topicId);
+  /** Its turn leaves an awaited command running in its side chat, started by `runId`. */
+  const leaveRunning = (world: World, topicId: string, runId: string, description: string) => {
+    const tasks = world.backgroundTasks.get(String(sideChat(topicId))) ?? [];
+    tasks.push({
+      taskId: `task-${tasks.length + 1}`,
+      kind: "command",
+      awaited: true,
+      runId,
+      description,
+    });
+    world.backgroundTasks.set(String(sideChat(topicId)), tasks);
+  };
+  const changed = (world: World) => SubscriptionRef.update(world.version, (n) => n + 1);
+  /** The provider's own wake in the side chat, stamped as the hook stamps it. */
+  const wake = (world: World, topicId: string, runId: string) =>
+    Effect.gen(function* () {
+      const fields = wakeDeliveryFields(sideChat(topicId), world.runs);
+      assert.isDefined(fields);
+      world.runs.push({
+        id: RunId.make(runId),
+        threadId: sideChat(topicId),
+        ordinal: world.runs.length + 1,
+        status: "running",
+        userMessageId: `wake:${runId}`,
+        ...fields,
+      } as unknown as OrchestrationV2Run);
+      world.settle.set(RunId.make(runId), yield* Deferred.make<void>());
+      return fields!;
+    });
+  const finishRunId = (world: World, runId: string, text: string) =>
+    Effect.gen(function* () {
+      const index = world.runs.findIndex((run) => run.id === runId);
+      world.runs[index] = { ...world.runs[index]!, status: "completed" };
+      world.answers.set(RunId.make(runId), text);
+      yield* Deferred.succeed(world.settle.get(RunId.make(runId))!, undefined);
+    });
+  /** Lets the service reach its wait after `entry`, so a clock moved next is seen there. */
+  const waiting = (world: World, topicId: string) =>
+    Effect.gen(function* () {
+      yield* until(world, `watch:${sideChat(topicId)}`);
+      for (let index = 0; index < 20; index++) yield* Effect.yieldNow;
+    });
+  const drain = (world: World) =>
+    Effect.gen(function* () {
+      const log: Array<string> = [];
+      while ((yield* Queue.size(world.log)) > 0) log.push(yield* Queue.take(world.log));
+      return log;
+    });
+
+  it.effect(
+    "its turn's answer posts as progress at once; the final answer posts when the work ends",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        yield* withService(world, (service) =>
+          Effect.gen(function* () {
+            world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+            yield* service.sync;
+            yield* until(world, "dispatch:d1:alice:d1");
+            leaveRunning(world, "d1", "run-d1", "Grab a G4 and run the trial");
+            yield* finishRun(world, "d1", "Started the trial; I will report back.");
+            const before = yield* until(world, "relay:background:d1:Grab a G4 and run the trial:1");
+            assert.include(before, "relay:progress:d1:r1:Started the trial; I will report back.");
+            assert.isFalse(before.some((entry) => entry.startsWith("relay:reply:d1")));
+            assert.strictEqual(yield* stateOf("d1"), "running");
+            yield* waiting(world, "d1");
+            // The work ends and wakes the agent: that turn is the request's, and its answer is final.
+            world.backgroundTasks.delete(String(sideChat("d1")));
+            const fields = yield* wake(world, "d1", "run-d1-wake");
+            assert.strictEqual(fields.botDeliveryId, "d1");
+            assert.strictEqual(fields.originBotDeliveryId, "d1");
+            assert.strictEqual(fields.actingAccountId, "alice");
+            yield* changed(world);
+            yield* until(world, "relay:background-off:d1");
+            // A wake that comes during that turn is still its own.
+            assert.strictEqual(wakeDeliveryFields(sideChat("d1"), world.runs)?.botDeliveryId, "d1");
+            yield* finishRunId(world, "run-d1-wake", "The trial passed on the G4.");
+            yield* until(world, "relay:reply:d1:The trial passed on the G4.:[]");
+            yield* service.idle;
+            assert.strictEqual(yield* stateOf("d1"), "done");
+            assert.isUndefined(wakeDeliveryFields(sideChat("d1"), world.runs));
+          }),
+        );
+      }),
+  );
+
+  it.effect("work that ends with no turn after it ends the request without posting it again", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          // Its turn hands on to another AI: that goes out when the request ends.
+          yield* service.mention({
+            threadId,
+            botDeliveryId: "d1",
+            subagent: false,
+            bots: ["Reviewer"],
+          });
+          leaveRunning(world, "d1", "run-d1", "Build the release");
+          yield* finishRun(world, "d1", "Building; this takes a while.");
+          yield* until(world, "relay:background:d1:Build the release:1");
+          yield* waiting(world, "d1");
+          world.backgroundTasks.delete(String(sideChat("d1")));
+          yield* changed(world);
+          const ending = yield* until(world, "relay:close:d1");
+          assert.strictEqual(ending.at(-2), "relay:close-mentions:d1:[bot-2]");
+          yield* service.idle;
+          const log = yield* drain(world);
+          assert.isFalse(log.some((entry) => entry.startsWith("relay:reply:d1")));
+          assert.isFalse(log.some((entry) => entry.startsWith("relay:progress:d1")));
+          assert.strictEqual(yield* stateOf("d1"), "done");
+        }),
+      );
+    }),
+  );
+
+  it.effect(
+    "after a restart its progress is not posted again, and it ends when its work does",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        yield* withService(world, (service) =>
+          Effect.gen(function* () {
+            const store = yield* ChatBotStore.ChatBotStore;
+            yield* store.replaceBots([bot]);
+            // Before the restart: its turn ended, its progress posted, its work still running.
+            yield* store.hold(envelope("d1"));
+            yield* store.update("d1", {
+              state: "running",
+              runId: "run-d1",
+              progressRounds: ["r1"],
+              background: { since: "1970-01-01T00:00:00.000Z", note: "Run the trial", tasks: 1 },
+              nextReportAt: "1970-01-01T00:30:00.000Z",
+            });
+            const thread = deliveryThreadIdFor("d1");
+            world.forks.push({
+              commandId: "chat-bot:fork:d1",
+              threadId: thread,
+              title: "d1",
+              at: 0,
+            });
+            world.runs.push({
+              id: RunId.make("run-d1"),
+              threadId: thread,
+              ordinal: 1,
+              status: "completed",
+              userMessageId: "chat-bot:d1",
+              botDeliveryId: "d1",
+              originBotDeliveryId: "d1",
+            } as unknown as OrchestrationV2Run);
+            world.answers.set(RunId.make("run-d1"), "Started the trial.");
+            world.backgroundTasks.set(String(thread), [
+              {
+                taskId: "t1",
+                kind: "command",
+                awaited: true,
+                runId: "run-d1",
+                description: "Run the trial",
+              },
+            ]);
+            yield* service.recover;
+            yield* until(world, "relay:background:d1:Run the trial:1");
+            yield* until(world, `watch:${thread}`);
+            world.backgroundTasks.delete(String(thread));
+            yield* changed(world);
+            yield* until(world, "relay:close:d1");
+            yield* service.idle;
+            const log = yield* drain(world);
+            assert.isFalse(log.some((entry) => entry.startsWith("relay:progress:")));
+            assert.isFalse(log.some((entry) => entry.startsWith("relay:reply:")));
+            assert.strictEqual(yield* stateOf("d1"), "done");
+          }),
+        );
+      }),
+  );
+
+  it.effect(
+    "a relay without progress keeps today's behaviour: the place held, one reply at the end",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        world.progresses.push("unsupported");
+        yield* withService(world, (service) =>
+          Effect.gen(function* () {
+            world.syncs.push(
+              syncResponse({
+                deliveries: [askedBy("d1", "alice", 10), askedBy("d2", "alice", 11)],
+              }),
+            );
+            yield* service.sync;
+            yield* until(world, "dispatch:d1:alice:d1");
+            leaveRunning(world, "d1", "run-d1", "Run the trial");
+            yield* finishRun(world, "d1", "Started the trial.");
+            yield* until(world, "relay:progress:d1:r1:Started the trial.");
+            yield* waiting(world, "d1");
+            world.backgroundTasks.delete(String(sideChat("d1")));
+            yield* changed(world);
+            const seen = yield* until(world, "dispatch:d2:alice:d2");
+            assert.isFalse(seen.some((entry) => entry.startsWith("relay:background")));
+            assert.deepStrictEqual(seen.slice(-3), [
+              "relay:reply:d1:Started the trial.:[]",
+              "relay:running:d2",
+              "dispatch:d2:alice:d2",
+            ]);
+          }),
+        );
+      }),
+  );
+
+  it.effect("reports at 30 minutes, then every 2 hours, and never once it ended", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          leaveRunning(world, "d1", "run-d1", "Wait for a G4");
+          yield* finishRun(world, "d1", "Waiting for a G4.");
+          yield* waiting(world, "d1");
+          yield* TestClock.adjust("29 minutes");
+          assert.isFalse((yield* drain(world)).some((entry) => entry.startsWith("dispatch:")));
+          yield* TestClock.adjust("1 minute");
+          yield* until(world, "dispatch:d1:alice:d1");
+          assert.strictEqual(world.prompts.get("d1"), BACKGROUND_REPORT_PROMPT);
+          const report = world.commands.findLast((command) => command.type === "message.dispatch");
+          assert.strictEqual(
+            report?.type === "message.dispatch" && report.dispatchMode.type,
+            "queue_after_active",
+          );
+          yield* until(world, "relay:background-off:d1");
+          yield* finishRunId(world, "run-d1-2", "Still no G4 free; the queue is 3 long.");
+          yield* until(world, "relay:progress:d1:r2:Still no G4 free; the queue is 3 long.");
+          yield* waiting(world, "d1");
+          yield* TestClock.adjust("119 minutes");
+          assert.isFalse((yield* drain(world)).some((entry) => entry.startsWith("dispatch:")));
+          yield* TestClock.adjust("1 minute");
+          yield* until(world, "dispatch:d1:alice:d1");
+          // The work ends during that report: its answer is the reply, and no report follows.
+          world.backgroundTasks.delete(String(sideChat("d1")));
+          yield* finishRunId(world, "run-d1-3", "Got a G4; the trial passed.");
+          yield* until(world, "relay:reply:d1:Got a G4; the trial passed.:[]");
+          yield* service.idle;
+          yield* TestClock.adjust("5 hours");
+          assert.isFalse((yield* drain(world)).some((entry) => entry.startsWith("dispatch:")));
+          assert.strictEqual(yield* stateOf("d1"), "done");
+        }),
+      );
+    }),
+  );
+
+  it.effect("a report overdue at a restart is sent once, the next two hours on", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* TestClock.adjust("10 hours");
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          const store = yield* ChatBotStore.ChatBotStore;
+          yield* store.replaceBots([bot]);
+          yield* store.hold(envelope("d1"));
+          yield* store.update("d1", {
+            state: "running",
+            runId: "run-d1",
+            progressRounds: ["r1"],
+            background: { since: "1970-01-01T00:00:00.000Z", note: "Run the trial", tasks: 1 },
+            // Due long before the restart: several missed, one sent.
+            nextReportAt: "1970-01-01T00:30:00.000Z",
+          });
+          const thread = deliveryThreadIdFor("d1");
+          world.forks.push({ commandId: "chat-bot:fork:d1", threadId: thread, title: "d1", at: 0 });
+          world.runs.push({
+            id: RunId.make("run-d1"),
+            threadId: thread,
+            ordinal: 1,
+            status: "completed",
+            userMessageId: "chat-bot:d1",
+            botDeliveryId: "d1",
+            originBotDeliveryId: "d1",
+          } as unknown as OrchestrationV2Run);
+          world.backgroundTasks.set(String(thread), [
+            {
+              taskId: "t1",
+              kind: "command",
+              awaited: true,
+              runId: "run-d1",
+              description: "Run the trial",
+            },
+          ]);
+          yield* service.recover;
+          yield* until(world, "dispatch:d1:alice:d1");
+          const row = yield* store.get("d1");
+          assert.strictEqual(row?.reportsSent, 1);
+          assert.strictEqual(row?.nextReportAt, "1970-01-01T12:00:00.000Z");
+          assert.strictEqual(world.runs.filter((run) => run.botDeliveryId === "d1").length, 2);
+        }),
+      );
+    }),
+  );
+
+  it.effect("in the background its place goes: the same person's next request starts at once", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(
+            syncResponse({
+              deliveries: [
+                askedBy("d1", "alice", 10),
+                askedBy("d2", "alice", 11, { replyToSeq: 10 }),
+              ],
+            }),
+          );
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          leaveRunning(world, "d1", "run-d1", "Run the trial");
+          yield* finishRun(world, "d1", "Started the trial.");
+          const seen = yield* until(world, "dispatch:d2:alice:d2");
+          assert.include(seen, "relay:background:d1:Run the trial:1");
+          // The follow-up runs in the same side chat; the work's wake is still d1's.
+          const d2 = world.runs.find((run) => run.botDeliveryId === "d2")!;
+          assert.strictEqual(d2.threadId, sideChat("d1"));
+          assert.strictEqual(wakeDeliveryFields(sideChat("d1"), world.runs)?.botDeliveryId, "d1");
+          yield* finishRun(world, "d2", "Here is the follow-up.");
+          yield* until(world, "relay:reply:d2:Here is the follow-up.:[]");
+          assert.strictEqual(yield* stateOf("d1"), "running");
+          // Stopping d1 now stops nothing of d2's, nor the side chat d2 shares.
+          world.syncs.push(syncResponse({ cancelledDeliveryIds: ["d1"] }));
+          yield* service.sync;
+          yield* service.idle;
+          const log = yield* drain(world);
+          assert.isFalse(log.some((entry) => entry.startsWith("relay:reply:d1")));
+          assert.strictEqual(yield* stateOf("d1"), "cancelled");
+          assert.strictEqual(yield* stateOf("d2"), "done");
+        }),
+      );
+    }),
+  );
+
+  it.effect("stopping the later request leaves the background work running for the first", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(
+            syncResponse({
+              deliveries: [
+                askedBy("d1", "alice", 10),
+                askedBy("d2", "alice", 11, { replyToSeq: 10 }),
+              ],
+            }),
+          );
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          leaveRunning(world, "d1", "run-d1", "Run the trial");
+          yield* finishRun(world, "d1", "Started the trial.");
+          yield* until(world, "dispatch:d2:alice:d2");
+          world.syncs.push(syncResponse({ cancelledDeliveryIds: ["d2"] }));
+          yield* service.sync;
+          yield* until(world, "interrupt:run-d2");
+          assert.strictEqual(yield* stateOf("d2"), "cancelled");
+          assert.strictEqual(yield* stateOf("d1"), "running");
+          world.backgroundTasks.delete(String(sideChat("d1")));
+          yield* changed(world);
+          yield* until(world, "relay:close:d1");
+          yield* service.idle;
+          const log = yield* drain(world);
+          assert.isFalse(log.some((entry) => entry.startsWith("stop:")));
+          assert.strictEqual(yield* stateOf("d1"), "done");
+        }),
+      );
+    }),
+  );
+
+  it.effect("stopping it in the background stops its side chat's work", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          world.syncs.push(syncResponse({ deliveries: [envelope("d1")] }));
+          yield* service.sync;
+          yield* until(world, "dispatch:d1:alice:d1");
+          leaveRunning(world, "d1", "run-d1", "Run the trial");
+          yield* finishRun(world, "d1", "Started the trial.");
+          yield* until(world, "relay:background:d1:Run the trial:1");
+          world.syncs.push(syncResponse({ cancelledDeliveryIds: ["d1"] }));
+          yield* service.sync;
+          yield* until(world, `stop:${sideChat("d1")}`);
+          yield* service.idle;
+          assert.strictEqual(yield* stateOf("d1"), "cancelled");
+          assert.isUndefined(wakeDeliveryFields(sideChat("d1"), world.runs));
+        }),
+      );
+    }),
+  );
+});

@@ -388,6 +388,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         "generateTranscriptionPostProcessing",
         nativeGeneration.generateTranscriptionPostProcessing(value),
       ),
+    generateUntrustedText: nativeGeneration.generateUntrustedText, // fwai: refuses managed runtimes
   };
   return {
     instanceId,

@@ -16,6 +16,7 @@ import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { FwaiApprovalRequester } from "./FwaiApprovalRequester"; // fwai:
 import { useFwaiApprovalAccess } from "./useFwaiApprovalAccess"; // fwai:
+import * as FwaiCard from "../../fwai/confirmCards/FwaiTimelineConfirmCard"; // fwai:
 
 const APPROVAL_PRESENTATION = {
   command: {
@@ -43,6 +44,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   const { pushHooks } = approval;
   const label = pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : presentation.label;
   const canRespond = approval.responseCapability === "live";
+  if (FwaiCard.isCard(approval)) return <FwaiCard.TimelineCard approval={approval} />; // fwai:
   return (
     <div
       role="group"

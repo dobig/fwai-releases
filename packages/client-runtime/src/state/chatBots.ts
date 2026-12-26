@@ -84,6 +84,9 @@ export const CHAT_BOT_COPY = {
   done: msg({ context: "button, close a dialog" })`Done`,
   working: msg({ context: "an AI is working on a request" })`Working`,
   queued: msg({ context: "an AI request waits its turn" })`Waiting its turn`,
+  background: msg({
+    context: "an AI's turn ended while work it started still runs",
+  })`In the background`,
   stop: msg({ context: "button, stop an AI's work" })`Stop`,
   cancel: msg({ context: "button, cancel an AI's waiting request" })`Cancel`,
   stopChain: msg({ context: "button, stop every AI in a chain of replies" })`Stop chain`,
@@ -196,6 +199,18 @@ export const chatBotCopy = {
   tookFor: (duration: string, resolve: M = mSource) =>
     resolve(msg({ context: "an AI reply, how long it took" })`took ${{ duration }}`),
   workingIn: (owner: string, resolve: M = mSource) => resolve(msg`In ${{ owner }}'s thread`),
+  backgroundDoing: (note: string, resolve: M = mSource) =>
+    resolve(
+      msg({
+        context: "an AI's work still runs after its turn; what that work does",
+      })`In the background: ${{ note }}`,
+    ),
+  backgroundDoingMore: (note: string, more: number, resolve: M = mSource) =>
+    resolve(
+      msg({
+        context: "an AI's work still runs after its turn; the first task and how many others",
+      })`In the background: ${{ note }} (+${{ more }})`,
+    ),
   waitingFor: (owner: string, resolve: M = mSource) =>
     resolve(
       msg({
@@ -926,10 +941,29 @@ export function chatCanReviewApproval(
   );
 }
 
-export type ChatBotDeliveryPhase = "queued" | "working" | "waiting";
+/** `background`: its turns are over while work they started goes on; nothing spins for it. */
+export type ChatBotDeliveryPhase = "queued" | "working" | "waiting" | "background";
 
-export function chatBotDeliveryPhase(state: ChatBotDeliverySummary["state"]): ChatBotDeliveryPhase {
-  return state === "waiting_for_owner" ? "waiting" : state === "running" ? "working" : "queued";
+export function chatBotDeliveryPhase(
+  state: ChatBotDeliverySummary["state"],
+  background?: ChatBotDeliverySummary["background"],
+): ChatBotDeliveryPhase {
+  if (state === "waiting_for_owner") return "waiting";
+  if (state !== "running") return "queued";
+  return background === undefined ? "working" : "background";
+}
+
+/** The status line of a request in the background: what its first task does, and how many more. */
+export function chatBotBackgroundText(
+  background: NonNullable<ChatBotDeliverySummary["background"]>,
+  resolve: M = mSource,
+): string {
+  const note = background.note?.trim();
+  if (note === undefined || note.length === 0) return resolve(CHAT_BOT_COPY.background);
+  const more = (background.tasks ?? 1) - 1;
+  return more > 0
+    ? chatBotCopy.backgroundDoingMore(note, more, resolve)
+    : chatBotCopy.backgroundDoing(note, resolve);
 }
 
 /** The live bindings of one thread, one per group it is the AI of (dobig/fwai_code#723). */

@@ -72,6 +72,8 @@ import {
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import * as FwaiPluginDocument from "../fwai/plugins/pluginDocument.ts"; // fwai:
+
 export const ASSET_ROUTE_PREFIX = "/api/assets";
 
 const ASSET_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -208,6 +210,7 @@ const AssetClaimsSchema = Schema.Union([
     repository: Schema.optionalKey(Schema.String),
     expiresAt: Schema.Number,
   }),
+  FwaiPluginDocument.FwaiPluginAssetClaims, // fwai:
 ]);
 type AssetClaims = typeof AssetClaimsSchema.Type;
 
@@ -216,6 +219,7 @@ const decodeAssetClaims = Schema.decodeUnknownOption(AssetClaimsJson);
 const encodeAssetClaims = Schema.encodeSync(AssetClaimsJson);
 
 export type ResolvedAsset =
+  | FwaiPluginDocument.FwaiPluginResolvedAsset // fwai:
   | {
       readonly kind: "file";
       readonly path: string;
@@ -945,6 +949,9 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileName = "native-app-icon.png";
       break;
     }
+    case "fwai-plugin": // fwai:
+      ({ claims, fileName } = FwaiPluginDocument.fwaiPluginAssetClaims(input.resource, expiresAt)); // fwai:
+      break; // fwai:
     case SOURCE_CONTROL_MEDIA_ASSET: {
       const media = sourceControlDefinitions.mediaUrl(input.resource.url);
       const drivers = yield* BuiltInDrivers.SourceControlDrivers;
@@ -988,7 +995,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
     );
   const token = `${encodedPayload}.${signature}`;
   const mcpAppDocumentProof =
-    claims.kind === "attachment" && claims.mcpAppDocumentId !== undefined
+    FwaiPluginDocument.hasMcpAppDocument(claims) && claims.mcpAppDocumentId !== undefined // fwai:
       ? yield* signer
           .sign(`mcp-app-document:${encodedPayload}`)
           .pipe(
@@ -1062,6 +1069,8 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     } satisfies ResolvedAsset;
   }
 
+  const fwaiProof = signer.sign(`mcp-app-document:${encodedPayload}`); // fwai: lazy
+  if (claims.kind === "fwai-plugin") return yield* FwaiPluginDocument.resolve(claims, fwaiProof); // fwai:
   if (claims.kind === "project-favicon") {
     if (claims.relativePath === null) return null;
     const faviconPath = yield* resolveCanonicalWorkspaceFileForRequest({

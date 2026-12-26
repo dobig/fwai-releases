@@ -29,6 +29,13 @@ what it did before; a new message without a reply goes to the open topic it cont
 new one. To be sure a request continues a topic, reply to it. Each scheduled task keeps one topic.
 Requests in one topic run one after another; different topics run at the same time.
 
+When the AI leaves work running in the background, such as a long build or a wait for a free
+machine, its answer so far is posted in the group right away and it shows **In the background**
+with what that work does. Mention it again meanwhile and it answers at once. It posts its final
+answer when the work ends, and if the work is still going after half an hour it posts a short update,
+then one every two hours. **Stop** ends the request and the work it left running. While another
+request in the same topic is open, Stop ends only the request, and its work keeps running.
+
 You find its topics under its thread in the **Group bot** folder, the latest active first, and on
 each of its replies in the group (**Side chat**, shown only to you). The ten latest active topics stay
 open; older ones are archived and come back when someone replies to them.

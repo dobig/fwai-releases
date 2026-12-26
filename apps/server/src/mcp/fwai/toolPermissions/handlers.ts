@@ -32,7 +32,7 @@ export const callerView = Effect.fn("FwaiToolPermissions.callerView")(function* 
   ]);
   if (isGroupChatCaller(scope)) {
     const row = yield* GroupChatGate.deliveryOf(scope, services);
-    const held = yield* GroupChatGate.heldBy(row, services);
+    const { held, ownerAsked } = yield* GroupChatGate.groupRunHeld(row, services);
     const requestable = yield* GroupChatGate.runRequestable(held, row, services);
     const ceiling: ReadonlyArray<FwaiPermissionId> =
       row !== undefined && Option.isSome(services.grants)
@@ -44,6 +44,8 @@ export const callerView = Effect.fn("FwaiToolPermissions.callerView")(function* 
       kind: "groupBot",
       disabled,
       held,
+      ownerAsked,
+      broadestRuntimeMode: scope.runtimeModeCeiling,
       requestable,
       ceiling: new Set(ceiling),
       runtimeMode: scope.fwaiRun?.groupChat?.runtimeMode,

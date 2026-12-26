@@ -9,6 +9,7 @@ import { pipe } from "effect/Function";
 import * as Order from "effect/Order";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import * as FwaiAgentThreads from "../fwai/personalAgentThreads.ts"; // fwai:
 import { threadKey } from "./entities.ts";
 import { hiddenThreadKeys, type TagFilteredEnvironment } from "./threadTagFilter.ts";
 
@@ -99,6 +100,7 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
       // Unarchiving is not a shell removal, so this page is not refetched when another client
       // unarchives a thread; the thread is live again and no longer belongs here.
       const shown = (environmentId: EnvironmentId, thread: { readonly id: ThreadId }) => {
+        if (FwaiAgentThreads.isPersonalAgentRequestThreadId(thread.id)) return false; // fwai:
         const key = threadKey({ environmentId, threadId: thread.id });
         return !hidden.has(key) && !live.has(key);
       };

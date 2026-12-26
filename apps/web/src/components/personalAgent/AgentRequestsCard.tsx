@@ -6,6 +6,7 @@ import {
   type EnvironmentId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { personalAgentRequestThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import { requesterStatusLabel } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
   isAtomCommandInterrupted,
@@ -354,7 +355,7 @@ function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
   const openHandling = (environmentId: EnvironmentId) =>
     void navigate({
       to: "/$environmentId/$threadId",
-      params: { environmentId, threadId: `personal-agent-req-${request.id}` },
+      params: { environmentId, threadId: personalAgentRequestThreadId(request.id) },
     });
   return (
     <div className="flex flex-col gap-2 px-3 pb-3 text-sm">

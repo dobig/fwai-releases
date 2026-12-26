@@ -227,6 +227,10 @@
       "types": "./src/fwai/focus/*.ts",
       "default": "./src/fwai/focus/*.ts"
     },
+    "./fwai/plugins/*": {
+      "types": "./src/fwai/plugins/*.ts",
+      "default": "./src/fwai/plugins/*.ts"
+    },
     "./fwai/inline-options/*": {
       "types": "./src/fwai/inlineOptions/*.ts",
       "default": "./src/fwai/inlineOptions/*.ts"
@@ -234,6 +238,10 @@
     "./fwai/client-preferences": {
       "types": "./src/fwai/clientPreferences.ts",
       "default": "./src/fwai/clientPreferences.ts"
+    },
+    "./fwai/personal-agent-threads": {
+      "types": "./src/fwai/personalAgentThreads.ts",
+      "default": "./src/fwai/personalAgentThreads.ts"
     },
     "./state/fwai-thread-copy": {
       "types": "./src/state/fwaiThreadCopy.ts",

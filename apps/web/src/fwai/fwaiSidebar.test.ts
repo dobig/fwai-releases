@@ -3,24 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { setGroupBotThreadReader } from "./chat/fwaiGroupBotThreads";
 import { fwaiActionMenu } from "./fwaiSidebar";
-import { fwaiSidebarThreads } from "./fwaiSidebarSections";
-
-describe("fwaiSidebarThreads", () => {
-  const threads = [
-    { id: "t1", environmentId: "env" },
-    { id: "agent", environmentId: "env" },
-    { id: "agent", environmentId: "other" },
-    { id: "personal-agent-req-1", environmentId: "env" },
-  ];
-
-  it("hides the personal agent's thread and its per-request threads", () => {
-    expect(fwaiSidebarThreads(threads, { threadId: "agent", environmentId: "env" })).toEqual([
-      { id: "t1", environmentId: "env" },
-      { id: "agent", environmentId: "other" },
-    ]);
-    expect(fwaiSidebarThreads(threads, null)).toHaveLength(3);
-  });
-});
 
 describe("fwaiActionMenu", () => {
   const thread = {

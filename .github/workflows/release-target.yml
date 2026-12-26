@@ -329,7 +329,8 @@ jobs:
           set -euo pipefail
           mkdir -p release-publish
           shopt -s nullglob
-          patterns=(release/*.dmg release/*.zip release/*.AppImage release/*.exe)
+          # fwai-*-runtime-*.json: this build's desktop runtime fingerprint, merged by release.yml.
+          patterns=(release/*.dmg release/*.zip release/*.AppImage release/*.exe release/fwai-*-runtime-*.json)
           # Staging builds are preview versions: no update feed, so no manifests or blockmaps.
           if [[ "$STAGE" == prod ]]; then
             patterns+=(release/*.blockmap release/*.yml)

@@ -68,6 +68,8 @@ import * as ThreadRollback from "./threadRollback.ts";
 import * as IssueUpdate from "./issueUpdate.ts";
 import * as KeybindingsHandlers from "./keybindings/handlers.ts";
 import { FwaiKeybindingsToolkit } from "./keybindings/tools.ts";
+import * as PluginsHandlers from "./plugins/handlers.ts";
+import { FwaiPluginsToolkit } from "./plugins/tools.ts";
 import * as PrivacyConsentHandlers from "./privacyConsent/handlers.ts";
 import { PrivacyConsentToolkit } from "./privacyConsent/tools.ts";
 import * as ReclaimedSendGate from "./reclaimedSendGate.ts";
@@ -88,7 +90,7 @@ import { withFwaiToolDescription } from "./toolDescriptions.ts";
 import * as ToolPermissionsHandlers from "./toolPermissions/handlers.ts";
 import { ToolPermissionsToolkit } from "./toolPermissions/tools.ts";
 
-export { callerLookup, callerRunFields } from "./callerRun.ts";
+export { invocationFields, invocationLookup } from "./invocationFields.ts";
 export { GROUP_CHAT_TOOLS } from "./groupChatGate.ts";
 export { withFwaiToolDescription } from "./toolDescriptions.ts";
 
@@ -274,7 +276,7 @@ export const privacyConsentLayer = (register: typeof McpHttpServer.toolkitRegist
  * fwai's toolkits (links, personal agent, group chat, local execution, vault, credentials, rewind,
  * issue edits, client preferences and switches, desktop, settings, shortcuts, providers, usage,
  * Gateway, Connect, sync, link groups, projects, other CLIs' sessions, workflows, thread copies,
- * ops tools), registered like upstream's.
+ * ops tools, plugins), registered like upstream's.
  */
 export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration) =>
   [
@@ -322,6 +324,7 @@ export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration
     register(ThreadCopyTools.ThreadCopyToolkit, ThreadCopyTools.layer),
     // The WebSocket handlers get their own release lookup; the update tool gets one here.
     register(OpsToolkit, OpsHandlers.layer).pipe(Layer.provide(NpmRelease.layer)),
+    register(FwaiPluginsToolkit, PluginsHandlers.layer),
   ] as const;
 
 /** Peer link tools while peer links are off, and `run_on_local` outside a cloud environment. */

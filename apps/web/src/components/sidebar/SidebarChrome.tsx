@@ -45,6 +45,7 @@ import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarFwaiGatewayToggle } from "./SidebarFwaiGatewayToggle"; // fwai:
 import { FwaiNotificationBell } from "../../fwai/notifications/FwaiNotificationCenter"; // fwai:
+import { FwaiPluginSidebarItems } from "../../fwai/plugins/FwaiPluginSidebarItems"; // fwai:
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
@@ -334,6 +335,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           ) : null}
         </>
       )}
+      <FwaiPluginSidebarItems Item={SidebarUtilityItem} /* fwai: */ />
       <FwaiNotificationBell /* fwai: */ />
       <SidebarThreadUndoNotice />
       <SidebarUpdatePill />

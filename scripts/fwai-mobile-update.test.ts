@@ -320,6 +320,33 @@ if (args[0] === "api") {
 }
 `;
 
+/** A stand-in for apps/mobile's expo and expo-updates: runtimes from a JSON file, a one-file export. */
+const FAKE_EXPO = String.raw`import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+const [runtimes, bin, ...args] = process.argv.slice(2);
+const flag = (name) => args[args.indexOf(name) + 1];
+if (bin === "expo-updates" && args[0] === "runtimeversion:resolve") {
+  const runtimeVersion = JSON.parse(NodeFS.readFileSync(runtimes, "utf8"))[flag("--platform")];
+  process.stdout.write(JSON.stringify({ runtimeVersion }));
+} else if (bin === "expo" && args[0] === "config") {
+  process.stdout.write(JSON.stringify({ name: "fwai", version: "1.0.0" }));
+} else if (bin === "expo" && args[0] === "export") {
+  const platform = flag("--platform");
+  const out = flag("--output-dir");
+  const bundle = "_expo/static/js/" + platform + "/index-0123.hbc";
+  NodeFS.mkdirSync(NodePath.join(out, NodePath.dirname(bundle)), { recursive: true });
+  NodeFS.writeFileSync(NodePath.join(out, bundle), "bundle for " + platform);
+  NodeFS.writeFileSync(
+    NodePath.join(out, "metadata.json"),
+    JSON.stringify({ fileMetadata: { [platform]: { bundle, assets: [] } } }),
+  );
+} else {
+  process.stderr.write("fake expo: unsupported " + bin + " " + args.join(" ") + "\n");
+  process.exit(2);
+}
+`;
+
 const TestLayer = Layer.mergeAll(NodeServices.layer, SecureRandom.layerWebCrypto);
 
 describe("mobile update signing and releases", () => {
@@ -345,23 +372,44 @@ describe("mobile update signing and releases", () => {
     const ghDir = path.join(dir, "gh");
     const ghScript = path.join(dir, "gh.mjs");
     yield* fs.writeFileString(ghScript, FAKE_GH);
-    const spawner = ChildProcessSpawner.make((command) =>
-      real.spawn(
-        ChildProcess.isStandardCommand(command) && command.command === "gh"
-          ? ChildProcess.make("node", [ghScript, ...command.args.map(String)], {
+    const expoScript = path.join(dir, "expo.mjs");
+    yield* fs.writeFileString(expoScript, FAKE_EXPO);
+    const runtimes = path.join(dir, "runtimes.json");
+    const spawner = ChildProcessSpawner.make((command) => {
+      if (!ChildProcess.isStandardCommand(command)) return real.spawn(command);
+      const args = command.args.map(String);
+      // An apps/mobile binary run through the stage loader (runMobile).
+      const bin = args.findIndex((arg) => arg.startsWith("node_modules/.bin/"));
+      if (command.command === "bash" && bin >= 0) {
+        return real.spawn(
+          ChildProcess.make(
+            "node",
+            [
+              expoScript,
+              runtimes,
+              args[bin]!.slice("node_modules/.bin/".length),
+              ...args.slice(bin + 1),
+            ],
+            command.options,
+          ),
+        );
+      }
+      return real.spawn(
+        command.command === "gh"
+          ? ChildProcess.make("node", [ghScript, ...args], {
               ...command.options,
               env: { FAKE_GH_DIR: ghDir },
               extendEnv: true,
             })
           : command,
-      ),
-    );
+      );
+    });
     const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
       );
-    return { dir, env, offline, identity, recipient, ghDir, provide };
+    return { dir, env, offline, identity, recipient, ghDir, runtimes, provide };
   });
 
   /** Every file under a directory that holds a private key belonging to the root certificate. */
@@ -510,6 +558,54 @@ describe("mobile update signing and releases", () => {
 
         yield* writeLeaf(leafDir, yield* signLeaf(box.env.FWAI_OTA_ROOT_CERT, rootKeyPem, 10));
         expect((yield* Effect.flip(load)).message).toMatch(/expires in 9 day\(s\); run rotate/);
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("publishing refuses a runtime no update was published for, unless it is named new", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const box = yield* sandbox();
+        const keyFile = path.join(box.offline, "root-key.age");
+        yield* box.provide(initRoot(keyFile, Option.some(box.recipient)));
+        yield* box.provide(issueLeaf(keyFile, Option.some(box.identity)));
+        const runCli = Command.runWith(command, { version: "0.0.0" });
+        const setRuntimes = (runtimes: Record<string, string>) =>
+          fs.writeFileString(box.runtimes, JSON.stringify(runtimes));
+        const tags = Effect.gen(function* () {
+          const dir = path.join(box.ghDir, "releases");
+          return (yield* fs.exists(dir)) ? (yield* fs.readDirectory(dir)).toSorted() : [];
+        });
+
+        yield* setRuntimes({ ios: "rv-ios", android: "rv-android" });
+        const first = yield* box
+          .provide(runCli(["publish", "--stage", "staging", "--platform", "ios"]))
+          .pipe(Effect.flip);
+        expect(first.message).toContain(
+          "no update was ever published for preview/ios runtime rv-ios",
+        );
+        expect(first.message).toContain("--new-runtime");
+        expect(yield* tags).toEqual([]);
+
+        yield* box.provide(
+          runCli(["publish", "--stage", "staging", "--platform", "ios", "--new-runtime", "rv-ios"]),
+        );
+        const published = yield* tags;
+        expect(published).toEqual([expect.stringMatching(/^ota-preview-ios-rv-ios-/)]);
+        // The runtime has an update now, so the next publish needs no flag (and finds nothing new).
+        yield* box.provide(runCli(["publish", "--stage", "staging", "--platform", "ios"]));
+
+        // Every group is checked before any is published: here neither goes out.
+        yield* setRuntimes({ ios: "rv-ios-2", android: "rv-android" });
+        const both = yield* box
+          .provide(runCli(["publish", "--stage", "staging", "--new-runtime", "rv-ios"]))
+          .pipe(Effect.flip);
+        expect(both.message).toContain(
+          "preview/ios runtime rv-ios-2, preview/android runtime rv-android",
+        );
+        expect(yield* tags).toEqual(published);
       }),
     ).pipe(Effect.provide(TestLayer)),
   );

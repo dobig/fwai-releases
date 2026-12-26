@@ -44,6 +44,7 @@ import { isGroupChatCaller } from "./chatBotCaller.ts";
 import {
   groupCallDecision,
   groupCallPermissions,
+  ownerAskedRuntimeMode,
   standardBotPermissions,
 } from "./groupChatPermissions.ts";
 import {
@@ -59,6 +60,7 @@ import { CANNOT_ASK_TEXT } from "./permissions/modeDecision.ts";
 import { GROUP_SECRET_CARD_REFUSAL, GroupOwnerApproved } from "./callerRun.ts";
 import { confirmCall, opensInnerCard, withHeldApproval } from "./confirmCall.ts";
 import { groupRequester, ownerAnswerText, ownerApprovalSubject } from "./groupChatConfirm.ts";
+import { approvalNeed, ownerStartedRequest } from "./groupChatOwnerAsked.ts";
 import {
   DELIVERY_ENDED_REFUSAL,
   hardRuleRefusal,
@@ -295,36 +297,61 @@ const namesOther = (value: unknown, own: string | null | undefined) =>
     (item) => item !== undefined && item !== null && item !== false && item !== own,
   );
 
+/** Where a call's arguments reach past this thread: the first such argument found. */
+export type ReachTarget = "thread" | "project" | "environment" | "repository";
+
 /**
  * Arguments that reach past this thread, at any depth: another environment, peer, thread or
  * project, every project, or, for forge tools, a repository named by url, repository or host.
+ * Nested past what it reads counts as another environment.
  */
-export const reachesElsewhere = (
+const reachTarget = (
   name: string,
   value: unknown,
   scope: McpInvocationContext.McpInvocationScope,
   depth = 0,
-): boolean => {
-  if (depth > NESTING_MAX) return true;
+): ReachTarget | undefined => {
+  if (depth > NESTING_MAX) return "environment";
   if (Array.isArray(value)) {
-    return value.some((item) => reachesElsewhere(name, item, scope, depth + 1));
+    for (const item of value) {
+      const target = reachTarget(name, item, scope, depth + 1);
+      if (target !== undefined) return target;
+    }
+    return undefined;
   }
   // `delegate_task` takes its target as JSON text from some providers.
   const args = targetOf(value);
-  if (args === undefined) return false;
-  return Object.entries(args).some(([key, entry]) => {
-    if (entry === undefined) return false;
-    if (ELSEWHERE_KEY.test(key)) return entry !== false;
-    if (THREAD_KEY.test(key)) return namesOther(entry, scope.thread?.threadId);
-    if (PROJECT_KEY.test(key)) return namesOther(entry, scope.fwaiRun?.groupChat?.projectId);
-    if (isForgeTool(name) && (FOREIGN_TARGET_KEYS as ReadonlyArray<string>).includes(key)) {
-      return true;
+  if (args === undefined) return undefined;
+  for (const [key, entry] of Object.entries(args)) {
+    if (entry === undefined) continue;
+    if (ELSEWHERE_KEY.test(key)) {
+      if (entry === false) continue;
+      return key === "allProjects" ? "project" : "environment";
     }
-    return typeof entry === "object" || (key === "target" && typeof entry === "string")
-      ? reachesElsewhere(name, entry, scope, depth + 1)
-      : false;
-  });
+    if (THREAD_KEY.test(key)) {
+      if (namesOther(entry, scope.thread?.threadId)) return "thread";
+      continue;
+    }
+    if (PROJECT_KEY.test(key)) {
+      if (namesOther(entry, scope.fwaiRun?.groupChat?.projectId)) return "project";
+      continue;
+    }
+    if (isForgeTool(name) && (FOREIGN_TARGET_KEYS as ReadonlyArray<string>).includes(key)) {
+      return "repository";
+    }
+    if (typeof entry === "object" || (key === "target" && typeof entry === "string")) {
+      const target = reachTarget(name, entry, scope, depth + 1);
+      if (target !== undefined) return target;
+    }
+  }
+  return undefined;
 };
+
+export const reachesElsewhere = (
+  name: string,
+  value: unknown,
+  scope: McpInvocationContext.McpInvocationScope,
+): boolean => reachTarget(name, value, scope) !== undefined;
 
 /**
  * What a group chat run's call gets (groupChatPermissions.ts), with what its bot holds now and
@@ -339,6 +366,8 @@ const groupChatDecision = (
   run?: {
     readonly interactionMode?: ProviderInteractionMode | undefined;
     readonly unattended?: boolean | undefined;
+    /** The bot's owner started the request (`groupCallDecision`'s `ownerAsked`). */
+    readonly ownerAsked?: boolean | undefined;
   },
 ) =>
   groupCallDecision({
@@ -350,6 +379,8 @@ const groupChatDecision = (
     subagent: scope.thread?.subagent === true,
     unattended: run?.unattended,
     reachesElsewhere: reachesElsewhere(name, ownReach(name, args), scope),
+    ownerAsked: run?.ownerAsked,
+    broadestRuntimeMode: scope.runtimeModeCeiling,
     ...(facts === undefined ? {} : { facts }),
   });
 
@@ -603,6 +634,41 @@ export const deliveryOf = (
 
 const raw0 = (payload: unknown) => record(payload) ?? {};
 
+/** What a request its bot's owner started holds: the bot's own, and all the ceiling allows. */
+const withinCeiling = Effect.fn("groupChatGate.withinCeiling")(function* (
+  held: Held,
+  services: GroupChatGateServices,
+): Effect.fn.Return<Held> {
+  const ceiling = Option.isNone(services.grants)
+    ? DEFAULT_CHAT_BOT_MACHINE_CEILING
+    : (yield* services.grants.value.ceiling).ceiling;
+  const grantable = ceiling.fwai.filter((id) => FWAI_PERMISSIONS[id].bot === "grantable");
+  return { ...held, fwai: new Set([...held.fwai, ...grantable]) };
+});
+
+/** Whether the bot's owner started the request the run works for (`ownerStartedRequest`). */
+const ownerStartedDelivery = (
+  row: ChatBotStore.StoredDelivery | undefined,
+  services: GroupChatGateServices,
+) =>
+  row === undefined || Option.isNone(services.deliveries)
+    ? Effect.succeed(false)
+    : services.deliveries.value.bots.pipe(Effect.map((bots) => ownerStartedRequest(row, bots)));
+
+/**
+ * What the run's bot holds now, and whether its owner started the request: then it also holds
+ * what the ceiling allows. The gate, the tool listing and `fwai_tool_permissions` all read this.
+ */
+export const groupRunHeld = Effect.fn("groupChatGate.groupRunHeld")(function* (
+  row: ChatBotStore.StoredDelivery | undefined,
+  services: GroupChatGateServices,
+) {
+  const ownerAsked = yield* ownerStartedDelivery(row, services);
+  const botHeld = yield* heldBy(row, services);
+  const held = ownerAsked ? yield* withinCeiling(botHeld, services) : botHeld;
+  return { held, ownerAsked };
+});
+
 const BOUND_THREAD_ASK_REFUSAL =
   "This request runs in your own thread, not a side chat, so it cannot ask your owner for permissions. Say in one line that you are not allowed to do that here, and end this request.";
 
@@ -618,7 +684,7 @@ const HOLDS_NOTHING = {
  */
 type Held = Parameters<typeof groupCallDecision>[0]["held"];
 
-export const heldBy = (
+const heldBy = (
   row: ChatBotStore.StoredDelivery | undefined,
   services: GroupChatGateServices,
 ): Effect.Effect<Held> => {
@@ -665,10 +731,10 @@ export const groupChatRunNow = (
 ) =>
   deliveryOf(scope, services).pipe(
     Effect.flatMap((row) =>
-      heldBy(row, services).pipe(
-        Effect.flatMap((held) =>
+      groupRunHeld(row, services).pipe(
+        Effect.flatMap(({ held, ownerAsked }) =>
           runRequestable(held, row, services).pipe(
-            Effect.map((requestable) => ({ held, requestable })),
+            Effect.map((requestable) => ({ held, requestable, ownerAsked })),
           ),
         ),
       ),
@@ -861,7 +927,9 @@ export const groupChatTool =
         ) {
           return refusal(DELIVERY_ENDED_REFUSAL);
         }
-        const held = yield* heldBy(row, services);
+        // The bot's owner asked for this themselves: the bot holds whatever this environment lets
+        // any of its group AIs hold, and only what their own full-access thread confirms asks.
+        const { held, ownerAsked } = yield* groupRunHeld(row, services);
         const deniedFor = Effect.fn("groupChatGate.deniedFor")(function* (
           missing: ReadonlyArray<FwaiPermissionId>,
           args: Record<string, unknown>,
@@ -892,7 +960,9 @@ export const groupChatTool =
           );
           if (never !== undefined) return refusal(never);
           const rawFacts = yield* gateCallFacts(name, raw0(payload), scope, services);
-          const early = groupChatDecision(name, raw0(payload), scope, held, rawFacts);
+          const early = groupChatDecision(name, raw0(payload), scope, held, rawFacts, {
+            ownerAsked,
+          });
           if (early.kind === "denied") return yield* deniedFor(early.missing, raw0(payload));
           // A call naming no action it can resolve, of a tool the bot holds no way of calling:
           // what it lacks, not how to call it.
@@ -927,11 +997,17 @@ export const groupChatTool =
           interactionMode: unreadable ? "plan" : modes?.interactionMode,
           unattended:
             unreadable || row?.envelope.trigger.kind === "schedule" || modes?.unattended === true,
+          ownerAsked,
         });
         if (decision.kind === "refuse")
           return refusal(unreadable ? CANNOT_ASK_TEXT : decision.text);
         if (decision.kind === "denied") return yield* deniedFor(decision.missing, args);
         const asked = decision.kind === "ask";
+        const ownerApproved = ownerAsked || asked;
+        // Unasked, an owner's call stands in for full access only where full access is allowed.
+        const modeConfirmed =
+          asked ||
+          (ownerAsked && ownerAskedRuntimeMode(scope.runtimeModeCeiling) === "full-access");
         // Held only where a card inside the call (its push hooks) may end it with a retry: the
         // retry finds the owner's approval still there and asks no third card. Elsewhere a held
         // approval would let a concurrent identical call ride it.
@@ -941,6 +1017,7 @@ export const groupChatTool =
           args,
           permissions: groupCallPermissions(name, args, facts),
           requester: groupRequester(row),
+          need: approvalNeed(name, args, reachTarget(name, ownReach(name, args), scope)),
           hold,
         };
         if (asked) {
@@ -957,8 +1034,8 @@ export const groupChatTool =
         const handled = options
           .handle(checked.payload as typeof payload)
           .pipe(
-            Effect.provideService(GroupOwnerApproved, asked),
-            Effect.provideService(ModeCleared, { confirmed: asked }),
+            Effect.provideService(GroupOwnerApproved, ownerApproved),
+            Effect.provideService(ModeCleared, { confirmed: modeConfirmed }),
           );
         const result = yield* hold ? withHeldApproval(confirm, handled) : handled;
         const delivery = scope.fwaiRun?.originBotDeliveryId;

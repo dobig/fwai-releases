@@ -16,7 +16,10 @@ import {
 } from "@t3tools/contracts";
 import type { RelaySharedThread } from "@t3tools/contracts/relay";
 
+import { isPersonalAgentRequestThreadId } from "./fwai/personalAgentThreads.ts";
+
 const isLinkableShell = (thread: EnvironmentThreadShell) =>
+  !isPersonalAgentRequestThreadId(thread.id) &&
   thread.archivedAt === null &&
   thread.deletedAt === null &&
   thread.lineage.relationshipToParent !== "subagent";

@@ -9,10 +9,15 @@ import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  fwaiApprovalHeading,
   fwaiConfirmCardAccess,
   fwaiConfirmCardAnswerFailure,
+  fwaiConfirmCardDecisionOf,
   fwaiConfirmCardIdOf,
   fwaiConfirmCardLines,
+  fwaiConfirmCardNeedText,
+  fwaiConfirmCardTitle,
+  fwaiGroupApprovalCards,
   fwaiConfirmCardPendingApproval,
   fwaiConfirmCardsOfDescendants,
   fwaiConfirmCardsOfDelivery,
@@ -35,17 +40,70 @@ const card = (input: Partial<FwaiConfirmCard> = {}): FwaiConfirmCard => ({
 describe("confirm cards on the client", () => {
   it("say who asked, from the structured requester", () => {
     const lines = (requester: FwaiConfirmCard["requester"]) =>
-      fwaiConfirmCardLines(card({ requester, permissions: [], lasting: false }));
-    expect(lines({ kind: "user", bot: "Helper", person: "@alice", group: "Team" })).toEqual([
+      fwaiConfirmCardLines(card({ requester, permissions: [], lasting: false }))[0];
+    expect(lines({ kind: "user", bot: "Helper", person: "@alice", group: "Team" })).toBe(
       '@alice in "Team" asked Helper',
-    ]);
+    );
     expect(
       lines({ kind: "schedule", bot: "Helper", person: "@alice", scheduleName: "Daily" }),
-    ).toEqual(['The scheduled task "Daily", made by @alice, asked Helper']);
-    expect(lines({ kind: "agent", bot: "Helper", person: "@bob", agentName: "Reviewer" })).toEqual([
+    ).toBe('The scheduled task "Daily", made by @alice, asked Helper');
+    expect(lines({ kind: "agent", bot: "Helper", person: "@bob", agentName: "Reviewer" })).toBe(
       "Reviewer (another AI), for @bob, asked Helper",
-    ]);
-    expect(lines({ kind: "generic" })).toEqual(["A group chat request asked your AI"]);
+    );
+    expect(lines({ kind: "generic" })).toBe("A group chat request asked your AI");
+    // What they asked for, in their own words, follows who asked.
+    expect(
+      lines({
+        kind: "user",
+        bot: "Helper",
+        person: "@alice",
+        group: "Team",
+        request: "@Helper post the staging numbers",
+      }),
+    ).toBe('@alice in "Team" asked Helper: @Helper post the staging numbers');
+  });
+
+  it("say what approving it needs, in plain words", () => {
+    const needs = (input: Partial<FwaiConfirmCard>) =>
+      fwaiConfirmCardNeedText(card({ permissions: [], ...input }));
+    expect(needs({ tool: "secret_list", need: { kind: "vault-list" } })).toBe(
+      "See the names of the entries in your vault (not their values)",
+    );
+    expect(needs({ need: { kind: "vault-use", name: "GITHUB_TOKEN" } })).toBe(
+      'Use "GITHUB_TOKEN" from your vault',
+    );
+    expect(needs({ need: { kind: "elsewhere", target: "thread" } })).toBe(
+      "Reach a thread other than this one",
+    );
+    expect(needs({ tool: "fwai_code_device_open" })).toBe("Use the tool device open");
+    expect(needs({ permissions: ["fwai.settings.scripts"] })).not.toBe("");
+    expect(fwaiConfirmCardLines(card({ permissions: [] }))).toContain(
+      "Needs: Use the tool mcp server update",
+    );
+  });
+
+  it("title a group request's card apart from a tool request's, and never by its kind", () => {
+    expect(fwaiConfirmCardTitle(card({ deliveryId: "d1" }))).toBe(
+      "Group chat request needs your approval",
+    );
+    expect(fwaiConfirmCardTitle(card())).toBe("Tool request");
+    expect(fwaiApprovalHeading({ requestKind: "mcp-elicitation" })).toBe("Tool request");
+    expect(fwaiApprovalHeading({ requestKind: "mcp-elicitation", appName: "Linear" })).toBe(
+      "Linear",
+    );
+  });
+
+  it("offer allow for this run on a group request's card only", () => {
+    const decisions = (input: Partial<FwaiConfirmCard>) =>
+      fwaiConfirmCardPendingApproval(card(input)).options?.map((option) => option.decision);
+    expect(decisions({ deliveryId: "d1" })).toEqual(["decline", "acceptForSession", "accept"]);
+    expect(decisions({})).toEqual(["decline", "accept"]);
+    expect(fwaiConfirmCardDecisionOf("acceptForSession")).toBe("approve_for_run");
+    expect(fwaiConfirmCardDecisionOf("accept")).toBe("approve");
+    expect(fwaiConfirmCardDecisionOf("decline")).toBe("deny");
+    expect(
+      fwaiGroupApprovalCards([card(), card({ deliveryId: "d1" })]).map((entry) => entry.deliveryId),
+    ).toEqual(["d1"]);
   });
 
   it("read as an approval whose text holds the card and whose reason is the AI's note", () => {

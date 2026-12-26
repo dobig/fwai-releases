@@ -2,15 +2,20 @@
 // timeline, answered with `fwai.confirmCards.answer`; only the environment's owner can.
 import { useAtomValue } from "@effect/atom-react";
 import {
+  answerFwaiConfirmCardFixture,
   fwaiConfirmCardAccess,
   fwaiConfirmCardAnswerFailure,
+  fwaiConfirmCardDecisionOf,
+  fwaiConfirmCardFixtureAtom,
   fwaiConfirmCardIdOf,
   fwaiConfirmCardPendingApproval,
   fwaiConfirmCardsOfThread,
+  withFwaiConfirmCardFixture,
 } from "@t3tools/client-runtime/state/fwai-confirm-cards";
 import type {
   EnvironmentId,
   FwaiConfirmCard,
+  FwaiConfirmCardDecision,
   ProviderApprovalDecision,
   RuntimeRequestId,
   ScopedThreadRef,
@@ -21,6 +26,7 @@ import { type ComponentProps, useState } from "react";
 
 import type { MessagesTimeline } from "../../components/chat/MessagesTimeline";
 import { toastManager } from "../../components/ui/toast";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { isSharedEnvironmentAtom } from "../../state/sharing";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { fwaiConfirmCards } from "./confirmCardsState";
@@ -48,7 +54,11 @@ export function useFwaiConfirmCards(
       ? NO_CARDS
       : fwaiConfirmCards.cards({ environmentId, input: {} }),
   );
-  return AsyncResult.isSuccess(result) ? result.value : NONE;
+  const fixture = useAtomValue(fwaiConfirmCardFixtureAtom);
+  const cards = AsyncResult.isSuccess(result) ? result.value : NONE;
+  return environmentId === null || shared
+    ? cards
+    : withFwaiConfirmCardFixture(cards, environmentId, fixture);
 }
 
 /** Whether this session may answer the environment's cards: its owner, paired to operate. */
@@ -73,8 +83,17 @@ function useSendAnswer() {
   return async (
     environmentId: EnvironmentId,
     card: Pick<FwaiConfirmCard, "cardId">,
-    decision: "approve" | "deny",
+    decision: FwaiConfirmCardDecision,
   ) => {
+    const fixture = answerFwaiConfirmCardFixture(
+      appAtomRegistry.get(fwaiConfirmCardFixtureAtom),
+      card.cardId,
+      decision,
+    );
+    if (fixture !== null) {
+      appAtomRegistry.set(fwaiConfirmCardFixtureAtom, fixture);
+      return AsyncResult.success(undefined);
+    }
     const result = await answer({ environmentId, input: { cardId: card.cardId, decision } });
     const failure = fwaiConfirmCardAnswerFailure(result, m);
     if (failure !== null) toastManager.add({ type: "error", title: failure });
@@ -86,7 +105,7 @@ function useSendAnswer() {
 export function useFwaiConfirmCardAnswer(environmentId: EnvironmentId | null) {
   const send = useSendAnswer();
   const [busy, setBusy] = useState<ReadonlyArray<string>>([]);
-  const respond = async (card: FwaiConfirmCard, decision: "approve" | "deny") => {
+  const respond = async (card: FwaiConfirmCard, decision: FwaiConfirmCardDecision) => {
     if (environmentId === null) return undefined;
     setBusy((ids) => [...ids, card.cardId]);
     const result = await send(environmentId, card, decision);
@@ -125,8 +144,11 @@ export function useFwaiConfirmCardTimeline(
             const cardId = fwaiConfirmCardIdOf(requestId);
             if (cardId === null) return respond(requestId, decision);
             setResponding((ids) => [...ids, requestId]);
-            const approve = decision === "accept" || decision === "acceptForSession";
-            const result = await send(environmentId, { cardId }, approve ? "approve" : "deny");
+            const result = await send(
+              environmentId,
+              { cardId },
+              fwaiConfirmCardDecisionOf(decision),
+            );
             setResponding((ids) => ids.filter((id) => id !== requestId));
             return result;
           },

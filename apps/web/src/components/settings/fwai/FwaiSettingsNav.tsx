@@ -1,5 +1,5 @@
 // fwai: icons and badges for fwai's entries in upstream's settings nav.
-import { BotMessageSquareIcon } from "lucide-react";
+import { BotMessageSquareIcon, PuzzleIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import { PendingShareRequestsBadge } from "../../sharing/PendingShareRequestsBadge";
@@ -10,6 +10,7 @@ export const FWAI_SETTINGS_SECTION_ICONS: Readonly<
   Record<FwaiSettingsPath, ComponentType<{ className?: string }>>
 > = {
   "/settings/agent": BotMessageSquareIcon,
+  "/settings/plugins": PuzzleIcon,
 };
 
 /** Organization share requests waiting on an owner, on the page that answers them. */

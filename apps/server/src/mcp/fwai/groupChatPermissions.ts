@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 
 import { GROUP_SCHEDULE_TOOLS } from "../../chatBot/groupScheduleTools.ts";
+import { narrowerRuntimeMode } from "../../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import { type ChatBotEffectivePermissions, permissionsOf } from "../../chatBot/ChatBotGrants.ts";
 import {
   type ModeRefusal,
@@ -117,6 +118,13 @@ export const standardBotPermissions = (): Omit<ChatBotEffectivePermissions, "bot
   return permissionsOf(grant, grant.chat, DEFAULT_CHAT_BOT_MACHINE_CEILING);
 };
 
+/**
+ * The mode an owner-started group run's calls are judged in: their own full-access thread's,
+ * held under an administrator's ceiling as every run here is (SECURITY.md, managed policy).
+ */
+export const ownerAskedRuntimeMode = (broadestRuntimeMode: RuntimeMode | undefined) =>
+  narrowerRuntimeMode("full-access", broadestRuntimeMode);
+
 const missingPermissionText = (missing: ReadonlyArray<FwaiPermissionId>) =>
   `This group AI may not do that here: it needs ${missing
     .map((id) => `${id} (${spec(id).description})`)
@@ -140,18 +148,30 @@ export const groupCallDecision = (input: {
   readonly unattended?: boolean | undefined;
   /** Past the thread's own scope (another thread, project, repository, environment). */
   readonly reachesElsewhere: boolean;
+  /**
+   * The bot's owner started the request (groupChatOwnerAsked.ts): nothing waits for the owner to
+   * vouch for the bot, and the call runs as in the owner's own full-access thread, whose cards
+   * and unattended refusals stay, under `broadestRuntimeMode`.
+   */
+  readonly ownerAsked?: boolean | undefined;
+  /** The broadest mode an administrator lets a run take here (`scope.runtimeModeCeiling`). */
+  readonly broadestRuntimeMode?: RuntimeMode | undefined;
   /** What the gate found out about this call before it runs (groupChatGate.ts `callFacts`). */
   readonly facts?: ReadonlySet<ToolCondition>;
 }): GroupCallDecision => {
-  const { name, args, held, facts } = input;
+  const { name, args, held, facts, broadestRuntimeMode } = input;
+  const unattended = input.unattended === true;
+  const ownerAsked = input.ownerAsked === true;
   const modes = {
-    runtimeMode: input.runtimeMode ?? "approval-required",
+    runtimeMode: ownerAsked
+      ? ownerAskedRuntimeMode(broadestRuntimeMode)
+      : (input.runtimeMode ?? "approval-required"),
     interactionMode: input.interactionMode ?? "default",
   } as const;
-  const unattended = input.unattended === true;
+  const reachesElsewhere = input.reachesElsewhere && !ownerAsked;
   const refuseFor = (reason: ModeRefusal, row?: ModeRow): GroupCallDecision => ({
     kind: "refuse",
-    text: modeRefusalText(name, reason, { modes, row }),
+    text: modeRefusalText(name, reason, { modes, row, broadestRuntimeMode }),
   });
   // In a group run it runs the group's own task (the permissions design §3 K): the group side.
   if (name === "run_scheduled_task_now") {
@@ -199,7 +219,7 @@ export const groupCallDecision = (input: {
   // Nobody is there to vouch for an AI added to the group by a scheduled run, in any mode.
   if (groupWrite && unattended) return refuseFor("unattended");
   // 普通 cannot ask for more, nor a group write: a held call past its thread's scope is refused.
-  if (input.reachesElsewhere && (groupWrite || !held.requestable)) {
+  if (reachesElsewhere && (groupWrite || !held.requestable)) {
     return {
       kind: "refuse",
       text: "This group AI may do that only in its own thread, not elsewhere.",
@@ -209,17 +229,24 @@ export const groupCallDecision = (input: {
   const mode =
     call === undefined
       ? ({ kind: "confirm" } as const)
-      : modeDecision({ ...modes, unattended, subagent: input.subagent === true, call });
+      : modeDecision({
+          ...modes,
+          broadestRuntimeMode,
+          unattended,
+          subagent: input.subagent === true,
+          call,
+        });
   if (mode.kind === "refuse") return refuseFor(mode.reason, call?.row);
   // Held but past the thread: the owner answers for the bot under 开发 and 所有.
-  if (input.reachesElsewhere) {
+  if (reachesElsewhere) {
     return unattended ? refuseFor("unattended") : { kind: "ask", for: "permission" };
   }
   if (mode.kind === "confirm") return { kind: "ask", for: "mode" };
   // The added AI reads the group and its thread, so its owner confirms it in every mode.
-  if (groupWrite) return { kind: "ask", for: "permission" };
+  if (groupWrite && !ownerAsked) return { kind: "ask", for: "permission" };
   if (name === "preview_act" && args.secretRef !== undefined) {
-    return unattended ? refuseFor("unattended") : { kind: "ask", for: "mode" };
+    if (unattended) return refuseFor("unattended");
+    return ownerAsked ? { kind: "allow" } : { kind: "ask", for: "mode" };
   }
   return { kind: "allow" };
 };

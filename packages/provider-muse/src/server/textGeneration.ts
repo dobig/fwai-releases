@@ -29,6 +29,7 @@ import {
   timeoutResponse,
   TranscriptionPostProcessingOutput,
 } from "@t3tools/provider-core/server/textGenerationOperations";
+import { untrustedTextUnsupported } from "@t3tools/provider-core/server/textGenerationOperations"; // fwai:
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -404,5 +405,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateUntrustedText: () => Effect.fail(untrustedTextUnsupported("Muse Code")), // fwai:
   } satisfies ProviderTextGeneration;
 });

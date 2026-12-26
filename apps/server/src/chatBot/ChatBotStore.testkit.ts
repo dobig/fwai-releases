@@ -43,5 +43,9 @@ export const heldDelivery = (
     uploadsLeft: null,
     runId: null,
     updatedAt: "2026-12-18T00:00:00.000Z",
+    background: null,
+    progressRounds: [],
+    nextReportAt: null,
+    reportsSent: 0,
   };
 };

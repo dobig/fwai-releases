@@ -46,6 +46,7 @@ import * as DesktopSnapShot from "../snapShot/DesktopSnapShot.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as FwaiRuntimeBundle from "../fwai/hotUpdate/FwaiRuntimeBundle.ts"; // fwai:
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 
@@ -212,12 +213,13 @@ const startLocalBackend = Effect.gen(function* () {
   const settings = yield* desktopSettings.get;
   const electronProtocol = yield* ElectronProtocol.ElectronProtocol;
   const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+  const fwaiRuntime = yield* FwaiRuntimeBundle.current; // fwai: in step with DesktopBackendConfiguration
   yield* electronProtocol.registerDesktopProtocol({
     custom: frontend.current,
     scheme: ElectronProtocol.getDesktopScheme(environment.isDevelopment),
     ...(environment.isDevelopment
       ? { targetOrigin: Option.getOrThrow(environment.devServerUrl) }
-      : { assetDirectory: environment.clientAssetsDir }),
+      : { assetDirectory: FwaiRuntimeBundle.clientAssetsDir(environment, fwaiRuntime) }), // fwai:
   });
   yield* installDesktopIpcHandlers();
   yield* logBootstrapInfo("bootstrap ipc handlers registered");

@@ -58,6 +58,7 @@ const BORN_FWAI: ReadonlySet<string> = new Set([
   "fwai_project_publish",
   "fwai_thread_copy",
   "fwai_workflow_definitions",
+  "fwai_plugins",
   ...FWAI_OWNER_OPS_TOOLS,
   ...FWAI_CHAT_ACCOUNT_TOOLS,
 ]);
@@ -73,6 +74,7 @@ describe("fwaiMcpNames", () => {
     expect(agentMcpToolName("fwai_settings_read")).toBe("fwai_code_settings_read");
     expect(agentMcpToolName("fwai_settings_update")).toBe("fwai_code_settings_update");
     expect(agentMcpToolName("fwai_keybindings")).toBe("fwai_code_keybindings");
+    expect(agentMcpToolName("fwai_plugins")).toBe("fwai_code_plugins");
   });
 
   it("resolves an agent's name to the tool registered under it, whichever prefix it has", () => {

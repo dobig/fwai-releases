@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  FWAI_PLUGIN_WS_METHODS,
   ORCHESTRATION_V2_WS_METHODS,
   ThreadId,
   ThreadShareId,
@@ -722,6 +723,39 @@ describe("ThreadAccessPolicy.filterShell and group AIs", () => {
       );
       assert.lengthOf(shells, 3);
       for (const shell of shells) assert.notProperty(shell, "fwaiGroupBot");
+    }).pipe(Effect.provide(layerPolicy)),
+  );
+});
+
+// Plugins run in the owner's clients with the owner's grants: no plugin RPC and no plugin document
+// URL is a collaborator's, whatever thread the payload names.
+describe("ThreadAccessPolicy plugins", () => {
+  const allowed = (method: string, payload: unknown, principal: AuthAccountPrincipal) =>
+    Effect.flatMap(ThreadAccessPolicy.ThreadAccessPolicy, (policy) =>
+      Effect.exit(policy.authorizeCall(principal, method, payload)),
+    ).pipe(Effect.map(Exit.isSuccess));
+
+  it.effect("refuses every plugin RPC to a collaborator, even naming a shared thread", () =>
+    Effect.gen(function* () {
+      for (const method of Object.values(FWAI_PLUGIN_WS_METHODS)) {
+        const payload = { pluginId: "board", threadId: sharedThread, op: { _tag: "threads.list" } };
+        assert.isFalse(yield* allowed(method, payload, bob), method);
+        assert.isTrue(yield* allowed(method, payload, owner), method);
+      }
+    }).pipe(Effect.provide(layerPolicy)),
+  );
+
+  it.effect("refuses a collaborator a plugin document URL", () =>
+    Effect.gen(function* () {
+      const resource = {
+        _tag: "fwai-plugin",
+        pluginId: "board",
+        contentRevision: "a".repeat(64),
+        mcpAppDocumentId: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        threadId: sharedThread,
+      };
+      assert.isFalse(yield* allowed(WS_METHODS.assetsCreateUrl, { resource }, bob));
+      assert.isTrue(yield* allowed(WS_METHODS.assetsCreateUrl, { resource }, owner));
     }).pipe(Effect.provide(layerPolicy)),
   );
 });

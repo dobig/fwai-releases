@@ -12,6 +12,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { threadKey } from "../../state/entities.ts";
+import { isPersonalAgentRequestThreadId } from "../personalAgentThreads.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "../../state/models.ts";
 import { threadLimitRecoveryOwnsSnooze } from "../../state/threadExecution.ts";
 import { isThreadWorking } from "../../state/threadInbox.ts";
@@ -25,8 +26,6 @@ import {
 
 /** A running thread whose shell has not moved for this long reads as possibly stuck. */
 export const FOCUS_STUCK_AFTER_MS = 20 * 60 * 1_000;
-
-const PERSONAL_AGENT_REQUEST_THREAD_PREFIX = "personal-agent-req-";
 
 export interface FocusEnvironment {
   readonly environmentId: EnvironmentId;
@@ -168,7 +167,7 @@ function isExcluded(shell: EnvironmentThreadShell): boolean {
   if (shell.archivedAt !== null || shell.deletedAt !== null) return true;
   if (shell.settledOverride === "settled") return true;
   if (shell.fwaiGroupBot !== undefined) return true;
-  return shell.id.startsWith(PERSONAL_AGENT_REQUEST_THREAD_PREFIX);
+  return isPersonalAgentRequestThreadId(shell.id);
 }
 
 /** When a snoozed task wakes, or null when it is not snoozed out of Focus. */

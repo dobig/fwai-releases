@@ -31,6 +31,7 @@ import * as LocalExecHub from "../localExec/LocalExecHub.ts";
 import * as LocalExecService from "../localExec/LocalExecService.ts";
 import * as FwaiLocalSync from "../localSync/FwaiLocalSync.ts";
 import * as FwaiNotificationCenter from "../notifications/FwaiNotificationCenter.ts";
+import { makePluginWsHandlers } from "../plugins/pluginWsHandlers.ts";
 import * as FwaiSyncBarrier from "../sync/FwaiSyncBarrier.ts";
 import * as FwaiSyncManageHub from "../sync/FwaiSyncManageHub.ts";
 import * as FwaiSyncSnapshots from "../sync/FwaiSyncSnapshots.ts";
@@ -110,6 +111,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     caller,
   );
   const cloud = yield* LocalExecService.isCloudEnvironment.pipe(Effect.orDie);
+  const pluginHandlers = yield* makePluginWsHandlers(caller);
 
   const handlers = FwaiWsRpcGroup.of({
     [M.linksSubscribe]: (_input) => links.subscribe,
@@ -241,6 +243,8 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     // Owner only: ThreadAccessPolicy and the service keep collaborators out; no MCP tool answers.
     [M.confirmCardsSubscribe]: (_input) => confirmCards.subscribe(caller),
     [M.confirmCardsAnswer]: (input) => confirmCards.answer(caller, input),
+    // Plugins: owner only (scopes, ThreadAccessPolicy and the services).
+    ...pluginHandlers,
   });
 
   return { handlers };

@@ -96,6 +96,7 @@ import {
 } from "../AntigravityProvider.ts";
 import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import { antigravityUntrustedSupport } from "../../textGeneration/fwai/untrustedSupport.ts"; // fwai:
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import {
   defaultProviderContinuationIdentity,
@@ -1310,6 +1311,7 @@ export const AntigravityDriver: ProviderDriver<
             ),
       orchestrationAdapter,
       textGeneration,
+      supportsUntrustedText: antigravityUntrustedSupport(profileDirectory, fileSystem, path), // fwai:
       auth: authFlow.controller,
       invalidateCaches: installation.invalidateUpdateCheck,
       refreshModels,

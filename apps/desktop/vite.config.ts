@@ -8,6 +8,8 @@ import { Rolldown } from "vite-plus/pack";
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { fwaiBrandPlugin } from "../../scripts/lib/fwai-brand-vite-plugin.ts"; // fwai:
+import { fwaiServerModuleHooksPack } from "../../scripts/lib/fwai-desktop-server-hooks-pack.ts"; // fwai:
+import { fwaiDesktopHotUpdateDefine } from "../../scripts/lib/fwai-desktop-hot-update-build.ts"; // fwai:
 
 const repoEnv = loadRepoEnv();
 const domTests = ["src/preview/PickPreload.test.ts"];
@@ -37,6 +39,7 @@ const publicConfigDefine = {
   // fwai: read by src/app/DesktopStage.ts; a staging build installs beside prod.
   __T3CODE_BUILD_FWAI_STAGE__: JSON.stringify(repoEnv.T3CODE_FWAI_STAGE?.trim() ?? ""),
   __T3CODE_BUILD_FWAI_CN_EDGE__: JSON.stringify(repoEnv.T3CODE_FWAI_CN_EDGE?.trim() ?? ""), // fwai:
+  ...fwaiDesktopHotUpdateDefine(repoEnv), // fwai: hot updates' signing root
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
 };
 
@@ -194,6 +197,7 @@ export default defineConfig({
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/preview-pip-preload.ts"],
     },
+    fwaiServerModuleHooksPack, // fwai: preload for a server run from a runtime bundle
     {
       // Sandboxed preloads must be self-contained, without shared runtime chunks.
       format: "cjs",

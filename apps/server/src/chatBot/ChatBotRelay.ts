@@ -15,6 +15,8 @@ import {
   type RelayChatBotAttachmentResponse,
   type RelayChatBotAttachmentUploadResponse,
   CHAT_ATTACHMENT_UPLOAD_MAX_BYTES,
+  type RelayChatBotCloseRequest,
+  type RelayChatBotProgressRequest,
   type RelayChatBotReplyRequest,
   type RelayChatBotResolveResponse,
   type RelayChatBotScheduleUpsertRequest,
@@ -50,6 +52,9 @@ export interface ChatBotReplyResult {
   readonly outcome: ChatBotReplyOutcome;
   readonly seq: number | null;
 }
+
+/** A progress post's outcome; `unsupported`: the relay is an older build without the route. */
+export type ChatBotProgressOutcome = ChatBotReplyOutcome | "unsupported";
 
 export type ChatBotHistoryOutcome =
   | { readonly type: "ok"; readonly page: RelayChatBotHistoryResponse }
@@ -127,7 +132,19 @@ export class ChatBotRelay extends Context.Service<
       failure?: RelayChatBotDeliveryStateRequest["failure"],
       /** With `waiting_for_owner`: the thread the approval waits in, for the owner's push. */
       threadId?: RelayChatBotDeliveryStateRequest["threadId"],
+      /** With `running`: its background phase, null while its turns run. */
+      background?: RelayChatBotDeliveryStateRequest["background"],
     ) => Effect.Effect<ChatBotRelayOutcome>;
+    /** A turn's answer while the delivery's background work goes on; it stays open. */
+    readonly progress: (
+      deliveryId: string,
+      progress: RelayChatBotProgressRequest,
+    ) => Effect.Effect<{ readonly outcome: ChatBotProgressOutcome; readonly seq: number | null }>;
+    /** Ends a delivery whose last progress was its answer, waking the AIs its last turn named. */
+    readonly close: (
+      deliveryId: string,
+      close: RelayChatBotCloseRequest,
+    ) => Effect.Effect<ChatBotRelayOutcome | "unsupported">;
     readonly reply: (
       deliveryId: string,
       reply: RelayChatBotReplyRequest,
@@ -268,7 +285,7 @@ export const layer = Layer.effect(
         Effect.withSpan("ChatBotRelay.sync"),
       ),
       reportDelivery: Effect.fn("ChatBotRelay.reportDelivery")(
-        function* (deliveryId, state, failure, threadId) {
+        function* (deliveryId, state, failure, threadId, background) {
           return outcome(
             yield* call("reportDelivery", (relay) =>
               relay.fwaiChatBots.reportChatBotDelivery({
@@ -277,12 +294,43 @@ export const layer = Layer.effect(
                   state,
                   ...(failure === undefined ? {} : { failure }),
                   ...(threadId === undefined ? {} : { threadId }),
+                  ...(background === undefined ? {} : { background }),
                 },
               }),
             ),
           );
         },
       ),
+      progress: Effect.fn("ChatBotRelay.progress")(function* (deliveryId, payload) {
+        const result = yield* call("progress", (relay) =>
+          relay.fwaiChatBots.progressChatBotDelivery({
+            params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
+            payload,
+          }),
+        );
+        return {
+          outcome:
+            result.type === "unreachable" && "unsupported" in result
+              ? "unsupported"
+              : result.type === "refused" && result.code === "attachment_unavailable"
+                ? "attachments_gone"
+                : result.type === "refused" && result.code === "not_permitted"
+                  ? "not_permitted"
+                  : outcome(result),
+          seq: result.type === "ok" ? result.value.seq : null,
+        };
+      }),
+      close: Effect.fn("ChatBotRelay.close")(function* (deliveryId, payload) {
+        const result = yield* call("close", (relay) =>
+          relay.fwaiChatBots.closeChatBotDelivery({
+            params: { deliveryId: ChatBotDeliveryId.make(deliveryId) },
+            payload,
+          }),
+        );
+        return result.type === "unreachable" && "unsupported" in result
+          ? "unsupported"
+          : outcome(result);
+      }),
       reply: Effect.fn("ChatBotRelay.reply")(function* (deliveryId, payload) {
         const result = yield* call("reply", (relay) =>
           relay.fwaiChatBots.replyChatBotDelivery({
