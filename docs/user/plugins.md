@@ -13,12 +13,13 @@ Ask an agent in any thread, in any project and with any provider, for example: "
 The plugin then waits in **Settings → Plugins**, marked **Waiting for review**. Open **Review** to see:
 
 - **Permissions**: what it may do, with a warning for anything that reads your threads or uses your model quota.
-- **Network**: every outside domain it may contact or load from. Most plugins need none.
+- **Tools for your sessions**: each tool it gives your sessions, with its full description, every argument, and whether it only reads or can change data. Once approved, your sessions use them without asking.
+- **Network**: every outside domain it may contact or load from, and the ones its tools connect to. Most plugins need none.
 - **Shown to your session agents**: the notes it gives agents about its data.
 
 Choose **Install** to approve it (**Approve update** for a new version). It turns on and appears in the sidebar and the command palette. If it does not work as you expected, tell the agent what you see; it submits a fixed version for you to review again.
 
-When an agent changes a plugin, the new version waits in the same place (**Update … waiting**) while the current one keeps running. The review marks permissions the update adds as **New**, shows the agent notes before and after, lists the stored data keys it adds, removes or changes, and shows stored data the new version no longer accepts, which you can keep or delete.
+When an agent changes a plugin, the new version waits in the same place (**Update … waiting**) while the current one keeps running. The review marks permissions, tools and tool domains the update adds as **New** and tools it changes as **Changed**, lists the tools it removes, says when the tools' code changed, shows the agent notes before and after, lists the stored data keys it adds, removes or changes, and shows stored data the new version no longer accepts, which you can keep or delete.
 
 ## What a plugin may do
 
@@ -37,6 +38,7 @@ A plugin with `threads:read` and a network domain can send what it reads to that
 In **Settings → Plugins**:
 
 - The switch next to a plugin turns it off or on. Its data stays.
+- The tool count next to a plugin lists the tools you approved.
 - **Discard the waiting update** in its menu drops a version you do not want.
 - **Uninstall** removes it and deletes its data on that environment.
 

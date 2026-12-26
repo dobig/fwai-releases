@@ -26327,6 +26327,7 @@
   "2502afb48d057369": "Embeds pages from",
   "9f784d487390c0c2": "Uses as base URL",
   "fbe14faa66129f13": "New",
+  "22aed0ba25059ea9": "Новый",
   "ee5b9e286789a55f": "Before",
   "c7648dfcbeb5dcc1": "After",
   "cc51ad60dd1485ee": "Install",
@@ -26368,14 +26369,86 @@
   "bdc2bb795a062d11": "It can read what your threads say and pass it to any domain it can reach.",
   "fe36c8f065ecb2b4": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
   "0a6148ae0c9a3f11": "It can send what it reads from your threads to that model's provider.",
+  "4c799b37532d742f": "Инструменты для ваших сессий",
+  "5eac06bba7b66f5d": "После одобрения ваши сессии используют их без вопросов.",
+  "224738b549a0d25c": "Код инструментов изменился.",
+  "ec639d9282245851": [
+    "Удалённые инструменты: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "87837f9114afce57": "Network",
   "f6a98baff6d9be49": "Requests no outside HTTP or WebSocket domains",
+  "6716e91ccef1ba27": "Его инструменты подключаются к",
+  "f853a1efe6a2f1d3": [
+    "Его инструменты больше не подключаются к: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "afe8c78e3e03fba8": "Его инструменты могут читать данные, которые он хранит в этом окружении, и отправлять их на эти домены.",
   "c37953638cc46a6c": "Shown to your session agents",
   "815a9900708a726e": "Stored data keys",
   "ea0bcaafaab1f40f": "Data this version does not accept",
   "33bd25c729731553": "Keep the existing data and approve",
   "5049aa8c56b99dee": "Delete these keys and approve",
   "61e92ab4649d1fd7": "Approve update",
+  "7062455e53bab239": "обязательный",
+  "8792341d46da651a": "Новый",
+  "d22999c8c2f56aae": "Изменён",
+  "59ebca8be178ad7f": "Аргументы",
+  "a4d8bb7020152a2d": [
+    "Обязательно, но не указано:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1a3191f946d60776": [
+    "Должно быть",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bc7b5c538c40ce94": [
+    "Одно из",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3b82c0c6b7ec454f": [
+    "Каждый элемент: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "5ebcaa0c27eb39fa": [
+    "Каждый элемент",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e5ff913cf9c607bd": [
+    "Форма ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6da13d1f186e433f": "Только читает",
+  "7feb451521ac075c": "Может менять данные",
+  "2ae80ba51acaecfb": "Без аргументов",
   "2d5faff33d46a9c7": [
     "Let ",
     {
@@ -26418,6 +26491,18 @@
   "b01009080b1503fe": ["Uninstall ", ["name"], "?\nIts data on this environment is deleted too."],
   "71637b31a51ffb16": ["Could not uninstall ", ["name"]],
   "086122d53b22d6dd": "Install",
+  "fdc1d111c1e2d0b6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " инструмента"],
+        "many": [["count"], " инструментов"],
+        "one": [["count"], " инструмент"],
+        "other": [["count"], " инструмента"]
+      }
+    ]
+  ],
   "fbe516c72d675e81": "Review",
   "957374b11531ede3": ["Turn ", ["name"], " on or off"],
   "fdcf26a33767bef3": ["More for ", ["name"]],
@@ -26441,6 +26526,13 @@
   "47357a98b6f0c284": "Its files changed on disk, so it no longer loads. Install it again.",
   "4b09b978ae78b758": "Discard the waiting update",
   "cc0e82d6578ff61e": "Uninstall",
+  "af62d06363af1703": [
+    "Инструменты в ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "086c2f1693c8f15f": "Install from a URL",
   "df72a93a856053c0": "Not syncing",
   "b134f0b607456aad": "Recent activity",
