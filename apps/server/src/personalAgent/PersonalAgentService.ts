@@ -1073,16 +1073,21 @@ const make = Effect.gen(function* () {
       yield* report(request, "done", "Access granted.");
       return;
     }
+    // The run's end lands in the request's thread, which nothing made when it was approved
+    // without a draft. Made before any other side effect, so a failure leaves nothing half started.
+    const requesterThread = ensureRequestThread(request, key, config.threadId!);
     const outcome = yield* Effect.gen(function* () {
       switch (action.kind) {
         case "send_to_thread":
-          yield* assign(request, key, requestThreadId(key), action.threadId);
+          yield* assign(request, key, yield* requesterThread, action.threadId);
           return { state: "running" as const, detail: "Sent to your thread." };
         case "start_thread": {
           const threadId = workThreadId(key);
           const agent = yield* orchestrator.getThreadShell(config.threadId!);
           if (agent === null)
             return { state: "failed" as const, detail: "The agent thread is gone." };
+          // Only opened: nothing for an agent to do, so no turn starts in it.
+          const requester = assignmentText(request) === "" ? null : yield* requesterThread;
           yield* dispatch({
             type: "thread.create",
             commandId: CommandId.make(`personal-agent:start:${key}`),
@@ -1099,11 +1104,10 @@ const make = Effect.gen(function* () {
             createdBy: "user",
             creationSource: "server",
           });
-          // Only opened: nothing for an agent to do, so no turn starts in it.
-          if (assignmentText(request) === "") {
+          if (requester === null) {
             return { state: "done" as const, detail: "Opened a thread for it.", replied: true };
           }
-          yield* assign(request, key, requestThreadId(key), threadId);
+          yield* assign(request, key, requester, threadId);
           return { state: "running" as const, detail: "Started a thread for it." };
         }
         case "share_thread": {
@@ -1151,23 +1155,48 @@ const make = Effect.gen(function* () {
   });
 
   /** After the work, the agent drafts the answer; the owner approves it again. */
-  const draftReply = (
-    request: AgentRequest,
-    key: string,
-    config: PersonalAgentStore.PersonalAgentConfig,
-  ) =>
-    config.threadId === null
-      ? Effect.void
-      : notice({
-          key: `result:${key}`,
-          threadId: requestThreadId(key),
-          text: workResultPrompt(request, config.instructions),
+  const draftReply = Effect.fn("PersonalAgentService.draftReply")(
+    function* (request: AgentRequest, key: string, config: PersonalAgentStore.PersonalAgentConfig) {
+      if (config.threadId === null) return;
+      // Approved without a draft, nothing triaged it, so its thread may not exist yet.
+      const threadId = yield* ensureRequestThread(request, key, config.threadId);
+      const { runs } = yield* orchestrator
+        .getThreadRecords(threadId, ["runs"])
+        .pipe(Effect.orElseSucceed(() => ({ runs: [] as ReadonlyArray<OrchestrationV2Run> })));
+      const pathsEnforced = yield* agentConfinesReads(config);
+      const send = (noticeKey: string) =>
+        notice({
+          key: noticeKey,
+          threadId,
+          text: workResultPrompt({
+            request,
+            fromLabel: accountLabel(request.from.accountId),
+            instructions: config.instructions,
+            pathsEnforced,
+            agentDirectory: config.directory,
+            triaged: runs.length > 0,
+          }),
           notification: {
             source: { kind: "system" },
             outcome: request.execution?.state === "failed" ? "failed" : "completed",
             summary: "Approved work finished; drafting the answer",
           },
-        }).pipe(Effect.ignore);
+        });
+      yield* send(`result:${key}`).pipe(
+        // Sent before that thread existed, the first id holds a rejection: it never drafted.
+        Effect.catchIf(isCommandPreviouslyRejected, () => send(`result-again:${key}`)),
+      );
+    },
+    (effect, request) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Personal agent could not draft the answer", {
+            requestId: request.id,
+            cause,
+          }),
+        ),
+      ),
+  );
 
   /** A hidden thread in the agent's project, on the agent window's model, for this request only. */
   const ensureRequestThread = Effect.fn("PersonalAgentService.ensureRequestThread")(function* (
@@ -1226,7 +1255,11 @@ const make = Effect.gen(function* () {
     key: string,
     agentThreadId: ThreadId,
   ) {
-    const messageIds = new Set([`personal-agent:triage:${key}`, `personal-agent:result:${key}`]);
+    const messageIds = new Set([
+      `personal-agent:triage:${key}`,
+      `personal-agent:result:${key}`,
+      `personal-agent:result-again:${key}`,
+    ]);
     const { runs } = yield* orchestrator.getThreadRecords(agentThreadId, ["runs"]);
     for (const run of runs) {
       if (!messageIds.has(run.userMessageId) || isTerminalRun(run)) continue;
