@@ -11,12 +11,30 @@ const stageLib = NodePath.join(import.meta.dirname, "lib/fwai-stage.sh");
 
 // Stands in for expo-updates: the runtime follows the native input, the app
 // variant, the loaded stage, the bundle id and the platform, as the real fingerprint does.
+// The first line of each file inputs.txt lists (repo-relative) counts as native input too;
+// the rest of the file stands for content the fingerprint does not hash.
 const fakeExpoUpdates = `#!/usr/bin/env bash
 [ "$1 $2" = "runtimeversion:resolve --platform" ] || exit 9
 case "$3" in ios) platform="" ;; android) platform="android-" ;; *) exit 9 ;; esac
+native="$(cat native.txt)"
+if [ -f inputs.txt ]; then
+  while IFS= read -r input; do native="$native-$(head -n 1 "../../$input")"; done < inputs.txt
+fi
 printf '{"runtimeVersion":"%s%s-%s-%s-%s","fingerprintSources":[]}' "$platform" \\
-  "$APP_VARIANT" "$T3CODE_FWAI_STAGE" "\${T3CODE_FWAI_IOS_BUNDLE_ID:-main}" "$(cat native.txt)"
+  "$APP_VARIANT" "$T3CODE_FWAI_STAGE" "\${T3CODE_FWAI_IOS_BUNDLE_ID:-main}" "$native"
 `;
+
+// What the real fingerprint reads from outside apps/mobile; git diff -- apps/mobile misses them.
+const outsideNativeInputs = [
+  "native/apple-speech/AppleSpeechEngine.swift",
+  "assets/prod/app-icon.icon/icon.json",
+  "scripts/lib/brand-assets.ts",
+  "apps/desktop/package.json",
+  "package.json",
+  "pnpm-workspace.yaml",
+  "pnpm-lock.yaml",
+  ".pnpmfile.cjs",
+];
 
 const roots: string[] = [];
 afterEach(() => {
@@ -183,6 +201,56 @@ describe("fwai-ios-due.sh", () => {
       status: 0,
       out: `due: 1 commit(s) change the iOS app since ios/1, and runtime ${repo.runtime("n2")} differs from ios/1's ${repo.runtime("n1")}`,
     });
+  });
+
+  it.each([
+    { name: "iOS", args: [], prefix: "ios", label: "iOS", platform: "", bundle: "main" },
+    {
+      name: "--cn",
+      args: ["--cn"],
+      prefix: "ios-cn",
+      label: "iOS",
+      platform: "",
+      bundle: "com.fwaii.code-cn",
+    },
+    {
+      name: "Android",
+      args: ["--platform", "android"],
+      prefix: "android",
+      label: "Android",
+      platform: "android-",
+      bundle: "main",
+    },
+  ])("compares runtimes when only a native input outside apps/mobile changed ($name)", (c) => {
+    const repo = makeRepo();
+    const lines = new Map(outsideNativeInputs.map((path) => [path, "a"]));
+    const runtime = () =>
+      `${c.platform}${repo.runtime(["n1", ...lines.values()].join("-"), c.bundle)}`;
+    repo.commit("native inputs", {
+      "apps/mobile/inputs.txt": `${outsideNativeInputs.join("\n")}\n`,
+      ...Object.fromEntries(outsideNativeInputs.map((path) => [path, "a\n"])),
+    });
+    let build = 1;
+    repo.tag(`${c.prefix}/${build}`, runtime());
+
+    for (const path of outsideNativeInputs) {
+      const unhashed = `${c.prefix}/${build}`;
+      repo.commit(`unhashed ${path}`, { [path]: "a\nmore\n" });
+      expect(repo.run([...c.args, "HEAD"]), path).toEqual({
+        status: 1,
+        out: `not due: 1 commit(s) change the ${c.label} app since ${unhashed}, but runtime ${runtime()} is the one ${unhashed} records; the changes reach users through prod's OTA update`,
+      });
+
+      const previous = runtime();
+      lines.set(path, "b");
+      repo.commit(`native ${path}`, { [path]: "b\n" });
+      expect(repo.run([...c.args, "HEAD"]), path).toEqual({
+        status: 0,
+        out: `due: 2 commit(s) change the ${c.label} app since ${unhashed}, and runtime ${runtime()} differs from ${unhashed}'s ${previous}`,
+      });
+      build += 1;
+      repo.tag(`${c.prefix}/${build}`, runtime());
+    }
   });
 
   it("compares the newest tag only", () => {
