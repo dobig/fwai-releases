@@ -171,6 +171,7 @@ import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.
 import * as FwaiCallerRun from "./fwai/callerRun.ts"; // fwai:
 import * as FwaiWindow from "./fwai/agentWindowDelegation.ts"; // fwai:
 import * as FwaiScheduledTask from "./fwai/scheduledTaskFields.ts"; // fwai:
+import * as FwaiSecretWait from "./fwai/secretRequestWait.ts"; // fwai:
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 
@@ -183,7 +184,6 @@ const TASK_WAKE_EVENTS = [
   { thread: "child", eventType: "provider-thread.updated" },
   { thread: "child", eventType: "runtime-request.updated" },
 ] as const;
-const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
 const SECRET_REQUEST_STEER_DELIVERY_WAIT_MS = 500;
 const MAX_LISTED_TASKS = 10;
 const DEFAULT_THREAD_LIST_LIMIT = 10;
@@ -3156,53 +3156,11 @@ const make = Effect.gen(function* () {
         ),
       );
 
+      const fwaiCard = { threadId, runId, nodeId, turnItemId, cancel: record("cancelled") }; // fwai:
       const answered = yield* Effect.acquireUseRelease(
         record("pending"),
         () =>
-          Effect.gen(function* () {
-            while (true) {
-              const projection = yield* threadManagement
-                .getThreadRecords(threadId, ["runs", "turnItems"], {
-                  turnItemTypes: ["secret_request"],
-                  messageRoles: [],
-                })
-                .pipe(
-                  Effect.mapError((error) =>
-                    failure(
-                      "orchestration_error",
-                      `Unable to read the secret request: ${errorMessage(error)}`,
-                    ),
-                  ),
-                );
-              const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
-              const current = projection.runs.find((candidate) => candidate.id === runId);
-              if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-                if (item.secretStatus !== "cancelled") {
-                  return { kind: "answered" as const, status: item.secretStatus };
-                }
-                return current !== undefined &&
-                  !ThreadManagementService.isTerminalRunStatus(current.status) &&
-                  current.rootNodeId === nodeId
-                  ? { kind: "cancelled_in_run" as const }
-                  : { kind: "cancelled" as const };
-              }
-              if (
-                current === undefined ||
-                ThreadManagementService.isTerminalRunStatus(current.status)
-              ) {
-                yield* record("cancelled");
-                return { kind: "cancelled" as const };
-              }
-              // A steering restart replaced the run's root, so this request belonged to
-              // the superseded attempt: its card can never be answered into that attempt,
-              // and the call must stop blocking the agent's turn.
-              if (current.rootNodeId !== nodeId) {
-                yield* record("cancelled");
-                return { kind: "cancelled" as const };
-              }
-              yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
-            }
-          }).pipe(
+          /* fwai: */ FwaiSecretWait.awaitSecretRequest(threadManagement, fwaiCard).pipe(
             Effect.timeoutOption(
               Duration.millis(
                 Math.min(

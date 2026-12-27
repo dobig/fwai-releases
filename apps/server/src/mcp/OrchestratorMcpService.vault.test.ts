@@ -39,6 +39,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as VaultService from "../vault/VaultService.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
+import { makeThreadEventLog } from "./fwai/threadEventLog.testkit.ts";
 
 const projectA = ProjectId.make("project-a");
 const projectB = ProjectId.make("project-b");
@@ -70,7 +71,8 @@ type SecretItem = Extract<OrchestrationV2TurnItem, { readonly type: "secret_requ
 
 /**
  * Real vault and secret refs over an in-memory store; the thread is a fake that applies
- * `secret_request.record` as the orchestrator does (the first non-pending status sticks).
+ * `secret_request.record` as the orchestrator does (the first non-pending status sticks) and
+ * emits its events.
  */
 const makeHarness = Effect.fnUntraced(function* (options: {
   readonly projectId: ProjectId;
@@ -82,6 +84,7 @@ const makeHarness = Effect.fnUntraced(function* (options: {
   const items = new Map<string, SecretItem>();
   const logs: Array<string> = [];
   const pendingRecorded = yield* Queue.unbounded<TurnItemId>();
+  const events = yield* makeThreadEventLog();
   const run = {
     id: runId,
     ordinal: 1,
@@ -121,6 +124,7 @@ const makeHarness = Effect.fnUntraced(function* (options: {
     }),
   );
   const layerThreads = Layer.mock(ThreadManagementService.ThreadManagementService)({
+    ...events.threads,
     getThreadRecords: () => Effect.sync(() => projection() as never),
     dispatch: (command) =>
       Effect.gen(function* () {
@@ -136,6 +140,7 @@ const makeHarness = Effect.fnUntraced(function* (options: {
               type: "secret_request",
               status: command.secretStatus === "pending" ? "waiting" : "completed",
             } as unknown as SecretItem);
+            yield* events.turnItemUpdated(items.get(command.turnItemId)!);
           }
         }
         if (command.secretStatus === "pending")
@@ -190,7 +195,10 @@ const makeHarness = Effect.fnUntraced(function* (options: {
     items,
     logs,
     pendingRecorded,
-    run,
+    endRun: (status: "completed") => {
+      run.status = status;
+      return events.runUpdated({ ...run, threadId } as never);
+    },
   };
 });
 
@@ -375,7 +383,6 @@ it.effect("an unknown name falls back to the card", () =>
       const turnItemId = yield* Queue.take(harness.pendingRecorded);
       assert.isUndefined(harness.items.get(turnItemId)?.vault);
       yield* secrets.answer({ threadId, turnItemId, answer: { type: "decline" } });
-      yield* TestClock.adjust("500 millis");
       assert.deepEqual(yield* Fiber.join(fiber), {
         status: "declined",
         note: SECRET_REQUEST_UNSAVED_NOTE.declined,
@@ -422,7 +429,6 @@ it.effect("a collaborator's run waits for the owner's approval, once per use", (
           .answerVaultApproval({ threadId, turnItemId: first, decision: "deny" })
           .pipe(Effect.flip);
         assert.equal(again.reason, "already_answered");
-        yield* TestClock.adjust("500 millis");
         const result = yield* Fiber.join(allowed);
         const ref = "secretRef" in result ? result.secretRef : undefined;
         assert.equal(yield* secrets.consume({ ref: ref!, projectId: projectB }), VALUE);
@@ -432,7 +438,6 @@ it.effect("a collaborator's run waits for the owner's approval, once per use", (
         const second = yield* Queue.take(harness.pendingRecorded);
         assert.notEqual(second, first, "each use asks again");
         yield* secrets.answerVaultApproval({ threadId, turnItemId: second, decision: "deny" });
-        yield* TestClock.adjust("500 millis");
         assert.equal((yield* Fiber.join(denied).pipe(Effect.flip)).code, "approval_denied");
 
         const timedOut = yield* ask("third", 1_000);
@@ -442,8 +447,7 @@ it.effect("a collaborator's run waits for the owner's approval, once per use", (
 
         const ended = yield* ask("fourth");
         yield* Queue.take(harness.pendingRecorded);
-        harness.run.status = "completed";
-        yield* TestClock.adjust("500 millis");
+        yield* harness.endRun("completed");
         assert.equal((yield* Fiber.join(ended).pipe(Effect.flip)).code, "approval_denied");
         assertNoValue(harness, result);
       }),
