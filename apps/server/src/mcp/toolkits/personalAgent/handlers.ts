@@ -49,7 +49,14 @@ const handlers = {
         body: input.body,
         ...(input.context === undefined ? {} : { context: input.context }),
       });
-      return { requestId: request.id, status: request.status };
+      // Written on this computer, not yet at the relay: it goes once the computer is online.
+      return {
+        requestId: request.id,
+        status:
+          request.progress === "queued"
+            ? "queued: it is sent once this computer is online"
+            : request.status,
+      };
     }),
   ),
   fwai_agent_colleagues: McpToolAccess.readsAsCaller(() =>

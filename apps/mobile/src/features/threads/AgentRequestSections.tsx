@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AGENT_WAIT_SHOWN_AFTER_MS,
   acceptDecision,
   actionLabel,
+  agentRequestWaitKey,
   findOrganizationMember,
   proposedTask,
-  requestsAwaitingDecision,
+  requestsForApproval,
   requestsForThread,
   requesterStatusLabel,
   withSendTarget,
@@ -44,6 +46,7 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { PersonalAgentHomeRow } from "../personalAgent/PersonalAgentHomeRow";
 import { ThreadListSectionDivider } from "./thread-list-items";
 import { FwaiDecisionCard, FwaiDecisionTitle } from "../../fwai/decisionCard/FwaiDecisionCard";
+import { useHeldFor } from "../../fwai/personalAgent/useHeldFor";
 
 type Pane = "screen" | "sidebar";
 
@@ -69,12 +72,15 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
   const [text, setText] = useState(proposal?.draft ?? "");
   const [task, setTask] = useState(() => proposedTask(request));
   const [targetThreadId, setTargetThreadId] = useState<ThreadId | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  // A decision from any device waits for the computer that handles the request.
+  const busy = recording || request.submitted !== undefined;
+  const waited = useHeldFor(agentRequestWaitKey(request), AGENT_WAIT_SHOWN_AFTER_MS);
 
   const send = async (decision: AgentDecision) => {
-    setBusy(true);
+    setRecording(true);
     const result = await decideCommand({ requestId: request.id, decision });
-    setBusy(false);
+    setRecording(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       Dialog.alert(
         "Could not record your decision",
@@ -143,6 +149,13 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
       <Text className="text-sm text-foreground" numberOfLines={6}>
         {request.body}
       </Text>
+      {request.submitted !== undefined ? (
+        <Text className="text-xs text-foreground-muted">
+          {waited ? "Submitted, waiting for your computer" : "Submitted"}
+        </Text>
+      ) : request.commandError !== undefined ? (
+        <Text className="text-xs text-danger">{request.commandError}</Text>
+      ) : null}
       {proposal === null ? (
         <Text className="text-xs text-foreground-muted">
           Your agent has not prepared a proposal yet. You can still answer or decline it.
@@ -232,9 +245,11 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
                 : "Send answer"
           }
           tone="primary"
-          loading={busy}
+          loading={recording}
           disabled={
-            (needsTask && !hasTask) || (!proposesAction && !asksAccess && text.trim() === "")
+            busy ||
+            (needsTask && !hasTask) ||
+            (!proposesAction && !asksAccess && text.trim() === "")
           }
           onPress={() =>
             void send(
@@ -333,7 +348,7 @@ function SendTargetRow(props: {
 
 /** Requests waiting for the signed-in person's decision, as a column of cards. */
 export function AgentApprovalList(props: { readonly emptyText?: string }) {
-  const awaiting = requestsAwaitingDecision(useAtomValue(personalAgent.stateValueAtom).inbox);
+  const awaiting = requestsForApproval(useAtomValue(personalAgent.stateValueAtom).inbox);
   if (awaiting.length === 0) {
     return props.emptyText === undefined ? null : (
       <Text className="px-2 text-sm text-foreground-muted">{props.emptyText}</Text>
@@ -361,7 +376,7 @@ export function AgentRequestSections(props: { readonly pane: Pane }) {
   useEffect(() => {
     if (appActive) void refresh();
   }, [appActive, refresh]);
-  const awaiting = requestsAwaitingDecision(state.inbox);
+  const awaiting = requestsForApproval(state.inbox);
   if (!signedIn && awaiting.length === 0) return null;
   return (
     <View className="pb-2">
@@ -383,6 +398,7 @@ export function AgentRequestSections(props: { readonly pane: Pane }) {
 function SentRequestCard(props: { readonly request: AgentRequest }) {
   const { request } = props;
   const to = useColleagueName(request.toAccountId);
+  const waited = useHeldFor(agentRequestWaitKey(request), AGENT_WAIT_SHOWN_AFTER_MS);
   const cancel = useAtomCommand(personalAgent.cancel, { reportFailure: false });
   const onCancel = () =>
     Dialog.confirm({
@@ -400,7 +416,7 @@ function SentRequestCard(props: { readonly request: AgentRequest }) {
   return (
     <View className="gap-1 rounded-2xl border border-border bg-card p-3">
       <Text className="font-t3-medium text-sm text-foreground">
-        Asked {to}'s agent · {requesterStatusLabel(request)}
+        Asked {to}'s agent · {requesterStatusLabel(request, waited)}
       </Text>
       <Text className="text-xs text-foreground-muted" numberOfLines={2}>
         {request.body}
@@ -435,7 +451,7 @@ export function AgentRequestCards(props: {
   const requests = requestsForThread(state.outbox, props).slice(0, 3);
   const isAgentThread =
     state.agent?.environmentId === props.environmentId && state.agent.threadId === props.threadId;
-  const awaiting = isAgentThread ? requestsAwaitingDecision(state.inbox).length : 0;
+  const awaiting = isAgentThread ? requestsForApproval(state.inbox).length : 0;
   const questions = (
     <ChildThreadQuestions
       threadRef={props}

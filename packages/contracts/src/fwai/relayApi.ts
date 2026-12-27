@@ -1443,3 +1443,4 @@ export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
 export type FwaiRelayApi = typeof FwaiRelayApi;
 
 export * from "./relayMessages.ts";
+export * from "./agentMessages.ts";

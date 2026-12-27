@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AGENT_WAIT_SHOWN_AFTER_MS,
+  agentRequestWaitKey,
   proposedTask,
-  requestsAwaitingDecision,
+  requestsForApproval,
   requestsForThread,
 } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
@@ -15,7 +17,12 @@ import { useState } from "react";
 import { useNamedProjects } from "~/fwai/generalMode/assistantProject";
 import { useProjects } from "~/state/entities";
 import { failureCopy, knownCopy } from "~/fwai/knownCopy";
-import { professionalActionCopy, sentRequestStatusCopy } from "~/fwai/generalMode/assistantCopy";
+import {
+  professionalActionCopy,
+  receivedRequestStatusCopy,
+  sentRequestStatusCopy,
+} from "~/fwai/generalMode/assistantCopy";
+import { useHeldFor } from "~/fwai/generalMode/useHeldFor";
 import { useProfessionalMode } from "~/fwai/generalMode/professionalMode";
 import { personalAgent } from "~/state/personalAgent";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -37,7 +44,7 @@ import { useAgentApproval } from "./useAgentApproval";
 export function AgentApprovalList({ emptyText }: { readonly emptyText?: string }) {
   const gt = useGT();
   const state = useAtomValue(personalAgent.stateValueAtom);
-  const awaiting = requestsAwaitingDecision(state.inbox);
+  const awaiting = requestsForApproval(state.inbox);
   if (awaiting.length === 0) {
     return emptyText === undefined ? null : (
       <p className="text-muted-foreground text-sm">{emptyText}</p>
@@ -102,6 +109,7 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           {request.body}
         </p>
       </FwaiDecisionCardBox>
+      <CommandStatus request={request} />
       {proposal === null ? (
         <p className="text-muted-foreground">
           <T>Your agent has not prepared a proposal yet. You can still answer or decline it.</T>
@@ -290,6 +298,29 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
   );
 }
 
+/** A decision made on another device, waiting for the computer that handles the request. */
+function CommandStatus({ request }: { readonly request: AgentRequest }) {
+  const m = useMessages();
+  const waited = useHeldFor(agentRequestWaitKey(request), AGENT_WAIT_SHOWN_AFTER_MS);
+  if (request.submitted !== undefined) {
+    return <p className="text-muted-foreground">{m(receivedRequestStatusCopy(request, waited))}</p>;
+  }
+  if (request.commandError === undefined) return null;
+  return (
+    <p role="alert" className="text-destructive-foreground">
+      {request.commandError}
+    </p>
+  );
+}
+
+function SentStatus({ request }: { readonly request: AgentRequest }) {
+  const m = useMessages();
+  const waited = useHeldFor(agentRequestWaitKey(request), AGENT_WAIT_SHOWN_AFTER_MS);
+  return (
+    <span className="text-muted-foreground">· {m(sentRequestStatusCopy(request, waited))}</span>
+  );
+}
+
 /** What this thread asked other people's agents, with status, reply and Cancel. */
 function ThreadAgentRequestCards({
   environmentId,
@@ -313,7 +344,7 @@ function ThreadAgentRequestCards({
           <div className="flex flex-wrap items-center gap-1">
             <span className="text-muted-foreground">{m(msg("Asked"))}</span>
             <Colleague userId={request.toAccountId} />
-            <span className="text-muted-foreground">· {m(sentRequestStatusCopy(request))}</span>
+            <SentStatus request={request} />
             {request.status === "pending" ? (
               <Button
                 className="ml-auto"

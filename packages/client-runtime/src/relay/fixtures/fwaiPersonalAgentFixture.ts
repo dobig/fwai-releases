@@ -1,16 +1,8 @@
-// fwai: the personal agent inbox (#22) from memory, beside the chat fixture: two colleagues ask
-// your agent, one with a proposal ready and one still waiting for it, so the request cards can be
-// checked without an account. Your agent sits on the chat fixture's own bot thread, when it has
-// one. Decide and cancel change memory only.
-import {
-  type AgentDecision,
-  type AgentDecisionRecord,
-  type AgentRequest,
-  AgentRequestId,
-  type AgentRequestStatus,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+// fwai: the personal agent inbox from memory, beside the chat fixture: colleagues ask your agent
+// (a proposal ready, one still coming, one decided on a phone and waiting for the computer), and
+// you asked theirs, at each step of the way. Your agent sits on the chat fixture's own bot thread,
+// when it has one. Decide and cancel change memory only, as the channel does: they wait.
+import { type AgentRequest, AgentRequestId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -88,15 +80,108 @@ function requests(nowMs: number): Array<AgentRequest> {
       context: null,
       proposal: null,
     }),
+    {
+      ...request({
+        id: "fixture-agent-request-carol",
+        from: "fixture-user-carol",
+        threadTitle: "Billing export",
+        minutesAgo: 40,
+        body: "Is the CSV billing export safe to run against production during business hours, or should I wait for tonight's window?",
+        context: null,
+        proposal: {
+          summary:
+            "Carol asks whether the billing export can run on production during the day. It reads from the replica and is throttled.",
+          action: { kind: "answer" },
+          draft:
+            "Yes: the export reads from the read replica and throttles itself to 200 rows a second, so it does not touch the primary. Run it whenever you like.",
+          disclosure: ["How the billing export reads and throttles"],
+          suspicious: [],
+          proposedAt: at(38),
+        },
+      }),
+      submitted: {
+        commandId: "fixture-command-carol",
+        kind: "decide",
+        at: at(12),
+        expiresAt: at(12 - 7 * 24 * 60),
+      },
+    },
   ];
 }
 
-const decided = (decision: AgentDecision): AgentRequestStatus =>
-  decision.decision === "accept"
-    ? "accepted"
-    : decision.decision === "reject"
-      ? "rejected"
-      : "forwarded";
+/** What you asked colleagues' agents, at each step on the way. */
+function sent(nowMs: number, thread: ChatFixtureOwnBotThread | undefined): Array<AgentRequest> {
+  const at = (minutesAgo: number) =>
+    DateTime.formatIso(DateTime.makeUnsafe(nowMs - minutesAgo * MINUTE));
+  const asked = (
+    input: Pick<AgentRequest, "body" | "status" | "execution"> & {
+      readonly id: string;
+      readonly to: string;
+      readonly minutesAgo: number;
+      readonly progress?: AgentRequest["progress"];
+    },
+  ): AgentRequest => ({
+    id: AgentRequestId.make(input.id),
+    organizationId: "fixture-org",
+    from: {
+      accountId: FIXTURE_SELF_ID,
+      environmentId: EnvironmentId.make(thread?.environmentId ?? "fixture-environment-self"),
+      threadId: ThreadId.make(thread?.threadId ?? "fixture-thread-self"),
+      threadTitle: "Planning",
+    },
+    toAccountId: input.to,
+    body: input.body,
+    context: null,
+    status: input.status,
+    proposal: null,
+    decision: null,
+    execution: input.execution,
+    reply: null,
+    forwardedFrom: null,
+    forwardedTo: null,
+    createdAt: at(input.minutesAgo),
+    updatedAt: at(input.minutesAgo),
+    expiresAt: at(input.minutesAgo - 7 * 24 * 60),
+    ...(input.progress === undefined ? {} : { progress: input.progress }),
+  });
+  return [
+    asked({
+      id: "fixture-agent-asked-sent",
+      to: "fixture-user-alice",
+      minutesAgo: 3,
+      status: "pending",
+      execution: null,
+      progress: "sent",
+      body: "Which feature flags does the 2.4 rollout still depend on?",
+    }),
+    asked({
+      id: "fixture-agent-asked-received",
+      to: "fixture-user-bob",
+      minutesAgo: 14,
+      status: "pending",
+      execution: null,
+      progress: "received",
+      body: "Do the Android e2e runs need the new emulator image before Friday?",
+    }),
+    asked({
+      id: "fixture-agent-asked-answered",
+      to: "fixture-user-carol",
+      minutesAgo: 30,
+      status: "pending",
+      execution: null,
+      progress: "answered",
+      body: "Can you share the billing export runbook with me?",
+    }),
+    asked({
+      id: "fixture-agent-asked-running",
+      to: "fixture-user-alice",
+      minutesAgo: 55,
+      status: "accepted",
+      execution: { state: "running", detail: null, result: null, updatedAt: at(50) },
+      body: "Please start a thread that drafts the 2.4 upgrade checklist.",
+    }),
+  ];
+}
 
 const notFound = () =>
   new ManagedRelayRequestFailedError({
@@ -111,6 +196,7 @@ const make = Effect.fn("FwaiPersonalAgentFixture.make")(function* (
   const state = yield* SubscriptionRef.make<RelayPersonalAgent.RelayPersonalAgentState>({
     ...RelayPersonalAgent.EMPTY_RELAY_PERSONAL_AGENT_STATE,
     inbox: requests(nowMs),
+    outbox: sent(nowMs, agentThread),
     agent:
       agentThread === undefined
         ? null
@@ -140,22 +226,17 @@ const make = Effect.fn("FwaiPersonalAgentFixture.make")(function* (
   return RelayPersonalAgent.RelayPersonalAgent.of({
     state,
     refresh: Effect.void,
-    decide: ({ requestId, decision }) =>
-      update(requestId, (request, at) => {
-        const record: AgentDecisionRecord = {
-          by: FIXTURE_SELF_ID,
+    // As on the channel: the decision waits for the computer that handles the request.
+    decide: ({ requestId }) =>
+      update(requestId, (request, at) => ({
+        ...request,
+        submitted: {
+          commandId: `fixture-command-${requestId}`,
+          kind: "decide",
           at,
-          action:
-            decision.decision === "accept"
-              ? decision.action
-              : decision.decision === "forward"
-                ? { kind: "forward", toAccountId: decision.toAccountId }
-                : { kind: "decline" },
-          text: decision.decision === "reject" ? "" : decision.text,
-          reason: decision.decision === "reject" ? (decision.reason ?? null) : null,
-        };
-        return { ...request, status: decided(decision), decision: record, updatedAt: at };
-      }),
+          expiresAt: request.expiresAt,
+        },
+      })),
     cancel: (requestId) =>
       update(requestId, (request, at) => ({ ...request, status: "cancelled", updatedAt: at })),
     setBlocked: ({ accountId, blocked }) =>

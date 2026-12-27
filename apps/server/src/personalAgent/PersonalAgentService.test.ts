@@ -26,19 +26,27 @@ import type { RelayAgentDelivery, RelayAgentExecutionRequest } from "@t3tools/co
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { AgentChannelSignals } from "../fwai/agentMessages/AgentChannelLocal.ts";
+import { makeAgentRows, newRow, type AgentRow } from "../fwai/agentMessages/agentRows.ts";
+import * as RelayMessageChannel from "../fwai/relayMessages/RelayMessageChannel.ts";
 import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { RuntimePolicyV2 } from "../orchestration-v2/RuntimePolicy.ts";
+import createAgentTables from "../persistence/fwai/Migrations/028_AgentRequests.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryHydration from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
@@ -179,7 +187,12 @@ function makeWorld(
   input: {
     readonly driver?: string;
     readonly config?: Partial<PersonalAgentStore.PersonalAgentConfig>;
-    readonly runs?: ReadonlyArray<{ id: string; userMessageId: string; status: string }>;
+    readonly runs?: ReadonlyArray<{
+      id: string;
+      userMessageId: string;
+      status: string;
+      linkTask?: { linkId: string };
+    }>;
     readonly prior?: ReadonlyArray<AgentRequest>;
     readonly colleagueNotes?: string | null;
     readonly inbox?: ReadonlyArray<AgentRequest>;
@@ -194,6 +207,9 @@ function makeWorld(
     readonly registry?: Layer.Layer<RegistryServices>;
   } = {},
 ) {
+  const runs = [...(input.runs ?? [])];
+  const sent: Array<{ readonly type: string; readonly key: string; readonly body: unknown }> = [];
+  let relaySyncs = 0;
   const relayWrites: Array<unknown> = [];
   /** What goes wrong now; a test changes it as it goes. */
   const faults = {
@@ -202,6 +218,8 @@ function makeWorld(
     releaseLost: false,
     turnOnAnswerLost: false,
     unlinked: false,
+    /** How the next notices fail: for a while, or as a command id another thread used. */
+    notices: null as null | "transient" | "used",
   };
   /** Runs while the relay answers a claim, and while the agent's folder is made. */
   const during = {
@@ -260,23 +278,46 @@ function makeWorld(
 
   const orchestrator = {
     dispatch: (command: OrchestrationV2ServerCommand) =>
-      Effect.sync(() => {
-        dispatched.push(command);
-        if (command.type === "thread.create") {
-          shells.set(command.threadId, {
-            title: command.title,
-            deletedAt: null,
-            archivedAt: null,
-            modelSelection: command.modelSelection,
-          });
+      Effect.suspend((): Effect.Effect<void, Orchestrator.OrchestratorV2Error> => {
+        if (command.type === "message.dispatch" && faults.notices === "transient") {
+          return Effect.fail(
+            new Orchestrator.OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+            }),
+          );
         }
-        return { sequence: dispatched.length, storedEvents: [] };
-      }),
+        if (command.type === "message.dispatch" && faults.notices === "used") {
+          return Effect.fail(
+            new Orchestrator.OrchestratorCommandIdConflictError({
+              commandId: command.commandId,
+              commandType: command.type,
+              receiptThreadId: ThreadId.make("archived-thread"),
+              commandThreadId: command.threadId,
+            }),
+          );
+        }
+        return Effect.void;
+      }).pipe(
+        Effect.as(command),
+        Effect.map((command) => {
+          dispatched.push(command);
+          if (command.type === "thread.create") {
+            shells.set(command.threadId, {
+              title: command.title,
+              deletedAt: null,
+              archivedAt: null,
+              modelSelection: command.modelSelection,
+            });
+          }
+          return { sequence: dispatched.length, storedEvents: [] };
+        }),
+      ),
     getThreadShell: (threadId: string) => Effect.succeed(shells.get(threadId) ?? null),
     restartContinuationPending: () => Effect.succeed(false),
     getThreadRecords: () =>
       Effect.succeed({
-        runs: input.runs ?? [],
+        runs,
         messages: [],
         turnItems: [
           {
@@ -336,8 +377,9 @@ function makeWorld(
         created.push(payload);
         return { outcome: "created" as const, request: request() };
       }),
-    sync: Effect.sync(() =>
-      faults.unlinked
+    sync: Effect.sync(() => {
+      relaySyncs += 1;
+      return faults.unlinked
         ? "unlinked"
         : {
             agent:
@@ -350,8 +392,8 @@ function makeWorld(
                   },
             inbox: input.inbox ?? [],
             outbox: [],
-          },
-    ),
+          };
+    }),
     prior: (id) =>
       Effect.sync(() => {
         priorAsked.push(id);
@@ -452,9 +494,29 @@ function makeWorld(
     NodeCryptoLayer.layer,
     scopeFixture,
   );
+  const channelDeps = Layer.mergeAll(
+    agentTables,
+    Layer.succeed(RelayMessageChannel.RelayMessageChannel, {
+      send: (message: { readonly type: string; readonly key: string; readonly body: unknown }) =>
+        Effect.sync(() => {
+          sent.push(message);
+          return `message-${sent.length}`;
+        }),
+    } as unknown as RelayMessageChannel.RelayMessageChannel["Service"]),
+    Layer.succeed(RelayMessageChannel.RelayMessageBinding, {
+      read: Effect.succeed(ALICE_BINDING),
+      peek: Effect.succeed(ALICE_BINDING),
+    }),
+    AgentChannelSignals.layer,
+  );
   const layer = Layer.provideMerge(PersonalAgentService.layer, deps);
   return {
     layer,
+    /** On the message channel: its tables, a send that records, and a binding to alice. */
+    channelLayer: Layer.provideMerge(PersonalAgentService.layer, Layer.merge(deps, channelDeps)),
+    sent,
+    runs,
+    relaySyncs: () => relaySyncs,
     dispatched,
     reports,
     shells,
@@ -468,6 +530,21 @@ function makeWorld(
     projectsCreated: () => projectsCreated,
   };
 }
+
+const ALICE_BINDING = {
+  relayUrl: "https://relay.example.test",
+  accountId: "alice",
+  credential: "cred",
+};
+
+const agentTables = Layer.effect(
+  SqlClient.SqlClient,
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* createAgentTables;
+    return sql;
+  }),
+).pipe(Layer.provide(NodeSqliteClient.layer({ filename: ":memory:" })));
 
 const messagesTo = (dispatched: ReadonlyArray<OrchestrationV2ServerCommand>, threadId: string) =>
   dispatched.flatMap((command) =>
@@ -1597,6 +1674,236 @@ it.effect("is off while its computer is not linked, and as the relay says once i
     yield* service.sync;
     expect((yield* service.getState).enabled).toBe(true);
   }).pipe(Effect.provide(world.layer));
+});
+
+describe("on the message channel", () => {
+  const rowsOf = Effect.map(SqlClient.SqlClient, makeAgentRows);
+
+  /** The relay accepted this start's report: alice's requests are on the channel. */
+  const answered = Effect.gen(function* () {
+    yield* (yield* rowsOf).setValue("alice", "path", "channel");
+    const signals = yield* AgentChannelSignals;
+    yield* Ref.set(signals.path, { accountId: "alice", path: "channel" });
+  });
+
+  /** alice's computer handles `value` on the channel, its approval held by the relay. */
+  const hold = (value: AgentRequest, extra: Partial<AgentRow> = {}) =>
+    Effect.gen(function* () {
+      const rows = yield* rowsOf;
+      yield* answered;
+      yield* rows.put({
+        ...newRow({ accountId: "alice", role: "handling", requestId: value.id, at: 0 }),
+        generation: 1,
+        request: value,
+        confirmed: true,
+        registeredAt: value.decision?.at ?? null,
+        ...extra,
+      });
+    });
+
+  const heldNow = (id: string) =>
+    rowsOf.pipe(Effect.flatMap((rows) => rows.get("alice", "handling", id)));
+
+  const shell = {
+    title: "work",
+    deletedAt: null,
+    archivedAt: null,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+  };
+
+  const sendAccepted = (execution: "pending" | "running") =>
+    request({
+      status: "accepted",
+      decision: {
+        by: "alice",
+        at: "2026-11-12T10:30:00.000Z",
+        action: { kind: "send_to_thread", threadId: GATEWAY_THREAD, task: "Check it." },
+        text: "On it.",
+        reason: null,
+      },
+      execution: {
+        state: execution,
+        detail: null,
+        result: null,
+        updatedAt: "2026-11-12T10:30:00.000Z",
+      },
+    });
+
+  it.effect("queues an ask from its rows after a restart, before the relay answers", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* (yield* rowsOf).setValue("alice", "path", "channel");
+      const asking = yield* service
+        .ask({ threadId: GATEWAY_THREAD, toAccountId: "bob", body: "Is the gateway up?" })
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("10 seconds");
+      const asked = yield* Fiber.join(asking);
+      expect(asked.progress).toBe("queued");
+      expect(world.created).toEqual([]);
+      expect(world.sent.map((message) => message.type)).toEqual(["agent.ask"]);
+      expect((yield* (yield* rowsOf).get("alice", "asked", asked.id))?.request?.progress).toBe(
+        "queued",
+      );
+      yield* hold(request());
+      expect((yield* service.inbox(AGENT_THREAD)).map((held) => held.id)).toEqual(["areq_1"]);
+      // Still no old sync: the relay has not answered this start's report.
+      yield* service.sync;
+      expect(world.relaySyncs()).toBe(0);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("keeps the old sync off until the relay answers, the old path saved too", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      yield* (yield* rowsOf).setValue("alice", "path", "old");
+      yield* service.sync;
+      expect(world.relaySyncs()).toBe(0);
+      expect((yield* service.inbox(AGENT_THREAD).pipe(Effect.flip)).reason).toBe(
+        "relay_unavailable",
+      );
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("does not run again an approval it took from the old path that ran there", () => {
+    const world = makeWorld({ config: { permissions: startPermissions } });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const approval = startAccepted({
+        kind: "start_thread",
+        projectId: GATEWAY_PROJECT,
+        task: "Draft the notes.",
+      });
+      // The older version here opened the thread under the plain id; the relay reset it once.
+      world.shells.set("personal-agent-work-areq_1", shell);
+      yield* hold(approval, { resetCount: 1, oldPathApproval: approval.decision!.at });
+      yield* service.channelWork;
+      expect(world.dispatched.some((command) => command.type === "thread.create")).toBe(false);
+      expect((yield* heldNow("areq_1"))?.request?.execution).toMatchObject({
+        state: "done",
+        detail: "This ran before the request came to this computer.",
+      });
+      expect(world.sent.map((message) => message.type)).toContain("agent.state");
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect.each([
+    { action: "start_thread" as const, linkId: "agent:areq_1~2" },
+    { action: "send_to_thread" as const, linkId: "agent:areq_1~2" },
+  ])(
+    "runs $action approved again after the request came back, though its first run left traces",
+    ({ action, linkId }) => {
+      const world = makeWorld({ config: { permissions: startPermissions } });
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        // Run here at reset 0, then the request went to another computer and back: reset 2.
+        world.shells.set("personal-agent-work-areq_1", shell);
+        world.runs.push({
+          id: "run-0",
+          userMessageId: "m-0",
+          status: "completed",
+          linkTask: { linkId: "agent:areq_1" },
+        });
+        yield* hold(
+          action === "start_thread"
+            ? startAccepted({ kind: "start_thread", projectId: GATEWAY_PROJECT, task: "Again." })
+            : sendAccepted("pending"),
+          { resetCount: 2 },
+        );
+        yield* service.channelWork;
+        const assign = world.dispatched.find((command) => command.type === "link_task.assign");
+        expect(assign).toMatchObject({ link: { linkId } });
+        expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  it.effect("reports at start a run that ended while the computer was down", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      world.runs.push({
+        id: "run-1",
+        userMessageId: "m-1",
+        status: "completed",
+        linkTask: { linkId: "agent:areq_1" },
+      });
+      yield* hold(sendAccepted("running"));
+      yield* service.channelWork;
+      expect((yield* heldNow("areq_1"))?.request?.execution).toMatchObject({
+        state: "done",
+        result: "Introspection returns organization: null for inactive orgs.",
+      });
+      expect(messagesTo(world.dispatched, REQUEST_THREAD).at(-1)?.text).toContain(
+        'action "answer"',
+      );
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("ignores the end of a run from before the request was reset", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* hold(sendAccepted("running"), { resetCount: 2 });
+      const ended = (linkId: string) =>
+        ({
+          id: "run-1",
+          status: "completed",
+          linkTask: { linkId },
+        }) as unknown as OrchestrationV2Run;
+      yield* service.onRunUpdated(GATEWAY_THREAD, ended("agent:areq_1~1"));
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+      yield* service.onRunUpdated(GATEWAY_THREAD, ended("agent:areq_1~2"));
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("done");
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("wakes the asking thread again after a failed try, not after a used command id", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const rows = yield* rowsOf;
+      yield* answered;
+      const replied = (id: string) =>
+        request({
+          id: AgentRequestId.make(id),
+          from: {
+            accountId: "alice",
+            environmentId: ENV,
+            threadId: GATEWAY_THREAD,
+            threadTitle: "llm_gateway",
+          },
+          toAccountId: "bob",
+          status: "replied",
+          reply: { text: "Yes, it is up.", at: "2026-11-12T11:00:00.000Z" },
+        });
+      const ended = (id: string) =>
+        rows.put({
+          ...newRow({ accountId: "alice", role: "asked", requestId: id, at: 0 }),
+          request: replied(id),
+          open: false,
+          work: { wake: true },
+        });
+      const wakeOf = (id: string) =>
+        rows.get("alice", "asked", id).pipe(Effect.map((row) => row?.work.wake));
+
+      yield* ended("areq_up");
+      world.faults.notices = "transient";
+      yield* service.channelWork;
+      expect(yield* wakeOf("areq_up")).toBe(true);
+      world.faults.notices = null;
+      yield* service.channelWork;
+      expect(yield* wakeOf("areq_up")).toBeUndefined();
+      expect(messagesTo(world.dispatched, GATEWAY_THREAD)).toHaveLength(1);
+
+      yield* ended("areq_archived");
+      world.faults.notices = "used";
+      yield* service.channelWork;
+      expect(yield* wakeOf("areq_archived")).toBeUndefined();
+    }).pipe(Effect.provide(world.channelLayer));
+  });
 });
 
 describe("the automatic turn-on", () => {

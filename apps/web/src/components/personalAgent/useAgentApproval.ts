@@ -40,7 +40,9 @@ export function useAgentApproval(
   const m = useMessages();
   const decide = useAtomCommand(personalAgent.decide, { reportFailure: false });
   const directory = useOrganizationDirectory();
-  const [busy, setBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
+  // A decision from any device waits for the computer that handles the request: nothing more until then.
+  const busy = recording || request.submitted !== undefined;
   const deciding = useRef(false);
   const proposal = request.proposal;
   const targets = useSendTargets(proposal?.action ?? null);
@@ -66,10 +68,10 @@ export function useAgentApproval(
   const once = async (work: () => Promise<void>) => {
     if (deciding.current) return;
     deciding.current = true;
-    setBusy(true);
+    setRecording(true);
     await work();
     deciding.current = false;
-    setBusy(false);
+    setRecording(false);
   };
 
   const record = async (decision: AgentDecision, done: string) => {

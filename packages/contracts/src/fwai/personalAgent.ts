@@ -123,6 +123,23 @@ export const AgentExecution = Schema.Struct({
 });
 export type AgentExecution = typeof AgentExecution.Type;
 
+/**
+ * How far a request on the message channel got, for its requester: `queued` waits on the
+ * asking computer to go online, `sent` on the handling computer, `received` on its owner, and
+ * `answered` is decided on a phone with the handling computer yet to confirm.
+ */
+export const AgentRequestProgress = Schema.Literals(["queued", "sent", "received", "answered"]);
+export type AgentRequestProgress = typeof AgentRequestProgress.Type;
+
+/** A decision or withdrawal a client made that waits for the handling computer. */
+export const AgentSubmittedCommand = Schema.Struct({
+  commandId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  kind: Schema.Literals(["decide", "cancel"]),
+  at: IsoDateTime,
+  expiresAt: IsoDateTime,
+});
+export type AgentSubmittedCommand = typeof AgentSubmittedCommand.Type;
+
 export const AgentRequest = Schema.Struct({
   id: AgentRequestId,
   organizationId: TrimmedNonEmptyString,
@@ -146,6 +163,12 @@ export const AgentRequest = Schema.Struct({
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   expiresAt: IsoDateTime,
+  /** The requester's view only. */
+  progress: Schema.optionalKey(AgentRequestProgress),
+  /** The owner's view only: a decision waiting for the handling computer. */
+  submitted: Schema.optionalKey(AgentSubmittedCommand),
+  /** The owner's view only: why the handling computer could not carry out the last decision. */
+  commandError: Schema.optionalKey(AgentText(2_000)),
 });
 export type AgentRequest = typeof AgentRequest.Type;
 
@@ -501,9 +524,15 @@ export function agentRequestAwaitsOwner(request: AgentRequest): boolean {
  * work got. The agent's draft, the owner's instructions and the work's output stay with the owner.
  */
 export function agentRequestForRequester(request: AgentRequest): AgentRequest {
-  const { decision, execution } = request;
+  const {
+    decision,
+    execution,
+    submitted: _submitted,
+    commandError: _commandError,
+    ...rest
+  } = request;
   return {
-    ...request,
+    ...rest,
     proposal: null,
     decision:
       request.status === "rejected" && decision !== null

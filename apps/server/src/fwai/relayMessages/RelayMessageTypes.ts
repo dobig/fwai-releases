@@ -57,6 +57,10 @@ export interface DesktopMessageHandling<A = unknown> {
   readonly handle?: (
     delivery: DesktopDelivery<A>,
   ) => Effect.Effect<void, DesktopMessageCallbackError>;
+  /** The relay accepted a message this environment sent; runs as its outbox row is removed. */
+  readonly onAccepted?: (
+    message: DesktopSentMessage,
+  ) => Effect.Effect<void, DesktopMessageCallbackError>;
   /** A message this environment sent got a final refusal (`denied`, `expired`, `unsupported`…). */
   readonly onRefused?: (
     message: DesktopSentMessage,
@@ -92,6 +96,3 @@ export const make = (
 
 export const layer = (types: ReadonlyArray<DesktopMessageHandling<unknown>>) =>
   Layer.succeed(DesktopMessageTypes, make(types));
-
-/** No feature is on the channel yet. */
-export const layerNone = layer([]);

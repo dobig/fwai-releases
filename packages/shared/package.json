@@ -305,6 +305,10 @@
       "types": "./src/fwaiGateway.ts",
       "import": "./src/fwaiGateway.ts"
     },
+    "./fwaiAgentRequestRules": {
+      "types": "./src/fwaiAgentRequestRules.ts",
+      "import": "./src/fwaiAgentRequestRules.ts"
+    },
     "./fwaiCliDownloadSource": {
       "types": "./src/fwaiCliDownloadSource.ts",
       "import": "./src/fwaiCliDownloadSource.ts"

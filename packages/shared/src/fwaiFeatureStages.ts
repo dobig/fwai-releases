@@ -11,6 +11,8 @@ import type { FwaiStage } from "./fwaiDesktopIdentity.ts";
 export const FWAI_FEATURE_STAGES = {
   /** The Focus view; users still turn it on in Labs. */
   focus: "staging",
+  /** The personal agent on the message channel, with the handling computer as its record. */
+  agentMessages: "dev",
 } as const satisfies Readonly<Record<string, FwaiStage>>;
 
 export type FwaiFeature = keyof typeof FWAI_FEATURE_STAGES;

@@ -8,6 +8,7 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -36,6 +37,9 @@ import {
   type RelayMessageOutboxFull,
   type RelaySyncOutcome,
 } from "./RelayMessageCore.ts";
+import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import { AgentChannelSignals, agentDesktopHandlings } from "../agentMessages/AgentChannelLocal.ts";
+import { fwaiServerFeatureOpen } from "../fwaiFeatureGate.ts";
 import * as RelayMessageTypes from "./RelayMessageTypes.ts";
 
 // fwai: the environment's message channel to the relay, driven by pushes only: at start, on each
@@ -92,6 +96,8 @@ export class RelayMessageChannel extends Context.Service<
     readonly wake: Effect.Effect<void>;
     /** Each complete binding (start, link, account switch, new credential): reconcile copies. */
     readonly bindings: Stream.Stream<RelayBinding>;
+    /** Each tunnel reconnect, after the channel tried the relay again. */
+    readonly reconnected: Stream.Stream<void>;
   }
 >()("t3/fwai/relayMessages/RelayMessageChannel") {}
 
@@ -99,6 +105,8 @@ const make = Effect.gen(function* () {
   const types = yield* RelayMessageTypes.DesktopMessageTypes;
   const bindingEvents = yield* PubSub.unbounded<RelayBinding>();
   const bindings = Stream.fromPubSub(bindingEvents);
+  const reconnectEvents = yield* PubSub.sliding<void>(1);
+  const reconnected = Stream.fromPubSub(reconnectEvents);
   if (types.size === 0) {
     // Nothing registered: no request is ever made.
     return RelayMessageChannel.of({
@@ -107,6 +115,7 @@ const make = Effect.gen(function* () {
       }),
       wake: Effect.void,
       bindings,
+      reconnected,
     });
   }
   const sql = yield* SqlClient.SqlClient;
@@ -230,6 +239,7 @@ const make = Effect.gen(function* () {
         yield* Effect.sleep(Duration.millis(yield* Random.nextIntBetween(0, RECONNECT_JITTER_MS)));
         yield* core.resume;
         yield* force;
+        yield* PubSub.publish(reconnectEvents, undefined);
       }),
     ),
     Effect.forkScoped,
@@ -238,7 +248,7 @@ const make = Effect.gen(function* () {
   yield* trigger;
   yield* triggerInbox;
 
-  return RelayMessageChannel.of({ send: core.send, wake: force, bindings });
+  return RelayMessageChannel.of({ send: core.send, wake: force, bindings, reconnected });
 });
 
 export const layer = Layer.effect(RelayMessageChannel, make);
@@ -327,7 +337,6 @@ export const layerTransport = Layer.effect(
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-/** The channel as the server runs it: no types registered yet, so it stays idle. */
 const layerReconnects = Layer.effect(
   RelayMessageReconnects,
   Effect.gen(function* () {
@@ -336,8 +345,35 @@ const layerReconnects = Layer.effect(
   }),
 );
 
+/** The personal agent is the first feature on the channel; closed on this stage, nothing is. */
+const layerTypes = Layer.effect(
+  RelayMessageTypes.DesktopMessageTypes,
+  Effect.gen(function* () {
+    if (!(yield* fwaiServerFeatureOpen("agentMessages"))) return RelayMessageTypes.make([]);
+    const binding = yield* RelayMessageBinding;
+    const environment = yield* ServerEnvironment.ServerEnvironment;
+    const random = yield* SecureRandom.SecureRandom;
+    return RelayMessageTypes.make(
+      agentDesktopHandlings({
+        sql: yield* SqlClient.SqlClient,
+        account: binding.peek.pipe(Effect.map((current) => current?.accountId ?? null)),
+        environmentId: environment.getEnvironmentId,
+        signals: yield* AgentChannelSignals,
+        uuid: random.uuidV4().pipe(Effect.orDie),
+      }),
+    );
+  }),
+);
+
+/** The channel as the server runs it, with the personal agent's types where its stage is open. */
 export const layerLive = layer.pipe(
   Layer.provide(
-    Layer.mergeAll(RelayMessageTypes.layerNone, layerBinding, layerTransport, layerReconnects),
+    Layer.mergeAll(
+      layerTypes.pipe(Layer.provide(layerBinding)),
+      layerBinding,
+      layerTransport,
+      layerReconnects,
+    ),
   ),
+  Layer.provideMerge(Layer.merge(layerBinding, AgentChannelSignals.layer)),
 );

@@ -620,6 +620,10 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
           if (result.refused !== undefined) {
             const message = yield* storedOf(row.id);
             if (message !== null) yield* refuse(message, result.refused);
+          } else {
+            const onAccepted = types.get(row.type)?.onAccepted;
+            const message = onAccepted === undefined ? null : yield* storedOf(row.id);
+            if (message !== null) yield* onAccepted!(sentMessage(message));
           }
           yield* sql`DELETE FROM fwai_message_outbox WHERE id = ${row.id}`;
         }

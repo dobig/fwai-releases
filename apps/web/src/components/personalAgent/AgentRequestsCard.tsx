@@ -8,6 +8,11 @@ import {
 } from "@t3tools/contracts";
 import { personalAgentRequestThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import {
+  AGENT_WAIT_SHOWN_AFTER_MS,
+  agentRequestNeedsDecision,
+  agentRequestWaitKey,
+} from "@t3tools/client-runtime/sharing/personal-agent";
+import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
@@ -19,6 +24,7 @@ import { create } from "zustand";
 
 import { failureCopy } from "~/fwai/knownCopy";
 import { receivedRequestStatusCopy, sentRequestStatusCopy } from "~/fwai/generalMode/assistantCopy";
+import { useHeldFor } from "~/fwai/generalMode/useHeldFor";
 import { AssistantRequestMessage } from "~/fwai/generalMode/AssistantSaid";
 import { useShowsAgentRequests } from "~/fwai/generalMode/assistantThread";
 import { useProfessionalMode } from "~/fwai/generalMode/professionalMode";
@@ -74,7 +80,7 @@ const shortTime = (iso: string) =>
 function useAgentRequestCounts() {
   const state = useAtomValue(personalAgent.stateValueAtom);
   return {
-    waiting: state.inbox.filter(agentRequestAwaitsOwner).length,
+    waiting: state.inbox.filter(agentRequestNeedsDecision).length,
     sentOpen: state.outbox.filter((request) => isAgentRequestOpen(request.status)).length,
   };
 }
@@ -249,12 +255,17 @@ function RequestsCardBody() {
 
 function RequestRow({ request, role }: { readonly request: AgentRequest; readonly role: Tab }) {
   const m = useMessages();
-  const [expanded, setExpanded] = useState(role === "received" && agentRequestAwaitsOwner(request));
+  const [expanded, setExpanded] = useState(
+    role === "received" && agentRequestNeedsDecision(request),
+  );
+  const waited = useHeldFor(agentRequestWaitKey(request), AGENT_WAIT_SHOWN_AFTER_MS);
   const label = m(
-    role === "received" ? receivedRequestStatusCopy(request) : sentRequestStatusCopy(request),
+    role === "received"
+      ? receivedRequestStatusCopy(request, waited)
+      : sentRequestStatusCopy(request, waited),
   );
   const highlight =
-    role === "received" ? agentRequestAwaitsOwner(request) : isAgentRequestOpen(request.status);
+    role === "received" ? agentRequestNeedsDecision(request) : isAgentRequestOpen(request.status);
   return (
     <li className="border-b last:border-b-0">
       <button
