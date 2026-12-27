@@ -58,6 +58,7 @@ import {
   parseGitHubAuthStatus,
   type GitHubAuthStatusAccount,
 } from "./gitHubAuthStatus.ts";
+import * as FwaiRepositoryRemotes from "./fwaiRepositoryRemotes.ts"; // fwai:
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import {
   combinedAuthOutput,
@@ -612,6 +613,7 @@ export const make = Effect.gen(function* () {
       timeoutMs: 5_000,
     });
 
+  const repositoryRemotes = yield* FwaiRepositoryRemotes.make(); // fwai: read once per repository
   const readRemotes = (cwd: string) =>
     Effect.all([
       gitRead(cwd, ["remote", "-v"]),
@@ -638,7 +640,7 @@ export const make = Effect.gen(function* () {
         if (locator !== null) return locator;
       }
       const { host, locator } = resolveGitHubRepository({
-        ...(yield* readRemotes(input.cwd)),
+        ...(yield* repositoryRemotes(input.cwd, input.context?.remoteUrl, readRemotes(input.cwd))), // fwai:
         hostHint,
         defaultHost,
       });
