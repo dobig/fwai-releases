@@ -39,7 +39,7 @@ label: Storage
 - Cloud
 \`\`\`
 
-\`id\` is unique in the reply, \`label\` a few words. Add \`multiple: true\` when several choices can apply. Mark the choice you advise \`(recommended)\`.`;
+Number \`id\` from 1 in each reply; it only tells that reply's questions apart. The user never sees \`id\`, so never mention it in your text: name a question by what it asks. Ask again, with its \`options\` block, any question an earlier reply left unanswered that still needs a decision. \`label\` is a few words. Add \`multiple: true\` when several choices can apply. Mark the choice you advise \`(recommended)\`.`;
 
 /** Rewrites upstream's orchestration sections with fwai's subagent, delegation, scheduling and vault rules. */
 export const withFwaiOrchestrationGuidance = (upstream: string): string => {

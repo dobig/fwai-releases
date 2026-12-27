@@ -299,8 +299,8 @@ export function inlineOptionsSendOnPick(questions: ReadonlyArray<InlineOptionsQu
 const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/u;
 
 /**
- * `1. Storage: Local`, one line per answered question, in the reply's order. An "Other" answer
- * takes the place of the labels: `1. Storage: <text>`.
+ * `Storage: Local`, one line per answered question, in the reply's order. An "Other" answer takes
+ * the place of the labels: `Storage: <text>`. The question's id stays out: the user never sees it.
  */
 export function formatInlineOptionsAnswer(
   questions: ReadonlyArray<InlineOptionsQuestion>,
@@ -317,9 +317,7 @@ export function formatInlineOptionsAnswer(
               .filter((label) => answers.selections[question.id]?.includes(label));
       if (picked.length === 0) return [];
       const cjk = CJK.test(question.label) || picked.some((label) => CJK.test(label));
-      return [
-        `${question.id}. ${question.label}${cjk ? "：" : ": "}${picked.join(cjk ? "、" : ", ")}`,
-      ];
+      return [`${question.label}${cjk ? "：" : ": "}${picked.join(cjk ? "、" : ", ")}`];
     })
     .join("\n");
 }
@@ -362,9 +360,18 @@ function knownLabelsIn(
   return found;
 }
 
+const LABEL_SEPARATOR = /^\s*[:：]\s*(.+)$/u;
+
+/** The answer after `label` and a colon on `line`, or null when the line is not about it. */
+function answerAfterLabel(line: string, label: string): string | null {
+  if (!line.startsWith(label)) return null;
+  return LABEL_SEPARATOR.exec(line.slice(label.length))?.[1]?.trim() || null;
+}
+
 /**
  * What a user message answered, read from the lines `formatInlineOptionsAnswer` writes. A line
  * that is not wholly the question's options is its "Other" text; one that is reads as the options.
+ * Messages sent before the id left them start each line with `<id>. `.
  */
 export function inlineAnswersFromMessage(
   questions: ReadonlyArray<InlineOptionsQuestion>,
@@ -373,13 +380,7 @@ export function inlineAnswersFromMessage(
   const lines = text.split("\n").map((line) => line.trim());
   const selections: Record<string, ReadonlyArray<string>> = {};
   const custom: Record<string, string> = {};
-  for (const question of questions) {
-    const line = new RegExp(
-      `^${escapeRegExp(question.id)}[.．、]\\s*${escapeRegExp(question.label)}\\s*[:：]\\s*(.+)$`,
-      "u",
-    );
-    const answer = lines.map((candidate) => line.exec(candidate)?.[1]?.trim()).find(Boolean);
-    if (!answer) continue;
+  const read = (question: InlineOptionsQuestion, answer: string) => {
     const labels = question.options.map((option) => option.label);
     const picked = question.multiple
       ? knownLabelsIn(answer, labels)
@@ -388,6 +389,38 @@ export function inlineAnswersFromMessage(
         : null;
     if (picked === null || picked.length === 0) custom[question.id] = answer;
     else selections[question.id] = labels.filter((l) => picked.includes(l));
+  };
+  const unread: InlineOptionsQuestion[] = [];
+  for (const question of questions) {
+    const legacy = new RegExp(`^${escapeRegExp(question.id)}[.．、]\\s*`, "u");
+    const answer = lines
+      .map((line) => {
+        const id = legacy.exec(line);
+        return id ? answerAfterLabel(line.slice(id[0].length), question.label) : null;
+      })
+      .find(Boolean);
+    if (answer) read(question, answer);
+    else unread.push(question);
+  }
+  // The answer lines come before the first blank line. Each names its question by label alone, so
+  // questions that share one take its lines in turn, and none when the count shows a gap.
+  const blank = lines.findIndex((line) => line.length === 0);
+  const longestFirst = [...new Set(unread.map((question) => question.label))].sort(
+    (left, right) => right.length - left.length,
+  );
+  const answersByLabel = new Map<string, string[]>();
+  for (const line of blank === -1 ? lines : lines.slice(0, blank)) {
+    for (const label of longestFirst) {
+      const answer = answerAfterLabel(line, label);
+      if (answer === null) continue;
+      answersByLabel.set(label, [...(answersByLabel.get(label) ?? []), answer]);
+      break;
+    }
+  }
+  for (const [label, answers] of answersByLabel) {
+    const asked = unread.filter((question) => question.label === label);
+    if (answers.length === asked.length)
+      asked.forEach((question, i) => read(question, answers[i]!));
   }
   return { selections, custom };
 }

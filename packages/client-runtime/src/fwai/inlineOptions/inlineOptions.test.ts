@@ -133,7 +133,7 @@ describe("picking and sending", () => {
   it("writes one line per answered question that reads back to the same picks", () => {
     const answers = picks({ "1": ["存本地"], "2": ["Web", "Android"] });
     const answer = formatInlineOptionsAnswer([storage, platforms], answers);
-    expect(answer).toBe("1. 数据存哪：存本地\n2. Platforms: Web, Android");
+    expect(answer).toBe("数据存哪：存本地\nPlatforms: Web, Android");
     expect(
       inlineAnswersFromMessage([storage, platforms], `${answer}\n\nAlso add a README.`),
     ).toEqual(answers);
@@ -156,7 +156,7 @@ describe("picking and sending", () => {
       expect(inlineAnswersFromMessage([conflicts], answer)).toEqual(answers);
     }
     // A line that is not wholly options is the user's own answer, read back as written.
-    expect(inlineAnswersFromMessage([conflicts], "3. 冲突怎么办：别的、记录冲突日志")).toEqual({
+    expect(inlineAnswersFromMessage([conflicts], "冲突怎么办：别的、记录冲突日志")).toEqual({
       selections: {},
       custom: { "3": "别的、记录冲突日志" },
     });
@@ -172,7 +172,7 @@ describe("picking and sending", () => {
     ];
     store.setAnswers(ref, "a1", [storage, platforms], picks({ "2": ["iOS"] }));
     expect(store.composeForSend(ref, timeline, "  Keep it small.  ")).toBe(
-      "2. Platforms: iOS\n\nKeep it small.",
+      "Platforms: iOS\n\nKeep it small.",
     );
     // Once the user has replied, the reply is closed and its picks no longer ride along.
     const replied = [
@@ -194,11 +194,11 @@ describe("picking and sending", () => {
     // Queued in the outbox or optimistic on screen: the reply is closed, so a second send while
     // the first is on its way carries no picks again.
     const sending = withPendingInlineOptionsMessages(timeline, [
-      { messageId: "u2", text: "1. 数据存哪：存云端" },
+      { messageId: "u2", text: "数据存哪：存云端" },
     ]);
     expect(inlineOptionsStatus(sending, "a1")).toEqual({
       kind: "readonly",
-      answer: "1. 数据存哪：存云端",
+      answer: "数据存哪：存云端",
     });
     expect(store.hasPicks(ref, sending)).toBe(false);
     expect(store.composeForSend(ref, sending, "more")).toBe("more");
@@ -233,7 +233,7 @@ describe("other answers", () => {
     );
     const answer = formatInlineOptionsAnswer([storage, platforms], answers);
     expect(answer).toBe(
-      "1. 数据存哪：先存本地：以后再说\n2. Platforms：Desktop first: macOS, Windows、Linux，later maybe web",
+      "数据存哪：先存本地：以后再说\nPlatforms：Desktop first: macOS, Windows、Linux，later maybe web",
     );
     expect(inlineAnswersFromMessage([storage, platforms], `${answer}\n\nThanks`)).toEqual({
       selections: {},
@@ -273,7 +273,7 @@ describe("other answers", () => {
     expect(formatInlineOptionsAnswer([storage, platforms], blank)).toBe("");
     const one = setInlineOtherText(platforms, blank, " CLI ");
     expect(answeredInlineQuestionCount([storage, platforms], one)).toBe(1);
-    expect(formatInlineOptionsAnswer([storage, platforms], one)).toBe("2. Platforms: CLI");
+    expect(formatInlineOptionsAnswer([storage, platforms], one)).toBe("Platforms: CLI");
   });
 
   it("reads text that is exactly an option back as that option", () => {
@@ -284,7 +284,7 @@ describe("other answers", () => {
       custom: {},
     });
     // A single choice holds one option, so a list of them is the user's own text.
-    expect(inlineAnswersFromMessage([storage], "1. 数据存哪：存本地、存云端")).toEqual({
+    expect(inlineAnswersFromMessage([storage], "数据存哪：存本地、存云端")).toEqual({
       selections: {},
       custom: { "1": "存本地、存云端" },
     });
@@ -300,7 +300,7 @@ describe("other answers", () => {
     );
     expect(picked).toEqual({ selections: { "5": ["其他"], "6": ["Other"] }, custom: {} });
     const answer = formatInlineOptionsAnswer([question, english], picked);
-    expect(answer).toBe("5. 下一步：其他\n6. Next: Other");
+    expect(answer).toBe("下一步：其他\nNext: Other");
     expect(inlineAnswersFromMessage([question, english], answer)).toEqual(picked);
     // The client's own "Other" with its own text stays custom.
     const custom = typed(question, "其他的再说", picked);
@@ -353,7 +353,63 @@ describe("other answers", () => {
     });
     fail = false;
     expect(await store.send(ref, "a1")).toBe(true);
-    expect(sent).toEqual(["1. 数据存哪：先问问团队", "1. 数据存哪：先问问团队"]);
+    expect(sent).toEqual(["数据存哪：先问问团队", "数据存哪：先问问团队"]);
+  });
+});
+
+describe("reading answers back", () => {
+  const [storage, platforms] = parseInlineOptionsMessage(REPLY)!.questions as [
+    NonNullable<ReturnType<typeof parseInlineOptionsBlock>>,
+    NonNullable<ReturnType<typeof parseInlineOptionsBlock>>,
+  ];
+
+  it("still reads messages sent with the question's id in front", () => {
+    expect(
+      inlineAnswersFromMessage(
+        [storage, platforms],
+        "1. 数据存哪：存本地\n2. Platforms: Web, Android\n\nAlso add a README.",
+      ),
+    ).toEqual({ selections: { "1": ["存本地"], "2": ["Web", "Android"] }, custom: {} });
+    expect(inlineAnswersFromMessage([storage, platforms], "2. Platforms：Only the CLI")).toEqual({
+      selections: {},
+      custom: { "2": "Only the CLI" },
+    });
+  });
+
+  it("reads only the answer lines, not a matching line in the text typed after them", () => {
+    expect(
+      inlineAnswersFromMessage([platforms], "Platforms: Web\n\nPlatforms: Android can wait."),
+    ).toEqual({ selections: { "2": ["Web"] }, custom: {} });
+  });
+
+  it("gives questions that share a label their lines in order, and none when it cannot tell", () => {
+    const first = parseInlineOptionsBlock("id: 1\nlabel: 范围\n- 只改 web\n- 全部客户端")!;
+    const second = parseInlineOptionsBlock("id: 2\nlabel: 范围\n- 只改 web\n- 只改手机")!;
+    const both: InlineOptionsAnswers = {
+      selections: { "1": ["全部客户端"], "2": ["只改 web"] },
+      custom: {},
+    };
+    const answer = formatInlineOptionsAnswer([first, second], both);
+    expect(answer).toBe("范围：全部客户端\n范围：只改 web");
+    expect(inlineAnswersFromMessage([first, second], answer)).toEqual(both);
+    // One line for two questions with the same label: either could be the one answered.
+    const one = formatInlineOptionsAnswer([first, second], {
+      selections: { "2": ["只改 web"] },
+      custom: {},
+    });
+    expect(inlineAnswersFromMessage([first, second], one)).toEqual(NO_INLINE_OPTIONS_ANSWERS);
+  });
+
+  it("reads a line under the longest label it starts with", () => {
+    const region = parseInlineOptionsBlock("id: 1\nlabel: Storage: region\n- EU\n- US")!;
+    const answers: InlineOptionsAnswers = {
+      selections: { "1": ["US"], "2": ["存云端"] },
+      custom: {},
+    };
+    const storageEn = parseInlineOptionsBlock("id: 2\nlabel: Storage\n- 存本地\n- 存云端")!;
+    const answer = formatInlineOptionsAnswer([region, storageEn], answers);
+    expect(answer).toBe("Storage: region: US\nStorage：存云端");
+    expect(inlineAnswersFromMessage([region, storageEn], answer)).toEqual(answers);
   });
 });
 
