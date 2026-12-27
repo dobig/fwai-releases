@@ -21,7 +21,7 @@ const FAILED = new Set(["failure", "timed_out", "startup_failure", "action_requi
 export type DevBuildRunState =
   /** Nothing builds this runtime yet: start one build. */
   | { readonly kind: "start" }
-  /** A build of this runtime is running or waiting for approval. */
+  /** A build of this runtime is running or waiting. */
   | { readonly kind: "running"; readonly url: string }
   /** A build of this runtime failed; a maintainer re-runs it. */
   | { readonly kind: "failed"; readonly url: string };

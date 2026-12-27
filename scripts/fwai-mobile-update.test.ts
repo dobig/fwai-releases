@@ -1076,7 +1076,7 @@ describe("mobile update signing and releases", () => {
           yield* dev.publish("dev", "c0ffee0002");
           expect(yield* dev.tags).toEqual(first);
           expect(yield* dev.runs).toHaveLength(1);
-          expect(yield* dev.summary).toContain("already running or waiting for approval");
+          expect(yield* dev.summary).toContain("already running or waiting");
 
           // A failed build of that runtime is left for a person to re-run.
           yield* dev.setRuns([

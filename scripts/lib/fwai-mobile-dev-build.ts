@@ -105,9 +105,9 @@ export const devBuildReport = (input: {
   const skipped = `${group}: runtime ${input.runtime} ${why}, so its update is skipped`;
   switch (input.decision.kind) {
     case "start":
-      return `${skipped}; started a fwai Dev build for it, waiting for approval: ${input.workflowUrl}`;
+      return `${skipped}; started a fwai Dev build for it: ${input.workflowUrl}`;
     case "running":
-      return `${skipped}; a fwai Dev build for it is already running or waiting for approval: ${input.decision.url}`;
+      return `${skipped}; a fwai Dev build for it is already running or waiting: ${input.decision.url}`;
     case "failed":
       return `${skipped}; the fwai Dev build for it failed, re-run it: ${input.decision.url}`;
   }

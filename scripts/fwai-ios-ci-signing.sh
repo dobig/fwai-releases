@@ -124,13 +124,19 @@ for app in "${apps[@]}"; do
   [ "$(wc -c <"$out/$name-profiles.tgz.b64")" -lt 49152 ] || { echo "$name's profiles are too big for one secret" >&2; exit 1; }
 done
 
-secret() { echo "  gh secret set FWAI_IOS_$1 -R dobig/fwai-releases --env mobile-release < $2"; }
+# fwai Dev builds in mobile-dev, every other app in mobile-release; the main team's identity is in both.
+secret() { echo "  gh secret set FWAI_IOS_$1 -R dobig/fwai-releases --env ${3:-mobile-release} < $2"; }
 echo "==> set the secrets of dobig/fwai-releases' iOS workflow:"
 if [ -z "$reuse" ]; then
   secret "${team}_P12_BASE64" "$out/identity.p12.b64"
   secret "${team}_P12_PASSWORD" "$out/identity.p12-password"
+  if [ "$cn" = 0 ]; then
+    secret "${team}_P12_BASE64" "$out/identity.p12.b64" mobile-dev
+    secret "${team}_P12_PASSWORD" "$out/identity.p12-password" mobile-dev
+  fi
 fi
 for app in "${apps[@]}"; do
   name="${app%%:*}"
-  secret "$(tr '[:lower:]' '[:upper:]' <<<"$name")_PROFILES" "$out/$name-profiles.tgz.b64"
+  secret "$(tr '[:lower:]' '[:upper:]' <<<"$name")_PROFILES" "$out/$name-profiles.tgz.b64" \
+    "$([ "$name" != dev ] || echo mobile-dev)"
 done
