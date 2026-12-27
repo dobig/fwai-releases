@@ -496,6 +496,32 @@ export function agentRequestAwaitsOwner(request: AgentRequest): boolean {
   );
 }
 
+/**
+ * A request as its requester may see it: the approved reply, a rejection's reason and how far the
+ * work got. The agent's draft, the owner's instructions and the work's output stay with the owner.
+ */
+export function agentRequestForRequester(request: AgentRequest): AgentRequest {
+  const { decision, execution } = request;
+  return {
+    ...request,
+    proposal: null,
+    decision:
+      request.status === "rejected" && decision !== null
+        ? {
+            by: decision.by,
+            at: decision.at,
+            action: { kind: "decline" },
+            text: "",
+            reason: decision.reason,
+          }
+        : null,
+    execution:
+      execution === null
+        ? null
+        : { state: execution.state, detail: null, result: null, updatedAt: execution.updatedAt },
+  };
+}
+
 export function isAgentRequestOpen(status: AgentRequestStatus): boolean {
   return status === "pending" || status === "accepted";
 }
