@@ -11,6 +11,7 @@ import type { FwaiPluginTabId } from "@t3tools/client-runtime/fwai/plugins/tabs"
 import type { EnvironmentId, FwaiPluginSummary } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { Platform } from "react-native";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
@@ -18,6 +19,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { connectedEnvironmentIdsAtom, environmentPresentations } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
+import { expoViewConfigOf, fwaiNativePluginTabsSupported } from "./fwaiNativePluginTabs";
 import {
   type FwaiPluginTab,
   type FwaiPluginTabCache,
@@ -87,7 +89,10 @@ export const fwaiPluginTabEntriesAtom = Atom.make((get): FwaiPluginTabCache => {
   return previous !== null && sameFwaiPluginTabs(previous, next) ? previous : next;
 }).pipe(Atom.withLabel("fwai-plugins:tab-entries"));
 
+const pluginTabsSupported = fwaiNativePluginTabsSupported(Platform.OS, expoViewConfigOf());
+
 export const fwaiPluginTabsAtom = Atom.make((get): ReadonlyArray<FwaiPluginTab> => {
+  if (!pluginTabsSupported) return [];
   const catalog = get(environmentCatalog.catalogValueAtom);
   return fwaiPluginTabsOf(
     get(fwaiPluginTabEntriesAtom),

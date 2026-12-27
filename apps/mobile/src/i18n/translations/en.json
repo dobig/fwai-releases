@@ -11884,6 +11884,7 @@
   "a56969d02bc288ee": "Environment",
   "fdeb2e5b4e9e82d8": "Commit",
   "a529cfe8047031a4": "Updated",
+  "d564442e9b71b56f": "Update app",
   "18a2e691d1b41cc7": "Share thread",
   "a105464f5e2ee40a": "Ask a colleague's agent",
   "6dafa1b1aaa8e3a4": "Link with…",
@@ -11908,6 +11909,12 @@
     ]
   ],
   "697f2601472945c8": "Opens this thread's link groups",
+  "0000accfbc5ce323": "A newer version is available",
+  "b9e5911cae9c0984": [
+    "This version no longer gets new features. Install version ",
+    ["version"],
+    " or later."
+  ],
   "8d312dd412580772": "Reconnect to this environment and try again.",
   "5cc512fd5cc02f57": "The local file is unavailable.",
   "42c2b330d1501e1d": "The attachment is unavailable.",
@@ -14663,6 +14670,7 @@
   "e73066565ec617af": "Downloaded, but could not restart the app.",
   "33ceaf55cd028504": "A new version has been downloaded and installs automatically the next time you leave the app. Install it now instead?",
   "e821adbeb7085e2f": "Later",
+  "3dda2a8db5ac866b": "Update",
   "f6b7dae49b652100": "Install Now",
   "6753deea17e91bf5": "ChatGPT shared usage",
   "6548d89073d94bb4": [

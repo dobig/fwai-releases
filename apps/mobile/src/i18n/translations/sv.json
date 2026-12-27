@@ -11993,6 +11993,7 @@
   "a56969d02bc288ee": "Miljö",
   "fdeb2e5b4e9e82d8": "Commit",
   "a529cfe8047031a4": "Uppdaterad",
+  "d564442e9b71b56f": "Uppdatera appen",
   "18a2e691d1b41cc7": "Dela tråd",
   "a105464f5e2ee40a": "Fråga en kollegas agent",
   "6dafa1b1aaa8e3a4": "Länka med …",
@@ -12017,6 +12018,12 @@
     ]
   ],
   "697f2601472945c8": "Öppnar trådens länkgrupper",
+  "0000accfbc5ce323": "En nyare version finns",
+  "b9e5911cae9c0984": [
+    "Den här versionen får inga nya funktioner längre. Installera version ",
+    ["version"],
+    " eller senare."
+  ],
   "8d312dd412580772": "Återanslut till den här miljön och försök igen.",
   "5cc512fd5cc02f57": "Den lokala filen är inte tillgänglig.",
   "42c2b330d1501e1d": "Bilagan är inte tillgänglig.",
@@ -14769,6 +14776,7 @@
   "e73066565ec617af": "Nedladdad, men appen kunde inte startas om.",
   "33ceaf55cd028504": "En ny version har laddats ned och installeras automatiskt nästa gång du lämnar appen. Vill du installera den nu i stället?",
   "e821adbeb7085e2f": "Senare",
+  "3dda2a8db5ac866b": "Uppdatera",
   "f6b7dae49b652100": "Installera nu",
   "6753deea17e91bf5": "Delad användning i ChatGPT",
   "6548d89073d94bb4": [

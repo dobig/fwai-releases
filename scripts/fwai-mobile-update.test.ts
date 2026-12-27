@@ -15,6 +15,23 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Command } from "effect/cli";
 
 import {
+  nativeDependencies,
+  nativeInputsHash,
+  patchedPackageName,
+} from "./lib/fwai-mobile-native-inputs.ts";
+import {
+  compareVersions,
+  encodeMobileSupport,
+  groupDecision,
+  type LineKey,
+  manifestUpdateApp,
+  type MobileSupport,
+  supportPlan,
+  tagBuild,
+  updatePromptProblem,
+  withUpdateApp,
+} from "./lib/fwai-mobile-support.ts";
+import {
   devBuildDecision,
   newestDevBuildTag,
   runtimeOfTagMessage,
@@ -25,6 +42,7 @@ import {
   initRoot,
   issueLeaf,
   loadSigner,
+  retarget,
   rollback,
   rotate,
   Settings,
@@ -360,6 +378,64 @@ describe("mobile update release format", () => {
     expect(runtimeOfTagMessage("no runtime recorded")).toBeUndefined();
   });
 
+  it("plans each line by the newest version of each runtime and refuses a minVersion no build reaches", () => {
+    const build = (version: string, runtime: string) => ({ version, runtime, tag: `t/${version}` });
+    const builds = [build("1.0.29", "a"), build("1.0.31", "a"), build("1.0.30", "b")];
+    expect(supportPlan("1.0.31", builds)).toEqual({
+      supported: [{ runtime: "a", version: "1.0.31" }],
+      dropped: [{ runtime: "b", version: "1.0.30" }],
+    });
+    expect(supportPlan("1.0.9", [build("1.0.10", "c")])).toMatchObject({ dropped: [] });
+    expect(supportPlan("1.0.32", builds)).toContain("no released build is at or above");
+    expect(tagBuild("ios/1", "runtime abc\n\niOS build 1", '{"version":"1.0.35"}')).toEqual({
+      version: "1.0.35",
+      runtime: "abc",
+      tag: "ios/1",
+    });
+    expect(tagBuild("ios/1", "no runtime recorded", '{"version":"1.0.35"}')).toContain(
+      "records no runtime",
+    );
+    expect(tagBuild("ios/1", "runtime abc", "{}")).toContain("no release version");
+  });
+
+  it("asks for an app update only from live JavaScript that shows the prompt", () => {
+    const release = (record: Partial<ReleaseRecord>): OtaRelease => ({
+      tag: "t1",
+      id: 1,
+      record: {
+        kind: "publish",
+        type: "manifest",
+        channel: "production",
+        platform: "ios",
+        runtimeVersion: "rv",
+        createdAt: "2026-12-20T00:00:00.000Z",
+        contentId: "A",
+        withdrawn: null,
+        commit: null,
+        ...record,
+      },
+    });
+    const updateApp = { minVersion: "1.0.32", url: "https://update.test" };
+    expect(updatePromptProblem(undefined)).toContain("never had an update");
+    expect(updatePromptProblem(release({}))).toContain("has no update prompt");
+    expect(updatePromptProblem(release({ type: "directive", contentId: null }))).toContain(
+      "built-in update",
+    );
+    expect(updatePromptProblem(release({ updatePrompt: true }))).toBeUndefined();
+
+    const asked = [release({ updatePrompt: true, updateApp })];
+    expect(groupDecision(asked, "A", updateApp)).toBe("live");
+    expect(groupDecision(asked, "A", undefined)).toBe("publish");
+    expect(groupDecision([release({})], "A", undefined)).toBe("live");
+    expect(groupDecision([release({})], "A", updateApp)).toBe("publish");
+
+    const manifest = JSON.stringify({ launchAsset: {}, extra: { expoClient: {} } });
+    const marked = withUpdateApp(manifest, updateApp)!;
+    expect(manifestUpdateApp(marked)).toEqual(updateApp);
+    expect(JSON.parse(withUpdateApp(marked, undefined)!)).toEqual(JSON.parse(manifest));
+    expect(compareVersions("1.0.10", "1.0.9")).toBeGreaterThan(0);
+  });
+
   it("warns under 30 days of signing certificate validity and refuses under 14", () => {
     expect([30, 29, 14, 13].map(leafStatus)).toEqual(["ok", "warn", "warn", "refuse"]);
   });
@@ -411,8 +487,18 @@ const devFile = (name, fallback) =>
     : fallback;
 const apiPath = args.find((arg) => arg.startsWith("repos/")) ?? "";
 
-// fwai Dev builds: tags.json maps "ios-dev/<build>" to its runtime; runs.json holds workflow runs.
-if (args[0] === "api" && apiPath.includes("/git/matching-refs/tags/")) {
+// Build tags: tags.json maps "ios-dev/<build>" to its runtime, or a release build's tag to
+// {runtime, version}; runs.json holds workflow runs.
+const tagEntry = (tag) => {
+  const entry = devFile("tags.json", {})[tag];
+  return typeof entry === "object" && entry !== null ? entry : { runtime: entry };
+};
+if (args[0] === "api" && apiPath.includes("/contents/apps/desktop/package.json?ref=commit-")) {
+  const tag = apiPath.slice(apiPath.indexOf("?ref=commit-") + 12).replace("_", "/");
+  const { version } = tagEntry(tag);
+  const content = Buffer.from(JSON.stringify({ version })).toString("base64");
+  process.stdout.write(JSON.stringify({ content, encoding: "base64" }));
+} else if (args[0] === "api" && apiPath.includes("/git/matching-refs/tags/")) {
   const prefix = apiPath.slice(apiPath.indexOf("/git/matching-refs/tags/") + 24);
   const refs = Object.keys(devFile("tags.json", {}))
     .filter((tag) => tag.startsWith(prefix))
@@ -420,8 +506,11 @@ if (args[0] === "api" && apiPath.includes("/git/matching-refs/tags/")) {
   process.stdout.write(JSON.stringify([refs]));
 } else if (args[0] === "api" && apiPath.includes("/git/tags/")) {
   const tag = apiPath.slice(apiPath.lastIndexOf("/") + 1).replace("_", "/");
-  const runtime = devFile("tags.json", {})[tag];
-  process.stdout.write(JSON.stringify({ message: "runtime " + runtime + "\n\nbuild " + tag + "\n" }));
+  const { runtime } = tagEntry(tag);
+  const message =
+    (runtime === undefined ? "no runtime recorded" : "runtime " + runtime) + "\n\nbuild " + tag + "\n";
+  const object = { sha: "commit-" + tag.replace("/", "_"), type: "commit" };
+  process.stdout.write(JSON.stringify({ message, object }));
 } else if (args[0] === "api" && apiPath.includes("/actions/workflows/")) {
   const workflow = apiPath.split("/actions/workflows/")[1].split("/")[0];
   const runs = devFile("runs.json", []).filter((run) => run.workflow === workflow).toReversed();
@@ -456,6 +545,11 @@ if (args[0] === "api" && apiPath.includes("/git/matching-refs/tags/")) {
   );
 } else if (args[0] === "release" && args[1] === "create") {
   const tag = args[2];
+  // fail-create: release tags containing any of its lines fail, as an upload can.
+  const failing = NodeFS.existsSync(NodePath.join(root, "fail-create"))
+    ? NodeFS.readFileSync(NodePath.join(root, "fail-create"), "utf8").split("\n").filter(Boolean)
+    : [];
+  if (failing.some((part) => tag.includes(part))) process.exit(1);
   const id = Math.max(0, ...allReleases().map((release) => release.id)) + 1;
   const files = [];
   for (let i = 3; i < args.length && !args[i].startsWith("-"); i++) files.push(args[i]);
@@ -502,17 +596,26 @@ import * as NodePath from "node:path";
 
 const [runtimes, bin, ...args] = process.argv.slice(2);
 const flag = (name) => args[args.indexOf(name) + 1];
+// The CN app's identity comes from scripts/lib/fwai-ios-cn.env; runtimes.json may key it "ios:cn".
+const bundleId = process.env.T3CODE_FWAI_IOS_BUNDLE_ID || "com.fwaii.code";
+const cn = bundleId.endsWith("-cn");
 if (bin === "expo-updates" && args[0] === "runtimeversion:resolve") {
-  const runtimeVersion = JSON.parse(NodeFS.readFileSync(runtimes, "utf8"))[flag("--platform")];
+  const all = JSON.parse(NodeFS.readFileSync(runtimes, "utf8"));
+  const platform = flag("--platform");
+  const runtimeVersion = (cn ? all[platform + ":cn"] : undefined) ?? all[platform];
   process.stdout.write(JSON.stringify({ runtimeVersion }));
 } else if (bin === "expo" && args[0] === "config") {
-  process.stdout.write(JSON.stringify({ name: "fwai", version: "1.0.0" }));
+  const config = { name: "fwai", version: "1.0.0", ios: { bundleIdentifier: bundleId } };
+  process.stdout.write(JSON.stringify(config));
 } else if (bin === "expo" && args[0] === "export") {
   const platform = flag("--platform");
   const out = flag("--output-dir");
-  const bundle = "_expo/static/js/" + platform + "/index-0123.hbc";
+  NodeFS.appendFileSync(runtimes + ".exports", platform + " " + bundleId + "\n");
+  // expo names the bundle by its hash; runtimes.json.code stands for changed JavaScript.
+  const code = NodeFS.existsSync(runtimes + ".code") ? NodeFS.readFileSync(runtimes + ".code", "utf8") : "";
+  const bundle = "_expo/static/js/" + platform + "/index-0123" + code.trim() + ".hbc";
   NodeFS.mkdirSync(NodePath.join(out, NodePath.dirname(bundle)), { recursive: true });
-  NodeFS.writeFileSync(NodePath.join(out, bundle), "bundle for " + platform);
+  NodeFS.writeFileSync(NodePath.join(out, bundle), "bundle for " + platform + " " + bundleId + code);
   NodeFS.writeFileSync(
     NodePath.join(out, "metadata.json"),
     JSON.stringify({ fileMetadata: { [platform]: { bundle, assets: [] } } }),
@@ -525,6 +628,133 @@ if (bin === "expo-updates" && args[0] === "runtimeversion:resolve") {
 
 const TestLayer = Layer.mergeAll(NodeServices.layer, SecureRandom.layerWebCrypto);
 
+/** A line of the support file with builds tagged <prefix>/<n>. */
+const supportLine = (
+  minVersion: string,
+  tagPrefix: "ios" | "ios-cn" | "android",
+  builds: ReadonlyArray<readonly [version: string, runtime: string]>,
+) => ({
+  minVersion,
+  updateUrl: `https://update.test/${tagPrefix}`,
+  tagPrefix,
+  builds: builds.map(([version, runtime], at) => ({ version, runtime, tag: `${tagPrefix}/${at}` })),
+});
+
+let repoNativeInputsHash: string | undefined;
+/** This checkout's native inputs, as the support file must record them for a prod publish. */
+const repoNativeInputs = Effect.gen(function* () {
+  repoNativeInputsHash ??= yield* nativeInputsHash(
+    (yield* Path.Path).resolve(import.meta.dirname, ".."),
+  );
+  return repoNativeInputsHash;
+});
+
+/** Writes a published release straight into the fake gh's store. */
+const seedRelease = Effect.fn("test.seedRelease")(function* (
+  ghDir: string,
+  signer: Signer,
+  group: Pick<ReleaseRecord, "channel" | "platform" | "runtimeVersion">,
+  createdAt: string,
+  content: string,
+  expoClient: unknown = {},
+  extra: Partial<ReleaseRecord> = {},
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = describeFile(bytes(content));
+  const manifest = buildManifest({
+    id: NodeCrypto.randomUUID(),
+    createdAt,
+    runtimeVersion: group.runtimeVersion,
+    launchAsset: manifestAsset(file, "key", undefined),
+    assets: [],
+    expoClient,
+    commit: null,
+  });
+  const record: ReleaseRecord = {
+    ...group,
+    kind: "publish",
+    type: "manifest",
+    createdAt,
+    contentId: contentIdOf({ bundleFile: content, assets: [], expoClient }),
+    withdrawn: null,
+    commit: null,
+    ...extra,
+  };
+  const tag = otaTag(record);
+  const releases = path.join(ghDir, "releases");
+  const ids = [];
+  if (yield* fs.exists(releases)) {
+    for (const name of yield* fs.readDirectory(releases)) {
+      ids.push(JSON.parse(yield* fs.readFileString(path.join(releases, name, "release.json"))).id);
+    }
+  }
+  const assets = path.join(releases, tag, "assets");
+  yield* fs.makeDirectory(assets, { recursive: true });
+  yield* fs.writeFileString(path.join(assets, file.name), content);
+  yield* fs.writeFileString(
+    path.join(assets, "manifest"),
+    encodeSignedResponse({ type: "manifest", json: encodeManifest(manifest) }, signer),
+  );
+  yield* fs.writeFileString(
+    path.join(assets, "meta.json"),
+    encodeMeta({ ...record, files: [file] }),
+  );
+  yield* fs.writeFileString(
+    path.join(releases, tag, "release.json"),
+    JSON.stringify({
+      id: Math.max(0, ...ids) + 1,
+      tag_name: tag,
+      draft: false,
+      body: encodeReleaseNotes(record),
+    }),
+  );
+  return { tag, manifest, file, contentId: record.contentId };
+});
+
+/** The release the site would serve for a group, as the fake gh holds it. */
+const liveRelease = Effect.fn("test.liveRelease")(function* (ghDir: string, group: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const releases = [];
+  for (const tag of yield* fs.readDirectory(path.join(ghDir, "releases"))) {
+    const dir = path.join(ghDir, "releases", tag);
+    const release = JSON.parse(yield* fs.readFileString(path.join(dir, "release.json")));
+    const record = decodeReleaseNotes(release.body);
+    if (record && !release.draft) releases.push({ tag, id: release.id, record, release, dir });
+  }
+  const newest = groupHistories(releases).get(group)?.[0];
+  assert(newest, `nothing live for ${group}`);
+  const found = releases.find((each) => each.tag === newest.tag);
+  assert(found);
+  const assets = path.join(found.dir, "assets");
+  return {
+    ...found,
+    response: yield* fs.readFileString(path.join(assets, "manifest")),
+    meta: JSON.parse(yield* fs.readFileString(path.join(assets, "meta.json"))),
+    assets: (yield* fs.readDirectory(assets)).toSorted(),
+  };
+});
+
+/** The real clock moved on, so each step gets a tag of its own (tags name the second). */
+const later =
+  (minutes: number) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.clockWith((real) => {
+      const ms = minutes * 60_000;
+      const nanos = BigInt(ms) * 1_000_000n;
+      const clock: Clock.Clock = {
+        currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe() + ms,
+        currentTimeMillis: Effect.map(real.currentTimeMillis, (now) => now + ms),
+        currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe() + nanos,
+        currentTimeNanos: Effect.map(real.currentTimeNanos, (now) => now + nanos),
+        monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: real.monotonicTimeNanos,
+        sleep: (duration) => real.sleep(duration),
+      };
+      return Effect.provideService(effect, Clock.Clock, clock);
+    });
+
 describe("mobile update signing and releases", () => {
   /** A sandbox for ~/.fwai-signing, the offline key and the root certificate, plus a fake `gh`. */
   const sandbox = Effect.fn("test.sandbox")(function* () {
@@ -536,6 +766,7 @@ describe("mobile update signing and releases", () => {
       FWAI_SIGNING_DIR: path.join(dir, "signing"),
       FWAI_OTA_ROOT_CERT: path.join(dir, "certs", "root.pem"),
       FWAI_RELEASE_REPO: "test/fwai-releases",
+      FWAI_MOBILE_SUPPORT: path.join(dir, "support.json"),
     };
     const offline = path.join(dir, "offline");
     yield* fs.makeDirectory(offline);
@@ -808,81 +1039,13 @@ describe("mobile update signing and releases", () => {
             certPem: yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem")),
           };
 
-          let nextId = 0;
-          /** Writes a published release straight into the fake gh's store. */
-          const seed = Effect.fn("test.seed")(function* (
+          const seed = (
             group: Pick<ReleaseRecord, "channel" | "platform" | "runtimeVersion">,
             createdAt: string,
             content: string,
-          ) {
-            const file = describeFile(bytes(content));
-            const manifest = buildManifest({
-              id: NodeCrypto.randomUUID(),
-              createdAt,
-              runtimeVersion: group.runtimeVersion,
-              launchAsset: manifestAsset(file, "key", undefined),
-              assets: [],
-              expoClient: {},
-              commit: null,
-            });
-            const record: ReleaseRecord = {
-              ...group,
-              kind: "publish",
-              type: "manifest",
-              createdAt,
-              contentId: contentIdOf({ bundleFile: content, assets: [], expoClient: {} }),
-              withdrawn: null,
-              commit: null,
-            };
-            const tag = otaTag(record);
-            const assets = path.join(box.ghDir, "releases", tag, "assets");
-            yield* fs.makeDirectory(assets, { recursive: true });
-            yield* fs.writeFileString(path.join(assets, file.name), content);
-            yield* fs.writeFileString(
-              path.join(assets, "manifest"),
-              encodeSignedResponse(
-                { type: "manifest", json: encodeManifest(manifest) },
-                firstSigner,
-              ),
-            );
-            yield* fs.writeFileString(
-              path.join(assets, "meta.json"),
-              encodeMeta({ ...record, files: [file] }),
-            );
-            yield* fs.writeFileString(
-              path.join(box.ghDir, "releases", tag, "release.json"),
-              JSON.stringify({
-                id: ++nextId,
-                tag_name: tag,
-                draft: false,
-                body: encodeReleaseNotes(record),
-              }),
-            );
-            return { tag, manifest, file, contentId: record.contentId };
-          });
-
-          /** The release the site would serve for a group, as the fake gh holds it. */
-          const live = Effect.fn("test.live")(function* (group: string) {
-            const releases = [];
-            for (const tag of yield* fs.readDirectory(path.join(box.ghDir, "releases"))) {
-              const dir = path.join(box.ghDir, "releases", tag);
-              const release = JSON.parse(yield* fs.readFileString(path.join(dir, "release.json")));
-              const record = decodeReleaseNotes(release.body);
-              if (record && !release.draft)
-                releases.push({ tag, id: release.id, record, release, dir });
-            }
-            const newest = groupHistories(releases).get(group)?.[0];
-            assert(newest, `nothing live for ${group}`);
-            const found = releases.find((each) => each.tag === newest.tag);
-            assert(found);
-            const assets = path.join(found.dir, "assets");
-            return {
-              ...found,
-              response: yield* fs.readFileString(path.join(assets, "manifest")),
-              meta: JSON.parse(yield* fs.readFileString(path.join(assets, "meta.json"))),
-              assets: (yield* fs.readDirectory(assets)).toSorted(),
-            };
-          });
+            expoClient: unknown = {},
+          ) => seedRelease(box.ghDir, firstSigner, group, createdAt, content, expoClient);
+          const live = (group: string) => liveRelease(box.ghDir, group);
 
           const ios = { channel: "preview", platform: "ios", runtimeVersion: "rv-ios" } as const;
           const android = {
@@ -905,7 +1068,7 @@ describe("mobile update signing and releases", () => {
             (yield* fs.readFileString(d4Meta)).replace('"channel": "dev"', '"channel": "preview"'),
           );
 
-          yield* box.provide(withdraw("staging", "ios", "rv-ios"));
+          yield* box.provide(withdraw("staging", "ios", { runtime: "rv-ios" }));
           const withdrawn = yield* live("preview/ios/rv-ios");
           const back = checkResponse(withdrawn.response);
           expect(back.name).toBe("manifest");
@@ -922,7 +1085,7 @@ describe("mobile update signing and releases", () => {
           expect(withdrawn.release).toMatchObject({ draft: false, latest: false, target: "prod" });
           expect(withdrawn.tag).toMatch(/^ota-preview-ios-rv-ios-\d{8}T\d{6}Z$/);
 
-          yield* box.provide(rollback("staging", "ios", "rv-ios"));
+          yield* box.provide(rollback("staging", "ios", { runtime: "rv-ios" }));
           const rolledBack = yield* live("preview/ios/rv-ios");
           const directive = checkResponse(rolledBack.response);
           expect(directive.name).toBe("directive");
@@ -937,26 +1100,8 @@ describe("mobile update signing and releases", () => {
             fs.readDirectory(path.join(box.ghDir, "releases")),
             (each) => each.toSorted(),
           );
-          /** The real clock moved on, so each step gets a tag of its own (tags name the second). */
-          const later =
-            (minutes: number) =>
-            <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-              Effect.clockWith((real) => {
-                const ms = minutes * 60_000;
-                const nanos = BigInt(ms) * 1_000_000n;
-                const clock: Clock.Clock = {
-                  currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe() + ms,
-                  currentTimeMillis: Effect.map(real.currentTimeMillis, (now) => now + ms),
-                  currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe() + nanos,
-                  currentTimeNanos: Effect.map(real.currentTimeNanos, (now) => now + nanos),
-                  monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
-                  monotonicTimeNanos: real.monotonicTimeNanos,
-                  sleep: (duration) => real.sleep(duration),
-                };
-                return Effect.provideService(effect, Clock.Clock, clock);
-              });
           const before = yield* releaseTags;
-          yield* box.provide(withdraw("dev", "ios", "rv-ios")).pipe(later(1));
+          yield* box.provide(withdraw("dev", "ios", { runtime: "rv-ios" })).pipe(later(1));
           const devWithdrawn = yield* live("dev/ios/rv-ios");
           expect(devWithdrawn.record).toMatchObject({ kind: "withdraw", channel: "dev" });
           expect(devWithdrawn.tag).toMatch(/^ota-dev-ios-rv-ios-\d{8}T\d{6}Z$/);
@@ -966,11 +1111,11 @@ describe("mobile update signing and releases", () => {
             [...before.filter((tag) => tag !== d3), devWithdrawn.tag].toSorted(),
           );
 
-          yield* box.provide(rollback("dev", "ios", "rv-ios")).pipe(later(2));
+          yield* box.provide(rollback("dev", "ios", { runtime: "rv-ios" })).pipe(later(2));
           const devRolledBack = yield* live("dev/ios/rv-ios");
           expect(devRolledBack.record).toMatchObject({ kind: "rollback", type: "directive" });
           // After two cleanups, withdraw still finds an earlier update.
-          yield* box.provide(withdraw("dev", "ios", "rv-ios")).pipe(later(3));
+          yield* box.provide(withdraw("dev", "ios", { runtime: "rv-ios" })).pipe(later(3));
           const devBack = yield* live("dev/ios/rv-ios");
           expect(devBack.meta.files).toEqual([devSeeds[2]!.file]);
           const devTags = (yield* releaseTags).filter((tag) => tag.startsWith("ota-dev-"));
@@ -994,6 +1139,35 @@ describe("mobile update signing and releases", () => {
           expect(checkResponse(rotatedAndroid.response).body).toEqual(androidLive.manifest);
           expect(rotatedAndroid.meta.files).toEqual([androidLive.file]);
           expect(rotatedAndroid.assets).toContain(androidLive.file.name);
+
+          const prodIos = { channel: "production", platform: "ios" } as const;
+          const seedApp = (runtimeVersion: string, day: string, content: string, id: string) =>
+            seed({ ...prodIos, runtimeVersion }, `2026-12-${day}T00:00:00.000Z`, content, {
+              ios: { bundleIdentifier: id },
+            });
+          yield* seedApp("rv-old", "05", "main old", "com.main");
+          yield* seedApp("rv-cn", "05", "cn old", "com.cn");
+          const current = yield* seedApp("rv-new", "06", "main new", "com.main");
+          yield* box.provide(retarget("prod", "ios", "rv-new", "rv-old"));
+          const moved = yield* live("production/ios/rv-old");
+          const movedBody = checkResponse(moved.response).body;
+          expect(movedBody).toEqual({
+            ...current.manifest,
+            id: movedBody.id,
+            createdAt: moved.meta.createdAt,
+            runtimeVersion: "rv-old",
+          });
+          expect(movedBody.id).not.toBe(current.manifest.id);
+          expect(moved.meta).toMatchObject({ runtimeVersion: "rv-old", files: [current.file] });
+          expect(moved.record.contentId).toBe(current.contentId);
+
+          const settled = yield* releaseTags;
+          yield* box.provide(retarget("prod", "ios", "rv-new", "rv-old"));
+          const refusal = (to: string) =>
+            box.provide(retarget("prod", "ios", "rv-new", to)).pipe(Effect.flip);
+          expect((yield* refusal("rv-cn")).message).toContain("not the same app");
+          expect((yield* refusal("rv-none")).message).toContain("no update was ever published");
+          expect(yield* releaseTags).toEqual(settled);
         }),
       ).pipe(Effect.provide(TestLayer)),
   );
@@ -1024,8 +1198,54 @@ describe("mobile update signing and releases", () => {
         }),
       setRuntimes: (runtimes: Record<string, string>) =>
         fs.writeFileString(box.runtimes, JSON.stringify(runtimes)),
-      setBuilds: (builds: Record<string, string>) =>
-        fs.writeFileString(path.join(box.ghDir, "tags.json"), JSON.stringify(builds)),
+      setBuilds: (
+        builds: Record<string, string | { readonly runtime?: string; readonly version: string }>,
+      ) => fs.writeFileString(path.join(box.ghDir, "tags.json"), JSON.stringify(builds)),
+      /** The support file; its native inputs record is this checkout's unless one is given. */
+      setSupport: Effect.fn("test.setSupport")(function* (
+        lines: Record<LineKey, ReturnType<typeof supportLine>>,
+        sha256?: string,
+      ) {
+        const support: MobileSupport = {
+          lines,
+          nativeInputs: {
+            sha256: sha256 ?? (yield* repoNativeInputs),
+            minVersions: {
+              "main/ios": lines["main/ios"].minVersion,
+              "cn/ios": lines["cn/ios"].minVersion,
+              "main/android": lines["main/android"].minVersion,
+            },
+          },
+        };
+        yield* fs.writeFileString(box.env.FWAI_MOBILE_SUPPORT, encodeMobileSupport(support));
+      }),
+      /** What the next export bundles besides its platform and app. */
+      setCode: (code: string) => fs.writeFileString(`${box.runtimes}.code`, code),
+      exports: fs.exists(`${box.runtimes}.exports`).pipe(
+        Effect.flatMap((exists) =>
+          exists ? fs.readFileString(`${box.runtimes}.exports`) : Effect.succeed(""),
+        ),
+        Effect.map((text) => text.trim().split("\n").filter(Boolean)),
+      ),
+      failCreate: (parts: ReadonlyArray<string>) =>
+        fs.writeFileString(path.join(box.ghDir, "fail-create"), parts.join("\n")),
+      seed: (
+        group: Pick<ReleaseRecord, "channel" | "platform" | "runtimeVersion">,
+        createdAt: string,
+        content: string,
+        record: Partial<ReleaseRecord> = {},
+      ) =>
+        Effect.gen(function* () {
+          const leafDir = path.join(box.env.FWAI_SIGNING_DIR, "mobile-updates");
+          const signer: Signer = {
+            keyPem: yield* fs.readFileString(path.join(leafDir, "leaf-key.pem")),
+            certPem: yield* fs.readFileString(path.join(leafDir, "leaf-cert.pem")),
+          };
+          return yield* seedRelease(box.ghDir, signer, group, createdAt, content, {}, record);
+        }),
+      live: (group: string) => liveRelease(box.ghDir, group),
+      box,
+      runCli,
       runs: Effect.gen(function* () {
         if (!(yield* fs.exists(runsFile))) return [];
         const runs: Array<FakeRun> = JSON.parse(yield* fs.readFileString(runsFile));
@@ -1047,6 +1267,10 @@ describe("mobile update signing and releases", () => {
         fs
           .readFileString(path.join(box.ghDir, "releases", tag, "assets", "manifest"))
           .pipe(Effect.map((response) => JSON.parse(signedBodyOf(response)!.json))),
+      recordOf: (tag: string) =>
+        fs
+          .readFileString(path.join(box.ghDir, "releases", tag, "release.json"))
+          .pipe(Effect.map((json) => decodeReleaseNotes(JSON.parse(json).body))),
     };
   });
 
@@ -1135,6 +1359,11 @@ describe("mobile update signing and releases", () => {
         const dev = yield* devSandbox();
         yield* dev.setRuntimes({ ios: "rv-ios", android: "rv-android" });
         yield* dev.setBuilds({});
+        yield* dev.setSupport({
+          "main/ios": supportLine("1.0.0", "ios", [["1.0.0", "rv-ios"]]),
+          "cn/ios": supportLine("1.0.0", "ios-cn", [["1.0.0", "rv-cn"]]),
+          "main/android": supportLine("1.0.0", "android", [["1.0.0", "rv-android"]]),
+        });
         const refused = yield* dev.publish("staging", "c0ffee0001").pipe(Effect.flip);
         expect(refused.message).toContain("no update was ever published");
         yield* dev.publish("staging", "c0ffee0001", ["--new-runtime", "rv-ios,rv-android"]);
@@ -1150,6 +1379,325 @@ describe("mobile update signing and releases", () => {
         const production = tags.find((tag) => tag.startsWith("ota-production-ios-"))!;
         expect((yield* dev.manifestOf(preview)).extra.fwai).toEqual({ commit: "c0ffee0001" });
         expect((yield* dev.manifestOf(production)).extra).not.toHaveProperty("fwai");
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+  it.live(
+    "one prod publish reaches every build at or above minVersion, exporting once per app; a rerun fills only what failed",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const prod = yield* devSandbox();
+          const lines = {
+            "main/ios": supportLine("1.0.29", "ios", [
+              ["1.0.29", "rv-m29"],
+              ["1.0.31", "rv-m31"],
+            ]),
+            "cn/ios": supportLine("1.0.29", "ios-cn", [
+              ["1.0.29", "rv-c29"],
+              ["1.0.31", "rv-c29"],
+            ]),
+            "main/android": supportLine("1.0.32", "android", [["1.0.32", "rv-a32"]]),
+          };
+          yield* prod.setRuntimes({ ios: "rv-m35", "ios:cn": "rv-c-next", android: "rv-a32" });
+          // A tag that names no runtime stops the publish before anything goes out.
+          yield* prod.setBuilds({ "ios/9": { version: "1.0.35" } });
+          yield* prod.setSupport(lines);
+          const unreadable = yield* prod.publish("prod", "c0ffee0001").pipe(Effect.flip);
+          expect(unreadable.message).toContain("ios/9 records no runtime");
+          // A native change nobody vouched for stops it too.
+          yield* prod.setBuilds({
+            "ios/9": { runtime: "rv-m35", version: "1.0.35" },
+            "ios-cn/9": { runtime: "rv-c35", version: "1.0.35" },
+            "ios-dev/1": "rv-dev",
+          });
+          yield* prod.setSupport(lines, "0".repeat(64));
+          const unvouched = yield* prod.publish("prod", "c0ffee0001").pipe(Effect.flip);
+          expect(unvouched.message).toContain("native-inputs --record");
+          expect(yield* prod.tags).toEqual([]);
+
+          yield* prod.setSupport(lines);
+          yield* prod.failCreate(["rv-c35"]);
+          const partial = yield* prod.publish("prod", "c0ffee0001").pipe(Effect.flip);
+          expect(partial.message).toContain("not done for 1 group(s)");
+          expect(partial.message).toContain("production/ios (cn) runtime rv-c35");
+          expect(partial.message).toContain("publishes only what is missing");
+          const groupsOf = (tags: ReadonlyArray<string>) =>
+            tags.map((tag) => tag.replace(/-\d{8}T\d{6}Z$/, "")).toSorted();
+          const first = yield* prod.tags;
+          expect(groupsOf(first)).toEqual([
+            "ota-production-android-rv-a32",
+            "ota-production-ios-rv-c29",
+            "ota-production-ios-rv-m29",
+            "ota-production-ios-rv-m31",
+            "ota-production-ios-rv-m35",
+          ]);
+          // The CN app's new runtime has no build yet: it is named, not published, not fatal.
+          expect(yield* prod.summary).toContain(
+            "production/ios (cn) runtime rv-c-next: no released build runs it yet",
+          );
+          expect(yield* prod.exports).toEqual([
+            "ios com.fwaii.code",
+            "android com.fwaii.code",
+            "ios com.fwaii.code-cn",
+          ]);
+          for (const tag of first) {
+            const manifest = yield* prod.manifestOf(tag);
+            const cn = tag.includes("-rv-c");
+            expect(manifest.runtimeVersion).toBe(tag.split("-")[3] + "-" + tag.split("-")[4]);
+            expect(manifest.extra.expoClient.ios.bundleIdentifier).toBe(
+              cn ? "com.fwaii.code-cn" : "com.fwaii.code",
+            );
+            expect(manifest.extra).not.toHaveProperty("fwai");
+            expect(yield* prod.recordOf(tag)).toMatchObject({
+              kind: "publish",
+              updatePrompt: true,
+            });
+          }
+          const contentOf = Effect.fn("test.contentOf")(function* (tag: string) {
+            return (yield* prod.recordOf(tag))?.contentId;
+          });
+          const mainContent = yield* contentOf(first.find((tag) => tag.includes("rv-m29"))!);
+          expect(yield* contentOf(first.find((tag) => tag.includes("rv-m35"))!)).toBe(mainContent);
+          expect(yield* contentOf(first.find((tag) => tag.includes("rv-c29"))!)).not.toBe(
+            mainContent,
+          );
+
+          // The rerun publishes only the group that failed.
+          yield* prod.failCreate([]);
+          yield* prod.publish("prod", "c0ffee0001").pipe(later(1));
+          const second = yield* prod.tags;
+          expect(groupsOf(second.filter((tag) => !first.includes(tag)))).toEqual([
+            "ota-production-ios-rv-c35",
+          ]);
+
+          // New code reaches every group; then each app's groups are withdrawn or rolled back together.
+          yield* prod.setCode("v2");
+          yield* prod.publish("prod", "c0ffee0002").pipe(later(2));
+          const third = yield* prod.tags;
+          expect(groupsOf(third.filter((tag) => !second.includes(tag)))).toHaveLength(6);
+          yield* prod.box.provide(withdraw("prod", "ios", { app: "main" })).pipe(later(3));
+          for (const runtime of ["rv-m29", "rv-m31", "rv-m35"]) {
+            const live = yield* prod.live(`production/ios/${runtime}`);
+            expect(live.record).toMatchObject({ kind: "withdraw", contentId: mainContent });
+          }
+          expect((yield* prod.live("production/ios/rv-c29")).record.kind).toBe("publish");
+          yield* prod.box.provide(rollback("prod", "ios", { app: "cn" })).pipe(later(4));
+          for (const runtime of ["rv-c29", "rv-c35"]) {
+            expect((yield* prod.live(`production/ios/${runtime}`)).record.kind).toBe("rollback");
+          }
+          expect((yield* prod.live("production/ios/rv-m35")).record.kind).toBe("withdraw");
+          const refused = yield* prod.box
+            .provide(withdraw("staging", "ios", { app: "main" }))
+            .pipe(Effect.flip);
+          expect(refused.message).toContain("pass --runtime");
+          // Nothing on prod is ever deleted.
+          const now = yield* prod.tags;
+          expect(third.filter((tag) => !now.includes(tag))).toEqual([]);
+        }),
+      ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live(
+    "raising minVersion asks older builds to update with their live content; lowering it clears that",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const prod = yield* devSandbox();
+          const lines = (min: string) => ({
+            "main/ios": supportLine(min, "ios", [
+              ["1.0.29", "rv-m29"],
+              ["1.0.31", "rv-m31"],
+            ]),
+            "cn/ios": supportLine("1.0.29", "ios-cn", [["1.0.29", "rv-c29"]]),
+            "main/android": supportLine("1.0.32", "android", [["1.0.32", "rv-a32"]]),
+          });
+          yield* prod.setBuilds({});
+          yield* prod.setRuntimes({ ios: "rv-m31", "ios:cn": "rv-c29", android: "rv-a32" });
+          yield* prod.setSupport(lines("1.0.31"));
+          const old = { channel: "production", platform: "ios", runtimeVersion: "rv-m29" } as const;
+          // Published before the prompt existed: those apps could not show it.
+          yield* prod.seed(old, "2026-12-20T00:00:00.000Z", "old JS");
+          // That line publishes nothing; the other apps' lines still do. Its unreleased runtime is
+          // not also warned about as if the released builds got the update.
+          yield* prod.setRuntimes({ ios: "rv-m-next", "ios:cn": "rv-c29", android: "rv-a32" });
+          const refused = yield* prod.publish("prod", "c0ffee0001").pipe(Effect.flip);
+          expect(yield* prod.summary).not.toContain("rv-m-next");
+          yield* prod.setRuntimes({ ios: "rv-m31", "ios:cn": "rv-c29", android: "rv-a32" });
+          expect(refused.message).toContain(
+            "production/ios (nothing published): runtime rv-m29 (1.0.29) is below minVersion 1.0.31",
+          );
+          expect(refused.message).toContain("has no update prompt");
+          const seeded = yield* prod.tags;
+          expect(seeded.filter((tag) => tag.startsWith("ota-production-ios-rv-m"))).toHaveLength(1);
+          expect(seeded).toEqual(
+            expect.arrayContaining([
+              expect.stringMatching(/^ota-production-ios-rv-c29-/),
+              expect.stringMatching(/^ota-production-android-rv-a32-/),
+            ]),
+          );
+
+          const prompt = yield* prod.seed(old, "2026-12-21T00:00:00.000Z", "prompt JS", {
+            updatePrompt: true,
+          });
+          yield* prod.publish("prod", "c0ffee0001");
+          const asked = yield* prod.live("production/ios/rv-m29");
+          const askedBody = JSON.parse(signedBodyOf(asked.response)!.json);
+          expect(asked.record).toMatchObject({
+            contentId: prompt.contentId,
+            updateApp: { minVersion: "1.0.31", url: "https://update.test/ios" },
+          });
+          expect(askedBody.launchAsset).toEqual(prompt.manifest.launchAsset);
+          expect(askedBody.id).not.toBe(prompt.manifest.id);
+          expect(askedBody.extra.fwai.updateApp).toEqual({
+            minVersion: "1.0.31",
+            url: "https://update.test/ios",
+          });
+          expect(asked.meta.files).toEqual([prompt.file]);
+          const current = yield* prod.live("production/ios/rv-m31");
+          expect(current.record.updateApp).toBeUndefined();
+
+          // Nothing changed: nothing more goes out.
+          const settled = yield* prod.tags;
+          yield* prod.publish("prod", "c0ffee0001").pipe(later(1));
+          expect(yield* prod.tags).toEqual(settled);
+
+          // Back to 1.0.29: the next publish sends it the current content, without the request.
+          yield* prod.setSupport(lines("1.0.29"));
+          yield* prod.publish("prod", "c0ffee0001").pipe(later(2));
+          const cleared = yield* prod.live("production/ios/rv-m29");
+          expect(cleared.record.updateApp).toBeUndefined();
+          expect(cleared.record.contentId).toBe(current.record.contentId);
+          expect(JSON.parse(signedBodyOf(cleared.response)!.json).extra).not.toHaveProperty("fwai");
+
+          // Raised again after rv-m29 was rolled back: it is skipped with a warning, and the
+          // supported builds still get new content.
+          yield* prod.box.provide(rollback("prod", "ios", { runtime: "rv-m29" })).pipe(later(3));
+          yield* prod.setSupport(lines("1.0.31"));
+          yield* prod.setCode("v2");
+          yield* prod.clearSummary;
+          yield* prod.publish("prod", "c0ffee0002").pipe(later(4));
+          expect((yield* prod.live("production/ios/rv-m29")).record.kind).toBe("rollback");
+          expect((yield* prod.live("production/ios/rv-m31")).record.contentId).not.toBe(
+            current.record.contentId,
+          );
+          expect(yield* prod.summary).toContain(
+            "production/ios runtime rv-m29 (1.0.29) is below minVersion 1.0.31, but ota-production-ios-rv-m29",
+          );
+        }),
+      ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("native-inputs fails when native inputs changed since they were recorded", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const prod = yield* devSandbox();
+        const lines = {
+          "main/ios": supportLine("1.0.29", "ios", [["1.0.29", "rv-m29"]]),
+          "cn/ios": supportLine("1.0.29", "ios-cn", [["1.0.29", "rv-c29"]]),
+          "main/android": supportLine("1.0.32", "android", [["1.0.32", "rv-a32"]]),
+        };
+        yield* prod.setSupport(lines);
+        yield* prod.box.provide(prod.runCli(["native-inputs"]));
+        yield* prod.setSupport(lines, "0".repeat(64));
+        const failed = yield* prod.box.provide(prod.runCli(["native-inputs"])).pipe(Effect.flip);
+        expect(failed.message).toContain("raise minVersion");
+        yield* prod.box.provide(prod.runCli(["native-inputs", "--record"]));
+        yield* prod.box.provide(prod.runCli(["native-inputs"]));
+        // A raised minVersion needs recording too.
+        const fs = yield* FileSystem.FileSystem;
+        const recorded = yield* fs.readFileString(prod.box.env.FWAI_MOBILE_SUPPORT);
+        yield* fs.writeFileString(
+          prod.box.env.FWAI_MOBILE_SUPPORT,
+          recorded.replace('"minVersion": "1.0.32"', '"minVersion": "1.0.35"'),
+        );
+        yield* prod.box.provide(prod.runCli(["native-inputs"])).pipe(Effect.flip);
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it("names the package a patch file patches, with or without a version", () => {
+    expect(patchedPackageName("patches/expo-audio@58.0.12.patch")).toBe("expo-audio");
+    expect(patchedPackageName("patches/expo-audio.patch")).toBe("expo-audio");
+    expect(patchedPackageName("patches/@expo__ui@58.0.29.patch")).toBe("@expo/ui");
+    expect(patchedPackageName("patches/@expo__ui.patch")).toBe("@expo/ui");
+    expect(patchedPackageName("patches/@react-native-menu__menu@2.0.0.patch")).toBe(
+      "@react-native-menu/menu",
+    );
+    expect(patchedPackageName("patches/@react-navigation%2Fnative-stack@7.21.0.patch")).toBe(
+      "@react-navigation/native-stack",
+    );
+    expect(patchedPackageName("patches/@react-navigation%2Fnative-stack.patch")).toBe(
+      "@react-navigation/native-stack",
+    );
+    expect(patchedPackageName("patches/@pierre__diffs@1.7.0-beta.4.patch")).toBe("@pierre/diffs");
+  });
+
+  it.live("the native inputs hash follows native files and packages, not JavaScript", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "fwai-native-inputs-" });
+        const write = Effect.fn("test.write")(function* (file: string, text: string) {
+          yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true });
+          yield* fs.writeFileString(path.join(root, file), text);
+        });
+        const pkg = (name: string, version: string, dependencies: Record<string, string> = {}) =>
+          JSON.stringify({ name, version, dependencies });
+        yield* spawner.string(ChildProcess.make("git", ["init", "-q", root]));
+        yield* write(".gitignore", "node_modules\n");
+        yield* write(
+          "apps/mobile/package.json",
+          pkg("mobile", "1.0.0", { "native-a": "1", "js-b": "1" }),
+        );
+        yield* write("apps/mobile/plugins/withThing.cjs", "module.exports = (c) => c;\n");
+        yield* write("apps/mobile/src/App.tsx", "export const App = 1;\n");
+        yield* write("apps/mobile/node_modules/native-a/package.json", pkg("native-a", "1.0.0"));
+        yield* write("apps/mobile/node_modules/native-a/ios/A.swift", "class A {}\n");
+        yield* write(
+          "apps/mobile/node_modules/js-b/package.json",
+          pkg("js-b", "1.0.0", { "native-c": "1" }),
+        );
+        // A native package reached only through a JavaScript one counts too.
+        yield* write("node_modules/native-c/package.json", pkg("native-c", "2.0.0"));
+        yield* write("node_modules/native-c/native-c.podspec", "");
+        const hash = nativeInputsHash(root);
+        expect(yield* nativeDependencies(root)).toEqual(["native-a@1.0.0", "native-c@2.0.0"]);
+        const base = yield* hash;
+
+        yield* write("apps/mobile/src/App.tsx", "export const App = 2;\n");
+        yield* write(
+          "apps/mobile/node_modules/js-b/package.json",
+          pkg("js-b", "1.1.0", { "native-c": "1" }),
+        );
+        // Desktop native code is not the app's.
+        yield* write("native/mutagen/main.go", "package main\n");
+        expect(yield* hash).toBe(base);
+        yield* write("native/apple-speech/AppleSpeechEngine.swift", "class Engine {}\n");
+        expect(yield* hash).not.toBe(base);
+        yield* fs.remove(path.join(root, "native/apple-speech"), { recursive: true });
+        expect(yield* hash).toBe(base);
+        // Only a native package's patch is the app's.
+        yield* write("patches/js-b@1.1.0.patch", "diff\n");
+        expect(yield* hash).toBe(base);
+        yield* write("patches/native-a@1.0.0.patch", "diff\n");
+        expect(yield* hash).not.toBe(base);
+        yield* fs.remove(path.join(root, "patches/native-a@1.0.0.patch"));
+        expect(yield* hash).toBe(base);
+        // A patch of every version of it too.
+        yield* write("patches/native-a.patch", "diff\n");
+        expect(yield* hash).not.toBe(base);
+        yield* fs.remove(path.join(root, "patches/native-a.patch"));
+        expect(yield* hash).toBe(base);
+
+        yield* write("apps/mobile/plugins/withThing.cjs", "module.exports = (c) => ({ ...c });\n");
+        expect(yield* hash).not.toBe(base);
+        yield* write("apps/mobile/plugins/withThing.cjs", "module.exports = (c) => c;\n");
+        expect(yield* hash).toBe(base);
+        yield* write("node_modules/native-c/package.json", pkg("native-c", "2.0.1"));
+        expect(yield* hash).not.toBe(base);
       }),
     ).pipe(Effect.provide(TestLayer)),
   );

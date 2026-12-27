@@ -12072,6 +12072,7 @@
   "a56969d02bc288ee": "Ambiente",
   "fdeb2e5b4e9e82d8": "Commit",
   "a529cfe8047031a4": "Atualizado",
+  "d564442e9b71b56f": "Atualizar app",
   "18a2e691d1b41cc7": "Compartilhar thread",
   "a105464f5e2ee40a": "Perguntar ao agente de um colega",
   "6dafa1b1aaa8e3a4": "Vincular a…",
@@ -12096,6 +12097,12 @@
     ]
   ],
   "697f2601472945c8": "Abre os grupos de vínculos desta thread",
+  "0000accfbc5ce323": "Há uma versão mais recente",
+  "b9e5911cae9c0984": [
+    "Esta versão não recebe mais novos recursos. Instale a versão ",
+    ["version"],
+    " ou posterior."
+  ],
   "8d312dd412580772": "Reconecte-se a este ambiente e tente novamente.",
   "5cc512fd5cc02f57": "O arquivo local não está disponível.",
   "42c2b330d1501e1d": "O anexo não está disponível.",
@@ -14884,6 +14891,7 @@
   "e73066565ec617af": "Baixado, mas não foi possível reiniciar o app.",
   "33ceaf55cd028504": "Uma nova versão foi baixada e será instalada automaticamente na próxima vez que você sair do app. Instalar agora?",
   "e821adbeb7085e2f": "Depois",
+  "3dda2a8db5ac866b": "Atualizar",
   "f6b7dae49b652100": "Instalar agora",
   "6753deea17e91bf5": "Uso compartilhado do ChatGPT",
   "6548d89073d94bb4": [

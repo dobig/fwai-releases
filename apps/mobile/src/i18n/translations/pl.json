@@ -12906,6 +12906,7 @@
   "a56969d02bc288ee": "Środowisko",
   "fdeb2e5b4e9e82d8": "Commit",
   "a529cfe8047031a4": "Zaktualizowano",
+  "d564442e9b71b56f": "Zaktualizuj aplikację",
   "18a2e691d1b41cc7": "Udostępnij wątek",
   "a105464f5e2ee40a": "Zapytaj agenta współpracownika",
   "6dafa1b1aaa8e3a4": "Połącz z…",
@@ -12932,6 +12933,12 @@
     ]
   ],
   "697f2601472945c8": "Otwiera grupy połączeń tego wątku",
+  "0000accfbc5ce323": "Dostępna jest nowsza wersja",
+  "b9e5911cae9c0984": [
+    "Ta wersja nie otrzymuje już nowych funkcji. Zainstaluj wersję ",
+    ["version"],
+    " lub nowszą."
+  ],
   "8d312dd412580772": "Połącz się ponownie z tym środowiskiem i spróbuj ponownie.",
   "5cc512fd5cc02f57": "Lokalny plik jest niedostępny.",
   "42c2b330d1501e1d": "Załącznik jest niedostępny.",
@@ -15997,6 +16004,7 @@
   "e73066565ec617af": "Pobrano, ale nie udało się ponownie uruchomić aplikacji.",
   "33ceaf55cd028504": "Nowa wersja została pobrana i zainstaluje się automatycznie przy następnym wyjściu z aplikacji. Zainstalować ją teraz?",
   "e821adbeb7085e2f": "Później",
+  "3dda2a8db5ac866b": "Aktualizuj",
   "f6b7dae49b652100": "Zainstaluj teraz",
   "6753deea17e91bf5": "Udostępnione użycie ChatGPT",
   "6548d89073d94bb4": [

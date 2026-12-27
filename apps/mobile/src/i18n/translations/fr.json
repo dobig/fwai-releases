@@ -12154,6 +12154,7 @@
   "a56969d02bc288ee": "Environnement",
   "fdeb2e5b4e9e82d8": "Commit",
   "a529cfe8047031a4": "Mis à jour",
+  "d564442e9b71b56f": "Mettre à jour l’app",
   "18a2e691d1b41cc7": "Partager le fil",
   "a105464f5e2ee40a": "Demander à l’agent d’un collègue",
   "6dafa1b1aaa8e3a4": "Lier à…",
@@ -12178,6 +12179,12 @@
     ]
   ],
   "697f2601472945c8": "Ouvre les groupes de liens de ce fil",
+  "0000accfbc5ce323": "Une version plus récente est disponible",
+  "b9e5911cae9c0984": [
+    "Cette version ne reçoit plus de nouvelles fonctionnalités. Installez la version ",
+    ["version"],
+    " ou ultérieure."
+  ],
   "8d312dd412580772": "Reconnectez-vous à cet environnement et réessayez.",
   "5cc512fd5cc02f57": "Le fichier local n’est pas disponible.",
   "42c2b330d1501e1d": "La pièce jointe est indisponible.",
@@ -14968,6 +14975,7 @@
   "e73066565ec617af": "Téléchargée, mais impossible de redémarrer l’app.",
   "33ceaf55cd028504": "Une nouvelle version a été téléchargée et s’installera automatiquement la prochaine fois que vous quitterez l’app. L’installer maintenant ?",
   "e821adbeb7085e2f": "Plus tard",
+  "3dda2a8db5ac866b": "Mettre à jour",
   "f6b7dae49b652100": "Installer maintenant",
   "6753deea17e91bf5": "Utilisation partagée ChatGPT",
   "6548d89073d94bb4": [

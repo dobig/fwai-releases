@@ -5,13 +5,19 @@ import { View } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../components/ui/AppSymbol";
 import { AppText as Text } from "../components/ui/AppText";
+import { SettingsRow } from "../features/settings/components/SettingsRow";
 import { useFormattingLocale } from "../i18n/formattingLocale";
 import { fwaiBuildInfo } from "./fwaiBuildInfo";
 import { fwaiOtaUpdateTimeLabel } from "./fwaiOtaUpdateTime";
+import { currentFwaiUpdateAppRequest, openFwaiUpdateApp } from "./fwaiUpdateApp";
 
-/** About's fwai rows: environment and commit (fwai Dev, fwai Preview), then the update time. */
+/**
+ * About's fwai rows: environment and commit (fwai Dev, fwai Preview), the update time, and the way
+ * to a newer build when this one is below the supported minimum.
+ */
 export function FwaiOtaUpdateRow() {
   const gt = useGT();
+  const updateApp = currentFwaiUpdateAppRequest();
   const locale = useFormattingLocale();
   const updatedAt = fwaiOtaUpdateTimeLabel(Updates, { dev: __DEV__, locale });
   const build = fwaiBuildInfo({
@@ -43,6 +49,15 @@ export function FwaiOtaUpdateRow() {
           icon="arrow.down.circle"
           label={gt({ context: "when the app update now running was published" })`Updated`}
           value={updatedAt}
+        />
+      ) : null}
+      {updateApp ? (
+        <SettingsRow
+          icon="arrow.up.circle"
+          label={gt({
+            context: "opens the store to install a newer version of this app",
+          })`Update app`}
+          onPress={() => openFwaiUpdateApp(updateApp)}
         />
       ) : null}
     </>

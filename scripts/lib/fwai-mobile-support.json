@@ -1,0 +1,63 @@
+{
+  "lines": {
+    "main/ios": {
+      "minVersion": "1.0.29",
+      "updateUrl": "https://beta.itunes.apple.com/v1/app/6836420868",
+      "tagPrefix": "ios",
+      "builds": [
+        {
+          "version": "1.0.29",
+          "runtime": "e78f14589a7004645b9c4e8dd99d1c5e5f949ea9",
+          "tag": "ios/2612200731"
+        }
+      ]
+    },
+    "cn/ios": {
+      "minVersion": "1.0.29",
+      "updateUrl": "https://apps.apple.com/cn/app/id6839909870",
+      "tagPrefix": "ios-cn",
+      "builds": [
+        {
+          "version": "1.0.29",
+          "runtime": "9fce04412f451da4e25b14abe6ca462c251b9ed6",
+          "tag": "ios-cn/2612200739"
+        },
+        {
+          "version": "1.0.31",
+          "runtime": "9fce04412f451da4e25b14abe6ca462c251b9ed6",
+          "tag": "ios-cn/2612240251"
+        },
+        {
+          "version": "1.0.35",
+          "runtime": "be4f85d986af0d697827c49bf09c2bd570f12c14",
+          "tag": "ios-cn/2612270654"
+        }
+      ]
+    },
+    "main/android": {
+      "minVersion": "1.0.32",
+      "updateUrl": "https://github.com/dobig/fwai-releases/releases/latest",
+      "tagPrefix": "android",
+      "builds": [
+        {
+          "version": "1.0.32",
+          "runtime": "9b630c9f9fefe558bd74d05d2816f0959c9e9117",
+          "tag": "android/26122416"
+        },
+        {
+          "version": "1.0.35",
+          "runtime": "2ef0e0dee13600237461d3fd812c87c28bf57bbc",
+          "tag": "android/26122619"
+        }
+      ]
+    }
+  },
+  "nativeInputs": {
+    "sha256": "addfd670f5ae88c8bf86606f12697c89ca04504bad4f300910fc9a511783a3e7",
+    "minVersions": {
+      "main/ios": "1.0.29",
+      "cn/ios": "1.0.29",
+      "main/android": "1.0.32"
+    }
+  }
+}

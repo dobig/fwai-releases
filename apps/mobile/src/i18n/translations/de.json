@@ -12149,6 +12149,7 @@
   "a56969d02bc288ee": "Umgebung",
   "fdeb2e5b4e9e82d8": "Commit",
   "a529cfe8047031a4": "Aktualisiert",
+  "d564442e9b71b56f": "App aktualisieren",
   "18a2e691d1b41cc7": "Thread teilen",
   "a105464f5e2ee40a": "Agenten eines Kollegen fragen",
   "6dafa1b1aaa8e3a4": "Verknüpfen mit …",
@@ -12173,6 +12174,12 @@
     ]
   ],
   "697f2601472945c8": "Öffnet die Verknüpfungsgruppen dieses Threads",
+  "0000accfbc5ce323": "Eine neuere Version ist verfügbar",
+  "b9e5911cae9c0984": [
+    "Diese Version erhält keine neuen Funktionen mehr. Installiere Version ",
+    ["version"],
+    " oder neuer."
+  ],
   "8d312dd412580772": "Verbinde dich erneut mit dieser Umgebung und versuche es noch einmal.",
   "5cc512fd5cc02f57": "Die lokale Datei ist nicht verfügbar.",
   "42c2b330d1501e1d": "Der Anhang ist nicht verfügbar.",
@@ -14973,6 +14980,7 @@
   "e73066565ec617af": "Heruntergeladen, aber die App konnte nicht neu gestartet werden.",
   "33ceaf55cd028504": "Eine neue Version wurde heruntergeladen und wird automatisch installiert, wenn du die App das nächste Mal verlässt. Stattdessen jetzt installieren?",
   "e821adbeb7085e2f": "Später",
+  "3dda2a8db5ac866b": "Aktualisieren",
   "f6b7dae49b652100": "Jetzt installieren",
   "6753deea17e91bf5": "Geteilte ChatGPT-Nutzung",
   "6548d89073d94bb4": [
