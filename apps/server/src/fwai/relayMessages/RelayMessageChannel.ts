@@ -231,12 +231,20 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
+  // A process's first connection lines up across machines only as much as its unjittered startup
+  // sync already does; later reconnects, which an outage lines up, are spread.
+  let connectedBefore = false;
   yield* reconnects.pipe(
     // cloudflared registers several connections per reconnect.
     Stream.debounce(RECONNECT_DEBOUNCE),
     Stream.runForEach(() =>
       Effect.gen(function* () {
-        yield* Effect.sleep(Duration.millis(yield* Random.nextIntBetween(0, RECONNECT_JITTER_MS)));
+        if (connectedBefore) {
+          yield* Effect.sleep(
+            Duration.millis(yield* Random.nextIntBetween(0, RECONNECT_JITTER_MS)),
+          );
+        }
+        connectedBefore = true;
         yield* core.resume;
         yield* force;
         yield* PubSub.publish(reconnectEvents, undefined);

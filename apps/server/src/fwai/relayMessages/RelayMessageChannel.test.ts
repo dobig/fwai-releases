@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -131,6 +132,43 @@ it.effect(
       yield* TestClock.adjust("14 seconds");
       yield* Queue.take(calls);
     }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "the first tunnel connection syncs right after its debounce; later reconnects keep their jitter",
+  () =>
+    Effect.gen(function* () {
+      const { calls, reconnect } = yield* makeChannel({
+        types: [RelayMessageTypes.handling({ definition: Note, handle: () => Effect.void })],
+      });
+      // cloudflared registers four connections about a second apart; each burst syncs once.
+      const connect = Effect.gen(function* () {
+        for (let connection = 0; connection < 4; connection++) {
+          yield* reconnect;
+          yield* TestClock.adjust("1 second");
+        }
+        yield* TestClock.adjust("2 seconds");
+      });
+      // Messages that reached the relay after the startup sync wait only for the debounce.
+      yield* Queue.take(calls);
+      yield* connect;
+      assert.strictEqual(yield* Queue.size(calls), 1);
+      yield* Queue.take(calls);
+      yield* connect;
+      assert.strictEqual(yield* Queue.size(calls), 0);
+      yield* TestClock.adjust("10 seconds");
+      assert.strictEqual(yield* Queue.size(calls), 1);
+      yield* Queue.take(calls);
+      yield* TestClock.adjust("6 hours");
+      assert.strictEqual(yield* Queue.size(calls), 0);
+    }).pipe(
+      Effect.scoped,
+      // The longest jitter, so a jittered sync cannot pass for an immediate one.
+      Effect.provideService(Random.Random, {
+        nextDoubleUnsafe: () => 1 - Number.EPSILON,
+        nextIntUnsafe: () => Number.MAX_SAFE_INTEGER,
+      }),
+    ),
 );
 
 it.effect("a written message starts a round", () =>
