@@ -86,7 +86,8 @@ export const CLI_RELEASE_CHANNELS: ReadonlyArray<CliReleaseChannel> = [
 ];
 
 export function cliReleaseChannelOf(version: string): CliReleaseChannel {
-  const channel = /^[^-+]+-(nightly|preview)\.\d{8}\.\d+$/.exec(version)?.[1];
+  const channel = /^[^-+]+-(nightly|preview|dev)\.\d{8}\.\d+$/.exec(version)?.[1]; // fwai: dev
+  if (channel === "dev") return "preview"; // fwai: a fwai Dev build is a preview build
   return channel === "nightly" || channel === "preview" ? channel : "stable";
 }
 

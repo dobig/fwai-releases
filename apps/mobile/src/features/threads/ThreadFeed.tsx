@@ -7,6 +7,7 @@ import { readAloudController } from "../read-aloud/playback";
 import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
 import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
 import { InlineOptionsReply, replyOf } from "../../fwai/inlineOptions/FwaiInlineOptions"; // fwai:
+import { useInlineOptionsFeedScroll } from "../../fwai/inlineOptions/fwaiInlineOptionsFeed"; // fwai:
 import * as FwaiSideChat from "../../fwai/chat/SideChatReplyHighlight"; // fwai:
 import {
   markReadAloudUserScroll,
@@ -3500,6 +3501,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     [readsHere],
   );
   const { listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
+  useInlineOptionsFeedScroll(listRef, props); // fwai: a reply's "Other" input scrolls above the keyboard
   const workflowOpening = useWorkflowOpening(props.detailRef);
   const guestShare = useThreadGuestShare(props.detailRef);
   const deviceType = useDeviceType();

@@ -1,5 +1,11 @@
 import * as Schema from "effect/Schema";
 
+import {
+  type DevBuildRunState,
+  devBuildRunState,
+  type WorkflowRun,
+} from "./fwai-dev-build-runs.ts";
+
 // fwai Dev builds tag their commit ios-dev/<build> or android-dev/<versionCode> with "runtime <rv>".
 // `publish --stage dev` publishes a platform only for the newest build's runtime; otherwise it
 // skips it and starts one build (docs/fwai/release.md, "fwai Dev").
@@ -63,50 +69,23 @@ export const newestDevBuildTag = (
 export const runtimeOfTagMessage = (message: string) =>
   /^runtime ([0-9A-Za-z.-]{1,64})$/.exec(message.split("\n", 1)[0]?.trim() ?? "")?.[1];
 
-export const WorkflowRuns = Schema.Struct({
-  workflow_runs: Schema.Array(
-    Schema.Struct({
-      display_title: Schema.String,
-      status: Schema.NullOr(Schema.String),
-      conclusion: Schema.NullOr(Schema.String),
-      html_url: Schema.String,
-    }),
-  ),
-});
-export type WorkflowRun = (typeof WorkflowRuns.Type)["workflow_runs"][number];
-
-const FAILED = new Set(["failure", "timed_out", "startup_failure", "action_required", "stale"]);
-
 export type DevBuildDecision =
   /** The newest build runs this runtime: publish the update. */
-  | { readonly kind: "current" }
-  /** Native code changed and nothing builds this runtime yet: start one build. */
-  | { readonly kind: "start" }
-  /** A build of this runtime is running or waiting for approval. */
-  | { readonly kind: "running"; readonly url: string }
-  /** A build of this runtime failed; a maintainer re-runs it. */
-  | { readonly kind: "failed"; readonly url: string };
+  { readonly kind: "current" } | DevBuildRunState;
 
 /**
- * What a dev publish does for one platform. Builds of other runtimes do not count, and neither
- * does a cancelled one (a newer build replaced it) or a successful one whose tag is not the
- * newest (the runtime came back after a later build), so either starts a build again.
+ * What a dev publish does for one platform. A successful build whose tag is not the newest (the
+ * runtime came back after a later build) starts a build again too.
  */
 export const devBuildDecision = (input: {
   readonly platform: DevBuildPlatform;
   readonly runtime: string;
   readonly builtRuntime: string | undefined;
   readonly runs: ReadonlyArray<WorkflowRun>;
-}): DevBuildDecision => {
-  if (input.builtRuntime === input.runtime) return { kind: "current" };
-  const title = devBuildRunTitle(input.platform, input.runtime);
-  const runs = input.runs.filter((run) => run.display_title === title);
-  const running = runs.find((run) => run.status !== "completed");
-  if (running) return { kind: "running", url: running.html_url };
-  const failed = runs.find((run) => run.status === "completed" && FAILED.has(run.conclusion ?? ""));
-  if (failed) return { kind: "failed", url: failed.html_url };
-  return { kind: "start" };
-};
+}): DevBuildDecision =>
+  input.builtRuntime === input.runtime
+    ? { kind: "current" }
+    : devBuildRunState(input.runs, devBuildRunTitle(input.platform, input.runtime));
 
 /** One line for the log and the run summary. */
 export const devBuildReport = (input: {

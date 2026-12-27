@@ -7,17 +7,18 @@ import {
   everyInlineQuestionHasRecommendation,
   inlineOptionsQuestionForFence,
   inlineOptionsSendOnPick,
+  inlineAnswersFromMessage,
   inlineOptionsStatus,
-  inlineSelectionsFromMessage,
+  inlineOtherAnswer,
+  NO_INLINE_OPTIONS_ANSWERS,
   parseInlineOptionsMessage,
-  recommendedInlineSelections,
+  type InlineOptionsAnswers,
   type InlineOptionsQuestion,
-  type InlineOptionsSelections,
 } from "@t3tools/client-runtime/fwai/inline-options/inlineOptions";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { createContext, use, type ReactElement, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { createContext, use, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { Pressable, TextInput, View, type TextInputInstance } from "react-native";
 import type { MarkdownCodeBlock } from "react-native-enriched-markdown";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -26,6 +27,7 @@ import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
+import { revealAboveKeyboard } from "./fwaiInlineOptionsFeed";
 import { fwaiInlineOptionsStore, NO_TIMELINE, timelineAtom } from "./fwaiInlineOptionsState";
 
 interface InlineOptionsScope {
@@ -33,8 +35,8 @@ interface InlineOptionsScope {
   readonly messageId: string;
   readonly questions: ReadonlyArray<InlineOptionsQuestion>;
   readonly answerable: boolean;
-  /** What the user message after the reply picked, once there is one. */
-  readonly answered: InlineOptionsSelections;
+  /** What the user message after the reply answered, once there is one. */
+  readonly answered: InlineOptionsAnswers;
 }
 
 const Scope = createContext<InlineOptionsScope | null>(null);
@@ -68,7 +70,9 @@ export function InlineOptionsReply(props: {
           messageId,
           questions,
           answerable,
-          answered: answer ? inlineSelectionsFromMessage(questions, answer) : {},
+          answered: answer
+            ? inlineAnswersFromMessage(questions, answer)
+            : NO_INLINE_OPTIONS_ANSWERS,
         }
       : null;
   return <Scope value={scope}>{props.children}</Scope>;
@@ -107,13 +111,25 @@ function InlineOptionsQuestionBlock({
   const draft = useAtomValue(fwaiInlineOptionsStore.draftAtom(scope.threadRef));
   const sender = useAtomValue(fwaiInlineOptionsStore.senderAtom(scope.threadRef));
   const enabled = scope.answerable && sender !== null && draft?.sending !== true;
-  const selections = scope.answerable
-    ? fwaiInlineOptionsStore.selectionsFor(draft, scope.messageId)
+  const answers = scope.answerable
+    ? fwaiInlineOptionsStore.answersFor(draft, scope.messageId)
     : scope.answered;
-  const picked = selections[question.id] ?? [];
+  const picked = answers.selections[question.id] ?? [];
+  const otherOpen = question.id in answers.custom;
+  // An open, empty "Other" is not an answer yet, so a pick it has not replaced stays the only mark.
+  const otherChecked =
+    inlineOtherAnswer(answers, question.id) !== null || (otherOpen && picked.length === 0);
   const sendOnPick = inlineOptionsSendOnPick(scope.questions);
   const last = scope.questions.at(-1)?.id === question.id;
   const recommended = gt({ context: "an option the agent suggests" })`Recommended`;
+  const otherLabel = gt({ context: "a choice that lets the user type their own answer" })`Other`;
+  // Focus only after a tap, not when the feed mounts the row again.
+  const focusOther = useRef(false);
+  const claimFocus = () => {
+    const tapped = focusOther.current;
+    focusOther.current = false;
+    return tapped;
+  };
 
   const pick = (label: string) =>
     fwaiInlineOptionsStore.pick(scope.threadRef, scope.messageId, scope.questions, question, label);
@@ -175,37 +191,160 @@ function InlineOptionsQuestionBlock({
             </View>
           );
         })}
+        <View className="border-t border-border-subtle">
+          <Pressable
+            accessibilityRole={question.multiple ? "checkbox" : "radio"}
+            accessibilityState={{
+              checked: otherChecked,
+              disabled: !enabled,
+              ...(scope.answerable ? { expanded: otherOpen } : {}),
+            }}
+            accessibilityLabel={`${question.label}, ${otherLabel}`}
+            disabled={!enabled}
+            className={cn(
+              "min-h-12 flex-row items-center gap-3 px-4 py-2.5 active:bg-subtle",
+              !enabled && !otherChecked && "opacity-45",
+            )}
+            onPress={() => {
+              focusOther.current = !otherOpen;
+              fwaiInlineOptionsStore.toggleOther(
+                scope.threadRef,
+                scope.messageId,
+                scope.questions,
+                question,
+              );
+            }}
+          >
+            <Text textRole="body" className="min-w-0 flex-1">
+              {otherLabel}
+            </Text>
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              className="size-6 items-center justify-center"
+            >
+              {otherChecked ? (
+                <SymbolView
+                  name="checkmark"
+                  size={18}
+                  tintColorClassName="accent-primary-text"
+                  type="monochrome"
+                  weight="semibold"
+                />
+              ) : null}
+            </View>
+          </Pressable>
+          {otherOpen && scope.answerable ? (
+            <OtherInput
+              scope={scope}
+              question={question}
+              label={`${question.label}, ${otherLabel}`}
+              initialText={answers.custom[question.id] ?? ""}
+              editable={enabled}
+              claimFocus={claimFocus}
+            />
+          ) : null}
+          {otherOpen && !scope.answerable ? (
+            <View className="px-4 pb-3">
+              <Text textRole="body" className="text-foreground">
+                {inlineOtherAnswer(answers, question.id)}
+              </Text>
+            </View>
+          ) : null}
+        </View>
       </ListSection>
-      {last && !sendOnPick && enabled ? (
-        <InlineOptionsSendBar scope={scope} selections={selections} />
+      {last && enabled && (!sendOnPick || otherOpen) ? (
+        <InlineOptionsSendBar scope={scope} answers={answers} sendOnly={sendOnPick} />
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * The text box under an open "Other". Its starting text is taken once: the store's copy changes on
+ * every keystroke, and feeding it back would reset an IME composition such as pinyin.
+ */
+function OtherInput(props: {
+  scope: InlineOptionsScope;
+  question: InlineOptionsQuestion;
+  label: string;
+  initialText: string;
+  editable: boolean;
+  /** True once after a tap on "Other", so a row the feed mounts again does not take focus. */
+  claimFocus: () => boolean;
+}) {
+  const gt = useGT();
+  const { scope, question } = props;
+  const [initialText] = useState(props.initialText);
+  const input = useRef<TextInputInstance | null>(null);
+  const stopRevealing = useRef<(() => void) | null>(null);
+  const threadKey = scopedThreadKey(scope.threadRef.environmentId, scope.threadRef.threadId);
+  const reveal = () => {
+    stopRevealing.current?.();
+    stopRevealing.current = revealAboveKeyboard(threadKey, input.current);
+  };
+  return (
+    <View className="px-4 pb-3">
+      <TextInput
+        accessibilityLabel={props.label}
+        placeholder={gt`Your answer`}
+        ref={(node) => {
+          input.current = node;
+          if (node !== null && props.claimFocus()) node.focus();
+        }}
+        onFocus={reveal}
+        onBlur={() => {
+          stopRevealing.current?.();
+          stopRevealing.current = null;
+        }}
+        // A wrapped line grows the input down, under the keyboard again.
+        onContentSizeChange={() => {
+          if (stopRevealing.current !== null) reveal();
+        }}
+        defaultValue={initialText}
+        multiline
+        editable={props.editable}
+        textAlignVertical="top"
+        className="max-h-32 min-h-10 rounded-xl bg-subtle px-3 py-2.5 font-sans text-base text-foreground"
+        onChangeText={(text) =>
+          fwaiInlineOptionsStore.setOtherText(
+            scope.threadRef,
+            scope.messageId,
+            scope.questions,
+            question,
+            text,
+          )
+        }
+      />
     </View>
   );
 }
 
 function InlineOptionsSendBar({
   scope,
-  selections,
+  answers,
+  sendOnly,
 }: {
   scope: InlineOptionsScope;
-  selections: InlineOptionsSelections;
+  answers: InlineOptionsAnswers;
+  /** A lone single choice shows the bar only for its "Other" answer. */
+  sendOnly: boolean;
 }) {
   const gt = useGT();
   const total = scope.questions.length;
-  const answered = answeredInlineQuestionCount(scope.questions, selections);
+  const answered = answeredInlineQuestionCount(scope.questions, answers);
   return (
     <View className="flex-row flex-wrap justify-end gap-2">
-      {everyInlineQuestionHasRecommendation(scope.questions) ? (
+      {!sendOnly && everyInlineQuestionHasRecommendation(scope.questions) ? (
         <Button
           size="compact"
           tone="secondary"
           label={gt`Select all recommended`}
           onPress={() =>
-            fwaiInlineOptionsStore.setSelections(
+            fwaiInlineOptionsStore.selectRecommended(
               scope.threadRef,
               scope.messageId,
               scope.questions,
-              recommendedInlineSelections(scope.questions),
             )
           }
         />

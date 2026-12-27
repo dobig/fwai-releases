@@ -19,6 +19,13 @@ import { Command, Flag } from "effect/cli";
 
 import { FwaiDesktopRuntimeFingerprint } from "@t3tools/shared/fwaiDesktopRuntime";
 import {
+  DEV_BUILD_REF,
+  DEV_BUILD_WORKFLOW,
+  devBuildDecision,
+  desktopRuntimeKey,
+} from "./lib/fwai-desktop-dev-build.ts";
+import { WorkflowRuns } from "./lib/fwai-dev-build-runs.ts";
+import {
   computeDesktopRuntimeFingerprint,
   RELEASE_RUNTIME_ASSET,
 } from "./lib/fwai-desktop-runtime-fingerprint.ts";
@@ -101,9 +108,14 @@ export const Settings = Effect.gen(function* () {
     serverDist: yield* Config.String("FWAI_DESKTOP_SERVER_DIST").pipe(
       Config.withDefault(path.join(settings.root, BUNDLE_DIR)),
     ),
+    /** The Actions run's summary, where a started fwai Dev build is reported. */
+    summary: yield* Config.String("GITHUB_STEP_SUMMARY").pipe(Config.option),
   };
 });
-type Settings = OtaSettings & { readonly serverDist: string };
+type Settings = OtaSettings & {
+  readonly serverDist: string;
+  readonly summary: Option.Option<string>;
+};
 
 /** The commit the manifest names: the pipeline's, or this checkout's. */
 const sourceCommit = Effect.fn("sourceCommit")(function* (settings: Settings) {
@@ -132,6 +144,8 @@ const RuntimeRecord = Schema.Struct({
   parts: Schema.Record(Schema.String, Schema.String),
 });
 
+type DesktopRuntimeRecordOf = typeof RuntimeRecord.Type;
+
 /** The runtime record (fwai-desktop-runtime.json) of the channel's newest full release. */
 const fullReleaseRuntime = Effect.fn("fullReleaseRuntime")(function* (
   settings: Settings,
@@ -152,17 +166,21 @@ const fullReleaseRuntime = Effect.fn("fullReleaseRuntime")(function* (
     });
   }
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "fwai-desktop-runtime-" });
-  yield* run("gh", [
-    "release",
-    "download",
-    full.tag_name,
-    "-R",
-    settings.repo,
-    "-p",
-    RELEASE_RUNTIME_ASSET,
-    "-D",
-    dir,
-  ]);
+  yield* run(
+    "gh",
+    [
+      "release",
+      "download",
+      full.tag_name,
+      "-R",
+      settings.repo,
+      "-p",
+      RELEASE_RUNTIME_ASSET,
+      "-D",
+      dir,
+    ],
+    { capture: true },
+  );
   const record = yield* decodeJson(
     RuntimeRecord,
     yield* fs.readFileString(path.join(dir, RELEASE_RUNTIME_ASSET)),
@@ -171,26 +189,153 @@ const fullReleaseRuntime = Effect.fn("fullReleaseRuntime")(function* (
   return { tag: full.tag_name, record };
 }, Effect.scoped);
 
-/** The channel's full release, once this checkout's runtime is the one its apps run. */
+const DesktopPackage = Schema.Struct({ version: Schema.String });
+
+const desktopPackageVersion = Effect.fn("desktopPackageVersion")(function* (settings: Settings) {
+  const path = yield* Path.Path;
+  const { version } = yield* decodeJson(
+    DesktopPackage,
+    yield* readText(path.join(settings.root, "apps/desktop/package.json"), "no apps/desktop"),
+    "apps/desktop/package.json",
+  );
+  return version;
+});
+
+/**
+ * A line in the log (an annotation in Actions) and in the run's summary. On stderr: `plan`'s
+ * stdout is its mode alone.
+ */
+const report = Effect.fn("report")(function* (
+  settings: Settings,
+  level: "notice" | "warning",
+  text: string,
+) {
+  yield* Console.error(settings.inActions ? `::${level}::${text}` : `${level}: ${text}`);
+  if (Option.isSome(settings.summary)) {
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.writeFileString(settings.summary.value, `${text}\n\n`, { flag: "a" });
+  }
+});
+
+/**
+ * dev only, once this checkout's runtime is not the newest fwai Dev build's (or there is none): no
+ * installed fwai Dev can take a hot update, so this starts one fwai Dev build for the runtime
+ * instead, unless one for it is running or failed (docs/fwai/release.md, "Dev").
+ */
+const startDevBuildIfNeeded = Effect.fn("startDevBuildIfNeeded")(function* (
+  settings: Settings,
+  local: LocalRuntime,
+  newest: DesktopRuntimeRecordOf | undefined,
+) {
+  const key = desktopRuntimeKey(local);
+  const runs = yield* decodeJson(
+    WorkflowRuns,
+    yield* run(
+      "gh",
+      [
+        "api",
+        `repos/${settings.repo}/actions/workflows/${DEV_BUILD_WORKFLOW}/runs?branch=${DEV_BUILD_REF}&event=workflow_dispatch&per_page=100`,
+      ],
+      { capture: true },
+    ),
+    `${DEV_BUILD_WORKFLOW} runs of ${settings.repo}`,
+  );
+  const decision = devBuildDecision({
+    key,
+    newestBuildKey: newest === undefined ? undefined : desktopRuntimeKey(newest),
+    runs: runs.workflow_runs,
+  });
+  switch (decision.kind) {
+    case "unchanged":
+      return;
+    case "running":
+      return yield* report(
+        settings,
+        "notice",
+        `A fwai Dev build for desktop runtime ${key} is already running: ${decision.url}`,
+      );
+    case "failed":
+      return yield* report(
+        settings,
+        "warning",
+        `The fwai Dev build for desktop runtime ${key} failed: ${decision.url}. It is not started again: re-run it there.`,
+      );
+    case "start":
+      yield* run(
+        "gh",
+        [
+          "workflow",
+          "run",
+          DEV_BUILD_WORKFLOW,
+          "-R",
+          settings.repo,
+          "--ref",
+          DEV_BUILD_REF,
+          "-f",
+          `runtime=${key}`,
+        ],
+        { capture: true },
+      );
+      return yield* report(
+        settings,
+        "notice",
+        [
+          `Started a fwai Dev build for desktop runtime ${key}: https://github.com/${settings.repo}/actions/workflows/${DEV_BUILD_WORKFLOW}?query=branch%3A${DEV_BUILD_REF}.`,
+          `When it finishes, the newest vX.Y.Z-dev.* draft at https://github.com/${settings.repo}/releases has the installers (fwai-devstage-<version>-arm64.dmg and -x64.dmg); installed fwai Dev apps need it installed by hand once.`,
+        ].join(" "),
+      );
+  }
+});
+
+type LocalRuntime = Effect.Success<ReturnType<typeof computeDesktopRuntimeFingerprint>>;
+type FullReleaseRuntime = Effect.Success<ReturnType<typeof fullReleaseRuntime>>;
+
+const runtimeMismatch = (full: FullReleaseRuntime, local: LocalRuntime) =>
+  local.fingerprint === full.record.fingerprint
+    ? undefined
+    : new DesktopNeedsFullReleaseError({
+        reason: [
+          `this checkout's desktop runtime ${local.fingerprint} is not ${full.tag}'s ${full.record.fingerprint}: ${changedRuntimeParts(full.record, local).join(", ")} changed.`,
+          "Only a full release (a new version) ships that; a hot update would reach no installed app.",
+        ].join("\n"),
+      });
+
+/** This checkout's desktop runtime at `version` (the package's own when there is no release). */
+const localRuntime = Effect.fn("localRuntime")(function* (
+  settings: Settings,
+  version: string | undefined,
+) {
+  return yield* computeDesktopRuntimeFingerprint({
+    repoRoot: settings.root,
+    version: version ?? (yield* desktopPackageVersion(settings)),
+  });
+});
+
+/**
+ * The stage's full release, once this checkout's runtime is the one its apps run. On dev, when it
+ * is not, a fwai Dev build for this runtime is started first (startDevBuildIfNeeded).
+ */
 const installedRuntime = Effect.fn("installedRuntime")(function* (
   settings: Settings,
   releases: ReadonlyArray<GitHubRelease>,
-  channel: ReturnType<typeof channelForStage>,
+  stage: Stage,
 ) {
-  const full = yield* fullReleaseRuntime(settings, releases, channel);
-  const local = yield* computeDesktopRuntimeFingerprint({
-    repoRoot: settings.root,
-    version: full.record.version,
-  });
-  if (local.fingerprint !== full.record.fingerprint) {
-    return yield* new DesktopNeedsFullReleaseError({
-      reason: [
-        `this checkout's desktop runtime ${local.fingerprint} is not ${full.tag}'s ${full.record.fingerprint}: ${changedRuntimeParts(full.record, local).join(", ")} changed.`,
-        "Only a full release (a new version) ships that; a hot update would reach no installed app.",
-      ].join("\n"),
-    });
-  }
-  return full;
+  const full = yield* fullReleaseRuntime(settings, releases, channelForStage(stage)).pipe(
+    Effect.catchTags({
+      DesktopNeedsFullReleaseError: (error) =>
+        (stage === "dev"
+          ? localRuntime(settings, undefined).pipe(
+              Effect.flatMap((local) => startDevBuildIfNeeded(settings, local, undefined)),
+            )
+          : Effect.void
+        ).pipe(Effect.andThen(Effect.fail(error))),
+    }),
+  );
+  const local = yield* localRuntime(settings, full.record.version);
+  const mismatch = runtimeMismatch(full, local);
+  if (mismatch === undefined) return full;
+  if (stage === "dev") yield* startDevBuildIfNeeded(settings, local, full.record);
+  return yield* mismatch;
 });
 
 /**
@@ -312,12 +457,13 @@ export const publish = Effect.fn("publish")(function* (stage: Stage, force: bool
     );
     return undefined;
   }
-  const signer = yield* loadSigner(settings, DESKTOP_LEAF);
   const channel = channelForStage(stage);
   const { releases, histories } = yield* listDesktopReleases(settings);
 
   // The installed apps' runtime first: a bundle for any other one would reach nobody.
-  const full = yield* installedRuntime(settings, releases, channel);
+  const full = yield* installedRuntime(settings, releases, stage);
+  // After the runtime check, so a dev build starts on a machine without the signing key too.
+  const signer = yield* loadSigner(settings, DESKTOP_LEAF);
   const runtimeVersion = full.record.fingerprint;
   const label = labelOf(channel, runtimeVersion);
   yield* Console.log(`${label}: ${full.tag} ${full.record.version}`);
@@ -529,13 +675,11 @@ export const list = Effect.fn("list")(function* (stage: Stage) {
  */
 type ReleasePlan = "full" | "hot" | "skip";
 
-const DesktopPackage = Schema.Struct({ version: Schema.String });
-
 /**
  * Decides before anything deploys. prod goes by this checkout's version (apps/desktop/package.json):
  * not released yet is a full release; released with the desktop runtime unchanged is a hot update;
- * released with another runtime fails, since only a new version ships that. staging never builds
- * installers: a hot update when its apps' runtime is this one, else nothing.
+ * released with another runtime fails. staging and dev: a hot update when their apps' runtime is
+ * this one, else nothing (on dev, a fwai Dev build).
  */
 export const plan = Effect.fn("plan")(function* (stage: Stage) {
   const settings = yield* Settings;
@@ -544,7 +688,7 @@ export const plan = Effect.fn("plan")(function* (stage: Stage) {
   const decided = (mode: ReleasePlan, why: string) =>
     Console.error(why).pipe(Effect.andThen(Console.log(mode)), Effect.as(mode));
   if (stage !== "prod") {
-    return yield* installedRuntime(settings, releases, channelForStage(stage)).pipe(
+    return yield* installedRuntime(settings, releases, stage).pipe(
       Effect.flatMap((full) =>
         decided("hot", `${full.tag}'s desktop runtime is this checkout's: a hot update`),
       ),
@@ -563,7 +707,7 @@ export const plan = Effect.fn("plan")(function* (stage: Stage) {
   if (!releases.some((release) => release.tag_name === tag)) {
     return yield* decided("full", `${tag} is not released yet: a full release, no hot update`);
   }
-  const full = yield* installedRuntime(settings, releases, "production").pipe(
+  const full = yield* installedRuntime(settings, releases, "prod").pipe(
     Effect.catchTags({
       DesktopNeedsFullReleaseError: (error) =>
         Effect.fail(

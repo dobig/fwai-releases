@@ -82,7 +82,12 @@ const make = Effect.gen(function* () {
     const state: FwaiDesktopHotUpdateState = {
       enabled: false,
       status: "idle",
-      running: { version: environment.appVersion, commit: "", createdAt: null, builtin: true },
+      running: {
+        version: environment.appVersion,
+        commit: Option.isSome(startup) ? (startup.value.packageCommit ?? "") : "",
+        createdAt: null,
+        builtin: true,
+      },
       next: null,
       downloadPercent: null,
       rolledBack: null,

@@ -10,17 +10,20 @@ import {
   formatInlineOptionsAnswer,
   inlineOptionsSendOnPick,
   inlineOptionsStatus,
-  NO_INLINE_OPTIONS_SELECTIONS,
-  toggleInlineOption,
+  NO_INLINE_OPTIONS_ANSWERS,
+  pickInlineOption,
+  recommendedInlineAnswers,
+  setInlineOtherText,
+  toggleInlineOther,
+  type InlineOptionsAnswers,
   type InlineOptionsQuestion,
-  type InlineOptionsSelections,
   type InlineOptionsTimelineMessage,
 } from "./inlineOptions.ts";
 
 export interface InlineOptionsDraft {
   readonly messageId: string;
   readonly questions: ReadonlyArray<InlineOptionsQuestion>;
-  readonly selections: InlineOptionsSelections;
+  readonly answers: InlineOptionsAnswers;
   readonly sending: boolean;
 }
 
@@ -46,29 +49,62 @@ export function makeInlineOptionsStore(registry: AtomRegistry.AtomRegistry) {
     return draft?.messageId === messageId ? draft : null;
   };
 
-  const setSelections = (
+  const setAnswers = (
     ref: ScopedThreadRef,
     messageId: string,
     questions: ReadonlyArray<InlineOptionsQuestion>,
-    selections: InlineOptionsSelections,
+    answers: InlineOptionsAnswers,
   ) => {
     const sending = draftFor(ref, messageId)?.sending ?? false;
-    registry.set(draftAtom(scopedThreadKey(ref)), { messageId, questions, selections, sending });
+    registry.set(draftAtom(scopedThreadKey(ref)), { messageId, questions, answers, sending });
   };
 
-  /** Toggles one option against the stored picks, not a rendered copy that may be a click behind. */
+  /** Applies `change` to the stored answers, not a rendered copy that may be a keystroke behind. */
+  const update = (
+    ref: ScopedThreadRef,
+    messageId: string,
+    questions: ReadonlyArray<InlineOptionsQuestion>,
+    change: (answers: InlineOptionsAnswers) => InlineOptionsAnswers,
+  ): InlineOptionsAnswers => {
+    const next = change(draftFor(ref, messageId)?.answers ?? NO_INLINE_OPTIONS_ANSWERS);
+    setAnswers(ref, messageId, questions, next);
+    return next;
+  };
+
   const toggle = (
     ref: ScopedThreadRef,
     messageId: string,
     questions: ReadonlyArray<InlineOptionsQuestion>,
     question: InlineOptionsQuestion,
     optionLabel: string,
-  ): InlineOptionsSelections => {
-    const current = draftFor(ref, messageId)?.selections ?? NO_INLINE_OPTIONS_SELECTIONS;
-    const next = toggleInlineOption(question, current, optionLabel);
-    setSelections(ref, messageId, questions, next);
-    return next;
-  };
+  ): InlineOptionsAnswers =>
+    update(ref, messageId, questions, (answers) =>
+      pickInlineOption(question, answers, optionLabel),
+    );
+
+  /** A click on "Other": it only opens or closes the input, so it never sends by itself. */
+  const toggleOther = (
+    ref: ScopedThreadRef,
+    messageId: string,
+    questions: ReadonlyArray<InlineOptionsQuestion>,
+    question: InlineOptionsQuestion,
+  ): InlineOptionsAnswers =>
+    update(ref, messageId, questions, (answers) => toggleInlineOther(question, answers));
+
+  const setOtherText = (
+    ref: ScopedThreadRef,
+    messageId: string,
+    questions: ReadonlyArray<InlineOptionsQuestion>,
+    question: InlineOptionsQuestion,
+    text: string,
+  ): InlineOptionsAnswers =>
+    update(ref, messageId, questions, (answers) => setInlineOtherText(question, answers, text));
+
+  const selectRecommended = (
+    ref: ScopedThreadRef,
+    messageId: string,
+    questions: ReadonlyArray<InlineOptionsQuestion>,
+  ) => setAnswers(ref, messageId, questions, recommendedInlineAnswers(questions));
 
   /**
    * Sends the picks through the composer; they stay selected if the send fails. The composer's
@@ -106,7 +142,10 @@ export function makeInlineOptionsStore(registry: AtomRegistry.AtomRegistry) {
       toggle(ref, messageId, questions, question, optionLabel);
       return;
     }
-    setSelections(ref, messageId, questions, { [question.id]: [optionLabel] });
+    setAnswers(ref, messageId, questions, {
+      selections: { [question.id]: [optionLabel] },
+      custom: {},
+    });
     void send(ref, messageId);
   };
 
@@ -128,7 +167,7 @@ export function makeInlineOptionsStore(registry: AtomRegistry.AtomRegistry) {
     const draft = pendingDraft(registry.get(draftAtom(scopedThreadKey(ref))), timeline);
     if (draft === null) return typed;
     return composeInlineOptionsMessage(
-      formatInlineOptionsAnswer(draft.questions, draft.selections),
+      formatInlineOptionsAnswer(draft.questions, draft.answers),
       typed,
     );
   };
@@ -156,10 +195,13 @@ export function makeInlineOptionsStore(registry: AtomRegistry.AtomRegistry) {
   return {
     draftAtom: (ref: ScopedThreadRef) => draftAtom(scopedThreadKey(ref)),
     senderAtom: (ref: ScopedThreadRef) => senderAtom(scopedThreadKey(ref)),
-    selectionsFor: (draft: InlineOptionsDraft | null, messageId: string) =>
-      draft?.messageId === messageId ? draft.selections : NO_INLINE_OPTIONS_SELECTIONS,
-    setSelections,
+    answersFor: (draft: InlineOptionsDraft | null, messageId: string) =>
+      draft?.messageId === messageId ? draft.answers : NO_INLINE_OPTIONS_ANSWERS,
+    setAnswers,
     toggle,
+    toggleOther,
+    setOtherText,
+    selectRecommended,
     pick,
     send,
     hasPicks,
@@ -177,7 +219,7 @@ export function pendingDraft(
   timeline: ReadonlyArray<InlineOptionsTimelineMessage>,
 ): InlineOptionsDraft | null {
   return draft !== null &&
-    answeredInlineQuestionCount(draft.questions, draft.selections) > 0 &&
+    answeredInlineQuestionCount(draft.questions, draft.answers) > 0 &&
     inlineOptionsStatus(timeline, draft.messageId).kind === "answerable"
     ? draft
     : null;

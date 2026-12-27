@@ -4,27 +4,41 @@ name: Release
 # (scripts/fwai-sync-release-repo.sh there). A push to `prod` builds the prod
 # release `vX.Y.Z` and marks it latest. Staging builds only on request: run
 # this workflow on `staging` by hand to get a draft release `X.Y.Z-preview.*`
-# against the staging services (visible to collaborators only).
+# against the staging services (visible to collaborators only). Run on `main`,
+# it builds fwai Dev for macOS only, a draft `X.Y.Z-dev.*` against the dev
+# services; dobig/fwai_code's dev desktop update starts one when the dev
+# runtime changed (`runtime` names it, so the same runtime is not built twice).
+
+run-name: ${{ inputs.runtime && format('fwai Dev build, runtime {0}', inputs.runtime) || '' }}
 
 on:
   push:
     branches: [prod]
   workflow_dispatch:
+    inputs:
+      runtime:
+        description: "main only: the dev desktop runtime this build is for (set by dobig/fwai_code)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
 
+# On main a newer dev build replaces one still running; staging and prod builds always finish.
 concurrency:
   group: release-${{ github.ref_name }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref_name == 'main' }}
 
 jobs:
   preflight:
     name: Preflight
-    if: github.ref_name == 'staging' || github.ref_name == 'prod'
+    if: github.ref_name == 'main' || github.ref_name == 'staging' || github.ref_name == 'prod'
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.meta.outputs.version }}
+      # The stage the build is for: main builds dev.
+      stage: ${{ steps.meta.outputs.stage }}
     steps:
       - uses: actions/checkout@v6
       - id: meta
@@ -33,7 +47,12 @@ jobs:
         run: |
           set -euo pipefail
           base="$(node -p "require('./apps/desktop/package.json').version")"
-          if [[ "$GITHUB_REF_NAME" == staging ]]; then
+          stage="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_NAME" == main ]]; then
+            stage=dev
+            # Like preview: no update feed and no CLI update offer.
+            version="$base-dev.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+          elif [[ "$GITHUB_REF_NAME" == staging ]]; then
             # The preview format gives no update feed and no CLI update offer.
             version="$base-preview.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
           else
@@ -44,7 +63,8 @@ jobs:
             fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Releasing fwai $version ($GITHUB_REF_NAME)" >> "$GITHUB_STEP_SUMMARY"
+          echo "stage=$stage" >> "$GITHUB_OUTPUT"
+          echo "Releasing fwai $version ($GITHUB_REF_NAME, stage $stage)" >> "$GITHUB_STEP_SUMMARY"
 
   # Server, web client and Electron main, built once for every target.
   bundle:
@@ -53,7 +73,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      STAGE: ${{ github.ref_name }}
+      STAGE: ${{ needs.preflight.outputs.stage }}
     steps:
       - uses: actions/checkout@v6
 
@@ -115,7 +135,7 @@ jobs:
       rust_target: aarch64-apple-darwin
       cli_archive: true
       version: ${{ needs.preflight.outputs.version }}
-      stage: ${{ github.ref_name }}
+      stage: ${{ needs.preflight.outputs.stage }}
 
   # No darwin-x64 CLI: Node single-executables segfault there.
   mac_x64:
@@ -131,11 +151,13 @@ jobs:
       arch: x64
       rust_target: x86_64-apple-darwin
       version: ${{ needs.preflight.outputs.version }}
-      stage: ${{ github.ref_name }}
+      stage: ${{ needs.preflight.outputs.stage }}
 
   linux_x64:
     name: Linux x64
     needs: [preflight, bundle]
+    # fwai Dev is built for macOS only.
+    if: github.ref_name != 'main'
     uses: ./.github/workflows/release-target.yml
     with:
       label: Linux x64
@@ -146,11 +168,13 @@ jobs:
       rust_target: x86_64-unknown-linux-gnu
       cli_archive: true
       version: ${{ needs.preflight.outputs.version }}
-      stage: ${{ github.ref_name }}
+      stage: ${{ needs.preflight.outputs.stage }}
 
   linux_arm64:
     name: Linux arm64
     needs: [preflight, bundle]
+    # fwai Dev is built for macOS only.
+    if: github.ref_name != 'main'
     uses: ./.github/workflows/release-target.yml
     with:
       label: Linux arm64
@@ -161,13 +185,15 @@ jobs:
       rust_target: aarch64-unknown-linux-gnu
       cli_archive: true
       version: ${{ needs.preflight.outputs.version }}
-      stage: ${{ github.ref_name }}
+      stage: ${{ needs.preflight.outputs.stage }}
 
   # Cross-built on Linux (cargo-xwin, Node SEA for win-*), checked on Windows.
   # Each embeds the same-arch Linux CLI archive as its WSL runtime.
   win_x64:
     name: Windows x64
     needs: [preflight, bundle, linux_x64]
+    # fwai Dev is built for macOS only.
+    if: github.ref_name != 'main'
     uses: ./.github/workflows/release-target.yml
     with:
       label: Windows x64
@@ -179,11 +205,13 @@ jobs:
       rust_target: x86_64-pc-windows-msvc
       cli_archive: true
       version: ${{ needs.preflight.outputs.version }}
-      stage: ${{ github.ref_name }}
+      stage: ${{ needs.preflight.outputs.stage }}
 
   win_arm64:
     name: Windows arm64
     needs: [preflight, bundle, linux_arm64]
+    # fwai Dev is built for macOS only.
+    if: github.ref_name != 'main'
     uses: ./.github/workflows/release-target.yml
     with:
       label: Windows arm64
@@ -195,11 +223,17 @@ jobs:
       rust_target: aarch64-pc-windows-msvc
       cli_archive: true
       version: ${{ needs.preflight.outputs.version }}
-      stage: ${{ github.ref_name }}
+      stage: ${{ needs.preflight.outputs.stage }}
 
   publish:
     name: Publish
     needs: [preflight, mac_arm64, mac_x64, linux_x64, linux_arm64, win_x64, win_arm64]
+    # On main the Linux and Windows jobs are skipped; every other build must have succeeded.
+    if: >-
+      !cancelled() && needs.mac_arm64.result == 'success' && needs.mac_x64.result == 'success' &&
+      (github.ref_name == 'main' || (needs.linux_x64.result == 'success' &&
+      needs.linux_arm64.result == 'success' && needs.win_x64.result == 'success' &&
+      needs.win_arm64.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -239,7 +273,10 @@ jobs:
           shopt -s nullglob
           # Desktop zips (macOS update feed) share the fwai- prefix; CLI archives carry an OS key.
           archives=("fwai-$VERSION"-darwin-*.tar.gz "fwai-$VERSION"-linux-*.tar.gz "fwai-$VERSION"-win32-*.zip)
-          [[ ${#archives[@]} -eq 5 ]] || { echo "::error::expected 5 CLI archives, got: ${archives[*]}"; exit 1; }
+          expected=5
+          # fwai Dev builds macOS only: the darwin-arm64 archive.
+          [[ "$GITHUB_REF_NAME" != main ]] || expected=1
+          [[ ${#archives[@]} -eq $expected ]] || { echo "::error::expected $expected CLI archives, got: ${archives[*]}"; exit 1; }
           sha256sum "${archives[@]}" > SHA256SUMS
           cat SHA256SUMS
 
@@ -252,13 +289,13 @@ jobs:
           node scripts/fwai-desktop-runtime.ts release-manifest --assets release-assets \
             --version "$VERSION" --commit "${source_line:-$GITHUB_SHA}"
 
-      # A latest*.yml on a staging release would let prod installs update onto a staging build.
-      - name: Refuse updater metadata on staging
-        if: github.ref_name == 'staging'
+      # A latest*.yml on a staging or dev release would let prod installs update onto it.
+      - name: Refuse updater metadata on staging and dev
+        if: github.ref_name != 'prod'
         run: |
           shopt -s nullglob
           files=(release-assets/*.yml release-assets/*.blockmap)
-          [[ ${#files[@]} -eq 0 ]] || { echo "::error::staging release carries updater files: ${files[*]}"; exit 1; }
+          [[ ${#files[@]} -eq 0 ]] || { echo "::error::$GITHUB_REF_NAME release carries updater files: ${files[*]}"; exit 1; }
 
       # electron-updater reads one manifest per platform and picks the entry for its arch.
       - name: Merge updater manifests
@@ -284,7 +321,11 @@ jobs:
           set -euo pipefail
           source_line="$(git log -1 --format=%b | sed -n 's/^Source: //p')"
           flags=(--latest)
-          if [[ "$GITHUB_REF_NAME" == staging ]]; then
+          if [[ "$GITHUB_REF_NAME" == main ]]; then
+            # A draft is never latest; dobig/fwai_code's dev hot updates are made for its runtime.
+            flags=(--draft)
+            notes="fwai Dev build (macOS): talks to the dev relay and web and the staging gateway, and installs beside the released app. Built from ${source_line:-$GITHUB_SHA}."
+          elif [[ "$GITHUB_REF_NAME" == staging ]]; then
             # Drafts are visible to collaborators only; their assets need a GitHub login.
             flags=(--draft)
             notes="Staging build: talks to the staging gateway and relay and installs beside the released app. Built from ${source_line:-$GITHUB_SHA}."
@@ -293,6 +334,15 @@ jobs:
           fi
           gh release create "v$VERSION" release-assets/* -R "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "fwai $VERSION" --notes "$notes" "${flags[@]}"
+          if [[ "$GITHUB_REF_NAME" == main ]]; then
+            {
+              echo "### fwai Dev $VERSION"
+              echo
+              echo "Draft release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+              echo
+              echo "Installed fwai Dev apps take hot updates only for the runtime they run: install this package by hand once (fwai-devstage-$VERSION-arm64.dmg or -x64.dmg)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Old prod releases stay: each shipped app downloads its own CLI version onto SSH hosts.
       - name: Keep the newest 5 staging builds
@@ -301,4 +351,12 @@ jobs:
           gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName,isDraft \
             --jq '.[] | select(.isDraft and (.tagName | test("-preview\\."))) | .tagName' |
             tail -n +6 |
+            while read -r tag; do gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes; done
+
+      - name: Keep the newest 3 dev builds
+        if: github.ref_name == 'main'
+        run: |
+          gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-dev\\."))) | .tagName' |
+            tail -n +4 |
             while read -r tag; do gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes; done

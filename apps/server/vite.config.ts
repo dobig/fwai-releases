@@ -25,7 +25,8 @@ const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 const buildVersion =
   process.env.APP_VERSION?.trim() ||
   resolveTaggedSourceVersion(NodePath.join(import.meta.dirname, "../.."), packageJson.version);
-const cliBuildChannel = /^[^-+]+-(?:nightly|preview)\./.test(buildVersion) ? "nightly" : "latest";
+const CLI_NIGHTLY_VERSION = /^[^-+]+-(?:nightly|preview|dev)\./; // fwai: dev builds too
+const cliBuildChannel = CLI_NIGHTLY_VERSION.test(buildVersion) ? "nightly" : "latest"; // fwai:
 // Official release workflows set the telemetry channel; local builds and forks use "dev".
 const TELEMETRY_CHANNELS = ["stable", "nightly", "preview", "dev"];
 const telemetryChannel = process.env.T3CODE_TELEMETRY_CHANNEL?.trim() || "dev";

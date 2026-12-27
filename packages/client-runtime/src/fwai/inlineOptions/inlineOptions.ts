@@ -17,7 +17,20 @@ export interface InlineOptionsQuestion {
 /** Question id → the labels of the options picked for it. */
 export type InlineOptionsSelections = Readonly<Record<string, ReadonlyArray<string>>>;
 
-export const NO_INLINE_OPTIONS_SELECTIONS: InlineOptionsSelections = {};
+/** Question id → the text typed under the client's own "Other" row; a key means its input is open. */
+export type InlineOptionsCustomAnswers = Readonly<Record<string, string>>;
+
+/** A question is answered by picked options or by its "Other" text, never both. */
+export interface InlineOptionsAnswers {
+  readonly selections: InlineOptionsSelections;
+  readonly custom: InlineOptionsCustomAnswers;
+}
+
+const NO_INLINE_OPTIONS_SELECTIONS: InlineOptionsSelections = {};
+export const NO_INLINE_OPTIONS_ANSWERS: InlineOptionsAnswers = {
+  selections: NO_INLINE_OPTIONS_SELECTIONS,
+  custom: {},
+};
 
 const RECOMMENDED_MARKER = /\s*[(（]\s*(?:recommended|推荐)\s*[)）]\s*$/iu;
 const FIELD = /^([A-Za-z]+)\s*[:：]\s*(.*)$/u;
@@ -183,11 +196,74 @@ export function toggleInlineOption(
   return next.length === 0 ? rest : { ...rest, [question.id]: next };
 }
 
+function withoutKey<V>(record: Readonly<Record<string, V>>, key: string): Record<string, V> {
+  const { [key]: _removed, ...rest } = record;
+  return rest;
+}
+
+/** A click on one of the reply's options; it clears the question's "Other" text. */
+export function pickInlineOption(
+  question: InlineOptionsQuestion,
+  answers: InlineOptionsAnswers,
+  optionLabel: string,
+): InlineOptionsAnswers {
+  return {
+    selections: toggleInlineOption(question, answers.selections, optionLabel),
+    custom: withoutKey(answers.custom, question.id),
+  };
+}
+
+/** Opens the question's "Other" input, or closes it and drops its text. */
+export function toggleInlineOther(
+  question: InlineOptionsQuestion,
+  answers: InlineOptionsAnswers,
+): InlineOptionsAnswers {
+  return question.id in answers.custom
+    ? { ...answers, custom: withoutKey(answers.custom, question.id) }
+    : { ...answers, custom: { ...answers.custom, [question.id]: "" } };
+}
+
+/** Text typed under "Other"; once it holds more than blanks, the question's picks go. */
+export function setInlineOtherText(
+  question: InlineOptionsQuestion,
+  answers: InlineOptionsAnswers,
+  text: string,
+): InlineOptionsAnswers {
+  return {
+    selections:
+      text.trim().length > 0 ? withoutKey(answers.selections, question.id) : answers.selections,
+    custom: { ...answers.custom, [question.id]: text },
+  };
+}
+
+/** The question's "Other" answer as it is sent: trimmed, one line, or null when blank. */
+export function inlineOtherAnswer(
+  answers: InlineOptionsAnswers,
+  questionId: string,
+): string | null {
+  const text = answers.custom[questionId]?.replace(/\s+/gu, " ").trim() ?? "";
+  return text.length > 0 ? text : null;
+}
+
+function inlineQuestionAnswered(answers: InlineOptionsAnswers, questionId: string): boolean {
+  return (
+    (answers.selections[questionId]?.length ?? 0) > 0 ||
+    inlineOtherAnswer(answers, questionId) !== null
+  );
+}
+
 /** Whether every question has a recommended option, so "select all recommended" can answer all. */
 export function everyInlineQuestionHasRecommendation(
   questions: ReadonlyArray<InlineOptionsQuestion>,
 ): boolean {
   return questions.every((question) => question.options.some((option) => option.recommended));
+}
+
+/** Every question set to its recommended options, with no "Other" text left. */
+export function recommendedInlineAnswers(
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+): InlineOptionsAnswers {
+  return { selections: recommendedInlineSelections(questions), custom: {} };
 }
 
 export function recommendedInlineSelections(
@@ -210,9 +286,9 @@ export function recommendedInlineSelections(
 
 export function answeredInlineQuestionCount(
   questions: ReadonlyArray<InlineOptionsQuestion>,
-  selections: InlineOptionsSelections,
+  answers: InlineOptionsAnswers,
 ): number {
-  return questions.filter((question) => (selections[question.id]?.length ?? 0) > 0).length;
+  return questions.filter((question) => inlineQuestionAnswered(answers, question.id)).length;
 }
 
 /** A lone single-choice question sends on click; anything else waits for "Send". */
@@ -222,16 +298,23 @@ export function inlineOptionsSendOnPick(questions: ReadonlyArray<InlineOptionsQu
 
 const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/u;
 
-/** `1. Storage: Local`, one line per answered question, in the reply's order. */
+/**
+ * `1. Storage: Local`, one line per answered question, in the reply's order. An "Other" answer
+ * takes the place of the labels: `1. Storage: <text>`.
+ */
 export function formatInlineOptionsAnswer(
   questions: ReadonlyArray<InlineOptionsQuestion>,
-  selections: InlineOptionsSelections,
+  answers: InlineOptionsAnswers,
 ): string {
   return questions
     .flatMap((question) => {
-      const picked = question.options
-        .map((option) => option.label)
-        .filter((label) => selections[question.id]?.includes(label));
+      const other = inlineOtherAnswer(answers, question.id);
+      const picked =
+        other !== null
+          ? [other]
+          : question.options
+              .map((option) => option.label)
+              .filter((label) => answers.selections[question.id]?.includes(label));
       if (picked.length === 0) return [];
       const cjk = CJK.test(question.label) || picked.some((label) => CJK.test(label));
       return [
@@ -255,10 +338,14 @@ function escapeRegExp(text: string): string {
 const ANSWER_SEPARATOR = /^\s*(?:、|，|,)\s*/u;
 
 /**
- * The labels `answer` lists, left to right. Labels may hold commas themselves, so each step takes
- * the longest label that ends at a separator or at the end, not whatever lies between commas.
+ * The labels `answer` lists, left to right, or null when any part of it is not one of them. Labels
+ * may hold commas themselves, so each step takes the longest label that ends at a separator or at
+ * the end, not whatever lies between commas.
  */
-function knownLabelsIn(answer: string, labels: ReadonlyArray<string>): ReadonlyArray<string> {
+function knownLabelsIn(
+  answer: string,
+  labels: ReadonlyArray<string>,
+): ReadonlyArray<string> | null {
   const longestFirst = [...labels].sort((left, right) => right.length - left.length);
   const found: string[] = [];
   let rest = answer;
@@ -268,26 +355,24 @@ function knownLabelsIn(answer: string, labels: ReadonlyArray<string>): ReadonlyA
         rest.startsWith(candidate) &&
         (rest.length === candidate.length || ANSWER_SEPARATOR.test(rest.slice(candidate.length))),
     );
-    if (label === undefined) {
-      // Not one of the options: skip to the next separator and keep reading.
-      const next = /(?:、|，|,)\s*/u.exec(rest);
-      if (next === null) break;
-      rest = rest.slice(next.index + next[0].length);
-      continue;
-    }
+    if (label === undefined) return null;
     found.push(label);
     rest = rest.slice(label.length).replace(ANSWER_SEPARATOR, "");
   }
   return found;
 }
 
-/** What a user message answered, read from the lines `formatInlineOptionsAnswer` writes. */
-export function inlineSelectionsFromMessage(
+/**
+ * What a user message answered, read from the lines `formatInlineOptionsAnswer` writes. A line
+ * that is not wholly the question's options is its "Other" text; one that is reads as the options.
+ */
+export function inlineAnswersFromMessage(
   questions: ReadonlyArray<InlineOptionsQuestion>,
   text: string,
-): InlineOptionsSelections {
+): InlineOptionsAnswers {
   const lines = text.split("\n").map((line) => line.trim());
   const selections: Record<string, ReadonlyArray<string>> = {};
+  const custom: Record<string, string> = {};
   for (const question of questions) {
     const line = new RegExp(
       `^${escapeRegExp(question.id)}[.．、]\\s*${escapeRegExp(question.label)}\\s*[:：]\\s*(.+)$`,
@@ -296,11 +381,15 @@ export function inlineSelectionsFromMessage(
     const answer = lines.map((candidate) => line.exec(candidate)?.[1]?.trim()).find(Boolean);
     if (!answer) continue;
     const labels = question.options.map((option) => option.label);
-    const parts = knownLabelsIn(answer, labels);
-    const picked = question.multiple ? parts : parts.slice(0, 1);
-    if (picked.length > 0) selections[question.id] = labels.filter((l) => picked.includes(l));
+    const picked = question.multiple
+      ? knownLabelsIn(answer, labels)
+      : labels.includes(answer)
+        ? [answer]
+        : null;
+    if (picked === null || picked.length === 0) custom[question.id] = answer;
+    else selections[question.id] = labels.filter((l) => picked.includes(l));
   }
-  return selections;
+  return { selections, custom };
 }
 
 export interface InlineOptionsTimelineMessage {

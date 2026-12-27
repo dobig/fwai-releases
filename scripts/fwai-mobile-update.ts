@@ -88,8 +88,8 @@ import {
   GitRefs,
   newestDevBuildTag,
   runtimeOfTagMessage,
-  WorkflowRuns,
 } from "./lib/fwai-mobile-dev-build.ts";
+import { WorkflowRuns } from "./lib/fwai-dev-build-runs.ts";
 
 export { writeLeaf };
 
