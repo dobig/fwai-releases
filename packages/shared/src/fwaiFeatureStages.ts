@@ -13,6 +13,8 @@ export const FWAI_FEATURE_STAGES = {
   focus: "staging",
   /** The personal agent on the message channel, with the handling computer as its record. */
   agentMessages: "dev",
+  /** Group AIs and group tasks on the message channel. */
+  chatBotMessages: "dev",
 } as const satisfies Readonly<Record<string, FwaiStage>>;
 
 export type FwaiFeature = keyof typeof FWAI_FEATURE_STAGES;

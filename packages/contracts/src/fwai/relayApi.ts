@@ -1444,3 +1444,4 @@ export type FwaiRelayApi = typeof FwaiRelayApi;
 
 export * from "./relayMessages.ts";
 export * from "./agentMessages.ts";
+export * from "./chatBotMessages.ts";

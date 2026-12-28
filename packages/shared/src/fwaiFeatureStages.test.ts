@@ -1,3 +1,4 @@
+import { CHAT_BOT_MESSAGES_FEATURE } from "@t3tools/contracts/fwai/relayApi";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { FwaiStage } from "./fwaiDesktopIdentity.ts";
@@ -52,5 +53,12 @@ describe("FWAI_FEATURE_STAGES", () => {
     expect(fwaiFeatureOpen("focus", "dev")).toBe(true);
     expect(fwaiFeatureOpen("focus", "staging")).toBe(true);
     expect(fwaiFeatureOpen("focus", "prod")).toBe(false);
+  });
+
+  it("opens group AIs on the message channel on dev only", () => {
+    expect(FWAI_FEATURE_STAGES[CHAT_BOT_MESSAGES_FEATURE]).toBe("dev");
+    expect(fwaiFeatureOpen(CHAT_BOT_MESSAGES_FEATURE, "dev")).toBe(true);
+    expect(fwaiFeatureOpen(CHAT_BOT_MESSAGES_FEATURE, "staging")).toBe(false);
+    expect(fwaiFeatureOpen(CHAT_BOT_MESSAGES_FEATURE, "prod")).toBe(false);
   });
 });

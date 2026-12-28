@@ -135,6 +135,11 @@ export interface RelayMessageTypeDefinition<A = unknown> {
   readonly latest: boolean;
   /** Events only: the longest `ttlSeconds` a sender may give, at most seven days. */
   readonly maxTtlSeconds?: number;
+  /**
+   * The phased feature (`FWAI_FEATURE_STAGES`) the type belongs to. Each side's registry must
+   * leave the type out where that feature is closed, so it is refused `unsupported`.
+   */
+  readonly feature?: string;
 }
 
 export const defineRelayMessageType = <A>(

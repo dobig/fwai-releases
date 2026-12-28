@@ -80,12 +80,13 @@ export const CHAT_BOT_ATTACHMENT_PENDING_TTL_SECONDS = 48 * 60 * 60;
 /** A group task's name and prompt, as the relay mirrors and admins confirm them. */
 export const CHAT_BOT_SCHEDULE_NAME_MAX_LENGTH = 200;
 export const CHAT_BOT_SCHEDULE_PROMPT_MAX_LENGTH = 2000;
-const ChatBotSchedulePrompt = TrimmedNonEmptyString.check(
+export const ChatBotSchedulePrompt = TrimmedNonEmptyString.check(
   Schema.isMaxLength(CHAT_BOT_SCHEDULE_PROMPT_MAX_LENGTH),
 );
 /** How a webhook task's schedule reads: it has no next time, yet runs on each request. */
 export const CHAT_BOT_WEBHOOK_SCHEDULE = "webhook";
-const ChatBotFireKey = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+/** One per due time of a group task. */
+export const ChatBotFireKey = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 const CHAT_BOT_SELECTED_MAX = 200;
 /** What its owner tells a bot it is for, as long as a group task's prompt. */
 export const CHAT_BOT_INSTRUCTIONS_MAX_LENGTH = 2000;
@@ -660,6 +661,15 @@ export const RelayChatBotFireRequest = Schema.Struct({
 });
 export type RelayChatBotFireRequest = typeof RelayChatBotFireRequest.Type;
 
+export const ChatBotFirePausedReason = Schema.Literals([
+  "bot_inactive",
+  "creator_unavailable",
+  "schedules_off",
+  "disabled",
+  "awaiting_confirmation",
+]);
+export type ChatBotFirePausedReason = typeof ChatBotFirePausedReason.Type;
+
 /**
  * `paused` with `creator_unavailable`: the relay turned the mirror off; turn the task off too.
  * `disabled`: turned off in the group. The other reasons change nothing: it runs once allowed
@@ -668,16 +678,7 @@ export type RelayChatBotFireRequest = typeof RelayChatBotFireRequest.Type;
  */
 export const RelayChatBotFireResponse = Schema.Union([
   Schema.Struct({ outcome: Schema.Literal("fired"), envelope: ChatBotEnvelope }),
-  Schema.Struct({
-    outcome: Schema.Literal("paused"),
-    reason: Schema.Literals([
-      "bot_inactive",
-      "creator_unavailable",
-      "schedules_off",
-      "disabled",
-      "awaiting_confirmation",
-    ]),
-  }),
+  Schema.Struct({ outcome: Schema.Literal("paused"), reason: ChatBotFirePausedReason }),
   Schema.Struct({ outcome: Schema.Literal("skipped") }),
   /** Only for `queue`: the relay holds it; it ran, runs now, or runs in order once allowed. */
   Schema.Struct({ outcome: Schema.Literal("accepted") }),
