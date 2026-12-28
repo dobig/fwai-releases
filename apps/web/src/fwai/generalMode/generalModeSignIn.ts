@@ -1,18 +1,18 @@
 // fwai: what a new account sign-in still has to set up in general mode (dobig/fwai_code#833).
 import { useSyncExternalStore } from "react";
 
-type NewSignInStep = "gateway" | "assistant";
+type NewSignInStep = "gateway";
 
 /**
- * One entry per step, so two windows finishing different steps cannot undo each other. Each holds
- * the `accountKey` of the latest sign-in, the gateway's user id (`FwaiAccountUser.id`): an account
- * can change its username and email, never its id.
+ * Holds the `accountKey` of the latest sign-in, the gateway's user id (`FwaiAccountUser.id`): an
+ * account can change its username and email, never its id.
  */
 const STORAGE_KEYS: Readonly<Record<NewSignInStep, string>> = {
   gateway: "fwai:new-sign-in:v1:gateway",
-  assistant: "fwai:new-sign-in:v1:assistant",
 };
 const ALL_KEYS = Object.values(STORAGE_KEYS);
+/** The account whose owner used fwai Bot's controls here since signing in. */
+const BY_HAND_KEY = "fwai:assistant-by-hand:v1";
 
 const listeners = new Set<() => void>();
 const notify = () => {
@@ -27,7 +27,7 @@ function readStored(key: string): string | null {
   }
 }
 
-/** The account that signed in while this page was open; unlike the steps, a reload forgets it. */
+/** The account that signed in while this page was open; unlike the step, a reload forgets it. */
 let signedInHere: string | null = null;
 
 export const isSignedInHere = (accountKey: string): boolean => signedInHere === accountKey;
@@ -36,11 +36,12 @@ export function forgetSignedInHere(): void {
   signedInHere = null;
 }
 
-/** Records a new account sign-in for both steps; survives a reload. */
+/** Records a new account sign-in for its step; survives a reload. */
 export function recordNewSignIn(accountKey: string): void {
   signedInHere = accountKey;
   try {
     for (const key of ALL_KEYS) window.localStorage.setItem(key, accountKey);
+    window.localStorage.removeItem(BY_HAND_KEY);
   } catch {
     // Without storage nothing is set up automatically.
   }
@@ -87,7 +88,20 @@ export function finishNewSignIn(step: NewSignInStep, accountKey: string): void {
   if (readNewSignInPending(step, accountKey)) forget([STORAGE_KEYS[step]]);
 }
 
-/** Forgets both steps, at sign-out. */
+/** fwai Bot then no longer turns on by itself here, until the next sign-in. */
+export function recordAssistantByHand(accountKey: string): void {
+  try {
+    window.localStorage.setItem(BY_HAND_KEY, accountKey);
+  } catch {
+    // Without storage it is forgotten.
+  }
+  notify();
+}
+
+export const isAssistantByHand = (accountKey: string): boolean =>
+  readStored(BY_HAND_KEY) === accountKey;
+
+/** Forgets the step, at sign-out. */
 export function clearNewSignIn(): void {
   signedInHere = null;
   forget(ALL_KEYS.filter((key) => readStored(key) !== null));

@@ -7,6 +7,10 @@ import {
   MessageId,
   NodeId,
   PersonalAgentError,
+  AGENT_HANDLE_REQUEST,
+  agentProposedAfterExecution,
+  agentRequestOnlyAllowed,
+  asksToHandleRequest,
   flagSuspicious,
   isAgentRequestOpen,
   isOrchestrationV2WorkActive,
@@ -37,6 +41,7 @@ import type {
   RelayAgentSyncResponse,
 } from "@t3tools/contracts/relay";
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
+import { laterThan } from "@t3tools/shared/fwaiAgentRequestRules";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
@@ -57,6 +62,8 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   AgentChannelSignals,
   agentChannelStep,
+  awaitsProposalAfterConsent,
+  keysToStop,
   handledRequestOf,
   makeAgentChannelOps,
   type HandledRequest,
@@ -76,10 +83,11 @@ import {
   automaticPermissions,
   canRunNow,
   finishClaim,
+  handleOf,
   makeApplyCurrentSettings,
 } from "./automaticSetup.ts";
 import { type AgentWorkAskOutcome, type KnownRequest, makeAgentWork } from "./agentWork.ts";
-import { agentWorkKey, parseAgentWorkKey } from "./agentWorkKey.ts";
+import { parseAgentWorkKey } from "./agentWorkKey.ts";
 import { markerFields, workKeyOfThreadId } from "./agentWorkMarker.ts";
 import { workTaskText } from "./agentWorkText.ts";
 import {
@@ -423,7 +431,15 @@ const make = Effect.gen(function* () {
     });
   };
   /** Without the agent here no request is this computer's: the sweep that follows ends their work. */
-  const leaveOldInbox = Ref.set(oldInbox, new Map());
+  const leaveOldInbox = Effect.gen(function* () {
+    const known = yield* Ref.getAndSet(oldInbox, new Map());
+    // A consent goes with the agent, and so does the turn it started.
+    for (const request of known?.values() ?? []) {
+      if (agentRequestOnlyAllowed(request)) {
+        yield* stopAgentWork(request.id, requestThreadId(request.id)).pipe(Effect.ignore);
+      }
+    }
+  });
   const noteOldAnswer = (response: { readonly request: AgentRequest } | null) =>
     response === null ? Effect.void : noteOldRequest(response.request);
 
@@ -491,6 +507,7 @@ const make = Effect.gen(function* () {
               .pipe(Effect.orElseSucceed(() => null)))?.modelSelection ?? null),
       permissions: config.permissions,
       instructions: config.instructions,
+      asksBeforeHandling: true,
     } satisfies PersonalAgentState;
   });
 
@@ -673,6 +690,15 @@ const make = Effect.gen(function* () {
       yield* recordAgent(response.agent);
       yield* persist((config) => ({ ...config, enabled: false, claim: null }));
       yield* leaveOldInbox;
+      const via = yield* onChannel;
+      if (via !== null) {
+        yield* via.ops.returnAllowed().pipe(
+          // The work loop does it again while the agent is off.
+          Effect.catch((cause) =>
+            Effect.logWarning("Allowed requests not returned yet", { cause }),
+          ),
+        );
+      }
       return;
     }
     const config = yield* store.get;
@@ -687,6 +713,9 @@ const make = Effect.gen(function* () {
     const threadId = yield* ensureThread(input.modelSelection);
     // Dropped before the relay names this thread, or a crash would leave a claim that matches it.
     if (config.claim !== null) yield* dropClaim;
+    // It may have been off meanwhile, which ends consents: what is known here counts for nothing
+    // once the relay takes this computer's word again, until the next sync.
+    yield* Ref.set(oldInbox, null);
     const response = yield* relay.setAgent({ enabled: true, threadId });
     if (response === null) return yield* fail("relay_unavailable");
     yield* recordAgent(response.agent);
@@ -771,7 +800,7 @@ const make = Effect.gen(function* () {
     for (const modelSelection of modelSelections) {
       const instance = yield* registry.getInstance(modelSelection.instanceId);
       if (instance === undefined) continue;
-      if (!confinesReadsToGrantedPaths(instance.driverKind)) {
+      if (!canEnforceReadOnlyTriage(instance.driverKind)) {
         return yield* fail("provider_not_read_only");
       }
       if (!(yield* canRunNow(instance))) continue;
@@ -824,9 +853,14 @@ const make = Effect.gen(function* () {
   const setPermissions: PersonalAgentService["Service"]["setPermissions"] = Effect.fn(
     "PersonalAgentService.setPermissions",
   )(function* (permissions) {
+    const { handle, ...others } = permissions;
     yield* persist((config) => ({
       ...config,
-      permissions,
+      // A client from before `handle` saves every permission without it, and must not lift it.
+      permissions: {
+        ...others,
+        ...handleOf(handle === undefined ? config.permissions : permissions),
+      },
       claim: config.claim && { ...config.claim, permissions: null },
     }));
     return yield* getState;
@@ -940,7 +974,9 @@ const make = Effect.gen(function* () {
     if (via !== null) {
       // A thread from before the request went back to pending speaks for nothing now.
       const held = yield* via.ops.handledOf(requestId).pipe(Effect.mapError(channelFailure));
-      if (held === null) return yield* fail("not_found", "That request is no longer open.");
+      if (held === null || !held.open) {
+        return yield* fail("not_found", "That request is no longer open.");
+      }
       if (held.resetCount !== own.resetCount) {
         return yield* fail("not_permitted", "This request started over; this thread is not its.");
       }
@@ -1033,7 +1069,9 @@ const make = Effect.gen(function* () {
     const via = yield* onChannel;
     if (via !== null) {
       const held = yield* via.ops.handledOf(requestId).pipe(Effect.mapError(channelFailure));
-      if (held === null) return yield* fail("not_found", "That request is no longer open.");
+      if (held === null || !held.open) {
+        return yield* fail("not_found", "That request is no longer open.");
+      }
       return held.request.body;
     }
     if ((yield* pathNow) === "unknown") return yield* fail("relay_unavailable");
@@ -1044,11 +1082,44 @@ const make = Effect.gen(function* () {
     return request.body;
   });
 
+  /**
+   * After a turn was sent for a request: stops it when the request ended, left or went back to its
+   * owner meanwhile, as what stopped its turns then could not see this one.
+   */
+  const stopIfOver = Effect.fn("PersonalAgentService.stopIfOver")(function* (key: string) {
+    const known = yield* requestAt(key);
+    if (!known.known) return;
+    const { permissions } = yield* store.get;
+    const back = known.request?.status === "pending" && permissions.handle === "ask";
+    if (known.request === null || back) {
+      yield* stopAgentWork(key, requestThreadId(key)).pipe(Effect.ignore);
+    }
+  });
+
+  /** Now, but after what the relay last recorded: one from before `laterThan` keeps this time. */
+  const proposedNow = Effect.fn("PersonalAgentService.proposedNow")(function* (key: string) {
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const known = yield* requestAt(key);
+    const recorded = known.known ? known.request?.execution?.updatedAt : undefined;
+    return recorded === undefined ? now : laterThan(recorded, now);
+  });
+
   const propose: PersonalAgentService["Service"]["propose"] = Effect.fn(
     "PersonalAgentService.propose",
   )(function* (input) {
     const { config, key } = yield* requireRequestThread(input.callerThreadId, input.requestId);
     const action = input.proposal.action;
+    if (asksToHandleRequest(action)) {
+      return yield* fail("not_permitted", "Your user already let you handle this request.");
+    }
+    if (config.permissions.handle === "ask") {
+      // Such as a turn from an earlier consent, which must not replace the question to the owner.
+      const known = yield* requestAt(key);
+      if (!known.known) return yield* fail("relay_unavailable");
+      if (known.request?.status === "pending") {
+        return yield* fail("not_permitted", "Your user has to allow this request first.");
+      }
+    }
     const mode = yield* grantFor(action, config);
     if (mode === "deny") {
       return yield* fail(
@@ -1068,21 +1139,25 @@ const make = Effect.gen(function* () {
       (yield* work.recordOf(key))?.contextGiven !== true;
     if (byRules && action.kind === "grant_access") {
       yield* grantAccess(input.requestId, key, action.needs, "rules");
+      yield* stopIfOver(key);
       return { outcome: "granted", requestId: input.requestId } satisfies ProposeOutcome;
     }
     const proposal = {
       ...input.proposal,
       suspicious,
-      proposedAt: DateTime.formatIso(yield* DateTime.now),
+      proposedAt: yield* proposedNow(key),
     };
     const via = yield* onChannel;
     if (via !== null) {
       // The record is here: the relay hears of it, and an approval by rules runs once it has.
-      yield* via.ops.propose(input.requestId, proposal).pipe(Effect.mapError(channelFailure));
+      const { resetCount } = parseAgentWorkKey(key);
+      yield* via.ops
+        .propose(input.requestId, proposal, resetCount)
+        .pipe(Effect.mapError(channelFailure));
       if (!byRules) return { outcome: "awaiting_owner", requestId: input.requestId };
       if (action.kind === "start_thread") yield* work.markByRules(key);
       yield* via.ops
-        .decideByRules(input.requestId, { action, text: input.proposal.draft })
+        .decideByRules(input.requestId, { action, text: input.proposal.draft }, resetCount)
         .pipe(Effect.mapError(channelFailure));
       return { outcome: "running", requestId: input.requestId } satisfies ProposeOutcome;
     }
@@ -1264,6 +1339,14 @@ const make = Effect.gen(function* () {
   ) {
     const action = request.decision?.action;
     if (action === undefined || config.threadId === null) return;
+    if (asksToHandleRequest(action)) {
+      // Turned off meanwhile: it waits, as a request that came in while off does.
+      if (!config.enabled) return;
+      // Recorded first: a proposal is only taken after it, and a sync starts triage if this stops.
+      const recorded = yield* report(request, "done", "Your agent may handle this.");
+      if (recorded !== null) yield* triage(recorded, key, config);
+      return;
+    }
     // The owner approved it, so ask is fine; a grant changed to deny since then still stops it.
     if ((yield* grantFor(action, config)) === "deny") {
       yield* report(request, "failed", "Your agent is no longer permitted to do this.");
@@ -1471,14 +1554,14 @@ const make = Effect.gen(function* () {
     key: string,
     agentThreadId: ThreadId,
   ) {
-    const messageIds = new Set([
-      `personal-agent:triage:${key}`,
-      `personal-agent:result:${key}`,
-      `personal-agent:result-again:${key}`,
-    ]);
+    const messages = ["triage", "triage-again", "access", "result", "result-again"].map(
+      (kind) => `personal-agent:${kind}:${key}`,
+    );
+    const isItsMessage = (id: string) =>
+      messages.some((message) => id === message || id.startsWith(`${message}:`));
     const { runs } = yield* orchestrator.getThreadRecords(agentThreadId, ["runs"]);
     for (const run of runs) {
-      if (!messageIds.has(run.userMessageId) || isTerminalRun(run)) continue;
+      if (!isItsMessage(run.userMessageId) || isTerminalRun(run)) continue;
       const commandId = CommandId.make(`personal-agent:stop:${key}:${run.id}`);
       yield* dispatch(
         run.status === "queued"
@@ -1535,11 +1618,57 @@ const make = Effect.gen(function* () {
       yield* execute(request, key, config);
       return;
     }
+    if (awaitsProposalAfterConsent(request)) return yield* triage(request, key, config);
     const needsDraft =
       request.decision?.action.kind !== "grant_access" &&
       (request.execution.state === "done" || request.execution.state === "failed") &&
-      (request.proposal === null || request.proposal.proposedAt < request.execution.updatedAt);
+      !agentProposedAfterExecution(request);
     if (needsDraft) yield* draftReply(request, key, config);
+  });
+
+  const proposeForAgent = Effect.fn("PersonalAgentService.proposeForAgent")(function* (
+    request: AgentRequest,
+    key: string,
+    proposal: AgentProposal,
+  ) {
+    const via = yield* onChannel;
+    if (via !== null) {
+      const { resetCount } = parseAgentWorkKey(key);
+      return yield* Effect.asVoid(via.ops.propose(request.id, proposal, resetCount));
+    }
+    yield* noteOldAnswer(yield* relay.propose(request.id, proposal));
+  });
+
+  /** The agent's turns ended twice without a proposal: the owner answers it themselves. */
+  const handBack = Effect.fn("PersonalAgentService.handBack")(function* (
+    request: AgentRequest,
+    key: string,
+  ) {
+    yield* proposeForAgent(request, key, {
+      summary: "fwai Bot could not prepare an answer. You can answer it yourself.",
+      action: { kind: "answer" },
+      draft: "",
+      disclosure: [],
+      suspicious: [],
+      proposedAt: yield* proposedNow(key),
+    });
+  });
+
+  /** Puts the request before the owner as it came: no thread, no model, nothing read for it. */
+  const askToHandle = Effect.fn("PersonalAgentService.askToHandle")(function* (
+    request: AgentRequest,
+    key: string,
+  ) {
+    const proposal: AgentProposal = {
+      summary:
+        "fwai Bot has not started on this request. Allow it to handle the request within your settings?",
+      action: AGENT_HANDLE_REQUEST,
+      draft: "",
+      disclosure: [],
+      suspicious: flagSuspicious(request.body, []),
+      proposedAt: DateTime.formatIso(yield* DateTime.now),
+    };
+    yield* proposeForAgent(request, key, proposal);
   });
 
   /** A new request: its own read-only thread drafts the proposal. */
@@ -1549,15 +1678,32 @@ const make = Effect.gen(function* () {
     config: PersonalAgentStore.PersonalAgentConfig,
   ) {
     if (config.threadId === null) return;
-    if ((yield* liveShell(requestThreadId(key))) !== null) {
+    const live = (yield* liveShell(requestThreadId(key))) !== null;
+    const consent = asksToHandleRequest(request.decision?.action) ? request.decision : null;
+    if (config.permissions.handle === "ask" && consent === null) {
+      // One made for an earlier consent, or before the owner wanted to be asked.
+      if (live) yield* stopAgentWork(key, requestThreadId(key)).pipe(Effect.ignore);
+      return yield* askToHandle(request, key);
+    }
+    if (live) {
       // Triaged already, but nothing reached the card (the proposal call failed, or the turn
       // ended without one): once its turns are over, ask the request's thread to propose.
-      const { runs } = yield* orchestrator
-        .getThreadRecords(requestThreadId(key), ["runs"])
-        .pipe(Effect.orElseSucceed(() => ({ runs: [] as ReadonlyArray<OrchestrationV2Run> })));
-      if (runs.length > 0 && runs.every(isTerminalRun)) {
+      const runs = yield* orchestrator.getThreadRecords(requestThreadId(key), ["runs"]).pipe(
+        Effect.map((records) => records.runs),
+        Effect.orElseSucceed(() => null),
+      );
+      if (runs === null || (runs.length > 0 && !runs.every(isTerminalRun))) return;
+      if (runs.length > 0) {
+        // Each consent gets its own try.
+        const again =
+          consent === null ? `triage-again:${key}` : `triage-again:${key}:${consent.at}`;
+        const nudged = runs.some(
+          ({ userMessageId }) => userMessageId === `personal-agent:${again}`,
+        );
+        // Unlike a pending request, one the owner allowed shows no card until something is proposed.
+        if (nudged && awaitsProposalAfterConsent(request)) return yield* handBack(request, key);
         yield* notice({
-          key: `triage-again:${key}`,
+          key: again,
           threadId: requestThreadId(key),
           text: `Request ${request.id} still has no proposal, so your user has nothing to approve. Call fwai_code_agent_propose with requestId "${request.id}" now: grant_access if you need access, otherwise your answer or action.`,
           notification: {
@@ -1566,8 +1712,10 @@ const make = Effect.gen(function* () {
             summary: "Request still needs a proposal",
           },
         });
+        yield* stopIfOver(key);
+        return;
       }
-      return;
+      // Made, but stopped before its first turn: that starts below.
     }
     const triageThreadId = yield* ensureRequestThread(request, key, config.threadId);
     yield* notice({
@@ -1595,6 +1743,7 @@ const make = Effect.gen(function* () {
         summary: "New request to triage",
       },
     });
+    yield* stopIfOver(key);
   });
 
   /**
@@ -2038,18 +2187,18 @@ const make = Effect.gen(function* () {
         yield* via.ops.expireDue();
         yield* via.ops.flush();
         yield* switching.withPermits(1)(reconcile);
+        if (!(yield* store.get).enabled) yield* via.ops.returnAllowed();
         const { handling: handled, asked } = yield* via.ops.attention();
         const scan = !scannedRuns;
         scannedRuns = true;
         for (const row of handled) {
           const held = handledRequestOf(row);
           if (row.work.stop === true) {
-            yield* stopAgentWork(
-              agentWorkKey(row.requestId, row.resetCount),
-              requestThreadId(agentWorkKey(row.requestId, row.resetCount)),
-            ).pipe(Effect.ignore);
-            yield* via.ops.finishWork(row, ["stop"]);
-            continue;
+            for (const key of keysToStop(row)) {
+              yield* stopAgentWork(key, requestThreadId(key)).pipe(Effect.ignore);
+            }
+            const asRead = yield* via.ops.finishWork(row, ["stop"]);
+            if (!row.open || !asRead) continue;
           }
           if (!row.open || held === null) continue;
           // A run that ended while this computer was down reports now.
@@ -2299,6 +2448,12 @@ const make = Effect.gen(function* () {
 const watchers = Effect.gen(function* () {
   const service = yield* PersonalAgentService;
   const eventSink = yield* EventSink.EventSinkV2;
+  const signals = yield* Effect.serviceOption(AgentChannelSignals);
+  // On the old path the next sync looks at such a request; on the channel nothing else would.
+  const requestTurnEnded = Option.match(signals, {
+    onNone: () => Effect.void,
+    onSome: ({ wake }) => wake,
+  });
   const afterSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
   yield* eventSink.stream({ afterSequence, eventType: "run.updated" }).pipe(
     Stream.runForEach(({ event }) => {
@@ -2312,6 +2467,7 @@ const watchers = Effect.gen(function* () {
       return reported.pipe(
         Effect.andThen(service.workRunEnded(event.threadId)),
         Effect.andThen(service.reportOpenedThread(event.threadId)),
+        Effect.andThen(isRequestThreadId(event.threadId) ? requestTurnEnded : Effect.void),
       );
     }),
     Effect.forkScoped,
@@ -2385,7 +2541,6 @@ const watchers = Effect.gen(function* () {
   // The message channel: a report at start, on each tunnel reconnect and each new binding (the
   // first binding event comes before this subscribes); work on every change.
   const channel = yield* Effect.serviceOption(RelayMessageChannel.RelayMessageChannel);
-  const signals = yield* Effect.serviceOption(AgentChannelSignals);
   if (Option.isSome(channel) && Option.isSome(signals)) {
     yield* Stream.merge(
       channel.value.reconnected,

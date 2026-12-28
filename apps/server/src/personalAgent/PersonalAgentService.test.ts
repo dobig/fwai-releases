@@ -2,6 +2,7 @@ import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AGENT_HANDLE_REQUEST,
   AgentRequestId,
   EMPTY_PERSONAL_AGENT_PERMISSIONS,
   EnvironmentId,
@@ -14,6 +15,7 @@ import {
   RunId,
   ThreadId,
   type AgentDecision,
+  type AgentEnvironmentRecord,
   type AgentProposal,
   type AgentProposedAction,
   type AgentRequest,
@@ -24,7 +26,11 @@ import {
   type PersonalAgentPermissions,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { AgentCommandMessage } from "@t3tools/contracts/fwai/relayApi";
+import {
+  AGENT_ENVIRONMENT_KEY,
+  AgentCommandMessage,
+  AgentEnvironmentMessage,
+} from "@t3tools/contracts/fwai/relayApi";
 import type { RelayAgentDelivery, RelayAgentExecutionRequest } from "@t3tools/contracts/relay";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -36,6 +42,8 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -51,6 +59,7 @@ import { makeAgentRows, newRow, type AgentRow } from "../fwai/agentMessages/agen
 import * as RelayMessageChannel from "../fwai/relayMessages/RelayMessageChannel.ts";
 import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { RuntimePolicyV2 } from "../orchestration-v2/RuntimePolicy.ts";
 import createAgentTables from "../persistence/fwai/Migrations/028_AgentRequests.ts";
@@ -323,6 +332,8 @@ function makeWorld(
     claimAnswerLost: false,
     releaseLost: false,
     turnOnAnswerLost: false,
+    /** The relay cannot be told how an approved action went. */
+    reportLost: false,
     unlinked: false,
     /** How the next notices fail: for a while, or as a command id another thread used. */
     notices: null as null | "transient" | "used",
@@ -338,6 +349,11 @@ function makeWorld(
   const during = {
     claim: Effect.void as Effect.Effect<void>,
     setup: Effect.void as Effect.Effect<void>,
+    turnOn: Effect.void as Effect.Effect<void>,
+    /** As a command reaches the orchestrator. */
+    dispatch: (_command: OrchestrationV2ServerCommand): Effect.Effect<void> => Effect.void,
+    /** As a message leaves on the channel. */
+    send: (_type: string): Effect.Effect<void> => Effect.void,
   };
   let projectsCreated = 0;
   const priorAsked: Array<string> = [];
@@ -481,6 +497,7 @@ function makeWorld(
         }
         return { sequence: dispatched.length, storedEvents: [] };
       }),
+      Effect.tap(() => during.dispatch(command)),
     );
   }
 
@@ -517,7 +534,7 @@ function makeWorld(
         return {
           agent: enabled ? { environmentId: ENV, threadId: agentThread, enabledAt: "now" } : null,
         };
-      }),
+      }).pipe(Effect.tap(() => (enabled ? Effect.suspend(() => during.turnOn) : Effect.void))),
     colleagues: Effect.succeed({
       colleagues: [
         { accountId: "user_alice", username: "fwai-share-alice" },
@@ -563,6 +580,7 @@ function makeWorld(
       }),
     reportExecution: (id, report) =>
       Effect.sync(() => {
+        if (faults.reportLost) return null;
         reports.push({ id, report });
         return {
           request: request({
@@ -570,7 +588,10 @@ function makeWorld(
             decision: {
               by: "alice",
               at: "t",
-              action: { kind: "send_to_thread", threadId: GATEWAY_THREAD },
+              action:
+                report.detail === "Your agent may handle this."
+                  ? AGENT_HANDLE_REQUEST
+                  : { kind: "send_to_thread", threadId: GATEWAY_THREAD },
               text: "x",
               reason: null,
             },
@@ -666,7 +687,9 @@ function makeWorld(
         Effect.sync(() => {
           sent.push(message);
           return `message-${sent.length}`;
-        }),
+        }).pipe(Effect.tap(() => during.send(message.type))),
+      reconnected: Stream.empty,
+      bindings: Stream.empty,
     } as unknown as RelayMessageChannel.RelayMessageChannel["Service"]),
     Layer.succeed(RelayMessageChannel.RelayMessageBinding, {
       read: Effect.succeed(ALICE_BINDING),
@@ -968,7 +991,8 @@ describe("personal agent runtime policy", () => {
       ...PersonalAgentStore.EMPTY_PERSONAL_AGENT_CONFIG,
       threadId: AGENT_THREAD,
       directory: AGENT_DIR,
-      permissions,
+      // What colleagues' requests wait for is not asked of the owner's own messages.
+      permissions: { ...permissions, handle: "ask" },
     });
     const thread = (id: ThreadId) =>
       ({
@@ -2138,6 +2162,344 @@ describe("PersonalAgentService", () => {
   });
 });
 
+describe("a colleague's request before the owner's consent", () => {
+  const asking = { permissions: { ...startPermissions, handle: "ask" as const } };
+  const decided = (
+    status: AgentRequest["status"],
+    action: AgentProposedAction,
+    execution: AgentRequest["execution"],
+  ) =>
+    request({
+      status,
+      decision: { by: "alice", at: "2026-11-12T10:30:00.000Z", action, text: "", reason: null },
+      execution,
+    });
+  const consented = (state: "pending" | "done") =>
+    decided("accepted", AGENT_HANDLE_REQUEST, {
+      state,
+      detail: null,
+      result: null,
+      updatedAt: "2026-11-12T10:30:00.000Z",
+    });
+  const receive = (value: AgentRequest) =>
+    Effect.flatMap(PersonalAgentService.PersonalAgentService, (service) =>
+      service.receive(delivery("request", value)),
+    );
+
+  it.effect.each(["codex", "claudeAgent"] as const)(
+    "on %s only puts it before the owner: no thread, no message, no earlier requests read",
+    (driver) => {
+      const world = makeWorld({ driver, config: asking });
+      return Effect.gen(function* () {
+        yield* receive(request());
+        expect(world.dispatched).toEqual([]);
+        expect(world.priorAsked).toEqual([]);
+        expect(world.proposals).toEqual([
+          {
+            id: "areq_1",
+            proposal: expect.objectContaining({
+              action: AGENT_HANDLE_REQUEST,
+              draft: "",
+              suspicious: ["Asks for SSH keys"],
+            }),
+          },
+        ]);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("waits, however often it is seen, once the owner was asked", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      const proposal = {
+        summary: "s",
+        action: AGENT_HANDLE_REQUEST,
+        draft: "",
+        disclosure: [],
+        suspicious: [],
+        proposedAt: "2026-11-12T10:10:00.000Z",
+      };
+      yield* receive(request({ proposal }));
+      yield* receive(request({ proposal }));
+      expect([world.dispatched, world.proposals]).toEqual([[], []]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect.each(["codex", "claudeAgent"] as const)(
+    "on %s starts triage once the owner allows it, and records that first",
+    (driver) => {
+      const world = makeWorld({ driver, config: asking });
+      return Effect.gen(function* () {
+        yield* receive(consented("pending"));
+        expect(world.reports.map(({ report }) => report.state)).toEqual(["done"]);
+        expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+        // Nothing more is allowed than the owner's settings say.
+        expect(
+          yield* Effect.flatMap(PersonalAgentStore.PersonalAgentStore, (s) => s.get),
+        ).toMatchObject({ requestScopes: [], permissions: asking.permissions });
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("starts triage on a later sync when it stopped right after the consent", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      yield* receive(consented("done"));
+      expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+      expect(world.reports).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("starts nothing until the consent is recorded, then once", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      world.faults.reportLost = true;
+      yield* receive(consented("pending"));
+      expect(world.dispatched).toEqual([]);
+      world.faults.reportLost = false;
+      yield* receive(consented("pending"));
+      yield* receive(consented("done"));
+      expect(
+        messagesTo(world.dispatched, REQUEST_THREAD).map(({ commandId }) => commandId),
+      ).toEqual(expect.arrayContaining(["personal-agent:triage:areq_1"]));
+      expect(
+        new Set(messagesTo(world.dispatched, REQUEST_THREAD).map((m) => m.commandId)).size,
+      ).toBe(1);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("starts the turn of a request thread that was made just before a restart", () => {
+    const world = makeWorld({ config: asking });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return Effect.gen(function* () {
+      yield* receive(consented("done"));
+      expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("hands a request it could not work out back to the owner", () => {
+    const consentedAt = "2026-11-12T10:30:00.000Z";
+    const ended = (id: string) => ({
+      id: `run-${id}`,
+      userMessageId: `personal-agent:${id}:areq_1`,
+      status: "failed",
+      threadId: REQUEST_THREAD,
+    });
+    const world = makeWorld({
+      config: asking,
+      runs: [
+        ended("triage"),
+        {
+          ...ended("triage-again"),
+          userMessageId: `personal-agent:triage-again:areq_1:${consentedAt}`,
+        },
+      ] as never,
+    });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return Effect.gen(function* () {
+      yield* receive(consented("done"));
+      expect(world.dispatched).toEqual([]);
+      expect(world.proposals).toEqual([
+        {
+          id: "areq_1",
+          proposal: expect.objectContaining({ action: { kind: "answer" }, draft: "" }),
+        },
+      ]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("dates a proposal after the consent, although this computer's clock is behind", () => {
+    const world = makeWorld({ config: asking, inbox: [consented("done")] });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      yield* service.propose({
+        callerThreadId: REQUEST_THREAD,
+        requestId: "areq_1",
+        proposal: {
+          summary: "s",
+          action: { kind: "answer" },
+          draft: "d",
+          disclosure: [],
+          suspicious: [],
+        },
+      });
+      const { proposedAt } = world.proposals[0]!.proposal as { proposedAt: string };
+      expect(proposedAt > "2026-11-12T10:30:00.000Z").toBe(true);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  const run = (id: string, status: string) => ({
+    id: `run-${id}`,
+    userMessageId: `personal-agent:${id}`,
+    status,
+    threadId: REQUEST_THREAD,
+  });
+
+  it.effect.each([
+    ["ended", [run("triage:areq_1", "completed")], 0],
+    ["still running", [run("triage:areq_1", "running")], 1],
+    ["ended twice", [run("triage:areq_1", "failed"), run("triage-again:areq_1", "failed")], 0],
+  ] as const)(
+    "asks again for one that came back from an earlier consent, whose turn %s",
+    ([, runs, stopped]) => {
+      const world = makeWorld({ config: asking, runs: runs as never });
+      world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+      return Effect.gen(function* () {
+        yield* receive(request());
+        expect(world.proposals.map(({ proposal }) => proposal)).toEqual([
+          expect.objectContaining({ action: AGENT_HANDLE_REQUEST }),
+        ]);
+        expect(messagesTo(world.dispatched, REQUEST_THREAD)).toEqual([]);
+        expect(world.dispatched.map(({ type }) => type)).toEqual(
+          Array.from({ length: stopped }, () => "run.interrupt"),
+        );
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("tries again after a second consent, although the first came to nothing", () => {
+    const runs = [run("triage:areq_1", "failed"), run("triage-again:areq_1", "failed")];
+    const world = makeWorld({ config: asking, runs: runs as never });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return Effect.gen(function* () {
+      yield* receive(consented("pending"));
+      expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+      expect(world.proposals).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("lets no turn answer over the owner's head while the consent is asked for", () => {
+    const world = makeWorld({ config: asking, inbox: [request()] });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      const before = world.proposals.length;
+      const error = yield* service
+        .propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: {
+            summary: "s",
+            action: { kind: "answer" },
+            draft: "d",
+            disclosure: [],
+            suspicious: [],
+          },
+        })
+        .pipe(Effect.flip);
+      expect([error.reason, world.proposals.length]).toEqual(["not_permitted", before]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("takes no word of an old turn while the Bot is turned on again", () => {
+    // Turned off on a phone meanwhile, so the relay asks the owner again; this computer has not heard.
+    const inbox = [consented("done")];
+    const world = makeWorld({ config: asking, inbox });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      let said: string | undefined;
+      world.during.turnOn = service
+        .propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: {
+            summary: "s",
+            action: { kind: "answer" },
+            draft: "d",
+            disclosure: [],
+            suspicious: [],
+          },
+        })
+        .pipe(
+          Effect.flip,
+          Effect.map((error) => void (said = error.reason)),
+          Effect.orElseSucceed(() => void (said = "taken")),
+        );
+      inbox[0] = request();
+      yield* service.setEnabled({ enabled: true });
+      expect(said).toBe("relay_unavailable");
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("stops the turn of an allowed request when the Bot is turned off", () => {
+    const world = makeWorld({
+      config: asking,
+      inbox: [consented("done")],
+      runs: [run("triage:areq_1", "running")] as never,
+    });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      yield* service.setEnabled({ enabled: false });
+      expect(world.dispatched).toContainEqual(
+        expect.objectContaining({ type: "run.interrupt", threadId: REQUEST_THREAD }),
+      );
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("does nothing with one the owner declined, or allowed while the Bot is off", () =>
+    Effect.gen(function* () {
+      const off = { ...asking, enabled: false };
+      for (const [config, value] of [
+        [asking, decided("rejected", { kind: "decline" }, null)],
+        [off, consented("pending")],
+      ] as const) {
+        const world = makeWorld({ config });
+        yield* receive(value).pipe(Effect.provide(world.layer));
+        expect([world.dispatched, world.proposals, world.reports]).toEqual([[], [], []]);
+      }
+    }),
+  );
+
+  it.effect("does not take the agent's own word for the consent", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const error = yield* service
+        .propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: {
+            summary: "s",
+            action: AGENT_HANDLE_REQUEST,
+            draft: "",
+            disclosure: [],
+            suspicious: [],
+          },
+        })
+        .pipe(Effect.flip);
+      expect(error.reason).toBe("not_permitted");
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect.each([
+    ["a Bot from before the setting", {}],
+    ["one set to auto", { permissions: { ...permissions, handle: "auto" as const } }],
+  ] as const)("%s starts triage at once", ([, config]) => {
+    const world = makeWorld({ config });
+    return Effect.gen(function* () {
+      yield* receive(request());
+      expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+      expect(world.proposals).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("stays on when a client from before it saves the permissions", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      expect((yield* service.setPermissions(permissions)).permissions.handle).toBe("ask");
+      const unset = { ...permissions, handle: undefined } as never;
+      expect((yield* service.setPermissions(unset)).permissions.handle).toBe("ask");
+      const lifted = yield* service.configure({ permissions: { handle: "auto" } });
+      expect(lifted.permissions.handle).toBe("auto");
+    }).pipe(Effect.provide(world.layer));
+  });
+});
+
 describe("the report of a thread the window opened", () => {
   const OPENED = ThreadId.make("opened-thread");
   const phone = "session-phone";
@@ -2476,6 +2838,268 @@ describe("on the message channel", () => {
       });
     });
 
+  /** What the relay tells every computer about who has the agent. */
+  const agentIs = (agent: AgentEnvironmentRecord | null) =>
+    Effect.gen(function* () {
+      const handling = agentDesktopHandlings({
+        sql: yield* SqlClient.SqlClient,
+        account: Effect.succeed("alice"),
+        environmentId: Effect.succeed(ENV),
+        signals: yield* AgentChannelSignals,
+        uuid: Effect.succeed("uuid"),
+      }).find((candidate) => candidate.definition === AgentEnvironmentMessage);
+      yield* handling!.handle!({
+        id: "agent",
+        type: AgentEnvironmentMessage.type,
+        key: AGENT_ENVIRONMENT_KEY,
+        body: { agent },
+      });
+    });
+  const allowedRequest = request({
+    body: "What does introspection return?",
+    status: "accepted",
+    decision: {
+      by: "alice",
+      at: "2026-11-12T10:30:00.000Z",
+      action: AGENT_HANDLE_REQUEST,
+      text: "",
+      reason: null,
+    },
+    execution: {
+      state: "done",
+      detail: null,
+      result: null,
+      updatedAt: "2026-11-12T10:30:00.000Z",
+    },
+  });
+  const auto = { readFolder: "auto", readThreads: "auto", send: "auto", start: "auto" } as const;
+  const workingOnAllowed = () => {
+    const world = makeWorld({
+      config: { permissions: { ...permissions, allProjects: auto, projects: [], handle: "ask" } },
+      runs: [
+        {
+          id: "run-1",
+          userMessageId: "personal-agent:triage:areq_1",
+          status: "running",
+          threadId: REQUEST_THREAD,
+        },
+      ] as never,
+    });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return world;
+  };
+  const elsewhere = {
+    environmentId: EnvironmentId.make("another-computer"),
+    threadId: ThreadId.make("work-agent"),
+    enabledAt: "2026-11-12T10:40:00.000Z",
+  };
+
+  it.effect.each([
+    ["turned off here", "here", { kind: "start_thread", projectId: GATEWAY_PROJECT }],
+    ["turned off on a phone", null, { kind: "start_thread", projectId: GATEWAY_PROJECT }],
+    ["turned off on a phone and on again here", "again", { kind: "answer" }],
+    [
+      "moved to another computer",
+      elsewhere,
+      { kind: "grant_access", needs: [{ kind: "read_folder", projectId: GATEWAY_PROJECT }] },
+    ],
+  ] as ReadonlyArray<
+    [string, "here" | "again" | AgentEnvironmentRecord | null, AgentProposedAction]
+  >)(
+    "a turn the owner's consent started can do nothing once the Bot is %s",
+    ([, change, action]) => {
+      const world = workingOnAllowed();
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* hold(allowedRequest);
+        if (change === "here") yield* service.setEnabled({ enabled: false });
+        else yield* agentIs(change === "again" ? null : change);
+        if (change === "again") yield* service.setEnabled({ enabled: true });
+        const refused = yield* service
+          .propose({
+            callerThreadId: REQUEST_THREAD,
+            requestId: "areq_1",
+            proposal: { summary: "s", action, draft: "d", disclosure: [], suspicious: [] },
+          })
+          .pipe(Effect.result);
+        expect(refused._tag).toBe("Failure");
+        yield* service.channelWork;
+        const types = world.dispatched.map(({ type }) => type);
+        expect(types).toContain("run.interrupt");
+        expect(types).not.toContain("thread.create");
+        expect(types).not.toContain("message.dispatch");
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  it.effect("stops the turn of a consent also when more happened before the work pass", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* hold(allowedRequest);
+      yield* agentIs(null);
+      yield* agentIs(elsewhere);
+      yield* service.channelWork;
+      expect(world.dispatched).toContainEqual(
+        expect.objectContaining({ type: "run.interrupt", runId: "run-1" }),
+      );
+      expect(yield* heldNow("areq_1")).toBeNull();
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("stops access it granted while the Bot was being turned off", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const sql = yield* Effect.context<SqlClient.SqlClient | AgentChannelSignals>();
+      yield* hold(allowedRequest);
+      world.runs.length = 0;
+      const turnsOff = agentIs(null).pipe(
+        Effect.andThen(service.channelWork),
+        Effect.andThen(
+          Effect.sync(
+            () =>
+              void world.runs.push({
+                id: "run-access",
+                userMessageId: `personal-agent:access:areq_1:read_folder-${GATEWAY_PROJECT}`,
+                status: "running",
+                threadId: REQUEST_THREAD,
+              } as never),
+          ),
+        ),
+        Effect.provide(sql),
+        Effect.orDie,
+      );
+      world.during.dispatch = (command) =>
+        command.type === "message.dispatch" && command.commandId.includes(":access:")
+          ? turnsOff
+          : Effect.void;
+      yield* service
+        .propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: {
+            summary: "s",
+            action: {
+              kind: "grant_access",
+              needs: [{ kind: "read_folder", projectId: GATEWAY_PROJECT }],
+            },
+            draft: "",
+            disclosure: [],
+            suspicious: [],
+          },
+        })
+        .pipe(Effect.result);
+      expect(world.dispatched).toContainEqual(
+        expect.objectContaining({ type: "run.interrupt", runId: "run-access" }),
+      );
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("stops the reminder's turn when the Bot was being turned off as it was sent", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const context = yield* Effect.context<SqlClient.SqlClient | AgentChannelSignals>();
+      Object.assign(world.runs[0]!, { status: "failed" });
+      yield* hold(allowedRequest);
+      world.during.dispatch = (command) =>
+        command.type === "message.dispatch"
+          ? agentIs(null).pipe(
+              Effect.andThen(
+                Effect.sync(
+                  () =>
+                    void world.runs.push({
+                      id: "run-again",
+                      userMessageId: command.messageId,
+                      status: "running",
+                      threadId: REQUEST_THREAD,
+                    } as never),
+                ),
+              ),
+              Effect.provide(context),
+              Effect.orDie,
+            )
+          : Effect.void;
+      yield* service.channelWork;
+      expect(world.dispatched).toContainEqual(
+        expect.objectContaining({ type: "run.interrupt", runId: "run-again" }),
+      );
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("works no further on a request that left while its earlier turn was stopped", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const context = yield* Effect.context<SqlClient.SqlClient | AgentChannelSignals>();
+      yield* service.configure({ permissions: { handle: "auto" } });
+      // Back on this computer under a new count, its turn from before still running.
+      yield* hold(request({ body: "What does introspection return?" }), {
+        resetCount: 1,
+        work: { stop: true, stopFrom: 0 },
+      });
+      world.during.dispatch = (command) =>
+        command.type === "run.interrupt"
+          ? agentIs(elsewhere).pipe(Effect.provide(context), Effect.orDie)
+          : Effect.void;
+      yield* service.channelWork;
+      expect(world.dispatched.map(({ type }) => type)).toEqual(["run.interrupt"]);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("goes on by itself when the turns of an allowed request end without a proposal", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const updates = yield* PubSub.unbounded<unknown>();
+      const reminded = yield* Deferred.make<string>();
+      const handedBack = yield* Deferred.make<void>();
+      const ends = (index: number) =>
+        Effect.suspend(() => {
+          Object.assign(world.runs[index]!, { status: "failed" });
+          const event = {
+            type: "run.updated",
+            threadId: REQUEST_THREAD,
+            payload: world.runs[index]!,
+          };
+          return PubSub.publish(updates, { event });
+        });
+      const watching = PersonalAgentService.layerWatchers.pipe(
+        Layer.provideMerge(world.channelLayer),
+        Layer.provide(
+          Layer.succeed(EventSink.EventSinkV2, {
+            latestSequence: () => Effect.succeed(0),
+            stream: ({ eventType }: { readonly eventType: string }) =>
+              eventType === "run.updated" ? Stream.fromPubSub(updates) : Stream.empty,
+          } as unknown as EventSink.EventSinkV2["Service"]),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        yield* hold(allowedRequest);
+        yield* Effect.yieldNow;
+        world.during.dispatch = (command) =>
+          command.type === "message.dispatch"
+            ? Effect.asVoid(Deferred.succeed(reminded, command.messageId))
+            : Effect.void;
+        world.during.send = (type) =>
+          type === "agent.state"
+            ? Effect.asVoid(Deferred.succeed(handedBack, undefined))
+            : Effect.void;
+        yield* ends(0);
+        world.runs.push({
+          id: "run-again",
+          userMessageId: yield* Deferred.await(reminded),
+          status: "running",
+          threadId: REQUEST_THREAD,
+        } as never);
+        yield* ends(1);
+        yield* Deferred.await(handedBack);
+        const held = (yield* heldNow("areq_1"))?.request;
+        expect(held?.proposal).toMatchObject({ action: { kind: "answer" }, draft: "" });
+      }).pipe(Effect.provide(watching));
+    });
+  });
+
   const repliesSent = (sent: ReadonlyArray<{ readonly type: string; readonly body: unknown }>) =>
     sent.flatMap((message) => {
       const body = message.body as {
@@ -2640,6 +3264,7 @@ describe("the automatic turn-on", () => {
       expect(state.permissions).toEqual({
         ...EMPTY_PERSONAL_AGENT_PERMISSIONS,
         allProjects: { readFolder: "auto", readThreads: "auto", send: "auto", start: "auto" },
+        handle: "ask",
         share: "ask",
         reply: "ask",
       });
@@ -2794,7 +3419,7 @@ describe("the automatic turn-on", () => {
     return Effect.gen(function* () {
       const state = yield* enable;
       expect(state).toMatchObject({ enabled: true, threadId: CUT_OFF_THREAD });
-      expect(state.permissions).toEqual(claim.permissions);
+      expect(state.permissions).toEqual({ ...claim.permissions, handle: "ask" });
       expect(world.dispatched).toEqual([]);
       expect((yield* stored).claim).toBeNull();
     }).pipe(Effect.provide(world.layer));
@@ -2830,7 +3455,10 @@ describe("the automatic turn-on", () => {
       world.during.setup = service
         .setPermissions(EMPTY_PERSONAL_AGENT_PERMISSIONS)
         .pipe(Effect.orDie, Effect.asVoid);
-      expect((yield* enable).permissions).toEqual(EMPTY_PERSONAL_AGENT_PERMISSIONS);
+      expect((yield* enable).permissions).toEqual({
+        ...EMPTY_PERSONAL_AGENT_PERMISSIONS,
+        handle: "ask",
+      });
     }).pipe(Effect.provide(world.layer));
   });
 
@@ -2957,11 +3585,22 @@ describe("the automatic turn-on", () => {
     }).pipe(Effect.provide(world.layer));
   });
 
-  it.effect("refuses Codex, which cannot be held to the allowed folders", () => {
+  it.effect("turns on with Codex, which waits for the owner's consent like Claude", () => {
     const world = makeWorld({ driver: "codex", config: untouched, claim: "granted" });
     return Effect.gen(function* () {
-      expect((yield* Effect.flip(enable)).reason).toBe("provider_not_read_only");
-      expect(world.relayWrites).toEqual([]);
+      expect(yield* enable).toMatchObject({ enabled: true, permissions: { handle: "ask" } });
+      expect(world.relayWrites).toHaveLength(1);
     }).pipe(Effect.provide(world.layer));
   });
+
+  it.effect.each(["cursor", "opencode", "antigravity", "kiro", "pi"] as const)(
+    "refuses %s, as the turn-on by hand does",
+    (driver) => {
+      const world = makeWorld({ driver, config: untouched, claim: "granted" });
+      return Effect.gen(function* () {
+        expect((yield* Effect.flip(enable)).reason).toBe("provider_not_read_only");
+        expect(world.relayWrites).toEqual([]);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
 });

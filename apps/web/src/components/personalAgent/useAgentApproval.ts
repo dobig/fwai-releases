@@ -4,11 +4,12 @@ import {
   findOrganizationMember,
   withSendTarget,
 } from "@t3tools/client-runtime/sharing/personal-agent";
-import type {
-  AgentDecision,
-  AgentProposedAction,
-  AgentRequest,
-  ThreadId,
+import {
+  type AgentDecision,
+  type AgentProposedAction,
+  type AgentRequest,
+  asksToHandleRequest,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { msg, useMessages } from "gt-react";
 import { useRef, useState } from "react";
@@ -48,6 +49,8 @@ export function useAgentApproval(
   const afterWork =
     request.status === "accepted" && request.decision?.action.kind !== "grant_access";
   const asksAccess = !afterWork && proposal?.action.kind === "grant_access";
+  /** The environment asks, before the agent has read anything. */
+  const asksToHandle = !afterWork && asksToHandleRequest(proposal?.action);
   // Approving does what the agent proposed only for real actions; answer and decline send text.
   const proposesAction =
     !afterWork &&
@@ -109,6 +112,7 @@ export function useAgentApproval(
     targets,
     afterWork,
     asksAccess,
+    asksToHandle,
     proposesAction,
     editsTask,
     needsTask,

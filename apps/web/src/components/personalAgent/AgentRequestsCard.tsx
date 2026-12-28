@@ -18,7 +18,12 @@ import { InboxIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { create } from "zustand";
 
-import { receivedRequestStatusCopy, sentRequestStatusCopy } from "~/fwai/generalMode/assistantCopy";
+import {
+  proposalSummaryCopy,
+  receivedRequestStatusCopy,
+  sentRequestStatusCopy,
+  wasHandledByAgent,
+} from "~/fwai/generalMode/assistantCopy";
 import { useHeldFor } from "~/fwai/generalMode/useHeldFor";
 import { AssistantRequestMessage } from "~/fwai/generalMode/AssistantSaid";
 import { useShowsAgentRequests } from "~/fwai/generalMode/assistantThread";
@@ -364,6 +369,7 @@ function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
   const professional = useProfessionalMode();
   const navigate = useNavigate();
   const agent = useAtomValue(personalAgent.stateValueAtom).agent;
+  const summary = proposalSummaryCopy(request, m);
   const openHandling = (environmentId: EnvironmentId) =>
     void navigate({
       to: "/$environmentId/$threadId",
@@ -379,9 +385,7 @@ function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
         )
       ) : (
         <>
-          {request.proposal ? (
-            <p className="text-muted-foreground">{request.proposal.summary}</p>
-          ) : null}
+          {summary === null ? null : <p className="text-muted-foreground">{summary}</p>}
           {request.reply !== null ? (
             <blockquote className="whitespace-pre-wrap border-l-2 pl-2">
               {request.reply.text}
@@ -394,7 +398,7 @@ function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
           ) : null}
         </>
       )}
-      {agent !== null ? (
+      {agent !== null && wasHandledByAgent(request) ? (
         <Button size="xs" variant="outline" onClick={() => openHandling(agent.environmentId)}>
           {m(msg("How your agent handled it"))}
         </Button>

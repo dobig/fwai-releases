@@ -139,6 +139,11 @@ export type RelayAgentRequestResponse = typeof RelayAgentRequestResponse.Type;
 export const RelayAgentStateResponse = Schema.Struct({
   agent: Schema.NullOr(AgentEnvironmentRecord),
   blocked: Schema.Array(AgentAccountId),
+  /**
+   * The owner once turned the agent off by hand; it stays true after they turn it on again. A relay
+   * older than this field leaves it out, which is "not known", never "no".
+   */
+  turnedOff: Schema.optionalKey(Schema.Boolean),
 });
 export type RelayAgentStateResponse = typeof RelayAgentStateResponse.Type;
 

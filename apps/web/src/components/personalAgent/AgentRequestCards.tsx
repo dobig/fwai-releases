@@ -69,8 +69,17 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
   const [task, setTask] = useState(() => proposedTask(request));
   const [targetThreadId, setTargetThreadId] = useState<ThreadId | null>(null);
   const approval = useAgentApproval(request, { text, task, targetThreadId });
-  const { afterWork, asksAccess, busy, editsTask, needsTask, proposesAction, showsReply, targets } =
-    approval;
+  const {
+    afterWork,
+    asksAccess,
+    asksToHandle,
+    busy,
+    editsTask,
+    needsTask,
+    proposesAction,
+    showsReply,
+    targets,
+  } = approval;
   const projectTitles = new Map(
     useNamedProjects(useProjects()).map((project) => [project.id, project.title]),
   );
@@ -110,9 +119,19 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
         <p className="text-muted-foreground">
           <T>Your agent has not prepared a proposal yet. You can still answer or decline it.</T>
         </p>
+      ) : asksToHandle ? (
+        <>
+          <p>
+            <T>
+              fwai Bot has not started on this. If you allow it, it handles the request within your
+              settings.
+            </T>
+          </p>
+          <SuspiciousItems items={proposal.suspicious} />
+        </>
       ) : (
         <div className="flex flex-col gap-1">
-          <p>{proposal.summary}</p>
+          <p>{knownCopy(proposal.summary, m)}</p>
           <p className="text-muted-foreground">
             {afterWork
               ? gt`The approved work finished. Proposed answer:`
@@ -137,18 +156,7 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
               ))}
             </ul>
           ) : null}
-          {proposal.suspicious.length > 0 ? (
-            <div role="alert" className="rounded-md border border-warning/40 bg-warning/8 p-2">
-              <p className="font-medium">
-                <T>Suspicious instructions in the request (not followed):</T>
-              </p>
-              <ul className="list-disc pl-5">
-                {proposal.suspicious.map((item) => (
-                  <li key={item}>{knownCopy(item, m)}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          <SuspiciousItems items={proposal.suspicious} />
           <div>
             <p className="font-medium">
               <T>The reply would disclose:</T>
@@ -283,14 +291,33 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           </Button>
         ) : null}
         <Button size="sm" disabled={!approval.canAccept} onClick={() => void approval.accept()}>
-          {asksAccess
-            ? gt`Grant access`
-            : proposesAction && proposal !== null
-              ? gt`Accept: ${{ action: m(professionalActionCopy(proposal.action)) }}`
-              : gt`Send answer`}
+          {asksToHandle
+            ? gt({ context: "button, lets fwai Bot handle a colleague's request" })`Allow`
+            : asksAccess
+              ? gt`Grant access`
+              : proposesAction && proposal !== null
+                ? gt`Accept: ${{ action: m(professionalActionCopy(proposal.action)) }}`
+                : gt`Send answer`}
         </Button>
       </FwaiDecisionCardActions>
     </FwaiDecisionCard>
+  );
+}
+
+function SuspiciousItems({ items }: { readonly items: ReadonlyArray<string> }) {
+  const m = useMessages();
+  if (items.length === 0) return null;
+  return (
+    <div role="alert" className="rounded-md border border-warning/40 bg-warning/8 p-2">
+      <p className="font-medium">
+        <T>Suspicious instructions in the request (not followed):</T>
+      </p>
+      <ul className="list-disc pl-5">
+        {items.map((item) => (
+          <li key={item}>{knownCopy(item, m)}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

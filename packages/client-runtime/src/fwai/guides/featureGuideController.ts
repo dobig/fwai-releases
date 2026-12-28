@@ -51,7 +51,7 @@ export interface FeatureGuideShowing<Guide extends FeatureGuide = FeatureGuide> 
 
 const WAITING: FeatureGuideConditions = {
   account: "loading",
-  context: { agentOn: false },
+  context: { agentOn: false, agentInvitable: false },
   clear: false,
 };
 
@@ -65,6 +65,11 @@ export function createFeatureGuideController<Guide extends FeatureGuide>(options
   readonly relay: FeatureGuideRelay;
   /** Loads the guide's content; a rejection leaves the guide for another time. */
   readonly prepare: (guide: Guide) => Promise<void>;
+  /**
+   * Asked last, for a guide whose condition may have changed where the client has not heard of it
+   * yet. False, or a rejection, leaves the guide for another time.
+   */
+  readonly confirm?: (guide: Guide) => Promise<boolean>;
   /** What may cover the screen without the client's conditions knowing, such as any dialog. */
   readonly cover?: {
     readonly present: () => boolean;
@@ -76,7 +81,11 @@ export function createFeatureGuideController<Guide extends FeatureGuide>(options
   let showing: FeatureGuideShowing<Guide> | null = null;
   let claiming = false;
   let attempt = 0;
+  /** A condition changed while a guide was up, which kept another from showing. */
+  let missed = false;
   let sending: Promise<void> | null = null;
+  let known: { readonly account: string; readonly seen: ReadonlyArray<FeatureGuideSeen> } | null =
+    null;
   const listeners = new Set<() => void>();
 
   const show = (next: typeof showing) => {
@@ -103,16 +112,33 @@ export function createFeatureGuideController<Guide extends FeatureGuide>(options
     for (const guide of options.guides) {
       if (!isShownOn(guide, end) || !guide.mayShow(conditions.context)) continue;
       if (isSeenHere(await store.read(), account, guide.id)) continue;
+      // A mark is never taken back, so what the relay said before spares putting it together.
+      if (
+        account !== null &&
+        known?.account === account &&
+        isSeenByAccount(guide, end, known.seen)
+      ) {
+        continue;
+      }
       try {
         await options.prepare(guide);
       } catch {
         continue;
       }
-      if (account === null) return guide;
-      // Asked last, so what another device showed meanwhile still counts.
-      const seen = await relay.list(account);
-      if (seen === "unreachable") return null;
-      if (seen === "unsupported" || !isSeenByAccount(guide, end, seen)) return guide;
+      if (account !== null) {
+        // Asked late, so what another device showed meanwhile still counts.
+        const seen = await relay.list(account);
+        if (seen === "unreachable") return null;
+        if (seen !== "unsupported") {
+          known = { account, seen };
+          if (isSeenByAccount(guide, end, seen)) continue;
+        }
+      }
+      try {
+        if (options.confirm === undefined || (await options.confirm(guide))) return guide;
+      } catch {
+        continue;
+      }
     }
     return null;
   };
@@ -146,6 +172,7 @@ export function createFeatureGuideController<Guide extends FeatureGuide>(options
       conditions = next;
       // Not on screen yet, so nothing is lost; on screen it stays until the user is done with it.
       if (switched || (showing?.shown === false && !claiming)) show(null);
+      missed = showing !== null;
       void check();
     },
     /** The guide is laid out and only has to be revealed: marks it, then shows it. */
@@ -163,7 +190,12 @@ export function createFeatureGuideController<Guide extends FeatureGuide>(options
       if (first && account.id !== null) await send(account.id);
     },
     /** The user finished or skipped it, or its content failed. */
-    close: () => show(null),
+    close: () => {
+      const next = missed && showing?.shown === true;
+      missed = false;
+      show(null);
+      if (next) void check();
+    },
   };
 }
 

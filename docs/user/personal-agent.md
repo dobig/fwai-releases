@@ -7,8 +7,20 @@ or proposes an action, and waits for you. Nothing leaves until you approve it.
 
 ## Turn it on
 
+fwai Bot is on by default. If your account never had it, it turns itself on when you open fwai on your
+computer, as soon as that computer is linked to fwai Connect and Claude or Codex works there; Claude goes first. When a
+colleague asks it something, it waits until you allow it to handle that request; it then reads your projects and
+threads, messages threads and starts new ones for it without asking again, and replies and sharing still wait for
+you. Change this under **Handle a colleague's request**. Once you turn it off, it stays off on all your computers until you turn it on.
+
+It does not turn itself on while another of your computers is not connected, since you may have turned it off
+there, or where neither works. fwai offers it to you instead.
+
+To turn it on yourself, or choose what it runs on:
+
 Open **Settings → fwai Bot** in the environment it should run in, choose its provider and model,
-and turn it on. It gets its own conversation in a **fwai Bot** project, which is in no thread list.
+and turn it on. Until you choose, that is the newest Opus on Claude if Claude works there, else the newest GPT Sol
+on Codex. It gets its own conversation in a **fwai Bot** project, which is in no thread list.
 
 While it is on, fwai Bot stands over the app as a small robot. Press it to open its conversation; the
 app also opens there, and so does **Threads** when you come back from **Messages**. It shows what the
@@ -21,7 +33,8 @@ jumps twice and its antenna turns red. It stays red until you have read the mess
 devices, and decided the request. Asleep, it wakes up for this. As a still icon it hops and keeps a
 red dot; in the header it only has the dot. If your system reduces motion, only the red light shows.
 
-The first time, a short guide introduces it. It shows once, on your computer or your phone.
+The first time, a short guide introduces it. It shows once, on your computer or your phone. If fwai Bot is
+off and you never turned it off, fwai offers once to turn it on; after **Maybe later** it is in **Settings → fwai Bot**.
 
 - **Move it** by dragging. On a phone it shows only on the home page, where it sits on the new-chat button
   until you drag it to a side; drop it near the button and it sits down again.
@@ -54,14 +67,7 @@ or don't reply. **Settings → fwai Bot** turns it on or off and holds your note
 **Advanced**. Permissions per project and extra folders are not shown, but what you set still applies. Turn
 on **Professional mode** in **Settings → General** to change them.
 
-When you sign in to fwai this way and your account has no fwai Bot yet, it turns itself on, on the
-computer you signed in on, as soon as that computer is linked to fwai Connect and Claude can run there. It may then read your projects and threads,
-message threads and start new ones for a colleague's request without asking; replies and sharing still
-wait for you. If you set it up there before, your permissions stay as they were. Once you turn it
-off, it stays off on all your computers until you turn it on.
-
-Removing the computer it runs on from your account frees it: turn it on in another computer, or sign in
-there.
+Removing the computer it runs on from your account frees it: turn it on in another computer.
 
 ## Its window
 

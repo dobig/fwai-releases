@@ -272,6 +272,7 @@ const relay =
                 enabledAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs - 3 * 24 * 60 * MINUTE)),
               },
         blocked: [],
+        turnedOff: false,
       };
       const receipts = new Map<string, Result>();
       const change = (requestId: string, next: (request: AgentRequest) => AgentRequest) => {
@@ -312,7 +313,7 @@ const relay =
             return null;
           }
           default:
-            value = { ...value, agent: null };
+            value = { ...value, agent: null, turnedOff: true };
             return null;
         }
       };
@@ -401,7 +402,11 @@ const relay =
             );
             return {
               _tag: "Accepted",
-              data: request ?? { agent: value.agent, blocked: value.blocked },
+              data: request ?? {
+                agent: value.agent,
+                blocked: value.blocked,
+                turnedOff: value.turnedOff === true,
+              },
             } satisfies OperationOutcome;
           }),
       };

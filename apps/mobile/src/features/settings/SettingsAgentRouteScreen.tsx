@@ -4,8 +4,8 @@ import {
   chooseAgentModel,
   defaultAgentModel,
   findOrganizationMember,
+  mayRunAgent,
   PERSONAL_AGENT_CONFINES_READS_DRIVERS,
-  PERSONAL_AGENT_READ_ONLY_DRIVERS,
   withExtraReadPath,
   withProjectGrant,
 } from "@t3tools/client-runtime/sharing/personal-agent";
@@ -180,12 +180,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
   const refreshRelay = useAtomCommand(personalAgent.refresh, options);
   const providers = (
     useAtomValue(environmentPresentations.providersByEnvironmentAtom).get(environmentId) ?? []
-  ).filter(
-    (provider) =>
-      provider.enabled &&
-      provider.installed &&
-      PERSONAL_AGENT_READ_ONLY_DRIVERS.has(provider.driver),
-  );
+  ).filter(mayRunAgent);
   const [state, setState] = useState<PersonalAgentState | null>(null);
   const [draft, setDraft] = useState<PersonalAgentPermissions>(EMPTY_PERSONAL_AGENT_PERMISSIONS);
   const [instanceId, setInstanceId] = useState<string | null>(null);
@@ -364,6 +359,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
         environmentId={environmentId}
         agentProjectId={state.projectId}
         value={draft}
+        asksBeforeHandling={state.asksBeforeHandling === true}
         onChange={setDraft}
       />
       <Button
@@ -417,6 +413,7 @@ function PermissionsEditor(props: {
   readonly environmentId: EnvironmentId;
   readonly agentProjectId: ProjectId | null;
   readonly value: PersonalAgentPermissions;
+  readonly asksBeforeHandling: boolean;
   readonly onChange: (next: PersonalAgentPermissions) => void;
 }) {
   const { value, onChange } = props;
@@ -433,6 +430,19 @@ function PermissionsEditor(props: {
   };
   return (
     <>
+      {props.asksBeforeHandling ? (
+        <SettingsSection
+          title="Requests"
+          footer="Ask waits for you before fwai Bot reads or does anything for a request."
+        >
+          <SelectRow
+            label="Handle a colleague's request"
+            value={MODE_LABELS[value.handle ?? "auto"]}
+            actions={modeActions(["auto", "ask"] as const, value.handle ?? "auto")}
+            onSelect={(mode) => onChange({ ...value, handle: mode as "auto" | "ask" })}
+          />
+        </SettingsSection>
+      ) : null}
       <SettingsSection title="All projects">
         {CAPABILITY_LABELS.map((capability) => (
           <SelectRow

@@ -72,8 +72,8 @@ function startApp(stored: FwaiAccountState = SIGNED_OUT) {
       account = next;
       notify();
     },
-    pending: (step: "gateway" | "assistant" = "gateway") =>
-      account.status === "signedIn" && readNewSignInPending(step, account.user.id),
+    pending: () =>
+      account.status === "signedIn" && readNewSignInPending("gateway", account.user.id),
     /** What the mounted component does on every change of what it reads. */
     advance: async () => {
       if (account.status !== "signedIn") return;
@@ -272,7 +272,7 @@ it("forgets a sign-in made in professional mode, also for a later general mode",
   const app = startApp();
   app.professionalMode = true;
   await app.signIn("ada");
-  expect(app.pending("assistant")).toBe(false);
+  expect(app.pending()).toBe(false);
   app.professionalMode = false;
   await app.advance();
   expect(app.calls).toEqual([]);
@@ -302,11 +302,11 @@ it("leaves the desktop's move between accounts, and a sign-in under way, alone",
   expect(app.calls).toEqual([]);
 });
 
-it("ends only the Gateway step where the session has no environment of its own", async () => {
+it("ends the Gateway step where the session has no environment of its own", async () => {
   const app = startApp();
   app.environment = "none";
   await app.signIn("ada");
-  expect([app.pending("gateway"), app.pending("assistant")]).toEqual([false, true]);
+  expect(app.pending()).toBe(false);
   app.environment = "own";
   await app.advance();
   expect(app.calls).toEqual([]);
@@ -389,10 +389,9 @@ it("runs once without Web Locks, and once when the task itself fails", async () 
   expect(reads).toBe(1);
 });
 
-it("takes a direct change of account for a sign-in, and keeps the steps apart", async () => {
+it("takes a direct change of account for a sign-in", async () => {
   const app = startApp(signedIn("ada"));
   app.environment = "loading";
   await app.signIn("grace");
-  finishNewSignIn("assistant", "grace");
-  expect([app.pending("gateway"), app.pending("assistant")]).toEqual([true, false]);
+  expect(app.pending()).toBe(true);
 });

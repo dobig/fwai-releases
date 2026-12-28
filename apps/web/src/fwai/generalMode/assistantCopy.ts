@@ -1,9 +1,12 @@
 import {
   agentRequestAwaitsOwner,
+  asksToHandleRequest,
   type AgentProposedAction,
   type AgentRequest,
 } from "@t3tools/contracts";
-import { type Msg, msg, part, plural } from "gt-react";
+import { type M, type Msg, msg, part, plural } from "gt-react";
+
+import { knownCopy } from "../knownCopy";
 
 /** What approving would do, as a phrase that follows "Approve:". */
 export function agentActionCopy(action: AgentProposedAction): string | Msg {
@@ -11,6 +14,7 @@ export function agentActionCopy(action: AgentProposedAction): string | Msg {
     case "answer":
       return msg("Answer");
     case "grant_access": {
+      if (asksToHandleRequest(action)) return msg("Handle this request");
       const count = action.needs.length;
       return msg`${plural({ count }, { one: "Read 1 project item", other: "Read several project items" })}`;
     }
@@ -31,7 +35,7 @@ export function agentActionCopy(action: AgentProposedAction): string | Msg {
 
 /** The same phrase on the approval cards of professional mode, which name the count and the role. */
 export function professionalActionCopy(action: AgentProposedAction): string | Msg {
-  if (action.kind === "grant_access") {
+  if (action.kind === "grant_access" && !asksToHandleRequest(action)) {
     const count = action.needs.length;
     return msg`${plural({ count }, { one: "Read 1 project item", other: part`Read ${{ count }} project items` })}`;
   }
@@ -42,6 +46,14 @@ export function professionalActionCopy(action: AgentProposedAction): string | Ms
   }
   return agentActionCopy(action);
 }
+
+/** What the agent said of a request; null while that is only the server asking to handle it. */
+export const proposalSummaryCopy = ({ proposal }: AgentRequest, m: M): string | null =>
+  proposal === null || asksToHandleRequest(proposal.action) ? null : knownCopy(proposal.summary, m);
+
+/** Whether a turn of the agent ever worked on it, whose thread can be opened. */
+export const wasHandledByAgent = ({ decision, proposal }: AgentRequest): boolean =>
+  !asksToHandleRequest(proposal?.action) || asksToHandleRequest(decision?.action);
 
 /**
  * A request's state as the person who sent it sees it. `waited`: the state stood a few seconds,
@@ -91,6 +103,7 @@ export function receivedRequestStatusCopy(request: AgentRequest, waited = false)
     case "pending":
       return msg("Your agent is on it");
     case "accepted":
+      if (asksToHandleRequest(request.decision?.action)) return msg("Allowed, your agent is on it");
       return request.decision?.action.kind === "grant_access"
         ? msg("Access granted, agent is on it")
         : msg("Approved, running");

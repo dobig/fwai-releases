@@ -60,7 +60,7 @@ function makeDisk() {
 
 const READY: FeatureGuideConditions = {
   account: { id: "alice" },
-  context: { agentOn: true },
+  context: { agentOn: true, agentInvitable: false },
   clear: true,
 };
 const settle = async () => {
@@ -73,7 +73,8 @@ function open(input: {
   readonly disk?: ReturnType<typeof makeDisk>;
   readonly end?: FeatureGuideEnd;
   readonly guides?: ReadonlyArray<FeatureGuide>;
-  readonly prepare?: () => Promise<void>;
+  readonly prepare?: (guide: FeatureGuide) => Promise<void>;
+  readonly confirm?: (guide: FeatureGuide) => Promise<boolean>;
   readonly cover?: Parameters<typeof createFeatureGuideController>[0]["cover"];
 }) {
   const controller = createFeatureGuideController({
@@ -82,6 +83,7 @@ function open(input: {
     store: input.disk ?? makeDisk(),
     relay: input.relay,
     prepare: input.prepare ?? (async () => {}),
+    ...(input.confirm === undefined ? {} : { confirm: input.confirm }),
     ...(input.cover === undefined ? {} : { cover: input.cover }),
   });
   /** The id on screen, once the client laid out what it was given. */
@@ -143,9 +145,9 @@ describe("a guide shows only the first time", () => {
     const app = open({ relay: makeRelay() });
     expect(await app.look()).toBe("new-thing");
     app.controller.close();
-    await app.look({ context: { agentOn: false } });
+    await app.look({ context: { agentOn: false, agentInvitable: false } });
     expect(await app.look()).toBeNull();
-    await app.look({ account: { id: null }, context: { agentOn: false } });
+    await app.look({ account: { id: null }, context: { agentOn: false, agentInvitable: false } });
     expect(await app.look()).toBeNull();
   });
 
@@ -160,7 +162,9 @@ describe("a guide shows only the first time", () => {
     expect(await look()).toBe("new-thing");
     expect(markedWhenShown).toEqual([true]);
     // Another dialog, the agent going off, a new check: none of it takes the guide away.
-    expect(await look({ clear: false, context: { agentOn: false } })).toBe("new-thing");
+    expect(await look({ clear: false, context: { agentOn: false, agentInvitable: false } })).toBe(
+      "new-thing",
+    );
     await controller.check();
     expect(controller.getSnapshot()?.shown).toBe(true);
     controller.close();
@@ -256,6 +260,26 @@ describe("the relay", () => {
     relay.mode = "up";
     await open({ relay, disk }).look();
     expect(relay.seenBy("alice")).toEqual([{ guideId: "new-thing", end: "computer" }]);
+  });
+
+  it("one guide's failed last check leaves the next guide its turn", async () => {
+    const guides = [guideFor("either", "first"), guideFor("either", "second")];
+    const confirm = async ({ id }: FeatureGuide) => {
+      if (id === "first") throw new Error("no answer");
+      return true;
+    };
+    expect(await open({ relay: makeRelay(), guides, confirm }).look()).toBe("second");
+  });
+
+  it("does not put a guide together again once the relay said it was seen", async () => {
+    const relay = makeRelay();
+    await open({ relay, end: "phone" }).look();
+    let prepared = 0;
+    const { controller, look } = open({ relay, prepare: async () => void (prepared += 1) });
+    await look();
+    await controller.check();
+    await settle();
+    expect(prepared).toBe(1);
   });
 
   it("gets a mark made offline later, once", async () => {

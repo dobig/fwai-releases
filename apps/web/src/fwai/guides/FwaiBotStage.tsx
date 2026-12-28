@@ -12,7 +12,7 @@ import {
   type GuideShow,
   type GuideSpot,
 } from "@t3tools/client-runtime/fwai/guides/fwaiBotShow";
-import { useMessages } from "gt-react";
+import { type Msg, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -59,9 +59,15 @@ function spotOver({ whole, box }: AgentFigureSeen): GuideSpot {
   };
 }
 
-export function FwaiBotStage(props: FeatureGuideStageProps) {
+export function FwaiBotStage(
+  props: FeatureGuideStageProps & {
+    /** What is said beside the figure on the first page. */
+    readonly scene?: { readonly ask: string | Msg; readonly reply: string | Msg };
+  },
+) {
   const { onGone, onReady, page, phase, stage, started } = props;
   const m = useMessages();
+  const said = props.scene ?? FWAI_BOT_GUIDE_SCENE;
   /** No WebGL, or less motion wanted: the flat icon, and each page as it ends. */
   const [still, setStill] = useState(prefersReducedMotion);
   const [startShrink] = useState<0 | 1>(() => (findFloatingAgentFigure()?.whole === false ? 1 : 0));
@@ -148,6 +154,10 @@ export function FwaiBotStage(props: FeatureGuideStageProps) {
         lay();
         playing.page(next);
       },
+      settle: () => {
+        lay();
+        playing.settle();
+      },
     };
     // From the header it would cross the page as a speck: there it is simply in the dialog.
     const from = still ? null : findFloatingAgentFigure();
@@ -207,6 +217,18 @@ export function FwaiBotStage(props: FeatureGuideStageProps) {
     turned.current = page;
     turn(page);
   }, [page]);
+
+  const settle = useEffectEvent(() => {
+    if (phase === "open") show.current?.settle();
+  });
+  const { error } = props;
+  const lastError = useRef(error);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the dialog the error's line has just moved, and brings the figure along
+  useLayoutEffect(() => {
+    if (lastError.current === error) return;
+    lastError.current = error;
+    settle();
+  }, [error]);
 
   const fade = () =>
     layer.current?.animate([{ opacity: 1 }, { opacity: 0 }], {
@@ -302,10 +324,10 @@ export function FwaiBotStage(props: FeatureGuideStageProps) {
               </span>
             ) : null}
             <div data-part="ask" data-say="" className="bg-primary text-primary-foreground">
-              {m(FWAI_BOT_GUIDE_SCENE.ask)}
+              {m(said.ask)}
             </div>
             <div data-part="reply" data-say="" className="bg-popover text-popover-foreground">
-              {m(FWAI_BOT_GUIDE_SCENE.reply)}
+              {m(said.reply)}
             </div>
             <ul data-part="menu" className="border bg-popover text-popover-foreground shadow-lg">
               {FWAI_BOT_GUIDE_SCENE.menu.map((entry) => (

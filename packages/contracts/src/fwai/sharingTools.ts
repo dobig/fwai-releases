@@ -157,6 +157,8 @@ export const FwaiPersonalAgentPermissionsPatch = Schema.Struct({
   /** Replaces the per-project rows. */
   projects: Schema.optional(PersonalAgentPermissions.fields.projects),
   extraReadPaths: Schema.optional(PersonalAgentPermissions.fields.extraReadPaths),
+  /** Whether a request waits for the user's consent before the agent handles it at all. */
+  handle: Schema.optional(Schema.Literals(["auto", "ask"])),
   reply: Schema.optional(PersonalAgentPermissions.fields.reply),
   share: Schema.optional(PersonalAgentPermissions.fields.share),
   /** Puts the agent's COLLEAGUES.md in each request's prompt; MEMORY.md stays private. */

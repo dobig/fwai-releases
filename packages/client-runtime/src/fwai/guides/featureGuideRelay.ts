@@ -2,11 +2,13 @@
 import type { FeatureGuideSeen } from "@t3tools/contracts/fwai/relayApi";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import type { Atom, AtomRegistry } from "effect/reactivity";
 
 import * as ClientCapabilities from "../../platform/capabilities.ts";
 import * as FwaiChatRelay from "../../relay/fwaiChatRelay.ts";
 import * as ManagedRelay from "../../relay/managedRelay.ts";
+import * as RelaySharedThreads from "../../relay/sharedThreads.ts";
 import { createRuntimeCommand, runAtomCommand } from "../../state/runtime.ts";
 import type { FeatureGuideRelay } from "./featureGuideController.ts";
 
@@ -47,6 +49,25 @@ export const markGuideSeen = (account: string, seen: FeatureGuideSeen) =>
   callAs(account, FwaiChatRelay.markFeatureGuideSeen(seen)).pipe(
     Effect.map((answer) => answer !== null),
     Effect.orElseSucceed(() => false),
+  );
+
+/**
+ * While mounted, checks for guides each time the relay's push channel (re)connects: the relay
+ * answers again, also after an outage the device's own network state never showed.
+ */
+export const createFeatureGuideRecheckAtom = <R, E>(
+  runtime: Atom.AtomRuntime<RelaySharedThreads.RelaySharedThreads | R, E>,
+  guides: { readonly check: () => Promise<void> },
+) =>
+  runtime.atom(
+    RelaySharedThreads.RelaySharedThreads.pipe(
+      Effect.flatMap((shared) =>
+        Stream.fromPubSub(shared.chatChanges).pipe(
+          Stream.filter((change) => change.type === "catch-up" && change.reason === "opened"),
+          Stream.runForEach(() => Effect.sync(() => void guides.check())),
+        ),
+      ),
+    ),
   );
 
 export function createFeatureGuideRelay<R, E>(

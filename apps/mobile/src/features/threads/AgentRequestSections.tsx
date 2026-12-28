@@ -14,7 +14,12 @@ import {
   personalAgentRequestThreadId,
   withoutPersonalAgentThreads,
 } from "@t3tools/client-runtime/fwai/personal-agent-threads";
-import type { AgentDecision, AgentRequest, ThreadId } from "@t3tools/contracts";
+import {
+  type AgentDecision,
+  type AgentRequest,
+  asksToHandleRequest,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 
@@ -101,6 +106,8 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
   const afterWork =
     request.status === "accepted" && request.decision?.action.kind !== "grant_access";
   const asksAccess = !afterWork && proposal?.action.kind === "grant_access";
+  /** The computer asks, before the agent has read anything. */
+  const asksToHandle = !afterWork && asksToHandleRequest(proposal?.action);
   // Approving does what the agent proposed only for real actions; answer and decline send text.
   const proposesAction =
     !afterWork &&
@@ -134,6 +141,14 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
         <Text className="text-xs text-foreground-muted">
           Your agent has not prepared a proposal yet. You can still answer or decline it.
         </Text>
+      ) : asksToHandle ? (
+        <>
+          <Text className="text-sm text-foreground-muted">
+            fwai Bot has not started on this. If you allow it, it handles the request within your
+            settings.
+          </Text>
+          <SuspiciousItems items={proposal.suspicious} />
+        </>
       ) : (
         <>
           <Text className="text-sm text-foreground-muted">{proposal.summary}</Text>
@@ -150,18 +165,7 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
                 </Text>
               ))
             : null}
-          {proposal.suspicious.length > 0 ? (
-            <View className="gap-1 rounded-xl bg-danger/10 p-3">
-              <Text className="font-t3-medium text-sm text-danger">
-                Suspicious instructions, not followed
-              </Text>
-              {proposal.suspicious.map((flag) => (
-                <Text key={flag} className="text-xs text-danger">
-                  • {flag}
-                </Text>
-              ))}
-            </View>
-          ) : null}
+          <SuspiciousItems items={proposal.suspicious} />
           <View className="gap-0.5">
             <Text className="text-xs font-t3-medium text-foreground-muted">
               The reply would disclose
@@ -212,11 +216,13 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
       <View className="flex-row flex-wrap gap-2">
         <Button
           label={
-            asksAccess
-              ? "Grant access"
-              : proposesAction
-                ? `Accept: ${actionLabel(proposal.action)}`
-                : "Send answer"
+            asksToHandle
+              ? "Allow"
+              : asksAccess
+                ? "Grant access"
+                : proposesAction
+                  ? `Accept: ${actionLabel(proposal.action)}`
+                  : "Send answer"
           }
           tone="primary"
           loading={recording}
@@ -246,7 +252,7 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
         ) : null}
         <Button label="Forward…" tone="secondary" disabled={busy} onPress={forward} />
         <Button label="Decline…" tone="secondary" disabled={busy} onPress={reject} />
-        {agent === null ? null : (
+        {agent === null || asksToHandle ? null : (
           <Button
             label="How your agent handled it"
             tone="text"
@@ -399,6 +405,22 @@ export function SentRequestList() {
         .map((request) => (
           <SentRequestCard key={request.id} request={request} whole />
         ))}
+    </View>
+  );
+}
+
+function SuspiciousItems({ items }: { readonly items: ReadonlyArray<string> }) {
+  if (items.length === 0) return null;
+  return (
+    <View className="gap-1 rounded-xl bg-danger/10 p-3">
+      <Text className="font-t3-medium text-sm text-danger">
+        Suspicious instructions, not followed
+      </Text>
+      {items.map((flag) => (
+        <Text key={flag} className="text-xs text-danger">
+          • {flag}
+        </Text>
+      ))}
     </View>
   );
 }

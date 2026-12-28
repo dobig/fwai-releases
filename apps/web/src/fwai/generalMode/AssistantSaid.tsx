@@ -28,7 +28,7 @@ import { knownCopy } from "../knownCopy";
 import { AgentFace } from "../agentFigure/AgentMessageFace";
 import { useNamedProjects } from "./assistantProject";
 import { useProjects } from "../../state/entities";
-import { agentActionCopy } from "./assistantCopy";
+import { agentActionCopy, proposalSummaryCopy } from "./assistantCopy";
 import type { AssistantSaidRow } from "./assistantTimeline";
 
 interface Edits {
@@ -105,8 +105,10 @@ function Greeting() {
 }
 
 export function AssistantRequestMessage({ request }: { readonly request: AgentRequest }) {
+  const m = useMessages();
   const name = useColleagueName(request.from.accountId);
   const waiting = agentRequestAwaitsOwner(request);
+  const summary = proposalSummaryCopy(request, m);
   return (
     <Message>
       <p className="whitespace-pre-wrap wrap-anywhere">
@@ -120,9 +122,7 @@ export function AssistantRequestMessage({ request }: { readonly request: AgentRe
           </T>
         )}
       </p>
-      {request.proposal ? (
-        <p className="whitespace-pre-wrap wrap-anywhere">{request.proposal.summary}</p>
-      ) : null}
+      {summary === null ? null : <p className="whitespace-pre-wrap wrap-anywhere">{summary}</p>}
       {waiting ? (
         <Decision request={request} name={name} />
       ) : (
@@ -208,7 +208,13 @@ function Decision({ request, name }: { readonly request: AgentRequest; readonly 
           <List items={proposal.suspicious.map((item) => knownCopy(item, m))} />
         </div>
       ) : null}
-      {proposesAction && action !== undefined ? (
+      {approval.asksToHandle ? (
+        <p>
+          <T>
+            I haven't started on this. Shall I handle it? I'll keep to what your settings allow.
+          </T>
+        </p>
+      ) : proposesAction && action !== undefined ? (
         <>
           <p>
             <T>

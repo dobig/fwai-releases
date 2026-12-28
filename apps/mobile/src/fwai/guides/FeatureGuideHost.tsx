@@ -1,8 +1,9 @@
 // fwai: shows feature guides (client-runtime `fwai/guides`) on the phone's home page, once each.
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import type { FeatureGuideController } from "@t3tools/client-runtime/fwai/guides/featureGuideController";
 import type { FEATURE_GUIDES } from "@t3tools/client-runtime/fwai/guides/featureGuides";
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { useNavigation } from "@react-navigation/native";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { BackHandler, View } from "react-native";
 
 import { RenderErrorBoundary } from "../../components/RenderErrorBoundary";
@@ -12,7 +13,8 @@ import { useAppActive } from "../../lib/appState";
 import { personalAgent } from "../../state/personalAgent";
 import { FeatureGuideCard } from "./FeatureGuideCard";
 import { featureGuideContent, type StageBox } from "./featureGuideContent";
-import { featureGuides } from "./featureGuideState";
+import { featureGuideRecheckAtom, featureGuides } from "./featureGuideState";
+import { useFwaiBotInvitable } from "./fwaiBotInviteState";
 
 type Guides = FeatureGuideController<(typeof FEATURE_GUIDES)[number]>;
 type Showing = NonNullable<ReturnType<Guides["getSnapshot"]>>;
@@ -32,14 +34,16 @@ export function FeatureGuideHost({
   const clear = active && !typing && routeName === "Home";
   const signedOut = account === null || account.status === "signedOut";
   const accountId = account?.status === "signedIn" ? account.user.id : null;
+  const agentInvitable = useFwaiBotInvitable(accountId);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the controller, which asks the relay and the disk, what the app shows now
   useEffect(() => {
     guides.setConditions({
       account: accountId === null && !signedOut ? "loading" : { id: accountId },
-      context: { agentOn },
+      context: { agentOn, agentInvitable },
       clear,
     });
-  }, [guides, accountId, signedOut, agentOn, clear]);
+  }, [guides, accountId, signedOut, agentOn, agentInvitable, clear]);
+  useAtomMount(featureGuideRecheckAtom);
 
   const showing = useSyncExternalStore(guides.subscribe, guides.getSnapshot);
   if (showing === null) return null;
@@ -62,12 +66,29 @@ function GiveUp({ onGiveUp }: { readonly onGiveUp: () => void }) {
 
 function ShownGuide({ guides, showing }: { readonly guides: Guides; readonly showing: Showing }) {
   const { guide, shown } = showing;
-  const { Stage } = featureGuideContent(guide.id);
+  const navigation = useNavigation();
+  const { Stage, attempt, note = null } = featureGuideContent(guide.id);
   const [page, setPage] = useState(0);
-  const [left, setLeft] = useState<"skipped" | "started" | null>(null);
+  const [left, setLeft] = useState<"skipped" | "started" | "done" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const closed = useRef(false);
   const [stage, setStage] = useState<StageBox | null>(null);
   const open = shown && left === null;
-  const skip = () => setLeft((was) => was ?? "skipped");
+  const leave = (how: NonNullable<typeof left>) => {
+    closed.current = true;
+    setLeft((was) => was ?? how);
+  };
+  const skip = () => leave("skipped");
+  const press = async () => {
+    if (attempt === undefined) return leave("started");
+    setBusy(true);
+    setError(null);
+    const outcome = await attempt(navigation, () => !closed.current);
+    setBusy(false);
+    if (outcome._tag === "Failed") setError(outcome.error);
+    else leave("done");
+  };
   const goBack = useEffectEvent(skip);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Android's back button closes the guide while it is open
   useEffect(() => {
@@ -91,10 +112,13 @@ function ShownGuide({ guides, showing }: { readonly guides: Guides; readonly sho
         guide={guide}
         open={open}
         page={page}
+        busy={busy}
+        note={note}
+        error={error}
         onStage={setStage}
         onPage={setPage}
         onSkip={skip}
-        onStart={() => setLeft((was) => was ?? "started")}
+        onStart={() => void press()}
       />
       <Stage
         page={page}

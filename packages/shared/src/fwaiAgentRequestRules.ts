@@ -5,6 +5,7 @@ import {
   AGENT_REQUEST_TTL_MS,
   agentActionNeedsEnvironment,
   agentRequestAwaitsOwner,
+  agentRequestOnlyAllowed,
   flagSuspicious,
   type AgentDecision,
   type AgentExecution,
@@ -34,6 +35,33 @@ const conflict = <A>(message: string): AgentRuleResult<A> => ({
 export const isoPlus = (at: string, ms: number) =>
   DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(at), { milliseconds: ms }));
 
+/** `at`, or the first moment after `previous` when that is not later. */
+export const laterThan = (previous: string, at: string) =>
+  at > previous ? at : isoPlus(previous, 1);
+
+/** When it ends undecided: seven days from the question, or from the owner's consent. */
+export const agentRequestDeadline = (request: AgentRequest): string =>
+  agentRequestOnlyAllowed(request)
+    ? isoPlus(request.decision!.at, AGENT_REQUEST_TTL_MS)
+    : request.expiresAt;
+
+/** An allowed request whose agent is gone: the owner's to answer, or another computer's to take. */
+export function returnAllowedRule(
+  request: AgentRequest,
+  at: string,
+): AgentRuleResult<AgentRequest> {
+  if (!agentRequestOnlyAllowed(request)) return conflict("The agent is past the consent.");
+  return ok({
+    ...request,
+    status: "pending",
+    proposal: null,
+    decision: null,
+    execution: null,
+    updatedAt: at,
+    expiresAt: isoPlus(at, AGENT_REQUEST_TTL_MS),
+  });
+}
+
 export function proposeRule(
   request: AgentRequest,
   proposal: AgentProposal,
@@ -47,7 +75,12 @@ export function proposeRule(
   }
   return ok({
     ...request,
-    proposal: { ...proposal, suspicious: flagSuspicious(request.body, proposal.suspicious) },
+    proposal: {
+      ...proposal,
+      suspicious: flagSuspicious(request.body, proposal.suspicious),
+      // This clock wrote `execution`, not the one of the computer that proposes.
+      proposedAt: request.execution === null ? at : laterThan(request.execution.updatedAt, at),
+    },
     updatedAt: at,
   });
 }
@@ -98,7 +131,12 @@ export function decideRule(
   by: string,
   at: string,
 ): AgentRuleResult<AgentDecisionOutcome> {
-  if (!agentRequestAwaitsOwner(request)) return conflict(`The request is ${request.status}.`);
+  if (
+    !agentRequestAwaitsOwner(request) &&
+    !(decision.decision === "reject" && agentRequestOnlyAllowed(request))
+  ) {
+    return conflict(`The request is ${request.status}.`);
+  }
   if (decision.decision === "forward") {
     return ok({ kind: "forward", toAccountId: decision.toAccountId, text: decision.text });
   }
@@ -171,13 +209,17 @@ export function decideByRulesRule(
 }
 
 export function cancelRule(request: AgentRequest, at: string): AgentRuleResult<AgentRequest> {
-  if (request.status !== "pending") return conflict(`The request is ${request.status}.`);
+  if (request.status !== "pending" && !agentRequestOnlyAllowed(request)) {
+    return conflict(`The request is ${request.status}.`);
+  }
   return ok({ ...request, status: "cancelled", updatedAt: at });
 }
 
-/** A pending request past its seven days. */
+/** A request past its deadline that nobody works on. */
 export function expireRule(request: AgentRequest, at: string): AgentRuleResult<AgentRequest> {
-  if (request.status !== "pending") return conflict(`The request is ${request.status}.`);
+  if (request.status !== "pending" && !agentRequestOnlyAllowed(request)) {
+    return conflict(`The request is ${request.status}.`);
+  }
   return ok({ ...request, status: "expired", updatedAt: at });
 }
 

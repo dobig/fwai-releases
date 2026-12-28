@@ -12,12 +12,13 @@ import * as Socket from "effect/socket/Socket";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  claudeModelSelections,
-  claudeStanding,
+  agentModelSelections,
+  automaticProviders,
   gatewayProgress,
   isUnanswered,
   linkProgress,
   newSignInAssistantStep,
+  providerStanding,
 } from "./newSignInAssistantStep";
 
 const provider = (driver: string, change: Partial<ServerProvider> = {}) =>
@@ -35,28 +36,33 @@ const claude = (change?: Partial<ServerProvider>) => provider("claudeAgent", cha
 
 describe("newSignInAssistantStep", () => {
   const ready = {
-    mode: "general",
+    standing: "neverOn",
+    wasAsked: false,
+    modeChosen: true,
+    othersSettled: true,
     denied: false,
     canTurnOn: true,
     gateway: "on",
-    routesClaude: true,
     link: "linked",
-    hasClaude: true,
+    hasProvider: true,
   } as const;
 
   it.each([
     ["everything ready", {}, "turnOn"],
-    ["professional mode", { mode: "professional" }, "finish"],
+    ["it on, turned off before, or a relay too old to say", { standing: "settled" }, "never"],
+    ["no answer from the relay yet", { standing: "unknown" }, "wait"],
+    ["requests from the time it had one", { wasAsked: true }, "never"],
+    ["another computer still connecting", { othersSettled: false }, "wait"],
     // The mode reads as general until the saved settings load and first run is over.
-    ["no mode chosen yet", { mode: "unchosen" }, "wait"],
-    ["someone else's environment", { denied: true }, "finish"],
+    ["no mode chosen yet", { modeChosen: false }, "wait"],
+    ["someone else's environment", { denied: true }, "never"],
     ["the connection down", { canTurnOn: false }, "wait"],
     ["the Gateway still turning on", { gateway: "coming" }, "wait"],
-    ["the Gateway off, on the owner's Claude", { gateway: "off" }, "turnOn"],
-    ["Claude on another account's Gateway", { gateway: "otherAccount" }, "finish"],
+    ["the Gateway off, on the owner's own plan", { gateway: "off" }, "turnOn"],
     ["a link on its way", { link: "coming" }, "wait"],
-    ["no link to come", { link: "never", gateway: "coming" }, "finish"],
-    ["no Claude yet", { gateway: "off", hasClaude: false }, "wait"],
+    ["no link to come", { link: "never", gateway: "coming" }, "never"],
+    ["no provider yet", { gateway: "off", hasProvider: false }, "noProvider"],
+    ["the providers still loading", { hasProvider: null }, "wait"],
   ] as const)("with %s", (_label, change, expected) => {
     expect(newSignInAssistantStep({ ...ready, ...change })).toBe(expected);
   });
@@ -106,36 +112,52 @@ describe("linkProgress", () => {
   });
 });
 
+const NOT_ROUTED = { claude: false, codex: false };
+
 it.each([
-  ["no answer yet", undefined, false],
-  ["only Codex", [provider("codex")], false],
+  ["a provider that cannot be held to reading", [provider("cursor"), provider("kiro")], false],
   ["not installed", [claude({ installed: false, status: "error" })], false],
   ["turned off", [claude({ enabled: false, status: "disabled" })], false],
   // The environment checks these again when asked.
   ["not looked for yet", [claude({ installed: false, status: "warning" })], true],
   ["signed out", [claude({ status: "error" })], true],
   ["signed in", [claude()], true],
-] as const)("claudeStanding: %s", (_label, providers, mayRun) => {
-  expect(claudeStanding(providers) !== null).toBe(mayRun);
+  ["only Codex", [provider("codex")], true],
+] as const)("automaticProviders: %s", (_label, providers, mayRun) => {
+  expect(automaticProviders(providers, "off", NOT_ROUTED).length > 0).toBe(mayRun);
 });
 
-it("claudeStanding changes when a Claude is signed in or added, not with each check", () => {
+it("leaves out a provider that would run on another account's plan", () => {
+  const drivers = (routes: { claude: boolean; codex: boolean }) =>
+    automaticProviders([claude(), provider("codex")], "otherAccount", routes).map((p) => p.driver);
+  expect(drivers({ claude: true, codex: false })).toEqual(["codex"]);
+  expect(drivers({ claude: true, codex: true })).toEqual([]);
+  expect(drivers(NOT_ROUTED)).toEqual(["claudeAgent", "codex"]);
+});
+
+it("providerStanding changes when one is signed in or added, not with each check", () => {
   const signedOut = claude({ status: "error", auth: { status: "unauthenticated" } });
-  const before = claudeStanding([signedOut, provider("codex")]);
-  const checked = { ...signedOut, checkedAt: "later" } as ServerProvider;
-  expect(claudeStanding([checked])).toBe(before);
-  expect(claudeStanding([claude()])).not.toBe(before);
-  expect(claudeStanding([signedOut, claude({ instanceId: "claude2" as never })])).not.toBe(before);
+  const before = providerStanding([signedOut]);
+  expect(providerStanding([])).toBeNull();
+  expect(providerStanding([{ ...signedOut, checkedAt: "later" } as ServerProvider])).toBe(before);
+  expect(providerStanding([claude()])).not.toBe(before);
+  expect(providerStanding([signedOut, provider("codex")])).not.toBe(before);
 });
 
-it("offers a ready Claude's default model first, then the others, never Codex", () => {
-  const codexBefore = { providerInstanceId: "codex", modelSelection: null } as never;
-  const signedOut = claude({ instanceId: "claude2" as never, status: "error" });
-  const absent = claude({ instanceId: "claude3" as never, installed: false, status: "error" });
-  const providers = [provider("codex"), signedOut, absent, claude()];
-  expect(claudeModelSelections(providers, codexBefore)).toEqual([
+it("offers Claude first, also one still being looked for, then Codex, each on its default", () => {
+  const pending = claude({
+    instanceId: "claude2" as never,
+    installed: false,
+    status: "warning",
+    models: [{ slug: "claude-opus-5" }, { slug: "claude-opus-5-6" }] as never,
+  });
+  const codex = provider("codex", {
+    models: [{ slug: "gpt-9-x" }, { slug: "gpt-6.1-sol" }] as never,
+  });
+  expect(agentModelSelections([codex, pending, claude()])).toEqual([
     { instanceId: "claudeAgent", model: "best" },
-    { instanceId: "claude2", model: "best" },
+    { instanceId: "claude2", model: "claude-opus-5-6" },
+    { instanceId: "codex", model: "gpt-6.1-sol" },
   ]);
 });
 

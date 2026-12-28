@@ -5,8 +5,8 @@ import {
   chooseAgentModel,
   defaultAgentModel,
   findOrganizationMember,
+  mayRunAgent,
   PERSONAL_AGENT_CONFINES_READS_DRIVERS,
-  PERSONAL_AGENT_READ_ONLY_DRIVERS,
 } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
   isAtomCommandInterrupted,
@@ -57,12 +57,7 @@ export function useEnvironmentAgent(environmentId: EnvironmentId) {
     reportFailure: false,
   });
   const refreshRelay = useAtomCommand(personalAgent.refresh, { reportFailure: false });
-  const providers = (useEnvironmentProviders().get(environmentId) ?? []).filter(
-    (provider) =>
-      provider.enabled &&
-      provider.installed &&
-      PERSONAL_AGENT_READ_ONLY_DRIVERS.has(provider.driver),
-  );
+  const providers = (useEnvironmentProviders().get(environmentId) ?? []).filter(mayRunAgent);
   const [stored, setStored] = useState<PersonalAgentState | null>(null);
   const relay = useAtomValue(personalAgent.stateValueAtom);
   const { answered, enabled, runsHere } = useAgentSwitch(environmentId, stored, relay);

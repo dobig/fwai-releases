@@ -55,6 +55,8 @@ export interface RelayPersonalAgentState {
   readonly outbox: ReadonlyArray<AgentRequest>;
   readonly agent: AgentEnvironmentRecord | null;
   readonly blocked: ReadonlyArray<string>;
+  /** The owner once turned the agent off by hand; undefined while nobody said, as an older relay. */
+  readonly turnedOff?: boolean | undefined;
   readonly loaded: boolean;
   readonly error: Option.Option<ConnectionAttemptError>;
 }
@@ -168,6 +170,7 @@ export const onChannel = Effect.fn("RelayPersonalAgent.onChannel")(function* (
             outbox: value.outbox,
             agent: value.agent,
             blocked: value.blocked,
+            turnedOff: value.turnedOff,
             loaded: true,
             error: snapshot.error,
           }),
@@ -238,7 +241,7 @@ export const onChannel = Effect.fn("RelayPersonalAgent.onChannel")(function* (
     }),
     disable: Effect.gen(function* () {
       const data = yield* operate(RelayClientAgentDisable.type, relayClientAgentKeys.agent, {});
-      if (isAgentState(data)) yield* patch((value) => ({ ...value, agent: data.agent }));
+      if (isAgentState(data)) yield* patch((value) => ({ ...value, ...data }));
     }).pipe(Effect.withSpan("RelayPersonalAgent.disable")),
     availability,
   });
@@ -282,6 +285,7 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
           outbox: requests.outbox,
           agent: agent.agent,
           blocked: agent.blocked,
+          turnedOff: agent.turnedOff,
           loaded: true,
           error: Option.none(),
         });
@@ -323,7 +327,11 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
 
   const disable: RelayPersonalAgent["Service"]["disable"] = Effect.gen(function* () {
     const response = yield* relay.disableAgent({ clerkToken: yield* clerkToken });
-    yield* SubscriptionRef.update(state, (current) => ({ ...current, agent: response.agent }));
+    yield* SubscriptionRef.update(state, (current) => ({
+      ...current,
+      agent: response.agent,
+      turnedOff: response.turnedOff,
+    }));
   }).pipe(Effect.withSpan("RelayPersonalAgent.disable"));
 
   const availability: RelayPersonalAgent["Service"]["availability"] = Effect.fn(

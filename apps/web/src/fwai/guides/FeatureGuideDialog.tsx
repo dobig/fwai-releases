@@ -9,14 +9,21 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../components/ui/dialog";
+import { Spinner } from "../../components/ui/spinner";
 import { cn } from "../../lib/utils";
 import "./featureGuide.css";
 
 /** A guide's words and buttons below its picture area. Escape skips it; the backdrop does nothing. */
 export function FeatureGuideDialog(props: {
-  readonly guide: Pick<FeatureGuide, "pages" | "start">;
+  readonly guide: Pick<FeatureGuide, "pages" | "start" | "skip">;
   readonly open: boolean;
   readonly page: number;
+  /** The last button is at work; the guide can still be closed. */
+  readonly busy: boolean;
+  /** Under the words of the last page. */
+  readonly note: string | null;
+  /** Why the last button failed. */
+  readonly error: string | null;
   /** Whether focus goes back to where it was. */
   readonly returnsFocus: boolean;
   readonly onStage: (element: HTMLElement | null) => void;
@@ -61,6 +68,16 @@ export function FeatureGuideDialog(props: {
               {m(shown.text.computer)}
             </DialogDescription>
           </div>
+          {props.note === null || !last ? null : (
+            <p data-fwai-guide-note="" className="mt-2 text-sm text-muted-foreground">
+              {m(props.note)}
+            </p>
+          )}
+          {props.error === null ? null : (
+            <p role="alert" className="mt-2 text-sm text-destructive-foreground">
+              {props.error}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-5.5 pt-4 pb-5.5 sm:px-7 sm:pb-6">
           <div className="me-auto flex">
@@ -92,10 +109,21 @@ export function FeatureGuideDialog(props: {
             onClick={() => (page === 0 ? props.onSkip() : props.onPage(page - 1))}
           >
             {page === 0
-              ? gt({ context: "feature guide" })`Skip`
+              ? guide.skip === undefined
+                ? gt({ context: "feature guide" })`Skip`
+                : m(guide.skip)
               : gt({ context: "feature guide" })`Back`}
           </Button>
-          <DialogAction onClick={() => (last ? props.onStart() : props.onPage(page + 1))}>
+          <DialogAction
+            aria-disabled={props.busy || undefined}
+            aria-busy={props.busy || undefined}
+            onClick={() => {
+              if (props.busy) return;
+              if (last) props.onStart();
+              else props.onPage(page + 1);
+            }}
+          >
+            {props.busy ? <Spinner role="presentation" aria-hidden aria-label={undefined} /> : null}
             {last ? m(guide.start) : gt({ context: "feature guide" })`Next`}
           </DialogAction>
         </div>

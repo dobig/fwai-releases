@@ -1,4 +1,4 @@
-// The first automatic turn-on in general mode.
+// The first automatic turn-on, for an account that never had the agent.
 import * as NodeUtil from "node:util";
 
 import {
@@ -18,7 +18,7 @@ import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRe
 import * as ServerSettings from "../serverSettings.ts";
 import type { PersonalAgentConfig } from "./PersonalAgentStore.ts";
 
-/** Replies and shares still wait for the owner; turning the agent on by hand keeps the defaults. */
+/** Handling a request at all, replies and shares wait for the owner; turning the agent on by hand keeps the defaults. */
 const AUTOMATIC_PERSONAL_AGENT_PERMISSIONS: Permissions = {
   ...EMPTY_PERSONAL_AGENT_PERMISSIONS,
   allProjects: { readFolder: "auto", readThreads: "auto", send: "auto", start: "auto" },
@@ -41,7 +41,14 @@ const isNeverSetUp = (config: PersonalAgentConfig): boolean =>
 export const automaticPermissions = (config: PersonalAgentConfig): Permissions | null =>
   isNeverSetUp(config) ? AUTOMATIC_PERSONAL_AGENT_PERMISSIONS : null;
 
-/** The one write that ends a claim's setup, on the settings as they are by then. */
+/** The stored `handle`, to lay under permissions that may not name it. */
+export const handleOf = ({ handle }: Permissions): Pick<Permissions, "handle"> =>
+  handle === undefined ? {} : { handle };
+
+/**
+ * The one write that ends a claim's setup, on the settings as they are by then. Nobody chose this turn-on,
+ * so a colleague's request waits for the owner's consent unless they had said otherwise.
+ */
 export const finishClaim = (config: PersonalAgentConfig): PersonalAgentConfig =>
   config.claim === null
     ? config
@@ -50,7 +57,11 @@ export const finishClaim = (config: PersonalAgentConfig): PersonalAgentConfig =>
         enabled: true,
         threadId: config.claim.threadId,
         providerInstanceId: config.claim.modelSelection.instanceId,
-        permissions: config.claim.permissions ?? config.permissions,
+        permissions: {
+          handle: "ask",
+          ...handleOf(config.permissions),
+          ...(config.claim.permissions ?? config.permissions),
+        },
         claim: null,
       };
 

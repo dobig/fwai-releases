@@ -217,6 +217,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
         environmentId={environmentId}
         agentProjectId={state.projectId}
         value={draft}
+        asksBeforeHandling={state.asksBeforeHandling === true}
         onChange={setDraft}
       />
       <SettingsRow
@@ -298,11 +299,13 @@ function PermissionsEditor({
   environmentId,
   agentProjectId,
   value,
+  asksBeforeHandling,
   onChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly agentProjectId: ProjectId | null;
   readonly value: PermissionsDraft;
+  readonly asksBeforeHandling: boolean;
   readonly onChange: (next: PermissionsDraft) => void;
 }) {
   const gt = useGT();
@@ -330,6 +333,20 @@ function PermissionsEditor({
   const canPick = typeof window !== "undefined" && window.desktopBridge !== undefined;
   return (
     <>
+      {asksBeforeHandling ? (
+        <SettingsRow
+          title={gt`Handle a colleague's request`}
+          description={gt`Ask waits for you before fwai Bot reads or does anything for it.`}
+          control={
+            <ModeSelect
+              label={gt`Handle a colleague's request`}
+              value={value.handle ?? "auto"}
+              modes={["auto", "ask"] as const}
+              onChange={(mode) => mode !== INHERIT && onChange({ ...value, handle: mode })}
+            />
+          }
+        />
+      ) : null}
       <SettingsRow title={gt`Projects`}>
         <table className="mt-1 w-full text-sm">
           <thead>

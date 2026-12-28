@@ -90,6 +90,19 @@ export const AgentProposedAction = Schema.Union([
 export type AgentProposedAction = typeof AgentProposedAction.Type;
 export type AgentProposedActionKind = AgentProposedAction["kind"];
 
+/**
+ * The owner's consent to handle a request at all, as an access the environment itself asks for
+ * before any model sees the request. It names no project, so clients and relays from before it show
+ * and pass on an ordinary access card, whose text reads "the threads of this request".
+ */
+export const AGENT_HANDLE_REQUEST: Extract<AgentProposedAction, { kind: "grant_access" }> = {
+  kind: "grant_access",
+  needs: [{ kind: "read_threads", projectId: ProjectId.make("this request") }],
+};
+export const asksToHandleRequest = (action: AgentProposedAction | undefined): boolean =>
+  action?.kind === "grant_access" &&
+  action.needs.some(({ projectId }) => projectId === AGENT_HANDLE_REQUEST.needs[0]!.projectId);
+
 /** What the agent prepared. It fills the approval card and grants nothing (#23 principle 1). */
 export const AgentProposal = Schema.Struct({
   summary: AgentText(2_000),
@@ -337,6 +350,11 @@ export const PersonalAgentPermissions = Schema.Struct({
   ).check(Schema.isMaxLength(256)),
   /** Absolute folders outside any project, readable without asking. */
   extraReadPaths: Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(32)),
+  /**
+   * Whether a request waits for the owner's consent before the agent reads or does anything for it.
+   * Absent is auto, as it was before this existed.
+   */
+  handle: Schema.optionalKey(Schema.Literals(["auto", "ask"])),
   /** Sending the reply to the colleague. Never deny: Reject on the card is how to decline. */
   reply: Schema.Literals(["auto", "ask"]),
   share: Schema.Literals(["ask", "deny"]),
@@ -453,6 +471,8 @@ export const PersonalAgentState = Schema.Struct({
   permissions: PersonalAgentPermissions,
   /** The owner's own instructions, added to every triage. */
   instructions: Schema.String,
+  /** This environment knows `permissions.handle`; an older one would handle requests at once. */
+  asksBeforeHandling: Schema.optionalKey(Schema.Boolean),
 });
 export type PersonalAgentState = typeof PersonalAgentState.Type;
 
@@ -463,9 +483,9 @@ export const PersonalAgentSetEnabledInput = Schema.Struct({
 });
 export type PersonalAgentSetEnabledInput = typeof PersonalAgentSetEnabledInput.Type;
 
-/** General mode's turn-on after a new sign-in: only while the account has no agent. */
+/** The turn-on nobody asked for: only while the account has no agent and never turned it off. */
 export const PersonalAgentEnableAutomaticallyInput = Schema.Struct({
-  /** Best first; the first whose provider can run now is used. Each must confine reads. */
+  /** Best first; the first whose provider can run now is used. Each must enforce read-only triage. */
   modelSelections: Schema.NonEmptyArray(ModelSelection),
 });
 export type PersonalAgentEnableAutomaticallyInput =
@@ -473,6 +493,7 @@ export type PersonalAgentEnableAutomaticallyInput =
 
 /** The permissions that are one switch each. */
 export const PersonalAgentPermissionsPatch = Schema.Struct({
+  handle: PersonalAgentPermissions.fields.handle,
   reply: Schema.optionalKey(PersonalAgentPermissions.fields.reply),
   share: Schema.optionalKey(PersonalAgentPermissions.fields.share),
   readMemory: Schema.optionalKey(Schema.Boolean),
@@ -593,16 +614,26 @@ export function flagSuspicious(body: string, reported: ReadonlyArray<string>): A
   return flags.slice(0, AGENT_DISCLOSURE_MAX_ITEMS);
 }
 
+/** What was approved is over, and the agent has proposed something since. */
+export const agentProposedAfterExecution = ({ execution, proposal }: AgentRequest): boolean =>
+  proposal !== null &&
+  (execution?.state === "done" || execution?.state === "failed") &&
+  proposal.proposedAt > execution.updatedAt;
+
 /** Requests a person may still decide on. */
 export function agentRequestAwaitsOwner(request: AgentRequest): boolean {
   if (request.status === "pending") return true;
-  return (
-    request.status === "accepted" &&
-    request.proposal !== null &&
-    (request.execution?.state === "done" || request.execution?.state === "failed") &&
-    request.proposal.proposedAt > (request.execution?.updatedAt ?? "")
-  );
+  return request.status === "accepted" && agentProposedAfterExecution(request);
 }
+
+/**
+ * The owner let the agent handle it, and nothing has come of that yet. No action was approved, so
+ * it may still move, end or be asked about again like a pending request.
+ */
+export const agentRequestOnlyAllowed = (request: AgentRequest): boolean =>
+  request.status === "accepted" &&
+  asksToHandleRequest(request.decision?.action) &&
+  !agentProposedAfterExecution(request);
 
 /**
  * A request as its requester may see it: the approved reply, a rejection's reason and how far the

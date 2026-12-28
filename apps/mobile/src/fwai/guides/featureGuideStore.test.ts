@@ -42,7 +42,8 @@ async function startApp(file: ReturnType<typeof makeFile>, relay = relayIn("up",
     prepare: async () => {},
   });
   const show = async (agentOn: boolean) => {
-    guides.setConditions({ account: { id: "alice" }, context: { agentOn }, clear: true });
+    const context = { agentOn, agentInvitable: false };
+    guides.setConditions({ account: { id: "alice" }, context, clear: true });
     await guides.check();
     await guides.onScreen();
     return guides.getSnapshot()?.guide.id ?? null;

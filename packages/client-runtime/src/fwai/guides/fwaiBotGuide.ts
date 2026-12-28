@@ -23,7 +23,10 @@ export const FWAI_BOT_GUIDE_SCENE = {
   ],
 } as const;
 
-const HELLO = msg("Your personal assistant. Whatever you need done, just tell me.");
+/** Also true after a turn-on by hand; most people never turned it on themselves. */
+const HELLO = msg(
+  "I'm already on. Just tell me what you need done. If you don't need me, turn me off in Settings → fwai Bot.",
+);
 
 export const FWAI_BOT_GUIDE = {
   id: "fwai-bot",

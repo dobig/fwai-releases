@@ -3,6 +3,7 @@
 // keep their stored values and still apply.
 import { useAtomValue } from "@effect/atom-react";
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
+import { PERSONAL_AGENT_CODEX_READS } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
   FWAI_BOT_NAME,
   type EnvironmentId,
@@ -130,7 +131,7 @@ function AssistantRows({
     if (!checked && (state === null || !state.relayLinked)) return turnOffByRelay();
     await settings.toggle(checked);
   };
-  const change = (patch: Partial<Pick<PersonalAgentPermissions, "reply" | "share">>) =>
+  const change = (patch: Partial<Pick<PersonalAgentPermissions, "handle" | "reply" | "share">>) =>
     void settings.patchPermissions(patch);
   return (
     <>
@@ -158,6 +159,15 @@ function AssistantRows({
         }}
         onSave={() => void settings.saveInstructions()}
       />
+      {state !== null && enabled && state.asksBeforeHandling === true ? (
+        <SwitchRow
+          title={gt`Ask me before handling a colleague's request`}
+          description={<T>When off, it starts on a request as soon as it arrives.</T>}
+          checked={state.permissions.handle === "ask"}
+          disabled={busy}
+          onChange={(ask) => change({ handle: ask ? "ask" : "auto" })}
+        />
+      ) : null}
       {state !== null && enabled ? (
         <SwitchRow
           title={gt`Ask me before replying`}
@@ -194,10 +204,7 @@ function AssistantRows({
         ) : null}
         {state === null ? null : (
           <>
-            <AgentModelRow
-              agent={settings}
-              codexNote={gt`On Codex, a colleague's request can read any file your account can.`}
-            />
+            <AgentModelRow agent={settings} codexNote={m(PERSONAL_AGENT_CODEX_READS)} />
             <SwitchRow
               title={gt`Share chats with colleagues`}
               description={<T>It asks you each time before sharing.</T>}

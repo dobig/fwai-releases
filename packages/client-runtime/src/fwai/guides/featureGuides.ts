@@ -4,6 +4,7 @@ import type { FeatureGuideEnd } from "@t3tools/contracts/fwai/relayApi";
 import type { Msg } from "gt-i18n";
 
 import { FWAI_BOT_GUIDE } from "./fwaiBotGuide.ts";
+import { FWAI_BOT_INVITE } from "./fwaiBotInvite.ts";
 
 /**
  * Who must see a guide. `either`: once on a computer or a phone is enough for both. `each`: a
@@ -15,6 +16,8 @@ export type FeatureGuideAudience = "either" | "each" | FeatureGuideEnd;
 export interface FeatureGuideContext {
   /** The account's fwai Bot is on. */
   readonly agentOn: boolean;
+  /** It is off, and the account may be invited to turn it on (`isFwaiBotInvitable`). */
+  readonly agentInvitable: boolean;
 }
 
 export interface FeatureGuidePage {
@@ -31,7 +34,12 @@ export interface FeatureGuide {
   readonly pages: readonly [FeatureGuidePage, ...ReadonlyArray<FeatureGuidePage>];
   /** The last page's button; pressing it also does what the client gives the guide to do. */
   readonly start: string | Msg;
+  /** The first page's other button, when it is not "Skip". */
+  readonly skip?: string | Msg;
 }
 
-export const FEATURE_GUIDES = [FWAI_BOT_GUIDE] as const satisfies ReadonlyArray<FeatureGuide>;
+export const FEATURE_GUIDES = [
+  FWAI_BOT_GUIDE,
+  FWAI_BOT_INVITE,
+] as const satisfies ReadonlyArray<FeatureGuide>;
 export type FeatureGuideId = (typeof FEATURE_GUIDES)[number]["id"];
