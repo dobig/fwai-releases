@@ -4833,7 +4833,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           dispatchMode: { type: "queue_after_active" },
           createdBy: "agent",
           creationSource: "server",
-          ...FwaiFields.narrowedIdentity(entries.map(({ link }) => link?.watch)), // fwai:
+          ...FwaiFields.watchWakeFields(entries.map(({ link }) => link?.watch)), // fwai:
         },
         events,
         effects,

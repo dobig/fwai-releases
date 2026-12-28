@@ -14,6 +14,11 @@ export const FwaiRunIdentityFields = {
   originBotDeliveryId: Schema.optional(TrimmedNonEmptyString),
   /** A scheduled task's or webhook's run, or one that comes of it: nobody answers a card. */
   unattended: Schema.optional(Schema.Boolean),
+  /**
+   * The owner session whose message started the caller's turn, when it is the owner's own: a pull
+   * request watch's wakes and an async answer's run borrow that client.
+   */
+  originClientSessionId: Schema.optional(TrimmedNonEmptyString),
 } as const;
 
 /** Set by the server only: the group chat request whose work forked the thread. */

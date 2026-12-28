@@ -9,10 +9,12 @@ import {
 } from "@t3tools/contracts";
 import { ThreadShareId, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
@@ -216,5 +218,108 @@ it.layer(layerPolicy)("ThreadAccessPolicy and client actions", (it) => {
         );
       }
     }),
+  );
+});
+
+describe("FwaiClientActions same-account stand-in", () => {
+  const tablet = { sessionId: AuthSessionId.make("session-tablet") };
+  const desktop = { sessionId: AuthSessionId.make("session-desktop") };
+  const standIn = { sessionId: phone.sessionId, sameAccountStandIn: true };
+
+  /** The phone served as `usr_me` once and is gone now. */
+  const phoneWentAway = (
+    actions: FwaiClientActions.FwaiClientActions["Service"],
+    account?: string,
+  ) =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      yield* serveAs(actions, phone, {
+        surface: "mobile",
+        ...(account === undefined ? {} : { accountId: account }),
+      }).pipe(Scope.provide(scope));
+      yield* Scope.close(scope, Exit.void);
+    });
+
+  it.effect("asks the newest client signed in to the same account, and no other", () =>
+    Effect.gen(function* () {
+      const actions = FwaiClientActions.makeWith();
+      const laptopSeen: Array<FwaiClientActionRequest> = [];
+      const tabletSeen: Array<FwaiClientActionRequest> = [];
+      const desktopSeen: Array<FwaiClientActionRequest> = [];
+      yield* phoneWentAway(actions, "usr_me");
+      yield* serveAs(actions, laptop, { surface: "web", accountId: "usr_me" }, laptopSeen);
+      yield* serveAs(actions, tablet, { surface: "mobile", accountId: "usr_other" }, tabletSeen);
+      yield* serveAs(actions, desktop, { surface: "desktop" }, desktopSeen);
+      // Without the stand-in a request still fails at once.
+      const refused = yield* Effect.flip(
+        actions.request({ sessionId: phone.sessionId }, { action: "info" }),
+      );
+      assert.strictEqual(refused.code, "client_not_connected");
+      yield* actions.request(standIn, { action: "info" });
+      assert.strictEqual(laptopSeen.length, 1);
+      // A newer client of the same account is preferred.
+      const newerSeen: Array<FwaiClientActionRequest> = [];
+      yield* serveAs(
+        actions,
+        { sessionId: AuthSessionId.make("session-laptop-2") },
+        { surface: "desktop", accountId: "usr_me" },
+        newerSeen,
+      );
+      yield* actions.request(standIn, { action: "info" });
+      assert.strictEqual(newerSeen.length, 1);
+      assert.strictEqual(laptopSeen.length, 1);
+      assert.deepStrictEqual(tabletSeen, []);
+      assert.deepStrictEqual(desktopSeen, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "finds none when only other or unknown accounts serve, or the gone client's is unknown",
+    () =>
+      Effect.gen(function* () {
+        const actions = FwaiClientActions.makeWith();
+        const seen: Array<FwaiClientActionRequest> = [];
+        yield* phoneWentAway(actions, "usr_me");
+        yield* serveAs(actions, tablet, { surface: "mobile", accountId: "usr_other" }, seen);
+        yield* serveAs(actions, desktop, { surface: "desktop" }, seen);
+        const none = yield* Effect.flip(actions.request(standIn, { action: "info" }));
+        assert.strictEqual(none.code, "client_not_connected");
+
+        const unknown = FwaiClientActions.makeWith();
+        yield* phoneWentAway(unknown);
+        yield* serveAs(unknown, laptop, { surface: "web", accountId: "usr_me" }, seen);
+        const unconfirmed = yield* Effect.flip(unknown.request(standIn, { action: "info" }));
+        assert.strictEqual(unconfirmed.code, "client_not_connected");
+        assert.deepStrictEqual(seen, []);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("never sends again elsewhere what a client was handed and lost", () =>
+    Effect.gen(function* () {
+      const actions = FwaiClientActions.makeWith({ timeoutMs: 50 });
+      const laptopSeen: Array<FwaiClientActionRequest> = [];
+      yield* serveAs(actions, laptop, { surface: "web", accountId: "usr_me" }, laptopSeen);
+      // The phone takes the request and disconnects before it answers.
+      const scope = yield* Scope.make();
+      yield* serveAs(actions, phone, { surface: "mobile", accountId: "usr_me" }, [], () =>
+        Scope.close(scope, Exit.void),
+      ).pipe(Scope.provide(scope));
+      const lost = yield* Effect.flip(actions.request(standIn, { action: "info" }));
+      assert.strictEqual(lost.code, "no_answer");
+      // A phone that never answers times out, and nobody else is asked either.
+      yield* serveAs(
+        actions,
+        phone,
+        { surface: "mobile", accountId: "usr_me" },
+        [],
+        () => Effect.void,
+      );
+      const waiting = yield* Effect.forkScoped(
+        Effect.flip(actions.request(standIn, { action: "info" })),
+      );
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual((yield* Fiber.join(waiting)).code, "no_answer");
+      assert.deepStrictEqual(laptopSeen, []);
+    }).pipe(Effect.scoped),
   );
 });

@@ -118,18 +118,25 @@ function createFwaiClientActionResponder<R, E>(input: {
 /**
  * Serves every enabled environment the client owns (never a shared one) for as long as it is in
  * the catalog. The responder's stream follows each connection, so a reconnect or a resync does
- * not stop serving.
+ * not stop serving. It says which fwai account is signed in here, and serves again when that
+ * changes, so a chat send whose own client is gone may use this one only for the same account.
  */
 export function startFwaiClientActionsHost<R, E>(input: {
   readonly runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, E>;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly identity: FwaiClientActionServeInput;
+  /** The fwai account signed in here; undefined while signed out. */
+  readonly accountAtom?: Atom.Atom<string | undefined>;
   readonly handle: FwaiClientActionHandler;
 }): () => void {
   const serve = createFwaiClientActionResponder(input);
   const served = new Map<EnvironmentId, () => void>();
+  const { accountAtom } = input;
+  let account: string | undefined;
   const sync = () => {
+    const identity: FwaiClientActionServeInput =
+      account === undefined ? input.identity : { ...input.identity, accountId: account };
     const catalog = input.registry.get(input.catalogValueAtom);
     const own = new Set(
       [...enabledEnvironmentIds(catalog)].filter((environmentId) => {
@@ -144,14 +151,26 @@ export function startFwaiClientActionsHost<R, E>(input: {
     }
     for (const environmentId of own) {
       if (!served.has(environmentId)) {
-        served.set(environmentId, serve(environmentId, input.identity, input.handle));
+        served.set(environmentId, serve(environmentId, identity, input.handle));
       }
     }
   };
+  const unsubscribeAccount =
+    accountAtom === undefined
+      ? () => undefined
+      : input.registry.subscribe(accountAtom, (next) => {
+          if (next === account) return;
+          account = next;
+          for (const stop of served.values()) stop();
+          served.clear();
+          sync();
+        });
+  if (accountAtom !== undefined) account = input.registry.get(accountAtom);
   const unsubscribe = input.registry.subscribe(input.catalogValueAtom, sync);
   sync();
   return () => {
     unsubscribe();
+    unsubscribeAccount();
     for (const stop of served.values()) stop();
     served.clear();
   };

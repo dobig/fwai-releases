@@ -766,6 +766,10 @@ export function createChatAtoms<R, E>(
       () => RelayChat.EMPTY_RELAY_CHAT_PREFERENCES_STATE,
     ),
   ).pipe(Atom.withLabel("chat-preferences"));
+  /** The account signed in here; its client actions say it, so a chat send stays with it. */
+  const accountIdAtom = Atom.make((get) => get(preferencesValueAtom).accountId).pipe(
+    Atom.withLabel("chat-account-id"),
+  );
   /** Whether any chat entry point shows; on unless the account turned it off. */
   const enabledAtom = Atom.make((get) => get(preferencesValueAtom).enabled).pipe(
     Atom.withLabel("chat-enabled"),
@@ -994,6 +998,7 @@ export function createChatAtoms<R, E>(
 
   return {
     preferencesValueAtom,
+    accountIdAtom,
     localHistoryValueAtom,
     enabledAtom,
     conversationsValueAtom,

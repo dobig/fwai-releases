@@ -22,6 +22,7 @@ import { makeFixedWindowMode } from "../../personalAgent/windowMode.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
 import * as FwaiFields from "./fwaiFields.ts";
 import { fromBeforeOwner } from "./windowAttendance.ts";
+import { answerClientFields } from "./watchOriginClient.ts";
 import type { PendingOrchestrationEffectV2 } from "../EffectOutbox.ts";
 import {
   OrchestratorDispatchError,
@@ -355,10 +356,12 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
         : yield* projectionStore
             .getRun(command.threadId, askingRunId)
             .pipe(Effect.orElseSucceed(() => undefined));
+    const identity = FwaiFields.narrowedIdentity([command, asking]);
     return {
-      ...FwaiFields.narrowedIdentity([command, asking]),
+      ...identity,
       // An agent's answer is not its user's word in that thread.
       ...(command.createdBy === "agent" ? { createdBy: command.createdBy } : {}),
+      ...answerClientFields(command, identity),
     };
   });
 

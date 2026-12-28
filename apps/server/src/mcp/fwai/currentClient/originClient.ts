@@ -1,6 +1,7 @@
 // fwai: borrowing the client whose message started the calling run, for tools that need what only
-// a client has (the person's account, the device). Never another client, never for a run the
-// owner's own message (or its background work waking the agent) did not start.
+// a client has (the person's account, the device). Never another client (but a chat send's
+// same-account stand-in), never for a run the owner's own message (or its background work waking
+// the agent) did not start.
 import {
   type FwaiClientAction,
   FwaiClientActionError,
@@ -17,6 +18,8 @@ export const requestOriginClient = Effect.fn("fwai.mcp.requestOriginClient")(fun
   options?: {
     readonly surfaces?: ReadonlyArray<FwaiClientActionSurface>;
     readonly timeout?: Duration.Duration;
+    /** With that client gone, the newest one signed in to the same account. */
+    readonly sameAccountStandIn?: boolean;
   },
 ) {
   const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -42,6 +45,7 @@ export const requestOriginClient = Effect.fn("fwai.mcp.requestOriginClient")(fun
       threadId: scope.thread?.threadId,
       surfaces: options?.surfaces,
       timeout: options?.timeout,
+      sameAccountStandIn: options?.sameAccountStandIn,
     },
     action,
   );

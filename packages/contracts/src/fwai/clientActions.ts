@@ -44,7 +44,8 @@ import {
 /**
  * Client actions: a tool asks the client whose message started the calling run to do what only a
  * client can. Owner clients keep `fwai.clientActions.serve` open and answer with `respond`; a
- * request goes to that one client's session or fails at once, never to another client.
+ * request goes to that one client's session or fails at once. Only a chat send whose client is
+ * gone may go to another client signed in to the same account.
  */
 export const FWAI_CLIENT_ACTIONS_WS_METHODS = {
   clientActionsServe: "fwai.clientActions.serve",
@@ -63,6 +64,11 @@ export type FwaiClientActionSurface = typeof FwaiClientActionSurface.Type;
 export const FwaiClientActionServeInput = Schema.Struct({
   surface: FwaiClientActionSurface,
   appVersion: Schema.optional(TrimmedNonEmptyString),
+  /**
+   * The fwai account signed in on this client, absent while signed out. A chat send whose own
+   * client is gone may go to another client of the same account instead.
+   */
+  accountId: Schema.optional(TrimmedNonEmptyString),
 });
 export type FwaiClientActionServeInput = typeof FwaiClientActionServeInput.Type;
 

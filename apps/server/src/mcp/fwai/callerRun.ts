@@ -480,6 +480,27 @@ export const currentCallerRun = Effect.serviceOption(McpInvocationContext).pipe(
   Effect.map((scope) => (Option.isNone(scope) ? {} : callerRunIdentity(undefined, scope.value))),
 );
 
+/**
+ * `currentCallerRun` for a pull request watch the caller starts on `threadId`, with the owner
+ * client its wakes borrow: the calling turn's, when it is the owner's own and watches from that
+ * thread (another thread's work never borrows this one's client).
+ */
+export const currentCallerWatch = (threadId: string) =>
+  Effect.serviceOption(McpInvocationContext).pipe(
+    Effect.map((scope) => {
+      if (Option.isNone(scope)) return {};
+      const identity = callerRunIdentity(undefined, scope.value);
+      const client = scope.value.fwaiRun?.originClientSessionId;
+      return client === undefined ||
+        scope.value.thread?.threadId !== threadId ||
+        identity.actingAccountId !== undefined ||
+        identity.originBotDeliveryId !== undefined ||
+        identity.unattended === true
+        ? identity
+        : { ...identity, originClientSessionId: client };
+    }),
+  );
+
 /** The group chat request a thread the caller forks belongs to: the caller's, if any. */
 export const currentCallerDelivery = currentCallerRun.pipe(
   Effect.map(({ originBotDeliveryId }) =>
