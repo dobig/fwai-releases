@@ -343,6 +343,7 @@ import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { AgentRequestsCard } from "./personalAgent/AgentRequestsCard"; // fwai:
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import * as Fwai from "../fwai/fwaiChatView"; // fwai:
+import { pickedRuntimeMode } from "@t3tools/client-runtime/fwai/personal-agent-window"; // fwai:
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
@@ -380,7 +381,9 @@ import {
   WorkspaceTitlebarControls,
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
-import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
+import { ThreadDetailsPanel, useComposerComputers } from "../fwai/generalMode/generalModeChat"; // fwai:
+import { useProfessionalMode } from "../fwai/generalMode/professionalMode"; // fwai:
+import { reasoningLevelName } from "../fwai/storedNames"; // fwai:
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   offersWorkspaceModes,
@@ -1249,7 +1252,7 @@ export default function ChatView(props: ChatViewProps) {
   const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
     .settings.defaultRuntimeMode;
   const runtimeMode =
-    composerRuntimeMode ??
+    pickedRuntimeMode(activeThread?.id, composerRuntimeMode) ?? // fwai: fixed in the agent's window
     (isServerThread ? activeThread?.runtimeMode : undefined) ??
     defaultRuntimeMode;
   const isLocalDraftThread = !isServerThread && localDraftThread !== undefined;
@@ -1534,6 +1537,8 @@ export default function ChatView(props: ChatViewProps) {
     activeProject,
     activeProjectIsScratch && draftId !== null,
   );
+  const professionalMode = useProfessionalMode(); // fwai:
+  const composerComputers = useComposerComputers(logicalProjectEnvironments); // fwai:
   const hasMultipleEnvironments = logicalProjectEnvironments.length > 1;
   const canAutoBalanceEnvironments = hasMultipleEnvironments && !activeProjectIsScratch;
   const activeEnvironmentOption =
@@ -1961,7 +1966,7 @@ export default function ChatView(props: ChatViewProps) {
     begin: beginWorktreeSetup,
     cancel: cancelWorktreeSetup,
     retryPreparation: onRetryWorkspacePreparationStable,
-    openSetupTerminal: onOpenWorktreeSetupTerminal,
+    openSetupTerminal, // fwai:
   } = useWorktreeSetup({
     routeThreadRef,
     ownerKey: draftId ?? routeThreadKey,
@@ -1974,6 +1979,7 @@ export default function ChatView(props: ChatViewProps) {
     // Include optimistic sends to retire the row before the server echo.
     userMessages: timelineMessages.filter((message) => message.role === "user"),
   });
+  const onOpenWorktreeSetupTerminal = professionalMode ? openSetupTerminal : undefined; // fwai:
   const onCancelWorktreeSetupStable = useStableCallback(() => void cancelWorktreeSetup());
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
@@ -2164,7 +2170,7 @@ export default function ChatView(props: ChatViewProps) {
   const providerSubagentModelLabel = providerSubagentCatalogModel
     ? getTriggerDisplayModelName(providerSubagentCatalogModel, selectedProviderEntry?.driverKind)
     : formatModelSlugName(activeThread?.modelSelection.model ?? "");
-  const providerSubagentEffortLabel =
+  const storedSubagentEffort = // fwai:
     activeThread === undefined
       ? null
       : formatModelSelectionEffort(
@@ -2172,14 +2178,16 @@ export default function ChatView(props: ChatViewProps) {
           providerSubagentModels,
           reportedModelSelection,
         );
+  const providerSubagentEffortLabel = // fwai:
+    storedSubagentEffort && reasoningLevelName(storedSubagentEffort, messages); // fwai:
   const showComposerContextStrip =
     !embedded &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
-      isGitRepo,
-      showEnvironmentIndicator: showComposerEnvironmentIndicator,
+      isGitRepo: professionalMode && isGitRepo, // fwai: general mode shows no git controls
+      showEnvironmentIndicator: showComposerEnvironmentIndicator && composerComputers.length > 0, // fwai:
     });
   const terminalShortcutLabelOptions = {
     context: {
@@ -2359,7 +2367,7 @@ export default function ChatView(props: ChatViewProps) {
       ? activePreviewMiniPlayer
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
-  const detailsCardThread = embedded ? null : activeThreadRef;
+  const detailsCardThread = embedded || !professionalMode ? null : activeThreadRef; // fwai:
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
@@ -3357,6 +3365,7 @@ export default function ChatView(props: ChatViewProps) {
     fallback: (command) => {
       const scriptId = projectScriptIdFromCommand(command);
       if (!scriptId || !activeProject || !canOperateTerminal) return undefined;
+      if (!professionalMode) return undefined; // fwai: it would run in a terminal nobody sees
       const script = activeProjectScripts.find((entry) => entry.id === scriptId);
       return script ? () => void runProjectScriptStable(script) : undefined;
     },
@@ -3608,6 +3617,7 @@ export default function ChatView(props: ChatViewProps) {
   const onComposerSendStable = useStableCallback(onSend);
   Fwai.useInlineOptionsSender(activeThreadRef, fwaiView, onComposerSendStable); // fwai:
   Fwai.useInlineOptionsOptimistic(activeThreadRef, optimisticUserMessages); // fwai:
+  Fwai.useSideChatReplyQuoter(activeThreadRef, composerRef, queuedRunEdit, fwaiView); // fwai:
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -4081,7 +4091,7 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
+              activeThreadTitle={fwaiView.threadTitle(activeThread.title)} // fwai: the assistant's name
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
                   ? null
@@ -4147,6 +4157,7 @@ export default function ChatView(props: ChatViewProps) {
             />
             <div
               {...conversationArea}
+              {...Fwai.agentConversationProps(threadId)} // fwai: room for its face
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
@@ -4170,7 +4181,7 @@ export default function ChatView(props: ChatViewProps) {
                     ? { onAskAssistantTextInSideChat: askInSideChatStable }
                     : {})}
                   onReplyToResponse={replyToResponseStable}
-                  {...(activeProject && !runsOutsideHostCheckout
+                  {...(professionalMode && activeProject && !runsOutsideHostCheckout // fwai:
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
                   isWorking={isWorking}
@@ -4422,7 +4433,7 @@ export default function ChatView(props: ChatViewProps) {
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !fwaiView.canSendMessages // fwai:
-                                    ? Fwai.fwaiSendDisabledReason(fwaiView, gt) // fwai:
+                                    ? Fwai.fwaiSendDisabledReason(fwaiView, messages) // fwai:
                                     : ((missingWorkspace && !queuedRunEdit.isEditing
                                         ? gt`Workspace folder missing`
                                         : null) ??
@@ -4568,7 +4579,7 @@ export default function ChatView(props: ChatViewProps) {
                                   projectId={activeThread.projectId}
                                   worktreePath={activeThread.worktreePath}
                                   isServerThread={isServerThread}
-                                  showGitControls={workspaceModesOffered}
+                                  showGitControls={professionalMode && workspaceModesOffered} // fwai:
                                   showBranchControls={isGitRepo}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}
                                   onEnvModeChange={onEnvModeChangeStable}
@@ -4599,7 +4610,7 @@ export default function ChatView(props: ChatViewProps) {
                                       ? onAutoEnvironmentStable
                                       : undefined
                                   }
-                                  availableEnvironments={logicalProjectEnvironments}
+                                  availableEnvironments={composerComputers} // fwai:
                                   {...(isServerThread
                                     ? {}
                                     : {
@@ -4751,7 +4762,7 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {embedded ? null : (
+        {embedded || !professionalMode /* fwai: */ ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}

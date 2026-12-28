@@ -1,6 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, type RuntimeMode, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProviderInstanceId,
+  RunId,
+  type RuntimeMode,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -19,6 +27,7 @@ import {
   runFields,
   wakeOriginClientFields,
 } from "../../orchestration-v2/fwai/fwaiFields.ts";
+import { type AgentOpenedThread, newOpenedThread } from "../../personalAgent/agentOpenedThreads.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import { type ApprovalSubjectServices, pendingApprovalExempt } from "./approveForOthers.ts";
 import { type FwaiCallerRun, callerHandoffRun } from "./callerRun.ts";
@@ -56,11 +65,19 @@ interface FakeRequest {
 }
 
 interface FakeRun {
+  readonly unattended?: boolean;
   readonly actingAccountId?: string;
   readonly originBotDeliveryId?: string;
 }
 
 interface FakeThread {
+  readonly linkAccess?: "full-access" | "read-only";
+  /** Its user wrote in it themselves. */
+  readonly userWrote?: boolean;
+  /** Someone forked it. */
+  readonly forked?: boolean;
+  /** Another thread's conversation was merged into this one. */
+  readonly merged?: boolean;
   readonly parent?: string;
   readonly relationship?: "subagent" | "fork";
   readonly groupBot?: boolean;
@@ -68,15 +85,21 @@ interface FakeThread {
   /** The run of the parent thread that delegated this one. Default: `run-<parent>`. */
   readonly delegatedBy?: string;
   readonly runs?: Record<string, FakeRun>;
+  readonly runtimeMode?: RuntimeMode;
+  readonly share?: "active" | "proposed" | "rejected";
+  readonly guestLink?: boolean;
   readonly requests?: Record<string, FakeRequest>;
   readonly vault?: Record<string, { readonly entryName: string; readonly requestedBy: string }>;
 }
+
+const NOW = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z");
 
 const PLAIN: Record<string, FakeRequest> = {
   "req-cmd": { kind: "command" },
   "req-collab": { kind: "command", requestedByAccountId: "acct-b" },
   "req-collab-run": { kind: "command", run: "run-collab" },
   "req-bot-run": { kind: "command", run: "run-bot" },
+  "req-check-in": { kind: "command", run: "run-check-in" },
   "req-no-run": { kind: "command", run: null },
   "req-no-item": { kind: "command", noItem: true },
   "req-read": { kind: "file-read" },
@@ -88,7 +111,11 @@ const PLAIN: Record<string, FakeRequest> = {
 };
 
 const THREADS: Record<string, FakeThread> = {
-  caller: { requests: PLAIN, vault: { "vault-1": { entryName: "GitHub", requestedBy: "acct-b" } } },
+  caller: {
+    runs: { "run-caller-earlier": {}, "run-check-in": { unattended: true } },
+    requests: PLAIN,
+    vault: { "vault-1": { entryName: "GitHub", requestedBy: "acct-b" } },
+  },
   child: {
     parent: "caller",
     relationship: "subagent",
@@ -111,6 +138,127 @@ const THREADS: Record<string, FakeThread> = {
     requests: PLAIN,
   },
   grandchild: { parent: "child", relationship: "subagent", requests: PLAIN },
+  // Tasks of the agent's window, which its later runs decide for.
+  windowTask: {
+    parent: "caller",
+    relationship: "subagent",
+    delegatedBy: "run-caller-earlier",
+    runtimeMode: "auto",
+    share: "rejected",
+    runs: { "run-check-in": { unattended: true } },
+    requests: PLAIN,
+  },
+  windowLinkedFull: {
+    parent: "caller",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    linkAccess: "full-access",
+    requests: PLAIN,
+  },
+  windowLinkedLess: {
+    parent: "caller",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    linkAccess: "read-only",
+    requests: PLAIN,
+  },
+  windowMerged: {
+    parent: "caller",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    merged: true,
+    requests: PLAIN,
+  },
+  underMerged: {
+    parent: "windowMerged",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    requests: PLAIN,
+  },
+  underCheckIn: {
+    parent: "windowTask",
+    relationship: "subagent",
+    delegatedBy: "run-check-in",
+    runtimeMode: "auto",
+    requests: PLAIN,
+  },
+  windowSubtask: {
+    parent: "windowTask",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    requests: PLAIN,
+  },
+  windowSupervised: {
+    parent: "caller",
+    relationship: "subagent",
+    runtimeMode: "approval-required",
+    requests: PLAIN,
+  },
+  windowEdits: {
+    parent: "caller",
+    relationship: "subagent",
+    runtimeMode: "auto-accept-edits",
+    requests: PLAIN,
+  },
+  windowUnderSupervised: {
+    parent: "windowSupervised",
+    relationship: "subagent",
+    runtimeMode: "approval-required",
+    requests: PLAIN,
+  },
+  // Top-level threads the window opened.
+  openedAuto: { runtimeMode: "auto", requests: PLAIN },
+  openedSupervised: { runtimeMode: "approval-required", requests: PLAIN },
+  openedTaken: { runtimeMode: "auto", requests: PLAIN, userWrote: true },
+  openedShared: { runtimeMode: "auto", requests: PLAIN, share: "active" },
+  openedForked: { runtimeMode: "auto", requests: PLAIN, forked: true },
+  openedMerged: { runtimeMode: "auto", requests: PLAIN, merged: true },
+  openedColleague: {
+    runtimeMode: "auto",
+    requests: PLAIN,
+    runs: { "run-collab": { actingAccountId: "acct-b" } },
+  },
+  openedChild: {
+    parent: "openedAuto",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    requests: PLAIN,
+  },
+  usersOwn: { runtimeMode: "auto", requests: PLAIN },
+  windowShared: {
+    parent: "caller",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    share: "active",
+    requests: PLAIN,
+  },
+  windowGuest: {
+    parent: "caller",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    guestLink: true,
+    requests: PLAIN,
+  },
+  underShared: {
+    parent: "windowShared",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    requests: PLAIN,
+  },
+  windowColleague: {
+    parent: "caller",
+    relationship: "subagent",
+    runtimeMode: "auto",
+    runs: { "run-collab": { actingAccountId: "acct-b" } },
+    requests: PLAIN,
+  },
+  windowScheduled: {
+    parent: "caller",
+    relationship: "subagent",
+    delegatedBy: "run-check-in",
+    runtimeMode: "auto",
+    requests: PLAIN,
+  },
   other: {},
   sibling: { parent: "other", relationship: "subagent", requests: PLAIN },
   forked: { parent: "caller", relationship: "fork", requests: PLAIN },
@@ -190,6 +338,11 @@ const approvalSubjects: ApprovalSubjectServices = {
 const runOf = (threadId: string, request: FakeRequest) =>
   request.run === undefined ? `run-${threadId}` : request.run;
 
+/** The window itself is never shared; the ordinary caller of the other tests is. */
+let callerIsWindow = false;
+/** The calling run holds a message of the user's own. */
+let callerAnswersUser = false;
+
 const projections = {
   getThreadRecords: (threadId: string) => {
     const thread = THREADS[threadId];
@@ -201,7 +354,18 @@ const projections = {
         id: threadId,
         title: `Thread ${threadId}`,
         deletedAt: null,
-        shares: threadId === "caller" ? SHARES : [],
+        archivedAt: null,
+        runtimeMode: thread.runtimeMode ?? "full-access",
+        shares:
+          thread.share !== undefined
+            ? [{ ...SHARES[0], status: thread.share }]
+            : threadId === "caller" && !callerIsWindow
+              ? SHARES
+              : [],
+        ...(thread.linkAccess === undefined
+          ? {}
+          : { linkOrigin: { sessionId: "s", label: "Laptop", access: thread.linkAccess } }),
+        ...(thread.guestLink === true ? { guestShare: { id: "guest-1" } } : {}),
         lineage: {
           parentThreadId: thread.parent ?? null,
           relationshipToParent: thread.relationship ?? null,
@@ -218,11 +382,33 @@ const projections = {
       ],
       subagents: children.map(([childId, child]) => ({
         id: `node-${childId}`,
+        origin: "app_owned",
         childThreadId: childId,
         runId: child.delegatedBy ?? `run-${threadId}`,
       })),
+      messages: [
+        { id: "message-window", createdBy: "agent", senderThreadId: "caller" },
+        ...(thread.userWrote === true || (threadId === "caller" && callerAnswersUser)
+          ? [{ id: "message-user", createdBy: "user", createdAt: NOW }]
+          : []),
+      ],
+      nodes: requests.map(([id, request]) => ({
+        id: `node-${id}`,
+        runId: runOf(threadId, request),
+      })),
+      contextTransfers: [
+        // Its own merge into another thread brings nothing in.
+        { type: "merge_back", sourceThreadId: threadId, targetThreadId: "elsewhere" },
+        ...(thread.merged === true
+          ? [{ type: "merge_back", sourceThreadId: "elsewhere", targetThreadId: threadId }]
+          : []),
+        ...(thread.forked === true
+          ? [{ type: "fork", sourceThreadId: threadId, targetThreadId: "fork" }]
+          : []),
+      ],
       runtimeRequests: requests.map(([id, request]) => ({
         id,
+        nodeId: `node-${id}`,
         kind: request.kind,
         status: "pending",
         ...(request.requestedByAccountId === undefined
@@ -320,6 +506,7 @@ const call = (
   callScope: McpInvocationContext.McpInvocationScope,
   name: string,
   payload: Record<string, unknown> = {},
+  gateServices: GroupChatGate.GroupChatGateServices = services,
 ) => {
   const asked: Array<FwaiConfirmCards.ConfirmInput> = [];
   let reached = 0;
@@ -340,7 +527,7 @@ const call = (
         return ok;
       }),
   } as unknown as AddToolOptions;
-  return GroupChatGate.groupChatTool(services)(tool)
+  return GroupChatGate.groupChatTool(gateServices)(tool)
     .handle(payload)
     .pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, callScope),
@@ -766,6 +953,175 @@ describe("the t3_pending_request narrow exception (§7b)", () => {
       );
       expect(unknownRun).toMatchObject({ refused: false, carded: true });
     }),
+  );
+
+  it.effect("the agent's window decides for its own tasks, whichever of its runs is woken", () =>
+    Effect.gen(function* () {
+      callerIsWindow = true;
+      const granted = new Set<string>();
+      const opened = new Map<string, AgentOpenedThread>();
+      const window = (threadId: string, on = true): GroupChatGate.GroupChatGateServices => ({
+        ...services,
+        agentWindow: Option.some({
+          currentWindow: Effect.succeed(on ? ThreadId.make(threadId) : null),
+          isAgentThread: (id) => Effect.succeed(id === threadId),
+          mayApproveTask: (id) => Effect.succeed(granted.has(id)),
+          openedThread: (id) => Effect.succeed(opened.get(id)),
+        }),
+      });
+      const answer = (
+        target: string,
+        gateServices = window("caller"),
+        requestId = "req-cmd",
+        more: Record<string, unknown> = {},
+      ) =>
+        call(
+          scope({ fwaiRun: { runId: "run-caller-wake" } }),
+          "t3_pending_request",
+          approve(target, requestId, more),
+          gateServices,
+        );
+      const approves = (target: string) =>
+        Effect.map(answer(target), (result) => {
+          expect(result, target).toMatchObject({ refused: false, carded: false, reached: 1 });
+        });
+      // Never by a card: the request has its own, and one here would only hold the window.
+      const refuses = (why: RegExp, ...args: Parameters<typeof answer>) =>
+        Effect.map(answer(...args), (result) => {
+          expect(result, `${args[0]} ${args[2]}`).toMatchObject({
+            refused: true,
+            carded: false,
+            reached: 0,
+          });
+          expect(result.text).toMatch(why);
+        });
+      yield* approves("windowTask");
+      yield* approves("windowSubtask");
+      yield* approves("windowLinkedFull");
+
+      // A supervised task's requests are the user's: refused without even asking them twice.
+      const approveAs = (target: string, runId = "run-caller-wake") =>
+        call(
+          scope({ fwaiRun: { runId } }),
+          "t3_pending_request",
+          approve(target),
+          window("caller"),
+        );
+      for (const target of ["windowSupervised", "windowEdits", "windowUnderSupervised"]) {
+        expect(yield* approveAs(target), target).toMatchObject({
+          refused: true,
+          carded: false,
+          reached: 0,
+        });
+      }
+      for (const target of ["windowSupervised", "windowEdits"]) {
+        granted.add(target);
+        expect(yield* approveAs(target), target).toMatchObject({ refused: false, carded: false });
+      }
+      // Never inherited by a supervised task below it, nor given to one by its own id.
+      granted.add("windowUnderSupervised");
+      expect(yield* approveAs("windowUnderSupervised")).toMatchObject({ refused: true });
+      granted.delete("windowSupervised");
+      expect(yield* approveAs("windowSupervised")).toMatchObject({ refused: true, carded: false });
+
+      // A top-level thread the window opened is judged alike, while it is still the window's.
+      const record = newOpenedThread({
+        threadId: ThreadId.make("openedAuto"),
+        windowId: ThreadId.make("caller"),
+        runId: RunId.make("run-caller-earlier"),
+      });
+      for (const id of [
+        "openedAuto",
+        "openedSupervised",
+        "openedTaken",
+        "openedShared",
+        "openedForked",
+        "openedMerged",
+        "openedColleague",
+      ]) {
+        opened.set(id, { ...record, threadId: ThreadId.make(id) });
+      }
+      yield* approves("openedAuto");
+      // A fork of it takes nothing from the original.
+      yield* approves("openedForked");
+      yield* refuses(/supervised/, "openedSupervised");
+      granted.add("openedSupervised");
+      yield* approves("openedSupervised");
+      for (const target of ["openedTaken", "openedShared", "openedMerged"]) {
+        yield* refuses(/is your user's now/, target);
+      }
+      for (const target of ["openedChild", "usersOwn", "forked", "sibling", "caller"]) {
+        yield* refuses(/not a task of this window/, target);
+      }
+      // Handed back after that message, it is the window's again.
+      opened.set("openedTaken", {
+        ...record,
+        threadId: ThreadId.make("openedTaken"),
+        userMessageId: MessageId.make("message-user"),
+      });
+      yield* approves("openedTaken");
+      for (const change of [
+        { released: true },
+        { windowId: ThreadId.make("another") },
+        { runId: RunId.make("run-check-in") },
+      ]) {
+        opened.set("openedAuto", { ...record, ...change });
+        yield* refuses(/Do not try again/, "openedAuto");
+      }
+      for (const target of [
+        "windowShared",
+        "underShared",
+        "windowGuest",
+        "windowColleague",
+        "windowScheduled",
+        "windowLinkedLess",
+        "windowMerged",
+        "underMerged",
+        "underCheckIn",
+      ]) {
+        yield* refuses(/Do not try again/, target);
+      }
+      for (const requestId of ["req-push", "req-override", "req-elicit", "req-permission"]) {
+        yield* refuses(/Only your user/, "windowTask", window("caller"), requestId);
+      }
+      yield* refuses(/own turns alone/, "openedColleague", window("caller"), "req-collab-run");
+      yield* refuses(/own turns alone/, "windowTask", window("caller"), "req-check-in");
+      yield* refuses(/no longer pending/, "windowTask", window("caller"), "req-gone");
+      yield* refuses(/forSession/, "windowTask", window("caller"), "req-cmd", { forSession: true });
+      // Another window: an ordinary thread's rule.
+      expect(yield* answer("windowTask", window("another"))).toMatchObject({ carded: true });
+      // Turned off, it approves nothing at all, not even what the very run delegated.
+      for (const target of ["windowTask", "openedTaken", "usersOwn"]) {
+        yield* refuses(/turned fwai Bot off/, target, window("caller", false));
+      }
+      const off = yield* call(
+        scope(),
+        "t3_pending_request",
+        approve("child"),
+        window("caller", false),
+      );
+      expect(off).toMatchObject({ refused: true, carded: false, reached: 0 });
+      // What else it could approve for someone takes a card only in a reply to its user.
+      for (const { name, approve: args } of APPROVALS) {
+        if (name === "t3_pending_request") continue;
+        const from = scope({ fwaiRun: { runId: "run-caller-wake" } });
+        for (const on of [true, false]) {
+          const woken = yield* call(from, name, args, window("caller", on));
+          expect(woken, name).toMatchObject({ refused: true, carded: false, reached: 0 });
+        }
+        callerAnswersUser = true;
+        const asked = yield* call(from, name, args, window("caller"));
+        callerAnswersUser = false;
+        expect(asked, name).toMatchObject({ refused: false, carded: true });
+      }
+      const checkIn = yield* call(
+        scope({ fwaiRun: { runId: "run-check-in", unattended: true } }),
+        "t3_pending_request",
+        approve("windowTask"),
+        window("caller"),
+      );
+      expect(checkIn).toMatchObject({ refused: true, reached: 0 });
+    }).pipe(Effect.ensuring(Effect.sync(() => void (callerIsWindow = false)))),
   );
 
   it.effect("3: a request whose approval item cannot be found → card", () =>

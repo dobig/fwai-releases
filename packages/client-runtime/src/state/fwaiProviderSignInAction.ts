@@ -16,7 +16,7 @@ import { type AtomCommandResult, runAtomCommand, squashAtomCommandFailure } from
 import type { createServerEnvironmentAtoms } from "./server.ts";
 
 /** How long the answer waits for the flow to show its page, link or prompt. */
-export const FWAI_PROVIDER_SIGN_IN_WAIT_MS = 15_000;
+const FWAI_PROVIDER_SIGN_IN_WAIT_MS = 15_000;
 
 export interface FwaiProviderSignInClient {
   /** Where the client's Settings sends this sign-in's callback; undefined leaves the default. */
@@ -33,11 +33,11 @@ export interface FwaiProviderSignInClient {
 }
 
 /** Whether the flow is past its start: showing what the user does next, or ended. */
-export const fwaiProviderSignInSettled = (state: ProviderAuthState | null, flowId: string) =>
+const fwaiProviderSignInSettled = (state: ProviderAuthState | null, flowId: string) =>
   state !== null && state.flowId === flowId && state.phase !== "starting" && state.phase !== "idle";
 
 /** The page the user opens to sign in, if the flow has one. */
-export const fwaiProviderSignInPage = (state: ProviderAuthState): string | null =>
+const fwaiProviderSignInPage = (state: ProviderAuthState): string | null =>
   state.phase !== "waiting"
     ? null
     : state.interaction?.type === "browser" || state.interaction?.type === "deviceCode"

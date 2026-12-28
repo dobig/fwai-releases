@@ -3,11 +3,12 @@ import { useNavigation } from "@react-navigation/native";
 import { Atom } from "effect/reactivity";
 import { AppState, Keyboard } from "react-native";
 
-import { AgentRequestCards } from "../features/threads/AgentRequestSections";
+import { AgentRequestCards } from "../features/threads/AgentRequestCards";
 import { useThreadLinkPeerCount } from "../features/threads/thread-links";
 import { FwaiThreadStatusBars } from "./fwaiThreadStatusBars";
 
 export { AgentRequestCards, FwaiThreadStatusBars as ThreadShareStatusBar };
+export { sideChatReplyLanded as jumpLanded } from "./chat/sideChatReply";
 
 /** Set in a thread someone shared with this account, where at most the composer is usable. */
 export interface FwaiSharedThread {

@@ -12,14 +12,15 @@ import {
   inlineOptionsQuestionForFence,
   inlineOptionsSendOnPick,
   inlineOptionsStatus,
+  inlineAnswersFromMessage,
   inlineOptionsTimelineMessages,
-  inlineSelectionsFromMessage,
+  inlineOtherAnswer,
+  NO_INLINE_OPTIONS_ANSWERS,
   parseInlineOptionsMessage,
-  recommendedInlineSelections,
   withPendingInlineOptionsMessages,
+  type InlineOptionsAnswers,
   type InlineOptionsPendingMessage,
   type InlineOptionsQuestion,
-  type InlineOptionsSelections,
   type InlineOptionsTimelineMessage,
 } from "@t3tools/client-runtime/fwai/inline-options/inlineOptions";
 import {
@@ -30,7 +31,7 @@ import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contract
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import type { Element } from "hast";
-import { createContext, useEffect, type ReactElement, type ReactNode } from "react";
+import { createContext, useEffect, useId, useRef, type ReactElement, type ReactNode } from "react";
 
 import {
   extractFenceLanguage,
@@ -39,9 +40,11 @@ import {
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { CheckboxMark } from "../../components/ui/checkbox";
+import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
+import { AgentMessageFace } from "../agentFigure/AgentMessageFace";
 
 const fwaiInlineOptionsStore = makeInlineOptionsStore(appAtomRegistry);
 
@@ -83,8 +86,8 @@ interface InlineOptionsScope {
   readonly messageId: string;
   readonly questions: ReadonlyArray<InlineOptionsQuestion>;
   readonly answerable: boolean;
-  /** What the user message after the reply picked, once there is one. */
-  readonly answered: InlineOptionsSelections;
+  /** What the user message after the reply answered, once there is one. */
+  readonly answered: InlineOptionsAnswers;
 }
 
 export const Scope = createContext<InlineOptionsScope | null>(null);
@@ -113,10 +116,17 @@ export function InlineOptionsReply(props: {
           messageId,
           questions,
           answerable,
-          answered: answer ? inlineSelectionsFromMessage(questions, answer) : {},
+          answered: answer
+            ? inlineAnswersFromMessage(questions, answer)
+            : NO_INLINE_OPTIONS_ANSWERS,
         }
       : null;
-  return <Scope value={scope}>{props.children}</Scope>;
+  return (
+    <Scope value={scope}>
+      <AgentMessageFace threadRef={props.threadRef} />
+      {props.children}
+    </Scope>
+  );
 }
 
 function parseRef(threadKey: string | null): ScopedThreadRef | null {
@@ -151,15 +161,26 @@ function InlineOptionsQuestionBlock({
   const draft = useAtomValue(fwaiInlineOptionsStore.draftAtom(scope.threadRef));
   const sender = useAtomValue(fwaiInlineOptionsStore.senderAtom(scope.threadRef));
   const enabled = scope.answerable && sender !== null && draft?.sending !== true;
-  const selections = scope.answerable
-    ? fwaiInlineOptionsStore.selectionsFor(draft, scope.messageId)
+  const answers = scope.answerable
+    ? fwaiInlineOptionsStore.answersFor(draft, scope.messageId)
     : scope.answered;
-  const picked = selections[question.id] ?? [];
+  const picked = answers.selections[question.id] ?? [];
+  const otherOpen = question.id in answers.custom;
+  // An open, empty "Other" is not an answer yet, so a pick it has not replaced stays the only mark.
+  const otherChecked =
+    inlineOtherAnswer(answers, question.id) !== null || (otherOpen && picked.length === 0);
   const sendOnPick = inlineOptionsSendOnPick(scope.questions);
   const last = scope.questions.at(-1)?.id === question.id;
+  const focusOther = useRef(false);
+  const otherInputId = useId();
+  const otherLabel = gt({ context: "a choice that lets the user type their own answer" })`Other`;
 
   const pick = (label: string) =>
     fwaiInlineOptionsStore.pick(scope.threadRef, scope.messageId, scope.questions, question, label);
+  const toggleOther = () => {
+    focusOther.current = !otherOpen;
+    fwaiInlineOptionsStore.toggleOther(scope.threadRef, scope.messageId, scope.questions, question);
+  };
 
   return (
     <div className="my-2 min-w-0" data-fwai-inline-options={question.id}>
@@ -201,9 +222,64 @@ function InlineOptionsQuestionBlock({
             </button>
           );
         })}
+        <button
+          type="button"
+          role={question.multiple ? "checkbox" : "radio"}
+          aria-checked={otherChecked}
+          aria-controls={otherOpen && scope.answerable ? otherInputId : undefined}
+          disabled={!enabled}
+          onClick={toggleOther}
+          className={cn(
+            "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start text-sm outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+            otherChecked ? "text-foreground" : "text-foreground/75",
+            enabled ? "cursor-pointer hover:bg-muted/40" : "cursor-default",
+            !enabled && !otherChecked && "opacity-60",
+          )}
+        >
+          <span className="pointer-events-none flex h-5 shrink-0 items-center">
+            {question.multiple ? (
+              <CheckboxMark checked={otherChecked} variant="contrast" />
+            ) : (
+              <RadioMark checked={otherChecked} />
+            )}
+          </span>
+          <span className="min-w-0 flex-1 font-medium">{otherLabel}</span>
+        </button>
+        {otherOpen && scope.answerable ? (
+          <div className="ps-9 pe-1 pb-1">
+            <Textarea
+              id={otherInputId}
+              ref={(node: HTMLTextAreaElement | null) => {
+                if (node === null || !focusOther.current) return;
+                focusOther.current = false;
+                node.focus();
+              }}
+              size="sm"
+              rows={1}
+              aria-label={`${question.label}: ${otherLabel}`}
+              placeholder={gt`Your answer`}
+              disabled={!enabled}
+              value={answers.custom[question.id] ?? ""}
+              onChange={(event) =>
+                fwaiInlineOptionsStore.setOtherText(
+                  scope.threadRef,
+                  scope.messageId,
+                  scope.questions,
+                  question,
+                  event.target.value,
+                )
+              }
+            />
+          </div>
+        ) : null}
+        {otherOpen && !scope.answerable ? (
+          <div className="ps-9 pe-2 pb-1.5 text-sm text-foreground wrap-anywhere">
+            {inlineOtherAnswer(answers, question.id)}
+          </div>
+        ) : null}
       </div>
-      {last && !sendOnPick && enabled ? (
-        <InlineOptionsSendBar scope={scope} selections={selections} />
+      {last && enabled && (!sendOnPick || otherOpen) ? (
+        <InlineOptionsSendBar scope={scope} answers={answers} sendOnly={sendOnPick} />
       ) : null}
     </div>
   );
@@ -211,27 +287,29 @@ function InlineOptionsQuestionBlock({
 
 function InlineOptionsSendBar({
   scope,
-  selections,
+  answers,
+  sendOnly,
 }: {
   scope: InlineOptionsScope;
-  selections: InlineOptionsSelections;
+  answers: InlineOptionsAnswers;
+  /** A lone single choice shows the bar only for its "Other" answer. */
+  sendOnly: boolean;
 }) {
   const gt = useGT();
   const total = scope.questions.length;
-  const answered = answeredInlineQuestionCount(scope.questions, selections);
+  const answered = answeredInlineQuestionCount(scope.questions, answers);
   return (
     <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-      {everyInlineQuestionHasRecommendation(scope.questions) ? (
+      {!sendOnly && everyInlineQuestionHasRecommendation(scope.questions) ? (
         <Button
           type="button"
           size="sm"
           variant="outline"
           onClick={() =>
-            fwaiInlineOptionsStore.setSelections(
+            fwaiInlineOptionsStore.selectRecommended(
               scope.threadRef,
               scope.messageId,
               scope.questions,
-              recommendedInlineSelections(scope.questions),
             )
           }
         >

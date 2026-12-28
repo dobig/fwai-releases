@@ -1,13 +1,14 @@
 import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { isSharedSlotTab } from "./navigation-tab-order";
 import { SharedSlotTitle } from "./SharedSlotTitle";
-import { WORKSPACE_TAB_LABELS, useEnabledNavigationTabs } from "./navigation-tabs";
+import { useEnabledNavigationTabs } from "./navigation-tabs";
+import { useWorkspaceTabPresentation } from "../../../fwai/plugins/fwaiWorkspaceTabs"; // fwai: plugins
 import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
 import { WorkspaceSettingsList } from "../../settings/SettingsRouteScreen";
 import { WorkspaceSectionToolbar, useSectionHeaderCompose } from "./WorkspaceSectionToolbar";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useNavigation } from "@react-navigation/native";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { use } from "react";
 import { View, useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -41,6 +42,7 @@ import {
 import { WorkspaceToolbar } from "./WorkspaceToolbar";
 import {
   WORKSPACE_DOCK,
+  tabStateOf,
   workspaceDockBottomClearance,
   workspaceUsesColumns,
 } from "./workspace-tabs-state";
@@ -56,7 +58,6 @@ import { useVoiceModeBootstrap } from "../../voice-mode/bootstrap";
 import { VoiceModePill } from "../../voice-mode/VoiceModeScreen";
 import { holdLaunchSplashForHomeRows } from "../../home/home-launch-splash";
 
-const TAB_TITLES = WORKSPACE_TAB_LABELS;
 // The iOS splash shows art and fades out, so it waits until Home has drawn something to fade into.
 const releaseLaunchSplash = holdLaunchSplashForHomeRows();
 
@@ -65,14 +66,14 @@ function WorkspaceRootTitle(props: {
   readonly onOpenEnvironments: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
+  const tabs = useWorkspaceTabPresentation(); // fwai: plugins
   const { state, settingsOpen } = useWorkspaceTabs()!;
   const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
   const enabled = useEnabledNavigationTabs();
   const tabTitle = settingsOpen
     ? gt`Settings`
     : enabled.length
-      ? m(TAB_TITLES[state.selectedTab])
+      ? tabs.label(state.selectedTab) /* fwai: plugins */
       : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
@@ -96,7 +97,7 @@ function WorkspaceRootTitle(props: {
 
 function WorkspaceRootContent() {
   const gt = useGT();
-  const m = useMessages();
+  const tabs = useWorkspaceTabPresentation(); // fwai: plugins
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
   const { layout, startNewTask } = useAdaptiveWorkspaceLayout();
@@ -131,7 +132,7 @@ function WorkspaceRootContent() {
       onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
     />
   );
-  const tab = state.tabs[settingsOpen ? "settings" : state.selectedTab];
+  const tab = tabStateOf(state, settingsOpen ? "settings" : state.selectedTab); // fwai: plugins
   const bottomClearance =
     layout.variant === "medium" && !workspaceUsesColumns(state.selectedTab)
       ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
@@ -177,7 +178,7 @@ function WorkspaceRootContent() {
             title: settingsOpen
               ? gt`Settings`
               : enabled.length
-                ? m(TAB_TITLES[state.selectedTab])
+                ? tabs.label(state.selectedTab) /* fwai: plugins */
                 : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`,
             headerShown: true,
             headerTransparent: NATIVE_LIQUID_GLASS_SUPPORTED,

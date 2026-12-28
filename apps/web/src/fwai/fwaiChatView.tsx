@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { GT } from "gt-react";
+import { type M, msg } from "gt-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runsStartedBy } from "@t3tools/client-runtime/sharing/shared-threads";
 import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
@@ -21,8 +21,12 @@ import { TeamPanelToggle, useTeamPanelWidthStore } from "../components/sharing/T
 import { ThreadPersonalAgentPanel } from "../components/personalAgent/AgentRequestCards";
 import { AgentRequestsToggle } from "../components/personalAgent/AgentRequestsCard";
 import { shortcutLabelForCommand } from "../keybindings";
+import { AgentFigureHeaderButton } from "./agentFigure/AgentFigureHeaderButton";
+import { useAssistantThreadTitle } from "./generalMode/assistantThread";
 import { FwaiLocalTargetBar as LocalTargetBar } from "./localTarget/FwaiLocalTargetBar";
 
+/** The agent's own conversation, whose messages carry its face. */
+export { agentConversationProps } from "./agentFigure/AgentMessageFace";
 /** A child thread's confirm cards, above the parent's composer beside its child approvals. */
 export { FwaiChildThreadConfirmCards } from "./confirmCards/FwaiGroupConfirmCards";
 /** A reply's ```options buttons send through the thread's composer. */
@@ -30,6 +34,7 @@ export {
   useInlineOptionsOptimistic,
   useInlineOptionsSender,
 } from "./inlineOptions/FwaiInlineOptions";
+export { useSideChatReplyQuoter } from "./chat/sideChatReply";
 import { useEnvironmentScope } from "../state/session";
 import { threadCapabilitiesAtom, threadCapabilitiesKey } from "../state/sharing";
 
@@ -68,9 +73,11 @@ export function useFwaiChatView(environmentId: EnvironmentId, threadId: ThreadId
   const access = useFwaiThreadAccess(environmentId, threadId);
   const stopActiveLinkTask = useStopActiveLinkTask();
   const teamPanelWidth = useTeamPanelWidthStore((state) => state.width);
+  const threadTitle = useAssistantThreadTitle(scopeThreadRef(environmentId, threadId));
   return {
     ...access,
     teamPanelWidth,
+    threadTitle,
     interruptHandled: (
       runs: FwaiOwnRuns,
       projection: Pick<OrchestrationV2ThreadProjection, "runs"> | null | undefined,
@@ -151,11 +158,11 @@ export function fwaiGatewayThreadOf(
 
 export function fwaiSendDisabledReason(
   access: Pick<FwaiThreadAccess, "canOperateEnvironment">,
-  gt: GT,
+  m: M,
 ): string {
   return access.canOperateEnvironment
-    ? gt`You can view this shared thread.`
-    : gt`This connection cannot change threads.`;
+    ? m(msg("You can view this shared thread."))
+    : m(msg("This connection cannot change threads."));
 }
 
 export function fwaiRightPanelWidthProps(
@@ -176,7 +183,8 @@ export function FwaiPanelToggles(props: {
 }) {
   return (
     <>
-      <AgentRequestsToggle />
+      <AgentFigureHeaderButton />
+      <AgentRequestsToggle threadRef={props.threadRef} />
       {props.threadRef ? (
         <TeamPanelToggle
           threadRef={props.threadRef}

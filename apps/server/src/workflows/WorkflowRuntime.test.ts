@@ -64,7 +64,8 @@ const waitForProblem = (
 const makeFolder = Effect.fn("makeFolder")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-defs-" });
+  const temp = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-defs-" }); // fwai:
+  const home = yield* fileSystem.realPath(temp); // fwai: imports resolve to macOS's /private/var form
   const directory = path.join(home, "workflows");
   const at = (name: string) => path.join(directory, name);
   yield* fileSystem.makeDirectory(directory);

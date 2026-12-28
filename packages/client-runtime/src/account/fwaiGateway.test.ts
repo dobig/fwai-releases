@@ -14,6 +14,7 @@ import {
   organizationQuotaFromResponse,
   quotaProjectName,
   quotaProjectsWith,
+  readFwaiGatewayQuota,
   runFwaiGatewayAccountClientAction,
   syncFwaiEnvironmentAttestation,
   threadRoutesThroughGateway,
@@ -412,6 +413,59 @@ describe("hasFwaiGatewayQuota", () => {
         }),
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe("readFwaiGatewayQuota", () => {
+  const plan = (active: boolean) => ({ subscription: { active } });
+  const noOrganization = { status: 404, error: "not_org_member" };
+  const project = (has_allowance: boolean) => ({
+    organization: { id: "org-1", name: "Acme", role: "member" },
+    projects: [{ id: "proj-a", name: "Alpha", member: true, has_allowance }],
+  });
+  /** Bodies by path; a failure is its status, or an error code with one. `stale` gets a 401. */
+  const read = (subscription: unknown, organization: unknown, tokens: Array<string | null>) => {
+    const http = HttpClient.make((request) =>
+      request.headers.authorization === "Bearer offline"
+        ? Effect.die("no network")
+        : Effect.sync(() => {
+            const body = request.url.endsWith("/v1/subscription") ? subscription : organization;
+            const status =
+              request.headers.authorization === "Bearer stale"
+                ? 401
+                : typeof body === "number"
+                  ? body
+                  : ((body as { readonly status?: number }).status ?? 200);
+            return HttpClientResponse.fromWeb(
+              request,
+              Response.json(status === 401 ? { error: "invalid_token" } : body, { status }),
+            );
+          }),
+    );
+    return readFwaiGatewayQuota({
+      gateway: { gatewayUrl: "https://gateway.test", clientId: "fwai" },
+      getAccessToken: async () => tokens[0] ?? null,
+      refreshAccessToken: async () => tokens[1] ?? null,
+      httpClient: Layer.succeed(HttpClient.HttpClient, http),
+    });
+  };
+
+  it.each([
+    ["a plan", plan(true), noOrganization, ["token"], "available"],
+    ["a plan, the organization unread", plan(true), 502, ["token"], "available"],
+    ["an organization project", plan(false), project(true), ["token"], "available"],
+    ["neither", plan(false), noOrganization, ["token"], "none"],
+    ["a project without allowance", plan(false), project(false), ["token"], "none"],
+    ["no plan, the organization unread", plan(false), 502, ["token"], "unknown"],
+    ["no plan, a 404 of something else", plan(false), 404, ["token"], "unknown"],
+    ["the plan unread", 502, noOrganization, ["token"], "unknown"],
+    ["an answer it cannot read", plan(false), { projects: 1 }, ["token"], "unknown"],
+    ["no network", plan(true), noOrganization, ["offline"], "unknown"],
+    ["no session", plan(true), noOrganization, [null], "unknown"],
+    ["an expired token", plan(false), noOrganization, ["stale", "token"], "none"],
+    ["an ended session", plan(false), noOrganization, ["stale", null], "unknown"],
+  ] as const)("%s", async (_label, subscription, organization, tokens, expected) => {
+    expect(await read(subscription, organization, [...tokens])).toBe(expected);
   });
 });
 

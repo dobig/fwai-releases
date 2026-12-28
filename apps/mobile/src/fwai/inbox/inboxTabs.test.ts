@@ -26,23 +26,25 @@ function tabBar(input: {
   readonly selected: NavigationTab;
 }) {
   const hidden = effectiveHiddenNavigationTabs(
-    withFwaiTabsHidden(fwaiHiddenByHand(input.saved), input.chatEnabled, true),
+    withFwaiTabsHidden(fwaiHiddenByHand(input.saved, []), input.chatEnabled, true),
     input.selected,
     input.saved?.sharedSlotTab,
+    [],
   );
   return {
-    bar: visibleNavigationTabs(NAVIGATION_TAB_ORDER, hidden),
+    bar: visibleNavigationTabs(NAVIGATION_TAB_ORDER, hidden, []),
     selected: resolveSelectedNavigationTab(
       NAVIGATION_TAB_ORDER,
       selectableHiddenTabs(hidden),
       input.selected,
+      [],
     ),
-    highlighted: selectedNavigationTab(NAVIGATION_TAB_ORDER, input.selected, false, hidden),
+    highlighted: selectedNavigationTab(NAVIGATION_TAB_ORDER, input.selected, false, hidden, []),
   };
 }
 
 function toggle(saved: Preferences, tab: NavigationTab): Preferences {
-  return { ...saved, ...fwaiToggleHiddenTab(saved, tab) };
+  return { ...saved, ...fwaiToggleHiddenTab(saved, tab, []) };
 }
 
 describe("the fwai tab bar", () => {
@@ -81,7 +83,7 @@ describe("the fwai tab bar", () => {
   it("shows a default-hidden tab once the user shows it, and hides it again", () => {
     const shown = toggle({ hiddenNavigationTabs: ["voice"] }, "usage");
     expect(shown.fwaiNavigationTabsVersion).toBe(1);
-    expect(fwaiHiddenByHand(shown).toSorted()).toEqual(["issues", "pullRequests", "voice"]);
+    expect(fwaiHiddenByHand(shown, []).toSorted()).toEqual(["issues", "pullRequests", "voice"]);
     expect(tabBar({ saved: shown, chatEnabled: true, selected: "threads" }).bar).toEqual([
       "threads",
       "messages",
@@ -120,7 +122,7 @@ describe("the fwai tab bar", () => {
       hiddenNavigationTabs: [],
       ...FWAI_NAVIGATION_TABS_RESET,
     };
-    expect(fwaiHiddenByHand(reset)).toEqual(FWAI_MOBILE_TABS_HIDDEN_BY_DEFAULT);
+    expect(fwaiHiddenByHand(reset, [])).toEqual(FWAI_MOBILE_TABS_HIDDEN_BY_DEFAULT);
   });
 
   it("moves the selection to Threads when Messages is turned off while open", () => {
@@ -128,10 +130,10 @@ describe("the fwai tab bar", () => {
   });
 
   it("leaves Inbox out in a stage without cloud environments", () => {
-    const hidden = withFwaiTabsHidden(fwaiHiddenByHand(undefined), true, false);
+    const hidden = withFwaiTabsHidden(fwaiHiddenByHand(undefined, []), true, false);
     expect(hidden).toContain("inbox");
-    expect(visibleNavigationTabs(NAVIGATION_TAB_ORDER, hidden)).not.toContain("inbox");
-    expect(withFwaiTabsHidden(fwaiHiddenByHand(undefined), true, true)).not.toContain("inbox");
+    expect(visibleNavigationTabs(NAVIGATION_TAB_ORDER, hidden, [])).not.toContain("inbox");
+    expect(withFwaiTabsHidden(fwaiHiddenByHand(undefined, []), true, true)).not.toContain("inbox");
   });
 
   it("knows which tabs Settings opens", () => {

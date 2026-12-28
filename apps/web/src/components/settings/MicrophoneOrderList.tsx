@@ -6,6 +6,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
+import { useDragAccessibility } from "~/fwai/useDragAccessibility"; // fwai:
 import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -37,6 +38,7 @@ export function MicrophoneOrderList(props: {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const move = (key: string, steps: number) =>
     updateMicrophoneOrder((current) => moveMicrophone(current, key, steps));
+  const dragAccessibility = useDragAccessibility(); // fwai:
   const handleDragEnd = (event: DragEndEvent) => {
     if (event.over === null || event.active.id === event.over.id) return;
     const from = keys.indexOf(String(event.active.id));
@@ -46,6 +48,7 @@ export function MicrophoneOrderList(props: {
 
   return (
     <DndContext
+      accessibility={dragAccessibility} // fwai:
       sensors={sensors}
       collisionDetection={closestCenter}
       modifiers={[restrictToVerticalAxis, restrictToParentElement]}

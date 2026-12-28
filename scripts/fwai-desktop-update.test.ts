@@ -20,10 +20,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as TestConsole from "effect/testing/TestConsole";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Command } from "effect/cli";
 
-import { command, NEEDS_FULL_RELEASE_EXIT_CODE } from "./fwai-desktop-update.ts";
+import { command, due, NEEDS_FULL_RELEASE_EXIT_CODE, plan } from "./fwai-desktop-update.ts";
+import { desktopRuntimeKey, devBuildRunTitle } from "./lib/fwai-desktop-dev-build.ts";
 import { computeDesktopRuntimeFingerprint } from "./lib/fwai-desktop-runtime-fingerprint.ts";
 import {
   type BundleFile,
@@ -31,6 +33,7 @@ import {
   DESKTOP_LEAF,
   desktopContentId,
   encodeDesktopResponse,
+  fullReleaseOf,
   MAX_RELEASE_ASSETS,
   packBundle,
   PACK_COUNT,
@@ -211,6 +214,19 @@ describe("desktop update bundles", () => {
     expect(tight.assets.length).toBeLessThanOrEqual(PACK_COUNT);
     expect(tight.releaseAssetCount).toBeLessThanOrEqual(2 + 2 * PACK_COUNT);
   });
+
+  it("bases each channel on its own full release: dev on the newest vX.Y.Z-dev.* draft", () => {
+    const releases = [
+      { tag_name: "ota-dev-desktop-abc-20261225T000000Z", draft: false },
+      { tag_name: "v1.0.36-dev.20261225.9", draft: true },
+      { tag_name: "v1.0.36-preview.20261225.8", draft: true },
+      { tag_name: "v1.0.35-dev.20261224.7", draft: true },
+      { tag_name: "v1.0.35", draft: false },
+    ].map((release, i) => ({ id: i, body: null, ...release }));
+    expect(fullReleaseOf(releases, "dev")?.tag_name).toBe("v1.0.36-dev.20261225.9");
+    expect(fullReleaseOf(releases, "preview")?.tag_name).toBe("v1.0.36-preview.20261225.8");
+    expect(fullReleaseOf(releases, "production")?.tag_name).toBe("v1.0.35");
+  });
 });
 
 describe("desktop update signing", () => {
@@ -383,7 +399,23 @@ const withAssets = (release) => ({
   assets: NodeFS.readdirSync(NodePath.join(releaseDir(release.tag_name), "assets")).map((name) => ({ name })),
 });
 
-if (args[0] === "api") {
+const runsFile = NodePath.join(root, "runs.json");
+const readRuns = () => (NodeFS.existsSync(runsFile) ? JSON.parse(NodeFS.readFileSync(runsFile, "utf8")) : []);
+
+if (args[0] === "api" && args[1].includes("/actions/workflows/release.yml/runs?")) {
+  process.stdout.write(JSON.stringify({ workflow_runs: readRuns() }));
+} else if (args[0] === "workflow" && args[1] === "run") {
+  // Recorded, and listed as a queued run named as release.yml's run-name names it.
+  NodeFS.mkdirSync(root, { recursive: true });
+  NodeFS.appendFileSync(NodePath.join(root, "dispatches.log"), JSON.stringify(args.slice(2)) + "\n");
+  const runtime = flag("-f").replace(/^runtime=/, "");
+  const runs = readRuns();
+  NodeFS.writeFileSync(runsFile, JSON.stringify([
+    { display_title: "fwai Dev build, runtime " + runtime, status: "queued", conclusion: null, html_url: "https://example.test/runs/" + (runs.length + 1) },
+    ...runs,
+  ]));
+  process.stdout.write("Created workflow_dispatch event for release.yml at main\n");
+} else if (args[0] === "api") {
   const pages = [];
   const releases = allReleases().map(withAssets);
   for (let at = 0; at < releases.length; at += 2) pages.push(releases.slice(at, at + 2));
@@ -438,6 +470,8 @@ NodeFS.rmSync(dist, { recursive: true, force: true });
 NodeFS.cpSync(source, dist, { recursive: true });
 `;
 
+const HOST_PATH = process.env.PATH ?? "";
+
 describe("desktop update releases", () => {
   const sandbox = Effect.fn("test.sandbox")(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -451,6 +485,7 @@ describe("desktop update releases", () => {
       FWAI_RELEASE_REPO: "test/fwai-releases",
       FWAI_DESKTOP_SERVER_DIST: path.join(dir, "dist"),
       GITHUB_SHA: "1111111111111111111111111111111111111111",
+      GITHUB_STEP_SUMMARY: path.join(dir, "summary.md"),
     };
     const signer = yield* signLeaf(root.certFile, root.keyPem, 180, DESKTOP_LEAF);
     yield* writeLeaf(path.join(env.FWAI_SIGNING_DIR, "desktop-updates"), signer);
@@ -463,9 +498,13 @@ describe("desktop update releases", () => {
     const buildLog = path.join(dir, "build.log");
     yield* fs.writeFileString(buildLog, "");
     const real = yield* ChildProcessSpawner.ChildProcessSpawner;
+    /** Commands whose output went straight to this process's stdout. */
+    const inheritedStdout: Array<string> = [];
     const spawner = ChildProcessSpawner.make((child) => {
       if (!ChildProcess.isStandardCommand(child)) return real.spawn(child);
       const args = child.args.map(String);
+      if (child.options.stdout === "inherit")
+        inheritedStdout.push([child.command, ...args].join(" "));
       if (child.command === "bash" && args[2] === "fwai-desktop-update-build") {
         return real.spawn(
           ChildProcess.make(
@@ -570,12 +609,35 @@ describe("desktop update releases", () => {
         return undefined;
       }
     };
+    /** The fwai Dev builds the tool started (`gh workflow run` arguments). */
+    const dispatches = Effect.gen(function* () {
+      const log = path.join(ghDir, "dispatches.log");
+      if (!(yield* fs.exists(log))) return [];
+      return (yield* fs.readFileString(log))
+        .trim()
+        .split("\n")
+        .map((line): Array<string> => JSON.parse(line));
+    });
+    /** Ends every listed fwai Dev build the way `conclusion` says. */
+    const finishRuns = Effect.fn("test.finishRuns")(function* (conclusion: string) {
+      const file = path.join(ghDir, "runs.json");
+      const runs: Array<object> = JSON.parse(yield* fs.readFileString(file));
+      yield* fs.writeFileString(
+        file,
+        json(runs.map((run) => ({ ...run, status: "completed", conclusion }))),
+      );
+    });
+    const summary = fs.readFileString(env.GITHUB_STEP_SUMMARY).pipe(Effect.orElseSucceed(() => ""));
     return {
       dir,
       env,
       root,
       signer,
       ghDir,
+      dispatches,
+      finishRuns,
+      inheritedStdout,
+      summary,
       buildLog,
       provide,
       setBuild,
@@ -775,6 +837,91 @@ describe("desktop update releases", () => {
       ).pipe(Effect.provide(TestLayer)),
   );
 
+  it.live("due says whether only a full release reaches the channel's installed apps", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = yield* sandbox();
+        const runtime = yield* fingerprint("1.0.34");
+        const short = runtime.fingerprint.slice(0, 12);
+        expect(yield* box.provide(due("prod"))).toBe(
+          "due: no full desktop release on production yet: publish one before any hot update",
+        );
+        yield* box.seedFullRelease("v1.0.34", false, {
+          ...runtime,
+          commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+        });
+        expect(yield* box.provide(due("prod"))).toBe(
+          `not due: desktop runtime ${short} is v1.0.34's; a hot update can ship the changes`,
+        );
+        yield* box.seedFullRelease("v1.0.35", false, {
+          ...runtime,
+          fingerprint: "c".repeat(64),
+          parts: { ...runtime.parts, shell: "0".repeat(64) },
+          commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+        });
+        expect(yield* box.provide(due("prod"))).toBe(
+          `due: desktop runtime ${short} is not v1.0.35's ${"c".repeat(12)}: shell changed`,
+        );
+        expect((yield* box.releases).length).toBe(2);
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live("due exits 0 when due, 1 when not, and 2 with one line on an error", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const box = yield* sandbox();
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const bin = path.join(box.dir, "bin");
+        yield* fs.makeDirectory(bin);
+        const setGh = (script: string) =>
+          fs
+            .writeFileString(path.join(bin, "gh"), script)
+            .pipe(Effect.andThen(fs.chmod(path.join(bin, "gh"), 0o755)));
+        const cli = Effect.fn("test.dueCli")(function* () {
+          const out = path.join(box.dir, "due.out");
+          const err = path.join(box.dir, "due.err");
+          const exit = yield* spawner.exitCode(
+            ChildProcess.make(
+              "bash",
+              [
+                "-c",
+                'bash "$0" due --stage prod >"$1" 2>"$2"',
+                path.resolve(import.meta.dirname, "fwai-desktop-update.sh"),
+                out,
+                err,
+              ],
+              {
+                env: { ...box.env, FAKE_GH_DIR: box.ghDir, PATH: `${bin}:${HOST_PATH}` },
+                extendEnv: true,
+              },
+            ),
+          );
+          return {
+            exit: Number(exit),
+            out: yield* fs.readFileString(out),
+            err: yield* fs.readFileString(err),
+          };
+        });
+        yield* setGh(`#!/bin/sh\nexec node ${json(path.join(box.dir, "gh.mjs"))} "$@"\n`);
+        expect(yield* cli()).toMatchObject({ exit: 0, out: expect.stringMatching(/^due: /) });
+        const runtime = yield* fingerprint("1.0.34");
+        yield* box.seedFullRelease("v1.0.34", false, {
+          ...runtime,
+          commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+        });
+        expect(yield* cli()).toMatchObject({ exit: 1, out: expect.stringMatching(/^not due: /) });
+
+        yield* setGh("#!/bin/sh\necho 'HTTP 404: Not Found' >&2\nexit 1\n");
+        const failed = yield* cli();
+        expect(failed).toMatchObject({ exit: 2, out: "" });
+        expect(failed.err).toBe("HTTP 404: Not Found\nerror: gh api exited with 1\n");
+      }),
+    ).pipe(Effect.provide(TestLayer)),
+  );
+
   it.live("skips the full release's own commit, and rotate re-signs without changing a byte", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -896,4 +1043,246 @@ describe("desktop update releases", () => {
       }),
     ).pipe(Effect.provide(TestLayer)),
   );
+
+  it.live(
+    "plans prod: a new version is a full release, a released one with its runtime a hot update, any other stops",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const box = yield* sandbox();
+          const version: string = JSON.parse(
+            NodeFS.readFileSync(new URL("../apps/desktop/package.json", import.meta.url), "utf8"),
+          ).version;
+          const runtime = yield* fingerprint(version);
+          const record = {
+            ...runtime,
+            commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+          };
+
+          yield* box.seedFullRelease("v0.9.0", false, { ...record, version: "0.9.0" });
+          expect(yield* box.provide(plan("prod"))).toBe("full");
+
+          yield* box.seedFullRelease(`v${version}`, false, record);
+          expect(yield* box.provide(plan("prod"))).toBe("hot");
+
+          yield* fs.writeFileString(
+            path.join(box.ghDir, "releases", `v${version}`, "assets", "fwai-desktop-runtime.json"),
+            json({
+              ...record,
+              fingerprint: "c".repeat(64),
+              parts: { ...runtime.parts, migrations: "1".repeat(64) },
+            }),
+          );
+          const stopped = yield* box.provide(plan("prod")).pipe(Effect.flip);
+          expect(stopped).toMatchObject({ _tag: "DesktopNeedsFullReleaseError" });
+          expect(stopped.message).toContain(`v${version} is already released`);
+          expect(stopped.message).toContain("migrations changed");
+          expect(stopped.message).toContain("Bump the version");
+
+          // Planning builds, signs and publishes nothing.
+          expect(yield* fs.readFileString(box.buildLog)).toBe("");
+          expect(
+            (yield* box.releases).filter((release) => release.tag_name.startsWith("ota-")),
+          ).toEqual([]);
+        }),
+      ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live(
+    "plans staging: a hot update for its apps' runtime, otherwise nothing and no failure",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const box = yield* sandbox();
+          const runtime = yield* fingerprint("1.0.34");
+          const record = {
+            ...runtime,
+            commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+          };
+          expect(yield* box.provide(plan("staging"))).toBe("skip");
+
+          yield* box.seedFullRelease("v1.0.34-preview.20261224.7", true, {
+            ...record,
+            fingerprint: "c".repeat(64),
+          });
+          expect(yield* box.provide(plan("staging"))).toBe("skip");
+
+          yield* box.seedFullRelease("v1.0.34-preview.20261225.8", true, record);
+          expect(yield* box.provide(plan("staging"))).toBe("hot");
+        }),
+      ).pipe(Effect.provide(TestLayer)),
+  );
+
+  describe("fwai Dev builds", () => {
+    const DEV_DRAFT = "v1.0.35-dev.20261226.3";
+    const otaReleases = (box: Effect.Success<ReturnType<typeof sandbox>>) =>
+      box.releases.pipe(
+        Effect.map((all) => all.filter((release) => release.tag_name.startsWith("ota-"))),
+      );
+
+    it.live(
+      "dev: another runtime publishes no hot update and starts one build for it, not twice",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const box = yield* sandbox();
+            const runtime = yield* fingerprint("1.0.35-dev.20261226.3");
+            const key = desktopRuntimeKey(runtime);
+            yield* box.seedFullRelease(DEV_DRAFT, true, {
+              ...runtime,
+              fingerprint: "c".repeat(64),
+              parts: { ...runtime.parts, migrations: "1".repeat(64) },
+              commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+            });
+            yield* box.setBuild({ "bin.mjs": text("s"), "client/index.html": text("<html/>") });
+
+            const refused = yield* box
+              .provide(runCli(["publish", "--stage", "dev"]))
+              .pipe(Effect.flip);
+            expect(refused).toMatchObject({ _tag: "DesktopNeedsFullReleaseError" });
+            expect(refused.message).toContain("migrations changed");
+            expect(yield* box.dispatches).toEqual([
+              ["release.yml", "-R", "test/fwai-releases", "--ref", "main", "-f", `runtime=${key}`],
+            ]);
+            expect(yield* otaReleases(box)).toEqual([]);
+            expect(yield* box.summary).toContain(
+              `Started a fwai Dev build for desktop runtime ${key}`,
+            );
+            expect(yield* box.summary).toContain("installed by hand once");
+
+            // While it runs, neither the next merge's publish nor plan starts another.
+            yield* box.provide(runCli(["publish", "--stage", "dev"])).pipe(Effect.flip);
+            expect(yield* box.provide(plan("dev"))).toBe("skip");
+            expect(yield* box.dispatches).toHaveLength(1);
+
+            // Failed: reported for a person to re-run, never started again.
+            yield* box.finishRuns("failure");
+            yield* box.provide(runCli(["publish", "--stage", "dev"])).pipe(Effect.flip);
+            expect(yield* box.dispatches).toHaveLength(1);
+            expect(yield* box.summary).toContain(
+              `The fwai Dev build for desktop runtime ${key} failed: https://example.test/runs/1`,
+            );
+
+            // Cancelled because a newer build replaced it: that one counts for nothing.
+            yield* box.finishRuns("cancelled");
+            yield* box.provide(runCli(["publish", "--stage", "dev"])).pipe(Effect.flip);
+            expect(yield* box.dispatches).toHaveLength(2);
+
+            // No dev build at all yet: one is started too.
+            const fresh = yield* sandbox();
+            yield* fresh.provide(runCli(["publish", "--stage", "dev"])).pipe(Effect.flip);
+            expect(yield* fresh.dispatches).toHaveLength(1);
+          }),
+        ).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.live(
+      "dev: plan's stdout is its mode alone when it starts, waits on or reports a build",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const box = yield* sandbox();
+            Object.assign(box.env, { GITHUB_ACTIONS: "true" });
+            const runtime = yield* fingerprint("1.0.35-dev.20261226.3");
+            yield* box.seedFullRelease(DEV_DRAFT, true, {
+              ...runtime,
+              fingerprint: "c".repeat(64),
+              parts: { ...runtime.parts, shell: "0".repeat(64) },
+              commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+            });
+            // What the pipeline's `mode="$(… plan --stage dev)"` reads.
+            const planned = Effect.gen(function* () {
+              box.inheritedStdout.length = 0;
+              const mode = yield* box.provide(plan("dev"));
+              return {
+                mode,
+                stdout: yield* TestConsole.logLines,
+                inherited: [...box.inheritedStdout],
+              };
+            }).pipe(Effect.provide(TestConsole.layer));
+            const skip = { mode: "skip", stdout: ["skip"], inherited: [] };
+
+            expect(yield* planned).toEqual(skip);
+            expect(yield* box.dispatches).toHaveLength(1);
+            expect(yield* planned).toEqual(skip);
+            yield* box.finishRuns("failure");
+            expect(yield* planned).toEqual(skip);
+            expect(yield* box.dispatches).toHaveLength(1);
+            expect(yield* box.summary).toContain("failed: https://example.test/runs/1");
+          }),
+        ).pipe(Effect.provide(TestLayer)),
+    );
+
+    it("names a build the way release.yml's run-name does", () => {
+      const workflow = NodeFS.readFileSync(
+        new URL("../deploy/release-repo/overlay/.github/workflows/release.yml", import.meta.url),
+        "utf8",
+      );
+      const runName =
+        /^run-name: \$\{\{ inputs\.runtime && format\('([^']*)', inputs\.runtime\) \|\| '' \}\}$/m.exec(
+          workflow,
+        );
+      assert(runName, "release.yml's run-name is not the one devBuildRunTitle mirrors");
+      const key = "a".repeat(16);
+      expect(runName[1]?.replace("{0}", key)).toBe(devBuildRunTitle(key));
+    });
+
+    it.live(
+      "dev: the newest build's runtime gets a hot update and no build; a new commit alone publishes nothing",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const box = yield* sandbox();
+            const runtime = yield* fingerprint("1.0.35-dev.20261226.3");
+            const group = `dev/desktop/${runtime.fingerprint}`;
+            yield* box.seedFullRelease(DEV_DRAFT, true, {
+              ...runtime,
+              commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+            });
+            yield* box.setBuild({ "bin.mjs": text("s"), "client/index.html": text("<html/>") });
+            expect(yield* box.provide(plan("dev"))).toBe("hot");
+            yield* box.provide(runCli(["publish", "--stage", "dev"]));
+            const one = yield* box.live(group);
+            expect(one.manifest).toMatchObject({
+              channel: "dev",
+              version: "1.0.35-dev.20261226.3",
+              commit: "1111111111111111111111111111111111111111",
+            });
+
+            // The next merge changed nothing the bundle holds: its commit alone is no new content.
+            box.env.GITHUB_SHA = "3333333333333333333333333333333333333333";
+            const count = (yield* box.releases).length;
+            yield* box.provide(runCli(["publish", "--stage", "dev"]));
+            expect((yield* box.releases).length).toBe(count);
+            expect((yield* box.live(group)).tag).toBe(one.tag);
+            expect(yield* box.dispatches).toEqual([]);
+          }),
+        ).pipe(Effect.provide(TestLayer)),
+    );
+
+    it.live("staging and prod never start a fwai Dev build", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const box = yield* sandbox();
+          const runtime = yield* fingerprint("1.0.34");
+          const changed = {
+            ...runtime,
+            fingerprint: "c".repeat(64),
+            parts: { ...runtime.parts, shell: "0".repeat(64) },
+            commit: "dobig/fwai_code@2222222222222222222222222222222222222222",
+          };
+          yield* box.seedFullRelease("v1.0.34-preview.20261224.7", true, changed);
+          yield* box.seedFullRelease("v1.0.34", false, changed);
+          for (const stage of ["staging", "prod"]) {
+            yield* box.provide(runCli(["publish", "--stage", stage])).pipe(Effect.flip);
+          }
+          expect(yield* box.provide(plan("staging"))).toBe("skip");
+          expect(yield* box.dispatches).toEqual([]);
+          expect(yield* box.summary).toBe("");
+        }),
+      ).pipe(Effect.provide(TestLayer)),
+    );
+  });
 });

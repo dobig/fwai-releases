@@ -38,6 +38,10 @@ import {
 } from "./floating-workspace-tabs";
 import { useFwaiChatCompose } from "../../../fwai/chat/useFwaiChatCompose"; // fwai: chat
 import { useFwaiTabBadges } from "../../../fwai/inbox/useFwaiTabBadges"; // fwai: Inbox
+import { isFwaiPluginTab } from "@t3tools/client-runtime/fwai/plugins/tabs"; // fwai: plugins
+import { useFwaiPluginTabIds, useFwaiPluginTabs } from "../../../fwai/plugins/pluginState"; // fwai: plugins
+import { fwaiPluginTabLabel } from "../../../fwai/plugins/pluginTabPresentation"; // fwai: plugins
+import { fwaiNativeTabIcons } from "../../../fwai/plugins/fwaiNativeTabMetadata"; // fwai: plugins
 
 // Matches RAIL_WIDTH in the native rail.
 export const ANDROID_WORKSPACE_RAIL_WIDTH = 72;
@@ -48,6 +52,7 @@ interface NativeNavigationProps extends ViewProps {
   readonly tabs: readonly string[];
   readonly tabTitles: Readonly<Record<string, string>>;
   readonly tabBadges: Readonly<Record<string, string>>; // fwai: chat
+  readonly tabIcons: Readonly<Record<string, string>>; // fwai: plugins
   readonly expandedTabTitles: Readonly<Record<string, string>>;
   readonly newThreadTitle: string;
   readonly selectedTab: AndroidWorkspaceNavigationTab;
@@ -105,6 +110,8 @@ export function AndroidWorkspaceNavigation(props: {
   const connectionState = useWorkspaceConnectionState();
   const chatCompose = useFwaiChatCompose(); // fwai: chat
   const fwaiBadges = useFwaiTabBadges(); // fwai: chat, Inbox
+  const pluginTabIds = useFwaiPluginTabIds(); // fwai: plugins
+  const pluginTabs = useFwaiPluginTabs(); // fwai: plugins
   const keyboardVisible = useSoftKeyboardShowing();
   const { layout } = useAdaptiveWorkspaceLayout();
   const { themeAppearance, themeVariables: colors } = useAppearancePreferences();
@@ -112,7 +119,10 @@ export function AndroidWorkspaceNavigation(props: {
   const window = useWindowDimensions();
   const rail = Boolean(props.rail);
   const floating = !rail && Boolean(props.floating);
-  const tabs = [...visibleNavigationTabs(order, hidden, rail ? 5 : 4), "settings" as const];
+  const tabs = [
+    ...visibleNavigationTabs(order, hidden, pluginTabIds, rail ? 5 : 4),
+    "settings" as const,
+  ]; // fwai: plugins
   const { containerColor, indicatorColor, selectedColor, unselectedColor } =
     androidWorkspaceNavigationColors(colors, rail, floating);
   const selectedTab = selectedNavigationTab(
@@ -120,6 +130,7 @@ export function AndroidWorkspaceNavigation(props: {
     workspace.state.selectedTab,
     root?.settingsOpen ?? false,
     hidden,
+    pluginTabIds, // fwai: plugins
     rail ? 5 : 4,
   );
   // FloatingWorkspaceTabs starts the bar at the left inset, so a cutout narrows the room.
@@ -143,7 +154,13 @@ export function AndroidWorkspaceNavigation(props: {
         rail={rail}
         floating={floating}
         tabs={tabs}
-        tabTitles={Object.fromEntries(tabs.map((tab) => [tab, m(TAB_TITLES[tab])]))}
+        tabTitles={Object.fromEntries(
+          tabs.map((tab) => [
+            tab,
+            isFwaiPluginTab(tab) ? fwaiPluginTabLabel(tab, pluginTabs) : m(TAB_TITLES[tab]),
+          ]),
+        )} // fwai: plugins
+        tabIcons={fwaiNativeTabIcons(tabs, pluginTabs)} // fwai: plugins
         expandedTabTitles={{ pullRequests: gt`Pull requests` }}
         newThreadTitle={chatCompose?.label ?? gt`New thread`} // fwai: chat
         selectedTab={selectedTab}

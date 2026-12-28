@@ -10,7 +10,10 @@ import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
+import { AgentFigureSeat } from "../../../fwai/agentFigure/AgentFigureSeat"; // fwai:
 import { useFwaiTabBadges } from "../../../fwai/inbox/useFwaiTabBadges"; // fwai: chat, Inbox
+import { useFwaiPluginTabIds, useFwaiPluginTabs } from "../../../fwai/plugins/pluginState"; // fwai: plugins
+import { fwaiNativeTabMetadata } from "../../../fwai/plugins/fwaiNativeTabMetadata"; // fwai: plugins
 
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
@@ -22,6 +25,7 @@ const NativeSidebarTabBar = requireNativeView<
     composeLabel: string;
     compact?: boolean;
     badges?: Readonly<Record<string, string>>; // fwai: chat
+    tabMetadata?: Readonly<Record<string, { title: string; symbol: string }>>; // fwai: plugins
     onSelectionChange: (event: NativeSyntheticEvent<{ tab: string }>) => void;
     onCompose: () => void;
   }
@@ -38,7 +42,9 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const { width: windowWidth } = useWindowDimensions();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
-  const tabs = [...visibleNavigationTabs(order, hidden), "settings" as const];
+  const pluginTabIds = useFwaiPluginTabIds(); // fwai: plugins
+  const pluginTabs = useFwaiPluginTabs(); // fwai: plugins
+  const tabs = [...visibleNavigationTabs(order, hidden, pluginTabIds), "settings" as const];
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
   const compose = useWorkspaceCompose();
@@ -70,6 +76,10 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         ...(width === undefined ? { right: 0 } : { width }),
       }}
     >
+      {/* fwai: the agent's figure sits on compose; T3SidebarTabBarView places it beside the tabs */}
+      {onCompose !== undefined && compact && deviceType === "phone" ? (
+        <AgentFigureSeat across={0.5} style={{ right: 21, bottom: 22, width: 59, height: 59 }} />
+      ) : null}
       <NativeSidebarTabBar
         key={tabBarKey}
         tabs={tabs}
@@ -78,6 +88,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
           workspace.state.selectedTab,
           workspace.settingsOpen,
           hidden,
+          pluginTabIds, // fwai: plugins
         )}
         selectedColor={colors["--color-primary"]}
         appearance={colorScheme}
@@ -85,6 +96,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         composeLabel={compose?.label ?? ""}
         compact={compact}
         badges={fwaiBadges} // fwai: chat, Inbox
+        tabMetadata={fwaiNativeTabMetadata(tabs, pluginTabs)} // fwai: plugins
         onCompose={() => onCompose?.()}
         onSelectionChange={({ nativeEvent }) => {
           const tab = tabs.find((candidate) => candidate === nativeEvent.tab);

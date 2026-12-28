@@ -4,6 +4,7 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -54,9 +55,29 @@ export interface ReminderDeps {
   ) => Effect.Effect<unknown, Orchestrator.OrchestratorV2Error>;
 }
 
+/** Work a steered message can join: the agent reads it with the result, before it writes on. */
+const TOOL_ITEMS: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
+  "command_execution",
+  "dynamic_tool",
+  "file_change",
+  "file_search",
+  "web_search",
+]);
+/**
+ * How long a tool call must have run to take the reminder. One that is about to end lets it slip
+ * into the text that follows, which is often the final answer, and then brings an extra reply.
+ */
+const TOOL_RUNS_FOR_MS = 1_000;
+/** This long after it was due, any tool call takes it: many short ones block the window too. */
+const OVERDUE_MS = 60_000;
+
 interface Tracked {
   readonly runId: RunId;
   readonly waiting: Set<string>;
+  /** The reply's running tool calls, by when they started. */
+  readonly tools: Map<string, number>;
+  /** When its 30 seconds were over; from then on it waits for a tool call to join. */
+  dueSince: number | null;
   remainingMs: number;
   /** When the clock last started counting, or null while the reply waits on the user. */
   countingSince: number | null;
@@ -64,11 +85,13 @@ interface Tracked {
 
 /**
  * One reminder per reply, `AGENT_WINDOW_REMINDER_AFTER` after it started, not counting time it
- * waits on the user's approval or answer. A one-shot timer per reply, started by its run event;
+ * waits on the user's approval or answer, and only while a tool call runs: a message that reaches
+ * the agent while it writes its final answer makes it write another. A one-shot timer per reply, started by its run event;
  * replies that started before this server did are not reminded.
  */
 export const runReminders = Effect.fn("AgentWindowReminder.run")(function* (deps: ReminderDeps) {
   const startedAt = yield* Clock.currentTimeMillis;
+  const scope = yield* Effect.scope;
   const timers = yield* FiberMap.make<ThreadId>();
   const tracked = new Map<ThreadId, Tracked>();
   const seen = new Set<RunId>();
@@ -76,6 +99,7 @@ export const runReminders = Effect.fn("AgentWindowReminder.run")(function* (deps
   const remind = Effect.fn("AgentWindowReminder.remind")(
     function* (threadId: ThreadId, entry: Tracked) {
       if (tracked.get(threadId) !== entry) return;
+      if (entry.waiting.size > 0 || entry.tools.size === 0) return;
       tracked.delete(threadId);
       if (!(yield* deps.stillRunning(threadId, entry.runId))) return;
       yield* deps.dispatch(reminderCommand(threadId, entry.runId));
@@ -86,11 +110,31 @@ export const runReminders = Effect.fn("AgentWindowReminder.run")(function* (deps
       ),
   );
 
+  // Runs per event, like `startCounting`.
+  const joinTool = Effect.fnUntraced(function* (threadId: ThreadId, entry: Tracked) {
+    if (entry.dueSince === null) return;
+    yield* FiberMap.remove(timers, threadId);
+    if (entry.waiting.size > 0 || entry.tools.size === 0) return;
+    const now = yield* Clock.currentTimeMillis;
+    const ran = now - Math.min(...entry.tools.values());
+    const wait = now - entry.dueSince >= OVERDUE_MS ? 0 : Math.max(0, TOOL_RUNS_FOR_MS - ran);
+    yield* Effect.sleep(Duration.millis(wait)).pipe(
+      Effect.andThen(remind(threadId, entry)),
+      FiberMap.run(timers, threadId),
+    );
+  });
+
   // Runs per event; `AgentWindowReminder.remind` is the span worth tracing.
   const startCounting = Effect.fnUntraced(function* (threadId: ThreadId, entry: Tracked) {
     entry.countingSince = yield* Clock.currentTimeMillis;
     yield* Effect.sleep(Duration.millis(entry.remainingMs)).pipe(
-      Effect.andThen(remind(threadId, entry)),
+      Effect.andThen(Clock.currentTimeMillis),
+      Effect.flatMap((now) => {
+        entry.dueSince = now;
+        entry.countingSince = null;
+        // From a fiber of its own: this one is the timer `joinTool` replaces.
+        return joinTool(threadId, entry).pipe(Effect.forkIn(scope));
+      }),
       FiberMap.run(timers, threadId),
     );
   });
@@ -123,6 +167,8 @@ export const runReminders = Effect.fn("AgentWindowReminder.run")(function* (deps
     const next: Tracked = {
       runId: run.id,
       waiting: new Set(),
+      tools: new Map(),
+      dueSince: null,
       remainingMs: Duration.toMillis(AGENT_WINDOW_REMINDER_AFTER),
       countingSince: null,
     };
@@ -142,9 +188,19 @@ export const runReminders = Effect.fn("AgentWindowReminder.run")(function* (deps
         ),
       );
     }
-    if (event.type !== "runtime-request.updated") return Effect.void;
     const entry = tracked.get(event.threadId);
     if (entry === undefined) return Effect.void;
+    if (event.type === "turn-item.updated") {
+      const item = event.payload;
+      if (item.runId !== entry.runId || !TOOL_ITEMS.has(item.type)) return Effect.void;
+      return Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        const known = entry.tools.has(item.id);
+        if (item.status !== "running") entry.tools.delete(item.id);
+        else if (!known) entry.tools.set(item.id, now);
+        return known === entry.tools.has(item.id) ? Effect.void : joinTool(event.threadId, entry);
+      });
+    }
+    if (event.type !== "runtime-request.updated") return Effect.void;
     const request = event.payload;
     if (event.runId === entry.runId && waitsOnUser(request)) {
       entry.waiting.add(request.id);
@@ -152,6 +208,7 @@ export const runReminders = Effect.fn("AgentWindowReminder.run")(function* (deps
     }
     // Settling events may not name the run; only requests this reply waits on are in the set.
     if (!entry.waiting.delete(request.id)) return Effect.void;
+    if (entry.dueSince !== null) return joinTool(event.threadId, entry);
     return entry.waiting.size === 0 && entry.countingSince === null
       ? startCounting(event.threadId, entry)
       : Effect.void;

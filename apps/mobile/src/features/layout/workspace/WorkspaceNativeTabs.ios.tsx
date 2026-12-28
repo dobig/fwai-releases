@@ -1,9 +1,9 @@
-import { useGT, useMessages } from "gt-react-native";
-import {
-  WORKSPACE_TAB_LABELS,
-  NAVIGATION_TAB_ICONS,
-  useEnabledNavigationTabs,
-} from "./navigation-tabs";
+import { useGT } from "gt-react-native";
+import { NAVIGATION_TAB_ICONS, useEnabledNavigationTabs } from "./navigation-tabs";
+import { useWorkspaceTabPresentation } from "../../../fwai/plugins/fwaiWorkspaceTabs"; // fwai: plugins
+import { isFwaiPluginTab } from "@t3tools/client-runtime/fwai/plugins/tabs"; // fwai: plugins
+import { fwaiPluginTabSymbol } from "../../../fwai/plugins/pluginTabPresentation"; // fwai: plugins
+import { nativeWorkspaceTabSlots } from "../../../fwai/plugins/fwaiNativeTabSlots"; // fwai: plugins
 import {
   useEffect,
   useLayoutEffect,
@@ -161,11 +161,9 @@ export function WorkspaceNativeTabs(props: {
   readonly tabsInSidebarColumn?: boolean;
 }) {
   const gt = useGT();
-  const m = useMessages();
+  const tabPresentation = useWorkspaceTabPresentation(); // fwai: plugins
   const workspace = useWorkspaceTabs()!;
   const order = useEnabledNavigationTabs();
-  const primaryTabs = order.slice(0, 4);
-  const overflow = order[4];
   const selectTab = useSelectWorkspaceTab();
   const fwaiBadges = useFwaiTabBadges(); // fwai: chat, Inbox
   const [provenance, setProvenance] = useState(0);
@@ -182,9 +180,11 @@ export function WorkspaceNativeTabs(props: {
     !panes.primarySidebarVisible;
   const { colors } = useControlTheme();
   const selectedTab = workspace.state.selectedTab;
-  const selectedSlot = workspace.settingsOpen ? -1 : primaryTabs.indexOf(selectedTab);
-  const selectedScreenKey =
-    selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!;
+  const { primaryTabs, selectedSlot, selectedScreenKey, slotTabs } = nativeWorkspaceTabSlots({
+    order,
+    selectedTab,
+    settingsOpen: workspace.settingsOpen,
+  }); // fwai: plugins, the Settings slot for any number of tabs
   // A slot renders its body the first time it's selected. Until it has, UIKit keeps the last
   // tab's snapshot over it, so the switch never shows a half-built tab.
   const [mountedSlots, setMountedSlots] = useState<ReadonlySet<string>>(() => new Set());
@@ -239,7 +239,7 @@ export function WorkspaceNativeTabs(props: {
         >
           {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
             const settings = slot === "settings";
-            const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
+            const tab = slotTabs[index];
             if (!tab) return null;
             return (
               <Tabs.Screen
@@ -249,7 +249,7 @@ export function WorkspaceNativeTabs(props: {
                 title=""
                 badgeValue={settings ? undefined : fwaiBadges[tab]} // fwai: chat, Inbox
                 tabBarItemAccessibilityLabel={
-                  settings ? gt`Settings` : m(WORKSPACE_TAB_LABELS[tab])
+                  settings ? gt`Settings` : tabPresentation.label(tab) // fwai: plugins
                 }
                 ios={{
                   prewarmRequest: prewarmRequests.get(slot) ?? 0,
@@ -268,7 +268,12 @@ export function WorkspaceNativeTabs(props: {
                             imageSource: ISSUE_ICON,
                             renderingMode: "template",
                           }
-                        : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
+                        : isFwaiPluginTab(tab) // fwai: plugins
+                          ? {
+                              type: "sfSymbol",
+                              name: fwaiPluginTabSymbol(tab, tabPresentation.pluginTabs),
+                            }
+                          : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
                   selectedIcon:
                     !settings && tab === "threads"
                       ? { type: "sfSymbol", name: "text.bubble.fill" }

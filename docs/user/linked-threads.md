@@ -5,6 +5,8 @@ as "owns the backend repo, follows its AGENTS.md". An agent can then assign a ta
 thread, and the reply comes back to it automatically, like a delegated task. The threads can belong
 to different projects, run on your other machines, or be colleagues' threads shared with you.
 
+On web and desktop, the thread menu offers **Link with…** only in [professional mode](./README.md#general-and-professional-mode).
+
 ## Link threads
 
 1. Open the thread menu or the command palette and choose **Link with…**.

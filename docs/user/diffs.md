@@ -2,6 +2,8 @@
 
 Inspect changes, browse or edit workspace files, and send line-specific feedback directly to your agent without leaving the thread.
 
+On web and desktop, the Diff pane is offered only in [professional mode](./README.md#general-and-professional-mode).
+
 ## Diff pane
 
 Open the Diff pane in the right panel (web and desktop) and choose a source from the source picker:

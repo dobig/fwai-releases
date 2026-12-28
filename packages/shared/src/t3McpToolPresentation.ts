@@ -97,7 +97,8 @@ export type T3McpToolSummaryAction =
   | "html-render"
   | "send-to-user"
   | "feedback"
-  | "tool-search";
+  | "tool-search"
+  | "plugin-tool"; // fwai:
 
 export interface T3McpToolDefinition {
   readonly displayName: string;
@@ -505,6 +506,8 @@ const T3_MCP_TOOL_DEFINITIONS = {
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
   tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),
+  fwai_plugin_query: tool(["Use", "Using", "Used", "a plugin's tool"], "plugin-tool"), // fwai: read
+  fwai_plugin_call: tool(["Use", "Using", "Used", "a plugin's tool"], "plugin-tool"), // fwai: any
 } satisfies Record<string, T3McpToolDefinition>;
 
 /** Every T3 MCP tool with row and summary copy; the server type-checks its toolkits against it. */

@@ -22,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import { withRequester } from "./fwai/fwaiRuntimeRequests.ts"; // fwai:
+import { startedByParent } from "./fwai/fwaiFields.ts"; // fwai:
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -614,7 +615,7 @@ export const layer: Layer.Layer<
                   threadId: offered.id,
                   payload:
                     existing === null
-                      ? offered
+                      ? yield* startedByParent(projections, offered) // fwai: a colleague's work
                       : {
                           ...existing,
                           title: offered.title,

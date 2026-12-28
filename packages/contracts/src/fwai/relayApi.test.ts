@@ -21,6 +21,7 @@ const expected = [
   ["fwaiPersonalAgent", "POST", "/v1/agent-requests/:id/decision", "RelayDpopClientAuth"],
   ["fwaiPersonalAgent", "POST", "/v1/agent-requests/:id/cancel", "RelayDpopClientAuth"],
   ["fwaiPersonalAgent", "PUT", "/v1/environment/agent", "RelayEnvironmentAuth"],
+  ["fwaiPersonalAgent", "POST", "/v1/environment/agent/claim", "RelayEnvironmentAuth"],
   ["fwaiPersonalAgent", "POST", "/v1/environment/agent-requests", "RelayEnvironmentAuth"],
   ["fwaiPersonalAgent", "GET", "/v1/environment/agent-colleagues", "RelayEnvironmentAuth"],
   ["fwaiPersonalAgent", "GET", "/v1/environment/agent-requests", "RelayEnvironmentAuth"],
@@ -259,6 +260,20 @@ const expected = [
     "/v1/chat/conversations/:id/bots/:botId/permission-requests",
     "RelayDpopClientAuth",
   ],
+  [
+    "fwaiMessages",
+    "POST",
+    "/v1/environment/messages/sync",
+    "RelayMessagesBodyLimit,RelayEnvironmentAuth",
+  ],
+  [
+    "fwaiClientSync",
+    "POST",
+    "/v1/client/messages/sync",
+    "RelayMessagesBodyLimit,RelayDpopClientAuth",
+  ],
+  ["fwaiFeatureGuides", "GET", "/v1/feature-guides", "RelayDpopClientAuth"],
+  ["fwaiFeatureGuides", "PUT", "/v1/feature-guides/:guideId/:end", "RelayDpopClientAuth"],
 ];
 
 describe("FwaiRelayApi", () => {

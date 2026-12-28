@@ -1,5 +1,6 @@
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
+import { useWithoutAgentProjects } from "../../fwai/personalAgent/agentProjects"; // fwai:
 import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
@@ -745,7 +746,7 @@ function TaskForm({
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
   );
   // Pinned first. The chosen project stays listed after it is archived.
-  const projects = useProjects()
+  const projects = useWithoutAgentProjects(useProjects(), draft.task?.projectId) // fwai:
     .filter(
       (project) =>
         project.environmentId === environmentId &&

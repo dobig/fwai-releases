@@ -22,6 +22,7 @@ apps/desktop/src/snapShot/GnomeCaptureSetup.ts
 apps/desktop/src/snapShot/HyprlandSnapShot.ts
 apps/desktop/src/snapShot/PortalCaptureShortcut.test.ts
 apps/desktop/src/snapShot/captureConfigEdit.test.ts
+apps/desktop/src/wsl/DesktopWslEnvironment.test.ts
 apps/desktop/src/wsl/DesktopWslEnvironment.ts
 apps/mobile/src/App.tsx
 apps/mobile/src/features/agent-awareness/androidNotifications.ts

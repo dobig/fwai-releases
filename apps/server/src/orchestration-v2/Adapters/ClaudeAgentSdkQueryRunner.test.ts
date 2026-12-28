@@ -521,9 +521,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
     }),
   );
 
+  // quarantine: #931 macOS hides a platform binary's environment (the detached `sleep`) from ps -E
+  const itPsEnv = it.effect.skipIf(HostProcess.Platform.defaultValue() === "darwin"); // fwai:
   // A Bash call's shell leads its own group and exits at once, so its `nohup … &` job is
   // re-parented, in the dead shell's group, before a poll records it.
-  it.effect("stops a job the CLI detached before a poll saw it when the session closes", () =>
+  itPsEnv("stops a job the CLI detached before a poll saw it when the session closes", () =>
     Effect.gen(function* () {
       const cli = fakeClaudeCli(
         [

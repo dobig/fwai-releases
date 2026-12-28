@@ -5,6 +5,7 @@ import {
   FWAI_DELEGATE_LONG_WORK_LINE,
   FWAI_INLINE_OPTIONS_SECTION,
   FWAI_NATIVE_SUBAGENT_LINE,
+  FWAI_PLUGINS_LINE,
   FWAI_SCHEDULING_LINE,
   FWAI_SECRET_SENTENCE,
 } from "./fwaiOrchestrationGuidance.ts";
@@ -32,6 +33,14 @@ describe("fwai orchestration guidance", () => {
   it("points timed work at schedule_task, not the provider's scheduler", () => {
     for (const tool of ["`schedule_task`", "`CronCreate`", "`RemoteTrigger`", "`/loop`"]) {
       assert.include(FWAI_SCHEDULING_LINE, tool);
+    }
+  });
+
+  it("sends a plugin request to the fwai plugin guide, under the agent-facing tool name", () => {
+    for (const native of [true, false]) {
+      const [orchestration] = t3CodeOrchestrationSections(native);
+      assert.include(orchestration, FWAI_PLUGINS_LINE.split("`")[0]);
+      assert.include(orchestration, "`fwai_code_plugins` `guide`");
     }
   });
 

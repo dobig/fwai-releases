@@ -96,16 +96,17 @@ describe("flipFwaiGateway", () => {
     let finish = () => {};
     const first = flipFwaiGateway(
       "env-1",
+      "on",
       () =>
         new Promise<string | null>((resolve) => {
           finish = () => resolve(null);
         }),
     );
     const run = vi.fn(async () => null);
-    expect(await flipFwaiGateway("env-1", run)).toEqual({ ran: false });
+    expect(await flipFwaiGateway("env-1", "on", run)).toEqual({ ran: false });
     expect(run).not.toHaveBeenCalled();
     finish();
     expect(await first).toEqual({ ran: true, error: null });
-    expect(await flipFwaiGateway("env-1", run)).toEqual({ ran: true, error: null });
+    expect(await flipFwaiGateway("env-1", "on", run)).toEqual({ ran: true, error: null });
   });
 });

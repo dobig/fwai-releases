@@ -67,6 +67,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part, type Msg } from "gt-react";
+import { useNamedProjects } from "../../fwai/generalMode/assistantProject"; // fwai:
+import { useChatProjects } from "../../fwai/generalMode/useChatProjects"; // fwai:
 
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
@@ -82,7 +84,7 @@ import {
   useEnvironmentHttpBaseUrl,
   type EnvironmentPresentation,
 } from "../../state/environments";
-import { useProjects, useQuietThreadShell, useVisibleThreadShells } from "../../state/entities";
+import { useQuietThreadShell, useVisibleThreadShells } from "../../state/entities"; // fwai:
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
@@ -1630,7 +1632,7 @@ function ScheduledTaskEditorForm({
     connected ? serverEnvironment.scheduledTasksLive({ environmentId, input: {} }) : null,
     messages,
   );
-  const allProjects = useProjects();
+  const allProjects = useNamedProjects(useChatProjects(task?.projectId)); // fwai:
   const projectsOn = (id: EnvironmentId) =>
     allProjects.filter(
       (project) => project.environmentId === id && matchesScheduledTaskScope(scope, id, project.id),

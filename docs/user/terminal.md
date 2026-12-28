@@ -2,6 +2,8 @@
 
 fwai includes integrated terminals running on the environment's host machine, with persistent scrollback across reconnects.
 
+On web and desktop, terminals are shown only in [professional mode](./README.md#general-and-professional-mode). <!-- fwai: -->
+
 ## Choose a shell
 
 Set `T3CODE_TERMINAL_SHELL` in the fwai server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup/settle scripts.

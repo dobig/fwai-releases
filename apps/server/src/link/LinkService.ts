@@ -63,6 +63,7 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import { isActiveRun } from "../orchestration-v2/ThreadManagementService.ts";
+import { isAgentOwnThreadId } from "../personalAgent/personalAgentPolicy.ts";
 import {
   collaboratorRunNeedsApproval,
   threadAccessFor,
@@ -350,10 +351,11 @@ const make = Effect.gen(function* () {
   const chatBots = yield* Effect.serviceOption(ChatBotStore.ChatBotStore);
   /**
    * A thread a group chat's AI runs in never joins a link group, takes or assigns tasks, or
-   * reports activity: its history holds group members' words.
+   * reports activity: its history holds group members' words. Nor does the personal agent's window
+   * or a colleague request's thread.
    */
   const isGroupBotThread = (threadId: string) =>
-    isFwaiChatBotDeliveryThreadId(threadId)
+    isAgentOwnThreadId(threadId) || isFwaiChatBotDeliveryThreadId(threadId)
       ? Effect.succeed(true)
       : Option.isNone(chatBots)
         ? Effect.succeed(false)
@@ -368,7 +370,9 @@ const make = Effect.gen(function* () {
     if (yield* isGroupBotThread(threadId)) {
       return yield* new LinkError({
         code: "invalid_request",
-        message: "That thread is a group chat's AI and cannot be linked.",
+        message: isAgentOwnThreadId(threadId)
+          ? "That thread is fwai Bot's own and cannot be linked."
+          : "That thread is a group chat's AI and cannot be linked.",
       });
     }
   });
@@ -1804,6 +1808,7 @@ const make = Effect.gen(function* () {
   const contextForTurn = Effect.fn("LinkService.contextForTurn")(
     function* (input: { readonly threadId: ThreadId; readonly fresh: boolean }) {
       const { threadId } = input;
+      if (isAgentOwnThreadId(threadId)) return null;
       const views = yield* callerViews(threadId);
       const held = sentContext.get(threadId);
       if (views.length === 0 && held === undefined) return null;

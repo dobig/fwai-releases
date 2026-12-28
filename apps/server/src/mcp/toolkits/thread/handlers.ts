@@ -36,6 +36,7 @@ import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import * as FwaiThreadActions from "../../fwai/threadToolActions.ts"; // fwai:
 import * as FwaiThreadShares from "../../fwai/sharing/threadShares.ts"; // fwai:
 import * as FwaiCallerRun from "../../fwai/callerRun.ts"; // fwai:
+import * as AgentWindowSearch from "../../fwai/agentWindowSearch.ts"; // fwai:
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const MARK = /^\p{M}/u;
@@ -240,8 +241,7 @@ const upstreamHandlers: FwaiThreadActions.UpstreamHandlers = /* fwai: */ {
       const { caller } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
-      const { matches } = yield* threadSearch
-        .searchThreads({ ...input, projectId: input.projectId ?? caller?.projectId })
+      const { matches } = yield* AgentWindowSearch.searchThreads(threadSearch, caller, input) // fwai: the agent's window finds its tasks
         .pipe(Effect.mapError(unavailable));
       return {
         currentThreadId: scope.thread?.threadId ?? null,
@@ -323,14 +323,15 @@ const upstreamHandlers: FwaiThreadActions.UpstreamHandlers = /* fwai: */ {
           modelSelection: thread.modelSelection,
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode,
-          ...FwaiThreadActions.configurationOf(thread), // fwai:
+          ...(yield* FwaiThreadActions.configurationOf(thread)), // fwai:
         };
       }),
     ),
     writesThread((input) =>
       Effect.gen(function* () {
-        const configured = yield* FwaiThreadActions.configure(input); // fwai: modes, tools, Gateway, recovery
-        if (input.modelSelection === undefined) return configured; // fwai:
+        const configured = yield* FwaiThreadActions.configure(input); // fwai: checked, written below
+        if (input.modelSelection === undefined)
+          return yield* Effect.tap(configured.settings, configured.grant); // fwai:
         const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const {
           threads,
@@ -352,6 +353,8 @@ const upstreamHandlers: FwaiThreadActions.UpstreamHandlers = /* fwai: */ {
         const result = yield* threads
           .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
           .pipe(Effect.mapError(dispatchFailure));
+        yield* configured.settings; // fwai: after the model, which can still be refused
+        yield* configured.grant; // fwai: last, so a failed call changes no permission
         return { sequence: result.sequence };
       }),
     ),

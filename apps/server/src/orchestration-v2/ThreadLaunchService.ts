@@ -30,6 +30,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { rememberedLocalTargetFields, runFields } from "./fwai/fwaiFields.ts"; // fwai:
+import { currentCallerMarker } from "../mcp/fwai/callerRun.ts"; // fwai:
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -1693,6 +1694,7 @@ const make = Effect.gen(function* () {
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
               ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
+              ...(yield* currentCallerMarker), // fwai: a colleague's work launches its own
               createdBy: input.createdBy,
               creationSource: input.creationSource,
               ...(initialMessage === undefined

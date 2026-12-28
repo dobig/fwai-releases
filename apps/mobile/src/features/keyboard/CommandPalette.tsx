@@ -1,3 +1,4 @@
+import { useWithoutAgentProjects } from "../../fwai/personalAgent/agentProjects"; // fwai:
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -252,7 +253,7 @@ export function CommandPalette(props: {
   const selectDetail = useSelectWorkspaceDetail();
   const runCommand = props.onCommand;
   const projects = useProjects();
-  const sidebarOrderedProjects = useProjectsInSidebarOrder(projects);
+  const sidebarOrderedProjects = useProjectsInSidebarOrder(useWithoutAgentProjects(projects)); // fwai:
   const threads = useVisibleThreadShells();
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeThread = useThreadShell(activeThreadRef);
@@ -445,7 +446,8 @@ export function CommandPalette(props: {
     const activeProject = activeThread
       ? projectByKey.get(scopedProjectKey(activeThread.environmentId, activeThread.projectId))
       : null;
-    if (activeProject) {
+    if (activeProject && sidebarOrderedProjects.includes(activeProject)) {
+      // fwai:
       actions.unshift({
         key: "newThread",
         kind: "action",

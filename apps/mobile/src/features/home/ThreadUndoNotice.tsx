@@ -18,6 +18,7 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { FabTopContext } from "./FabScrollContext";
 import { HostPressurePill, type OpenThread } from "./HostPressurePill";
+import { setAgentFigureNotice } from "../../fwai/agentFigure/AgentFigureSeat"; // fwai:
 import {
   dismissThreadUndoNotice,
   readThreadUndoNotice,
@@ -143,6 +144,7 @@ export function ThreadUndoNotice(props: {
       // Also fires when the slot moves, such as above the keyboard, so the clearance follows it.
       onLayout={(event) => {
         const height = event.nativeEvent.layout.height;
+        setAgentFigureNotice(height > 0 ? bottom + height + 4 : 0); // fwai: the agent's figure stands on it
         if (hasSelectionBar) {
           reportClearance(height > 0 ? height : undefined);
           return;

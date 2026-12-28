@@ -46,6 +46,7 @@ import {
 import { ModelSelection } from "./modelSelection.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
+import { FWAI_NEW_CLIENT_SETTINGS, FwaiClientSettingsFields } from "./fwai/clientSettings.ts"; // fwai:
 import { FwaiServerSettingsFields, FwaiServerSettingsPatchFields } from "./fwai/settings.ts"; // fwai:
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
@@ -661,11 +662,13 @@ export const ClientSettingsSchema = Schema.Struct({
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
   mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  ...FwaiClientSettingsFields, // fwai:
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 export type ClientSettingsPatch = Partial<ClientSettings>;
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});
+Object.assign(DEFAULT_CLIENT_SETTINGS, FWAI_NEW_CLIENT_SETTINGS); // fwai: not what a missing key means
 
 const UsageModelTokenPrice = Schema.Number.check(
   Schema.isFinite(),

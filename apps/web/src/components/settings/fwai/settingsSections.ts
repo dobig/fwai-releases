@@ -1,5 +1,6 @@
 // fwai: fwai's settings pages, their search rows and where they sit in upstream's settings nav.
 import { CHAT_BOT_CEILING_COPY, CHAT_COPY } from "@t3tools/client-runtime/state/chat";
+import { FWAI_BOT_NAME } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { FOCUS_COPY } from "../../../fwai/focus/focusCopy";
@@ -20,7 +21,7 @@ export const FWAI_SHARING_SETTINGS_PATH = "/settings/access" satisfies SettingsP
 export const FWAI_VAULT_SETTINGS = true;
 
 export const FWAI_SETTINGS_SECTION_LABELS: Readonly<Record<FwaiSettingsPath, string>> = {
-  "/settings/agent": msg("Agent"),
+  "/settings/agent": FWAI_BOT_NAME,
   "/settings/plugins": msg("Plugins"),
 };
 
@@ -62,6 +63,12 @@ export function withFwaiSettingsNav<Group extends { readonly paths: ReadonlyArra
 
 export const FWAI_SETTINGS_SEARCH_ITEMS = [
   {
+    id: "professional-mode",
+    title: msg("Professional mode"),
+    to: "/settings/general",
+    searchTerms: [msg("Interface"), msg("general simple developer projects branches terminal")],
+  },
+  {
     id: "shared-by-me",
     title: msg("Shared by me"),
     to: FWAI_SHARING_SETTINGS_PATH,
@@ -70,9 +77,12 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "personal-agent",
-    title: msg("Personal agent"),
+    title: FWAI_BOT_NAME,
     to: "/settings/agent",
-    searchTerms: ["personal agent ask colleagues permissions read act environment on off"],
+    searchTerms: [
+      msg({ context: "settings search keyword" })`personal agent`,
+      "personal agent assistant ask colleagues permissions read act environment on off",
+    ],
     cloudOnly: true,
   },
   {

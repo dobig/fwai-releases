@@ -3,6 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { showsTerminals } from "../fwai/generalMode/generalModeTerminals"; // fwai:
 
 export type TerminalFocusOwner = "drawer" | "right-panel";
 
@@ -74,6 +75,7 @@ function focusMountedTarget(threadKey: string, terminalId: string): boolean {
  * viewport after the handler returns, so the request waits for the viewport.
  */
 export function focusTerminal(threadRef: ScopedThreadRef, terminalId: string): void {
+  if (!showsTerminals()) return; // fwai: general mode shows no terminal
   const threadKey = scopedThreadKey(threadRef);
   pendingFocus = focusMountedTarget(threadKey, terminalId) ? null : { threadKey, terminalId };
 }

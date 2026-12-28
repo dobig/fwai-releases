@@ -68,7 +68,11 @@ import * as ThreadRollback from "./threadRollback.ts";
 import * as IssueUpdate from "./issueUpdate.ts";
 import * as KeybindingsHandlers from "./keybindings/handlers.ts";
 import { FwaiKeybindingsToolkit } from "./keybindings/tools.ts";
+import * as PluginCatalogLive from "./pluginCatalogLive.ts";
+import { PLUGIN_TOOLS } from "./plugins/pluginCatalog.ts";
 import * as PluginsHandlers from "./plugins/handlers.ts";
+import * as PluginSessionToolsHandlers from "./plugins/sessionToolsHandlers.ts";
+import { FwaiPluginSessionToolkit } from "./plugins/sessionTools.ts";
 import { FwaiPluginsToolkit } from "./plugins/tools.ts";
 import * as PrivacyConsentHandlers from "./privacyConsent/handlers.ts";
 import { PrivacyConsentToolkit } from "./privacyConsent/tools.ts";
@@ -86,6 +90,8 @@ import * as LinkGroupTools from "./threadProjectTools/linkGroup.ts";
 import * as ProjectTools from "./threadProjectTools/projects.ts";
 import * as ThreadCopyTools from "./threadProjectTools/threadCopy.ts";
 import * as WorkflowDefinitionsTools from "./threadProjectTools/workflowDefinitions.ts";
+import { agentRequestThreadCall } from "./agentRequestThreadGate.ts";
+import { agentWorkCall } from "./agentWorkGate.ts";
 import { withFwaiToolDescription } from "./toolDescriptions.ts";
 import * as ToolPermissionsHandlers from "./toolPermissions/handlers.ts";
 import { ToolPermissionsToolkit } from "./toolPermissions/tools.ts";
@@ -100,10 +106,9 @@ const PERSONAL_AGENT_REFUSAL =
   "While handling a colleague's request you may only call fwai_agent_propose, fwai_agent_thread_list, fwai_agent_thread_read and fwai_agent_prior_request_read. Ask for more with grant_access; your user's grants decide.";
 
 /**
- * #22, #45: a colleague request's thread may call only the agent tools. Everything else is
- * refused here, before any handler, whatever the provider allowed. The agent window is unlocked.
- * The group chat allowlist hangs here too. Sits inside upstream's spans, result capture and
- * analytics, so a refusal is still recorded.
+ * A colleague request's thread calls only the agent tools, whatever the provider allowed, and the
+ * agent's window never reaches one; approved work for a colleague has `agentWorkGate.ts`. The group
+ * chat allowlist hangs here too. Inside upstream's spans and analytics: a refusal is recorded.
  */
 export const withPersonalAgentGate =
   /* Request instrumentation already owns the span; keep this helper in that context. */
@@ -136,16 +141,32 @@ export const withPersonalAgentGate =
         return server.addTool({
           ...options,
           handle: Effect.fnUntraced(function* (payload) {
-            const thread = Option.getOrUndefined(
+            const scope = Option.getOrUndefined(
               yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
-            )?.thread;
+            );
+            const thread = scope?.thread;
             if (thread !== undefined && agents.value.isRequestThread(thread.threadId)) {
               return new McpSchema.CallToolResult({
                 isError: true,
                 content: [{ type: "text", text: PERSONAL_AGENT_REFUSAL }],
               });
             }
-            return yield* options.handle(payload);
+            const { name } = options.tool;
+            return yield* agentWorkCall(
+              name,
+              payload,
+              scope,
+              chatServices,
+              agents.value,
+              (checked) =>
+                agentRequestThreadCall(
+                  name,
+                  checked,
+                  thread?.threadId,
+                  chatServices.projections,
+                  options.handle,
+                ),
+            );
           }),
         });
       }),
@@ -181,6 +202,17 @@ export const hasAgentToolName = (tools: ReadonlySet<string>, agentName: string) 
   return false;
 };
 
+const PLUGIN_AGENT_TOOLS: ReadonlySet<string> = new Set(
+  [...PLUGIN_TOOLS].map((tool) => agentMcpToolName(tool)),
+);
+
+/** `fwai_plugin_query` or `fwai_plugin_call` by the name agents see: always a direct tool. */
+export const isPluginTool = (agentName: string) => PLUGIN_AGENT_TOOLS.has(agentName);
+
+/** A tool Codex lists only on its direct server: upstream's set, and the plugin tools. */
+export const isCodexDirectTool = (tools: ReadonlySet<string>, agentName: string) =>
+  hasAgentToolName(tools, agentName) || isPluginTool(agentName);
+
 /** Each MCP server's tools by the name agents see, to the name they were registered under. */
 const sourceNamesByServer = new WeakMap<object, Map<string, string>>();
 
@@ -204,16 +236,16 @@ const agentNameClash = (server: object, tool: string): string | undefined => {
 };
 
 /**
- * Agents see `t3_*` and `fwai_*` tools as `fwai_code_*`, in names, descriptions and error text
- * (see @t3tools/shared/fwaiMcpNames). Wraps the real server, so the gate and analytics
- * inside it keep the internal names. Peer link tools are not registered while peer links are off.
- * Two tools agents would call by one name stop the server from starting.
+ * Agents see `t3_*` and `fwai_*` tools as `fwai_code_*` in names, descriptions and errors; the gate
+ * and analytics inside keep internal names. Peer link tools are skipped while links are off; two
+ * tools sharing an agent name stop the server. Keeps the plugin tools for pluginCatalogLive.ts.
  */
 const withAgentFacingNames =
   /* Request instrumentation already owns the span; keep this helper in that context. */
   Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
     const server = yield* McpServer.McpServer;
     const disabled = yield* FwaiPeerLinksOff.DisabledMcpTools;
+    const kept = PluginCatalogLive.makeKept();
     const renamed = McpServer.McpServer.of({
       ...server,
       addTool: Effect.fn("McpServer.addTool")(function (options) {
@@ -221,7 +253,7 @@ const withAgentFacingNames =
         const clash = agentNameClash(server, tool.name);
         if (clash !== undefined) return Effect.die(new Error(clash));
         if (disabled.has(tool.name)) return Effect.void;
-        return server.addTool({
+        const final: typeof options = {
           ...options,
           tool: new McpSchema.Tool({
             ...tool,
@@ -256,10 +288,16 @@ const withAgentFacingNames =
                   : result,
               ),
             ),
-        });
+        };
+        PluginCatalogLive.keep(kept, server, tool.name, final);
+        return server.addTool(final);
       }),
     });
-    return yield* registration.pipe(Effect.provideService(McpServer.McpServer, renamed));
+    const registered = yield* registration.pipe(
+      Effect.provideService(McpServer.McpServer, renamed),
+    );
+    yield* PluginCatalogLive.follow(kept);
+    return registered;
   });
 
 /** Upstream's `Layer.effectDiscard` for a tool registration, with agent-facing names outermost. */
@@ -276,7 +314,7 @@ export const privacyConsentLayer = (register: typeof McpHttpServer.toolkitRegist
  * fwai's toolkits (links, personal agent, group chat, local execution, vault, credentials, rewind,
  * issue edits, client preferences and switches, desktop, settings, shortcuts, providers, usage,
  * Gateway, Connect, sync, link groups, projects, other CLIs' sessions, workflows, thread copies,
- * ops tools, plugins), registered like upstream's.
+ * ops tools, plugins and their tools), registered like upstream's.
  */
 export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration) =>
   [
@@ -325,6 +363,7 @@ export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration
     // The WebSocket handlers get their own release lookup; the update tool gets one here.
     register(OpsToolkit, OpsHandlers.layer).pipe(Layer.provide(NpmRelease.layer)),
     register(FwaiPluginsToolkit, PluginsHandlers.layer),
+    register(FwaiPluginSessionToolkit, PluginSessionToolsHandlers.layer),
   ] as const;
 
 /** Peer link tools while peer links are off, and `run_on_local` outside a cloud environment. */

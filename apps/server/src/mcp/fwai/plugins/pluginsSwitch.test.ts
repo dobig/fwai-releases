@@ -1,5 +1,6 @@
 // fwai: `fwai_code_plugins` through `/mcp` follows Labs → Plugins per request: off, tools/list and
-// tool_search leave it out and a direct call is refused; on, it is back.
+// tool_search leave it out and a direct call is refused; on, it is back, and `guide` reads through
+// tool_search and tool_call too.
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -153,6 +154,18 @@ it.effect("fwai_code_plugins is listed, found and callable only while Labs → P
       expect(on.searched).toContain("fwai_code_plugins");
       expect(on.called.error).toBeUndefined();
       expect(on.called.result.isError).not.toBe(true);
+      // An agent asked to build a plugin finds the tool and reads the guide through tool_call.
+      const found = yield* rpc("tools/call", {
+        name: "tool_search",
+        arguments: { query: "build a plugin" },
+      });
+      expect(found.result.structuredContent?.tools?.[0]?.name).toBe("fwai_code_plugins");
+      const guide = yield* rpc("tools/call", {
+        name: "tool_call",
+        arguments: { name: "fwai_code_plugins", arguments: { action: "guide" } },
+      });
+      expect(guide.result.isError).not.toBe(true);
+      expect(guide.result.content?.[0]?.text).toContain("# Building a fwai plugin");
 
       yield* settings.updateSettings({ fwaiPluginsEnabled: false });
       expect((yield* view).listed).not.toContain("fwai_code_plugins");

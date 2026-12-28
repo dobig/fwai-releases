@@ -1,0 +1,43 @@
+/* A new message on the agent's flat icon: it hops twice as rings spread from its antenna, once. The
+   numbers are AGENT_GLYPH_SIGNAL's, which the phone's icon moves by too. */
+[data-fwai-agent-ring] {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-fwai-agent-arriving] {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: fwai-agent-hop var(--fwai-hop-ms) cubic-bezier(0.3, 0.1, 0.4, 1)
+      var(--fwai-hop-times);
+  }
+  [data-fwai-agent-arriving] [data-fwai-agent-ring] {
+    animation: fwai-agent-ring var(--fwai-ring-ms) ease-out var(--fwai-ring-times);
+  }
+}
+@keyframes fwai-agent-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  12% {
+    transform: scale(1.06, 0.92);
+  }
+  50% {
+    transform: translateY(-22%) scale(0.97, 1.04);
+  }
+  88% {
+    transform: scale(1.05, 0.94);
+  }
+}
+@keyframes fwai-agent-ring {
+  from {
+    opacity: var(--fwai-ring-opacity);
+    transform: scale(var(--fwai-ring-from));
+  }
+  to {
+    opacity: 0;
+    transform: scale(var(--fwai-ring-to));
+  }
+}

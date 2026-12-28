@@ -17,6 +17,8 @@ import {
   resolveBackgroundThreadRequest,
   resolveBackgroundThreadRunStatus,
 } from "./backgroundThreadAnnouncement";
+import { personalAgentWindowShellsAtom } from "../state/personalAgent"; // fwai:
+import { readAssistantThreadTitle } from "../fwai/generalMode/assistantThread"; // fwai:
 
 const backgroundThreadLiveRegion = createLiveRegion();
 const attachBackgroundThreadRegion = backgroundThreadLiveRegion.attach;
@@ -41,7 +43,8 @@ export function startBackgroundThreadAnnouncements(
   let openThreadKey = readOpenThreadKey(router);
 
   const update = () => {
-    const threads = registry.get(environmentThreadShells.quietThreadShellsAtom);
+    const windows = registry.get(personalAgentWindowShellsAtom); // fwai: in no list
+    const threads = [...registry.get(environmentThreadShells.quietThreadShellsAtom), ...windows]; // fwai:
     const liveEnvironmentIds = registry.get(liveShellEnvironmentIdsAtom);
     const now = new Date().toISOString();
     const snapshots: BackgroundThreadSnapshot[] = [];
@@ -51,7 +54,7 @@ export function startBackgroundThreadAnnouncements(
       if (!liveEnvironmentIds.has(thread.environmentId)) continue;
       snapshots.push({
         key: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-        title: thread.title,
+        title: readAssistantThreadTitle(thread, m), // fwai:
         ...resolveBackgroundThreadRequest(thread),
         runId: thread.latestRun?.runId ?? null,
         runStatus: resolveBackgroundThreadRunStatus(thread),
@@ -74,6 +77,7 @@ export function startBackgroundThreadAnnouncements(
 
   const unsubscribes = [
     registry.subscribe(environmentThreadShells.quietThreadShellsAtom, update),
+    registry.subscribe(personalAgentWindowShellsAtom, update), // fwai:
     registry.subscribe(liveShellEnvironmentIdsAtom, update),
     router.subscribe("onResolved", updateOpenThread),
     useComposerDraftStore.subscribe(updateOpenThread),

@@ -4,7 +4,10 @@ import type {
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import { hasFixedRuntimeMode } from "@t3tools/client-runtime/fwai/personal-agent-window";
+import { msg } from "gt-react";
 
+import type { MessageResolver } from "../i18n/messages";
 import type { ComposerCommandItem } from "../components/chat/ComposerCommandMenu";
 import { useComposerAskCommand } from "../components/chat/useComposerAskCommand";
 import { useComposerTeamCommands } from "../components/chat/useComposerTeamCommands";
@@ -19,10 +22,28 @@ export interface FwaiComposerAccess {
   readonly answerApprovals: boolean;
 }
 
-/** A collaborator whose share asks the owner to approve may only tighten the thread's mode. */
-export function fwaiRuntimeModeOffered(access: FwaiComposerAccess, runtimeMode: RuntimeMode) {
-  return (option: { readonly mode: RuntimeMode }) =>
-    access.answerApprovals || option.mode === "approval-required" || option.mode === runtimeMode;
+const FIXED_MODE = msg("fwai Bot always works in this mode. It cannot be changed.");
+
+/**
+ * Whether the composer offers a mode, as a `flatMap` step. A collaborator whose share asks the
+ * owner to approve may only tighten the thread's mode; the agent's window has the server's alone.
+ */
+export function fwaiRuntimeModeOffered(
+  access: FwaiComposerAccess,
+  runtimeMode: RuntimeMode,
+  threadId: ThreadId | null,
+  m: MessageResolver,
+) {
+  const fixed = threadId !== null && hasFixedRuntimeMode(threadId);
+  return <Option extends { readonly mode: RuntimeMode; readonly description: string }>(
+    option: Option,
+  ): Option[] => {
+    if (option.mode === runtimeMode) {
+      return [fixed ? { ...option, description: m(FIXED_MODE) } : option];
+    }
+    const offered = access.answerApprovals || option.mode === "approval-required";
+    return !fixed && offered ? [option] : [];
+  };
 }
 
 /**

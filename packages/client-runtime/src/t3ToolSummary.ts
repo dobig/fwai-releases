@@ -1,6 +1,7 @@
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { T3McpToolSummaryAction } from "@t3tools/shared/t3McpToolPresentation";
+import { fwaiPluginToolSummary } from "./fwai/pluginToolSummary.ts"; // fwai:
 
 export interface T3ToolSummaryCall {
   readonly input: unknown;
@@ -601,6 +602,9 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "plugin-tool": // fwai:
+      label = fwaiPluginToolSummary(selected.length, done, resolve); // fwai:
+      break; // fwai:
     // fwai: the vault's secret_list tool.
     case "secret-list": {
       const count = selected.length;

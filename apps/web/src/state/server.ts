@@ -21,6 +21,7 @@ import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { generalModeKeybindings } from "../fwai/generalMode/professionalModeAtom"; // fwai:
 import { isConnectedWithConfig } from "../components/settings/scopedSettings";
 import { environmentCatalog } from "../connection/catalog";
 import {
@@ -175,12 +176,13 @@ const environmentConnectionsAtom = Atom.make((get) => {
   return environments;
 });
 
-export const primaryServerKeybindingsAtom = createShortcutKeybindingsAtom({
+const allKeybindingsAtom = /* fwai: */ createShortcutKeybindingsAtom({
   primaryEnvironmentIdAtom,
   localEnvironmentIdAtom,
   primaryConfigAtom: primaryServerConfigAtom,
   environmentsAtom: environmentConnectionsAtom,
 }).pipe(Atom.withLabel("web-primary-server-keybindings"));
+export const primaryServerKeybindingsAtom = generalModeKeybindings(allKeybindingsAtom); // fwai:
 
 const EMPTY_ENVIRONMENT_THEMES: ReadonlyArray<EnvironmentTheme> = [];
 

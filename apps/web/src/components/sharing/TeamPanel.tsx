@@ -15,8 +15,10 @@ import {
 import type { FwaiGatewayOrganizationMember } from "@t3tools/shared/fwaiGateway";
 import type { ScopedThreadRef, ThreadShare, ThreadShareTarget } from "@t3tools/contracts";
 import { Building2Icon, FolderIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { T, useGT, useMessages } from "gt-react";
 
+import { failureCopy } from "~/fwai/knownCopy";
 import { useQuietThreadProjection, useQuietThreadShell } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { isSharedEnvironmentAtom } from "~/state/sharing";
@@ -39,9 +41,6 @@ type MembersResult =
   | { readonly status: "failed"; readonly message: string };
 type MembersState = { readonly status: "loading" } | MembersResult;
 
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback;
-
 /** The current thread's quick-share state, shared by every row of the panel. */
 interface QuickShare {
   readonly blockReason: string | null;
@@ -52,6 +51,8 @@ interface QuickShare {
 }
 
 function useQuickShare(threadRef: ScopedThreadRef): QuickShare & { readonly error: string | null } {
+  const gt = useGT();
+  const m = useMessages();
   const shell = useQuietThreadShell(threadRef);
   const projection = useQuietThreadProjection(shell === null ? null : threadRef)?.projection;
   const isShared = useAtomValue(isSharedEnvironmentAtom(threadRef.environmentId));
@@ -75,15 +76,14 @@ function useQuickShare(threadRef: ScopedThreadRef): QuickShare & { readonly erro
     const result = await action();
     setBusyKey(null);
     if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-    setError(errorMessage(squashAtomCommandFailure(result), fallback));
+    setError(failureCopy(squashAtomCommandFailure(result), m, fallback));
   };
 
   return {
-    blockReason: quickShareBlockReason({
-      hasThread: shell !== null,
-      isSharedEnvironment: isShared,
-      canGrant,
-    }),
+    blockReason: quickShareBlockReason(
+      { hasThread: shell !== null, isSharedEnvironment: isShared, canGrant },
+      m,
+    ),
     shares: projection?.thread.shares ?? [],
     busyKey,
     error,
@@ -95,7 +95,7 @@ function useQuickShare(threadRef: ScopedThreadRef): QuickShare & { readonly erro
             environmentId: threadRef.environmentId,
             input: quickShareGrant(threadRef.threadId, target),
           }),
-        `Could not share the thread with ${target.label}.`,
+        gt`Could not share the thread with ${{ target: target.label }}.`,
       ),
     revoke: (share) =>
       void run(
@@ -105,7 +105,7 @@ function useQuickShare(threadRef: ScopedThreadRef): QuickShare & { readonly erro
             environmentId: threadRef.environmentId,
             input: { threadId: threadRef.threadId, shareId: share.id },
           }),
-        "Could not stop sharing.",
+        gt`Could not stop sharing.`,
       ),
   };
 }
@@ -115,6 +115,8 @@ function useQuickShare(threadRef: ScopedThreadRef): QuickShare & { readonly erro
  * each. Reads the gateway directory with the account's token, never emails.
  */
 export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const m = useMessages();
+  const gt = useGT();
   const directory = useOrganizationDirectory();
   const organization = useOrganizationState();
   const signedInUserId = useSignedInUserId();
@@ -129,6 +131,10 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
     loaded !== null && loaded.reload === reload ? loaded.result : { status: "loading" };
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const organizationReady = organization.status === "ready";
+
+  const unloadable = useEffectEvent((failure: unknown) =>
+    failureCopy(failure, m, gt`Could not load your team.`),
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the gateway's members directory when the panel opens or reloads
   useEffect(() => {
@@ -145,7 +151,7 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
           reload: request,
           result: isNotOrganizationMemberError(error)
             ? { status: "ready", members: [] }
-            : { status: "failed", message: errorMessage(error, "Could not load your team.") },
+            : { status: "failed", message: unloadable(error) },
         });
       },
     );
@@ -160,20 +166,20 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
   };
 
   if (directory === null) {
-    return <TeamPanelMessage title="Sign in to see your team" />;
+    return <TeamPanelMessage title={gt`Sign in to see your team`} />;
   }
   if (organization.status === "loading" || (organizationReady && members.status === "loading")) {
     return (
       <div className="flex h-full items-center justify-center">
-        <Spinner aria-label="Loading your team" />
+        <Spinner aria-label={gt`Loading your team`} />
       </div>
     );
   }
   if (organization.status === "none") {
     return (
       <TeamPanelMessage
-        title="Not in an organization"
-        description="Your fwai account is not in an organization, so there is no team to show."
+        title={gt`Not in an organization`}
+        description={gt`Your fwai account is not in an organization, so there is no team to show.`}
       />
     );
   }
@@ -181,11 +187,11 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
     const message = organization.status === "failed" ? organization.message : null;
     return (
       <TeamPanelMessage
-        title="Could not load your team"
+        title={gt`Could not load your team`}
         description={message ?? (members.status === "failed" ? members.message : "")}
         action={
           <Button size="sm" variant="outline" onClick={refresh}>
-            Try again
+            <T>Try again</T>
           </Button>
         }
       />
@@ -214,9 +220,13 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
         <span data-team-fit className="min-w-0 flex-1 truncate font-medium text-sm">
           {structure.organization.name}
         </span>
-        {structure.role === "owner" ? <Badge variant="secondary">Owner</Badge> : null}
+        {structure.role === "owner" ? (
+          <Badge variant="secondary">
+            <T>Owner</T>
+          </Badge>
+        ) : null}
         <Button size="xs" variant="ghost-muted" onClick={refresh}>
-          Refresh
+          <T>Refresh</T>
         </Button>
       </div>
       <div className="flex flex-col gap-1 p-2">
@@ -228,10 +238,10 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
             {quickShare.error}
           </p>
         ) : null}
-        <ul className="m-0 flex list-none flex-col p-0" aria-label="Whole organization">
+        <ul className="m-0 flex list-none flex-col p-0" aria-label={gt`Whole organization`}>
           <TargetRow
             icon={<Building2Icon aria-hidden className="size-4 text-muted-foreground" />}
-            label={`Everyone in ${structure.organization.name}`}
+            label={gt`Everyone in ${{ organization: structure.organization.name }}`}
             target={{
               kind: "organization",
               id: structure.organization.id,
@@ -255,7 +265,7 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
                 <ul className="m-0 flex list-none flex-col p-0" aria-label={project.name}>
                   <TargetRow
                     icon={<FolderIcon aria-hidden className="size-4 text-muted-foreground" />}
-                    label={`Project ${project.name}`}
+                    label={gt`Project ${{ project: project.name }}`}
                     target={{ kind: "project", id: project.id, label: project.name }}
                     quickShare={quickShare}
                   />
@@ -263,7 +273,9 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
                     <MemberRow key={member.userId} member={member} quickShare={quickShare} />
                   ))}
                   {project.members.length === 0 ? (
-                    <li className="px-2 py-1 text-muted-foreground text-xs">No members.</li>
+                    <li className="px-2 py-1 text-muted-foreground text-xs">
+                      <T>No members.</T>
+                    </li>
                   ) : null}
                 </ul>
               ) : null}
@@ -277,10 +289,10 @@ export function TeamPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }
               expanded={!collapsed.has("unassigned")}
               onClick={() => toggleSection("unassigned")}
             >
-              Not in a project
+              <T>Not in a project</T>
             </CollapsibleSectionHeader>
             {collapsed.has("unassigned") ? null : (
-              <ul className="m-0 flex list-none flex-col p-0" aria-label="Not in a project">
+              <ul className="m-0 flex list-none flex-col p-0" aria-label={gt`Not in a project`}>
                 {structure.unassigned.map((member) => (
                   <MemberRow key={member.userId} member={member} quickShare={quickShare} />
                 ))}
@@ -330,12 +342,19 @@ function MemberRow({
   readonly member: TeamMember;
   readonly quickShare: QuickShare;
 }) {
+  const gt = useGT();
   return (
     <TargetRow
       icon={<ColleagueAvatar userId={member.userId} name={member.username} />}
       label={member.username}
       badge={
-        member.isOwner ? <Badge variant="secondary">Owner</Badge> : member.isSelf ? "You" : null
+        member.isOwner ? (
+          <Badge variant="secondary">
+            <T>Owner</T>
+          </Badge>
+        ) : member.isSelf ? (
+          gt({ context: "badge on your own row in a member list" })`You`
+        ) : null
       }
       target={member.isSelf ? null : { kind: "account", id: member.userId, label: member.username }}
       quickShare={quickShare}
@@ -358,8 +377,10 @@ function TargetRow({
   readonly target: ThreadShareTarget | null;
   readonly quickShare: QuickShare;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const share = target === null ? undefined : shareForTarget(quickShare.shares, target);
-  const status = share === undefined ? null : describeShareStatus(share);
+  const status = share === undefined ? null : describeShareStatus(share, m);
   const disabled = quickShare.blockReason !== null || quickShare.busyKey !== null;
   return (
     <li className="flex min-h-8 items-center gap-2 rounded-md px-2 text-sm">
@@ -369,7 +390,7 @@ function TargetRow({
           {label}
         </span>
         {share !== undefined ? (
-          <span className="truncate text-muted-foreground text-xs">{status ?? "Shared"}</span>
+          <span className="truncate text-muted-foreground text-xs">{status ?? gt`Shared`}</span>
         ) : null}
       </span>
       {typeof badge === "string" ? (
@@ -382,21 +403,21 @@ function TargetRow({
           size="xs"
           variant="ghost-muted"
           disabled={disabled}
-          aria-label={`Stop sharing with ${label}`}
+          aria-label={gt`Stop sharing with ${{ label }}`}
           onClick={() => quickShare.revoke(share)}
         >
-          Revoke
+          {gt({ context: "button, stops sharing a thread" })`Revoke`}
         </Button>
       ) : (
         <Button
           size="xs"
           variant="outline"
           disabled={disabled}
-          aria-label={`Share this thread with ${label}`}
+          aria-label={gt`Share this thread with ${{ label }}`}
           {...(quickShare.blockReason === null ? {} : { title: quickShare.blockReason })}
           onClick={() => quickShare.grant(target)}
         >
-          Share
+          <T>Share</T>
         </Button>
       )}
     </li>

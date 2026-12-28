@@ -4,7 +4,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthRelayReadScope, AuthRelayWriteScope, EnvironmentId } from "@t3tools/contracts";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { useGT, useMessages } from "gt-react";
 
 import {
   CONNECT_AUTO_ENABLE_OPT_OUT_STORAGE_KEY,
@@ -15,6 +16,7 @@ import {
 } from "~/cloud/connectAutoEnable";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
+import { failureCopy } from "~/fwai/knownCopy";
 import { useFwaiAuth } from "~/fwaiAccount/useFwaiAccount";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -81,6 +83,7 @@ export function ConnectAutoEnableCoordinator() {
 
 /** Applies the sign-in screen's "join secret sharing" choice once this environment is linked. */
 function useJoinSecretSharingOnceLinked(linkedEnvironmentId: string | null) {
+  const gt = useGT();
   const [pendingJoin, setPendingJoin] = useLocalStorage(
     VAULT_JOIN_ON_LINK_STORAGE_KEY,
     false,
@@ -91,21 +94,22 @@ function useJoinSecretSharingOnceLinked(linkedEnvironmentId: string | null) {
     linkedEnvironmentId === null ? null : EnvironmentId.make(linkedEnvironmentId);
   const canJoin = useAtomValue(serverEnvironment.joinVaultSync.permissionAtom(environmentId));
 
+  const m = useMessages();
+  const reportFailure = useEffectEvent((failure: unknown) => {
+    toastManager.add({
+      type: "error",
+      title: gt`Could not share secrets with your other machines`,
+      description: failureCopy(failure, m, gt`Join from Settings → Secrets.`),
+    });
+  });
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- joining is an async environment call started once the link the sign-in choice waited for exists.
   useEffect(() => {
     if (!pendingJoin || environmentId === null || !canJoin) return;
     setPendingJoin(false);
     void join({ environmentId, input: undefined }).then((result) => {
       if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-      const failure = squashAtomCommandFailure(result);
-      toastManager.add({
-        type: "error",
-        title: "Could not share secrets with your other machines",
-        description:
-          failure instanceof Error && failure.message
-            ? failure.message
-            : "Join from Settings → Secrets.",
-      });
+      reportFailure(squashAtomCommandFailure(result));
     });
   }, [pendingJoin, environmentId, canJoin, join, setPendingJoin]);
 }

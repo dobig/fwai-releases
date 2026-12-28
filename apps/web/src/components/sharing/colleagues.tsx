@@ -3,11 +3,13 @@ import {
   colleagueInitial,
   resolveMessageAuthorId,
   UNKNOWN_COLLEAGUE_NAME,
+  type UsernameCache,
 } from "@t3tools/client-runtime/sharing/colleagues";
 import type { OrganizationLoadState } from "@t3tools/client-runtime/sharing/organization-directory";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
+import { useMessages } from "gt-react";
 
 import { getFwaiOrganizationDirectory } from "~/fwaiAccount/session";
 import { useFwaiAccount } from "~/fwaiAccount/useFwaiAccount";
@@ -65,13 +67,26 @@ export function useMessageColleagueId(
  * gateway does not know them. Lookups are batched and cached per account.
  */
 export function useColleagueName(userId: string | null): string {
+  const m = useMessages();
   const cache = useOrganizationDirectory()?.usernames ?? null;
-  useSyncExternalStore(cache?.subscribe ?? subscribeToNothing, cache?.getVersion ?? noVersion);
-  if (cache === null || userId === null) return UNKNOWN_COLLEAGUE_NAME;
+  const version = useSyncExternalStore(
+    cache?.subscribe ?? subscribeToNothing,
+    cache?.getVersion ?? noVersion,
+  );
+  if (cache === null || userId === null) return m(UNKNOWN_COLLEAGUE_NAME);
+  return readUsername(cache, userId, version) ?? m(UNKNOWN_COLLEAGUE_NAME);
+}
+
+/** Takes the version so the React Compiler reads the cache again after each lookup. */
+function readUsername(
+  cache: UsernameCache,
+  userId: string,
+  _version: number,
+): string | null | undefined {
   const name = cache.get(userId);
   // A cache read: the lookup is deferred and deduplicated, so asking while rendering is safe.
   if (name === undefined) cache.request([userId]);
-  return name ?? UNKNOWN_COLLEAGUE_NAME;
+  return name;
 }
 
 /** An initial-letter avatar coloured from the user id, so a colleague looks the same everywhere. */

@@ -41,6 +41,10 @@ const mocks = vi.hoisted(() => ({
   refreshRepositoryChoices: vi.fn(),
   appActive: new Set<() => void>(),
 }));
+// fwai: no project here is the personal agent's.
+vi.mock("../../fwai/personalAgent/agentProjects", () => ({
+  useWithoutAgentProjects: <T,>(projects: T) => projects,
+}));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
     get: (atom: Atom.Atom<unknown>) => mocks.registry().get(atom),

@@ -219,7 +219,7 @@ export const FWAI_PERMISSIONS = {
     standard: true,
     grantedPer: "skill",
   }),
-  "fwai.agent.act": grantable("Act through the owner's personal agent.", { high: true }),
+  "fwai.agent.act": grantable("Act through the owner's fwai Bot.", { high: true }),
   "fwai.workspace.read": grantable("Read the workspace's files.", { standard: true }),
   "fwai.workspace.write": grantable("Change the workspace's files.", { high: true, native: true }),
   "fwai.shell.exec": grantable("Run commands.", { high: true, native: true }),
@@ -349,8 +349,8 @@ export const FWAI_PERMISSIONS = {
       high: true,
     },
   ),
-  "fwai.personalAgent.read": grantable("See the personal agent's settings."),
-  "fwai.personalAgent.configure": never("Change the personal agent and what it may do.", {
+  "fwai.personalAgent.read": grantable("See fwai Bot's settings."),
+  "fwai.personalAgent.configure": never("Change fwai Bot and what it may do.", {
     high: true,
   }),
   "fwai.groupAi.read": grantable(
@@ -367,6 +367,9 @@ export const FWAI_PERMISSIONS = {
   "fwai.plugins.manage": never(
     "Create plugins and stage their new revisions for approval, and turn off or remove plugins an agent created.",
   ),
+  // No group chat AI gets plugin tools; not sensitive: the owner approved this code for unasked use.
+  "fwai.plugins.tools.query": never("Run the read-only tools of enabled plugins."),
+  "fwai.plugins.tools.call": never("Run any tool of enabled plugins."),
 
   // The owner's account, only through the client that started the turn (the permissions design §3a).
   "account.chat.read": never("Read all of the owner's chats.", { sensitiveRead: true }),
@@ -386,7 +389,7 @@ export const FWAI_PERMISSIONS = {
   "account.sharing": never("Approve organization sharing and accept invitations.", {
     identity: true,
   }),
-  "account.personalAgent": never("Decide colleagues' requests to the personal agent.", {
+  "account.personalAgent": never("Decide colleagues' requests to fwai Bot.", {
     identity: true,
   }),
   "account.environments": never("Link and unlink the account's environments.", {

@@ -21,7 +21,7 @@ import {
   FwaiLocalExecThreadMetadataUpdateFields,
 } from "./localExec.ts";
 import { ThreadShare, ThreadShareStatus } from "./threadShare.ts";
-import { VaultEntryId, VaultEntryName } from "./vault.ts";
+import { VaultDomain, VaultEntryId, VaultEntryName } from "./vault.ts";
 
 /** Field packs and union members fwai adds to upstream's orchestration V2 schemas. */
 
@@ -48,6 +48,7 @@ const FwaiInheritedOriginClientFields = {
 /**
  * Set by the server only: a scheduled task or webhook started the run, or the run comes of one
  * (its continuations, delegated tasks, threads it launched). Nobody is there to answer a card.
+ * `false`: it started so, and its owner joined it since, in the personal agent's window.
  */
 const FwaiUnattendedRunFields = {
   unattended: Schema.optional(Schema.Boolean),
@@ -60,7 +61,17 @@ const FwaiUnattendedRunFields = {
 export const FwaiGroupBotBinding = Schema.Literals(["live", "retired"]);
 export type FwaiGroupBotBinding = typeof FwaiGroupBotBinding.Type;
 
+/**
+ * Set by the server only: the colleague's request this thread works for, by its work key. The
+ * thread and every thread it starts have no vault access and write only to threads of the same
+ * request; it stays for the thread's life.
+ */
+const FwaiAgentWorkThreadFields = {
+  originAgentRequestId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
 export const FwaiAppThreadFields = {
+  ...FwaiAgentWorkThreadFields,
   /** Organization project whose quota this thread's fwai Gateway requests use; null follows the default. */
   fwaiGatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** People in the owner's organization this thread is shared with (#20). */
@@ -107,6 +118,12 @@ export const FwaiProviderThreadNativeMetadataFields = {
 export const FwaiRuntimeRequestFields = {
   /** The collaborator whose message started the run that asks, so the owner sees who. */
   requestedByAccountId: Schema.optional(TrimmedNonEmptyString),
+} as const;
+
+export const FwaiPendingRuntimeRequestSummaryFields = {
+  ...FwaiRuntimeRequestFields,
+  /** Its thread works for a colleague's request: only the owner answers, also in the agent's window. */
+  agentWorkRequest: Schema.optional(Schema.Boolean),
 } as const;
 
 export const FwaiMessageFields = {
@@ -198,6 +215,9 @@ export const FWAI_THREAD_SHELL_WIRE_POLICY = {
   fwaiGroupBot: "keep",
 } as const;
 
+/** What `thread.create` itself carries, with or without a first message. */
+export const FwaiThreadCreateFields = FwaiAgentWorkThreadFields;
+
 export const FwaiThreadCreateInitialMessageFields = {
   /** Set by the server only: the account the thread's first run acts for. */
   actingAccountId: Schema.optional(TrimmedNonEmptyString),
@@ -251,11 +271,22 @@ export const OrchestrationV2SecretRequestVault = Schema.Struct({
   entryId: VaultEntryId,
   entryName: VaultEntryName,
   requestedByAccountId: Schema.optional(TrimmedNonEmptyString),
+  /**
+   * The entry has no domains and the agent will type it into a page: the owner confirms the site
+   * (the card's `site`, which they may change) before it is used, and it is written back to the
+   * entry. Without `requestedByAccountId` it is the owner's own run asking.
+   */
+  confirmSite: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2SecretRequestVault = typeof OrchestrationV2SecretRequestVault.Type;
 
 export const FwaiSecretRequestFields = {
   vault: Schema.optional(OrchestrationV2SecretRequestVault),
+  /**
+   * The host of the thread's page when the agent asked, read by the server. The value is bound to
+   * it for typing into pages unless the user changes it on the card.
+   */
+  site: Schema.optional(VaultDomain),
 } as const;
 
 /** Server-only commands; spread into upstream's `OrchestrationV2InternalCommand`. */

@@ -27,6 +27,7 @@ import {
   waitForPort,
 } from "./mobile-showcase.ts";
 import { SHOWCASE_ENVIRONMENTS } from "./mobile-showcase-environment.ts";
+import { FWAI_ACCOUNT_FREE_ENV } from "./lib/fwai-dev-endpoints.ts"; // fwai:
 
 const REPO_ROOT = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 
@@ -212,6 +213,7 @@ async function main() {
     );
     if (!environment) throw new Error("The fixture server did not start.");
     const metroPort = await reserveAvailablePort();
+    Object.assign(NodeProcess.env, FWAI_ACCOUNT_FREE_ENV); // fwai: the dev client pairs without a fwai account
     metro = NodeChildProcess.spawn(
       "vp",
       [

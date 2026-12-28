@@ -7,9 +7,12 @@ import {
 import { Discovery } from "@t3tools/client-runtime/relay";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { type M, mSource, useMessages } from "gt-react"; // fwai:
 import { useState } from "react";
 
 import { environmentCatalog } from "../connection/catalog";
+import { useShownEnvironmentNames } from "../fwai/shownEnvironmentNames"; // fwai:
+import { shownEnvironmentName } from "../fwai/storedNames"; // fwai:
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   environmentPresentations,
@@ -31,11 +34,12 @@ export interface EnvironmentPresentation extends BaseEnvironmentPresentation {
 function projectEnvironmentPresentation(
   environmentId: EnvironmentId,
   presentation: BaseEnvironmentPresentation,
+  m: M = mSource, // fwai:
 ): EnvironmentPresentation {
   return {
     ...presentation,
     environmentId,
-    label: presentation.entry.target.label,
+    label: shownEnvironmentName(presentation.entry, m), // fwai:
     displayUrl: connectionCatalogDisplayUrl(presentation.entry),
     relayManaged: hasRelayRoute(presentation.entry),
     pinned: presentation.entry.pinned === true,
@@ -46,9 +50,10 @@ export function useEnvironments() {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const networkStatus = useAtomValue(environmentCatalog.networkStatusValueAtom);
   const presentationById = useAtomValue(environmentPresentations.presentationsAtom);
+  const m = useMessages(); // fwai:
 
   const environments = [...presentationById.entries()].map(([environmentId, presentation]) =>
-    projectEnvironmentPresentation(environmentId, presentation),
+    projectEnvironmentPresentation(environmentId, presentation, m /* fwai: */),
   );
 
   return {
@@ -90,9 +95,10 @@ export function useEnvironment(
   environmentId: EnvironmentId | null,
 ): EnvironmentPresentation | null {
   const { presentation } = useEnvironmentPresentation(environmentId);
+  const m = useMessages(); // fwai:
   return environmentId === null || presentation === null
     ? null
-    : projectEnvironmentPresentation(environmentId, presentation);
+    : projectEnvironmentPresentation(environmentId, presentation, m); // fwai: m
 }
 
 export function usePrimaryEnvironment(): EnvironmentPresentation | null {
@@ -121,7 +127,7 @@ export function useRetainedRelayEnvironments() {
 }
 
 export function useEnvironmentIdentities() {
-  return useAtomValue(environmentSummaries.identitiesAtom);
+  return useShownEnvironmentNames(useAtomValue(environmentSummaries.identitiesAtom)); // fwai:
 }
 
 export function usePullRequestsSupported() {

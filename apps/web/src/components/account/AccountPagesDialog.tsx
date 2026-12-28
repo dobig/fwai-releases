@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { T, msg, useMessages } from "gt-react";
 
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
@@ -8,7 +9,8 @@ import { T3ConnectAccountPage } from "./T3ConnectAccountPage";
 export type AccountPageId = "mobile-clients" | "t3-connect";
 
 const ACCOUNT_PAGES: ReadonlyArray<{ readonly id: AccountPageId; readonly label: string }> = [
-  { id: "mobile-clients", label: "Mobile clients" },
+  { id: "mobile-clients", label: msg("Mobile clients") },
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
   { id: "t3-connect", label: "fwai Connect" },
 ];
 
@@ -21,6 +23,7 @@ export function AccountPagesDialog({
   readonly onPageChange: (page: AccountPageId) => void;
   readonly onClose: () => void;
 }) {
+  const m = useMessages();
   // Keep the last page rendered while the dialog animates closed.
   const [shownPage, setShownPage] = useState(page);
   if (page !== null && page !== shownPage) setShownPage(page);
@@ -34,7 +37,9 @@ export function AccountPagesDialog({
     >
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Account</DialogTitle>
+          <DialogTitle>
+            <T>Account</T>
+          </DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <div className="flex gap-1">
@@ -45,7 +50,7 @@ export function AccountPagesDialog({
                 variant={entry.id === shownPage ? "secondary" : "ghost"}
                 onClick={() => onPageChange(entry.id)}
               >
-                {entry.label}
+                {m(entry.label)}
               </Button>
             ))}
           </div>

@@ -60,16 +60,18 @@ const entry = (environmentId: EnvironmentId, shared: boolean): ConnectionCatalog
 
 const makeHarness = Effect.fn("RelaySharedThreadsTest.makeHarness")(function* (
   initial: ReadonlyArray<ConnectionCatalogEntry>,
+  /** Whether the app is on screen; unset, the platform does not say. */
+  foreground?: boolean,
 ) {
   const listed = yield* Ref.make<ReadonlyArray<RelaySharedThread>>([]);
   const reads = yield* Ref.make(0);
   /** What `GET /v1/org-share-requests` answers; `forbidden` is a member's 403. */
   const pendingRequests = yield* Ref.make<ReadonlyArray<RelayOrgShareRequest> | "forbidden">([]);
   const requestReads = yield* Ref.make(0);
-  /** Each connection the runtime opens; the test opens, hints and closes it. */
+  /** Each connection the runtime opens; the test opens, hints and closes it, with a close code. */
   const connections = yield* Queue.unbounded<{
     readonly handlers: SharedThreadEvents.SharedThreadEventsHandlers;
-    readonly close: Deferred.Deferred<void>;
+    readonly close: Deferred.Deferred<number | undefined>;
   }>();
   const wakeups = yield* Queue.unbounded<ConnectionWakeups.ConnectionWakeup>();
   const entries = yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>>(
@@ -163,14 +165,23 @@ const makeHarness = Effect.fn("RelaySharedThreadsTest.makeHarness")(function* (
         ),
         Layer.succeed(
           ConnectionWakeups.ConnectionWakeups,
-          ConnectionWakeups.ConnectionWakeups.of({ changes: Stream.fromQueue(wakeups) }),
+          ConnectionWakeups.ConnectionWakeups.of({
+            changes: Stream.fromQueue(wakeups),
+            ...(foreground === undefined ? {} : { isForeground: Effect.succeed(foreground) }),
+          }),
         ),
         Layer.succeed(SharedThreadEvents.SharedThreadEventsSocket, {
           connect: (_url, handlers) =>
             Effect.gen(function* () {
-              const close = yield* Deferred.make<void>();
+              const close = yield* Deferred.make<number | undefined>();
               yield* Queue.offer(connections, { handlers, close });
-              yield* Deferred.await(close);
+              const closeCode = yield* Deferred.await(close);
+              if (closeCode !== undefined) {
+                return yield* new SharedThreadEvents.SharedThreadEventsSocketError({
+                  reason: "socket",
+                  closeCode,
+                });
+              }
             }),
         }),
         // Every retry waits the middle of its jitter window.
@@ -460,6 +471,97 @@ describe("RelaySharedThreads", () => {
         const first = yield* Queue.take(harness.connections);
         yield* Deferred.succeed(first.close, undefined);
         yield* Queue.offer(harness.wakeups, "application-active");
+        yield* Queue.take(harness.connections);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("reconnects within 0.5–2 s when the connection drops on screen, then catches up", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([], true);
+      yield* Effect.gen(function* () {
+        const service = yield* RelaySharedThreads.RelaySharedThreads;
+        const first = yield* Queue.take(harness.connections);
+        yield* first.handlers.onOpen;
+        expect(yield* Ref.get(harness.reads)).toBe(1);
+
+        // Shared while the connection is down: no hint reaches this client.
+        yield* TestClock.adjust("10 seconds");
+        yield* Deferred.succeed(first.close, 1006);
+        yield* Ref.set(harness.listed, [sharedThread(OWNER_ENVIRONMENT)]);
+
+        // 0.5–2 s, here the middle: 1.25 s.
+        yield* TestClock.adjust("1249 millis");
+        expect(yield* Queue.poll(harness.connections)).toEqual(Option.none());
+        yield* TestClock.adjust("1 millis");
+        const second = yield* Queue.take(harness.connections);
+        yield* second.handlers.onOpen;
+        expect(yield* Ref.get(harness.reads)).toBe(2);
+        expect((yield* SubscriptionRef.get(service.state)).threads).toEqual([
+          sharedThread(OWNER_ENVIRONMENT),
+        ]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("spreads the first retry over 0–30 s after a relay restart or in the background", () =>
+    Effect.gen(function* () {
+      for (const [foreground, closeCode] of [
+        [true, 1001],
+        [true, 1012],
+        [false, 1006],
+      ] as const) {
+        const harness = yield* makeHarness([], foreground);
+        yield* Effect.gen(function* () {
+          const first = yield* Queue.take(harness.connections);
+          yield* first.handlers.onOpen;
+          yield* TestClock.adjust("10 seconds");
+          yield* Deferred.succeed(first.close, closeCode);
+
+          // 0–30 s, here the middle: 15 s.
+          yield* TestClock.adjust("14999 millis");
+          expect(yield* Queue.poll(harness.connections)).toEqual(Option.none());
+          yield* TestClock.adjust("1 millis");
+          yield* Queue.take(harness.connections);
+        }).pipe(Effect.provide(harness.layer));
+      }
+    }),
+  );
+
+  it.effect("backs off as before once the quick retry fails too", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([], true);
+      yield* Effect.gen(function* () {
+        const first = yield* Queue.take(harness.connections);
+        yield* first.handlers.onOpen;
+        yield* TestClock.adjust("10 seconds");
+        yield* Deferred.succeed(first.close, 1006);
+        yield* TestClock.adjust("1250 millis");
+
+        // The quick retry never opens: the second waits 30–60 s, here 45 s.
+        const second = yield* Queue.take(harness.connections);
+        yield* Deferred.succeed(second.close, 1006);
+        yield* TestClock.adjust("44999 millis");
+        expect(yield* Queue.poll(harness.connections)).toEqual(Option.none());
+        yield* TestClock.adjust("1 millis");
+        yield* Queue.take(harness.connections);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("spreads the retry of a connection that drops soon after opening", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([], true);
+      yield* Effect.gen(function* () {
+        const first = yield* Queue.take(harness.connections);
+        yield* first.handlers.onOpen;
+        yield* TestClock.adjust("9999 millis");
+        yield* Deferred.succeed(first.close, 1006);
+
+        // A flapping link: 0–30 s as before, here 15 s.
+        yield* TestClock.adjust("14999 millis");
+        expect(yield* Queue.poll(harness.connections)).toEqual(Option.none());
+        yield* TestClock.adjust("1 millis");
         yield* Queue.take(harness.connections);
       }).pipe(Effect.provide(harness.layer));
     }),

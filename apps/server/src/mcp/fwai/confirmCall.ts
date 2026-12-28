@@ -63,6 +63,7 @@ const confirmInput = Effect.fnUntraced(function* (input: ConfirmCallInput) {
       deliveryId: scope?.fwaiRun?.originBotDeliveryId,
       accountId: scope?.fwaiRun?.actingAccountId,
       requester: input.requester,
+      agentWorkRequest: scope?.fwaiRun?.originAgentRequestId !== undefined,
     },
   };
   return confirm;

@@ -83,7 +83,11 @@ function entry(id: string, overrides: Partial<VaultEntrySummary> = {}): VaultEnt
   };
 }
 
-function setup(matches: VaultMatchesForRequestResult, itemId: string) {
+function setup(
+  matches: VaultMatchesForRequestResult,
+  itemId: string,
+  fields: Partial<SecretRequestItem> = {},
+) {
   testState.matches = matches;
   testState.answer.mockReset();
   testState.answer.mockResolvedValue({ _tag: "Success", value: undefined });
@@ -94,6 +98,7 @@ function setup(matches: VaultMatchesForRequestResult, itemId: string) {
     label: "Staging password",
     reason: "",
     secretStatus: "pending",
+    ...fields,
   } as unknown as SecretRequestItem;
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
@@ -158,6 +163,7 @@ describe("SecretRequestCard vault matches", () => {
     expect(answerOf()).toEqual({
       type: "save",
       secret: "hunter2",
+      site: null,
       saveToVault: {
         name: "Staging",
         kind: "password",
@@ -168,7 +174,100 @@ describe("SecretRequestCard vault matches", () => {
   });
 });
 
+describe("SecretRequestCard site", () => {
+  it("binds the page the agent asked on, which the user may change or clear", async () => {
+    for (const [typed, site] of [
+      [null, "login.example.com"],
+      ["https://accounts.example.org/signin", "accounts.example.org"],
+      ["", null],
+    ] as const) {
+      const element = setup({ matches: [], suggestedDomains: [] }, `item-site-${site}`, {
+        site: "login.example.com",
+      });
+      await using screen = await render(element);
+      const siteField = screen.getByLabelText("Type into pages on");
+      await expect.element(siteField).toHaveValue("login.example.com");
+      if (typed !== null) {
+        await userEvent.clear(siteField);
+        if (typed !== "") await userEvent.type(siteField, typed);
+      }
+      await userEvent.type(screen.getByLabelText("Staging password"), "hunter2");
+      await userEvent.click(screen.getByRole("button", { name: "Save securely" }));
+      expect(answerOf()).toEqual({ type: "save", secret: "hunter2", site });
+    }
+  });
+
+  it("takes one site, and says so instead of keeping only the first", async () => {
+    await using screen = await render(
+      setup({ matches: [], suggestedDomains: [] }, "item-two-sites", { site: "a.example.com" }),
+    );
+    const siteField = screen.getByLabelText("Type into pages on");
+    await userEvent.type(siteField, ", b.example.org");
+    await userEvent.type(screen.getByLabelText("Staging password"), "hunter2");
+    await expect
+      .element(screen.getByText("Enter one site, or clear it to allow any site."))
+      .toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Save securely" })).toBeDisabled();
+    expect(testState.answer).not.toHaveBeenCalled();
+  });
+
+  it("says any site when no page was open", async () => {
+    await using screen = await render(
+      setup({ matches: [], suggestedDomains: [] }, "item-any-site"),
+    );
+    await expect
+      .element(screen.getByLabelText("Type into pages on"))
+      .toHaveAttribute("placeholder", "Any site");
+  });
+
+  it("is not offered on a file request", async () => {
+    await using screen = await render(
+      setup({ matches: [], suggestedDomains: [] }, "item-file", { delivery: "file" }),
+    );
+    await expect.element(screen.getByText("Type into pages on")).not.toBeInTheDocument();
+  });
+});
+
 describe("SecretRequestCard vault approval", () => {
+  it("asks the owner to confirm the site of an entry without domains", async () => {
+    testState.matches = { matches: [], suggestedDomains: [] };
+    testState.answer.mockReset();
+    testState.answer.mockResolvedValue({ _tag: "Success", value: undefined });
+    const item = {
+      type: "secret_request",
+      id: "item-confirm-site",
+      threadId: "thread-1",
+      label: "Staging",
+      reason: "",
+      secretStatus: "pending",
+      site: "login.example.com",
+      vault: { entryId: "entry-staging", entryName: "Staging", confirmSite: true },
+    } as unknown as SecretRequestItem;
+    await using screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <SecretRequestCard environmentId={environmentId} item={item} visibility="local" />
+      </RegistryContext.Provider>,
+    );
+
+    await expect.element(screen.getByText("Type Staging into a page?")).toBeVisible();
+    const siteField = screen.getByLabelText("Type into pages on");
+    await expect.element(siteField).toHaveValue("login.example.com");
+    await expect.element(screen.getByText("Save to vault")).not.toBeInTheDocument();
+    await userEvent.clear(siteField);
+    await expect.element(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+    await userEvent.type(siteField, "example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(testState.answer.mock.calls[0]?.[0]).toEqual({
+      environmentId,
+      input: {
+        threadId: "thread-1",
+        turnItemId: "item-confirm-site",
+        decision: "allow",
+        site: "example.com",
+      },
+    });
+  });
+
   function approvalCard(itemId: string) {
     testState.matches = { matches: [], suggestedDomains: [] };
     testState.answer.mockReset();
@@ -197,7 +296,7 @@ describe("SecretRequestCard vault approval", () => {
       .toBeVisible();
     await expect.element(screen.getByRole("textbox")).not.toBeInTheDocument();
     await expect.element(screen.getByText("Save to vault")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Allow once" }));
+    await userEvent.click(screen.getByRole("button", { name: "Approve once" }));
 
     expect(testState.answer).toHaveBeenCalledTimes(1);
     expect(testState.answer.mock.calls[0]?.[0]).toEqual({

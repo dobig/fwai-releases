@@ -375,6 +375,7 @@ overrides:
   react-native-svg: 15.16.1
   app-builder-lib: 26.16.1
   electron-updater: 6.8.9
+  playwright-core: 1.64.1
   '@opencode-ai/sdk': 1.15.13
   expo-modules-core: 58.1.0
   '@exodus/bytes>@noble/hashes': 1.8.0
@@ -471,6 +472,7 @@ patchedDependencies:
   nitro-ui-navigation@0.4.0: a0eb919515e4e55ce865c7573c7aba36c7a1b40f1ab5dd28860f88c1d5caa74f
   nitro-ui-renderer@0.4.0: a3565b2006366fbd20c4eba8cfbaf62d90090f9642e5995db529fad801c33eda
   node-pty@1.2.0-beta.15: ff8117509663fe1d5a07ef2648c324e80a9349b7d90401a00a591702615b8b30
+  playwright-core@1.64.1: cd627876ed06c9d0059f8d56ce99bf4f6c31807b41acacde122f85839284addf
   react-native-gesture-handler@3.5.0: 171379dd378f8f11e9187876dec2116e5cbf5f21cef6576cdde6956518324f98
   react-native-image-viewing@0.2.2: 33fa15c27a8814179b75b49b54004c7d2575e1a76db3988815d5c1253e04905a
   react-native-keyboard-controller@1.23.0: 2ed70ef8fcad54320fc4028dc81b1a4f9df88d5c5add79631462bdd4d24ab13b
@@ -555,7 +557,7 @@ importers:
         version: 12.0.0-samsara.21(typescript@6.0.3)
       playwright-core:
         specifier: 1.64.1
-        version: 1.64.1
+        version: 1.64.1(patch_hash=cd627876ed06c9d0059f8d56ce99bf4f6c31807b41acacde122f85839284addf)
       react-grab:
         specifier: ^0.1.32
         version: 0.1.44(react@19.3.0)
@@ -1210,7 +1212,7 @@ importers:
         version: 1.31.1
       playwright-core:
         specifier: 1.64.1
-        version: 1.64.1
+        version: 1.64.1(patch_hash=cd627876ed06c9d0059f8d56ce99bf4f6c31807b41acacde122f85839284addf)
       proper-lockfile:
         specifier: 4.1.2
         version: 4.1.2
@@ -1311,6 +1313,12 @@ importers:
       graphql:
         specifier: 16.14.1
         version: 16.14.1
+      quickjs-emscripten-core:
+        specifier: 0.32.0
+        version: 0.32.0
+      quickjs-singlefile-mjs-release-sync:
+        specifier: npm:@jitl/quickjs-singlefile-mjs-release-sync@0.32.0
+        version: '@jitl/quickjs-singlefile-mjs-release-sync@0.32.0'
       vite-plus:
         specifier: 1.9.0
         version: 1.9.0(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.28(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(yaml@2.9.0)
@@ -2931,7 +2939,7 @@ importers:
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
       playwright-core:
         specifier: 1.64.1
-        version: 1.64.1
+        version: 1.64.1(patch_hash=cd627876ed06c9d0059f8d56ce99bf4f6c31807b41acacde122f85839284addf)
       plist:
         specifier: 'catalog:'
         version: 3.1.1
@@ -5159,6 +5167,12 @@ packages:
   '@jest/types@29.6.3':
     resolution: {integrity: sha512-u3UPsIilWKOM3F9CXtrG8LEJmNxwoCQC/XVj4IKYXvvpx7QIi/Kg1LI5uDmDpKlac62NUtX7eLjRh+jVZcLOzw==}
     engines: {node: ^14.15.0 || ^16.10.0 || >=18.0.0}
+
+  '@jitl/quickjs-ffi-types@0.32.0':
+    resolution: {integrity: sha512-v9T+GQpmk43VDJ7d72sf0Nexhk+ArvtUihW27dy7lqAl0zBObFKtSBBIm5RBjwIhE8VwsPPm9PNuvPvNqLWUEg==}
+
+  '@jitl/quickjs-singlefile-mjs-release-sync@0.32.0':
+    resolution: {integrity: sha512-h9g2Dri6WxKNjX6a1+sFAafOVxj1n5YIA1GAzMoSdIqK1M8cG07tz3GxKVC3Gbdutz14uQ3oc3Q2lll8otInhA==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -13214,6 +13228,9 @@ packages:
     resolution: {integrity: sha512-WuyALRjWPDGtt/wzJiadO5AXY+8hZ80hVpe6MyivgraREW751X3SbhRvG3eLKOYN+8VEvqLcf3wdnt44Z4S4SA==}
     engines: {node: '>=10'}
 
+  quickjs-emscripten-core@0.32.0:
+    resolution: {integrity: sha512-QFnPfjFey8EqknSrSxe1hZrf1/8z7/6s1QzGOmKo6++02r7QRRX7ZoyNaZh7JuVjWsVW87KnQrbZqnHkOAzUyg==}
+
   radix3@1.1.2:
     resolution: {integrity: sha512-b484I/7b8rDEdSDKckSSBA8knMpcdsXudlE/LNL639wFoHKwLbEkQFZHWEYwDC0wa0FKUcCY+GAF73Z7wxNVFA==}
 
@@ -16226,7 +16243,7 @@ snapshots:
   '@e2e-dev/web@0.15.5(e2e@0.24.0(ai@7.0.187(zod@4.6.7)))':
     dependencies:
       e2e: 0.24.0(ai@7.0.187(zod@4.6.7))
-      playwright-core: 1.64.1
+      playwright-core: 1.64.1(patch_hash=cd627876ed06c9d0059f8d56ce99bf4f6c31807b41acacde122f85839284addf)
 
   '@effect/atom-react@4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(react@19.3.0)(scheduler@0.28.0)':
     dependencies:
@@ -17484,6 +17501,12 @@ snapshots:
       '@types/node': 24.12.4
       '@types/yargs': 17.0.35
       chalk: 4.1.2
+
+  '@jitl/quickjs-ffi-types@0.32.0': {}
+
+  '@jitl/quickjs-singlefile-mjs-release-sync@0.32.0':
+    dependencies:
+      '@jitl/quickjs-ffi-types': 0.32.0
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -25997,11 +26020,11 @@ snapshots:
       pvutils: 1.1.5
       tslib: 2.8.1
 
-  playwright-core@1.64.1: {}
+  playwright-core@1.64.1(patch_hash=cd627876ed06c9d0059f8d56ce99bf4f6c31807b41acacde122f85839284addf): {}
 
   playwright@1.64.1:
     dependencies:
-      playwright-core: 1.64.1
+      playwright-core: 1.64.1(patch_hash=cd627876ed06c9d0059f8d56ce99bf4f6c31807b41acacde122f85839284addf)
 
   plist@3.1.0:
     dependencies:
@@ -26216,6 +26239,10 @@ snapshots:
   quick-format-unescaped@4.0.4: {}
 
   quick-lru@5.1.1: {}
+
+  quickjs-emscripten-core@0.32.0:
+    dependencies:
+      '@jitl/quickjs-ffi-types': 0.32.0
 
   radix3@1.1.2: {}
 

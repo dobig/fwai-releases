@@ -1,3 +1,4 @@
+import { useIsChoosableScope } from "../../fwai/personalAgent/agentProjects"; // fwai:
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
 import { use } from "react";
@@ -54,7 +55,6 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
-import { fwaiListed } from "../../fwai/fwaiThreadList"; // fwai:
 
 export function HomeRouteScreen() {
   const gt = useGT();
@@ -78,7 +78,7 @@ export function HomeRouteScreen() {
   );
   const threads = useLaunchingThreads(
     useAtomValueWhileVisible(
-      fwaiListed(searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom), // fwai:
+      searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
       visible,
     ),
   );
@@ -162,6 +162,7 @@ export function HomeRouteScreen() {
       ),
     [listOptions.projectGroupingMode, projects, selectedEnvironmentId, m],
   );
+  const isChoosable = useIsChoosableScope(); // fwai:
   const projectFilterOptions = useMemo(
     () =>
       pickableProjectGroups(
@@ -171,11 +172,14 @@ export function HomeRouteScreen() {
           pendingTasks: [],
           projectSortOrder: "updated_at",
         }),
-      ).map((scope) => ({
-        key: scope.key,
-        label: scope.title,
-      })),
-    [projectScopes, threads],
+      )
+        .filter(isChoosable)
+        .map((scope) => ({
+          // fwai:
+          key: scope.key,
+          label: scope.title,
+        })),
+    [projectScopes, threads, isChoosable], // fwai:
   );
   const selectedProjectKey =
     resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;

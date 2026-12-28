@@ -1892,10 +1892,11 @@ const layerDeferredListing = McpServer.visibility(
       if (
         providerSessionId !== undefined &&
         headers[MCP_DIRECT_TOOLS_HEADER]?.trim() === "1" &&
-        !FwaiMcp.hasAgentToolName(CODEX_DIRECT_ONLY_T3_TOOL_SET, target) // fwai: agent-facing names
+        !FwaiMcp.isCodexDirectTool(CODEX_DIRECT_ONLY_T3_TOOL_SET, target) // fwai: agent-facing names
       ) {
         return false;
       }
+      if (FwaiMcp.isPluginTool(target)) return true; // fwai: in view while EnabledWhen offers them
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {
         return target !== McpToolExposure.TOOL_SEARCH && target !== McpToolExposure.TOOL_CALL;

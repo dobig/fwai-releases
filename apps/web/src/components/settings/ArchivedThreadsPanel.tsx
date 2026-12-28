@@ -35,7 +35,7 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { ArchivedSection } from "../../fwai/generalMode/ArchivedSection"; // fwai:
 
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useRef, useState } from "react";
@@ -496,7 +496,7 @@ export function ArchivedThreadsPanel() {
             </div>
           ) : (
             filteredGroups.map(({ key, project, title, firstRow, threads: projectThreads }) => (
-              <SettingsSection key={key} title={title} icon={<ProjectFavicon project={project} />}>
+              <ArchivedSection key={key} title={title} project={project} /* fwai: */>
                 {Array.from(
                   { length: Math.ceil(projectThreads.length / ARCHIVED_ROW_CHUNK_SIZE) },
                   (_, chunkIndex) => {
@@ -512,7 +512,7 @@ export function ArchivedThreadsPanel() {
                     );
                   },
                 )}
-              </SettingsSection>
+              </ArchivedSection> // fwai:
             ))
           )}
         </>

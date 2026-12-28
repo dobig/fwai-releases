@@ -8,15 +8,18 @@
 > [!NOTE]
 > Uses native modules so using Expo Go is not supported. You need to use the Expo Dev Client.
 
-This app has three variants:
+This app has four variants:
 
-- `development`: Expo dev client, installable side-by-side as `fwai Dev`
+- `development`: Expo dev client, installable side-by-side as `fwai Local`
+- `dev`: TestFlight app and APK that follow `main`, installable side-by-side as `fwai Dev` (docs/fwai/release.md, "fwai Dev")
 - `preview`: persistent internal preview build, installable side-by-side as `fwai Preview`
 - `production`: store/release build as `fwai`
 
 Run commands from `apps/mobile`.
 
-fwai Connect is optional and disabled in a fresh clone. Public configuration belongs in the
+The development client signs in to and relays through the dev stack
+(`deploy/stages/dev.env`) unless configured otherwise; `T3CODE_FWAI_DEV_STAGE=staging vp run dev:client`
+picks another stack, and `none` runs without an account. Public configuration belongs in the
 repository-root `.env` or `.env.local`, not an `apps/mobile/.env` file. See
 [`../../.env.example`](../../.env.example).
 

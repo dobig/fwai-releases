@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { FWAI_RUN_ON_LOCAL_TOOL, agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 
+import { given } from "../argumentValues.ts";
 import { type McpToolAccessClass, type ToolCondition, resolveToolCall } from "./toolPermissions.ts";
 
 /** A row of the §7d matrix. */
@@ -25,7 +26,9 @@ export type ModeRow =
   | "forgeWrite"
   | "forgeMerge"
   | "environmentWrite"
+  | "secretUse"
   | "pluginDataWrite"
+  | "pluginToolCall"
   | "ownerWork"
   | "chatSend"
   | "chatClearSocial"
@@ -44,7 +47,9 @@ export const MODE_ROWS: ReadonlyArray<ModeRow> = [
   "forgeWrite",
   "forgeMerge",
   "environmentWrite",
+  "secretUse",
   "pluginDataWrite",
+  "pluginToolCall",
   "ownerWork",
   "chatSend",
   "chatClearSocial",
@@ -168,7 +173,7 @@ const approvesForOthers = (
     return false;
   }
   // Cancelling one's own request to the personal agent.
-  if (name === "fwai_agent_request" && args.cancelRequestId !== undefined) return false;
+  if (name === "fwai_agent_request" && given(args.cancelRequestId)) return false;
   return true;
 };
 
@@ -206,6 +211,10 @@ export const modeCall = (
       (!narrowing && facts?.has("call.cutsOffCaller") === true));
   const row = ((): ModeRow => {
     if (name === FWAI_RUN_ON_LOCAL_TOOL) return "runOnLocal";
+    // An entry the owner saved for this; a pasted value or a new secret is not one.
+    if (name === "request_secret" && given(args.name) && !given(args.value)) {
+      return "secretUse";
+    }
     if (OUTPUT_ACCESS.has(access) && permissions.every((id) => OUTPUT.has(id))) return "output";
     if (read) return flagged("sensitiveRead") ? "sensitiveRead" : "read";
     // Only defining workflows is the owner's work row; running them is an environment write.
@@ -223,6 +232,7 @@ export const modeCall = (
       return permissions.includes("fwai.pulls.merge") ? "forgeMerge" : "forgeWrite";
     }
     if (permissions.every(threadPermission)) return "threadWrite";
+    if (permissions.every((id) => id === "fwai.plugins.tools.call")) return "pluginToolCall";
     if (permissions.every((id) => id === "fwai.plugins.data.write")) return "pluginDataWrite";
     return "environmentWrite";
   })();
@@ -249,7 +259,10 @@ const BELOW_FULL_ACCESS: Readonly<Record<ModeRow, "allow" | "confirm" | "refuse"
   forgeWrite: "confirm",
   forgeMerge: "confirm",
   environmentWrite: "confirm",
+  secretUse: "confirm",
   pluginDataWrite: "confirm",
+  // The owner approved these tools at install for use without asking, unattended runs too.
+  pluginToolCall: "allow",
   ownerWork: "refuse",
   chatSend: "confirm",
   chatClearSocial: "confirm",
@@ -298,6 +311,11 @@ export interface ModeDecisionInput {
   readonly unattended: boolean;
   /** A delegated task, not the run a person started. */
   readonly subagent: boolean;
+  /**
+   * The owner's own run: no other account, group chat, outside client or fencing link in it. Only
+   * such a run uses a vault entry unasked in Auto; absent counts as not.
+   */
+  readonly ownerOwnRun?: boolean | undefined;
   /** The broadest mode a thread may run in here (an administrator's ceiling); full access by default. */
   readonly broadestRuntimeMode?: RuntimeMode | undefined;
   readonly call: ModeCall;
@@ -329,6 +347,9 @@ export const modeDecision = (input: ModeDecisionInput): ModeDecision => {
     if (below === "refuse") return refuse("belowBroadest");
     // What full access confirms, no narrower mode runs unasked.
     if (call.confirmsUnderFullAccess) return { kind: "confirm" };
+    if (input.runtimeMode === "auto" && call.row === "secretUse" && input.ownerOwnRun === true) {
+      return { kind: "allow" };
+    }
     if (input.runtimeMode === "auto" && AUTO_ALLOWS.has(call.row)) return { kind: "allow" };
     return { kind: below };
   })();

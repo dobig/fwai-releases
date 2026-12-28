@@ -2,12 +2,18 @@
 import {
   OrchestratorMcpFailure,
   type OrchestrationV2ThreadProjection,
+  type OrchestratorMcpRuntimeMode,
   type ProjectId,
+  type RuntimeMode,
 } from "@t3tools/contracts";
+import { agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
 import * as Effect from "effect/Effect";
 
+import { narrowerRuntimeMode } from "../../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import { isAgentWindowThreadId } from "../../personalAgent/personalAgentPolicy.ts";
 import type * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import { modeUnderRun } from "./callerRun.ts";
+import { isCurrentAgentWindow } from "./currentAgentWindow.ts";
 
 interface TargetProject {
   readonly id: ProjectId;
@@ -49,6 +55,49 @@ export const asParentIn = <P extends Pick<OrchestrationV2ThreadProjection, "thre
         ...parent,
         thread: { ...parent.thread, projectId: project.id, branch: null, worktreePath: null },
       };
+
+/**
+ * What a `delegate_task` child of the agent's window starts from: Auto when the call names no mode,
+ * since the window itself is in full access. A mode it names keeps the window's own as its limit.
+ */
+export const taskParentMode = Effect.fn("fwai.mcp.agentWindowDelegation.taskParentMode")(function* (
+  threadId: string,
+  mode: RuntimeMode,
+  requested: OrchestratorMcpRuntimeMode | undefined,
+) {
+  const named = requested !== undefined && requested !== "inherit";
+  return named || !(yield* isCurrentAgentWindow(threadId))
+    ? mode
+    : narrowerRuntimeMode(mode, "auto");
+});
+
+/** The same for a top-level thread a run starts, within that run's own limit. */
+export const launchMode = (
+  caller: { readonly id: string; readonly runtimeMode: RuntimeMode },
+  scope: Parameters<typeof modeUnderRun>[1],
+  requested: OrchestratorMcpRuntimeMode | undefined,
+) => taskParentMode(caller.id, modeUnderRun(caller.runtimeMode, scope), requested);
+
+/**
+ * The brief with a line on where the work was discussed, for a task of the agent's window: a
+ * fallback for what the brief left out.
+ */
+export const taskBrief = Effect.fn("fwai.mcp.agentWindowDelegation.taskBrief")(function* (
+  threadId: string,
+  task: string,
+) {
+  if (!(yield* isCurrentAgentWindow(threadId))) return task;
+  return agentFacingMcpText(
+    `${task}\n\n(This work was discussed in thread ${threadId}. If this brief lacks something you need, read it there with t3_thread_read or find it with t3_thread_search and that threadId. What concerns other work there is not for you.)`,
+  );
+});
+
+/** The mode a window's new task runs in, for the result of `delegate_task`. */
+export const withTaskMode = Effect.fn("fwai.mcp.agentWindowDelegation.withTaskMode")(function* <
+  Result extends object,
+>(threadId: string, runtimeMode: RuntimeMode, result: Result) {
+  return (yield* isCurrentAgentWindow(threadId)) ? { ...result, runtimeMode } : result;
+});
 
 const CONVENTIONAL_DEFAULT_BRANCHES = ["main", "master"];
 

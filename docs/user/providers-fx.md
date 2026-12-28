@@ -2,6 +2,8 @@
 
 Run [fx](https://fx.sh) in fwai using the fx login and backends configured on your server machine. Requires **fx 0.0.13+** (macOS 15+ for releases after 0.0.13).
 
+Outside [professional mode](./README.md#general-and-professional-mode), the web and desktop apps call **Settings → Providers** **AI accounts**.
+
 ## Set up and update
 
 1. Install fx on the server machine:

@@ -61,6 +61,15 @@ export function useFwaiAppVersionLabel(version: string): string {
   return fwaiAppVersionLabel(version, useFwaiDesktopHotUpdateState(), useMessages());
 }
 
+/**
+ * The commit of the web client and server this launch runs: the hot update's manifest, or the
+ * package's record for the built-in version. Null outside the desktop app or when unknown.
+ */
+export function useFwaiRunningCommit(): string | null {
+  const state = useFwaiDesktopHotUpdateState();
+  return state?.running.commit || null;
+}
+
 /** Settings' update status after a hot update failed to start and this app went back. */
 function fwaiHotUpdateRollbackNote(
   state: FwaiDesktopHotUpdateState | null,

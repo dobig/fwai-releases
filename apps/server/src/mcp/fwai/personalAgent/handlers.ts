@@ -1,5 +1,7 @@
 import {
   AGENT_REQUEST_BODY_MAX_LENGTH,
+  agentInboxEntry,
+  agentOutboxEntry,
   type AgentDecision,
   type FwaiClientAction,
   type FwaiClientRelayPersonalAgentOperation,
@@ -8,11 +10,15 @@ import {
   type FwaiPersonalAgentToolInput,
   type FwaiPersonalAgentToolResult,
   type PersonalAgentPermissions,
-  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import {
+  descendsFrom,
+  descendsFromAgentWindow,
+  recordedParentOf,
+} from "../../../personalAgent/agentWindowFamily.ts";
 import { isAgentOwnThreadId } from "../../../personalAgent/personalAgentPolicy.ts";
 import * as PersonalAgentService from "../../../personalAgent/PersonalAgentService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -40,32 +46,25 @@ const mergePermissions = (
   return { ...current, ...defined, allProjects: { ...current.allProjects, ...grants } };
 };
 
-/** How many parents a delegated thread may sit below the agent's, as `collaboratorGate` walks. */
-const MAX_DEPTH = 8;
+const threadParents = Effect.map(ThreadManagementService.ThreadManagementService, (threads) =>
+  recordedParentOf((threadId) => threads.getThreadRecords(threadId, [])),
+);
 
 /**
  * The agent never widens its own grants: neither its threads nor anything they delegate (a child
  * gets a fresh id and inherits the message's client) may change it or decide its requests.
  */
 const refuseAgentThreads = Effect.fn("fwai.mcp.personalAgent.refuseAgentThreads")(function* () {
-  let threadId: string | undefined = (yield* McpInvocationContext.McpInvocationContext).thread
-    ?.threadId;
+  const threadId = (yield* McpInvocationContext.McpInvocationContext).thread?.threadId;
+  if (threadId === undefined) return;
   const service = yield* PersonalAgentService.PersonalAgentService;
-  const threads = yield* ThreadManagementService.ThreadManagementService;
-  for (let depth = 0; threadId !== undefined && depth <= MAX_DEPTH; depth++) {
-    if (
-      service.isRequestThread(threadId) ||
-      isAgentOwnThreadId(threadId) ||
-      (yield* service.isAgentThread(threadId))
-    ) {
-      return yield* invalid(
-        "The personal agent cannot change its own settings or decide requests.",
-      );
-    }
-    const shell = yield* threads
-      .getThreadShell(ThreadId.make(threadId))
-      .pipe(Effect.orElseSucceed(() => null));
-    threadId = shell?.lineage.parentThreadId?.trim() || undefined;
+  const parentOf = yield* threadParents;
+  const isAgents = (id: string) =>
+    service.isRequestThread(id) || isAgentOwnThreadId(id)
+      ? Effect.succeed(true)
+      : service.isAgentThread(id);
+  if (yield* descendsFrom(isAgents, parentOf, threadId)) {
+    return yield* invalid("fwai Bot cannot change its own settings or decide requests.");
   }
 });
 
@@ -85,7 +84,25 @@ const inClient = Effect.fn("fwai.mcp.personalAgent.inClient")(function* (
     return yield* invalid("The client answered another action.");
   }
   const { action: _action, ...answer } = result;
-  return answer satisfies FwaiPersonalAgentToolResult;
+  return answer;
+});
+
+/** The window and its tasks get no colleague's words, whatever the client answered. */
+const requestsFor = Effect.fn("fwai.mcp.personalAgent.requests")(function* (
+  callerThreadId: string | undefined,
+) {
+  const answer = yield* inClient("requests");
+  const parentOf = yield* threadParents;
+  if (callerThreadId === undefined || !(yield* descendsFromAgentWindow(parentOf, callerThreadId))) {
+    return answer;
+  }
+  // `request` is another action's answer.
+  const { request: _request, inbox, outbox, ...rest } = answer;
+  return {
+    ...rest,
+    ...(inbox === undefined ? {} : { inbox: inbox.map(agentInboxEntry) }),
+    ...(outbox === undefined ? {} : { outbox: outbox.map(agentOutboxEntry) }),
+  } satisfies FwaiPersonalAgentToolResult;
 });
 
 /** accept sends what the agent proposed unless the call replaces it, as the approval card does. */
@@ -172,7 +189,11 @@ export const layer = McpToolAccess.toLayer(FwaiPersonalAgentToolkit, {
     (input) => input.action === "read" || input.action === "requests",
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        if (input.action === "requests") return yield* inClient("requests");
+        if (input.action === "requests") {
+          return yield* requestsFor(
+            (yield* McpInvocationContext.McpInvocationContext).thread?.threadId,
+          );
+        }
         const service = yield* PersonalAgentService.PersonalAgentService;
         return { state: yield* service.getState };
       }),

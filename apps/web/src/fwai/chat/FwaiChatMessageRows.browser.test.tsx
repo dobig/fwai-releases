@@ -216,7 +216,14 @@ vi.mock(import("~/state/chat"), async () => {
       ),
     ),
   );
-  return { chat: createChatAtoms(Atom.runtime(layer)) };
+  return {
+    chat: createChatAtoms(Atom.runtime(layer)),
+    // No environment here reports its group AIs, so rows show no model line.
+    chatBotsState: {
+      stateAtom: Atom.family((_environmentId: string) => Atom.make(null)),
+      versionAtom: Atom.family((_environmentId: string) => Atom.make(0)),
+    },
+  } as never;
 });
 
 vi.mock(import("../../components/sharing/colleagues"), async (original) => ({

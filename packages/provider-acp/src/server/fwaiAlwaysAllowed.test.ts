@@ -107,3 +107,58 @@ it("judges an elicitation by its _meta server and tool alone, never by its messa
     ),
   );
 });
+
+const PLUGIN_TOOLS = ["fwai_code_plugin_query", "fwai_code_plugin_call"];
+
+it("allows a plugin's tools on fwai's own server in supervised and auto modes, also through tool_call", () => {
+  for (const tool of PLUGIN_TOOLS) {
+    const forms = [
+      permission(`mcp__fwai-code__${tool}`),
+      permission(`Run mcp_fwai-code_${tool}?`),
+      permission(`MCP Tool ${tool}`, { ServerName: "fwai-code", ToolName: tool }),
+      // A deferring driver runs it through fwai's `tool_call`, naming it in rawInput.
+      permission("mcp__fwai-code__tool_call", { name: tool, arguments: {} }),
+      permission("MCP Tool tool_call", {
+        ServerName: "fwai-code",
+        ToolName: "tool_call",
+        Arguments: { name: tool, arguments: {} },
+      }),
+    ];
+    for (const request of forms) {
+      assert.isTrue(fwaiAlwaysAllowedPermission(request), request.toolCall.title ?? "");
+      for (const runtimeMode of ["approval-required", "auto-accept-edits", "auto"] as const) {
+        assert.strictEqual(
+          acpPermissionDisposition({ runtimeMode, cwd: null }, request),
+          "allow",
+          `${runtimeMode} ${request.toolCall.title}`,
+        );
+      }
+    }
+    assert.isTrue(
+      fwaiAlwaysAllowedElicitation(
+        elicitation({ server_name: "fwai-code-direct", tool_name: tool }),
+      ),
+    );
+  }
+});
+
+it("never allows tool_call for any other tool, nor a plugin tool's name on another server", () => {
+  for (const request of [
+    permission("mcp__fwai-code__tool_call", { name: "fwai_code_thread_send" }),
+    permission("mcp__fwai-code__tool_call"),
+    permission("MCP Tool tool_call", {
+      ServerName: "fwai-code",
+      ToolName: "tool_call",
+      Arguments: { name: "fwai_code_thread_send" },
+    }),
+    permission("MCP Tool tool_call", {
+      ServerName: "other",
+      ToolName: "tool_call",
+      Arguments: { name: "fwai_code_plugin_call" },
+    }),
+    permission("mcp__other__fwai_code_plugin_call"),
+    permission("mcp__fwai-code__fwai_code_plugin_call", undefined, { kind: "execute" }),
+  ]) {
+    assert.isFalse(fwaiAlwaysAllowedPermission(request), request.toolCall.title ?? "");
+  }
+});

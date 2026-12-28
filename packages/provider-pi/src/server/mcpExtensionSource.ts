@@ -7,6 +7,8 @@ import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server
 import { SKILL_TRAILING_PUNCTUATION } from "@t3tools/shared/composerInlineTokens";
 import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
 
+import { FWAI_PI_PLUGIN_TOOLS_SOURCE } from "./fwaiPluginToolsSource.ts"; // fwai:
+
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
 export const T3_MCP_BROWSER_TOOLS_ENV = "T3_MCP_BROWSER_TOOLS";
@@ -411,6 +413,7 @@ function createMcpClient(endpoint: string, token: string) {
   };
 }
 
+${FWAI_PI_PLUGIN_TOOLS_SOURCE} // fwai: plugin tools
 export default async function t3McpExtension(pi: ExtensionAPI) {
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
@@ -668,6 +671,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       NodePath.resolve(tool.sourceInfo.path) === NodePath.resolve(extensionPath));
   };
 
+  // fwai: a plugin's tools, only on our own bridge, as isReadOnlyMcpTool checks.
+  const FWAI_PLUGIN_TOOLS = new Set(["fwai_code_plugin_query", "fwai_code_plugin_call"]); // fwai:
+  const isFwaiPluginTool = (name: string) => fwaiOwnPluginTool(pi, env(EXTENSION_PATH_ENV), name); // fwai:
+
   pi.on("tool_call", async (event, ctx) => {
     const mode = runtimeMode();
     if (mode === "full-access") return;
@@ -675,6 +682,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (toolName === "tool_search" && hasBuiltinToolSearch()) return;
     if (READ_ONLY_TOOLS.has(toolName) && isBuiltinTool(toolName)) return;
     if (isReadOnlyMcpTool(toolName)) return;
+    if (isFwaiPluginTool(toolName)) return; // fwai: fwai's mode gate decides plugin tools
     if (
       mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(toolName) &&
       isBuiltinTool(toolName) && await isWorkspaceEdit(toolName, input, ctx.cwd)
@@ -704,7 +712,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Tool exposure arrived with registerMcpServer in Pi 0.99. Keep the HTTP
   // bridge as the credential owner: mcp.json overrides native registrations.
   const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
-  const directTools = new Set(["orchestrator_capabilities", "delegate_task", "task_status"]);
+  const directTools = new Set(["orchestrator_capabilities", "delegate_task", "task_status", ...FWAI_PLUGIN_TOOLS]); // fwai:
   const ALIAS_PREFIX = "mcp__t3_code__";
   let deferOptionalTools = supportsExposure;
   const isDeferred = (name: string) => deferOptionalTools && !directTools.has(name);
@@ -847,6 +855,18 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     });
     return renamed ? { message: { ...message, content } } : undefined;
   });
+
+  // fwai: a plugin's tools come and go while a session is open: list again before each turn.
+  pi.on("before_agent_start", async (_event, ctx) => { // fwai:
+    if (started === undefined) return; // fwai:
+    const next = await started.then(() => client.listTools(AbortSignal.timeout(5_000))).catch(() => undefined); // fwai:
+    const changed = next === undefined ? undefined : fwaiRelisted(catalog, next, "mcp__t3-code__", ALIAS_PREFIX, directTools); // fwai:
+    if (changed === undefined || next === undefined) return; // fwai:
+    catalog = next; // fwai:
+    registerTools(); // fwai:
+    pi.setActiveTools(changed.active(pi.getActiveTools())); // fwai:
+    reconcileDiscovery(ctx); // fwai:
+  }); // fwai:
 
   // Tree navigation restores its saved loadout after session_start.
   pi.on("session_tree", (_event, ctx) => reconcileDiscovery(ctx));

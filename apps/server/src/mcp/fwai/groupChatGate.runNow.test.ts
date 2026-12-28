@@ -240,6 +240,7 @@ it.effect("the owner's card for it names the group permission it uses", () =>
               asked.push(input.permissions);
               return "approved" as const;
             }),
+          openStanding: () => Effect.die("unused"),
           release: () => Effect.void,
           answer: () => Effect.void,
           subscribe: () => Stream.empty,

@@ -18,6 +18,7 @@ import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { useFwaiApprovalAccess } from "./useFwaiApprovalAccess"; // fwai:
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
+import * as Fwai from "../../fwai/decisionCard/FwaiChildApproval"; // fwai:
 
 function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const canOperate = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
@@ -28,6 +29,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { approval } = entry;
+  if (Fwai.on) return <Fwai.ChildApproval entry={entry} canRespond={canRespond} />; // fwai:
   return (
     <section
       aria-label={gt`Approval from ${{ title: entry.title }}`}

@@ -66,6 +66,7 @@ const layerWakeups = Wakeups.layer({
     ],
     { concurrency: "unbounded" },
   ),
+  isForeground: Effect.sync(() => AppState.currentState === "active"), // fwai:
 });
 
 const layerCapabilities = Layer.effectContext(

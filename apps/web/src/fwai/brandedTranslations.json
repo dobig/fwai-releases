@@ -1227,8 +1227,8 @@
     "9d1cd1671445ee15": "Wird entfernt, wenn du dich von fwai Connect abmeldest oder das Konto wechselst.",
     "87749fa1ca1312ca": [["target"], " ist in fwai nicht online."],
     "78e1da379631b57a": "Starte fwai dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "fwai erfasst anonyme Nutzungsdaten, um die App zu verbessern.",
+    "667edd09d7272594": "Diese Umgebung wurde aus fwai Connect entfernt. Führe `fwai connect link` auf dem Host aus, um sie wieder zu verknüpfen.",
     "2d1561197aebfb7d": ["Aktualisiere fwai auf diesem Computer manuell auf ", ["version"], "."],
     "d181b3bad4079daa": [
       [
@@ -2591,8 +2591,8 @@
     "9d1cd1671445ee15": "Se elimina cuando cierras sesión en fwai Connect o cambias de cuenta.",
     "87749fa1ca1312ca": [["target"], " no está en línea en fwai."],
     "78e1da379631b57a": "Inicia fwai allí y vuelve a conectar para vincular sin un código de emparejamiento.",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "fwai recopila datos de uso anónimos para mejorar la aplicación.",
+    "667edd09d7272594": "Este entorno se eliminó de fwai Connect. Ejecuta `fwai connect link` en el host para volver a vincularlo.",
     "2d1561197aebfb7d": [
       "Actualiza fwai a la versión ",
       ["version"],
@@ -3956,8 +3956,8 @@
     "9d1cd1671445ee15": "Supprimé lorsque vous vous déconnectez de fwai Connect ou changez de compte.",
     "87749fa1ca1312ca": [["target"], " n’est pas en ligne dans fwai."],
     "78e1da379631b57a": "Lancez fwai dessus, puis reconnectez-vous pour associer sans code d’appairage.",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "fwai collecte des données d’utilisation anonymes pour améliorer l’application.",
+    "667edd09d7272594": "Cet environnement a été retiré de fwai Connect. Exécutez `fwai connect link` sur l’hôte pour le lier à nouveau.",
     "2d1561197aebfb7d": [
       "Sur cette machine, mettez fwai à jour manuellement vers la version ",
       ["version"],
@@ -5298,8 +5298,8 @@
     "9d1cd1671445ee15": "fwai Connect からサインアウトするか、アカウントを切り替えると削除されます。",
     "87749fa1ca1312ca": [["target"], " は fwai でオンラインではありません。"],
     "78e1da379631b57a": "そちらで fwai を起動して再接続すると、ペアリングコードなしでリンクできます。",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "fwai はアプリの改善のために匿名の使用状況データを収集します。",
+    "667edd09d7272594": "この環境は fwai Connect から削除されました。再度リンクするには、ホストで `fwai connect link` を実行してください。",
     "2d1561197aebfb7d": ["このマシンで fwai を手動で ", ["version"], " に更新してください。"],
     "d181b3bad4079daa": [
       [
@@ -6608,8 +6608,8 @@
     "9d1cd1671445ee15": "fwai Connect에서 로그아웃하거나 계정을 전환하면 제거됩니다.",
     "87749fa1ca1312ca": [["target"], "이(가) fwai에서 온라인 상태가 아닙니다."],
     "78e1da379631b57a": "해당 기기에서 fwai를 시작한 뒤 다시 연결하면 페어링 코드 없이 연결할 수 있습니다.",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "fwai는 앱을 개선하기 위해 익명 사용 데이터를 수집합니다.",
+    "667edd09d7272594": "이 환경은 fwai Connect에서 제거되었습니다. 다시 연결하려면 호스트에서 `fwai connect link`를 실행하세요.",
     "2d1561197aebfb7d": ["이 컴퓨터에서 fwai를 ", ["version"], " 버전으로 수동 업데이트하세요."],
     "d181b3bad4079daa": [
       [
@@ -7957,8 +7957,8 @@
     "9d1cd1671445ee15": "Usuwane po wylogowaniu z fwai Connect lub zmianie konta.",
     "87749fa1ca1312ca": [["target"], " nie jest online w fwai."],
     "78e1da379631b57a": "Uruchom tam fwai, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "fwai zbiera anonimowe dane o użytkowaniu, aby ulepszać aplikację.",
+    "667edd09d7272594": "To środowisko usunięto z fwai Connect. Uruchom `fwai connect link` na hoście, aby połączyć je ponownie.",
     "2d1561197aebfb7d": ["Zaktualizuj ręcznie fwai do wersji ", ["version"], " na tym komputerze."],
     "d181b3bad4079daa": [
       [
@@ -9342,8 +9342,8 @@
     "9d1cd1671445ee15": "Removido quando você sai do fwai Connect ou troca de conta.",
     "87749fa1ca1312ca": [["target"], " não está online no fwai."],
     "78e1da379631b57a": "Inicie o fwai lá e reconecte para vincular sem um código de pareamento.",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "O fwai coleta dados de uso anônimos para melhorar o app.",
+    "667edd09d7272594": "Este ambiente foi removido do fwai Connect. Execute `fwai connect link` no host para vinculá-lo novamente.",
     "2d1561197aebfb7d": [
       "Atualize o fwai manualmente para a versão ",
       ["version"],
@@ -10718,8 +10718,8 @@
     "9d1cd1671445ee15": "Удаляется при выходе из fwai Connect или смене аккаунта.",
     "87749fa1ca1312ca": [["target"], " не в сети в fwai."],
     "78e1da379631b57a": "Запустите там fwai, затем переподключитесь, чтобы привязать без кода сопряжения.",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "fwai собирает анонимные данные об использовании, чтобы улучшать приложение.",
+    "667edd09d7272594": "Это окружение удалено из fwai Connect. Чтобы связать его снова, выполните `fwai connect link` на хосте.",
     "2d1561197aebfb7d": ["Обновите fwai до версии ", ["version"], " на этом компьютере вручную."],
     "d181b3bad4079daa": [
       [
@@ -12085,8 +12085,8 @@
     "9d1cd1671445ee15": "Tas bort när du loggar ut från fwai Connect eller byter konto.",
     "87749fa1ca1312ca": [["target"], " är inte online i fwai."],
     "78e1da379631b57a": "Starta fwai där och återanslut sedan för att länka utan parkopplingskod.",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "fwai samlar in anonyma användningsdata för att förbättra appen.",
+    "667edd09d7272594": "Den här miljön har tagits bort från fwai Connect. Kör `fwai connect link` på värddatorn för att länka den igen.",
     "2d1561197aebfb7d": ["Uppdatera fwai till ", ["version"], " manuellt på den här datorn."],
     "d181b3bad4079daa": [
       [
@@ -12637,7 +12637,7 @@
     "d167329a8bf9e5e2": "已在此断开，但 fwai Connect 仍列出此环境。请到账户中移除。",
     "0458d277d7956138": "启用前请先登录 fwai Connect。",
     "04b2a7f2962534de": "此连接需要中继配置权限才能设置 fwai Connect。",
-    "bd96b6b3128263d4": "请更新此环境的 fwai 服务器后再使用侧聊。",
+    "bd96b6b3128263d4": "请更新此环境的 fwai 服务器后再使用侧边对话。",
     "00f8a85439f3776d": "由智能体排查 fwai 的问题并协助提交 issue",
     "63fa7ab3fcbefdd1": "在其他应用中使用 fwai（MCP）",
     "7d9328b44a0adf92": "fwai 环境",
@@ -13368,8 +13368,8 @@
     "9d1cd1671445ee15": "退出 fwai Connect 或切换账号时会被移除。",
     "87749fa1ca1312ca": [["target"], " 在 fwai 中不在线。"],
     "78e1da379631b57a": "请在那里启动 fwai，然后重新连接，即可无需配对码直接关联。",
-    "e81e12b9985ca271": "fwai collects anonymous usage data to improve the app.",
-    "667edd09d7272594": "This environment was removed from fwai Connect. Run `fwai connect link` on the host to link it again.",
+    "e81e12b9985ca271": "fwai 会收集匿名使用数据，用于改进应用。",
+    "667edd09d7272594": "此环境已从 fwai Connect 移除。请在主机上运行 `fwai connect link` 重新关联。",
     "2d1561197aebfb7d": ["请在这台设备上手动将 fwai 更新到 ", ["version"], " 版本。"],
     "d181b3bad4079daa": [
       [

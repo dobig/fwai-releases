@@ -349,6 +349,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   return (
     <>
       {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
+      <FwaiMessage.SideChatRequestSource row={row} /* fwai: */ />
       {specialRow ? (
         <>
           {specialRow}

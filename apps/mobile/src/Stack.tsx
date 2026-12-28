@@ -1,4 +1,5 @@
 import { CHAT_COPY } from "@t3tools/client-runtime/state/chat"; // fwai: chat
+import { FWAI_BOT_NAME } from "@t3tools/contracts"; // fwai:
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
@@ -74,6 +75,7 @@ import { ThreadPullRequestsSheet } from "./features/threads/ThreadPullRequestsSh
 import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { fwaiAccountRouteOptions } from "./fwai/account/fwaiAccountRoute"; // fwai:
 import * as FwaiScreens from "./fwai/fwaiStackScreens"; // fwai:
+import { FwaiAgentFigureLayer } from "./fwai/agentFigure/FwaiAgentFigure"; // fwai:
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
@@ -217,7 +219,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
   // fwai: team settings pages.
-  SettingsAgent: msg("Personal agent"),
+  SettingsAgent: FWAI_BOT_NAME, // fwai:
   SettingsSharing: msg("Sharing"),
   SettingsSecrets: msg("Secrets"),
   SettingsSecretEdit: msg("Secret"),
@@ -578,7 +580,10 @@ function RootStackLayout(props: {
                 workspaceRouteKey={workspaceLocation.routeKey}
                 workspaceRouteName={workspaceLocation.routeName}
               >
-                {props.children}
+                {/* fwai: */}
+                <FwaiAgentFigureLayer routeName={props.state.routes[props.state.index]?.name}>
+                  {props.children}
+                </FwaiAgentFigureLayer>
                 <HardwareKeyboardCommandOverlay />
               </AdaptiveWorkspaceLayout>
             </AndroidWorkspaceTabsProvider>

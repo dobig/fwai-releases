@@ -31,13 +31,7 @@ import {
 import type { ProviderUserInputAnswers, ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  FileTextIcon,
-  ReplyIcon,
-  SquareTerminalIcon,
-} from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, ReplyIcon } from "lucide-react";
 import { useState } from "react";
 
 import { ApprovalText } from "../../components/chat/ApprovalText";
@@ -48,6 +42,13 @@ import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { cn } from "../../lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import {
+  FWAI_DECISION_COPY,
+  FwaiDecisionCard,
+  FwaiDecisionCardActions,
+  FwaiDecisionCardBox,
+  FwaiDecisionMoreMenu,
+} from "../decisionCard/FwaiDecisionCard";
 import type { useFocusActions } from "./focusActions";
 import { FOCUS_COPY, FOCUS_REASON_COPY, focusCount } from "./focusCopy";
 import { focusAccessAtom } from "./focusState";
@@ -80,17 +81,6 @@ function useOpenThread() {
   const navigate = useNavigate();
   return (ref: ScopedThreadRef) =>
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
-}
-
-function CardShell(props: { readonly label: string; readonly children: React.ReactNode }) {
-  return (
-    <section
-      aria-label={props.label}
-      className="rounded-xl border border-border bg-card p-3 text-card-foreground"
-    >
-      {props.children}
-    </section>
-  );
 }
 
 function TitleButton(props: { readonly attention: FocusAttention; readonly className?: string }) {
@@ -152,84 +142,91 @@ export function FocusGroupCard(props: {
     const error = props.errors.get(batchTargetKey(entryTarget(entry)));
     return error === undefined ? [] : [error];
   });
-  const Icon = group.requestKind === "command" ? SquareTerminalIcon : FileTextIcon;
   return (
-    <CardShell label={title}>
-      <div className="flex min-w-0 items-center gap-2">
-        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate font-mono text-sm font-medium">{title}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{m(focusCount.tasks(tasks))}</span>
+    <FwaiDecisionCard
+      kind="approval"
+      aria-label={title}
+      title={title}
+      titleClassName="font-mono"
+      aside={m(focusCount.tasks(tasks))}
+      trailing={
         <Button
           size="icon-xs"
           variant="ghost-muted"
-          className="ms-auto"
           aria-expanded={expanded}
           aria-label={m(expanded ? FOCUS_COPY.hideCommands : FOCUS_COPY.showCommands)}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
         </Button>
-      </div>
+      }
+    >
       {expanded ? (
-        <ul className="mt-2 flex flex-col gap-1.5">
-          {group.entries.map((entry) => {
-            const key = batchTargetKey(entryTarget(entry));
-            return (
-              <li key={key} className="flex min-w-0 items-start gap-2">
-                <Checkbox
-                  className="mt-0.5"
-                  aria-label={entry.attention.titlePath.join(" › ")}
-                  checked={!props.excluded.has(key)}
-                  onCheckedChange={(checked) => props.onToggle(key, checked === true)}
-                />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <code className="font-mono text-xs break-all">{entry.approval.detail}</code>
-                  <TitleButton
-                    attention={entry.attention}
-                    className="text-xs font-normal text-muted-foreground"
+        <FwaiDecisionCardBox>
+          <ul className="flex flex-col gap-1.5">
+            {group.entries.map((entry) => {
+              const key = batchTargetKey(entryTarget(entry));
+              return (
+                <li key={key} className="flex min-w-0 items-start gap-2">
+                  <Checkbox
+                    className="mt-0.5"
+                    aria-label={entry.attention.titlePath.join(" › ")}
+                    checked={!props.excluded.has(key)}
+                    onCheckedChange={(checked) => props.onToggle(key, checked === true)}
                   />
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <code className="font-mono text-xs break-all">{entry.approval.detail}</code>
+                    <TitleButton
+                      attention={entry.attention}
+                      className="text-xs font-normal text-muted-foreground"
+                    />
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </FwaiDecisionCardBox>
       ) : details.length === 1 && details[0] === title ? null : (
-        <ul className="mt-2 flex flex-col gap-0.5 ps-6 font-mono text-xs text-muted-foreground">
-          {details.slice(0, GROUP_PREVIEW).map((detail) => (
-            <li key={detail} className="truncate">
-              {detail}
-            </li>
-          ))}
-          {details.length > GROUP_PREVIEW ? (
-            <li>{m(focusCount.more(details.length - GROUP_PREVIEW))}</li>
-          ) : null}
-        </ul>
+        <FwaiDecisionCardBox>
+          <ul className="flex flex-col gap-0.5 font-mono text-xs text-muted-foreground">
+            {details.slice(0, GROUP_PREVIEW).map((detail) => (
+              <li key={detail} className="truncate">
+                {detail}
+              </li>
+            ))}
+            {details.length > GROUP_PREVIEW ? (
+              <li>{m(focusCount.more(details.length - GROUP_PREVIEW))}</li>
+            ) : null}
+          </ul>
+        </FwaiDecisionCardBox>
       )}
       {failures.length > 0 ? (
-        <p role="alert" className="mt-2 text-xs text-destructive-foreground">
+        <p role="alert" className="text-xs text-destructive-foreground">
           {m(focusCount.failed(failures.length, failures[0]!))}
         </p>
       ) : null}
-      <div className="mt-3 flex flex-wrap gap-2">
+      <FwaiDecisionCardActions>
         <Button
-          size="sm"
+          size="sm-multiline"
           disabled={props.busy || included.length === 0}
           onClick={() => props.onRun(included.map(entryTarget), "accept")}
         >
           {m(focusCount.allow(included.length))}
         </Button>
         {group.allowsSession ? (
-          <Button
-            size="sm"
-            variant="outline"
+          <FwaiDecisionMoreMenu
             disabled={props.busy || included.length === 0}
-            onClick={() => props.onRun(included.map(entryTarget), "acceptForSession")}
-          >
-            {m(FOCUS_COPY.allowForSession)}
-          </Button>
+            items={[
+              {
+                key: "acceptForSession",
+                label: m(FOCUS_COPY.allowForSession),
+                onClick: () => props.onRun(included.map(entryTarget), "acceptForSession"),
+              },
+            ]}
+          />
         ) : null}
-      </div>
-    </CardShell>
+      </FwaiDecisionCardActions>
+    </FwaiDecisionCard>
   );
 }
 
@@ -245,32 +242,31 @@ function FocusApprovalSingle(props: {
   const [error, setError] = useState<string | null>(null);
   const canRespond = card.access.canRespond && approval.responseCapability === "live";
   return (
-    <CardShell label={card.attention.titlePath.join(" › ")}>
-      <div className="flex min-w-0 items-center gap-2">
-        <TitleButton attention={card.attention} />
-        <span className="ms-auto">
-          <ReplyButton task={card.attention.task.ref} onReply={props.onReply} />
-        </span>
-      </div>
-      <div className="mt-2 text-xs">
+    <FwaiDecisionCard
+      kind="approval"
+      aria-label={card.attention.titlePath.join(" › ")}
+      title={<TitleButton attention={card.attention} />}
+      aside={approval.appName}
+      trailing={<ReplyButton task={card.attention.task.ref} onReply={props.onReply} />}
+    >
+      <FwaiDecisionCardBox>
         {approval.pushHooks ? (
           <>
-            <p className="mb-1">{m(PUSH_HOOKS_APPROVAL_QUESTION)}</p>
+            <p>{m(PUSH_HOOKS_APPROVAL_QUESTION)}</p>
             <PushHooksApprovalDetails pushHooks={approval.pushHooks} />
           </>
         ) : (
           <ApprovalText text={approval.detail || approval.requestKind} />
         )}
-        {approval.appName ? <p className="mt-2 text-muted-foreground">{approval.appName}</p> : null}
-        {approval.reason ? <p className="mt-2 text-muted-foreground">{approval.reason}</p> : null}
-        {approval.fullAccessOverride ? (
-          <p className="mt-2 text-muted-foreground">
-            {fullAccessOverrideExplanation(approval.fullAccessOverride, m)}
-          </p>
-        ) : null}
-      </div>
+      </FwaiDecisionCardBox>
+      {approval.reason ? <p className="text-muted-foreground">{approval.reason}</p> : null}
+      {approval.fullAccessOverride ? (
+        <p className="text-muted-foreground">
+          {fullAccessOverrideExplanation(approval.fullAccessOverride, m)}
+        </p>
+      ) : null}
       {canRespond ? (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <FwaiDecisionCardActions>
           <ComposerPendingApprovalActions
             requestId={approval.requestId}
             isResponding={responding}
@@ -286,14 +282,14 @@ function FocusApprovalSingle(props: {
               return result;
             }}
           />
-        </div>
+        </FwaiDecisionCardActions>
       ) : null}
       {error !== null ? (
-        <p role="alert" className="mt-2 text-xs text-destructive-foreground">
+        <p role="alert" className="text-xs text-destructive-foreground">
           {error}
         </p>
       ) : null}
-    </CardShell>
+    </FwaiDecisionCard>
   );
 }
 
@@ -328,16 +324,25 @@ function FocusQuestionCard(props: {
     setAnswering(false);
   };
   return (
-    <CardShell label={props.attention.titlePath.join(" › ")}>
-      <div className="flex min-w-0 items-center gap-2">
-        <TitleButton attention={props.attention} />
-        <span className="ms-auto">
-          <ReplyButton task={props.attention.task.ref} onReply={props.onReply} />
-        </span>
-      </div>
-      {first !== undefined ? <p className="mt-1.5 text-sm">{first.question}</p> : null}
+    <FwaiDecisionCard
+      kind="question"
+      aria-label={props.attention.titlePath.join(" › ")}
+      title={m(FWAI_DECISION_COPY.aiQuestion)}
+      aside={
+        <TitleButton
+          attention={props.attention}
+          className="text-xs font-normal text-muted-foreground"
+        />
+      }
+      trailing={<ReplyButton task={props.attention.task.ref} onReply={props.onReply} />}
+    >
+      {first !== undefined ? (
+        <FwaiDecisionCardBox>
+          <p className="text-sm text-foreground wrap-anywhere select-text">{first.question}</p>
+        </FwaiDecisionCardBox>
+      ) : null}
       {canAnswer ? (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <FwaiDecisionCardActions>
           {question !== null ? (
             question.options.map((option) => (
               <Button
@@ -356,14 +361,14 @@ function FocusQuestionCard(props: {
               {m(FOCUS_COPY.answer)}
             </Button>
           )}
-        </div>
+        </FwaiDecisionCardActions>
       ) : null}
       {error !== null ? (
-        <p role="alert" className="mt-2 text-xs text-destructive-foreground">
+        <p role="alert" className="text-xs text-destructive-foreground">
           {error}
         </p>
       ) : null}
-    </CardShell>
+    </FwaiDecisionCard>
   );
 }
 

@@ -272,7 +272,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                   ? gt`Searching workspace skills...`
                   : props.triggerKind === "pull-request"
                     ? gt`Finding pull request...`
-                    : (Fwai.fwaiMenuSearchingLabel(props.triggerKind, gt) ?? // fwai:
+                    : (Fwai.fwaiMenuSearchingLabel(props.triggerKind, m) ?? // fwai:
                       gt`Searching workspace files...`)
                 : (props.emptyStateText ??
                   (props.triggerKind === "skill"

@@ -88,6 +88,7 @@ import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
 import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
 import { PersonalAgentToolkit } from "../../mcp/toolkits/personalAgent/tools.ts";
 import { ToolPermissionsToolkit } from "../../mcp/fwai/toolPermissions/tools.ts"; // fwai:
+import { FwaiPluginSessionToolkit } from "../../mcp/fwai/plugins/sessionTools.ts"; // fwai:
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
@@ -762,6 +763,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ...Object.values(MessageToolkit.tools),
       ...Object.values(PersonalAgentToolkit.tools),
       ...Object.values(ToolPermissionsToolkit.tools), // fwai:
+      ...Object.values(FwaiPluginSessionToolkit.tools), // fwai:
     ]
       .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
       .map((tool) => `mcp__fwai-code__${agentMcpToolName(tool.name)}`)

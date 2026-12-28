@@ -179,6 +179,7 @@ import type { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
+import { shownEnvironmentName } from "../../fwai/storedNames"; // fwai:
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
 
@@ -643,8 +644,8 @@ export function useComposerSend(input: ComposerSendInput) {
         linkedEnvironments,
       })[0];
       if (!strandedThread) return false;
-      const owner =
-        readEnvironmentPresentation(strandedThread.environmentId)?.entry.target.label ?? null;
+      const ownerEntry = readEnvironmentPresentation(strandedThread.environmentId)?.entry; // fwai:
+      const owner = ownerEntry ? shownEnvironmentName(ownerEntry, m) : null; // fwai:
       toastManager.add(
         stackedThreadToast({
           type: "warning",

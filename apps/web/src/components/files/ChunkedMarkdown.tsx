@@ -550,7 +550,7 @@ export function ChunkedMarkdown(props: {
                   relativePath={props.relativePath}
                   threadRef={props.threadRef}
                   workspaceMutationId={props.workspaceMutationId}
-                  className="mx-auto max-w-4xl px-6"
+                  className="mx-auto max-w-(--fwai-doc-width) px-6" // fwai:
                   extensions={CHUNK_FOOTNOTES_ONLY}
                   onTaskListChange={
                     onTaskListChange &&
@@ -569,7 +569,9 @@ export function ChunkedMarkdown(props: {
             return (
               <div className="pb-5" data-markdown-find-row={item.index}>
                 {/* One block this long (a huge fence or HTML block) is too slow to parse. */}
-                <pre className="mx-auto max-w-4xl overflow-x-auto px-6 font-mono text-xs whitespace-pre">
+                <pre // fwai:
+                  className="mx-auto max-w-(--fwai-doc-width) overflow-x-auto px-6 font-mono text-xs whitespace-pre" // fwai:
+                >
                   {item.chunk.text}
                 </pre>
               </div>
@@ -589,7 +591,7 @@ export function ChunkedMarkdown(props: {
                 relativePath={props.relativePath}
                 threadRef={props.threadRef}
                 workspaceMutationId={props.workspaceMutationId}
-                className="mx-auto max-w-4xl px-6"
+                className="mx-auto max-w-(--fwai-doc-width) px-6" // fwai:
                 extensions={chunkExtensions(prepared.footnotesMode)}
                 onTaskListChange={
                   onTaskListChange &&

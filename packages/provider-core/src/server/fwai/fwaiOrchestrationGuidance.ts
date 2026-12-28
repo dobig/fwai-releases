@@ -14,6 +14,10 @@ export const FWAI_DELEGATE_LONG_WORK_LINE = `- In a top-level thread, keep it fr
 
 export const FWAI_SCHEDULING_LINE = `- Timed or recurring work ("every 30 minutes", "tomorrow at 9", "report back automatically"): \`schedule_task\` (\`list_scheduled_tasks\`, \`delete_scheduled_task\`, \`run_scheduled_task_now\`), never your own scheduler (\`CronCreate\`, \`CronList\`, \`CronDelete\`, \`RemoteTrigger\`, \`/loop\`, \`/schedule\`). Waiting on your own background work is not scheduling.`;
 
+// The plugin tool is deferred: without this line a bare "make me a plugin" became a browser
+// extension or a mod of the agent's own harness.
+export const FWAI_PLUGINS_LINE = `- A plugin the request ties to nothing else (the project's code or stack, a browser, an editor, your own harness) is a fwai plugin, a small app in fwai's sidebar: read \`fwai_plugins\` \`guide\` first. Without that tool, plugins are off: they turn on in Settings → Labs → Plugins.`;
+
 const UPSTREAM_SECRET_SENTENCE =
   "- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff.";
 
@@ -35,14 +39,14 @@ label: Storage
 - Cloud
 \`\`\`
 
-\`id\` is unique in the reply, \`label\` a few words. Add \`multiple: true\` when several choices can apply. Mark the choice you advise \`(recommended)\`.`;
+Number \`id\` from 1 in each reply; it only tells that reply's questions apart. The user never sees \`id\`, so never mention it in your text: name a question by what it asks. Ask again, with its \`options\` block, any question an earlier reply left unanswered that still needs a decision. \`label\` is a few words. Add \`multiple: true\` when several choices can apply. Mark the choice you advise \`(recommended)\`.`;
 
 /** Rewrites upstream's orchestration sections with fwai's subagent, delegation, scheduling and vault rules. */
 export const withFwaiOrchestrationGuidance = (upstream: string): string => {
   const section = upstream.replace(UPSTREAM_SECRET_SENTENCE, FWAI_SECRET_SENTENCE);
   if (section.startsWith(VISUALS_HEADING)) return `${section}\n\n${FWAI_INLINE_OPTIONS_SECTION}`;
   if (!section.startsWith(ORCHESTRATION_HEADING)) return section;
-  const added = [FWAI_DELEGATE_LONG_WORK_LINE, FWAI_SCHEDULING_LINE];
+  const added = [FWAI_DELEGATE_LONG_WORK_LINE, FWAI_SCHEDULING_LINE, FWAI_PLUGINS_LINE];
   const lines = section.split("\n");
   const at = lines.findIndex(
     (line) =>

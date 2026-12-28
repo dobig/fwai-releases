@@ -26,6 +26,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useClosedViewStore } from "../../closedViewStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { ComposerHandleContext } from "../../composerHandleContext";
+import { shownSideChatTitle } from "../../fwai/storedNames"; // fwai:
 import { useClientSettings } from "../../hooks/useSettings";
 import { releaseComposerDraftUploads } from "../../lib/composerDraftUploads";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
@@ -337,7 +338,7 @@ export default function SideThreadPane(props: {
         ? gt`Side chat`
         : gt`Subagent`
       : isSideChat
-        ? thread.title
+        ? shownSideChatTitle(thread.title, m) // fwai:
         : formatSubagentDisplayTitle(thread.title);
 
   return (

@@ -7,13 +7,13 @@ import { withChatTabHidden } from "./chatTab";
 describe("withChatTabHidden", () => {
   it("hides Messages while messages are off", () => {
     expect(withChatTabHidden(["voice"], false)).toEqual(["voice", "messages"]);
-    const hidden = withFwaiTabsHidden([...fwaiHiddenByHand(undefined), "voice"], false, true);
-    expect(enabledNavigationTabs(undefined, hidden)).toEqual(["threads", "inbox"]);
+    const hidden = withFwaiTabsHidden([...fwaiHiddenByHand(undefined, []), "voice"], false, true);
+    expect(enabledNavigationTabs(undefined, hidden, [])).toEqual(["threads", "inbox"]);
   });
 
   it("puts Messages after Threads once they are on", () => {
     expect(withChatTabHidden(["voice"], true)).toEqual(["voice"]);
-    const hidden = withFwaiTabsHidden([...fwaiHiddenByHand(undefined), "voice"], true, true);
-    expect(enabledNavigationTabs(undefined, hidden)).toEqual(["threads", "messages", "inbox"]);
+    const hidden = withFwaiTabsHidden([...fwaiHiddenByHand(undefined, []), "voice"], true, true);
+    expect(enabledNavigationTabs(undefined, hidden, [])).toEqual(["threads", "messages", "inbox"]);
   });
 });

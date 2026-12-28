@@ -23,7 +23,7 @@ export const AGENT_WINDOW_REMINDER_SUMMARY = "Reminded the agent to hand longer 
 export const AGENT_WINDOW_REMINDER_TEXT = agentFacingMcpText(
   [
     "[fwai: this reminder comes from fwai, not from the user.]",
-    'This reply has been running for 30 seconds and the user cannot use this window until it ends. Hand what is left to a background task now: start it with `delegate_task` (`mode:"async"`), tell the user in one sentence what you started, and end your turn. Finish here instead only when what is left is one quick step, such as your final answer.',
+    'This reply has been running for 30 seconds and the user cannot use this window until it ends. Hand what is left to a background task now: start it with `delegate_task` (`mode:"async"`), tell the user in one sentence what you started, and end your turn. Finish here instead only when what is left is one quick step, such as your final answer. If that answer is already written, end your turn without writing anything more: nothing about this reminder, and not that nothing is left.',
     "If `delegate_task`'s schema is not loaded yet, load it first (with ToolSearch where you have it). Do not use a native subagent tool instead.",
   ].join("\n"),
 );
@@ -88,6 +88,15 @@ export type ReminderMessage = Pick<
   | "linkedSender"
 >;
 
+/** What the user wrote themselves: no report, schedule, other thread's or link's message. */
+export const isUsersOwnMessage = (message: ReminderMessage) =>
+  message.createdBy === "user" &&
+  message.notification === undefined &&
+  message.delegatedCompletion === undefined &&
+  message.scheduledTaskId === undefined &&
+  message.senderThreadId === undefined &&
+  message.linkedSender === undefined;
+
 /**
  * A reply the user's own message started in the agent's window, not one a task report, a
  * scheduled task, another agent or a continuation after a restart started, nor a native
@@ -108,10 +117,5 @@ export const remindsRun = (
   run.manualContinuationOfRunId === undefined &&
   run.usageLimitContinuationOfRunId === undefined &&
   message !== undefined &&
-  message.createdBy === "user" &&
-  !isNativeMaintenanceCommand(message) &&
-  message.notification === undefined &&
-  message.delegatedCompletion === undefined &&
-  message.scheduledTaskId === undefined &&
-  message.senderThreadId === undefined &&
-  message.linkedSender === undefined;
+  isUsersOwnMessage(message) &&
+  !isNativeMaintenanceCommand(message);

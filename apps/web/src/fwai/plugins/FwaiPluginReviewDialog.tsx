@@ -1,6 +1,7 @@
 // fwai: what the owner approves before a plugin revision runs: every permission and outside
-// domain it asks for, what those let it do with threads and the model, the agent guide in full,
-// and for an update what changed and what to do with stored data the new revision rejects.
+// domain it asks for, what those let it do with threads and the model, every tool it gives
+// sessions, the agent guide in full, and for an update what changed and what to do with stored
+// data the new revision rejects.
 import type {
   FwaiPluginIncompatibleKvAction,
   FwaiPluginInspection,
@@ -23,6 +24,7 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Radio, RadioGroup } from "../../components/ui/radio-group";
+import { FwaiPluginToolList } from "./FwaiPluginToolList";
 
 const FWAI_PLUGIN_PERMISSION_LABELS = {
   "environment:read": msg("Read this environment's name and project names"),
@@ -42,6 +44,8 @@ const CSP_LABELS = {
 export interface FwaiPluginReviewApproval {
   readonly incompatibleKvAction?: FwaiPluginIncompatibleKvAction;
   readonly expectedKvSeq?: number;
+  /** Sent only when the dialog showed the revision's tools; the server refuses tools without it. */
+  readonly reviewedTools?: true;
 }
 
 function Section(props: { readonly title: ReactNode; readonly children: ReactNode }) {
@@ -89,16 +93,29 @@ export function FwaiPluginReviewDialog(props: {
   const kvChanged = kvDiff.added.length + kvDiff.removed.length + kvDiff.changed.length > 0;
   const incompatible = inspection.incompatibleKvKeys;
   const canDelete = inspection.inspectedKvSeq !== null;
+  const tools = manifest.tools ?? [];
+  const toolsDiff = update ? inspection.toolsDiff : undefined;
+  const removedTools = (toolsDiff?.removed ?? []).map((name) => {
+    const title = inspection.existingPlugin?.manifest?.tools?.find(
+      (tool) => tool.name === name,
+    )?.title;
+    return title === undefined ? name : `${title} (${name})`;
+  });
+  const toolDomains = manifest.toolDomains ?? [];
+  const toolDomainsDiff = update ? inspection.toolDomainsDiff : undefined;
+  const toolsShown = tools.length > 0;
 
   const approve = () => {
-    if (incompatible.length === 0) return props.onApprove({});
+    const reviewed = toolsShown ? ({ reviewedTools: true } as const) : {};
+    if (incompatible.length === 0) return props.onApprove(reviewed);
     if (kvAction === "delete_incompatible" && inspection.inspectedKvSeq !== null) {
       return props.onApprove({
         incompatibleKvAction: "delete_incompatible",
         expectedKvSeq: inspection.inspectedKvSeq,
+        ...reviewed,
       });
     }
-    return props.onApprove({ incompatibleKvAction: "keep" });
+    return props.onApprove({ incompatibleKvAction: "keep", ...reviewed });
   };
 
   return (
@@ -178,8 +195,33 @@ export function FwaiPluginReviewDialog(props: {
               ) : null}
             </Section>
 
+            {toolsShown || removedTools.length > 0 ? (
+              <Section title={<T>Tools for your sessions</T>}>
+                {toolsShown ? (
+                  <p className="text-muted-foreground text-xs">
+                    <T>Once approved, your sessions use these without asking.</T>
+                  </p>
+                ) : null}
+                {toolsShown && toolsDiff?.codeChanged ? (
+                  <Warning>
+                    <T>The tools' code changed.</T>
+                  </Warning>
+                ) : null}
+                {toolsShown ? (
+                  <FwaiPluginToolList tools={tools} {...(toolsDiff ? { marks: toolsDiff } : {})} />
+                ) : null}
+                {removedTools.length > 0 ? (
+                  <p className="break-words text-muted-foreground text-xs">
+                    <T>
+                      Removed tools: <Var>{removedTools.join(", ")}</Var>
+                    </T>
+                  </p>
+                ) : null}
+              </Section>
+            ) : null}
+
             <Section title={<T>Network</T>}>
-              {domains.length === 0 ? (
+              {domains.length === 0 && toolDomains.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
                   <T>Requests no outside HTTP or WebSocket domains</T>
                 </p>
@@ -191,8 +233,42 @@ export function FwaiPluginReviewDialog(props: {
                       <dd className="break-all font-mono text-xs">{list.join(" ")}</dd>
                     </div>
                   ))}
+                  {toolDomains.length > 0 ? (
+                    <div data-testid="fwai-plugin-review-tool-domains">
+                      <dt className="text-muted-foreground text-xs">
+                        <T>Its tools connect to</T>
+                      </dt>
+                      <dd className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs">
+                        {toolDomains.map((domain) => (
+                          <span key={domain} className="inline-flex min-w-0 items-center gap-1">
+                            <span className="break-all font-mono">{domain}</span>
+                            {toolDomainsDiff?.added.includes(domain) ? (
+                              <Badge variant="warning" size="sm">
+                                {gt({ context: "badge, a domain an update adds" })`New`}
+                              </Badge>
+                            ) : null}
+                          </span>
+                        ))}
+                      </dd>
+                    </div>
+                  ) : null}
                 </dl>
               )}
+              {toolDomainsDiff !== undefined && toolDomainsDiff.removed.length > 0 ? (
+                <p className="break-all text-muted-foreground text-xs">
+                  <T>
+                    Its tools no longer connect to: <Var>{toolDomainsDiff.removed.join(" ")}</Var>
+                  </T>
+                </p>
+              ) : null}
+              {toolDomains.length > 0 && permissions.includes("storage:kv") ? (
+                <Warning>
+                  <T>
+                    Its tools can read the data it keeps on this environment and send it to these
+                    domains.
+                  </T>
+                </Warning>
+              ) : null}
             </Section>
 
             {manifest.agentGuide !== undefined || inspection.agentGuideDiff.changed ? (

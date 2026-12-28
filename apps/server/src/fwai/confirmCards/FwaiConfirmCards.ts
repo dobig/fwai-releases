@@ -54,6 +54,8 @@ export interface ConfirmCaller {
   readonly providerInstanceId?: ProviderInstanceId | undefined;
   /** Who asked, for a group bot's request. */
   readonly requester?: FwaiConfirmCardRequester | undefined;
+  /** The thread works for a colleague's request. */
+  readonly agentWorkRequest?: boolean | undefined;
 }
 
 export interface ConfirmInput {
@@ -75,6 +77,17 @@ export interface ConfirmInput {
   readonly hold?: boolean | undefined;
 }
 
+/**
+ * A card no call waits on: it never expires, outlives its run, and hands its end to whoever
+ * opened it. That is the caller's to keep: a card is gone with the server and is opened again.
+ */
+export interface StandingCardInput extends Omit<ConfirmInput, "hold"> {
+  /** Saves the answer; false keeps the card, so its owner can answer again. */
+  readonly onAnswer: (decision: "approved" | "denied") => Effect.Effect<boolean>;
+  /** Its thread was archived or deleted, or the card was withdrawn. Runs on its own fiber. */
+  readonly onWithdraw: Effect.Effect<void>;
+}
+
 /** Why a group bot's card closed: an hour without an answer is the owner letting it lapse. */
 export type ConfirmCardCloseReason = "answered" | "expired" | "withdrawn";
 
@@ -93,6 +106,8 @@ export class FwaiConfirmCards extends Context.Service<
   FwaiConfirmCards,
   {
     readonly confirm: (input: ConfirmInput) => Effect.Effect<ConfirmOutcome>;
+    /** Opens a card no call waits on. */
+    readonly openStanding: (input: StandingCardInput) => Effect.Effect<FwaiConfirmCardId>;
     /** Drops an approval `hold` kept for this call. */
     readonly release: (input: ConfirmInput) => Effect.Effect<void>;
     /** The owner's answer, from their own client session. */
@@ -132,7 +147,13 @@ interface Entry {
   readonly decision: Deferred.Deferred<Decision>;
   waiters: number;
   expiry: Fiber.Fiber<void> | undefined;
+  readonly standing?: Pick<StandingCardInput, "onAnswer" | "onWithdraw"> | undefined;
+  /** A standing card's answer is being saved. */
+  answering?: boolean;
 }
+
+/** A standing card's `expiresAt`, which the card must carry: past any card's life. */
+const STANDING_EXPIRY_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
 /** One call by one caller: approvals and cards never cross threads, deliveries or accounts. */
 const callKey = (input: ConfirmInput) =>
@@ -244,11 +265,18 @@ const make = Effect.gen(function* () {
             reason: options.reason,
           });
         }
+        if (entry.standing !== undefined && options.reason === "withdrawn") {
+          yield* entry.standing.onWithdraw.pipe(Effect.forkIn(scope));
+        }
         return true;
       }),
     );
 
-  const open = Effect.fnUntraced(function* (input: ConfirmInput, key: string) {
+  const open = Effect.fnUntraced(function* (
+    input: ConfirmInput,
+    key: string,
+    standing?: Entry["standing"],
+  ) {
     const now = yield* Clock.currentTimeMillis;
     const { arguments: shown, truncated, note } = cardArguments(input.tool, input.args);
     const permissions = [...new Set(input.permissions)];
@@ -261,6 +289,7 @@ const make = Effect.gen(function* () {
       permissions,
       lasting: isLasting(permissions),
       ...(input.caller.requester === undefined ? {} : { requester: input.caller.requester }),
+      ...(input.caller.agentWorkRequest === true ? { agentWorkRequest: true } : {}),
       ...(input.question === undefined ? {} : { question: input.question }),
       ...(input.need === undefined ? {} : { need: input.need }),
       ...(note === undefined ? {} : { note }),
@@ -278,7 +307,11 @@ const make = Effect.gen(function* () {
       }),
       ...(input.pushHooks === undefined ? {} : { pushHooks: input.pushHooks }),
       createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-      expiresAt: DateTime.formatIso(DateTime.makeUnsafe(now + FWAI_CONFIRM_CARD_EXPIRY_MS)),
+      expiresAt: DateTime.formatIso(
+        DateTime.makeUnsafe(
+          now + (standing === undefined ? FWAI_CONFIRM_CARD_EXPIRY_MS : STANDING_EXPIRY_MS),
+        ),
+      ),
     };
     const entry: Entry = {
       card,
@@ -287,19 +320,21 @@ const make = Effect.gen(function* () {
       decision: yield* Deferred.make<Decision>(),
       waiters: 0,
       expiry: undefined,
+      standing,
     };
     entries.set(card.cardId, entry);
     // An hour without an answer is a denial; nobody retries into an expired card.
-    entry.expiry = yield* Effect.sleep(FWAI_CONFIRM_CARD_EXPIRY_MS).pipe(
-      Effect.andThen(
-        Effect.suspend(() => {
-          entry.expiry = undefined;
-          return settle(card.cardId, "denied", { keep: false, reason: "expired" });
-        }),
-      ),
-      Effect.asVoid,
-      Effect.forkIn(scope),
-    );
+    if (standing === undefined)
+      entry.expiry = yield* Effect.sleep(FWAI_CONFIRM_CARD_EXPIRY_MS).pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            entry.expiry = undefined;
+            return settle(card.cardId, "denied", { keep: false, reason: "expired" });
+          }),
+        ),
+        Effect.asVoid,
+        Effect.forkIn(scope),
+      );
     yield* publish;
     if (card.deliveryId !== undefined) {
       yield* PubSub.publish(waitEvents, { card, pending: true });
@@ -310,7 +345,7 @@ const make = Effect.gen(function* () {
   /** A card of this call nobody waits on now: the earlier call ended, so its retry joins it. */
   const idleEntryOf = (key: string) => {
     for (const entry of entries.values()) {
-      if (entry.key === key && entry.waiters === 0) return entry;
+      if (entry.key === key && entry.waiters === 0 && entry.standing === undefined) return entry;
     }
     return undefined;
   };
@@ -370,6 +405,31 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const openStanding: FwaiConfirmCards["Service"]["openStanding"] = Effect.fn(
+    "FwaiConfirmCards.openStanding",
+  )(function* ({ onAnswer, onWithdraw, ...input }) {
+    const entry = yield* open(input, callKey(input), { onAnswer, onWithdraw });
+    return entry.card.cardId;
+  });
+
+  /** Saves a standing card's answer before the card goes, so none is lost with it. */
+  const answerStanding = Effect.fnUntraced(function* (entry: Entry, decision: Decision) {
+    const saved =
+      entry.answering === true
+        ? false
+        : yield* Effect.suspend(() => {
+            entry.answering = true;
+            return entry.standing!.onAnswer(decision);
+          }).pipe(Effect.ensuring(Effect.sync(() => (entry.answering = false))));
+    if (!saved) {
+      return yield* new FwaiConfirmCardError({
+        reason: "not_saved",
+        message: "The answer could not be saved. Try again in a moment.",
+      });
+    }
+    yield* settle(entry.card.cardId, decision, { keep: false, reason: "answered" });
+  });
+
   const release: FwaiConfirmCards["Service"]["release"] = (input) =>
     Effect.sync(() => {
       decisions.delete(callKey(input));
@@ -388,6 +448,7 @@ const make = Effect.gen(function* () {
         });
       }
       const decision = input.decision === "deny" ? "denied" : "approved";
+      if (entry.standing !== undefined) return yield* answerStanding(entry, decision);
       // Kept for a retry only when no call is waiting to take it now.
       yield* settle(input.cardId, decision, { keep: entry.waiters === 0, reason: "answered" });
       const deliveryId = entry.card.deliveryId;
@@ -435,6 +496,7 @@ const make = Effect.gen(function* () {
 
   return FwaiConfirmCards.of({
     confirm,
+    openStanding,
     release,
     answer,
     subscribe,

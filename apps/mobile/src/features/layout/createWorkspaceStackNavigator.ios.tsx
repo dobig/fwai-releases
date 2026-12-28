@@ -37,7 +37,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { WorkspaceTabsProvider, useWorkspaceTabs } from "./workspace/WorkspaceTabsContext";
 import { WorkspaceNativeTabs } from "./workspace/WorkspaceNativeTabs.ios";
 import { WorkspaceTabDock } from "./workspace/WorkspaceTabDock";
-import { NAVIGATION_TAB_ORDER } from "./workspace/navigation-tab-order";
+import { FWAI_WORKSPACE_TAB_ORDER as NAVIGATION_TAB_ORDER } from "../../fwai/plugins/fwaiWorkspaceTabs"; // fwai: plugin tabs too
 import { workspaceUsesColumns } from "./workspace/workspace-tabs-state";
 import { useWorkspaceCompose } from "./workspace/useWorkspaceCompose";
 import { selectedIssueKeyOf } from "../issues/issueParams";

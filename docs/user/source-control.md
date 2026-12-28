@@ -2,6 +2,8 @@
 
 fwai integrates with GitHub, GitLab, Forgejo, Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin, Linear, and Jira Cloud to clone/publish repos, review and merge pull requests, manage issues, and watch CI.
 
+On web and desktop, the sidebar and **Settings** list pull requests, issues and source control only in [professional mode](./README.md#general-and-professional-mode). <!-- fwai: -->
+
 ## Connect an account
 
 Install Git and authenticate on the machine running your fwai server (for remote environments, do this on the remote machine), then click **Rescan** in **Settings → Source control & issues**.

@@ -108,14 +108,16 @@ export function threadCapabilities(input: {
   readonly role: ThreadShareRole | null;
   /** From the relay's list; absent (an older relay) means the owner approves. */
   readonly requireApproval?: boolean | undefined;
+  /** What waits there belongs to a colleague's request: only the owner answers it. */
+  readonly agentWork?: boolean | undefined;
 }): ThreadCapabilities {
   if (!input.sharedEnvironment) return OWNER_CAPABILITIES;
   const collaborator = input.role === "collaborator";
   return {
     sendMessages: collaborator,
     respondToRuntime: false,
-    answerQuestions: collaborator,
-    answerApprovals: collaborator && input.requireApproval === false,
+    answerQuestions: collaborator && input.agentWork !== true,
+    answerApprovals: collaborator && input.requireApproval === false && input.agentWork !== true,
     manageThread: false,
     terminal: false,
     files: false,

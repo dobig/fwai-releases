@@ -176,9 +176,9 @@ describe("who sees and withdraws a card", () => {
   });
 
   it("tells a plain denial, a 30-day one and an ignored card apart", () => {
-    expect(fwaiPermissionCardOutcome(card({ state: "denied" }))).toBe("Denied.");
+    expect(fwaiPermissionCardOutcome(card({ state: "denied" }))).toBe("Declined.");
     expect(fwaiPermissionCardOutcome(card({ state: "denied", end: "snoozed" }))).toBe(
-      "Denied for 30 days.",
+      "Declined for 30 days.",
     );
     expect(fwaiPermissionCardOutcome(card({ state: "denied", end: "ignored" }))).toBe("Ignored.");
   });

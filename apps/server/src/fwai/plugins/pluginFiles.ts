@@ -6,6 +6,7 @@ import type * as NodeStream from "node:stream";
 import * as EffectNodeStream from "@effect/platform-node/NodeStream";
 import {
   FWAI_PLUGIN_MAX_HTML_BYTES,
+  FWAI_PLUGIN_MAX_TOOLS_JS_BYTES,
   FWAI_PLUGIN_MAX_ZIP_BYTES,
   FWAI_PLUGIN_MAX_ZIP_ENTRIES,
   FwaiPluginManifest,
@@ -26,14 +27,17 @@ import { pluginError } from "./pluginStore.ts";
 
 const MANIFEST_FILE = "manifest.json";
 const HTML_FILE = "index.html";
+const TOOLS_FILE = "tools.js";
 const URL_MAX_REDIRECTS = 5;
 const URL_TIMEOUT = "30 seconds";
 
-/** A plugin's two files as stored: the canonical manifest and the HTML, and their revision. */
+/** A plugin's files as stored: the canonical manifest, the HTML, `tools.js` if any, and their revision. */
 export interface PluginBundle {
   readonly manifest: FwaiPluginManifest;
   readonly manifestBytes: Uint8Array;
   readonly html: Uint8Array;
+  /** Present exactly when the manifest declares `tools`. */
+  readonly tools: Uint8Array | null;
   readonly revision: string;
 }
 
@@ -50,13 +54,29 @@ const sortKeys = (value: unknown): unknown =>
 
 export const canonicalJson = (value: unknown) => JSON.stringify(sortKeys(value));
 
-/** `sha256(canonical manifest + "\0" + index.html)`, over the bytes as stored. */
-export const contentRevision = (manifestBytes: Uint8Array, html: Uint8Array) =>
-  NodeCrypto.createHash("sha256")
+/**
+ * `sha256(canonical manifest + "\0" + index.html)` over the bytes as stored, and with `tools.js`
+ * `sha256(manifest + "\0" + html + "\0" + hex sha256(tools.js))`. Canonical manifest JSON holds no
+ * NUL byte and the 65-byte suffix is there iff that manifest declares tools, so no two splits meet;
+ * a plugin without tools keeps the hash it always had.
+ */
+export const contentRevision = (
+  manifestBytes: Uint8Array,
+  html: Uint8Array,
+  tools: Uint8Array | null = null,
+) => {
+  const hash = NodeCrypto.createHash("sha256")
     .update(manifestBytes)
     .update(new Uint8Array([0]))
-    .update(html)
-    .digest("hex");
+    .update(html);
+  if (tools !== null) hash.update(new Uint8Array([0])).update(sha256Hex(tools));
+  return hash.digest("hex");
+};
+
+export const sha256Hex = (bytes: Uint8Array) =>
+  NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+
+const utf8 = new TextDecoder("utf-8", { fatal: true });
 
 const decodeManifest = Schema.decodeUnknownEffect(FwaiPluginManifest);
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -67,9 +87,13 @@ const sameDomains = (left: unknown, right: unknown) => canonicalJson(left) === c
 export const makeBundle = Effect.fn("FwaiPluginFiles.makeBundle")(function* (
   manifestText: string,
   html: Uint8Array,
+  tools: Uint8Array | null = null,
 ) {
   if (html.byteLength > FWAI_PLUGIN_MAX_HTML_BYTES) {
     return yield* pluginError("too_large", "index.html is larger than 5 MiB.");
+  }
+  if (tools !== null && tools.byteLength > FWAI_PLUGIN_MAX_TOOLS_JS_BYTES) {
+    return yield* pluginError("too_large", "tools.js is larger than 256 KiB.");
   }
   const raw = decodeJson(manifestText);
   if (Option.isNone(raw))
@@ -85,6 +109,23 @@ export const makeBundle = Effect.fn("FwaiPluginFiles.makeBundle")(function* (
       "csp lists only origins with a scheme, such as https://api.example.com.",
     );
   }
+  if (decoded.toolDomains !== undefined && decoded.tools === undefined) {
+    return yield* pluginError("invalid_manifest", "toolDomains is only for a plugin with tools.");
+  }
+  if ((decoded.tools === undefined) !== (tools === null)) {
+    return yield* pluginError(
+      "invalid_manifest",
+      decoded.tools === undefined
+        ? "The package has tools.js, but manifest.json declares no tools."
+        : "manifest.json declares tools, but the package has no tools.js.",
+    );
+  }
+  if (tools !== null) {
+    yield* Effect.try({
+      try: () => utf8.decode(tools),
+      catch: () => pluginError("invalid_manifest", "tools.js is not UTF-8 text."),
+    });
+  }
   const manifest: FwaiPluginManifest = {
     ...decoded,
     permissions: [...new Set(decoded.permissions)].sort(),
@@ -94,21 +135,38 @@ export const makeBundle = Effect.fn("FwaiPluginFiles.makeBundle")(function* (
     manifest,
     manifestBytes,
     html,
-    revision: contentRevision(manifestBytes, html),
+    tools,
+    revision: contentRevision(manifestBytes, html, tools),
   } satisfies PluginBundle;
 });
 
-/** Reads a stored revision's two files once; the caller hashes these same bytes. */
+/**
+ * Reads a stored revision's files once; the caller hashes these same bytes. `tools.js` must be a
+ * regular file within its size, never a link; whether the manifest declares it is in the hash.
+ */
 export const readStoredFiles = Effect.fn("FwaiPluginFiles.readStored")(function* (
   directory: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const [manifestBytes, html] = yield* Effect.all([
+  const toolsPath = path.join(directory, TOOLS_FILE);
+  const readTools = Effect.gen(function* () {
+    const info = yield* fs.lstat(toolsPath).pipe(
+      Effect.asSome,
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
+    );
+    if (Option.isNone(info)) return null;
+    if (info.value.type !== "File" || Number(info.value.size) > FWAI_PLUGIN_MAX_TOOLS_JS_BYTES) {
+      return yield* pluginError("integrity_error", "The plugin's tools.js is not a plain file.");
+    }
+    return yield* fs.readFile(toolsPath);
+  });
+  const [manifestBytes, html, tools] = yield* Effect.all([
     fs.readFile(path.join(directory, MANIFEST_FILE)),
     fs.readFile(path.join(directory, HTML_FILE)),
+    readTools,
   ]);
-  return { manifestBytes, html };
+  return { manifestBytes, html, tools };
 });
 
 /** Re-validates a stored revision and checks it still hashes to `revision`. */
@@ -119,10 +177,14 @@ export const readStoredBundle = Effect.fn("FwaiPluginFiles.readStoredBundle")(fu
   const files = yield* readStoredFiles(directory).pipe(
     Effect.mapError(() => pluginError("integrity_error", "The plugin's files are missing.")),
   );
-  if (contentRevision(files.manifestBytes, files.html) !== revision) {
+  if (contentRevision(files.manifestBytes, files.html, files.tools) !== revision) {
     return yield* pluginError("integrity_error", "The plugin's files changed on disk.");
   }
-  const bundle = yield* makeBundle(new TextDecoder().decode(files.manifestBytes), files.html);
+  const bundle = yield* makeBundle(
+    new TextDecoder().decode(files.manifestBytes),
+    files.html,
+    files.tools,
+  );
   if (bundle.revision !== revision) {
     return yield* pluginError("integrity_error", "The plugin's manifest is not in stored form.");
   }
@@ -138,6 +200,9 @@ export const writeBundle = Effect.fn("FwaiPluginFiles.writeBundle")(function* (
   yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
   yield* fs.writeFile(path.join(directory, MANIFEST_FILE), bundle.manifestBytes, { mode: 0o600 });
   yield* fs.writeFile(path.join(directory, HTML_FILE), bundle.html, { mode: 0o600 });
+  if (bundle.tools !== null) {
+    yield* fs.writeFile(path.join(directory, TOOLS_FILE), bundle.tools, { mode: 0o600 });
+  }
 });
 
 const isUnsafeName = (name: string) =>
@@ -177,7 +242,8 @@ const readEntry = Effect.fn("FwaiPluginFiles.readEntry")(function* <E, R>(
 
 /**
  * A plugin archive: at most 32 regular files and 10 MiB unpacked, no absolute or `..` names and
- * no links; `manifest.json` and `index.html` at the root or under one top-level folder.
+ * no links; `manifest.json`, `index.html` and an optional `tools.js` at the root or under one
+ * top-level folder.
  */
 export const readZipBundle = Effect.fn("FwaiPluginFiles.readZipBundle")(function* (
   zipPath: string,
@@ -221,12 +287,17 @@ export const readZipBundle = Effect.fn("FwaiPluginFiles.readZipBundle")(function
       "The archive needs manifest.json and index.html at its root or in one folder.",
     );
   }
+  const toolsEntry = files.get(`${prefix}${TOOLS_FILE}`);
   const manifestBytes = yield* readEntry(archive.streamEntry(manifestEntry), 64 * 1024);
   const html = yield* readEntry(archive.streamEntry(htmlEntry), FWAI_PLUGIN_MAX_HTML_BYTES);
-  return yield* makeBundle(new TextDecoder().decode(manifestBytes), html);
+  const tools =
+    toolsEntry === undefined
+      ? null
+      : yield* readEntry(archive.streamEntry(toolsEntry), FWAI_PLUGIN_MAX_TOOLS_JS_BYTES);
+  return yield* makeBundle(new TextDecoder().decode(manifestBytes), html, tools);
 }, Effect.scoped);
 
-/** A folder on this computer; both files must be regular files, not links. */
+/** A folder on this computer; its files must be regular files, not links. `tools.js` is optional. */
 export const readLocalBundle = Effect.fn("FwaiPluginFiles.readLocalBundle")(function* (
   directory: string,
 ) {
@@ -259,7 +330,13 @@ export const readLocalBundle = Effect.fn("FwaiPluginFiles.readLocalBundle")(func
   );
   const manifestBytes = yield* read(MANIFEST_FILE, 64 * 1024);
   const html = yield* read(HTML_FILE, FWAI_PLUGIN_MAX_HTML_BYTES);
-  return yield* makeBundle(new TextDecoder().decode(manifestBytes), html);
+  const hasTools = yield* fs.lstat(path.join(directory, TOOLS_FILE)).pipe(
+    Effect.as(true),
+    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
+    Effect.mapError(() => pluginError("invalid_source", `${TOOLS_FILE} could not be read.`)),
+  );
+  const tools = hasTools ? yield* read(TOOLS_FILE, FWAI_PLUGIN_MAX_TOOLS_JS_BYTES) : null;
+  return yield* makeBundle(new TextDecoder().decode(manifestBytes), html, tools);
 });
 
 /**

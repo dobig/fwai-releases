@@ -18,11 +18,13 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 /**
  * A delivery as this environment holds it. `queued`: confirmed, waiting for its bot's turn.
  * `running` / `waiting`: dispatched (`waiting`: an approval or question waits for the owner).
- * `failing`: failed, but the relay has not heard yet. The rest are final; their rows stay so the
- * same delivery seen again does not run again.
+ * `failing`: failed, unheard. `starting`: waits for the relay to confirm `running` before its model
+ * starts; `stopping`: ended by the relay, `cancelled` once its runs stopped. The rest are final.
  */
 export type ChatBotLocalState =
   | "queued"
+  | "starting"
+  | "stopping"
   | "running"
   | "waiting"
   | "failing"
@@ -31,9 +33,18 @@ export type ChatBotLocalState =
   | "cancelled";
 
 /** Still the delivery's to run or answer. */
-export const OPEN_STATES: ReadonlyArray<ChatBotLocalState> = ["queued", "running", "waiting"];
+export const OPEN_STATES: ReadonlyArray<ChatBotLocalState> = [
+  "queued",
+  "starting",
+  "running",
+  "waiting",
+];
 /** What `open` lists: everything a sync may still owe the relay. */
-const UNFINISHED_STATES: ReadonlyArray<ChatBotLocalState> = [...OPEN_STATES, "failing"];
+export const UNFINISHED_STATES: ReadonlyArray<ChatBotLocalState> = [
+  ...OPEN_STATES,
+  "failing",
+  "stopping",
+];
 
 export interface StoredDelivery {
   readonly deliveryId: string;
@@ -85,6 +96,8 @@ export class ChatBotStore extends Context.Service<
     readonly markInvalid: (botId: string) => Effect.Effect<void>;
     /** A revision that moves after the bots or their threads changed, for clients to read again. */
     readonly changes: Stream.Stream<number>;
+    /** fwai: the message channel wrote bots in its own transaction: clients read them again. */
+    readonly botsChanged: Effect.Effect<void>;
     /** Records a delivery once; false when it was already held, whatever became of it. */
     readonly hold: (envelope: ChatBotEnvelope) => Effect.Effect<boolean>;
     readonly get: (deliveryId: string) => Effect.Effect<StoredDelivery | undefined>;
@@ -223,6 +236,7 @@ export const layer = Layer.effect(
         yield* bump;
       }),
       changes: SubscriptionRef.changes(revision),
+      botsChanged: bump,
       hold: Effect.fn("ChatBotStore.hold")(function* (envelope) {
         const at = yield* now;
         const rows = yield* sql<{ readonly delivery_id: string }>`
@@ -246,7 +260,8 @@ export const layer = Layer.effect(
         const setBackground = patch.background === undefined ? 0 : 1;
         yield* sql`
           UPDATE fwai_chat_bot_deliveries SET
-            state = COALESCE(${patch.state ?? null}, state),
+            state = CASE WHEN state = 'stopping' AND COALESCE(${patch.state ?? null}, '') != 'cancelled'
+              THEN state ELSE COALESCE(${patch.state ?? null}, state) END,
             run_id = COALESCE(${patch.runId ?? null}, run_id),
             mention_bot_ids_json = COALESCE(${
               patch.mentionBotIds === undefined ? null : encodeIds(patch.mentionBotIds)
@@ -327,6 +342,7 @@ export const layerMemory = Layer.effect(
         if (changed) yield* bump;
       }),
       changes: SubscriptionRef.changes(revision),
+      botsChanged: bump,
       hold: Effect.fn("ChatBotStore.hold")(function* (envelope: ChatBotEnvelope) {
         const at = DateTime.formatIso(yield* DateTime.now);
         return yield* Ref.modify(deliveries, (current) =>
@@ -368,7 +384,17 @@ export const layerMemory = Layer.effect(
         const updatedAt = DateTime.formatIso(yield* DateTime.now);
         yield* Ref.update(deliveries, (rows) =>
           rows.map((row) =>
-            row.deliveryId === deliveryId ? { ...row, ...patch, updatedAt } : row,
+            row.deliveryId !== deliveryId
+              ? row
+              : {
+                  ...row,
+                  ...patch,
+                  state:
+                    row.state === "stopping" && patch.state !== "cancelled"
+                      ? row.state
+                      : (patch.state ?? row.state),
+                  updatedAt,
+                },
           ),
         );
       }),

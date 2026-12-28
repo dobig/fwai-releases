@@ -1,16 +1,22 @@
 import { Atom } from "effect/reactivity";
 import { isFwaiPageTab } from "../../../fwai/chat/chatTab"; // fwai: chat
+import type { FwaiPluginTabId } from "@t3tools/client-runtime/fwai/plugins/tabs"; // fwai: plugins
 import {
   NAVIGATION_TAB_ORDER,
   navigationCustomizationAvailable,
   resolveNavigationTabOrder,
+  type AvailablePluginTabs,
+  type BuiltinNavigationTab,
   type NavigationTab,
 } from "./navigation-tab-order";
 
-export function resolveWorkspaceTabOrder(saved: readonly unknown[] | undefined) {
+export function resolveWorkspaceTabOrder(
+  saved: readonly unknown[] | undefined,
+  availablePluginTabs: AvailablePluginTabs, // fwai: plugins
+) {
   return navigationCustomizationAvailable()
-    ? resolveNavigationTabOrder(saved)
-    : NAVIGATION_TAB_ORDER;
+    ? resolveNavigationTabOrder(saved, availablePluginTabs)
+    : [...NAVIGATION_TAB_ORDER, ...availablePluginTabs]; // fwai: plugins
 }
 
 export type WorkspaceTab = NavigationTab;
@@ -33,7 +39,21 @@ export interface WorkspaceTabState {
 export interface WorkspaceTabsState {
   readonly selectedTab: WorkspaceTab;
   readonly selectionRevision: number;
-  readonly tabs: Readonly<Record<WorkspaceSearchTab, WorkspaceTabState>>;
+  /** fwai: plugin tabs have no list state until one is made; read any tab with `tabStateOf`. */
+  readonly tabs: Readonly<Record<BuiltinNavigationTab | "settings", WorkspaceTabState>> &
+    Readonly<Partial<Record<FwaiPluginTabId, WorkspaceTabState>>>;
+}
+
+const RESTING_TAB: WorkspaceTabState = {
+  query: "",
+  searchMode: "resting",
+  scrollOffset: 0,
+  searchEntryOffset: 0,
+}; // fwai: plugins
+
+/** fwai: a tab's list state, resting for a plugin tab that has none yet. */
+export function tabStateOf(state: WorkspaceTabsState, tab: WorkspaceSearchTab): WorkspaceTabState {
+  return state.tabs[tab] ?? RESTING_TAB;
 }
 
 /**
@@ -97,7 +117,7 @@ export function workspaceTabsReducer(
         };
   const tab = action.tab ?? state.selectedTab;
   if (tab === "usage" || tab === "workflows" || isFwaiPageTab(tab)) return state; // fwai: chat
-  const current = state.tabs[tab];
+  const current = tabStateOf(state, tab); // fwai: plugins
   let next: WorkspaceTabState;
   switch (action.type) {
     case "search":

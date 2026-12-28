@@ -11,6 +11,7 @@ import {
   chatConversationTitle,
   chatLiveBots,
   chatFoldScheduleRuns,
+  chatScheduleDisplayOf,
   chatScheduleRunHidden,
   chatCopy,
   chatFailureText,
@@ -119,7 +120,7 @@ import {
   useChatRowTap,
 } from "./chatReplies";
 import { chatJumpAtom } from "./chatSearchState";
-import { ScheduleCardRow } from "./chatScheduleCard";
+import { ScheduleCardRow, ScheduleRunFoldedRow, ScheduleRunInlineLine } from "./chatScheduleCard";
 import {
   CHAT_COMPOSER_KEYBOARD_GAP,
   CHAT_LANDING_FALLBACK_MS,
@@ -150,6 +151,8 @@ function MessageRow(props: {
   /** The composer answers it. */
   readonly replying: boolean;
   readonly onTap: (message: ChatMessage) => void;
+  /** fwai: a scheduled run shown in place, folded from `lead` or in full. */
+  readonly scheduleRun?: { readonly lead?: React.ReactNode; readonly resolved: boolean };
 }) {
   const m = useMessages();
   const { message, startsRun } = props.row;
@@ -178,6 +181,10 @@ function MessageRow(props: {
             message={message}
             messages={props.messages}
             onInnerPress={botTap.innerPress}
+            {...(props.scheduleRun?.lead === undefined
+              ? {}
+              : { lead: props.scheduleRun.lead, hideTrigger: true })}
+            resolved={props.scheduleRun?.resolved === true}
           />
         </MessageActionsMenu>
         {notices !== null ? (
@@ -648,6 +655,8 @@ function useSearchJump(
   openRun: (scheduleId: string, seq: number) => void,
   /** fwai: the task of a run with no card to land on, as every run of it is resolved. */
   cardlessTask: (seq: number) => string | undefined,
+  /** fwai: opens a run folded in place where it is. */
+  expandRun: (seq: number) => void,
 ): number | null {
   const [jump, setJump] = useAtom(chatJumpAtom);
   const jumpTo = useAtomCommand(chat.jumpTo, { reportFailure: false });
@@ -677,6 +686,7 @@ function useSearchJump(
       if (index === -1) return;
       void listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
       if (hiddenTask !== null) openRun(hiddenTask, focus.seq);
+      if (held?.kind === "scheduleRun" && held.display === "inline") expandRun(focus.seq);
     }
     const timer = setTimeout(() => setFocus(null), FOCUS_MS);
     return () => clearTimeout(timer);
@@ -755,7 +765,18 @@ function Conversation(props: { readonly summary: ChatConversationSummary }) {
   );
   const work = isGroup ? chatBotWorkDeliveries(group.deliveries, bySeq) : [];
   const offline = isGroup ? chatBotOfflineNotices(group, selfId) : undefined;
-  const rows = rowsOf(timeline, work, selfId, failures, offline, summary.kind);
+  const displayOf = chatScheduleDisplayOf(group.bots);
+  const rows = rowsOf(timeline, work, selfId, failures, offline, summary.kind, displayOf);
+  // Runs folded in place that the reader opened, on this screen only.
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
+  const toggleRun = (seq: number) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(seq)) next.add(seq);
+      return next;
+    });
+  const expandRun = (seq: number) =>
+    setExpanded((current) => (current.has(seq) ? current : new Set(current).add(seq)));
   const selfName = selfMember?.username ?? m(CHAT_COPY.you);
   const openScheduleRuns = (scheduleId: string, seq: number | null) =>
     navigation.navigate("ChatScheduleHistory", {
@@ -768,8 +789,16 @@ function Conversation(props: { readonly summary: ChatConversationSummary }) {
     chatFoldScheduleRuns(
       around?.messages ?? timeline.messages,
       isGroup && around === null,
+      displayOf,
     ).hiddenScheduleOf.get(seq);
-  const focusSeq = useSearchJump(summary.id, rows, listRef, openScheduleRuns, cardlessTask);
+  const focusSeq = useSearchJump(
+    summary.id,
+    rows,
+    listRef,
+    openScheduleRuns,
+    cardlessTask,
+    expandRun,
+  );
   // Hidden until it sits at its end, as rows measured during the initial scroll can leave it
   // short, and until the header's height is known, as content above the end moves with it.
   const [landed, setLanded] = useState(false);
@@ -950,9 +979,16 @@ function Conversation(props: { readonly summary: ChatConversationSummary }) {
             onScroll={handleMetricsChange}
             scrollEventThrottle={16}
             data={rows}
-            extraData={[selfId, group, timeline.botMentionNotices, focusSeq, replyTap.replyingTo]}
+            extraData={[
+              selfId,
+              group,
+              timeline.botMentionNotices,
+              focusSeq,
+              replyTap.replyingTo,
+              expanded,
+            ]}
             keyExtractor={(row) =>
-              row.kind === "message" || row.kind === "schedule"
+              row.kind === "message" || row.kind === "schedule" || row.kind === "scheduleRun"
                 ? `m${row.message.seq}`
                 : row.kind === "day"
                   ? `day${row.key}`
@@ -991,7 +1027,7 @@ function Conversation(props: { readonly summary: ChatConversationSummary }) {
               </Text>
             }
             renderItem={({ item }) =>
-              item.kind === "message" || item.kind === "schedule" ? (
+              item.kind === "message" || item.kind === "schedule" || item.kind === "scheduleRun" ? (
                 // The run's room above stays outside the search mark, which covers the row only.
                 <View
                   style={{
@@ -1006,9 +1042,22 @@ function Conversation(props: { readonly summary: ChatConversationSummary }) {
                         card={item.card}
                         onOpen={(seq) => openScheduleRuns(item.card.scheduleId, seq)}
                       />
+                    ) : item.kind === "scheduleRun" &&
+                      item.display === "inline" &&
+                      !expanded.has(item.message.seq) ? (
+                      <ScheduleRunFoldedRow
+                        summary={summary}
+                        message={item.message}
+                        scheduleName={item.scheduleName}
+                        onExpand={() => toggleRun(item.message.seq)}
+                      />
                     ) : (
                       <MessageRow
-                        row={item}
+                        row={
+                          item.kind === "message"
+                            ? item
+                            : { kind: "message", message: item.message, startsRun: item.startsRun }
+                        }
                         selfId={selfId}
                         isExternal={isExternal}
                         summary={summary}
@@ -1023,9 +1072,31 @@ function Conversation(props: { readonly summary: ChatConversationSummary }) {
                           item.message.seq === replyTap.replyingTo && item.message.seq !== focusSeq
                         }
                         onTap={replyTap.tap}
+                        {...(item.kind === "scheduleRun"
+                          ? {
+                              scheduleRun: {
+                                resolved: item.message.botResolved !== undefined,
+                                ...(item.display === "inline"
+                                  ? {
+                                      lead: (
+                                        <ScheduleRunInlineLine
+                                          run={item.message}
+                                          scheduleName={item.scheduleName}
+                                          expanded
+                                          onToggle={() => toggleRun(item.message.seq)}
+                                        />
+                                      ),
+                                    }
+                                  : {}),
+                              },
+                            }
+                          : {})}
                       />
                     )}
-                    {item.kind === "schedule" ? (
+                    {item.kind === "schedule" ||
+                    (item.kind === "scheduleRun" &&
+                      item.display === "inline" &&
+                      !expanded.has(item.message.seq)) ? (
                       <ScheduleCardNotices
                         summary={summary}
                         notices={timeline.botMentionNotices.filter(

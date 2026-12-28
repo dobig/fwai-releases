@@ -1,3 +1,4 @@
+import { pickedRuntimeMode } from "@t3tools/client-runtime/fwai/personal-agent-window"; // fwai:
 import { type M, msg } from "gt-react-native";
 import {
   clampFileAttachmentUploadBytes,
@@ -154,7 +155,7 @@ export function resolveQueuedThreadSettings(
             provider.models.find((model) => model.slug === selection.model)?.capabilities,
           )
         : withImplicitFastModeSelection(selection, providers),
-    runtimeMode: message.runtimeMode ?? thread.runtimeMode,
+    runtimeMode: pickedRuntimeMode(message.threadId, message.runtimeMode) ?? thread.runtimeMode, // fwai:
     interactionMode: resolveProviderInteractionMode(
       provider,
       message.interactionMode ?? thread.interactionMode,

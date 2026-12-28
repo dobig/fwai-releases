@@ -5,6 +5,8 @@ Track token usage, cache hit rates, estimated API-equivalent costs, and pooled s
 - **Open Usage**: Click **Usage** in the sidebar, press `mod+u` (web/desktop outside terminals), or pick **Usage** on mobile.
 - **Quick shortcuts** (web/desktop on Usage): `C` (Cost), `T` (Tokens), `L` (Limits), `mod+Shift+1/2/3/4` (24h / 7d / 30d / 90d), `Esc` (back).
 
+On web and desktop, the sidebar shows **Usage** only in [professional mode](./README.md#general-and-professional-mode). <!-- fwai: -->
+
 ## Understand your usage
 
 Usage aggregates history across Codex, Claude Code, and Antigravity from your selected environments. Estimates reflect API-equivalent rates (not your subscription bill); **Premium** shows Fast/Ultrafast surcharge, and **Other** shows unsplit provider-reported costs.

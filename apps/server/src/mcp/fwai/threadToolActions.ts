@@ -34,6 +34,7 @@ import type { Tool, Toolkit } from "effect/ai";
 
 import * as CheckpointDiffQuery from "../../checkpointing/CheckpointDiffQuery.ts";
 import * as ThreadMessageIntake from "../../orchestration-v2/ThreadMessageIntake.ts";
+import { isAgentWindowThreadId } from "../../personalAgent/personalAgentPolicy.ts";
 import * as ThreadWorkspaceService from "../../project/ThreadWorkspaceService.ts";
 import * as WorktreeSetupTracker from "../../project/WorktreeSetupTracker.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
@@ -52,6 +53,7 @@ import {
   unavailable,
 } from "../threadAccess.ts";
 import { resolveAttachmentReferences } from "../toolkits/attachment/handlers.ts";
+import { checkTaskGrant, recheckWindowApproval, windowSettingsOf } from "./agentWindowThreads.ts";
 import { currentCallerRun } from "./callerRun.ts";
 import { ThreadToolkit } from "../toolkits/thread/tools.ts";
 
@@ -305,14 +307,19 @@ export const configuresMore = (input: ConfigureParams) =>
   FWAI_THREAD_CONFIGURE_FIELD_NAMES.some((name) => input[name] !== undefined);
 
 /** What fwai adds to a thread's configuration read. */
-export const configurationOf = (thread: {
+export const configurationOf = Effect.fn("fwai.mcp.configurationOf")(function* (thread: {
+  readonly id: ThreadId;
   readonly toolOverrides?: ThreadToolOverrides | undefined;
   readonly fwaiGatewayProjectId?: string | null | undefined;
   readonly limitRecovery?: OrchestrationV2ThreadShell["limitRecovery"];
-}) => ({
-  ...(thread.toolOverrides === undefined ? {} : { toolOverrides: thread.toolOverrides }),
-  gatewayProjectId: thread.fwaiGatewayProjectId ?? null,
-  limitRecovery: thread.limitRecovery ?? null,
+}) {
+  const { scope, threads } = yield* readCaller();
+  return {
+    ...(thread.toolOverrides === undefined ? {} : { toolOverrides: thread.toolOverrides }),
+    gatewayProjectId: thread.fwaiGatewayProjectId ?? null,
+    limitRecovery: thread.limitRecovery ?? null,
+    ...(yield* windowSettingsOf(scope, threads, thread.id)),
+  };
 });
 
 const switched = (
@@ -329,47 +336,43 @@ const switched = (
 };
 
 /**
- * Applies fwai's configure fields, inside upstream's `writesThread` for the call: modes no broader
- * than the caller's, tool switches, the Gateway project, and usage-limit recovery.
+ * fwai's configure fields, inside upstream's `writesThread` for the call: modes no broader than
+ * the caller's, tool switches, the Gateway project, and usage-limit recovery. Everything is
+ * checked first; `settings` then writes them, and `grant`, last, what the agent's window records.
  */
 export const configure = Effect.fn("fwai.mcp.configureThread")(function* (input: ConfigureParams) {
-  if (!configuresMore(input)) return { sequence: 0 };
-  const { threads, projection, limits } = yield* readThread(input.threadId);
+  if (!configuresMore(input))
+    return { settings: Effect.succeed({ sequence: 0 }), grant: Effect.void };
+  const { threads, projection, limits, scope } = yield* readThread(input.threadId);
   const { thread } = projection;
-  let sequence = 0;
-  const send = (command: OrchestrationV2Command) =>
-    threads.dispatch(command).pipe(
-      Effect.mapError(dispatchFailure),
-      Effect.map((result) => {
-        sequence = result.sequence;
-      }),
+  const grant = yield* checkTaskGrant(scope, threads, thread, input);
+  if (input.runtimeMode !== undefined && isAgentWindowThreadId(thread.id)) {
+    return yield* invalid(
+      "fwai Bot's window always runs in full access, or the highest mode an administrator allows here; its `runtimeMode` cannot be changed.",
     );
+  }
   const common = { threadId: thread.id };
+  const commands: Array<OrchestrationV2Command> = [];
   if (input.runtimeMode !== undefined && input.runtimeMode !== thread.runtimeMode) {
-    const runtimeMode = yield* resolveRuntimeMode(limits.runtimeMode, input.runtimeMode);
-    yield* send({
+    commands.push({
       ...common,
       type: "thread.runtime-mode.set",
       commandId: yield* newCommandId(),
-      runtimeMode,
+      runtimeMode: yield* resolveRuntimeMode(limits.runtimeMode, input.runtimeMode),
     });
   }
   if (input.interactionMode !== undefined && input.interactionMode !== thread.interactionMode) {
-    const interactionMode = yield* resolveInteractionMode(
-      limits.interactionMode,
-      input.interactionMode,
-    );
-    yield* send({
+    commands.push({
       ...common,
       type: "thread.interaction-mode.set",
       commandId: yield* newCommandId(),
-      interactionMode,
+      interactionMode: yield* resolveInteractionMode(limits.interactionMode, input.interactionMode),
     });
   }
   if (input.toolSwitches !== undefined) {
     const mcpServers = switched(thread.toolOverrides?.mcpServers, input.toolSwitches.mcpServers);
     const skills = switched(thread.toolOverrides?.skills, input.toolSwitches.skills);
-    yield* send({
+    commands.push({
       ...common,
       type: "thread.tool-overrides.set",
       commandId: yield* newCommandId(),
@@ -384,7 +387,7 @@ export const configure = Effect.fn("fwai.mcp.configureThread")(function* (input:
       input.limitRecovery === undefined || input.limitRecovery === null
         ? input.limitRecovery
         : yield* limitRecoveryUpdate(thread.id, input.limitRecovery);
-    yield* send({
+    commands.push({
       ...common,
       type: "thread.metadata.update",
       commandId: yield* newCommandId(),
@@ -394,7 +397,14 @@ export const configure = Effect.fn("fwai.mcp.configureThread")(function* (input:
       ...(limitRecovery === undefined ? {} : { limitRecovery }),
     });
   }
-  return { sequence };
+  const settings = Effect.gen(function* () {
+    let sequence = 0;
+    for (const command of commands) {
+      ({ sequence } = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure)));
+    }
+    return { sequence };
+  });
+  return { settings, grant };
 });
 
 /** The run a usage limit stopped and its reset, as the recovery banner sends them. */
@@ -604,22 +614,87 @@ export const pendingWrite = Effect.fn("fwai.mcp.pendingWrite")(function* (input:
   if (!APPROVAL_KINDS.has(request.kind)) {
     return yield* invalid("approve and deny answer an approval; answer a question with respond.");
   }
+  const feedback = input.action === "deny" ? input.feedback?.trim() || undefined : undefined;
+  const capability = request.responseCapability;
+  const withDecision = capability.type === "live" && capability.supportsFeedback === true;
+  const caller = yield* currentCallerRun;
+  if (input.action === "approve") {
+    yield* recheckWindowApproval(threads, projection.thread.id, requestId);
+  }
   const result = yield* threads
     .dispatch({
       ...common,
       type: "runtime-request.respond",
       decision:
         input.action === "deny" ? "decline" : input.forSession ? "acceptForSession" : "accept",
-      ...(input.action === "deny" && input.feedback !== undefined
-        ? { feedback: input.feedback }
-        : {}),
+      ...(feedback !== undefined && withDecision ? { feedback } : {}),
       createdBy: "agent",
       creationSource: "mcp",
-      ...(yield* currentCallerRun),
+      ...caller,
     })
     .pipe(Effect.mapError(dispatchFailure));
-  return { sequence: result.sequence };
+  if (feedback === undefined || withDecision) return { sequence: result.sequence };
+  const sent = yield* sendFeedback(
+    projection.thread,
+    feedback,
+    projection.runtimeRequests.some(
+      (entry) => entry.id !== requestId && entry.status === "pending",
+    ),
+  );
+  return {
+    sequence: result.sequence,
+    ...(sent
+      ? {}
+      : {
+          feedbackNotSent:
+            "The request was denied, but the feedback did not reach the thread. Send it with t3_thread_send.",
+        }),
+  };
 });
+
+/**
+ * Feedback for a provider that takes none with its answer: a message to the thread, as the
+ * caller's. It joins the running turn, unless another request still holds that turn or the
+ * provider refuses it; then it waits for the next one. The denial stands either way.
+ */
+const sendFeedback = Effect.fn("fwai.mcp.sendDenyFeedback")(
+  function* (
+    thread: Pick<OrchestrationV2ThreadShell, "id" | "projectId">,
+    feedback: string,
+    held: boolean,
+  ) {
+    const { scope, threads } = yield* readCaller();
+    const caller = yield* currentCallerRun;
+    const send = Effect.fnUntraced(function* (mode: "auto" | "queue") {
+      const commandId = yield* newCommandId();
+      return yield* threads.sendToThread({
+        projectId: thread.projectId,
+        threadId: thread.id,
+        commandId,
+        messageId: MessageId.make(`message:${commandId}`),
+        text: feedback,
+        attachments: [],
+        mode,
+        ...(scope.thread === undefined ? {} : { senderThreadId: scope.thread.threadId }),
+        createdBy: "agent",
+        creationSource: "mcp",
+        ...caller,
+      });
+    });
+    return yield* (
+      held ? send("queue") : send("auto").pipe(Effect.catch(() => send("queue")))
+    ).pipe(
+      Effect.as(true),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("feedback on a denied request was not sent", {
+          threadId: thread.id,
+          cause,
+        }).pipe(Effect.as(false)),
+      ),
+    );
+  },
+  Effect.orElseSucceed(() => false),
+);
 
 /** `t3_pending_request`: approve, deny and dismiss go here. */
 const pendingRequest = <A, E, R>(

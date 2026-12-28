@@ -13,8 +13,10 @@ import * as Option from "effect/Option";
 
 import type * as ProjectionStore from "../ProjectionStore.ts";
 import { parentRunIdentity } from "./delegatedWakeIdentity.ts";
+import { threadMarker } from "../../personalAgent/agentWorkMarker.ts";
 import {
   collaboratorDispatchMode,
+  createdThreadFields,
   delegatedThreadFields,
   forkedThread,
   narrowedIdentity,
@@ -170,7 +172,7 @@ it.effect("a steer's follow-up continues the steered run as it was (3.4)", () =>
 it.effect("a delegated task's question wakes its parent as the run that delegated it (3.6)", () =>
   Effect.gen(function* () {
     const projections = store([groupRun]);
-    const task = { id: NodeId.make("task-1"), threadId };
+    const task = { id: NodeId.make("task-1"), threadId, childThreadId: null };
     assert.deepStrictEqual(
       yield* parentRunIdentity(projections, { ...task, runId: groupRun.id }),
       Option.some({
@@ -230,12 +232,47 @@ it("a pull request watch keeps who started it; a sync replaces only what it read
 
 it("a fork or a delegated thread is the request's that made it, never its source's (4)", () => {
   const source = { id: threadId, originBotDeliveryId: "d1" } as never;
-  assert.isUndefined(forkedThread(source, {}).originBotDeliveryId);
-  assert.strictEqual(forkedThread(source, { originBotDeliveryId: "d2" }).originBotDeliveryId, "d2");
-  assert.deepStrictEqual(delegatedThreadFields({}), { originBotDeliveryId: undefined });
-  assert.deepStrictEqual(delegatedThreadFields({ originBotDeliveryId: "d1" }), {
+  const fork = { sourceThreadId: threadId };
+  assert.isUndefined(forkedThread(source, fork).originBotDeliveryId);
+  assert.strictEqual(
+    forkedThread(source, { ...fork, originBotDeliveryId: "d2" }).originBotDeliveryId,
+    "d2",
+  );
+  assert.deepStrictEqual(delegatedThreadFields({}, { id: threadId }), {
+    originBotDeliveryId: undefined,
+  });
+  assert.deepStrictEqual(delegatedThreadFields({ originBotDeliveryId: "d1" }, { id: threadId }), {
     originBotDeliveryId: "d1",
   });
+});
+
+it("what a colleague's work thread starts or is forked into stays that request's", () => {
+  const work = ThreadId.make("personal-agent-work-areq_1~2");
+  // A work thread from before the stored marker is known by its id.
+  assert.strictEqual(threadMarker({ id: work }), "areq_1~2");
+  assert.isUndefined(threadMarker({ id: threadId }));
+  assert.strictEqual(delegatedThreadFields({}, { id: work }).originAgentRequestId, "areq_1~2");
+  assert.strictEqual(
+    delegatedThreadFields({}, { id: threadId, originAgentRequestId: "areq_1" })
+      .originAgentRequestId,
+    "areq_1",
+  );
+  const copied = { id: threadId } as never;
+  assert.strictEqual(
+    forkedThread(copied, { sourceThreadId: work }).originAgentRequestId,
+    "areq_1~2",
+  );
+  assert.isUndefined(forkedThread(copied, { sourceThreadId: threadId }).originAgentRequestId);
+  assert.strictEqual(
+    createdThreadFields({ originAgentRequestId: "areq_1" }).originAgentRequestId,
+    "areq_1",
+  );
+  // A client never names one, with or without a first message.
+  const created = withMessageAuthor(
+    { type: "thread.create", originAgentRequestId: "areq_1" } as never,
+    undefined,
+  );
+  assert.notProperty(created, "originAgentRequestId");
 });
 
 it("a client cannot claim who a run acts as, nor that it continues one (3.3, 3.7, 4, 8)", () => {

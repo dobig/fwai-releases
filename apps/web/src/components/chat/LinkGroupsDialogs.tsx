@@ -57,6 +57,7 @@ import {
   LINK_NAME_MAX_LENGTH,
   LINK_PURPOSE_MAX_LENGTH,
 } from "@t3tools/client-runtime/link-groups";
+import { T, Var, msg, useGT, useMessages } from "gt-react";
 import {
   type LinkChainDialogTarget,
   linkChainDialogAtom,
@@ -127,6 +128,7 @@ function LinkGroupChoiceDialog({
   readonly target: LinkGroupChoiceDialogTarget;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const { threadRef, candidate, command } = target;
   const shells = useQuietThreadShells();
   const projects = useProjects();
@@ -145,7 +147,7 @@ function LinkGroupChoiceDialog({
       .find((thread) => thread.environmentId === environmentId && thread.id === threadId)
       ?.title.trim() ||
     fallback?.trim() ||
-    "Unknown thread";
+    gt`Unknown thread`;
   const current = titleOf(threadRef.environmentId, threadRef.threadId);
   const choices = linkGroupChoices({
     groups,
@@ -187,14 +189,20 @@ function LinkGroupChoiceDialog({
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Link {candidate.title} with…</DialogTitle>
+          <DialogTitle>
+            <T>
+              Link <Var>{candidate.title}</Var> with…
+            </T>
+          </DialogTitle>
           <DialogDescription>
-            {current} and {candidate.title} belong to several groups.
+            <T>
+              <Var>{current}</Var> and <Var>{candidate.title}</Var> belong to several groups.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <RadioGroup
-            aria-label="Group"
+            aria-label={gt({ context: "a group of linked threads" })`Group`}
             value={choice}
             onValueChange={(value) => setChoice(value as LinkGroupChoice)}
           >
@@ -208,26 +216,30 @@ function LinkGroupChoiceDialog({
                   <span className="truncate font-medium">{group.name}</span>
                   <span className="truncate text-muted-foreground text-xs">
                     {group.unavailable === "member"
-                      ? "Already linked"
+                      ? gt`Already linked`
                       : group.unavailable === "full"
-                        ? "Full"
-                        : `With ${group.memberTitles.join(", ") || "no other threads"}`}
+                        ? gt({ context: "a group that takes no more threads" })`Full`
+                        : group.memberTitles.length === 0
+                          ? gt`With no other threads`
+                          : gt`With ${{ threads: group.memberTitles.join(", ") }}`}
                   </span>
                 </span>
               </label>
             ))}
             <label className="flex cursor-pointer items-start gap-2 text-sm">
               <Radio value={NEW_GROUP} />
-              <span className="font-medium">New group</span>
+              <span className="font-medium">
+                <T>New group</T>
+              </span>
             </label>
           </RadioGroup>
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose} disabled={running}>
-            Cancel
+            <T>Cancel</T>
           </Button>
           <Button size="sm" onClick={() => void confirm()} disabled={choice === null || running}>
-            {running ? "Linking..." : "Link"}
+            {running ? gt`Linking...` : gt`Link`}
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -249,6 +261,7 @@ function LinkThreadsDialog({
   readonly command: LinkCommandInput;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const shells = useQuietThreadShells();
   const projects = useProjects();
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
@@ -427,16 +440,17 @@ function LinkThreadsDialog({
     toastManager.add({
       type: "success",
       title: {
-        link: "Threads linked",
-        add: "Threads added",
-        join: "Added this thread",
-        save: "Purpose updated",
+        link: gt`Threads linked`,
+        add: gt`Threads added`,
+        join: gt`Added this thread`,
+        save: gt`Purpose updated`,
       }[action],
       description: targetGroup?.name ?? groupName,
     });
     onClose();
   };
 
+  const currentTitle = current?.title.trim();
   const sharedNames = [...new Set(plan.grants.map((grant) => grant.target.label))].join(", ");
 
   return (
@@ -448,16 +462,22 @@ function LinkThreadsDialog({
     >
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Link with…</DialogTitle>
+          <DialogTitle>
+            <T>Link with…</T>
+          </DialogTitle>
           <DialogDescription>
-            Agents in linked threads hand each other tasks. Say what each thread owns, so its peers
-            know what to send it.
+            <T>
+              Agents in linked threads hand each other tasks. Say what each thread owns, so its
+              peers know what to send it.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {groups.length === 0 ? null : (
             <div className="flex flex-col gap-2">
-              <Label htmlFor="link-group-choice">Group</Label>
+              <Label htmlFor="link-group-choice">
+                <T>Group</T>
+              </Label>
               <Select
                 value={groupChoice}
                 onValueChange={(value) => {
@@ -467,10 +487,12 @@ function LinkThreadsDialog({
                 }}
               >
                 <SelectTrigger id="link-group-choice" size="sm">
-                  <SelectValue>{targetGroup?.name ?? "New group"}</SelectValue>
+                  <SelectValue>{targetGroup?.name ?? gt`New group`}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
-                  <SelectItem value={NEW_GROUP}>New group</SelectItem>
+                  <SelectItem value={NEW_GROUP}>
+                    <T>New group</T>
+                  </SelectItem>
                   {groups.map((group) => (
                     <SelectItem key={group.linkId} value={group.linkId}>
                       {group.name}
@@ -482,7 +504,9 @@ function LinkThreadsDialog({
           )}
           {targetGroup !== null ? null : (
             <div className="flex flex-col gap-2">
-              <Label htmlFor="link-group-name">Group name</Label>
+              <Label htmlFor="link-group-name">
+                <T>Group name</T>
+              </Label>
               <Input
                 id="link-group-name"
                 value={groupName}
@@ -494,12 +518,18 @@ function LinkThreadsDialog({
           {editsOwnPurpose ? (
             <div className="flex flex-col gap-2">
               <Label htmlFor="link-own-purpose">
-                What does {current?.title.trim() || "this thread"} own?
+                {currentTitle ? (
+                  <T>
+                    What does <Var>{currentTitle}</Var> own?
+                  </T>
+                ) : (
+                  <T>What does this thread own?</T>
+                )}
               </Label>
               <Input
                 id="link-own-purpose"
                 value={ownPurpose}
-                placeholder="The repo, area or job it owns"
+                placeholder={gt`The repo, area or job it owns`}
                 maxLength={LINK_PURPOSE_MAX_LENGTH}
                 onChange={(event) => setOwnPurpose(event.target.value)}
               />
@@ -507,18 +537,22 @@ function LinkThreadsDialog({
           ) : null}
           <div className="flex flex-col gap-2">
             <Label htmlFor="link-thread-search">
-              Threads to link ({adding}/{Math.max(capacity, 0)})
+              <T>
+                Threads to link (<Var>{adding}</Var>/<Var>{Math.max(capacity, 0)}</Var>)
+              </T>
             </Label>
             <Input
               id="link-thread-search"
               type="search"
               value={query}
-              placeholder="Search threads"
+              placeholder={gt`Search threads`}
               onChange={(event) => setQuery(event.target.value)}
             />
             {visible.length === 0 ? (
               <p className="text-muted-foreground text-sm">
-                {candidates.length === 0 ? "There are no threads to link." : "No threads match."}
+                {candidates.length === 0
+                  ? gt`There are no threads to link.`
+                  : gt`No threads match.`}
               </p>
             ) : (
               <ul className="m-0 flex max-h-72 list-none flex-col overflow-y-auto rounded-lg border p-0">
@@ -540,9 +574,9 @@ function LinkThreadsDialog({
                       {checked ? (
                         <Input
                           size="sm"
-                          aria-label={`What ${candidate.title} owns`}
+                          aria-label={gt`What ${{ title: candidate.title }} owns`}
                           value={purposeOf(candidate, entry.purpose)}
-                          placeholder="The repo, area or job it owns"
+                          placeholder={gt`The repo, area or job it owns`}
                           maxLength={LINK_PURPOSE_MAX_LENGTH}
                           onChange={(event) => setPurpose(candidate, event.target.value)}
                         />
@@ -556,12 +590,21 @@ function LinkThreadsDialog({
           {needsShare ? (
             <div className="flex flex-col gap-2 rounded-lg border p-2.5">
               <p className="text-sm">
-                Linking shares {current?.title.trim() || "this thread"} with {sharedNames} as a
-                collaborator, so their agents can send it tasks.
+                {currentTitle ? (
+                  <T>
+                    Linking shares <Var>{currentTitle}</Var> with <Var>{sharedNames}</Var> as a
+                    collaborator, so their agents can send it tasks.
+                  </T>
+                ) : (
+                  <T>
+                    Linking shares this thread with <Var>{sharedNames}</Var> as a collaborator, so
+                    their agents can send it tasks.
+                  </T>
+                )}
               </p>
               <div className="flex items-center justify-between gap-3">
                 <Label htmlFor="link-share-approval">
-                  Commands and file changes need my approval
+                  <T>Commands and file changes need my approval</T>
                 </Label>
                 <Switch
                   id="link-share-approval"
@@ -571,7 +614,7 @@ function LinkThreadsDialog({
               </div>
               {canShare ? null : (
                 <p className="text-destructive text-xs">
-                  You cannot share threads in this environment.
+                  <T>You cannot share threads in this environment.</T>
                 </p>
               )}
             </div>
@@ -584,16 +627,18 @@ function LinkThreadsDialog({
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose} disabled={creating}>
-            Cancel
+            <T>Cancel</T>
           </Button>
           <Button size="sm" onClick={() => void confirm()} disabled={!canSubmit}>
             {creating
-              ? "Linking..."
+              ? gt`Linking...`
               : {
-                  link: needsShare ? "Share and link" : "Link threads",
-                  add: needsShare ? "Share and add" : "Add threads",
-                  join: needsShare ? "Share and join" : "Join group",
-                  save: "Save",
+                  link: needsShare ? gt`Share and link` : gt`Link threads`,
+                  add: needsShare ? gt`Share and add` : gt`Add threads`,
+                  join: needsShare
+                    ? gt`Share and join`
+                    : gt({ context: "a group of linked threads" })`Join group`,
+                  save: gt`Save`,
                 }[action]}
           </Button>
         </DialogFooter>
@@ -612,7 +657,11 @@ function LinkCandidateOrigin({ candidate }: { readonly candidate: LinkCandidate 
       ) : (
         <span className="max-w-32 truncate">{candidate.environmentLabel}</span>
       )}
-      {candidate.online ? null : <Badge variant="secondary">Offline</Badge>}
+      {candidate.online ? null : (
+        <Badge variant="secondary">
+          <T>Offline</T>
+        </Badge>
+      )}
     </span>
   );
 }
@@ -621,15 +670,15 @@ const CHAIN_STATUS: Record<
   LinkChainTask["status"],
   { readonly label: string; readonly variant: "info" | "success" | "error" | "secondary" }
 > = {
-  queued: { label: "Queued", variant: "info" },
-  running: { label: "Running", variant: "info" },
-  waiting: { label: "Waiting", variant: "info" },
-  waiting_for_owner_approval: { label: "Awaiting approval", variant: "info" },
-  peer_offline: { label: "Peer offline", variant: "secondary" },
-  completed: { label: "Completed", variant: "success" },
-  failed: { label: "Failed", variant: "error" },
-  stopped: { label: "Stopped", variant: "secondary" },
-  interrupted: { label: "Stopped", variant: "secondary" },
+  queued: { label: msg("Queued"), variant: "info" },
+  running: { label: msg("Running"), variant: "info" },
+  waiting: { label: msg("Waiting"), variant: "info" },
+  waiting_for_owner_approval: { label: msg("Awaiting approval"), variant: "info" },
+  peer_offline: { label: msg("Peer offline"), variant: "secondary" },
+  completed: { label: msg("Completed"), variant: "success" },
+  failed: { label: msg("Failed"), variant: "error" },
+  stopped: { label: msg("Stopped"), variant: "secondary" },
+  interrupted: { label: msg("Stopped"), variant: "secondary" },
 };
 
 function LinkChainDialog({
@@ -639,6 +688,7 @@ function LinkChainDialog({
   readonly target: LinkChainDialogTarget;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const chainQuery = useEnvironmentQuery(
     serverEnvironment.linkChain({
       environmentId: target.environmentId,
@@ -652,7 +702,8 @@ function LinkChainDialog({
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const titleOf = (threadId: ThreadId) =>
     shells.find((thread) => thread.environmentId === target.environmentId && thread.id === threadId)
-      ?.title ?? "Unknown thread";
+      ?.title ?? gt`Unknown thread`;
+  const m = useMessages();
   const nodes = flattenLinkChain(chainQuery.data?.tasks ?? []);
 
   const openThread = (threadId: ThreadId) => {
@@ -677,23 +728,29 @@ function LinkChainDialog({
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogPopup className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>Task chain</DialogTitle>
+          <DialogTitle>
+            <T>Task chain</T>
+          </DialogTitle>
           <DialogDescription>
-            Who assigned what to whom. Stopping a task also stops every task derived from it.
+            <T>Who assigned what to whom. Stopping a task also stops every task derived from it.</T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {chainQuery.error !== null ? (
             <p role="alert" className="text-destructive text-sm">
-              Could not load the chain: {chainQuery.error}
+              <T>
+                Could not load the chain: <Var>{chainQuery.error}</Var>
+              </T>
             </p>
           ) : chainQuery.data === null ? (
-            <p className="text-muted-foreground text-sm">Loading…</p>
+            <p className="text-muted-foreground text-sm">
+              <T>Loading…</T>
+            </p>
           ) : (
             <>
               {chainQuery.data.stopped ? (
                 <p className="text-muted-foreground text-sm">
-                  This chain was stopped. Its agents cannot assign new tasks in it.
+                  <T>This chain was stopped. Its agents cannot assign new tasks in it.</T>
                 </p>
               ) : null}
               <ol className="m-0 flex list-none flex-col gap-1 p-0">
@@ -720,17 +777,17 @@ function LinkChainDialog({
                           {titleOf(task.assignee.threadId)}
                         </InlineButton>
                         <span className="min-w-0 flex-1" />
-                        <Badge variant={status.variant}>{status.label}</Badge>
+                        <Badge variant={status.variant}>{m(status.label)}</Badge>
                         {canStop && isLiveLinkChainTask(task.status) ? (
                           <Button
                             size="xs"
                             variant="ghost-destructive"
                             disabled={stoppingId !== null}
-                            aria-label={`Stop task for ${titleOf(task.assignee.threadId)}`}
+                            aria-label={gt`Stop task for ${{ thread: titleOf(task.assignee.threadId) }}`}
                             onClick={() => void stop(task)}
                           >
                             <SquareIcon aria-hidden className="fill-current" />
-                            Stop
+                            <T>Stop</T>
                           </Button>
                         ) : null}
                       </div>
@@ -738,20 +795,26 @@ function LinkChainDialog({
                         text={task.prompt}
                         className="text-muted-foreground text-xs"
                         collapsedClassName="line-clamp-2"
-                        expandLabel="Show full task"
+                        expandLabel={gt`Show full task`}
                       />
                       {task.result ? (
                         <div className="flex min-w-0 flex-col gap-0.5 border-t pt-1.5 text-xs">
-                          <span className="font-medium text-muted-foreground">Reply</span>
+                          <span className="font-medium text-muted-foreground">
+                            <T>Reply</T>
+                          </span>
                           <ExpandableText
                             text={task.result}
                             collapsedClassName="line-clamp-4"
-                            expandLabel="Show full reply"
+                            expandLabel={gt`Show full reply`}
                           />
                         </div>
                       ) : null}
                       {task.stoppedBy === null ? null : (
-                        <p className="text-muted-foreground text-xs">Stopped by {task.stoppedBy}</p>
+                        <p className="text-muted-foreground text-xs">
+                          <T>
+                            Stopped by <Var>{task.stoppedBy}</Var>
+                          </T>
+                        </p>
                       )}
                     </li>
                   );
@@ -767,10 +830,10 @@ function LinkChainDialog({
             disabled={chainQuery.isPending}
             onClick={() => chainQuery.refresh()}
           >
-            Refresh
+            <T>Refresh</T>
           </Button>
           <Button size="sm" onClick={onClose}>
-            Done
+            <T>Done</T>
           </Button>
         </DialogFooter>
       </DialogPopup>

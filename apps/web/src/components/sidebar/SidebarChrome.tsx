@@ -18,6 +18,8 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
+import { useModeHiddenEntries } from "../../fwai/generalMode/generalModeSidebar"; // fwai:
+import { useProfessionalMode } from "../../fwai/generalMode/professionalMode"; // fwai:
 import { FwaiTeamEditionBadge } from "../../fwai/fwaiSidebarChrome"; // fwai:
 import { PendingShareRequestsBadge } from "../sharing/PendingShareRequestsBadge"; // fwai:
 import {
@@ -245,10 +247,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
-  const hasMcpFailures = useAtomValue(hasMcpFailuresAtom);
+  const professionalMode = useProfessionalMode(); // fwai:
+  const hasMcpFailures = useAtomValue(hasMcpFailuresAtom) && professionalMode; // fwai:
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
-  const [hiddenEntries] = useHiddenNavigationEntries();
+  const hiddenEntries = useModeHiddenEntries(useHiddenNavigationEntries()[0]); // fwai:
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);

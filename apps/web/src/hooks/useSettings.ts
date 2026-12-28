@@ -52,6 +52,8 @@ import { useTheme } from "./useTheme";
 import { type M, useMessages, msg } from "gt-react";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { savedModeAtom } from "~/fwai/generalMode/professionalModeAtom"; // fwai:
+import { saveFirstSettings, settingsWithoutSavedOnes } from "~/fwai/generalMode/firstMode"; // fwai:
 
 const CLIENT_SETTINGS_PERSISTENCE_ERROR_SCOPE = "[CLIENT_SETTINGS]";
 
@@ -86,6 +88,7 @@ function getClientSettingsSnapshot(): ClientSettings {
 
 function replaceClientSettingsSnapshot(settings: ClientSettings): void {
   clientSettingsSnapshot = settings;
+  appAtomRegistry.set(savedModeAtom, settings.fwaiProfessionalMode); // fwai:
   emitClientSettingsChange();
 }
 
@@ -94,6 +97,9 @@ function setClientSettingsHydrationStatus(nextStatus: ClientSettingsHydrationSta
     return;
   }
   clientSettingsHydrationStatus = nextStatus;
+  // fwai: the mode is unknown while the settings are not loaded, also after a failure
+  const savedMode = nextStatus === "ready" ? clientSettingsSnapshot.fwaiProfessionalMode : null; // fwai:
+  appAtomRegistry.set(savedModeAtom, savedMode); // fwai:
   emitClientSettingsHydrationChange();
 }
 
@@ -144,10 +150,12 @@ async function hydrateClientSettings(): Promise<void> {
       if (persistedSettings) {
         replaceClientSettingsSnapshot({ ...DEFAULT_CLIENT_SETTINGS, ...persistedSettings });
       }
+      if (!persistedSettings) replaceClientSettingsSnapshot(settingsWithoutSavedOnes()); // fwai:
       unsubscribeOtherTabClientSettings ??= subscribeBrowserClientSettingsWrites(
         refreshClientSettingsFromOtherTab,
       );
       setClientSettingsHydrationStatus("ready");
+      if (!persistedSettings) saveFirstSettings(persistClientSettingsPatch); // fwai:
     } catch (error) {
       if (hydrationGeneration === clientSettingsHydrationGeneration) {
         setClientSettingsHydrationStatus("failed");
@@ -677,6 +685,7 @@ export function updateClientSettings(patch: ClientSettingsPatch): Promise<void> 
 export function __resetClientSettingsPersistenceForTests(): void {
   clientSettingsHydrationGeneration += 1;
   clientSettingsSnapshot = DEFAULT_CLIENT_SETTINGS;
+  appAtomRegistry.set(savedModeAtom, null); // fwai:
   clientSettingsHydrationStatus = "pending";
   clientSettingsHydrationPromise = null;
   clientSettingsPersistenceQueue = Promise.resolve();
@@ -690,6 +699,7 @@ export function __resetClientSettingsPersistenceForTests(): void {
 export function __setClientSettingsForTests(settings: ClientSettings): void {
   clientSettingsHydrationGeneration += 1;
   clientSettingsSnapshot = settings;
+  appAtomRegistry.set(savedModeAtom, settings.fwaiProfessionalMode); // fwai:
   clientSettingsHydrationStatus = "ready";
   clientSettingsHydrationPromise = null;
 }

@@ -85,7 +85,7 @@ describe("Focus rows", () => {
     ]);
   });
 
-  it("leaves the commands unticked in a group out of Allow all", () => {
+  it("leaves the commands unticked in a group out of Approve all", () => {
     const all = focusIncludedEntries(
       groups.map((decision) => decision.group),
       new Set(),

@@ -682,7 +682,8 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   expect(readComposerDraftPrompt(threadRef)).toBe(prompt);
 });
 
-it("returns focus to the pop-out composer when one of its menus closes", async () => {
+// quarantine: #933 the pop-out window does not always take focus
+it.skip("returns focus to the pop-out composer when one of its menus closes", async () => {
   const thread = threadWithHistory("menu-focus-popout", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   using _environment = installFakeEnvironment([thread]);

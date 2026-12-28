@@ -1,5 +1,6 @@
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import { useGT, useMessages } from "gt-react-native";
+import { useIsChoosableScope } from "../../fwai/personalAgent/agentProjects"; // fwai:
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
@@ -256,10 +257,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       pendingTasks: [],
       projectSortOrder: "updated_at",
     }),
-  ).map((scope) => ({
-    key: scope.key,
-    label: scope.title,
-  }));
+  )
+    .filter(useIsChoosableScope())
+    .map((scope) => ({
+      // fwai:
+      key: scope.key,
+      label: scope.title,
+    }));
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
     [projectScopes],
@@ -858,10 +862,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   );
 
   // A non-empty list carries shared threads as a row above Settled.
-  const sharedThreadSections =
-    props.searchQuery.trim().length > 0 || listItems.length > 0 ? null : (
-      <SharedThreadSections pane="sidebar" />
-    );
+  const fwaiSearching = props.searchQuery.trim().length > 0; // fwai:
+  const sharedThreadSections = (
+    <>{fwaiSearching || listItems.length > 0 ? null : <SharedThreadSections pane="sidebar" />}</>
+  );
 
   if (Platform.OS === "ios") {
     return (

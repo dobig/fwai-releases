@@ -1,4 +1,4 @@
-import { type AgentRequestId, OrchestratorMcpFailure } from "@t3tools/contracts";
+import { agentInboxEntry, type AgentRequestId, OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import * as PersonalAgentService from "../../../personalAgent/PersonalAgentService.ts";
@@ -49,7 +49,14 @@ const handlers = {
         body: input.body,
         ...(input.context === undefined ? {} : { context: input.context }),
       });
-      return { requestId: request.id, status: request.status };
+      // Written on this computer, not yet at the relay: it goes once the computer is online.
+      return {
+        requestId: request.id,
+        status:
+          request.progress === "queued"
+            ? "queued: it is sent once this computer is online"
+            : request.status,
+      };
     }),
   ),
   fwai_agent_colleagues: McpToolAccess.readsAsCaller(() =>
@@ -63,7 +70,7 @@ const handlers = {
     Effect.gen(function* () {
       const threadId = yield* callerThread("fwai_agent_inbox");
       const service = yield* PersonalAgentService.PersonalAgentService;
-      return { requests: yield* service.inbox(threadId) };
+      return { requests: (yield* service.inbox(threadId)).map(agentInboxEntry) };
     }),
   ),
   fwai_agent_propose: McpToolAccess.readsAsCaller((input) =>
@@ -103,6 +110,18 @@ const handlers = {
       const threadId = yield* callerThread("fwai_agent_prior_request_read");
       const service = yield* PersonalAgentService.PersonalAgentService;
       return yield* service.readPriorRequest(threadId, input.requestId);
+    }),
+  ),
+  fwai_agent_work_start: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const threadId = yield* callerThread("fwai_agent_work_start");
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.startWork({
+        callerThreadId: threadId,
+        requestId: input.requestId,
+        context: input.context,
+      });
+      return { requestId: input.requestId, status: "started" };
     }),
   ),
 } satisfies McpToolAccess.Handlers<typeof PersonalAgentToolkit.tools>;

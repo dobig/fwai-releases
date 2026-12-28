@@ -7,6 +7,9 @@ import { readAloudController } from "../read-aloud/playback";
 import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
 import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
 import { InlineOptionsReply, replyOf } from "../../fwai/inlineOptions/FwaiInlineOptions"; // fwai:
+import { useInlineOptionsFeedScroll } from "../../fwai/inlineOptions/fwaiInlineOptionsFeed"; // fwai:
+import * as FwaiSideChat from "../../fwai/chat/SideChatReplyHighlight"; // fwai:
+import { agentOutcomeRequestId } from "@t3tools/client-runtime/fwai/agent-outcome-notice"; // fwai:
 import {
   markReadAloudUserScroll,
   readAloudFeedScrolled,
@@ -3499,6 +3502,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     [readsHere],
   );
   const { listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
+  useInlineOptionsFeedScroll(listRef, props); // fwai: a reply's "Other" input scrolls above the keyboard
   const workflowOpening = useWorkflowOpening(props.detailRef);
   const guestShare = useThreadGuestShare(props.detailRef);
   const deviceType = useDeviceType();
@@ -4981,6 +4985,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         ) {
           return undefined;
         }
+        if (
+          entry.activities.some(({ projectedItem }) => agentOutcomeRequestId(projectedItem.item))
+        ) {
+          return undefined; // fwai: a colleague's answer has its own height
+        }
         return entry.activities.some(
           (activity) => activity.prominent || expandedWorkRows[activity.id],
         )
@@ -5168,6 +5177,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           ) : props.preparingWorktree && info.index === setupAnchorIndex ? (
             <WorktreePreparingHeader />
           ) : null}
+          <FwaiSideChat.SideChatReplyHighlight feed={props} entry={info.item} /* fwai: */ />
         </ThreadMediaVisibility>
       </MessageImageGalleryScope>
     </DisclosureRow>
@@ -5282,6 +5292,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onItemSizeChanged={handleItemSizeChanged}
             onScroll={handleScroll}
             onScrollBeginDrag={(event) => {
+              FwaiSideChat.stopSideChatReplyJump(); // fwai: the user takes the scroll
               isDraggingRef.current = true;
               keyboardDismissDragOriginRef.current =
                 Platform.OS === "ios" && KeyboardController.isVisible()

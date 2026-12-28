@@ -1,10 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { withoutPersonalAgentThreads } from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { personalAgent } from "../state/personalAgent";
+import { personalAgentWindowRowsAtom } from "../state/personalAgent";
 import { serverEnvironment } from "../state/server";
 import { readCanShareWithOrganization } from "../state/sharing";
 import type { MenuThread } from "./fwaiSidebar";
@@ -43,15 +42,10 @@ export function fwaiThreadMenuFlags(
   };
 }
 
-interface ListedThread {
-  readonly id: string;
-  readonly environmentId: string;
-}
-
-/** The personal agent has its own row at the top, so its threads stay out of the list. */
-export function useFwaiSidebarThreads<T extends ListedThread>(
-  threads: ReadonlyArray<T>,
-): ReadonlyArray<T> {
-  const agent = useAtomValue(personalAgent.stateValueAtom).agent;
-  return withoutPersonalAgentThreads(threads, agent);
+/**
+ * The listed threads with the agent's windows, which its row stands for: an open window, or a task
+ * of one, is selected by that row.
+ */
+export function useRowThreads(threads: ReadonlyArray<EnvironmentThreadShell>) {
+  return [...threads, ...useAtomValue(personalAgentWindowRowsAtom)];
 }

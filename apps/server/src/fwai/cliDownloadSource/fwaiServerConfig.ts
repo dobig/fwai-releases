@@ -1,9 +1,15 @@
-import type { ServerConfig, ServerConfigStreamEvent } from "@t3tools/contracts";
+import type {
+  AuthAccountPrincipal,
+  ServerConfig,
+  ServerConfigStreamEvent,
+} from "@t3tools/contracts";
 import type { FwaiCliDownloadSourceKind } from "@t3tools/shared/fwaiCliDownloadSource";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
+import { personalAgentProjectFields } from "../../personalAgent/personalAgentProjectConfig.ts";
 import { FwaiCliDownloadSource } from "./FwaiCliDownloadSource.ts";
 
 type Fields = Pick<ServerConfig, "fwaiCliDownloadSource">;
@@ -15,7 +21,7 @@ const toFields = (source: Option.Option<FwaiCliDownloadSourceKind>, mirrorBase: 
   });
 
 /** The server config's download source; clients show official commands until it is known. */
-export const fwaiServerConfigFields: Effect.Effect<Fields> = Effect.serviceOption(
+const downloadSourceFields: Effect.Effect<Fields> = Effect.serviceOption(
   FwaiCliDownloadSource,
 ).pipe(
   Effect.flatMap(
@@ -26,6 +32,16 @@ export const fwaiServerConfigFields: Effect.Effect<Fields> = Effect.serviceOptio
     }),
   ),
 );
+
+/** Every field fwai adds to the server config, as this session may see it. */
+export const fwaiServerConfigFields = (session: {
+  readonly principal?: AuthAccountPrincipal | undefined;
+}) =>
+  Effect.zipWith(
+    downloadSourceFields,
+    isCollaboratorPrincipal(session.principal) ? Effect.succeed({}) : personalAgentProjectFields,
+    (source, agent) => ({ ...source, ...agent }),
+  );
 
 export interface FwaiConfigFieldsResolved {
   readonly type: "fwaiConfigFieldsResolved";

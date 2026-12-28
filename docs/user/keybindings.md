@@ -6,6 +6,8 @@ To free a default shortcut, choose **Unassign** from its row menu (**Reset to de
 
 > Note: `mod` means `Cmd` on macOS and `Ctrl` on Windows and Linux.
 
+On web and desktop, **Settings → Keybindings** is listed only in [professional mode](./README.md#general-and-professional-mode). <!-- fwai: -->
+
 ## Common composer shortcuts
 
 | Action                      | Default         | Notes                                                                                                                                    |

@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import "../fwaiContentWidth.css";
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 
@@ -206,6 +207,10 @@ describe("direct conversation", () => {
     await expect.element(screen.getByRole("heading", { name: "alice" })).toBeVisible();
 
     const composer = screen.getByRole("textbox", { name: "Message" });
+    // The timeline and the composer share one pane, so their width follows it.
+    const pane = composer.element().closest<HTMLElement>("[data-fwai-content-pane]");
+    expect(getComputedStyle(pane!).containerType).toBe("inline-size");
+    expect(pane!.contains(screen.getByText("Can we move the review to 4?").element())).toBe(true);
     await userEvent.fill(composer, "Sure, 4 works");
     await userEvent.keyboard("{Enter}");
     await expect.element(screen.getByText("Sure, 4 works")).toBeVisible();

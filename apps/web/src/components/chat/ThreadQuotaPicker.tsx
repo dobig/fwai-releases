@@ -3,7 +3,7 @@ import {
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { T, Var, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, GaugeIcon } from "lucide-react";
 
 import type { FwaiQuotaProject } from "../../fwaiAccount/session";
@@ -46,9 +46,10 @@ export interface ThreadFwaiGateway {
 const FOLLOW_DEFAULT = "__default__";
 
 function UsageText({ project }: { readonly project: FwaiQuotaProject | undefined }) {
+  const gt = useGT();
   const m = useMessages();
   if (project === undefined) return null;
-  const text = project.usable ? formatProjectQuota(project, m) : "No allowance";
+  const text = project.usable ? formatProjectQuota(project, m) : gt`No allowance`;
   if (text === null) return null;
   return <span className="ms-auto ps-4 text-muted-foreground text-xs tabular-nums">{text}</span>;
 }
@@ -67,6 +68,7 @@ export function ThreadQuotaPicker({
   readonly threadId: ThreadId;
   readonly thread: ThreadFwaiGateway;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const routing = useFwaiGatewayRouting(environmentId);
   const quota = useFwaiOrganizationQuota(routing.enabled && routing.connected);
@@ -92,17 +94,23 @@ export function ThreadQuotaPicker({
   return (
     <ThreadDetailsSection
       headingId="thread-details-quota-heading"
-      title="Quota"
+      title={gt`Quota`}
       showHeading={false}
     >
       <Menu>
         <MenuTrigger
           disabled={!canOperate}
-          render={<ThreadDetailsControl size="sm" variant="ghost" aria-label="Quota project" />}
+          render={<ThreadDetailsControl size="sm" variant="ghost" aria-label={gt`Quota project`} />}
         >
           <GaugeIcon aria-hidden="true" className={THREAD_DETAILS_PANEL_ICON_CLASS} />
           <span className={`min-w-0 truncate ${THREAD_DETAILS_PANEL_LABEL_CLASS}`}>
-            Cost from {shown ? quotaProjectName(shown, m) : "your default project"}
+            {shown ? (
+              <T>
+                Cost from <Var>{quotaProjectName(shown, m)}</Var>
+              </T>
+            ) : (
+              <T>Cost from your default project</T>
+            )}
           </span>
           <ChevronDownIcon
             aria-hidden="true"
@@ -124,7 +132,9 @@ export function ThreadQuotaPicker({
           >
             <MenuRadioItem value={FOLLOW_DEFAULT}>
               <MenuItemLabel>
-                Default{defaultProject ? ` (${quotaProjectName(defaultProject, m)})` : ""}
+                {defaultProject
+                  ? gt`Default (${{ project: quotaProjectName(defaultProject, m) }})`
+                  : gt({ context: "option, follow the default quota project" })`Default`}
               </MenuItemLabel>
               <UsageText project={defaultProject} />
             </MenuRadioItem>

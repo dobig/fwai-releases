@@ -10,13 +10,19 @@ import {
 } from "@t3tools/client-runtime/state/fwai-confirm-cards";
 import { PUSH_HOOKS_APPROVAL_QUESTION } from "@t3tools/client-runtime/state/thread-requests";
 import type { FwaiConfirmCard, FwaiConfirmCardDecision } from "@t3tools/contracts";
-import { InfoIcon, ShieldAlertIcon } from "lucide-react";
+import { InfoIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { PushHooksApprovalDetails } from "../../components/chat/PushHooksApprovalDetails";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
+import {
+  FwaiDecisionCard,
+  FwaiDecisionCardActions,
+  FwaiDecisionCardBox,
+  FwaiDecisionMoreMenu,
+} from "../decisionCard/FwaiDecisionCard";
 
 export function FwaiConfirmCardView(props: {
   readonly card: FwaiConfirmCard;
@@ -34,23 +40,14 @@ export function FwaiConfirmCardView(props: {
   const disabled = !props.canAnswer || props.busy;
   const detailsLabel = m(FWAI_CONFIRM_CARD_COPY.details);
   return (
-    <div
-      role="group"
+    <FwaiDecisionCard
+      kind="approval"
       aria-label={fwaiConfirmCardTitle(card, m)}
-      className={cn(
-        "flex min-w-0 flex-col gap-1.5 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2 text-xs",
-        props.className,
-      )}
-      data-fwai-confirm-card={card.cardId}
-    >
-      <div className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
-        <ShieldAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
-        <span className="min-w-0 flex-1 truncate">
-          {props.title ?? fwaiConfirmCardTitle(card, m)}
-        </span>
+      title={props.title ?? fwaiConfirmCardTitle(card, m)}
+      trailing={
         <Button
-          size="icon-micro"
-          variant="ghost"
+          size="icon-xs"
+          variant="ghost-muted"
           aria-label={detailsLabel}
           aria-expanded={open}
           title={detailsLabel}
@@ -58,26 +55,31 @@ export function FwaiConfirmCardView(props: {
         >
           <InfoIcon />
         </Button>
-      </div>
-      {fwaiConfirmCardLineItems(card, m).map((line) => (
-        <span
-          key={line.id}
-          className={cn(
-            "text-pretty wrap-anywhere select-text",
-            line.id === "requester" ? "text-foreground" : "text-muted-foreground",
-          )}
-        >
-          {line.text}
-        </span>
-      ))}
-      {card.pushHooks === undefined ? null : (
-        <>
-          <span className="text-foreground">{m(PUSH_HOOKS_APPROVAL_QUESTION)}</span>
-          <PushHooksApprovalDetails pushHooks={card.pushHooks} />
-        </>
-      )}
+      }
+      className={props.className}
+      data-fwai-confirm-card={card.cardId}
+    >
+      <FwaiDecisionCardBox>
+        {fwaiConfirmCardLineItems(card, m).map((line) => (
+          <span
+            key={line.id}
+            className={cn(
+              "text-pretty wrap-anywhere select-text",
+              line.id === "requester" ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {line.text}
+          </span>
+        ))}
+        {card.pushHooks === undefined ? null : (
+          <>
+            <span className="text-foreground">{m(PUSH_HOOKS_APPROVAL_QUESTION)}</span>
+            <PushHooksApprovalDetails pushHooks={card.pushHooks} />
+          </>
+        )}
+      </FwaiDecisionCardBox>
       {open ? (
-        <div className="flex min-w-0 flex-col gap-1 rounded-md border border-border/60 bg-background/60 p-2">
+        <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border/60 bg-muted/40 px-2.5 py-2">
           <span className="font-mono text-muted-foreground">{details.tool}</span>
           {card.pushHooks === undefined ? (
             <pre className="max-h-40 overflow-auto font-mono text-2xs break-all whitespace-pre-wrap select-text">
@@ -92,32 +94,33 @@ export function FwaiConfirmCardView(props: {
           )}
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="micro" disabled={disabled} onClick={() => props.onAnswer("approve")}>
-          {m(FWAI_CONFIRM_CARD_COPY.approve)}
-        </Button>
-        {fwaiConfirmCardAllowsForRun(card) ? (
-          <Button
-            size="micro"
-            variant="outline"
-            disabled={disabled}
-            onClick={() => props.onAnswer("approve_for_run")}
-          >
-            {m(FWAI_CONFIRM_CARD_COPY.approveForRun)}
-          </Button>
-        ) : null}
+      <FwaiDecisionCardActions
+        status={props.canAnswer ? null : m(FWAI_CONFIRM_CARD_COPY.waitingFor)}
+      >
         <Button
-          size="micro"
+          size="sm-multiline"
           variant="outline"
           disabled={disabled}
           onClick={() => props.onAnswer("deny")}
         >
           {m(FWAI_CONFIRM_CARD_COPY.deny)}
         </Button>
-        {props.canAnswer ? null : (
-          <span className="text-muted-foreground">{m(FWAI_CONFIRM_CARD_COPY.waitingFor)}</span>
-        )}
-      </div>
-    </div>
+        <Button size="sm-multiline" disabled={disabled} onClick={() => props.onAnswer("approve")}>
+          {m(FWAI_CONFIRM_CARD_COPY.approve)}
+        </Button>
+        {fwaiConfirmCardAllowsForRun(card) ? (
+          <FwaiDecisionMoreMenu
+            disabled={disabled}
+            items={[
+              {
+                key: "approve_for_run",
+                label: m(FWAI_CONFIRM_CARD_COPY.approveForRun),
+                onClick: () => props.onAnswer("approve_for_run"),
+              },
+            ]}
+          />
+        ) : null}
+      </FwaiDecisionCardActions>
+    </FwaiDecisionCard>
   );
 }

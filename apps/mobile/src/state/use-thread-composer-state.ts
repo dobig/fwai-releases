@@ -154,6 +154,10 @@ import { threadEnvironment } from "./threads";
 import { useAtomCommand } from "./use-atom-command";
 import { useFwaiLocalExecTurnItems } from "../fwai/localExec/useFwaiLocalExecRows"; // fwai:
 import * as FwaiOptions from "../fwai/inlineOptions/fwaiInlineOptionsState"; // fwai:
+import {
+  pickedRuntimeMode,
+  withoutFixedMode,
+} from "@t3tools/client-runtime/fwai/personal-agent-window"; // fwai:
 
 const EMPTY_QUEUE_WORKFLOW_ATOM = Atom.make<null>(null).pipe(
   Atom.withLabel("mobile-thread-queue-workflow:empty"),
@@ -376,7 +380,11 @@ export function useThreadComposerState(input: {
         ? selectedThreadKey
         : queuedEditDraftKey(selectedThreadKey, queuedRunEdit.runId);
   const selectedDraft = useComposerDraftSettings(composerDraftKey);
-  const threadDraftSettings = useComposerDraftSettings(selectedThreadKey);
+  const threadDraftSettings = withoutFixedMode(
+    // fwai:
+    selectedThreadShell?.id, // fwai:
+    useComposerDraftSettings(selectedThreadKey),
+  ); // fwai:
   const selectedThreadQueueCount = selectedThreadQueuedMessages.length;
   const selectedThread = selectedThreadShell;
   const serverConfig = selectedEnvironmentRuntime?.serverConfig;
@@ -814,7 +822,7 @@ export function useThreadComposerState(input: {
               ),
             },
             {
-              runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
+              runtimeMode: pickedRuntimeMode(thread.id, draft.runtimeMode) ?? thread.runtimeMode, // fwai:
               modelSelection,
             },
           );
@@ -978,7 +986,7 @@ export function useThreadComposerState(input: {
       attachments,
       context: draft.context,
       modelSelection,
-      runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
+      runtimeMode: pickedRuntimeMode(thread.id, draft.runtimeMode) ?? thread.runtimeMode, // fwai:
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(compactBeforeSend
         ? { compactBeforeSend, dispatchMode: "queue" as const }

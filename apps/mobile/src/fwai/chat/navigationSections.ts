@@ -8,8 +8,10 @@ import {
   NAVIGATION_TAB_ORDER,
   navigationCustomizationAvailable,
   resolveNavigationTabOrder,
+  type AvailablePluginTabs,
   type NavigationTab,
 } from "../../features/layout/workspace/navigation-tab-order";
+import { fwaiPluginTabIdsAtom } from "../plugins/pluginState";
 import { FWAI_MOBILE_TABS_HIDDEN_BY_DEFAULT } from "../../fwaiFeatures";
 import { countNavigationSections } from "./chatTab";
 import { fwaiCloudConfigured } from "../fwaiCloud";
@@ -74,10 +76,11 @@ export function withInboxPlaced(saved: readonly unknown[] | undefined) {
 export function resolveFwaiWorkspaceTabOrder(
   saved: readonly unknown[] | undefined,
   sections: number,
-) {
+  availablePluginTabs: AvailablePluginTabs,
+): readonly NavigationTab[] {
   return fwaiNavigationCustomizable(sections)
-    ? resolveNavigationTabOrder(withFocusPlaced(withInboxPlaced(saved)))
-    : NAVIGATION_TAB_ORDER;
+    ? resolveNavigationTabOrder(withFocusPlaced(withInboxPlaced(saved)), availablePluginTabs)
+    : [...NAVIGATION_TAB_ORDER, ...availablePluginTabs];
 }
 
 /**
@@ -110,7 +113,8 @@ export function useListedNavigationTabs(): ReadonlyArray<NavigationTab> {
     ? preferences.value.navigationTabOrder
     : undefined;
   const sections = navigationSectionsFrom(preferences, chatEnabled);
-  return listedNavigationTabs(resolveFwaiWorkspaceTabOrder(saved, sections), {
+  const pluginTabs = useAtomValue(fwaiPluginTabIdsAtom);
+  return listedNavigationTabs(resolveFwaiWorkspaceTabOrder(saved, sections, pluginTabs), {
     voiceOffered: voiceOffered(preferences),
     chatEnabled,
     inboxEnabled: fwaiCloudConfigured(),
@@ -122,9 +126,13 @@ export function useListedNavigationTabs(): ReadonlyArray<NavigationTab> {
  * The order the Navigation tabs page moves tabs in, by their position in its list: the listed tabs
  * first, so a list position is an order position, then the rest in their order.
  */
-export function tabOrderFor(sections: number, listed: ReadonlyArray<NavigationTab>) {
+export function tabOrderFor(
+  sections: number,
+  listed: ReadonlyArray<NavigationTab>,
+  availablePluginTabs: AvailablePluginTabs,
+) {
   return (saved: readonly unknown[] | undefined): readonly NavigationTab[] => {
-    const order = resolveFwaiWorkspaceTabOrder(saved, sections);
+    const order = resolveFwaiWorkspaceTabOrder(saved, sections, availablePluginTabs);
     return [
       ...order.filter((tab) => listed.includes(tab)),
       ...order.filter((tab) => !listed.includes(tab)),

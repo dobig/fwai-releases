@@ -9,6 +9,7 @@ import { EnvironmentId, type FwaiCloudEnvironmentErrorCode } from "@t3tools/cont
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { refreshFwaiCloudEnvironmentWhenIdle } from "@t3tools/client-runtime/fwai-cloud-environment";
+import { joinSentences } from "@t3tools/client-runtime/errors";
 import { useEffect } from "react";
 
 import { SettingsRow, SettingsSection } from "../../components/settings/settingsLayout";
@@ -151,7 +152,7 @@ function FwaiCloudEnvironmentSection({
   const description = notEntitled
     ? gt`Needs an administrator to turn this on for your account.`
     : state.phase === "error" && state.error !== null
-      ? [errorText(state.error.code), state.error.detail].filter(Boolean).join(" ")
+      ? joinSentences([errorText(state.error.code), state.error.detail])
       : state.phase === "initializing"
         ? initializingText()
         : state.phase === "connecting"

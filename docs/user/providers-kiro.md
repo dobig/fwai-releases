@@ -2,6 +2,8 @@
 
 Run the [Kiro CLI](https://kiro.dev/docs/cli/) (V3 engine) in fwai with your Kiro account, custom agents, steering, hooks, and MCP config.
 
+Outside [professional mode](./README.md#general-and-professional-mode), the web and desktop apps call **Settings → Providers** **AI accounts**.
+
 ## Set up Kiro
 
 1. Install the Kiro CLI on the server machine:

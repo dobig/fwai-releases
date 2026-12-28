@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { joinSentences } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -19,9 +20,11 @@ import {
   type VaultSyncConfirmation,
 } from "@t3tools/client-runtime/vault";
 import type { EnvironmentId, VaultSyncState, VaultSyncStatus } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
+import { failureCopy } from "~/fwai/knownCopy";
 import { useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -31,9 +34,6 @@ import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback;
 
 const STATE_BADGES = {
   unavailable: "secondary",
@@ -60,6 +60,8 @@ export function SecretsSyncSection({
   readonly environmentId: EnvironmentId;
   readonly onEntriesChanged: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const searchableSetting = useSearchableSetting();
   const options = { reportFailure: false };
   const readStatus = useAtomCommand(serverEnvironment.vaultSyncStatus, options);
@@ -79,7 +81,7 @@ export function SecretsSyncSection({
       setStatus(result.value);
       setError(null);
     } else if (!isAtomCommandInterrupted(result)) {
-      setError(errorMessage(squashAtomCommandFailure(result), "Could not read sync status."));
+      setError(failureCopy(squashAtomCommandFailure(result), m, gt`Could not read sync status.`));
     }
   };
   const applyOnOpen = useEffectEvent(applyStatus);
@@ -104,7 +106,7 @@ export function SecretsSyncSection({
       toastManager.add({
         type: "error",
         title: failureTitle,
-        description: errorMessage(squashAtomCommandFailure(result), "Try again."),
+        description: failureCopy(squashAtomCommandFailure(result), m, gt`Try again.`),
       });
     }
   };
@@ -112,6 +114,11 @@ export function SecretsSyncSection({
 
   const labelOf = (id: EnvironmentId) =>
     environments.find((environment) => environment.environmentId === id)?.label;
+  const translated = (confirmation: VaultSyncConfirmation): VaultSyncConfirmation => ({
+    ...confirmation,
+    title: m(confirmation.title),
+    message: m(confirmation.message),
+  });
   const actions = status === null ? [] : vaultSyncActions(status.state);
   const disabled = !canManage || busy !== null;
   const presentation = status === null ? null : VAULT_SYNC_STATE_PRESENTATION[status.state];
@@ -119,59 +126,57 @@ export function SecretsSyncSection({
   return (
     <SettingsSection {...searchableSetting("secrets-sync")}>
       {error !== null ? (
-        <SettingsRow title="Could not read sync status" description={error} />
+        <SettingsRow title={gt`Could not read sync status`} description={error} />
       ) : status === null || presentation === null ? null : (
         <>
           <SettingsRow
             title={
               <span className="flex items-center gap-2">
-                {VAULT_SYNC_JOIN_CHOICE_LABEL}
+                {m(VAULT_SYNC_JOIN_CHOICE_LABEL)}
                 {status.state === "waiting" || status.state === "needs_rejoin" ? (
                   <Badge variant={STATE_BADGES[status.state]} size="sm">
-                    {presentation.label}
+                    {m(presentation.label)}
                   </Badge>
                 ) : null}
               </span>
             }
-            description={VAULT_SYNC_JOIN_CHOICE_DESCRIPTION}
-            status={[
-              presentation.description,
-              vaultSyncPendingLabel(status.pendingUploads),
-              status.problem ? vaultSyncProblemMessage(status.problem) : null,
-              VAULT_SYNC_NOTICE,
-            ]
-              .filter(Boolean)
-              .join(" ")}
+            description={m(VAULT_SYNC_JOIN_CHOICE_DESCRIPTION)}
+            status={joinSentences([
+              presentation.description ? m(presentation.description) : null,
+              vaultSyncPendingLabel(status.pendingUploads, m),
+              status.problem ? vaultSyncProblemMessage(status.problem, m) : null,
+              m(VAULT_SYNC_NOTICE),
+            ])}
             control={
               <Switch
-                aria-label={VAULT_SYNC_JOIN_CHOICE_LABEL}
+                aria-label={m(VAULT_SYNC_JOIN_CHOICE_LABEL)}
                 checked={vaultSyncShared(status.state)}
                 disabled={disabled || status.state === "unavailable"}
                 onCheckedChange={(checked) =>
                   void (checked
-                    ? run("join", "Could not share secrets", () => join(target))
-                    : run("leave", "Could not stop sharing secrets", () => leave(target)))
+                    ? run("join", gt`Could not share secrets`, () => join(target))
+                    : run("leave", gt`Could not stop sharing secrets`, () => leave(target)))
                 }
               />
             }
           />
           {status.state === "needs_rejoin" ? (
             <SettingsRow
-              title="Rejoin"
+              title={gt`Rejoin`}
               control={
                 <Button
                   size="xs"
                   variant="outline"
                   disabled={disabled}
-                  onClick={() => void run("join", "Could not rejoin", () => join(target))}
+                  onClick={() => void run("join", gt`Could not rejoin`, () => join(target))}
                 >
-                  Rejoin
+                  <T>Rejoin</T>
                 </Button>
               }
             />
           ) : null}
           {status.state === "on"
-            ? vaultSyncEnvironmentRows(status, labelOf).map((row) => (
+            ? vaultSyncEnvironmentRows(status, labelOf, m).map((row) => (
                 <SettingsRow
                   key={row.environmentId}
                   title={row.label}
@@ -183,14 +188,14 @@ export function SecretsSyncSection({
                         variant="ghost-destructive"
                         disabled={disabled}
                         onClick={async () => {
-                          if (!(await confirmSync(vaultSyncConfirmations.revoke(row.label))))
+                          if (!(await confirmSync(vaultSyncConfirmations.revoke(row.label, m))))
                             return;
-                          await run("revoke", `Could not revoke ${row.label}`, () =>
+                          await run("revoke", gt`Could not revoke ${{ machine: row.label }}`, () =>
                             revoke({ environmentId, input: { environmentId: row.environmentId } }),
                           );
                         }}
                       >
-                        Revoke
+                        <T context="button, removes a machine from secret sync">Revoke</T>
                       </Button>
                     ) : null
                   }
@@ -199,36 +204,36 @@ export function SecretsSyncSection({
             : null}
           {actions.includes("rotate") ? (
             <SettingsRow
-              title="Rotate key"
+              title={gt`Rotate key`}
               control={
                 <Button
                   size="xs"
                   variant="outline"
                   disabled={disabled}
                   onClick={async () => {
-                    if (!(await confirmSync(vaultSyncConfirmations.rotate))) return;
-                    await run("rotate", "Could not rotate the key", () => rotate(target));
+                    if (!(await confirmSync(translated(vaultSyncConfirmations.rotate)))) return;
+                    await run("rotate", gt`Could not rotate the key`, () => rotate(target));
                   }}
                 >
-                  Rotate key
+                  <T>Rotate key</T>
                 </Button>
               }
             />
           ) : null}
           {actions.includes("turnOff") ? (
             <SettingsRow
-              title="Turn off sync everywhere"
+              title={gt`Turn off sync everywhere`}
               control={
                 <Button
                   size="xs"
                   variant="destructive-outline"
                   disabled={disabled}
                   onClick={async () => {
-                    if (!(await confirmSync(vaultSyncConfirmations.turnOff))) return;
-                    await run("turnOff", "Could not turn off sync", () => turnOff(target));
+                    if (!(await confirmSync(translated(vaultSyncConfirmations.turnOff)))) return;
+                    await run("turnOff", gt`Could not turn off sync`, () => turnOff(target));
                   }}
                 >
-                  Turn off
+                  <T context="button, turns off secret sync">Turn off</T>
                 </Button>
               }
             />

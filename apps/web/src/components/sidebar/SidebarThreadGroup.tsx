@@ -56,6 +56,7 @@ import {
   TopStatusIcon,
   resolveThreadStatusPresentation,
 } from "./SidebarThreadRow";
+import { useProfessionalMode } from "../../fwai/generalMode/professionalMode"; // fwai:
 import { Button } from "../ui/button";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import {
@@ -290,6 +291,7 @@ export function SidebarThreadGroup(props: {
   const status = headingStatus
     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
     : null;
+  const professionalMode = useProfessionalMode(); // fwai:
   const pullRequestCount = threadGroupPullRequestCount(members);
   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
   const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -379,7 +381,7 @@ export function SidebarThreadGroup(props: {
             {sharedWake}
           </span>
         ) : null}
-        {pullRequestCount > 0 ? (
+        {professionalMode && pullRequestCount > 0 ? ( // fwai:
           <span className="flex shrink-0 items-center gap-0.5 text-xs font-normal text-secondary-label tabular-nums">
             <PullRequestGlyph.pullRequest aria-hidden className="size-3" />
             <span aria-hidden>{pullRequestLabel}</span>

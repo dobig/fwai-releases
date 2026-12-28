@@ -6,6 +6,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 export type { FwaiGatewayThreadRoute } from "@t3tools/client-runtime/fwai-gateway";
 import type { FwaiGatewayThreadRoute } from "@t3tools/client-runtime/fwai-gateway";
+import { T } from "gt-react";
 
 /**
  * A Codex thread keeps the provider it started on. While fwai Gateway routes Codex, a thread that
@@ -27,12 +28,14 @@ export function FwaiGatewayThreadRouteTag({
     <Tooltip>
       <TooltipTrigger render={<span className="shrink-0" />}>
         <Badge variant="warning" size="sm">
-          Direct · started before fwai Gateway
+          <T>Direct · started before fwai Gateway</T>
         </Badge>
       </TooltipTrigger>
       <TooltipPopup side="bottom">
-        This Codex thread started without fwai Gateway and keeps going direct. New Codex threads use
-        fwai Gateway.
+        <T>
+          This Codex thread started without fwai Gateway and keeps going direct. New Codex threads
+          use fwai Gateway.
+        </T>
       </TooltipPopup>
     </Tooltip>
   );

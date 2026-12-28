@@ -1299,7 +1299,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       }}
       target={{
         environmentId: renameEnvironment.environmentId,
-        label: renameEnvironment.label,
+        label: renameEnvironment.entry.target.label, // fwai: the stored name
         serverConfig:
           renameEnvironment.connection.phase === "connected"
             ? renameEnvironment.serverConfig

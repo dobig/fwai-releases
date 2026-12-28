@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import {
   NonNegativeInt,
+  ProjectId,
   RunId,
   ScheduledTaskId,
   ThreadId,
@@ -9,6 +10,7 @@ import {
 } from "../baseSchemas.ts";
 import { ThreadTurnRepositoryDiff } from "../checkpointDiff.ts";
 import { ProviderInstanceId } from "../providerInstance.ts";
+import { RuntimeMode } from "../providerPolicy.ts";
 import {
   ScheduledTaskWebhookDelivery,
   ScheduledTaskWebhookDeliveryId,
@@ -25,13 +27,41 @@ export const FWAI_ORCHESTRATOR_MCP_DELEGATED_TASK_STATUSES = [
   "peer_offline",
 ] as const;
 
+/** Spread into upstream's `OrchestratorMcpDelegateTaskResult`. */
+export const FwaiDelegateTaskResultFields = {
+  /** The mode a task of the personal agent's window started in. */
+  runtimeMode: Schema.optional(RuntimeMode),
+} as const;
+
+/**
+ * Spread into `delegate_task`'s and `t3_thread_configure`'s input: whether the personal agent's
+ * window may answer this one task's permission requests although the task is supervised.
+ */
+export const FwaiApproveForUserFields = {
+  approveForUser: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "fwai Bot's window, supervised mode only: true when your user said to approve this task's requests for them. Pass it in the call that starts the task; without it only they answer.",
+  }),
+} as const;
+
 /** Spread into upstream's `OrchestratorMcpRequestSecretInput`. */
 export const FwaiOrchestratorMcpRequestSecretFields = {
   name: Schema.optional(VaultEntryName).annotate({
-    description:
-      "A vault entry from secret_list. The owner's runs get it without a card; others wait for the owner to allow it.",
+    description: "An entry from secret_list; others' runs need the owner's OK.",
+  }),
+  forPage: Schema.optional(Schema.Boolean).annotate({
+    description: "With `name`, to fill the open page.",
   }),
 } as const;
+
+/** `secret_list`'s input. */
+export const OrchestratorMcpSecretListInput = Schema.Struct({
+  projectId: Schema.optional(ProjectId).annotate({
+    description:
+      "fwai Bot's window only: list what this other project may use, before handing work to it.",
+  }),
+});
+export type OrchestratorMcpSecretListInput = typeof OrchestratorMcpSecretListInput.Type;
 
 /** Vault entries the caller's project may use. Never values. */
 export const OrchestratorMcpSecretListResult = Schema.Struct({

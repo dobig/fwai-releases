@@ -1,3 +1,5 @@
+import { pickedRuntimeMode } from "@t3tools/client-runtime/fwai/personal-agent-window"; // fwai:
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment"; // fwai:
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import {
   clampManagedRuntimeMode,
@@ -28,7 +30,9 @@ export function ManagedRuntimeModeNotice(props: {
   const gt = useGT();
   const messages = useMessages();
   const draftSettings = useComposerDraftSettings(props.threadKey);
-  const runtimeMode = draftSettings.runtimeMode ?? props.threadRuntimeMode;
+  const threadId = parseScopedThreadKey(props.threadKey)?.threadId; // fwai:
+  const runtimeMode =
+    pickedRuntimeMode(threadId, draftSettings.runtimeMode) ?? props.threadRuntimeMode; // fwai:
   const denial = managedRuntimeModeDenial(props.policy, runtimeMode, messages);
   if (denial === undefined) return null;
   const choices = runtimeModeChoicesForSupportedModes(props.supportedRuntimeModes);

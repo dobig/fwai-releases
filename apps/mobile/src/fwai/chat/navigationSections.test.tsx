@@ -27,6 +27,14 @@ vi.mock("../../state/preferences", async () => {
   return { mobilePreferencesAtom };
 });
 vi.mock("../../features/voice-mode/availability", () => ({ voiceModeAvailable: () => true }));
+vi.mock("../plugins/pluginState", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    fwaiPluginTabIdsAtom: Atom.make([]),
+    useFwaiPluginTabIds: () => [],
+    useFwaiPluginTabs: () => [],
+  };
+});
 // No group AI waits for approval: the Inbox shows as the stage's cloud environment says.
 vi.mock("../confirmCards/confirmCardsState", async () => {
   const { Atom } = await import("effect/reactivity");

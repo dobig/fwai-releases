@@ -6,6 +6,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { UNKNOWN_COLLEAGUE_NAME } from "@t3tools/client-runtime/sharing/colleagues";
 import { linkCommandStage, parseLinkCommand } from "@t3tools/client-runtime/link-command";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { FwaiGatewayOrganizationMember } from "@t3tools/shared/fwaiGateway";
@@ -13,6 +14,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { ComposerTrigger } from "../../composer-logic";
 import { parseComposerTeamCommand } from "../../composer-logic";
+import { failureCopy } from "~/fwai/knownCopy";
 import { useProjects, useQuietThreadProjection, useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useDebouncedValue } from "~/state/queries";
@@ -37,6 +39,7 @@ import {
   linkGroupsOfEither,
   linkSuggestions,
 } from "@t3tools/client-runtime/link-groups";
+import { plural, part, useGT, useMessages } from "gt-react";
 import { useRunLinkCommand } from "./useLinkThreadsSubmit";
 
 const MEMBER_SEARCH_DELAY_MS = 150;
@@ -44,9 +47,6 @@ const MEMBER_SEARCH_LIMIT = 20;
 const NO_MEMBERS: ReadonlyArray<FwaiGatewayOrganizationMember> = [];
 const subscribeToNothing = () => () => undefined;
 const noVersion = () => 0;
-
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback;
 
 type ShareTargetItem = Extract<ComposerCommandItem, { type: "share-target" }>;
 type LinkTargetItem = Extract<ComposerCommandItem, { type: "link-target" }>;
@@ -62,6 +62,8 @@ export function useComposerTeamCommands(input: {
   readonly threadId: ThreadId | null;
   readonly trigger: ComposerTrigger | null;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { environmentId, threadId, trigger } = input;
   const threadRef = threadId === null ? null : scopeThreadRef(environmentId, threadId);
   const shells = useQuietThreadShells();
@@ -192,19 +194,28 @@ export function useComposerTeamCommands(input: {
             ),
         )?.name;
 
+  const originLabel = (candidate: Exclude<(typeof candidates)[number], { kind: "local" }>) => {
+    const origin =
+      candidate.kind === "shared"
+        ? (ownerName(candidate.ownerSub) ?? m(UNKNOWN_COLLEAGUE_NAME))
+        : candidate.environmentLabel;
+    return candidate.online ? origin : gt`${{ origin }} · offline`;
+  };
+
   const items: ComposerCommandItem[] = shareActive
     ? shareSuggestions({
         query: trigger.query,
         members: memberSearch.members,
         picks,
         signedInUserId,
+        resolve: m,
       }).map((suggestion): ShareTargetItem => ({
         id: `share-target:${suggestion.target.kind}:${suggestion.target.id}`,
         type: "share-target",
         target: suggestion.target,
-        label: suggestion.target.label,
+        label: suggestion.label,
         description: shareForTarget(shares, suggestion.target)
-          ? `${suggestion.description} · already shared`
+          ? gt`${{ description: suggestion.description }} · already shared`
           : suggestion.description,
       }))
     : linkStage?.kind === "thread"
@@ -215,13 +226,7 @@ export function useComposerTeamCommands(input: {
           label: candidate.title,
           description:
             sharedGroupName(candidate) ??
-            (candidate.kind === "local"
-              ? "This environment"
-              : `${
-                  candidate.kind === "shared"
-                    ? (ownerName(candidate.ownerSub) ?? "A colleague")
-                    : candidate.environmentLabel
-                }${candidate.online ? "" : " · offline"}`),
+            (candidate.kind === "local" ? gt`This environment` : originLabel(candidate)),
         }))
       : linkStage?.kind === "group" && threadRef !== null && trigger !== null
         ? linkGroupSuggestions(
@@ -231,23 +236,29 @@ export function useComposerTeamCommands(input: {
             id: `link-group:${group.linkId}`,
             type: "link-group",
             label: group.name,
-            description: `${group.members.length} threads`,
+            description: gt`${plural(
+              { count: group.members.length },
+              {
+                one: part`${{ count: group.members.length }} thread`,
+                other: part`${{ count: group.members.length }} threads`,
+              },
+            )}`,
             replaceFrom: trigger.rangeStart + linkStage.start,
           }))
         : [];
   const isLoading = shareActive && memberSearch.query !== shareQuery;
   const emptyState = shareActive
-    ? `No one in your organization matches "${trigger.query.trim()}".`
+    ? gt`No one in your organization matches "${{ query: trigger.query.trim() }}".`
     : linkStage?.kind === "details"
-      ? "Optional: its purpose, own: this thread's purpose, group: a group name"
+      ? gt`Optional: its purpose, own: this thread's purpose, group: a group name`
       : linkStage?.kind === "group"
         ? linkStage.query.trim() === ""
-          ? "Type a group name"
-          : `New group "${linkStage.query.trim()}"`
+          ? gt`Type a group name`
+          : gt`New group "${{ name: linkStage.query.trim() }}"`
         : linkActive
           ? candidates.length === 0
-            ? "There are no threads to link."
-            : "No threads match."
+            ? gt`There are no threads to link.`
+            : gt`No threads match.`
           : null;
 
   const grantShare = useAtomCommand(serverEnvironment.grantThreadShare, { reportFailure: false });
@@ -257,6 +268,7 @@ export function useComposerTeamCommands(input: {
     if (threadRef === null || directory === null) return false;
     const picked = pickedRef.current;
     let target = picked?.type === "share-target" && picked.label === name ? picked.target : null;
+    const pickedLabel = target === null ? null : name;
     if (target === null) {
       let members = NO_MEMBERS;
       try {
@@ -264,23 +276,25 @@ export function useComposerTeamCommands(input: {
       } catch (error) {
         toastManager.add({
           type: "error",
-          title: "Could not search your organization",
-          description: errorMessage(error, "Try again."),
+          title: gt`Could not search your organization`,
+          description: failureCopy(error, m, gt`Try again.`),
         });
         return false;
       }
-      target = resolveShareTarget({ name, members, picks, signedInUserId });
+      target = resolveShareTarget({ name, members, picks, signedInUserId, resolve: m });
     }
     if (target === null) {
       toastManager.add({
         type: "error",
-        title: name === "" ? "Name someone to share with" : `No one named "${name}"`,
-        description: "Type /share and pick a colleague, a project, or the whole organization.",
+        title: name === "" ? gt`Name someone to share with` : gt`No one named "${{ name }}"`,
+        description: gt`Type /share and pick a colleague, a project, or the whole organization.`,
       });
       return false;
     }
+    // A picked organization is stored under an English label; the toasts name it as picked.
+    const label = pickedLabel ?? target.label;
     if (shareForTarget(shares, target)) {
-      toastManager.add({ type: "info", title: `Already shared with ${target.label}` });
+      toastManager.add({ type: "info", title: gt`Already shared with ${{ label }}` });
       return true;
     }
     const result = await grantShare({
@@ -291,18 +305,18 @@ export function useComposerTeamCommands(input: {
       if (isAtomCommandInterrupted(result)) return false;
       toastManager.add({
         type: "error",
-        title: `Could not share with ${target.label}`,
-        description: errorMessage(squashAtomCommandFailure(result), "Try again."),
+        title: gt`Could not share with ${{ label }}`,
+        description: failureCopy(squashAtomCommandFailure(result), m, gt`Try again.`),
       });
       return false;
     }
     toastManager.add({
       type: "success",
-      title: `Shared with ${target.label}`,
+      title: gt`Shared with ${{ label }}`,
       description:
         target.kind === "organization" && picks.role !== "owner"
-          ? "An organization owner approves it first."
-          : "As a collaborator; you approve their commands and file changes.",
+          ? gt`An organization owner approves it first.`
+          : gt`As a collaborator; you approve their commands and file changes.`,
     });
     return true;
   };
@@ -315,8 +329,8 @@ export function useComposerTeamCommands(input: {
       const name = command.targetName;
       toastManager.add({
         type: "error",
-        title: name === "" ? "Name a thread to link" : `No thread named "${name}" to link`,
-        description: "Type /link and pick one of the suggested threads.",
+        title: name === "" ? gt`Name a thread to link` : gt`No thread named "${{ name }}" to link`,
+        description: gt`Type /link and pick one of the suggested threads.`,
       });
       return false;
     }

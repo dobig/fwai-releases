@@ -87,6 +87,7 @@ import {
 import type { RpcSession } from "../rpc/session.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
 import { createFwaiChatBotCommands } from "./fwaiChatBotCommands.ts"; // fwai: group AIs
+import { createFwaiPersonalAgentCommands } from "./fwaiPersonalAgentCommands.ts"; // fwai:
 import {
   applyServerConfigProjection,
   reuseUnchanged,
@@ -2717,6 +2718,7 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:personal-agent:set-enabled",
       tag: WS_METHODS.personalAgentSetEnabled,
     }),
+    ...createFwaiPersonalAgentCommands(runtime), // fwai:
     setPersonalAgentPermissions: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:personal-agent:set-permissions",
       tag: WS_METHODS.personalAgentSetPermissions,

@@ -8,8 +8,11 @@ import { useMessages, T, useGT } from "gt-react";
 import { FolderXIcon, SearchIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { textDirection } from "~/textDirection";
+import { useProfessionalMode } from "~/fwai/generalMode/professionalMode"; // fwai:
+import { useChatProjects } from "../../fwai/generalMode/useChatProjects"; // fwai:
+import { NotInProject } from "../../fwai/generalMode/NotInProject"; // fwai:
 
-import { useProject, useProjects } from "../../state/entities";
+import { useProject } from "../../state/entities"; // fwai: not useProjects
 import { projectEnvironment } from "../../state/projects";
 import { environmentThreadShells } from "../../state/threads";
 import {
@@ -107,12 +110,14 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
   const m = useMessages();
   const { thread, mode } = request;
   const gt = useGT();
+  const professionalMode = useProfessionalMode(); // fwai:
   const shell = useAtomValue(environmentThreadShells.threadWorkspaceAtom(thread));
   const current = useProject(shell ? scopeProjectRef(thread.environmentId, shell.projectId) : null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const query = foldSearchText(search.trim());
-  const projects = useProjects().filter(
+  const projects = useChatProjects().filter(
+    // fwai:
     (project) =>
       project.environmentId === thread.environmentId &&
       !project.archivedAt &&
@@ -264,7 +269,7 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
                   <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3">
                     <Radio value="scratch" />
                     <span className="text-sm font-medium">
-                      <T>No project</T>
+                      {professionalMode ? <T>No project</T> : <NotInProject /> /* fwai: */}
                     </span>
                   </label>
                 ) : null}

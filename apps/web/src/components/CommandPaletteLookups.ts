@@ -11,6 +11,7 @@ import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-groupi
 import { useProjects, useQuietThreadShells } from "../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
+import { useAssistantProjectKeys } from "../fwai/generalMode/assistantProject"; // fwai:
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { orderItemsByPreferredIds, sortLogicalProjectsForSidebar } from "./Sidebar.logic";
 
@@ -79,8 +80,10 @@ export function useSortedProjectGroups(environmentLabelById: ReadonlyMap<Environ
       legacyProjectCwdPreferenceKey(project.workspaceRoot),
     ],
   });
+  const assistantKey = useAssistantProjectKeys(); // fwai:
   const unsortedProjectGroups = buildSidebarProjectSnapshots(
     {
+      assistantKey, // fwai:
       projects: clientSettings.sidebarProjectSortOrder === "manual" ? orderedProjects : projects,
       settings: projectGroupingSettings,
       primaryEnvironmentId,

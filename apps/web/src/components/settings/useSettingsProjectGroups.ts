@@ -1,6 +1,7 @@
 import { useMessages } from "gt-react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
+import { useAssistantProjectKeys } from "../../fwai/generalMode/assistantProject"; // fwai:
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useProjects } from "../../state/entities";
 
@@ -17,8 +18,10 @@ export function useSettingsProjectGroups() {
   const { environments } = useEnvironments();
   const labels = new Map(environments.map((entry) => [entry.environmentId, entry.label]));
   const m = useMessages();
+  const assistantKey = useAssistantProjectKeys(); // fwai:
   return buildSidebarProjectSnapshots(
     {
+      assistantKey, // fwai:
       projects,
       settings: { sidebarProjectGroupingMode, sidebarProjectGroupingOverrides },
       primaryEnvironmentId,

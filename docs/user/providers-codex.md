@@ -2,6 +2,8 @@
 
 fwai runs OpenAI's Codex CLI on your environment and uses the CLI's own sign-in.
 
+Outside [professional mode](./README.md#general-and-professional-mode), the web and desktop apps call **Settings → Providers** **AI accounts**. <!-- fwai: -->
+
 ## Set up Codex
 
 Click **Set up** next to Codex on the Welcome page, or **Add provider → Codex → Sign in to Codex** in **Settings → Providers**. fwai installs the Codex CLI if it is missing, then signs you in.

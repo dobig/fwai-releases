@@ -9,6 +9,7 @@ import { environmentThreadDetails, threadEnvironment } from "../../state/threads
 import { toastManager } from "../ui/toast";
 import type { AssistantCitationRequest } from "./AssistantCitationSource";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+import * as FwaiSideChat from "../../fwai/chat/sideChatReply"; // fwai:
 
 /** Whether the cited response is in the loaded history, after paging toward it. */
 export type CitedHistory =
@@ -103,6 +104,7 @@ export function resolveCitationPhase(input: {
   readonly messageId: string;
   readonly entries: ReadonlyArray<TimelineEntry>;
   readonly rows: ReadonlyArray<MessagesTimelineRow>;
+  readonly key?: string; // fwai: a side chat opening lands on its request too
 }): CitationPhase {
   if (input.history._tag === "failed") return { _tag: "failed" };
   const source = input.entries.find(
@@ -113,6 +115,7 @@ export function resolveCitationPhase(input: {
   );
   // The history store can hold the message a render before the entries do.
   if (!source) return { _tag: "loading" };
+  if (FwaiSideChat.opensRequest(input, source)) return FwaiSideChat.requestPhase(input); // fwai:
   if (source.kind === "message" && source.message.role !== "assistant") return { _tag: "failed" };
   const row = input.rows.find(
     (candidate) =>
@@ -227,12 +230,13 @@ const citedHistoryAtom = Atom.family(
         messageId,
       }),
     );
+    const fwaiAtom = FwaiSideChat.landsOnRequest(key, settledThreadAtom); // fwai:
     return Atom.make((get): CitedHistory => {
       const controller = new AbortController();
       get.addFinalizer(() => controller.abort());
       void loadCitedHistory({
         signal: controller.signal,
-        readThread: () => waitForSettledThread(get.registry, settledThreadAtom, controller.signal),
+        readThread: () => waitForSettledThread(get.registry, fwaiAtom, controller.signal), // fwai:
         loadThrough: async () => {
           const result = await runAtomCommand(
             get.registry,
@@ -246,7 +250,7 @@ const citedHistoryAtom = Atom.family(
         },
       }).then(async (outcome) => {
         if (outcome._tag === "aborted") return;
-        if (outcome._tag === "failed") {
+        if (outcome._tag === "failed" && !FwaiSideChat.isSideChatReplyActivation(key) /* fwai: */) {
           const m = await getMessages();
           if (controller.signal.aborted) return;
           toastManager.add({

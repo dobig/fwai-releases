@@ -16,6 +16,7 @@ import * as LinkRelay from "../../link/LinkRelay.ts";
 import * as LinkService from "../../link/LinkService.ts";
 import * as LinkStore from "../../link/LinkStore.ts";
 import * as LinkTurnContext from "../../link/LinkTurnContext.ts";
+import * as AgentTaskApprovals from "../../personalAgent/agentTaskApprovals.ts";
 import * as AgentWindowReminder from "../../personalAgent/agentWindowReminder.ts";
 import * as PersonalAgentRelay from "../../personalAgent/PersonalAgentRelay.ts";
 import * as PersonalAgentRuntimePolicy from "../../personalAgent/PersonalAgentRuntimePolicy.ts";
@@ -32,6 +33,7 @@ import * as FwaiNotificationCenter from "../../fwai/notifications/FwaiNotificati
 import * as FwaiPluginBridgeService from "../../fwai/plugins/FwaiPluginBridgeService.ts";
 import * as FwaiPluginService from "../../fwai/plugins/FwaiPluginService.ts";
 import * as FwaiPluginThreads from "../../fwai/plugins/FwaiPluginThreads.ts";
+import * as PluginToolRunner from "../../fwai/plugins/tools/PluginToolRunner.ts";
 import * as FwaiClientPreferences from "../../fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiSyncBarrier from "../../fwai/sync/FwaiSyncBarrier.ts";
@@ -137,7 +139,8 @@ export const make = <
         ),
       ),
     ),
-  ).pipe(Layer.provide(layers.eventSink));
+    // The same cards the clients follow: a colleague's work asks its owner through one.
+  ).pipe(Layer.provide(Layer.merge(layers.eventSink, FwaiConfirmCards.layer)));
 
   // What each group AI may do here: its synced grant within this environment's cap.
   const chatBotGrants = ChatBotGrants.layer.pipe(Layer.provide(ChatBotStore.layer));
@@ -214,14 +217,18 @@ export const make = <
       localExec,
       // The notification center every computer reports to, in a cloud environment.
       FwaiNotificationCenter.layer,
-      // Installed plugins and the bridge their frames call; one plugin service for both.
+      // Installed plugins, the bridge their frames call and the runner of their tools; one plugin
+      // service for all three.
       Layer.provideMerge(
-        FwaiPluginBridgeService.layer.pipe(
-          Layer.provide(
-            FwaiPluginThreads.layer.pipe(
-              Layer.provide(Layer.merge(layers.threadManagement, layers.threadLaunch)),
+        Layer.merge(
+          FwaiPluginBridgeService.layer.pipe(
+            Layer.provide(
+              FwaiPluginThreads.layer.pipe(
+                Layer.provide(Layer.merge(layers.threadManagement, layers.threadLaunch)),
+              ),
             ),
           ),
+          PluginToolRunner.layer,
         ),
         FwaiPluginService.layer,
       ),
@@ -253,6 +260,17 @@ export const make = <
       LayoutCommandApprovals.layerStore,
       // A long reply in the personal agent's window is reminded to hand its work to a task.
       AgentWindowReminder.layerWatcher.pipe(Layer.provide(layers.orchestrator)),
+      // A permission request of that window's tasks wakes it to decide.
+      AgentTaskApprovals.layerWatcher.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layers.orchestrator,
+            ProjectionStore.layer,
+            PersonalAgentStore.layer,
+            personalAgent,
+          ),
+        ),
+      ),
       // A delegated task's own worktree goes once its result reached the parent.
       Layer.provideMerge(
         DelegatedWorktreeReclaim.layerWatcher,

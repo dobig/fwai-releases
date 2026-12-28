@@ -28,6 +28,7 @@ import {
 import { ThreadHoverCard } from "../ThreadHoverCard";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { reasoningLevelName } from "~/fwai/storedNames"; // fwai:
 import { cn } from "~/lib/utils";
 import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../../providerInstances";
 
@@ -158,7 +159,7 @@ export function SubagentTooltipContent(props: {
               {speed?.speedIcon && provider ? (
                 <TraitsSpeedIcon provider={provider.driver} speedIcon={speed.speedIcon} size="xs" />
               ) : null}
-              {effort}
+              {effort && reasoningLevelName(effort, messages) /* fwai: */}
             </span>
           ) : null}
         </span>

@@ -5,6 +5,7 @@ import {
 } from "@t3tools/shared/fwaiGateway";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import { isHostedStaticApp } from "../hostedPairing";
+import { fwaiDevDefault, isFwaiDevLoopbackOrigin } from "./fwaiDevDefaults"; // fwai:
 
 export interface CloudPublicConfig {
   /** Origin of the fwai account gateway; null when the configured URL is invalid. */
@@ -34,14 +35,14 @@ function normalizeSecureUrl(value: string): string | null {
 export function resolveCloudPublicConfig(): CloudPublicConfig {
   return {
     gatewayUrl: normalizeFwaiGatewayUrl(
-      trimNonEmpty(import.meta.env.VITE_T3CODE_FWAI_GATEWAY_URL as string | undefined) ??
+      trimNonEmpty(fwaiDevDefault(import.meta.env.VITE_T3CODE_FWAI_GATEWAY_URL)) ?? // fwai:
         FWAI_DEFAULT_GATEWAY_URL,
     ),
     gatewayClientId:
       trimNonEmpty(import.meta.env.VITE_T3CODE_FWAI_CLIENT_ID as string | undefined) ??
       FWAI_DEFAULT_CLIENT_ID,
     relayUrl: normalizeSecureRelayUrl(
-      (import.meta.env.VITE_T3CODE_RELAY_URL as string | undefined) ?? "",
+      fwaiDevDefault(import.meta.env.VITE_T3CODE_RELAY_URL as string | undefined) ?? "", // fwai:
     ),
     relayTracing: {
       tracesUrl: normalizeSecureUrl(
@@ -90,6 +91,7 @@ export function hasCloudPublicConfig(): boolean {
   const config = resolveCloudPublicConfig();
   if (!config.gatewayUrl || !config.relayUrl) return false;
   if (typeof window === "undefined" || window.desktopBridge !== undefined) return true;
+  if (isFwaiDevLoopbackOrigin(window.location)) return true; // fwai: dev stack on loopback
   return (
     isHostedAppOrigin(window.location) || isGatewayAllowedOrigin(config.gatewayUrl, window.location)
   );

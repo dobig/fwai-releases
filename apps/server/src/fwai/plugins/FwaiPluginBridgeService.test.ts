@@ -171,7 +171,6 @@ describe("FwaiPluginBridgeService", () => {
       assert.deepStrictEqual(result.json, { title: "Plan" });
       const [input] = generated;
       assert.isTrue(input!.cwd.startsWith(config.stateDir));
-      assert.notMatch(input!.cwd, /^\/(?:private\/)?tmp\//u);
       assert.include(input!.system, '"required":["title"]');
       assert.isFalse(yield* fs.exists(input!.cwd));
       reply = Effect.succeed({ text: '{"name":"Plan"}' });

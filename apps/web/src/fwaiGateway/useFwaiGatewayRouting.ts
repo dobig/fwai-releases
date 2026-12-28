@@ -1,18 +1,24 @@
 import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
+import { msg, useGT, useMessages } from "gt-react";
 
+import { endingGatewaySession } from "../fwai/cloudLink/endedGatewaySession";
+import { readGatewayState, writeLocalGatewayReauthorize } from "../fwai/cloudLink/localGateway";
+import { knownCopy } from "../fwai/knownCopy";
+import { finishNewSignIn } from "../fwai/generalMode/generalModeSignIn";
 import { useFwaiAccount } from "../fwaiAccount/useFwaiAccount";
 import { approveFwaiDeviceCode } from "../fwaiAccount/session";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
+import { readPrimaryEnvironmentId } from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import {
-  type FwaiGatewayFlip,
   flipFwaiGateway,
   fwaiGatewaySwitchView,
   switchFwaiGateway,
+  useFwaiGatewayFlip,
 } from "./fwaiGatewaySwitch";
 
 const COMMAND_OPTIONS = { reportFailure: false, reportDefect: true };
@@ -23,6 +29,8 @@ const COMMAND_OPTIONS = { reportFailure: false, reportDefect: true };
  * turning it off signs the environment out again.
  */
 export function useFwaiGatewayRouting(environmentId: EnvironmentId) {
+  const gt = useGT();
+  const m = useMessages();
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const account = useFwaiAccount();
   const routingSetting = useEnvironmentSettings(
@@ -41,7 +49,7 @@ export function useFwaiGatewayRouting(environmentId: EnvironmentId) {
   );
   const connect = useAtomCommand(serverEnvironment.fwaiGatewayConnect, COMMAND_OPTIONS);
   const disconnect = useAtomCommand(serverEnvironment.fwaiGatewayDisconnect, COMMAND_OPTIONS);
-  const [flipping, setFlipping] = useState<FwaiGatewayFlip | null>(null);
+  const flipping = useFwaiGatewayFlip(environmentId);
   const [error, setError] = useState<string | null>(null);
 
   const state = stateQuery.data;
@@ -51,42 +59,51 @@ export function useFwaiGatewayRouting(environmentId: EnvironmentId) {
   const request = { environmentId, input: {} };
   // Turning it off must stay possible even after the account signs out.
   const unavailableReason = !canManage
-    ? "This session can't change this environment's providers."
+    ? gt`This session can't change this environment's providers.`
     : !enabled && !signedIn
-      ? "Sign in to fwai to use your plan here."
+      ? gt`Sign in to fwai to use your plan here.`
       : null;
 
   const setEnabled = async (next: boolean) => {
     if (view.pending || unavailableReason) return;
-    setFlipping(next ? "on" : "off");
     setError(null);
-    const outcome = await flipFwaiGateway(environmentId, () =>
-      switchFwaiGateway({
+    const outcome = await flipFwaiGateway(environmentId, next ? "on" : "off", () => {
+      // The user's own choice replaces what a sign-in would still do.
+      if (environmentId === readPrimaryEnvironmentId()) {
+        writeLocalGatewayReauthorize(false);
+        if (account.status === "signedIn") finishNewSignIn("gateway", account.user.id);
+      }
+      return switchFwaiGateway({
         next,
         connected: state?.status === "connected",
         connect: () => connect(request),
-        disconnect: () => disconnect(request),
+        disconnect: () =>
+          endingGatewaySession(
+            () => readGatewayState(environmentId),
+            () => disconnect(request),
+          ),
         approve: approveFwaiDeviceCode,
         updateSettings,
       }).catch((cause: unknown) =>
-        cause instanceof Error ? cause.message : "Could not turn on fwai Gateway.",
-      ),
-    );
+        cause instanceof Error ? cause.message : msg("Could not turn on fwai Gateway."),
+      );
+    });
     if (outcome.ran) setError(outcome.error);
-    setFlipping(null);
   };
 
   const status = (() => {
-    if (flipping === "off") return "Turning off…";
-    if (view.pending) return "Connecting with your fwai account…";
-    if (error) return error;
+    if (flipping === "off") return gt`Turning off…`;
+    if (view.pending) return gt`Connecting with your fwai account…`;
+    if (error) return knownCopy(error, m);
     if (unavailableReason) return unavailableReason;
-    if (state?.status === "error") return state.message;
+    if (state?.status === "error") return knownCopy(state.message, m);
     if (view.reconnect) {
-      return "fwai Gateway is signed out on this computer. Turn it on to sign in again.";
+      return gt`fwai Gateway is signed out on this computer. Turn it on to sign in again.`;
     }
     if (enabled && state?.status === "connected") {
-      return state.username ? `Using ${state.username}'s fwai plan.` : "Using your fwai plan.";
+      return state.username
+        ? gt`Using ${{ username: state.username }}'s fwai plan.`
+        : gt`Using your fwai plan.`;
     }
     return null;
   })();

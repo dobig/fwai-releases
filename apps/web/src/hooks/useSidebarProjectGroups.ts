@@ -6,6 +6,7 @@ import {
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
+import { useAssistantProjectKeys } from "../fwai/generalMode/assistantProject"; // fwai:
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
 import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
@@ -35,8 +36,10 @@ export function useSidebarProjectGroups() {
   const labels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
+  const assistantKey = useAssistantProjectKeys(); // fwai:
   const unsortedGroups = buildSidebarProjectSnapshots(
     {
+      assistantKey, // fwai:
       projects: sortOrder === "manual" ? orderedProjects : projects,
       groupScratchProjects: true,
       settings: groupingSettings,

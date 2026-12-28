@@ -8,6 +8,10 @@ const state = vi.hoisted(() => ({
   interruptTurn: vi.fn(),
 }));
 
+// fwai: no project here is the personal agent's.
+vi.mock("../../fwai/personalAgent/agentProjects", () => ({
+  readWithoutAgentProjects: <T>(projects: T) => projects,
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid-1" }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {

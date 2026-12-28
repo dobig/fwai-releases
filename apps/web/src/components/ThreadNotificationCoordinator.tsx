@@ -23,6 +23,8 @@ import {
 import { awaitUsername, UNKNOWN_COLLEAGUE_NAME } from "@t3tools/client-runtime/sharing/colleagues";
 import { getFwaiAccountSession, getFwaiOrganizationDirectory } from "../fwaiAccount/session";
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
+import { modeProjectScopeKeys } from "../fwai/generalMode/generalModeSidebar"; // fwai:
+import { readProfessionalMode } from "../fwai/generalMode/professionalMode"; // fwai:
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
@@ -57,6 +59,7 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { readAssistantThreadTitle } from "../fwai/generalMode/assistantThread"; // fwai:
 
 /** The collaborator whose message led to an approval in a shared thread; null for the owner's own. */
 function approvalRequesterId(accountId: string | undefined): string | null {
@@ -204,7 +207,8 @@ export function startThreadNotifications(
     /** Whether the thread still needs this notification, for one presented after a wait. */
     isCurrent: () => boolean,
   ) => {
-    const { thread, status } = state;
+    const { thread: stored, status } = state; // fwai:
+    const thread = { ...stored, title: readAssistantThreadTitle(stored, m) }; // fwai:
     if (
       !inProjectScope(environmentId, thread) ||
       registry
@@ -575,9 +579,10 @@ export function startThreadNotifications(
       },
       mSource,
     );
+    const scopeKeys = useUiStateStore.getState().sidebarProjectScopeKeys; // fwai:
     const scope = resolveSidebarProjectScope({
       groups,
-      keys: useUiStateStore.getState().sidebarProjectScopeKeys,
+      keys: modeProjectScopeKeys(scopeKeys, readProfessionalMode()), // fwai:
       settings,
     });
     scopedProjectKeys = scope.scopedProjectKeys;

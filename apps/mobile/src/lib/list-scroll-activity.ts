@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect";
 
+import { fwaiSetListInteracting } from "../fwai/fwaiListInteraction"; // fwai:
+
 const DEFAULT_SCROLL_OWNER = {};
 const activeScrollers = new Set<object>();
 const idleWaiters = new Set<() => void>();
@@ -11,11 +13,13 @@ export function isListScrolling(): boolean {
 export function setListScrolling(scrolling: boolean, owner: object = DEFAULT_SCROLL_OWNER): void {
   if (scrolling) {
     activeScrollers.add(owner);
+    fwaiSetListInteracting(true); // fwai:
     return;
   }
   if (!activeScrollers.delete(owner) || activeScrollers.size > 0) {
     return;
   }
+  fwaiSetListInteracting(false); // fwai:
   if (idleWaiters.size === 0) return;
   const waiters = Array.from(idleWaiters);
   idleWaiters.clear();

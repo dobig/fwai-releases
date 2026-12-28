@@ -3,6 +3,7 @@ import { PRIVACY_POLICY_URL } from "~/legalLinks"; // fwai:
 import { isElectron } from "~/env";
 import { FWAI_THREAD_GROUPS, FWAI_UPDATE_TRACK } from "~/fwaiFeatures"; // fwai:
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
+import { useSettingsMode } from "~/fwai/generalMode/generalModeSettings"; // fwai:
 import * as FwaiSettings from "./fwai/settingsSections"; // fwai:
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -1880,9 +1881,10 @@ function searchableSetting(id: SettingsSearchItemId): {
 /** `searchableSetting` with its title in the active language, for spreading onto a row. */
 export function useSearchableSetting() {
   const m = useMessages();
+  const modeTitles = useSettingsMode().titles; // fwai:
   return (id: SettingsSearchItemId) => {
     const setting = searchableSetting(id);
-    return { ...setting, title: m(setting.title) };
+    return { ...setting, title: m(modeTitles[id] ?? setting.title) }; // fwai:
   };
 }
 

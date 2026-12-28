@@ -22,6 +22,7 @@ import {
   type EnvironmentOptions,
 } from "./environment.ts";
 import { serveReleaseBytecode } from "./release-bytecode.ts";
+import { FWAI_ACCOUNT_FREE_ENV } from "../lib/fwai-dev-endpoints.ts"; // fwai:
 
 const REPO_ROOT = NodePath.resolve(import.meta.dirname, "../..");
 
@@ -82,6 +83,7 @@ export const startMetro = Effect.fn("session.startMetro")(function* (input: {
           // Lazily fetched chunks sometimes arrive broken on pool emulators and throw SyntaxErrors.
           EXPO_NO_METRO_LAZY: "1",
           EXPO_PUBLIC_T3_BEHAVIOR_PROBE: "1",
+          ...FWAI_ACCOUNT_FREE_ENV, // fwai: the dev client pairs without a fwai account
           REACT_NATIVE_PACKAGER_HOSTNAME: input.host,
           ...input.env,
         },

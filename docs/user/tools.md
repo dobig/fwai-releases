@@ -16,6 +16,8 @@ signs in with OAuth needs signing in again in fwai.
 If the file isn't valid JSON or holds a value fwai can't read, fwai runs on default settings
 until the file is fixed. The server log says what it couldn't read.
 
+On web and desktop, **Settings → Tools** is listed only in [professional mode](./README.md#general-and-professional-mode).
+
 ## MCP servers
 
 Servers go under `mcpServers`, keyed by name. A name starts with a lowercase letter and uses only

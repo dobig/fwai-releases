@@ -25,6 +25,7 @@ import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
 import { MermaidCodeBlock } from "./MermaidCodeBlock";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 import * as FwaiOptions from "../fwai/inlineOptions/FwaiInlineOptions"; // fwai:
+import { useWideMath } from "../fwai/math/useWideMath"; // fwai:
 
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { Menu } from "../components/ui/Menu";
@@ -387,6 +388,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       );
     }
   };
+  const fwaiWideMath = useWideMath(markdown, mathEnabled, props.textStyle.fontSize); // fwai:
   const { fontScale } = useWindowDimensions();
   const baseMarkdownStyle = useMemo(() => {
     const style = enrichedStyle(props.textStyle, themeAppearance === "dark", fontScale);
@@ -452,9 +454,10 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           marginTop: props.marginTop,
           marginBottom: props.marginBottom,
         }}
+        onLayout={fwaiWideMath.onLayout} // fwai: wide formulas move to blocks that scroll
       >
         <EnrichedMarkdownText
-          markdown={markdown}
+          markdown={fwaiWideMath.markdown} // fwai:
           markdownStyle={markdownStyle}
           writingDirection={props.writingDirection}
           onLinksChange={onLinksChange}

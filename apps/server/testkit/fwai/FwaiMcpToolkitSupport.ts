@@ -1,6 +1,7 @@
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 
 import * as ChatBotBindings from "../../src/chatBot/ChatBotBindings.ts";
@@ -13,6 +14,7 @@ import * as ProcessResourceMonitor from "../../src/diagnostics/ProcessResourceMo
 import * as TraceDiagnostics from "../../src/diagnostics/TraceDiagnostics.ts";
 import * as FwaiNotificationCenter from "../../src/fwai/notifications/FwaiNotificationCenter.ts";
 import * as FwaiPluginService from "../../src/fwai/plugins/FwaiPluginService.ts";
+import * as PluginToolRunner from "../../src/fwai/plugins/tools/PluginToolRunner.ts";
 import * as CloudLink from "../../src/cloud/CloudLink.ts";
 import * as FwaiClientPreferences from "../../src/fwai/clientPreferences/FwaiClientPreferences.ts";
 import * as IssueTrackerConnections from "../../src/issue/IssueTrackerConnections.ts";
@@ -23,6 +25,7 @@ import * as ProviderSessionManager from "../../src/orchestration-v2/ProviderSess
 import * as ProviderAuthService from "../../src/provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "../../src/provider/providerInstallation.ts";
 import * as ProviderInstanceRegistry from "../../src/provider/ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryMutator from "../../src/provider/ProviderInstanceRegistryMutator.ts";
 import * as ProviderMaintenanceRunner from "../../src/provider/providerMaintenanceRunner.ts";
 import * as FwaiLocalSync from "../../src/fwai/localSync/FwaiLocalSync.ts";
 import * as FwaiSyncBarrier from "../../src/fwai/sync/FwaiSyncBarrier.ts";
@@ -118,6 +121,8 @@ export const layerVaultAndCredentialsUnused = Layer.mergeAll(
 const layerProviderSetup = Layer.mergeAll(
   Layer.mock(AcpRegistrySupport.AcpRegistryCatalog)({}),
   Layer.mock(ProviderInstallation.ProviderInstallation)({}),
+  // The personal agent's, which its tools reach.
+  Layer.mock(ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator)({}),
   Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
   // The provider tool's gateway Sign in card; nothing is announced here.
   Layer.succeed(McpSignInNotices.McpSignInNotices, {
@@ -137,8 +142,12 @@ const layerOpsUnused = Layer.mergeAll(
   Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),
   Layer.mock(SpeechService.SpeechService)({}),
   Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({}),
-  // `fwai_plugins`' service.
-  Layer.mock(FwaiPluginService.FwaiPluginService)({}),
+  // `fwai_plugins`' service, with no tool plugin, and the runner the plugin tools declare.
+  Layer.mock(FwaiPluginService.FwaiPluginService)({
+    toolCatalog: Effect.succeed({ entries: [], counts: { query: 0, call: 0 } }),
+    toolCatalogChanges: Stream.empty,
+  }),
+  Layer.mock(PluginToolRunner.PluginToolRunner)({}),
 );
 
 /** The group AI service `fwai_group_ai` and `fwai_group_schedules` declare, never called here. */

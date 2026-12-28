@@ -2,6 +2,8 @@
 
 Share a single thread with a teammate in their browser—no account required. Guests see messages and agent activity stream live, and any message they send waits for your approval before running.
 
+On web and desktop, **Settings → Labs** is listed only in [professional mode](./README.md#general-and-professional-mode). <!-- fwai: -->
+
 ## Prerequisites and sharing
 
 - Enable **Settings → Labs → Guest links** on the host machine (turning it off pauses all active guest links on that machine).

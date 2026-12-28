@@ -34,7 +34,7 @@ const APPROVING: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     answer_approval: "Lets another account use one of your vault entries.",
   },
   fwai_personal_agent: {
-    decide_request: "Answers, as you, a colleague's request to your personal agent.",
+    decide_request: "Answers, as you, a colleague's request to your fwai Bot.",
   },
   fwai_group_ai: {
     approve: "Approves, as you, what a group chat request is waiting on.",

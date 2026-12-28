@@ -13,7 +13,9 @@ card says, in fwai's own words, what the call would do; for a call that keeps wo
 (a setting, an MCP server, a provider) it says so. **Approve** lets that one call run; **Decline**
 tells the agent you did not approve it. Only you can answer, from your own signed-in device; an
 agent can never answer a card, not even one in another thread. A card nobody answers expires after
-an hour, and restarting the environment ends every waiting card as not approved.
+an hour, and restarting the environment ends every waiting card as not approved. Only the cards
+in your agent's window for [work you approved for a colleague](personal-agent.md#work-you-approve-for-a-colleague)
+wait as long as it takes; such work has limits of its own in every mode.
 
 What waits for a card depends on the permission mode:
 
@@ -21,11 +23,14 @@ What waits for a card depends on the permission mode:
   to other threads, opening a browser, creating a pull request or changing the environment. Reading
   something sensitive also waits: all your direct messages, other CLI sessions, or the list of your
   credentials.
-- **Auto**: work inside the thread and its repository goes ahead, merging a pull request aside;
-  changes to the environment, your account and your devices still wait.
+- **Auto**: work inside the thread and its repository goes ahead, merging a pull request aside, and
+  so does using a vault entry its project may use, by name; changes to the environment, your account
+  and your devices still wait.
 - **Full access**: almost everything goes ahead. These still wait, and this cannot be turned off:
   - approving something on someone's behalf (another thread's request, a share, a device, a group
-    AI's request);
+    AI's request); an agent approves by itself only single commands and file accesses of the tasks it
+    delegated in the same turn, and [fwai Bot](personal-agent.md) those of its own tasks
+    in **Auto**;
   - changes that keep applying to every thread later, such as security settings, project scripts,
     MCP servers and providers (ordinary settings go ahead);
   - anything that opens your machine to others: network access, publishing a project, fwai
@@ -80,8 +85,8 @@ in the AI's thread, or from the Inbox on the phone and the bell on the desktop a
 list every card waiting for you even without a cloud environment.
 
 - **Approve** lets this one call through.
-- **Allow for this run** also lets every later call of the same tool through until this request
-  ends, whatever its arguments. The next request asks again.
+- **Allow for this run** (under ⋯ on the desktop and the web) also lets every later call of the
+  same tool through until this request ends, whatever its arguments. The next request asks again.
 - **Decline** refuses it, and the AI says so in the group.
 
 A request you started yourself, in a group or from your own scheduled task, waits for you only
@@ -104,8 +109,9 @@ sits under its reply, only you see it, and all your waiting requests are also in
   were.
 - When you approve, the AI carries on with the same request in its side chat; nobody has to mention
   it again. Messages others sent in the meantime are context for it, not new orders.
-- **Deny** tells it you did not allow it, and it says so in the group. **Deny for 30 days** also
-  stops it asking for that permission for 30 days. **Ignore** declines without telling it.
+- **Decline** tells it you did not allow it, and it says so in the group. **Decline, don't ask
+  again for 30 days** also stops it asking for that permission for 30 days. **Ignore** declines
+  without telling it. On the desktop and the web, these last two are under ⋯.
 - A request nobody answers expires after an hour, as if ignored.
 
 A permission above the group's AI limits must first be widened by a group admin. Approving one

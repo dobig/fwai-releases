@@ -8,6 +8,7 @@ import {
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
 } from "./settings/settingsSearch";
+import { useSettingsMode } from "~/fwai/generalMode/generalModeSettings"; // fwai:
 import { useAvailableSettingsSearchItems } from "./settings/useAvailableSettingsSearchItems";
 
 const NO_SETTINGS_ITEMS: ReadonlyArray<CommandPaletteActionItem> = [];
@@ -20,12 +21,14 @@ const NO_SETTINGS_ITEMS: ReadonlyArray<CommandPaletteActionItem> = [];
 export function useCommandPaletteSettingsItems(
   searching: boolean,
 ): ReadonlyArray<CommandPaletteActionItem> {
+  const mode = useSettingsMode(); // fwai:
   const messages = useMessages();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const availableSettingsSearchItems = useAvailableSettingsSearchItems();
   if (!searching) return NO_SETTINGS_ITEMS;
-  return settingsForThisPlatform(availableSettingsSearchItems).map((item) => ({
+  return settingsForThisPlatform(mode.items(availableSettingsSearchItems)).map((item) => ({
+    // fwai: general mode leaves rows out
     kind: "action",
     value: `setting:${item.id}`,
     // Matches the English and the displayed language, like the settings search.
@@ -37,7 +40,7 @@ export function useCommandPaletteSettingsItems(
     ].flatMap((term) => [messages(term), mSource(term)]),
     title: messages(item.title),
     // The group is already headed "Settings"; the row names only its section.
-    description: messages(SETTINGS_SECTION_LABELS[item.to]),
+    description: messages(mode.labels[item.to] ?? SETTINGS_SECTION_LABELS[item.to]), // fwai:
     ...(item.secondary ? { secondary: true } : {}),
     icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
     run: async () => {

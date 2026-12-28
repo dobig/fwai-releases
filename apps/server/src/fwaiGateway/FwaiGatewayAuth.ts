@@ -144,11 +144,13 @@ const make = Effect.gen(function* () {
   // The routing setting is on only while a session exists: CLIs routed without one fail, and
   // clients show the switch from it.
   const routingOffWithoutToken = Effect.fn("FwaiGatewayAuth.routingOffWithoutToken")(
-    function* (next: FwaiGatewayConnectionState) {
+    function* (next: FwaiGatewayConnectionState, keepPending = false) {
       if (Option.isSome(yield* read())) return;
       const current = yield* settings.getSettings;
       if (current.fwaiGatewayEnabled) yield* settings.updateSettings({ fwaiGatewayEnabled: false });
-      yield* SubscriptionRef.set(state, next);
+      yield* SubscriptionRef.update(state, (shown) =>
+        keepPending && shown.status === "pending" ? shown : next,
+      );
     },
     (effect) =>
       effect.pipe(
@@ -161,7 +163,8 @@ const make = Effect.gen(function* () {
     Effect.andThen(settings.getSettings),
     Effect.flatMap((current) =>
       current.fwaiGatewayEnabled
-        ? routingOffWithoutToken({ status: "error", message: SIGNED_OUT_MESSAGE })
+        ? // A sign-in started since then keeps showing its code.
+          routingOffWithoutToken({ status: "error", message: SIGNED_OUT_MESSAGE }, true)
         : Effect.void,
     ),
     Effect.ignore,

@@ -3,8 +3,10 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import ChatBotWebhookEvents from "./Migrations/012_ChatBotWebhookEvents.ts";
 import ChatBotMachineCeiling from "./Migrations/023_ChatBotMachineCeiling.ts";
 import RunBotDeliveryIndex from "./Migrations/024_RunBotDeliveryIndex.ts";
+import ChatBotMessages from "./Migrations/029_ChatBotMessages.ts";
 
 it.effect("keeps one ceiling row for the environment", () =>
   Effect.gen(function* () {
@@ -56,6 +58,51 @@ it.effect(
       assert.deepStrictEqual(
         threads.map((row) => row.thread_id),
         ["thread-a"],
+      );
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
+it.effect(
+  "the message channel's tables come in beside webhook events already waiting, run again or not",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* ChatBotWebhookEvents;
+      yield* sql`INSERT INTO fwai_chat_bot_webhook_events
+        (task_id, fire_key, relay_key, prompt, template, state, created_at)
+        VALUES ('task-1', 'fire-1', 'relay-1', 'p', 't', 'waiting', '2026-12-27T00:00:00.000Z')`;
+      yield* ChatBotMessages;
+      // A second run (a restore, a retried start) changes nothing and fails nothing.
+      yield* ChatBotMessages;
+      const [event] = yield* sql<{
+        readonly awaiting_result: number;
+        readonly enqueued_binding: string | null;
+      }>`SELECT awaiting_result, enqueued_binding FROM fwai_chat_bot_webhook_events`;
+      assert.deepStrictEqual(
+        { awaiting: Number(event?.awaiting_result), binding: event?.enqueued_binding },
+        { awaiting: 0, binding: null },
+      );
+      yield* sql`INSERT INTO fwai_chat_bot_pending_fires
+        (bot_id, schedule_id, fire_key, binding, state, delivery_id, expires_at)
+        VALUES ('bot-1', 'task-1', 'k', 'b', 'sent', NULL, 1)`;
+      const twice = yield* Effect.exit(
+        sql`INSERT INTO fwai_chat_bot_pending_fires
+          (bot_id, schedule_id, fire_key, binding, state, delivery_id, expires_at)
+          VALUES ('bot-1', 'task-1', 'k', 'b', 'sent', NULL, 1)`,
+      );
+      assert.strictEqual(twice._tag, "Failure", "one hold per fire");
+      const tables = yield* sql<{ readonly name: string }>`
+        SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'fwai_chat_bot_%'
+        ORDER BY name`;
+      assert.includeMembers(
+        tables.map((table) => table.name),
+        [
+          "fwai_chat_bot_cancelled_deliveries",
+          "fwai_chat_bot_channel",
+          "fwai_chat_bot_pending_fires",
+          "fwai_chat_bot_schedule_channel",
+          "fwai_chat_bot_sends",
+        ],
       );
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

@@ -64,6 +64,8 @@ export interface FwaiRuntimeStartup {
         readonly record: HotUpdateRecord;
       }
     | undefined;
+  /** With hot updates off: the commit the package's runtime record names, for Settings. */
+  readonly packageCommit?: string;
 }
 
 /**
@@ -103,18 +105,19 @@ export const resolveActiveRuntime = Effect.fn("desktop.fwaiRuntimeBundle.resolve
   const path = yield* Path.Path;
   const readText = (file: string) =>
     fileSystem.readFileString(file).pipe(Effect.option, Effect.map(Option.getOrUndefined));
+  if (!environment.isPackaged)
+    return { active: builtin("development build"), hotUpdates: undefined };
+  const packageJson = yield* readText(path.join(environment.appRoot, "package.json"));
+  const shell = Option.getOrUndefined(decodePackageRuntime(packageJson));
   const off = (reason: string): FwaiRuntimeStartup => ({
     active: builtin(reason),
     hotUpdates: undefined,
+    ...(shell === undefined ? {} : { packageCommit: shell.fwaiDesktopRuntime.commit }),
   });
-
-  if (!environment.isPackaged) return off("development build");
   if (input.offReason !== undefined || input.rootPem === undefined) {
     return off(input.offReason ?? "built without hot updates");
   }
   const rootPem = input.rootPem;
-  const packageJson = yield* readText(path.join(environment.appRoot, "package.json"));
-  const shell = Option.getOrUndefined(decodePackageRuntime(packageJson));
   if (shell === undefined) return off("the package has no runtime fingerprint");
   const pkg: PackageIdentity = {
     version: environment.appVersion,

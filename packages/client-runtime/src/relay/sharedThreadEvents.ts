@@ -5,6 +5,7 @@ import {
   RelaySharedThreadEventsPing,
   RelaySharedThreadEventsPong,
 } from "@t3tools/contracts/relay";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -21,6 +22,13 @@ import type { ManagedRelayClientError } from "./managedRelay.ts";
 
 /** Spreads the reconnects of every client a relay deploy dropped over this window. */
 const FIRST_RETRY_MAX = Duration.seconds(30);
+/** The first retry of an app on screen whose connection dropped for another reason. */
+const QUICK_RETRY_MIN = Duration.millis(500);
+const QUICK_RETRY_MAX = Duration.seconds(2);
+/** A connection that drops sooner after opening keeps the 0–30 s spread, so a flapping link does not reconnect every second or two. */
+const QUICK_RETRY_MIN_UPTIME = Duration.seconds(10);
+/** Close codes of a relay that goes away or restarts: every client was dropped at once. */
+const RELAY_RESTART_CLOSE_CODES: ReadonlySet<number> = new Set([1001, 1012]);
 const MAX_RETRY = Duration.minutes(10);
 /** Catches up on hints the relay failed to deliver. */
 export const FALLBACK_POLL_INTERVAL = Duration.minutes(10);
@@ -31,11 +39,15 @@ export const PROBE_TIMEOUT = Duration.seconds(5);
 
 /**
  * How long to wait before reconnect attempt `attempt` (0 = the first retry after a disconnect),
- * given `random` in [0, 1). The first retry is anywhere in 0–30 s; later ones back off
- * exponentially, keeping half of the window as jitter.
+ * given `random` in [0, 1). The first retry is anywhere in 0–30 s, or 0.5–2 s when `quick`;
+ * later ones back off exponentially, keeping half of the window as jitter.
  */
-function reconnectDelay(attempt: number, random: number): Duration.Duration {
+export function reconnectDelay(attempt: number, random: number, quick = false): Duration.Duration {
   const firstMillis = Duration.toMillis(FIRST_RETRY_MAX);
+  if (attempt <= 0 && quick) {
+    const min = Duration.toMillis(QUICK_RETRY_MIN);
+    return Duration.millis(Math.floor(min + random * (Duration.toMillis(QUICK_RETRY_MAX) - min)));
+  }
   if (attempt <= 0) return Duration.millis(Math.floor(random * firstMillis));
   const cap = Math.min(firstMillis * 2 ** attempt, Duration.toMillis(MAX_RETRY));
   return Duration.millis(Math.floor(cap / 2 + random * (cap / 2)));
@@ -46,6 +58,8 @@ export class SharedThreadEventsSocketError extends Schema.TaggedError<SharedThre
   {
     reason: Schema.Literals(["socket", "heartbeat", "probe"]),
     cause: Schema.optional(Schema.Defect()),
+    /** The WebSocket close code, when the connection closed. */
+    closeCode: Schema.optional(Schema.Number),
   },
 ) {
   override get message(): string {
@@ -159,7 +173,15 @@ export const layerWebSocket = Layer.effect(
         return yield* connect(url, handlers).pipe(
           Effect.catchTags({
             SocketError: (cause) =>
-              Effect.fail(new SharedThreadEventsSocketError({ reason: "socket", cause })),
+              Effect.fail(
+                new SharedThreadEventsSocketError({
+                  reason: "socket",
+                  cause,
+                  ...(cause.reason._tag === "SocketCloseError"
+                    ? { closeCode: cause.reason.code }
+                    : {}),
+                }),
+              ),
           }),
           Effect.provideService(Socket.WebSocketConstructor, webSocketConstructor),
         );
@@ -182,12 +204,16 @@ export const runSharedThreadEvents = Effect.fn("RelaySharedThreadEvents.run")(fu
   readonly probes?: Queue.Dequeue<void>;
   /** Runs whenever a connection ends, opened or not. */
   readonly onClose?: Effect.Effect<void>;
+  /** Whether the app is on screen; its first retry then comes within seconds. Without it, never. */
+  readonly foreground?: Effect.Effect<boolean>;
 }) {
   const socket = yield* SharedThreadEventsSocket;
   let attempt = 0;
   while (true) {
     const authorized = yield* Effect.result(input.authorize);
     const url = authorized._tag === "Success" ? authorized.success : undefined;
+    let closeCode: number | undefined;
+    let stable = true;
     if (url !== undefined && Option.isNone(url)) {
       // Signed out or offline: nothing to connect for until something changes.
       yield* Queue.take(input.kicks);
@@ -200,12 +226,14 @@ export const runSharedThreadEvents = Effect.fn("RelaySharedThreadEvents.run")(fu
       });
     } else {
       let opened = false;
+      let openedAt = 0;
       let probeFailed = false;
       const probes = input.probes;
       yield* socket
         .connect(url.value, {
           onOpen: Effect.gen(function* () {
             opened = true;
+            openedAt = yield* Clock.currentTimeMillis;
             yield* Queue.clear(input.kicks);
             if (probes !== undefined) yield* Queue.clear(probes);
             yield* input.refresh;
@@ -216,18 +244,32 @@ export const runSharedThreadEvents = Effect.fn("RelaySharedThreadEvents.run")(fu
         .pipe(
           Effect.catch((error) => {
             probeFailed = error.reason === "probe";
-            return Effect.logInfo("Share push channel closed.", { reason: error.reason });
+            closeCode = error.closeCode;
+            return Effect.logInfo("Share push channel closed.", {
+              reason: error.reason,
+              closeCode: error.closeCode,
+            });
           }),
           Effect.ensuring(input.onClose ?? Effect.void),
         );
       if (opened) attempt = 0;
+      stable =
+        !opened ||
+        (yield* Clock.currentTimeMillis) - openedAt >= Duration.toMillis(QUICK_RETRY_MIN_UPTIME);
       // Found dead on coming back, not dropped by a relay deploy: no herd to spread out.
       if (probeFailed) continue;
     }
+    // A relay that goes away or restarts drops every client at once; other drops are more
+    // likely this connection's own.
+    const quick =
+      attempt <= 0 &&
+      stable &&
+      (closeCode === undefined || !RELAY_RESTART_CLOSE_CODES.has(closeCode)) &&
+      (input.foreground === undefined ? false : yield* input.foreground);
     const kicked = yield* Queue.take(input.kicks).pipe(
       Effect.as(true),
       Effect.timeoutOrElse({
-        duration: reconnectDelay(attempt, yield* Random.next),
+        duration: reconnectDelay(attempt, yield* Random.next, quick),
         orElse: () => Effect.succeed(false),
       }),
     );

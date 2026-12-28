@@ -36,6 +36,7 @@ import {
 } from "../ui/menu";
 import { useComposerDraftStore, DraftId } from "../../composerDraftStore";
 import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";
+import { optionNamer, withReasoningNames, withSpeedName } from "~/fwai/storedNames"; // fwai:
 import type { MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
@@ -130,7 +131,7 @@ function getSelectedTraits(
   const modelIsUnavailable =
     keepsUnavailableModelOptions(provider, model) &&
     resolveSelectableModel(provider, model, models) === null;
-  const descriptors = modelIsUnavailable
+  const providerDescriptors = modelIsUnavailable // fwai: named so
     ? buildUnavailableModelOptionDescriptors(
         includePlanAgent
           ? modelOptions
@@ -141,6 +142,7 @@ function getSelectedTraits(
         caps,
         selections: modelOptions,
       });
+  const descriptors = withReasoningNames(providerDescriptors, resolve); // fwai:
   const selectDescriptors = descriptors.filter(
     (descriptor): descriptor is Extract<ProviderOptionDescriptor, { type: "select" }> =>
       descriptor.type === "select",
@@ -404,6 +406,7 @@ const TraitsMenuContent = memo(function TraitsMenuContentImpl(props: TraitsSelec
     hasAnyControls,
     modelIsUnavailable,
   } = traits;
+  const nameOf = optionNamer(selectDescriptors, resolve); // fwai:
 
   if (!hasAnyControls) {
     return null;
@@ -459,7 +462,7 @@ const TraitsMenuContent = memo(function TraitsMenuContentImpl(props: TraitsSelec
                 >
                   <span className="flex w-full min-w-0 flex-col">
                     <span className="flex min-w-0 items-center gap-1">
-                      <span className="min-w-0 truncate">{option.label}</span>
+                      <span className="min-w-0 truncate">{nameOf(option) /* fwai: */}</span>
                       {option.isDefault ? <DefaultBadge /> : null}
                     </span>
                     {option.description ? (
@@ -522,7 +525,7 @@ export const TraitsPicker = memo(function TraitsPicker({
   if (!traits.hasAnyControls) {
     return null;
   }
-  const { label: triggerLabel } = buildTraitsTriggerDisplay(
+  const triggerDisplay /* fwai: */ = buildTraitsTriggerDisplay(
     {
       descriptors: traits.descriptors,
       primarySelectDescriptorId: traits.primarySelectDescriptor?.id ?? null,
@@ -535,6 +538,7 @@ export const TraitsPicker = memo(function TraitsPicker({
     },
     resolve,
   );
+  const triggerLabel = withSpeedName(triggerDisplay, resolve); // fwai:
   const isCodexStyle = props.provider === "codex";
 
   return (

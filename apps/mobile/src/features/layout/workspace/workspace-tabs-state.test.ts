@@ -189,6 +189,7 @@ vi.mock("./WorkspaceTabsContext", async () => {
       mocks.state ? select(mocks.state) : undefined,
   };
 });
+vi.mock("../../../fwai/plugins/pluginState", () => ({ useFwaiPluginTabIds: () => [] })); // fwai: plugins
 vi.mock("./WorkspaceExtraTab", () => ({
   WorkspaceExtraTab: function UsageProbe() {
     const [tab, setTab] = useState("Limits");

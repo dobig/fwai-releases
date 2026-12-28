@@ -1,4 +1,5 @@
 import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect"; // fwai:
 import * as Layer from "effect/Layer";
 import type * as Stream from "effect/Stream";
 
@@ -46,6 +47,7 @@ export class ConnectionWakeups extends Context.Service<
   ConnectionWakeups,
   {
     readonly changes: Stream.Stream<ConnectionWakeup>;
+    readonly isForeground?: Effect.Effect<boolean>; // fwai: the app is on screen
   }
 >()("@t3tools/client-runtime/connection/wakeups/ConnectionWakeups") {}
 

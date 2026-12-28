@@ -53,6 +53,8 @@ import {
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as FwaiCallerRun from "../../fwai/callerRun.ts"; // fwai:
+import { checkApproveForUser, recordOpenedThread } from "../../fwai/agentWindowThreads.ts"; // fwai:
+import * as FwaiWindow from "../../fwai/agentWindowDelegation.ts"; // fwai:
 import * as FwaiProjectClone from "../../fwai/threadProjectTools/projectClone.ts"; // fwai:
 import * as FwaiPr from "../../fwai/threadProjectTools/pullRequestLaunch.ts"; // fwai:
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -620,7 +622,9 @@ const launchesThread = McpToolAccess.startsThreads(
           ? yield* resolveRuntimeMode(runtimeMode, projectDefaults.defaultRuntimeMode).pipe(
               Effect.orElseSucceed(() => runtimeMode),
             )
-          : runtimeMode;
+          : caller === undefined
+            ? runtimeMode
+            : yield* FwaiWindow.taskParentMode(caller.id, runtimeMode, input.runtimeMode); // fwai:
       if (!replaying) {
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
         startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
@@ -629,6 +633,7 @@ const launchesThread = McpToolAccess.startsThreads(
             (provider) => provider.instanceId === modelSelection.instanceId,
           )?.supportedRuntimeModes,
         });
+        yield* checkApproveForUser(scope, context.threads, input, startedRuntimeMode); // fwai:
       }
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
@@ -698,7 +703,14 @@ const launchesThread = McpToolAccess.startsThreads(
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
-      if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
+      const fwaiReported = yield* recordOpenedThread(
+        scope,
+        thread,
+        !replaying && !result.resumed,
+        input,
+      ); // fwai:
+      if (input.notifyOnCompletion === true && !fwaiReported && caller && run !== undefined)
+        // fwai:
         yield* notifyWhenLaunchEnds({
           callerId: caller.id,
           threadId: thread.id,

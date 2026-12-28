@@ -37,6 +37,7 @@ import {
   sidebarCardHeightRem,
 } from "./SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useDraftRowProject } from "../../fwai/generalMode/generalModeSidebar"; // fwai:
 import { resolveSidebarRowLines, type SidebarRowLayout } from "./sidebarRowLayout";
 
 /**
@@ -144,6 +145,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const composer = props.composer ?? EMPTY_COMPOSER_PARTS;
   const gt = useGT();
   const resolve = useMessages();
+  const shown = useDraftRowProject(props); // fwai:
   const terminalLabels = terminalContextDisplayLabels(composer.terminalContexts, resolve);
   const promptPreview =
     assistantCitationsToPlainText(
@@ -182,7 +184,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const accessibility = resolveSidebarRowAccessibility({
     title: preview,
     statusLabel: gt`Unsent draft`,
-    projectDisplayName: props.projectDisplayName,
+    projectDisplayName: shown.accessibleName, // fwai:
     isActive: props.isActive,
   });
   const handleActivate = () => onNavigate(draftId);
@@ -234,18 +236,18 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             <SquarePenIcon aria-hidden className={draftPenClassName} />
-            {props.project ? (
+            {shown.project ? ( // fwai:
               <ProjectFavicon
-                project={props.project}
+                project={shown.project} // fwai:
                 fallbackProjects={props.projectIconFallbacks}
                 className="size-4 shrink-0"
               />
             ) : null}
             <span
               className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label"
-              dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
+              dir={shown.projectDisplayName ? textDirection(shown.projectDisplayName) : undefined} // fwai:
             >
-              {props.projectDisplayName}
+              {shown.projectDisplayName /* fwai: */}
             </span>
             <span
               className={cn(

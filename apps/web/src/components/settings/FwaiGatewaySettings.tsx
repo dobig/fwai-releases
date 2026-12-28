@@ -1,8 +1,9 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { type FwaiPlanSummary, fetchFwaiPlanSummary } from "../../fwaiAccount/session";
+import type { MessageResolver } from "../../i18n/messages";
 import { useFwaiGatewayRouting } from "../../fwaiGateway/useFwaiGatewayRouting";
 import {
   formatProjectQuota,
@@ -15,20 +16,26 @@ import { Switch } from "../ui/switch";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
 
-const DESCRIPTION =
-  "Claude and Codex use your fwai plan instead of their own sign-in. Codex threads keep the route they started on.";
+const DESCRIPTION = msg(
+  "Claude and Codex use your fwai plan instead of their own sign-in. Codex threads keep the route they started on.",
+);
 
-function formatPlan(plan: FwaiPlanSummary): string | null {
+function formatPlan(plan: FwaiPlanSummary, m: MessageResolver): string | null {
   const parts = [
-    plan.planLabel === null ? null : `Plan ${plan.planLabel}`,
-    plan.fiveHourPercent === null ? null : `5h ${Math.round(plan.fiveHourPercent)}%`,
-    plan.weeklyPercent === null ? null : `week ${Math.round(plan.weeklyPercent)}%`,
+    plan.planLabel === null ? null : m(msg`Plan ${{ plan: plan.planLabel }}`),
+    plan.fiveHourPercent === null
+      ? null
+      : m(msg`5h ${{ percent: Math.round(plan.fiveHourPercent) }}%`),
+    plan.weeklyPercent === null
+      ? null
+      : m(msg`week ${{ percent: Math.round(plan.weeklyPercent) }}%`),
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? null : parts.join(" · ");
 }
 
 /** Routes this environment's Claude and Codex through fwai Gateway with the app's own account. */
 export function FwaiGatewaySettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const m = useMessages();
   const routing = useFwaiGatewayRouting(environmentId);
   const active = routing.enabled && routing.connected;
@@ -68,18 +75,18 @@ export function FwaiGatewaySettings({ environmentId }: { readonly environmentId:
           .join(" · ")
       : plan === null
         ? null
-        : formatPlan(plan);
+        : formatPlan(plan, m);
   const accountDefault = quota === null ? null : projectName(quota, quota.currentProjectId, m);
 
   return (
     <SettingsGroup>
       <SettingsRow
-        title="Route through fwai Gateway"
+        title={gt`Route through fwai Gateway`}
         description={
           routing.failed && routing.status ? (
             <span className="text-destructive">{routing.status}</span>
           ) : (
-            (routing.status ?? DESCRIPTION)
+            (routing.status ?? m(DESCRIPTION))
           )
         }
         status={statusText || null}
@@ -87,7 +94,7 @@ export function FwaiGatewaySettings({ environmentId }: { readonly environmentId:
           <Switch
             checked={routing.enabled}
             disabled={routing.busy || routing.unavailableReason !== null}
-            aria-label="Route through fwai Gateway"
+            aria-label={gt`Route through fwai Gateway`}
             onCheckedChange={(checked) => void routing.setEnabled(Boolean(checked))}
           />
         }
@@ -96,11 +103,11 @@ export function FwaiGatewaySettings({ environmentId }: { readonly environmentId:
         <>
           <SettingsRow
             title="Claude"
-            description="Route Claude through fwai Gateway."
+            description={gt`Route Claude through fwai Gateway.`}
             control={
               <Switch
                 checked={routing.claude}
-                aria-label="Route Claude through fwai Gateway"
+                aria-label={gt`Route Claude through fwai Gateway`}
                 onCheckedChange={(checked) =>
                   void routing.setProviderEnabled("claudeAgent", Boolean(checked))
                 }
@@ -109,11 +116,11 @@ export function FwaiGatewaySettings({ environmentId }: { readonly environmentId:
           />
           <SettingsRow
             title="Codex"
-            description="Route new Codex threads through fwai Gateway. Existing threads keep their route."
+            description={gt`Route new Codex threads through fwai Gateway. Existing threads keep their route.`}
             control={
               <Switch
                 checked={routing.codex}
-                aria-label="Route Codex through fwai Gateway"
+                aria-label={gt`Route Codex through fwai Gateway`}
                 onCheckedChange={(checked) =>
                   void routing.setProviderEnabled("codex", Boolean(checked))
                 }
@@ -122,17 +129,19 @@ export function FwaiGatewaySettings({ environmentId }: { readonly environmentId:
           />
           {quota !== null && quotaProjectsWith(quota, routing.defaultProjectId).length > 0 ? (
             <SettingsRow
-              title="Default quota project"
-              description="Threads use this project's quota unless they pick their own in the thread card."
+              title={gt`Default quota project`}
+              description={gt`Threads use this project's quota unless they pick their own in the thread card.`}
               control={
                 <QuotaProjectSelect
                   quota={quota}
                   value={routing.defaultProjectId}
                   followLabel={
-                    accountDefault ? `Account default (${accountDefault})` : "Account default"
+                    accountDefault
+                      ? gt`Account default (${{ project: accountDefault }})`
+                      : gt`Account default`
                   }
                   onChange={routing.setDefaultProjectId}
-                  ariaLabel="Default quota project"
+                  ariaLabel={gt`Default quota project`}
                   className="w-full sm:w-56"
                 />
               }

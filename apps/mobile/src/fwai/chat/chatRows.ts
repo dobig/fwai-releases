@@ -7,7 +7,12 @@ import {
   chatScheduleTimelineEntries,
   type RelayChatConversations,
 } from "@t3tools/client-runtime/state/chat";
-import type { ChatBotDeliverySummary, ChatConversationKind, ChatMessage } from "@t3tools/contracts";
+import type {
+  ChatBotDeliverySummary,
+  ChatBotScheduleDisplay,
+  ChatConversationKind,
+  ChatMessage,
+} from "@t3tools/contracts";
 
 export type Row =
   | { readonly kind: "day"; readonly key: string; readonly at: string }
@@ -19,6 +24,14 @@ export type Row =
       readonly message: ChatMessage;
       readonly startsRun: boolean;
       readonly card: ChatScheduleCard<ChatMessage>;
+    }
+  /** fwai: a scheduled run in place, folded to a line or in full, as its AI's owner chose. */
+  | {
+      readonly kind: "scheduleRun";
+      readonly message: ChatMessage;
+      readonly startsRun: boolean;
+      readonly display: Exclude<ChatBotScheduleDisplay, "card">;
+      readonly scheduleName: string;
     }
   | {
       readonly kind: "pending";
@@ -56,13 +69,14 @@ export function rowsOf(
   failures: ReadonlyMap<number, ReadonlyArray<ChatBotFailureNotice>> = new Map(),
   offline: ReadonlyMap<number, ReadonlyArray<ChatBotOfflineNotice>> = new Map(),
   kind: ChatConversationKind = "dm",
+  displayOf?: (botId: string) => ChatBotScheduleDisplay,
 ): ReadonlyArray<Row> {
   const messages = timeline.around?.messages ?? timeline.messages;
   const entries: ReadonlyArray<Row> = chatScheduleTimelineEntries(
-    chatFoldScheduleRuns(messages, kind === "group" && timeline.around === null),
+    chatFoldScheduleRuns(messages, kind === "group" && timeline.around === null, displayOf),
   ).flatMap((entry): Array<Row> => {
     const seqs =
-      entry.kind === "message" || entry.kind === "schedule"
+      entry.kind === "message" || entry.kind === "schedule" || entry.kind === "scheduleRun"
         ? entry.message.recalled === undefined
           ? [entry.message.seq]
           : []
@@ -90,7 +104,7 @@ export function rowsOf(
   }
   for (const entry of entries) {
     const first =
-      entry.kind === "message" || entry.kind === "schedule"
+      entry.kind === "message" || entry.kind === "schedule" || entry.kind === "scheduleRun"
         ? entry.message.seq
         : entry.kind === "system"
           ? entry.messages[0]!.seq
@@ -121,6 +135,6 @@ export function rowIndexOf(rows: ReadonlyArray<Row>, seq: number): number {
   return rows.findIndex((row) =>
     row.kind === "schedule"
       ? row.card.history.some((run) => run.seq === seq)
-      : row.kind === "message" && row.message.seq === seq,
+      : (row.kind === "message" || row.kind === "scheduleRun") && row.message.seq === seq,
   );
 }

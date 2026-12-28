@@ -733,13 +733,13 @@ describe("Regressions: Steering & Stop Safety", () => {
 
         // The next occurrence's retry leaves the copy queued, in place.
         Story.when(Thread.promoteQueued(t1, 0, { unattended: true })),
-        Story.rejected("OrchestratorDispatchError", /stays queued/),
+        Story.rejected("OrchestratorDispatchError", /unattended run cannot steer/), // fwai: an unattended copy never steers
         Story.runs(t1, ["running", "queued"]),
 
-        // Send now from a person still steers it.
+        // fwai: the copy stays unattended, so even a person's Send now leaves it queued.
         Story.when(Thread.promoteQueued(t1, 0)),
-        Story.call(Provider.steerTurn, { threadId: t1 }),
-        Story.succeed(Provider.steerTurn),
+        Story.rejected("OrchestratorDispatchError", /unattended run cannot steer/),
+        Story.runs(t1, ["running", "queued"]),
       );
     },
   );

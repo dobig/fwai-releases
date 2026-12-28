@@ -8,6 +8,8 @@ import { FwaiChatTab } from "../../../fwai/chat/FwaiChatTab"; // fwai: chat
 import { FwaiInboxTab } from "../../../fwai/inbox/FwaiInboxTab"; // fwai: notification center
 import { FwaiFocusTab } from "../../../fwai/focus/FwaiFocusTab"; // fwai: Focus
 import type { FwaiPageTab } from "../../../fwai/chat/chatTab"; // fwai: chat, Inbox, Focus
+import { isFwaiPluginTab } from "@t3tools/client-runtime/fwai/plugins/tabs"; // fwai: plugins
+import { FwaiPluginTab } from "../../../fwai/plugins/FwaiPluginTab"; // fwai: plugins
 
 export function WorkspaceExtraTab(props: {
   readonly tab: Extract<NavigationTab, "usage" | "voice" | "workflows" | FwaiPageTab>; // fwai: chat, Inbox, Focus
@@ -16,7 +18,9 @@ export function WorkspaceExtraTab(props: {
   return (
     <>
       <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
-      {props.tab === "messages" ? (
+      {isFwaiPluginTab(props.tab) ? (
+        <FwaiPluginTab tab={props.tab} /> // fwai: plugins
+      ) : props.tab === "messages" ? (
         <FwaiChatTab /> // fwai: chat
       ) : props.tab === "inbox" ? (
         <FwaiInboxTab /> // fwai: notification center

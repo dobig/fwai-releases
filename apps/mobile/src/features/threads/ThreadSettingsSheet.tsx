@@ -1,4 +1,9 @@
 import {
+  hasFixedRuntimeMode,
+  pickedRuntimeMode,
+} from "@t3tools/client-runtime/fwai/personal-agent-window"; // fwai:
+import { fwaiRuntimeModeOffered } from "../../fwai/fwaiRuntimeModeChoices"; // fwai:
+import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@t3tools/client-runtime/model-traits";
@@ -308,6 +313,7 @@ type ThreadSettingsSessionProps = {
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
   readonly fwaiHideRuntimeMode?: boolean; // fwai: a group AI's model; its grant sets the mode
+  readonly fwaiFixedRuntimeMode?: boolean; // fwai: the agent's window; the server sets the mode
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -514,7 +520,7 @@ function ThreadSettingsSessionProvider(
     ),
     appliedRuntimeModeLimits,
     messages,
-  );
+  ).flatMap(fwaiRuntimeModeOffered(props.fwaiFixedRuntimeMode, props.runtimeMode)); // fwai:
   const compatibleRuntimeMode = compatibleRuntimeModeForChoices(
     props.runtimeMode,
     runtimeModeChoices,
@@ -1353,7 +1359,11 @@ export function ExistingThreadSettingsRouteScreen({
         rememberModelOptions(modelSelection.instanceId, modelSelection.model, options ?? []);
         updateModelSelection({ ...modelSelection, options });
       }}
-      runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
+      runtimeMode={
+        pickedRuntimeMode(selectedThread.id, threadDraftSettings.runtimeMode) ?? // fwai:
+        selectedThread.runtimeMode
+      }
+      fwaiFixedRuntimeMode={hasFixedRuntimeMode(selectedThread.id)} // fwai:
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
       onClose={() => navigation.goBack()}
     />

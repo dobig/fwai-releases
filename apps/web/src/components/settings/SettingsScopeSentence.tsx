@@ -39,6 +39,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { PickerRowContent } from "../ui/picker-row-content";
+import { useHidesSettingsScope } from "~/fwai/generalMode/generalModeSettings"; // fwai:
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
 import {
@@ -87,6 +88,8 @@ export function SettingsScopeSentence() {
   const scope = useOptionalSettingsScope();
   const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();
+  const hidden = useHidesSettingsScope(scope?.scope.kind, environments.length); // fwai:
+  if (hidden) return null; // fwai:
   if (scope === null || SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) return null;
   const props: SettingsScopeMenuProps = {
     value: scope.search,

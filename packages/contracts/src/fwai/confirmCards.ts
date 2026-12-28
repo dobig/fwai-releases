@@ -93,6 +93,8 @@ export const FwaiConfirmCard = Schema.Struct({
   permissions: Schema.Array(FwaiPermissionId),
   /** ⚙: approving it changes what the environment runs from then on, in every thread. */
   lasting: Schema.Boolean,
+  /** Its thread works for a colleague's request: the agent's window shows the card too. */
+  agentWorkRequest: Schema.optional(Schema.Boolean),
   /** Who asked, for a group bot's request. */
   requester: Schema.optional(FwaiConfirmCardRequester),
   /** The question itself, when the call asks something its tool and arguments do not say. */
@@ -140,7 +142,7 @@ export type FwaiConfirmCardAnswerInput = typeof FwaiConfirmCardAnswerInput.Type;
 export class FwaiConfirmCardError extends Schema.TaggedError<FwaiConfirmCardError>()(
   "FwaiConfirmCardError",
   {
-    reason: Schema.Literals(["not_found", "not_owner"]),
+    reason: Schema.Literals(["not_found", "not_owner", "not_saved"]),
     message: Schema.String,
   },
 ) {}

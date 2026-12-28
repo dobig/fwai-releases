@@ -1,0 +1,30 @@
+<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="ember" x1="30" y1="0" x2="98" y2="128" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFC15E"/>
+      <stop offset="0.46" stop-color="#F57A1F"/>
+      <stop offset="1" stop-color="#C2380E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(94 20) rotate(137) scale(80 72)">
+      <stop stop-color="#FFF4D8" stop-opacity="0.6"/>
+      <stop offset="0.55" stop-color="#FFC56B" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#F57A1F" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="edgeShade" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(64 58) rotate(90) scale(77)">
+      <stop offset="0.68" stop-color="#A3300B" stop-opacity="0"/>
+      <stop offset="1" stop-color="#7A1F06" stop-opacity="0.45"/>
+    </radialGradient>
+    <clipPath id="frame">
+      <rect width="128" height="128" rx="10"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="128" height="128" fill="url(#ember)"/>
+    <rect width="128" height="128" fill="url(#glow)"/>
+    <g stroke="#FFE9C7" stroke-width="0.6" opacity="0.22">
+      <path d="M-8 112L112 -8M8 128L128 8M24 144L144 24M-24 96L96 -24"/>
+    </g>
+    <rect width="128" height="128" fill="url(#edgeShade)"/>
+  </g>
+</svg>

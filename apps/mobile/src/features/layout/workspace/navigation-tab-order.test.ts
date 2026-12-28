@@ -8,15 +8,16 @@ describe("navigation tab order", () => {
       ["usage", "pullRequests", ...off], // fwai: Focus
       "threads",
       "pullRequests",
+      [],
     );
-    expect(visibleNavigationTabs(undefined, hidden)).toEqual([
+    expect(visibleNavigationTabs(undefined, hidden, [])).toEqual([
       "threads",
       "messages", // fwai: chat
       "inbox", // fwai:
       "issues",
     ]);
-    const activeHidden = effectiveHiddenNavigationTabs(["issues", ...off], "issues", "issues"); // fwai: Focus
-    expect(visibleNavigationTabs(undefined, activeHidden)).toEqual([
+    const activeHidden = effectiveHiddenNavigationTabs(["issues", ...off], "issues", "issues", []); // fwai: Focus
+    expect(visibleNavigationTabs(undefined, activeHidden, [])).toEqual([
       "threads",
       "messages", // fwai: chat
       "inbox", // fwai:
@@ -25,11 +26,16 @@ describe("navigation tab order", () => {
     expect(
       visibleNavigationTabs(
         undefined,
-        effectiveHiddenNavigationTabs(["issues", "pullRequests", ...off], "threads", "issues"), // fwai: Focus
+        effectiveHiddenNavigationTabs(["issues", "pullRequests", ...off], "threads", "issues", []), // fwai: Focus
+        [],
       ),
     ).toEqual(["threads", "messages", "inbox", "usage"]); // fwai: chat, Inbox
     expect(
-      visibleNavigationTabs(undefined, effectiveHiddenNavigationTabs(off, "threads", "issues")), // fwai: Focus
+      visibleNavigationTabs(
+        undefined,
+        effectiveHiddenNavigationTabs(off, "threads", "issues", []),
+        [],
+      ), // fwai: Focus
     ).toEqual(["threads", "messages", "inbox", "issues"]); // fwai: chat, Inbox, the bar holds four
   });
 });

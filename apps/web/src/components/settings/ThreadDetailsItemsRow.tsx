@@ -13,7 +13,8 @@ import {
 } from "../chat/threadDetailsItems";
 import { Button } from "../ui/button";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
-import { SettingResetButton, SettingsRow } from "./settingsLayout";
+import { ProfessionalSettingsRow } from "../../fwai/generalMode/ProfessionalSettingsRow"; // fwai:
+import { SettingResetButton } from "./settingsLayout"; // fwai:
 import { useSearchableSetting } from "./settingsSearch";
 
 export function ThreadDetailsItemsRow() {
@@ -23,7 +24,7 @@ export function ThreadDetailsItemsRow() {
   const order = useClientSettings(resolveThreadDetailsOrder);
   const enabled = THREAD_DETAILS_ITEMS.filter((item) => visibility[item.id]).length;
   return (
-    <SettingsRow
+    <ProfessionalSettingsRow // fwai:
       {...searchableSetting("thread-details-items")}
       description={gt`Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.`}
       resetAction={

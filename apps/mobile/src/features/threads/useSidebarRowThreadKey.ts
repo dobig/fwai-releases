@@ -15,7 +15,7 @@ const sidebarRowThreadKeyAtom = Atom.family((openThreadKey: string) =>
   Atom.make((get): string | null => {
     const openThreadRef = parseScopedThreadKey(openThreadKey);
     if (openThreadRef === null) return openThreadKey;
-    const threads = get(environmentThreadShells.quietThreadShellsAtom);
+    const threads = get(environmentThreadShells.threadShellsAtom); // fwai: the agent's window too, in no list
     const rowRef = resolveListedAncestorThreadRef(openThreadRef, threads);
     return scopedThreadKey(rowRef.environmentId, rowRef.threadId);
   }),

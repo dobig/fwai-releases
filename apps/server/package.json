@@ -1,6 +1,6 @@
 {
   "name": "t3",
-  "version": "1.0.35",
+  "version": "1.0.36",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -108,6 +108,8 @@
     "effect-acp": "workspace:*",
     "effect-codex-app-server": "workspace:*",
     "graphql": "16.14.1",
+    "quickjs-emscripten-core": "0.32.0",
+    "quickjs-singlefile-mjs-release-sync": "npm:@jitl/quickjs-singlefile-mjs-release-sync@0.32.0",
     "vite-plus": "catalog:"
   },
   "engines": {

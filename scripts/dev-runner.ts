@@ -24,6 +24,7 @@ import { defaultDevMemoryLimitBytes, enforceDevMemoryLimit } from "./lib/dev-mem
 import { acquireDevRunnerLock } from "./lib/dev-runner-lock.ts";
 import { type DevShareError, shareDevServer, unshareDevServer } from "./lib/dev-share.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
+import * as FwaiDev from "./lib/fwai-dev-runner-endpoints.ts"; // fwai:
 
 Object.assign(process.env, loadRepoEnv());
 
@@ -765,6 +766,7 @@ interface DevRunnerCliInput {
   readonly seed?: boolean | undefined;
   readonly built: boolean;
   readonly memoryLimitGb?: number | undefined;
+  readonly fwaiStage?: FwaiDev.FwaiDevStage | undefined; // fwai:
   readonly runArgs: ReadonlyArray<string>;
 }
 
@@ -834,6 +836,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     port: input.port,
     devUrl: input.devUrl,
   });
+  yield* FwaiDev.applyFwaiDevEndpoints(env, input); // fwai:
 
   const selectionSuffix =
     serverOffset !== offset || webOffset !== offset
@@ -1093,6 +1096,7 @@ const devRunnerCli = Command.make("dev-runner", {
       ),
     ),
   ),
+  ...FwaiDev.fwaiDevRunnerFlags, // fwai: --stage
   runArgs: Argument.String("run-arg").pipe(
     Argument.withDescription("Additional Vite+ run args (pass after `--`)."),
     Argument.variadic(),

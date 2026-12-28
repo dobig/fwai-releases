@@ -14,7 +14,10 @@ import { createPersonalAgentChildQuestionsAtom } from "./personalAgent.ts";
 import type { PendingThreadRequests, ThreadPendingUserInput } from "./threadRequests.ts";
 
 const environmentId = EnvironmentId.make("local");
-const agent = { environmentId, threadId: ThreadId.make("agent") };
+const agent = {
+  environmentId,
+  threadId: ThreadId.make("personal-agent-7d3c1a2e-58a1-4f8e-9c2b-1f0e6a9b4d21"),
+};
 const ordinary = { environmentId, threadId: ThreadId.make("ordinary") };
 
 const question = (requestId: string): ThreadPendingUserInput => ({
@@ -45,14 +48,14 @@ const child = (id: string, overrides: { hasPendingUserInput?: boolean } = {}) =>
 });
 
 function setup() {
-  const agentThread = Atom.make<ScopedThreadRef | null>(agent);
+  const own = Atom.make(true);
   const children = Atom.make([child("one"), child("two")]);
   const details = Atom.family((key: string) =>
     Atom.make<PendingThreadRequests | null>({ approvals: [], userInputs: [question(key)] }),
   );
   const readDetails = vi.fn((ref: ScopedThreadRef) => details(threadKey(ref)));
   const questionsAtom = createPersonalAgentChildQuestionsAtom({
-    agentThreadAtom: agentThread,
+    isOwnEnvironmentAtom: () => own,
     childThreadInputsAtom: () => children,
     pendingRequestsAtom: readDetails,
   });
@@ -60,7 +63,7 @@ function setup() {
   const unmount = registry.mount(questionsAtom(agent));
   const childKey = (id: string) => threadKey({ environmentId, threadId: ThreadId.make(id) });
   return {
-    agentThread,
+    own,
     children,
     details,
     readDetails,
@@ -105,15 +108,15 @@ it("loads details only for tasks waiting on an answer", () => {
   registry.dispose();
 });
 
-it("returns nothing for an ordinary thread, or once the agent moves elsewhere", () => {
-  const { agentThread, questionsAtom, registry, readDetails, unmount } = setup();
+it("returns nothing for an ordinary thread, or a window in somebody else's environment", () => {
+  const { own, questionsAtom, registry, readDetails, unmount } = setup();
   readDetails.mockClear();
   const unmountOrdinary = registry.mount(questionsAtom(ordinary));
   expect(registry.get(questionsAtom(ordinary))).toEqual([]);
   expect(questionsAtom(null)).toBe(questionsAtom(null));
   expect(registry.get(questionsAtom(null))).toEqual([]);
   expect(readDetails).not.toHaveBeenCalled();
-  registry.set(agentThread, null);
+  registry.set(own, false);
   expect(registry.get(questionsAtom(agent))).toEqual([]);
   unmountOrdinary();
   unmount();

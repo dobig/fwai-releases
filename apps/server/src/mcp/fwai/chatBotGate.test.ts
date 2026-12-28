@@ -644,6 +644,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
             asked.push(agentMcpToolName(input.tool));
             return "denied" as const;
           }),
+        openStanding: () => Effect.die("unused"),
         release: () => Effect.void,
         answer: () => Effect.void,
         subscribe: () => Stream.empty,

@@ -253,6 +253,23 @@
           ]
         }
       ]
+    },
+    {
+      "bundles": ["desktop", "server"],
+      "license": "MIT",
+      "name": "QuickJS and quickjs-emscripten (the engine plugin tools run in)",
+      "version": "0.32.0",
+      "sourceUrl": "https://github.com/justjake/quickjs-emscripten/tree/v0.32.0",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": [
+            "Copyright (c) 2017-2021 Fabrice Bellard",
+            "Copyright (c) 2017-2021 Charlie Gordon",
+            "Copyright (c) 2019-2024 Jake Teton-Landis"
+          ]
+        }
+      ]
     }
   ],
   "packageOverrides": [

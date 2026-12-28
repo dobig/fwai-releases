@@ -13,6 +13,7 @@ import {
 } from "./plugins.ts";
 
 const FWAI_PLUGINS_TOOL_ACTIONS = [
+  "guide",
   "list",
   "get",
   "create_or_update",
@@ -31,10 +32,14 @@ export const FwaiPluginsToolInput = Schema.Struct({
   pluginId: Schema.optional(FwaiPluginId),
   manifest: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
     description:
-      'create_or_update: manifest.json as an object: id, name, version, entry "index.html", permissions, and optional description, icon, csp, agentGuide, kvSchema.',
+      'create_or_update: manifest.json as an object: id, name, version, entry "index.html", permissions, and optional description, icon, csp, agentGuide, kvSchema, tools, toolDomains.',
   }),
   indexHtml: Schema.optional(Schema.String).annotate({
     description: "create_or_update: the whole single-file app, at most 5 MiB.",
+  }),
+  toolsJs: Schema.optional(Schema.String).annotate({
+    description:
+      "create_or_update: tools.js, the ES module exporting the functions manifest.tools declares; exactly when manifest.tools is set.",
   }),
   enabled: Schema.optional(Schema.Boolean),
   key: Schema.optional(FwaiPluginKvKey),
@@ -65,6 +70,10 @@ export const FwaiPluginsToolManifest = Schema.Struct({
   agentGuide: Schema.NullOr(Schema.String),
   /** JSON, fenced. */
   kvSchema: Schema.NullOr(Schema.String),
+  /** The tools sessions can call, with their full inputSchema, as fenced JSON: active ones only. */
+  tools: Schema.optionalKey(Schema.String),
+  /** How many tools a revision waiting for approval declares. */
+  toolCount: Schema.optionalKey(Schema.Number),
 });
 export type FwaiPluginsToolManifest = typeof FwaiPluginsToolManifest.Type;
 
@@ -79,6 +88,10 @@ export const FwaiPluginsToolListEntry = Schema.Struct({
   kvStorage: Schema.Boolean,
   agentGuideSummary: Schema.NullOr(Schema.String),
   kvKeys: Schema.Array(Schema.String),
+  /** The tools sessions can call now, with their full inputSchema, as fenced JSON. */
+  tools: Schema.optionalKey(Schema.String),
+  /** How many tools the revision waiting for approval declares. */
+  pendingToolCount: Schema.optionalKey(Schema.Number),
 });
 export type FwaiPluginsToolListEntry = typeof FwaiPluginsToolListEntry.Type;
 
@@ -107,6 +120,8 @@ export const FwaiPluginsToolKvEntry = Schema.Struct({
 export type FwaiPluginsToolKvEntry = typeof FwaiPluginsToolKvEntry.Type;
 
 export const FwaiPluginsToolResult = Schema.Union([
+  /** How to write a plugin: our own text, so not fenced. */
+  Schema.Struct({ guide: Schema.String }),
   Schema.Struct({ notice: Notice, plugins: Schema.Array(FwaiPluginsToolListEntry) }),
   Schema.Struct({ notice: Notice, plugin: FwaiPluginsToolPlugin }),
   Schema.Struct({ notice: Notice, entries: Schema.Array(FwaiPluginsToolKvEntry) }),

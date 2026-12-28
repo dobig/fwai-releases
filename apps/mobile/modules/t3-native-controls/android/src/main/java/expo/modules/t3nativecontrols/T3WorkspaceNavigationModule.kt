@@ -75,6 +75,9 @@ class T3WorkspaceNavigationModule : Module() {
       Prop("tabBadges") { view: T3WorkspaceNavigationView, value: Map<String, String> -> // fwai: chat
         view.tabBadges = value // fwai: chat
       } // fwai: chat
+      Prop("tabIcons") { view: T3WorkspaceNavigationView, value: Map<String, String> -> // fwai: plugin tabs
+        view.tabIcons = value // fwai: plugin tabs
+      } // fwai: plugin tabs
       Prop("expandedTabTitles") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
         view.expandedTabTitles = value
       }
@@ -141,6 +144,7 @@ class T3WorkspaceNavigationView(
   var tabs by mutableStateOf(listOf("threads", "pullRequests", "issues", "usage", "settings"))
   var tabTitles by mutableStateOf(emptyMap<String, String>())
   var tabBadges by mutableStateOf(emptyMap<String, String>()) // fwai: chat
+  var tabIcons by mutableStateOf(emptyMap<String, String>()) // fwai: plugin tabs, `plugin:<env>:<id>` to an icon name
   var expandedTabTitles by mutableStateOf(emptyMap<String, String>())
   var newThreadTitle by mutableStateOf("New thread")
   var selectedTab by mutableStateOf("threads")
@@ -442,7 +446,7 @@ class T3WorkspaceNavigationView(
 
   @Composable
   private fun tabIconPainter(tab: String) = painterResource(
-    when (tab) {
+    tabIcons[tab]?.let(::fwaiPluginIcon) ?: when (tab) { // fwai: plugin tabs
       "threads" -> R.drawable.t3_chats
       "pullRequests" -> R.drawable.t3_pull_requests
       "issues" -> R.drawable.t3_issues

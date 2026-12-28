@@ -37,7 +37,7 @@ import * as FwaiSyncManageHub from "../sync/FwaiSyncManageHub.ts";
 import * as FwaiSyncSnapshots from "../sync/FwaiSyncSnapshots.ts";
 import * as FwaiSyncSettle from "../sync/FwaiSyncSettle.ts";
 import * as ThreadCopy from "../threadCopy/ThreadCopy.ts";
-export { launchFields, launchLocalTargetFields } from "../../orchestration-v2/fwai/fwaiFields.ts";
+export { launchFields } from "../../orchestration-v2/fwai/fwaiFields.ts";
 import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultRequestMatches from "../../vault/VaultRequestMatches.ts";
@@ -130,6 +130,7 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     [M.linksGetChain]: (input) => links.getChain(input.chainId),
     [M.personalAgentGetState]: (_input) => personalAgent.getState,
     [M.personalAgentSetEnabled]: (input) => personalAgent.setEnabled(input),
+    [M.personalAgentEnableAutomatically]: (input) => personalAgent.enableAutomatically(input),
     [M.personalAgentSetPermissions]: (input) => personalAgent.setPermissions(input),
     [M.personalAgentConfigure]: (input) => personalAgent.configure(input),
     [M.personalAgentAsk]: (input) =>

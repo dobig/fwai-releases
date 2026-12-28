@@ -2,26 +2,10 @@
 // lets load only the signed document URL, so the plugin cannot navigate itself (location.href,
 // <meta refresh>) anywhere else, and relays the bridge to the app tagged with a per-view token.
 // Both frames are sandboxed without allow-same-origin: neither can reach the app's session.
+import { FWAI_PLUGIN_FRAME_SANDBOX, fwaiPluginRelayCsp } from "@t3tools/shared/fwaiPluginBridge";
 import { MCP_APP_DOCUMENT_MESSAGE, MCP_APP_DOCUMENT_TIMEOUT_MS } from "@t3tools/shared/mcpApp";
 
-export const FWAI_PLUGIN_FRAME_SANDBOX = "allow-scripts allow-forms";
-
-/**
- * The CSP source for exactly the signed document: its origin and path. A path without a
- * trailing slash matches only itself, and CSP ignores the query, which carries the color scheme.
- */
-function fwaiPluginFrameSource(src: string): string {
-  const url = new URL(src);
-  const escaped = url.pathname.replace(
-    /[;,\s']/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`,
-  );
-  return `${url.origin}${escaped}`;
-}
-
-export function fwaiPluginRelayCsp(src: string): string {
-  return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ${fwaiPluginFrameSource(src)};`;
-}
+export { FWAI_PLUGIN_FRAME_SANDBOX, fwaiPluginRelayCsp };
 
 const scriptValue = (value: string) => JSON.stringify(value).replace(/</g, "\\u003c");
 const attribute = (value: string) =>

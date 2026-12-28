@@ -1,3 +1,4 @@
+import { EMPTY_PERSONAL_AGENT_PERMISSIONS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -30,7 +31,21 @@ export const layerUnusedFwaiWsServices = Layer.mergeAll(
   Layer.mock(ChatBotBindings.ChatBotBindings)({}),
   Layer.mock(FwaiAttestation.FwaiAttestation)({}),
   Layer.mock(LinkService.LinkService)({}),
-  Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
+  Layer.mock(PersonalAgentService.PersonalAgentService)({
+    isRequestThread: () => false,
+    // The server config names the agent's project; this environment has no agent.
+    getState: Effect.succeed({
+      enabled: false,
+      relayLinked: false,
+      agentEnvironmentId: null,
+      threadId: null,
+      projectId: null,
+      providerInstanceId: null,
+      modelSelection: null,
+      permissions: EMPTY_PERSONAL_AGENT_PERMISSIONS,
+      instructions: "",
+    }),
+  }),
   Layer.mock(VaultService.VaultService)({}),
   Layer.mock(VaultSyncKeys.VaultSyncKeys)({}),
   Layer.mock(VaultEntrySync.VaultEntrySync)({}),

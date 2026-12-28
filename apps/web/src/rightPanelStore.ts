@@ -18,6 +18,7 @@ import {
 } from "./linkedThreadSurface";
 import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
+import * as ModeTerminals from "./fwai/generalMode/generalModeTerminals"; // fwai:
 
 const RIGHT_PANEL_KINDS = [
   "diff",
@@ -176,6 +177,7 @@ export interface ThreadRightPanelState {
   proactiveDiffTurnId?: RunId;
   proactiveSubagentsKey?: string;
   proactivePullRequestsKey?: string;
+  fwaiParkedTerminals?: ThreadRightPanelState; // fwai: general mode
 }
 
 export interface ThreadPanelVisibility {
@@ -534,7 +536,7 @@ const updateThreadStateMap = (
   updater: (current: ThreadRightPanelState) => ThreadRightPanelState,
 ): Record<string, ThreadRightPanelState> => {
   const current = byThreadKey[threadKey] ?? EMPTY_THREAD_STATE;
-  const next = updater(current);
+  const next = ModeTerminals.panelForMode(updater(current), withoutSurfaces); // fwai:
   if (
     !next.isOpen &&
     next.activeSurfaceId === null &&
@@ -542,6 +544,7 @@ const updateThreadStateMap = (
     !next.dismissedDeviceSurfaceIds?.length &&
     next.proactiveDiffTurnId === undefined &&
     next.proactiveSubagentsKey === undefined &&
+    next.fwaiParkedTerminals === undefined && // fwai:
     next.proactivePullRequestsKey === undefined
   ) {
     if (!(threadKey in byThreadKey)) return byThreadKey;
@@ -646,7 +649,7 @@ const userActionOnThread = (
   closesView: boolean,
 ): Partial<RightPanelStoreState> => {
   const updated = updateThread(state, threadKey, (current) => {
-    const next = updater(current);
+    const next = ModeTerminals.afterUserAction(updater(current), current, closesView); // fwai:
     if (next === current) return current;
     const removedDevices = current.surfaces.filter(
       (surface) =>
@@ -1636,8 +1639,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               next = withoutTerminal(next, surface.id, terminalId);
             }
           }
+          next = ModeTerminals.withoutParkedTerminal(next, terminalId, withoutTerminal); // fwai:
         }
-        const observedIds = next.surfaces
+        const observedIds = ModeTerminals.withParkedSurfaces(next) // fwai:
           .flatMap((surface) => (surface.kind === "terminal" ? surface.terminalIds : []))
           .filter((terminalId) => listed.has(terminalId))
           .toSorted();
@@ -1776,7 +1780,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           ),
         ),
       }),
-      migrate: migratePersistedRightPanelState,
+      migrate: (saved) => migratePersistedRightPanelState(ModeTerminals.unparkSaved(saved)), // fwai:
       onRehydrateStorage: () => (state) => {
         for (const thread of Object.values(state?.byThreadKey ?? {})) {
           for (const surface of thread.surfaces) {
@@ -1891,3 +1895,5 @@ export function selectSelectedRightPanelSurface(
   const state = selectThreadRightPanelState(byThreadKey, ref);
   return state.surfaces.find((surface) => surface.id === state.activeSurfaceId) ?? null;
 }
+
+ModeTerminals.panelsFollowMode(useRightPanelStore, updateThread); // fwai:

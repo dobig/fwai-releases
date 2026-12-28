@@ -40,7 +40,8 @@ import { Spinner } from "../../components/ui/spinner";
 import { Switch } from "../../components/ui/switch";
 import { toastManager } from "../../components/ui/toast";
 import { randomUUID } from "../../lib/utils";
-import { useProjects, useThreadShell } from "../../state/entities";
+import { useThreadShell } from "../../state/entities";
+import { useChatProjects } from "../generalMode/useChatProjects";
 import { useEnvironments } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -73,7 +74,7 @@ function ThreadCopyDialog({
   const resolve = useMessages();
   const navigate = useNavigate();
   const thread = useThreadShell(threadRef);
-  const projects = useProjects();
+  const projects = useChatProjects();
   const { environments } = useEnvironments();
   const targets = useAtomValue(threadCopyTargetsAtom(threadRef.environmentId));
   const copy = useAtomCommand(threadCopy.copy, { reportFailure: false });

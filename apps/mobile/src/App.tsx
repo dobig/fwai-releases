@@ -59,6 +59,7 @@ import {
 import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLayout";
 import { installFwaiClientPreferences } from "./fwai/clientPreferences/fwaiClientPreferences"; // fwai:
 import { installFwaiClientActions } from "./fwai/clientActions/fwaiClientActions"; // fwai:
+import { installFwaiUpdateAppNotice } from "./fwai/fwaiUpdateApp"; // fwai:
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { appAtomRegistry } from "./state/atom-registry";
@@ -101,6 +102,7 @@ import { installUiRuntimeMemoryWarningGc } from "./lib/useUiRuntimeMemoryWarning
 import { SubscriptionUsageCoordinator } from "./widgets/SubscriptionUsageCoordinator";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator";
 import { FwaiChatPushCoordinator } from "./fwai/chat/FwaiChatPushCoordinator"; // fwai: chat push
+import { FwaiPluginTabsRecorder } from "./fwai/plugins/FwaiPluginTabsRecorder"; // fwai: plugin tabs
 import { installSubscriptionUsageRefresh } from "./widgets/useSubscriptionUsage";
 import { GlobalVoiceInputControl } from "./features/voice-input/GlobalVoiceInputControl";
 import {
@@ -257,6 +259,7 @@ const appServiceDisposers = [
   installAgentThreadRowLayout(),
   installFwaiClientPreferences(), // fwai: pushed preferences and default theme
   installFwaiClientActions(), // fwai: tools of this phone's own runs use it
+  installFwaiUpdateAppNotice(), // fwai: builds below minVersion are asked to update
   installSubscriptionUsageRefresh(),
   installPermissionUpdateNotice(),
   installThreadOutboxDelivery(),
@@ -405,6 +408,7 @@ function AppContent() {
       <FwaiAttestationCoordinator />
       <ConnectDeviceApprovalCoordinator />
       <FwaiChatPushCoordinator /* fwai: chat push */ />
+      <FwaiPluginTabsRecorder /* fwai: plugin tabs */ />
       <GestureHandlerRootView
         className="flex-1"
         onTouchStartCapture={perfProbe?.touchStart}

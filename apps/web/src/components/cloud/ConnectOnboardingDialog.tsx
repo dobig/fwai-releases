@@ -404,6 +404,7 @@ function PublishStep({
   readonly onExposeEnvironmentChange: (enabled: boolean) => void;
   readonly onPublishAgentActivityChange: (enabled: boolean) => void;
 }) {
+  const m = useMessages(); // fwai:
   const gt = useGT();
   return (
     <div className="space-y-3">
@@ -424,8 +425,8 @@ function PublishStep({
         />
         {joinSecretSharing === null ? null : (
           <OnboardingToggleRow
-            title={VAULT_SYNC_JOIN_CHOICE_LABEL}
-            description={VAULT_SYNC_JOIN_CHOICE_DESCRIPTION}
+            title={m(VAULT_SYNC_JOIN_CHOICE_LABEL)} // fwai:
+            description={m(VAULT_SYNC_JOIN_CHOICE_DESCRIPTION)} // fwai:
             checked={joinSecretSharing}
             disabled={disabled}
             onCheckedChange={onJoinSecretSharingChange}

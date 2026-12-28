@@ -1,5 +1,6 @@
 import { beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
+import "./fwaiProfessionalMode"; // fwai:
 
 declare module "vite-plus/test/browser" {
   interface BrowserCommands {

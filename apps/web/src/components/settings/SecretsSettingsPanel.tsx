@@ -10,7 +10,6 @@ import {
   sortVaultEntries,
   toggleVaultScopeProject,
   VAULT_DELIVERY_LABELS,
-  VAULT_KIND_LABELS,
   vaultCreateInput,
   vaultDraftFromEntry,
   vaultDraftIssue,
@@ -29,12 +28,15 @@ import type {
   VaultListResult,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
+import { msg, type Msg, plural, part, T, useGT, useMessages, Var } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useNamedProjects } from "~/fwai/generalMode/assistantProject";
+import { failureCopy } from "~/fwai/knownCopy";
 import { useProjects, useThreadShell } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
@@ -64,12 +66,16 @@ import { SecretsSyncSection } from "./SecretsSyncSection";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback;
-
 const KINDS: ReadonlyArray<VaultEntryKind> = ["password", "token", "note"];
 
+const KIND_LABELS: Readonly<Record<VaultEntryKind, string | Msg>> = {
+  password: msg({ context: "kind of saved secret" })`Password`,
+  token: msg({ context: "kind of saved secret" })`Token`,
+  note: msg({ context: "kind of saved secret" })`Note`,
+};
+
 export function SecretsSettingsPanel() {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const { environments } = useEnvironments();
   const own = environments.filter((environment) => !isSharedEnvironmentEntry(environment.entry));
@@ -88,7 +94,7 @@ export function SecretsSettingsPanel() {
           if (value !== null) setSelected(value as EnvironmentId);
         }}
       >
-        <SelectTrigger aria-label="Environment" className="w-48" size="sm">
+        <SelectTrigger aria-label={gt`Environment`} className="w-48" size="sm">
           <SelectValue>
             {own.find((environment) => environment.environmentId === environmentId)?.label}
           </SelectValue>
@@ -107,7 +113,7 @@ export function SecretsSettingsPanel() {
     <SettingsPageContainer>
       {environmentId === null ? (
         <SettingsSection {...searchableSetting("secrets")}>
-          <SettingsRow title="Connect one of your environments to keep secrets in it" />
+          <SettingsRow title={gt`Connect one of your environments to keep secrets in it`} />
         </SettingsSection>
       ) : (
         <EnvironmentSecrets
@@ -129,6 +135,8 @@ function EnvironmentSecrets({
   readonly environmentId: EnvironmentId;
   readonly environmentPicker: ReactNode;
 }) {
+  const m = useMessages();
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const list = useAtomCommand(serverEnvironment.listVault, { reportFailure: false });
   const remove = useAtomCommand(serverEnvironment.deleteVaultEntry, { reportFailure: false });
@@ -150,7 +158,7 @@ function EnvironmentSecrets({
       setVault(result.value);
       setError(null);
     } else if (!isAtomCommandInterrupted(result)) {
-      setError(errorMessage(squashAtomCommandFailure(result), "Could not read the vault."));
+      setError(failureCopy(squashAtomCommandFailure(result), m, gt`Could not read the vault.`));
     }
   };
   const reload = async () => apply(await list({ environmentId, input: undefined }));
@@ -161,7 +169,7 @@ function EnvironmentSecrets({
   }, [list, environmentId]);
 
   const deleteEntry = async (entry: VaultEntrySummary) => {
-    const prompt = `Delete ${entry.name}?\nAgents can no longer use it.`;
+    const prompt = `${gt`Delete ${{ name: entry.name }}?`}\n${gt`Agents can no longer use it.`}`;
     const confirmed =
       (await requestConfirmDialog(prompt, { variant: "destructive" })) ?? window.confirm(prompt);
     if (!confirmed) return;
@@ -169,8 +177,8 @@ function EnvironmentSecrets({
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
-        title: `Could not delete ${entry.name}`,
-        description: errorMessage(squashAtomCommandFailure(result), "Try again."),
+        title: gt`Could not delete ${{ name: entry.name }}`,
+        description: failureCopy(squashAtomCommandFailure(result), m, gt`Try again.`),
       });
     }
     await reload();
@@ -181,8 +189,8 @@ function EnvironmentSecrets({
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
-        title: `Could not restore ${entry.name}`,
-        description: errorMessage(squashAtomCommandFailure(result), "Try again."),
+        title: gt`Could not restore ${{ name: entry.name }}`,
+        description: failureCopy(squashAtomCommandFailure(result), m, gt`Try again.`),
       });
     }
     await reload();
@@ -202,24 +210,26 @@ function EnvironmentSecrets({
             onClick={() => setEditor({ entry: null })}
           >
             <PlusIcon className="size-3" />
-            Add
+            <T context="button, adds a saved secret">Add</T>
           </Button>
         }
       >
         {error !== null ? (
-          <SettingsRow title="Could not read the vault" description={error} />
+          <SettingsRow title={gt`Could not read the vault`} description={error} />
         ) : vault === null ? null : (
           <>
             {vault.unreadable > 0 ? (
               <SettingsRow
-                title={
-                  vault.unreadable === 1
-                    ? "1 entry could not be read"
-                    : `${vault.unreadable} entries could not be read`
-                }
+                title={gt`${plural(
+                  { count: vault.unreadable },
+                  {
+                    one: part`${{ count: vault.unreadable }} entry could not be read`,
+                    other: part`${{ count: vault.unreadable }} entries could not be read`,
+                  },
+                )}`}
               />
             ) : null}
-            {entries.length === 0 ? <SettingsRow title="No secrets yet" /> : null}
+            {entries.length === 0 ? <SettingsRow title={gt`No secrets yet`} /> : null}
             {entries.map((entry) => (
               <SecretRow
                 key={entry.id}
@@ -264,11 +274,12 @@ function SecretRow({
   readonly onDelete: (() => void) | undefined;
   readonly onUsePrevious: (() => void) | undefined;
 }) {
+  const m = useMessages();
   const projectTitle = useProjectTitle(environmentId);
   const details = [
     entry.username,
     entry.domains.join(", ") || undefined,
-    vaultScopeLabel(entry.scope, projectTitle),
+    vaultScopeLabel(entry.scope, projectTitle, m),
   ].filter((part) => part !== undefined);
   return (
     <SettingsRow
@@ -276,11 +287,11 @@ function SecretRow({
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate">{entry.name}</span>
           <Badge variant="secondary" size="sm">
-            {VAULT_KIND_LABELS[entry.kind]}
+            {m(KIND_LABELS[entry.kind])}
           </Badge>
           {entry.nameConflict ? (
             <Badge variant="warning" size="sm">
-              Name used twice
+              <T>Name used twice</T>
             </Badge>
           ) : null}
         </span>
@@ -291,7 +302,9 @@ function SecretRow({
           {entry.lastUse ? (
             <LastUse environmentId={environmentId} usage={entry.lastUse} />
           ) : (
-            <span>Never used</span>
+            <span>
+              <T context="a saved secret">Never used</T>
+            </span>
           )}
           {entry.previous ? <PreviousVersion previous={entry.previous} /> : null}
         </span>
@@ -300,17 +313,17 @@ function SecretRow({
         <span className="flex gap-1">
           {entry.previous && onUsePrevious ? (
             <Button size="xs" variant="ghost" onClick={onUsePrevious}>
-              Use this version
+              <T>Use this version</T>
             </Button>
           ) : null}
           {onEdit ? (
             <Button size="xs" variant="ghost" onClick={onEdit}>
-              Edit
+              <T context="button, edits a saved secret">Edit</T>
             </Button>
           ) : null}
           {onDelete ? (
             <Button size="xs" variant="ghost" onClick={onDelete}>
-              Delete
+              <T context="button, deletes a saved secret">Delete</T>
             </Button>
           ) : null}
         </span>
@@ -326,29 +339,40 @@ function LastUse({
   readonly environmentId: EnvironmentId;
   readonly usage: VaultEntryUsage;
 }) {
+  const m = useMessages();
   const nowMinute = useNowMinute();
   const thread = useThreadShell(scopeThreadRef(environmentId, usage.threadId));
+  const when = formatRelativeTimeLabel(usage.at, Date.parse(`${nowMinute}:00.000Z`), m);
+  const threadLink = thread ? (
+    <Link
+      to="/$environmentId/$threadId"
+      params={{ environmentId, threadId: usage.threadId }}
+      className="truncate underline underline-offset-2"
+    >
+      {thread.title}
+    </Link>
+  ) : null;
+  const person = usage.accountId ? <Colleague userId={usage.accountId} /> : null;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1">
-      <span>Used {formatRelativeTimeLabel(usage.at, Date.parse(`${nowMinute}:00.000Z`))} in</span>
-      {thread ? (
-        <Link
-          to="/$environmentId/$threadId"
-          params={{ environmentId, threadId: usage.threadId }}
-          className="truncate underline underline-offset-2"
-        >
-          {thread.title}
-        </Link>
+      {threadLink && person ? (
+        <T context="when, in which thread and by whom a saved secret was last used">
+          Used <Var>{when}</Var> in <Var>{threadLink}</Var> by <Var>{person}</Var>
+        </T>
+      ) : threadLink ? (
+        <T context="when and in which thread a saved secret was last used">
+          Used <Var>{when}</Var> in <Var>{threadLink}</Var>
+        </T>
+      ) : person ? (
+        <T context="when and by whom a saved secret was last used">
+          Used <Var>{when}</Var> in a thread no longer here by <Var>{person}</Var>
+        </T>
       ) : (
-        <span>a thread no longer here</span>
+        <T context="when a saved secret was last used">
+          Used <Var>{when}</Var> in a thread no longer here
+        </T>
       )}
-      {usage.accountId ? (
-        <>
-          <span>by</span>
-          <Colleague userId={usage.accountId} />
-        </>
-      ) : null}
-      <span>· {VAULT_DELIVERY_LABELS[usage.delivery]}</span>
+      <span>· {m(VAULT_DELIVERY_LABELS[usage.delivery])}</span>
     </span>
   );
 }
@@ -358,19 +382,21 @@ function PreviousVersion({
 }: {
   readonly previous: NonNullable<VaultEntrySummary["previous"]>;
 }) {
+  const m = useMessages();
   const nowMinute = useNowMinute();
   return (
     <span>
       {vaultPreviousVersionLabel(
         previous,
-        formatRelativeTimeLabel(previous.replacedAt, Date.parse(`${nowMinute}:00.000Z`)),
+        formatRelativeTimeLabel(previous.replacedAt, Date.parse(`${nowMinute}:00.000Z`), m),
+        m,
       )}
     </span>
   );
 }
 
 function useProjectTitle(environmentId: EnvironmentId) {
-  const projects = useProjects();
+  const projects = useNamedProjects(useProjects());
   return (projectId: ProjectId) =>
     projects.find((project) => project.environmentId === environmentId && project.id === projectId)
       ?.title;
@@ -387,15 +413,19 @@ function SecretEditorDialog({
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const create = useAtomCommand(serverEnvironment.createVaultEntry, { reportFailure: false });
   const update = useAtomCommand(serverEnvironment.updateVaultEntry, { reportFailure: false });
-  const projects = useProjects().filter((project) => project.environmentId === environmentId);
+  const projects = useNamedProjects(useProjects()).filter(
+    (project) => project.environmentId === environmentId,
+  );
   const [draft, setDraft] = useState<VaultDraft>(() =>
     entry === null ? EMPTY_VAULT_DRAFT : vaultDraftFromEntry(entry),
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const issue = vaultDraftIssue(draft, entry === null ? "create" : "edit");
+  const issue = vaultDraftIssue(draft, entry === null ? "create" : "edit", m);
   const changes = entry === null ? null : vaultUpdateInput(entry, draft);
   const canSave = issue === null && !saving && (entry === null || changes !== null);
   const edit = (patch: Partial<VaultDraft>) => {
@@ -418,12 +448,12 @@ function SecretEditorDialog({
       return;
     }
     if (!isAtomCommandInterrupted(result)) {
-      setError(errorMessage(squashAtomCommandFailure(result), "Could not save the secret."));
+      setError(failureCopy(squashAtomCommandFailure(result), m, gt`Could not save the secret.`));
     }
   };
 
   const shownError = error ?? (issue?.kind === "invalid" ? issue.message : null);
-  const valuePlaceholder = entry === null ? undefined : "Stored, type to replace";
+  const valuePlaceholder = entry === null ? undefined : gt`Stored, type to replace`;
   return (
     <Dialog
       open
@@ -439,12 +469,14 @@ function SecretEditorDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>{entry === null ? "Add secret" : `Edit ${entry.name}`}</DialogTitle>
+            <DialogTitle>
+              {entry === null ? gt`Add secret` : gt`Edit ${{ name: entry.name }}`}
+            </DialogTitle>
           </DialogHeader>
           <DialogPanel>
             <fieldset disabled={saving} className="min-w-0 space-y-4">
               <ToggleGroup
-                aria-label="Kind"
+                aria-label={gt({ context: "kind of saved secret" })`Kind`}
                 value={[draft.kind]}
                 onValueChange={(values) => {
                   const kind = KINDS.find((candidate) => candidate === values[0]);
@@ -453,23 +485,27 @@ function SecretEditorDialog({
               >
                 {KINDS.map((kind) => (
                   <Toggle key={kind} value={kind}>
-                    {VAULT_KIND_LABELS[kind]}
+                    {m(KIND_LABELS[kind])}
                   </Toggle>
                 ))}
               </ToggleGroup>
               <div className="space-y-1.5">
-                <Label htmlFor="vault-entry-name">Name</Label>
+                <Label htmlFor="vault-entry-name">
+                  <T context="name of a saved secret">Name</T>
+                </Label>
                 <Input
                   id="vault-entry-name"
                   value={draft.name}
-                  placeholder={vaultNamePlaceholder(draft)}
+                  placeholder={vaultNamePlaceholder(draft, m)}
                   autoComplete="off"
                   onChange={(event) => edit({ name: event.target.value })}
                 />
               </div>
               {draft.kind === "token" ? null : (
                 <div className="space-y-1.5">
-                  <Label htmlFor="vault-entry-username">Username</Label>
+                  <Label htmlFor="vault-entry-username">
+                    <T>Username</T>
+                  </Label>
                   <Input
                     id="vault-entry-username"
                     value={draft.username}
@@ -480,7 +516,9 @@ function SecretEditorDialog({
               )}
               <div className="space-y-1.5">
                 <Label htmlFor="vault-entry-value">
-                  {draft.kind === "password" ? "Password" : "Value"}
+                  {draft.kind === "password"
+                    ? gt`Password`
+                    : gt({ context: "content of a saved secret" })`Value`}
                 </Label>
                 {draft.kind === "note" ? (
                   <Textarea
@@ -500,7 +538,9 @@ function SecretEditorDialog({
                 )}
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="vault-entry-domains">Domains</Label>
+                <Label htmlFor="vault-entry-domains">
+                  <T>Domains</T>
+                </Label>
                 <Input
                   id="vault-entry-domains"
                   value={draft.domains}
@@ -510,9 +550,11 @@ function SecretEditorDialog({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Available in</Label>
+                <Label>
+                  <T context="projects that may use a saved secret">Available in</T>
+                </Label>
                 <ToggleGroup
-                  aria-label="Available in"
+                  aria-label={gt({ context: "projects that may use a saved secret" })`Available in`}
                   value={[draft.scope === "global" ? "global" : "projects"]}
                   onValueChange={(values) => {
                     if (values[0] === "global") edit({ scope: "global" });
@@ -520,9 +562,11 @@ function SecretEditorDialog({
                       edit({ scope: { projects: [] } });
                   }}
                 >
-                  <Toggle value="global">All projects</Toggle>
+                  <Toggle value="global">
+                    <T>All projects</T>
+                  </Toggle>
                   <Toggle value="projects" disabled={projects.length === 0}>
-                    Chosen projects
+                    <T>Chosen projects</T>
                   </Toggle>
                 </ToggleGroup>
                 {draft.scope === "global" ? null : (
@@ -552,10 +596,12 @@ function SecretEditorDialog({
           </DialogPanel>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" size="sm" disabled={saving} />}>
-              Cancel
+              <T>Cancel</T>
             </DialogClose>
             <Button type="submit" size="sm" disabled={!canSave}>
-              {entry === null ? "Add" : "Save"}
+              {entry === null
+                ? gt({ context: "button, adds a saved secret" })`Add`
+                : gt({ context: "button, saves a secret" })`Save`}
             </Button>
           </DialogFooter>
         </form>

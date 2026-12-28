@@ -74,6 +74,7 @@ import {
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { useModeMcpIssues, useSettingsMode } from "~/fwai/generalMode/generalModeSettings"; // fwai:
 import { FWAI_SETTINGS_SECTION_ICONS, FwaiSettingsNavBadge } from "./fwai/FwaiSettingsNav"; // fwai:
 import { useFwaiSettingsPathShown } from "../../fwai/plugins/fwaiPluginsSettingsVisibility"; // fwai:
 
@@ -156,13 +157,15 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const isNarrow = useMediaQuery("(width < 48rem)");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
-  const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
+  const mcpIssues = useModeMcpIssues(useAtomValue(mcpFailuresByEnvironmentAtom)); // fwai:
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(
     useHasSecretProvidersEnvironment(),
     useHasMcpGatewayEnvironment(),
   );
-  const results = searchSettings(query, searchableItems, m);
+  const mode = useSettingsMode(); // fwai:
+  const modeLabels = mode.labels; // fwai:
+  const results = searchSettings(query, mode.items(searchableItems), m); // fwai:
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
   const maxResultIndex = Math.max(results.length - 1, 0);
@@ -434,7 +437,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                         }
                         description={
                           <span className="truncate text-2xs text-sidebar-muted-foreground/75">
-                            {m(SETTINGS_SECTION_LABELS[item.to])}
+                            {m(modeLabels[item.to] ?? SETTINGS_SECTION_LABELS[item.to]) /* fwai: */}
                           </span>
                         }
                       />
@@ -509,7 +512,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       </SidebarMenu>
                     );
                   })}
-                  {navGroups.map((group, index) => (
+                  {mode.nav(navGroups /* fwai: */).map((group, index) => (
                     <div
                       key={group.heading}
                       className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
@@ -546,7 +549,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                       !compactSearchOpen && "max-md:sr-only",
                                     )}
                                   >
-                                    {m(SETTINGS_NAV_LABELS[to])}
+                                    {m(modeLabels[to] ?? SETTINGS_NAV_LABELS[to]) /* fwai: */}
                                   </span>
                                   <FwaiSettingsNavBadge to={to} /* fwai: */ />
                                 </SidebarMenuButton>

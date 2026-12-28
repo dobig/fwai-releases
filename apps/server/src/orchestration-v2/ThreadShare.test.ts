@@ -394,6 +394,27 @@ it.effect("refuses to share, link or accept into a thread a group chat's AI runs
   }).pipe(Effect.provide(layerBound));
 });
 
+it.effect("never shares the personal agent's window or a colleague request's thread", () =>
+  Effect.gen(function* () {
+    const service = yield* ThreadShareService.ThreadShareService;
+    const target = { kind: "account", id: "user-a", label: "a" } as const;
+    for (const id of [
+      "personal-agent-7d3c1a2e-58a1-4f8e-9c2b-1f0e6a9b4d21",
+      "personal-agent-req-areq_1",
+    ]) {
+      const threadId = ThreadId.make(id);
+      const granted = yield* Effect.flip(service.grant({ threadId, target, role: "viewer" }));
+      const linked = yield* Effect.flip(
+        service.createLink({ threadId, mode: "single", role: "viewer", expiresIn: "7d" }),
+      );
+      assert.deepEqual(
+        [granted.reason, linked.reason],
+        ["thread_unavailable", "thread_unavailable"],
+      );
+    }
+  }).pipe(Effect.provide(layerService)),
+);
+
 it.effect("shares a thread whose group AI was removed", () => {
   const layerRemoved = ThreadShareService.layer.pipe(
     Layer.provideMerge(layerTest),

@@ -196,6 +196,36 @@ describe("fwai-build-ios.sh", () => {
     });
   });
 
+  it("builds each app only from its own branch in GitHub Actions, fwai Dev from main", () => {
+    const apps = [
+      { args: ["--no-upload"], variant: "production", branch: "prod" },
+      { args: ["--cn", "--no-upload"], variant: "production", branch: "prod" },
+      { args: ["--variant", "preview", "--no-upload"], variant: "preview", branch: "staging" },
+      { args: ["--variant", "dev", "--no-upload"], variant: "dev", branch: "main" },
+      {
+        args: ["--variant", "dev", "--tag", "--expect-runtime", "x"],
+        variant: "dev",
+        branch: "main",
+      },
+    ];
+    for (const app of apps) {
+      for (const branch of ["main", "staging", "prod", "dev"]) {
+        const result = run(app.args, {
+          GITHUB_ACTIONS: "true",
+          GITHUB_REF: `refs/heads/${branch}`,
+        });
+        if (branch === app.branch) {
+          expect(result.out, `${app.args.join(" ")} on ${branch}`).not.toContain("runs only from");
+        } else {
+          expect(result, `${app.args.join(" ")} on ${branch}`).toEqual({
+            status: 2,
+            out: `a ${app.variant} build runs only from ${app.branch}, not refs/heads/${branch}`,
+          });
+        }
+      }
+    }
+  });
+
   it("refuses options that do not go together", () => {
     expect(run(["--tag", "--no-upload"])).toEqual({
       status: 2,

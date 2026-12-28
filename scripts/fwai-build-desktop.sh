@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the desktop app for a stage, with its gateway, relay and site from
 # deploy/stages/<stage>.env. Remaining arguments go to build-desktop-artifact.ts.
-# A staging app has its own bundle id, scheme and ~/.fwai-staging, so it installs beside prod.
+# A staging app (~/.fwai-staging) and the dev app fwai Dev (~/.fwai-devstage) each have their own
+# bundle id, scheme and CLI command, so they install beside prod.
 #
 #   scripts/fwai-build-desktop.sh staging --platform mac --target dmg --arch arm64 --output-dir ~/fwai-builds
 #
@@ -15,8 +16,8 @@ set -euo pipefail
 stage="${1:-}"
 shift || true
 case "$stage" in
-  staging | prod) ;;
-  *) echo "usage: scripts/fwai-build-desktop.sh staging|prod [build-desktop-artifact args...]" >&2; exit 2 ;;
+  dev | staging | prod) ;;
+  *) echo "usage: scripts/fwai-build-desktop.sh dev|staging|prod [build-desktop-artifact args...]" >&2; exit 2 ;;
 esac
 cd "$(git rev-parse --show-toplevel)"
 . scripts/lib/fwai-stage.sh

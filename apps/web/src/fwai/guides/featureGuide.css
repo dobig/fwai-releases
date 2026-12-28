@@ -1,0 +1,155 @@
+@media (prefers-reduced-motion: no-preference) {
+  [data-fwai-guide-words] {
+    animation: fwai-guide-words 0.35s ease-out;
+  }
+}
+
+@keyframes fwai-guide-words {
+  from {
+    opacity: 0;
+    translate: 14px 0;
+  }
+}
+
+/* The figure's scene, placed over the dialog's picture area. A narrow one has smaller words. */
+[data-fwai-bot-scene] {
+  container-type: inline-size;
+  transition: opacity 0.2s;
+}
+[data-fwai-bot-scene] > [data-part] {
+  position: absolute;
+  opacity: 0;
+  transition:
+    opacity 0.25s,
+    transform 0.35s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+[data-fwai-bot-scene] > [data-part][data-on] {
+  opacity: 1;
+}
+[data-fwai-bot-scene] > [data-say] {
+  max-width: 150px;
+  padding: 10px 13px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  border-radius: 16px 16px 5px;
+  transform: translateY(8px) scale(0.92);
+}
+[data-fwai-bot-scene] > [data-say][data-on] {
+  transform: none;
+}
+[data-fwai-bot-scene] > [data-say][data-part="ask"] {
+  top: 44px;
+  right: 22px;
+}
+[data-fwai-bot-scene] > [data-say][data-part="reply"] {
+  top: 92px;
+  left: 22px;
+}
+[data-fwai-bot-scene] > [data-part="menu"] {
+  right: 24px;
+  bottom: 60px;
+  width: max-content;
+  min-width: 142px;
+  max-width: 180px;
+  padding: 5px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  border-radius: 11px;
+  transform: scale(0.94);
+  transform-origin: 0 40%;
+}
+[data-fwai-bot-scene] > [data-part="menu"][data-on] {
+  transform: none;
+}
+[data-fwai-bot-scene] li {
+  padding: 7px 10px;
+  border-radius: 7px;
+}
+[data-fwai-bot-scene] li[data-hot] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+[data-fwai-bot-scene] > [data-part="pointer"] {
+  top: 0;
+  left: 0;
+}
+[data-fwai-bot-scene] > [data-part="pointer"] svg {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
+}
+[data-fwai-bot-scene] > [data-part="pointer"]::before {
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  width: 32px;
+  height: 32px;
+  content: "";
+  border: 2.5px solid currentcolor;
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0.4);
+}
+[data-fwai-bot-scene] > [data-part="pointer"][data-press]::before {
+  opacity: 1;
+  transform: none;
+  transition:
+    transform 0.18s,
+    opacity 0.18s;
+}
+@container (max-width: 459px) {
+  [data-fwai-bot-scene] > [data-say] {
+    max-width: 112px;
+    padding: 8px 11px;
+    font-size: 12.5px;
+  }
+  [data-fwai-bot-scene] > [data-say][data-part="ask"] {
+    top: 14px;
+    right: 12px;
+    max-width: 150px;
+  }
+  [data-fwai-bot-scene] > [data-say][data-part="reply"] {
+    top: 62px;
+    left: 12px;
+    max-width: 92px;
+  }
+  [data-fwai-bot-scene] > [data-part="menu"] {
+    right: 8px;
+    bottom: 72px;
+    min-width: 122px;
+    max-width: 140px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-fwai-bot-scene] > [data-part] {
+    transition: none;
+  }
+}
+
+[data-fwai-guide-stage] {
+  background: color-mix(in srgb, var(--primary) 10%, var(--background));
+  border-radius: calc(var(--radius-2xl) - 1px) calc(var(--radius-2xl) - 1px) 0 0;
+}
+.dark [data-fwai-guide-stage] {
+  background: color-mix(in srgb, var(--primary) 20%, var(--background));
+}
+[data-fwai-bot-floor] {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  width: 190px;
+  height: 26px;
+  margin-left: -95px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  border-radius: 50%;
+  transition: translate 0.5s;
+}
+[data-fwai-bot-scene] path[stroke-width="1.6"] {
+  fill: #111;
+  stroke: #fff;
+}
+@media (max-width: 639px) {
+  [data-fwai-bot-floor] {
+    width: 140px;
+    margin-left: -70px;
+  }
+}

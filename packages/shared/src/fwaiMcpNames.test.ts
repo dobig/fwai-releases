@@ -13,6 +13,7 @@ import { resolveT3McpToolId, resolveT3McpToolPresentation } from "./t3McpToolPre
 
 // Tools that were never `t3_*` in source, so histories carry no former name for them.
 const BORN_FWAI: ReadonlySet<string> = new Set([
+  "fwai_agent_work_start",
   "fwai_chat_group_read",
   "fwai_permission_request",
   "fwai_tool_permissions",
@@ -59,6 +60,8 @@ const BORN_FWAI: ReadonlySet<string> = new Set([
   "fwai_thread_copy",
   "fwai_workflow_definitions",
   "fwai_plugins",
+  "fwai_plugin_query",
+  "fwai_plugin_call",
   ...FWAI_OWNER_OPS_TOOLS,
   ...FWAI_CHAT_ACCOUNT_TOOLS,
 ]);

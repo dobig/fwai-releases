@@ -2,6 +2,8 @@
 
 Control how aggressively fwai runs background checks, keep your computer awake while agents work, inspect server health, and analyze local trace files.
 
+On web and desktop, **Settings → Maintenance** is listed only in [professional mode](./README.md#general-and-professional-mode).
+
 ## Background activity and power
 
 Configure under **Settings → Maintenance** (per environment):

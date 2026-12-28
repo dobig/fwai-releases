@@ -51,9 +51,9 @@ import { useFormattingLocale } from "~/i18n/I18nProvider";
 
 const noop = () => undefined;
 
-const desktopHandoffScheme = import.meta.env.DEV
-  ? "fwai-dev"
-  : fwaiDesktopIdentity(parseFwaiStage(import.meta.env.VITE_T3CODE_FWAI_STAGE)).scheme;
+const fwaiStage = parseFwaiStage(import.meta.env.VITE_T3CODE_FWAI_STAGE);
+const fwaiStageScheme = fwaiDesktopIdentity(fwaiStage).scheme; // fwai: each stage's own app
+const desktopHandoffScheme = import.meta.env.DEV ? "fwai-dev" : fwaiStageScheme; // fwai:
 interface CodexSetupSectionProps {
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;

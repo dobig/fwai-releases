@@ -14,13 +14,14 @@ import { focusAvailableForVariant, focusTabEnabledFor } from "./focusVariant";
 // The bar as navigation-tabs.ts and WorkspaceTabsContext compute it, for a build's variant.
 function bar(appVariant: unknown, saved: Preferences) {
   const focus = focusTabEnabledFor(focusAvailableForVariant(appVariant), saved);
-  const order = resolveNavigationTabOrder(withFocusPlaced(saved.navigationTabOrder));
+  const order = resolveNavigationTabOrder(withFocusPlaced(saved.navigationTabOrder), []);
   const hidden = effectiveHiddenNavigationTabs(
-    withFwaiTabsHidden(fwaiHiddenByHand(saved), false, true, focus),
+    withFwaiTabsHidden(fwaiHiddenByHand(saved, []), false, true, focus),
     "threads",
     undefined,
+    [],
   );
-  return { tabs: enabledNavigationTabs(order, hidden), hidden, order };
+  return { tabs: enabledNavigationTabs(order, hidden, []), hidden, order };
 }
 
 describe("Focus visibility", () => {
@@ -51,8 +52,8 @@ describe("Focus visibility", () => {
 
   it("moves the selection off Focus once its switch is turned off", () => {
     const off = bar("preview", { fwaiFocusEnabled: false });
-    expect(resolveSelectedNavigationTab(off.order, off.hidden, "focus")).toBe("threads");
+    expect(resolveSelectedNavigationTab(off.order, off.hidden, "focus", [])).toBe("threads");
     const still = bar("preview", on);
-    expect(resolveSelectedNavigationTab(still.order, still.hidden, "focus")).toBe("focus");
+    expect(resolveSelectedNavigationTab(still.order, still.hidden, "focus", [])).toBe("focus");
   });
 });

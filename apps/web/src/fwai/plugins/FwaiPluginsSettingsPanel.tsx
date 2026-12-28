@@ -1,7 +1,7 @@
 // fwai: Settings → Plugins. Installs from a folder (desktop, its own environment), a .zip or an
 // HTTPS .zip URL, each through the review dialog; approves or discards waiting revisions; turns
-// plugins on and off and uninstalls them. Only the account's own environments with Labs → Plugins on
-// are listed; with none, the page sends the user to Labs.
+// plugins on and off, lists their approved tools and uninstalls them. Only the account's own
+// environments with Labs → Plugins on are listed; with none, the page sends the user to Labs.
 import { useAtomValue } from "@effect/atom-react";
 import { FwaiPluginUploadError } from "@t3tools/client-runtime/fwai/plugins/pluginAtoms";
 import {
@@ -12,13 +12,14 @@ import {
 import type {
   EnvironmentId,
   FwaiPluginInspection,
+  FwaiPluginManifest,
   FwaiPluginSource,
   FwaiPluginSummary,
 } from "@t3tools/contracts";
 import { FWAI_PLUGIN_MAX_ZIP_BYTES } from "@t3tools/contracts";
 import { Link, Navigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { T, useGT, Var } from "gt-react";
+import { part, plural, T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, EllipsisIcon, TriangleAlertIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 
@@ -56,6 +57,7 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environmen
 import { useAtomCommand } from "../../state/use-atom-command";
 import { type FwaiPluginReviewApproval, FwaiPluginReviewDialog } from "./FwaiPluginReviewDialog";
 import { FwaiPluginIcon } from "./fwaiPluginIcons";
+import { FwaiPluginToolList } from "./FwaiPluginToolList";
 import {
   fwaiPluginEnvironmentIdsAtom,
   fwaiPluginsOffEverywhereAtom,
@@ -436,6 +438,9 @@ function PluginRow(props: {
       }
       control={
         <span className="flex items-center gap-2">
+          {plugin.activeRevision !== null && plugin.manifest?.tools !== undefined ? (
+            <ToolsButton manifest={plugin.manifest} />
+          ) : null}
           {pending ? (
             <Button size="xs" variant="outline" disabled={props.disabled} onClick={props.onReview}>
               {gt({ context: "button, reviews a plugin update" })`Review`}
@@ -474,6 +479,65 @@ function PluginRow(props: {
         </span>
       }
     />
+  );
+}
+
+function ToolsButton(props: { readonly manifest: FwaiPluginManifest }) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const count = props.manifest.tools?.length ?? 0;
+  return (
+    <>
+      <Button size="xs" variant="ghost-muted" onClick={() => setOpen(true)}>
+        {gt`${plural({ count }, { one: part`${{ count }} tool`, other: part`${{ count }} tools` })}`}
+      </Button>
+      {open ? <ToolsDialog manifest={props.manifest} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
+function ToolsDialog(props: {
+  readonly manifest: FwaiPluginManifest;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const { manifest } = props;
+  const toolDomains = manifest.toolDomains ?? [];
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
+    >
+      <DialogPopup className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>
+            <T>
+              Tools in <Var>{manifest.name}</Var>
+            </T>
+          </DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="flex flex-col gap-4">
+            <FwaiPluginToolList tools={manifest.tools ?? []} />
+            {toolDomains.length > 0 ? (
+              <div>
+                <p className="text-muted-foreground text-xs">
+                  <T>Its tools connect to</T>
+                </p>
+                <p className="break-all font-mono text-xs">{toolDomains.join(" ")}</p>
+              </div>
+            ) : null}
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>
+            {gt({ context: "button, closes a dialog" })`Close`}
+          </DialogClose>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   );
 }
 

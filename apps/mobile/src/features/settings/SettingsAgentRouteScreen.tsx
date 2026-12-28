@@ -16,13 +16,14 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   EMPTY_PERSONAL_AGENT_PERMISSIONS,
-  PERSONAL_AGENT_CAPABILITIES,
+  FWAI_BOT_NAME,
   PERSONAL_AGENT_INSTRUCTIONS_MAX_LENGTH,
   type EnvironmentId,
   type PersonalAgentGrantMode,
   type PersonalAgentPermissions,
   type PersonalAgentProjectCapability,
   type PersonalAgentState,
+  type ProjectId,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -37,7 +38,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useProjects } from "../../state/entities";
-import { personalAgent } from "../../state/personalAgent";
+import { personalAgent, personalAgentWindowAtom } from "../../state/personalAgent";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -48,7 +49,9 @@ import {
   useOrganizationDirectory,
 } from "../cloud/fwaiAccount";
 import { useAgentEnvironments, useOpenPersonalAgent } from "../personalAgent/personalAgentActions";
-import { AgentApprovalList } from "../threads/AgentRequestSections";
+import { AgentApprovalList, SentRequestList } from "../threads/AgentRequestSections";
+import { AgentFigureSettings } from "../../fwai/agentFigure/AgentFigureSettings";
+import { useWithoutAgentProjects } from "../../fwai/personalAgent/agentProjects";
 import { SettingsActionRow } from "./components/SettingsActionRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
@@ -59,12 +62,12 @@ const failureMessage = (failure: unknown, fallback = "Try again.") =>
 
 const INPUT_CLASS_NAME = "rounded-xl bg-subtle px-3 py-2.5 font-sans text-base text-foreground";
 
-/** Settings → Agent: the personal agent colleagues reach with /ask, and the requests it holds. */
+/** Settings → fwai Bot: the personal agent colleagues reach with /ask, and the requests it holds. */
 export function SettingsAgentRouteScreen() {
   const insets = useSafeAreaInsets();
   const signedIn = signedInFwaiUserId(useFwaiAccount()) !== null;
   return (
-    <SettingsScreen title="Personal agent">
+    <SettingsScreen title={FWAI_BOT_NAME}>
       <ScreenScrollView
         className="flex-1"
         contentInsetAdjustmentBehavior="automatic"
@@ -76,7 +79,7 @@ export function SettingsAgentRouteScreen() {
           <SignedInAgentSettings />
         ) : (
           <Text className="px-2 text-foreground-muted">
-            Sign in to your fwai account to use a personal agent.
+            Sign in to your fwai account to use fwai Bot.
           </Text>
         )}
       </ScreenScrollView>
@@ -90,6 +93,7 @@ function SignedInAgentSettings() {
   const presentationById = useAtomValue(environmentPresentations.presentationsAtom);
   const disable = useAtomCommand(personalAgent.disable, { reportFailure: false });
   const openAgent = useOpenPersonalAgent();
+  const window = useAtomValue(personalAgentWindowAtom);
   const [selected, setSelected] = useState<EnvironmentId | null>(null);
   const environmentId =
     selected ??
@@ -114,7 +118,7 @@ function SignedInAgentSettings() {
     });
   return (
     <>
-      <SettingsSection title="Personal agent">
+      <SettingsSection title={FWAI_BOT_NAME}>
         <ListRowLayout
           label="Where it runs"
           detail={agentLabel === null ? "Off" : `On in ${agentLabel}`}
@@ -124,6 +128,8 @@ function SignedInAgentSettings() {
             <SettingsActionRow icon="text.bubble" label="Open its thread" onPress={openAgent} />
             <SettingsActionRow icon="stop.fill" label="Turn off" tone="danger" onPress={turnOff} />
           </>
+        ) : window !== null ? (
+          <SettingsActionRow icon="text.bubble" label="Open conversation" onPress={openAgent} />
         ) : null}
         {environments.length > 1 ? (
           <SelectRow
@@ -146,6 +152,7 @@ function SignedInAgentSettings() {
           />
         ) : null}
       </SettingsSection>
+      {relayState.agent !== null ? <AgentFigureSettings /> : null}
       {environmentId === null ? (
         <Text className="px-2 text-sm text-foreground-muted">
           Connect one of your own environments to run the agent there.
@@ -158,25 +165,13 @@ function SignedInAgentSettings() {
           <AgentApprovalList emptyText="No requests waiting for you." />
         </View>
       </SettingsSection>
-      <BlockedPeopleSection blocked={relayState.blocked} />
-      <SettingsSection title="When a colleague asks">
-        <CapabilityList title="It can" lines={PERSONAL_AGENT_CAPABILITIES.can} />
-        <CapabilityList title="It cannot" lines={PERSONAL_AGENT_CAPABILITIES.cannot} />
+      <SettingsSection title="Requests you sent">
+        <View className="p-3">
+          <SentRequestList />
+        </View>
       </SettingsSection>
+      <BlockedPeopleSection blocked={relayState.blocked} />
     </>
-  );
-}
-
-function CapabilityList(props: { readonly title: string; readonly lines: ReadonlyArray<string> }) {
-  return (
-    <View className="gap-1 px-4 py-3">
-      <Text className="font-t3-medium text-sm text-foreground">{props.title}</Text>
-      {props.lines.map((line) => (
-        <Text key={line} className="text-sm text-foreground-muted">
-          • {line}
-        </Text>
-      ))}
-    </View>
   );
 }
 
@@ -296,7 +291,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
         }
       >
         <SettingsSwitchRow
-          label="Personal agent here"
+          label="fwai Bot here"
           subtitle={
             !state.relayLinked
               ? "Link this environment to fwai Connect first."
@@ -369,7 +364,12 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
           />
         </View>
       </SettingsSection>
-      <PermissionsEditor environmentId={environmentId} value={draft} onChange={setDraft} />
+      <PermissionsEditor
+        environmentId={environmentId}
+        agentProjectId={state.projectId}
+        value={draft}
+        onChange={setDraft}
+      />
       <Button
         label="Save permissions"
         tone="primary"
@@ -419,13 +419,14 @@ const modeActions = <M extends PersonalAgentGrantMode>(
  */
 function PermissionsEditor(props: {
   readonly environmentId: EnvironmentId;
+  readonly agentProjectId: ProjectId | null;
   readonly value: PersonalAgentPermissions;
   readonly onChange: (next: PersonalAgentPermissions) => void;
 }) {
   const { value, onChange } = props;
-  const projects = useProjects().filter(
+  const projects = useWithoutAgentProjects(useProjects()).filter(
     (project) =>
-      project.environmentId === props.environmentId && project.title !== "Personal agent",
+      project.environmentId === props.environmentId && project.id !== props.agentProjectId,
   );
   const [folder, setFolder] = useState("");
   const addFolder = () => {

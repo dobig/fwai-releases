@@ -1,5 +1,6 @@
 // fwai: what the mobile "Add AI" sheet lists: one environment's projects as the new-task picker
 // orders them, and its threads, including older settled ones the shell left out.
+import { useWithoutAgentProjects } from "../personalAgent/agentProjects"; // fwai:
 import {
   chatBotGroupTarget,
   chatBotProjectOrder,
@@ -51,7 +52,7 @@ export function useChatBotProjects(
   chosenProjectId: ProjectId | null,
 ) {
   const messages = useMessages();
-  const projects = useProjects();
+  const projects = useWithoutAgentProjects(useProjects());
   const threads = useVisibleThreadShells();
   const serverConfigs = useServerConfigs();
   const { connectedEnvironments } = useRemoteConnectionStatus();

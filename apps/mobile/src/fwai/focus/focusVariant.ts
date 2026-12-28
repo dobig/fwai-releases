@@ -1,10 +1,11 @@
+import { fwaiFeatureOpen } from "@t3tools/shared/fwaiFeatureStages";
+
 import type { Preferences } from "../../persistence/mobile-preferences";
+import { mobileFeatureEnvironment } from "../fwaiFeatureEnvironment";
 
-const FOCUS_VARIANTS: ReadonlySet<unknown> = new Set(["development", "preview"]);
-
-/** `appVariant` from the Expo config; anything but a dev or Preview build hides Focus. */
+/** `appVariant` from the Expo config; Focus is open where the phased feature table says. */
 export function focusAvailableForVariant(appVariant: unknown): boolean {
-  return FOCUS_VARIANTS.has(appVariant);
+  return fwaiFeatureOpen("focus", mobileFeatureEnvironment(appVariant));
 }
 
 export function focusTabEnabledFor(

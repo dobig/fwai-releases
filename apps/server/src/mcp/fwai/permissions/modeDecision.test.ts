@@ -92,8 +92,10 @@ const MATRIX: ReadonlyArray<{
       ["preview_snapshot"],
       ["device_list"],
       ["fwai_desktop", { action: "read" }],
+      ["fwai_plugins", { action: "guide" }],
       ["fwai_plugins", { action: "list" }],
       ["fwai_plugins", { action: "get" }],
+      ["fwai_plugin_query", { plugin: "todo", tool: "list" }],
     ],
     main: ["✅", "✅", "✅", "✅", "✅"],
   },
@@ -171,6 +173,7 @@ const MATRIX: ReadonlyArray<{
       ["fwai_provider_feedback"],
       ["t3_worktree_status", { action: "add_repository" }],
       ["request_secret"],
+      ["request_secret", { name: "github", value: "pasted" }],
       // Running and controlling workflows is an environment write; only defining them is not.
       ["t3_workflow", { action: "start" }],
       ["t3_workflow", { action: "signal" }],
@@ -183,6 +186,12 @@ const MATRIX: ReadonlyArray<{
     main: ["❌", "🟨", "🟨", "🟨", "✅"],
   },
   {
+    name: "使用保险箱条目",
+    row: "secretUse",
+    calls: [["request_secret", { name: "github" }]],
+    main: ["❌", "🟨", "🟨", "🟨", "✅"],
+  },
+  {
     name: "插件数据写",
     row: "pluginDataWrite",
     calls: [
@@ -190,6 +199,12 @@ const MATRIX: ReadonlyArray<{
       ["fwai_plugins", { action: "kv_delete" }],
     ],
     main: ["❌", "🟨", "🟨", "✅", "✅"],
+  },
+  {
+    name: "插件 tool 调用",
+    row: "pluginToolCall",
+    calls: [["fwai_plugin_call", { plugin: "todo", tool: "add" }]],
+    main: ["❌", "✅", "✅", "✅", "✅"],
   },
   {
     name: "环境写：第 7c 节子集（⚙、对外暴露、不可撤销、⏻）",
@@ -317,6 +332,29 @@ describe("modeDecision (the permissions design §7d)", () => {
     expect(row(call, { subagent: true })).toEqual(entry.subagent ?? entry.main);
   });
 
+  it("the owner's own run in Auto uses a vault entry unasked, and nothing else changes", () => {
+    const decide = (name: string, args: Record<string, unknown>) =>
+      COLUMNS.map(
+        (column) =>
+          modeDecision({
+            ...column,
+            subagent: false,
+            unattended: false,
+            ownerOwnRun: true,
+            call: callOf(name, args),
+          }).kind,
+      );
+    expect(decide("request_secret", { name: "github" })).toEqual([
+      "refuse",
+      "confirm",
+      "confirm",
+      "allow",
+      "allow",
+    ]);
+    expect(decide("request_secret", { name: "github", value: "pasted" })[3]).toBe("confirm");
+    expect(decide("fwai_vault", { action: "create" })[3]).toBe("confirm");
+  });
+
   it("a delegated task's every call on the account or the client is confirmed, reads too (§6a item 11)", () => {
     const read = callOf("fwai_client_preferences_read");
     expect(row(read)).toEqual(["✅", "✅", "✅", "✅", "✅"]);
@@ -428,7 +466,7 @@ describe("modeDecision (the permissions design §7d)", () => {
       for (const action of ["create_or_update", "set_enabled", "remove"]) {
         expect(botNeverPermission("fwai_plugins", { action }), action).toBe("fwai.plugins.manage");
       }
-      for (const action of ["list", "get", "kv_list", "kv_get", "kv_set", "kv_delete"]) {
+      for (const action of ["guide", "list", "get", "kv_list", "kv_get", "kv_set", "kv_delete"]) {
         expect(botNeverPermission("fwai_plugins", { action }), action).toBeUndefined();
       }
       // Bots may be granted the data permissions; reading it is a sensitive read.
@@ -552,6 +590,8 @@ describe("modeDecision over the whole permission table", () => {
   );
 
   it("reaches every row of the matrix", () => {
+    // The table does not tell a named vault entry apart: the same permission, on its own row.
+    reached.add(callOf("request_secret", { name: "github" }).row);
     expect([...reached].toSorted()).toEqual([...MODE_ROWS].toSorted());
   });
 });

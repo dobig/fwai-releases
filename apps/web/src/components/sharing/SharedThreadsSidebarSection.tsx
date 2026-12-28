@@ -9,7 +9,9 @@ import type { RelaySharedThread } from "@t3tools/contracts/relay";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useEffect } from "react";
+import { useGT, useMessages } from "gt-react";
 
+import { failureCopy } from "~/fwai/knownCopy";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
@@ -18,6 +20,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { toastManager } from "../ui/toast";
 import { ColleagueAvatar, useColleagueName, useOrganizationDirectory } from "./colleagues";
+import { shownThreadTitle } from "../../fwai/storedNames";
 
 // The relay pushes share changes and the runtime polls as a fallback; this catches window focus.
 const SHARED_THREADS_REFRESH_INTERVAL_MS = 10 * 60_000;
@@ -32,6 +35,7 @@ export function SharedThreadsSidebarSection({
   /** `scopedThreadKey` of the open thread, to mark its row. */
   readonly routeThreadKey: string | null;
 }) {
+  const gt = useGT();
   const groups = useAtomValue(sharedThreads.groupsAtom);
   const refresh = useAtomCommand(sharedThreads.refresh, { reportFailure: false });
   const signedIn = useOrganizationDirectory() !== null;
@@ -51,7 +55,7 @@ export function SharedThreadsSidebarSection({
       {groups.sharedWithMe.length > 0 ? (
         <SharedThreadGroup
           storageKey="sidebar:shared-with-me-expanded"
-          label="Shared with me"
+          label={gt`Shared with me`}
           threads={groups.sharedWithMe}
           routeThreadKey={routeThreadKey}
         />
@@ -59,7 +63,7 @@ export function SharedThreadsSidebarSection({
       {groups.team.length > 0 ? (
         <SharedThreadGroup
           storageKey="sidebar:team-expanded"
-          label="Team"
+          label={gt`Team`}
           threads={groups.team}
           routeThreadKey={routeThreadKey}
         />
@@ -112,6 +116,8 @@ function SharedThreadRow({
   readonly thread: RelaySharedThread;
   readonly active: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const ownerName = useColleagueName(thread.ownerSub);
   const open = useAtomCommand(sharedThreads.open, { reportFailure: false });
@@ -119,17 +125,19 @@ function SharedThreadRow({
     const result = await open({
       environmentId: thread.environmentId,
       label:
-        ownerName === UNKNOWN_COLLEAGUE_NAME
-          ? "A colleague's environment"
-          : `${ownerName}'s environment`,
+        ownerName === m(UNKNOWN_COLLEAGUE_NAME)
+          ? // oxlint-disable-next-line t3code/no-untranslated-copy -- saved as the connection's name
+            "A colleague's environment"
+          : // oxlint-disable-next-line t3code/no-untranslated-copy -- saved as the connection's name
+            `${ownerName}'s environment`,
     });
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) return;
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: "Could not open the shared thread",
-        description: error instanceof Error ? error.message : "Try again.",
+        title: gt`Could not open the shared thread`,
+        description: failureCopy(error, m, gt`Try again.`),
       });
       return;
     }
@@ -151,11 +159,13 @@ function SharedThreadRow({
       >
         <ColleagueAvatar userId={thread.ownerSub} name={ownerName} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate">{thread.title || "Untitled thread"}</span>
+          <span className="truncate">
+            {shownThreadTitle(thread.title, m) || gt`Untitled thread`}
+          </span>
           <span className="truncate text-2xs text-sidebar-muted-foreground">
             {ownerName}
-            {thread.role === "viewer" ? " · view only" : null}
-            {thread.online ? null : " · owner offline"}
+            {thread.role === "viewer" ? ` · ${gt`view only`}` : null}
+            {thread.online ? null : ` · ${gt`owner offline`}`}
           </span>
         </span>
       </button>

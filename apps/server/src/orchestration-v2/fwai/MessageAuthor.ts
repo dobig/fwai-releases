@@ -23,7 +23,9 @@ export function withMessageAuthor(
     sessionId === undefined || isCollaboratorPrincipal(principal)
       ? {}
       : { originClientSessionId: sessionId };
-  if (command.type === "thread.create" && command.initialMessage !== undefined) {
+  if (command.type === "thread.create") {
+    const { originAgentRequestId: _claimedRequest, ...create } = command;
+    if (create.initialMessage === undefined) return create;
     const {
       actingAccountId: _claimedActing,
       runtimeModeCeiling: _claimedCeiling,
@@ -31,8 +33,8 @@ export function withMessageAuthor(
       originBotDeliveryId: _claimedDelivery,
       unattended: _claimedUnattended,
       ...initialMessage
-    } = command.initialMessage;
-    return { ...command, initialMessage: { ...initialMessage, ...originClient } };
+    } = create.initialMessage;
+    return { ...create, initialMessage: { ...initialMessage, ...originClient } };
   }
   if (command.type === "thread.metadata.update") {
     const {
