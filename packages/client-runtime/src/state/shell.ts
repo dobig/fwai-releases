@@ -1488,3 +1488,6 @@ export * from "./shellPullRequests.ts";
 export * as ShellSnapshotLoader from "./shellSnapshotHttp.ts";
 export * from "./snapshots.ts";
 export * from "./steadyShells.ts";
+// fwai: list rows show per environment and hold while the user scrolls.
+export * from "./fwai/fwaiSteadyShells.ts"; // fwai:
+export { createFwaiSteadyShellAtoms as createSteadyShellAtoms } from "./fwai/fwaiSteadyShells.ts"; // fwai:

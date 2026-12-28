@@ -282,6 +282,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
     },
     kicks,
     probes,
+    ...(wakeups.isForeground === undefined ? {} : { foreground: wakeups.isForeground }),
   }).pipe(Effect.forkIn(scope));
   let events = yield* startEvents;
 
