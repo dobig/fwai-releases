@@ -78,7 +78,6 @@ vi.mock(import("~/state/chat"), async () => {
   return { chat: createChatAtoms(Atom.runtime(layer)) };
 });
 
-// Signed in: the personal agent row shows on both sides.
 vi.mock(import("../../components/sharing/colleagues"), async (original) => ({
   ...(await original()),
   useSignedInUserId: () => "usr_me",
@@ -87,8 +86,6 @@ vi.mock(import("../../components/sharing/colleagues"), async (original) => ({
 
 const { FwaiChatSidebarSwitch } = await import("./FwaiChatSidebar");
 const { FwaiChatSidebarToggle } = await import("./FwaiChatSidebarToggle");
-const { SidebarPersonalAgentRow } =
-  await import("../../components/personalAgent/SidebarPersonalAgentRow");
 const { SidebarThreadHeader } = await import("../../components/sidebar/SidebarThreadHeader");
 const { SidebarChromeHeader } = await import("../../components/sidebar/SidebarChrome");
 const { SidebarContent, SidebarGroup, SidebarProvider } =
@@ -103,7 +100,6 @@ function ThreadsHeader() {
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
-            <SidebarPersonalAgentRow routeThreadKey={null} />
             <SidebarThreadHeader
               hasProjects={false}
               projectScope={null}
@@ -143,16 +139,14 @@ function box(element: Element, column: Element) {
 }
 
 function measure(column: HTMLElement) {
-  const agent = column.querySelector(".group\\/agent")!;
   const search = column.querySelector('input[type="search"]')!.closest(".h-8")!;
   const toggle = column.querySelector("[data-fwai-chat-side]")!;
-  return { agent: box(agent, column), search: box(search, column), toggle: box(toggle, column) };
+  return { search: box(search, column), toggle: box(toggle, column) };
 }
 
 describe("sidebar layout across Threads and Messages", () => {
-  it("keeps the personal agent and search rows in place and swaps only the buttons", async () => {
+  it("keeps the search row in place and swaps only the buttons", async () => {
     await page.viewport(1100, 700);
-    // General mode shows its assistant row only while the assistant is on.
     __setClientSettingsForTests({ ...getClientSettings(), fwaiProfessionalMode: true });
     // Each side at its own route, side by side, as switching would show them.
     const column = (side: "threads" | "messages") => (
@@ -175,9 +169,7 @@ describe("sidebar layout across Threads and Messages", () => {
     await expect
       .element(screen.getByRole("searchbox", { name: "Search messages" }))
       .toBeInTheDocument();
-    await expect.poll(() => threads.querySelector(".group\\/agent")).not.toBeNull();
     await shot(import.meta.env.VITE_FWAI_SIDEBAR_SHOT ?? "sidebar-after");
-    await expect.poll(() => messages.querySelector(".group\\/agent")).not.toBeNull();
 
     expect(measure(messages)).toEqual(measure(threads));
 

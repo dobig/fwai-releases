@@ -27,6 +27,7 @@ import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useIsSharedEnvironment } from "../../state/sharing";
+import { agentWork } from "../../state/personalAgent";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { fwaiConfirmCards } from "./confirmCardsState";
@@ -190,8 +191,32 @@ function DescendantCards(props: {
  */
 export function FwaiChildThreadConfirmCards(props: { readonly threadRef: ScopedThreadRef | null }) {
   const cards = useCards(props.threadRef?.environmentId ?? null);
-  if (props.threadRef === null || cards.length === 0) return null;
-  return <DescendantCards threadRef={props.threadRef} cards={cards} />;
+  if (props.threadRef === null) return null;
+  return (
+    <>
+      {cards.length === 0 ? null : <DescendantCards threadRef={props.threadRef} cards={cards} />}
+      <AgentWorkConfirmCards threadRef={props.threadRef} />
+    </>
+  );
+}
+
+/** In the agent's window: what colleagues' approved work asks for, in whichever environment. */
+function AgentWorkConfirmCards(props: { readonly threadRef: ScopedThreadRef }) {
+  const waiting = useAtomValue(agentWork.cardsAtom(props.threadRef));
+  const environments = [...new Set(waiting.map((entry) => entry.environmentId))];
+  return environments.map((environmentId) => {
+    const entries = waiting.filter((entry) => entry.environmentId === environmentId);
+    const titles = new Map(entries.map(({ card, title }) => [card.cardId, title]));
+    return (
+      <CardList
+        key={environmentId}
+        environmentId={environmentId}
+        cards={entries.map(({ card }) => card)}
+        titleOf={(card) => titles.get(card.cardId) || undefined}
+        className="gap-2 px-3.5 pb-2"
+      />
+    );
+  });
 }
 
 /** In the group, under a bot's waiting request: drawn only for the bot's owner. */

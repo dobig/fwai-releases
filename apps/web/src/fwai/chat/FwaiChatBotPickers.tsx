@@ -1,5 +1,6 @@
 // fwai: the project and thread pickers of web's "Add AI" dialog: one environment's projects as
 // the new-thread picker lists them, and its threads including older settled ones not loaded yet.
+import { useWithoutAssistantGroups } from "../generalMode/generalModeSidebar";
 import {
   CHAT_BOT_ADD_PICKER_COPY,
   chatBotGroupTarget,
@@ -69,8 +70,10 @@ export function useChatBotProjects(
   chosenProjectId: ProjectId | null,
 ) {
   const { environments } = useEnvironments();
-  const groups = useSortedProjectGroups(
-    new Map(environments.map((environment) => [environment.environmentId, environment.label])),
+  const groups = useWithoutAssistantGroups(
+    useSortedProjectGroups(
+      new Map(environments.map((environment) => [environment.environmentId, environment.label])),
+    ),
   );
   const { scratchWorkspaceRootFor } = useScratchProject();
   const scratchRoot = scratchWorkspaceRootFor(environmentId);

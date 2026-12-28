@@ -57,6 +57,11 @@ const setup = (deniedScope?: string, sourceControl?: unknown, isBrowsePending = 
   scopes.waitForProject.mockReset().mockResolvedValue(undefined);
 };
 
+// fwai: the mocked atoms above hold no agent project keys.
+vi.mock("../fwai/generalMode/assistantProject", async (original) => ({
+  ...(await original<typeof import("../fwai/generalMode/assistantProject")>()),
+  useAssistantProjectKeys: () => new Set<string>(),
+}));
 vi.mock("@effect/atom-react", async (original) => ({
   ...(await original<typeof import("@effect/atom-react")>()),
   useAtomValue: (atom: unknown) =>

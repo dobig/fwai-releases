@@ -1,6 +1,5 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
-import type { M } from "gt-react";
 import { expect, it } from "vite-plus/test";
 
 import { environmentServerConfigsAtom } from "../../state/server";
@@ -8,16 +7,16 @@ import { environmentThreadShells } from "../../state/threads";
 import { assistantProjectKeysAtom } from "./assistantProject";
 import { assistantProjectTitle, isAssistantProject } from "./assistantProjectKeys";
 
-it("translates only the assistant's own project, not another with the same title", () => {
+it("names only the agent's own project fwai Bot, not another with the same title", () => {
   const environmentId = EnvironmentId.make("env");
   const title = (id: string, name = "Personal agent") =>
     assistantProjectTitle(
       name,
       { environmentId, id: ProjectId.make(id) },
       new Set(["env:assistant"]),
-      (() => "translated") as M,
     );
-  expect(title("assistant")).toBe("translated");
+  expect(title("assistant")).toBe("fwai Bot");
+  expect(title("assistant", "fwai Bot")).toBe("fwai Bot");
   expect(title("mine")).toBe("Personal agent");
   expect(title("assistant", "Renamed")).toBe("Renamed");
 });
@@ -32,7 +31,7 @@ it.each([
   const registry = AtomRegistry.make({
     initialValues: [
       [
-        environmentThreadShells.quietThreadShellsAtom,
+        environmentThreadShells.threadShellsAtom,
         [
           ...windows.map((thread) => ({ ...thread, environmentId, projectId: "assistant" })),
           ...others.map((thread) => ({ ...thread, environmentId, projectId: "mine" })),

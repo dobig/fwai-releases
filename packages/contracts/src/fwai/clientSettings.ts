@@ -9,6 +9,14 @@ export const FwaiClientSettingsFields = {
    * their user keeps the interface they know.
    */
   fwaiProfessionalMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** The personal agent's figure: 3D and moving, or a still icon. */
+  fwaiAgentFigureMode: Schema.Literals(["live", "static"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("live" as const)),
+  ),
+  /** Over the app, or hidden among the chat header's buttons. */
+  fwaiAgentFigurePlace: Schema.Literals(["float", "bar"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("float" as const)),
+  ),
 } as const;
 
 /**

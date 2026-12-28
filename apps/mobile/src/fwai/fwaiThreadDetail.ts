@@ -3,7 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import { Atom } from "effect/reactivity";
 import { AppState, Keyboard } from "react-native";
 
-import { AgentRequestCards } from "../features/threads/AgentRequestSections";
+import { AgentRequestCards } from "../features/threads/AgentRequestCards";
 import { useThreadLinkPeerCount } from "../features/threads/thread-links";
 import { FwaiThreadStatusBars } from "./fwaiThreadStatusBars";
 

@@ -32,3 +32,8 @@ export const unlessModeCleared =
 /** linkOrigin's check, as `writesEnvironment` makes it: skipped where `unlessModeCleared` says. */
 export const assertFullAccessNamingLink = (caller: Caller, message: string, what: string) =>
   unlessModeCleared(caller)(LinkOrigin.assertFullAccessNamingLink(caller, message, what));
+
+/** Set around a `request_secret` for an entry the owner allowed a colleague's work (agentWorkGate.ts). */
+export class WorkVaultGranted extends Context.Reference<boolean>("t3/mcp/fwai/WorkVaultGranted", {
+  defaultValue: () => false,
+}) {}

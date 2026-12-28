@@ -36,6 +36,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as PersonalAgentService from "../personalAgent/PersonalAgentService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VaultService from "../vault/VaultService.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -251,6 +252,28 @@ const assertNoValue = (
   assert.notInclude(harness.logs.join("\n"), VALUE);
   assert.notInclude(JSON.stringify(results), VALUE);
 };
+
+it.effect("lists another project's entries for the agent's own window only", () =>
+  withHarness({ projectId: projectB }, ({ mcp, vault }) =>
+    Effect.gen(function* () {
+      yield* vault.create(password({ name: "Only A", scope: { projects: [projectA] } }));
+      const named = mcp.listSecrets(scope, { projectId: projectA });
+      const asWindow = (window: ThreadId | null) =>
+        Effect.provideService(named, PersonalAgentService.PersonalAgentService, {
+          currentWindow: Effect.succeed(window),
+        } as PersonalAgentService.PersonalAgentService["Service"]);
+      assert.deepEqual(
+        (yield* asWindow(threadId)).entries.map((entry) => entry.name),
+        ["Only A"],
+      );
+      assert.deepEqual((yield* mcp.listSecrets(scope)).entries, []);
+      // Another thread, the window while the agent is off, and a server without the agent.
+      for (const refused of [asWindow(ThreadId.make("other")), asWindow(null), named]) {
+        assert.equal((yield* Effect.flip(refused)).code, "invalid_request");
+      }
+    }),
+  ),
+);
 
 it.effect("an owner's run uses an entry saved in another project by name, with no card", () =>
   withHarness({ projectId: projectB }, ({ mcp, vault, secrets, harness }) =>

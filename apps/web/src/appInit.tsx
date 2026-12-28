@@ -182,7 +182,7 @@ function startDocumentTitle(router: AppRouter): void {
         primaryServerVersion:
           appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
       }),
-      projectTitle: named?.isScratch ? m(msg("No project")) : readProjectTitle(named, m), // fwai:
+      projectTitle: named?.isScratch ? m(msg("No project")) : readProjectTitle(named), // fwai:
       threadTitle: thread && readAssistantThreadTitle(thread, m), // fwai: the assistant's name
       ...(getClientSettings().screenReaderWindowTitle && {
         screenReader: {

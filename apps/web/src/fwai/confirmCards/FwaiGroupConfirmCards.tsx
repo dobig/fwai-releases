@@ -9,7 +9,9 @@ import {
 import type { EnvironmentId, FwaiConfirmCard, ScopedThreadRef } from "@t3tools/contracts";
 import { T, Var } from "gt-react";
 
+import { agentWork } from "../../state/personalAgent";
 import { environmentThreadShells } from "../../state/threads";
+import { FwaiAgentWorkApprovals } from "./FwaiAgentWorkApprovals";
 import { FwaiConfirmCardView } from "./FwaiConfirmCardView";
 import {
   useFwaiCanAnswerConfirmCards,
@@ -97,6 +99,33 @@ function FwaiDescendantConfirmCards(props: {
  */
 export function FwaiChildThreadConfirmCards(props: { readonly threadRef: ScopedThreadRef | null }) {
   const cards = useFwaiConfirmCards(props.threadRef?.environmentId ?? null);
-  if (props.threadRef === null || cards.length === 0) return null;
-  return <FwaiDescendantConfirmCards threadRef={props.threadRef} cards={cards} />;
+  if (props.threadRef === null) return null;
+  return (
+    <>
+      {cards.length === 0 ? null : (
+        <FwaiDescendantConfirmCards threadRef={props.threadRef} cards={cards} />
+      )}
+      <FwaiAgentWorkApprovals threadRef={props.threadRef} />
+      <AgentWorkConfirmCards threadRef={props.threadRef} />
+    </>
+  );
+}
+
+/** In the agent's window: what colleagues' approved work asks for, in whichever environment. */
+function AgentWorkConfirmCards(props: { readonly threadRef: ScopedThreadRef }) {
+  const waiting = useAtomValue(agentWork.cardsAtom(props.threadRef));
+  const environments = [...new Set(waiting.map((entry) => entry.environmentId))];
+  return environments.map((environmentId) => {
+    const entries = waiting.filter((entry) => entry.environmentId === environmentId);
+    const titles = new Map(entries.map(({ card, title }) => [card.cardId, title]));
+    return (
+      <FwaiConfirmCardList
+        key={environmentId}
+        environmentId={environmentId}
+        cards={entries.map(({ card }) => card)}
+        titleOf={(card) => titles.get(card.cardId) || undefined}
+        className="mb-2 flex max-h-80 flex-col gap-2 overflow-auto"
+      />
+    );
+  });
 }

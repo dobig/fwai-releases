@@ -21,6 +21,9 @@ vi.mock("../../state/entities", () => ({
   }),
   useProjects: () => [],
 }));
+vi.mock("../../fwai/personalAgent/agentProjects", () => ({
+  useWithoutAgentProjects: (projects: unknown) => projects,
+})); // fwai:
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
 vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
 vi.mock("../settings/components/SettingsSection", () => ({ SettingsSection: () => null }));

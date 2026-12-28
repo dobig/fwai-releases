@@ -157,7 +157,7 @@ const HIDDEN_ACTIONS: ReadonlySet<string> = new Set([
 /** "New project" among Add project's sources, whose value names the computer. */
 const NEW_PROJECT_SOURCE = /^action:add-project:.+:new$/;
 
-/** Trims and renames the palette's actions for general mode, in place like fwai's other hooks. */
+/** Trims the palette's actions in the assistant's window, and renames them for general mode, in place like fwai's other hooks. */
 export function useGeneralModePaletteActions() {
   const professionalMode = useProfessionalMode();
   const gt = useGT();
@@ -168,13 +168,21 @@ export function useGeneralModePaletteActions() {
     inScratchProject: boolean,
     currentProject: ScopedProjectRef | null = null,
   ): void => {
-    if (professionalMode) return;
     const inAssistantProject =
       currentProject !== null &&
       isAssistantProject(
         { environmentId: currentProject.environmentId, id: currentProject.projectId },
         assistantKeys,
       );
+    if (professionalMode) {
+      if (!inAssistantProject) return;
+      // Both would act on the assistant's folder, or on whichever project comes first.
+      for (const value of ["action:new-thread", "action:project-settings"]) {
+        const index = items.findIndex((item) => item.value === value);
+        if (index >= 0) items.splice(index, 1);
+      }
+      return;
+    }
     const offersNewChat = items.some((item) => item.value === "action:new-thread-without-project");
     for (let index = items.length - 1; index >= 0; index--) {
       const item = items[index]!;

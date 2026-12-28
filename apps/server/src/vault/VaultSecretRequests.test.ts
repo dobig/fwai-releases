@@ -383,6 +383,42 @@ it.effect("the owner's run uses an entry with no card, shown as Used <name>", ()
   ),
 );
 
+it.effect("tells which entry a ref holds without using it up, and nothing for other refs", () =>
+  withService(({ service, vault }) =>
+    Effect.gen(function* () {
+      const entry = yield* vault.create(vaultEntry());
+      yield* service.useVaultEntry({
+        threadId,
+        runId: RunId.make("run-1"),
+        nodeId: NodeId.make("node-root"),
+        turnItemId,
+        projectId,
+        entry,
+        label: "GitHub login",
+        reason: "Sign in to GitHub.",
+      });
+      const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+      assert.equal(yield* service.entryIdOfRef(ref), entry.id);
+      assert.equal((yield* service.fillTarget({ ref, projectId })).entryId, entry.id);
+      yield* service.spendFill({ ref, projectId });
+      assert.isUndefined(yield* service.entryIdOfRef(ref));
+      assert.isUndefined(yield* service.entryIdOfRef("not a ref"));
+    }),
+  ),
+);
+
+it.effect("a typed value used once holds no entry", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "v" } });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        assert.isUndefined(yield* service.entryIdOfRef(ref));
+      }),
+    { site: "example.com" },
+  ),
+);
+
 const approvalFor = (entryId: VaultEntryId) => ({
   entryId,
   entryName: "GitHub",

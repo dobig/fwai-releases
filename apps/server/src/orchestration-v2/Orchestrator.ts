@@ -193,6 +193,8 @@ import {
 } from "./GuestShareDecider.ts";
 import * as FwaiFields from "./fwai/fwaiFields.ts"; // fwai:
 import * as OrchestratorFwai from "./fwai/OrchestratorFwai.ts"; // fwai:
+import { makeFollowUpOwner } from "./fwai/agentWindowFollowup.ts"; // fwai:
+import { isTaskApprovalWake } from "./fwai/taskApprovalWake.ts"; // fwai:
 import * as FwaiAgentWindowProject from "./fwai/agentWindowProject.ts"; // fwai:
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
@@ -2752,6 +2754,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     if (notification?.source.kind !== "delegated_task" || notification.outcome !== "updated")
       return false;
+    if (isTaskApprovalWake(messageId)) return false; // fwai: not a question; its watcher drops it
     const source = notification.source;
     const threadId = projection.thread.id;
     const task =
@@ -5455,7 +5458,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? (providerContext?.providerSessions ?? []).map((session) => session.id)
         : workspaceSessionsDetach
           ? (providerContext?.providerSessions ?? []).map((session) => session.id)
-          : command.type === "thread.runtime-mode.set"
+          : command.type === "thread.runtime-mode.set" && command.runtimeMode !== thread.runtimeMode // fwai: the same mode again ends no session
             ? (providerContext?.providerSessions ?? [])
                 .filter(
                   (session) => !session.capabilities.sessions.supportsRuntimeModeSwitchInSession,
@@ -8133,6 +8136,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const fwaiAccounts = OrchestratorFwai.makeActingAccounts(projectionStore); // fwai:
   const windowReminderDeps = { projectionStore, idAllocator, emit, writeSystemEvents }; // fwai:
   const windowReminders = OrchestratorFwai.makeAgentWindowReminderGate(windowReminderDeps); // fwai:
+  const ownerJoinedRun = OrchestratorFwai.makeOwnerJoined({ projectionStore, emit }); // fwai: attended from then on
 
   // Providers own native subagent conversations; messages cannot target them, and adapters ask questions on the parent.
   const refuseNativeSubagentMessage = Effect.fnUntraced(function* (
@@ -11151,7 +11155,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
-        ...FwaiFields.delegatedThreadFields(FwaiFields.delegatedRunFields(parentRun, command)), // fwai:
+        ...FwaiFields.delegatedThreadFields(
+          FwaiFields.delegatedRunFields(parentRun, command),
+          parentProjection.thread,
+        ), // fwai:
         ...FwaiAgentWindowProject.childWorkspaceFields(fwaiProjectId), // fwai:
       };
       const task: OrchestrationV2Subagent = {
@@ -11328,6 +11335,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const fwaiFollowUpOwner = makeFollowUpOwner(projectionStore); // fwai:
   const recordSubagentFollowup = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -11434,7 +11442,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
-    const owner = followUpOwnerRun(parent.runs);
+    const owner = yield* fwaiFollowUpOwner(parentThreadId, parent.runs, run); // fwai:
     if (owner === null || owner.rootNodeId === null) return;
     const ownerRecords = yield* projectionStore
       .getRunProviderRecords(parentThreadId, owner.id, owner.rootNodeId)
@@ -13182,7 +13190,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {
               messageId: MessageId.make(`approval-feedback:${command.requestId}`),
               text: command.feedback,
-              createdBy: "user" as const,
+              createdBy: command.createdBy ?? "user", // fwai: an agent's reason is not its user's word
               creationSource: "server" as const,
             }
           : runtimeRequest.responseCapability.type === "live" &&
@@ -18683,6 +18691,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       default:
         return yield* dispatchUnsupported(command);
     }
+    yield* ownerJoinedRun(command, events).pipe(mapDispatchError(command)); // fwai:
     return {
       events: yield* Ref.get(events),
       effects: yield* Ref.get(effects),
@@ -19877,6 +19886,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Stream.mapError((cause) => new OrchestratorDomainEventStreamError({ cause })),
     );
 
+  const fwaiFixedWindowMode = OrchestratorFwai.fixedWindowMode(projectionStore, managedPolicy); // fwai:
   return OrchestratorV2.of({
     resumeQueuedRuns,
     recoverDelegatedTasks,
@@ -19893,7 +19903,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     awaitRestartContinuation: Effect.fn("OrchestratorV2.awaitRestartContinuation")(function (run) {
       return effectOutbox.awaitSettled(`effect:restart-continuation:${run.id}`).pipe(Effect.ignore);
     }),
-    dispatch: OrchestratorFwai.endingReplyOnly(dispatchWithReceipt), // fwai:
+    dispatch: fwaiFixedWindowMode(OrchestratorFwai.endingReplyOnly(dispatchWithReceipt)), // fwai:
     autoArmLimitRecovery: Effect.fn("OrchestratorV2.autoArmLimitRecovery")(function (input) {
       return threadDispatch.withLock(
         input.threadId,

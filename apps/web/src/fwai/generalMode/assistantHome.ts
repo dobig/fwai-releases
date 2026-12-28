@@ -1,14 +1,12 @@
-// fwai: general mode opens on the personal assistant (dobig/fwai_code#831). Only opening the app at
+// fwai: the app opens on the personal assistant (dobig/fwai_code#831). Only opening the app at
 // its index goes there: links, notifications, reloads of a thread and later visits to `/` do not.
 import type { AnyRouter } from "@tanstack/react-router";
 
 import { isShellLessPage } from "../../components/sidebar/mainAppLocation";
-import { readProfessionalMode } from "./professionalMode";
 
 type AssistantHomeDecision = "wait" | "assistant" | "newChat";
 
 export function assistantHomeDecision(input: {
-  readonly mode: "loading" | "general" | "professional";
   readonly account: "loading" | "signedIn" | "signedOut" | "codeRequired";
   readonly hasAgent: boolean;
   /** The relay said whether there is an agent, or could not. */
@@ -17,10 +15,9 @@ export function assistantHomeDecision(input: {
   readonly computer: "connected" | "pending" | "unavailable";
   readonly timedOut: boolean;
 }): AssistantHomeDecision {
-  if (input.mode === "professional") return "newChat";
   if (input.account === "signedOut" || input.account === "codeRequired") return "newChat";
   if (input.timedOut) return "newChat";
-  if (input.mode === "loading" || input.account === "loading") return "wait";
+  if (input.account === "loading") return "wait";
   if (!input.hasAgent) return input.agentRead ? "newChat" : "wait";
   if (input.computer === "pending") return "wait";
   return input.computer === "connected" ? "assistant" : "newChat";
@@ -67,4 +64,4 @@ export const assistantHomeLaunch = {
 };
 
 /** For upstream's own start-up navigation from `/`, the CLI's bootstrap thread. */
-export const assistantHomeHoldsLaunch = () => launch.held() && !readProfessionalMode();
+export const assistantHomeHoldsLaunch = () => launch.held();

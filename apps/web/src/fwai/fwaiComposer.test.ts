@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { ThreadId } from "@t3tools/contracts";
 import type { ComposerCommandItem } from "../components/chat/ComposerCommandMenu";
 import type { ComposerTrigger } from "../composer-logic";
 import {
@@ -160,19 +161,30 @@ describe("submitFwaiComposerCommand", () => {
 });
 
 describe("fwaiRuntimeModeOffered", () => {
+  const modes = (["approval-required", "auto-accept-edits", "full-access"] as const).map(
+    (mode) => ({ mode, description: mode }),
+  );
+  const owner = { answerQuestions: true, answerApprovals: true };
+  const offered = (
+    access: typeof owner,
+    runtimeMode: (typeof modes)[number]["mode"],
+    threadId: string,
+  ) =>
+    modes.flatMap(
+      fwaiRuntimeModeOffered(access, runtimeMode, ThreadId.make(threadId), String as never),
+    );
+
   it("lets a collaborator without approvals only tighten the mode", () => {
-    const offered = fwaiRuntimeModeOffered(
-      { answerQuestions: true, answerApprovals: false },
-      "auto-accept-edits",
-    );
-    expect(offered({ mode: "approval-required" })).toBe(true);
-    expect(offered({ mode: "auto-accept-edits" })).toBe(true);
-    expect(offered({ mode: "full-access" })).toBe(false);
-    const owner = fwaiRuntimeModeOffered(
-      { answerQuestions: true, answerApprovals: true },
-      "approval-required",
-    );
-    expect(owner({ mode: "full-access" })).toBe(true);
+    const collaborator = { answerQuestions: true, answerApprovals: false };
+    expect(offered(collaborator, "auto-accept-edits", "thread")).toEqual(modes.slice(0, 2));
+    expect(offered(owner, "approval-required", "thread")).toEqual(modes);
+  });
+
+  it("offers only the server's mode in the agent's window, and says it is fixed", () => {
+    const window = "personal-agent-0b0e7b1c-1111-4222-8333-444455556666";
+    expect(offered(owner, "full-access", window)).toEqual([
+      { mode: "full-access", description: expect.stringContaining("always works in this mode") },
+    ]);
   });
 });
 

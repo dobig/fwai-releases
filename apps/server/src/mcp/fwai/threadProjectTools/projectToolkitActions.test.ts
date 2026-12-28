@@ -11,16 +11,19 @@ import {
   EnvironmentId,
   EventId,
   ProjectId,
+  ProviderInstanceId,
   type SourceControlCloneRepositoryInput,
   SourceControlProviderKind,
   ThreadId,
 } from "@t3tools/contracts";
 import { fakeSourceControlProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as PersonalAgentService from "../../../personalAgent/PersonalAgentService.ts";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import { pullRequestServiceTestLayer } from "../../../../testkit/PullRequestFixtures.ts";
 import * as GitManager from "../../../git/GitManager.ts";
@@ -215,6 +218,12 @@ const overrides = Layer.mergeAll(
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
       ThreadManagement.ThreadManagementService.of({
         ...real,
+        getThreadShell: (id) =>
+          id === WINDOW ? Effect.succeed(windowShell) : real.getThreadShell(id),
+        getThreadRecords: (id, ...rest) =>
+          id === WINDOW
+            ? Effect.succeed({ thread: windowShell, messages: [windowMessage] } as never)
+            : real.getThreadRecords(id, ...rest),
         getShellSnapshot: (input) =>
           real.getShellSnapshot(input).pipe(
             Effect.map((snapshot) => ({
@@ -248,6 +257,7 @@ const overrides = Layer.mergeAll(
               ...liveThreadShell(launch.threadId!),
               projectId,
               title: launch.title,
+              runtimeMode: launch.runtimeMode,
             }),
             resumed: false,
           });
@@ -263,6 +273,15 @@ const layer = Layer.mergeAll(
   ProviderRegistryMock.layer([]),
   DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
 );
+
+/** The personal agent's window, in full access, answering a message of its user's. */
+const WINDOW = ThreadId.make("personal-agent-7d3c1a2e-58a1-4f8e-9c2b-1f0e6a9b4d21");
+const windowShell = { ...liveThreadShell(WINDOW), projectId, runtimeMode: "full-access" as const };
+const windowMessage = {
+  id: "message:user",
+  createdBy: "user",
+  createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+};
 
 /** An MCP client paired at `access`; one below Full access launches in approval-required. */
 const client = (access: "approval-required" | "full-access") =>
@@ -296,6 +315,65 @@ const call = (
   );
 
 it.layer(layer)("project tool actions", (it) => {
+  it.effect(
+    "a thread the agent's window opens runs in Auto, unless its user wants another mode",
+    () =>
+      Effect.gen(function* () {
+        const granted: Array<string> = [];
+        const launch = Effect.fnUntraced(
+          function* (input: Record<string, unknown>) {
+            world.launched.length = 0;
+            const toolkit = yield* ProjectToolkit;
+            yield* toolkit
+              .handle("t3_thread_launch", {
+                projectId,
+                title: "Docs",
+                modelSelection,
+                ...input,
+              } as never)
+              .pipe(Stream.unwrap, Stream.runDrain, Effect.ignore);
+            return world.launched[0]?.runtimeMode;
+          },
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(
+                  Layer.succeed(McpInvocationContext.McpInvocationContext, {
+                    environmentId: EnvironmentId.make("environment:actions"),
+                    requestNamespace: "window:actions",
+                    thread: {
+                      threadId: WINDOW,
+                      providerSessionId: "session",
+                      providerInstanceId: ProviderInstanceId.make(modelSelection.instanceId),
+                    },
+                    client: undefined,
+                    capabilities: new Set(["orchestration" as const]),
+                    issuedAt: 0,
+                    fwaiRun: { runId: "run:user" },
+                  }),
+                  Layer.succeed(PersonalAgentService.PersonalAgentService, {
+                    currentWindow: Effect.succeed(WINDOW),
+                    openedThread: () => Effect.undefined,
+                    recordOpenedThread: () => Effect.void,
+                    setTaskGrant: (_id: string, mode: string) =>
+                      Effect.sync(() => void granted.push(mode)),
+                  } as unknown as PersonalAgentService.PersonalAgentService["Service"]),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(yield* launch({})).toBe("auto");
+        expect(yield* launch({ runtimeMode: "full-access" })).toBe("full-access");
+        // Nothing starts with a permission that means nothing there.
+        expect(yield* launch({ approveForUser: true })).toBeUndefined();
+        expect(granted).toEqual([]);
+        const supervised = { runtimeMode: "approval-required", approveForUser: true };
+        expect(yield* launch(supervised)).toBe("approval-required");
+        expect(granted).toEqual(["approval-required"]);
+      }),
+  );
+
   it.effect("a launch on a pull request checks its head out in a worktree and runs no setup", () =>
     Effect.gen(function* () {
       world.launched.length = 0;

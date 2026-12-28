@@ -136,6 +136,10 @@ export const CHAT_BOT_COPY = {
   partialMention: msg("Some mentioned AIs did not run."),
   openThread: msg({ context: "menu item, open the thread an AI works in" })`Open its thread`,
   shareBlockedTitle: msg("This thread works for a group"),
+  agentShareBlockedTitle: msg("This conversation is only yours"),
+  agentShareBlockedDetail: msg(
+    "fwai Bot's own conversation cannot be shared. Share the thread of a task it started instead.",
+  ),
   requestShareBlockedDetail: msg(
     "It ran a group chat request, so sharing it would let others read the group.",
   ),
@@ -387,7 +391,7 @@ export function chatBindFailureText(
     case "subagent_thread":
       return resolve(msg("Another agent runs this thread."));
     case "personal_agent_thread":
-      return resolve(msg("The personal agent's threads cannot work for a group."));
+      return resolve(msg("fwai Bot's threads cannot work for a group."));
     case "thread_linked":
       return resolve(
         msg(

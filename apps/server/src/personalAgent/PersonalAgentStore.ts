@@ -8,6 +8,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  VaultEntryId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -17,6 +18,46 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import { AgentTaskGrant } from "./agentTaskGrant.ts";
+import { AgentOpenedThread } from "./agentOpenedThreads.ts";
+
+/** Something a colleague's work thread asked its owner for, until every answer has been applied. */
+export const AgentWorkAsk = Schema.Struct({
+  id: Schema.String,
+  need: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("vault-use"),
+      entryId: VaultEntryId,
+      name: Schema.String,
+    }),
+    Schema.Struct({ kind: Schema.Literal("full-access") }),
+  ]),
+  /** The agent's own reason, which can carry the colleague's words: for the card only. */
+  note: Schema.optional(Schema.String),
+  answer: Schema.optional(Schema.Literals(["approved", "denied"])),
+});
+export type AgentWorkAsk = typeof AgentWorkAsk.Type;
+
+/** What a colleague's approved work still waits for and was allowed, by its work key. */
+export const AgentWorkRecord = Schema.Struct({
+  key: Schema.String,
+  /** The owner's rules started it: nobody approved its text, so the agent's window never sees it. */
+  byRules: Schema.optional(Schema.Boolean),
+  /** The window was asked for context and the work has not started. */
+  start: Schema.optional(
+    Schema.Struct({
+      stage: Schema.Literals(["notified", "reminded"]),
+      noticeMessageId: Schema.String,
+    }),
+  ),
+  /** Whether the window gave private context; absent until the work started. */
+  contextGiven: Schema.optional(Schema.Boolean),
+  asks: Schema.Array(AgentWorkAsk).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** The vault entries the owner allowed until the request closes. */
+  grants: Schema.Array(VaultEntryId).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+});
+export type AgentWorkRecord = typeof AgentWorkRecord.Type;
 
 /** This environment's agent: its thread and folder, and what the owner granted it (#22). */
 export const PersonalAgentConfig = Schema.Struct({
@@ -38,6 +79,13 @@ export const PersonalAgentConfig = Schema.Struct({
   askOrigins: Schema.Array(
     Schema.Struct({ requestId: Schema.String, origin: PersonalAgentAskOrigin }),
   ).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Supervised tasks whose requests the user told the window to approve for them; the newest few. */
+  approvedTasks: Schema.Array(AgentTaskGrant).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Top-level threads the window opened; see agentOpenedThreads.ts for whose each one is now. */
+  openedThreads: Schema.Array(AgentOpenedThread).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  work: Schema.Array(AgentWorkRecord).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /**
    * An automatic turn-on that is not finished: written before the relay is asked, dropped by the
    * write that finishes it. While the relay names this thread, it is to be set up or given back.
@@ -64,6 +112,9 @@ export const EMPTY_PERSONAL_AGENT_CONFIG: PersonalAgentConfig = {
   instructions: "",
   askOrigins: [],
   requestScopes: [],
+  approvedTasks: [],
+  openedThreads: [],
+  work: [],
   claim: null,
 };
 

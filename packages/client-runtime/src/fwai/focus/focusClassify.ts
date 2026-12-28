@@ -12,7 +12,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { threadKey } from "../../state/entities.ts";
-import { isPersonalAgentRequestThreadId } from "../personalAgentThreads.ts";
+import { isPersonalAgentOwnThreadId } from "../personalAgentThreads.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "../../state/models.ts";
 import { threadLimitRecoveryOwnsSnooze } from "../../state/threadExecution.ts";
 import { isThreadWorking } from "../../state/threadInbox.ts";
@@ -167,7 +167,7 @@ function isExcluded(shell: EnvironmentThreadShell): boolean {
   if (shell.archivedAt !== null || shell.deletedAt !== null) return true;
   if (shell.settledOverride === "settled") return true;
   if (shell.fwaiGroupBot !== undefined) return true;
-  return isPersonalAgentRequestThreadId(shell.id);
+  return isPersonalAgentOwnThreadId(shell.id);
 }
 
 /** When a snoozed task wakes, or null when it is not snoozed out of Focus. */

@@ -18,6 +18,7 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpRequestSecretInput,
   OrchestratorMcpRequestSecretResult,
+  OrchestratorMcpSecretListInput, // fwai:
   OrchestratorMcpSecretListResult,
   OrchestratorMcpFailure,
   OrchestratorMcpListScheduledTasksInput,
@@ -230,6 +231,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 const SecretListTool = Tool.make("secret_list", {
   description:
     "List vault entries this project may use: name, kind, username, domains; never values. Pass a name to `request_secret`.", // fwai:
+  parameters: OrchestratorMcpSecretListInput, // fwai: the agent's window names another project
   success: OrchestratorMcpSecretListResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",

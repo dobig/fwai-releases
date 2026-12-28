@@ -15,6 +15,7 @@ import { OrchestrationV2LimitRecovery } from "../orchestrationV2.ts";
 import { ProviderInteractionMode, ProviderRequestKind, RuntimeMode } from "../providerPolicy.ts";
 import { ThreadWorkspaceDestination } from "../rpc.ts";
 import { ThreadTag } from "../threadTags.ts";
+import { FwaiApproveForUserFields } from "./orchestratorMcp.ts";
 
 /**
  * Actions and fields fwai adds to upstream's thread MCP tools (`t3_thread_organize`,
@@ -93,6 +94,13 @@ export const FwaiThreadConfigureFields = {
       skills: Schema.optional(ToolSwitches),
     }),
   ),
+  ...FwaiApproveForUserFields,
+  managed: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "fwai Bot's window only: whether a top-level thread it opened is yours to look after again.",
+  }),
+  /** Why the mode is needed, for the person asked to allow it. */
+  reason: Schema.optional(Schema.String),
   /** fwai Gateway project whose quota the thread uses; null follows the default. */
   gatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** After a usage limit stopped the thread: resume at the reset and/or snooze until it. null clears. */
@@ -105,15 +113,20 @@ export const FwaiThreadConfigureFields = {
     ),
   ),
 } as const;
-export const FWAI_THREAD_CONFIGURE_FIELD_NAMES = Object.keys(FwaiThreadConfigureFields) as Array<
-  keyof typeof FwaiThreadConfigureFields
->;
+/** The fields that change the thread: a `reason` alone changes nothing. */
+export const FWAI_THREAD_CONFIGURE_FIELD_NAMES = (
+  Object.keys(FwaiThreadConfigureFields) as Array<keyof typeof FwaiThreadConfigureFields>
+).filter((name) => name !== "reason");
 
 /** Spread into `t3_thread_configure`'s read result. */
 export const FwaiThreadConfigurationFields = {
   toolOverrides: Schema.optional(ThreadToolOverrides),
   gatewayProjectId: Schema.optional(Schema.NullOr(Schema.String)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  /** For the personal agent's window, of its own task. */
+  approveForUser: Schema.optional(Schema.Boolean),
+  /** Of a top-level thread its window opened: whether the window still looks after it. */
+  managed: Schema.optional(Schema.Boolean),
 } as const;
 
 export const FWAI_QUEUE_ACTIONS = ["resume", "start_now", "retry_prepare", "cancel_setup"] as const;
@@ -137,6 +150,12 @@ export const FwaiPendingRequestFields = {
   feedback: Schema.optional(Schema.String.check(Schema.isMaxLength(4000))),
 } as const;
 
+/** A denial whose feedback could not be delivered. */
+export const FwaiPendingRequestDeniedResult = Schema.Struct({
+  sequence: NonNegativeInt,
+  feedbackNotSent: Schema.String,
+});
+
 export const FwaiPendingApproval = Schema.Struct({
   requestId: RuntimeRequestId,
   kind: ProviderRequestKind,
@@ -155,6 +174,12 @@ export const FwaiThreadSearchFields = {
   threadId: Schema.optional(ThreadId).annotate({
     description: "Search inside this one thread's messages instead; matches come as `inThread`.",
   }),
+} as const;
+
+/** Spread into each `t3_thread_search` match. */
+export const FwaiThreadSearchMatchFields = {
+  /** A task the personal agent's window delegated; only that window's searches find them. */
+  ownTask: Schema.optional(Schema.Literal(true)),
 } as const;
 
 export const FwaiThreadSearchInThreadResult = Schema.Struct({

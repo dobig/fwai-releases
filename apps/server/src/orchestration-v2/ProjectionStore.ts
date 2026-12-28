@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { activeShareFields, threadShellFields } from "./fwai/fwaiFields.ts"; // fwai:
 import { automationLaneSql } from "./fwai/automationThreads.ts"; // fwai:
+import { ownerJoinedFields, ownerJoinedPayload } from "./fwai/windowAttendance.ts"; // fwai:
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -1291,6 +1292,7 @@ function preserveRunRecordedFields(
     ...(next.explicitQueue === undefined && current.explicitQueue !== undefined
       ? { explicitQueue: current.explicitQueue }
       : {}),
+    ...ownerJoinedFields(current), // fwai:
     // Only a submission sets the output; a lifecycle write carries it as it was when read.
     ...(current.output !== undefined ? { output: current.output } : {}),
   };
@@ -2384,7 +2386,7 @@ export function threadShellFromProjection(
     ),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
-    ...threadShellFields(projection.thread), // fwai:
+    ...threadShellFields(projection.thread, pendingRuntimeRequest), // fwai:
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -2675,7 +2677,7 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
-    ...threadShellFields(input.state.thread), // fwai:
+    ...threadShellFields(input.state.thread, input.state.pendingRuntimeRequest), // fwai:
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
@@ -3172,7 +3174,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 payload_json = ${keepRecordedRunOutput(
                   keepRecordedRunField(
                     keepRecordedRunField(
-                      keepRecordedRunField(sql`excluded.payload_json`, "$.delegatedCompletion"),
+                      keepRecordedRunField(ownerJoinedPayload(sql), "$.delegatedCompletion"), // fwai:
                       "$.restartCancelledBackgroundWork",
                     ),
                     "$.explicitQueue",

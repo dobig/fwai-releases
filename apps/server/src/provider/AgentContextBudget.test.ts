@@ -105,6 +105,7 @@ import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
+import { offeredOutsideAgentWindow } from "../mcp/fwai/agentWindowTool.ts"; // fwai:
 import * as GroupChatGate from "../mcp/fwai/groupChatGate.ts"; // fwai:
 import * as FwaiPluginTools from "../mcp/fwai/plugins/sessionTools.ts"; // fwai:
 import * as FwaiMcpToolkitSupport from "../../testkit/fwai/FwaiMcpToolkitSupport.ts"; // fwai:
@@ -381,6 +382,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
               })
               .filter(GroupChatGate.offeredOutsideGroupChatRuns) // fwai:
               .filter(FwaiPluginTools.offeredWithoutToolPlugins) // fwai: only with tool plugins
+              .filter(offeredOutsideAgentWindow) // fwai:
               .map(({ tool }) => ({
                 name: tool.name,
                 description: tool.description,

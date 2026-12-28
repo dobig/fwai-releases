@@ -4,7 +4,6 @@
 export const FWAI_ENGLISH_ONLY_FILES: ReadonlyArray<string> = [
   "apps/mobile/src/features/cloud/FwaiAccountGate.tsx",
   "apps/mobile/src/features/cloud/useFwaiGatewayRouting.ts",
-  "apps/mobile/src/features/personalAgent/PersonalAgentHomeRow.tsx",
   "apps/mobile/src/features/personalAgent/personalAgentActions.ts",
   "apps/mobile/src/features/settings/SettingsAgentRouteScreen.tsx",
   "apps/mobile/src/features/settings/SettingsSecretsRouteScreen.tsx",
@@ -23,6 +22,7 @@ export const FWAI_ENGLISH_ONLY_FILES: ReadonlyArray<string> = [
   "apps/mobile/src/features/threads/useThreadQuota.ts",
   "apps/mobile/src/features/voice-mode/VoiceModeScreen.tsx",
   "apps/mobile/src/features/voice-mode/VoiceModeSettings.tsx",
+  "apps/mobile/src/fwai/agentFigure/AgentFigureSettings.tsx",
   "packages/client-runtime/src/account/fwaiAccountSession.ts",
   "packages/client-runtime/src/sharing/personalAgent.ts",
 ];

@@ -155,6 +155,29 @@ it.layer(Layer.merge(layerEnvironment(environmentId), ProviderContinuationReques
       }),
     );
 
+    it.effect("refuses the personal agent's window and request threads as members", () =>
+      Effect.gen(function* () {
+        const links = yield* LinkService.LinkService;
+        const other = yield* seedThread("agent-other", "other");
+        for (const [key, id] of [
+          ["agent-window", "personal-agent-7d3c1a2e-58a1-4f8e-9c2b-1f0e6a9b4d21"],
+          ["agent-request", "personal-agent-req-areq_1"],
+        ] as const) {
+          const own = yield* seedThread(key, key, ThreadId.make(id));
+          const code = yield* failureCode(
+            links.create({
+              name: "With the agent",
+              members: [
+                { threadId: own, purpose: "" },
+                { threadId: other, purpose: "" },
+              ],
+            }),
+          );
+          assert.equal(code, "invalid_request");
+        }
+      }),
+    );
+
     it.effect("stops assigning to or from a thread once it became a group AI", () =>
       Effect.gen(function* () {
         const links = yield* LinkService.LinkService;

@@ -51,6 +51,7 @@ export const withReadOnlyMcpTools = (upstream: ReadonlyArray<string>): ReadonlyA
     "mcp__t3-code__fwai_agent_thread_list",
     "mcp__t3-code__fwai_agent_thread_read",
     "mcp__t3-code__fwai_agent_prior_request_read",
+    "mcp__t3-code__fwai_agent_work_start",
     "mcp__t3-code__secret_list", // vault entry names only
     // Reads the permission table: plan mode never asks before it.
     "mcp__t3-code__fwai_tool_permissions",

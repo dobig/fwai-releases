@@ -575,6 +575,7 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, ToolPermissionRule>> = {
   fwai_agent_colleagues: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_inbox: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_propose: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
+  fwai_agent_work_start: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_thread_list: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_thread_read: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_prior_request_read: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),

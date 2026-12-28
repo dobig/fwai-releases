@@ -10,7 +10,7 @@ const SECTIONS = [
       { id: "account", label: "fwai account" },
       { id: "SettingsEnvironments", label: "Environments" },
       { id: "SettingsNotifications", label: "Notifications" },
-      { id: "SettingsAgent", label: "Personal agent" },
+      { id: "SettingsAgent", label: "fwai Bot" },
       { id: "SettingsSharing", label: "Sharing" },
       { id: "SettingsSecrets", label: "Secrets" },
     ],

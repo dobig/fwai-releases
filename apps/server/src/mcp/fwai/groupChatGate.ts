@@ -32,8 +32,13 @@ import { deliveryTabIds, rememberDeliveryTab } from "../../chatBot/chatBotDelive
 import { rememberScreenshot } from "../../chatBot/chatBotScreenshots.ts";
 import { GROUP_SCHEDULE_TOOLS } from "../../chatBot/groupScheduleTools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
-import { type ApprovalSubjectServices, approvalSubjectServices } from "./approveForOthers.ts";
+import {
+  type AgentWindow,
+  type ApprovalSubjectServices,
+  approvalSubjectServices,
+} from "./approveForOthers.ts";
 import { given } from "./argumentValues.ts";
 import * as CollaboratorGate from "./collaboratorGate.ts";
 import { ModeCleared } from "./modeCleared.ts";
@@ -78,6 +83,7 @@ import {
   ownerOnlySchedule,
   ownReach,
 } from "./groupChatRules.ts";
+import { agentWindowOnly } from "./agentWindowTool.ts";
 import { PLUGIN_TOOL_ENABLED } from "./plugins/sessionTools.ts";
 import { FWAI_TOOL_PERMISSIONS_TOOL } from "./toolPermissions/lookup.ts";
 
@@ -205,6 +211,8 @@ export interface GroupChatGateServices extends CollaboratorGate.CollaboratorGate
   readonly gatewayAuth?: Option.Option<FwaiGatewayAuth.FwaiGatewayAuth["Service"]>;
   /** Where an approval card reads the item it approves from. */
   readonly approvalSubjects?: ApprovalSubjectServices;
+  /** The personal agent's window, which approves its own tasks' requests. */
+  readonly agentWindow?: AgentWindow;
 }
 
 export const groupChatGateServices = Effect.gen(function* () {
@@ -221,6 +229,7 @@ export const groupChatGateServices = Effect.gen(function* () {
     content: yield* Effect.serviceOption(ChatBotContent.ChatBotContent),
     scheduledTasks: yield* Effect.serviceOption(ScheduledTaskService.ScheduledTaskService),
     approvalSubjects: yield* approvalSubjectServices,
+    agentWindow: yield* Effect.serviceOption(PersonalAgentService.PersonalAgentService),
   } satisfies GroupChatGateServices;
 });
 
@@ -876,10 +885,10 @@ export const groupChatTool =
         }),
       };
     }
-    // The plugin tools' own already leave group chat runs out; kept by reference for budgets.
+    // The plugin tools' and the agent window's own already leave group chat runs out; kept by reference for budgets.
     const enabledWhen: typeof own =
       GROUP_CHAT_ENABLED_BY_TOOL.get(name) ??
-      (own !== undefined && PLUGIN_TOOL_ENABLED.has(own)
+      (own !== undefined && (PLUGIN_TOOL_ENABLED.has(own) || own === agentWindowOnly)
         ? own
         : (client) => groupChatOffers(name, currentScope()) && (own === undefined || own(client)));
     return {

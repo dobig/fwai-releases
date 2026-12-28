@@ -22,7 +22,6 @@ const allowed: FwaiPaletteAccess = {
   isShared: false,
   canOpenPersonalAgent: true,
   canLink: true,
-  professionalMode: true,
   canOpenMessages: false,
 };
 
@@ -54,7 +53,7 @@ describe("buildFwaiPaletteActions", () => {
     ]);
   });
 
-  it("lists share, team, ask, link and personal agent when everything is allowed", () => {
+  it("lists share, team, ask, link and fwai Bot when everything is allowed", () => {
     expect(values(thread)).toEqual({
       sharing: [
         "action:share-thread-with-organization",
@@ -73,17 +72,15 @@ describe("buildFwaiPaletteActions", () => {
     );
   });
 
-  it.each([
-    [true, "Open personal agent"],
-    [false, "Open personal assistant"],
-  ])("names the agent as the mode does (professional: %s)", (professionalMode, title) => {
+  it("offers fwai Bot by its name, found by the old ones too", () => {
     const { personalAgent } = buildFwaiPaletteActions({
       activeThread: null,
-      access: { ...allowed, professionalMode },
+      access: allowed,
       m,
       navigate: (() => Promise.resolve()) as never,
     });
-    expect(personalAgent[0]?.title).toBe(title);
+    expect(personalAgent[0]?.title).toBe("Open fwai Bot");
+    expect(personalAgent[0]?.searchTerms).toContain("personal assistant");
   });
 
   it("does not offer linking for subagent threads", () => {
@@ -92,7 +89,7 @@ describe("buildFwaiPaletteActions", () => {
     expect(values(thread, { canLink: false }).links).toEqual([]);
   });
 
-  it("offers only the personal agent without an active thread", () => {
+  it("offers only fwai Bot without an active thread", () => {
     expect(values(null)).toEqual({
       sharing: [],
       links: [],

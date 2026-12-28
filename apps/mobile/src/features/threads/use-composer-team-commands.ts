@@ -217,7 +217,7 @@ export function useComposerTeamCommands(input: {
         accountId: member.user_id,
         label: member.username,
         description: askSearch.askable.has(member.user_id)
-          ? "Has a personal agent"
+          ? "Has fwai Bot"
           : "Unavailable: no agent",
       }))
     : linkStage?.kind === "thread"

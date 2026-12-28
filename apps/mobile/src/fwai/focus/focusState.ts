@@ -3,6 +3,7 @@
 // Metro started with EXPO_PUBLIC_T3CODE_FWAI_FOCUS_FIXTURE=1 swaps in the dev fixture instead, and
 // every answer, settle and send then goes through the fixture's own actions.
 import { useAtomValue } from "@effect/atom-react";
+import { waitsForAgentWork } from "@t3tools/client-runtime/fwai/agent-work-requests";
 import {
   threadCapabilities,
   findSharedThread,
@@ -123,6 +124,9 @@ const accessFamily = Atom.family((key: string) =>
             sharedEnvironment,
             role: shared?.role ?? null,
             requireApproval: shared?.requireApproval,
+            agentWork: waitsForAgentWork(
+              get(environmentThreadShells.threadShellAtom({ environmentId, threadId })),
+            ),
           })
         : null,
       canDecideLocal: get(fwaiLocalExec.decide.permissionAtom(environmentId)),

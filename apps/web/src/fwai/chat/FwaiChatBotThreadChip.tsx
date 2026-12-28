@@ -2,6 +2,7 @@
 // thread header (pause, resume, unbind, open the group) and a badge on its sidebar row; a thread
 // in several groups has one chip listing each group's actions (dobig/fwai_code#723).
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { isPersonalAgentOwnThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import {
   CHAT_BOT_COPY,
   chatBotCopy,
@@ -287,9 +288,12 @@ export function FwaiChatBotShareGate(props: {
   const m = useMessages();
   const shared = useAtomValue(isSharedEnvironmentAtom(props.threadRef.environmentId));
   const state = useAtomValue(chatBotsState.stateAtom(props.threadRef.environmentId));
+  // The personal agent's own conversations are their owner's alone.
+  const agents = !shared && isPersonalAgentOwnThreadId(props.threadRef.threadId);
   // A group request's side chat is known by its id, whatever the bots' state.
   const request = !shared && isFwaiChatBotDeliveryThreadId(props.threadRef.threadId);
   const bound =
+    agents ||
     request ||
     (!shared &&
       state?.bots.some(
@@ -298,9 +302,13 @@ export function FwaiChatBotShareGate(props: {
   if (!bound) return props.children;
   return (
     <DialogShell
-      title={m(CHAT_BOT_COPY.shareBlockedTitle)}
+      title={m(agents ? CHAT_BOT_COPY.agentShareBlockedTitle : CHAT_BOT_COPY.shareBlockedTitle)}
       description={m(
-        request ? CHAT_BOT_COPY.requestShareBlockedDetail : CHAT_BOT_COPY.shareBlockedDetail,
+        agents
+          ? CHAT_BOT_COPY.agentShareBlockedDetail
+          : request
+            ? CHAT_BOT_COPY.requestShareBlockedDetail
+            : CHAT_BOT_COPY.shareBlockedDetail,
       )}
       onClose={props.onClose}
       footer={

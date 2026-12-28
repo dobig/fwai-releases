@@ -90,6 +90,8 @@ import * as LinkGroupTools from "./threadProjectTools/linkGroup.ts";
 import * as ProjectTools from "./threadProjectTools/projects.ts";
 import * as ThreadCopyTools from "./threadProjectTools/threadCopy.ts";
 import * as WorkflowDefinitionsTools from "./threadProjectTools/workflowDefinitions.ts";
+import { agentRequestThreadCall } from "./agentRequestThreadGate.ts";
+import { agentWorkCall } from "./agentWorkGate.ts";
 import { withFwaiToolDescription } from "./toolDescriptions.ts";
 import * as ToolPermissionsHandlers from "./toolPermissions/handlers.ts";
 import { ToolPermissionsToolkit } from "./toolPermissions/tools.ts";
@@ -104,10 +106,9 @@ const PERSONAL_AGENT_REFUSAL =
   "While handling a colleague's request you may only call fwai_agent_propose, fwai_agent_thread_list, fwai_agent_thread_read and fwai_agent_prior_request_read. Ask for more with grant_access; your user's grants decide.";
 
 /**
- * #22, #45: a colleague request's thread may call only the agent tools. Everything else is
- * refused here, before any handler, whatever the provider allowed. The agent window is unlocked.
- * The group chat allowlist hangs here too. Sits inside upstream's spans, result capture and
- * analytics, so a refusal is still recorded.
+ * A colleague request's thread calls only the agent tools, whatever the provider allowed, and the
+ * agent's window never reaches one; approved work for a colleague has `agentWorkGate.ts`. The group
+ * chat allowlist hangs here too. Inside upstream's spans and analytics: a refusal is recorded.
  */
 export const withPersonalAgentGate =
   /* Request instrumentation already owns the span; keep this helper in that context. */
@@ -140,16 +141,32 @@ export const withPersonalAgentGate =
         return server.addTool({
           ...options,
           handle: Effect.fnUntraced(function* (payload) {
-            const thread = Option.getOrUndefined(
+            const scope = Option.getOrUndefined(
               yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
-            )?.thread;
+            );
+            const thread = scope?.thread;
             if (thread !== undefined && agents.value.isRequestThread(thread.threadId)) {
               return new McpSchema.CallToolResult({
                 isError: true,
                 content: [{ type: "text", text: PERSONAL_AGENT_REFUSAL }],
               });
             }
-            return yield* options.handle(payload);
+            const { name } = options.tool;
+            return yield* agentWorkCall(
+              name,
+              payload,
+              scope,
+              chatServices,
+              agents.value,
+              (checked) =>
+                agentRequestThreadCall(
+                  name,
+                  checked,
+                  thread?.threadId,
+                  chatServices.projections,
+                  options.handle,
+                ),
+            );
           }),
         });
       }),

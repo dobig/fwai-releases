@@ -29,6 +29,7 @@ import { cn } from "../../lib/cn";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { revealAboveKeyboard } from "./fwaiInlineOptionsFeed";
 import { fwaiInlineOptionsStore, NO_TIMELINE, timelineAtom } from "./fwaiInlineOptionsState";
+import { AgentMessageFace } from "../agentFigure/AgentMessageFace";
 
 interface InlineOptionsScope {
   readonly threadRef: ScopedThreadRef;
@@ -75,7 +76,12 @@ export function InlineOptionsReply(props: {
             : NO_INLINE_OPTIONS_ANSWERS,
         }
       : null;
-  return <Scope value={scope}>{props.children}</Scope>;
+  return (
+    <Scope value={scope}>
+      <AgentMessageFace threadId={props.reply?.threadId} />
+      {props.children}
+    </Scope>
+  );
 }
 
 /** Only a reply row has a read-aloud id; reasoning and sent messages keep their fences as code. */

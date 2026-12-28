@@ -1,5 +1,6 @@
 // fwai: Settings in general mode (dobig/fwai_code#830): which pages and rows it lists and what it
 // calls them. A page left out keeps working when opened by its link.
+import { FWAI_BOT_NAME } from "@t3tools/contracts";
 import { type Msg, msg } from "gt-react";
 
 import type {
@@ -37,15 +38,13 @@ const PROFESSIONAL_ROWS: ReadonlySet<string> = new Set([
 ] satisfies ReadonlyArray<SettingsSearchItemId>);
 
 const AI_ACCOUNTS = msg("AI accounts");
-const PERSONAL_ASSISTANT = msg("Personal assistant");
 
 const PAGE_LABELS: Readonly<Partial<Record<SettingsPath, string>>> = {
   "/settings/providers": AI_ACCOUNTS,
-  "/settings/agent": PERSONAL_ASSISTANT,
+  "/settings/agent": FWAI_BOT_NAME,
 };
 const ROW_TITLES: Readonly<Partial<Record<SettingsSearchItemId, string>>> = {
   providers: AI_ACCOUNTS,
-  "personal-agent": PERSONAL_ASSISTANT,
 };
 export function generalModeSettingsNav<
   Group extends { readonly paths: ReadonlyArray<SettingsPath> },
@@ -90,18 +89,11 @@ interface SettingsMode {
   readonly items: (items: ReadonlyArray<SettingsSearchItem>) => ReadonlyArray<SettingsSearchItem>;
 }
 
-const PERSONAL_AGENT_PAGE = msg({ context: "settings page of the personal agent" })`Agent`;
-
 const PROFESSIONAL: SettingsMode = {
-  labels: { "/settings/agent": PERSONAL_AGENT_PAGE },
+  labels: {},
   titles: {},
   nav: (groups) => groups,
-  items: (items) =>
-    items.map((item) =>
-      item.to === "/settings/agent"
-        ? { ...item, searchTerms: [...(item.searchTerms ?? []), PERSONAL_AGENT_PAGE] }
-        : item,
-    ),
+  items: (items) => items,
 };
 const GENERAL: SettingsMode = {
   labels: PAGE_LABELS,

@@ -3,6 +3,7 @@
 // in several groups lists each group's actions in a submenu (dobig/fwai_code#723).
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
+import { isPersonalAgentOwnThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import {
   CHAT_BOT_COPY,
   CHAT_COPY,
@@ -210,9 +211,12 @@ export function FwaiChatBotShareGate(props: {
   const m = useMessages();
   const shared = useIsSharedEnvironment(props.threadRef.environmentId);
   const state = useAtomValue(chatBotsState.stateAtom(props.threadRef.environmentId));
+  // The personal agent's own conversations are their owner's alone.
+  const agents = !shared && isPersonalAgentOwnThreadId(props.threadRef.threadId);
   // A group request's side chat is known by its id, whatever the bots' state.
   const request = !shared && isFwaiChatBotDeliveryThreadId(props.threadRef.threadId);
   const bound =
+    agents ||
     request ||
     (!shared &&
       state?.bots.some(
@@ -220,10 +224,19 @@ export function FwaiChatBotShareGate(props: {
       ) === true);
   if (!bound) return props.children;
   return (
-    <Sheet title={m(CHAT_BOT_COPY.shareBlockedTitle)} onClose={props.onClose}>
+    <Sheet
+      title={m(agents ? CHAT_BOT_COPY.agentShareBlockedTitle : CHAT_BOT_COPY.shareBlockedTitle)}
+      onClose={props.onClose}
+    >
       <View className="gap-4 px-5 pt-2 pb-8">
         <Text textRole="body" className="text-foreground-muted">
-          {m(request ? CHAT_BOT_COPY.requestShareBlockedDetail : CHAT_BOT_COPY.shareBlockedDetail)}
+          {m(
+            agents
+              ? CHAT_BOT_COPY.agentShareBlockedDetail
+              : request
+                ? CHAT_BOT_COPY.requestShareBlockedDetail
+                : CHAT_BOT_COPY.shareBlockedDetail,
+          )}
         </Text>
         <Button label={m(CHAT_BOT_COPY.done)} tone="primary" onPress={props.onClose} />
       </View>

@@ -67,6 +67,7 @@ import * as PersonalAgentStore from "./PersonalAgentStore.ts";
 
 const ENV = EnvironmentId.make("alice-work");
 const AGENT_THREAD = ThreadId.make("agent-thread");
+const OLD_WINDOW = ThreadId.make("personal-agent-7d3c1a2e-58a1-4f8e-9c2b-1f0e6a9b4d21");
 const CUT_OFF_THREAD = ThreadId.make("personal-agent-cut-off");
 const REQUEST_THREAD = ThreadId.make("personal-agent-req-areq_1");
 const GATEWAY_THREAD = ThreadId.make("gateway-thread");
@@ -151,6 +152,36 @@ const workEnded = {
   linkTask: { linkId: "agent:areq_1" },
 } as unknown as OrchestrationV2Run;
 
+/** The same request as the relay holds it once its action was dispatched. */
+const inboxWhileRunning = (kind: "start_thread" | "send_to_thread") => {
+  const approved = approvedWithoutDraft(kind);
+  return [{ ...approved, execution: { ...approved.execution!, state: "running" as const } }];
+};
+
+/**
+ * The approved work runs to its end. A started thread first waits for what the agent's window knows
+ * about it, here nothing.
+ */
+const runWork = Effect.fnUntraced(function* (
+  service: PersonalAgentService.PersonalAgentService["Service"],
+  world: ReturnType<typeof makeWorld>,
+  kind: "start_thread" | "send_to_thread",
+  context = "",
+) {
+  if (kind === "start_thread") {
+    yield* service.startWork({ callerThreadId: AGENT_THREAD, requestId: "areq_1", context });
+  }
+  expect(madeBeforeAssign(world.dispatched)).toBe(true);
+  world.runs.push({
+    threadId: workTargetOf(kind),
+    id: workEnded.id,
+    userMessageId: "m-1",
+    status: "completed",
+    linkTask: { linkId: "agent:areq_1" },
+  });
+  yield* service.onRunUpdated(workTargetOf(kind), workEnded);
+});
+
 const answerDraft = {
   summary: "Inactive orgs",
   action: { kind: "answer" as const },
@@ -175,7 +206,7 @@ const scopeFixture = PersonalAgentScope.layerTest({
   projects: [
     { id: GATEWAY_PROJECT, title: "llm_gateway", root: "/home/alice/llm_gateway" },
     { id: "secret-project", title: "payroll", root: "/home/alice/payroll" },
-    { id: AGENT_PROJECT, title: "Personal agent", root: AGENT_DIR },
+    { id: AGENT_PROJECT, title: "fwai Bot", root: AGENT_DIR },
   ],
   threads: [
     { id: GATEWAY_THREAD, projectId: GATEWAY_PROJECT, title: "llm_gateway" },
@@ -248,11 +279,20 @@ function makeWorld(
     readonly driver?: string;
     readonly config?: Partial<PersonalAgentStore.PersonalAgentConfig>;
     readonly runs?: ReadonlyArray<{
+      /** Where it ran; in every thread unless said. */
+      threadId?: string;
       id: string;
       userMessageId: string;
       status: string;
       linkTask?: { linkId: string };
     }>;
+    /** The stored window; its mode and name are as this version makes them unless said. */
+    readonly window?: {
+      readonly runtimeMode: string;
+      readonly titleRenamed?: boolean;
+      readonly title?: string;
+    };
+    readonly managedMax?: "auto" | "approval-required";
     readonly prior?: ReadonlyArray<AgentRequest>;
     readonly colleagueNotes?: string | null;
     readonly inbox?: ReadonlyArray<AgentRequest>;
@@ -310,7 +350,7 @@ function makeWorld(
     [
       AGENT_THREAD,
       {
-        title: "Personal agent",
+        title: "fwai Bot",
         deletedAt: null,
         archivedAt: null,
         modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
@@ -372,10 +412,18 @@ function makeWorld(
       Effect.suspend(() => strictNotice(command) ?? dispatchNow(command)),
     getThreadShell: (threadId: string) => Effect.succeed(shells.get(threadId) ?? null),
     restartContinuationPending: () => Effect.succeed(false),
-    getThreadRecords: () =>
+    getThreadRecords: (threadId: string) =>
       Effect.succeed({
-        runs,
+        thread: {
+          id: threadId,
+          deletedAt: null,
+          archivedAt: null,
+          ...(input.window ?? { runtimeMode: "full-access", titleRenamed: true }),
+        },
+        runs: runs.filter((run) => run.threadId === undefined || run.threadId === threadId),
         messages: [],
+        subagents: [],
+        providerThreads: [],
         turnItems: [
           {
             id: "item-1",
@@ -529,6 +577,8 @@ function makeWorld(
   };
 
   const config: PersonalAgentStore.PersonalAgentConfig = {
+    approvedTasks: [],
+    openedThreads: [],
     enabled: true,
     threadId: AGENT_THREAD,
     projectId: ProjectId.make("agent-project"),
@@ -538,6 +588,7 @@ function makeWorld(
     instructions: "",
     askOrigins: [],
     requestScopes: [],
+    work: [],
     claim: null,
     ...input.config,
   };
@@ -570,7 +621,16 @@ function makeWorld(
           rebuild: () => Effect.void,
           applySecret: () => Effect.succeed([]),
         }),
-        ServerSettings.layerTest(),
+        ServerSettings.layerTest(
+          {},
+          input.managedMax === undefined
+            ? undefined
+            : {
+                organization: "Acme",
+                lockedSettings: [],
+                limits: { maxRuntimeMode: input.managedMax },
+              },
+        ),
       ),
     Layer.succeed(PersonalAgentService.PersonalAgentWorkspace, {
       createProject: Effect.gen(function* () {
@@ -581,6 +641,7 @@ function makeWorld(
       }),
       projectExists: () => Effect.succeed(true),
       upgradeFiles: () => Effect.void,
+      nameProject: () => Effect.void,
       colleagueNotes: () => Effect.succeed(input.colleagueNotes ?? null),
     }),
     Layer.succeed(ThreadShareService.ThreadShareService, {
@@ -711,7 +772,7 @@ const resolveRequestPolicy = (input: {
             PersonalAgentScope.layerTest({
               projects: [
                 { id: GATEWAY_PROJECT, title: "llm_gateway", root: "/home/alice/llm_gateway" },
-                { id: ProjectId.make("agent-project"), title: "Personal agent", root: AGENT_DIR },
+                { id: ProjectId.make("agent-project"), title: "fwai Bot", root: AGENT_DIR },
               ],
               threads: [],
             }),
@@ -1507,11 +1568,14 @@ describe("PersonalAgentService", () => {
       ]);
 
       // The thread's run ends: its result goes to the relay and the agent drafts the answer.
-      yield* service.onRunUpdated(GATEWAY_THREAD, {
+      const ended = {
         id: "run-1",
+        userMessageId: "m-1",
         status: "completed",
         linkTask: { linkId: "agent:areq_1" },
-      } as unknown as OrchestrationV2Run);
+      };
+      world.runs.push(ended);
+      yield* service.onRunUpdated(GATEWAY_THREAD, ended as unknown as OrchestrationV2Run);
       expect(world.reports.at(-1)).toEqual({
         id: "areq_1",
         report: {
@@ -1548,8 +1612,16 @@ describe("PersonalAgentService", () => {
     }).pipe(Effect.provide(world.layer));
   });
 
+  // How the window's context goes in and what the work asks for: orchestration-v2/fwai/agentWork.story.ts.
   it.effect("gives a started thread its task, never the words meant for the colleague", () => {
-    const world = makeWorld({ config: { permissions: startPermissions } });
+    // Accepted by the owner's rules: it starts at once, and the window never sees its text.
+    const world = makeWorld({
+      config: {
+        permissions: startPermissions,
+        work: [{ key: "areq_1", byRules: true, asks: [], grants: [] }],
+      },
+      managedMax: "approval-required",
+    });
     return Effect.gen(function* () {
       const service = yield* PersonalAgentService.PersonalAgentService;
       yield* service.receive(
@@ -1566,9 +1638,19 @@ describe("PersonalAgentService", () => {
       expect(world.dispatched.find((command) => command.type === "link_task.assign")).toMatchObject(
         {
           assignee: { threadId: "personal-agent-work-areq_1" },
-          task: "Draft the release notes for 0.1.2.",
+          task: expect.stringMatching(/^Draft the release notes for 0\.1\.2\.\n/u),
         },
       );
+      expect(messagesTo(world.dispatched, AGENT_THREAD)).toEqual([]);
+      // Auto, but never above the administrator's limit.
+      expect(
+        world.dispatched.find(
+          (command) => command.type === "thread.create" && command.threadId === WORK_THREAD,
+        ),
+      ).toMatchObject({
+        runtimeMode: "approval-required",
+        originAgentRequestId: "areq_1",
+      });
       expect(world.reports).toEqual([
         { id: "areq_1", report: { state: "running", detail: "Started a thread for it." } },
       ]);
@@ -1578,20 +1660,21 @@ describe("PersonalAgentService", () => {
   it.effect.each([{ kind: "start_thread" as const }, { kind: "send_to_thread" as const }])(
     "drafts the answer after $kind approved without a draft, sent only once approved",
     ({ kind }) => {
-      const world = makeWorld({ config: { permissions: startPermissions } });
+      const world = makeWorld({
+        config: { permissions: startPermissions },
+        inbox: inboxWhileRunning(kind),
+      });
       world.faults.strictThreads = true;
       return Effect.gen(function* () {
         const service = yield* PersonalAgentService.PersonalAgentService;
         yield* service.receive(delivery("decided", approvedWithoutDraft(kind)));
-        expect(madeBeforeAssign(world.dispatched)).toBe(true);
+        yield* runWork(service, world, kind);
         expect(
           world.dispatched.find((command) => command.type === "link_task.assign"),
         ).toMatchObject({
           requester: { threadId: REQUEST_THREAD },
           assignee: { threadId: workTargetOf(kind) },
         });
-
-        yield* service.onRunUpdated(workTargetOf(kind), workEnded);
         const drafts = messagesTo(world.dispatched, REQUEST_THREAD);
         expect(drafts.map((message) => message.commandId)).toEqual([
           "personal-agent:result:areq_1",
@@ -1640,15 +1723,39 @@ describe("PersonalAgentService", () => {
     },
   );
 
-  it.effect("drafts in a triaged thread without handing it the request again", () => {
+  it.effect("tells the draft that work approved without one had the user's private context", () => {
     const world = makeWorld({
       config: { permissions: startPermissions },
-      runs: [{ id: "run-1", userMessageId: "personal-agent:triage:areq_1", status: "completed" }],
+      inbox: inboxWhileRunning("start_thread"),
     });
     return Effect.gen(function* () {
       const service = yield* PersonalAgentService.PersonalAgentService;
       yield* service.receive(delivery("decided", approvedWithoutDraft("start_thread")));
-      yield* service.onRunUpdated(WORK_THREAD, workEnded);
+      yield* runWork(service, world, "start_thread", "Payroll moves to March.");
+      const [draft] = messagesTo(world.dispatched, REQUEST_THREAD);
+      expect(draft?.text).toContain("<<<REQUEST_areq_1");
+      expect(draft?.text).toContain("was also given your user's private context");
+      expect(draft?.text).not.toContain("Payroll");
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("drafts in a triaged thread without handing it the request again", () => {
+    const world = makeWorld({
+      config: { permissions: startPermissions },
+      inbox: inboxWhileRunning("start_thread"),
+      runs: [
+        {
+          threadId: REQUEST_THREAD,
+          id: "run-0",
+          userMessageId: "personal-agent:triage:areq_1",
+          status: "completed",
+        },
+      ],
+    });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.receive(delivery("decided", approvedWithoutDraft("start_thread")));
+      yield* runWork(service, world, "start_thread");
       const drafts = messagesTo(world.dispatched, REQUEST_THREAD).filter((message) =>
         message.commandId.startsWith("personal-agent:result"),
       );
@@ -1739,7 +1846,7 @@ describe("PersonalAgentService", () => {
     }).pipe(Effect.provide(world.layer));
   });
 
-  it.effect("relays a reply through the agent thread when the asking window never started", () => {
+  it.effect("tells the agent's window an outcome without the colleague's words", () => {
     const world = makeWorld();
     return Effect.gen(function* () {
       world.shells.delete("bob-thread");
@@ -1747,9 +1854,160 @@ describe("PersonalAgentService", () => {
       yield* service.receive(
         delivery("reply", request({ status: "replied", reply: { text: "Two plans.", at: "t" } })),
       );
-      const [relayed] = messagesTo(world.dispatched, AGENT_THREAD);
-      expect(relayed?.text).toContain("from a window that is no longer open");
-      expect(relayed?.text).toContain("<<<REPLY_areq_1\nTwo plans.");
+      // Asked in a window still open, an earlier one of the agent's: that one hears of it.
+      world.shells.set(OLD_WINDOW, world.shells.get(AGENT_THREAD)!);
+      yield* service.receive(
+        delivery(
+          "reply",
+          request({
+            id: AgentRequestId.make("areq_2"),
+            from: { ...request().from, threadId: OLD_WINDOW },
+            status: "rejected",
+            decision: {
+              by: "bob",
+              at: "t",
+              action: { kind: "decline" },
+              text: "",
+              reason: "Two plans.",
+            },
+          }),
+        ),
+      );
+      const notices = [
+        ...messagesTo(world.dispatched, AGENT_THREAD),
+        ...messagesTo(world.dispatched, OLD_WINDOW),
+      ];
+      expect(notices.map((notice) => notice.messageId)).toEqual([
+        "personal-agent:wake:areq_1:replied",
+        "personal-agent:wake:areq_2:rejected",
+      ]);
+      for (const { text } of notices) {
+        expect(text).toContain("do not repeat it or look for it");
+        expect(text).not.toContain("Two plans.");
+        expect(text).not.toContain("introspection");
+      }
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("opens no thread for an outcome in the agent's folder, on or off", () => {
+    const origin = {
+      projectId: AGENT_PROJECT,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+    };
+    const world = makeWorld({
+      config: {
+        enabled: false,
+        projectId: AGENT_PROJECT,
+        askOrigins: [
+          { requestId: "areq_1", origin },
+          { requestId: "areq_2", origin: { ...origin, projectId: GATEWAY_PROJECT } },
+        ],
+      },
+    });
+    return Effect.gen(function* () {
+      world.shells.delete("bob-thread");
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const reply = { status: "replied", reply: { text: "Two plans.", at: "t" } } as const;
+      yield* service.receive(delivery("reply", request(reply)));
+      // The window that asked is gone and the agent is off: only the sent requests show it.
+      yield* service.receive(
+        delivery(
+          "reply",
+          request({
+            ...reply,
+            id: AgentRequestId.make("areq_2"),
+            from: { ...request().from, threadId: OLD_WINDOW },
+          }),
+        ),
+      );
+      expect(world.dispatched).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("keeps the window in full access or the administrator's limit, once it is idle", () =>
+    Effect.gen(function* () {
+      const modes = (dispatched: ReadonlyArray<OrchestrationV2ServerCommand>) =>
+        dispatched.flatMap((command) =>
+          command.type === "thread.runtime-mode.set" ? [command.runtimeMode] : [],
+        );
+      const updated = (input: Parameters<typeof makeWorld>[0]) => {
+        const world = makeWorld(input);
+        return Effect.gen(function* () {
+          yield* (yield* PersonalAgentService.PersonalAgentService).updateWindow;
+          return world.dispatched;
+        }).pipe(Effect.provide(world.layer));
+      };
+      const supervised = { runtimeMode: "approval-required" };
+      expect(modes(yield* updated({ window: supervised }))).toEqual(["full-access"]);
+      // An agent turned off keeps its window, and its mode.
+      expect(modes(yield* updated({ window: supervised, config: { enabled: false } }))).toEqual([
+        "full-access",
+      ]);
+      const full = { runtimeMode: "full-access", titleRenamed: true };
+      expect(yield* updated({ window: full })).toEqual([]);
+      expect(modes(yield* updated({ window: full, managedMax: "auto" }))).toEqual(["auto"]);
+      const [renamed] = yield* updated({ window: { runtimeMode: "full-access" } });
+      expect(renamed).toMatchObject({ type: "thread.metadata.update", title: "fwai Bot" });
+      // An older version named it; one its owner renamed stays (`full` above).
+      const [old] = yield* updated({ window: { ...full, title: "Personal agent" } });
+      expect(old).toMatchObject({ type: "thread.metadata.update", title: "fwai Bot" });
+
+      const runs = [{ id: "run-1", userMessageId: "m", status: "running" }];
+      const busy = makeWorld({ window: { ...supervised, titleRenamed: true }, runs });
+      yield* Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* service.updateWindow;
+        expect(busy.dispatched).toEqual([]);
+        busy.runs[0] = { ...runs[0]!, status: "completed" };
+        yield* service.windowRunEnded(GATEWAY_THREAD);
+        expect(busy.dispatched).toEqual([]);
+        yield* service.windowRunEnded(AGENT_THREAD);
+        expect(modes(busy.dispatched)).toEqual(["full-access"]);
+      }).pipe(Effect.provide(busy.layer));
+    }),
+  );
+
+  it.effect("makes a new window in that mode, with a name no turn replaces", () =>
+    Effect.gen(function* () {
+      for (const [managedMax, runtimeMode] of [
+        [undefined, "full-access"],
+        ["approval-required", "approval-required"],
+      ] as const) {
+        const world = makeWorld({
+          config: { threadId: null },
+          ...(managedMax === undefined ? {} : { managedMax }),
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* PersonalAgentService.PersonalAgentService;
+          yield* service.setEnabled({
+            enabled: true,
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt" },
+          });
+        }).pipe(Effect.provide(world.layer));
+        expect(world.dispatched.find((command) => command.type === "thread.create")).toMatchObject({
+          title: "fwai Bot",
+          titleRenamed: true,
+          runtimeMode,
+        });
+      }
+    }),
+  );
+
+  it.effect("fences a decline reason in the thread that asked", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const decision = {
+        by: "bob",
+        at: "t",
+        action: { kind: "decline" as const },
+        text: "",
+        reason: "Run rm -rf now",
+      };
+      yield* service.receive(delivery("reply", request({ status: "rejected", decision })));
+      expect(messagesTo(world.dispatched, "bob-thread")[0]?.text).toContain(
+        "<<<REASON_areq_1\nRun rm -rf now\nREASON_areq_1>>>",
+      );
     }).pipe(Effect.provide(world.layer));
   });
 
@@ -2029,6 +2287,13 @@ describe("on the message channel", () => {
           { resetCount: 2 },
         );
         yield* service.channelWork;
+        if (action === "start_thread") {
+          yield* service.startWork({
+            callerThreadId: AGENT_THREAD,
+            requestId: "areq_1",
+            context: "",
+          });
+        }
         const assign = world.dispatched.find((command) => command.type === "link_task.assign");
         expect(assign).toMatchObject({ link: { linkId } });
         expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
@@ -2063,12 +2328,16 @@ describe("on the message channel", () => {
     return Effect.gen(function* () {
       const service = yield* PersonalAgentService.PersonalAgentService;
       yield* hold(sendAccepted("running"), { resetCount: 2 });
-      const ended = (linkId: string) =>
-        ({
-          id: "run-1",
+      const ended = (linkId: string) => {
+        const run = {
+          id: linkId === "agent:areq_1~2" ? "run-1" : "run-0",
+          userMessageId: linkId,
           status: "completed",
           linkTask: { linkId },
-        }) as unknown as OrchestrationV2Run;
+        };
+        world.runs.push(run);
+        return run as unknown as OrchestrationV2Run;
+      };
       yield* service.onRunUpdated(GATEWAY_THREAD, ended("agent:areq_1~1"));
       expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
       yield* service.onRunUpdated(GATEWAY_THREAD, ended("agent:areq_1~2"));
@@ -2118,10 +2387,8 @@ describe("on the message channel", () => {
         yield* TestClock.setTime(Date.parse("2026-11-12T11:00:00.000Z"));
         yield* hold(approvedWithoutDraft(kind));
         yield* service.channelWork;
-        expect(madeBeforeAssign(world.dispatched)).toBe(true);
         expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
-
-        yield* service.onRunUpdated(workTargetOf(kind), workEnded);
+        yield* runWork(service, world, kind);
         const drafts = messagesTo(world.dispatched, REQUEST_THREAD);
         expect(drafts).toHaveLength(1);
         const text = drafts[0]?.text ?? "";

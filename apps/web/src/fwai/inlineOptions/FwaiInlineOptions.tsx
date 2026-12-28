@@ -44,6 +44,7 @@ import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
+import { AgentMessageFace } from "../agentFigure/AgentMessageFace";
 
 const fwaiInlineOptionsStore = makeInlineOptionsStore(appAtomRegistry);
 
@@ -120,7 +121,12 @@ export function InlineOptionsReply(props: {
             : NO_INLINE_OPTIONS_ANSWERS,
         }
       : null;
-  return <Scope value={scope}>{props.children}</Scope>;
+  return (
+    <Scope value={scope}>
+      <AgentMessageFace threadRef={props.threadRef} />
+      {props.children}
+    </Scope>
+  );
 }
 
 function parseRef(threadKey: string | null): ScopedThreadRef | null {

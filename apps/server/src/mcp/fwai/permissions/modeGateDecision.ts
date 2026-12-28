@@ -20,6 +20,8 @@ import type { ToolCondition } from "./toolPermissions.ts";
 
 export interface CallerRunModes extends CallerModes {
   readonly unattended: boolean;
+  /** See `ModeDecisionInput.ownerOwnRun`. */
+  readonly ownerOwnRun?: boolean | undefined;
 }
 
 export interface ModeGateDecision {
@@ -83,6 +85,7 @@ export const matrixDecision = (
     broadestRuntimeMode: caller.broadestRuntimeMode,
     call,
     unattended: modes.unattended,
+    ownerOwnRun: modes.ownerOwnRun,
   });
   return {
     call,

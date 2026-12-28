@@ -1,12 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { AgentRequest } from "@t3tools/contracts";
 
-import {
-  agentChannelStep,
-  agentWorkKey,
-  parseAgentWorkKey,
-  type HandledRequest,
-} from "./AgentChannelLocal.ts";
+import { agentChannelStep, type HandledRequest } from "./AgentChannelLocal.ts";
+import { agentWorkKey, parseAgentWorkKey } from "../../personalAgent/agentWorkKey.ts";
 
 const request = (overrides: Partial<AgentRequest>): AgentRequest =>
   ({
@@ -34,6 +30,7 @@ const held = (value: AgentRequest, registered: boolean): HandledRequest => ({
   generation: 1,
   resetCount: 0,
   key: value.id,
+  open: true,
   registered,
   fromOldPath: false,
 });

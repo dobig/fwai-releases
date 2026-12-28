@@ -183,7 +183,6 @@ import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import * as FwaiSidebar from "../fwai/fwaiSidebar"; // fwai:
 import * as FwaiSections from "../fwai/fwaiSidebarSections"; // fwai:
 import { SharedThreadsSidebarSection } from "./sharing/SharedThreadsSidebarSection"; // fwai:
-import { SidebarPersonalAgentRow } from "./personalAgent/SidebarPersonalAgentRow"; // fwai:
 import { FwaiFocusSidebarRow } from "../fwai/focus/FwaiFocusSidebarRow"; // fwai: Focus
 import { FwaiChatSidebarToggle } from "../fwai/chat/FwaiChatSidebarToggle"; // fwai: chat
 import * as FwaiGroupBot from "../fwai/fwaiSidebarFolders"; // fwai: group bot and Automations folders
@@ -1199,7 +1198,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
-  const scopeGroups = pickableProjectGroups(projectGroups);
+  const scopeGroups = GeneralMode.useWithoutAssistantGroups(pickableProjectGroups(projectGroups)); // fwai:
   const {
     projectScopeKeys: chosenProjectScopeKeys,
     projectGroups: chosenProjectGroups,
@@ -1211,7 +1210,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
-  const threads = FwaiSections.useFwaiSidebarThreads(useQuietThreadShells(isSearchingThreads)); // fwai:
+  const threads = useQuietThreadShells(isSearchingThreads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1221,10 +1220,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
+  const fwaiRowThreads = FwaiSections.useRowThreads(threads); // fwai: the agent's row too
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
-      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+      : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, fwaiRowThreads)); // fwai:
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1456,7 +1456,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          GeneralMode.folderProjectGroups(projectGroups) // fwai:
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
@@ -3665,8 +3665,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         )}
         fixedHeader={
           <SidebarGroup className="z-[1]">
-            {/* fwai: */}
-            <SidebarPersonalAgentRow routeThreadKey={routeRowThreadKey} />
             <FwaiFocusSidebarRow /* fwai: Focus */ />
             <SidebarThreadHeader
               hasProjects={professionalMode && projectGroups.length > 0} // fwai:

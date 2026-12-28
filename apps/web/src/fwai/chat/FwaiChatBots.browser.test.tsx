@@ -2046,8 +2046,21 @@ describe("owner and group actions on AIs", () => {
         >
           <p>other share dialog</p>
         </FwaiChatBotShareGate>
+        <FwaiChatBotShareGate
+          threadRef={
+            {
+              environmentId: "env-mbp",
+              threadId: "personal-agent-0b0e7b1c-1111-4222-8333-444455556666",
+            } as never
+          }
+          onClose={() => {}}
+        >
+          <p>agent share dialog</p>
+        </FwaiChatBotShareGate>
       </AppAtomRegistryProvider>,
     );
+    await expect.element(page.getByText("This conversation is only yours")).toBeVisible();
+    await expect.element(screen.getByText("agent share dialog")).not.toBeInTheDocument();
     await expect.element(page.getByText("This thread works for a group")).toBeVisible();
     await expect.element(screen.getByText("share dialog", { exact: true })).not.toBeInTheDocument();
     await expect.element(screen.getByText("other share dialog")).toBeInTheDocument();

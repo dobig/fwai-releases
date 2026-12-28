@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { useEnvironments } from "../../state/environments";
-import { personalAgent } from "../../state/personalAgent";
+import { personalAgent, personalAgentWindowAtom } from "../../state/personalAgent";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -34,26 +34,29 @@ export function useAgentEnvironments() {
   );
 }
 
-/** Opens the agent's thread, wherever it runs; without an agent, the settings that turn it on. */
+/**
+ * Opens the agent's conversation, wherever it runs, the old one while the agent is off: tasks it
+ * started may still ask there. Without one, the settings that turn it on.
+ */
 export function useOpenPersonalAgent() {
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
-  const agent = useAtomValue(personalAgent.stateValueAtom).agent;
+  const window = useAtomValue(personalAgentWindowAtom);
   return () => {
-    if (agent === null) {
+    if (window === null) {
       openSettings(navigation, "SettingsAgent");
       return;
     }
     selectDetail({
       name: "Thread",
-      params: { environmentId: String(agent.environmentId), threadId: String(agent.threadId) },
+      params: { environmentId: String(window.environmentId), threadId: String(window.threadId) },
     });
   };
 }
 
 /**
  * Off goes through the relay, so it works from any device. On reuses the agent's last provider
- * and thread in this person's only environment; anything else opens Settings → Agent instead.
+ * and thread in this person's only environment; anything else opens its settings instead.
  */
 export function usePersonalAgentToggle() {
   const navigation = useNavigation();

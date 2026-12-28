@@ -193,7 +193,7 @@ const REQUEST_TIMED_OUT_TEXT: Record<ManagedRelayRequestActivity, string> = {
     "Relay organization share request listing timed out.",
   ),
   "Relay organization share decision": msg("Relay organization share decision timed out."),
-  "Relay personal agent call": msg("Relay personal agent call timed out."),
+  "Relay personal agent call": msg("The call to fwai Bot timed out."),
   "Relay thread invite": msg("Relay thread invite timed out."),
   "Relay managed tunnel usage": msg("Relay managed tunnel usage request timed out."),
   "Relay chat call": msg("Relay chat call timed out."), // fwai: chat
@@ -295,8 +295,8 @@ const REQUEST_FAILED_TEXT: Record<
     failedWithDetail: msg("Could not decide relay organization share request:"),
   },
   "call relay personal agent": {
-    failed: msg("Could not call relay personal agent."),
-    failedWithDetail: msg("Could not call relay personal agent:"),
+    failed: msg("Could not reach fwai Bot."),
+    failedWithDetail: msg("Could not reach fwai Bot:"),
   },
   "open relay thread invite": {
     failed: msg("Could not open relay thread invite."),

@@ -97,6 +97,7 @@ const layerGuests = inMemory(GuestShareService.GuestShareService, {
 });
 
 const layerAgents = inMemory(PersonalAgentService.PersonalAgentService, {
+  currentWindow: Effect.succeed(null),
   isRequestThread: () => false,
   isAgentThread: () => Effect.succeed(false),
 });

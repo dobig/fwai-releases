@@ -38,6 +38,7 @@ config.resolver = {
   },
 };
 
+const agentFigure = require("./fwai-agent-figure-metro")(config); // fwai: the agent's 3D figure
 require("./fwai-cn-edge-metro")(config); // fwai: expo/fetch through the China edge
 
 async function writeFileIfChanged(filePath, contents) {
@@ -79,6 +80,7 @@ async function prepareStreamScripts() {
   const generateAll = () =>
     Promise.all([generateDeviceStreamScript(), generatePreviewStreamScript()]);
   await generateAll();
+  await agentFigure.generate(); // fwai:
   if (process.env.NODE_ENV !== "production") {
     let rebuild = Promise.resolve();
     for (const [directory, files, generate] of [

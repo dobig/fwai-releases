@@ -1,10 +1,11 @@
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
+import { waitsForAgentWork } from "@t3tools/client-runtime/fwai/agent-work-requests";
 import { createSharedThreadAtoms } from "@t3tools/client-runtime/state/sharing";
 import {
   findSharedThread,
   threadCapabilities,
 } from "@t3tools/client-runtime/sharing/shared-threads";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { type EnvironmentId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -12,6 +13,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
+import { environmentThreadShells } from "./threads";
 
 export const sharedThreads: ReturnType<typeof createSharedThreadAtoms> = createSharedThreadAtoms(
   connectionAtomRuntime,
@@ -48,6 +50,14 @@ export const threadCapabilitiesAtom = Atom.family((key: string) => {
       sharedEnvironment: get(isSharedEnvironmentAtom(environmentId)),
       role: shared?.role ?? null,
       requireApproval: shared?.requireApproval,
+      agentWork: waitsForAgentWork(
+        get(
+          environmentThreadShells.threadShellAtom({
+            environmentId,
+            threadId: ThreadId.make(threadId),
+          }),
+        ),
+      ),
     });
   }).pipe(Atom.withLabel(`thread-capabilities:${key}`));
 });

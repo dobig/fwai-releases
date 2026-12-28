@@ -1,6 +1,6 @@
 // fwai: what fwai adds to each `/mcp` request's invocation scope: the calling run, whether
 // Labs → Plugins is on, which `fwai_plugins`' listing follows per request, and which of the two
-// plugin tools the caller is offered.
+// plugin tools the caller is offered, and whether it is the personal agent's window.
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -68,5 +68,7 @@ export const invocationFields = Effect.fn("FwaiMcp.invocationFields")(function* 
     Effect.orElseSucceed(() => false),
   );
   const fwaiPluginTools = yield* pluginToolsOffer(lookup, scope, run.fwaiRun, fwaiPlugins);
-  return { ...run, fwaiPlugins, fwaiPluginTools };
+  const window = Option.isNone(lookup.agents) ? null : yield* lookup.agents.value.currentWindow;
+  const fwaiAgentWindow = window !== null && window === scope.thread?.threadId;
+  return { ...run, fwaiAgentWindow, fwaiPlugins, fwaiPluginTools };
 });

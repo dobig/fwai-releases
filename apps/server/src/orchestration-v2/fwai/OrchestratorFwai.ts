@@ -18,8 +18,10 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 
 import { isAgentWindowThreadId } from "../../personalAgent/personalAgentPolicy.ts";
+import { makeFixedWindowMode } from "../../personalAgent/windowMode.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
 import * as FwaiFields from "./fwaiFields.ts";
+import { fromBeforeOwner } from "./windowAttendance.ts";
 import type { PendingOrchestrationEffectV2 } from "../EffectOutbox.ts";
 import {
   OrchestratorDispatchError,
@@ -91,6 +93,8 @@ interface DelegatedCompletionPlan {
   readonly message: OrchestrationV2ConversationMessage | undefined;
   readonly offer: boolean;
 }
+
+export { makeOwnerJoined } from "./windowAttendance.ts";
 
 /** Orchestrator internals fwai reuses; each error channel is whatever Orchestrator's has. */
 export interface OrchestratorFwaiDeps<
@@ -207,6 +211,20 @@ export const endingReplyOnly =
   (command: Command): Effect.Effect<A, E, R> =>
     dispatch(stopEndingReplyOnly(command));
 
+/** Orchestrator's `dispatch`, with the mode of the agent's window fixed (`windowMode.ts`). */
+export const fixedWindowMode = (
+  projectionStore: Pick<ProjectionStoreV2["Service"], "getThread">,
+  managedPolicy: Parameters<typeof makeFixedWindowMode>[0]["managedPolicy"],
+) =>
+  makeFixedWindowMode({
+    managedPolicy,
+    storedMode: (threadId) =>
+      projectionStore.getThread(threadId).pipe(
+        Effect.map((thread) => thread.runtimeMode),
+        Effect.orElseSucceed(() => undefined),
+      ),
+  });
+
 /**
  * An interrupt in the agent's window keeps the results of the tasks the stopped run delegated. A
  * stopped report still drops the results it carried, so Stop does not wake the window again.
@@ -224,6 +242,22 @@ export const keepsTaskResults = (
 export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]) => {
   /** Messages whose sender run was read by their caller (resolveActingAccountId). */
   const senderRunResolved = new WeakSet<object>();
+
+  /** Whether a wake brings only results of tasks from before the owner joined their run. */
+  const reportsFromBeforeOwner = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    run: OrchestrationV2Run | undefined,
+    taskIds: ReadonlyArray<OrchestrationV2Subagent["id"]>,
+  ) {
+    if (run?.unattended !== false) return false;
+    const { subagents } = yield* projectionStore
+      .getThreadRecords(threadId, ["subagents"])
+      .pipe(
+        Effect.orElseSucceed(() => ({ subagents: [] as ReadonlyArray<OrchestrationV2Subagent> })),
+      );
+    const tasks = subagents.filter((task) => taskIds.includes(task.id));
+    return yield* fromBeforeOwner(projectionStore, run, tasks);
+  });
 
   /**
    * The account a new run acts for and the runtime mode it may not exceed. The command's own
@@ -283,12 +317,17 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
       command.steerFollowUpOfRunId ??
       command.delegatedCompletion?.parentRunId;
     if (continuedRunId !== undefined) {
-      return from(
-        runs.find((run) => run.id === continuedRunId),
-        true,
+      const continued = runs.find((run) => run.id === continuedRunId);
+      const reports =
         command.delegatedCompletion !== undefined &&
-          continuedRunId === command.delegatedCompletion.parentRunId,
-      );
+        continuedRunId === command.delegatedCompletion.parentRunId
+          ? command.delegatedCompletion
+          : undefined;
+      const identity = from(continued, true, reports !== undefined);
+      return reports !== undefined &&
+        (yield* reportsFromBeforeOwner(command.threadId, continued, reports.taskIds))
+        ? { ...identity, unattended: true }
+        : identity;
     }
     // A caller that already read the sender's run passed its account and ceiling on the command.
     if (command.senderThreadId === undefined || senderRunResolved.has(command))
@@ -303,7 +342,8 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
 
   /**
    * Who the run an async answer starts acts as: the run that answered (the command's, stamped from
-   * the MCP caller) held together with the run that asked, so neither runs broader as the other.
+   * the MCP caller) held together with the run that asked, so neither runs broader as the other;
+   * and an agent as the author of what it answered.
    */
   const answerIdentity = Effect.fn("Orchestrator.answerIdentity")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.respond" }>,
@@ -315,7 +355,11 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
         : yield* projectionStore
             .getRun(command.threadId, askingRunId)
             .pipe(Effect.orElseSucceed(() => undefined));
-    return FwaiFields.narrowedIdentity([command, asking]);
+    return {
+      ...FwaiFields.narrowedIdentity([command, asking]),
+      // An agent's answer is not its user's word in that thread.
+      ...(command.createdBy === "agent" ? { createdBy: command.createdBy } : {}),
+    };
   });
 
   return { senderRunResolved, resolveActingAccountId, answerIdentity };

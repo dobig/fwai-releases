@@ -225,7 +225,7 @@ export function buildSidebarProjectSnapshots(
     return {
       ...representative,
       projectKey: group.key,
-      displayName: assistantProjectTitle(group.label, representative, input.assistantKey, resolve), // fwai:
+      displayName: assistantProjectTitle(group.label, representative, input.assistantKey), // fwai:
       groupedProjectCount: members.length,
       environmentPresence:
         hasLocal && hasRemote ? "mixed" : hasRemote ? "remote-only" : "local-only",

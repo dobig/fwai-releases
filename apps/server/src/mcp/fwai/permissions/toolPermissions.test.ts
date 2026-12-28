@@ -614,6 +614,19 @@ describe("the tool permission table", () => {
     );
   });
 
+  it("reads null as the tool does, as an argument left out", () => {
+    for (const [name, args, without] of [
+      ["fwai_thread_shares", { action: null }, {}],
+      ["fwai_privacy_consent", { action: "set", target: null }, { action: "set" }],
+      ["schedule_task", { action: null, scheduledTaskId: null }, {}],
+      ["t3_thread_configure", { modelSelection: null }, {}],
+    ] as const) {
+      expect(resolveToolCall(name, args), name).toEqual(resolveToolCall(name, without));
+    }
+    // Here null is a value: it clears the setting.
+    expect(toolAccess("t3_thread_configure", { gatewayProjectId: null })).toBe("writesThreads");
+  });
+
   it("covers no call outside the table", () => {
     expect(requiredPermissions("t3_not_a_tool", {})).toBeUndefined();
     expect(requiredPermissions("toString", {})).toBeUndefined();

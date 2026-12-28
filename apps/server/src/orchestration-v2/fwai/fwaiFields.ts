@@ -11,13 +11,18 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadLaunchInput,
+  type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
 
+import * as Effect from "effect/Effect";
+
+import { markerFields, threadMarker } from "../../personalAgent/agentWorkMarker.ts";
 import { exceededDispatchModeLimit } from "../DispatchModeLimit.ts";
 import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
 import { narrowerRuntimeMode } from "./fwaiRuntimePolicy.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
+import type { ProjectionStoreV2 } from "../ProjectionStore.ts";
 import { wakeDeliveryFields } from "./fwaiWakeIdentity.ts";
 
 type MessageDispatchCommand = Extract<
@@ -431,9 +436,10 @@ export const withLinkTaskHeader = (run: Pick<OrchestrationV2Run, "linkTask">, te
 export const createdThreadFields = (
   command: Pick<
     Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
-    "initialMessage"
+    "initialMessage" | "originAgentRequestId"
   >,
 ) => ({
+  ...markerFields(command.originAgentRequestId),
   ...(command.initialMessage?.scheduledTaskId === undefined
     ? {}
     : { fwaiScheduledTaskId: command.initialMessage.scheduledTaskId }),
@@ -446,15 +452,27 @@ export const createdThreadFields = (
     : { originBotDeliveryId: command.initialMessage.originBotDeliveryId }),
 });
 
-/** A fork belongs to the request whose work forked it, never to its source's. */
+/**
+ * A fork belongs to the group chat request whose work forked it, never to its source's; one of a
+ * colleague's work thread stays that request's, whoever forks it.
+ */
 export const forkedThread = (
   thread: OrchestrationV2AppThread,
   command: Pick<
     Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
-    "originBotDeliveryId"
+    "originBotDeliveryId" | "sourceThreadId"
   >,
 ): OrchestrationV2AppThread => {
-  const { originBotDeliveryId: _source, ...rest } = thread;
+  const { originBotDeliveryId: _source, ...copied } = thread;
+  const rest = {
+    ...copied,
+    ...markerFields(
+      threadMarker({
+        id: command.sourceThreadId,
+        originAgentRequestId: thread.originAgentRequestId,
+      }),
+    ),
+  };
   return command.originBotDeliveryId === undefined
     ? rest
     : { ...rest, originBotDeliveryId: command.originBotDeliveryId };
@@ -466,7 +484,26 @@ export const forkedThread = (
  */
 export const delegatedThreadFields = (
   childRun: Pick<OrchestrationV2Run, "originBotDeliveryId">,
-) => ({ originBotDeliveryId: childRun.originBotDeliveryId });
+  parentThread: Pick<OrchestrationV2AppThread, "id" | "originAgentRequestId">,
+) => ({
+  originBotDeliveryId: childRun.originBotDeliveryId,
+  // A colleague's request goes on into every task its work starts.
+  ...markerFields(threadMarker(parentThread)),
+});
+
+/**
+ * A provider's own subagent thread, as it is first stored: a colleague's request goes on into it,
+ * also from a work thread older than the stored marker, which has the key in its id only.
+ */
+export const startedByParent = Effect.fn("fwai.startedByParent")(function* (
+  projections: Pick<ProjectionStoreV2["Service"], "findThread">,
+  thread: OrchestrationV2AppThread,
+) {
+  const { parentThreadId } = thread.lineage;
+  if (parentThreadId === null) return thread;
+  const parent = yield* projections.findThread(parentThreadId);
+  return parent === null ? thread : { ...thread, ...markerFields(threadMarker(parent)) };
+});
 
 /** A client's launch: the computer its first message names, for that run and the thread. */
 export const launchLocalTargetFields = (
@@ -497,8 +534,15 @@ export const rememberedLocalTargetFields = (input: {
 
 /** What fwai adds to a thread shell: share counts, the task that opened it, its group AI. */
 export const threadShellFields = (
-  thread: Pick<OrchestrationV2AppThread, "shares" | "fwaiScheduledTaskId" | "fwaiGroupBot">,
+  thread: Pick<
+    OrchestrationV2AppThread,
+    "id" | "originAgentRequestId" | "shares" | "fwaiScheduledTaskId" | "fwaiGroupBot"
+  >,
+  pending: OrchestrationV2ThreadShell["pendingRuntimeRequest"],
 ) => ({
+  ...(pending !== null && threadMarker(thread) !== undefined
+    ? { pendingRuntimeRequest: { ...pending, agentWorkRequest: true } }
+    : {}),
   ...shareCountFields(thread.shares),
   ...(thread.fwaiScheduledTaskId === undefined
     ? {}

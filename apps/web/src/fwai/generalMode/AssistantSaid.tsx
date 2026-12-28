@@ -25,6 +25,7 @@ import {
 import { Textarea } from "../../components/ui/textarea";
 import { useFwaiAccount } from "../../fwaiAccount/useFwaiAccount";
 import { knownCopy } from "../knownCopy";
+import { AgentFace } from "../agentFigure/AgentMessageFace";
 import { useNamedProjects } from "./assistantProject";
 import { useProjects } from "../../state/entities";
 import { agentActionCopy } from "./assistantCopy";
@@ -71,7 +72,12 @@ function useEdits(request: AgentRequest) {
 }
 
 export function AssistantSaid({ row }: { readonly row: AssistantSaidRow }) {
-  return row.request === null ? <Greeting /> : <AssistantRequestMessage request={row.request} />;
+  return (
+    <>
+      <AgentFace />
+      {row.request === null ? <Greeting /> : <AssistantRequestMessage request={row.request} />}
+    </>
+  );
 }
 
 function Message({ children }: { readonly children: ReactNode }) {

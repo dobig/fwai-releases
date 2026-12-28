@@ -40,7 +40,7 @@ export interface FwaiPaletteActions {
   readonly sharing: ReadonlyArray<CommandPaletteActionItem>;
   /** Link with…, listed after upstream's guest share. */
   readonly links: ReadonlyArray<CommandPaletteActionItem>;
-  /** Open personal agent and, while messages are on, open messages; before upstream's issues. */
+  /** Open fwai Bot and, while messages are on, open messages; before upstream's issues. */
   readonly personalAgent: ReadonlyArray<CommandPaletteActionItem>;
 }
 
@@ -50,8 +50,6 @@ export interface FwaiPaletteAccess {
   readonly isShared: boolean;
   readonly canOpenPersonalAgent: boolean;
   readonly canLink: boolean;
-  /** General mode calls the personal agent an assistant. */
-  readonly professionalMode: boolean;
   /** The account turned messages and group chats on. */
   readonly canOpenMessages: boolean;
   /** This build has Focus and its Labs switch is on. */
@@ -86,7 +84,6 @@ export function useFwaiPaletteActions(input: {
       isShared,
       canOpenPersonalAgent,
       canLink,
-      professionalMode,
       canOpenMessages,
       canOpenFocus,
     },
@@ -176,10 +173,16 @@ export function buildFwaiPaletteActions(input: {
     personalAgent.push({
       kind: "action",
       value: "action:personal-agent",
-      searchTerms: ["personal agent", "agent", "ask", "requests", "inbox", "approve"],
-      title: m(
-        input.access.professionalMode ? msg("Open personal agent") : msg("Open personal assistant"),
-      ),
+      searchTerms: [
+        "personal agent",
+        "personal assistant",
+        "agent",
+        "ask",
+        "requests",
+        "inbox",
+        "approve",
+      ],
+      title: m(msg("Open fwai Bot")),
       icon: <BotMessageSquareIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await openPersonalAgent({ navigate: input.navigate });

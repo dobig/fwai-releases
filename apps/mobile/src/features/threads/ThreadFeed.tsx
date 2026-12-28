@@ -9,6 +9,7 @@ import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
 import { InlineOptionsReply, replyOf } from "../../fwai/inlineOptions/FwaiInlineOptions"; // fwai:
 import { useInlineOptionsFeedScroll } from "../../fwai/inlineOptions/fwaiInlineOptionsFeed"; // fwai:
 import * as FwaiSideChat from "../../fwai/chat/SideChatReplyHighlight"; // fwai:
+import { agentOutcomeRequestId } from "@t3tools/client-runtime/fwai/agent-outcome-notice"; // fwai:
 import {
   markReadAloudUserScroll,
   readAloudFeedScrolled,
@@ -4983,6 +4984,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           entry.activities.every((activity) => activity.workEntry.itemType === "reasoning")
         ) {
           return undefined;
+        }
+        if (
+          entry.activities.some(({ projectedItem }) => agentOutcomeRequestId(projectedItem.item))
+        ) {
+          return undefined; // fwai: a colleague's answer has its own height
         }
         return entry.activities.some(
           (activity) => activity.prominent || expandedWorkRows[activity.id],

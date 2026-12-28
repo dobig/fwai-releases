@@ -38,11 +38,14 @@ interface FakeThread {
   /** The calling run is stamped unattended: a scheduled task or webhook started it, or its parent. */
   readonly unattended?: boolean;
   readonly deleted?: boolean;
+  /** Started by a link paired below full access. */
+  readonly linked?: boolean;
 }
 
 const THREADS: Record<string, FakeThread> = {
   "thread-supervised": { runtimeMode: "approval-required" },
   "thread-auto": { runtimeMode: "auto" },
+  "thread-auto-linked": { runtimeMode: "auto", linked: true },
   "thread-full": { runtimeMode: "full-access" },
   "thread-plan": { runtimeMode: "full-access", interactionMode: "plan" },
   "thread-scheduled": { runtimeMode: "approval-required", unattended: true },
@@ -72,6 +75,7 @@ const projections = {
         runtimeMode: thread.runtimeMode,
         interactionMode: thread.interactionMode ?? "default",
         shares: [],
+        ...(thread.linked === true ? { linkOrigin: { access: "auto" } } : {}),
       },
       runs: [
         {
@@ -515,6 +519,34 @@ describe("the run-mode gate", () => {
     }),
   );
 
+  it.effect("null for an optional argument is judged as the tool takes it: left out", () =>
+    Effect.gen(function* () {
+      const supervised = threadScope("thread-supervised");
+      const asked = (name: string, args: Record<string, unknown>) =>
+        Effect.map(call(supervised, name, args), (result) => result.asked);
+      // Not a call the table cannot place, which no mode would judge.
+      expect(yield* asked("schedule_task", { action: null, prompt: "x" })).toEqual([
+        "schedule_task",
+      ]);
+      expect(yield* asked("fwai_client_preferences_update", { target: null })).toEqual([
+        "fwai_client_preferences_update",
+      ]);
+      expect(yield* asked("request_secret", { name: "github", value: null })).toEqual([
+        "request_secret",
+      ]);
+      expect(yield* asked("request_secret", { label: "x", name: null, value: null })).toEqual([]);
+      expect(yield* asked("t3_thread_configure", { runtimeMode: null })).toEqual([]);
+      expect(yield* asked("t3_thread_configure", { gatewayProjectId: null })).toEqual([
+        "t3_thread_configure",
+      ]);
+      const colleague = { to: "bob", body: "x" };
+      const card = yield* asked("fwai_agent_request", colleague);
+      expect(yield* asked("fwai_agent_request", { ...colleague, cancelRequestId: null })).toEqual(
+        card,
+      );
+    }),
+  );
+
   it.effect("request_secret's own prompt is its confirmation; naming an entry asks a card", () =>
     Effect.gen(function* () {
       expect(
@@ -529,6 +561,32 @@ describe("the run-mode gate", () => {
       expect(
         yield* call(threadScope("thread-scheduled"), "request_secret", { label: "Token" }),
       ).toMatchObject({ refused: true, reached: [] });
+    }),
+  );
+
+  it.effect("only the owner's own run in Auto uses a vault entry without a card", () =>
+    Effect.gen(function* () {
+      const entry = { name: "github" };
+      const auto = { runtimeMode: "auto", interactionMode: "default" } as const;
+      const asks = (scope: McpInvocationContext.McpInvocationScope) =>
+        call(scope, "request_secret", entry).pipe(Effect.map(({ asked }) => asked.length > 0));
+      expect(yield* asks(threadScope("thread-auto"))).toBe(false);
+      expect(yield* asks(threadScope("thread-auto", { subagent: true }))).toBe(false);
+      expect(yield* asks(threadScope("thread-auto", { fwaiRun: { modes: auto } }))).toBe(false);
+      expect(yield* asks(threadScope("thread-supervised"))).toBe(true);
+      // A linked environment's thread, as auth read it and as the projection says.
+      expect(
+        yield* asks(threadScope("thread-auto", { fwaiRun: { modes: auto, fencedLink: true } })),
+      ).toBe(true);
+      expect(yield* asks(threadScope("thread-auto-linked"))).toBe(true);
+      const colleague = yield* call(
+        threadScope("thread-auto", { fwaiRun: { modes: auto, actingAccountId: "user-bob" } }),
+        "request_secret",
+        entry,
+      );
+      expect(colleague.reached.some(({ confirmed }) => confirmed === false)).toBe(false);
+      const client = yield* call(clientScope("auto"), "request_secret", entry);
+      expect(client).toMatchObject({ refused: true, reached: [] });
     }),
   );
 

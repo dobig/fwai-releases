@@ -1,3 +1,4 @@
+import { useWithoutAgentProjects } from "../../fwai/personalAgent/agentProjects"; // fwai:
 import { msg, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -52,7 +53,7 @@ export function useScheduledTaskEditor() {
   const { selectedTargets, selectedProjectKey, projectGroups } = useSettingsEnvironmentFilter();
   const selectedGroup = projectGroups.find((group) => group.key === selectedProjectKey);
   const configs = useServerConfigs();
-  const projects = useProjects();
+  const projects = useWithoutAgentProjects(useProjects()); // fwai:
   const defaultTarget = settingsTargetsForProject(
     selectedTargets,
     selectedProjectKey === null ? null : selectedGroup,

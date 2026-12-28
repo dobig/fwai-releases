@@ -1,4 +1,6 @@
 import {
+  FWAI_BOT_NAME,
+  FWAI_BOT_OLD_TITLE,
   CommandId,
   LinkChainId,
   LinkGroupId,
@@ -7,6 +9,7 @@ import {
   PersonalAgentError,
   flagSuspicious,
   isAgentRequestOpen,
+  isOrchestrationV2WorkActive,
   personalAgentGrantFor,
   type AgentNeed,
   ThreadId,
@@ -25,6 +28,8 @@ import {
   type PersonalAgentSetEnabledInput,
   type PersonalAgentState,
   ProjectId,
+  type RuntimeMode,
+  type VaultEntryId,
 } from "@t3tools/contracts";
 import type {
   RelayAgentColleague,
@@ -34,12 +39,14 @@ import type {
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -50,17 +57,20 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import {
   AgentChannelSignals,
   agentChannelStep,
-  agentWorkKey,
   handledRequestOf,
   makeAgentChannelOps,
-  parseAgentWorkKey,
   type HandledRequest,
 } from "../fwai/agentMessages/AgentChannelLocal.ts";
+import * as FwaiConfirmCards from "../fwai/confirmCards/FwaiConfirmCards.ts";
 import { fwaiServerFeatureOpen } from "../fwai/fwaiFeatureGate.ts";
 import * as RelayMessageChannel from "../fwai/relayMessages/RelayMessageChannel.ts";
+import { isActiveRun } from "../orchestration-v2/CommandPolicy.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { resolveRuntimeMode } from "../mcp/delegatedTaskModes.ts";
+import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ThreadShareService from "../threadShare/ThreadShareService.ts";
 import {
   automaticPermissions,
@@ -68,16 +78,22 @@ import {
   finishClaim,
   makeApplyCurrentSettings,
 } from "./automaticSetup.ts";
+import { type AgentWorkAskOutcome, type KnownRequest, makeAgentWork } from "./agentWork.ts";
+import { agentWorkKey, parseAgentWorkKey } from "./agentWorkKey.ts";
+import { markerFields, workKeyOfThreadId } from "./agentWorkMarker.ts";
+import { workTaskText } from "./agentWorkText.ts";
 import {
   assignmentText,
   canEnforceReadOnlyTriage,
   colleagueGrants,
   confinesReadsToGrantedPaths,
+  isAgentWindowThreadId,
   isRequestThreadId,
   requestIdOfThread,
   requestThreadId,
   requesterWakeText,
   triagePrompt,
+  windowOutcomeText,
   accessGrantedPrompt,
   workResultPrompt,
   workThreadId,
@@ -85,6 +101,20 @@ import {
 import * as PersonalAgentRelay from "./PersonalAgentRelay.ts";
 import * as PersonalAgentScope from "./PersonalAgentScope.ts";
 import * as PersonalAgentStore from "./PersonalAgentStore.ts";
+import {
+  type AgentOpenedThread,
+  changeOpenedThread,
+  isManaged,
+  newOpenedThread,
+  openedThreadFacts,
+  withOpenedThread,
+} from "./agentOpenedThreads.ts";
+import { lastFinishedRun, openedThreadDone } from "./agentOpenedThreadReport.ts";
+import { requestProgress, requestRuns } from "./agentWorkResult.ts";
+import { runIdentityFields } from "../orchestration-v2/fwai/fwaiFields.ts";
+import { registerCurrentWindow } from "../orchestration-v2/fwai/windowAttendance.ts";
+import { isApprovedTask, withTaskGrant } from "./agentTaskGrant.ts";
+import { asOwnWindowModeCommand, windowMode } from "./windowMode.ts";
 
 /** Where the agent thread and its folder come from; the real one creates a managed project. */
 export class PersonalAgentWorkspace extends Context.Service<
@@ -100,6 +130,8 @@ export class PersonalAgentWorkspace extends Context.Service<
     /** COLLEAGUES.md for a request's prompt, capped; null when it holds nothing of the owner's. */
     readonly colleagueNotes: (directory: string) => Effect.Effect<string | null>;
     readonly projectExists: (projectId: string) => Effect.Effect<boolean>;
+    /** Gives a project an older version titled the agent's name; one the owner renamed stays. */
+    readonly nameProject: (projectId: ProjectId) => Effect.Effect<void>;
   }
 >()("t3/personalAgent/PersonalAgentService/PersonalAgentWorkspace") {}
 
@@ -130,6 +162,36 @@ export class PersonalAgentService extends Context.Service<
       callerThreadId: ThreadId,
     ) => Effect.Effect<ReadonlyArray<RelayAgentColleague>, PersonalAgentError>;
     readonly isAgentThread: (threadId: string) => Effect.Effect<boolean>;
+    /** The agent's window while the agent is on here; what only that window may do checks it. */
+    readonly currentWindow: Effect.Effect<ThreadId | null>;
+    /** Each time the agent goes from off to on here. */
+    readonly turnedOn: Stream.Stream<"turned-on">;
+    /** Whether the user told the window to approve this supervised task's requests for them. */
+    readonly mayApproveTask: (threadId: string, mode: RuntimeMode) => Effect.Effect<boolean>;
+    /** Gives that permission while the task runs in `mode`, or takes it back; the caller checked who asks. */
+    readonly setTaskGrant: (
+      threadId: ThreadId,
+      mode: RuntimeMode | null,
+    ) => Effect.Effect<void, PersonalAgentError>;
+    /** A task whose mode changed loses the permission given for the mode it had. */
+    readonly taskModeChanged: (threadId: ThreadId, mode: RuntimeMode) => Effect.Effect<void>;
+    /** The record of a top-level thread the window opened, whoever has it now. */
+    readonly openedThread: (threadId: string) => Effect.Effect<AgentOpenedThread | undefined>;
+    /** The window opened a top-level thread, and looks after it from now on. */
+    readonly recordOpenedThread: (
+      record: Pick<AgentOpenedThread, "threadId" | "windowId" | "runId">,
+    ) => Effect.Effect<void, PersonalAgentError>;
+    /** The user hands an opened thread back to the window, or keeps it; the caller checked who asks. */
+    readonly setManaged: (
+      threadId: ThreadId,
+      managed: boolean,
+    ) => Effect.Effect<void, PersonalAgentError>;
+    /** Wakes the window once for what an opened thread finished; nothing while it still works. */
+    readonly reportOpenedThread: (threadId: ThreadId) => Effect.Effect<void>;
+    /** The same for all of them, for what ended while the server was down. */
+    readonly reportOpenedThreads: Effect.Effect<void>;
+    /** An archived or deleted thread is no longer the window's, also once it is restored. */
+    readonly forgetOpenedThread: (threadId: ThreadId) => Effect.Effect<void>;
     /** A colleague request's isolated thread (#45): read-only, its own tools only. */
     readonly isRequestThread: (threadId: string) => boolean;
     /** Open requests for the agent thread to work on. */
@@ -170,8 +232,32 @@ export class PersonalAgentService extends Context.Service<
     readonly channelWork: Effect.Effect<void>;
     /** On the message channel: tells the relay what this computer holds. */
     readonly channelReport: Effect.Effect<void>;
-    /** Returns a dispatched action's result once its run ends. */
+    /** Sets the window's fixed mode and name, at start; a busy window gets them when it is idle. */
+    readonly updateWindow: Effect.Effect<void>;
+    /** A window's run ended: a change that waited for it applies now. */
+    readonly windowRunEnded: (threadId: ThreadId) => Effect.Effect<void>;
+    /** Opens a card asking the owner for what a colleague's work thread needs. */
+    readonly askForWork: (
+      key: string,
+      need: PersonalAgentStore.AgentWorkAsk["need"],
+      note: string | undefined,
+    ) => Effect.Effect<AgentWorkAskOutcome>;
+    /** Whether the owner allowed a colleague's work this vault entry, and its request is open. */
+    readonly workGranted: (key: string, entryId: VaultEntryId) => Effect.Effect<boolean>;
+    /** The window's context for approved work, which starts with it: once per request. */
+    readonly startWork: (input: {
+      readonly callerThreadId: ThreadId;
+      readonly requestId: string;
+      readonly context: string;
+    }) => Effect.Effect<void, PersonalAgentError>;
+    /** A run or background work ended in a work thread: answers that waited for it apply. */
+    readonly workRunEnded: (threadId: ThreadId) => Effect.Effect<void>;
+    /** A work thread was archived or deleted: its work ends. */
+    readonly workThreadGone: (threadId: ThreadId) => Effect.Effect<void>;
+    /** Returns a dispatched action's result once its runs and what they started are over. */
     readonly onRunUpdated: (threadId: ThreadId, run: OrchestrationV2Run) => Effect.Effect<void>;
+    /** The same when a subtask or background work changed, or the thread went, without a run. */
+    readonly workChanged: (threadId: ThreadId) => Effect.Effect<void>;
   }
 >()("t3/personalAgent/PersonalAgentService") {}
 
@@ -204,7 +290,6 @@ export interface ProposeOutcome {
 
 /** Origins kept for replies to land in; older requests fall back to the agent thread. */
 const MAX_ASK_ORIGINS = 100;
-const AGENT_TITLE = "Personal agent";
 
 const isTerminalRun = (run: Pick<OrchestrationV2Run, "status">) =>
   run.status === "completed" ||
@@ -252,6 +337,10 @@ const make = Effect.gen(function* () {
   const workspace = yield* PersonalAgentWorkspace;
   const shares = yield* ThreadShareService.ThreadShareService;
   const lastSync = yield* Ref.make<RelayAgentSyncResponse | null>(null);
+  /** On the old path, the open requests as the relay last said; null until it was read. */
+  const oldInbox = yield* Ref.make<ReadonlyMap<string, AgentRequest> | null>(null);
+  /** Per sync under way, what arrived meanwhile, which that sync's older answer must not undo. */
+  const syncing = new Set<Map<string, AgentRequest>>();
   const relayLinked = yield* Ref.make(false);
   const handling = yield* Semaphore.make(1);
   const switching = yield* Semaphore.make(1);
@@ -262,6 +351,8 @@ const make = Effect.gen(function* () {
   const scope = yield* PersonalAgentScope.PersonalAgentScope;
 
   const environmentId = environment.getEnvironmentId;
+  // Fixed for the server's life, like the policy.
+  const agentWindowMode = windowMode((yield* ServerSettings.ServerSettingsService).managedPolicy);
 
   // fwai: the message channel. Without it, or with its stage closed, every request takes the old
   // path, where the relay is the record.
@@ -321,6 +412,40 @@ const make = Effect.gen(function* () {
   const recordAgent = (agent: AgentEnvironmentRecord | null) =>
     channelOps === null ? Effect.void : channelOps.ops.setAgentRecord(agent).pipe(Effect.ignore);
 
+  /** Keeps the old path's inbox as the relay's pushes and answers change it. */
+  const noteOldRequest = (request: AgentRequest) => {
+    for (const arrived of syncing) arrived.set(request.id, request);
+    return Ref.update(oldInbox, (known) => {
+      if (known === null) return known;
+      const next = new Map(known);
+      if (isAgentRequestOpen(request.status)) next.set(request.id, request);
+      else next.delete(request.id);
+      return next;
+    });
+  };
+  /** Without the agent here no request is this computer's: the sweep that follows ends their work. */
+  const leaveOldInbox = Ref.set(oldInbox, new Map());
+  const noteOldAnswer = (response: { readonly request: AgentRequest } | null) =>
+    response === null ? Effect.void : noteOldRequest(response.request);
+
+  /** `relay.sync`, whose answer becomes the inbox. */
+  const syncRelay = Effect.gen(function* () {
+    const arrived = new Map<string, AgentRequest>();
+    syncing.add(arrived);
+    const synced = yield* relay.sync.pipe(
+      Effect.ensuring(Effect.sync(() => syncing.delete(arrived))),
+    );
+    if (synced === "unlinked") yield* Ref.set(oldInbox, null);
+    if (synced === null || synced === "unlinked") return synced;
+    const inbox = new Map(synced.inbox.map((request) => [request.id as string, request]));
+    for (const [id, request] of arrived) {
+      if (isAgentRequestOpen(request.status)) inbox.set(id, request);
+      else inbox.delete(id);
+    }
+    yield* Ref.set(oldInbox, inbox);
+    return synced;
+  });
+
   const channelFailure = (cause: { readonly reason: string }) => fail("failed", cause.reason);
 
   /** The same sender's settled earlier requests; null while the relay cannot be asked. */
@@ -338,6 +463,7 @@ const make = Effect.gen(function* () {
   // An agent made before COLLEAGUES.md existed gets one, and its AGENTS.md if still fwai's default.
   const startConfig = yield* store.get;
   if (startConfig.directory !== null) yield* workspace.upgradeFiles(startConfig.directory);
+  if (startConfig.projectId !== null) yield* workspace.nameProject(startConfig.projectId);
 
   const dispatch = (command: OrchestrationV2ServerCommand) =>
     orchestrator.dispatch(command).pipe(Effect.asVoid);
@@ -369,12 +495,23 @@ const make = Effect.gen(function* () {
     } satisfies PersonalAgentState;
   });
 
-  const persist = (
+  const turnedOn = yield* PubSub.unbounded<"turned-on">();
+  const persist = Effect.fn("PersonalAgentService.persist")(function* (
     change: (
       config: PersonalAgentStore.PersonalAgentConfig,
     ) => PersonalAgentStore.PersonalAgentConfig,
-  ) =>
-    store.update(change).pipe(Effect.mapError(() => fail("failed", "Could not save the agent.")));
+  ) {
+    const { enabled } = yield* store.get;
+    const next = yield* store
+      .update(change)
+      .pipe(Effect.mapError(() => fail("failed", "Could not save the agent.")));
+    // Whatever turned it on: threads the window opened that ended meanwhile were not reported.
+    if (!enabled && next.enabled) {
+      yield* reportOpenedThreads;
+      yield* PubSub.publish(turnedOn, "turned-on");
+    }
+    return next;
+  });
 
   /** A message in a thread that does not come from its user. */
   const notice = (input: {
@@ -416,6 +553,56 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.mapError(() => fail("failed", "Could not switch the agent's model.")));
   });
 
+  /**
+   * Brings a window to its mode, up or down, and gives one still named automatically, or by
+   * an older version, the agent's name. A mode change ends the live provider session, so it waits while a run is active or the
+   * session has background work: the watchers try again when either ends. Logged, never failed.
+   */
+  const updateWindow = Effect.fn("PersonalAgentService.updateWindow")(
+    function* (threadId: ThreadId) {
+      const { thread, runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"], {
+        runStatuses: ["preparing", "starting", "running", "waiting"],
+      });
+      if (thread.deletedAt !== null || thread.archivedAt !== null) return;
+      const commandId = (label: string) =>
+        crypto.uuidV4().pipe(
+          Effect.orDie,
+          Effect.map((uuid) => CommandId.make(`personal-agent:${label}:${uuid}`)),
+        );
+      if (thread.titleRenamed !== true || thread.title === FWAI_BOT_OLD_TITLE) {
+        yield* dispatch({
+          type: "thread.metadata.update",
+          commandId: yield* commandId("title"),
+          threadId,
+          title: FWAI_BOT_NAME,
+        });
+      }
+      if (thread.runtimeMode === agentWindowMode || runs.some(isActiveRun)) return;
+      yield* dispatch(
+        asOwnWindowModeCommand({
+          type: "thread.runtime-mode.set",
+          commandId: yield* commandId("mode"),
+          threadId,
+          runtimeMode: agentWindowMode,
+        }),
+      );
+      yield* Effect.logInfo("Personal agent window mode set", {
+        threadId,
+        from: thread.runtimeMode,
+        to: agentWindowMode,
+      });
+    },
+    (effect, threadId) =>
+      Effect.catchCause(effect, (cause) =>
+        Effect.logWarning("Personal agent window mode not set yet", { threadId, cause }),
+      ),
+  );
+
+  const windowUpdate = Effect.gen(function* () {
+    const { threadId } = yield* store.get;
+    if (threadId !== null) yield* updateWindow(threadId);
+  });
+
   const ensureThread = Effect.fn("PersonalAgentService.ensureThread")(function* (
     modelSelection: ModelSelection | undefined,
     /** The thread a claim named to the relay; the caller saves it once the setup is done. */
@@ -434,9 +621,12 @@ const make = Effect.gen(function* () {
       yield* workspace.upgradeFiles(config.directory);
     }
     const existing = claimedThreadId ?? config.threadId;
-    if (existing !== null && (yield* liveShell(existing)) !== null) return existing;
+    if (existing !== null && (yield* liveShell(existing)) !== null) {
+      yield* updateWindow(existing);
+      return existing;
+    }
     if (modelSelection === undefined) {
-      return yield* fail("invalid", "Choose the model the personal agent runs on.");
+      return yield* fail("invalid", "Choose the model fwai Bot runs on.");
     }
     const threadId = claimedThreadId ?? (yield* newAgentThreadId);
     yield* dispatch({
@@ -444,10 +634,10 @@ const make = Effect.gen(function* () {
       commandId: CommandId.make(`personal-agent:create:${threadId}`),
       threadId,
       projectId: config.projectId!,
-      title: AGENT_TITLE,
+      title: FWAI_BOT_NAME,
       modelSelection,
-      // The runtime policy holds every turn read-only regardless (PersonalAgentRuntimePolicy).
-      runtimeMode: "approval-required",
+      titleRenamed: true,
+      runtimeMode: agentWindowMode,
       interactionMode: "default",
       branch: null,
       worktreePath: null,
@@ -483,13 +673,14 @@ const make = Effect.gen(function* () {
       if (response === null) return yield* fail("relay_unavailable");
       yield* recordAgent(response.agent);
       yield* persist((config) => ({ ...config, enabled: false, claim: null }));
+      yield* leaveOldInbox;
       return;
     }
     const config = yield* store.get;
     const instanceId = input.modelSelection?.instanceId ?? config.providerInstanceId;
     const instance = instanceId === null ? undefined : yield* registry.getInstance(instanceId);
     if (instance === undefined) {
-      return yield* fail("invalid", "Choose the model the personal agent runs on.");
+      return yield* fail("invalid", "Choose the model fwai Bot runs on.");
     }
     if (!canEnforceReadOnlyTriage(instance.driverKind)) {
       return yield* fail("provider_not_read_only");
@@ -667,12 +858,9 @@ const make = Effect.gen(function* () {
       }
       // Asked outside any thread (a new window that never started): the asker's own agent
       // window sends it and receives the reply. Without one, the reply opens a thread later.
-      const config = yield* store.get;
       const fromThreadId =
-        (yield* liveShell(input.threadId)) === null &&
-        config.threadId !== null &&
-        (yield* liveShell(config.threadId)) !== null
-          ? config.threadId
+        (yield* liveShell(input.threadId)) === null
+          ? ((yield* liveWindow) ?? input.threadId)
           : input.threadId;
       const toAccountId = yield* resolveAccount(input.toAccountId);
       const title = (yield* threadTitle(fromThreadId)) ?? "";
@@ -732,7 +920,7 @@ const make = Effect.gen(function* () {
   ) {
     const config = yield* store.get;
     if (config.threadId !== callerThreadId) {
-      return yield* fail("not_permitted", "Only the personal agent thread can use this tool.");
+      return yield* fail("not_permitted", "Only fwai Bot's own thread can use this tool.");
     }
     if (!config.enabled) return yield* fail("not_enabled");
     return config;
@@ -773,7 +961,7 @@ const make = Effect.gen(function* () {
         );
       }
       if (path === "unknown") return yield* fail("relay_unavailable");
-      const synced = yield* relay.sync;
+      const synced = yield* syncRelay;
       if (synced === null || synced === "unlinked") return yield* fail("relay_unavailable");
       yield* Ref.set(lastSync, synced);
       return synced.inbox;
@@ -850,7 +1038,7 @@ const make = Effect.gen(function* () {
       return held.request.body;
     }
     if ((yield* pathNow) === "unknown") return yield* fail("relay_unavailable");
-    const synced = yield* relay.sync;
+    const synced = yield* syncRelay;
     if (synced === null || synced === "unlinked") return yield* fail("relay_unavailable");
     const request = synced.inbox.find((candidate) => candidate.id === requestId);
     if (request === undefined) return yield* fail("not_found", "That request is no longer open.");
@@ -874,7 +1062,11 @@ const make = Effect.gen(function* () {
       mode === "auto"
         ? flagSuspicious(yield* openRequestBody(input.requestId), input.proposal.suspicious)
         : input.proposal.suspicious;
-    const byRules = mode === "auto" && suspicious.length === 0;
+    // An answer drafted after private context was given is the owner's to send, whatever the rules.
+    const byRules =
+      mode === "auto" &&
+      suspicious.length === 0 &&
+      (yield* work.recordOf(key))?.contextGiven !== true;
     if (byRules && action.kind === "grant_access") {
       yield* grantAccess(input.requestId, key, action.needs, "rules");
       return { outcome: "granted", requestId: input.requestId } satisfies ProposeOutcome;
@@ -889,6 +1081,7 @@ const make = Effect.gen(function* () {
       // The record is here: the relay hears of it, and an approval by rules runs once it has.
       yield* via.ops.propose(input.requestId, proposal).pipe(Effect.mapError(channelFailure));
       if (!byRules) return { outcome: "awaiting_owner", requestId: input.requestId };
+      if (action.kind === "start_thread") yield* work.markByRules(key);
       yield* via.ops
         .decideByRules(input.requestId, { action, text: input.proposal.draft })
         .pipe(Effect.mapError(channelFailure));
@@ -896,12 +1089,15 @@ const make = Effect.gen(function* () {
     }
     const response = yield* relay.propose(input.requestId, proposal);
     if (response === null) return yield* fail("relay_unavailable");
+    yield* noteOldAnswer(response);
     if (!byRules) return { outcome: "awaiting_owner", requestId: input.requestId };
+    if (action.kind === "start_thread") yield* work.markByRules(key);
     const decided = yield* relay.decideByRules(input.requestId, {
       action,
       text: input.proposal.draft,
     });
     if (decided === null) return yield* fail("relay_unavailable");
+    yield* noteOldAnswer(decided);
     return { outcome: "running", requestId: input.requestId } satisfies ProposeOutcome;
   });
 
@@ -1017,9 +1213,10 @@ const make = Effect.gen(function* () {
     };
     return Effect.flatMap(onChannel, (via) =>
       via === null
-        ? relay
-            .reportExecution(request.id, payload)
-            .pipe(Effect.map((response) => response?.request ?? null))
+        ? relay.reportExecution(request.id, payload).pipe(
+            Effect.tap(noteOldAnswer),
+            Effect.map((response) => response?.request ?? null),
+          )
         : via.ops.reportExecution(request.id, payload).pipe(Effect.orElseSucceed(() => null)),
     );
   };
@@ -1030,18 +1227,23 @@ const make = Effect.gen(function* () {
     key: string,
     agentThreadId: ThreadId,
     targetThreadId: ThreadId,
+    task = assignmentText(request),
+    /** The ask whose answer continues the work in another run. */
+    again?: string,
   ) {
     const self = yield* environmentId;
     yield* dispatch({
       type: "link_task.assign",
-      commandId: CommandId.make(`personal-agent:assign:${key}`),
+      commandId: CommandId.make(
+        `personal-agent:assign:${key}${again === undefined ? "" : `:${again}`}`,
+      ),
       // The agent thread has no run waiting on this: its half is not written, and the result
       // comes back through onRunUpdated, not LinkService.
       remote: "requester",
       taskId: NodeId.make(`personal-agent-task:${key}`),
       requester: { environmentId: self, threadId: agentThreadId },
       assignee: { environmentId: self, threadId: targetThreadId },
-      task: assignmentText(request),
+      task,
       link: {
         linkId: LinkGroupId.make(`${AGENT_TASK_PREFIX}${key}`),
         chainId: LinkChainId.make(`${AGENT_TASK_PREFIX}${key}`),
@@ -1049,8 +1251,8 @@ const make = Effect.gen(function* () {
         parentTaskId: null,
       },
       sender: {
-        threadTitle: AGENT_TITLE,
-        projectTitle: AGENT_TITLE,
+        threadTitle: FWAI_BOT_NAME,
+        projectTitle: FWAI_BOT_NAME,
         purpose: `a request from ${accountLabel(request.from.accountId)} that you approved`,
       },
     });
@@ -1096,8 +1298,9 @@ const make = Effect.gen(function* () {
             title:
               action.title ??
               (assignmentText(request).split("\n")[0]?.slice(0, 80) || "Colleague request"),
+            ...markerFields(key),
             modelSelection: agent.modelSelection,
-            runtimeMode: "approval-required",
+            runtimeMode: yield* workMode(agent.modelSelection),
             interactionMode: "default",
             branch: null,
             worktreePath: null,
@@ -1107,8 +1310,19 @@ const make = Effect.gen(function* () {
           if (requester === null) {
             return { state: "done" as const, detail: "Opened a thread for it.", replied: true };
           }
-          yield* assign(request, key, requester, threadId);
-          return { state: "running" as const, detail: "Started a thread for it." };
+          const start = yield* work.prepareStart(key);
+          if (start === "waits") {
+            return { state: "running" as const, detail: "Started a thread for it." };
+          }
+          const task = workTaskText(request, undefined);
+          yield* assign(request, key, requester, threadId, task);
+          return {
+            state: "running" as const,
+            detail:
+              start === "alone"
+                ? "Started without context from fwai Bot."
+                : "Started a thread for it.",
+          };
         }
         case "share_thread": {
           // A person's action: the owner approved this exact share on the card.
@@ -1152,6 +1366,8 @@ const make = Effect.gen(function* () {
     if (updated !== null && updated.status === "accepted" && outcome.state !== "running") {
       yield* draftReply(updated, key, config);
     }
+    // Reported as running first, so no later pass starts it twice; then the window is asked.
+    if (action.kind === "start_thread") yield* work.advance(key);
   });
 
   /** After the work, the agent drafts the answer; the owner approves it again. */
@@ -1175,6 +1391,7 @@ const make = Effect.gen(function* () {
             pathsEnforced,
             agentDirectory: config.directory,
             triaged: runs.length > 0,
+            contextGiven: config.work.find((record) => record.key === key)?.contextGiven === true,
           }),
           notification: {
             source: { kind: "system" },
@@ -1413,23 +1630,105 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
+  /** The agent's window, while the agent is on here and the window is open; null otherwise. */
+  const liveWindow = Effect.gen(function* () {
+    const { enabled, threadId } = yield* store.get;
+    if (!enabled || threadId === null) return null;
+    return (yield* liveShell(threadId)) === null ? null : threadId;
+  });
+
+  /** The request at exactly this work key, while it is open and this computer's. */
+  const requestAt = Effect.fn("PersonalAgentService.requestAt")(function* (key: string) {
+    const { requestId, resetCount } = parseAgentWorkKey(key);
+    const path = yield* pathNow;
+    if (path === "unknown") return { known: false } satisfies KnownRequest;
+    if (path === "channel") {
+      return yield* channelOps!.ops.handledOf(requestId).pipe(
+        Effect.map((held): KnownRequest => ({
+          known: true,
+          request: held?.open === true && held.resetCount === resetCount ? held.request : null,
+        })),
+        Effect.orElseSucceed((): KnownRequest => ({ known: false })),
+      );
+    }
+    const inbox = yield* Ref.get(oldInbox);
+    return (
+      inbox === null
+        ? { known: false }
+        : { known: true, request: resetCount === 0 ? (inbox.get(requestId) ?? null) : null }
+    ) satisfies KnownRequest;
+  });
+
+  /** A new work thread's mode: Auto, or lower by the administrator's limit or the provider. */
+  const workMode = Effect.fn("PersonalAgentService.workMode")(function* (
+    modelSelection: ModelSelection,
+  ) {
+    const instance = yield* registry.getInstance(modelSelection.instanceId);
+    const mode: RuntimeMode = yield* resolveRuntimeMode(
+      narrowerRuntimeMode("auto", agentWindowMode),
+      undefined,
+      {
+        modelSelection,
+        supportedRuntimeModes:
+          instance === undefined
+            ? undefined
+            : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes,
+      },
+    );
+    return mode;
+  });
+
+  const work = makeAgentWork({
+    store,
+    persist,
+    orchestrator,
+    dispatch,
+    cards: yield* Effect.serviceOption(FwaiConfirmCards.FwaiConfirmCards),
+    requestAt,
+    refresh: Effect.suspend(() => syncNow),
+    handling: handling.withPermits(1),
+    liveWindow,
+    isLive: (threadId) => Effect.map(liveShell(threadId), (shell) => shell !== null),
+    notice,
+    assign: ({ request, key, again, task }) =>
+      assign(request, key, requestThreadId(key), workThreadId(key), task, again),
+    report: (request, state, detail) => report(request, state, detail),
+    draftReply: (request, key) =>
+      Effect.flatMap(store.get, (config) => draftReply(request, key, config)),
+    projectTitle: Effect.fn("PersonalAgentService.projectTitle")(function* (projectId) {
+      const config = yield* store.get;
+      const { projects } = yield* scope.view(config.permissions, config.projectId);
+      return projects.find((project) => project.id === projectId)?.title ?? projectId;
+    }),
+    accountLabel,
+    uuid: crypto.uuidV4().pipe(Effect.orDie),
+    broadestMode: agentWindowMode,
+    isWorkRun: (run, key) => agentRequestIdOfRun(run) === key,
+  });
+
   /**
    * Where an outcome lands: the asking thread; when that is gone (a draft that never started,
-   * archived, deleted), the requester's own agent thread, which relays it; without one, a new
-   * thread in the project the request was sent from.
+   * archived, deleted), the agent's window; without one, a new thread in the project the request
+   * was sent from. A window gets a notice only, never the colleague's words, and no thread in the
+   * agent's own folder is opened for them: `none` leaves the answer to the user's sent requests.
    */
   const outcomeThread = Effect.fn("PersonalAgentService.outcomeThread")(function* (
     request: AgentRequest,
   ) {
+    const askedInWindow = isAgentWindowThreadId(request.from.threadId);
     if ((yield* liveShell(request.from.threadId)) !== null) {
-      return { threadId: request.from.threadId, relayed: false } as const;
+      return {
+        kind: askedInWindow ? "window" : "asker",
+        threadId: request.from.threadId,
+      } as const;
     }
+    const window = yield* liveWindow;
+    if (window !== null) return { kind: "window", threadId: window } as const;
+    if (askedInWindow) return { kind: "none" } as const;
     const config = yield* store.get;
-    if (config.threadId !== null && (yield* liveShell(config.threadId)) !== null) {
-      return { threadId: config.threadId, relayed: true } as const;
-    }
     const origin = config.askOrigins.find((entry) => entry.requestId === request.id)?.origin;
     if (origin === undefined) return null;
+    if (origin.projectId === config.projectId) return { kind: "none" } as const;
     const threadId = ThreadId.make(`agent-reply-${request.id}`);
     if ((yield* liveShell(threadId)) === null) {
       yield* dispatch({
@@ -1447,7 +1746,7 @@ const make = Effect.gen(function* () {
         creationSource: "server",
       });
     }
-    return { threadId, relayed: true } as const;
+    return { kind: "replyThread", threadId } as const;
   });
 
   const handleOutbox = Effect.fn("PersonalAgentService.handleOutbox")(function* (
@@ -1461,15 +1760,16 @@ const make = Effect.gen(function* () {
       });
       return;
     }
+    if (target.kind === "none") return;
+    const toLabel = accountLabel(request.toAccountId);
     // Wakes the receiving thread once per outcome, like a link task result.
     yield* notice({
       key: `wake:${request.id}:${request.status}`,
       threadId: target.threadId,
-      text: requesterWakeText({
-        request,
-        toLabel: accountLabel(request.toAccountId),
-        relayed: target.relayed,
-      }),
+      text:
+        target.kind === "window"
+          ? windowOutcomeText({ request, toLabel })
+          : requesterWakeText({ request, toLabel, relayed: target.kind === "replyThread" }),
       notification: {
         source: { kind: "system" },
         outcome:
@@ -1523,6 +1823,7 @@ const make = Effect.gen(function* () {
     const config = yield* store.get;
     const enabled = isAgentEnvironment && config.threadId !== null;
     if (config.enabled !== enabled) yield* persist((current) => ({ ...current, enabled }));
+    if (!enabled) yield* leaveOldInbox;
   });
 
   /** Takes over who the relay says has the agent; null while it cannot be asked. */
@@ -1540,7 +1841,7 @@ const make = Effect.gen(function* () {
       yield* takeOver(synced);
       return synced;
     }
-    const synced = yield* relay.sync;
+    const synced = yield* syncRelay;
     yield* Ref.set(relayLinked, synced !== null && synced !== "unlinked");
     if (synced === null) return null;
     if (synced === "unlinked") {
@@ -1558,9 +1859,20 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  let scannedOldPath = false;
   const handleSynced = Effect.fnUntraced(function* (synced: RelayAgentSyncResponse | null) {
+    if (synced !== null && !scannedOldPath && (yield* pathNow) === "old") {
+      scannedOldPath = true;
+      // A run that ended while this computer was down reports now, as on the channel.
+      for (const request of synced.inbox) {
+        if (request.status !== "accepted" || request.execution?.state !== "running") continue;
+        const threadId = yield* workOf({ request, key: request.id });
+        if (threadId !== null) yield* handling.withPermits(1)(reportWork(threadId, request.id));
+      }
+    }
     for (const request of synced?.outbox ?? []) yield* handle("outbox", request);
     for (const request of synced?.inbox ?? []) yield* handle("inbox", request);
+    yield* handling.withPermits(1)(work.sweep);
   });
 
   const syncNow = Effect.gen(function* () {
@@ -1574,47 +1886,81 @@ const make = Effect.gen(function* () {
   )(function* (delivery) {
     // The relay addressed this environment; the kind says in which role. On the channel, what
     // it handles comes by message; a reply still wakes the asking thread.
-    if (delivery.kind !== "reply" && (yield* pathNow) !== "old") return;
-    yield* handle(delivery.kind === "reply" ? "outbox" : "inbox", delivery.request);
+    if (delivery.kind === "reply") return yield* handle("outbox", delivery.request);
+    if ((yield* pathNow) !== "old") return;
+    yield* noteOldRequest(delivery.request);
+    yield* handle("inbox", delivery.request);
+    yield* handling.withPermits(1)(work.sweep);
   });
 
-  const onRunUpdated: PersonalAgentService["Service"]["onRunUpdated"] = Effect.fn(
-    "PersonalAgentService.onRunUpdated",
-  )(
-    function* (threadId, run) {
-      const key = agentRequestIdOfRun(run);
-      if (key === null || !isTerminalRun(run)) return;
-      if (yield* orchestrator.restartContinuationPending(run)) return;
+  /** Requests whose work runs or waits in a thread, by it; the scan after a restart fills it again. */
+  const openWork = new Map<string, Set<string>>();
+  const noteOpenWork = (threadId: ThreadId, key: string) =>
+    void openWork.set(threadId, (openWork.get(threadId) ?? new Set()).add(key));
+
+  const reportWork = Effect.fn("PersonalAgentService.reportWork")(
+    function* (threadId: ThreadId, key: string) {
+      noteOpenWork(threadId, key);
       const { requestId, resetCount } = parseAgentWorkKey(key);
+      const over = Effect.sync(() => {
+        openWork.get(threadId)?.delete(key);
+        if (openWork.get(threadId)?.size === 0) openWork.delete(threadId);
+      });
       const via = yield* onChannel;
       if (via !== null) {
         // A run from before the request went back to pending says nothing about it now.
         const held = yield* via.ops.handledOf(requestId).pipe(Effect.orElseSucceed(() => null));
-        if (held === null || held.resetCount !== resetCount) return;
+        if (held === null || held.resetCount !== resetCount) return yield* over;
       }
-      const records = yield* orchestrator.getThreadRecords(threadId, ["messages", "turnItems"], {
+      // Ended already, as when its thread was archived: one result, one draft.
+      const known = yield* requestAt(key);
+      const state = known.known ? known.request?.execution?.state : undefined;
+      if (state === "done" || state === "failed") return yield* over;
+      // The work goes on once what it asked for is answered; only its latest run is its result.
+      if (((yield* work.recordOf(key))?.asks.length ?? 0) > 0) return;
+      const records = yield* orchestrator.getThreadRecords(
+        threadId,
+        ["runs", "messages", "subagents", "providerThreads"],
+        { messageRoles: ["user"] },
+      );
+      const runs = requestRuns(records, (run) => agentRequestIdOfRun(run) === key);
+      const { last: run, waiting } = requestProgress(runs, records);
+      if (run === undefined || !isTerminalRun(run)) return;
+      // Nothing wakes a thread that is gone, so it has no turn left to wait for.
+      const gone = records.thread.archivedAt !== null || records.thread.deletedAt !== null;
+      if (waiting && !gone) return;
+      if (yield* orchestrator.restartContinuationPending(run)) return;
+      const runIds = runs.map(({ id }) => id);
+      const said = yield* orchestrator.getThreadRecords(threadId, ["messages", "turnItems"], {
         messageRoles: ["assistant"],
-        messageRunIds: [run.id],
-        turnItemRunId: run.id,
+        messageRunIds: runIds,
+        turnItemRunIds: runIds,
         turnItemTypes: ["assistant_message", "error"],
       });
       // No executed-model note: the requester reads this as the reply, not as a subagent result.
-      const text = subagentResultForRun({ ...records, providerTurns: [] }, run).text.slice(
+      const text = subagentResultForRun({ ...said, runs, providerTurns: [] }, run).text.slice(
         0,
         32_000,
       );
+      const done = run.status === "completed" && !waiting;
       const payload = {
-        state: run.status === "completed" ? ("done" as const) : ("failed" as const),
-        detail:
-          run.status === "completed" ? "Your thread finished the work." : `The run ${run.status}.`,
+        state: done ? ("done" as const) : ("failed" as const),
+        detail: done
+          ? "Your thread finished the work."
+          : waiting
+            ? "The work thread was archived or deleted."
+            : `The run ${run.status}.`,
         result: text,
       };
       const updated =
         via === null
-          ? ((yield* relay.reportExecution(requestId, payload))?.request ?? null)
+          ? ((yield* relay.reportExecution(requestId, payload).pipe(Effect.tap(noteOldAnswer)))
+              ?.request ?? null)
           : yield* via.ops
               .reportExecution(requestId, payload)
               .pipe(Effect.orElseSucceed(() => null));
+      // Refused for a request that is closed: nothing will be asked for it again.
+      if (updated !== null || (known.known && known.request === null)) yield* over;
       if (updated !== null) yield* draftReply(updated, key, yield* store.get);
     },
     Effect.catchCause((cause) =>
@@ -1622,8 +1968,29 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  /** Where a dispatched action's run is, for the scan after a restart. */
-  const runOf = Effect.fn("PersonalAgentService.runOf")(function* (held: HandledRequest) {
+  const workChanged: PersonalAgentService["Service"]["workChanged"] = (threadId) =>
+    Effect.suspend(() =>
+      openWork.has(threadId)
+        ? handling.withPermits(1)(
+            Effect.forEach([...openWork.get(threadId)!], (key) => reportWork(threadId, key), {
+              discard: true,
+            }),
+          )
+        : Effect.void,
+    );
+
+  const onRunUpdated: PersonalAgentService["Service"]["onRunUpdated"] = (threadId, run) =>
+    Effect.suspend(() => {
+      const key = agentRequestIdOfRun(run);
+      if (key !== null) noteOpenWork(threadId, key);
+      // A run that a subtask or background work woke does not name its request.
+      return isTerminalRun(run) ? workChanged(threadId) : Effect.void;
+    });
+
+  /** The thread a dispatched action's work runs in, once it has a run there, for the scan. */
+  const workOf = Effect.fn("PersonalAgentService.workOf")(function* (
+    held: Pick<HandledRequest, "request" | "key">,
+  ) {
     const action = held.request.decision?.action;
     const threadId =
       action?.kind === "send_to_thread"
@@ -1635,8 +2002,7 @@ const make = Effect.gen(function* () {
     const { runs } = yield* orchestrator
       .getThreadRecords(threadId, ["runs"])
       .pipe(Effect.orElseSucceed(() => ({ runs: [] as ReadonlyArray<OrchestrationV2Run> })));
-    const run = runs.find((candidate) => agentRequestIdOfRun(candidate) === held.key);
-    return run === undefined ? null : { threadId, run };
+    return runs.some((run) => agentRequestIdOfRun(run) === held.key) ? threadId : null;
   });
 
   const askRefusedText = (request: AgentRequest | null, code: string) =>
@@ -1689,9 +2055,9 @@ const make = Effect.gen(function* () {
           if (!row.open || held === null) continue;
           // A run that ended while this computer was down reports now.
           if (scan && held.request.execution?.state === "running") {
-            const found = yield* runOf(held);
-            if (found !== null && isTerminalRun(found.run)) {
-              yield* onRunUpdated(found.threadId, found.run);
+            const threadId = yield* workOf(held);
+            if (threadId !== null) {
+              yield* reportWork(threadId, held.key);
               continue;
             }
           }
@@ -1729,6 +2095,7 @@ const make = Effect.gen(function* () {
             if (done) yield* via.ops.finishWork(row, ["refused"]);
           }
         }
+        yield* work.sweep;
         yield* via.ops.flush();
         yield* via.ops.prune();
       }),
@@ -1750,7 +2117,127 @@ const make = Effect.gen(function* () {
     Effect.withSpan("PersonalAgentService.channelReport"),
   );
 
+  const openedThread = (threadId: string) =>
+    Effect.map(store.get, ({ openedThreads }) =>
+      openedThreads.find((record) => record.threadId === threadId),
+    );
+
+  const currentWindow = Effect.map(store.get, ({ enabled, threadId }) =>
+    enabled ? threadId : null,
+  );
+
+  const openedReports = yield* Semaphore.make(1);
+  const reportOpenedThread = Effect.fn("PersonalAgentService.reportOpenedThread")(
+    function* (threadId: ThreadId) {
+      const record = yield* openedThread(threadId);
+      const windowId = record === undefined ? null : yield* liveWindow;
+      if (record === undefined || windowId === null) return;
+      const facts = yield* openedThreadFacts(orchestrator, threadId);
+      if (!isManaged(record, windowId, facts)) return;
+      const { runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"]);
+      const last = lastFinishedRun(runs);
+      if (last === null || last.id === record.reportedRunId) return;
+      // As for a delegated task: its own tasks, their reports and background commands come first.
+      if (yield* orchestrator.delegatedTaskResultPending(threadId)) return;
+      if (yield* orchestrator.restartContinuationPending(last)) return;
+      const { runs: opening } = yield* orchestrator.getThreadRecords(windowId, ["runs"], {
+        runIds: [record.runId],
+      });
+      const opener = opening.find((run) => run.id === record.runId);
+      // A schedule's or another account's turn there is not the window's work.
+      if (
+        opener !== undefined &&
+        last.unattended !== true &&
+        last.actingAccountId === undefined &&
+        last.originBotDeliveryId === undefined
+      ) {
+        yield* dispatch({
+          ...openedThreadDone({
+            windowId,
+            run: last,
+            link: formatThreadLink(
+              { environmentId: yield* environmentId, threadId },
+              facts.thread.title,
+            ),
+            title: facts.thread.title,
+          }),
+          ...runIdentityFields(opener),
+        });
+      }
+      yield* persist((config) => ({
+        ...config,
+        openedThreads: changeOpenedThread(config.openedThreads, threadId, {
+          reportedRunId: last.id,
+        }),
+      }));
+    },
+    (effect, threadId) =>
+      openedReports
+        .withPermits(1)(effect)
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("A thread the agent's window opened could not be reported", {
+              threadId,
+              cause,
+            }),
+          ),
+        ),
+  );
+
+  const reportOpenedThreads: Effect.Effect<void> = Effect.flatMap(store.get, ({ openedThreads }) =>
+    Effect.forEach(openedThreads, ({ threadId }) => reportOpenedThread(threadId), {
+      discard: true,
+    }),
+  );
+
+  yield* Effect.acquireRelease(
+    Effect.sync(() => registerCurrentWindow(currentWindow)),
+    (unregister) => Effect.sync(unregister),
+  );
+
   return PersonalAgentService.of({
+    openedThread,
+    recordOpenedThread: Effect.fn("PersonalAgentService.recordOpenedThread")(function* (record) {
+      yield* persist((config) => ({
+        ...config,
+        openedThreads: withOpenedThread(config.openedThreads, newOpenedThread(record)),
+      }));
+    }),
+    setManaged: Effect.fn("PersonalAgentService.setManaged")(function* (threadId, managed) {
+      const { userMessageId } = yield* openedThreadFacts(orchestrator, threadId).pipe(
+        Effect.mapError(() => fail("failed", "Could not read that thread.")),
+      );
+      const { runs } = yield* orchestrator
+        .getThreadRecords(threadId, ["runs"])
+        .pipe(Effect.mapError(() => fail("failed", "Could not read that thread.")));
+      const ended = runs.findLast((run) => isTerminalRun(run));
+      yield* persist((config) => ({
+        ...config,
+        openedThreads: changeOpenedThread(
+          config.openedThreads,
+          threadId,
+          managed
+            ? // What ended while it was the user's is no news.
+              { released: false, userMessageId, reportedRunId: ended?.id ?? null }
+            : { released: true },
+        ),
+        // Whoever has it now, its requests are the user's until they say otherwise again.
+        approvedTasks: withTaskGrant(config.approvedTasks, threadId, null),
+      }));
+    }),
+    reportOpenedThread,
+    reportOpenedThreads,
+    forgetOpenedThread: Effect.fn("PersonalAgentService.forgetOpenedThread")(
+      function* (threadId) {
+        if ((yield* openedThread(threadId)) === undefined) return;
+        yield* persist((config) => ({
+          ...config,
+          openedThreads: config.openedThreads.filter((record) => record.threadId !== threadId),
+          approvedTasks: withTaskGrant(config.approvedTasks, threadId, null),
+        }));
+      },
+      Effect.ignoreCause({ log: true }),
+    ),
     getState,
     setEnabled,
     enableAutomatically,
@@ -1758,6 +2245,30 @@ const make = Effect.gen(function* () {
     setPermissions,
     ask,
     isAgentThread,
+    currentWindow,
+    turnedOn: Stream.fromPubSub(turnedOn),
+    mayApproveTask: Effect.fn("PersonalAgentService.mayApproveTask")(function* (threadId, mode) {
+      return isApprovedTask((yield* store.get).approvedTasks, threadId, mode);
+    }),
+    setTaskGrant: Effect.fn("PersonalAgentService.setTaskGrant")(function* (threadId, mode) {
+      yield* persist((config) => ({
+        ...config,
+        approvedTasks: withTaskGrant(config.approvedTasks, threadId, mode),
+      }));
+    }),
+    taskModeChanged: Effect.fn("PersonalAgentService.taskModeChanged")(
+      function* (threadId, mode) {
+        const given = (yield* store.get).approvedTasks.find((task) => task.threadId === threadId);
+        if (given === undefined || given.mode === mode) return;
+        yield* persist((config) => ({
+          ...config,
+          approvedTasks: config.approvedTasks.filter(
+            (task) => task.threadId !== threadId || task.mode === mode,
+          ),
+        }));
+      },
+      Effect.ignoreCause({ log: true }),
+    ),
     isRequestThread: isRequestThreadId,
     inbox,
     propose,
@@ -1768,8 +2279,30 @@ const make = Effect.gen(function* () {
     receive,
     sync: syncNow,
     onRunUpdated,
+    workChanged,
+    askForWork: work.ask,
+    workGranted: work.granted,
+    startWork: Effect.fn("PersonalAgentService.startWork")(function* (input) {
+      yield* requireAgentThread(input.callerThreadId);
+      yield* work.startWith(input.requestId, input.context);
+    }),
+    workRunEnded: Effect.fn("PersonalAgentService.workRunEnded")(function* (threadId) {
+      const key = workKeyOfThreadId(threadId);
+      if (key !== null) yield* work.workRunEnded(key);
+    }),
+    workThreadGone: Effect.fn("PersonalAgentService.workThreadGone")(function* (threadId) {
+      const key = workKeyOfThreadId(threadId);
+      if (key !== null) yield* work.workThreadGone(key);
+    }),
     channelWork,
     channelReport,
+    updateWindow: windowUpdate,
+    windowRunEnded: Effect.fn("PersonalAgentService.windowRunEnded")(function* (threadId) {
+      if ((yield* store.get).threadId !== threadId) return;
+      yield* windowUpdate;
+      // A notice about approved work may have ended without the window's context.
+      yield* handling.withPermits(1)(work.sweep);
+    }),
   });
 });
 
@@ -1779,10 +2312,81 @@ const watchers = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const afterSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
   yield* eventSink.stream({ afterSequence, eventType: "run.updated" }).pipe(
-    Stream.runForEach((stored) =>
-      stored.event.type === "run.updated" && agentRequestIdOfRun(stored.event.payload) !== null
-        ? service.onRunUpdated(stored.event.threadId, stored.event.payload)
+    Stream.runForEach(({ event }) => {
+      if (event.type !== "run.updated") return Effect.void;
+      if (isAgentWindowThreadId(event.threadId)) {
+        return isTerminalRun(event.payload) ? service.windowRunEnded(event.threadId) : Effect.void;
+      }
+      const reported = service.onRunUpdated(event.threadId, event.payload);
+      if (!isTerminalRun(event.payload)) return reported;
+      // Any run there may be the one an answered ask waited for.
+      return reported.pipe(
+        Effect.andThen(service.workRunEnded(event.threadId)),
+        Effect.andThen(service.reportOpenedThread(event.threadId)),
+      );
+    }),
+    Effect.forkScoped,
+  );
+  yield* service.updateWindow.pipe(Effect.forkScoped);
+  // Background work in a session holds a mode change back, and can end without another run.
+  yield* eventSink.stream({ afterSequence, eventType: "provider-thread.updated" }).pipe(
+    Stream.filter(
+      ({ event }) =>
+        event.type === "provider-thread.updated" &&
+        (event.payload.pendingBackgroundTasks ?? []).length === 0,
+    ),
+    Stream.runForEach(({ event }) =>
+      isAgentWindowThreadId(event.threadId)
+        ? service.updateWindow
+        : service.workRunEnded(event.threadId),
+    ),
+    Effect.forkScoped,
+  );
+  // A task of an opened thread can end without another turn there, as when it is stopped.
+  yield* eventSink.stream({ afterSequence, eventType: "subagent.updated" }).pipe(
+    Stream.filter(
+      ({ event }) =>
+        event.type === "subagent.updated" && !isOrchestrationV2WorkActive(event.payload.status),
+    ),
+    Stream.runForEach(({ event }) =>
+      Effect.andThen(
+        service.workChanged(event.threadId),
+        service.reportOpenedThread(event.threadId),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+  // What they wait for can go while something else, such as a dev server, stays in the roster.
+  yield* eventSink.stream({ afterSequence, eventType: "provider-thread.updated" }).pipe(
+    Stream.runForEach(({ event }) =>
+      Effect.andThen(
+        service.workChanged(event.threadId),
+        service.reportOpenedThread(event.threadId),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+  yield* service.reportOpenedThreads.pipe(Effect.forkScoped);
+  yield* eventSink.stream({ afterSequence, eventType: "thread.runtime-mode-updated" }).pipe(
+    Stream.runForEach(({ event }) =>
+      event.type === "thread.runtime-mode-updated"
+        ? service.taskModeChanged(event.threadId, event.payload.runtimeMode)
         : Effect.void,
+    ),
+    Effect.forkScoped,
+  );
+  yield* Stream.merge(
+    eventSink.stream({ afterSequence, eventType: "thread.archived" }),
+    eventSink.stream({ afterSequence, eventType: "thread.deleted" }),
+  ).pipe(
+    Stream.runForEach(({ event }) =>
+      Effect.andThen(
+        service.workThreadGone(event.threadId),
+        Effect.andThen(
+          service.workChanged(event.threadId),
+          service.forgetOpenedThread(event.threadId),
+        ),
+      ),
     ),
     Effect.forkScoped,
   );

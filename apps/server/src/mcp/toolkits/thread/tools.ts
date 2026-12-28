@@ -170,6 +170,7 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
   success: Schema.Union([
     FwaiSchema.pendingRequestListResult, // fwai: upstream's { requestIds } and approvals
     Schema.Struct({ requestId: RuntimeRequestId, questions: Schema.Array(question) }),
+    FwaiSchema.pendingRequestDeniedResult, // fwai:
     OrchestrationV2DispatchCommandResult,
   ]),
 })
@@ -244,6 +245,7 @@ const ThreadSearchTool = Tool.make("t3_thread_search", {
         source: Schema.Literals(["title", "user", "assistant"]),
         snippet: Schema.optional(OrchestrationThreadSearchMatch.fields.snippet),
         messageCreatedAt: Schema.optional(OrchestrationThreadSearchMatch.fields.messageCreatedAt),
+        ...FwaiSchema.searchMatchFields, // fwai:
       }),
     ),
     ...FwaiSchema.searchResultFields, // fwai:

@@ -362,7 +362,7 @@ function SidebarThreadTooltip({
   return (
     <>
       <ThreadHoverCard
-        title={assistantThreadTitle(thread, professionalMode, m)} // fwai:
+        title={assistantThreadTitle(thread, m)} // fwai:
         footer={
           supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
             <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
@@ -1355,7 +1355,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ) : null;
 
   const professionalMode = useProfessionalMode(); // fwai:
-  const rowTitle = assistantThreadTitle(thread, professionalMode, messages); // fwai:
+  const rowTitle = assistantThreadTitle(thread, messages); // fwai:
   const accessibility = resolveSidebarRowAccessibility({
     title: rowTitle, // fwai:
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
@@ -2371,12 +2371,12 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const thread =
     useThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ?? props.thread;
   const accessibility = resolveSidebarRowAccessibility({
-    title: assistantThreadTitle(thread, professionalMode, messages), // fwai:
+    title: assistantThreadTitle(thread, messages), // fwai:
     statusLabel: null,
     projectDisplayName: professionalMode ? props.projectDisplayName : null, // fwai:
     isActive: props.isRouteActive,
   });
-  const shownTitle = assistantThreadTitle(thread, professionalMode, messages); // fwai:
+  const shownTitle = assistantThreadTitle(thread, messages); // fwai:
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   // Results only drag out as chat context; the row keeps its own listbox attributes.
   const { listeners: dragListeners, setNodeRef: setDragNodeRef } = useDraggable({

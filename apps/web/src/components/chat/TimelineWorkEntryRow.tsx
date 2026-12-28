@@ -90,6 +90,7 @@ import {
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
 import { inspectorHasDetail, inspectorRepeatsLabel } from "./V2ItemInspector.logic";
+import { FwaiAgentOutcome } from "../../fwai/FwaiAgentOutcome"; // fwai:
 import { FwaiLocalExecDeviceTag } from "../../fwai/localExec/FwaiLocalExecDeviceTag"; // fwai:
 
 const NO_TARGET_ENVIRONMENT = Atom.make(null);
@@ -349,7 +350,7 @@ export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEn
   const childThreadId =
     item?.type === "notification" ? notificationChildThreadId(item.source) : undefined;
   if (item?.type !== "notification" || childThreadId === undefined) {
-    return <WorkEntryLogRow {...props} />;
+    return <FwaiAgentOutcome item={item} row={<WorkEntryLogRow {...props} />} />; // fwai: a colleague's answer
   }
   const ctx = use(TimelineRowCtx);
   return (

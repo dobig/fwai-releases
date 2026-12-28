@@ -91,6 +91,21 @@ const layerAgent = inMemory(PersonalAgentService.PersonalAgentService, {
 const cautiousThread = ThreadId.make("thread-personal-agent-cautious");
 const delegatedChild = ThreadId.make("thread-personal-agent-child");
 const delegatedGrandchild = ThreadId.make("thread-personal-agent-grandchild");
+const windowThread = ThreadId.make("personal-agent-7d3c1a2e-58a1-4f8e-9c2b-1f0e6a9b4d21");
+const windowTask = ThreadId.make("thread-window-task");
+/** A task the user deleted, which no shell shows any more, and what was made from it. */
+const deletedTask = ThreadId.make("thread-window-task-deleted");
+const forkOfDeleted = ThreadId.make("thread-fork-of-deleted");
+const underMissing = ThreadId.make("thread-under-missing");
+const PARENTS: Readonly<Record<string, ThreadId>> = {
+  // A subagent the agent's thread delegated, and that subagent's own child.
+  [delegatedChild]: agentThread,
+  [delegatedGrandchild]: delegatedChild,
+  [windowTask]: windowThread,
+  [deletedTask]: windowThread,
+  [forkOfDeleted]: deletedTask,
+  [underMissing]: ThreadId.make("thread-missing"),
+};
 const layerThreads = Layer.effect(
   ThreadManagementService.ThreadManagementService,
   Effect.map(ThreadManagementService.ThreadManagementService, (real) =>
@@ -101,11 +116,10 @@ const layerThreads = Layer.effect(
           id,
           id === cautiousThread ? { runtimeMode: "approval-required" } : {},
         );
-        // A subagent the agent's thread delegated, and that subagent's own child.
-        const parent =
-          id === delegatedChild ? agentThread : id === delegatedGrandchild ? delegatedChild : null;
+        const parent = PARENTS[id];
+        if (id === deletedTask) return Effect.succeed(null);
         return Effect.succeed(
-          parent === null
+          parent === undefined
             ? shell
             : {
                 ...shell,
@@ -117,6 +131,12 @@ const layerThreads = Layer.effect(
               },
         );
       },
+      getThreadRecords: ((id: ThreadId) =>
+        id === PARENTS[underMissing]
+          ? Effect.fail("missing")
+          : Effect.succeed({
+              thread: { id, lineage: { parentThreadId: PARENTS[id] ?? null } },
+            })) as unknown as typeof real.getThreadRecords,
     }),
   ),
 ).pipe(Layer.provide(McpToolkitSupport.makeMcpTestBaseLayer({ name: "personal-agent-tool" })));
@@ -219,6 +239,35 @@ const incoming: AgentRequest = {
   expiresAt: "2026-01-08T00:00:00.000Z",
 };
 
+const answered: AgentRequest = {
+  ...incoming,
+  id: AgentRequestId.make("request-out"),
+  body: "My own question",
+  status: "rejected",
+  proposal: null,
+  decision: {
+    by: "user-bob",
+    at: "2026-01-02T00:00:00.000Z",
+    action: { kind: "decline" },
+    text: "COLLEAGUE decision",
+    reason: "COLLEAGUE reason",
+  },
+  execution: {
+    state: "done",
+    detail: "COLLEAGUE detail",
+    result: "COLLEAGUE result",
+    updatedAt: "2026-01-02T00:00:00.000Z",
+  },
+  reply: { text: "COLLEAGUE reply", at: "2026-01-02T00:00:00.000Z" },
+};
+const forwarded: AgentRequest = {
+  ...answered,
+  id: AgentRequestId.make("request-forwarded"),
+  body: "COLLEAGUE body",
+  context: "COLLEAGUE context",
+  forwardedFrom: AgentRequestId.make("request-in"),
+};
+
 /** The phone serving, holding the account's requests and blocked people as the relay would. */
 const servePhone = (asked: Array<FwaiClientActionRequest["request"]>) =>
   Effect.gen(function* () {
@@ -236,7 +285,7 @@ const servePhone = (asked: Array<FwaiClientActionRequest["request"]>) =>
         }
         const result =
           action.operation === "requests"
-            ? { inbox: [incoming], outbox: [], blocked }
+            ? { inbox: [incoming], outbox: [answered, forwarded], blocked }
             : action.operation === "decide" || action.operation === "accept"
               ? { request: { ...incoming, status: "replied" as const } }
               : { blocked };
@@ -362,6 +411,41 @@ it.effect("reads, decides and blocks requests in the client the message came fro
   }).pipe(Effect.scoped, Effect.provide(layerTool()));
 });
 
+it.effect("gives the agent's window and its tasks no words a colleague wrote", () =>
+  Effect.gen(function* () {
+    yield* servePhone([]);
+    for (const thread of [windowThread, windowTask, forkOfDeleted, underMissing]) {
+      const listed = yield* call(scopeOf({ originClientSessionId: phone.sessionId }, thread), {
+        action: "requests",
+      });
+      const { inbox, outbox } = listed.structuredContent as Record<string, unknown>;
+      expect(inbox, thread).toEqual([
+        {
+          id: "request-in",
+          fromAccountId: "user-bob",
+          status: "pending",
+          createdAt: incoming.createdAt,
+          expiresAt: incoming.expiresAt,
+          proposal: {
+            summary: "Point Bob at the checklist",
+            actionKind: "answer",
+            disclosure: ["docs/release.md"],
+            suspicious: [],
+            proposedAt: "2026-01-01T00:00:00.000Z",
+          },
+        },
+      ]);
+      expect(outbox).toMatchObject([
+        { id: "request-out", body: "My own question", status: "rejected" },
+        { id: "request-forwarded", forwardedFrom: "request-in" },
+      ]);
+      expect(text(listed) + JSON.stringify(outbox)).not.toContain("COLLEAGUE");
+    }
+    const elsewhere = yield* call(owner, { action: "requests" });
+    expect(JSON.stringify(elsewhere.structuredContent)).toContain("COLLEAGUE reply");
+  }).pipe(Effect.scoped, Effect.provide(layerTool())),
+);
+
 it.effect("refuses the agent's own thread, a scheduled run, a colleague and a group", () => {
   const asked: Array<FwaiClientActionRequest["request"]> = [];
   return Effect.gen(function* () {
@@ -380,7 +464,7 @@ it.effect("refuses the agent's own thread, a scheduled run, a colleague and a gr
     });
     expect(decide.isError).toBe(true);
     // A subagent the agent delegated, at any depth, gets a fresh id but is refused the same.
-    for (const thread of [delegatedChild, delegatedGrandchild]) {
+    for (const thread of [delegatedChild, delegatedGrandchild, forkOfDeleted, underMissing]) {
       const fromChild = scopeOf({ originClientSessionId: phone.sessionId }, thread);
       const childWiden = yield* call(fromChild, {
         action: "set_permissions",

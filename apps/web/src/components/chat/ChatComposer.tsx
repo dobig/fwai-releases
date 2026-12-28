@@ -1232,7 +1232,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     managedPolicy,
     m,
     runtimeModeLimits,
-  ).filter(Fwai.fwaiRuntimeModeOffered(fwaiAccess, runtimeMode)); // fwai:
+  ).flatMap(Fwai.fwaiRuntimeModeOffered(fwaiAccess, runtimeMode, activeThreadId, m)); // fwai:
   // A thread or draft already above the ceiling would be refused; offer the broadest mode left.
   const runtimeModeCeilingDenial = runtimeModeDenial(managedPolicy, compatibleRuntimeMode, m);
   const runtimeModeCeilingFallback =

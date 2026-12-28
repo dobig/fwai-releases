@@ -161,6 +161,7 @@ export const FWAI_PERMISSION_TOOLS: Readonly<
     "fwai_code_agent_request",
     "fwai_code_agent_thread_list",
     "fwai_code_agent_thread_read",
+    "fwai_code_agent_work_start",
   ],
   "fwai.settings.read": [
     "fwai_code_client_preferences_read",

@@ -54,6 +54,7 @@ import type {
   RelayMessageOutboxFull,
 } from "../relayMessages/RelayMessageCore.ts";
 import * as RelayMessageTypes from "../relayMessages/RelayMessageTypes.ts";
+import { agentWorkKey } from "../../personalAgent/agentWorkKey.ts";
 import {
   makeAgentRows,
   newRow,
@@ -114,20 +115,6 @@ const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const PRIOR_REQUESTS_LIMIT = 5;
 const ASK_WAIT = Duration.seconds(10);
 
-/** Thread, command and task ids carry the reset count once a request went back to pending. */
-export const agentWorkKey = (requestId: string, resetCount: number) =>
-  resetCount === 0 ? requestId : `${requestId}~${resetCount}`;
-
-/** The request id and reset count a work key names. */
-export const parseAgentWorkKey = (key: string) => {
-  const at = key.lastIndexOf("~");
-  if (at < 0) return { requestId: key, resetCount: 0 };
-  const resetCount = Number(key.slice(at + 1));
-  return Number.isInteger(resetCount) && resetCount > 0
-    ? { requestId: key.slice(0, at), resetCount }
-    : { requestId: key, resetCount: 0 };
-};
-
 const refusalReason = (code: string) => {
   switch (code) {
     case "unknown_account":
@@ -135,7 +122,7 @@ const refusalReason = (code: string) => {
     case "not_authorized":
       return "That person is not in your organization.";
     case "no_agent":
-      return "They have not turned on a personal agent.";
+      return "They have not turned on fwai Bot.";
     case "blocked":
       return "They are not taking requests from this person.";
     case "rate_limited":
@@ -590,6 +577,8 @@ export interface HandledRequest {
   readonly generation: number;
   readonly resetCount: number;
   readonly key: string;
+  /** Neither closed nor on its way to another computer. */
+  readonly open: boolean;
   /** The relay accepted the approval it carries; its action may run. */
   readonly registered: boolean;
   /** Its approval came from the old path on this computer, which may have run it already. */
@@ -604,6 +593,7 @@ const handled = (row: AgentRow): HandledRequest | null =>
         generation: row.generation,
         resetCount: row.resetCount,
         key: agentWorkKey(row.requestId, row.resetCount),
+        open: row.open,
         registered:
           row.registeredAt !== null &&
           row.request.decision !== null &&

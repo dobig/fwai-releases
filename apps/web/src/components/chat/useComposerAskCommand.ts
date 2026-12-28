@@ -100,7 +100,7 @@ export function useComposerAskCommand(input: {
         accountId: member.user_id,
         label: member.username,
         description: search.askable.has(member.user_id)
-          ? gt`Has a personal agent`
+          ? gt`Has fwai Bot`
           : gt`Unavailable: no agent`,
       }))
     : [];

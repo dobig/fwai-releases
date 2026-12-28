@@ -243,6 +243,54 @@
       "types": "./src/fwai/sideChatReply.ts",
       "default": "./src/fwai/sideChatReply.ts"
     },
+    "./fwai/guides/*": {
+      "types": "./src/fwai/guides/*.ts",
+      "default": "./src/fwai/guides/*.ts"
+    },
+    "./fwai/agent-names": {
+      "types": "./src/fwai/agentNames.ts",
+      "default": "./src/fwai/agentNames.ts"
+    },
+    "./fwai/agent-work-requests": {
+      "types": "./src/fwai/agentWorkRequests.ts",
+      "default": "./src/fwai/agentWorkRequests.ts"
+    },
+    "./fwai/personal-agent-window": {
+      "types": "./src/fwai/personalAgentWindow.ts",
+      "default": "./src/fwai/personalAgentWindow.ts"
+    },
+    "./fwai/agent-figure": {
+      "types": "./src/fwai/agentFigure/agentFigureState.ts",
+      "default": "./src/fwai/agentFigure/agentFigureState.ts"
+    },
+    "./fwai/agent-figure-colors": {
+      "types": "./src/fwai/agentFigure/agentFigureColors.ts",
+      "default": "./src/fwai/agentFigure/agentFigureColors.ts"
+    },
+    "./fwai/agent-figure-glyph": {
+      "types": "./src/fwai/agentFigure/agentGlyph.ts",
+      "default": "./src/fwai/agentFigure/agentGlyph.ts"
+    },
+    "./fwai/agent-figure-scene": {
+      "types": "./src/fwai/agentFigure/agentFigureScene.ts",
+      "default": "./src/fwai/agentFigure/agentFigureScene.ts"
+    },
+    "./fwai/agent-unread": {
+      "types": "./src/fwai/agentFigure/agentUnread.ts",
+      "default": "./src/fwai/agentFigure/agentUnread.ts"
+    },
+    "./fwai/agent-unread-mark": {
+      "types": "./src/fwai/agentFigure/agentUnreadMark.ts",
+      "default": "./src/fwai/agentFigure/agentUnreadMark.ts"
+    },
+    "./fwai/agent-outcome-notice": {
+      "types": "./src/fwai/agentOutcomeNotice.ts",
+      "default": "./src/fwai/agentOutcomeNotice.ts"
+    },
+    "./fwai/assistant-projects": {
+      "types": "./src/fwai/assistantProjects.ts",
+      "default": "./src/fwai/assistantProjects.ts"
+    },
     "./fwai/personal-agent-threads": {
       "types": "./src/fwai/personalAgentThreads.ts",
       "default": "./src/fwai/personalAgentThreads.ts"

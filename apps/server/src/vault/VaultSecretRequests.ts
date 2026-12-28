@@ -80,6 +80,8 @@ export interface SecretRequestVaultMethods {
     /** Another account's run whose use the owner approved (a group chat's); none for the owner's. */
     readonly accountId?: string;
   }) => Effect.Effect<void, SecretRequestError>;
+  /** The vault entry a ref's value came from, without using the ref; undefined for any other. */
+  readonly entryIdOfRef: (ref: string) => Effect.Effect<VaultEntryId | undefined>;
   /** Where a live ref may be typed into pages, and the entry it came from; leaves it unused. */
   readonly fillTarget: (input: FillRefInput) => Effect.Effect<FillTarget, SecretRequestError>;
   /** A live ref's value and site for the browser that types it, in this process; leaves it unused. */
@@ -126,6 +128,7 @@ const VaultStoredSecret = Schema.fromJsonString(
     site: Schema.optional(StoredSite),
   }),
 );
+const REF_PATTERN = /^secret-ref:[0-9a-f]{32}$/;
 const encodeStored = Schema.encodeEffect(VaultStoredSecret);
 const decodeStored = Schema.decodeUnknownOption(VaultStoredSecret);
 
@@ -565,9 +568,20 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
     ),
   );
 
+  const entryIdOfRef: SecretRequestVaultMethods["entryIdOfRef"] = Effect.fn(
+    "SecretRequests.entryIdOfRef",
+  )(function* (ref) {
+    if (!REF_PATTERN.test(ref)) return undefined;
+    const stored = yield* store.get(storeName(ref as SecretRef));
+    return Option.getOrUndefined(
+      Option.flatMap(stored, (bytes) => decodeStored(new TextDecoder().decode(bytes))),
+    )?.entryId;
+  }, Effect.orDie);
+
   const methods: SecretRequestVaultMethods = {
     answerVaultApproval,
     useVaultEntry,
+    entryIdOfRef,
     fillTarget,
     openFill,
     spendFill,

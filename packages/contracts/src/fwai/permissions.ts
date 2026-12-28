@@ -219,7 +219,7 @@ export const FWAI_PERMISSIONS = {
     standard: true,
     grantedPer: "skill",
   }),
-  "fwai.agent.act": grantable("Act through the owner's personal agent.", { high: true }),
+  "fwai.agent.act": grantable("Act through the owner's fwai Bot.", { high: true }),
   "fwai.workspace.read": grantable("Read the workspace's files.", { standard: true }),
   "fwai.workspace.write": grantable("Change the workspace's files.", { high: true, native: true }),
   "fwai.shell.exec": grantable("Run commands.", { high: true, native: true }),
@@ -349,8 +349,8 @@ export const FWAI_PERMISSIONS = {
       high: true,
     },
   ),
-  "fwai.personalAgent.read": grantable("See the personal agent's settings."),
-  "fwai.personalAgent.configure": never("Change the personal agent and what it may do.", {
+  "fwai.personalAgent.read": grantable("See fwai Bot's settings."),
+  "fwai.personalAgent.configure": never("Change fwai Bot and what it may do.", {
     high: true,
   }),
   "fwai.groupAi.read": grantable(
@@ -389,7 +389,7 @@ export const FWAI_PERMISSIONS = {
   "account.sharing": never("Approve organization sharing and accept invitations.", {
     identity: true,
   }),
-  "account.personalAgent": never("Decide colleagues' requests to the personal agent.", {
+  "account.personalAgent": never("Decide colleagues' requests to fwai Bot.", {
     identity: true,
   }),
   "account.environments": never("Link and unlink the account's environments.", {

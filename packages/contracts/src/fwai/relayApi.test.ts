@@ -272,6 +272,8 @@ const expected = [
     "/v1/client/messages/sync",
     "RelayMessagesBodyLimit,RelayDpopClientAuth",
   ],
+  ["fwaiFeatureGuides", "GET", "/v1/feature-guides", "RelayDpopClientAuth"],
+  ["fwaiFeatureGuides", "PUT", "/v1/feature-guides/:guideId/:end", "RelayDpopClientAuth"],
 ];
 
 describe("FwaiRelayApi", () => {

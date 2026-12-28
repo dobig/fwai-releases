@@ -58,6 +58,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { useThreadRouteTarget } from "./useThreadRouteTarget";
 import { openChatOutsideProject, startsOutsideProject } from "../fwai/generalMode/newChatProject"; // fwai:
+import { useWithoutAssistantProjects } from "../fwai/generalMode/newChatProject"; // fwai:
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
@@ -505,7 +506,7 @@ export function useHandleNewThread() {
   const handleNewThread = useNewThreadHandler();
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const defaultProjectRef = resolveDefaultProjectRef(
-    projects,
+    useWithoutAssistantProjects(projects), // fwai:
     projectOrder,
     lastUsedProjectKey,
     defaultProjectFallbackReady,

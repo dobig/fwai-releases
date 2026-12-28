@@ -47,7 +47,7 @@ import { AgentApprovalCard } from "./AgentRequestCards";
 type Tab = "sent" | "received";
 
 /** One card per window, whatever thread is open. */
-export const useAgentRequestsCardStore = create<{
+const useAgentRequestsCardStore = create<{
   readonly open: boolean;
   readonly tab: Tab;
   readonly toggle: (tab?: Tab) => void;
@@ -250,6 +250,21 @@ function RequestsCardBody() {
         )}
       </ScrollArea>
     </div>
+  );
+}
+
+/** Everything this person asked colleagues, for a page that shows it without a conversation. */
+export function SentAgentRequests() {
+  const { outbox } = useAtomValue(personalAgent.stateValueAtom);
+  const m = useMessages();
+  return outbox.length === 0 ? (
+    <p className="px-4 py-3 text-muted-foreground text-sm">{m(msg("Nothing sent yet."))}</p>
+  ) : (
+    <ul className="flex flex-col">
+      {outbox.toSorted(byNewest).map((request) => (
+        <RequestRow key={request.id} request={request} role="sent" />
+      ))}
+    </ul>
   );
 }
 

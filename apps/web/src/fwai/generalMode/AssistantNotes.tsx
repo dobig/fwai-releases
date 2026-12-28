@@ -22,12 +22,12 @@ export function AssistantNotes(props: {
   if (stored === null || !(props.enabled || unsaved)) return null;
   return (
     <SettingsRow
-      title={<T>Notes for your assistant</T>}
+      title={<T>Notes for fwai Bot</T>}
       description={<T>What you are responsible for, and what it must not share.</T>}
     >
       <div className="py-2">
         <Textarea
-          aria-label={gt`Notes for your assistant`}
+          aria-label={gt`Notes for fwai Bot`}
           maxLength={PERSONAL_AGENT_INSTRUCTIONS_MAX_LENGTH}
           value={draft ?? stored}
           onChange={(event) => props.onDraft(event.target.value)}

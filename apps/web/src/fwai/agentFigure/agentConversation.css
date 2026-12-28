@@ -1,0 +1,5 @@
+/* The timeline's rows are upstream's own components, so the room for the agent's face beside what
+   it says is made from outside. The person's own messages keep their place. */
+[data-fwai-agent-conversation] [data-timeline-row-kind]:not([data-message-role="user"]) {
+  padding-inline-start: 2.75rem;
+}

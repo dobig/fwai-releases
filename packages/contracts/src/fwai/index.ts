@@ -41,6 +41,7 @@ export * from "./notifications.ts";
 export * from "./orchestrationV2.ts";
 export * from "./orchestratorMcp.ts";
 export * from "./personalAgent.ts";
+export * from "./personalAgentProject.ts";
 export * from "./plugins.ts";
 export * from "./pluginTools.ts";
 export * from "./pluginSessionTools.ts";

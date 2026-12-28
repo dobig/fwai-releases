@@ -5,6 +5,7 @@ import {
   FWAI_QUEUE_ACTIONS,
   FWAI_THREAD_ORGANIZE_ACTIONS,
   FWAI_THREAD_ORGANIZE_RESULTS,
+  FwaiPendingRequestDeniedResult,
   FwaiPendingRequestFields,
   FwaiPendingRequestListFields,
   FwaiQueueEntryFields,
@@ -14,6 +15,7 @@ import {
   FwaiThreadOrganizeFields,
   FwaiThreadSearchFields,
   FwaiThreadSearchInThreadResult,
+  FwaiThreadSearchMatchFields,
   OrchestratorMcpModelSelection,
   RuntimeRequestId,
 } from "@t3tools/contracts";
@@ -56,12 +58,14 @@ export const queueResults = [FwaiQueueSetupCancelled] as const;
 
 export const pendingRequestActions = FWAI_PENDING_REQUEST_ACTIONS;
 export const pendingRequestFields = FwaiPendingRequestFields;
+export const pendingRequestDeniedResult = FwaiPendingRequestDeniedResult;
 export const pendingRequestListResult = Schema.Struct({
   requestIds: Schema.Array(RuntimeRequestId),
   ...FwaiPendingRequestListFields,
 });
 
 export const searchFields = FwaiThreadSearchFields;
+export const searchMatchFields = FwaiThreadSearchMatchFields;
 /** With `threadId`, `matches` stays empty and the thread's own matches come here. */
 export const searchResultFields = {
   inThread: Schema.optional(FwaiThreadSearchInThreadResult),

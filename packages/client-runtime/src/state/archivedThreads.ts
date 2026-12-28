@@ -100,7 +100,7 @@ export function createArchivedThreadSnapshotsAtomFamily<E>(options: {
       // Unarchiving is not a shell removal, so this page is not refetched when another client
       // unarchives a thread; the thread is live again and no longer belongs here.
       const shown = (environmentId: EnvironmentId, thread: { readonly id: ThreadId }) => {
-        if (FwaiAgentThreads.isPersonalAgentRequestThreadId(thread.id)) return false; // fwai:
+        if (FwaiAgentThreads.isPersonalAgentOwnThreadId(thread.id)) return false; // fwai:
         const key = threadKey({ environmentId, threadId: thread.id });
         return !hidden.has(key) && !live.has(key);
       };

@@ -28,6 +28,7 @@ import * as ChatBotStore from "../chatBot/ChatBotStore.ts";
 import { isDeliveryThreadId } from "../chatBot/chatBotLanes.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { THREAD_SHARE_FAILURE } from "../orchestration-v2/ThreadShareDecider.ts";
+import { isAgentOwnThreadId } from "../personalAgent/personalAgentPolicy.ts";
 
 /** Grants, revokes and lists a thread's shares (#20). Callers check that the caller owns it. */
 export class ThreadShareService extends Context.Service<
@@ -88,10 +89,15 @@ const make = Effect.gen(function* () {
   // Absent where group chat bots are not wired (unit tests); then nothing is bound.
   const chatBots = yield* Effect.serviceOption(ChatBotStore.ChatBotStore);
 
-  /** A thread a group chat's AI runs in is never shared: its sharees would read the group. */
+  /**
+   * A thread a group chat's AI runs in is never shared: its sharees would read the group. Nor is
+   * the personal agent's window or a colleague request's thread, which are their owner's alone.
+   */
   const refuseChatBotThread = Effect.fn("ThreadShareService.refuseChatBotThread")(function* (
     threadId: ThreadId,
   ) {
+    if (isAgentOwnThreadId(threadId))
+      return yield* new ThreadShareError({ reason: "thread_unavailable" });
     if (isDeliveryThreadId(threadId))
       return yield* new ThreadShareError({ reason: "chat_bot_bound" });
     if (Option.isNone(chatBots)) return;

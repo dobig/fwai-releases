@@ -20,6 +20,7 @@ import {
 } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
+import { readChatProjects } from "../fwai/generalMode/newChatProject"; // fwai:
 import { readProfessionalMode } from "../fwai/generalMode/professionalMode"; // fwai:
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
 import {
@@ -96,7 +97,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       activeDraftThread,
       activeThread: activeThread ?? undefined,
       defaultProjectRef: resolveDefaultProjectRef(
-        readProjects(),
+        readChatProjects(), // fwai: never the agent's folder
         useUiStateStore.getState().projectOrder,
         lastUsedProjectKey,
         appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),

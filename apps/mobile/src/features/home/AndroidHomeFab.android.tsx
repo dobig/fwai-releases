@@ -26,6 +26,7 @@ import {
   floatingTabsMetrics,
 } from "../layout/workspace/floating-workspace-tabs";
 import { useEnabledNavigationTabs } from "../layout/workspace/navigation-tabs";
+import { AndroidAgentFigureSeat } from "../../fwai/agentFigure/AgentFigureSeat"; // fwai:
 import { useSoftKeyboardShowing } from "../keyboard/useSoftKeyboardShowing";
 import {
   useAppearancePreferences,
@@ -114,6 +115,10 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
           </FabTopContext>
         </FabScrollContext>
       </WorkspaceTabsContext>
+      <AndroidAgentFigureSeat // fwai: the agent's figure sits on this button
+        button={showFab && !props.sidebar ? { size, wide: expanded && !floatingTabsEnabled } : null} // fwai:
+        at={floatingTabsEnabled ? floatingTabsComposePosition(insets.bottom, size) : fabPosition} // fwai:
+      />
       {showFab ? (
         <ScrollComposeButton
           key={`${appearance.baseFontSize}:${fontScale}:${floatingWidth}`}

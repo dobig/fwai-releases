@@ -13,7 +13,9 @@ card says, in fwai's own words, what the call would do; for a call that keeps wo
 (a setting, an MCP server, a provider) it says so. **Approve** lets that one call run; **Decline**
 tells the agent you did not approve it. Only you can answer, from your own signed-in device; an
 agent can never answer a card, not even one in another thread. A card nobody answers expires after
-an hour, and restarting the environment ends every waiting card as not approved.
+an hour, and restarting the environment ends every waiting card as not approved. Only the cards
+in your agent's window for [work you approved for a colleague](personal-agent.md#work-you-approve-for-a-colleague)
+wait as long as it takes; such work has limits of its own in every mode.
 
 What waits for a card depends on the permission mode:
 
@@ -21,11 +23,14 @@ What waits for a card depends on the permission mode:
   to other threads, opening a browser, creating a pull request or changing the environment. Reading
   something sensitive also waits: all your direct messages, other CLI sessions, or the list of your
   credentials.
-- **Auto**: work inside the thread and its repository goes ahead, merging a pull request aside;
-  changes to the environment, your account and your devices still wait.
+- **Auto**: work inside the thread and its repository goes ahead, merging a pull request aside, and
+  so does using a vault entry its project may use, by name; changes to the environment, your account
+  and your devices still wait.
 - **Full access**: almost everything goes ahead. These still wait, and this cannot be turned off:
   - approving something on someone's behalf (another thread's request, a share, a device, a group
-    AI's request);
+    AI's request); an agent approves by itself only single commands and file accesses of the tasks it
+    delegated in the same turn, and [fwai Bot](personal-agent.md) those of its own tasks
+    in **Auto**;
   - changes that keep applying to every thread later, such as security settings, project scripts,
     MCP servers and providers (ordinary settings go ahead);
   - anything that opens your machine to others: network access, publishing a project, fwai

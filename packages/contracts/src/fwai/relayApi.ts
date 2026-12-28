@@ -7,6 +7,7 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 
 import { EnvironmentId, ThreadId } from "../baseSchemas.ts";
+import { FeatureGuideSeen, RelayFeatureGuidesResponse } from "./featureGuides.ts";
 import { AgentAccountId, AgentRequestId } from "./personalAgent.ts";
 import {
   RelayAuthInvalidError,
@@ -1448,6 +1449,27 @@ const FwaiChatBotPermissionsGroup = HttpApiGroup.make("fwaiChatBotPermissions")
   )
   .annotate(OpenApi.Description, "Group bots asking their owners for permissions.");
 
+/** Feature guides: what the caller has seen, on any of its devices. */
+const FwaiFeatureGuidesGroup = HttpApiGroup.make("fwaiFeatureGuides")
+  .add(
+    HttpApiEndpoint.get("listSeenFeatureGuides", "/v1/feature-guides", {
+      headers: RelayDpopRequestHeaders,
+      success: RelayFeatureGuidesResponse,
+      error: RelayAuthAndInternalErrors,
+    })
+      .annotate(OpenApi.Summary, "List the guides the caller has seen, by kind of device")
+      .middleware(RelayDpopClientAuth),
+    HttpApiEndpoint.put("markFeatureGuideSeen", "/v1/feature-guides/:guideId/:end", {
+      headers: RelayDpopRequestHeaders,
+      params: FeatureGuideSeen,
+      success: RelayFeatureGuidesResponse,
+      error: RelayAuthAndInternalErrors,
+    })
+      .annotate(OpenApi.Summary, "Remember that the caller has seen a guide on a kind of device")
+      .middleware(RelayDpopClientAuth),
+  )
+  .annotate(OpenApi.Description, "Which feature guides an account has seen.");
+
 export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
   .add(
     FwaiThreadSharesGroup,
@@ -1460,15 +1482,17 @@ export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
     FwaiChatBotPermissionsGroup,
     FwaiMessagesGroup,
     FwaiClientSyncGroup,
+    FwaiFeatureGuidesGroup,
   )
   .annotate(OpenApi.Title, "fwai Relay API")
   .annotate(OpenApi.Version, "1.0.0")
   .annotate(
     OpenApi.Description,
-    "fwai's additions to the relay control plane: sharing, personal agents, vault sync, linked threads, tunnel usage and chat.",
+    "fwai's additions to the relay control plane: sharing, personal agents, vault sync, linked threads, tunnel usage, chat and feature guides.",
   );
 export type FwaiRelayApi = typeof FwaiRelayApi;
 
+export * from "./featureGuides.ts";
 export * from "./relayMessages.ts";
 export * from "./relayClientSync.ts";
 export * from "./agentMessages.ts";

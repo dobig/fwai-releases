@@ -3,7 +3,6 @@ import type { AnyRouter } from "@tanstack/react-router";
 import type { AtomRegistry } from "effect/reactivity";
 import { getMessages, msg, part, plural } from "gt-react";
 
-import { readProfessionalMode } from "../../fwai/generalMode/professionalMode";
 import { personalAgent } from "../../state/personalAgent";
 import { toastManager } from "../ui/toast";
 import { openPersonalAgent } from "./openPersonalAgent";
@@ -26,9 +25,7 @@ export function startAgentRequestNotifications(
     toastManager.add({
       type: "info",
       title,
-      description: readProfessionalMode()
-        ? m(msg("Your personal agent prepared it; nothing is sent until you decide."))
-        : m(msg("Your personal assistant prepared it; nothing is sent until you decide.")),
+      description: m(msg("fwai Bot prepared it; nothing is sent until you decide.")),
       actionProps: { children: m(msg("Review")), onClick: review },
     });
     if (

@@ -1,3 +1,4 @@
+import { FWAI_BOT_NAME } from "@t3tools/contracts"; // fwai:
 import { useAtomValue } from "@effect/atom-react";
 import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
 import {
@@ -150,7 +151,7 @@ function ConfiguredSettingsRouteScreen() {
         {
           id: "SettingsAgent",
           icon: "robot",
-          label: gt`Personal agent`,
+          label: FWAI_BOT_NAME, // fwai:
           disabled: !signedInUser,
           target: "SettingsAgent",
         },

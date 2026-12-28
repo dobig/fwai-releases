@@ -343,6 +343,7 @@ import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { AgentRequestsCard } from "./personalAgent/AgentRequestsCard"; // fwai:
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import * as Fwai from "../fwai/fwaiChatView"; // fwai:
+import { pickedRuntimeMode } from "@t3tools/client-runtime/fwai/personal-agent-window"; // fwai:
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
@@ -1251,7 +1252,7 @@ export default function ChatView(props: ChatViewProps) {
   const defaultRuntimeMode = resolveProjectSettings(settings, activeThread?.projectId ?? null)
     .settings.defaultRuntimeMode;
   const runtimeMode =
-    composerRuntimeMode ??
+    pickedRuntimeMode(activeThread?.id, composerRuntimeMode) ?? // fwai: fixed in the agent's window
     (isServerThread ? activeThread?.runtimeMode : undefined) ??
     defaultRuntimeMode;
   const isLocalDraftThread = !isServerThread && localDraftThread !== undefined;
@@ -4156,6 +4157,7 @@ export default function ChatView(props: ChatViewProps) {
             />
             <div
               {...conversationArea}
+              {...Fwai.agentConversationProps(threadId)} // fwai: room for its face
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>

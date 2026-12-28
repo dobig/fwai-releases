@@ -45,6 +45,7 @@ const cards = (asked: Array<ReadonlyArray<string>>) =>
         asked.push(input.permissions);
         return "approved" as const;
       }),
+    openStanding: () => Effect.die("unused"),
     release: () => Effect.void,
     answer: () => Effect.void,
     subscribe: () => Stream.empty,

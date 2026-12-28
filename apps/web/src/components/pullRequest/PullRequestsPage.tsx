@@ -1,3 +1,5 @@
+import { useAssistantProjectKeys } from "../../fwai/generalMode/assistantProject"; // fwai:
+import { withoutAssistantProjects } from "../../fwai/generalMode/assistantProjectKeys"; // fwai:
 import { heldPullRequestListEntriesAtom } from "@t3tools/client-runtime/state/pull-requests";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -1807,6 +1809,7 @@ function PullRequestFiltersMenuInSidebarOrder(
   props: ComponentProps<typeof PullRequestFiltersMenu>,
 ) {
   const sidebarProjectGroups = useSidebarProjectGroups();
-  const projects = sortProjectsByGroupOrder(props.projects, sidebarProjectGroups);
+  const listed = withoutAssistantProjects(props.projects, useAssistantProjectKeys()); // fwai:
+  const projects = sortProjectsByGroupOrder(listed, sidebarProjectGroups); // fwai:
   return <PullRequestFiltersMenu {...props} projects={projects} />;
 }
