@@ -101,9 +101,16 @@ else
     annotation="$(git for-each-ref --format='%(contents)' "refs/tags/$ours")"
   fi
 fi
-# The mobile app, every workspace package it may pull in, its patches, the prod
-# endpoints baked into it, and the build itself.
-paths=(apps/mobile packages patches deploy/stages/prod.env "$build_script")
+# Everything the app's native part and runtime may depend on, so that a change
+# elsewhere is safely not due. Unchanged paths only skip resolving the runtime: list
+# too much rather than too little. The mobile app, every workspace package it may
+# pull in, its patches, the prod endpoints baked into it, and the build itself;
+# what app.config.ts and fingerprint.config.js read from outside apps/mobile (the
+# Apple Speech engine, behind a symlink git diff does not follow; the app icons;
+# scripts/lib; the release version); and the root pnpm files autolinking follows.
+paths=(apps/mobile packages patches deploy/stages/prod.env "$build_script"
+  native/apple-speech assets scripts/lib apps/desktop/package.json
+  package.json pnpm-workspace.yaml pnpm-lock.yaml .pnpmfile.cjs)
 if git diff --quiet "$base" "$target" -- "${paths[@]}"; then
   echo "not due: nothing the $label app is built from changed since $last"
   exit 1

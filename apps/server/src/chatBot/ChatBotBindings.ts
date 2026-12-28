@@ -44,6 +44,11 @@ import * as ChatBotStore from "./ChatBotStore.ts";
 import * as ChatBotTopicStore from "./ChatBotTopicStore.ts";
 import type { SessionPermissions } from "./chatBotRunPolicy.ts";
 import { deliveryThreadIdFor } from "./chatBotLanes.ts";
+import {
+  deliveryAnswerRuns,
+  deliveryReplyMessageId,
+  deliveryRequestMessageId,
+} from "./chatBotReplyTarget.ts";
 
 export { chatBotModelSelection };
 
@@ -83,7 +88,10 @@ export class ChatBotBindings extends Context.Service<
     readonly addByBot: (
       input: AddByBotInput,
     ) => Effect.Effect<AddByBotResult, ChatBotService.ChatBotToolError>;
-    /** Where a request held here ran: its topic's side chat, its own older one, or the AI's thread. */
+    /**
+     * Where a request held here ran: its topic's side chat, its own older one, or the AI's thread;
+     * and which of its messages there the group message is.
+     */
     readonly deliveryThread: (
       input: FwaiChatBotDeliveryThreadInput,
     ) => Effect.Effect<FwaiChatBotDeliveryThread>;
@@ -484,8 +492,41 @@ const make = Effect.gen(function* () {
       deliveryThreadIdFor(input.deliveryId),
       ThreadId.make(row.threadId),
     ];
-    for (const threadId of candidates) if (yield* exists(threadId)) return { threadId };
+    for (const threadId of candidates) {
+      if (yield* exists(threadId)) return { threadId, ...(yield* replyTarget(threadId, input)) };
+    }
     return { threadId: null };
+  });
+
+  /** Where in `threadId` the group message is: its answer, else the request itself. */
+  const replyTarget = Effect.fn("ChatBotBindings.replyTarget")(function* (
+    threadId: ThreadId,
+    input: FwaiChatBotDeliveryThreadInput,
+  ) {
+    const { runs } = yield* threads
+      .getThreadRecords(threadId, ["runs"])
+      .pipe(Effect.orElseSucceed(() => ({ runs: [] as const })));
+    const runIds = deliveryAnswerRuns(runs, input.deliveryId).map((run) => run.id);
+    if (runIds.length > 0) {
+      const records = yield* threads
+        .getThreadRecords(threadId, ["messages", "turnItems"], {
+          messageRoles: ["assistant"],
+          messageRunIds: runIds,
+          turnItemRunIds: runIds,
+          turnItemTypes: ["assistant_message"],
+        })
+        .pipe(Effect.orElseSucceed(() => undefined));
+      const replyMessageId =
+        records === undefined
+          ? undefined
+          : deliveryReplyMessageId({ ...records, runs }, input.deliveryId, input.sentAt);
+      if (replyMessageId !== undefined) return { replyMessageId };
+    }
+    const requestMessageId = deliveryRequestMessageId(input.deliveryId);
+    const { messages } = yield* threads
+      .getThreadRecords(threadId, ["messages"], { messageIds: [requestMessageId] })
+      .pipe(Effect.orElseSucceed(() => ({ messages: [] as const })));
+    return messages.some((message) => message.id === requestMessageId) ? { requestMessageId } : {};
   });
 
   // Adding never narrows anything, so no request needs stopping.

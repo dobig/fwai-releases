@@ -38,7 +38,11 @@ import type {
   RelayChatContactRequestAcceptResponse,
   RelayChatContactRequestsResponse,
 } from "@t3tools/contracts";
-import type { FwaiRelayApi } from "@t3tools/contracts/fwai/relayApi";
+import type {
+  FeatureGuideSeen,
+  FwaiRelayApi,
+  RelayFeatureGuidesResponse,
+} from "@t3tools/contracts/fwai/relayApi";
 import {
   RelayEnvironmentConnectScope,
   type RelayDpopAccessTokenScope,
@@ -69,6 +73,8 @@ type FwaiChatBotPermissionsClient = FwaiRelayClient["fwaiChatBotPermissions"];
 type FwaiChatBotPermissionsUrls = HttpApiClient.UrlBuilder<
   typeof FwaiRelayApi
 >["fwaiChatBotPermissions"];
+type FwaiFeatureGuidesClient = FwaiRelayClient["fwaiFeatureGuides"];
+type FwaiFeatureGuidesUrls = HttpApiClient.UrlBuilder<typeof FwaiRelayApi>["fwaiFeatureGuides"];
 
 /** Typed refusals the chat endpoints declare beyond the relay's shared auth and internal ones. */
 export type FwaiChatRelayError =
@@ -140,6 +146,18 @@ export type FwaiChatRequest<A, E extends FwaiChatCallError> = (
         headers: FwaiChatDpopHeaders,
       ) => Effect.Effect<A, E>;
     }
+  | {
+      /** fwai: which feature guides the account has seen; no part of chat but its call. */
+      readonly group: "fwaiFeatureGuides";
+      readonly target: (urls: FwaiFeatureGuidesUrls) => {
+        readonly method: HttpMethod.HttpMethod;
+        readonly url: string;
+      };
+      readonly call: (
+        client: FwaiFeatureGuidesClient,
+        headers: FwaiChatDpopHeaders,
+      ) => Effect.Effect<A, E>;
+    }
 ) & {
   /** Longer than the relay's usual request timeout: uploads. */
   readonly timeoutMs?: number;
@@ -185,7 +203,9 @@ export function makeFwaiChatCall(
               ? input.request.target(deps.fwaiUrlBuilder.fwaiChatBots)
               : input.request.group === "fwaiChatBotPermissions"
                 ? input.request.target(deps.fwaiUrlBuilder.fwaiChatBotPermissions)
-                : input.request.target(deps.fwaiUrlBuilder.fwaiChat),
+                : input.request.group === "fwaiFeatureGuides"
+                  ? input.request.target(deps.fwaiUrlBuilder.fwaiFeatureGuides)
+                  : input.request.target(deps.fwaiUrlBuilder.fwaiChat),
         },
         (authorization) => {
           const headers = deps.dpopHeaders(authorization);
@@ -195,7 +215,9 @@ export function makeFwaiChatCall(
               ? request.call(deps.fwaiClient.fwaiChatBots, headers)
               : request.group === "fwaiChatBotPermissions"
                 ? request.call(deps.fwaiClient.fwaiChatBotPermissions, headers)
-                : request.call(deps.fwaiClient.fwaiChat, headers)
+                : request.group === "fwaiFeatureGuides"
+                  ? request.call(deps.fwaiClient.fwaiFeatureGuides, headers)
+                  : request.call(deps.fwaiClient.fwaiChat, headers)
           ).pipe(Effect.mapError(mapError));
           const TimedOut = deps.fwaiChatTimedOut;
           const timeoutMs = request.timeoutMs;
@@ -214,6 +236,23 @@ export function makeFwaiChatCall(
       )
       .pipe(Effect.withSpan("clientRuntime.managedRelay.chatCall"), withRelayClientTracing);
 }
+
+type FeatureGuidesRequest = FwaiChatRequest<
+  RelayFeatureGuidesResponse,
+  Effect.Error<ReturnType<FwaiFeatureGuidesClient["listSeenFeatureGuides"]>>
+>;
+
+export const listSeenFeatureGuides: FeatureGuidesRequest = {
+  group: "fwaiFeatureGuides",
+  target: (urls) => ({ method: "GET", url: urls.listSeenFeatureGuides() }),
+  call: (client, headers) => client.listSeenFeatureGuides({ headers }),
+};
+
+export const markFeatureGuideSeen = (params: FeatureGuideSeen): FeatureGuidesRequest => ({
+  group: "fwaiFeatureGuides",
+  target: (urls) => ({ method: "PUT", url: urls.markFeatureGuideSeen({ params }) }),
+  call: (client, headers) => client.markFeatureGuideSeen({ headers, params }),
+});
 
 export const getChatPreferences: FwaiChatRequest<
   ChatPreferences,

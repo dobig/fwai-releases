@@ -1,6 +1,7 @@
 // fwai: runs every MCP call through the run-mode matrix (permissions/modeDecision.ts, the permissions
 // design §7d) once its principal's permission check passed: the owner's threads and their tasks,
 // collaborators' runs, external MCP clients and group chat runs. 🟨 asks the owner by confirm card.
+import { linkOriginIsFenced } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -13,13 +14,16 @@ import type * as FwaiGatewayAuth from "../../fwaiGateway/FwaiGatewayAuth.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import {
+  type AgentWindow,
   type ApprovalSubjectServices,
   approvalCardQuestion,
   pendingApprovalExempt,
+  windowRequestRefusal,
 } from "./approveForOthers.ts";
 import { issueQuestion } from "./permissions/approveForOthers.ts";
 import { callerRunLimits } from "./callerRun.ts";
-import { ModeCleared } from "./modeCleared.ts";
+import { userWordAt } from "./windowUserWord.ts";
+import { ModeCleared, WorkVaultGranted } from "./modeCleared.ts";
 import {
   confirmCall,
   confirmCardsApply,
@@ -50,6 +54,8 @@ export interface ModeGateServices {
   readonly gatewayAuth?: Option.Option<FwaiGatewayAuth.FwaiGatewayAuth["Service"]> | undefined;
   /** Where an approval card reads the item it approves from. */
   readonly approvalSubjects?: ApprovalSubjectServices | undefined;
+  /** Whose tasks' requests its own later runs may approve. */
+  readonly agentWindow?: AgentWindow | undefined;
 }
 
 /**
@@ -63,6 +69,14 @@ export class ModeGateWithoutCardsForTests extends Context.Reference<boolean>(
 ) {}
 
 const ACTIVE = ["preparing", "starting", "running", "waiting"] as const;
+
+/** A thread's run with no other account, group chat, outside client or fencing link behind it. */
+export const ownerOwnCaller = (scope: McpInvocationContext.McpInvocationScope) =>
+  scope.thread !== undefined &&
+  scope.client === undefined &&
+  scope.fwaiRun?.actingAccountId === undefined &&
+  scope.fwaiRun?.originBotDeliveryId === undefined &&
+  scope.fwaiRun?.fencedLink !== true;
 
 const isThreadNotFound = Schema.is(ProjectionStore.ProjectionStoreThreadNotFoundError);
 
@@ -87,7 +101,11 @@ export const callerModes = Effect.fn("fwai.modeGate.callerModes")(function* (
   }
   const read = scope.fwaiRun?.modes;
   if (read !== undefined) {
-    return { ...read, unattended: scope.fwaiRun?.unattended === true } satisfies CallerRunModes;
+    return {
+      ...read,
+      unattended: scope.fwaiRun?.unattended === true,
+      ownerOwnRun: ownerOwnCaller(scope),
+    } satisfies CallerRunModes;
   }
   // A server built without projections (tests): the declarations' own checks decide.
   if (Option.isNone(services.projections)) return undefined;
@@ -111,6 +129,12 @@ export const callerModes = Effect.fn("fwai.modeGate.callerModes")(function* (
   return {
     ...callerRunLimits(scope, records.thread),
     unattended: scope.fwaiRun?.unattended === true || calling?.unattended === true,
+    ownerOwnRun:
+      ownerOwnCaller(scope) &&
+      calling?.actingAccountId === undefined &&
+      calling?.originBotDeliveryId === undefined &&
+      records.thread.originBotDeliveryId === undefined &&
+      (records.thread.linkOrigin === undefined || !linkOriginIsFenced(records.thread.linkOrigin)),
   } satisfies CallerRunModes;
 });
 
@@ -206,6 +230,24 @@ const decideMode = Effect.fn("fwai.modeGate.decide")(function* (
   });
 });
 
+const NOT_ASKED_TEXT =
+  "Your user did not ask for this in the turn you are in, and they are not here to confirm it. Do not try again: tell them what waits and where they answer it. You may do it in a reply to their own message.";
+
+/**
+ * The agent's window answers for someone else by card only in a reply to its user: a card in a run
+ * a report or a check-in started would hold the window with nobody there to answer it.
+ */
+const wakeApprovalRefusal = Effect.fn("fwai.modeGate.wakeApproval")(function* (
+  scope: McpInvocationContext.McpInvocationScope,
+  { agentWindow, projections }: ModeGateServices,
+) {
+  const caller = scope.thread?.threadId;
+  if (caller === undefined || agentWindow === undefined || Option.isNone(agentWindow)) return;
+  if (Option.isNone(projections) || !(yield* agentWindow.value.isAgentThread(caller))) return;
+  const word = ownerOwnCaller(scope) ? yield* userWordAt(scope, projections.value) : null;
+  return word === null ? NOT_ASKED_TEXT : undefined;
+});
+
 /**
  * Runs `handle` as the matrix says: unasked, after the owner approves a card, or never. A run
  * cleared here is marked `ModeCleared` for the declaration.
@@ -230,6 +272,10 @@ export const modeGatedCall = Effect.fn("fwai.modeGate.call")(function* <A, E, R>
   if (gated === undefined) return yield* handle(payload);
   if (gated === "unreadable") return refusal(CANNOT_ASK_TEXT);
   const { call, decision, modes } = gated;
+  // The owner allowed this entry for the colleague's request the thread works for, in any mode.
+  if (call.row === "secretUse" && modes.interactionMode !== "plan" && (yield* WorkVaultGranted)) {
+    return yield* handle(payload).pipe(Effect.provideService(ModeCleared, { confirmed: true }));
+  }
   const approving = call.row === "approveForOthers";
   const issuing = call.row === "issueIdentity";
   if (decision.kind === "refuse") {
@@ -248,10 +294,17 @@ export const modeGatedCall = Effect.fn("fwai.modeGate.call")(function* <A, E, R>
   if (
     name === "t3_pending_request" &&
     approving &&
-    (yield* pendingApprovalExempt(args, scope, modes, services.projections))
+    (yield* pendingApprovalExempt(args, scope, modes, services.projections, services.agentWindow))
   ) {
     return yield* cleared(false);
   }
+  const windowRefusal =
+    name === "t3_pending_request"
+      ? yield* windowRequestRefusal(args, scope, services.projections, services.agentWindow)
+      : approving
+        ? yield* wakeApprovalRefusal(scope, services)
+        : undefined;
+  if (windowRefusal !== undefined) return refusal(windowRefusal);
   const cardsApply = yield* confirmCardsApply;
   if (!cardsApply && (yield* ModeGateWithoutCardsForTests)) return yield* handle(payload);
   if (scope.thread === undefined) {

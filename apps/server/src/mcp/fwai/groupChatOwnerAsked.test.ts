@@ -137,6 +137,7 @@ const world = (
         asked.push(input.tool);
         return "approved" as const;
       }),
+    openStanding: () => Effect.die("unused"),
     release: () => Effect.void,
     answer: () => Effect.void,
     subscribe: () => Stream.empty,

@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, FWAI_BOT_NAME, type ThreadId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
@@ -38,7 +38,7 @@ export const FWAI_ACTION_ICONS: Record<string, AppSymbolName> = {
 };
 
 /**
- * fwai's command palette entries: personal agent, sharing, secrets and team settings (listed
+ * fwai's command palette entries: fwai Bot, sharing, secrets and team settings (listed
  * after Scheduled tasks), and share, `/ask`, Link with… and Copy to… for the open thread (after upstream's
  * thread actions). Memoized so the palette's own item list stays memoized.
  */
@@ -88,8 +88,8 @@ export function useFwaiPaletteActions(
       {
         key: "personalAgent",
         kind: "action",
-        title: gt`Personal agent`,
-        searchTerms: ["agent", "ask", "requests", "approve"],
+        title: FWAI_BOT_NAME,
+        searchTerms: ["personal agent", "agent", "ask", "requests", "approve"],
         run: openPersonalAgent,
       },
       {

@@ -130,7 +130,6 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { SharedThreadSections } from "../threads/SharedThreadSections";
-import { AgentRequestSections } from "../threads/AgentRequestSections";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
@@ -139,6 +138,7 @@ import {
   type BulkThreadListHandlers,
 } from "../threads/ThreadListSelectionBar";
 import * as FwaiGroupBot from "../../fwai/chat/groupBotThreadList"; // fwai: group bot folder
+import { useIsChoosableScope } from "../../fwai/personalAgent/agentProjects"; // fwai:
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -409,6 +409,7 @@ export function HomeScreen(props: HomeScreenProps) {
       ),
     [projects, selectedEnvironmentId, projectGroupingMode, m],
   );
+  const isChoosable = useIsChoosableScope(); // fwai:
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
     [projectScopes],
@@ -976,7 +977,6 @@ export function HomeScreen(props: HomeScreenProps) {
             }}
           >
             <View className="w-full max-w-[430px]">
-              <AgentRequestSections pane={primaryColumn ? "sidebar" : "screen"} />
               <SharedThreadSections pane={primaryColumn ? "sidebar" : "screen"} />
               <EmptyState
                 title={emptyState.title}
@@ -1025,10 +1025,12 @@ export function HomeScreen(props: HomeScreenProps) {
               pendingTasks: [],
               projectSortOrder: "updated_at",
             }),
-          ).map((scope) => ({
-            key: scope.key,
-            label: scope.title,
-          }))}
+          )
+            .filter(isChoosable) // fwai:
+            .map((scope) => ({
+              key: scope.key,
+              label: scope.title,
+            }))}
           selectedEnvironmentId={props.selectedEnvironmentId}
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
@@ -1043,7 +1045,6 @@ export function HomeScreen(props: HomeScreenProps) {
       ) : null}
       {hasSearchQuery ? null : (
         <>
-          <AgentRequestSections pane={primaryColumn ? "sidebar" : "screen"} />
           {/* A non-empty list carries shared threads as a row above Settled. */}
           {threadListItems.length === 0 ? (
             <SharedThreadSections pane={primaryColumn ? "sidebar" : "screen"} />

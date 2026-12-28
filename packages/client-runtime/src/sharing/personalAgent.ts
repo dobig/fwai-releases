@@ -43,18 +43,52 @@ export function requestsForThread(
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
 }
 
-/** Requests waiting for this person to accept, edit, forward or reject. */
+/** Still for this person to decide: none taken on a phone or the web and not yet confirmed. */
+export function agentRequestNeedsDecision(request: AgentRequest): boolean {
+  return agentRequestAwaitsOwner(request) && request.submitted === undefined;
+}
+
+/** Requests waiting for this person to accept, edit, forward or reject: what counts and badges. */
 export function requestsAwaitingDecision(
+  inbox: ReadonlyArray<AgentRequest>,
+): ReadonlyArray<AgentRequest> {
+  return inbox.filter(agentRequestNeedsDecision);
+}
+
+/** The approval cards: those to decide, and those decided whose computer has yet to confirm. */
+export function requestsForApproval(
   inbox: ReadonlyArray<AgentRequest>,
 ): ReadonlyArray<AgentRequest> {
   return inbox.filter(agentRequestAwaitsOwner);
 }
 
+/**
+ * What a client shows for a request that waits on a computer; the waiting wording only once the
+ * same state has stood a few seconds (`waited`), so a quick round trip shows no wait at all.
+ */
+export const AGENT_WAIT_SHOWN_AFTER_MS = 5_000;
+
+/** The state that, held unchanged, earns the waiting wording. */
+export function agentRequestWaitKey(request: AgentRequest): string {
+  return `${request.status}:${request.progress ?? ""}:${request.submitted?.commandId ?? ""}`;
+}
+
 /** One line for a request's state, as the requester sees it. */
-export function requesterStatusLabel(request: AgentRequest): string {
+export function requesterStatusLabel(request: AgentRequest, waited = false): string {
   switch (request.status) {
     case "pending":
-      return "Waiting for their approval";
+      switch (request.progress) {
+        case "queued":
+          return "Sends once you're online";
+        case "sent":
+          return waited ? "Sent, waiting for their computer to come online" : "Sent";
+        case "received":
+          return "Received, waiting for them";
+        case "answered":
+          return waited ? "Handled, arrives once their computer is online" : "Handled";
+        case undefined:
+          return "Waiting for their approval";
+      }
     case "accepted":
       return request.execution?.state === "running"
         ? "Accepted, being worked on"

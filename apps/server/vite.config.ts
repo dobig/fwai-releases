@@ -25,7 +25,8 @@ const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 const buildVersion =
   process.env.APP_VERSION?.trim() ||
   resolveTaggedSourceVersion(NodePath.join(import.meta.dirname, "../.."), packageJson.version);
-const cliBuildChannel = /^[^-+]+-(?:nightly|preview)\./.test(buildVersion) ? "nightly" : "latest";
+const CLI_NIGHTLY_VERSION = /^[^-+]+-(?:nightly|preview|dev)\./; // fwai: dev builds too
+const cliBuildChannel = CLI_NIGHTLY_VERSION.test(buildVersion) ? "nightly" : "latest"; // fwai:
 // Official release workflows set the telemetry channel; local builds and forks use "dev".
 const TELEMETRY_CHANNELS = ["stable", "nightly", "preview", "dev"];
 const telemetryChannel = process.env.T3CODE_TELEMETRY_CHANNEL?.trim() || "dev";
@@ -161,6 +162,7 @@ export default mergeConfig(
         __T3CODE_BUILD_FWAI_CLOUD_URL__: JSON.stringify(
           repoEnv.T3CODE_FWAI_CLOUD_URL?.trim() ?? "",
         ), // fwai: cloud link
+        __T3CODE_BUILD_FWAI_STAGE__: JSON.stringify(repoEnv.T3CODE_FWAI_STAGE?.trim() ?? ""), // fwai: phased features
         __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_URL__: JSON.stringify(
           repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_URL?.trim() ?? "",
         ),

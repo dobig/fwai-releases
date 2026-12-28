@@ -16,6 +16,7 @@ import {
   parseAskCommand,
   proposedTask,
   requestsAwaitingDecision,
+  requestsForApproval,
   requestsForThread,
   withExtraReadPath,
   withProjectGrant,
@@ -129,6 +130,17 @@ describe("request lists", () => {
       },
     });
     expect(requestsAwaitingDecision([request(), running, drafted]).length).toBe(2);
+    // Decided on a phone, its computer yet to confirm: a card still, no longer a count.
+    const submitted = request({
+      submitted: {
+        commandId: "acmd_1",
+        kind: "decide",
+        at: "2026-11-12T11:05:00.000Z",
+        expiresAt: "2026-11-19T11:05:00.000Z",
+      },
+    });
+    expect(requestsAwaitingDecision([request(), submitted])).toHaveLength(1);
+    expect(requestsForApproval([request(), submitted])).toHaveLength(2);
     // The second approval only answers; the work does not run again.
     expect(acceptDecision(drafted, "edited")).toEqual({
       decision: "accept",

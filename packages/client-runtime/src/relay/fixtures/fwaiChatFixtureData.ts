@@ -4,6 +4,7 @@ import {
   CHAT_MESSAGE_PREVIEW_MAX_LENGTH,
   type ChatBot,
   type ChatBotDeliverySummary,
+  type ChatBotPermissionRequest,
   type ChatBotRun,
   type ChatBotSchedule,
   type ChatConversationSummary,
@@ -36,6 +37,16 @@ const WEEKLY = { id: "fixture-schedule-deps", name: "Dependency check" };
 const MERGED = { id: "fixture-schedule-merged", name: "PR merged" };
 /** Runs on a webhook too; its AI marked every report handled once the work was done. */
 const LABELED = { id: "fixture-schedule-labeled", name: "Issue labeled" };
+/**
+ * The reader's own AI's webhook task that fired many times, every run in one side chat: "Side
+ * chat" under an early run lands on its answer far up that side chat.
+ */
+const LABEL_EVENTS = { id: "fixture-schedule-label-events", name: "Label events (webhook)" };
+/** The reader's own AI's long-named task with long reports, one resolved. */
+const READINESS = {
+  id: "fixture-schedule-readiness",
+  name: "Weekly release readiness summary for the mobile, desktop and web apps",
+};
 
 /** Small bundled PNGs, so images show without a relay or an upload. */
 export const FIXTURE_IMAGES: Readonly<Record<string, string>> = {
@@ -64,6 +75,10 @@ const SCREENSHOT: ChatMessageAttachment = {
   height: 240,
 };
 
+/** Formulas wider than a phone, in a sentence and in a list, beside text with dollar signs. */
+const MATH_REPLY =
+  "下面是几种公式写法，宽的那几个在手机上应该能左右拖动。\n\n① 单独成段\n\n$$\nf(x) = a_0 + a_1 x + a_2 x^2 + a_3 x^3 + a_4 x^4 + a_5 x^5 + a_6 x^6 + a_7 x^7 + a_8 x^8 + a_9 x^9 + a_{10} x^{10} + R_{10}(x)\n$$\n\n② 很宽的分数\n\n$$\nP(A_i \\mid B) = \\frac{P(B \\mid A_i)\\,P(A_i)}{P(B \\mid A_1)\\,P(A_1) + P(B \\mid A_2)\\,P(A_2) + P(B \\mid A_3)\\,P(A_3) + P(B \\mid A_4)\\,P(A_4) + P(B \\mid A_5)\\,P(A_5)}\n$$\n\n③ 句子里\n\n展开后得到 $(a+b)^6 = a^6 + 6a^5b + 15a^4b^2 + 20a^3b^3 + 15a^2b^4 + 6ab^5 + b^6 + 0 \\cdot (a^7 + b^7 + c^7)$，这就是二项式定理的一个例子。短公式 $E = mc^2$ 留在句子里。\n\n④ 列表里\n\n1. 正弦的泰勒展开：\n\n   $$\\sin x = x - \\frac{x^3}{3!} + \\frac{x^5}{5!} - \\frac{x^7}{7!} + \\frac{x^9}{9!} - \\frac{x^{11}}{11!} + \\frac{x^{13}}{13!} - \\frac{x^{15}}{15!} + \\cdots$$\n2. 余弦：$\\cos x = 1 - \\frac{x^2}{2!} + \\frac{x^4}{4!} - \\frac{x^6}{6!} + \\frac{x^8}{8!} - \\frac{x^{10}}{10!} + \\frac{x^{12}}{12!} - \\cdots$\n3. 指数函数 $e^x$ 的展开留作练习。\n\n普通文字：午饭 $5 和 $10 两种，路径写作 $HOME/$PATH。\n";
+
 const LONG_REPLY = `Here is what changed on \`release/1.4\` since Monday.
 
 ## Features
@@ -88,6 +103,24 @@ T3CODE_FWAI_CHAT_RETENTION=dry-run
 - The Android composer jumps when the keyboard opens with a draft.
 
 I'd ship once the snapshot tests are green; nothing else blocks the release.`;
+
+/** What "Label events" posted for each labeled issue, oldest first. */
+const FIXTURE_LABEL_EVENT_REPORTS: ReadonlyArray<string> = [
+  "**Needs you: #861** Composer loses the draft when a pasted image fails. Labeled `bug` by Alice; I reproduced it on web and desktop, a fix is a one-line guard in the paste handler.",
+  "**No action: #862** Labeled `question`: Bob asked whether scheduled tasks run while the laptop sleeps. I answered on the issue (they wait for it to wake) and linked the docs.",
+  "**Needs you: #864** Labeled `release-blocker`: the Android build fails on the new signing step. The keystore path changed in CI; the PR needs your approval to touch the deploy script.",
+  "**No action: #865** Labeled `duplicate` of #858. I closed it with a link and moved the two extra screenshots over.",
+  "**Needs you: #868** Labeled `design`: the group info sheet clips long AI names on iPhone SE. Two layouts are in the issue; pick one and I'll implement it.",
+  "**No action: #869** Labeled `docs`: the self-hosting guide still says Node 20. I opened #870 updating it to Node 24.",
+  '**Needs you: #872** Labeled `security`: an expired pairing link still shows the environment name. The fix is ready in #873 but changes the error copy, so it needs your review.\n\n- Repro: open a pairing link after 15 minutes\n- Expected: a generic "link expired" page\n- Risk: low, the copy is shared with the CLI',
+  "**No action: #875** Labeled `good first issue`: typo in the Settings → Messages footer. Left a pointer to the translation file.",
+  "**Needs you: #879** Labeled `regression`: search no longer finds AI replies older than a week. It started with yesterday's index migration; rolling back is safe, rebuilding the index takes about 10 minutes.",
+  "**Needs you: #881** Labeled `bug`: the side chat opens at its end instead of the reply you clicked. A fix is planned in #886.",
+  "**No action: #883** Labeled `wontfix` by Bob: dark mode for the marketing site is out of scope this quarter. I added the reasoning to the issue and closed it.",
+  "**Needs you: #884** Labeled `bug`: desktop notifications fire twice after a reconnect. The relay replays the last push on resume; deduplicating by message id fixes it, and the patch touches the notification service.",
+  "**No action: #885** Labeled `question`: Alice asked how to export a thread as Markdown. I replied with the command palette entry and a screenshot.",
+  "**Needs you: #887** Labeled `performance`: opening a group with 2,000 messages takes 3 seconds on Android. Most of it is Markdown parsing on the first render; caching parsed replies cuts it to 400 ms, but it costs about 8 MB of memory.",
+];
 
 /** What "PR merged" posted for each pull request, oldest first: long, as real reports are. */
 const FIXTURE_MERGED_REPORTS: ReadonlyArray<string> = [
@@ -252,6 +285,58 @@ Plan confirmed; the implementer starts once #719 merges.`,
 The PR adds a column to \`relay_chat_messages\` and rebuilds one index, which is a protected path. Review the migration and approve the merge when it looks right.`,
 ];
 
+/** What the readiness task posted: long, with a table and a checklist. */
+const FIXTURE_READINESS_REPORTS: ReadonlyArray<string> = [
+  `📦 **Release readiness, week 50**: 1.4.0 is ready to ship to staging.
+
+| Surface | Build | Tests | Blockers |
+| --- | --- | --- | --- |
+| Web | ✅ green | 1,284 passed | none |
+| Desktop | ✅ green | 312 passed | none |
+| iOS | ⚠️ green, 1 flaky | 418 passed, 1 retried | none |
+| Android | ✅ green | 402 passed | none |
+
+**What changed since last week**
+- Group AIs can now pause their own scheduled tasks from the group details.
+- Search results open the exact run of a scheduled task, even when its card no longer lists it.
+- The relay keeps bot replies in order when two AIs answer the same message.
+
+**Checklist**
+- [x] Changelog drafted and reviewed by Alice
+- [x] Staging relay migrated and smoke-tested
+- [x] OTA runtime unchanged on iOS (fingerprint matches 1.3.2)
+- [ ] App Store screenshots refreshed for the new chat layout
+
+**Risks**
+The flaky iOS snapshot test (\`ChatTimelineSnapshot\`) retried once on Tuesday. It is a known timing issue in the simulator and does not affect the build itself. Bob is taking it this sprint.
+
+Next: promote to staging on Monday morning, then to production on Wednesday if nothing new comes up.`,
+  `📦 **Release readiness, week 51**: 1.4.1 has one open blocker.
+
+| Surface | Build | Tests | Blockers |
+| --- | --- | --- | --- |
+| Web | ✅ green | 1,291 passed | none |
+| Desktop | ❌ red | 309 passed, 3 failed | notarization |
+| iOS | ✅ green | 421 passed | none |
+| Android | ✅ green | 405 passed | none |
+
+**Blocker: desktop notarization**
+The macOS build fails at notarization since Thursday: Apple rejects the helper binary because it is signed without the hardened runtime flag. The signing script passes \`--options runtime\` to the app bundle but not to the nested helper. Fix is in review (#742) and needs one more approval.
+
+**What changed since last week**
+- Messages can be recalled for two minutes after sending, on every client.
+- Group invitations show who invited you and which organization the group belongs to.
+- Reconnecting after sleep catches up missed messages without reloading the whole conversation.
+
+**Checklist**
+- [x] Changelog drafted
+- [ ] Desktop build green
+- [ ] Staging promoted
+- [ ] Release notes posted to the group
+
+Next: once #742 merges, rebuild desktop and rerun the release checks. If it is not merged by Tuesday, we ship 1.4.1 for web and mobile only and follow with desktop.`,
+];
+
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
@@ -268,6 +353,8 @@ export interface ChatFixtureData {
   readonly failedDeliveries: ReadonlyArray<ChatBotDeliverySummary>;
   /** Requests still open: Planner waits for its owner's approval (`fwaiConfirmCardFixture.ts`). */
   readonly deliveries: ReadonlyArray<ChatBotDeliverySummary>;
+  /** The AIs' permission cards: Planner's for Sam to answer, Reviewer's that waits on Alice. */
+  readonly permissionRequests: ReadonlyArray<ChatBotPermissionRequest>;
 }
 
 /** The request Planner holds open, waiting for Sam (its owner) to approve two of its calls. */
@@ -275,6 +362,11 @@ export const FIXTURE_WAITING_DELIVERY_ID = "fixture-delivery-waiting";
 /** Bob's request that failed and that he retried: the retry now waits for Sam's approval. */
 export const FIXTURE_RETRY_DELIVERY_ID = "fixture-delivery-retry-waiting";
 export const FIXTURE_RETRY_REQUEST = `@Planner the 2.4 changelog draft still has no migration notes. Take them from the "DB migrations" thread and add a section at the end, in the same format as 2.3.`;
+/** Bob's request Planner could not do without asking Sam for more permissions. */
+const FIXTURE_PERMISSION_DELIVERY_ID = "fixture-delivery-permission";
+const FIXTURE_PERMISSION_REQUEST = `@Planner the sidebar is full of the 2.3 release threads. Read through them, keep anything still open in the "2.4 follow-ups" thread, and delete the rest so only 2.4 work shows.`;
+const FIXTURE_PERMISSION_REPLY = `I can't read or delete threads outside this one with what I'm allowed in this group, so I asked Sam for permission. I'll carry on as soon as they answer.`;
+const FIXTURE_PERMISSION_REASON = `Bob asked me to clean up the 2.3 release threads: I need to read them to move what is still open into "2.4 follow-ups", then delete the 14 finished ones. I'll only touch threads whose title starts with "2.3".`;
 export const FIXTURE_WAITING_REQUEST = `@Planner before the 10:00 sync, pull last night's staging build numbers from the release dashboard and compare them with what the "Release notes 2.4" thread says shipped. The dashboard login is saved in your vault as STAGING_DASHBOARD_TOKEN.`;
 
 /** Bob's request Reviewer answered with progress; its e2e run goes on in the background. */
@@ -291,6 +383,12 @@ export interface ChatFixtureOwnBotThread {
   readonly environmentId: string;
   readonly threadId: string;
 }
+
+/** The delivery of your AI's failed request, as a dev side chat seeded for it names it. */
+const FIXTURE_OWN_FAILED_DELIVERY_ID = "fixture-delivery-planner-failed";
+
+/** The delivery of the `index`th "Label events" run, as a dev side chat seeded for it names it. */
+const fixtureLabelEventDeliveryId = (index: number) => `fixture-delivery-label-${index + 1}`;
 
 /** The fixture as of `nowMs`. */
 export function chatFixtureData(
@@ -433,6 +531,32 @@ export function chatFixtureData(
     "The two failures are the flaky iOS snapshot tests. I'll take them this week.",
     { replyToSeq: firstRun },
   );
+  // A webhook that fired all morning: more runs than a side chat's first page, one side chat.
+  FIXTURE_LABEL_EVENT_REPORTS.forEach((report, index) => {
+    const minutesAgo = -25 - index * 6;
+    const fired = system(SELF, at(3, minutesAgo), `Scheduled task "${LABEL_EVENTS.name}" ran`, {
+      type: "schedule_fired",
+      actor: SELF,
+      bot: PLANNER,
+      scheduleName: LABEL_EVENTS.name,
+    });
+    botSays(PLANNER, at(3, minutesAgo - 2), report, fired, {
+      deliveryId: fixtureLabelEventDeliveryId(index),
+      hop: 1,
+      trigger: { kind: "schedule", scheduleId: LABEL_EVENTS.id, scheduleName: LABEL_EVENTS.name },
+      rootUserId: SELF.userId,
+      rootUsername: SELF.username,
+      startedAt: at(3, minutesAgo),
+      finishedAt: at(3, minutesAgo - 2),
+    });
+  });
+  // Your own AI's request that failed: its "Open" lands on the request in the side chat.
+  const ownFailedTrigger = say(
+    SELF,
+    at(3, -110),
+    `@${PLANNER.name} which of this morning's labeled issues block the release?`,
+    { mentions: [{ kind: "bot", id: PLANNER.id }] },
+  );
   const merged = (index: number, daysAgo: number, minutesAgo: number) =>
     scheduleRun(MERGED, REVIEWER, ALICE, daysAgo, minutesAgo, FIXTURE_MERGED_REPORTS[index]!);
   resolved(merged(0, 3, -90), at(1, 0));
@@ -474,6 +598,10 @@ export function chatFixtureData(
   );
   resolved(merged(3, 1, -120), at(0, 100));
   resolved(scheduleRun(LABELED, REVIEWER, ALICE, 1, -150, FIXTURE_LABELED_REPORTS[1]!), at(0, 100));
+  resolved(
+    scheduleRun(READINESS, PLANNER, SELF, 1, -300, FIXTURE_READINESS_REPORTS[0]!),
+    at(0, 100),
+  );
   say(ALICE, at(1, -360), "Build times this week, Saturday's spike is the cache reset.", {
     attachments: [CHART],
   });
@@ -496,8 +624,29 @@ export function chatFixtureData(
     "**Build report**: 47 builds, all green. Median build 5m 58s, the fastest this month.",
   );
   scheduleRun(WEEKLY, REVIEWER, ALICE, 0, 240, "No dependency updates since the last check.");
+  scheduleRun(READINESS, PLANNER, SELF, 0, 230, FIXTURE_READINESS_REPORTS[1]!);
+  // A run that never replied: only its note says it ran.
+  system(SELF, at(0, 215), `Scheduled task "${DAILY.name}" ran`, {
+    type: "schedule_fired",
+    actor: SELF,
+    bot: PLANNER,
+    scheduleName: DAILY.name,
+  });
   merged(4, 0, 200);
   merged(5, 0, 90);
+  const mathTrigger = say(ALICE, at(0, 60), `@${PLANNER.name} show me some wide formulas`, {
+    mentions: [{ kind: "bot", id: PLANNER.id }],
+  });
+  delivery += 1;
+  botSays(PLANNER, at(0, 58), MATH_REPLY, mathTrigger, {
+    deliveryId: `fixture-delivery-${delivery}`,
+    hop: 1,
+    trigger: { kind: "user", userId: ALICE.userId, username: ALICE.username },
+    rootUserId: ALICE.userId,
+    rootUsername: ALICE.username,
+    startedAt: at(0, 60),
+    finishedAt: at(0, 58),
+  });
   const lastRead = say(
     BOB,
     at(0, 50),
@@ -530,14 +679,32 @@ export function chatFixtureData(
   const backgroundTrigger = say(BOB, at(0, 11), FIXTURE_BACKGROUND_REQUEST, {
     mentions: [{ kind: "bot", id: REVIEWER.id }],
   });
-  botSays(REVIEWER, at(0, 8), FIXTURE_BACKGROUND_PROGRESS, backgroundTrigger, {
-    deliveryId: FIXTURE_BACKGROUND_DELIVERY_ID,
+  const backgroundReply = botSays(
+    REVIEWER,
+    at(0, 8),
+    FIXTURE_BACKGROUND_PROGRESS,
+    backgroundTrigger,
+    {
+      deliveryId: FIXTURE_BACKGROUND_DELIVERY_ID,
+      hop: 1,
+      trigger: { kind: "user", userId: BOB.userId, username: BOB.username },
+      rootUserId: BOB.userId,
+      rootUsername: BOB.username,
+      startedAt: at(0, 11),
+      finishedAt: at(0, 8),
+    },
+  );
+  const permissionTrigger = say(BOB, at(0, 10), FIXTURE_PERMISSION_REQUEST, {
+    mentions: [{ kind: "bot", id: PLANNER.id }],
+  });
+  const permissionReply = botSays(PLANNER, at(0, 9), FIXTURE_PERMISSION_REPLY, permissionTrigger, {
+    deliveryId: FIXTURE_PERMISSION_DELIVERY_ID,
     hop: 1,
     trigger: { kind: "user", userId: BOB.userId, username: BOB.username },
     rootUserId: BOB.userId,
     rootUsername: BOB.username,
-    startedAt: at(0, 11),
-    finishedAt: at(0, 8),
+    startedAt: at(0, 10),
+    finishedAt: at(0, 9),
   });
   const waitingTrigger = say(ALICE, at(0, 6), FIXTURE_WAITING_REQUEST, {
     mentions: [{ kind: "bot", id: PLANNER.id }],
@@ -688,9 +855,35 @@ export function chatFixtureData(
     ],
     schedules: [
       schedule(DAILY, PLANNER.id, SELF, "Every day at 09:00", "Post yesterday's build numbers."),
+      schedule(
+        LABEL_EVENTS,
+        PLANNER.id,
+        SELF,
+        "On a webhook",
+        "When an issue is labeled, say whether it needs me and why.",
+      ),
       schedule(WEEKLY, REVIEWER.id, ALICE, "Every Monday at 10:00", "List dependency updates."),
+      schedule(
+        READINESS,
+        PLANNER.id,
+        SELF,
+        "Every Friday at 16:00",
+        "Summarize whether each app is ready to release.",
+      ),
     ],
     failedDeliveries: [
+      {
+        id: FIXTURE_OWN_FAILED_DELIVERY_ID,
+        botId: PLANNER.id,
+        chainId: "fixture-chain-planner-failed",
+        hop: 1,
+        triggerSeq: ownFailedTrigger,
+        rootUserId: SELF.userId,
+        state: "failed",
+        createdAt: at(3, -110),
+        updatedAt: at(3, -111),
+        failure: { reason: "model_error", detail: "The provider's rate limit was reached." },
+      },
       {
         id: "fixture-delivery-failed",
         botId: REVIEWER.id,
@@ -743,6 +936,51 @@ export function chatFixtureData(
         createdAt: at(0, 16),
         updatedAt: at(0, 15),
         retryOf: "fixture-delivery-retried",
+      },
+    ],
+    permissionRequests: [
+      {
+        id: "fixture-permission-planner",
+        botId: PLANNER.id,
+        conversationId: FIXTURE_GROUP_ID,
+        conversationTitle: "Release crew",
+        state: "pending",
+        requesters: [
+          {
+            deliveryId: FIXTURE_PERMISSION_DELIVERY_ID,
+            rootUserId: BOB.userId,
+            rootUsername: BOB.username,
+            triggerSeq: permissionTrigger,
+            replySeq: permissionReply,
+            excerpt: FIXTURE_PERMISSION_REQUEST,
+          },
+        ],
+        items: [
+          { permission: "fwai.threads.read", resource: "fwai_code_thread_list" },
+          { permission: "fwai.threads.delete", resource: "fwai_code_thread_delete" },
+        ],
+        reason: FIXTURE_PERMISSION_REASON,
+        createdAt: at(0, 9),
+        expiresAt: at(-1),
+        decidedAt: null,
+      },
+      {
+        id: "fixture-permission-reviewer",
+        botId: REVIEWER.id,
+        conversationId: FIXTURE_GROUP_ID,
+        state: "pending",
+        requesters: [
+          {
+            deliveryId: FIXTURE_BACKGROUND_DELIVERY_ID,
+            rootUserId: BOB.userId,
+            rootUsername: BOB.username,
+            triggerSeq: backgroundTrigger,
+            replySeq: backgroundReply,
+          },
+        ],
+        createdAt: at(0, 8),
+        expiresAt: at(-1),
+        decidedAt: null,
       },
     ],
   };

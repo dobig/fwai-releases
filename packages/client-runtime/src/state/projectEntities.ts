@@ -16,6 +16,7 @@ import {
   enabledEnvironmentIds,
   listedEnvironmentIds,
 } from "./connections.ts";
+import { withAgentProjectTitle } from "../fwai/agentNames.ts"; // fwai:
 import { arrayElementsEqual, parseProjectKey, projectKey, projectRefsEqual } from "./entities.ts";
 
 const EMPTY_PROJECTS: ReadonlyArray<OrchestrationProjectShell> = Object.freeze([]);
@@ -68,7 +69,10 @@ export function createEnvironmentProjectAtoms(input: {
     let previousIsScratch = false;
     let previousValue: EnvironmentProject | null = null;
     return Atom.make((get) => {
-      const source = get(environmentProjectIndexAtom(ref.environmentId)).get(ref.projectId) ?? null;
+      const stored = get(environmentProjectIndexAtom(ref.environmentId)).get(ref.projectId) ?? null;
+      const config =
+        input.serverConfigValueAtom && get(input.serverConfigValueAtom(ref.environmentId)); // fwai:
+      const source = withAgentProjectTitle(stored, config); // fwai: its name, whatever titled it
       const scratch =
         source !== null &&
         isScratchProject(

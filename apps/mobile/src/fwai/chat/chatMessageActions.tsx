@@ -12,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/chat";
 import type { ChatConversationSummary, ChatMessage } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -28,6 +28,7 @@ import { ChatComposerPill } from "./chatComposerPill";
 import { setChatDraftReply } from "./chatDrafts";
 import { reportChatResult } from "./chatPeople";
 import { chatDraftReplyOf } from "./chatReplies";
+import { chatRowTouchMoved } from "./chatRowTouch";
 import { chatFullTime } from "./chatTime";
 
 /** The note a message taken back leaves, centred like a system message. */
@@ -68,6 +69,7 @@ export function MessageActionsMenu(props: {
   const m = useMessages();
   const remove = useAtomCommand(chat.deleteMessage, { reportFailure: false });
   const [touchedAt, setTouchedAt] = useState<number | null>(null);
+  const touchStart = useRef({ pageX: 0, pageY: 0 });
   const { summary, message, selfId } = props;
   // Removed AIs are listed too, so an owner still deletes what one wrote.
   const groupBots = useAtomValue(chat.groupAtom(summary.id)).bots;
@@ -169,8 +171,13 @@ export function MessageActionsMenu(props: {
     >
       <Pressable
         accessibilityLabel={m(CHAT_MESSAGE_ACTION_COPY.messageActions)}
-        onTouchStart={() => setTouchedAt(Date.now())}
-        onPress={props.onTap}
+        onTouchStart={(event) => {
+          setTouchedAt(Date.now());
+          touchStart.current = { pageX: event.nativeEvent.pageX, pageY: event.nativeEvent.pageY };
+        }}
+        onPress={(event) => {
+          if (!chatRowTouchMoved(touchStart.current, event.nativeEvent)) props.onTap?.();
+        }}
         // The long press is the menu's: without this the release would tap too.
         onLongPress={() => undefined}
         className={cn(

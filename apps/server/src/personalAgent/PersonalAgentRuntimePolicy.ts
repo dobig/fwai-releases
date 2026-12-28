@@ -70,8 +70,7 @@ export const layer = Layer.effect(
           return yield* new RuntimePolicyResolveError({
             projectId: input.thread.projectId,
             providerInstanceId: input.modelSelection.instanceId,
-            cause:
-              "This provider cannot enforce read-only triage, so it cannot run the personal agent.",
+            cause: "This provider cannot enforce read-only triage, so it cannot run fwai Bot.",
           });
         }
         return policy;

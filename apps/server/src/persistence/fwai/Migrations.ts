@@ -27,6 +27,9 @@ import Migration0023 from "./Migrations/023_ChatBotMachineCeiling.ts";
 import Migration0024 from "./Migrations/024_RunBotDeliveryIndex.ts";
 import Migration0025 from "./Migrations/025_FwaiPlugins.ts";
 import Migration0026 from "./Migrations/026_ChatBotDeliveryBackground.ts";
+import Migration0027 from "./Migrations/027_RelayMessages.ts";
+import Migration0028 from "./Migrations/028_AgentRequests.ts";
+import Migration0029 from "./Migrations/029_ChatBotMessages.ts";
 
 // fwai's schema has its own ledger so upstream keeps every id in effect_sql_migrations. These run
 // after upstream's, so they may alter upstream tables; renumbering or renaming one breaks installs.
@@ -59,6 +62,9 @@ const fwaiMigrationEntries = [
   [24, "RunBotDeliveryIndex", Migration0024],
   [25, "FwaiPlugins", Migration0025],
   [26, "ChatBotDeliveryBackground", Migration0026],
+  [27, "RelayMessages", Migration0027],
+  [28, "AgentRequests", Migration0028],
+  [29, "ChatBotMessages", Migration0029],
 ] as const;
 
 export const fwaiMigrationManifest = fwaiMigrationEntries.map(([id, name]) => [id, name] as const);

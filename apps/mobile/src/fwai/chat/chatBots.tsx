@@ -3,10 +3,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  type SideChatReplyOpening,
+  sideChatReplyTarget,
+} from "@t3tools/client-runtime/fwai/side-chat-reply";
 import { colleagueAvatarColor } from "@t3tools/client-runtime/sharing/colleagues";
 import {
   CHAT_BOT_COPY,
   CHAT_COPY,
+  CHAT_SCHEDULE_RUN_COPY,
   chatBotCopy,
   chatBotBackgroundText,
   chatBotDeliveryPhase,
@@ -52,6 +57,8 @@ import { Pressable, View } from "react-native";
 
 import { FwaiGroupConfirmCards } from "../confirmCards/FwaiConfirmCards";
 import { BotPermissionCards } from "./chatBotPermissionCards";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import { openSideChatReply } from "./sideChatReply";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -304,6 +311,10 @@ export function BotReplyRow(props: {
   readonly onInnerPress?: () => void;
   /** Opened from a scheduled task's card, which already names the task: no chip says what woke it. */
   readonly hideTrigger?: boolean;
+  /** Above the reply: the line a scheduled run folded in place collapses from. */
+  readonly lead?: React.ReactNode;
+  /** A scheduled run in place its AI marked handled. */
+  readonly resolved?: boolean;
 }) {
   const m = useMessages();
   const selfId = useChatSelfId();
@@ -328,8 +339,10 @@ export function BotReplyRow(props: {
   const request = useOpenRequest();
   const sideChat = chatCanOpenReplySideChat(message, bot, selfId) && request.reachable(bot);
   const trigger = props.hideTrigger === true ? null : run.trigger;
+  const resolved = props.resolved === true && props.lead === undefined;
   const chips =
     trigger !== null ||
+    resolved ||
     (run.hop !== null && run.hop > 1) ||
     woken.length > 0 ||
     canStop ||
@@ -346,6 +359,7 @@ export function BotReplyRow(props: {
           {meta.join(" · ")}
         </Text>
       ) : null}
+      {props.lead === undefined ? null : <View className="pt-1 pb-1.5">{props.lead}</View>}
       <ChatMarkdown
         text={message.body}
         {...(props.onInnerPress === undefined ? {} : { onInnerPress: props.onInnerPress })}
@@ -363,6 +377,7 @@ export function BotReplyRow(props: {
       {chips ? (
         <View className="flex-row flex-wrap items-center gap-1.5 pt-1">
           {trigger !== null ? <TriggerChip trigger={trigger} selfId={selfId} /> : null}
+          {resolved ? <ChatBadge tone="muted" label={m(CHAT_SCHEDULE_RUN_COPY.resolved)} /> : null}
           {run.hop !== null && run.hop > 1 ? (
             <MetaChip>
               <Text className="text-xs text-foreground-muted">{chatBotCopy.hop(run.hop, m)}</Text>
@@ -391,7 +406,12 @@ export function BotReplyRow(props: {
           {sideChat && bot !== undefined && message.botRun !== undefined ? (
             <LinkButton
               label={m(CHAT_BOT_COPY.openSideChat)}
-              onPress={() => request.open(bot, message.botRun!.deliveryId)}
+              onPress={() =>
+                request.open(bot, message.botRun!.deliveryId, {
+                  opening: "sideChat",
+                  reply: message,
+                })
+              }
             />
           ) : null}
         </View>
@@ -411,9 +431,27 @@ function useOpenRequest() {
   const lookup = useAtomCommand(serverEnvironment.chatBotDeliveryThread, {
     reportFailure: false,
   });
-  const open = (bot: ChatBot, deliveryId: string) => {
-    void lookup({ environmentId: bot.environmentId, input: { deliveryId } }).then((result) => {
-      const known = result._tag === "Success" ? result.value.threadId : null;
+  /** `at`: open it at the message, `reply`'s answer for "Side chat"; approvals open it as it is. */
+  const open = (
+    bot: ChatBot,
+    deliveryId: string,
+    at?: {
+      readonly opening: SideChatReplyOpening;
+      readonly reply?: Pick<ChatMessage, "createdAt">;
+    },
+  ) => {
+    const input = {
+      deliveryId,
+      ...(at?.reply === undefined ? {} : { sentAt: at.reply.createdAt }),
+    };
+    void lookup({ environmentId: bot.environmentId, input }).then((result) => {
+      const found = result._tag === "Success" ? result.value : null;
+      const known = found?.threadId ?? null;
+      const target =
+        known === null || at === undefined ? null : sideChatReplyTarget(found, at.opening);
+      if (known !== null && target !== null) {
+        openSideChatReply(scopedThreadKey(bot.environmentId, known), target);
+      }
       const threadId =
         known ??
         chatBotDeliveryThreadOf(
@@ -630,7 +668,14 @@ function BotFailureNote(props: {
         {reviewable ? (
           <LinkButton label={m(CHAT_BOT_COPY.reviewApproval)} onPress={onOpen} />
         ) : null}
-        {openable ? <LinkButton label={m(CHAT_BOT_COPY.openRequest)} onPress={onOpen} /> : null}
+        {openable ? (
+          <LinkButton
+            label={m(CHAT_BOT_COPY.openRequest)}
+            onPress={() => {
+              if (bot !== undefined) request.open(bot, delivery.id, { opening: "open" });
+            }}
+          />
+        ) : null}
         {/* The retry's own work row is left out of the timeline's end: stopping it is here. */}
         {!failed &&
         chatCanCancelDelivery(delivery, bot, selfId, chatGroupAccess(props.summary, selfId)) ? (

@@ -1,7 +1,8 @@
 /**
- * OS-visible names of a packaged fwai desktop app, per deployment stage. A staging build must
- * install beside production without sharing its bundle, deep links, data or CLI command.
- * Development builds keep their own `.dev` names and do not use this.
+ * OS-visible names of a packaged fwai desktop app, per deployment stage. A staging or dev build
+ * must install beside production without sharing its bundle, deep links, data or CLI command.
+ * Local development builds keep their own `.dev` / `fwai-dev` names and do not use this, which is
+ * why the dev stage's app is `fwai-devstage`.
  */
 export type FwaiStage = "prod" | "staging" | "dev";
 
@@ -12,7 +13,7 @@ export interface FwaiDesktopIdentity {
   /** Packaged product name. Undefined: prod's name from apps/desktop/package.json (or Nightly). */
   readonly productName: string | undefined;
   /** Shown after the base name, e.g. `fwai (Staging)`. Undefined: prod's Beta/Nightly label. */
-  readonly stageLabel: string | undefined;
+  readonly stageLabel: "Staging" | "Dev" | undefined;
   readonly scheme: string;
   /** Schemes the installer registers with the OS. */
   readonly packagedSchemes: readonly string[];
@@ -51,8 +52,27 @@ const STAGING: FwaiDesktopIdentity = {
   linuxDesktopEntryName: "com.fwaii.Code.Staging.desktop",
 };
 
+const DEV: FwaiDesktopIdentity = {
+  stage: "dev",
+  appId: "com.fwaii.code.devstage",
+  productName: "fwai Dev",
+  stageLabel: "Dev",
+  scheme: "fwai-devstage",
+  packagedSchemes: ["fwai-devstage"],
+  homeDirName: ".fwai-devstage",
+  userDataDirName: "fwai-devstage",
+  commandName: "fwai-devstage",
+  linuxDesktopEntryName: "com.fwaii.Code.Devstage.desktop",
+};
+
+const IDENTITIES: Readonly<Record<FwaiStage, FwaiDesktopIdentity>> = {
+  prod: PROD,
+  staging: STAGING,
+  dev: DEV,
+};
+
 /** Every packaged desktop scheme, for allow-lists that must accept any stage's renderer. */
-export const FWAI_DESKTOP_SCHEMES = [PROD.scheme, STAGING.scheme] as const;
+export const FWAI_DESKTOP_SCHEMES = [PROD.scheme, STAGING.scheme, DEV.scheme] as const;
 
 /** Reads `T3CODE_FWAI_STAGE`; unset or empty means prod, so builds without a stage are unchanged. */
 export function parseFwaiStage(value: string | undefined): FwaiStage {
@@ -62,10 +82,9 @@ export function parseFwaiStage(value: string | undefined): FwaiStage {
   throw new Error(`T3CODE_FWAI_STAGE must be "prod", "staging" or "dev", got "${stage}".`);
 }
 
-/** dev has no installed desktop identity yet; a dev desktop build fails rather than install as prod. */
+/** One identity per stage; a stage it does not know throws rather than install as prod. */
 export function fwaiDesktopIdentity(stage: FwaiStage): FwaiDesktopIdentity {
-  if (stage === "dev") {
-    throw new Error("There is no dev desktop app yet: build the desktop app for prod or staging.");
-  }
-  return stage === "staging" ? STAGING : PROD;
+  const identity = IDENTITIES[stage];
+  if (identity === undefined) throw new Error(`No desktop identity for stage "${stage}".`);
+  return identity;
 }

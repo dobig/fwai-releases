@@ -23,6 +23,10 @@ const { Children, mocks } = vi.hoisted(() => ({
     } | null,
   },
 }));
+// fwai: no project here is the personal agent's.
+vi.mock("../../fwai/personalAgent/agentProjects", () => ({
+  useWithoutAgentProjects: <T,>(projects: T) => projects,
+}));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   View: Children,

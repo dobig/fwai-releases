@@ -479,6 +479,7 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.isTrue(whileOff.some((tool) => tool.name === agentMcpToolName("t3_thread_organize")));
       assert.deepEqual(
         whileOff
+          .filter((tool) => tool.name !== "schedule_task") // fwai: its "group" is a group chat
           .filter((tool) =>
             /group/i.test(JSON.stringify([tool.name, tool.description, tool.inputSchema])),
           )

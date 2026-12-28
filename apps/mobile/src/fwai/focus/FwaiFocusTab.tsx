@@ -362,7 +362,9 @@ function FocusScreen(props: { readonly model: FocusModel; readonly foreground: b
               <Button
                 tone="primary"
                 fullWidth
-                label={gt({ context: "button, allows every routine command below" })`Allow all ${{
+                label={gt({
+                  context: "button, approves every routine command below",
+                })`Approve all ${{
                   count: allEntries.length,
                 }}`}
                 loading={busy.has("all")}

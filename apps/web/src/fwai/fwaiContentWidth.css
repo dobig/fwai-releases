@@ -1,0 +1,37 @@
+/* Comfortable (the default chat width) grows with its pane: 85% of it, from 46rem up to
+   100rem. Only panes get the clamp, so a composer outside one (the issue panel's comment
+   box) keeps 46rem. Container units resolve against the pane, not the element's parent, so
+   the lane, the composer stack and ChatCanvas's width probes all get the same width,
+   measured before the pane's side padding. Wide and Full keep their values in index.css. */
+:root {
+  --fwai-doc-width: clamp(56rem, 85%, 100rem);
+}
+
+:root[data-chat-width="wide"] {
+  --fwai-doc-width: 72rem;
+}
+
+:root[data-chat-width="full"] {
+  --fwai-doc-width: 100%;
+}
+
+/* Main chat, side chat and linked threads; the group chat body; the guest share page. */
+:is([data-chat-canvas], [data-fwai-content-pane]) {
+  container-type: inline-size;
+}
+
+:root:not([data-chat-width="wide"], [data-chat-width="full"])
+  :is([data-chat-canvas], [data-fwai-content-pane]) {
+  --chat-content-max-width: clamp(46rem, 85cqw, 100rem);
+}
+
+/* "Match chat" previews follow the pane's chat width; :root's copy is the fixed 46rem. */
+:root:not([data-html-preview-width="wide"], [data-html-preview-width="full"])
+  :is([data-chat-canvas], [data-fwai-content-pane]) {
+  --html-preview-max-width: var(--chat-content-max-width);
+}
+
+/* The composer shell is a container of its own; what it holds fills the shell. */
+[data-slot="composer-shell"] > * {
+  --chat-content-max-width: 100%;
+}

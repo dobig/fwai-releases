@@ -1,5 +1,7 @@
 import {
   ChatBotDeliveryId,
+  ChatBotId,
+  ChatBotScheduleId,
   CHAT_BOT_WEBHOOK_SCHEDULE,
   type ChatBot,
   type ChatBotSchedule,
@@ -15,13 +17,26 @@ import {
   ThreadId,
   scheduledTaskEffectiveSendMode,
 } from "@t3tools/contracts";
+import {
+  chatBotScheduleKey,
+  ChatBotScheduleFireMessage,
+  ChatBotScheduleMirrorMessage,
+  type ChatBotScheduleFireBody,
+  type ChatBotScheduleMirrorBody,
+} from "@t3tools/contracts/fwai/relayApi";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
+import * as Duration from "effect/Duration";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -29,6 +44,19 @@ import * as Stream from "effect/Stream";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { isSameSchedule, nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import {
+  CHAT_BOT_FIRE_TTL_SECONDS,
+  CHAT_BOT_FIRE_WAIT_MS,
+  CHAT_BOT_FIRED_DELIVERY_WAIT_MS,
+  CHAT_BOT_WEBHOOK_FIRE_TTL_SECONDS,
+  type ChatBotFireVerdict,
+  type ChatBotScheduleJob,
+  chatBotFireWaiterKey,
+  chatBotTaskChange,
+  pausedReasonText,
+} from "./ChatBotChannel.ts";
+import { makeChatBotChannelOps } from "./chatBotChannelOps.ts";
+import { CHAT_BOT_FIRE_UNANSWERED, DELETED_MIRROR } from "./chatBotChannelRows.ts";
 import * as ChatBotRelay from "./ChatBotRelay.ts";
 import {
   type ChatBotTaskBinding,
@@ -86,6 +114,9 @@ export class ChatBotSchedules extends Context.Service<
 >()("t3/chatBot/ChatBotSchedules") {}
 
 const fail = (message: string) => Effect.fail(new ChatBotScheduleError({ message }));
+
+/** A finished delivery's sends stay this long, for a late `chatBot.deliveryPosted`. */
+const SENDS_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 
 const NOT_CONFIRMED = "Not run: waiting for a group owner or admin to confirm it.";
 
@@ -306,6 +337,10 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const sql = yield* SqlClient.SqlClient;
   const events = yield* ChatBotWebhookEvents.make;
+  const scope = yield* Scope.Scope;
+  // fwai: the message channel; null where its stage is closed, which keeps the old path.
+  const channel = yield* makeChatBotChannelOps();
+  const onChannel = channel === null ? Effect.succeed(false) : channel.on;
   /** Why each task's webhook requests last went, for a run whose request a drain took. */
   const dropReasons = new Map<string, string>();
   /**
@@ -348,7 +383,16 @@ const make = Effect.gen(function* () {
     Effect.suspend(() => {
       mirroredSeq.delete(taskId);
       pendingIds.delete(taskId);
-      return Effect.andThen(events.drop(taskId, "all"), hook.unbind(taskId));
+      return Effect.andThen(events.drop(taskId, "all"), hook.unbind(taskId)).pipe(
+        // Only this task's fires and channel state go with it.
+        Effect.andThen(
+          channel === null
+            ? Effect.void
+            : channel.rows.pendingFires
+                .removeSchedule(taskId)
+                .pipe(Effect.andThen(channel.rows.schedules.remove(taskId)), Effect.orDie),
+        ),
+      );
     });
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
@@ -486,6 +530,10 @@ const make = Effect.gen(function* () {
     const binding = (yield* hook.binding(task.id)) ?? known;
     if (binding.mirrorJson === mirrorKey(task)) return { type: "unchanged" } as const;
     const bot = (yield* store.bots).find((candidate) => candidate.id === binding.botId);
+    // fwai: the owner's own changes go on the channel; an AI's, from its turn, stay synchronous.
+    if (requestDeliveryId === undefined && (yield* onChannel)) {
+      return yield* mirrorOnChannel(task, binding, bot);
+    }
     const put = yield* relay.putSchedule(
       binding.botId,
       task.id,
@@ -494,6 +542,14 @@ const make = Effect.gen(function* () {
     if (put.type === "ok") {
       mirroredSeq.set(task.id, ++mirrorSeq);
       followConfirmation(task.id, put.value);
+      if (channel !== null) {
+        yield* channel.rows.schedules
+          .patch(task.id, {
+            baseUpdatedAt: put.value.updatedAt,
+            confirmed: put.value.confirmedAt !== null,
+          })
+          .pipe(Effect.orDie);
+      }
       yield* hook.patch(task.id, {
         mirrorJson: mirrorKey(task),
         relayEnabled: put.value.enabled,
@@ -510,23 +566,423 @@ const make = Effect.gen(function* () {
     return put;
   });
 
+  /**
+   * The task's mirror on the channel, made on the group's version last seen; answered later. One
+   * already waiting for the same task as it is now is not sent again.
+   */
+  const mirrorOnChannel = Effect.fn("ChatBotSchedules.mirrorOnChannel")(function* (
+    task: Pick<ScheduledTask, "id" | "title" | "schedule" | "prompt" | "enabled" | "nextRunAt">,
+    binding: ChatBotTaskBinding,
+    bot: Pick<ChatBot, "ownerUserId"> | undefined,
+  ) {
+    const ops = channel!;
+    const key = mirrorKey(task);
+    const state = yield* ops.rows.schedules.get(task.id).pipe(Effect.orDie);
+    if (state?.pendingKey === key || state?.awaitingState === true) {
+      return { type: "queued" } as const;
+    }
+    if (state?.refusedKey === key) return { type: "refused", code: "refused" } as const;
+    const { requestDeliveryId: _request, ...upsert } = mirrorRequest(task, binding, bot);
+    const body: ChatBotScheduleMirrorBody = {
+      botId: ChatBotId.make(binding.botId),
+      scheduleId: ChatBotScheduleId.make(task.id),
+      base: state?.baseUpdatedAt == null ? null : { updatedAt: state.baseUpdatedAt },
+      upsert: { ...upsert, prompt: task.prompt },
+    };
+    yield* sendMirror(task.id, key, body);
+    return { type: "queued" } as const;
+  });
+
+  /** One mirror, remembered as waiting for the relay in the same transaction. */
+  const sendMirror = Effect.fn("ChatBotSchedules.sendMirror")(function* (
+    taskId: string,
+    key: string,
+    body: ChatBotScheduleMirrorBody,
+  ) {
+    const ops = channel!;
+    yield* ops.sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* ops.rows.schedules.patch(taskId, { pendingKey: key, pendingMessageId: null });
+          const id = yield* ops.send({
+            type: ChatBotScheduleMirrorMessage.type,
+            key: chatBotScheduleKey(body),
+            body,
+          });
+          // An answer that came at once already cleared it.
+          const after = yield* ops.rows.schedules.get(taskId);
+          if (after?.pendingKey === key && after.pendingMessageId === null) {
+            yield* ops.rows.schedules.patch(taskId, { pendingMessageId: id });
+          }
+        }),
+      )
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not queue a group task's mirror", { cause }),
+        ),
+      );
+  });
+
+  /** The group's copy goes: at once, whatever fire of it is still open. */
+  const dropOnChannel = Effect.fn("ChatBotSchedules.dropOnChannel")(function* (
+    botId: string,
+    taskId: string,
+  ) {
+    const ops = channel!;
+    const state = yield* ops.rows.schedules.get(taskId).pipe(Effect.orDie);
+    if (state?.pendingKey === DELETED_MIRROR) return;
+    yield* sendMirror(taskId, DELETED_MIRROR, {
+      botId: ChatBotId.make(botId),
+      scheduleId: ChatBotScheduleId.make(taskId),
+      base: state?.baseUpdatedAt == null ? null : { updatedAt: state.baseUpdatedAt },
+      upsert: null,
+    });
+  });
+
+  /** Until the relay took the task's mirror as it is now, or `deadline`. */
+  const awaitMirror = Effect.fn("ChatBotSchedules.awaitMirror")(function* (
+    task: ScheduledTask,
+    deadline: number,
+  ) {
+    const ops = channel!;
+    const key = mirrorKey(task);
+    const left = deadline - (yield* Clock.currentTimeMillis);
+    const settled = yield* ops
+      .waitFor(
+        chatBotTaskChange(task.id),
+        Effect.gen(function* () {
+          const binding = yield* hook.binding(task.id);
+          if (binding === undefined) return Option.some(false);
+          if (binding.mirrorJson === key) return Option.some(true);
+          const state = yield* ops.rows.schedules.get(task.id);
+          return state?.pendingKey === key || state?.awaitingState === true
+            ? Option.none()
+            : Option.some(false);
+        }),
+      )
+      .pipe(Effect.timeoutOption(Duration.millis(Math.max(0, left))), Effect.orDie);
+    return Option.getOrElse(settled, () => false);
+  });
+
+  /**
+   * A due one-time or timed task on the channel. Its run waits for the relay's answer (never
+   * longer than the fire lives), and a one-time task stays held (`fwai_chat_bot_pending_fires`)
+   * until its delivery ran, under the binding its fire went to.
+   */
+  const fireOnChannel = Effect.fn("ChatBotSchedules.fireOnChannel")(function* (
+    task: ScheduledTask,
+    binding: ChatBotTaskBinding,
+    fireKey: string,
+  ) {
+    const ops = channel!;
+    if (binding.mirrorJson !== mirrorKey(task)) {
+      const put = yield* serialized(pushMirror(task, binding));
+      const ready =
+        put.type === "unchanged" ||
+        put.type === "ok" ||
+        (put.type === "queued" &&
+          (yield* awaitMirror(task, (yield* Clock.currentTimeMillis) + CHAT_BOT_FIRE_WAIT_MS)));
+      if (!ready) {
+        return yield* new ChatBotScheduleRunError({
+          message:
+            "The group has not seen this task's latest change yet; it runs at its next time.",
+        });
+      }
+    }
+    if (pendingIds.has(task.id))
+      return yield* new ChatBotScheduleRunError({ message: NOT_CONFIRMED });
+    // From the send: the fire lives its TTL from then, and its hold a little longer.
+    const deadline = (yield* Clock.currentTimeMillis) + CHAT_BOT_FIRE_WAIT_MS;
+    const key = yield* relayFireKey(task, fireKey);
+    const waiterKey = chatBotFireWaiterKey(binding.botId, task.id, key);
+    const waiter = yield* Deferred.make<ChatBotFireVerdict>();
+    ops.signals.fireWaiters.set(waiterKey, waiter);
+    const verdict = yield* Effect.gen(function* () {
+      const body: ChatBotScheduleFireBody = {
+        botId: ChatBotId.make(binding.botId),
+        scheduleId: ChatBotScheduleId.make(task.id),
+        fireKey: key,
+      };
+      yield* ops.sql.withTransaction(
+        Effect.gen(function* () {
+          const id = yield* ops.send({
+            type: ChatBotScheduleFireMessage.type,
+            key: chatBotScheduleKey(body),
+            body,
+            ttlSeconds: CHAT_BOT_FIRE_TTL_SECONDS,
+          });
+          // The exact binding its message went to; none when it was refused at once.
+          yield* ops.rows.pendingFires.fromOutbox({
+            messageId: id,
+            botId: binding.botId,
+            scheduleId: task.id,
+            fireKey: key,
+            expiresAt: deadline,
+          });
+        }),
+      );
+      return yield* Deferred.await(waiter).pipe(
+        Effect.timeoutOption(
+          Duration.millis(Math.max(0, deadline - (yield* Clock.currentTimeMillis))),
+        ),
+      );
+    }).pipe(
+      Effect.mapError((error) => new ChatBotScheduleRunError({ message: String(error) })),
+      Effect.ensuring(Effect.sync(() => ops.signals.fireWaiters.delete(waiterKey))),
+    );
+    const failed = (message: string) => new ChatBotScheduleRunError({ message });
+    if (Option.isNone(verdict)) {
+      // Kept as unanswered: an answer that still comes is this run's. An answer that came just
+      // now is used; the channel's callbacks commit whole, so it is either here or in the row.
+      const at = yield* Clock.currentTimeMillis;
+      const unanswered = yield* ops.sql
+        .withTransaction(
+          ops.rows.pendingFires.markUnanswered({
+            botId: binding.botId,
+            scheduleId: task.id,
+            fireKey: key,
+            expiresAt: at + CHAT_BOT_FIRED_DELIVERY_WAIT_MS,
+          }),
+        )
+        .pipe(Effect.orDie);
+      if (!unanswered && !(yield* Deferred.isDone(waiter))) {
+        const fire = yield* ops.rows.pendingFires
+          .get(binding.botId, task.id, key)
+          .pipe(Effect.orDie);
+        // Fired, its answer taken by no waiter: the run succeeded and its delivery is awaited.
+        if (fire?.state === "awaiting_delivery") return;
+      }
+      if (unanswered || !(yield* Deferred.isDone(waiter))) {
+        yield* ops.signals.taskWake;
+        return yield* failed(CHAT_BOT_FIRE_UNANSWERED);
+      }
+    }
+    const answer = Option.isSome(verdict) ? verdict.value : yield* Deferred.await(waiter);
+    if (answer._tag === "Unsupported") {
+      // The relay has no channel: the old `/fire` settles it, and what it held goes.
+      return yield* fireOverHttp(task, binding, key).pipe(
+        Effect.ensuring(
+          ops.rows.pendingFires.remove(binding.botId, task.id, key).pipe(Effect.ignore),
+        ),
+      );
+    }
+    if (answer._tag === "Refused") {
+      if (answer.code === "chat_bot_not_found") {
+        if (binding.mirrorJson !== null) {
+          yield* serialized(deleteLocal(task.id));
+          return yield* failed("The group deleted this task.");
+        }
+        yield* serialized(pushMirror(task, binding));
+        return yield* failed("The group had not seen this task yet; it runs next time.");
+      }
+      return yield* failed(
+        answer.code === "binding_changed"
+          ? "This computer was linked to another account; the group task runs at its next time."
+          : answer.code === "expired"
+            ? "fwai Connect could not be reached; the group task runs at its next time."
+            : `fwai Connect refused this group task (${answer.code}).`,
+      );
+    }
+    switch (answer.body.outcome) {
+      case "fired":
+      case "accepted":
+        return;
+      case "skipped":
+        return yield* failed(
+          "Skipped: its previous run has not finished, or the group's limit was reached; it runs at its next time.",
+        );
+      case "paused":
+        return yield* failed(pausedReasonText(answer.body.reason ?? "bot_inactive"));
+      case "deleted":
+        return yield* failed("The group deleted this task.");
+    }
+  });
+
+  /** Webhook requests on the channel: queued in order, each once per binding; never waited on. */
+  const drainOnChannel = Effect.fn("ChatBotSchedules.drainOnChannel")(function* () {
+    const ops = channel!;
+    const current = yield* ops.bindingKey;
+    if (current === null) return;
+    const now = yield* Clock.currentTimeMillis;
+    for (const taskId of yield* events.waitingTaskIds) {
+      const waiting = yield* sql<{
+        readonly seq: number;
+        readonly relay_key: string;
+        readonly awaiting_result: number;
+        readonly enqueued_binding: string | null;
+        readonly created_at: string;
+      }>`SELECT seq, relay_key, awaiting_result, enqueued_binding, created_at
+        FROM fwai_chat_bot_webhook_events
+        WHERE task_id = ${taskId} AND state = 'waiting' ORDER BY seq`.pipe(Effect.orDie);
+      for (const event of waiting) {
+        if (Number(event.awaiting_result) === 1 && event.enqueued_binding === current) continue;
+        if (epochMillis(event.created_at) + CHAT_BOT_WEBHOOK_FIRE_TTL_SECONDS * 1000 <= now) {
+          // Past what the relay would keep: this one goes, the task's later ones stay.
+          if (yield* ops.rows.webhook.removeOne(event.seq).pipe(Effect.orDie)) {
+            yield* recordDropped(taskId, "fwai Connect did not take this request in time.");
+          }
+          continue;
+        }
+        const task = yield* findTask(taskId).pipe(Effect.orElseSucceed(() => undefined));
+        const binding = yield* hook.binding(taskId);
+        if (task === undefined || binding === undefined) {
+          yield* events.drop(taskId, "all");
+          break;
+        }
+        if (!task.enabled) {
+          yield* dropEvents(taskId, "The task was turned off.");
+          break;
+        }
+        // The relay runs what it holds: the change goes first, its answer wakes this again.
+        if (binding.mirrorJson !== mirrorKey(task)) {
+          yield* serialized(pushMirror(task, binding));
+          break;
+        }
+        if (pendingIds.has(taskId)) {
+          yield* dropEvents(taskId, NOT_CONFIRMED);
+          break;
+        }
+        const body: ChatBotScheduleFireBody = {
+          botId: ChatBotId.make(binding.botId),
+          scheduleId: ChatBotScheduleId.make(taskId),
+          fireKey: event.relay_key,
+          queue: true,
+        };
+        yield* ops.sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const id = yield* ops.send({
+                type: ChatBotScheduleFireMessage.type,
+                key: chatBotScheduleKey(body),
+                body,
+                ttlSeconds: CHAT_BOT_WEBHOOK_FIRE_TTL_SECONDS,
+              });
+              yield* ops.rows.webhook.markEnqueued(event.seq, id);
+            }),
+          )
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not queue a group webhook request", { cause }),
+            ),
+          );
+      }
+    }
+  });
+
+  /** After a commit of the channel's callbacks: what they left for the schedules. */
+  const scheduleJob = Effect.fn("ChatBotSchedules.scheduleJob")(
+    function* (job: ChatBotScheduleJob) {
+      switch (job._tag) {
+        case "Notify":
+          return yield* hook.notifyChanged;
+        case "Paused": {
+          const task = yield* findTask(job.taskId);
+          if (task !== undefined) yield* pausedMessage(task, job.reason);
+          return;
+        }
+        case "BotGone":
+          for (const binding of yield* hook.bindings) {
+            if (binding.botId === job.botId) yield* serialized(deleteLocal(binding.taskId));
+          }
+          return;
+        case "Orphan":
+          if ((yield* hook.binding(job.scheduleId)) !== undefined) return;
+          yield* channel!.sendPlain({
+            type: ChatBotScheduleMirrorMessage.type,
+            key: chatBotScheduleKey(job),
+            body: {
+              botId: ChatBotId.make(job.botId),
+              scheduleId: ChatBotScheduleId.make(job.scheduleId),
+              base: { updatedAt: job.updatedAt },
+              upsert: null,
+            } satisfies ChatBotScheduleMirrorBody,
+          });
+          return;
+        case "Unsupported": {
+          if (job.type === ChatBotScheduleFireMessage.type) {
+            const body = job.body as ChatBotScheduleFireBody;
+            if (body.queue === true) return yield* sendAllWaiting;
+            // A one-time fire whose run is gone: the old `/fire` settles it.
+            const task = yield* findTask(body.scheduleId);
+            const binding = yield* hook.binding(body.scheduleId);
+            if (task !== undefined && binding !== undefined) {
+              yield* fireOverHttp(task, binding, body.fireKey).pipe(Effect.ignore);
+            }
+            yield* channel!.rows.pendingFires
+              .remove(body.botId, body.scheduleId, body.fireKey)
+              .pipe(Effect.ignore);
+            return;
+          }
+          yield* serialized(reconcile);
+          return yield* sendAllWaiting;
+        }
+      }
+    },
+    Effect.catchCause((cause) => Effect.logWarning("Group task channel job failed", { cause })),
+  );
+
+  /** What the group changed, as the channel's callbacks recorded it, follows here. */
+  const followGroup = Effect.fn("ChatBotSchedules.followGroup")(function* (
+    tasks: ReadonlyArray<ScheduledTask>,
+  ) {
+    const ops = channel!;
+    for (const state of yield* ops.rows.schedules.list.pipe(Effect.orDie)) {
+      if (state.deletedByGroup) {
+        yield* deleteLocal(state.taskId);
+        continue;
+      }
+      if (state.confirmed === false) pendingIds.add(state.taskId);
+      else if (state.confirmed === true) pendingIds.delete(state.taskId);
+      if (state.followEnabled === null) continue;
+      const task = tasks.find((candidate) => candidate.id === state.taskId);
+      if (task !== undefined && task.enabled !== state.followEnabled) {
+        yield* scheduledTasks
+          .setEnabled({ id: task.id, enabled: state.followEnabled })
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Could not follow a group task's switch", { error }),
+            ),
+          );
+      }
+      yield* ops.rows.schedules.patch(state.taskId, { followEnabled: null }).pipe(Effect.orDie);
+    }
+  });
+
   /** Local changes (settings, edits, deletes, runs) reach the relay's mirror. */
   const reconcile = Effect.gen(function* () {
     const tasks = yield* allTasks;
+    const viaChannel = yield* onChannel;
     // Deliveries that have not read their task's prompt yet: their task stays until they do.
     const waiting = new Set(
       (yield* store.open).flatMap((row) =>
-        row.state === "queued" && row.envelope.trigger.kind === "schedule"
+        (viaChannel || row.state === "queued") && row.envelope.trigger.kind === "schedule"
           ? [row.envelope.trigger.scheduleId]
           : [],
       ),
     );
+    if (viaChannel) {
+      // fwai: a spent one-time task also stays while its fire is open, until its delivery ran.
+      const ops = channel!;
+      const at = yield* Clock.currentTimeMillis;
+      yield* ops.rows.pendingFires.removeExpired(at).pipe(Effect.orDie);
+      // What finished deliveries sent, and tombstones past their day, go.
+      yield* ops.rows.sends.prune(at - SENDS_KEPT_MS).pipe(Effect.orDie);
+      yield* ops.rows.tombstones.prune(at).pipe(Effect.orDie);
+      for (const id of yield* ops.rows.pendingFires.heldScheduleIds.pipe(Effect.orDie)) {
+        waiting.add(id);
+      }
+      yield* followGroup(tasks);
+    }
     for (const binding of yield* hook.bindings) {
       const task = tasks.find((candidate) => candidate.id === binding.taskId);
       if (task !== undefined && spentOnce(task) && !waiting.has(task.id)) {
         yield* scheduledTasks.delete({ id: task.id }).pipe(Effect.catch(() => Effect.void));
       }
       if (task === undefined || (spentOnce(task) && !waiting.has(task.id))) {
+        if (viaChannel) {
+          yield* dropOnChannel(binding.botId, binding.taskId);
+          continue;
+        }
         const dropped = yield* relay.dropSchedule(binding.botId, binding.taskId);
         if (dropped !== "unreachable") yield* unbind(binding.taskId);
         continue;
@@ -644,6 +1100,7 @@ const make = Effect.gen(function* () {
     fireKey: string,
   ) {
     if (isWebhookKey(task.id, fireKey)) return yield* fireWebhook(task, fireKey);
+    if (yield* onChannel) return yield* fireOnChannel(task, binding, fireKey);
     // The relay runs what it holds: a change not mirrored yet goes first, or the run waits.
     if (binding.mirrorJson !== mirrorKey(task)) {
       const put = yield* serialized(pushMirror(task, binding));
@@ -657,6 +1114,15 @@ const make = Effect.gen(function* () {
     if (pendingIds.has(task.id))
       return yield* new ChatBotScheduleRunError({ message: NOT_CONFIRMED });
     const key = yield* relayFireKey(task, fireKey);
+    return yield* fireOverHttp(task, binding, key);
+  });
+
+  /** The old `/fire`: the relay answers at once, and a fired run's delivery comes with it. */
+  const fireOverHttp = Effect.fn("ChatBotSchedules.fireOverHttp")(function* (
+    task: ScheduledTask,
+    binding: ChatBotTaskBinding,
+    key: string,
+  ) {
     const fired = yield* relay.fireSchedule(binding.botId, task.id, key);
     if (fired.type === "unreachable") {
       return yield* new ChatBotScheduleRunError({
@@ -789,6 +1255,11 @@ const make = Effect.gen(function* () {
       prompt: rendered.prompt,
       template: task.prompt,
     });
+    // fwai: on the channel it is kept and queued; its run frees the task's webhook slot at once.
+    if (yield* onChannel) {
+      yield* sendAllWaiting.pipe(Effect.forkIn(scope));
+      return;
+    }
     const drained: { readonly dropped?: string } = yield* drainLock.withPermits(1)(
       sendWaiting(task.id),
     );
@@ -803,6 +1274,7 @@ const make = Effect.gen(function* () {
   const sendAllWaiting = drainLock
     .withPermits(1)(
       Effect.gen(function* () {
+        if (yield* onChannel) return yield* drainOnChannel();
         for (const taskId of yield* events.waitingTaskIds) {
           const drained: { readonly dropped?: string } = yield* sendWaiting(taskId);
           if (drained.dropped !== undefined) yield* recordDropped(taskId, drained.dropped);
@@ -1141,6 +1613,32 @@ const make = Effect.gen(function* () {
     ),
     Effect.forkScoped,
   );
+
+  if (channel !== null) {
+    // Each change of a fire, mirror or task delivery: what the group changed follows, waiting
+    // requests go.
+    yield* channel.signals.taskWakes.pipe(
+      Stream.runForEach(() =>
+        serialized(reconcile).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not follow the group's scheduled tasks", { cause }),
+          ),
+          Effect.andThen(sendAllWaiting),
+        ),
+      ),
+      Effect.forkScoped,
+    );
+    yield* Queue.take(channel.signals.scheduleJobs).pipe(
+      Effect.flatMap(scheduleJob),
+      Effect.forever,
+      Effect.forkScoped,
+    );
+    // Another binding: webhook requests queued under the old one go again under this one.
+    yield* channel.channel.bindings.pipe(
+      Stream.runForEach(() => sendAllWaiting),
+      Effect.forkScoped,
+    );
+  }
 
   const groupTaskIds = hook.bindings.pipe(
     Effect.map((bindings): ReadonlySet<string> => new Set(bindings.map((b) => b.taskId))),

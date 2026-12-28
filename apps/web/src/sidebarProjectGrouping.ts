@@ -13,7 +13,7 @@ import {
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { msg, mSource, type Msg } from "gt-react";
-import { assistantProjectTitle } from "./fwai/generalMode/assistantProject"; // fwai:
+import { assistantProjectTitle } from "./fwai/generalMode/assistantProjectKeys"; // fwai:
 
 import type { MessageResolver } from "./i18n/messages";
 import type { Project } from "./types";
@@ -225,7 +225,7 @@ export function buildSidebarProjectSnapshots(
     return {
       ...representative,
       projectKey: group.key,
-      displayName: assistantProjectTitle(group.label, representative, input.assistantKey, resolve), // fwai:
+      displayName: assistantProjectTitle(group.label, representative, input.assistantKey), // fwai:
       groupedProjectCount: members.length,
       environmentPresence:
         hasLocal && hasRemote ? "mixed" : hasRemote ? "remote-only" : "local-only",

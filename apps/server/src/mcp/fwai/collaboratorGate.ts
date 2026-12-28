@@ -12,6 +12,7 @@ import type * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts
 import type * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import type * as McpInvocationContext from "../McpInvocationContext.ts";
 import { narrowerRuntimeMode } from "../../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
+import { given } from "./argumentValues.ts";
 import { isGroupChatCaller } from "./chatBotCaller.ts";
 import { collaboratorMayCall } from "./permissions/collaboratorRole.ts";
 import type { ToolCondition } from "./permissions/toolPermissions.ts";
@@ -49,6 +50,8 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
 
 /** Argument keys that name a thread. */
 const THREAD_KEY = /threadIds?$/i;
+/** A review thread on the forge (`pull_request_respond`), not a thread here. */
+const FORGE_THREAD_KEY = "reviewThreadId";
 /** Tools that name a scheduled task by id, and the argument naming it. */
 const SCHEDULED_TASK_ARGUMENT: Readonly<Record<string, string>> = {
   schedule_task: "scheduledTaskId",
@@ -72,12 +75,13 @@ const trimmed = (value: unknown) =>
   typeof value === "string" && value.trim() !== "" ? [value.trim()] : [];
 
 /** Every thread id an argument names, trimmed, at any depth. */
-function threadIdsIn(value: unknown, depth = 0): ReadonlyArray<string> {
+export function threadIdsIn(value: unknown, depth = 0): ReadonlyArray<string> {
   if (depth > MAX_NESTING) return [];
   if (Array.isArray(value)) return value.flatMap((item) => threadIdsIn(item, depth + 1));
   const fields = record(value);
   if (fields === undefined) return [];
   return Object.entries(fields).flatMap(([key, item]) => {
+    if (key === FORGE_THREAD_KEY) return [];
     if (THREAD_KEY.test(key)) return (Array.isArray(item) ? item : [item]).flatMap(trimmed);
     return typeof item === "object" ? threadIdsIn(item, depth + 1) : [];
   });
@@ -118,7 +122,26 @@ function subjectIdsIn(value: unknown, depth = 0): ReadonlyArray<string> {
 const refusal = (text: string) =>
   new McpSchema.CallToolResult({ isError: true, content: [{ type: "text", text }] });
 
-const success = (structuredContent: unknown) =>
+/** Drops list entries, at any depth, that `keep` turns down by the threads they are about. */
+export const withoutEntries = (
+  value: unknown,
+  keep: (subjects: ReadonlyArray<string | null>) => boolean,
+  depth = 0,
+): unknown => {
+  if (depth > MAX_NESTING) return value;
+  if (Array.isArray(value)) {
+    return value
+      .filter((entry) => keep(subjectsOf(entry) ?? []))
+      .map((entry) => withoutEntries(entry, keep, depth + 1));
+  }
+  const fields = record(value);
+  if (fields === undefined) return value;
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, entry]) => [key, withoutEntries(entry, keep, depth + 1)]),
+  );
+};
+
+export const toolSuccess = (structuredContent: unknown) =>
   new McpSchema.CallToolResult({
     isError: false,
     structuredContent,
@@ -182,18 +205,9 @@ const filterResult = Effect.fn("collaboratorGate.filterResult")(function* (
 ) {
   const reach = yield* reachAmong(subjectIdsIn(value));
   // A scheduled task bound to no thread starts the owner's own threads; hidden too.
-  const keep = (entry: unknown) =>
-    (subjectsOf(entry) ?? []).every((id) => id !== null && readable(reach(id)));
-  const walk = (item: unknown, depth: number): unknown => {
-    if (depth > MAX_NESTING) return item;
-    if (Array.isArray(item)) return item.filter(keep).map((entry) => walk(entry, depth + 1));
-    const fields = record(item);
-    if (fields === undefined) return item;
-    return Object.fromEntries(
-      Object.entries(fields).map(([key, entry]) => [key, walk(entry, depth + 1)]),
-    );
-  };
-  return walk(value, 0);
+  return withoutEntries(value, (subjects) =>
+    subjects.every((id) => id !== null && readable(reach(id))),
+  );
 });
 
 /** A new or changed scheduled task stays on the calling thread, in its project. */
@@ -203,7 +217,7 @@ const scheduleRefusal = Effect.fn("collaboratorGate.scheduleRefusal")(function* 
   services: CollaboratorGateServices,
 ) {
   if (args.bindToCurrentThread === false) return COLLABORATOR_THREAD_REFUSAL;
-  if (args.projectId === undefined) return undefined;
+  if (!given(args.projectId)) return undefined;
   const caller = scope.thread?.threadId;
   if (caller === undefined || Option.isNone(services.projections)) {
     return COLLABORATOR_THREAD_REFUSAL;
@@ -230,7 +244,7 @@ export const threadConfigureFacts = Effect.fn("collaboratorGate.callFacts")(func
   services: CollaboratorGateServices,
 ) {
   const facts = new Set<ToolCondition>();
-  if (name !== "t3_thread_configure" || args.runtimeMode === undefined) return facts;
+  if (name !== "t3_thread_configure" || !given(args.runtimeMode)) return facts;
   const target = trimmed(args.threadId)[0] ?? scope.thread?.threadId;
   const current =
     target === undefined || Option.isNone(services.projections)
@@ -293,5 +307,5 @@ export const collaboratorCall = Effect.fn("collaboratorGate.call")(function* <A,
   const result = yield* handle(payload);
   const structured = record(result)?.structuredContent;
   if (record(result)?.isError === true || structured === undefined) return result;
-  return success(yield* filterResult(structured, reachAmong));
+  return toolSuccess(yield* filterResult(structured, reachAmong));
 });

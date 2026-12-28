@@ -33,6 +33,7 @@ import {
   ownerOnlySchedule,
   ownReach,
 } from "../groupChatRules.ts";
+import { given } from "../argumentValues.ts";
 import { botNeverPermission, botNeverRefusal } from "../permissions/botNever.ts";
 import { argumentCallFacts } from "../permissions/callFacts.ts";
 import { collaboratorMayCall, COLLABORATOR_PERMISSIONS } from "../permissions/collaboratorRole.ts";
@@ -52,6 +53,7 @@ import {
   type ToolArgumentRule,
   type ToolCondition,
   callShapes,
+  readsOnly,
   resolveToolCall,
   toolPermissionRule,
 } from "../permissions/toolPermissions.ts";
@@ -514,7 +516,7 @@ const moreWithFor = (
     if (!applies(argument.actions)) continue;
     if (
       argument.argument !== "*" &&
-      (args[argument.argument] !== undefined || readFields.has(argument.argument))
+      (given(args[argument.argument]) || readFields.has(argument.argument))
     ) {
       continue;
     }
@@ -576,9 +578,7 @@ const callEntry = (
     readsWithout === undefined
       ? undefined
       : {
-          kind: readsWithout.arguments.some((field) => args[field] !== undefined)
-            ? ("write" as const)
-            : ("read" as const),
+          kind: readsOnly(readsWithout, args) ? ("read" as const) : ("write" as const),
           fields: readsWithout.arguments,
         };
   const moreWith = withArguments

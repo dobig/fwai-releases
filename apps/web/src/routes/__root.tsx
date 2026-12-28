@@ -27,6 +27,8 @@ import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { ThreadShareDialogHost } from "../components/sharing/ThreadShareDialog";
 import { ThreadCopyDialogHost } from "../fwai/threadCopy/ThreadCopyDialog"; // fwai:
 import { FwaiSyncDialogHost } from "../fwai/sync/FwaiSyncEntryPoints"; // fwai:
+import { FwaiAgentFigure } from "../fwai/agentFigure/FwaiAgentFigure"; // fwai:
+import { FeatureGuideHost } from "../fwai/guides/FeatureGuideHost"; // fwai:
 import { assistantHomeHoldsLaunch } from "../fwai/generalMode/assistantHome"; // fwai:
 import { NewSignInAssistant } from "../fwai/generalMode/NewSignInAssistant"; // fwai:
 import { LinkGroupsDialogHost } from "../components/chat/LinkGroupsDialogs";
@@ -265,6 +267,8 @@ function RootRouteBranch() {
         >
           {appHosts}
           <NewSignInAssistant /* fwai: here, so it waits for the Welcome page */ />
+          <FwaiAgentFigure /* fwai: */ />
+          <FeatureGuideHost /* fwai: */ />
           {primaryEnvironmentAuthenticated ? (
             <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
           ) : null}

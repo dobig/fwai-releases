@@ -215,11 +215,11 @@ const handlers = {
       return yield* service.requestSecret(scope, input);
     }),
   ),
-  secret_list: McpToolAccess.readsAsCaller(() =>
+  secret_list: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.listSecrets(scope);
+      return yield* service.listSecrets(scope, input);
     }),
   ),
   create_threads: McpToolAccess.actsAsCaller((input) =>

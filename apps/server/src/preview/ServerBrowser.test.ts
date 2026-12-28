@@ -12,7 +12,6 @@ import {
   PreviewTabId,
   ProviderInstanceId,
   ThreadId,
-  VaultEntryId,
   type PreviewAutomationResizeResult,
   type PreviewAutomationSnapshot,
   type PreviewAutomationStatus,
@@ -42,7 +41,7 @@ import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
-import * as VaultService from "../vault/VaultService.ts";
+import * as FwaiVaultFill from "./fwai/vaultFill.testkit.ts"; // fwai:
 import * as FwaiHeadless from "./fwai/headlessFallback.ts"; // fwai: headless fallback
 import { SessionControl } from "./SessionControl.ts";
 
@@ -538,10 +537,7 @@ const dependencies = Layer.mergeAll(
     turn: () => Effect.void,
   }),
   PreviewAgentActivity.layer,
-  Layer.mock(VaultService.VaultService)({
-    readValue: () => Effect.sync(() => vaultReads.push("read")).pipe(Effect.as("vault-value")),
-    originAllowed: () => Effect.succeed(true),
-  }),
+  FwaiVaultFill.secretRequests(() => vaultReads.push("read")), // fwai:
   fakeContextsLayer,
 ).pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-server-browser-" })),
@@ -825,7 +821,7 @@ it.live("refuses a vault secret for a desktop tab on another machine without rea
           scope,
           tabId: PreviewTabId.make(desktop.tabId),
           operation: "typeVaultSecret",
-          input: { entryId: VaultEntryId.make("entry-1"), selector: "input" },
+          input: FwaiVaultFill.fillInput, // fwai:
         })
         .pipe(Effect.flip);
       expect(error).toMatchObject({

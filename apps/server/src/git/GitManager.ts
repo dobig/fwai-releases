@@ -70,6 +70,7 @@ import {
   threadPullRequestKeyOf,
 } from "../sourceControl/threadPullRequests.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import * as RepositoryGitReads from "./fwai/RepositoryGitReads.ts"; // fwai:
 
 import {
   GitManagerError,
@@ -918,6 +919,8 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const repositoryReads = yield* RepositoryGitReads.make(prLookupGitReads); // fwai:
+  const lookupGit = repositoryReads.git; // fwai: shares repository-level reads between worktrees
 
   const sourceControlProvider = (cwd: string) => sourceControlProviders.resolve({ cwd });
   // A pull request URL on a forge's own public host (a TanStack Source PR in a checkout whose
@@ -950,7 +953,7 @@ export const make = Effect.gen(function* () {
     return configuredFetchUrl(urls, emptyRemoteUrlResets);
   });
   const readRemoteUrl = (cwd: string, remoteName: string) =>
-    gitCore
+    lookupGit // fwai:
       .execute({
         operation: "GitManager.readRemoteUrl",
         cwd,
@@ -1714,6 +1717,7 @@ export const make = Effect.gen(function* () {
         configValues: handoff?.configValues ?? new Map(),
         remoteUrls: handoff?.remoteUrls ?? new Map(),
       };
+      repositoryReads.begin(shared, true); // fwai: reads requested from here on may answer it
       return effect.pipe(
         Effect.provideService(prLookupGitReads, shared),
         Effect.ensuring(
@@ -1728,7 +1732,7 @@ export const make = Effect.gen(function* () {
       );
     });
   const withPrLookupGitReads = <A, E, R>(effect: Effect.Effect<A, E, R>, cwd: string) =>
-    openPrLookupGitReads(effect, cwd, undefined);
+    openPrLookupGitReads(RepositoryGitReads.fresh(effect), cwd, undefined); // fwai:
   const withRecentLocalStatusGitReads = <A, E, R>(effect: Effect.Effect<A, E, R>, cwd: string) =>
     Effect.flatMap(recentLocalStatusGitReads(cwd), (handoff) =>
       openPrLookupGitReads(effect, cwd, handoff),
@@ -2047,7 +2051,7 @@ export const make = Effect.gen(function* () {
       if (isActivePrLookupGitReads(shared, cwd) && shared.remotes !== undefined) {
         return Effect.succeed(shared.remotes);
       }
-      return gitCore
+      return lookupGit // fwai:
         .execute({
           operation,
           cwd,
@@ -2073,7 +2077,7 @@ export const make = Effect.gen(function* () {
       }
       return Clock.currentTimeMillis.pipe(
         Effect.flatMap((readAtMs) =>
-          gitCore.readConfigValue(cwd, key).pipe(
+          /* fwai: */ lookupGit.readConfigValue(cwd, key).pipe(
             Effect.tap((value) =>
               Effect.sync(() => {
                 if (isActivePrLookupGitReads(shared, cwd)) {
@@ -2167,11 +2171,12 @@ export const make = Effect.gen(function* () {
         configValues: new Map(),
         remoteUrls: new Map(),
       };
+      repositoryReads.begin(reads, false); // fwai: concurrent status reads of one repository share it
       // One config read answers both the branch's remote and that remote's URL.
       const preload = Effect.gen(function* () {
         if (branch === null) return;
         const readAtMs = yield* Clock.currentTimeMillis;
-        const result = yield* gitCore
+        const result = yield* lookupGit // fwai:
           .execute({
             operation: "GitManager.readHostingConfig",
             cwd,
@@ -3792,7 +3797,7 @@ export const make = Effect.gen(function* () {
     read: Effect.Effect<string | null, E>,
     getMemoized?: () => RememberedPrLookupValue | undefined,
   ) {
-    const entryKey = `${cwd}\u0000${key}`;
+    const entryKey = yield* repositoryReads.stateKey(cwd, key); // fwai: shared by the repository's worktrees
     const now = yield* Clock.currentTimeMillis;
     const remembered = prLookupGitStateByKey.get(entryKey);
     if (
@@ -3854,7 +3859,7 @@ export const make = Effect.gen(function* () {
             cwd,
             `config\u0000${key}`,
             fresh,
-            gitCore.readConfigValue(cwd, key),
+            lookupGit.readConfigValue(cwd, key), // fwai:
             () => (canReuseMemo(shared) ? shared.configValues.get(key) : undefined),
           ),
         ).pipe(Effect.orElseSucceed(() => null));
@@ -3897,7 +3902,7 @@ export const make = Effect.gen(function* () {
       cacheCwd,
       `branchRef\u0000${branch}`,
       fresh,
-      gitCore
+      lookupGit // fwai: one listing of every branch
         .execute({
           operation: "GitManager.branchPullRequest.branchRef",
           cwd: cacheCwd,
@@ -4020,7 +4025,7 @@ export const make = Effect.gen(function* () {
     const defaultRemoteName = remoteNames.includes("origin") ? "origin" : firstRemoteName;
     const defaultBranch = yield* remember(
       `defaultBranch\u0000${defaultRemoteName}`,
-      gitCore.resolveDefaultBranchName(cacheCwd, defaultRemoteName),
+      lookupGit.resolveDefaultBranchName(cacheCwd, defaultRemoteName), // fwai:
     ).pipe(Effect.orElseSucceed(() => null));
     const cacheKey = prLookupCacheKey(cacheCwd, {
       branch,
@@ -4300,6 +4305,7 @@ export const make = Effect.gen(function* () {
       yield* invalidateRemoteStatusResultCache(cwd);
       yield* bumpPrLookupEpoch(cwd);
       yield* forgetPrLookupGitState(cwd);
+      yield* repositoryReads.invalidate(cwd, prLookupGitStateByKey); // fwai: every worktree of the repository rereads
     },
   );
 

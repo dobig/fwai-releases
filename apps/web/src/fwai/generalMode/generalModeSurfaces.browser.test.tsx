@@ -19,11 +19,15 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentThreadShells } from "../../state/threads";
 import { EffortDisplayDescription } from "../EffortDisplayDescription";
-import { useFwaiSidebarThreads } from "../fwaiSidebarSections";
 import { ArchivedSection } from "./ArchivedSection";
 import { assistantThreadTitle } from "./assistantThread";
 import { useGeneralModePaletteActions } from "./generalModePalette";
-import { useModeProjectGroups } from "./generalModeSidebar";
+import { groupSidebarThreadsByProject } from "../../components/Sidebar.logic";
+import {
+  folderProjectGroups,
+  useModeProjectGroups,
+  useWithoutAssistantGroups,
+} from "./generalModeSidebar";
 
 const OWN = EnvironmentId.make("own");
 const noop = () => {};
@@ -244,17 +248,19 @@ it("leaves a thread's subagents and pull requests out of the palette", async () 
 });
 
 const WINDOW = "personal-agent-0b0e7b1c-1111-4222-8333-444455556666";
+const LIVE = { archived: false, pinned: false };
 
 it.each([
-  { professional: false, chats: "mine", projects: "mine", actions: "action:new-thread-in" },
+  { professional: false, projects: "mine", folders: "", actions: "action:new-thread-in" },
   {
     professional: true,
-    chats: `${WINDOW},mine`,
+    // The sidebar's folder stays while work runs in it; nothing starts there.
     projects: "assistant,mine",
-    actions: "action:new-thread,action:new-thread-in",
+    folders: "work",
+    actions: "action:new-thread-in",
   },
 ])(
-  "offers neither an assistant that is off nor its folder (professional: $professional)",
+  "does not offer the folder of an assistant that is off (professional: $professional)",
   async ({ professional, ...shown }) => {
     using _settings = { [Symbol.dispose]: __resetClientSettingsPersistenceForTests };
     __setClientSettingsForTests({
@@ -266,13 +272,13 @@ it.each([
       { id: "mine", environmentId: OWN, projectId: "mine" },
     ];
     const registry = AtomRegistry.make({
-      initialValues: [[environmentThreadShells.quietThreadShellsAtom, threads]],
+      initialValues: [[environmentThreadShells.threadShellsAtom, threads]],
     });
     const project = (id: string) => ({ environmentId: OWN, projectId: ProjectId.make(id) });
     function Lists() {
       const groups = useModeProjectGroups([
-        { displayName: "assistant", memberProjectRefs: [project("assistant")] },
-        { displayName: "mine", memberProjectRefs: [project("mine")] },
+        { ...LIVE, displayName: "assistant", memberProjectRefs: [project("assistant")] },
+        { ...LIVE, displayName: "mine", memberProjectRefs: [project("mine")] },
       ]);
       const actions = ["action:new-thread", "action:new-thread-in"].map(
         (value): CommandPaletteActionItem => ({
@@ -284,15 +290,21 @@ it.each([
           run: async () => {},
         }),
       );
+      const pickable = useWithoutAssistantGroups(groups);
+      // Work in the assistant's folder keeps its folder; without any there is none.
+      const folders = [["work"], []].map((ids) =>
+        groupSidebarThreadsByProject(
+          folderProjectGroups(groups),
+          ids.map((id) => ({ id, ...project("assistant") })),
+          () => false,
+        ).flatMap((folder) => folder.threads.map((thread) => thread.id)),
+      );
       useGeneralModePaletteActions()(actions, false, project("assistant"));
       return (
         <>
-          <output aria-label="chats">
-            {useFwaiSidebarThreads(threads)
-              .map((thread) => thread.id)
-              .join()}
-          </output>
           <output aria-label="projects">{groups.map((group) => group.displayName).join()}</output>
+          <output aria-label="folders">{folders.flat().join()}</output>
+          <output aria-label="pickable">{pickable.map((group) => group.displayName).join()}</output>
           <output aria-label="actions">{actions.map((item) => item.value).join()}</output>
         </>
       );
@@ -302,19 +314,18 @@ it.each([
         <Lists />
       </RegistryContext>,
     );
-    for (const [name, text] of Object.entries(shown)) {
+    for (const [name, text] of Object.entries({ ...shown, pickable: "mine" })) {
       expect(screen.getByRole("status", { name }).element().textContent).toBe(text);
     }
   },
 );
 
 it("names the assistant's chat by its id, so also while it is off", () => {
-  const named = (id: string, title: string, professional: boolean) =>
-    assistantThreadTitle({ id, title }, professional, mSource);
-  expect(named(WINDOW, "Personal agent", false)).toBe("Personal assistant");
-  expect(named(WINDOW, "Personal agent", true)).toBe("Personal agent");
-  expect(named(WINDOW, "Renamed", false)).toBe("Renamed");
-  expect(named("mine", "Personal agent", false)).toBe("Personal agent");
+  const named = (id: string, title: string) => assistantThreadTitle({ id, title }, mSource);
+  expect(named(WINDOW, "Personal agent")).toBe("fwai Bot");
+  expect(named(WINDOW, "fwai Bot")).toBe("fwai Bot");
+  expect(named(WINDOW, "Renamed")).toBe("Renamed");
+  expect(named("mine", "Personal agent")).toBe("Personal agent");
 });
 
 it.each([

@@ -54,7 +54,7 @@ export const fwaiClientInfoOutcome = (
 });
 
 /** Runs `handle`, turning a throw into an `error` outcome so the tool hears why. */
-export const safeFwaiClientActionOutcome = async (
+const safeFwaiClientActionOutcome = async (
   handle: FwaiClientActionHandler,
   request: FwaiClientActionRequest,
   environmentId: EnvironmentId,
@@ -73,7 +73,7 @@ export const safeFwaiClientActionOutcome = async (
   }
 };
 
-export function createFwaiClientActionResponder<R, E>(input: {
+function createFwaiClientActionResponder<R, E>(input: {
   readonly runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, E>;
   readonly registry: AtomRegistry.AtomRegistry;
 }) {

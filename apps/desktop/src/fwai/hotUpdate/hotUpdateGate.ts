@@ -1,3 +1,4 @@
+import type { FwaiStage } from "@t3tools/shared/fwaiDesktopIdentity";
 import type { FwaiDesktopUpdateChannel } from "@t3tools/shared/fwaiDesktopUpdate";
 
 import { DESKTOP_IDENTITY } from "../../app/DesktopStage.ts";
@@ -16,9 +17,20 @@ export const BUILT_IN_UPDATES_ROOT =
     ? undefined
     : __T3CODE_BUILD_FWAI_DESKTOP_UPDATES_ROOT__;
 
-/** Staging builds follow `preview`, the released app `production`. */
-export const HOT_UPDATE_CHANNEL: FwaiDesktopUpdateChannel =
-  DESKTOP_IDENTITY.stage === "staging" ? "preview" : "production";
+const STAGE_CHANNELS: Readonly<Record<FwaiStage, FwaiDesktopUpdateChannel>> = {
+  prod: "production",
+  staging: "preview",
+  dev: "dev",
+};
+
+/** Each stage's app follows its own channel; a stage without one throws rather than take prod's. */
+export function hotUpdateChannelForStage(stage: FwaiStage): FwaiDesktopUpdateChannel {
+  const channel = STAGE_CHANNELS[stage];
+  if (channel === undefined) throw new Error(`No hot update channel for stage "${stage}".`);
+  return channel;
+}
+
+export const HOT_UPDATE_CHANNEL = hotUpdateChannelForStage(DESKTOP_IDENTITY.stage);
 
 /**
  * Another update site, for testing against a local one. Anything it serves still has to be signed

@@ -65,6 +65,7 @@ import * as ConnectionStorage from "./storage";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 import { clientPresentationMetadata } from "./clientMetadata";
 import { translatableDetail } from "@t3tools/client-runtime/errors";
+import { fwaiDocumentVisible } from "../fwai/fwaiForeground"; // fwai:
 
 function currentNetworkStatus(): "unknown" | "offline" | "online" {
   if (typeof navigator === "undefined") {
@@ -182,7 +183,7 @@ const layerWakeups = Layer.effect(
   ).pipe(
     // All environments and subscriptions share one Electron listener.
     Stream.share({ capacity: "unbounded" }),
-    Effect.map((changes) => ({ changes })),
+    Effect.map((changes) => ({ changes, isForeground: fwaiDocumentVisible })), // fwai:
   ),
 );
 

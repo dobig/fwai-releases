@@ -4,11 +4,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import { type EnvironmentId, type PersonalAgentPermissions } from "@t3tools/contracts";
+import {
+  FWAI_BOT_NAME,
+  type EnvironmentId,
+  type PersonalAgentPermissions,
+} from "@t3tools/contracts";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { AdvancedSettings } from "../../components/settings/AdvancedSettings";
+import { SentAgentRequests } from "../../components/personalAgent/AgentRequestsCard";
+import { OpenConversationRow } from "../../components/personalAgent/OpenConversationRow";
 import {
   AgentModelRow,
   BlockedPeopleRows,
@@ -33,6 +39,7 @@ import { toastManager } from "../../components/ui/toast";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { personalAgent } from "../../state/personalAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AgentFigureSettings } from "../agentFigure/AgentFigureSettings";
 import { shownComputer } from "./agentSwitch";
 import { assistantUsedByHand } from "./assistantByHand";
 import { AssistantNotes } from "./AssistantNotes";
@@ -51,11 +58,11 @@ export function AssistantSettings() {
   const environmentId = shownComputer(own, selected, agent, primary);
   return (
     <SettingsPageContainer>
-      <SettingsSection id="personal-agent" title={gt`Personal assistant`}>
+      <SettingsSection id="personal-agent" title={FWAI_BOT_NAME}>
         {!signedIn ? (
-          <SettingsRow title={<T>Sign in to use the personal assistant</T>} />
+          <SettingsRow title={gt`Sign in to use fwai Bot`} />
         ) : environmentId === null ? (
-          <SettingsRow title={<T>Connect a computer to use the personal assistant</T>} />
+          <SettingsRow title={gt`Connect a computer to use fwai Bot`} />
         ) : (
           <AssistantRows
             key={environmentId}
@@ -64,7 +71,14 @@ export function AssistantSettings() {
             onComputerChange={setSelected}
           />
         )}
+        {signedIn ? <OpenConversationRow /> : null}
+        {signedIn && agent !== null ? <AgentFigureSettings /> : null}
       </SettingsSection>
+      {signedIn ? (
+        <SettingsSection id="agent-sent-requests" title={gt`Questions you sent colleagues`}>
+          <SentAgentRequests />
+        </SettingsSection>
+      ) : null}
     </SettingsPageContainer>
   );
 }
@@ -101,7 +115,7 @@ function AssistantRows({
           ? gt`Needs Codex or Claude on this computer.`
           : elsewhere !== null
             ? gt`On in ${{ computer: elsewhere }}. Turning it on here moves it.`
-            : gt`When colleagues ask you something, it drafts the reply for you.`;
+            : undefined;
   // Turning off through the relay works while the computer it runs on cannot be reached.
   const turnOffByRelay = async () => {
     assistantUsedByHand();
@@ -125,11 +139,11 @@ function AssistantRows({
   return (
     <>
       <SettingsRow
-        title={gt`Personal assistant`}
+        title={FWAI_BOT_NAME}
         description={description}
         control={
           <Switch
-            aria-label={gt`Personal assistant`}
+            aria-label={FWAI_BOT_NAME}
             checked={enabled}
             disabled={busy || (!enabled && !canTurnOn)}
             onCheckedChange={(checked) => void toggle(Boolean(checked))}

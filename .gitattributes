@@ -11,8 +11,7 @@ apps/server/schema/** linguist-generated
 # fwai-owned files: a merge from upstream keeps our side (driver: `git config merge.ours.driver true`,
 # registered by scripts/setup-worktree.ts). scripts/fwai-upstream-regen.sh also resolves them when the
 # driver is missing or the conflict is a modify/delete. Never put code that carries logic here.
-docs/fwai/** merge=ours
-docs/user/** merge=ours
+# fwai: docs and README merge normally; `merge=ours` there let a branch merging main silently keep its own copy (#909).
 assets/dev/** merge=ours
 assets/nightly/** merge=ours
 assets/prod/** merge=ours
@@ -21,6 +20,5 @@ apps/mobile/assets/android-*.png merge=ours
 apps/mobile/assets/widget/T3Mark.svg merge=ours
 apps/web/public/apple-touch-icon.png merge=ours
 apps/web/public/favicon* merge=ours
-# fwai's own readme and Linux metainfo (docs/fwai/upstream.md, Branding).
-README.md merge=ours
+# fwai: fwai's Linux metainfo.
 apps/desktop/resources/linux/com.fwaii.code.metainfo.xml merge=ours

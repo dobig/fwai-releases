@@ -96,9 +96,7 @@ function resolveDesktopAppStageLabel(input: {
   if (input.isDevelopment) {
     return "Dev";
   }
-  if (DESKTOP_IDENTITY.stage === "staging") {
-    return "Staging";
-  }
+  if (DESKTOP_IDENTITY.stageLabel !== undefined) return DESKTOP_IDENTITY.stageLabel; // fwai: Staging, Dev
 
   return isNightlyDesktopVersion(input.appVersion) ? "Nightly" : null;
 }

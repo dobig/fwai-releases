@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/process-env-in-effect -- fixtures need real temp paths and the live environment.
+import * as NodeFS from "node:fs"; // fwai:
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -26,7 +27,7 @@ describe("SpawnWorker", () => {
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const literal = "quote' \" $HOME; * & %PATH%";
-      const cwd = NodeOS.tmpdir();
+      const cwd = NodeFS.realpathSync(NodeOS.tmpdir()); // fwai: macOS's tmpdir is a symlink
       const script = `
         const fs = require('node:fs');
         const input = fs.readFileSync(0, 'utf8');
@@ -98,9 +99,14 @@ describe("SpawnWorker", () => {
   it.live("reports launch errors and exit codes, and keeps launching after either", () =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const missing = yield* spawner
-        .spawn(ChildProcess.make("t3-missing-command-25245"))
-        .pipe(Effect.result);
+      const missing = yield* (
+        spawner
+          // fwai: a PATH folder this user cannot read turns a missing command into EACCES
+          .spawn(
+            ChildProcess.make("t3-missing-command-25245", [], { env: { PATH: "/usr/bin:/bin" } }),
+          )
+          .pipe(Effect.result)
+      );
       expect(Result.isFailure(missing)).toBe(true);
       if (Result.isFailure(missing)) expect(missing.failure.reason._tag).toBe("NotFound");
       const failed = yield* spawner.spawn(node("process.exit(23)"));

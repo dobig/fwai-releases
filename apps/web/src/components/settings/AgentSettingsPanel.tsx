@@ -5,19 +5,21 @@ import {
   withProjectGrant,
 } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
-  PERSONAL_AGENT_CAPABILITIES,
   type PersonalAgentGrantMode,
   type PersonalAgentProjectCapability,
   PERSONAL_AGENT_INSTRUCTIONS_MAX_LENGTH,
   type EnvironmentId,
   type PersonalAgentPermissions,
+  type ProjectId,
 } from "@t3tools/contracts";
 import { useState } from "react";
 import { T, msg, useGT, useMessages, type Msg } from "gt-react";
 
+import { AgentFigureSettings } from "~/fwai/agentFigure/AgentFigureSettings";
 import { assistantUsedByHand } from "~/fwai/generalMode/assistantByHand";
+import { useAssistantProjectKeys } from "~/fwai/generalMode/assistantProject";
+import { isAssistantProject } from "~/fwai/generalMode/assistantProjectKeys";
 import { AssistantSettings } from "~/fwai/generalMode/AssistantSettings";
-import { knownCopy } from "~/fwai/knownCopy";
 import { useProfessionalMode } from "~/fwai/generalMode/professionalMode";
 import { readLocalApi } from "~/localApi";
 import { useProjects } from "~/state/entities";
@@ -25,6 +27,7 @@ import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { personalAgent } from "~/state/personalAgent";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { AgentApprovalList } from "../personalAgent/AgentRequestCards";
+import { OpenConversationRow } from "../personalAgent/OpenConversationRow";
 import { useOrganizationDirectory } from "../sharing/colleagues";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -63,10 +66,9 @@ function ProfessionalAgentSettings() {
         title={searchableSetting("personal-agent").title}
       >
         {!signedIn ? (
-          <SettingsRow title={gt`Sign in to use a personal agent`} />
+          <SettingsRow title={gt`Sign in to use fwai Bot`} />
         ) : (
           <>
-            <CapabilitiesRow />
             <SettingsRow
               title={gt`Where it runs`}
               description={
@@ -76,6 +78,8 @@ function ProfessionalAgentSettings() {
               }
               control={relayState.agent !== null ? <RelayTurnOffButton /> : null}
             />
+            <OpenConversationRow />
+            {relayState.agent !== null ? <AgentFigureSettings /> : null}
             {own.length > 1 ? (
               <SettingsRow
                 title={gt`Environment`}
@@ -163,7 +167,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
   return (
     <>
       <SettingsRow
-        title={gt`Personal agent in this environment`}
+        title={gt`fwai Bot in this environment`}
         description={
           !state.relayLinked
             ? gt`Link this environment to fwai Connect first.`
@@ -173,7 +177,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
         }
         control={
           <Switch
-            aria-label={gt`Personal agent in this environment`}
+            aria-label={gt`fwai Bot in this environment`}
             checked={state.enabled}
             disabled={busy || !state.relayLinked || providers.length === 0}
             onCheckedChange={(checked) => void agent.toggle(checked)}
@@ -202,7 +206,12 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
           </Button>
         </div>
       </SettingsRow>
-      <PermissionsEditor environmentId={environmentId} value={draft} onChange={setDraft} />
+      <PermissionsEditor
+        environmentId={environmentId}
+        agentProjectId={state.projectId}
+        value={draft}
+        onChange={setDraft}
+      />
       <SettingsRow
         title={gt`Save permissions`}
         control={
@@ -212,37 +221,6 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
         }
       />
     </>
-  );
-}
-
-function CapabilitiesRow() {
-  const gt = useGT();
-  const m = useMessages();
-  return (
-    <SettingsRow title={gt`When a colleague asks`}>
-      <div className="grid gap-3 pt-1 text-sm sm:grid-cols-2">
-        <div>
-          <p className="font-medium">
-            <T>It can</T>
-          </p>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
-            {PERSONAL_AGENT_CAPABILITIES.can.map((line) => (
-              <li key={line}>{knownCopy(line, m)}</li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <p className="font-medium">
-            <T>It cannot</T>
-          </p>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
-            {PERSONAL_AGENT_CAPABILITIES.cannot.map((line) => (
-              <li key={line}>{knownCopy(line, m)}</li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </SettingsRow>
   );
 }
 
@@ -311,16 +289,22 @@ const GRANT_MODES: ReadonlyArray<PersonalAgentGrantMode> = ["auto", "ask", "deny
  */
 function PermissionsEditor({
   environmentId,
+  agentProjectId,
   value,
   onChange,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly agentProjectId: ProjectId | null;
   readonly value: PermissionsDraft;
   readonly onChange: (next: PermissionsDraft) => void;
 }) {
   const gt = useGT();
+  const agentProjects = useAssistantProjectKeys();
   const projects = useProjects().filter(
-    (project) => project.environmentId === environmentId && project.title !== "Personal agent",
+    (project) =>
+      project.environmentId === environmentId &&
+      project.id !== agentProjectId &&
+      !isAssistantProject(project, agentProjects),
   );
   const m = useMessages();
   const [folder, setFolder] = useState("");

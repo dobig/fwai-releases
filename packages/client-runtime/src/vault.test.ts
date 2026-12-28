@@ -3,6 +3,7 @@ import {
   TurnItemId,
   type EnvironmentId,
   type ProjectId,
+  type SecretProviderId,
   type VaultEntryId,
   type VaultEntrySummary,
 } from "@t3tools/contracts";
@@ -11,7 +12,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { secretRequestAnswerInput } from "./secretRequest.ts";
 import {
   EMPTY_VAULT_DRAFT,
+  secretRequestShowsSite,
+  secretRequestSiteAnswer,
+  secretRequestSiteDraft,
+  secretRequestSiteIssue,
   vaultApprovalPrompt,
+  vaultApprovalSite,
   vaultRequestDisplay,
   secretRequestVaultOptions,
   parseVaultDomains,
@@ -386,6 +392,7 @@ describe("vaultRequestDisplay", () => {
       kind: "approval-pending",
       entryName: "Staging",
       requestedByAccountId: "acct-bob",
+      confirmSite: false,
     });
     expect(
       vaultRequestDisplay({ secretStatus: "pending", vault: approval }, "inherited")?.kind,
@@ -413,5 +420,108 @@ describe("vaultApprovalPrompt", () => {
     expect(
       vaultApprovalPrompt({ requesterName: "Bob", entryName: "Staging", threadTitle: undefined }),
     ).toBe("Bob wants to use Staging");
+  });
+});
+
+describe("the site a typed value may be typed into pages on", () => {
+  const item = {
+    id: TurnItemId.make("item-1"),
+    threadId: ThreadId.make("thread-1"),
+    label: "Password",
+    placeholder: undefined,
+    fields: undefined,
+  };
+
+  it("shows only on a single value handed over as a reference", () => {
+    expect(secretRequestShowsSite({})).toBe(true);
+    expect(secretRequestShowsSite({ delivery: "file" })).toBe(false);
+    expect(secretRequestShowsSite({ fields: [{ name: "a", label: "A" }] } as never)).toBe(false);
+    expect(
+      secretRequestShowsSite({
+        vault: { entryId: "entry-1" as VaultEntryId, entryName: "Staging" as never },
+      }),
+    ).toBe(false);
+  });
+
+  it("starts at the page the agent asked on, and empty means any site", () => {
+    expect(secretRequestSiteDraft({ site: "login.example.com" })).toBe("login.example.com");
+    expect(secretRequestSiteDraft({})).toBe("");
+    expect(secretRequestSiteAnswer("https://Login.Example.com/session")).toBe("login.example.com");
+    expect(secretRequestSiteAnswer("  ")).toBeNull();
+    expect(vaultApprovalSite("")).toBeUndefined();
+  });
+
+  it("answers with the site whether or not it is saved to the vault", () => {
+    const draft = { ...EMPTY_VAULT_DRAFT, name: "x", kind: "password" as const };
+    const answer = (reply: Parameters<typeof secretRequestAnswerInput>[1]) =>
+      secretRequestAnswerInput(item, reply)?.answer;
+    expect(answer({ type: "save", values: { "": "s" }, site: "example.com" })).toEqual({
+      type: "save",
+      secret: "s",
+      site: "example.com",
+    });
+    expect(answer({ type: "save", values: { "": "s" }, site: "" })).toEqual({
+      type: "save",
+      secret: "s",
+      site: null,
+    });
+    expect(
+      answer({ type: "save", values: { "": "s" }, site: "example.com", saveToVault: draft }),
+    ).toEqual({
+      type: "save",
+      secret: "s",
+      site: "example.com",
+      saveToVault: vaultSaveFromRequest(draft),
+    });
+  });
+
+  it("answers a secret provider reference with the site too", () => {
+    const source = {
+      id: "vault" as SecretProviderId,
+      label: "Vault",
+      isReference: (reference: string) => reference.startsWith("op://"),
+      referencePlaceholder: "op://vault/item/field",
+      invalidReferenceMessage: "Use op://.",
+    };
+    const reference = { provider: "vault", reference: "op://a/b/c" };
+    const answer = (site: string) =>
+      secretRequestAnswerInput(item, { type: "reference", source, reference: "op://a/b/c", site })
+        ?.answer;
+    expect(answer("login.example.com")).toEqual({
+      type: "reference",
+      reference,
+      site: "login.example.com",
+    });
+    expect(answer("")).toEqual({ type: "reference", reference, site: null });
+    expect(answer("a.com, b.com")).toBeUndefined();
+  });
+
+  it("refuses more than one site instead of keeping only the first", () => {
+    expect(secretRequestSiteAnswer("a.com, b.com")).toBeUndefined();
+    expect(secretRequestSiteIssue("a.com b.com")).toBe(
+      "Enter one site, or clear it to allow any site.",
+    );
+    expect(secretRequestSiteIssue("a.com")).toBeNull();
+    expect(secretRequestSiteIssue("")).toBeNull();
+    expect(vaultApprovalSite("a.com, b.com")).toBeUndefined();
+    expect(
+      secretRequestAnswerInput(item, { type: "save", values: { "": "s" }, site: "a.com, b.com" }),
+    ).toBeNull();
+  });
+
+  it("asks the owner to confirm the site of an entry without domains", () => {
+    const vault = {
+      entryId: "entry-1" as VaultEntryId,
+      entryName: "Staging" as never,
+      confirmSite: true,
+    };
+    expect(vaultRequestDisplay({ secretStatus: "pending", vault }, "local")).toEqual({
+      kind: "approval-pending",
+      entryName: "Staging",
+      confirmSite: true,
+    });
+    expect(
+      vaultApprovalPrompt({ requesterName: undefined, entryName: "Staging", threadTitle: "x" }),
+    ).toBe("Type Staging into a page?");
   });
 });

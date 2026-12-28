@@ -8,6 +8,7 @@ import {
 } from "~/lib/assistantTextSelection";
 import { toastManager } from "../ui/toast";
 import { observeResize } from "~/lib/observeResize";
+import { sideChatReplyRange } from "../../fwai/chat/sideChatReply"; // fwai:
 
 const CITATION_PULSE_DURATION_MS = 650;
 const CITATION_HIGHLIGHT_HOLD_MS = 1575;
@@ -178,7 +179,7 @@ function observeAssistantCitationSource(
     const state = list.getState();
     const index = state.indexByKey(itemKey);
     if (index === undefined || !(state.sizeAtIndex(index) > 0)) return;
-    const range = resolveAssistantCitationRange(root, request.citation);
+    const range = sideChatReplyRange(root, request, resolveAssistantCitationRange); // fwai:
     const rect = (range ?? root).getBoundingClientRect();
     if (rect.height <= 0 || scrollNode.clientHeight <= 0) {
       clear();
@@ -393,3 +394,5 @@ export function AssistantCitationSource({
     </div>
   );
 }
+
+export { observeAssistantCitationSource }; // fwai: a side chat opening lands on its request

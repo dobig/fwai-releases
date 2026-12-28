@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, ProjectId, ThreadId, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import {
+  IsoDateTime,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "../baseSchemas.ts";
 import { ModelSelection } from "../modelSelection.ts";
 import { ChatConversationId } from "./chat.ts";
 import {
@@ -114,11 +120,24 @@ export type FwaiChatBotAllowOnceInput = typeof FwaiChatBotAllowOnceInput.Type;
 export const FwaiChatBotUnbindInput = Schema.Struct({ botId: ChatBotId });
 export type FwaiChatBotUnbindInput = typeof FwaiChatBotUnbindInput.Type;
 
-export const FwaiChatBotDeliveryThreadInput = Schema.Struct({ deliveryId: TrimmedNonEmptyString });
+export const FwaiChatBotDeliveryThreadInput = Schema.Struct({
+  deliveryId: TrimmedNonEmptyString,
+  /** When the group message it is opened from was sent: picks which of its answers that is. */
+  sentAt: Schema.optional(IsoDateTime),
+});
 export type FwaiChatBotDeliveryThreadInput = typeof FwaiChatBotDeliveryThreadInput.Type;
 
-/** Where a group request ran: its topic's side chat, its own older one, or the AI's thread. */
-export const FwaiChatBotDeliveryThread = Schema.Struct({ threadId: Schema.NullOr(ThreadId) });
+/**
+ * Where a group request ran: its topic's side chat, its own older one, or the AI's thread. An
+ * older server sends neither message id; the client then opens the thread as it is.
+ */
+export const FwaiChatBotDeliveryThread = Schema.Struct({
+  threadId: Schema.NullOr(ThreadId),
+  /** The answer there that the group message carries, the closest in time of the request's. */
+  replyMessageId: Schema.optional(MessageId),
+  /** The request's own message there, when it has no answer. */
+  requestMessageId: Schema.optional(MessageId),
+});
 export type FwaiChatBotDeliveryThread = typeof FwaiChatBotDeliveryThread.Type;
 
 export const FwaiChatBotBindErrorReason = Schema.Literals([

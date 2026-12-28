@@ -14,6 +14,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   describeFile,
+  devReleasesToPrune,
   groupHistories,
   keyMatchesCertificate,
   LEAF_DAYS,
@@ -89,7 +90,11 @@ export const otaSettings = Effect.fn("otaSettings")(function* (profile: LeafProf
       Config.withDefault(path.join(root, "apps/mobile/certs/fwai-updates-root.pem")),
     ),
     inActions: (yield* Config.String("GITHUB_ACTIONS").pipe(Config.withDefault(""))) === "true",
-    commit: yield* Config.String("GITHUB_SHA").pipe(Config.option),
+    // FWAI_OTA_COMMIT: a workflow_run job's GITHUB_SHA is main's head, not the commit it publishes.
+    commit: yield* Config.String("FWAI_OTA_COMMIT").pipe(
+      Config.orElse(() => Config.String("GITHUB_SHA")),
+      Config.option,
+    ),
   };
 });
 export type OtaSettings = Effect.Success<ReturnType<typeof otaSettings>>;
@@ -140,6 +145,22 @@ export const run = Effect.fn("run")(function* (
     }),
   );
 });
+
+/**
+ * openssl reading a private key from its stdin as `/dev/stdin`. On Linux a child's stdin from
+ * Node is a socket, which openssl cannot open by that name; through `cat` it is a pipe, which it
+ * can. The key still never touches the disk.
+ */
+export const opensslWithKey = (args: ReadonlyArray<string>, keyPem: string) =>
+  run("sh", ["-c", 'cat | openssl "$@"', "openssl", ...args], {
+    stdin: keyPem,
+    capture: true,
+  }).pipe(
+    Effect.catchTags({
+      OtaUpdateError: (error) =>
+        fail(`openssl ${args[0] ?? ""} ${error.reason.replace(/^sh -c /, "")}`),
+    }),
+  );
 
 export const decodeJson = <S extends Schema.Top>(schema: S, text: string, what: string) =>
   Schema.decodeEffect(Schema.fromJsonString(schema))(text).pipe(
@@ -243,6 +264,43 @@ export const otaHistories = Effect.fn("otaHistories")(function* <R extends OtaRe
   return groupHistories(ota);
 });
 
+const isDevMeta = Schema.decodeOption(
+  Schema.fromJsonString(Schema.Struct({ channel: Schema.Literal("dev") })),
+);
+
+/**
+ * Deletes each dev group's releases beyond the newest few (devReleasesToPrune), so dev's many
+ * publishes never push staging and prod out of the newest 100 releases the site reads. A release
+ * is deleted only when its meta.json, what the site goes by, also says channel dev.
+ */
+export const pruneDevReleases = Effect.fn("pruneDevReleases")(function* <R extends OtaRecord>(
+  settings: OtaSettings,
+  decode: (body: string | null | undefined) => R | undefined,
+) {
+  const histories = yield* otaHistories(yield* listReleases(settings), decode);
+  for (const release of devReleasesToPrune([...histories.values()].flat())) {
+    const meta = yield* run(
+      "gh",
+      ["release", "download", release.tag, "-R", settings.repo, "-p", "meta.json", "-O", "-"],
+      { capture: true },
+    );
+    if (Option.isNone(isDevMeta(meta))) {
+      yield* Console.log(`keeping ${release.tag}: its meta.json is not channel dev`);
+      continue;
+    }
+    yield* run("gh", [
+      "release",
+      "delete",
+      release.tag,
+      "-R",
+      settings.repo,
+      "--yes",
+      "--cleanup-tag",
+    ]);
+    yield* Console.log(`deleted ${release.tag} (dev keeps the newest releases of each group)`);
+  }
+});
+
 /** Uploads a release as a draft, then publishes it, so the site never sees it half uploaded. */
 export const createRelease = Effect.fn("createRelease")(function* (
   settings: OtaSettings,
@@ -320,14 +378,12 @@ export const signLeaf = Effect.fn("signLeaf")(function* (
   const keyPem = generateRsaKeyPem(2048);
   yield* fs.writeFileString(
     csr,
-    yield* run(
-      "openssl",
+    yield* opensslWithKey(
       ["req", "-new", "-key", "/dev/stdin", "-subj", profile.subject, "-config", config],
-      { stdin: keyPem, capture: true },
+      keyPem,
     ),
   );
-  const certPem = yield* run(
-    "openssl",
+  const certPem = yield* opensslWithKey(
     [
       "x509",
       "-req",
@@ -347,7 +403,7 @@ export const signLeaf = Effect.fn("signLeaf")(function* (
       "-extensions",
       "ext",
     ],
-    { stdin: rootKeyPem, capture: true },
+    rootKeyPem,
   );
   return { keyPem, certPem } satisfies Signer;
 }, Effect.scoped);

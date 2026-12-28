@@ -494,6 +494,7 @@ const botOwner = (reply: "approves" | "declines", asked: Array<string>) =>
               );
               return reply === "approves" ? "approved" : "denied";
             }),
+          openStanding: () => Effect.die("unused"),
           release: () => Effect.void,
           answer: () => Effect.void,
           subscribe: () => Stream.empty,

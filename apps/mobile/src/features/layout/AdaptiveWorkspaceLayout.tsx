@@ -1,3 +1,4 @@
+import { readWithoutAgentProjects } from "../../fwai/personalAgent/agentProjects"; // fwai:
 import { useGT } from "gt-react-native";
 import { AndroidHomeFabLayout } from "../home/AndroidHomeFab";
 import {
@@ -660,7 +661,7 @@ function AdaptiveWorkspaceLayoutContent(
         .map((environment) => environment.environmentId),
     );
     const destination = newTaskDestination({
-      projects,
+      projects: readWithoutAgentProjects(projects), // fwai:
       requestId: uuidv4(),
       useLastProject: saved?.useLastProjectForNewThreads,
       currentProject: environmentId && projectId ? { environmentId, projectId } : undefined,

@@ -55,7 +55,9 @@ import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import {
   FWAI_ORCHESTRATOR_MCP_DELEGATED_TASK_STATUSES,
+  FwaiDelegateTaskResultFields, // fwai:
   FWAI_ORCHESTRATOR_MCP_FAILURE_CODES,
+  FwaiApproveForUserFields,
   FwaiOrchestratorMcpRequestSecretFields,
   FWAI_THREAD_READ_VIEWS, // fwai:
   FwaiOrchestratorMcpScheduledTaskFields, // fwai:
@@ -155,7 +157,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "With `environmentId`: its project to run in. Default: the one with this project's repository. Without it, only the personal agent's window may name another local project.", // fwai:
+        "With `environmentId`: its project to run in. Default: the one with this project's repository. Without it, only fwai Bot's window may name another local project.", // fwai:
     }),
   ),
 });
@@ -233,6 +235,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
     }),
   ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
+  ...FwaiApproveForUserFields, // fwai:
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 
@@ -320,6 +323,7 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
     description: "True only on the timed-out wait call. The child keeps running.",
   }),
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
+  ...FwaiDelegateTaskResultFields, // fwai:
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 

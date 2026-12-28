@@ -34,6 +34,10 @@ it("initializes React refresh before a shared UI chunk runs in bundled dev", asy
     ]) {
       await NodeFSP.copyFile(new URL(`../${file}`, import.meta.url), NodePath.join(root, file));
     }
+    // fwai: bootError's hook, without the contracts package
+    const bridge = NodePath.join(root, "src/fwai/desktopHotUpdate/desktopHotUpdateBridge.ts"); // fwai:
+    await NodeFSP.mkdir(NodePath.dirname(bridge), { recursive: true }); // fwai:
+    await NodeFSP.writeFile(bridge, "export const withFwaiHotUpdateBridge = (b) => b;"); // fwai:
     await NodeFSP.writeFile(
       NodePath.join(root, "src/shared.tsx"),
       "export function Shared() { return <div>ready</div>; }",

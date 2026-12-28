@@ -22,3 +22,11 @@ it("starts new users in the system language, and reads settings without one as E
   expect(DEFAULT_CLIENT_SETTINGS.language).toBe("system");
   expect(DEFAULT_UNIFIED_SETTINGS.language).toBe("system");
 });
+
+it("renders math for new users and after restore defaults, and leaves saved settings as they are", () => {
+  const decode = Schema.decodeSync(ClientSettingsSchema);
+  expect(decode({ wordWrap: false }).mathRenderingEnabled).toBe(false);
+  expect(decode({ mathRenderingEnabled: false }).mathRenderingEnabled).toBe(false);
+  expect(DEFAULT_CLIENT_SETTINGS.mathRenderingEnabled).toBe(true);
+  expect(DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled).toBe(true);
+});

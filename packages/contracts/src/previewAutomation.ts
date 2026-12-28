@@ -17,7 +17,7 @@ import {
 } from "./preview.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
-import { VAULT_TOOL_FAILURE_MESSAGES, VaultEntryId } from "./fwai/vault.ts";
+import * as FwaiVault from "./fwai/vault.ts"; // fwai:
 
 const BoundedUrl = Schema.String.check(Schema.isTrimmed())
   .check(Schema.isNonEmpty())
@@ -420,8 +420,7 @@ export const PreviewAutomationTypeInput = Schema.Struct({
   text: Schema.optional(Schema.String),
   secretRef: Schema.optional(
     SecretRef.annotate({
-      description:
-        "A vault secretRef from request_secret, typed without revealing it, instead of text. Only on the entry's domains.",
+      description: FwaiVault.VAULT_FILL_SECRET_REF_DESCRIPTION, // fwai:
     }),
   ),
 })
@@ -437,7 +436,7 @@ export type PreviewAutomationTypeInput = typeof PreviewAutomationTypeInput.Type;
 
 export const PreviewAutomationTypeVaultSecretInput = Schema.Struct({
   ...TypeTargetFields,
-  entryId: VaultEntryId,
+  ...FwaiVault.VaultFillTargetFields, // fwai:
 }).check(singleTypeTarget);
 export type PreviewAutomationTypeVaultSecretInput =
   typeof PreviewAutomationTypeVaultSecretInput.Type;
@@ -1043,10 +1042,7 @@ export class PreviewAutomationRecordingDeadlineExpiredError extends Schema.Tagge
   }
 }
 
-export const PreviewAutomationVaultFillFailure = Schema.Literals([
-  "domain_mismatch",
-  "vault_unavailable_on_host",
-]);
+export const PreviewAutomationVaultFillFailure = FwaiVault.VaultFillFailure; // fwai:
 export type PreviewAutomationVaultFillFailure = typeof PreviewAutomationVaultFillFailure.Type;
 
 export class PreviewAutomationVaultFillError extends Schema.TaggedError<PreviewAutomationVaultFillError>()(
@@ -1054,11 +1050,12 @@ export class PreviewAutomationVaultFillError extends Schema.TaggedError<PreviewA
   {
     threadId: ThreadId,
     reason: PreviewAutomationVaultFillFailure,
+    ...FwaiVault.VaultFillFailureFields, // fwai:
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
-    return VAULT_TOOL_FAILURE_MESSAGES[this.reason];
+    return FwaiVault.vaultFillFailureMessage(this); // fwai:
   }
 }
 

@@ -24,6 +24,7 @@ import {
   modeRefusalText,
 } from "./permissions/modeDecision.ts";
 import { type ToolCondition, requiredPermissions } from "./permissions/toolPermissions.ts";
+import { given } from "./argumentValues.ts";
 
 export type { ChatBotEffectivePermissions };
 
@@ -244,7 +245,7 @@ export const groupCallDecision = (input: {
   if (mode.kind === "confirm") return { kind: "ask", for: "mode" };
   // The added AI reads the group and its thread, so its owner confirms it in every mode.
   if (groupWrite && !ownerAsked) return { kind: "ask", for: "permission" };
-  if (name === "preview_act" && args.secretRef !== undefined) {
+  if (name === "preview_act" && given(args.secretRef)) {
     if (unattended) return refuseFor("unattended");
     return ownerAsked ? { kind: "allow" } : { kind: "ask", for: "mode" };
   }

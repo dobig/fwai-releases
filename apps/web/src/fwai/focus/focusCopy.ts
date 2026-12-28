@@ -5,7 +5,7 @@ import { msg, part, plural, type Msg } from "gt-react";
 export const FOCUS_COPY = {
   title: msg({ context: "noun, name of the view that lists everything waiting for you" })`Focus`,
   open: msg({ context: "command palette action, opens the Focus view" })`Open Focus`,
-  allowForSession: msg("Allow for session"),
+  allowForSession: msg("Always allow this session"),
   answer: msg({ context: "verb, opens a task to answer its question" })`Answer`,
   reply: msg({ context: "verb, sends the next message to this task" })`Reply`,
   settle: msg({ context: "verb, moves a finished task out of the way" })`Settle`,
@@ -33,8 +33,8 @@ export const focusCount = {
   tasks: (count: number) =>
     msg`${plural({ count }, { one: part`${{ count }} task`, other: part`${{ count }} tasks` })}`,
   running: (count: number) => msg`${{ count }} running`,
-  allow: (count: number) => msg`Allow ${{ count }}`,
-  allowAll: (count: number) => msg`Allow all ${{ count }}`,
+  allow: (count: number) => msg`Approve ${{ count }}`,
+  allowAll: (count: number) => msg`Approve all ${{ count }}`,
   more: (count: number) => msg`+${{ count }}`,
   completed: (count: number) => msg`Completed · ${{ count }}`,
   failed: (count: number, reason: string) =>

@@ -1,32 +1,26 @@
-// Which projects the server made for an assistant, whether it is on or off.
-import { isPersonalAgentWindowThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads";
-import type { EnvironmentId, ProjectId, ServerConfig } from "@t3tools/contracts";
+// Kept apart from assistantProject.ts, whose state the pure sidebar grouping must not load.
+import {
+  isAssistantProject,
+  type ProjectIdentity,
+} from "@t3tools/client-runtime/fwai/assistant-projects";
+import { FWAI_BOT_NAME, FWAI_BOT_OLD_TITLE } from "@t3tools/contracts";
 
-export interface ProjectIdentity {
-  readonly environmentId: EnvironmentId;
-  readonly id: ProjectId;
+export {
+  findAssistantProjectKeys,
+  isAssistantProject,
+  type ProjectIdentity,
+  withoutAssistantProjects,
+} from "@t3tools/client-runtime/fwai/assistant-projects";
+
+/** The agent's project by its name, also where an older server titled it. */
+export function assistantProjectTitle(
+  title: string,
+  project: ProjectIdentity,
+  assistantProjectKeys: ReadonlySet<string> | undefined,
+): string {
+  return title === FWAI_BOT_OLD_TITLE &&
+    assistantProjectKeys !== undefined &&
+    isAssistantProject(project, assistantProjectKeys)
+    ? FWAI_BOT_NAME
+    : title;
 }
-
-const projectKey = ({ environmentId, id }: ProjectIdentity) => `${environmentId}:${id}`;
-
-/** The project its window is in, and the one the server names, which outlives the window. */
-export function findAssistantProjectKeys(
-  threads: ReadonlyArray<{
-    readonly id: string;
-    readonly environmentId: EnvironmentId;
-    readonly projectId: ProjectId;
-  }>,
-  configs: ReadonlyMap<EnvironmentId, Pick<ServerConfig, "fwaiPersonalAgentProjectId">>,
-): ReadonlySet<string> {
-  const keys = new Set<string>();
-  for (const { id, environmentId, projectId } of threads) {
-    if (isPersonalAgentWindowThreadId(id)) keys.add(projectKey({ environmentId, id: projectId }));
-  }
-  for (const [environmentId, { fwaiPersonalAgentProjectId: id }] of configs) {
-    if (id !== undefined) keys.add(projectKey({ environmentId, id }));
-  }
-  return keys;
-}
-
-export const isAssistantProject = (project: ProjectIdentity, keys: ReadonlySet<string>): boolean =>
-  keys.has(projectKey(project));

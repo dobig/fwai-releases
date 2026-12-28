@@ -21,6 +21,7 @@ const reactTests = [
   "src/fwai/chat/useInvitationPreview.test.tsx", // fwai: chat push
   "src/fwai/chat/chatVideo.test.tsx", // fwai: chat videos
   "src/fwai/chat/chatComposerTokens.test.tsx", // fwai: chat mentions
+  "src/fwai/fwaiStatusHold.test.tsx", // fwai: header status
   "src/features/threads/git/GitBranchesSheet.occupancy.test.tsx",
   "src/features/threads/git/GitBranchesSheet.pagination.test.tsx",
   "src/features/files/useFileTreeEntries.test.tsx",

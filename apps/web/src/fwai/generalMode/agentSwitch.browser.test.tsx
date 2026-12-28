@@ -45,7 +45,7 @@ function LaptopPage({ relay, stored }: { readonly relay: Relay; readonly stored:
 it("follows the relay when the assistant moves or stops elsewhere, and keeps unsaved notes", async () => {
   await using screen = await render(<LaptopPage relay={on(LAPTOP)} stored />);
   const shown = screen.getByRole("status");
-  const notes = screen.getByRole("textbox", { name: "Notes for your assistant" });
+  const notes = screen.getByRole("textbox", { name: "Notes for fwai Bot" });
   await expect.element(shown).toHaveTextContent("on");
 
   await screen.rerender(<LaptopPage relay={OFF} stored />);

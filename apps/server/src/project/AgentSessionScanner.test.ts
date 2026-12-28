@@ -169,7 +169,8 @@ const runRecentThreads = (input: ScannerTestInput & { readonly workspaceRoot: st
 
 const makeTempDir = Effect.fn("AgentSessionScanner.test.makeTempDir")(function* (prefix: string) {
   const fileSystem = yield* FileSystem.FileSystem;
-  return yield* fileSystem.makeTempDirectoryScoped({ prefix });
+  const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix }); // fwai:
+  return yield* fileSystem.realPath(directory); // fwai: git reports macOS's /private/var form
 });
 
 const writeTranscript = Effect.fn("AgentSessionScanner.test.writeTranscript")(function* (input: {

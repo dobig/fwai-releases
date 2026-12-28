@@ -2742,7 +2742,7 @@ export function resolveDesktopUpdateChannel(version: string): "latest" | "nightl
 }
 
 export function isDesktopPreviewVersion(version: string): boolean {
-  return /-pr\./.test(version) || /-preview\.\d{8}\.\d+$/.test(version);
+  return /-pr\./.test(version) || /-(?:preview|dev)\.\d{8}\.\d+$/.test(version); // fwai: dev
 }
 
 export function resolveDesktopWebAssetBrand(version: string): WebAssetBrand {

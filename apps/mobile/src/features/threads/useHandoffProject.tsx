@@ -1,3 +1,4 @@
+import { useWithoutAgentProjects } from "../../fwai/personalAgent/agentProjects"; // fwai:
 import { StackActions, useNavigation } from "@react-navigation/native";
 import {
   getCloneDirectoryName,
@@ -35,7 +36,7 @@ export function useHandoffProject(
   const source = useProject(
     thread ? { environmentId: threadRef.environmentId, projectId: thread.projectId } : null,
   );
-  const projects = useProjects();
+  const projects = useWithoutAgentProjects(useProjects()); // fwai:
   const mayClone = useEnvironmentScope(targetId ?? null, AuthSourceControlWriteScope);
   const mayCreate = useEnvironmentScope(targetId ?? null, AuthOrchestrationOperateScope);
   const [picked, setPicked] = useState<{ environmentId: EnvironmentId; projectId: ProjectId }>();

@@ -41,6 +41,7 @@ vi.mock("../persistence/layer", async () => {
   const Layer = await import("effect/Layer");
   return { layer: Layer.effectDiscard(Effect.promise(mocks.readStorage)) };
 });
+vi.mock("../fwai/cnEdge", () => ({ withCnEdgeWebSocketLayer: <L>(layer: L) => layer })); // fwai: reads the native app config
 vi.mock("../features/cloud/dpop", async () => ({
   layer: (await import("effect/Layer")).empty,
 }));

@@ -235,6 +235,8 @@ describe("FwaiRuntimeBundle", () => {
         }
         const off = yield* setup({ offReason: "updates are off by policy" });
         assert.strictEqual(off.startup.hotUpdates, undefined);
+        // Settings' About still names the commit the package was built from.
+        assert.strictEqual(off.startup.packageCommit, "pkg");
         const tampered = yield* setup({ tamper: true });
         assert.deepStrictEqual(tampered.record?.failed, ["b1"]);
         assert.strictEqual(tampered.activeId, undefined);

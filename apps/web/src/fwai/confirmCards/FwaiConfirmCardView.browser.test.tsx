@@ -7,7 +7,7 @@ import { render } from "../../../test/render";
 import { FwaiConfirmCardView } from "./FwaiConfirmCardView";
 
 // A group request's card says who asked for what and what it needs; the tool, its arguments and
-// the AI's note wait behind ⓘ; it may be allowed for the rest of the request.
+// the AI's note wait behind ⓘ; it may be allowed for the rest of the request, behind ⋯.
 
 const card = (input: Partial<FwaiConfirmCard> = {}): FwaiConfirmCard => ({
   cardId: FwaiConfirmCardId.make("card-1"),
@@ -52,7 +52,11 @@ it("says who asked for what, hides the details until asked, and offers this run"
   await screen.getByRole("button", { name: "Details" }).click();
   await expect.element(screen.getByText("request secret")).toBeVisible();
   await expect.element(screen.getByText(/The dashboard needs a login/)).toBeVisible();
-  await screen.getByRole("button", { name: "Allow for this run" }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Allow for this run" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "More approval options" }).click();
+  await screen.getByRole("menuitem", { name: "Allow for this run" }).click();
   expect(onAnswer).toHaveBeenCalledWith("approve_for_run");
 });
 
@@ -67,8 +71,9 @@ it("titles a card of no group request as a tool request, without this run", asyn
   );
   await expect.element(screen.getByText("Tool request")).toBeVisible();
   await expect
-    .element(screen.getByRole("button", { name: "Allow for this run" }))
+    .element(screen.getByRole("button", { name: "More approval options" }))
     .not.toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Decline" })).toBeDisabled();
   await expect.element(screen.getByText("Waiting for the AI's owner")).toBeVisible();
 });

@@ -27,6 +27,7 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import { assertNotLinked, assertSameLink, callerLinkOrigin } from "./linkOrigin.ts"; // fwai: assertFullAccessNamingLink from fwai/modeCleared.ts
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { agentWindowOnly } from "./fwai/agentWindowTool.ts"; // fwai:
 import { assertFullAccessNamingLink } from "./fwai/modeCleared.ts"; // fwai: skipped after a mode card
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
@@ -445,6 +446,7 @@ const linksUnavailable = new OrchestratorMcpFailure({
 const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
   McpInvocationContext.hiddenWithoutBackgroundWait,
+  agentWindowOnly, // fwai:
 ]);
 
 /**

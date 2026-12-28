@@ -18,9 +18,8 @@ import {
   RuntimeMode,
   ThreadId,
   VaultEntryId,
-  VAULT_TOOL_FAILURE_MESSAGES,
+  VAULT_FILL_FAILURE_MESSAGES, // fwai:
   type PreviewAutomationRequest,
-  type VaultEntrySummary,
   type VaultEntryUsage,
 } from "@t3tools/contracts";
 import { agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
@@ -55,6 +54,8 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts"; // fw
 import * as PersonalAgentService from "../personalAgent/PersonalAgentService.ts"; // fwai:
 import * as SecretRequests from "../secrets/SecretRequests.ts"; // fwai:
 import * as VaultService from "../vault/VaultService.ts"; // fwai:
+import type { FillSite } from "../vault/domains.ts"; // fwai:
+import * as FwaiVaultFill from "../preview/fwai/vaultFill.testkit.ts"; // fwai:
 import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import * as GitManager from "../git/GitManager.ts";
@@ -1932,7 +1933,7 @@ const VAULT_VALUE = "hunter2-vault-value";
 
 const layerVaultFill = (options: {
   readonly entryId: VaultEntryId | undefined;
-  readonly domains: ReadonlyArray<string>;
+  readonly site: FillSite; // fwai: where the ref may be typed
   readonly uses: Array<VaultEntryUsage>;
 }) =>
   McpHttpServer.layerPreviewToolkit.pipe(
@@ -1949,13 +1950,11 @@ const layerVaultFill = (options: {
     ),
     Layer.provideMerge(
       Layer.mock(SecretRequests.SecretRequests)({
-        consumeForFill: () => Effect.succeed(options.entryId),
+        fillTarget: () => Effect.succeed({ site: options.site, entryId: options.entryId }), // fwai:
       }),
     ),
     Layer.provideMerge(
       Layer.mock(VaultService.VaultService)({
-        get: (id) => Effect.succeed({ id, domains: options.domains } as VaultEntrySummary),
-        readValue: () => Effect.succeed(VAULT_VALUE),
         recordUse: (_id, usage) => Effect.sync(() => options.uses.push(usage)),
       }),
     ),
@@ -2016,7 +2015,8 @@ it.effect("types a vault secretRef through the host by entry id and records the 
 
       expect(result.isError).toBe(false);
       const fill = requests.find((request) => request.operation === "typeVaultSecret");
-      expect(fill?.input).toEqual({ entryId: "entry-1", selector: "#password" });
+      const target = { secretRef, projectId: "project:mcp-test" }; // fwai: the ref, never a value
+      expect(fill?.input).toEqual({ ...target, selector: "#password" }); // fwai:
       expect(JSON.stringify(requests)).not.toContain(VAULT_VALUE);
       expect(JSON.stringify(result)).not.toContain(VAULT_VALUE);
       expect(uses).toEqual([
@@ -2025,15 +2025,15 @@ it.effect("types a vault secretRef through the host by entry id and records the 
     }),
   ).pipe(
     Effect.provide(
-      layerVaultFill({ entryId: VaultEntryId.make("entry-1"), domains: ["example.com"], uses }),
+      layerVaultFill({ entryId: VaultEntryId.make("entry-1"), site: { type: "any" }, uses }), // fwai:
     ),
   );
 });
 
 it.effect.each([
-  { name: "a typed answer not saved to the vault", entryId: undefined, domains: ["example.com"] },
-  { name: "an entry with no domains", entryId: VaultEntryId.make("entry-1"), domains: [] },
+  { name: "an entry with no confirmed site", entryId: VaultEntryId.make("e"), domains: [] }, // fwai:
 ])("refuses $name before any page is touched", ({ entryId, domains }) => {
+  // fwai:
   const uses: Array<VaultEntryUsage> = [];
   return Effect.scoped(
     Effect.gen(function* () {
@@ -2046,12 +2046,12 @@ it.effect.each([
 
       expect(result.isError).toBe(true);
       expect(result.content).toEqual([
-        { type: "text", text: VAULT_TOOL_FAILURE_MESSAGES.domain_mismatch },
+        { type: "text", text: VAULT_FILL_FAILURE_MESSAGES.site_not_confirmed }, // fwai:
       ]);
       expect(requests).toEqual([]);
       expect(uses).toEqual([]);
     }),
-  ).pipe(Effect.provide(layerVaultFill({ entryId, domains, uses })));
+  ).pipe(Effect.provide(layerVaultFill({ entryId, site: FwaiVaultFill.entrySite(domains), uses }))); // fwai:
 });
 
 it.effect("lists optional tools to a deferring client only after tool_search loads them", () =>

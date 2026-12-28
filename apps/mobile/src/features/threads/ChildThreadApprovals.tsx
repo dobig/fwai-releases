@@ -13,6 +13,7 @@ import { useThreadCapabilities } from "../../state/sharing"; // fwai:
 import { ScrollView, View } from "react-native";
 import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
 import { AppText } from "../../components/ui/AppText";
+import { agentWorkApprovalsAtom } from "../../state/personalAgent"; // fwai:
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PendingApprovalCard } from "./PendingApprovalCard";
@@ -77,7 +78,9 @@ export function ChildThreadApprovals({
   threadRef: ScopedThreadRef | null;
   maxHeight: DerivedValue<number>;
 }) {
-  const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const ownApprovals = useAtomValue(childThreadApprovalsAtom(threadRef)); // fwai:
+  const agentWorkApprovals = useAtomValue(agentWorkApprovalsAtom(threadRef)); // fwai: colleagues' work
+  const approvals = [...ownApprovals, ...agentWorkApprovals]; // fwai:
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
   if (approvals.length === 0) return null;
   return (

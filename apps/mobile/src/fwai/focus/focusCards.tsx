@@ -24,6 +24,11 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { PendingApprovalCard } from "../../features/threads/PendingApprovalCard";
 import {
+  FwaiAiQuestionLabel,
+  FwaiApprovalLabel,
+  FWAI_DECISION_CARD_CLASS_NAME,
+} from "../decisionCard/FwaiDecisionCard";
+import {
   FOCUS_GROUP_PREVIEW,
   focusGroupLabel,
   focusGroupPreview,
@@ -33,7 +38,7 @@ import {
 
 type GT = ReturnType<typeof useGT>;
 
-const CARD = "mx-4 gap-2.5 rounded-[20px] border border-border bg-card-alt p-4";
+const CARD = `mx-4 ${FWAI_DECISION_CARD_CLASS_NAME}`;
 
 const titleOf = (attention: FocusAttention) => attention.titlePath.join(" › ");
 
@@ -87,7 +92,7 @@ function groupTitle(group: FocusApprovalGroup<FocusApprovalCard>, gt: GT) {
 
 /**
  * A routine group: what its commands share, each distinct command, and one tap for all. Unticked
- * commands live in the screen, so "Allow all" leaves them out too.
+ * commands live in the screen, so "Approve all" leaves them out too.
  */
 export function FocusGroupCard(props: {
   readonly group: FocusApprovalGroup<FocusApprovalCard>;
@@ -116,6 +121,7 @@ export function FocusGroupCard(props: {
   )}`;
   return (
     <View className={CARD}>
+      <FwaiApprovalLabel />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${title}, ${taskCount}`}
@@ -197,7 +203,7 @@ export function FocusGroupCard(props: {
         <Button
           size="compact"
           tone="primary"
-          label={gt({ context: "button, allows this many commands once" })`Allow ${{ count }}`}
+          label={gt({ context: "button, approves this many commands once" })`Approve ${{ count }}`}
           loading={props.busy}
           disabled={props.busy || count === 0}
           onPress={() => props.onAllow(chosen, "accept")}
@@ -205,7 +211,7 @@ export function FocusGroupCard(props: {
         {group.allowsSession ? (
           <Button
             size="compact"
-            label={gt`Allow for session`}
+            label={gt`Always allow this session`}
             disabled={props.busy || count === 0}
             onPress={() => props.onAllow(chosen, "acceptForSession")}
           />
@@ -264,6 +270,7 @@ export function FocusChoiceCard(props: {
   const [chosen, setChosen] = useState<string | null>(null);
   return (
     <View className={CARD}>
+      <FwaiAiQuestionLabel />
       <CardTitle
         title={titleOf(props.attention)}
         trailing={props.onReply ? <ReplyButton onPress={props.onReply} /> : undefined}

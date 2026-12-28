@@ -1,5 +1,6 @@
 // The vault in a secret request card: vault approval and "Used <name>" rows, the owner-only
-// pending row in a shared environment, matching entries and Save to vault.
+// pending row in a shared environment, the site the value may be typed into pages on, matching
+// entries and Save to vault.
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   secretRequestFailureMessage,
@@ -13,8 +14,14 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  SECRET_REQUEST_ANY_SITE,
+  SECRET_REQUEST_SITE_LABEL,
+  secretRequestShowsSite,
+  secretRequestSiteDraft,
+  secretRequestSiteIssue,
   secretRequestVaultOptions,
   vaultApprovalPrompt,
+  vaultApprovalSite,
   vaultDraftForRequest,
   vaultEntryDetails,
   vaultNamePlaceholder,
@@ -43,6 +50,10 @@ import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { isSharedEnvironmentAtom } from "../../state/sharing";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  FwaiDecisionCard,
+  FwaiDecisionCardActions,
+} from "../../fwai/decisionCard/FwaiDecisionCard";
 import { WorkLogRow } from "../chat/WorkLog";
 import { useColleagueName } from "../sharing/colleagues";
 import { Button } from "../ui/button";
@@ -130,10 +141,12 @@ function VaultApprovalRequest(props: {
   const answer = useAtomCommand(serverEnvironment.answerVaultApproval, {
     label: "answer vault approval",
   });
-  const requesterName = useColleagueName(display.requestedByAccountId);
+  const requesterName = useColleagueName(display.requestedByAccountId ?? null);
   const threadTitle = useThreadShell(scopeThreadRef(props.environmentId, item.threadId))?.title;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [siteText, setSiteText] = useState(() => secretRequestSiteDraft(item));
+  const site = vaultApprovalSite(siteText);
   if (props.sharedEnvironment || !permitted) {
     return (
       <WorkLogRow
@@ -153,40 +166,73 @@ function VaultApprovalRequest(props: {
     setError(null);
     const result = await answer({
       environmentId: props.environmentId,
-      input: { threadId: item.threadId, turnItemId: item.id, decision },
+      input: {
+        threadId: item.threadId,
+        turnItemId: item.id,
+        decision,
+        ...(display.confirmSite && site !== undefined ? { site } : {}),
+      },
     }).finally(() => setSubmitting(false));
     if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
       setError(knownCopy(secretRequestFailureMessage(squashAtomCommandFailure(result), m), m));
     }
   };
+  const ownRun = display.requestedByAccountId === undefined;
+  const prompt = vaultApprovalPrompt(
+    {
+      requesterName: ownRun ? undefined : requesterName,
+      entryName: display.entryName,
+      threadTitle,
+    },
+    m,
+  );
   return (
-    <div
+    <FwaiDecisionCard
+      kind="permission"
       data-v2-item-type={item.type}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
+      aria-label={prompt}
+      title={prompt}
+      className="my-1.5"
     >
-      <p className="text-sm font-medium text-foreground">
-        {vaultApprovalPrompt({ requesterName, entryName: display.entryName, threadTitle }, m)}
-      </p>
+      {display.confirmSite ? (
+        <SecretSiteField
+          value={siteText}
+          disabled={submitting}
+          onChange={(text) => {
+            setSiteText(text);
+            setError(null);
+          }}
+        />
+      ) : null}
       {error !== null ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-destructive">
           {error}
         </p>
       ) : null}
-      <div className="flex min-w-0 items-center justify-end gap-2">
+      <FwaiDecisionCardActions>
         <Button
           type="button"
-          size="sm"
-          variant="ghost-muted"
+          size="sm-multiline"
+          variant="outline"
           disabled={submitting}
           onClick={() => void decide("deny")}
         >
-          <T>Deny</T>
+          <T context="verb, refuses an approval request">Decline</T>
         </Button>
-        <Button type="button" size="sm" disabled={submitting} onClick={() => void decide("allow")}>
-          <T>Allow once</T>
+        <Button
+          type="button"
+          size="sm-multiline"
+          disabled={submitting || (display.confirmSite && site === undefined)}
+          onClick={() => void decide("allow")}
+        >
+          {ownRun ? (
+            <T context="verb, lets the agent use the vault entry">Allow</T>
+          ) : (
+            <T>Approve once</T>
+          )}
         </Button>
-      </div>
-    </div>
+      </FwaiDecisionCardActions>
+    </FwaiDecisionCard>
   );
 }
 
@@ -235,6 +281,8 @@ export function useVaultSecretOptions(input: {
   const projectTitle = (id: ProjectId) =>
     projects.find((project) => project.environmentId === environmentId && project.id === id)?.title;
   const [saveDraft, setSaveDraft] = useState<VaultDraft | null>(null);
+  const [siteText, setSiteText] = useState(() => secretRequestSiteDraft(item));
+  const showsSite = secretRequestShowsSite(item);
   // A value read from a secret provider is not typed, so choosing one drops the form.
   if (!typed && saveDraft !== null) setSaveDraft(null);
   const options = secretRequestVaultOptions({
@@ -248,6 +296,12 @@ export function useVaultSecretOptions(input: {
     projectId,
     projectTitle,
     submitting: input.submitting,
+    showsSite,
+    siteText,
+    setSiteText: (text: string) => {
+      setSiteText(text);
+      input.setError(null);
+    },
     saveDraft,
     setSaveDraft: (draft: VaultDraft | null) => {
       setSaveDraft(draft);
@@ -257,11 +311,18 @@ export function useVaultSecretOptions(input: {
       setSaveDraft((current) => (current === null ? current : { ...current, ...patch }));
       input.setError(null);
     },
-    /** The typed answer, kept in the vault too while Save to vault is on. */
+    /** A value read through `source`, with its site. */
+    referenceReply: (source: SecretRequestSource, reference: string): SecretRequestReply =>
+      showsSite
+        ? { type: "reference", source, reference, site: siteText }
+        : { type: "reference", source, reference },
+    /** The typed answer with its site, kept in the vault too while Save to vault is on. */
     saveReply: (values: Readonly<Record<string, string>>): SecretRequestReply =>
-      saveDraft === null
+      !showsSite
         ? { type: "save", values }
-        : { type: "save", values, saveToVault: saveDraft },
+        : saveDraft === null
+          ? { type: "save", values, site: siteText }
+          : { type: "save", values, site: siteText, saveToVault: saveDraft },
   };
 }
 
@@ -302,6 +363,13 @@ export function VaultSaveToVault(props: { readonly vault: VaultSecretOptions }) 
   const saveIssue = saveDraft === null ? null : vaultSaveFromRequestIssue(saveDraft, m);
   return (
     <>
+      {props.vault.showsSite ? (
+        <SecretSiteField
+          value={props.vault.siteText}
+          disabled={submitting}
+          onChange={props.vault.setSiteText}
+        />
+      ) : null}
       {vault !== null && options.offerSaveToVault ? (
         <Label>
           <Checkbox
@@ -394,6 +462,42 @@ export function VaultSaveToVault(props: { readonly vault: VaultSecretOptions }) 
         </fieldset>
       ) : null}
     </>
+  );
+}
+
+/** What a value may be typed into pages on; empty is any site. */
+function SecretSiteField(props: {
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (text: string) => void;
+}) {
+  const m = useMessages();
+  const id = useId();
+  const issue = secretRequestSiteIssue(props.value, m);
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-2">
+        <label htmlFor={id} className="shrink-0 text-xs text-muted-foreground">
+          {m(SECRET_REQUEST_SITE_LABEL)}
+        </label>
+        <Input
+          id={id}
+          size="sm"
+          value={props.value}
+          placeholder={m(SECRET_REQUEST_ANY_SITE)}
+          autoComplete="off"
+          spellCheck={false}
+          disabled={props.disabled}
+          aria-invalid={issue !== null}
+          onChange={(event) => props.onChange(event.currentTarget.value)}
+        />
+      </div>
+      {issue !== null ? (
+        <p role="alert" className="text-xs text-destructive">
+          {issue}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

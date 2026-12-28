@@ -141,6 +141,7 @@ it.effect("keeps one queued occurrence of a recurring task while its bound threa
         createdBy: "user",
         creationSource: "web",
         mode: "auto",
+        unattended: true, // fwai: another task's run, the only kind a task's message steers
       });
       yield* effectWorker.drain();
       yield* threadManagement

@@ -3,6 +3,7 @@
  * through the same atoms and commands the rest of the app uses. Thread and project ids
  * the brain sees carry their computer: `<environmentId>|<id>`.
  */
+import { readWithoutAgentProjects } from "../../fwai/personalAgent/agentProjects"; // fwai:
 import { listedEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -120,10 +121,13 @@ export function environmentIds(): ReadonlyArray<EnvironmentId> {
 
 export const mobileT3: VoiceT3 = {
   projects: async () =>
-    appAtomRegistry.get(environmentProjects.projectsAtom).map((project) => ({
-      id: scopedId(project.environmentId, project.id),
-      title: project.title,
-    })),
+    readWithoutAgentProjects(appAtomRegistry.get(environmentProjects.projectsAtom)).map(
+      (project) => ({
+        // fwai:
+        id: scopedId(project.environmentId, project.id),
+        title: project.title,
+      }),
+    ),
 
   threads: async () =>
     environmentIds().flatMap((environmentId) => {

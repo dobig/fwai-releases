@@ -6,7 +6,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: vi.fn() }));
 vi.mock("./fwaiThreadStatusBars", () => ({ FwaiThreadStatusBars: () => null }));
-vi.mock("../features/threads/AgentRequestSections", () => ({ AgentRequestCards: () => null }));
+vi.mock("../features/threads/AgentRequestCards", () => ({ AgentRequestCards: () => null }));
 vi.mock("../features/threads/thread-links", () => ({ useThreadLinkPeerCount: vi.fn() }));
 
 import { fwaiSharedThreadAccess } from "./fwaiThreadDetail";

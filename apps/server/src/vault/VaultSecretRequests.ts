@@ -1,22 +1,26 @@
-// The vault side of secret requests: answers from a vault entry, Save to vault, the owner's
-// approval of another account's run, an owner's run using an entry with no card, and form fills.
-// SecretRequests hands over its ref and store internals; values stay behind one-use refs.
+// The vault side of secret requests: vault answers, Save to vault, owner approvals and site
+// confirmations, an owner's run using an entry with no card, and form fills. Every ref an answer
+// makes stores its site, so only a ref from before sites has none. Values stay behind one-use refs.
 import {
   CommandId,
   SecretRequestError,
+  VAULT_DOMAINS_MAX,
   type NodeId,
   type OrchestrationV2SecretRequestVault,
   type OrchestrationV2TurnItem,
   type ProjectId,
   type RunId,
+  type SecretReference,
   type SecretRef,
   type SecretRequestAnswerInput,
   type SecretVaultApprovalInput,
   type ThreadId,
   type TurnItemId,
   VaultEntryId,
+  type VaultEntrySummary,
 } from "@t3tools/contracts";
 
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -29,6 +33,7 @@ import type * as Semaphore from "effect/Semaphore";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as Domains from "./domains.ts";
 import * as VaultService from "./VaultService.ts";
 
 type SecretRequestItem = Extract<OrchestrationV2TurnItem, { readonly type: "secret_request" }>;
@@ -66,7 +71,7 @@ export interface SecretRequestVaultMethods {
     readonly nodeId: NodeId;
     readonly turnItemId: TurnItemId;
     readonly projectId: ProjectId;
-    readonly entry: { readonly id: VaultEntryId; readonly name: string };
+    readonly entry: Pick<VaultEntrySummary, "id" | "name" | "domains">;
     readonly label: string;
     readonly reason: string;
     readonly url?: string;
@@ -75,26 +80,55 @@ export interface SecretRequestVaultMethods {
     /** Another account's run whose use the owner approved (a group chat's); none for the owner's. */
     readonly accountId?: string;
   }) => Effect.Effect<void, SecretRequestError>;
+  /** The vault entry a ref's value came from, without using the ref; undefined for any other. */
+  readonly entryIdOfRef: (ref: string) => Effect.Effect<VaultEntryId | undefined>;
+  /** Where a live ref may be typed into pages, and the entry it came from; leaves it unused. */
+  readonly fillTarget: (input: FillRefInput) => Effect.Effect<FillTarget, SecretRequestError>;
+  /** A live ref's value and site for the browser that types it, in this process; leaves it unused. */
+  readonly openFill: (
+    input: FillRefInput,
+  ) => Effect.Effect<
+    { readonly value: string; readonly site: Domains.FillSite },
+    SecretRequestError
+  >;
   /**
-   * Uses a vault-backed ref for a form fill and returns its entry. A ref without one is left
-   * unused and yields undefined.
+   * Uses the ref up just before its value is typed, so a fill refused before typing can retry and
+   * one that started typing cannot run again. Of two racing fills, only one spends it.
    */
-  readonly consumeForFill: (input: {
-    readonly ref: SecretRef;
-    readonly projectId: ProjectId;
-  }) => Effect.Effect<VaultEntryId | undefined, SecretRequestError>;
+  readonly spendFill: (input: FillRefInput) => Effect.Effect<void, SecretRequestError>;
 }
 
-// SecretRequests' stored record plus the entry the value came from; only these may fill a page.
-// SecretRequests decodes it without `entryId`, so a vault value consumes like a typed one.
+interface FillRefInput {
+  readonly ref: SecretRef;
+  readonly projectId: ProjectId;
+}
+
+export interface FillTarget {
+  readonly site: Domains.FillSite;
+  /** The vault entry the value came from, for its usage record. */
+  readonly entryId?: VaultEntryId | undefined;
+}
+
+const StoredSite = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("any") }),
+  Schema.Struct({ type: Schema.Literal("domains"), domains: Schema.Array(Schema.String) }),
+  Schema.Struct({ type: Schema.Literal("unconfirmed") }),
+  Schema.Struct({ type: Schema.Literal("none") }),
+]);
+
+// SecretRequests' stored record plus the entry the value came from and the site it may be typed
+// into pages on. SecretRequests decodes it without them, so every ref consumes alike. A record
+// from before `site` binds its entry's current domains, or any site without an entry.
 const VaultStoredSecret = Schema.fromJsonString(
   Schema.Struct({
     projectId: Schema.String,
     value: Schema.String,
     savedAt: Schema.Number,
     entryId: Schema.optional(VaultEntryId),
+    site: Schema.optional(StoredSite),
   }),
 );
+const REF_PATTERN = /^secret-ref:[0-9a-f]{32}$/;
 const encodeStored = Schema.encodeEffect(VaultStoredSecret);
 const decodeStored = Schema.decodeUnknownOption(VaultStoredSecret);
 
@@ -106,16 +140,49 @@ export const scopedIn =
 
 const unavailable = () => new SecretRequestError({ reason: "vault_entry_unavailable" });
 
+/** An entry's domains bind its value; one without domains waits for the user to confirm a site. */
+const entrySite = (entry: Pick<VaultEntrySummary, "domains">): Domains.FillSite =>
+  entry.domains.length > 0 ? { type: "domains", domains: entry.domains } : { type: "unconfirmed" };
+
+/** The site the user left on the card, else the page the agent asked on, else any site. */
+const answerSite = (
+  answer: SecretRequestAnswerInput["answer"],
+  item: Pick<SecretRequestItem, "site">,
+): Effect.Effect<Domains.FillSite, SecretRequestError> => {
+  const answered = "site" in answer ? answer.site : undefined;
+  if (answered === null) return Effect.succeed({ type: "any" });
+  const typed = answered ?? item.site;
+  if (typed === undefined) return Effect.succeed({ type: "any" });
+  const host = Domains.bindableSite(typed);
+  return host === null
+    ? Effect.fail(new SecretRequestError({ reason: "invalid_site" }))
+    : Effect.succeed({ type: "domains", domains: [host] });
+};
+
 export const make = Effect.fn("VaultSecretRequests.make")(function* (
   internals: SecretRequestInternals,
 ) {
   const { refFor, storeName, readRef, removeLogged, consumeLock } = internals;
   const store = yield* ServerSecretStore.ServerSecretStore;
+  const resolver = yield* SecretResolver.SecretResolver;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const vault = yield* VaultService.VaultService;
 
-  const storeNameFor = (threadId: ThreadId, turnItemId: string) =>
-    refFor(threadId, turnItemId).pipe(Effect.map(storeName));
+  const storeNameFor = (threadId: ThreadId, turnItemId: string, field?: string) =>
+    refFor(threadId, turnItemId, field).pipe(Effect.map(storeName));
+
+  // As SecretRequests reads a reference answer, which then finds this read's value stored.
+  const readReference = Effect.fnUntraced(function* (reference: SecretReference) {
+    yield* resolver.invalidate([reference]);
+    const [value] = yield* resolver.read([reference]);
+    if (value === undefined || value.trim() === "") {
+      return yield* new SecretRequestError({
+        reason: "reference_unreadable",
+        provider: yield* resolver.label(reference.provider),
+      });
+    }
+    return value;
+  });
 
   // Create, never overwrite, as SecretRequests does: its own store of the same answer then finds
   // this record and keeps it, entry and all.
@@ -124,7 +191,8 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
     record: {
       readonly projectId: ProjectId;
       readonly value: string;
-      readonly entryId: VaultEntryId;
+      readonly entryId?: VaultEntryId;
+      readonly site: Domains.FillSite;
     },
   ) {
     const encoded = yield* encodeStored({
@@ -139,10 +207,19 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
 
   const storeFromVault = Effect.fnUntraced(function* (
     name: string,
-    input: { readonly projectId: ProjectId; readonly entryId: VaultEntryId },
+    input: {
+      readonly projectId: ProjectId;
+      readonly entry: Pick<VaultEntrySummary, "id" | "domains">;
+      readonly site?: Domains.FillSite;
+    },
   ) {
-    const value = yield* vault.readValue(input.entryId).pipe(Effect.mapError(unavailable));
-    yield* storeValue(name, { projectId: input.projectId, value, entryId: input.entryId });
+    const value = yield* vault.readValue(input.entry.id).pipe(Effect.mapError(unavailable));
+    yield* storeValue(name, {
+      projectId: input.projectId,
+      value,
+      entryId: input.entry.id,
+      site: input.site ?? entrySite(input.entry),
+    });
     return value;
   });
 
@@ -154,6 +231,27 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
     if (entry.scope !== "global" && !entry.scope.projects.includes(projectId)) {
       return yield* unavailable();
     }
+    return entry;
+  });
+
+  /** Writes the site the owner confirmed back to an entry without domains; it binds this use. */
+  const confirmEntrySite = Effect.fnUntraced(function* (
+    entry: VaultEntrySummary,
+    typed: string | undefined,
+  ) {
+    if (typed === undefined) return yield* new SecretRequestError({ reason: "site_required" });
+    const host = Domains.bindableSite(typed);
+    if (host === null) return yield* new SecretRequestError({ reason: "invalid_site" });
+    const domains = [...new Set([...entry.domains, host])].slice(0, VAULT_DOMAINS_MAX);
+    const updated = yield* vault.update({ id: entry.id, domains }).pipe(
+      Effect.mapError(
+        (error) =>
+          new SecretRequestError({
+            reason: error.reason === "not_found" ? "vault_entry_unavailable" : "store_failed",
+          }),
+      ),
+    );
+    return { type: "domains", domains: updated.domains } satisfies Domains.FillSite;
   });
 
   // Usage is bookkeeping: a failed write must not take back a value already handed over.
@@ -209,9 +307,9 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
           ),
         );
       }
-      yield* assertEntryInScope(answer.entryId, projectId);
+      const entry = yield* assertEntryInScope(answer.entryId, projectId);
       const name = yield* storeNameFor(input.threadId, item.id);
-      const secret = yield* storeFromVault(name, { projectId, entryId: answer.entryId });
+      const secret = yield* storeFromVault(name, { projectId, entry });
       yield* Effect.addFinalizer((exit) =>
         Exit.isSuccess(exit)
           ? recordVaultUse(answer.entryId, {
@@ -223,7 +321,38 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
       );
       return { ...input, answer: { type: "save", secret } };
     }
-    if (answer.type !== "save" || !("saveToVault" in answer) || item.fields !== undefined) {
+    if (answer.type === "decline") return input;
+    // A card with fields records no site, and its values are not typed into pages.
+    if (item.fields !== undefined) {
+      if (answer.type !== "save" || !("values" in answer)) return input;
+      const fields = new Set(item.fields.map((field) => field.name));
+      for (const [field, value] of Object.entries(answer.values)) {
+        if (!fields.has(field)) continue;
+        const name = yield* storeNameFor(input.threadId, item.id, field);
+        yield* Effect.addFinalizer((exit) =>
+          Exit.isFailure(exit) ? removeLogged(name) : Effect.void,
+        );
+        yield* storeValue(name, { projectId, value, site: { type: "none" } });
+      }
+      return input;
+    }
+    if (answer.type !== "reference" && (answer.type !== "save" || !("secret" in answer))) {
+      return input;
+    }
+    // Typed, read through a secret provider, saved to the vault or not: this use binds the same
+    // site. A file request is never typed.
+    const site =
+      item.delivery === "file" ? ({ type: "any" } as const) : yield* answerSite(answer, item);
+    const name = yield* storeNameFor(input.threadId, item.id);
+    // SecretRequests clears its own failures; this covers one that ends the answer before it stores.
+    yield* Effect.addFinalizer((exit) => (Exit.isFailure(exit) ? removeLogged(name) : Effect.void));
+    if (answer.type === "reference") {
+      const secret = yield* readReference(answer.reference);
+      yield* storeValue(name, { projectId, value: secret, site });
+      return { ...input, answer: { type: "save", secret } };
+    }
+    if (!("saveToVault" in answer)) {
+      yield* storeValue(name, { projectId, value: answer.secret, site });
       return input;
     }
     // The typed answer and its vault copy succeed or fail together: a vault failure leaves the
@@ -239,11 +368,7 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
     yield* Effect.addFinalizer((exit) =>
       Exit.hasFails(exit) ? vault.delete(created.id).pipe(Effect.ignore) : Effect.void,
     );
-    yield* storeValue(yield* storeNameFor(input.threadId, item.id), {
-      projectId,
-      value: answer.secret,
-      entryId: created.id,
-    });
+    yield* storeValue(name, { projectId, value: answer.secret, entryId: created.id, site });
     return input;
   });
 
@@ -336,7 +461,10 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
     });
     const pending = yield* loadPending(input.threadId, input.turnItemId);
     const approval = pending.item.vault;
-    if (approval?.requestedByAccountId === undefined) {
+    if (
+      approval === undefined ||
+      (approval.requestedByAccountId === undefined && approval.confirmSite !== true)
+    ) {
       return yield* new SecretRequestError({ reason: "not_found" });
     }
     if (input.decision === "deny") {
@@ -346,10 +474,15 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
         secretStatus: "declined",
       });
     }
-    yield* assertEntryInScope(approval.entryId, pending.projectId);
+    const entry = yield* assertEntryInScope(approval.entryId, pending.projectId);
+    const site =
+      approval.confirmSite === true
+        ? yield* confirmEntrySite(entry, input.site ?? pending.item.site)
+        : undefined;
     yield* storeFromVault(yield* storeNameFor(input.threadId, pending.item.id), {
       projectId: pending.projectId,
-      entryId: approval.entryId,
+      entry,
+      ...(site === undefined ? {} : { site }),
     });
     yield* recordStatus({ ...pending, threadId: input.threadId, secretStatus: "saved" });
     yield* recordVaultUse(approval.entryId, {
@@ -365,7 +498,7 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
     yield* Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId });
     yield* storeFromVault(yield* storeNameFor(input.threadId, input.turnItemId), {
       projectId: input.projectId,
-      entryId: input.entry.id,
+      entry: input.entry,
     });
     yield* recordStatus({
       threadId: input.threadId,
@@ -389,35 +522,69 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
     });
   });
 
-  const consumeForFill: SecretRequestVaultMethods["consumeForFill"] = Effect.fn(
-    "SecretRequests.consumeForFill",
-  )(
+  const readFill = Effect.fnUntraced(function* (input: FillRefInput) {
+    const value = yield* readRef(input);
+    const stored = yield* store
+      .get(storeName(input.ref))
+      .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "read_failed", cause })));
+    const record = Option.flatMap(stored, (bytes) =>
+      decodeStored(new TextDecoder().decode(bytes)),
+    ).pipe(Option.getOrUndefined);
+    const entryId = record?.entryId;
+    // A ref stored before sites existed: its entry's current domains, or any site.
+    const site: Domains.FillSite =
+      record?.site ??
+      (entryId === undefined
+        ? { type: "any" }
+        : entrySite(yield* vault.get(entryId).pipe(Effect.orElseSucceed(() => ({ domains: [] })))));
+    return { value, site, entryId };
+  });
+
+  const fillTarget: SecretRequestVaultMethods["fillTarget"] = Effect.fn(
+    "SecretRequests.fillTarget",
+  )(function* (input) {
+    const { site, entryId } = yield* readFill(input);
+    return { site, ...(entryId === undefined ? {} : { entryId }) };
+  });
+
+  const openFill: SecretRequestVaultMethods["openFill"] = Effect.fn("SecretRequests.openFill")(
+    function* (input) {
+      const { value, site } = yield* readFill(input);
+      return { value, site };
+    },
+  );
+
+  const spendFill: SecretRequestVaultMethods["spendFill"] = Effect.fn("SecretRequests.spendFill")(
     function* (input) {
       yield* readRef(input);
-      const name = storeName(input.ref);
-      const stored = yield* store
-        .get(name)
-        .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "read_failed", cause })));
-      const entryId = Option.flatMap(stored, (bytes) =>
-        decodeStored(new TextDecoder().decode(bytes)),
-      ).pipe(Option.flatMap((record) => Option.fromUndefinedOr(record.entryId)));
-      if (Option.isNone(entryId)) return undefined;
-      if (!(yield* removeLogged(name))) {
+      if (!(yield* removeLogged(storeName(input.ref)))) {
         return yield* new SecretRequestError({ reason: "consume_failed" });
       }
-      return entryId.value;
     },
     consumeLock.withPermits(1),
-    Effect.tap((entryId) =>
-      entryId === undefined
-        ? Effect.void
-        : Metrics.increment(Metrics.secretRefsConsumedTotal, { result: "used" }),
-    ),
+    Effect.tap(() => Metrics.increment(Metrics.secretRefsConsumedTotal, { result: "used" })),
     Effect.tapError(() =>
       Metrics.increment(Metrics.secretRefsConsumedTotal, { result: "rejected" }),
     ),
   );
 
-  const methods: SecretRequestVaultMethods = { answerVaultApproval, useVaultEntry, consumeForFill };
+  const entryIdOfRef: SecretRequestVaultMethods["entryIdOfRef"] = Effect.fn(
+    "SecretRequests.entryIdOfRef",
+  )(function* (ref) {
+    if (!REF_PATTERN.test(ref)) return undefined;
+    const stored = yield* store.get(storeName(ref as SecretRef));
+    return Option.getOrUndefined(
+      Option.flatMap(stored, (bytes) => decodeStored(new TextDecoder().decode(bytes))),
+    )?.entryId;
+  }, Effect.orDie);
+
+  const methods: SecretRequestVaultMethods = {
+    answerVaultApproval,
+    useVaultEntry,
+    entryIdOfRef,
+    fillTarget,
+    openFill,
+    spendFill,
+  };
   return { prepareAnswer, methods };
 });

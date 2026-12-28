@@ -305,6 +305,14 @@
       "types": "./src/fwaiGateway.ts",
       "import": "./src/fwaiGateway.ts"
     },
+    "./fwaiRepositoryScope": {
+      "types": "./src/fwaiRepositoryScope.ts",
+      "import": "./src/fwaiRepositoryScope.ts"
+    },
+    "./fwaiAgentRequestRules": {
+      "types": "./src/fwaiAgentRequestRules.ts",
+      "import": "./src/fwaiAgentRequestRules.ts"
+    },
     "./fwaiCliDownloadSource": {
       "types": "./src/fwaiCliDownloadSource.ts",
       "import": "./src/fwaiCliDownloadSource.ts"
@@ -320,6 +328,10 @@
     "./fwaiDesktopIdentity": {
       "types": "./src/fwaiDesktopIdentity.ts",
       "import": "./src/fwaiDesktopIdentity.ts"
+    },
+    "./fwaiFeatureStages": {
+      "types": "./src/fwaiFeatureStages.ts",
+      "import": "./src/fwaiFeatureStages.ts"
     },
     "./fwaiDesktopRuntime": {
       "types": "./src/fwaiDesktopRuntime.ts",

@@ -146,6 +146,7 @@ overrides:
   react-native-svg: 15.16.1
   app-builder-lib: 26.16.1
   electron-updater: 6.8.9
+  playwright-core: 1.64.1 # fwai: pinned with its patch
   "@opencode-ai/sdk": 1.15.13
   expo-modules-core: 58.1.0
   # Keep jsdom's optional peer consistent so Vite+ has one test-runner instance.
@@ -298,6 +299,8 @@ patchedDependencies:
   react-native-svg@15.16.1: patches/react-native-svg@15.16.1.patch
   # Android: double-tap zoom no longer cancels itself, and taps near a link open it.
   react-native-pdf-jsi@6.1.0: patches/react-native-pdf-jsi@6.1.0.patch
+  # fwai: the in-process server browser keeps at most 1,000 stale requests and responses (#905).
+  playwright-core@1.64.1: patches/playwright-core@1.64.1.patch # fwai:
   # The MCP Events extension (SEP-3415) on effect/ai, until Effect ships it.
   effect@4.2.0: patches/effect@4.2.0.patch
   # A browser test's first tester socket can close before opening on a busy runner; the

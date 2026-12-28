@@ -279,6 +279,10 @@ describe("fwai_tool_permissions", () => {
       ["write", ["fwai.threads.configure"]],
     ]);
     expect(configure.calls?.[1]?.form?.fields).toContain("modelSelection");
+    const formOf = (args: Record<string, unknown>) =>
+      lookupTool(owner(), { name: "t3_thread_configure", arguments: args }).calls?.[0]?.form?.kind;
+    expect(formOf({ runtimeMode: null })).toBe("read");
+    expect(formOf({ gatewayProjectId: null })).toBe("write");
     // A runtime-only condition is named, so the permission can be found.
     expect(configure.calls?.[1]?.moreWith).toEqual(
       expect.arrayContaining([

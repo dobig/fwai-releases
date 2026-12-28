@@ -21,9 +21,12 @@ import { TeamPanelToggle, useTeamPanelWidthStore } from "../components/sharing/T
 import { ThreadPersonalAgentPanel } from "../components/personalAgent/AgentRequestCards";
 import { AgentRequestsToggle } from "../components/personalAgent/AgentRequestsCard";
 import { shortcutLabelForCommand } from "../keybindings";
+import { AgentFigureHeaderButton } from "./agentFigure/AgentFigureHeaderButton";
 import { useAssistantThreadTitle } from "./generalMode/assistantThread";
 import { FwaiLocalTargetBar as LocalTargetBar } from "./localTarget/FwaiLocalTargetBar";
 
+/** The agent's own conversation, whose messages carry its face. */
+export { agentConversationProps } from "./agentFigure/AgentMessageFace";
 /** A child thread's confirm cards, above the parent's composer beside its child approvals. */
 export { FwaiChildThreadConfirmCards } from "./confirmCards/FwaiGroupConfirmCards";
 /** A reply's ```options buttons send through the thread's composer. */
@@ -31,6 +34,7 @@ export {
   useInlineOptionsOptimistic,
   useInlineOptionsSender,
 } from "./inlineOptions/FwaiInlineOptions";
+export { useSideChatReplyQuoter } from "./chat/sideChatReply";
 import { useEnvironmentScope } from "../state/session";
 import { threadCapabilitiesAtom, threadCapabilitiesKey } from "../state/sharing";
 
@@ -179,6 +183,7 @@ export function FwaiPanelToggles(props: {
 }) {
   return (
     <>
+      <AgentFigureHeaderButton />
       <AgentRequestsToggle threadRef={props.threadRef} />
       {props.threadRef ? (
         <TeamPanelToggle

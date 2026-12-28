@@ -73,6 +73,7 @@ export const SCENARIOS = [
   { id: "bench-heavy", name: "Heavy turn", file: "./dev-replay/bench_heavy_transcript.ndjson" },
   { id: "bench-stream", name: "Long stream", file: "./dev-replay/bench_stream_transcript.ndjson" },
   { id: "fwai-options", name: "Options", file: "./dev-replay/fwai_options.ndjson" }, // fwai:
+  { id: "fwai-math", name: "Wide math", file: "./dev-replay/fwai_math.ndjson" }, // fwai:
 ] as const;
 
 // Session setup and vendor state stay out: they would replace the replay agent's own models.

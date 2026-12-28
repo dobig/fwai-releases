@@ -37,7 +37,7 @@ import * as FwaiSyncManageHub from "../sync/FwaiSyncManageHub.ts";
 import * as FwaiSyncSnapshots from "../sync/FwaiSyncSnapshots.ts";
 import * as FwaiSyncSettle from "../sync/FwaiSyncSettle.ts";
 import * as ThreadCopy from "../threadCopy/ThreadCopy.ts";
-export { launchFields, launchLocalTargetFields } from "../../orchestration-v2/fwai/fwaiFields.ts";
+export { launchFields } from "../../orchestration-v2/fwai/fwaiFields.ts";
 import { isCollaboratorPrincipal } from "../../threadShare/ThreadAccessPolicy.ts";
 import * as ThreadShareService from "../../threadShare/ThreadShareService.ts";
 import * as VaultRequestMatches from "../../vault/VaultRequestMatches.ts";

@@ -21,7 +21,7 @@ import {
   PreviewAutomationTimeoutDetail,
   PreviewAutomationUnsupportedClientError,
   PreviewAutomationVaultFillError,
-  PreviewAutomationVaultFillFailure,
+  vaultFillFailureFromDetail, // fwai:
   PreviewTabId,
   type PreviewAutomationError,
   type PreviewAutomationOperation,
@@ -180,7 +180,7 @@ const hostAssignmentKey = (scope: McpInvocationContext.McpThreadInvocationScope)
 
 const isPreviewTabId = Schema.is(PreviewTabId);
 const decodeControlReason = Schema.decodeUnknownOption(PreviewAutomationControlReason);
-const decodeVaultFillFailure = Schema.decodeUnknownOption(PreviewAutomationVaultFillFailure);
+const decodeVaultFillFailure = vaultFillFailureFromDetail; // fwai: the reason, and hosts when known
 
 const readResultTabId = (result: unknown): PreviewTabId | null | undefined => {
   if (typeof result !== "object" || result === null || !("tabId" in result)) return undefined;
@@ -370,7 +370,7 @@ const classifyResponseError = (
       if (Option.isSome(reason)) {
         return new PreviewAutomationVaultFillError({
           threadId: context.threadId,
-          reason: reason.value,
+          ...reason.value, // fwai:
           cause: error,
         });
       }

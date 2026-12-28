@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   chatFoldScheduleRuns,
   chatScheduleCardHasMore,
+  chatScheduleDisplayOf,
   chatScheduleRunHidden,
   chatScheduleRunTime,
   chatScheduleRunTitle,
@@ -72,7 +73,9 @@ const describeEntry = (
       ? `system:${entry.messages.map((item) => item.seq).join(",")}`
       : entry.kind === "schedule"
         ? `${entry.card.answered ? "card*" : "card"}:${entry.card.scheduleId}:${entry.card.runs.map((item) => item.seq).join(",")}`
-        : `${entry.message.seq}`;
+        : entry.kind === "scheduleRun"
+          ? `${entry.display}:${entry.message.seq}`
+          : `${entry.message.seq}`;
 
 describe("chatScheduleTimelineEntries", () => {
   it("shows one task's runs as one card at its newest run, with each run newest first", () => {
@@ -328,5 +331,105 @@ describe("chatScheduleRunTime", () => {
     expect(
       chatScheduleRunTime(new Date(2026, 10, 20, 9).toISOString(), now, clock, undefined, "en-US"),
     ).toBe("Fri, Nov 20");
+  });
+});
+
+describe("schedule display", () => {
+  const bot = (id: string, scheduleDisplay?: "card" | "inline" | "full") => ({
+    id,
+    policy: {
+      mentionPolicy: "all_members" as const,
+      selectedUserIds: [],
+      runtimeModeCeiling: null,
+      allowSchedules: true,
+      ...(scheduleDisplay === undefined ? {} : { scheduleDisplay }),
+    },
+  });
+  const shown = (messages: ReadonlyArray<ChatMessage>, bots: ReturnType<typeof bot>[]) =>
+    chatScheduleTimelineEntries(
+      chatFoldScheduleRuns(messages, true, chatScheduleDisplayOf(bots)),
+    ).map(describeEntry);
+  const resolved = { botResolved: { at: at(30) } };
+  /** b2's run of its own task. */
+  const other = (seq: number, note: number, extra: Partial<ChatMessage> = {}) =>
+    run(seq, note, "s2", { authorId: "b2", ...extra });
+  // Run 2 answered, 4 resolved, 5's run never replied, 7 open.
+  const messages = [
+    fired(1),
+    run(2, 1),
+    message(3, { replyToSeq: 2 }),
+    fired(4),
+    run(6, 4, "s1", resolved),
+    fired(5),
+    fired(7),
+    run(8, 7),
+  ];
+
+  it("shows a card by default, for a bot left at it, one it cannot find, and none chosen", () => {
+    const card = ["day", "card*:s1:2", "3", "system:5", "card:s1:8"];
+    expect(entries(messages, true)).toEqual(card);
+    expect(shown(messages, [])).toEqual(card);
+    expect(shown(messages, [bot("b1")])).toEqual(card);
+    expect(shown(messages, [bot("b1", "card")])).toEqual(card);
+  });
+
+  it("folds each run in place to a line, resolved and answered ones too, without its note", () => {
+    const fold = chatFoldScheduleRuns(messages, true, chatScheduleDisplayOf([bot("b1", "inline")]));
+    expect(chatScheduleTimelineEntries(fold).map(describeEntry)).toEqual([
+      "day",
+      "inline:2",
+      "3",
+      "inline:6",
+      // The run that never replied keeps its note, where what failed shows.
+      "system:5",
+      "inline:8",
+    ]);
+    expect(fold.cards.size).toBe(0);
+    expect(fold.heldBy.size).toBe(0);
+    expect(fold.hiddenScheduleOf.size).toBe(0);
+    const entry = chatScheduleTimelineEntries(fold).find((item) => item.kind === "scheduleRun");
+    expect(entry).toMatchObject({ scheduleName: "Daily sweep" });
+  });
+
+  it("shows each run in full in place, with its note", () => {
+    expect(shown(messages, [bot("b1", "full")])).toEqual([
+      "day",
+      "system:1",
+      "full:2",
+      "3",
+      "system:4",
+      "full:6",
+      "system:5,7",
+      "full:8",
+    ]);
+  });
+
+  it("follows each bot's own choice in one group", () => {
+    const mixed = [fired(1), run(2, 1), fired(3), other(4, 3), fired(5), run(6, 5), fired(7)];
+    expect(shown(mixed, [bot("b1"), bot("b2", "inline")])).toEqual([
+      "day",
+      "inline:4",
+      "card:s1:6,2",
+      "system:7",
+    ]);
+    expect(shown(mixed, [bot("b1", "full"), bot("b2", "inline")])).toEqual([
+      "day",
+      "system:1",
+      "full:2",
+      "inline:4",
+      "system:5",
+      "full:6",
+      "system:7",
+    ]);
+  });
+
+  it("folds nothing in a search window, whatever the bot chose", () => {
+    const fold = chatFoldScheduleRuns(
+      messages,
+      false,
+      chatScheduleDisplayOf([bot("b1", "inline")]),
+    );
+    expect(fold.inPlace.size).toBe(0);
+    expect(fold.messages).toBe(messages);
   });
 });

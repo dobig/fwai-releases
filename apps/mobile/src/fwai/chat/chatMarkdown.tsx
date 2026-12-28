@@ -11,6 +11,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useMarkdownPreviewStyles } from "../../features/files/FileMarkdownPreview";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
+import { useWideMath } from "../math/useWideMath";
 import { chatMarkdownStyle } from "./chatMarkdownStyle";
 
 /** An empty uri keeps the placeholder and skips the request, whatever the parser found. */
@@ -49,15 +50,21 @@ export function ChatMarkdown(props: {
   readonly onInnerPress?: () => void;
 }) {
   const { nativeTextStyle } = useMarkdownPreviewStyles();
-  const { themeAppearance } = useAppearancePreferences();
+  const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
   const { fontScale } = useWindowDimensions();
   const markdownStyle = chatMarkdownStyle(nativeTextStyle, themeAppearance === "dark", fontScale);
   const renderers = mediaAsLinks(nativeTextStyle.linkColor, props.onInnerPress);
+  const wideMath = useWideMath(
+    chatMarkdownWithoutMedia(props.text),
+    mathRenderingEnabled,
+    nativeTextStyle.fontSize,
+  );
   return (
-    <View style={{ flexShrink: 1, minWidth: 0 }}>
+    <View style={{ flexShrink: 1, minWidth: 0 }} onLayout={wideMath.onLayout}>
       <EnrichedMarkdownText
-        markdown={chatMarkdownWithoutMedia(props.text)}
+        markdown={wideMath.markdown}
         markdownStyle={markdownStyle}
+        md4cFlags={{ latexMath: mathRenderingEnabled }}
         containerStyle={{ flexShrink: 1, minWidth: 0 }}
         flavor="github"
         selectable={false}

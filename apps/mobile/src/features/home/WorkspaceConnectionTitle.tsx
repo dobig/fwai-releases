@@ -15,6 +15,8 @@ import {
   workspaceConnectionStatusPresentation,
   type WorkspaceConnectionStatusPresentation,
 } from "./workspace-connection-status";
+import { useFwaiStatusDelayMs } from "../../fwai/fwaiStatusDelay"; // fwai:
+import { useFwaiMinimumShownStatus } from "../../fwai/fwaiStatusHold"; // fwai:
 
 const STATUS_SHOW_DELAY_MS = 800;
 const FADE_IN_MS = 250;
@@ -35,7 +37,8 @@ const ConnectionStatusContext = createContext<ConnectionStatus | null>(null);
 export function WorkspaceConnectionStatusProvider(props: { readonly children: ReactNode }) {
   const { state } = useWorkspaceState();
   const m = useMessages();
-  // The syncing set is already delayed, so it shows without the delay below.
+  // The syncing set is already delayed, so without cached rows it shows without the delay
+  // below; with them it waits like the other sync statuses.
   const syncingRows = useAtomValue(syncingThreadsEnvironmentIdsAtom).size > 0;
   const presentation = workspaceConnectionStatusPresentation(state, m, syncingRows);
   const hasStatus = presentation !== null;
@@ -46,19 +49,21 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
     setStatusSince(hasStatus ? Date.now() : null);
   }
   const since = hasStatus ? statusSince : null;
-  const fadeStarted = useDeadlinePassed(since === null ? null : since + STATUS_SHOW_DELAY_MS);
+  const delayMs = useFwaiStatusDelayMs(state, presentation, STATUS_SHOW_DELAY_MS, since); // fwai:
+  const fadeStarted = useDeadlinePassed(since === null ? null : since + delayMs); // fwai:
   const fadeEnded = useDeadlinePassed(
-    since === null ? null : since + STATUS_SHOW_DELAY_MS + FADE_IN_MS,
+    since === null ? null : since + delayMs + FADE_IN_MS, // fwai:
   );
 
-  const status =
+  const delayedStatus = // fwai:
     presentation === null
       ? null
-      : presentation.syncing
+      : presentation.syncing && fadeStarted /* fwai: */
         ? { ...presentation, fadeIn: false }
         : since === null || !fadeStarted
           ? null
           : { ...presentation, fadeIn: !fadeEnded };
+  const status = useFwaiMinimumShownStatus(delayedStatus, state, presentation, FADE_IN_MS); // fwai:
   return <ConnectionStatusContext value={status}>{props.children}</ConnectionStatusContext>;
 }
 

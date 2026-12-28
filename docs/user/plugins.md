@@ -27,7 +27,7 @@ When an agent changes a plugin, the new version waits in the same place (**Updat
 
 Once you approve a plugin with tools, every session on that environment can use them from your next message on, in the thread where you asked for it and in new ones, with any provider: "note down: send the test build tomorrow" adds the task, and an open plugin page shows it at once. Sessions use the tools without asking you each time, also while the page is closed, from your phone and in scheduled tasks. A tool that can change data does not run in plan mode. The timeline shows each call as the plugin's name and the tool's title.
 
-Tools are only for your own threads: group chat AIs, other accounts' runs on a shared thread and a colleague's request to your personal agent do not get them, and neither does work a linked environment started below full access. Turning the plugin off, or Labs → Plugins, takes its tools away at once.
+Tools are only for your own threads: group chat AIs, other accounts' runs on a shared thread and a colleague's request to fwai Bot do not get them, and neither does work a linked environment started below full access. Turning the plugin off, or Labs → Plugins, takes its tools away at once.
 
 ## What a plugin may do
 

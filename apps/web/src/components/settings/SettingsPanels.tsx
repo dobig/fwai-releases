@@ -147,6 +147,7 @@ import { ProfessionalSettingsRow } from "~/fwai/generalMode/ProfessionalSettings
 import { ProfessionalSettingsSection } from "~/fwai/generalMode/ProfessionalSettingsSection"; // fwai:
 import { ProfessionalModeSettingsSection } from "~/fwai/generalMode/ProfessionalModeSettings"; // fwai: general mode
 import { FwaiQuitOnWindowCloseRow } from "~/fwai/desktopTray/FwaiQuitOnWindowCloseRow"; // fwai: tray
+import { FwaiAboutEnvironmentRow } from "~/fwai/aboutEnvironment/FwaiAboutEnvironmentRow"; // fwai:
 import { useFwaiHotUpdateRollbackNote } from "~/fwai/desktopHotUpdate/desktopHotUpdateState"; // fwai:
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
@@ -2662,6 +2663,7 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
+        <FwaiAboutEnvironmentRow /* fwai: dev and staging */ />
         <MobileAppSettingsRow />
         {primaryEnvironmentId === null ? null : (
           <SettingsRow

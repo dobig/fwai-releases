@@ -58,6 +58,7 @@ import {
   projectTurnItemForDetail,
   threadStreamEventItem,
 } from "../orchestration-v2/WireProjection.ts";
+import { isAgentOwnThreadId } from "../personalAgent/personalAgentPolicy.ts"; // fwai:
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -361,6 +362,10 @@ const make = Effect.gen(function* () {
   const create = Effect.fn("GuestShareService.create")(function* (input: GuestShareCreateInput) {
     if (!(yield* sharingEnabled)) {
       return yield* new GuestShareCreateError({ reason: "disabled" });
+    }
+    // fwai: the personal agent's window and request threads never get a guest link
+    if (isAgentOwnThreadId(input.threadId)) {
+      return yield* new GuestShareCreateError({ reason: "thread_unavailable" });
     }
     const host = yield* connectHostname;
     if (host === null) {

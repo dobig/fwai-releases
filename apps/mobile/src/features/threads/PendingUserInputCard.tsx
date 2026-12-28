@@ -42,6 +42,7 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
+import { FwaiAiQuestionLabel } from "../../fwai/decisionCard/FwaiDecisionCard"; // fwai:
 
 export interface PendingUserInputCardProps {
   readonly environmentId: EnvironmentId;
@@ -247,6 +248,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
         showsVerticalScrollIndicator
         style={{ flexShrink: 1 }}
       >
+        <FwaiAiQuestionLabel /* fwai: */ />
         {!canRespond ? (
           <Text className="font-sans text-sm leading-5 text-foreground-muted">
             <T>

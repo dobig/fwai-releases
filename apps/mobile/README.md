@@ -8,9 +8,10 @@
 > [!NOTE]
 > Uses native modules so using Expo Go is not supported. You need to use the Expo Dev Client.
 
-This app has three variants:
+This app has four variants:
 
-- `development`: Expo dev client, installable side-by-side as `fwai Dev`
+- `development`: Expo dev client, installable side-by-side as `fwai Local`
+- `dev`: TestFlight app and APK that follow `main`, installable side-by-side as `fwai Dev` (docs/fwai/release.md, "fwai Dev")
 - `preview`: persistent internal preview build, installable side-by-side as `fwai Preview`
 - `production`: store/release build as `fwai`
 

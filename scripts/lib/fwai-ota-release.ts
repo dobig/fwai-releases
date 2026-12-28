@@ -12,13 +12,18 @@ import * as Schema from "effect/Schema";
 export const LEAF_WARN_DAYS = 30;
 export const LEAF_REFUSE_DAYS = 14;
 
-export const Stage = Schema.Literals(["staging", "prod"]);
+export const Stage = Schema.Literals(["dev", "staging", "prod"]);
 export type Stage = typeof Stage.Type;
-export const Channel = Schema.Literals(["preview", "production"]);
+export const Channel = Schema.Literals(["dev", "preview", "production"]);
 export type Channel = typeof Channel.Type;
 
-export const channelForStage = (stage: Stage): Channel =>
-  stage === "prod" ? "production" : "preview";
+const STAGE_CHANNELS: Record<Stage, Channel> = {
+  dev: "dev",
+  staging: "preview",
+  prod: "production",
+};
+
+export const channelForStage = (stage: Stage): Channel => STAGE_CHANNELS[stage];
 
 export interface OtaFile {
   /** base64url SHA-256: the asset's name on the OTA site. */
@@ -191,6 +196,30 @@ export const withdrawTarget = <R extends OtaRecord>(history: ReadonlyArray<OtaRe
       !pulled.has(release.record.contentId),
   );
 };
+
+/** How many releases each dev group keeps: the site reads only the newest 100 of the repository. */
+export const DEV_KEEP = 3;
+
+/**
+ * The dev releases to delete: each dev group's beyond its newest DEV_KEEP, except the one a
+ * withdraw would go back to. Only `ota-dev-*` tags whose record says channel dev; the caller
+ * checks meta.json too.
+ */
+export const devReleasesToPrune = <R extends OtaRecord>(
+  releases: ReadonlyArray<OtaRelease<R>>,
+  keep: number = DEV_KEEP,
+) =>
+  [...groupHistories(releases).values()].flatMap((history) => {
+    const target = withdrawTarget(history);
+    return history
+      .slice(keep)
+      .filter(
+        (release) =>
+          release !== target &&
+          release.tag.startsWith("ota-dev-") &&
+          release.record.channel === "dev",
+      );
+  });
 
 /** OpenSSL extension sections; expo-updates checks exactly these bits on the mobile leaf. */
 export const ROOT_EXTENSIONS = [

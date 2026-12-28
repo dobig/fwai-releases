@@ -46,6 +46,7 @@
         "fwai-brand-translations.ts",
         "fwai-upstream-hosts-check.ts", // fwai: built-output upstream host check, run by hand.
         "fwai-desktop-runtime.ts", // fwai: the release repo's release.yml runs it by path.
+        "fwai-deploy-fingerprint.ts", // fwai: the relay and web deploy scripts run it by path.
         "fwai-plugin-tool-worker.ts", // fwai: check:changed runs it by path.
         // fwai: the server's dev launcher (apps/server/scripts/dev.ts) passes it to node by path.
         "lib/fwai-brand-node-hooks.ts",
@@ -82,6 +83,7 @@
         "src/fwai/plugins/tools/toolWorker.ts", // fwai: bundled into toolWorkerSource.generated.ts.
         // graphqlgen reads its config.
         "graphql.config.ts",
+        "src/fwai/relayMessages/e2e/desktopProcess.ts", // fwai: the message channel's end-to-end run
       ],
       // The generated operations export every selection's class.
       "ignoreIssues": {
@@ -147,6 +149,8 @@
         "src/cloud/managedRelayState.ts": ["exports"],
         "src/components/cloud/TunnelUsage.tsx": ["exports"],
         "src/components/settings/SecretProviderDialog.logic.ts": ["exports"],
+        // fwai: GitHubIcon and GoogleIcon serve only the first-run sign-in step fwai leaves unregistered.
+        "src/components/Icons.tsx": ["exports"], // fwai:
       },
       // fwai: mirrors apps/web/tsconfig.fwai.json (upstream files kept unregistered for porting);
       // scripts/lib/fwai-unregistered-web-files.test.ts keeps the two lists equal.
@@ -197,6 +201,8 @@
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",
         "src/features/browser/preview-stream.browser.ts!",
+        "src/fwai/agentFigure/agent-figure.browser.ts!", // fwai:
+        "scripts/generate-agent-figure.mts!", // fwai:
         "src/fwai/expoFetch.ts!", // fwai: Metro resolves the app's `expo/fetch` imports to it.
       ],
       // Fonts are configured as asset paths; Expo autolinks the native packages.

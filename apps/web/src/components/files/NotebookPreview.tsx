@@ -170,7 +170,7 @@ export default function NotebookPreview(props: {
           aria-keyshortcuts="Space Shift+Space"
           className="min-h-full outline-none"
         >
-          <div className="mx-auto max-w-4xl space-y-5 px-5 py-6">
+          <div className="mx-auto max-w-(--fwai-doc-width) space-y-5 px-5 py-6" /* fwai: */>
             {props.notebook.cells.slice(0, visible).map((cell, index) => (
               <section
                 key={index}

@@ -10,7 +10,7 @@ Bring your own: Claude Code, Codex, Google Antigravity, Kiro, fx, or any [ACP ag
 
 - **Bring your own subscription**: Use Claude, Codex, and every other agent you already have installed in one place.
 - **Remote-first**: Run `fwai up` on any box and drive it from anywhere.
-- **Work together**: [Share threads](./thread-sharing.md) with your organization, [link threads](./linked-threads.md) across projects, and ask colleagues' [personal agents](./personal-agent.md).
+- **Work together**: [Share threads](./thread-sharing.md) with your organization, [link threads](./linked-threads.md) across projects, and ask colleagues' [fwai Bot](./personal-agent.md).
 
 ## Can I use fwai with my Claude Code subscription?
 

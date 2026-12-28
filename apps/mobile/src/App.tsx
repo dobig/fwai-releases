@@ -59,6 +59,7 @@ import {
 import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLayout";
 import { installFwaiClientPreferences } from "./fwai/clientPreferences/fwaiClientPreferences"; // fwai:
 import { installFwaiClientActions } from "./fwai/clientActions/fwaiClientActions"; // fwai:
+import { installFwaiUpdateAppNotice } from "./fwai/fwaiUpdateApp"; // fwai:
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { appAtomRegistry } from "./state/atom-registry";
@@ -258,6 +259,7 @@ const appServiceDisposers = [
   installAgentThreadRowLayout(),
   installFwaiClientPreferences(), // fwai: pushed preferences and default theme
   installFwaiClientActions(), // fwai: tools of this phone's own runs use it
+  installFwaiUpdateAppNotice(), // fwai: builds below minVersion are asked to update
   installSubscriptionUsageRefresh(),
   installPermissionUpdateNotice(),
   installThreadOutboxDelivery(),

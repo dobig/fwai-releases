@@ -1,0 +1,26 @@
+diff --git a/lib/coreBundle.js b/lib/coreBundle.js
+index 6893f1c..53faed7 100644
+--- a/lib/coreBundle.js
++++ b/lib/coreBundle.js
+@@ -19900,7 +19900,11 @@ function setMaxDispatchersForTest(value2) {
+ function maxDispatchersForBucket(gcBucket) {
+   return maxDispatchersOverride ?? {
+     "JSHandle": 1e5,
+-    "ElementHandle": 1e5
++    "ElementHandle": 1e5,
++    // fwai: an in-process browser keeps far fewer stale requests and responses.
++    "Request": 1e3,
++    "NavigationRequest": 1e3,
++    "Response": 1e3
+   }[gcBucket] ?? 1e4;
+ }
+ var import_events5, metadataValidator, waitInfoValidator, maxDispatchersOverride, Dispatcher, RootDispatcher, DispatcherConnection;
+@@ -56385,7 +56389,7 @@ var init_networkDispatchers = __esm({
+           headers: request2.headers(),
+           isNavigationRequest: request2.isNavigationRequest(),
+           redirectedFrom: _RequestDispatcher.fromNullable(scope, request2.redirectedFrom())
+-        });
++        }, request2.isNavigationRequest() ? "NavigationRequest" : "Request");
+         this._type_Request = true;
+         this._browserContextDispatcher = scope;
+         ResponseDispatcher.fromNullable(scope, request2._existingResponse());

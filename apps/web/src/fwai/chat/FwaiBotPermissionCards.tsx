@@ -32,7 +32,6 @@ import type {
   RelayChatBotPermissionRequestsResponse,
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
-import { KeyRoundIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { chat } from "~/state/chat";
@@ -42,6 +41,12 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Switch } from "../../components/ui/switch";
+import {
+  FwaiDecisionCard,
+  FwaiDecisionCardActions,
+  FwaiDecisionCardBox,
+  FwaiDecisionMoreMenu,
+} from "../decisionCard/FwaiDecisionCard";
 import { reportChatResult, useChatSelfId } from "./chatPeople";
 import { useBotMachineAccess, useEnvironmentName, useMachineCeiling } from "./FwaiChatBotCeiling";
 import { useChatGroupBots } from "./FwaiChatBots";
@@ -139,78 +144,92 @@ function OwnerCard(props: {
     items,
     machine.ceiling,
   );
+  const canApprove = !busy && selected.length > 0 && !(reachable && machine.ceiling === undefined);
   return (
-    <div className="flex flex-col gap-1.5" data-fwai-permission-card={card.id}>
-      <span className="text-foreground">
-        {fwaiBotPermissionCopy.asked(props.bot.name, live.map(nameOf).join(", "), m)}
-      </span>
-      {card.conversationTitle === undefined ? null : (
-        <span className="text-muted-foreground">
-          {fwaiBotPermissionCopy.inGroup(card.conversationTitle ?? "", m)}
+    <div className="flex min-w-0 flex-col gap-2.5" data-fwai-permission-card={card.id}>
+      <FwaiDecisionCardBox>
+        <span className="text-foreground">
+          {fwaiBotPermissionCopy.asked(props.bot.name, live.map(nameOf).join(", "), m)}
         </span>
-      )}
-      {live.map((entry) =>
-        entry.excerpt === undefined || entry.excerpt === "" ? null : (
-          <blockquote
-            key={entry.deliveryId}
-            className="border-l-2 border-border pl-2 text-muted-foreground"
-          >
-            {live.length > 1 ? <span className="font-medium">{nameOf(entry)}: </span> : null}
-            {entry.excerpt}
-          </blockquote>
-        ),
-      )}
-      <ul className="flex flex-col gap-1">
-        {items.map((item) => {
-          const pastGroupCap = fwaiPermissionAboveGroupCap(item.permission, props.botCap);
-          const note = fwaiPermissionCeilingNote(item.permission, above(item), always);
-          return (
-            <li key={item.permission} className="flex items-start gap-2">
-              <Checkbox
-                checked={selected.includes(item.permission)}
-                disabled={busy || pastGroupCap}
-                onCheckedChange={(checked) => {
-                  setConfirming(null);
-                  setSelected((current) =>
-                    checked
-                      ? [...current, item.permission]
-                      : current.filter((id) => id !== item.permission),
-                  );
-                }}
-                aria-label={item.permission}
-              />
-              <span className="flex min-w-0 flex-col">
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-2xs">{item.permission}</span>
-                  {fwaiPermissionIsHighRisk(item.permission) ? (
-                    <Badge variant="warning" size="sm">
-                      {m(FWAI_BOT_PERMISSION_COPY.highRisk)}
-                    </Badge>
+        {live.map((entry) =>
+          entry.excerpt === undefined || entry.excerpt === "" ? null : (
+            <blockquote
+              key={entry.deliveryId}
+              dir="auto"
+              className="border-l-2 border-border ps-2 whitespace-pre-wrap text-muted-foreground wrap-anywhere select-text"
+            >
+              {live.length > 1 ? <span className="font-medium">{nameOf(entry)}: </span> : null}
+              {entry.excerpt}
+            </blockquote>
+          ),
+        )}
+        <ul className="flex flex-col gap-1.5">
+          {items.map((item) => {
+            const pastGroupCap = fwaiPermissionAboveGroupCap(item.permission, props.botCap);
+            const note = fwaiPermissionCeilingNote(item.permission, above(item), always);
+            return (
+              <li key={item.permission} className="flex items-start gap-2">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={selected.includes(item.permission)}
+                  disabled={busy || pastGroupCap}
+                  onCheckedChange={(checked) => {
+                    setConfirming(null);
+                    setSelected((current) =>
+                      checked
+                        ? [...current, item.permission]
+                        : current.filter((id) => id !== item.permission),
+                    );
+                  }}
+                  aria-label={fwaiPermissionText(item.permission, m)}
+                />
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <span className="text-foreground">
+                      {fwaiPermissionText(item.permission, m)}
+                    </span>
+                    <code className="font-mono text-2xs text-muted-foreground">
+                      {item.permission}
+                    </code>
+                    {fwaiPermissionIsHighRisk(item.permission) ? (
+                      <Badge variant="warning" size="sm">
+                        {m(FWAI_BOT_PERMISSION_COPY.highRisk)}
+                      </Badge>
+                    ) : null}
+                  </span>
+                  {item.resource === undefined ? null : (
+                    <span className="font-mono text-2xs text-muted-foreground wrap-anywhere">
+                      {item.resource}
+                    </span>
+                  )}
+                  {note === null ? null : (
+                    <span className="text-warning-foreground" data-fwai-permission-above-ceiling="">
+                      {note === "adds"
+                        ? fwaiBotPermissionCopy.aboveCeiling(environment, m)
+                        : fwaiBotPermissionCopy.aboveCeilingOnce(environment, m)}
+                    </span>
+                  )}
+                  {pastGroupCap ? (
+                    <span className="text-warning-foreground">
+                      {m(FWAI_BOT_PERMISSION_COPY.aboveGroupCap)}
+                    </span>
                   ) : null}
                 </span>
-                <span className="text-muted-foreground">
-                  {fwaiPermissionText(item.permission, m)}
-                </span>
-                {item.resource === undefined ? null : (
-                  <span className="font-mono text-2xs text-muted-foreground">{item.resource}</span>
-                )}
-                {note === null ? null : (
-                  <span className="text-warning-foreground" data-fwai-permission-above-ceiling="">
-                    {note === "adds"
-                      ? fwaiBotPermissionCopy.aboveCeiling(environment, m)
-                      : fwaiBotPermissionCopy.aboveCeilingOnce(environment, m)}
-                  </span>
-                )}
-                {pastGroupCap ? (
-                  <span className="text-warning-foreground">
-                    {m(FWAI_BOT_PERMISSION_COPY.aboveGroupCap)}
-                  </span>
-                ) : null}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      </FwaiDecisionCardBox>
+      {card.reason === undefined || card.reason.trim() === "" ? null : (
+        <div className="flex flex-col gap-0.5 rounded-lg bg-muted/50 px-2.5 py-2">
+          <span className="text-2xs text-muted-foreground">
+            {m(FWAI_BOT_PERMISSION_COPY.reasonLabel)} · {m(FWAI_BOT_PERMISSION_COPY.reasonWarning)}
+          </span>
+          <span dir="auto" className="whitespace-pre-wrap select-text">
+            {card.reason}
+          </span>
+        </div>
+      )}
       {planned.add !== null && !reachable ? (
         <span className="text-warning-foreground">
           {fwaiBotPermissionCopy.ceilingUnreachable(environment, m)}
@@ -221,16 +240,6 @@ function OwnerCard(props: {
           {fwaiBotPermissionCopy.onceUnreachable(environment, m)}
         </span>
       ) : null}
-      {card.reason === undefined || card.reason.trim() === "" ? null : (
-        <div className="flex flex-col gap-0.5 rounded bg-muted/50 p-1.5">
-          <span className="text-2xs text-muted-foreground">
-            {m(FWAI_BOT_PERMISSION_COPY.reasonLabel)} · {m(FWAI_BOT_PERMISSION_COPY.reasonWarning)}
-          </span>
-          <span dir="auto" className="whitespace-pre-wrap">
-            {card.reason}
-          </span>
-        </div>
-      )}
       {high ? (
         <span className="text-muted-foreground">{m(FWAI_BOT_PERMISSION_COPY.alwaysHighRisk)}</span>
       ) : null}
@@ -246,22 +255,19 @@ function OwnerCard(props: {
               : fwaiBotPermissionCopy.onceUnreachable(environment, m)}
         </span>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <FwaiDecisionCardActions>
         <Button
-          size="micro"
-          disabled={busy || selected.length === 0 || (reachable && machine.ceiling === undefined)}
-          onClick={() => approve("always")}
+          size="sm-multiline"
+          variant="outline"
+          disabled={busy}
+          onClick={() => void send({ decision: "deny" })}
         >
-          {m(
-            confirming === "always"
-              ? FWAI_BOT_PERMISSION_COPY.confirmHighRisk
-              : FWAI_BOT_PERMISSION_COPY.approve,
-          )}
+          {m(FWAI_BOT_PERMISSION_COPY.deny)}
         </Button>
         <Button
-          size="micro"
+          size="sm-multiline"
           variant="outline"
-          disabled={busy || selected.length === 0 || (reachable && machine.ceiling === undefined)}
+          disabled={!canApprove}
           onClick={() => approve("once")}
         >
           {m(
@@ -270,31 +276,29 @@ function OwnerCard(props: {
               : FWAI_BOT_PERMISSION_COPY.once,
           )}
         </Button>
-        <Button
-          size="micro"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void send({ decision: "deny" })}
-        >
-          {m(FWAI_BOT_PERMISSION_COPY.deny)}
+        <Button size="sm-multiline" disabled={!canApprove} onClick={() => approve("always")}>
+          {m(
+            confirming === "always"
+              ? FWAI_BOT_PERMISSION_COPY.confirmHighRisk
+              : FWAI_BOT_PERMISSION_COPY.approve,
+          )}
         </Button>
-        <Button
-          size="micro"
-          variant="ghost-muted"
+        <FwaiDecisionMoreMenu
           disabled={busy}
-          onClick={() => void send({ decision: "deny_snooze" })}
-        >
-          {m(FWAI_BOT_PERMISSION_COPY.denySnooze)}
-        </Button>
-        <Button
-          size="micro"
-          variant="ghost-muted"
-          disabled={busy}
-          onClick={() => void send({ decision: "ignore" })}
-        >
-          {m(FWAI_BOT_PERMISSION_COPY.ignore)}
-        </Button>
-      </div>
+          items={[
+            {
+              key: "deny_snooze",
+              label: m(FWAI_BOT_PERMISSION_COPY.denySnooze),
+              onClick: () => void send({ decision: "deny_snooze" }),
+            },
+            {
+              key: "ignore",
+              label: m(FWAI_BOT_PERMISSION_COPY.ignore),
+              onClick: () => void send({ decision: "ignore" }),
+            },
+          ]}
+        />
+      </FwaiDecisionCardActions>
     </div>
   );
 }
@@ -323,11 +327,13 @@ function PermissionCard(props: {
     props.openDeliveryIds,
   );
   return (
-    <div className="mt-1.5 flex max-w-xl flex-col gap-1.5 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2 text-xs">
-      <div className="flex items-center gap-1.5 font-medium text-foreground">
-        <KeyRoundIcon aria-hidden className="size-3.5 text-warning-foreground" />
-        <span>{m(FWAI_BOT_PERMISSION_COPY.title)}</span>
-      </div>
+    <FwaiDecisionCard
+      kind="permission"
+      aria-label={m(FWAI_BOT_PERMISSION_COPY.title)}
+      title={m(FWAI_BOT_PERMISSION_COPY.title)}
+      aside={card.conversationTitle}
+      className="mt-1.5 max-w-xl"
+    >
       {outcome !== null ? (
         <span className="text-muted-foreground">{outcome}</span>
       ) : view === "owner" && bot !== undefined ? (
@@ -336,9 +342,9 @@ function PermissionCard(props: {
         <span className="text-muted-foreground">{m(FWAI_BOT_PERMISSION_COPY.waiting)}</span>
       )}
       {canWithdraw ? (
-        <div>
+        <FwaiDecisionCardActions>
           <Button
-            size="micro"
+            size="sm"
             variant="ghost-muted"
             onClick={() =>
               void withdraw({ conversationId: card.conversationId, requestId: card.id }).then(
@@ -348,9 +354,9 @@ function PermissionCard(props: {
           >
             {m(FWAI_BOT_PERMISSION_COPY.cancel)}
           </Button>
-        </div>
+        </FwaiDecisionCardActions>
       ) : null}
-    </div>
+    </FwaiDecisionCard>
   );
 }
 
@@ -434,7 +440,13 @@ export function BotPermissionRequestsList(props: {
         <span className="text-muted-foreground">{m(FWAI_BOT_PERMISSION_COPY.none)}</span>
       ) : (
         pending.map((card) => (
-          <div key={card.id} className="rounded-lg border border-border px-3 py-2">
+          <FwaiDecisionCard
+            key={card.id}
+            kind="permission"
+            aria-label={m(FWAI_BOT_PERMISSION_COPY.title)}
+            title={m(FWAI_BOT_PERMISSION_COPY.title)}
+            aside={card.conversationTitle}
+          >
             <OwnerCard
               card={card}
               bot={props.bot}
@@ -442,7 +454,7 @@ export function BotPermissionRequestsList(props: {
               botCap={card.conversationId === props.bot.conversationId ? props.botCap : null}
               onAnswered={setView}
             />
-          </div>
+          </FwaiDecisionCard>
         ))
       )}
     </section>

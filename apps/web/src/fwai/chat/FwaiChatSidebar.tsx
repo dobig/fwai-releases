@@ -6,7 +6,6 @@ import { isElectron } from "~/env";
 import { chat } from "~/state/chat";
 import { SidebarChromeFooter, SidebarChromeHeader } from "../../components/sidebar/SidebarChrome";
 import { SidebarContent, SidebarGroup } from "../../components/ui/sidebar";
-import { SidebarPersonalAgentRow } from "../../components/personalAgent/SidebarPersonalAgentRow";
 import { isChatPath } from "./chatRoutes";
 import { FwaiChatSidebarActions } from "./FwaiChatSidebarActions";
 import { FwaiChatSidebarResults, FwaiChatSidebarSearch } from "./FwaiChatSearch";
@@ -22,8 +21,6 @@ function FwaiChatSidebar() {
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
-            {/* As the thread sidebar: no thread is routed on a chat page. */}
-            <SidebarPersonalAgentRow routeThreadKey={null} />
             <FwaiChatSidebarSearch actions={<FwaiChatSidebarActions />} />
             <FwaiChatSidebarToggle />
           </SidebarGroup>

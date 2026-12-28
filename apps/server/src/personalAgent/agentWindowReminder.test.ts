@@ -130,7 +130,19 @@ const harness = Effect.gen(function* () {
       },
     });
   });
-  return { dispatched, startRun, endRun, updateRun, request };
+  const tool = Effect.fn("test.tool")(function* (
+    run: OrchestrationV2Run,
+    id: string,
+    status: "running" | "completed",
+  ) {
+    yield* send({
+      type: "turn-item.updated",
+      threadId: run.threadId,
+      runId: run.id,
+      payload: { id, runId: run.id, type: "command_execution", status },
+    } as unknown as Omit<OrchestrationV2DomainEvent, "id" | "occurredAt">);
+  });
+  return { dispatched, startRun, endRun, updateRun, request, tool };
 });
 
 const runtimeRequest = (
@@ -155,8 +167,9 @@ const noneSent = (dispatched: Queue.Queue<OrchestrationV2Command>) =>
 describe("agent window reminder", () => {
   it.effect("is sent once, 30 seconds into a reply the user started, as a system notice", () =>
     Effect.gen(function* () {
-      const { dispatched, startRun } = yield* harness;
+      const { dispatched, startRun, tool } = yield* harness;
       const run = yield* startRun();
+      yield* tool(run, "build", "running");
       yield* TestClock.adjust("29 seconds");
       yield* noneSent(dispatched);
       yield* TestClock.adjust("1 second");
@@ -179,6 +192,42 @@ describe("agent window reminder", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("waits for a tool call to join, never for the final answer being written", () =>
+    Effect.gen(function* () {
+      const { dispatched, startRun, tool, endRun } = yield* harness;
+      const finishing = yield* startRun();
+      yield* tool(finishing, "notes", "running");
+      yield* tool(finishing, "notes", "completed");
+      yield* TestClock.adjust("30 seconds");
+      yield* noneSent(dispatched);
+      // A last quick step, such as writing WORK.md, runs right before the answer.
+      yield* tool(finishing, "work-md", "running");
+      yield* TestClock.adjust("100 millis");
+      yield* tool(finishing, "work-md", "completed");
+      yield* TestClock.adjust("20 seconds");
+      yield* endRun(finishing);
+      yield* noneSent(dispatched);
+
+      const working = yield* startRun();
+      yield* TestClock.adjust("40 seconds");
+      yield* noneSent(dispatched);
+      yield* tool(working, "build", "running");
+      yield* TestClock.adjust("1 second");
+      assert.equal(yield* Queue.size(dispatched), 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("joins any tool call once it is a minute overdue", () =>
+    Effect.gen(function* () {
+      const { dispatched, startRun, tool } = yield* harness;
+      const run = yield* startRun();
+      yield* TestClock.adjust("90 seconds");
+      yield* tool(run, "quick", "running");
+      yield* TestClock.adjust("1 millis");
+      assert.equal(yield* Queue.size(dispatched), 1);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("is not sent for a reply that ended first", () =>
     Effect.gen(function* () {
       const { dispatched, startRun, endRun } = yield* harness;
@@ -192,8 +241,9 @@ describe("agent window reminder", () => {
 
   it.effect("does not count the time a reply waits on the user's approval", () =>
     Effect.gen(function* () {
-      const { dispatched, startRun, request } = yield* harness;
+      const { dispatched, startRun, request, tool } = yield* harness;
       const run = yield* startRun();
+      yield* tool(run, "build", "running");
       yield* TestClock.adjust("10 seconds");
       yield* request(run, "approval-1", "pending");
       yield* TestClock.adjust("5 minutes");
@@ -250,10 +300,11 @@ describe("agent window reminder", () => {
   );
   it.effect("keeps counting through other runs' updates", () =>
     Effect.gen(function* () {
-      const { dispatched, startRun, updateRun } = yield* harness;
+      const { dispatched, startRun, updateRun, tool } = yield* harness;
       const earlier = yield* startRun();
       yield* updateRun(earlier, "completed");
       const run = yield* startRun();
+      yield* tool(run, "build", "running");
       yield* TestClock.adjust("10 seconds");
       yield* updateRun({ ...run, id: RunId.make("run:follow-up"), ordinal: 99 }, "queued");
       yield* updateRun(earlier, "completed");
@@ -268,8 +319,9 @@ describe("agent window reminder", () => {
 
   it.effect("counts through requests that do not wait on the user for this reply", () =>
     Effect.gen(function* () {
-      const { dispatched, startRun, request } = yield* harness;
+      const { dispatched, startRun, request, tool } = yield* harness;
       const run = yield* startRun();
+      yield* tool(run, "build", "running");
       yield* TestClock.adjust("5 seconds");
       yield* request(run, "other-run", "pending", { runId: RunId.make("run:earlier") });
       yield* request(run, "no-run", "pending", { runId: undefined });
@@ -287,8 +339,9 @@ describe("agent window reminder", () => {
 
   it.effect("resumes when a request settles without naming the run", () =>
     Effect.gen(function* () {
-      const { dispatched, startRun, request } = yield* harness;
+      const { dispatched, startRun, request, tool } = yield* harness;
       const run = yield* startRun();
+      yield* tool(run, "build", "running");
       yield* request(run, "approval-1", "pending");
       yield* TestClock.adjust("1 minute");
       yield* request(run, "approval-1", "cancelled", { runId: undefined });

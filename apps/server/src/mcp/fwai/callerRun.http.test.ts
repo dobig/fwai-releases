@@ -30,9 +30,10 @@ import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpSessionRegistry from "../McpSessionRegistry.ts";
 import * as McpToolAccess from "../McpToolAccess.ts";
+import { COLLABORATOR_TOOL_REFUSAL } from "./collaboratorGate.ts";
 import { liveThreadShell } from "../McpToolAccess.testkit.ts";
 
-// #20: `/mcp` auth reads the calling run, so a collaborator's approval ceiling reaches every tool.
+// `/mcp` auth reads the calling run, so another account's run is refused what the owner's may do.
 const threadId = ThreadId.make("thread-shared-full-access");
 const providerInstanceId = ProviderInstanceId.make("codex");
 
@@ -139,14 +140,17 @@ const callThroughMcp = (runs: Effect.Effect<ReadonlyArray<OrchestrationV2Run>, n
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest));
 
-it.effect.each([
-  ["running", "capability_denied"],
-  ["waiting", "capability_denied"],
-  ["completed", "capability_denied"],
-] as const)("a collaborator run that is %s cannot change the environment", ([status, code]) =>
-  callThroughMcp(Effect.succeed([run(status, "account:bob")])).pipe(
-    Effect.map((body) => expect(body).toContain(code)),
-  ),
+// The collaborator role refuses the tool before its environment capability is checked.
+it.effect.each(["running", "waiting", "completed"] as const)(
+  "a collaborator run that is %s cannot change the environment",
+  (status) =>
+    callThroughMcp(Effect.succeed([run(status, "account:bob")])).pipe(
+      Effect.map((body) => {
+        expect(body).toContain('"isError":true');
+        expect(body).toContain(COLLABORATOR_TOOL_REFUSAL);
+        expect(body).not.toContain('\\"ran\\"');
+      }),
+    ),
 );
 
 it.effect("the owner's run on the same full-access thread can", () =>

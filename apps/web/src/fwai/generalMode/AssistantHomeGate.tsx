@@ -12,11 +12,10 @@ import { personalAgent } from "../../state/personalAgent";
 import { expectsPrimaryEnvironment } from "../../state/shell";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { assistantHomeDecision, assistantHomeLaunch } from "./assistantHome";
-import { useProfessionalMode, useProfessionalModeLoaded } from "./professionalMode";
 
 const ASSISTANT_HOME_TIMEOUT_MS = 5_000;
 
-/** The page at `/`: the assistant when the app opens there in general mode, else `newChat`. */
+/** The page at `/`: the assistant when the app opens there, else `newChat`. */
 export function AssistantHomeGate({ newChat }: { readonly newChat: ReactNode }) {
   const [opening] = useState(() => assistantHomeLaunch.pending());
   return opening ? <OpeningHome newChat={newChat} /> : newChat;
@@ -44,8 +43,6 @@ function useAssistantComputer(agent: ScopedThreadRef | null) {
 
 function OpeningHome({ newChat }: { readonly newChat: ReactNode }) {
   const router = useRouter();
-  const professional = useProfessionalMode();
-  const modeLoaded = useProfessionalModeLoaded();
   const account = useFwaiAccount().status;
   const { networkStatus } = useEnvironments();
   const { agent, loaded, error } = useAtomValue(personalAgent.stateValueAtom);
@@ -59,7 +56,6 @@ function OpeningHome({ newChat }: { readonly newChat: ReactNode }) {
         ? settled
         : "assistant"
       : assistantHomeDecision({
-          mode: !modeLoaded ? "loading" : professional ? "professional" : "general",
           account,
           hasAgent: agent !== null,
           agentRead: loaded || Option.isSome(error) || networkStatus === "offline",

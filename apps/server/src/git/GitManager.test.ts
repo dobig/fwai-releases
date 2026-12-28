@@ -999,7 +999,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         { cwd: repoDir, branch: "feature/turn-end" },
         { freshGitState: true },
       );
-      expect(count("config -z --get-all remote.origin.url")).toBe(1);
+      expect(hostingConfigReads(gitCommands)).toBe(1); // fwai: one hosting config read answers it
     }),
   );
 
@@ -1025,7 +1025,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       ];
       const gate = {
         matches: (args: ReadonlyArray<string>) =>
-          args[0] === "for-each-ref" && args.at(-1) === "refs/heads/feature/racing-upstream",
+          args[0] === "for-each-ref" && args.at(-1) === "refs/heads/", // fwai: one listing of every branch
         reached: yield* Deferred.make<void>(),
         release: yield* Deferred.make<void>(),
       };

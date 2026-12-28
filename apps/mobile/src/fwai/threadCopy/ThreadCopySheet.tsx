@@ -1,3 +1,4 @@
+import { useWithoutAgentProjects } from "../personalAgent/agentProjects"; // fwai:
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -74,7 +75,7 @@ export function ThreadCopySheet({ route }: StaticScreenProps<ThreadCopyParams>) 
       (project) =>
         project.environmentId === threadRef.environmentId && project.id === thread?.projectId,
     )?.repositoryIdentity?.canonicalKey ?? null;
-  const targetProjects = projects.filter(
+  const targetProjects = useWithoutAgentProjects(projects).filter(
     (project) =>
       project.environmentId === environmentId &&
       project.isScratch !== true &&

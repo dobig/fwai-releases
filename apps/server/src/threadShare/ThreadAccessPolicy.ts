@@ -30,6 +30,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { withoutLaneCut } from "../orchestration-v2/fwai/automationThreads.ts"; // fwai:
+import { threadMarker } from "../personalAgent/agentWorkMarker.ts";
 import { executionThreadId } from "../fwai/localExec/localExecStore.ts";
 
 /**
@@ -274,6 +275,14 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => true),
     );
 
+  // Started ahead of the queue, a collaborator's text would be what the owner's own run, or a
+  // colleague's work continued with what the owner allowed, goes on from. Unreadable is yes.
+  const othersQueued = (principal: AuthAccountPrincipal, threadId: ThreadId) =>
+    projections.getThreadRecords(threadId, ["runs"], { runStatuses: ["queued"] }).pipe(
+      Effect.map(({ runs }) => runs.some((run) => run.actingAccountId !== principal.accountId)),
+      Effect.orElseSucceed(() => true),
+    );
+
   // Shared sessions never hold the owner's scopes, so name the one an owner session carries.
   const denied = (message: string) =>
     Effect.fail(
@@ -369,7 +378,13 @@ const make = Effect.gen(function* () {
       if (
         runIds.length > 0 &&
         fields.holdQueue !== true &&
-        (yield* runsStartedBy(principal, threadId, runIds))
+        (yield* runsStartedBy(principal, threadId, runIds)) &&
+        !(
+          fields.type === "queued-run.start" &&
+          thread !== null &&
+          threadMarker(thread) !== undefined &&
+          (yield* othersQueued(principal, threadId))
+        )
       ) {
         return;
       }
@@ -388,7 +403,10 @@ const make = Effect.gen(function* () {
       if (
         request !== undefined &&
         runId !== null &&
-        collaboratorMayAnswer(principal, thread?.shares, request.kind) &&
+        thread !== null &&
+        // A colleague's request put the work there; what it may do is the owner's to say.
+        threadMarker(thread) === undefined &&
+        collaboratorMayAnswer(principal, thread.shares, request.kind) &&
         (yield* runsStartedBy(principal, threadId, [runId])) &&
         !(yield* groupChatRunWaits(threadId))
       ) {

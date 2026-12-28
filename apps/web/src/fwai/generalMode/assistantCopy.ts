@@ -43,11 +43,25 @@ export function professionalActionCopy(action: AgentProposedAction): string | Ms
   return agentActionCopy(action);
 }
 
-/** A request's state as the person who sent it sees it. */
-export function sentRequestStatusCopy(request: AgentRequest): string {
+/**
+ * A request's state as the person who sent it sees it. `waited`: the state stood a few seconds,
+ * so a wait on the other computer shows as one.
+ */
+export function sentRequestStatusCopy(request: AgentRequest, waited = false): string {
   switch (request.status) {
     case "pending":
-      return msg("Waiting for their approval");
+      switch (request.progress) {
+        case "queued":
+          return msg("Sends once you're online");
+        case "sent":
+          return waited ? msg("Sent, waiting for their computer to come online") : msg("Sent");
+        case "received":
+          return msg("Received, waiting for them");
+        case "answered":
+          return waited ? msg("Handled, arrives once their computer is online") : msg("Handled");
+        case undefined:
+          return msg("Waiting for their approval");
+      }
     case "accepted":
       return request.execution?.state === "running"
         ? msg("Accepted, being worked on")
@@ -68,7 +82,10 @@ export function sentRequestStatusCopy(request: AgentRequest): string {
 }
 
 /** A request's state as its recipient sees it. */
-export function receivedRequestStatusCopy(request: AgentRequest): string {
+export function receivedRequestStatusCopy(request: AgentRequest, waited = false): string {
+  if (request.submitted !== undefined) {
+    return waited ? msg("Submitted, waiting for your computer") : msg("Submitted");
+  }
   if (agentRequestAwaitsOwner(request)) return msg("Waiting for you");
   switch (request.status) {
     case "pending":

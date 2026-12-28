@@ -20,7 +20,7 @@ import * as PersonalAgentScope from "./PersonalAgentScope.ts";
 const project = { projectId: "project-1", title: "fwai_code", workspaceRoot: "/repo" };
 const agentProject = {
   projectId: "agent-project",
-  title: "Personal agent",
+  title: "fwai Bot",
   workspaceRoot: "/home/alice/agent",
 };
 

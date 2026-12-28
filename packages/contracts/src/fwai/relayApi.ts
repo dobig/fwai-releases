@@ -7,6 +7,7 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 
 import { EnvironmentId, ThreadId } from "../baseSchemas.ts";
+import { FeatureGuideSeen, RelayFeatureGuidesResponse } from "./featureGuides.ts";
 import { AgentAccountId, AgentRequestId } from "./personalAgent.ts";
 import {
   RelayAuthInvalidError,
@@ -53,6 +54,13 @@ import {
   RelayAgentSyncResponse,
 } from "./relayAgent.ts";
 import {
+  RELAY_CLIENT_SYNC_PATH,
+  RelayClientSyncClosedError,
+  RelayClientSyncConflictError,
+  RelayClientSyncRequest,
+  RelayClientSyncResponse,
+} from "./relayClientSync.ts";
+import {
   RelayLinkEnvelope,
   RelayLinkPresenceRequest,
   RelayLinkPresenceResponse,
@@ -75,6 +83,12 @@ import {
   RelayThreadInviteUnavailableError,
 } from "./relayShares.ts";
 import { RelayManagedTunnelUsage } from "./relayTunnels.ts";
+import {
+  RELAY_MESSAGES_SYNC_PATH,
+  RelayMessagesConflictError,
+  RelayMessagesSyncRequest,
+  RelayMessagesSyncResponse,
+} from "./relayMessages.ts";
 import {
   ChatConversationId,
   ChatInvitationId,
@@ -490,6 +504,44 @@ const FwaiVaultGroup = HttpApiGroup.make("fwaiVault")
     OpenApi.Description,
     "End-to-end encrypted vault sync between an account's environments.",
   );
+
+/** Caps a sync request's body at `RELAY_MESSAGES_MAX_REQUEST_BYTES` while it is parsed. */
+export class RelayMessagesBodyLimit extends HttpApiMiddleware.Service<RelayMessagesBodyLimit>()(
+  "RelayMessagesBodyLimit",
+) {}
+
+/** The message channel between environments and the relay; see relayMessages.ts. */
+export const FwaiMessagesGroup = HttpApiGroup.make("fwaiMessages")
+  .add(
+    HttpApiEndpoint.post("syncMessages", RELAY_MESSAGES_SYNC_PATH, {
+      payload: RelayMessagesSyncRequest,
+      success: RelayMessagesSyncResponse,
+      error: [...RelayAuthAndInternalErrors, RelayMessagesConflictError],
+    })
+      .annotate(OpenApi.Summary, "Send, acknowledge and receive channel messages")
+      .middleware(RelayMessagesBodyLimit)
+      .middleware(RelayEnvironmentAuth),
+  )
+  .annotate(OpenApi.Description, "The one message channel between an environment and the relay.");
+
+/** Clients on the message channel: the same messages, under the account's DPoP sign-in. */
+const FwaiClientSyncGroup = HttpApiGroup.make("fwaiClientSync")
+  .add(
+    HttpApiEndpoint.post("syncClientMessages", RELAY_CLIENT_SYNC_PATH, {
+      headers: RelayDpopRequestHeaders,
+      payload: RelayClientSyncRequest,
+      success: RelayClientSyncResponse,
+      error: [
+        ...RelayAuthAndInternalErrors,
+        RelayClientSyncConflictError,
+        RelayClientSyncClosedError,
+      ],
+    })
+      .annotate(OpenApi.Summary, "Send operations and read topics on the message channel")
+      .middleware(RelayMessagesBodyLimit)
+      .middleware(RelayDpopClientAuth),
+  )
+  .annotate(OpenApi.Description, "Clients on the message channel, under their account sign-in.");
 
 /** Linked threads across environments (#21). */
 const FwaiLinksGroup = HttpApiGroup.make("fwaiLinks")
@@ -1397,6 +1449,27 @@ const FwaiChatBotPermissionsGroup = HttpApiGroup.make("fwaiChatBotPermissions")
   )
   .annotate(OpenApi.Description, "Group bots asking their owners for permissions.");
 
+/** Feature guides: what the caller has seen, on any of its devices. */
+const FwaiFeatureGuidesGroup = HttpApiGroup.make("fwaiFeatureGuides")
+  .add(
+    HttpApiEndpoint.get("listSeenFeatureGuides", "/v1/feature-guides", {
+      headers: RelayDpopRequestHeaders,
+      success: RelayFeatureGuidesResponse,
+      error: RelayAuthAndInternalErrors,
+    })
+      .annotate(OpenApi.Summary, "List the guides the caller has seen, by kind of device")
+      .middleware(RelayDpopClientAuth),
+    HttpApiEndpoint.put("markFeatureGuideSeen", "/v1/feature-guides/:guideId/:end", {
+      headers: RelayDpopRequestHeaders,
+      params: FeatureGuideSeen,
+      success: RelayFeatureGuidesResponse,
+      error: RelayAuthAndInternalErrors,
+    })
+      .annotate(OpenApi.Summary, "Remember that the caller has seen a guide on a kind of device")
+      .middleware(RelayDpopClientAuth),
+  )
+  .annotate(OpenApi.Description, "Which feature guides an account has seen.");
+
 export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
   .add(
     FwaiThreadSharesGroup,
@@ -1407,11 +1480,20 @@ export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
     FwaiChatGroup,
     FwaiChatBotsGroup,
     FwaiChatBotPermissionsGroup,
+    FwaiMessagesGroup,
+    FwaiClientSyncGroup,
+    FwaiFeatureGuidesGroup,
   )
   .annotate(OpenApi.Title, "fwai Relay API")
   .annotate(OpenApi.Version, "1.0.0")
   .annotate(
     OpenApi.Description,
-    "fwai's additions to the relay control plane: sharing, personal agents, vault sync, linked threads, tunnel usage and chat.",
+    "fwai's additions to the relay control plane: sharing, personal agents, vault sync, linked threads, tunnel usage, chat and feature guides.",
   );
 export type FwaiRelayApi = typeof FwaiRelayApi;
+
+export * from "./featureGuides.ts";
+export * from "./relayMessages.ts";
+export * from "./relayClientSync.ts";
+export * from "./agentMessages.ts";
+export * from "./chatBotMessages.ts";

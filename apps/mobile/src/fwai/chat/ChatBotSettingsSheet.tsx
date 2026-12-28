@@ -6,9 +6,11 @@ import { StackActions, type StaticScreenProps, useNavigation } from "@react-navi
 import {
   CHAT_BOT_COPY,
   CHAT_BOT_CONCURRENCY_CHOICES,
+  CHAT_BOT_SCHEDULE_DISPLAYS,
   CHAT_COPY,
   chatBotOwnerText,
   chatBotPausable,
+  chatBotScheduleDisplayText,
   chatBotStatusText,
   chatCanEditBot,
   chatCanRemoveBot,
@@ -19,6 +21,7 @@ import {
   type ChatBotPolicy,
   type ChatConversationSummary,
   chatBotConcurrentDeliveries,
+  chatBotScheduleDisplay,
   DEFAULT_CHAT_BOT_POLICY,
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
@@ -158,6 +161,26 @@ function BotSettings(props: { readonly summary: ChatConversationSummary; readonl
               const picked = Number(value);
               if (picked !== chatBotConcurrentDeliveries(bot.policy)) {
                 setPolicy({ concurrentDeliveries: picked });
+              }
+            }}
+          />
+        </View>
+      </View>
+      <View className="gap-2" pointerEvents={editable ? "auto" : "none"}>
+        <Text textRole="footnote" className="px-2 font-t3-medium text-foreground-muted">
+          {m(CHAT_BOT_COPY.scheduleDisplay)}
+        </Text>
+        <View style={editable ? undefined : { opacity: 0.5 }}>
+          <SegmentedControl
+            options={CHAT_BOT_SCHEDULE_DISPLAYS.map((value) => ({
+              value,
+              label: chatBotScheduleDisplayText(value, m),
+            }))}
+            selected={chatBotScheduleDisplay(bot.policy)}
+            onSelect={(value) => {
+              const picked = CHAT_BOT_SCHEDULE_DISPLAYS.find((option) => option === value);
+              if (picked !== undefined && picked !== chatBotScheduleDisplay(bot.policy)) {
+                setPolicy({ scheduleDisplay: picked });
               }
             }}
           />

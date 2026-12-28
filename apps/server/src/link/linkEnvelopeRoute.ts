@@ -50,7 +50,7 @@ const readSecret = (secrets: ServerSecretStore.ServerSecretStore["Service"], nam
   );
 
 /** The relay's signing key and issuer, once fwai Connect gave this environment them. */
-export const relaySigner = Effect.gen(function* () {
+const relaySigner = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const publicKey = yield* readSecret(secrets, CLOUD_MINT_PUBLIC_KEY);
   const issuer = yield* readSecret(secrets, RELAY_ISSUER_SECRET);

@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { isScheduledFreshRun } from "../../orchestration-v2/contextBoundary.ts";
 import { narrowerRuntimeMode } from "../../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
+import { markerFields, threadMarker } from "../../personalAgent/agentWorkMarker.ts";
 import { cancelledBeforeStart } from "../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import { McpInvocationContext, type McpInvocationScope } from "../McpInvocationContext.ts";
@@ -57,6 +58,8 @@ export interface FwaiCallerRun {
   readonly unattended?: true | undefined;
   /** The calling run's id: the thread's active run, else its latest. */
   readonly runId?: string | undefined;
+  /** The colleague's request the calling thread works for (`agentWorkMarker.ts`), by its work key. */
+  readonly originAgentRequestId?: string | undefined;
   /** The calling thread was started by a link paired below full access, which fences it. */
   readonly fencedLink?: true | undefined;
   /**
@@ -305,6 +308,12 @@ export const callerRunFields = (
         interactionMode: records.thread.interactionMode,
       },
       ...(calling === undefined ? {} : { runId: calling.id }),
+      ...markerFields(
+        threadMarker({
+          id: thread.threadId,
+          originAgentRequestId: records.thread.originAgentRequestId,
+        }),
+      ),
       ...(records.thread.linkOrigin !== undefined && linkOriginIsFenced(records.thread.linkOrigin)
         ? { fencedLink: true }
         : {}),
@@ -476,6 +485,14 @@ export const currentCallerDelivery = currentCallerRun.pipe(
   Effect.map(({ originBotDeliveryId }) =>
     originBotDeliveryId === undefined ? {} : { originBotDeliveryId },
   ),
+);
+
+/** The colleague's request a thread the caller starts belongs to: the caller's own, if any. */
+export const callerMarker = (scope: Pick<McpInvocationScope, "fwaiRun">) =>
+  markerFields(scope.fwaiRun?.originAgentRequestId);
+
+export const currentCallerMarker = Effect.serviceOption(McpInvocationContext).pipe(
+  Effect.map((scope) => (Option.isNone(scope) ? {} : callerMarker(scope.value))),
 );
 
 /** A mode held to the calling run's ceiling. */

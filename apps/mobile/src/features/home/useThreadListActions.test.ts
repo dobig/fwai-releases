@@ -154,6 +154,11 @@ vi.mock("../../state/thread-order", () => ({
     };
   },
 }));
+// fwai: no group AI threads here
+vi.mock("../../fwai/chat/groupBotThreads", () => ({
+  readIsGroupBotThread: () => false, // fwai:
+  withoutGroupBotThreads: <Shells>(shells: Shells) => shells, // fwai:
+})); // fwai:
 vi.mock("../../state/threads", () => ({
   environmentThreadShells: { threadShellsAtom: "thread-shells" },
   showLatestThreadRows: () => {

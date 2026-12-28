@@ -28,6 +28,7 @@ import {
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
+  type OrchestratorMcpSecretListInput, // fwai:
   type OrchestratorMcpSecretListResult,
   type OrchestrationV2SecretRequestVault,
   VAULT_TOOL_FAILURE_MESSAGES,
@@ -169,8 +170,12 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as VaultService from "../vault/VaultService.ts";
 import { narrowerRuntimeMode } from "../orchestration-v2/fwai/fwaiRuntimePolicy.ts"; // fwai:
 import * as FwaiCallerRun from "./fwai/callerRun.ts"; // fwai:
+import { secretListProject } from "./fwai/currentAgentWindow.ts"; // fwai:
 import * as FwaiWindow from "./fwai/agentWindowDelegation.ts"; // fwai:
+import * as FwaiWindowThreads from "./fwai/agentWindowThreads.ts"; // fwai:
 import * as FwaiScheduledTask from "./fwai/scheduledTaskFields.ts"; // fwai:
+import * as FwaiSecretWait from "./fwai/secretRequestWait.ts"; // fwai:
+import * as FwaiSecretSite from "./fwai/secretSite.ts"; // fwai:
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 
@@ -183,7 +188,6 @@ const TASK_WAKE_EVENTS = [
   { thread: "child", eventType: "provider-thread.updated" },
   { thread: "child", eventType: "runtime-request.updated" },
 ] as const;
-const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
 const SECRET_REQUEST_STEER_DELIVERY_WAIT_MS = 500;
 const MAX_LISTED_TASKS = 10;
 const DEFAULT_THREAD_LIST_LIMIT = 10;
@@ -261,6 +265,7 @@ export interface OrchestratorMcpServiceShape {
   /** fwai: vault entries in scope for the caller's project; the owner's runs only. */
   readonly listSecrets: (
     scope: McpInvocationScope,
+    input?: OrchestratorMcpSecretListInput, // fwai:
   ) => Effect.Effect<OrchestratorMcpSecretListResult, OrchestratorMcpFailure>;
   /** Only status reaches the agent, never this value. */
   readonly requestSecret: (
@@ -1589,6 +1594,7 @@ const make = Effect.gen(function* () {
   });
   const secretRequests = yield* SecretRequests.SecretRequests;
   const vault = yield* VaultService.VaultService;
+  const fwaiPageSite = yield* FwaiSecretSite.pageSiteReader; // fwai: request_secret binds the page
 
   const requireCapability = (scope: McpInvocationScope) =>
     scope.capabilities.has("orchestration")
@@ -3009,6 +3015,7 @@ const make = Effect.gen(function* () {
     requestSecret: Effect.fn("OrchestratorMcpService.requestSecret")(function* (scope, input) {
       const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_secret");
       const threadId = threadScope.thread.threadId;
+      const fwaiPage = yield* fwaiPageSite(threadId); // fwai: the page it is asked on
       const run = ThreadManagementService.latestActiveRun(parent);
       if (
         run === undefined ||
@@ -3088,7 +3095,8 @@ const make = Effect.gen(function* () {
         if (lookup.type === "out_of_scope" || lookup.type === "ambiguous_name") {
           return yield* vaultFailure(lookup.type);
         }
-        if (lookup.type === "ok" && /* fwai: */ (yield* FwaiCallerRun.mayUseVault(run))) {
+        const fwaiUse = yield* FwaiSecretSite.namedEntryUse(input, lookup, run, scope, fwaiPage); // fwai:
+        if (lookup.type === "ok" && /* fwai: */ fwaiUse.withoutCard) {
           yield* secretRequests
             .useVaultEntry({
               ...FwaiCallerRun.vaultUseAccount(run), // fwai:
@@ -3113,10 +3121,12 @@ const make = Effect.gen(function* () {
             entryId: lookup.entry.id,
             entryName: lookup.entry.name,
             requestedByAccountId: run.actingAccountId,
+            ...(fwaiUse.confirmSite ? { confirmSite: true } : {}), // fwai: the owner confirms the site
           };
         }
       }
       yield* FwaiCallerRun.refuseGroupSecretCard(vaultApproval); // fwai: a group run asks no card
+      const fwaiSite = FwaiSecretSite.cardSite(input, delivery, fwaiPage); // fwai:
       const record = (secretStatus: "pending" | "cancelled") =>
         threadManagement
           .dispatch({
@@ -3138,6 +3148,7 @@ const make = Effect.gen(function* () {
             ...(input.fields === undefined ? {} : { fields: input.fields }),
             secretStatus,
             ...(vaultApproval === undefined ? {} : { vault: vaultApproval }),
+            ...fwaiSite, // fwai:
           })
           .pipe(
             Effect.mapError((error) =>
@@ -3156,53 +3167,11 @@ const make = Effect.gen(function* () {
         ),
       );
 
+      const fwaiCard = { threadId, runId, nodeId, turnItemId, cancel: record("cancelled") }; // fwai:
       const answered = yield* Effect.acquireUseRelease(
         record("pending"),
         () =>
-          Effect.gen(function* () {
-            while (true) {
-              const projection = yield* threadManagement
-                .getThreadRecords(threadId, ["runs", "turnItems"], {
-                  turnItemTypes: ["secret_request"],
-                  messageRoles: [],
-                })
-                .pipe(
-                  Effect.mapError((error) =>
-                    failure(
-                      "orchestration_error",
-                      `Unable to read the secret request: ${errorMessage(error)}`,
-                    ),
-                  ),
-                );
-              const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
-              const current = projection.runs.find((candidate) => candidate.id === runId);
-              if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-                if (item.secretStatus !== "cancelled") {
-                  return { kind: "answered" as const, status: item.secretStatus };
-                }
-                return current !== undefined &&
-                  !ThreadManagementService.isTerminalRunStatus(current.status) &&
-                  current.rootNodeId === nodeId
-                  ? { kind: "cancelled_in_run" as const }
-                  : { kind: "cancelled" as const };
-              }
-              if (
-                current === undefined ||
-                ThreadManagementService.isTerminalRunStatus(current.status)
-              ) {
-                yield* record("cancelled");
-                return { kind: "cancelled" as const };
-              }
-              // A steering restart replaced the run's root, so this request belonged to
-              // the superseded attempt: its card can never be answered into that attempt,
-              // and the call must stop blocking the agent's turn.
-              if (current.rootNodeId !== nodeId) {
-                yield* record("cancelled");
-                return { kind: "cancelled" as const };
-              }
-              yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
-            }
-          }).pipe(
+          /* fwai: */ FwaiSecretWait.awaitSecretRequest(threadManagement, fwaiCard).pipe(
             Effect.timeoutOption(
               Duration.millis(
                 Math.min(
@@ -3249,7 +3218,7 @@ const make = Effect.gen(function* () {
       return yield* deliverSaved;
     }),
 
-    listSecrets: Effect.fn("OrchestratorMcpService.listSecrets")(function* (scope) {
+    listSecrets: Effect.fn("OrchestratorMcpService.listSecrets")(function* (scope, input = {}) {
       const { parent } = yield* loadThreadCaller(scope, "secret_list");
       const run = ThreadManagementService.latestActiveRun(parent);
       if (run === undefined) {
@@ -3257,7 +3226,7 @@ const make = Effect.gen(function* () {
       }
       if (!(yield* FwaiCallerRun.mayUseVault(run))) return yield* vaultFailure("not_allowed"); // fwai:
       const entries = yield* vault
-        .entriesForProject(parent.thread.projectId)
+        .entriesForProject(yield* secretListProject(parent.thread, input.projectId)) // fwai:
         .pipe(Effect.mapError(vaultReadFailure));
       return {
         entries: entries.map((entry) => ({
@@ -3454,6 +3423,7 @@ const make = Effect.gen(function* () {
           ? undefined
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
+        yield* FwaiWindowThreads.checkApproveForUser(callerScope, threadManagement, input); // fwai:
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
@@ -3500,11 +3470,14 @@ const make = Effect.gen(function* () {
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
+      const fwaiMode = FwaiCallerRun.modeUnderRun(parent.thread.runtimeMode, scope); // fwai:
       const runtimeMode = yield* resolveRuntimeMode(
-        FwaiCallerRun.modeUnderRun(parent.thread.runtimeMode, scope), // fwai:
+        yield* FwaiWindow.taskParentMode(parent.thread.id, fwaiMode, input.runtimeMode), // fwai:
         input.runtimeMode,
         target,
       );
+      if (!isRetryOfAcceptedDelegation)
+        yield* FwaiWindowThreads.checkApproveForUser(scope, threadManagement, input, runtimeMode); // fwai:
       const interactionMode = yield* resolveInteractionMode(
         parent.thread.interactionMode,
         input.interactionMode,
@@ -3600,7 +3573,7 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: taskPrompt(input),
+              task: yield* FwaiWindow.taskBrief(parent.thread.id, taskPrompt(input)), // fwai:
               ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
               runtimeMode,
@@ -3635,6 +3608,11 @@ const make = Effect.gen(function* () {
           }
           const taskId = taskEvent.event.payload.id;
           const childThreadId = taskEvent.event.payload.childThreadId;
+          yield* FwaiWindowThreads.recordApproveForUser(
+            childThreadId,
+            isRetryOfAcceptedDelegation || result.replayed ? undefined : input.approveForUser,
+            runtimeMode,
+          ); // fwai: a retry gives nothing back
           const childRunEvent = result.storedEvents.find(
             (stored) =>
               stored.event.type === "run.created" && stored.event.threadId === childThreadId,
@@ -3654,7 +3632,9 @@ const make = Effect.gen(function* () {
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
         }),
-      );
+      ).pipe(
+        Effect.flatMap((task) => FwaiWindow.withTaskMode(parent.thread.id, runtimeMode, task)),
+      ); // fwai:
     }),
     taskStatus: Effect.fn("OrchestratorMcpService.taskStatus")(function* (callerScope, taskId) {
       const scope = yield* requireThreadScope(callerScope, "task_status");
@@ -3934,7 +3914,7 @@ const make = Effect.gen(function* () {
                 skipAgentModeRefusal: isRetryOfAcceptedCreation,
               });
               const runtimeMode = yield* resolveRuntimeMode(
-                FwaiCallerRun.modeUnderRun(parent.thread.runtimeMode, scope), // fwai:
+                yield* FwaiWindow.launchMode(parent.thread, scope, request.runtimeMode), // fwai:
                 request.runtimeMode,
                 target,
               );
@@ -3966,6 +3946,7 @@ const make = Effect.gen(function* () {
               const created = yield* threadManagement
                 .dispatch({
                   type: "thread.create",
+                  ...FwaiCallerRun.callerMarker(scope), // fwai: a colleague's work starts its own
                   createdBy: "agent",
                   creationSource: "mcp",
                   commandId,
@@ -4051,6 +4032,9 @@ const make = Effect.gen(function* () {
                     ),
                   );
               }
+              const fwaiOpened = { id: threadId, runtimeMode }; // fwai: whose record this makes
+              const fwaiFresh = !isRetryOfAcceptedCreation && !created.replayed; // fwai: a retry records nothing
+              yield* FwaiWindowThreads.recordOpenedThread(scope, fwaiOpened, fwaiFresh); // fwai:
               const projection = yield* loadThreadRecords(threadId, ["runs"]);
               const run = projection.runs.at(-1);
               yield* threadManagement

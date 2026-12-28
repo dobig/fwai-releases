@@ -12,14 +12,14 @@ fwai is a control plane for coding agents. It gives the coding agents already in
 - **fwai is not a harness**: It drives the agent harnesses you already have—Claude Code, Codex, Google Antigravity, Kiro, fx, or any [ACP](./providers-acp.md) agent. You can switch providers or models mid-thread and even let one agent delegate tasks to another.
 - **Projects**: A project points to a folder on an environment (a single Git repo, a [multi-repo folder](./multi-repo-projects.md), or a plain folder). You can also start scratch threads [without a project](./thread-sidebar.md#start-without-a-project).
 - **Threads & Worktrees**: Each task gets its own **thread**. Run a thread in the project's main checkout, or choose **New worktree** to give it an isolated Git branch and working directory so multiple agents can work in parallel without stepping on each other.
-- **Working together**: Share threads with your fwai organization, link threads so their agents hand work to each other, and ask a colleague's personal agent with `/ask`.
+- **Working together**: Share threads with your fwai organization, link threads so their agents hand work to each other, and ask a colleague's fwai Bot with `/ask`.
 - **Permission modes**: Control per thread whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**).
 
 ## General and professional mode
 
 The web and desktop apps have two modes. The mobile apps have only one.
 
-- **General mode** is where new users start. It opens on your [personal assistant](./personal-agent.md#without-professional-mode) while that is on, leads with chats that need no project, and leaves out developer features such as Git branches, terminals, thread details, pull requests, issues and usage. **Settings** lists fewer pages, and **Providers** is called **AI accounts** there.
+- **General mode** is where new users start. It opens on [fwai Bot](./personal-agent.md#without-professional-mode), your personal assistant, while that is on, leads with chats that need no project, and leaves out developer features such as Git branches, terminals, thread details, pull requests, issues and usage. **Settings** lists fewer pages, and **Providers** is called **AI accounts** there.
 - **Professional mode** shows everything these guides describe.
 
 Switch with **Professional mode** in **Settings → General → Interface**, or **Enable professional mode** on the [Welcome page](./welcome-page.md). If you used fwai on a device or browser before it had modes, that device or browser starts in professional mode. Each keeps its own choice, and nothing you set up is lost when you switch.
@@ -106,7 +106,7 @@ Switch with **Professional mode** in **Settings → General → Interface**, or 
 - [Sharing threads](./thread-sharing.md) — Sharing a thread with colleagues in your fwai organization or through an invite link.
 - [Linked threads](./linked-threads.md) — Letting threads' agents assign work to each other and get replies back.
 - [Copying a thread to another environment](./thread-copy.md) — Continuing a thread, and optionally its code changes, on another of your environments.
-- [Personal agent](./personal-agent.md) — Answering colleagues' `/ask` requests with your approval.
+- [fwai Bot](./personal-agent.md) — Answering colleagues' `/ask` requests with your approval.
 - [AIs in group chats](./group-chat-ai.md) — Adding your thread to a group as an AI and telling it what it is for.
 - [AI permissions and confirm cards](./ai-permissions.md) — What agents and group AIs may do, confirm cards, and answering a group AI's permission requests.
 - [Secrets vault](./secrets-vault.md) — Saving passwords, tokens, and keys once for agents on this machine, optionally synced between your machines.

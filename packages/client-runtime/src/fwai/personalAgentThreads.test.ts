@@ -24,12 +24,11 @@ import { linkCandidates, linkCandidateThreads } from "../linkGroups.ts";
 import {
   isPersonalAgentRequestThreadId,
   personalAgentRequestThreadId,
-  withoutPersonalAgentRequestThreads,
   withoutPersonalAgentThreads,
 } from "./personalAgentThreads.ts";
 
 const environmentId = EnvironmentId.make("env");
-const agentWindowId = "personal-agent-7d3c1a2e-58a1-4f8e-9c2b-1f0e6a9b4d21";
+const agentWindowId = ThreadId.make("personal-agent-7d3c1a2e-58a1-4f8e-9c2b-1f0e6a9b4d21");
 const requestId = personalAgentRequestThreadId("areq_1");
 const workId = ThreadId.make("personal-agent-work-areq_1");
 const plainId = ThreadId.make("thread-plain");
@@ -44,26 +43,12 @@ describe("personal agent request threads", () => {
     expect(isPersonalAgentRequestThreadId(plainId)).toBe(false);
   });
 
-  it("leaves request threads out of a list and keeps a list without them as it is", () => {
+  it("leaves the agent's windows and request threads out, wherever they are", () => {
     const listed = [{ id: plainId }, { id: workId }];
-    expect(withoutPersonalAgentRequestThreads(listed)).toBe(listed);
-    expect(withoutPersonalAgentRequestThreads([...listed, { id: requestId }])).toEqual(listed);
-  });
-
-  it("leaves the agent's window out only on the agent's environment", () => {
-    const threads = [
-      { id: plainId, environmentId },
-      { id: agentWindowId, environmentId },
-      { id: agentWindowId, environmentId: "other" },
-      { id: requestId, environmentId },
-    ];
+    expect(withoutPersonalAgentThreads(listed)).toBe(listed);
     expect(
-      withoutPersonalAgentThreads(threads, { threadId: agentWindowId, environmentId }),
-    ).toEqual([
-      { id: plainId, environmentId },
-      { id: agentWindowId, environmentId: "other" },
-    ]);
-    expect(withoutPersonalAgentThreads(threads, null)).toHaveLength(3);
+      withoutPersonalAgentThreads([...listed, { id: requestId }, { id: agentWindowId }]),
+    ).toEqual(listed);
   });
 });
 
@@ -74,6 +59,7 @@ function makeShellAtoms() {
       { ...v2ThreadShell, id: plainId },
       { ...v2ThreadShell, id: requestId, title: "Request areq_1" },
       { ...v2ThreadShell, id: workId },
+      { ...v2ThreadShell, id: agentWindowId },
     ],
   };
   const catalogValueAtom = Atom.make({
@@ -112,7 +98,7 @@ function makeShellAtoms() {
   });
 }
 
-describe("thread lists leave request threads out", () => {
+describe("thread lists leave the window and request threads out", () => {
   it("in navigation, search, pickers and their counts, while reads by id still find them", () => {
     const registry = AtomRegistry.make();
     const shells = makeShellAtoms();
@@ -124,6 +110,7 @@ describe("thread lists leave request threads out", () => {
     expect(ids(registry.get(shells.quietThreadShellsAtom))).toEqual([plainId, workId]);
 
     expect(ids(registry.get(shells.threadShellsAtom))).toContain(requestId);
+    expect(ids(registry.get(shells.threadShellsAtom))).toContain(agentWindowId);
     expect(
       registry.get(shells.threadShellAtom({ environmentId, threadId: requestId }))?.title,
     ).toBe("Request areq_1");
@@ -137,6 +124,7 @@ describe("thread lists leave request threads out", () => {
       projects: [v2Project],
       threads: [
         { ...v2ThreadShell, id: requestId },
+        { ...v2ThreadShell, id: agentWindowId },
         { ...v2ThreadShell, id: plainId },
       ],
     };
@@ -153,7 +141,7 @@ describe("thread lists leave request threads out", () => {
   });
 });
 
-describe("link pickers that read every shell leave request threads out", () => {
+describe("link pickers that read every shell leave them out", () => {
   it("in the Link-with sheet and the composer's /link", () => {
     const shell = (id: ThreadId, title: string) =>
       ({
@@ -170,6 +158,7 @@ describe("link pickers that read every shell leave request threads out", () => {
       shell(current, "Current"),
       shell(plainId, "Plain"),
       shell(requestId, "Request areq_1"),
+      shell(agentWindowId, "Personal agent"),
       shell(workId, "Approved work"),
     ];
 

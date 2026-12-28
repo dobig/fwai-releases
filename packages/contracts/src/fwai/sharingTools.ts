@@ -16,6 +16,8 @@ import {
   AgentProposedAction,
   AgentRequest,
   AgentRequestId,
+  AgentInboxEntry,
+  AgentOutboxEntry,
   PersonalAgentPermissions,
   PersonalAgentProjectOverrides,
   PersonalAgentState,
@@ -186,8 +188,11 @@ export type FwaiPersonalAgentToolInput = typeof FwaiPersonalAgentToolInput.Type;
 
 export const FwaiPersonalAgentToolResult = Schema.Struct({
   state: Schema.optional(PersonalAgentState),
-  inbox: Schema.optional(Schema.Array(AgentRequest)),
-  outbox: Schema.optional(Schema.Array(AgentRequest)),
+  /** The agent's window and its tasks get the reduced entries. */
+  inbox: Schema.optional(Schema.Union([Schema.Array(AgentRequest), Schema.Array(AgentInboxEntry)])),
+  outbox: Schema.optional(
+    Schema.Union([Schema.Array(AgentRequest), Schema.Array(AgentOutboxEntry)]),
+  ),
   blocked: Schema.optional(Schema.Array(Schema.String)),
   request: Schema.optional(AgentRequest),
 });

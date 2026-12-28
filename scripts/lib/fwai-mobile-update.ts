@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Signs and hashes with node:crypto; Effect has no such service.
 import * as NodeCrypto from "node:crypto";
 
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
@@ -14,12 +15,15 @@ import {
   releaseNotesDecoder,
   releaseRecordSchema,
   type Stage,
+  channelForStage,
 } from "./fwai-ota-release.ts";
+import { UpdateApp, withUpdateApp } from "./fwai-mobile-support.ts";
 
 export {
   Channel,
   channelForStage,
   describeFile,
+  devReleasesToPrune,
   encodeMeta,
   generateRsaKeyPem,
   groupHistories,
@@ -59,7 +63,7 @@ export const Platform = Schema.Literals(["ios", "android"]);
 export type Platform = typeof Platform.Type;
 
 /** The APP_VARIANT the stage's store build uses, so the runtime fingerprint matches it. */
-export const appVariantForStage = (stage: Stage) => (stage === "prod" ? "production" : "preview");
+export const appVariantForStage = (stage: Stage) => channelForStage(stage);
 
 /**
  * `main` is the store app; `cn` the China mainland app (scripts/fwai-build-ios.sh --cn),
@@ -87,11 +91,16 @@ export const parseEnvFile = (text: string): Record<string, string> | undefined =
   return env;
 };
 
-/** The variables of an apps/mobile command; the app's own cannot change the variant. */
+/**
+ * The variables of an apps/mobile command; the app's own cannot change the variant. The build
+ * commit stays out: the runtime and the update's config would change with every commit
+ * (scripts/lib/fwai-mobile-build-commit.sh); an update carries its commit in the manifest instead.
+ */
 export const mobileEnv = (stage: Stage, appEnv: Readonly<Record<string, string>>) => ({
   ...appEnv,
   APP_VARIANT: appVariantForStage(stage),
   EXPO_NO_GIT_STATUS: "1",
+  T3CODE_FWAI_MOBILE_COMMIT: "",
 });
 
 /** The groups one publish makes. Staging has no CN build, so it never gets CN updates. */
@@ -159,7 +168,7 @@ export interface UpdateManifest {
   readonly launchAsset: ManifestAsset;
   readonly assets: ReadonlyArray<ManifestAsset>;
   readonly metadata: Record<string, never>;
-  readonly extra: { readonly expoClient: unknown };
+  readonly extra: { readonly expoClient: unknown; readonly fwai?: { readonly commit: string } };
 }
 
 export const buildManifest = (input: {
@@ -169,6 +178,8 @@ export const buildManifest = (input: {
   readonly launchAsset: ManifestAsset;
   readonly assets: ReadonlyArray<ManifestAsset>;
   readonly expoClient: unknown;
+  /** Settings > About shows it (dev and preview); contentIdOf never sees it. */
+  readonly commit: string | null;
 }): UpdateManifest => ({
   id: input.id,
   createdAt: input.createdAt,
@@ -176,21 +187,60 @@ export const buildManifest = (input: {
   launchAsset: input.launchAsset,
   assets: input.assets,
   metadata: {},
-  extra: { expoClient: input.expoClient },
+  extra: {
+    expoClient: input.expoClient,
+    ...(input.commit === null ? {} : { fwai: { commit: input.commit } }),
+  },
 });
 
 export const encodeManifest = (manifest: UpdateManifest) => JSON.stringify(manifest);
 
-/** The same update under a new id and time, so the app takes it again. */
-export const reissueManifest = (json: string, id: string, createdAt: string) => {
+/**
+ * The same update under a new id and time, so the app takes it again; `runtimeVersion` moves it to
+ * that runtime. It asks for an app update only when given `updateApp`.
+ */
+export const reissueManifest = (
+  json: string,
+  id: string,
+  createdAt: string,
+  runtimeVersion?: string,
+  updateApp?: UpdateApp,
+) => {
   try {
     const manifest: unknown = JSON.parse(json);
-    return typeof manifest === "object" && manifest !== null && "launchAsset" in manifest
-      ? JSON.stringify({ ...manifest, id, createdAt })
-      : undefined;
+    if (typeof manifest !== "object" || manifest === null || !("launchAsset" in manifest)) {
+      return undefined;
+    }
+    return withUpdateApp(
+      JSON.stringify({
+        ...manifest,
+        id,
+        createdAt,
+        ...(runtimeVersion === undefined ? {} : { runtimeVersion }),
+      }),
+      updateApp,
+    );
   } catch {
     return undefined;
   }
+};
+
+const AppIdentity = Schema.fromJsonString(
+  Schema.Struct({
+    extra: Schema.Struct({
+      expoClient: Schema.Struct({
+        ios: Schema.optional(Schema.Struct({ bundleIdentifier: Schema.String })),
+        android: Schema.optional(Schema.Struct({ package: Schema.String })),
+      }),
+    }),
+  }),
+);
+const decodeAppIdentity = Schema.decodeUnknownOption(AppIdentity);
+
+/** The bundle id (iOS) or package (Android) of the app an update manifest was built for. */
+export const manifestAppId = (json: string, platform: Platform): string | undefined => {
+  const client = Option.getOrUndefined(decodeAppIdentity(json))?.extra.expoClient;
+  return platform === "ios" ? client?.ios?.bundleIdentifier : client?.android?.package;
 };
 
 /** Without `version`, which every release bumps: a release that changes nothing else publishes nothing. */
@@ -327,7 +377,13 @@ export const signedBodyOf = (response: string): SignedBody | undefined => {
 
 export const MetaFile = metaFileSchema(Platform);
 
-export const ReleaseRecord = releaseRecordSchema(Platform);
+export const ReleaseRecord = Schema.Struct({
+  ...releaseRecordSchema(Platform).fields,
+  /** Published from JavaScript that shows the update-app prompt (fwai-mobile-support.ts). */
+  updatePrompt: Schema.optional(Schema.Boolean),
+  /** Asks this runtime's apps, below the line's minVersion, to install a newer build. */
+  updateApp: Schema.optional(UpdateApp),
+});
 export type ReleaseRecord = typeof ReleaseRecord.Type;
 
 const KIND_TEXT: Record<ReleaseRecord["kind"], string> = {

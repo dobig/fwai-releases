@@ -9,6 +9,8 @@ import * as ChatBotService from "../../chatBot/ChatBotService.ts";
 import * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
 import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import type * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import { windowVerdict } from "../../personalAgent/agentWindowTask.ts";
+import type * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as McpInvocationContext from "../McpInvocationContext.ts";
 import {
   type ApprovalSubject,
@@ -17,6 +19,14 @@ import {
   pendingApprovalRunsDirectly,
 } from "./permissions/approveForOthers.ts";
 import type { CallerModes } from "./permissions/modeDecision.ts";
+
+/** Names the personal agent's window while the agent is on; absent where it does not run. */
+export type AgentWindow = Option.Option<
+  Pick<
+    PersonalAgentService.PersonalAgentService["Service"],
+    "currentWindow" | "isAgentThread" | "mayApproveTask" | "openedThread"
+  >
+>;
 
 type Projections = Option.Option<ProjectionStore.ProjectionStoreV2["Service"]>;
 
@@ -372,6 +382,7 @@ export const pendingApprovalExempt = Effect.fn("fwai.approveForOthers.exempt")(f
   scope: McpInvocationContext.McpInvocationScope,
   modes: CallerModes,
   projections: Projections,
+  agentWindow: AgentWindow = Option.none(),
 ) {
   const caller = scope.thread?.threadId;
   const target = threadOf(args);
@@ -394,9 +405,24 @@ export const pendingApprovalExempt = Effect.fn("fwai.approveForOthers.exempt")(f
   const once = args.forSession !== true;
   const callerRunId = run?.runId;
   if (!ownerFullAccess || !once || callerRunId === undefined) return false;
-  const descends = yield* strictDescendant(projections.value, target, caller, callerRunId).pipe(
-    Effect.orElseSucceed(() => false),
-  );
+  // The agent's window is woken for a task long after the run that delegated it ended, so there
+  // the task's own record says who started it, and nobody else may be on the way.
+  const window = Option.isNone(agentWindow) ? null : yield* agentWindow.value.currentWindow;
+  // Turned off, it is no ordinary thread either.
+  if (
+    window !== caller &&
+    Option.isSome(agentWindow) &&
+    (yield* agentWindow.value.isAgentThread(caller))
+  ) {
+    return false;
+  }
+  const descends = yield* (
+    Option.isSome(agentWindow) && window === caller
+      ? windowVerdict(projections.value, target, caller, requestId, agentWindow.value).pipe(
+          Effect.map((verdict) => verdict?.kind === "decide"),
+        )
+      : strictDescendant(projections.value, target, caller, callerRunId)
+  ).pipe(Effect.orElseSucceed(() => false));
   if (!descends) return false;
   const plainRequest = yield* ownerPlainRequest(projections.value, target, requestId).pipe(
     Effect.orElseSucceed(() => false),
@@ -407,4 +433,59 @@ export const pendingApprovalExempt = Effect.fn("fwai.approveForOthers.exempt")(f
     plainRequest,
     once,
   });
+});
+
+const SUPERVISED_TASK_REFUSAL =
+  "This task is supervised and your user did not leave its requests to you, so only they approve it, on its card. Do not try again. If they tell you to approve this task's requests for them, set `approveForUser` on its thread with t3_thread_configure in that reply.";
+
+const LEAVE_IT = "Do not try again: your user answers it on its own card.";
+
+export const AGENT_OFF_REFUSAL =
+  "Your user turned fwai Bot off, so this window approves nothing now. Do not try again: they answer the request on that thread's own card.";
+
+/**
+ * Why the agent's window may not answer this request itself; undefined for any other caller. The
+ * request has its card already, so a second one here would only hold the window's turn.
+ */
+export const windowRequestRefusal = Effect.fn("fwai.approveForOthers.windowRefusal")(function* (
+  args: Readonly<Record<string, unknown>>,
+  scope: McpInvocationContext.McpInvocationScope,
+  projections: Projections,
+  agentWindow: AgentWindow = Option.none(),
+) {
+  const caller = scope.thread?.threadId;
+  if (Option.isNone(agentWindow) || caller === undefined) return undefined;
+  if (!(yield* agentWindow.value.isAgentThread(caller))) return undefined;
+  if ((yield* agentWindow.value.currentWindow) !== caller) return AGENT_OFF_REFUSAL;
+  const target = threadOf(args);
+  const requestId = text(args.requestId);
+  if (Option.isNone(projections) || target === undefined || requestId === undefined) {
+    return `Name the request with threadId and requestId, from action list. ${LEAVE_IT}`;
+  }
+  const record = yield* pendingRequestRecord(projections.value, target, requestId).pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
+  if (record === undefined) {
+    return "That request is no longer pending: your user or someone else answered it, or its turn ended. Do not try again.";
+  }
+  const verdict = yield* windowVerdict(
+    projections.value,
+    target,
+    caller,
+    requestId,
+    agentWindow.value,
+  ).pipe(Effect.orElseSucceed(() => null));
+  if (verdict === null) {
+    return (yield* agentWindow.value.openedThread(target)) === undefined
+      ? `That thread is not a task of this window, nor one it opened, so its requests are not yours to answer. ${LEAVE_IT}`
+      : `That thread is your user's now: they wrote in it, others can reach it, or they told you to leave it. ${LEAVE_IT}`;
+  }
+  if (verdict.supervised) return SUPERVISED_TASK_REFUSAL;
+  if (verdict.kind !== "decide") {
+    return `That request did not come from your user's own turns alone, so it is not yours to answer. ${LEAVE_IT}`;
+  }
+  if (args.forSession === true) {
+    return "This window approves one request at a time. Leave `forSession` out.";
+  }
+  return `Only your user may approve this kind of request, or this window's mode leaves it to them. ${LEAVE_IT}`;
 });

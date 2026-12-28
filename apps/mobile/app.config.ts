@@ -5,8 +5,9 @@ import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { fwaiUpdatesConfig } from "./fwaiUpdatesConfig.ts"; // fwai:
 import { fwaiAppVersion } from "./fwaiAppVersion.ts"; // fwai:
 import { fwaiMobileDevEndpointsEnv } from "../../scripts/lib/fwai-dev-endpoints.ts"; // fwai:
+import * as FwaiDevApp from "../../scripts/lib/fwai-mobile-dev-app.ts"; // fwai: fwai Dev
 
-type AppVariant = "development" | "preview" | "production";
+type AppVariant = "development" | "preview" | "production" | typeof FwaiDevApp.FWAI_DEV_APP_VARIANT; // fwai:
 
 const repoEnv = loadRepoEnv();
 Object.assign(repoEnv, fwaiMobileDevEndpointsEnv(process.env, repoEnv.APP_VARIANT)); // fwai: dev stack
@@ -78,7 +79,7 @@ const RELEASE_ASSETS = {
 
 const VARIANT_CONFIG = {
   development: {
-    appName: "fwai Dev",
+    appName: "fwai Local", // fwai: the name fwai Dev went to main's TestFlight app
     scheme: "fwai-dev",
     iosBundleIdentifier: "com.fwaii.code.dev",
     androidPackage: "com.fwaii.code.dev",
@@ -98,6 +99,7 @@ const VARIANT_CONFIG = {
     androidPackage: "com.fwaii.code",
     assets: RELEASE_ASSETS,
   },
+  [FwaiDevApp.FWAI_DEV_APP_VARIANT]: FwaiDevApp.FWAI_DEV_APP, // fwai: fwai Dev
 } as const;
 
 function resolveAppVariant(value: string | undefined): AppVariant {
@@ -105,11 +107,12 @@ function resolveAppVariant(value: string | undefined): AppVariant {
     case "development":
     case "preview":
     case "production":
+    case FwaiDevApp.FWAI_DEV_APP_VARIANT: // fwai:
       return value;
     case undefined:
       return "production";
     default:
-      throw new Error("APP_VARIANT must be development, preview, or production.");
+      throw new Error(FwaiDevApp.FWAI_APP_VARIANT_ERROR); // fwai:
   }
 }
 
@@ -254,7 +257,7 @@ const config: ExpoConfig = {
   orientation: "portrait",
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
-  updates: fwaiUpdatesConfig(APP_VARIANT, repoEnv), // fwai: signed OTA from ota.fwaii.com
+  updates: FwaiDevApp.fwaiAppUpdates(APP_VARIANT, repoEnv, fwaiUpdatesConfig), // fwai: signed OTA from ota.fwaii.com
   ios: {
     icon: variant.assets.iosIcon,
     supportsTablet: false, // fwai: iPhone only; no iPad support planned
@@ -479,6 +482,7 @@ const config: ExpoConfig = {
       clientId: repoEnv.EXPO_PUBLIC_T3CODE_FWAI_CLIENT_ID ?? null,
       cloudUrl: repoEnv.EXPO_PUBLIC_T3CODE_FWAI_CLOUD_URL ?? null, // fwai: cloud environment
       cnEdge: repoEnv.T3CODE_FWAI_CN_EDGE ?? null, // fwai: China edge kill switch
+      ...FwaiDevApp.fwaiMobileCommitExtra(repoEnv), // fwai: build commit for About
     },
     // fwai: no EAS project of upstream's; Observe still points at our relay, never Expo's ingest.
     eas: { observe: { endpointUrl: observeEndpointUrl } },

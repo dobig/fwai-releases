@@ -315,7 +315,8 @@ describe("ssh tunnel scripts", () => {
         const environment = yield* HostProcess.Environment;
         for (const folder of (environment.PATH ?? "").split(":")) {
           const nu = `${folder}/nu`;
-          if (folder && (yield* fs.exists(nu))) {
+          // fwai: a PATH folder this user cannot read has no `nu` for it either
+          if (folder && (yield* fs.exists(nu).pipe(Effect.orElseSucceed(() => false)))) {
             cases.push({ shell: nu, outerShell: nu, expected: "missing" });
             break;
           }
@@ -1311,6 +1312,9 @@ server.listen(Number(flag("--port") ?? 0), host, () => {
 // whose server writes the default runtime file the way `t3 serve` does.
 describe("archive launch script", () => {
   const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+  // quarantine: #931 macOS nohup exits without running its command outside a console session
+  const nohupRuns = windowsHost || NodeChildProcess.spawnSync("nohup", ["true"]).status === 0; // fwai:
+  const itLaunch = it.live.skipIf(windowsHost || !nohupRuns); // fwai:
   const FAKE_T3 = `const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
@@ -1471,7 +1475,7 @@ const canBind = (port) =>
       return { connect, readManagedPid, readServerVersion };
     });
 
-  it.live.skipIf(windowsHost)(
+  it.live.skipIf(windowsHost || !nohupRuns)(
     "a reconnect from an older client keeps a newer managed server running",
     () =>
       Effect.gen(function* () {
@@ -1489,7 +1493,7 @@ const canBind = (port) =>
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.live.skipIf(windowsHost)("a newer client still replaces an older managed server", () =>
+  itLaunch("a newer client still replaces an older managed server", () =>
     Effect.gen(function* () {
       const { connect, readServerVersion } = yield* prepareLaunch(["0.1.5", "0.1.6"]);
       const olderPid = yield* connect("0.1.5");

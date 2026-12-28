@@ -7,13 +7,17 @@ import type { PlatformError } from "effect/PlatformError";
 
 import {
   AGENT_COLLEAGUES,
+  AGENT_ICON,
   COLLEAGUE_NOTES_MAX_LENGTH,
+  PREVIOUS_AGENT_COLLEAGUES,
   PREVIOUS_AGENT_INSTRUCTIONS,
+  PREVIOUS_AGENT_MEMORY,
+  PREVIOUS_AGENT_WORK,
   readColleagueNotes,
   upgradeAgentFiles,
   writeAgentFiles,
 } from "./personalAgentFiles.ts";
-import { AGENT_INSTRUCTIONS, AGENT_MEMORY } from "./personalAgentPolicy.ts";
+import { AGENT_INSTRUCTIONS, AGENT_MEMORY, AGENT_WORK } from "./personalAgentPolicy.ts";
 
 const inAgentFolder = <A, E>(
   body: (input: {
@@ -29,26 +33,32 @@ const inAgentFolder = <A, E>(
     const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "fwai-agent-files-" });
     return yield* body({
       directory,
-      write: (name, text) => fileSystem.writeFileString(path.join(directory, name), text),
+      write: (name, text) =>
+        fileSystem
+          .makeDirectory(path.dirname(path.join(directory, name)), { recursive: true })
+          .pipe(Effect.andThen(fileSystem.writeFileString(path.join(directory, name), text))),
       read: (name) => fileSystem.readFileString(path.join(directory, name)),
       exists: (name) => fileSystem.exists(path.join(directory, name)),
     });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
 describe("the personal agent's folder", () => {
-  it.effect("upgrades an older agent: adds COLLEAGUES.md, keeps MEMORY.md as it was", () =>
-    inAgentFolder(({ directory, write, read, exists }) =>
-      Effect.gen(function* () {
-        const memory = "# Memory\n\nPayroll moves to March. Do not tell anyone.\n";
-        yield* write("AGENTS.md", PREVIOUS_AGENT_INSTRUCTIONS[1]!);
-        yield* write("MEMORY.md", memory);
-        expect(yield* exists("COLLEAGUES.md")).toBe(false);
-        yield* upgradeAgentFiles(directory);
-        expect(yield* read("COLLEAGUES.md")).toBe(AGENT_COLLEAGUES);
-        expect(yield* read("MEMORY.md")).toBe(memory);
-        expect(yield* read("AGENTS.md")).toBe(AGENT_INSTRUCTIONS);
-      }),
-    ),
+  it.effect(
+    "upgrades an older agent: adds COLLEAGUES.md and WORK.md, keeps MEMORY.md as it was",
+    () =>
+      inAgentFolder(({ directory, write, read, exists }) =>
+        Effect.gen(function* () {
+          const memory = "# Memory\n\nPayroll moves to March. Do not tell anyone.\n";
+          yield* write("AGENTS.md", PREVIOUS_AGENT_INSTRUCTIONS[1]!);
+          yield* write("MEMORY.md", memory);
+          expect(yield* exists("COLLEAGUES.md")).toBe(false);
+          yield* upgradeAgentFiles(directory);
+          expect(yield* read("COLLEAGUES.md")).toBe(AGENT_COLLEAGUES);
+          expect(yield* read("WORK.md")).toBe(AGENT_WORK);
+          expect(yield* read("MEMORY.md")).toBe(memory);
+          expect(yield* read("AGENTS.md")).toBe(AGENT_INSTRUCTIONS);
+        }),
+      ),
   );
 
   it.effect("upgrades AGENTS.md when two upgrades race to add COLLEAGUES.md", () =>
@@ -64,15 +74,17 @@ describe("the personal agent's folder", () => {
     ),
   );
 
-  it.effect("keeps an AGENTS.md and a COLLEAGUES.md the owner changed", () =>
+  it.effect("keeps an AGENTS.md, COLLEAGUES.md and WORK.md that were changed", () =>
     inAgentFolder(({ directory, write, read }) =>
       Effect.gen(function* () {
         const instructions = `${PREVIOUS_AGENT_INSTRUCTIONS[0]}\nAlways answer in French.\n`;
         yield* write("AGENTS.md", instructions);
         yield* write("COLLEAGUES.md", "I own billing.\n");
+        yield* write("WORK.md", "# Work\n\n## Billing export\n");
         yield* upgradeAgentFiles(directory);
         expect(yield* read("AGENTS.md")).toBe(instructions);
         expect(yield* read("COLLEAGUES.md")).toBe("I own billing.\n");
+        expect(yield* read("WORK.md")).toBe("# Work\n\n## Billing export\n");
       }),
     ),
   );
@@ -89,12 +101,53 @@ describe("the personal agent's folder", () => {
     ),
   );
 
-  it.effect("starts a new agent with all three files", () =>
+  it.effect(
+    "calls the agent fwai Bot in the files fwai wrote, not in ones their owner changed",
+    () =>
+      inAgentFolder(({ directory, write, read }) =>
+        Effect.gen(function* () {
+          const readme = (name: string) =>
+            `<img src="assets/icon.svg" width="64" height="64" alt="">\n\n# ${name}\n\nCreated in [fwai](https://github.com/dobig/fwai-releases).\n`;
+          yield* write("MEMORY.md", PREVIOUS_AGENT_MEMORY);
+          yield* write("WORK.md", PREVIOUS_AGENT_WORK);
+          yield* write("COLLEAGUES.md", PREVIOUS_AGENT_COLLEAGUES);
+          yield* write("README.md", readme("Personal agent"));
+          expect(yield* readColleagueNotes(directory)).toBeNull();
+          yield* upgradeAgentFiles(directory);
+          expect(yield* read("MEMORY.md")).toBe(AGENT_MEMORY);
+          expect(yield* read("WORK.md")).toBe(AGENT_WORK);
+          expect(yield* read("COLLEAGUES.md")).toBe(AGENT_COLLEAGUES);
+          expect(yield* read("README.md")).toBe(readme("fwai Bot"));
+          const initials = (text: string) =>
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n  <text x="32">${text}</text>\n</svg>\n`;
+          for (const [icon, after] of [
+            [initials("PA"), AGENT_ICON],
+            [initials("FB"), AGENT_ICON],
+            [initials("ZR"), initials("ZR")],
+          ] as const) {
+            yield* write("assets/icon.svg", icon);
+            yield* upgradeAgentFiles(directory);
+            expect(yield* read("assets/icon.svg")).toBe(after);
+          }
+          for (const [name, previous] of [
+            ["MEMORY.md", PREVIOUS_AGENT_MEMORY],
+            ["README.md", readme("Personal agent")],
+          ] as const) {
+            yield* write(name, `${previous}\nMine.\n`);
+            yield* upgradeAgentFiles(directory);
+            expect(yield* read(name)).toBe(`${previous}\nMine.\n`);
+          }
+        }),
+      ),
+  );
+
+  it.effect("starts a new agent with all four files", () =>
     inAgentFolder(({ directory, read }) =>
       Effect.gen(function* () {
         yield* writeAgentFiles(directory);
         expect(yield* read("AGENTS.md")).toBe(AGENT_INSTRUCTIONS);
         expect(yield* read("MEMORY.md")).toBe(AGENT_MEMORY);
+        expect(yield* read("WORK.md")).toBe(AGENT_WORK);
         expect(yield* read("COLLEAGUES.md")).toBe(AGENT_COLLEAGUES);
       }),
     ),

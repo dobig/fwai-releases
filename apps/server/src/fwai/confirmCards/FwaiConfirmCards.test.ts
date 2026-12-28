@@ -306,3 +306,50 @@ it.effect("withdrawing a delivery's or a thread's cards drops the answers kept f
     yield* asksAgain(call(fx));
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("a standing card outlives its hour, and goes only once its answer is saved", () =>
+  Effect.gen(function* () {
+    const service = yield* FwaiConfirmCards.FwaiConfirmCards;
+    const answers: Array<string> = [];
+    let saves = false;
+    let withdrawn = 0;
+    const input = {
+      ...call(claude),
+      caller: { threadId, agentWorkRequest: true },
+      onAnswer: (decision: string) =>
+        Effect.sync(() => {
+          answers.push(decision);
+          return saves;
+        }),
+      onWithdraw: Effect.sync(() => {
+        withdrawn += 1;
+      }),
+    };
+    const cardId = yield* service.openStanding(input);
+    yield* TestClock.adjust(FWAI_CONFIRM_CARD_EXPIRY_MS * 48);
+    const [card] = yield* service.pending;
+    expect(card).toMatchObject({ cardId, agentWorkRequest: true });
+    // A call with the same arguments waits on a card of its own.
+    const waiting = yield* service.confirm(call(claude)).pipe(Effect.forkChild);
+    yield* Effect.yieldNow;
+    expect(yield* service.pending).toHaveLength(2);
+    yield* Fiber.interrupt(waiting);
+
+    const failed = yield* service.answer(owner, { cardId, decision: "approve" }).pipe(Effect.flip);
+    expect(failed.reason).toBe("not_saved");
+    expect(yield* service.pending).toHaveLength(1);
+    expect(
+      (yield* service.answer(collaborator, { cardId, decision: "deny" }).pipe(Effect.flip)).reason,
+    ).toBe("not_owner");
+    saves = true;
+    yield* service.answer(owner, { cardId, decision: "deny" });
+    expect(yield* service.pending).toEqual([]);
+    expect(answers).toEqual(["approved", "denied"]);
+    expect(withdrawn).toBe(0);
+
+    yield* service.openStanding(input);
+    yield* service.withdrawByThread(threadId);
+    yield* Effect.repeat(Effect.yieldNow, { times: 5 });
+    expect(withdrawn).toBe(1);
+  }).pipe(Effect.provide(layer)),
+);

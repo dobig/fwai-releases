@@ -5,6 +5,8 @@
 import { FWAI_THREAD_CONFIGURE_FIELD_NAMES, type FwaiPermissionId } from "@t3tools/contracts";
 import { FWAI_RUN_ON_LOCAL_TOOL } from "@t3tools/shared/fwaiMcpNames";
 
+import { given } from "../argumentValues.ts";
+
 /** Every permission it names, all needed. */
 export type Requirement = ReadonlyArray<FwaiPermissionId>;
 
@@ -106,8 +108,14 @@ export interface ToolPermissionRule {
   readonly defaultAction?: string;
   /** What a call without an action needs, for a tool whose action is optional and has no default. */
   readonly noAction?: ToolActionRule;
-  /** Given none of these arguments the call only reads: it needs this instead of `requires`. */
-  readonly readsWithout?: { readonly arguments: ReadonlyArray<string> } & ToolActionRule;
+  /**
+   * Given none of these arguments the call only reads: it needs this instead of `requires`. A
+   * `null` counts as not given, except for `nullIsValue`'s, where it clears the setting.
+   */
+  readonly readsWithout?: {
+    readonly arguments: ReadonlyArray<string>;
+    readonly nullIsValue?: ReadonlyArray<string>;
+  } & ToolActionRule;
   readonly branch?: ToolBranchRule;
   readonly arguments?: ReadonlyArray<ToolArgumentRule>;
   readonly conditions?: ReadonlyArray<ToolConditionRule>;
@@ -324,6 +332,7 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, ToolPermissionRule>> = {
   t3_thread_configure: tool(["fwai.threads.configure"], "writesThreads", {
     readsWithout: {
       arguments: ["modelSelection", ...FWAI_THREAD_CONFIGURE_FIELD_NAMES],
+      nullIsValue: ["gatewayProjectId", "limitRecovery"],
       requires: ["fwai.threads.read"],
       access: "reads",
     },
@@ -566,6 +575,7 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, ToolPermissionRule>> = {
   fwai_agent_colleagues: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_inbox: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_propose: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
+  fwai_agent_work_start: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_thread_list: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_thread_read: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_prior_request_read: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
@@ -1197,7 +1207,7 @@ const hasNestedKey = (value: unknown, key: string, depth = 0): boolean => {
   if (Array.isArray(value)) return value.some((item) => hasNestedKey(item, key, depth + 1));
   if (typeof value !== "object" || value === null) return false;
   return Object.entries(value).some(
-    ([name, entry]) => (name === key && entry !== undefined) || hasNestedKey(entry, key, depth + 1),
+    ([name, entry]) => (name === key && given(entry)) || hasNestedKey(entry, key, depth + 1),
   );
 };
 
@@ -1218,9 +1228,20 @@ const argumentMatches = (rule: ToolArgumentRule, args: Readonly<Record<string, u
       rule.keys.some((key) => (value as Record<string, unknown>)[key] !== undefined)
     );
   }
-  if (value === undefined) return false;
+  if (!given(value)) return false;
   return rule.equals === undefined || value === rule.equals;
 };
+
+/** Whether the call gives none of `readsWithout`'s arguments, so it only reads. */
+export const readsOnly = (
+  readsWithout: NonNullable<ToolPermissionRule["readsWithout"]>,
+  args: Readonly<Record<string, unknown>>,
+) =>
+  readsWithout.arguments.every((argument) =>
+    readsWithout.nullIsValue?.includes(argument) === true
+      ? args[argument] === undefined
+      : !given(args[argument]),
+  );
 
 /** What one call needs, how it is declared and where it runs. */
 export interface ResolvedToolCall {
@@ -1252,14 +1273,12 @@ export const resolveToolCall = (
 
   let action: string | undefined;
   if (rule.actions !== undefined) {
-    const given = args.action;
-    if (given !== undefined && typeof given !== "string") return undefined;
-    action = given ?? rule.defaultAction;
+    const named = args.action ?? undefined;
+    if (named !== undefined && typeof named !== "string") return undefined;
+    action = named ?? rule.defaultAction;
   }
-  const readOnly =
-    rule.readsWithout !== undefined &&
-    rule.readsWithout.arguments.every((argument) => args[argument] === undefined);
-  if (readOnly) add(rule.readsWithout!);
+  const readsWithout = rule.readsWithout;
+  if (readsWithout !== undefined && readsOnly(readsWithout, args)) add(readsWithout);
   else for (const permission of rule.requires) needed.add(permission);
 
   if (rule.actions !== undefined) {
@@ -1273,9 +1292,9 @@ export const resolveToolCall = (
     }
   }
   if (rule.branch !== undefined) {
-    const given = args[rule.branch.argument];
-    if (given !== undefined && typeof given !== "string") return undefined;
-    const value = given ?? rule.branch.absent;
+    const named = args[rule.branch.argument] ?? undefined;
+    if (named !== undefined && typeof named !== "string") return undefined;
+    const value = named ?? rule.branch.absent;
     if (!Object.hasOwn(rule.branch.values, value)) return undefined;
     add(rule.branch.values[value]!);
   }

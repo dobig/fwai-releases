@@ -293,7 +293,10 @@ import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { removeFwaiHiddenPaletteActions, useFwaiPaletteActions } from "../fwai/fwaiPaletteActions"; // fwai:
 import { shownReference } from "../fwai/storedNames"; // fwai:
 import * as GeneralMode from "../fwai/generalMode/generalModePalette"; // fwai: general mode
-import { useModeProjectGroups } from "../fwai/generalMode/generalModeSidebar"; // fwai:
+import {
+  useModeProjectGroups,
+  useWithoutAssistantGroups,
+} from "../fwai/generalMode/generalModeSidebar"; // fwai:
 import { useFwaiSyncPaletteSources } from "../fwai/sync/fwaiSyncPalette"; // fwai: cloud sync
 import * as FwaiHandBack from "../fwai/fwaiProjectHandBack"; // fwai: add-project hand-back
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
@@ -774,7 +777,9 @@ function OpenCommandPaletteDialog(props: {
   const [isRemoteProjectLookingUp, setIsRemoteProjectLookingUp] = useState(false);
   const [isRemoteProjectCloning, setIsRemoteProjectCloning] = useState(false);
   const { environmentLabelById, projectEnvironmentLocationById } = useEnvironmentLookups();
-  const projectGroups = useModeProjectGroups(useSortedProjectGroups(environmentLabelById)); // fwai:
+  const projectGroups = useWithoutAssistantGroups(
+    useModeProjectGroups(useSortedProjectGroups(environmentLabelById)),
+  ); // fwai:
   const contextualProjectRef = resolveThreadActionProjectRef({
     activeDraftThread,
     activeThread: activeThread ?? undefined,

@@ -34,6 +34,8 @@ import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
+import { newOpenedThread } from "../../personalAgent/agentOpenedThreads.ts";
+import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ThreadWorkspaceService from "../../project/ThreadWorkspaceService.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../provider/testUtils/providerRegistryMock.ts";
@@ -184,14 +186,16 @@ const call = Effect.fn("test.call")(function* (
   name: string,
   args: Record<string, unknown>,
   caller: ThreadId = activeCaller,
+  fwaiRun?: McpInvocationContext.McpInvocationScope["fwaiRun"],
 ) {
   const server = yield* McpServer.McpServer;
-  return yield* server
-    .callTool({ name: agentMcpToolName(name), arguments: args })
-    .pipe(
-      Effect.provideService(McpInvocationContext.McpInvocationContext, scopeFor(caller)),
-      Effect.provideService(McpSchema.McpServerClient, client),
-    );
+  return yield* server.callTool({ name: agentMcpToolName(name), arguments: args }).pipe(
+    Effect.provideService(McpInvocationContext.McpInvocationContext, {
+      ...scopeFor(caller),
+      fwaiRun,
+    }),
+    Effect.provideService(McpSchema.McpServerClient, client),
+  );
 });
 
 /** The structured result of a call that must succeed. */
@@ -512,6 +516,63 @@ it.layer(layerServer)("fwai thread tool actions", (it) => {
       expect((yield* read()).gatewayProjectId).toBe("proj-a");
       yield* ok("t3_thread_configure", { threadId: configured, gatewayProjectId: null });
       expect((yield* read()).gatewayProjectId).toBeNull();
+    }),
+  );
+
+  it.effect("a configure call that fails leaves the window's permissions as they were", () =>
+    Effect.gen(function* () {
+      const window = yield* liveCaller("window");
+      const runId = RunId.make("run:caller:window");
+      yield* write([
+        {
+          id: EventId.make("seed:window:word"),
+          type: "message.updated",
+          threadId: window,
+          occurredAt: EPOCH,
+          payload: {
+            createdBy: "user",
+            creationSource: "web",
+            id: MessageId.make("msg:window:word"),
+            threadId: window,
+            runId,
+            nodeId: null,
+            role: "user",
+            text: "Approve it for me.",
+            attachments: [],
+            streaming: false,
+            createdAt: EPOCH,
+            updatedAt: EPOCH,
+          },
+        },
+      ]);
+      const opened = ThreadId.make("fwai-thread-tools-opened");
+      yield* seedThreads([idleShell(opened, { runtimeMode: "approval-required" })]);
+      const changes: Array<string> = [];
+      const configure = (args: Record<string, unknown>) =>
+        call("t3_thread_configure", { threadId: opened, ...args }, window, { runId }).pipe(
+          Effect.provideService(PersonalAgentService.PersonalAgentService, {
+            currentWindow: Effect.succeed(window),
+            openedThread: () =>
+              Effect.succeed(newOpenedThread({ threadId: opened, windowId: window, runId })),
+            setManaged: () => Effect.sync(() => void changes.push("managed")),
+            setTaskGrant: () => Effect.sync(() => void changes.push("grant")),
+          } as unknown as PersonalAgentService.PersonalAgentService["Service"]),
+        );
+      const word = { managed: true, approveForUser: true };
+      for (const failing of [
+        { limitRecovery: { autoResume: true } },
+        {
+          modelSelection: { instanceId: "no-such-provider", model: "gpt-5" },
+          runtimeMode: "auto-accept-edits",
+        },
+      ]) {
+        const failed = yield* configure({ ...word, ...failing });
+        expect(failed.isError, JSON.stringify(failing)).toBe(true);
+        expect(changes, JSON.stringify(failing)).toEqual([]);
+        expect((yield* shellOf(opened)).runtimeMode).toBe("approval-required");
+      }
+      expect((yield* configure({ ...word, interactionMode: "plan" })).isError).toBe(false);
+      expect(changes).toEqual(["managed", "grant"]);
     }),
   );
 
@@ -960,12 +1021,27 @@ it.layer(layerServer)("fwai thread tool actions", (it) => {
           { requestId: allowed, kind: "command" },
         ]),
       });
-      yield* ok("t3_pending_request", {
+      const approve = {
         action: "approve",
         threadId: asking,
         requestId: allowed,
         forSession: true,
-      });
+      };
+      // Asked again at the last moment: the agent's window has no part in this thread any more.
+      for (const [on, why] of [
+        [true, "no longer yours to approve"],
+        [false, "turned fwai Bot off"],
+      ] as const) {
+        const late = yield* call("t3_pending_request", approve).pipe(
+          Effect.provideService(PersonalAgentService.PersonalAgentService, {
+            currentWindow: Effect.succeed(on ? activeCaller : null),
+            isAgentThread: () => Effect.succeed(true),
+            openedThread: () => Effect.undefined,
+          } as unknown as PersonalAgentService.PersonalAgentService["Service"]),
+        );
+        expect(failure(late)).toContain(why);
+      }
+      yield* ok("t3_pending_request", approve);
       expect(
         (yield* projectionOf(asking)).runtimeRequests.find((entry) => entry.id === allowed),
       ).toMatchObject({ decision: "acceptForSession" });

@@ -15,10 +15,14 @@ vi.mock("../../features/files/FileMarkdownPreview", () => ({
     nativeTextStyle: { color: "#body", linkColor: "#link", fontSize: 16, lineHeight: 24 },
   }),
 }));
+const appearance = vi.hoisted(() => ({ themeAppearance: "dark", mathRenderingEnabled: true }));
 vi.mock("../../features/settings/appearance/AppearancePreferencesProvider", () => ({
-  useAppearancePreferences: () => ({ themeAppearance: "dark" }),
+  useAppearancePreferences: () => appearance,
 }));
 vi.mock("../../lib/openExternalUrl", () => ({ tryOpenWebLink: async () => true }));
+vi.mock("../math/useWideMath", () => ({
+  useWideMath: (markdown: string) => ({ markdown, onLayout: undefined }),
+}));
 
 const { ChatMarkdown } = await import("./chatMarkdown");
 
@@ -50,5 +54,17 @@ describe("ChatMarkdown on mobile", () => {
       expect(element, kind).toBeDefined();
     }
     expect(props.selectable).toBe(false);
+  });
+
+  it("renders formulas as the Render math switch says, as replies in a thread do", () => {
+    const latexMath = () =>
+      (
+        ChatMarkdown({ text: "$x^2$" }) as ReactElement<{
+          children: ReactElement<{ md4cFlags: { latexMath: boolean } }>;
+        }>
+      ).props.children.props.md4cFlags.latexMath;
+    expect(latexMath()).toBe(true);
+    appearance.mathRenderingEnabled = false;
+    expect(latexMath()).toBe(false);
   });
 });

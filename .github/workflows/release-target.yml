@@ -91,6 +91,8 @@ jobs:
             echo "$key=${!key}" >> "$GITHUB_ENV"
           done
           echo "T3CODE_DESKTOP_UPDATE_REPOSITORY=$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
+          # The package's runtime record names the dobig/fwai_code commit (Settings, About).
+          echo "T3CODE_FWAI_SOURCE_COMMIT=$(git log -1 --format=%b | sed -n 's/^Source: [^@]*@//p' | head -n 1)" >> "$GITHUB_ENV"
 
       - name: Cache resource monitor
         id: resource_monitor_cache
@@ -331,7 +333,7 @@ jobs:
           shopt -s nullglob
           # fwai-*-runtime-*.json: this build's desktop runtime fingerprint, merged by release.yml.
           patterns=(release/*.dmg release/*.zip release/*.AppImage release/*.exe release/fwai-*-runtime-*.json)
-          # Staging builds are preview versions: no update feed, so no manifests or blockmaps.
+          # Staging and dev builds are preview versions: no update feed, so no manifests or blockmaps.
           if [[ "$STAGE" == prod ]]; then
             patterns+=(release/*.blockmap release/*.yml)
           fi

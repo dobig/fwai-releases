@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { assistantHomeDecision, createAssistantHomeLaunch } from "./assistantHome";
 
 const ready = {
-  mode: "general",
   account: "signedIn",
   hasAgent: true,
   agentRead: true,
@@ -14,9 +13,6 @@ const ready = {
 describe("assistantHomeDecision", () => {
   it.each([
     ["an assistant that is on", {}, "assistant"],
-    ["professional mode", { mode: "professional" }, "newChat"],
-    // Before the saved settings load the mode reads as general; a professional user must not move.
-    ["settings still loading", { mode: "loading" }, "wait"],
     ["no assistant", { hasAgent: false }, "newChat"],
     ["an answer still on its way", { hasAgent: false, agentRead: false }, "wait"],
     ["no answer in time", { hasAgent: false, agentRead: false, timedOut: true }, "newChat"],

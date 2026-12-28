@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 
 import type { ProjectionStoreV2 } from "../ProjectionStore.ts";
 import { runIdentityFields } from "./fwaiFields.ts";
+import { fromBeforeOwner } from "./windowAttendance.ts";
 
 /**
  * The identity of the run that delegated `task`; none, with a warning, when that run is unknown or
@@ -13,7 +14,7 @@ import { runIdentityFields } from "./fwaiFields.ts";
  */
 export const parentRunIdentity = Effect.fn("fwai.parentRunIdentity")(function* (
   projections: ProjectionStoreV2["Service"],
-  task: Pick<OrchestrationV2Subagent, "id" | "threadId" | "runId">,
+  task: Pick<OrchestrationV2Subagent, "id" | "threadId" | "runId" | "childThreadId">,
 ) {
   const run =
     task.runId === null
@@ -32,5 +33,6 @@ export const parentRunIdentity = Effect.fn("fwai.parentRunIdentity")(function* (
     );
     return Option.none<ReturnType<typeof runIdentityFields>>();
   }
-  return Option.some(runIdentityFields(run));
+  const unattended = yield* fromBeforeOwner(projections, run, [task]);
+  return Option.some(runIdentityFields(unattended ? { ...run, unattended } : run));
 });

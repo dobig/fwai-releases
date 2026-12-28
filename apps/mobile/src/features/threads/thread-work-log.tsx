@@ -131,6 +131,7 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { startShimmerSteps } from "./work-shimmer-steps";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 import { FwaiLocalExecDeviceTag } from "../../fwai/localExec/FwaiLocalExecDeviceTag"; // fwai:
+import { withAgentOutcome } from "../../fwai/personalAgent/FwaiAgentOutcome"; // fwai:
 
 const SHIMMER_WIDTH = 72;
 const SHIMMER_ICON_AND_GAP_WIDTH = 30;
@@ -528,7 +529,8 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
       },
     });
   };
-  const renderRow = (row: ThreadFeedActivity) => (
+  const renderWorkRow = (row: ThreadFeedActivity) => (
+    // fwai:
     <ThreadWorkLogRow
       key={row.id}
       row={row}
@@ -545,6 +547,8 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
       themeAppearance={props.themeAppearance}
     />
   );
+
+  const renderRow = withAgentOutcome(renderWorkRow); // fwai: a colleague's answer under its notice
 
   if (props.activities.length === 0) {
     return null;

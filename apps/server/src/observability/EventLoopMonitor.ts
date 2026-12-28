@@ -17,6 +17,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import * as Metrics from "./Metrics.ts";
+import * as FwaiStall from "../fwai/observability/stallContext.ts"; // fwai:
 
 // Lag is measured against this timer, so a stall can be undercounted by up to LAG_TIMER_MS.
 const LAG_TIMER_MS = 1000;
@@ -84,7 +85,7 @@ export const makeLagTracker = (timerMs: number, startedAt: number) => {
 };
 
 const makeNodeSampler = Effect.gen(function* () {
-  const lag = makeLagTracker(LAG_TIMER_MS, NodePerfHooks.performance.now());
+  const lag = FwaiStall.trackLag(makeLagTracker(LAG_TIMER_MS, NodePerfHooks.performance.now())); // fwai:
   yield* Effect.sync(() => lag.tick(NodePerfHooks.performance.now())).pipe(
     Effect.repeat(Schedule.spaced(`${LAG_TIMER_MS} millis`)),
     Effect.forkScoped,
@@ -215,6 +216,7 @@ const layerWith = (
           minorPageFaults: usage.minorPageFault,
           involuntaryContextSwitches: usage.involuntaryContextSwitches,
           rssMb: Math.round(rssBytes / 1024 / 1024),
+          ...FwaiStall.stallAttributes(readings), // fwai:
         };
         yield* Effect.logWarning(`event loop stalled for ${delayMaxMs} ms`).pipe(
           Effect.withSpan("server.eventLoop.stall", { root: true, level: "Warn", attributes }),

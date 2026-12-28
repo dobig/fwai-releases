@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { waitsForAgentWork } from "@t3tools/client-runtime/fwai/agent-work-requests";
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
 import {
   findSharedThread,
@@ -41,6 +42,15 @@ const sharedThreadAtom = Atom.family((environmentId: EnvironmentId) =>
   ),
 );
 
+/** Whether what the thread waits on is a colleague's work's, which only its owner answers. */
+const agentWorkWaitsAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.family((threadId: ThreadId) =>
+    Atom.make((get) =>
+      waitsForAgentWork(get(environmentThreadShells.threadShellAtom({ environmentId, threadId }))),
+    ),
+  ),
+);
+
 export function useIsSharedEnvironment(environmentId: EnvironmentId | null): boolean {
   return useAtomValue(
     environmentId === null ? NOT_SHARED_ATOM : sharedEnvironmentAtom(environmentId),
@@ -59,10 +69,20 @@ export function useThreadCapabilities(
       : sharedThreadAtom(environmentId)(threadId),
   );
   const role = shared?.role ?? null;
+  const agentWork = useAtomValue(
+    !sharedEnvironment || environmentId === null || threadId === null
+      ? NOT_SHARED_ATOM
+      : agentWorkWaitsAtom(environmentId)(threadId),
+  );
   return {
     sharedEnvironment,
     role,
-    ...threadCapabilities({ sharedEnvironment, role, requireApproval: shared?.requireApproval }),
+    ...threadCapabilities({
+      sharedEnvironment,
+      role,
+      requireApproval: shared?.requireApproval,
+      agentWork,
+    }),
   };
 }
 

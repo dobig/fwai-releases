@@ -4,6 +4,7 @@ import {
   chatBotPresetGrant,
   DEFAULT_CHAT_BOT_MACHINE_CEILING,
   DEFAULT_SERVER_SETTINGS,
+  MessageId,
   type ModelSelection,
   type OrchestrationV2ServerCommand,
   ProjectId,
@@ -13,6 +14,7 @@ import {
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -157,6 +159,10 @@ const makeLayer = (input: {
                     shares: [],
                     ...thread,
                   },
+                  runs: [],
+                  messages: [],
+                  turnItems: [],
+                  ...(thread as { readonly records?: object }).records,
                 } as never);
           },
           dispatch: (command) =>
@@ -551,6 +557,89 @@ it.effect(
     );
   },
 );
+
+it.effect("opens a request's side chat at its answer, or at the request when it has none", () => {
+  const topicChat = ThreadId.make("chat-bot-topic-d-answered");
+  const time = (iso: string) => DateTime.makeUnsafe(iso);
+  const run = (id: string, deliveryId: string, status: string) =>
+    ({ id, ordinal: 1, status, botDeliveryId: deliveryId, activeAttemptId: null }) as never;
+  const answer = (runId: string, updatedAt: string) =>
+    ({
+      id: `answer-${runId}`,
+      runId,
+      role: "assistant",
+      text: `answer of ${runId}`,
+      createdAt: time(updatedAt),
+      updatedAt: time(updatedAt),
+    }) as never;
+  return Effect.gen(function* () {
+    const bindings = yield* ChatBotBindings.ChatBotBindings;
+    const store = yield* ChatBotStore.ChatBotStore;
+    const topics = yield* ChatBotTopicStore.ChatBotTopicStore;
+    for (const id of ["d-answered", "d-failed"]) {
+      yield* store.hold({ deliveryId: id, bot: { id: "bot-1", threadId: existing } } as never);
+    }
+    const topic = {
+      topicId: "d-answered",
+      botId: "bot-1",
+      conversationId: "group-1",
+      boundThreadId: existing,
+      title: "webhook",
+      scheduleId: "schedule-1",
+    };
+    yield* topics.assign({
+      deliveryId: "d-answered",
+      topic,
+      seqs: [1],
+      line: { who: "a", text: "" },
+    });
+    yield* topics.assign({
+      deliveryId: "d-failed",
+      topic: { topicId: "d-answered" },
+      seqs: [2],
+      line: { who: "a", text: "" },
+    });
+    assert.deepStrictEqual(
+      yield* bindings.deliveryThread({
+        deliveryId: "d-answered",
+        sentAt: "2026-12-25T08:00:03.000Z",
+      }),
+      { threadId: topicChat, replyMessageId: MessageId.make("answer-r-answered") },
+    );
+    // An older client sends no time: the request's latest answer.
+    assert.deepStrictEqual(yield* bindings.deliveryThread({ deliveryId: "d-answered" }), {
+      threadId: topicChat,
+      replyMessageId: MessageId.make("answer-r-answered"),
+    });
+    assert.deepStrictEqual(yield* bindings.deliveryThread({ deliveryId: "d-failed" }), {
+      threadId: topicChat,
+      requestMessageId: MessageId.make("chat-bot:d-failed"),
+    });
+  }).pipe(
+    Effect.provide(
+      makeLayer({
+        log: [],
+        commands: [],
+        threads: {
+          [existing]: {},
+          [topicChat]: {
+            records: {
+              runs: [
+                run("r-answered", "d-answered", "completed"),
+                run("r-failed", "d-failed", "failed"),
+              ],
+              messages: [
+                answer("r-answered", "2026-12-25T08:00:01.000Z"),
+                { id: "chat-bot:d-answered", role: "user", runId: "r-answered" },
+                { id: "chat-bot:d-failed", role: "user", runId: "r-failed" },
+              ],
+            },
+          },
+        },
+      }),
+    ),
+  );
+});
 
 describe("the machine ceiling of every group AI here", () => {
   const bound = (

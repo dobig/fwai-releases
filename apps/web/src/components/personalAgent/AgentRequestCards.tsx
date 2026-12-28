@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AGENT_WAIT_SHOWN_AFTER_MS,
+  agentRequestWaitKey,
   proposedTask,
-  requestsAwaitingDecision,
+  requestsForApproval,
   requestsForThread,
 } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
@@ -15,10 +17,20 @@ import { useState } from "react";
 import { useNamedProjects } from "~/fwai/generalMode/assistantProject";
 import { useProjects } from "~/state/entities";
 import { failureCopy, knownCopy } from "~/fwai/knownCopy";
-import { professionalActionCopy, sentRequestStatusCopy } from "~/fwai/generalMode/assistantCopy";
+import {
+  professionalActionCopy,
+  receivedRequestStatusCopy,
+  sentRequestStatusCopy,
+} from "~/fwai/generalMode/assistantCopy";
+import { useHeldFor } from "~/fwai/generalMode/useHeldFor";
 import { useProfessionalMode } from "~/fwai/generalMode/professionalMode";
 import { personalAgent } from "~/state/personalAgent";
 import { useAtomCommand } from "~/state/use-atom-command";
+import {
+  FwaiDecisionCard,
+  FwaiDecisionCardActions,
+  FwaiDecisionCardBox,
+} from "~/fwai/decisionCard/FwaiDecisionCard";
 import { Colleague } from "../sharing/colleagues";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -32,7 +44,7 @@ import { useAgentApproval } from "./useAgentApproval";
 export function AgentApprovalList({ emptyText }: { readonly emptyText?: string }) {
   const gt = useGT();
   const state = useAtomValue(personalAgent.stateValueAtom);
-  const awaiting = requestsAwaitingDecision(state.inbox);
+  const awaiting = requestsForApproval(state.inbox);
   if (awaiting.length === 0) {
     return emptyText === undefined ? null : (
       <p className="text-muted-foreground text-sm">{emptyText}</p>
@@ -71,29 +83,36 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
   const [forwardTo, setForwardTo] = useState("");
 
   return (
-    <article className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
-      <header className="flex flex-wrap items-center gap-1 text-muted-foreground">
-        <Colleague userId={request.from.accountId} />
-        <span>
-          {request.forwardedFrom === null
-            ? gt({ context: "after a colleague's name" })`asks`
-            : gt({ context: "after a colleague's name" })`asks (forwarded)`}
-        </span>
-        {request.from.threadTitle ? (
+    <FwaiDecisionCard
+      kind={asksAccess ? "permission" : "approval"}
+      className="gap-2 text-sm"
+      title={
+        <span className="flex flex-wrap items-center gap-1">
+          <Colleague userId={request.from.accountId} />
           <span>
-            ·{" "}
-            <T>
-              from “<Var>{request.from.threadTitle}</Var>”
-            </T>
+            {request.forwardedFrom === null
+              ? gt({ context: "after a colleague's name" })`asks`
+              : gt({ context: "after a colleague's name" })`asks (forwarded)`}
           </span>
-        ) : null}
-      </header>
-      <blockquote className="whitespace-pre-wrap border-l-2 pl-2 text-foreground">
-        {request.body}
-      </blockquote>
+        </span>
+      }
+      aside={
+        request.from.threadTitle ? (
+          <T>
+            from “<Var>{request.from.threadTitle}</Var>”
+          </T>
+        ) : null
+      }
+    >
+      <FwaiDecisionCardBox>
+        <p className="whitespace-pre-wrap text-foreground wrap-anywhere select-text">
+          {request.body}
+        </p>
+      </FwaiDecisionCardBox>
+      <CommandStatus request={request} />
       {proposal === null ? (
         <p className="text-muted-foreground">
-          <T>Your agent has not prepared a proposal yet. You can still answer or reject it.</T>
+          <T>Your agent has not prepared a proposal yet. You can still answer or decline it.</T>
         </p>
       ) : (
         <div className="flex flex-col gap-1">
@@ -219,7 +238,7 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
             disabled={busy}
             onClick={() => void approval.reject(reason)}
           >
-            <T>Reject</T>
+            <T context="verb, refuses a colleague's request">Decline</T>
           </Button>
         </div>
       ) : null}
@@ -240,14 +259,14 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           </Button>
         </div>
       ) : null}
-      <footer className="flex flex-wrap justify-end gap-2">
+      <FwaiDecisionCardActions>
         <Button
           size="sm"
-          variant="ghost"
+          variant="outline"
           disabled={busy}
           onClick={() => setMode(mode === "reject" ? "idle" : "reject")}
         >
-          <T>Reject…</T>
+          <T>Decline…</T>
         </Button>
         <Button
           size="sm"
@@ -274,8 +293,31 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
               ? gt`Accept: ${{ action: m(professionalActionCopy(proposal.action)) }}`
               : gt`Send answer`}
         </Button>
-      </footer>
-    </article>
+      </FwaiDecisionCardActions>
+    </FwaiDecisionCard>
+  );
+}
+
+/** A decision made on another device, waiting for the computer that handles the request. */
+function CommandStatus({ request }: { readonly request: AgentRequest }) {
+  const m = useMessages();
+  const waited = useHeldFor(agentRequestWaitKey(request), AGENT_WAIT_SHOWN_AFTER_MS);
+  if (request.submitted !== undefined) {
+    return <p className="text-muted-foreground">{m(receivedRequestStatusCopy(request, waited))}</p>;
+  }
+  if (request.commandError === undefined) return null;
+  return (
+    <p role="alert" className="text-destructive-foreground">
+      {request.commandError}
+    </p>
+  );
+}
+
+function SentStatus({ request }: { readonly request: AgentRequest }) {
+  const m = useMessages();
+  const waited = useHeldFor(agentRequestWaitKey(request), AGENT_WAIT_SHOWN_AFTER_MS);
+  return (
+    <span className="text-muted-foreground">· {m(sentRequestStatusCopy(request, waited))}</span>
   );
 }
 
@@ -302,7 +344,7 @@ function ThreadAgentRequestCards({
           <div className="flex flex-wrap items-center gap-1">
             <span className="text-muted-foreground">{m(msg("Asked"))}</span>
             <Colleague userId={request.toAccountId} />
-            <span className="text-muted-foreground">· {m(sentRequestStatusCopy(request))}</span>
+            <SentStatus request={request} />
             {request.status === "pending" ? (
               <Button
                 className="ml-auto"
