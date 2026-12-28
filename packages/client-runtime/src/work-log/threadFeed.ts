@@ -16,6 +16,7 @@ import {
   createSubagentWakeMatcher,
   waitingOnSubagentsLabel,
 } from "../state/subagentRuntime.ts";
+import { fwaiFeedTaskResultIds } from "../fwai/botTaskResults.ts"; // fwai:
 import { extractToolActivityPresentation } from "./toolPresentation.ts";
 import { getQuestionAnswerHistory, getQuestionTextPreview } from "./userInput.ts";
 import {
@@ -1513,6 +1514,8 @@ interface FeedRunGroup {
   startBoundary: string | null;
   /** Each steer after the run has output starts a segment at this index into `entries`. */
   steerSegments: Array<{ startIndex: number; steer: ThreadFeedEntry }>;
+  /** Each subagent wake run folded into this run starts at this index into `entries`. */
+  wakeSegments: Array<{ startIndex: number; runId: RunId }>;
 }
 
 /** Wakes that keep their own fold: the run still answering, and a latest run that did not complete. */
@@ -1608,9 +1611,13 @@ function groupFeedEntriesByRun(
         runless: runId === runlessKey,
         startBoundary: responseKey === runId ? pendingUserBoundary : null,
         steerSegments: [],
+        wakeSegments: [],
       };
       pendingUserBoundary = null;
       groupsByRunId.set(runId, group);
+    }
+    if (resolvedRunId !== runId && group.wakeSegments.at(-1)?.runId !== resolvedRunId) {
+      group.wakeSegments.push({ startIndex: group.entries.length, runId: resolvedRunId });
     }
     group.entries.push(entry);
   }
@@ -1632,13 +1639,16 @@ function deriveFeedFoldRetainedAssistantIds(
   for (const group of groupsByRunId.values()) {
     if (feedRunGroupIsStreaming(group)) continue;
     const steerIndexes = new Set(group.steerSegments.map((segment) => segment.startIndex));
+    const wakeIndexes = new Set(group.wakeSegments.map((segment) => segment.startIndex));
     const replies: TurnFoldReplyEntry[] = [];
     for (let index = 0; index <= group.entries.length; index += 1) {
       if (steerIndexes.has(index)) replies.push({ kind: "steer" });
+      if (wakeIndexes.has(index)) replies.push({ kind: "wake" });
       const entry = group.entries[index];
       if (entry !== undefined) replies.push(...feedEntryToTurnFoldReplyEntries(entry));
     }
     for (const id of selectRetainedTurnFoldAssistantIds(replies)) retained.add(id);
+    for (const id of fwaiFeedTaskResultIds(group)) retained.add(id); // fwai:
   }
   return retained;
 }

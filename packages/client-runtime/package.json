@@ -295,6 +295,14 @@
       "types": "./src/fwai/personalAgentThreads.ts",
       "default": "./src/fwai/personalAgentThreads.ts"
     },
+    "./fwai/bot-task-results": {
+      "types": "./src/fwai/botTaskResults.ts",
+      "default": "./src/fwai/botTaskResults.ts"
+    },
+    "./fwai/bot-task-results-scenarios": {
+      "types": "./src/fwai/fixtures/botTaskResultsScenarios.ts",
+      "default": "./src/fwai/fixtures/botTaskResultsScenarios.ts"
+    },
     "./state/fwai-thread-copy": {
       "types": "./src/state/fwaiThreadCopy.ts",
       "default": "./src/state/fwaiThreadCopy.ts"
