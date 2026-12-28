@@ -120,7 +120,6 @@ import {
 } from "react-native";
 import {
   KeyboardController,
-  KeyboardStickyView,
   useKeyboardState,
   useReanimatedKeyboardAnimation,
 } from "react-native-keyboard-controller";
@@ -204,6 +203,7 @@ import { threadFeedEntryMatchesSource } from "@t3tools/client-runtime/work-log/t
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import * as FwaiDetail from "../../fwai/fwaiThreadDetail"; // fwai:
 import * as FwaiGroupBot from "../../fwai/chat/groupBotThreadList"; // fwai: group bots
+import { KeyboardStickyView, useSecretKeyboardHold } from "../../fwai/fwaiSecretKeyboard"; // fwai:
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
@@ -1279,7 +1279,7 @@ function ThreadDetailBody(
   const userInputPanelsTop = useSharedValue(0);
   const userInputCardTop = useSharedValue(0);
   const composerPopoverHeight = useSharedValue(0);
-  const { freeze, scrollMessageToEnd } = useKeyboardScrollToEnd({ listRef });
+  const { freeze, scrollMessageToEnd } = useSecretKeyboardHold(useKeyboardScrollToEnd({ listRef })); // fwai:
   const reduceMotion = useReducedMotion();
   const floatingCoverageTarget = showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0;
   const floatingControlCoverage = useDerivedValue(

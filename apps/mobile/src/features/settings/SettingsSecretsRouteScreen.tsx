@@ -329,9 +329,18 @@ function SecretForm({
 
   const save = async () => {
     if (!canSave) return;
+    if (entry !== null && changes === null) return;
     setBusy("saving");
-    if (entry === null) finish(await create({ environmentId, input: vaultCreateInput(draft) }));
-    else if (changes !== null) finish(await update({ environmentId, input: changes }));
+    // iOS offers to save a masked field that leaves the screen with text in it as a login
+    // password, so the value is emptied first; a failed save puts it back.
+    const masked = draft.kind !== "note";
+    if (masked) setDraft({ ...draft, value: "" });
+    const result =
+      changes === null
+        ? await create({ environmentId, input: vaultCreateInput(draft) })
+        : await update({ environmentId, input: changes });
+    if (masked && result._tag !== "Success") setDraft(draft);
+    finish(result);
   };
 
   const confirmDelete = () => {
@@ -502,8 +511,9 @@ function FormField(props: {
         keyboardType={props.keyboardType}
         secureTextEntry={props.secret}
         multiline={props.multiline}
-        // Keeps iOS from offering to save a value to the device's own passwords.
-        textContentType={props.secret || props.multiline ? "oneTimeCode" : "none"}
+        // A masked field takes no content type: any type makes iOS 27 resize the keyboard on every
+        // tap after a copy. The rest keep iOS from offering to save a value to its own passwords.
+        textContentType={props.secret ? undefined : props.multiline ? "oneTimeCode" : "none"}
         textAlignVertical={props.multiline ? "top" : "center"}
         onChangeText={props.onChange}
         className={

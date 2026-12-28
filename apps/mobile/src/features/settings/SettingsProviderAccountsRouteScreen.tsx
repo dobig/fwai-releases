@@ -44,6 +44,7 @@ import {
   filterEnvironmentProviderAccountTargets,
 } from "../../fwai/providers/ProviderInstancesSection"; // fwai:
 import { ProviderAuthTerminal, terminalSignInUrl } from "../../fwai/providers/ProviderAuthTerminal"; // fwai:
+import * as FwaiSecretField from "../../fwai/fwaiSecretFieldProps"; // fwai:
 
 export function SettingsProviderAccountsRouteScreen() {
   const gt = useGT();
@@ -251,8 +252,7 @@ function ProviderAccount({
         placeholderTextColorClassName="accent-foreground-muted"
         placeholder={label}
         secureTextEntry={secret}
-        autoComplete={oneTimeCode ? "off" : undefined}
-        textContentType={oneTimeCode ? "none" : undefined}
+        {...(oneTimeCode ? FwaiSecretField.secretFieldAutofillProps : {})} // fwai:
         importantForAutofill={oneTimeCode ? "no" : undefined}
         autoCapitalize="none"
         autoCorrect={false}

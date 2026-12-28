@@ -39,6 +39,7 @@ import { Chip } from "../../components/ui/Chip";
 import { ListSection } from "../../components/ui/ListSection";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
+import * as FwaiSecretField from "../../fwai/fwaiSecretFieldProps"; // fwai:
 import {
   chooseVoiceDestination,
   pendingCloudVoiceChoice,
@@ -428,8 +429,7 @@ export function CloudVoiceSheet({ environment, active, onClose }: Props & { onCl
                 secureTextEntry={sourceId === null}
                 autoCapitalize="none"
                 autoCorrect={false}
-                autoComplete="off"
-                textContentType="none"
+                {...FwaiSecretField.secretFieldAutofillProps} // fwai:
                 importantForAutofill="no"
                 maxLength={4096}
                 editable={!saving}

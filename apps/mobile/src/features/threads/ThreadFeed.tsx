@@ -9,6 +9,7 @@ import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
 import { InlineOptionsReply, replyOf } from "../../fwai/inlineOptions/FwaiInlineOptions"; // fwai:
 import { useInlineOptionsFeedScroll } from "../../fwai/inlineOptions/fwaiInlineOptionsFeed"; // fwai:
 import * as FwaiSideChat from "../../fwai/chat/SideChatReplyHighlight"; // fwai:
+import * as FwaiSecretField from "../../fwai/fwaiSecretFieldProps"; // fwai:
 import { agentOutcomeRequestId } from "@t3tools/client-runtime/fwai/agent-outcome-notice"; // fwai:
 import {
   markReadAloudUserScroll,
@@ -5293,6 +5294,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onScroll={handleScroll}
             onScrollBeginDrag={(event) => {
               FwaiSideChat.stopSideChatReplyJump(); // fwai: the user takes the scroll
+              FwaiSecretField.setSecretFeedDragging(true); // fwai: the composer follows a drag dismiss
               isDraggingRef.current = true;
               keyboardDismissDragOriginRef.current =
                 Platform.OS === "ios" && KeyboardController.isVisible()
@@ -5308,6 +5310,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             }}
             onScrollEndDrag={() => {
               isDraggingRef.current = false;
+              FwaiSecretField.setSecretFeedDragging(false); // fwai:
               keyboardDismissDragOriginRef.current = null;
             }}
             scrollEventThrottle={16}

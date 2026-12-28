@@ -40,6 +40,7 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import * as FwaiVault from "./fwai/VaultSecretOptions"; // fwai:
+import * as FwaiSecretField from "../../fwai/fwaiSecretFieldProps"; // fwai:
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
@@ -256,8 +257,7 @@ function PendingSecretRequestForm(props: {
           editable={!submitting}
           autoCorrect={false}
           autoCapitalize="none"
-          autoComplete="off"
-          textContentType="none"
+          {...FwaiSecretField.secretFieldInputProps} // fwai:
           importantForAutofill="no"
           spellCheck={false}
           returnKeyType="done"
