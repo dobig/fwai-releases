@@ -99,6 +99,11 @@ export const FwaiRunFields = {
   /** Set by the server only: the owner session whose message started the run, for client actions. */
   originClientSessionId: Schema.optional(TrimmedNonEmptyString),
   ...FwaiInheritedOriginClientFields,
+  /**
+   * Set by the server only: how many times the owner's steer gave the run the client it wrote
+   * from. A write from an older snapshot of the run (its end is one) keeps the newer client.
+   */
+  originClientSteerCount: Schema.optional(NonNegativeInt),
   ...FwaiChatBotRunFields,
   ...FwaiUnattendedRunFields,
   ...FwaiLocalExecRunFields,

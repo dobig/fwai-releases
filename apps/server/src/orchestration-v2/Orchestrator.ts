@@ -8137,6 +8137,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const windowReminderDeps = { projectionStore, idAllocator, emit, writeSystemEvents }; // fwai:
   const windowReminders = OrchestratorFwai.makeAgentWindowReminderGate(windowReminderDeps); // fwai:
   const ownerJoinedRun = OrchestratorFwai.makeOwnerJoined({ projectionStore, emit }); // fwai: attended from then on
+  const steerClient = OrchestratorFwai.makeSteerClient({ projectionStore, emit }); // fwai: the owner's steer lends its client
 
   // Providers own native subagent conversations; messages cannot target them, and adapters ask questions on the parent.
   const refuseNativeSubagentMessage = Effect.fnUntraced(function* (
@@ -12921,6 +12922,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           dispatchMode: { type: "queue_after_active" },
           createdBy: "agent",
           creationSource: "server",
+          ...FwaiFields.wakeSourceFields(run), // fwai: wakes as the run that asked, with its client
         },
         events,
         effects,
@@ -18691,6 +18693,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       default:
         return yield* dispatchUnsupported(command);
     }
+    yield* steerClient(command, events).pipe(mapDispatchError(command)); // fwai:
     yield* ownerJoinedRun(command, events).pipe(mapDispatchError(command)); // fwai:
     return {
       events: yield* Ref.get(events),

@@ -1,14 +1,15 @@
-import type {
-  NodeId,
-  OrchestrationV2Command,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  RunId,
-  ThreadId,
+import {
+  isProviderNativeSubagentThread,
+  type NodeId,
+  type OrchestrationV2Command,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
+  type RunId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Quiescence from "@t3tools/shared/Quiescence";
@@ -23,6 +24,7 @@ import { isActiveRun } from "../CommandPolicy.ts";
 import * as FwaiFields from "./fwaiFields.ts";
 import { fromBeforeOwner } from "./windowAttendance.ts";
 import { answerClientFields } from "./watchOriginClient.ts";
+import { sourceClientFields } from "./wakeSourceClient.ts";
 import type { PendingOrchestrationEffectV2 } from "../EffectOutbox.ts";
 import {
   OrchestratorDispatchError,
@@ -96,6 +98,7 @@ interface DelegatedCompletionPlan {
 }
 
 export { makeOwnerJoined } from "./windowAttendance.ts";
+export { makeSteerClient } from "./steerOriginClient.ts";
 
 /** Orchestrator internals fwai reuses; each error channel is whatever Orchestrator's has. */
 export interface OrchestratorFwaiDeps<
@@ -338,7 +341,31 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
         runStatuses: ["preparing", "starting", "running", "waiting"],
       })
       .pipe(Effect.orElseSucceed(() => ({ runs: [] as ReadonlyArray<OrchestrationV2Run> })));
-    return from(sender.runs.find(isActiveRun));
+    const senderRun = sender.runs.find(isActiveRun);
+    const identity = from(senderRun);
+    // A task the sender delegated borrows its owner turn's client, as the task's first run did.
+    const lent = sourceClientFields({
+      ...identity,
+      originClientSessionId: senderRun?.originClientSessionId,
+    });
+    return command.originClientSessionId === undefined &&
+      lent.originClientSessionId !== undefined &&
+      (yield* isOwnTask(command.threadId, command.senderThreadId))
+      ? { ...identity, ...lent }
+      : identity;
+  });
+
+  /** Whether `threadId` is a task `senderThreadId` delegated (`delegate_task`'s child). */
+  const isOwnTask = Effect.fnUntraced(function* (threadId: ThreadId, senderThreadId: ThreadId) {
+    const thread = yield* projectionStore
+      .getThread(threadId)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    return (
+      thread !== undefined &&
+      thread.lineage.relationshipToParent === "subagent" &&
+      thread.lineage.parentThreadId === senderThreadId &&
+      !isProviderNativeSubagentThread(thread)
+    );
   });
 
   /**

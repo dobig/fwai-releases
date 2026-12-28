@@ -21,7 +21,7 @@ import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
-import { parentRunIdentity } from "./fwai/delegatedWakeIdentity.ts"; // fwai:
+import { parentRunWakeFields } from "./fwai/delegatedWakeIdentity.ts"; // fwai:
 
 export class DelegatedTaskQuestionReactor extends Context.Service<
   DelegatedTaskQuestionReactor,
@@ -40,7 +40,7 @@ const make = Effect.gen(function* () {
     request: OrchestrationV2RuntimeRequest,
   ) {
     if (task.childThreadId === null) return;
-    const identity = yield* parentRunIdentity(projections, task); // fwai: fails closed
+    const identity = yield* parentRunWakeFields(projections, task); // fwai: fails closed
     if (Option.isNone(identity)) return; // fwai:
     const key = `${task.threadId}:${request.id}`;
     const label = reportLabel(task.title?.trim() || task.prompt);

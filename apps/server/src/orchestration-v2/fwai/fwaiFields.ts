@@ -25,6 +25,7 @@ import { isActiveRun } from "../CommandPolicy.ts";
 import type { ProjectionStoreV2 } from "../ProjectionStore.ts";
 import { wakeDeliveryFields } from "./fwaiWakeIdentity.ts";
 import { watchWakeClientFields, withWatchClient } from "./watchOriginClient.ts";
+import { sourceClientFields } from "./wakeSourceClient.ts";
 
 type MessageDispatchCommand = Extract<
   OrchestrationV2Command,
@@ -228,11 +229,7 @@ export const wakeOriginClientFields = (
   return {
     // A scheduled run's own wake-up is still unattended.
     ...unattendedFields(source?.unattended),
-    ...(source?.originClientSessionId === undefined ||
-    source.actingAccountId !== undefined ||
-    source.originBotDeliveryId !== undefined
-      ? {}
-      : { originClientSessionId: source.originClientSessionId, inheritedOriginClient: true }),
+    ...sourceClientFields(source),
   };
 };
 
@@ -357,6 +354,15 @@ export const runIdentityFields = (run: Identity | undefined) => ({
     ? {}
     : { originBotDeliveryId: run.originBotDeliveryId }),
   ...unattendedFields(run?.unattended),
+});
+
+/**
+ * Who a server's wake that comes of `source` acts as (its account, ceiling, group chat request and
+ * whether nobody is there) and the owner client it borrows. Without a source: as before, no client.
+ */
+export const wakeSourceFields = (source: OrchestrationV2Run | undefined) => ({
+  ...runIdentityFields(source),
+  ...sourceClientFields(source),
 });
 
 /**

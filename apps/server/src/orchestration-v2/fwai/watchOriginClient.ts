@@ -4,16 +4,12 @@
 // client it answered in.
 import type { OrchestrationV2Run, ThreadPullRequestWatch } from "@t3tools/contracts";
 
+import { isOwners, sourceClientFields } from "./wakeSourceClient.ts";
+
 type WatchIdentity = Pick<
   ThreadPullRequestWatch,
   "actingAccountId" | "originBotDeliveryId" | "unattended" | "originClientSessionId"
 >;
-
-/** The owner's own: no other account, no group chat request, someone there to answer. */
-const isOwners = (watch: WatchIdentity) =>
-  watch.actingAccountId === undefined &&
-  watch.originBotDeliveryId === undefined &&
-  watch.unattended !== true;
 
 /**
  * The watch with the client it keeps: a start takes its caller's (none from a client or a run
@@ -48,9 +44,7 @@ export const watchWakeClientFields = (
     }
     if (latest === undefined || watch.startedAt > latest.startedAt) latest = watch;
   }
-  return latest?.originClientSessionId === undefined
-    ? {}
-    : { originClientSessionId: latest.originClientSessionId, inheritedOriginClient: true };
+  return sourceClientFields(latest);
 };
 
 /**

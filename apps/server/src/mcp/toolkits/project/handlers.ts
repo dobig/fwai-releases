@@ -330,7 +330,7 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
       dispatchMode: { type: "queue_after_active" },
       createdBy: "agent",
       creationSource: "server",
-      ...FwaiCallerRun.callerRunIdentity(undefined, scope), // fwai: wakes the caller as it was
+      ...FwaiCallerRun.callerWakeFields(scope, launched.callerId), // fwai: wakes the caller as it was
     });
   },
   (effect) => effect.pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),

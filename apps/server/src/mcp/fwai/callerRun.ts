@@ -19,6 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { isScheduledFreshRun } from "../../orchestration-v2/contextBoundary.ts";
 import { narrowerRuntimeMode } from "../../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
+import { sourceClientFields } from "../../orchestration-v2/fwai/wakeSourceClient.ts";
 import { markerFields, threadMarker } from "../../personalAgent/agentWorkMarker.ts";
 import { cancelledBeforeStart } from "../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
@@ -500,6 +501,26 @@ export const currentCallerWatch = (threadId: string) =>
         : { ...identity, originClientSessionId: client };
     }),
   );
+
+/**
+ * Who a wake the caller's work sends back to `threadId` later acts as: `callerRunIdentity`, and the
+ * owner client the calling run lends it when it is the owner's own and that is its own thread.
+ */
+export const callerWakeFields = (
+  scope: Pick<McpInvocationScope, "fwaiRun" | "thread">,
+  threadId: string,
+) => {
+  const identity = callerRunIdentity(undefined, scope);
+  return scope.thread?.threadId === threadId
+    ? {
+        ...identity,
+        ...sourceClientFields({
+          ...identity,
+          originClientSessionId: scope.fwaiRun?.originClientSessionId,
+        }),
+      }
+    : identity;
+};
 
 /** The group chat request a thread the caller forks belongs to: the caller's, if any. */
 export const currentCallerDelivery = currentCallerRun.pipe(

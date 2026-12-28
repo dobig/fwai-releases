@@ -9,7 +9,8 @@ import {
 } from "@t3tools/contracts";
 import { activeShareFields, threadShellFields } from "./fwai/fwaiFields.ts"; // fwai:
 import { automationLaneSql } from "./fwai/automationThreads.ts"; // fwai:
-import { ownerJoinedFields, ownerJoinedPayload } from "./fwai/windowAttendance.ts"; // fwai:
+import { ownerJoinedFields } from "./fwai/windowAttendance.ts"; // fwai:
+import { fwaiRunPayload, steeredClientFields } from "./fwai/steerOriginClient.ts"; // fwai:
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -1293,6 +1294,7 @@ function preserveRunRecordedFields(
       ? { explicitQueue: current.explicitQueue }
       : {}),
     ...ownerJoinedFields(current), // fwai:
+    ...steeredClientFields(current, next), // fwai:
     // Only a submission sets the output; a lifecycle write carries it as it was when read.
     ...(current.output !== undefined ? { output: current.output } : {}),
   };
@@ -3174,7 +3176,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 payload_json = ${keepRecordedRunOutput(
                   keepRecordedRunField(
                     keepRecordedRunField(
-                      keepRecordedRunField(ownerJoinedPayload(sql), "$.delegatedCompletion"), // fwai:
+                      keepRecordedRunField(fwaiRunPayload(sql), "$.delegatedCompletion"), // fwai:
                       "$.restartCancelledBackgroundWork",
                     ),
                     "$.explicitQueue",
