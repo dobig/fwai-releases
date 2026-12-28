@@ -25,6 +25,7 @@ import {
   executionSide,
   legacyTools,
   requiredPermissions,
+  resolveToolCall,
   toolAccess,
   toolPermissionRule,
   toolRulePermissions,
@@ -624,19 +625,64 @@ describe("the tool permission table", () => {
     expect(requiredPermissions("fwai_chat_send", {})).toBeUndefined();
     expect(requiredPermissions("fwai_vault", { action: ["list"] })).toBeUndefined();
     expect(requiredPermissions("fwai_thread_shares", { action: 1 })).toBeUndefined();
-    expect(requiredPermissions("fwai_thread_shares", { action: null })).toBeUndefined();
     expect(
       requiredPermissions("fwai_client_preferences_read", { target: "other" }),
     ).toBeUndefined();
     expect(requiredPermissions("fwai_client_preferences_update", { target: 1 })).toBeUndefined();
     expect(
-      requiredPermissions("fwai_privacy_consent", { action: "set", target: null }),
-    ).toBeUndefined();
-    expect(
       requiredPermissions("fwai_privacy_consent", { action: "set", target: "everyone" }),
     ).toBeUndefined();
     expect(toolAccess("fwai_vault", { action: "export_all" })).toBeUndefined();
     expect(executionSide("t3_not_a_tool", {})).toBeUndefined();
+  });
+
+  it("reads a null optional action, branch or argument as an omitted one (#946)", () => {
+    for (const [name, rule] of Object.entries(TOOL_PERMISSIONS)) {
+      if (rule.actions !== undefined && (rule.defaultAction ?? rule.noAction) !== undefined) {
+        expect(resolveToolCall(name, { action: null }), name).toEqual(resolveToolCall(name, {}));
+      }
+      const branch = rule.branch?.argument;
+      if (branch === undefined) continue;
+      for (const action of rule.actions === undefined ? [undefined] : Object.keys(rule.actions)) {
+        const base = action === undefined ? {} : { action };
+        expect(resolveToolCall(name, { ...base, [branch]: null }), `${name} ${action}`).toEqual(
+          resolveToolCall(name, base),
+        );
+      }
+    }
+    expect(requiredPermissions("fwai_thread_shares", { action: null })).toEqual(
+      new Set(["fwai.threads.read"]),
+    );
+    expect(requiredPermissions("pull_request_update", { action: null, title: "x" })).toEqual(
+      new Set(["fwai.pulls.write"]),
+    );
+    expect(requiredPermissions("t3_project_create", { scripts: null })).toEqual(
+      requiredPermissions("t3_project_create", {}),
+    );
+    expect(toolAccess("schedule_task", { scheduledTaskId: null, prompt: "x" })).toBe(
+      "startsThreads",
+    );
+    // Inside `settings` a null is a value the field takes: it still writes that field.
+    expect(
+      requiredPermissions("fwai_settings_update", { settings: { observability: null } }),
+    ).toContain("fwai.settings.security");
+  });
+
+  it("reads t3_thread_configure's null as clearing a setting only where it does (#946)", () => {
+    const { readsWithout } = toolPermissionRule("t3_thread_configure")!;
+    for (const argument of readsWithout!.arguments) {
+      const clears = readsWithout!.nullIsValue?.includes(argument) === true;
+      expect(toolAccess("t3_thread_configure", { threadId: "t", [argument]: null }), argument).toBe(
+        clears ? "writesThreads" : "reads",
+      );
+    }
+    expect(readsWithout!.nullIsValue).toEqual(["gatewayProjectId", "limitRecovery"]);
+    expect(requiredPermissions("t3_thread_configure", { gatewayProjectId: null })).toEqual(
+      new Set(["fwai.threads.configure"]),
+    );
+    expect(requiredPermissions("t3_thread_configure", { runtimeMode: null })).toEqual(
+      new Set(["fwai.threads.read"]),
+    );
   });
 
   it("follows the handlers' access declarations", () => {

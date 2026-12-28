@@ -34,6 +34,7 @@ import { GROUP_SCHEDULE_TOOLS } from "../../chatBot/groupScheduleTools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import { type ApprovalSubjectServices, approvalSubjectServices } from "./approveForOthers.ts";
+import { given } from "./argumentValues.ts";
 import * as CollaboratorGate from "./collaboratorGate.ts";
 import { ModeCleared } from "./modeCleared.ts";
 import * as ModeGate from "./modeGate.ts";
@@ -466,8 +467,7 @@ const checkGroupChatArguments = Effect.fn("groupChatGate.checkArguments")(functi
     }
   }
   if (name === "preview_open") {
-    if (args.tabId === undefined)
-      return { payload: { ...args, reuseExistingTab: false } } as Checked;
+    if (!given(args.tabId)) return { payload: { ...args, reuseExistingTab: false } } as Checked;
     const delivery = scope.fwaiRun?.originBotDeliveryId;
     const own = delivery === undefined ? undefined : deliveryTabIds(delivery);
     if (typeof args.tabId !== "string" || own?.has(args.tabId) !== true) {
@@ -479,7 +479,7 @@ const checkGroupChatArguments = Effect.fn("groupChatGate.checkArguments")(functi
   if (TAB_TOOLS.has(name)) {
     const delivery = scope.fwaiRun?.originBotDeliveryId;
     const own = delivery === undefined ? new Set<string>() : deliveryTabIds(delivery);
-    if (args.tabId !== undefined) {
+    if (given(args.tabId)) {
       if (typeof args.tabId === "string" && own.has(args.tabId)) return { payload } as Checked;
       return refuse(
         "A run started from a group chat may only use preview tabs it opened: open one with preview_open and pass its tabId.",
@@ -493,7 +493,7 @@ const checkGroupChatArguments = Effect.fn("groupChatGate.checkArguments")(functi
     }
     return { payload: { ...args, tabId: [...own][0] } } as Checked;
   }
-  if (ISSUE_PROJECT_TOOLS.has(name) && args.projectId === undefined) {
+  if (ISSUE_PROJECT_TOOLS.has(name) && !given(args.projectId)) {
     if (thread?.projectId == null) return refuse(GROUP_CHAT_REFUSAL);
     return { payload: { ...args, projectId: thread.projectId } } as Checked;
   }
@@ -540,7 +540,7 @@ const gateCallFacts = Effect.fn("groupChatGate.callFacts")(function* (
   const facts = new Set<ToolCondition>([
     ...(yield* botCallFacts(name, args, services)),
     ...(configuresElsewhere
-      ? args.runtimeMode === undefined
+      ? !given(args.runtimeMode)
         ? []
         : (["thread.runtimeModeWidens"] as const)
       : yield* CollaboratorGate.threadConfigureFacts(name, args, scope, services)),

@@ -3,6 +3,7 @@
 // modes and acts; `fwai_tool_permissions` answers from the same functions.
 import type { RuntimeMode } from "@t3tools/contracts";
 
+import { given } from "../argumentValues.ts";
 import { argumentCallFacts } from "./callFacts.ts";
 import {
   type CallerModes,
@@ -100,4 +101,4 @@ export const noThreadCardText = (row: ModeCall["row"]) =>
 
 /** `request_secret` opening the person's own secret prompt: that prompt is their confirmation. */
 export const opensSecretPrompt = (name: string, args: Readonly<Record<string, unknown>>) =>
-  name === "request_secret" && args.name === undefined && args.value === undefined;
+  name === "request_secret" && !given(args.name) && !given(args.value);

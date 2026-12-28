@@ -4,6 +4,7 @@
 import type { FwaiConfirmCardNeed } from "@t3tools/contracts";
 
 import type * as ChatBotStore from "../../chatBot/ChatBotStore.ts";
+import { given } from "./argumentValues.ts";
 import type { ReachTarget } from "./groupChatGate.ts";
 
 /**
@@ -36,6 +37,6 @@ export const approvalNeed = (
   if (name === "request_secret" && typeof args.name === "string") {
     return { kind: "vault-use", name: args.name };
   }
-  if (name === "preview_act" && args.secretRef !== undefined) return { kind: "secret-input" };
+  if (name === "preview_act" && given(args.secretRef)) return { kind: "secret-input" };
   return undefined;
 };

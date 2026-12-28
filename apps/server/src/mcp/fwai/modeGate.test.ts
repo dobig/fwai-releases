@@ -532,6 +532,49 @@ describe("the run-mode gate", () => {
     }),
   );
 
+  it.effect("a null optional action or target asks the card an omitted one does (#946)", () =>
+    Effect.gen(function* () {
+      const calls: ReadonlyArray<readonly [string, string, Record<string, unknown>]> = [
+        ["t3_project_clone", "action", { url: "https://example.com/r.git" }],
+        ["pull_request_update", "action", { title: "x" }],
+        ["schedule_task", "action", { prompt: "x", schedule: { kind: "once" } }],
+        ["fwai_client_preferences_update", "target", { preferences: {} }],
+      ];
+      const seen = [];
+      for (const [name, argument, args] of calls) {
+        const omitted = yield* call(threadScope("thread-supervised"), name, args);
+        const nulled = yield* call(threadScope("thread-supervised"), name, {
+          ...args,
+          [argument]: null,
+        });
+        seen.push({ name, omitted: omitted.asked, nulled: nulled.asked, ran: nulled.reached });
+      }
+      expect(seen).toEqual(
+        calls.map(([name]) => ({
+          name,
+          omitted: [name],
+          nulled: [name],
+          ran: [{ confirmed: true }],
+        })),
+      );
+
+      // t3_thread_configure's null clears these settings: a write, asked as one.
+      const supervised = threadScope("thread-supervised");
+      for (const cleared of ["gatewayProjectId", "limitRecovery"]) {
+        expect(
+          yield* call(supervised, "t3_thread_configure", { [cleared]: null }),
+          cleared,
+        ).toMatchObject({ asked: ["t3_thread_configure"], reached: [{ confirmed: true }] });
+      }
+      // A null run mode changes nothing: a read, which the gate never judges.
+      expect(yield* call(supervised, "t3_thread_configure", { runtimeMode: null })).toMatchObject({
+        refused: false,
+        asked: [],
+        reached: [{ confirmed: undefined }],
+      });
+    }),
+  );
+
   it.effect("without the confirm card service a card's call is refused; tests opt out", () =>
     Effect.gen(function* () {
       const refused = yield* call(

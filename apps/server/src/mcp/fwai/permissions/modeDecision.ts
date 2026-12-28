@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { FWAI_RUN_ON_LOCAL_TOOL, agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 
+import { given } from "../argumentValues.ts";
 import { type McpToolAccessClass, type ToolCondition, resolveToolCall } from "./toolPermissions.ts";
 
 /** A row of the §7d matrix. */
@@ -170,7 +171,7 @@ const approvesForOthers = (
     return false;
   }
   // Cancelling one's own request to the personal agent.
-  if (name === "fwai_agent_request" && args.cancelRequestId !== undefined) return false;
+  if (name === "fwai_agent_request" && given(args.cancelRequestId)) return false;
   return true;
 };
 

@@ -12,6 +12,7 @@ import type * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts
 import type * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import type * as McpInvocationContext from "../McpInvocationContext.ts";
 import { narrowerRuntimeMode } from "../../orchestration-v2/fwai/fwaiRuntimePolicy.ts";
+import { given } from "./argumentValues.ts";
 import { isGroupChatCaller } from "./chatBotCaller.ts";
 import { collaboratorMayCall } from "./permissions/collaboratorRole.ts";
 import type { ToolCondition } from "./permissions/toolPermissions.ts";
@@ -203,7 +204,7 @@ const scheduleRefusal = Effect.fn("collaboratorGate.scheduleRefusal")(function* 
   services: CollaboratorGateServices,
 ) {
   if (args.bindToCurrentThread === false) return COLLABORATOR_THREAD_REFUSAL;
-  if (args.projectId === undefined) return undefined;
+  if (!given(args.projectId)) return undefined;
   const caller = scope.thread?.threadId;
   if (caller === undefined || Option.isNone(services.projections)) {
     return COLLABORATOR_THREAD_REFUSAL;
@@ -230,7 +231,7 @@ export const threadConfigureFacts = Effect.fn("collaboratorGate.callFacts")(func
   services: CollaboratorGateServices,
 ) {
   const facts = new Set<ToolCondition>();
-  if (name !== "t3_thread_configure" || args.runtimeMode === undefined) return facts;
+  if (name !== "t3_thread_configure" || !given(args.runtimeMode)) return facts;
   const target = trimmed(args.threadId)[0] ?? scope.thread?.threadId;
   const current =
     target === undefined || Option.isNone(services.projections)
