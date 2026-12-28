@@ -194,8 +194,9 @@ describe("outside a chat canvas", () => {
     );
     const GuestPage = GuestRoute.options.component!;
     await using screen = await render(<GuestPage />);
+    // The page suspends until its lazy modules load, which a cold test server can take seconds for.
     await expect
-      .poll(() => screen.container.querySelector("[data-fwai-content-pane]"))
+      .poll(() => screen.container.querySelector("[data-fwai-content-pane]"), { timeout: 10_000 })
       .not.toBeNull();
     const pane = screen.container.querySelector<HTMLElement>("[data-fwai-content-pane]")!;
     expect(getComputedStyle(pane).containerType).toBe("inline-size");

@@ -68,6 +68,7 @@ import {
   loadSigner as loadOtaSigner,
   newUpdateId,
   now,
+  opensslWithKey,
   otaHistories,
   otaSettings,
   type OtaSettings,
@@ -1121,8 +1122,7 @@ export const initRoot = Effect.fn("initRoot")(function* (
   const config = path.join(dir, "openssl.cnf");
   yield* fs.writeFileString(config, opensslConfig(ROOT_EXTENSIONS));
   const keyPem = generateRsaKeyPem(4096);
-  const certPem = yield* run(
-    "openssl",
+  const certPem = yield* opensslWithKey(
     [
       "req",
       "-x509",
@@ -1141,7 +1141,7 @@ export const initRoot = Effect.fn("initRoot")(function* (
       "-extensions",
       "ext",
     ],
-    { stdin: keyPem, capture: true },
+    keyPem,
   );
   yield* run(
     "age",

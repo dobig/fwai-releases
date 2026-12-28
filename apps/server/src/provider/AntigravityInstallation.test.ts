@@ -200,10 +200,12 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
             return Effect.gen(function* () {
               yield* options.beforeManifest ?? Effect.void;
               const version = options.nativeVersion ?? "1.5.7";
-              const folder = platform === "win32" ? "windows-x64" : "linux-x64";
+              // A host with musl's loader asks for the musl build; answer for what was asked.
+              const musl = request.url.includes("_musl") ? "_musl" : "";
+              const folder = platform === "win32" ? "windows-x64" : `linux-x64${musl && "-musl"}`;
               const manifest = {
                 version,
-                url: `https://storage.googleapis.com/antigravity-public/antigravity-cli/${version}-123/${folder}/cli_${platform === "win32" ? "windows_x64.exe" : "linux_x64.tar.gz"}`,
+                url: `https://storage.googleapis.com/antigravity-public/antigravity-cli/${version}-123/${folder}/cli_${platform === "win32" ? "windows_x64.exe" : `linux_x64${musl}.tar.gz`}`,
                 sha512: Hex.encode(yield* digest.digest(Digest.sha512, archive).pipe(Effect.orDie)),
               };
               return HttpClientResponse.fromWeb(

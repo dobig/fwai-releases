@@ -37,6 +37,8 @@ export interface ShimServer {
   readonly close: () => Promise<void>;
 }
 
+const SHIM_EXIT_CLOSE_MS = 5_000;
+
 const sameToken = (expected: Buffer, received: string) => {
   const candidate = Buffer.from(received, "utf8");
   return candidate.length === expected.length && NodeCrypto.timingSafeEqual(candidate, expected);
@@ -85,9 +87,18 @@ const makeSession = (
     writeStderr: (text) => void write(FRAME_STDERR, Buffer.from(text, "utf8")),
     exit: (code) => {
       if (closed || socket.writableEnded) return;
-      // Destroy once the frame is out: a socket paused for the upload limit never sees the
-      // shim's end, so waiting for a clean close would leave it (and its session) open.
-      socket.end(encodeExitFrame(code), () => socket.destroy());
+      // Drop the rest of the upload and let the shim close after reading the frame: closing
+      // with its upload unread fails the shim's next write (EPIPE on Linux) before it reads the
+      // code. A paused socket would never see the shim go, so it reads again, and a shim that
+      // never closes is cut off.
+      stdinListener = () => {};
+      stdinEndListener = undefined;
+      pendingStdin.length = 0;
+      socket.resume();
+      socket.end(encodeExitFrame(code), () => {
+        // oxlint-disable-next-line effecttsgo/global-timers -- a raw socket callback, outside any Effect fiber.
+        setTimeout(() => socket.destroy(), SHIM_EXIT_CLOSE_MS).unref();
+      });
     },
     onStdin: (listener) => {
       stdinListener = listener;

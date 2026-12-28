@@ -146,6 +146,22 @@ export const run = Effect.fn("run")(function* (
   );
 });
 
+/**
+ * openssl reading a private key from its stdin as `/dev/stdin`. On Linux a child's stdin from
+ * Node is a socket, which openssl cannot open by that name; through `cat` it is a pipe, which it
+ * can. The key still never touches the disk.
+ */
+export const opensslWithKey = (args: ReadonlyArray<string>, keyPem: string) =>
+  run("sh", ["-c", 'cat | openssl "$@"', "openssl", ...args], {
+    stdin: keyPem,
+    capture: true,
+  }).pipe(
+    Effect.catchTags({
+      OtaUpdateError: (error) =>
+        fail(`openssl ${args[0] ?? ""} ${error.reason.replace(/^sh -c /, "")}`),
+    }),
+  );
+
 export const decodeJson = <S extends Schema.Top>(schema: S, text: string, what: string) =>
   Schema.decodeEffect(Schema.fromJsonString(schema))(text).pipe(
     Effect.mapError((cause) => new OtaUpdateError({ reason: `${what}: ${cause.message}` })),
@@ -362,14 +378,12 @@ export const signLeaf = Effect.fn("signLeaf")(function* (
   const keyPem = generateRsaKeyPem(2048);
   yield* fs.writeFileString(
     csr,
-    yield* run(
-      "openssl",
+    yield* opensslWithKey(
       ["req", "-new", "-key", "/dev/stdin", "-subj", profile.subject, "-config", config],
-      { stdin: keyPem, capture: true },
+      keyPem,
     ),
   );
-  const certPem = yield* run(
-    "openssl",
+  const certPem = yield* opensslWithKey(
     [
       "x509",
       "-req",
@@ -389,7 +403,7 @@ export const signLeaf = Effect.fn("signLeaf")(function* (
       "-extensions",
       "ext",
     ],
-    { stdin: rootKeyPem, capture: true },
+    rootKeyPem,
   );
   return { keyPem, certPem } satisfies Signer;
 }, Effect.scoped);

@@ -1,3 +1,5 @@
+import * as NodeUtil from "node:util";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -15,7 +17,8 @@ const help = Command.runWith(makeCli({ cloudEnabled: true }), { version: "0.0.0"
   "--help",
 ]).pipe(
   Effect.andThen(TestConsole.logLines),
-  Effect.map((lines) => lines.join("\n")),
+  // Vite+ task runs set FORCE_COLOR, which colors the command names.
+  Effect.map((lines) => NodeUtil.stripVTControlCharacters(lines.join("\n"))),
   Effect.provide(
     Layer.mergeAll(
       NodeServices.layer,
