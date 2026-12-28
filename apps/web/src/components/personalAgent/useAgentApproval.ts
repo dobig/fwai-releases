@@ -4,10 +4,6 @@ import {
   findOrganizationMember,
   withSendTarget,
 } from "@t3tools/client-runtime/sharing/personal-agent";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type {
   AgentDecision,
   AgentProposedAction,
@@ -17,13 +13,13 @@ import type {
 import { msg, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
-import { failureCopy } from "~/fwai/knownCopy";
 import { shownThreadTitle } from "~/fwai/storedNames";
 import { useQuietThreadShells } from "~/state/entities";
 import { personalAgent } from "~/state/personalAgent";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrganizationDirectory } from "../sharing/colleagues";
 import { toastManager } from "../ui/toast";
+import { toastAgentOperationFailure } from "./agentOperationToast";
 
 /**
  * What the owner may decide on one request, with the text, task and thread they chose. The approval
@@ -80,11 +76,9 @@ export function useAgentApproval(
       toastManager.add({ type: "success", title: done });
       return;
     }
-    if (isAtomCommandInterrupted(result)) return;
-    toastManager.add({
-      type: "error",
+    toastAgentOperationFailure(result, m, {
       title: m(msg("Could not record your decision")),
-      description: failureCopy(squashAtomCommandFailure(result), m, m(msg("Try again."))),
+      fallback: m(msg("Try again.")),
     });
   };
 

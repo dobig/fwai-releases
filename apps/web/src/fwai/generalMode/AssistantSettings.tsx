@@ -3,7 +3,6 @@
 // keep their stored values and still apply.
 import { useAtomValue } from "@effect/atom-react";
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
-import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import {
   FWAI_BOT_NAME,
   type EnvironmentId,
@@ -12,6 +11,7 @@ import {
 import { T, msg, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
+import { toastAgentOperationFailure } from "../../components/personalAgent/agentOperationToast";
 import { AdvancedSettings } from "../../components/settings/AdvancedSettings";
 import { SentAgentRequests } from "../../components/personalAgent/AgentRequestsCard";
 import { OpenConversationRow } from "../../components/personalAgent/OpenConversationRow";
@@ -35,7 +35,6 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
-import { toastManager } from "../../components/ui/toast";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { personalAgent } from "../../state/personalAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -122,13 +121,10 @@ function AssistantRows({
     setTurningOff(true);
     const result = await disable();
     setTurningOff(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Could not turn the agent off")),
-        description: m(msg("Try again.")),
-      });
-    }
+    toastAgentOperationFailure(result, m, {
+      title: m(msg("Could not turn the agent off")),
+      fallback: m(msg("Try again.")),
+    });
   };
   const toggle = async (checked: boolean) => {
     if (!checked && (state === null || !state.relayLinked)) return turnOffByRelay();

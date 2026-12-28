@@ -45,6 +45,8 @@ export interface ChatFixtureOptions {
   readonly attachmentScope?: object;
   /** Puts your own AI (Planner) on this thread, so its owner-only model shows. */
   readonly ownBotThread?: ChatFixtureOwnBotThread | undefined;
+  /** The personal agent and shares: where a share points, the relay's age, going offline. */
+  readonly personalAgent?: Omit<PersonalAgentFixture.PersonalAgentFixtureOptions, "ownBotThread">;
 }
 
 const notInFixture = () =>
@@ -650,11 +652,15 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
 export const layer = (options: ChatFixtureOptions = {}) => Layer.unwrap(make(options));
 
 /**
- * Provided to the connection layer, it puts the fixture in place of the relay's chat and of the
- * personal agent inbox.
+ * Provided to the connection layer, it puts the fixture in place of the relay's chat, the personal
+ * agent inbox and the threads shared with you.
  */
 export const layerOverride = (options: ChatFixtureOptions = {}) =>
   Layer.mergeAll(
     Layer.succeed(FwaiChatLayerOverride, layer(options)),
-    Layer.succeed(PersonalAgentLayerOverride, PersonalAgentFixture.layer(options.ownBotThread)),
+    Layer.succeed(PersonalAgentLayerOverride, PersonalAgentFixture.layer),
+    PersonalAgentFixture.relayOverride({
+      ...options.personalAgent,
+      ownBotThread: options.ownBotThread,
+    }),
   );

@@ -246,18 +246,36 @@ export async function runFwaiRelayPersonalAgentClientAction(
         requestId,
         decision: fwaiAcceptDecision(found, request.text, request.proposedAction),
       });
-      return { type: "ok", result: { action: "relay_personal_agent", request: decided } };
+      return {
+        type: "ok",
+        result: {
+          action: "relay_personal_agent",
+          ...(decided === undefined ? {} : { request: decided }),
+        },
+      };
     }
     case "decide": {
       const decided = await run(agent.decide, {
         requestId: need(request.requestId, "requestId"),
         decision: need(request.decision, "decision"),
       });
-      return { type: "ok", result: { action: "relay_personal_agent", request: decided } };
+      return {
+        type: "ok",
+        result: {
+          action: "relay_personal_agent",
+          ...(decided === undefined ? {} : { request: decided }),
+        },
+      };
     }
     case "cancel": {
       const cancelled = await run(agent.cancel, need(request.requestId, "requestId"));
-      return { type: "ok", result: { action: "relay_personal_agent", request: cancelled } };
+      return {
+        type: "ok",
+        result: {
+          action: "relay_personal_agent",
+          ...(cancelled === undefined ? {} : { request: cancelled }),
+        },
+      };
     }
     case "block":
     case "unblock": {

@@ -41,6 +41,8 @@ import type {
 import type {
   FeatureGuideSeen,
   FwaiRelayApi,
+  RelayClientSyncClosedError,
+  RelayClientSyncConflictError,
   RelayFeatureGuidesResponse,
 } from "@t3tools/contracts/fwai/relayApi";
 import {
@@ -73,6 +75,8 @@ type FwaiChatBotPermissionsClient = FwaiRelayClient["fwaiChatBotPermissions"];
 type FwaiChatBotPermissionsUrls = HttpApiClient.UrlBuilder<
   typeof FwaiRelayApi
 >["fwaiChatBotPermissions"];
+type FwaiClientSyncClient = FwaiRelayClient["fwaiClientSync"];
+type FwaiClientSyncUrls = HttpApiClient.UrlBuilder<typeof FwaiRelayApi>["fwaiClientSync"];
 type FwaiFeatureGuidesClient = FwaiRelayClient["fwaiFeatureGuides"];
 type FwaiFeatureGuidesUrls = HttpApiClient.UrlBuilder<typeof FwaiRelayApi>["fwaiFeatureGuides"];
 
@@ -83,7 +87,9 @@ export type FwaiChatRelayError =
   | RelayChatInviteUnavailableError
   | RelayChatRateLimitedError
   | RelayChatBotNotFoundError
-  | RelayChatBotRefusedError;
+  | RelayChatBotRefusedError
+  | RelayClientSyncConflictError
+  | RelayClientSyncClosedError;
 
 /** Every failure a `fwaiChat` endpoint call can end in, before it is mapped. */
 export type FwaiChatCallError =
@@ -99,7 +105,8 @@ export type FwaiChatCallError =
       readonly [Name in keyof FwaiChatBotPermissionsClient]: Effect.Error<
         ReturnType<FwaiChatBotPermissionsClient[Name]>
       >;
-    }[keyof FwaiChatBotPermissionsClient];
+    }[keyof FwaiChatBotPermissionsClient]
+  | Effect.Error<ReturnType<FwaiClientSyncClient["syncClientMessages"]>>;
 
 /** `call relay chat` failures, in ManagedRelayClient's table of request actions. */
 export const FWAI_CHAT_REQUEST_FAILED_TEXT = {
@@ -143,6 +150,18 @@ export type FwaiChatRequest<A, E extends FwaiChatCallError> = (
       };
       readonly call: (
         client: FwaiChatBotPermissionsClient,
+        headers: FwaiChatDpopHeaders,
+      ) => Effect.Effect<A, E>;
+    }
+  | {
+      /** fwai: the clients' message channel, signed like chat. */
+      readonly group: "fwaiClientSync";
+      readonly target: (urls: FwaiClientSyncUrls) => {
+        readonly method: HttpMethod.HttpMethod;
+        readonly url: string;
+      };
+      readonly call: (
+        client: FwaiClientSyncClient,
         headers: FwaiChatDpopHeaders,
       ) => Effect.Effect<A, E>;
     }
@@ -203,9 +222,11 @@ export function makeFwaiChatCall(
               ? input.request.target(deps.fwaiUrlBuilder.fwaiChatBots)
               : input.request.group === "fwaiChatBotPermissions"
                 ? input.request.target(deps.fwaiUrlBuilder.fwaiChatBotPermissions)
-                : input.request.group === "fwaiFeatureGuides"
-                  ? input.request.target(deps.fwaiUrlBuilder.fwaiFeatureGuides)
-                  : input.request.target(deps.fwaiUrlBuilder.fwaiChat),
+                : input.request.group === "fwaiClientSync"
+                  ? input.request.target(deps.fwaiUrlBuilder.fwaiClientSync)
+                  : input.request.group === "fwaiFeatureGuides"
+                    ? input.request.target(deps.fwaiUrlBuilder.fwaiFeatureGuides)
+                    : input.request.target(deps.fwaiUrlBuilder.fwaiChat),
         },
         (authorization) => {
           const headers = deps.dpopHeaders(authorization);
@@ -215,9 +236,11 @@ export function makeFwaiChatCall(
               ? request.call(deps.fwaiClient.fwaiChatBots, headers)
               : request.group === "fwaiChatBotPermissions"
                 ? request.call(deps.fwaiClient.fwaiChatBotPermissions, headers)
-                : request.group === "fwaiFeatureGuides"
-                  ? request.call(deps.fwaiClient.fwaiFeatureGuides, headers)
-                  : request.call(deps.fwaiClient.fwaiChat, headers)
+                : request.group === "fwaiClientSync"
+                  ? request.call(deps.fwaiClient.fwaiClientSync, headers)
+                  : request.group === "fwaiFeatureGuides"
+                    ? request.call(deps.fwaiClient.fwaiFeatureGuides, headers)
+                    : request.call(deps.fwaiClient.fwaiChat, headers)
           ).pipe(Effect.mapError(mapError));
           const TimedOut = deps.fwaiChatTimedOut;
           const timeoutMs = request.timeoutMs;

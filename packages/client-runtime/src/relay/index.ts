@@ -5,3 +5,5 @@ export * from "./errorPresentation.ts";
 export * as ManagedRelay from "./managedRelay.ts";
 export * from "./managedRelayState.ts";
 export * as SharedThreads from "./sharedThreads.ts";
+export { ClientSyncEnvironment } from "./fwaiSync/agentSharesSync.ts"; // fwai: message channel stage
+export { isClientOperationUnknown } from "./fwaiSync/clientOperationErrors.ts"; // fwai: message channel

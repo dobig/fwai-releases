@@ -6,17 +6,13 @@ import {
   requestsForApproval,
   requestsForThread,
 } from "@t3tools/client-runtime/sharing/personal-agent";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type { AgentRequest, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T, Var, msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useNamedProjects } from "~/fwai/generalMode/assistantProject";
 import { useProjects } from "~/state/entities";
-import { failureCopy, knownCopy } from "~/fwai/knownCopy";
+import { knownCopy } from "~/fwai/knownCopy";
 import {
   professionalActionCopy,
   receivedRequestStatusCopy,
@@ -37,8 +33,8 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { ChildThreadQuestions } from "./ChildThreadQuestions";
-import { toastManager } from "../ui/toast";
 import { useAgentApproval } from "./useAgentApproval";
+import { toastAgentOperationFailure } from "./agentOperationToast";
 
 /** Requests waiting for the signed-in person's decision; empty without any. */
 export function AgentApprovalList({ emptyText }: { readonly emptyText?: string }) {
@@ -351,19 +347,12 @@ function ThreadAgentRequestCards({
                 size="xs"
                 variant="ghost"
                 onClick={() =>
-                  void cancel(request.id).then((result) => {
-                    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                      toastManager.add({
-                        type: "error",
-                        title: m(msg("Could not cancel the request")),
-                        description: failureCopy(
-                          squashAtomCommandFailure(result),
-                          m,
-                          m(msg("Try again.")),
-                        ),
-                      });
-                    }
-                  })
+                  void cancel(request.id).then((result) =>
+                    toastAgentOperationFailure(result, m, {
+                      title: m(msg("Could not cancel the request")),
+                      fallback: m(msg("Try again.")),
+                    }),
+                  )
                 }
               >
                 {m(msg("Cancel"))}

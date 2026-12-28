@@ -14,10 +14,6 @@ import {
   personalAgentRequestThreadId,
   withoutPersonalAgentThreads,
 } from "@t3tools/client-runtime/fwai/personal-agent-threads";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type { AgentDecision, AgentRequest, ThreadId } from "@t3tools/contracts";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
@@ -34,9 +30,7 @@ import { useColleagueName, useOrganizationDirectory } from "../cloud/fwaiAccount
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { FwaiDecisionCard, FwaiDecisionTitle } from "../../fwai/decisionCard/FwaiDecisionCard";
 import { useHeldFor } from "../../fwai/personalAgent/useHeldFor";
-
-const failureMessage = (failure: unknown) =>
-  failure instanceof Error && failure.message ? failure.message : "Try again.";
+import { alertAgentOperationFailure } from "../personalAgent/agentOperationAlert";
 
 const INPUT_CLASS_NAME =
   "max-h-48 min-h-20 rounded-xl bg-subtle p-3 font-sans text-sm text-foreground";
@@ -66,12 +60,7 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
     setRecording(true);
     const result = await decideCommand({ requestId: request.id, decision });
     setRecording(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      Dialog.alert(
-        "Could not record your decision",
-        failureMessage(squashAtomCommandFailure(result)),
-      );
-    }
+    await alertAgentOperationFailure(result, "Could not record your decision");
   };
   const reject = () =>
     Dialog.prompt({
@@ -363,11 +352,9 @@ export function SentRequestCard(props: {
       cancelText: "Keep",
       destructive: true,
       onConfirm: () =>
-        void cancel(request.id).then((result) => {
-          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-            Dialog.alert("Could not cancel", failureMessage(squashAtomCommandFailure(result)));
-          }
-        }),
+        void cancel(request.id).then((result) =>
+          alertAgentOperationFailure(result, "Could not cancel"),
+        ),
     });
   return (
     <View className="gap-1 rounded-2xl border border-border bg-card p-3">

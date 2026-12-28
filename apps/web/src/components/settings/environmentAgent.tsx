@@ -38,6 +38,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
+import { toastAgentOperationFailure } from "../personalAgent/agentOperationToast";
 
 /**
  * One environment's agent settings and every way to change them. They are read when shown, and
@@ -333,8 +334,9 @@ export function BlockedPeopleRows({ blocked }: { readonly blocked: ReadonlyArray
       });
       return;
     }
-    await setBlocked({ accountId: member.user_id, blocked: true });
-    setName("");
+    const result = await setBlocked({ accountId: member.user_id, blocked: true });
+    if (result._tag === "Success") setName("");
+    toastAgentOperationFailure(result, m);
   };
   return (
     <>
@@ -368,7 +370,11 @@ export function BlockedPeopleRows({ blocked }: { readonly blocked: ReadonlyArray
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => void setBlocked({ accountId, blocked: false })}
+              onClick={() =>
+                void setBlocked({ accountId, blocked: false }).then((result) =>
+                  toastAgentOperationFailure(result, m),
+                )
+              }
             >
               {m(msg("Unblock"))}
             </Button>

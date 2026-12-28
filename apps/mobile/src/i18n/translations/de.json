@@ -11556,6 +11556,8 @@
   "baeb1c0595509188": "Nicht unterstütztes ZIP64-Verzeichnis.",
   "fd84b9005becf313": "Dieses ZIP64-Verzeichnis ist zu groß oder beschädigt.",
   "cc563f6e2a0129a4": "Dieses ZIP-Verzeichnis ist beschädigt.",
+  "0a36824e20ebab9c": "Keine Netzwerkverbindung.",
+  "2a93b313a4e77c40": "Ergebnis unbekannt",
   "0bb31efa69b62247": "Umgebung ansehen",
   "f79fceddc0490be3": "Threads, Status, Checkpoints und Konfiguration lesen.",
   "d4d523fadb7d9297": "Aufgaben steuern",

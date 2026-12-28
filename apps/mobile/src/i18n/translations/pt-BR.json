@@ -11479,6 +11479,8 @@
   "baeb1c0595509188": "Diretório ZIP64 não suportado.",
   "fd84b9005becf313": "Este diretório ZIP64 é grande demais ou está danificado.",
   "cc563f6e2a0129a4": "Este diretório ZIP está danificado.",
+  "0a36824e20ebab9c": "Sem conexão de rede.",
+  "2a93b313a4e77c40": "Resultado desconhecido",
   "0bb31efa69b62247": "Ver ambiente",
   "f79fceddc0490be3": "Ler threads, status, checkpoints e configuração.",
   "d4d523fadb7d9297": "Operar tarefas",

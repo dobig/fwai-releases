@@ -26,7 +26,18 @@ export const layerWebChatFixture =
                 ownBotThread?.threadId ?? "fixture-thread-planner",
               ),
             });
-            return fixture.layerOverride({ attachmentScope: makeBlobScope(), ownBotThread });
+            return fixture.layerOverride({
+              attachmentScope: makeBlobScope(),
+              ownBotThread,
+              // Alice's share points at this real thread; `legacy` makes the relay an older one.
+              personalAgent: {
+                sharedThread: fixtureThread("t3code:fwai-chat-fixture-shared-thread"),
+                sync:
+                  fixtureSetting("t3code:fwai-chat-fixture-sync") === "legacy"
+                    ? "legacy"
+                    : "channel",
+              },
+            });
           }),
         ),
       )
@@ -37,10 +48,18 @@ export const layerWebChatFixture =
  * fixture AI on that real thread, so its owner-only model shows.
  */
 function fixtureOwnBotThread() {
+  return fixtureThread("t3code:fwai-chat-fixture-bot-thread");
+}
+
+/** localStorage `key` = `<environmentId>/<threadId>`. */
+function fixtureThread(key: string) {
+  const [environmentId, threadId] = fixtureSetting(key)?.split("/") ?? [];
+  return environmentId && threadId ? { environmentId, threadId } : undefined;
+}
+
+function fixtureSetting(key: string) {
   try {
-    const [environmentId, threadId] =
-      window.localStorage.getItem("t3code:fwai-chat-fixture-bot-thread")?.split("/") ?? [];
-    return environmentId && threadId ? { environmentId, threadId } : undefined;
+    return window.localStorage.getItem(key) ?? undefined;
   } catch {
     return undefined;
   }

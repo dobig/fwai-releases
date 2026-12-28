@@ -46,6 +46,7 @@ import { flushSync } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
 import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useFwaiRememberFolds } from "./useFwaiRememberFolds"; // fwai:
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
@@ -1269,6 +1270,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   };
   const handleScrollStable = useStableCallback(handleScroll);
+  const fwaiFolds = [expandedRunIds, expandedWorkGroupIds, expandedAttemptIds]; // fwai: folds are remembered when toggled, not only on scroll
+  useFwaiRememberFolds(fwaiFolds, () => rememberPosition(liveFollowEnabled && !anchoredEndSpace)); // fwai:
   const historyHasMore = historyControls?.hasMoreHistory ?? false;
   const historyLoading = historyControls?.loading ?? false;
   const historyError = historyControls?.error ?? null;

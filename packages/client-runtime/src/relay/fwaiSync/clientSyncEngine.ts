@@ -46,8 +46,11 @@ export interface TopicRef {
 export class ClientSyncTransportFailure extends Schema.TaggedError<ClientSyncTransportFailure>()(
   "ClientSyncTransportFailure",
   {
-    /** `not_found`: an older relay, or the entry is closed there; `failed`: nothing is known. */
-    reason: Schema.Literals(["not_found", "account_mismatch", "failed"]),
+    /**
+     * `not_found`: an older relay, or the entry is closed there; `not_sent`: it never left the
+     * device (no sign-in); `failed`: nothing is known.
+     */
+    reason: Schema.Literals(["not_found", "account_mismatch", "not_sent", "failed"]),
   },
 ) {}
 
@@ -58,7 +61,8 @@ export type ClientSyncTransport = (
 
 export type OperationOutcome =
   | { readonly _tag: "Accepted"; readonly data?: unknown }
-  | { readonly _tag: "Refused"; readonly code: string }
+  /** `data`: the relay's short reason, if it gave one; an old endpoint's own failure. */
+  | { readonly _tag: "Refused"; readonly code: string; readonly data?: unknown }
   /** Sent without an answer before the old endpoint took over: it may or may not have run. */
   | { readonly _tag: "Unknown" }
   /** Not sent: there was no network. */
@@ -87,6 +91,8 @@ export interface ClientTopicHandler<B = unknown, P = unknown> {
   }) => Effect.Effect<ReadonlyArray<TopicRef> | void>;
   /** No access, or no longer there: stop syncing it. Never deletes local history. */
   readonly gone: (key: string) => Effect.Effect<void>;
+  /** A read of it failed; it is asked for again after a backoff. */
+  readonly failed?: (key: string) => Effect.Effect<void>;
   /** This relay does not serve the topic (404, `unsupported`, switch closed): read the old way. */
   readonly legacy: (key: string) => Effect.Effect<void>;
 }
@@ -330,6 +336,13 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       { discard: true },
     );
 
+  const notifyFailed = (states: ReadonlyArray<ItemState>) =>
+    Effect.forEach(
+      states,
+      (state) => topics.get(state.ref.topic)?.failed?.(state.ref.key) ?? Effect.void,
+      { discard: true },
+    );
+
   /** One at a time and in order; a push that comes meanwhile waits behind the rest. */
   const flushBuffered = Effect.fn("ClientSyncEngine.flushBuffered")(function* (state: ItemState) {
     if (state.inFlight > 0 || state.flushing) return;
@@ -386,10 +399,12 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     const askedById = new Map(asked.map((entry) => [refId(entry.state.ref), entry]));
     const seen = new Set<string>();
     const judged: Array<Judged> = [];
+    const failedReads: Array<ItemState> = [];
     const at = yield* now;
     const retryLater = (state: ItemState, failed: boolean) => {
       state.dirty = true;
       if (failed) {
+        failedReads.push(state);
         state.failures += 1;
         state.notBefore = at + backoff(state.failures, RETRY_BASE_MS, RETRY_MAX_MS);
       } else {
@@ -487,6 +502,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     }
 
     const overtaken = yield* conclude;
+    yield* notifyFailed(failedReads);
 
     const ordered = judged.slice().sort((a, b) => (a.handler.order ?? 0) - (b.handler.order ?? 0));
     for (const entry of ordered) {
@@ -589,6 +605,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
         state.failures += 1;
         state.notBefore = failedAt + backoff(state.failures, RETRY_BASE_MS, RETRY_MAX_MS);
       }
+      yield* notifyFailed(asked.filter(({ state }) => followed(state)).map(({ state }) => state));
     });
     let done = false;
     yield* inRequest(
@@ -615,13 +632,18 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     );
   });
 
+  /** Outcomes a response concludes, told once its reads are applied. */
+  type Settled = Array<readonly [PendingOperation, OperationOutcome]>;
+
   const resolve = Effect.fn("ClientSyncEngine.resolve")(function* (
     operation: PendingOperation,
     outcome: OperationOutcome,
+    later?: Settled,
   ) {
     const index = queue.indexOf(operation);
     if (index >= 0) queue.splice(index, 1);
-    yield* Deferred.succeed(operation.outcome, outcome);
+    if (later === undefined) yield* Deferred.succeed(operation.outcome, outcome);
+    else later.push([operation, outcome]);
   });
 
   const affected = (operation: PendingOperation) =>
@@ -634,10 +656,13 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
    * The old endpoint takes an operation the relay never ran, and only such a one. Either way the
    * old endpoints change the items it affects; those are returned.
    */
-  const toLegacy = Effect.fn("ClientSyncEngine.toLegacy")(function* (operation: PendingOperation) {
+  const toLegacy = Effect.fn("ClientSyncEngine.toLegacy")(function* (
+    operation: PendingOperation,
+    later?: Settled,
+  ) {
     const states = affected(operation);
     if (operation.inconclusive && operation.handler.legacyAfterUnknown !== true) {
-      yield* resolve(operation, { _tag: "Unknown" });
+      yield* resolve(operation, { _tag: "Unknown" }, later);
       yield* readLegacy(states.map((state) => state.ref));
       return states;
     }
@@ -649,7 +674,8 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     for (const state of states) change(state);
     // An old endpoint that failed may or may not have run it.
     const outcome: OperationOutcome = exit._tag === "Success" ? exit.value : { _tag: "Unknown" };
-    yield* Deferred.succeed(operation.outcome, outcome);
+    if (later === undefined) yield* Deferred.succeed(operation.outcome, outcome);
+    else later.push([operation, outcome]);
     return states;
   });
 
@@ -743,8 +769,11 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
               for (const operation of batch) operation.sends -= 1;
               return yield* enterFallback;
             }
-            // 409: the relay did nothing; anything else may have run.
-            if (result.failure.reason !== "account_mismatch") {
+            // 409 or never sent: the relay did nothing; anything else may have run.
+            if (
+              result.failure.reason !== "account_mismatch" &&
+              result.failure.reason !== "not_sent"
+            ) {
               for (const operation of batch) operation.inconclusive = true;
             }
             sendFailures += 1;
@@ -754,6 +783,8 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
           const response = result.success;
           const results = new Map(response.results.map((entry) => [entry.id, entry]));
           let unanswered = false;
+          // A caller that waits on an outcome then already sees what the response read back.
+          const later: Settled = [];
           const conclude = Effect.gen(function* () {
             const overtaken = new Set<ItemState>();
             let readAgain = false;
@@ -777,22 +808,35 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
               }
               if (entry.refused === "unsupported") {
                 unsupportedTypes.add(operation.type);
-                for (const state of yield* toLegacy(operation)) overtaken.add(state);
+                for (const state of yield* toLegacy(operation, later)) overtaken.add(state);
               } else if (entry.refused !== undefined) {
-                yield* resolve(operation, { _tag: "Refused", code: entry.refused });
+                yield* resolve(
+                  operation,
+                  entry.data === undefined
+                    ? { _tag: "Refused", code: entry.refused }
+                    : { _tag: "Refused", code: entry.refused, data: entry.data },
+                  later,
+                );
               } else {
                 yield* resolve(
                   operation,
                   entry.data === undefined
                     ? { _tag: "Accepted" }
                     : { _tag: "Accepted", data: entry.data },
+                  later,
                 );
               }
             }
             if (readAgain) yield* kickRead;
             return overtaken;
           });
-          yield* applyReads(response, served, sentGeneration, conclude);
+          yield* applyReads(response, served, sentGeneration, conclude).pipe(
+            Effect.ensuring(
+              Effect.forEach(later, ([operation, outcome]) =>
+                Deferred.succeed(operation.outcome, outcome),
+              ),
+            ),
+          );
           if (unanswered) {
             sendFailures += 1;
             const hint = (response.retryAfter ?? 0) * 1_000;

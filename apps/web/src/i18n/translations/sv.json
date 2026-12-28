@@ -5873,6 +5873,8 @@
   "baeb1c0595509188": "ZIP64-katalogen stöds inte.",
   "fd84b9005becf313": "Den här ZIP64-katalogen är för stor eller skadad.",
   "cc563f6e2a0129a4": "Den här ZIP-katalogen är skadad.",
+  "0a36824e20ebab9c": "Ingen nätverksanslutning.",
+  "2a93b313a4e77c40": "Resultatet är okänt",
   "0bb31efa69b62247": "Visa miljö",
   "f79fceddc0490be3": "Läsa trådar, status, kontrollpunkter och konfiguration.",
   "d4d523fadb7d9297": "Hantera uppgifter",

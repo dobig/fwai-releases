@@ -356,6 +356,12 @@ describe("chat attachments", () => {
     // The thread's gallery over the message's images, each kept on this device and shown from it.
     await vi.waitFor(() => expect(shown()).toMatch(/^blob:/));
     const first = shown();
+    // The arrow keys reach the gallery once its focus has moved in.
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="dialog"]')?.contains(document.activeElement)).toBe(
+        true,
+      ),
+    );
     await userEvent.keyboard("{ArrowRight}");
     await vi.waitFor(() => expect(shown()).not.toBe(first));
     expect(shown()).toMatch(/^blob:/);

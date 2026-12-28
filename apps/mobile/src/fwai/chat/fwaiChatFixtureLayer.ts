@@ -26,7 +26,25 @@ export const layerMobileChatFixture =
                 ownBotThread?.threadId ?? "fixture-thread-planner",
               ),
             });
-            return fixture.layerOverride({ attachmentScope: makeTempScope(), ownBotThread });
+            // `…_SHARED_THREAD` points Alice's share at a real thread, `…_SYNC=legacy` makes the
+            // relay an older one, `…_OFFLINE_AFTER=<seconds>` makes decisions find no network then.
+            const offlineAfter = Number(
+              process.env.EXPO_PUBLIC_T3CODE_FWAI_CHAT_FIXTURE_OFFLINE_AFTER || Number.NaN,
+            );
+            return fixture.layerOverride({
+              attachmentScope: makeTempScope(),
+              ownBotThread,
+              personalAgent: {
+                sharedThread: fixtureThread(
+                  process.env.EXPO_PUBLIC_T3CODE_FWAI_CHAT_FIXTURE_SHARED_THREAD,
+                ),
+                sync:
+                  process.env.EXPO_PUBLIC_T3CODE_FWAI_CHAT_FIXTURE_SYNC === "legacy"
+                    ? "legacy"
+                    : "channel",
+                offlineAfterSeconds: Number.isFinite(offlineAfter) ? offlineAfter : undefined,
+              },
+            });
           }),
         ),
       )
@@ -37,7 +55,11 @@ export const layerMobileChatFixture =
  * fixture AI on that real thread, so its owner-only model shows.
  */
 function fixtureOwnBotThread() {
-  const [environmentId, threadId] =
-    process.env.EXPO_PUBLIC_T3CODE_FWAI_CHAT_FIXTURE_BOT_THREAD?.split("/") ?? [];
+  return fixtureThread(process.env.EXPO_PUBLIC_T3CODE_FWAI_CHAT_FIXTURE_BOT_THREAD);
+}
+
+/** `<environmentId>/<threadId>`. */
+function fixtureThread(value: string | undefined) {
+  const [environmentId, threadId] = value?.split("/") ?? [];
   return environmentId && threadId ? { environmentId, threadId } : undefined;
 }

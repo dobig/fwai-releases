@@ -56,6 +56,7 @@ import { SettingsActionRow } from "./components/SettingsActionRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { alertAgentOperationFailure } from "../personalAgent/agentOperationAlert";
 
 const failureMessage = (failure: unknown, fallback = "Try again.") =>
   failure instanceof Error && failure.message ? failure.message : fallback;
@@ -108,14 +109,9 @@ function SignedInAgentSettings() {
       : (presentationById.get(relayState.agent.environmentId)?.entry.target.label ??
         "another environment");
   const turnOff = () =>
-    void disable().then((result) => {
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        Dialog.alert(
-          "Could not turn the agent off",
-          failureMessage(squashAtomCommandFailure(result)),
-        );
-      }
-    });
+    void disable().then((result) =>
+      alertAgentOperationFailure(result, "Could not turn the agent off"),
+    );
   return (
     <>
       <SettingsSection title={FWAI_BOT_NAME}>
@@ -578,8 +574,9 @@ function BlockedPeopleSection(props: { readonly blocked: ReadonlyArray<string> }
       Dialog.alert(`No one named "${name.trim()}" in your organization`);
       return;
     }
-    await setBlocked({ accountId: member.user_id, blocked: true });
-    setName("");
+    const result = await setBlocked({ accountId: member.user_id, blocked: true });
+    if (result._tag === "Success") setName("");
+    await alertAgentOperationFailure(result, "Could not block them");
   };
   return (
     <SettingsSection title="Blocked" footer="Blocked people cannot ask your agent anything.">
@@ -587,7 +584,11 @@ function BlockedPeopleSection(props: { readonly blocked: ReadonlyArray<string> }
         <BlockedPersonRow
           key={accountId}
           accountId={accountId}
-          onUnblock={() => void setBlocked({ accountId, blocked: false })}
+          onUnblock={() =>
+            void setBlocked({ accountId, blocked: false }).then((result) =>
+              alertAgentOperationFailure(result, "Could not unblock them"),
+            )
+          }
         />
       ))}
       <View className="flex-row items-center gap-2 p-3">

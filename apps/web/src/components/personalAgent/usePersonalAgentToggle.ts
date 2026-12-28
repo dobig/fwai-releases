@@ -13,6 +13,7 @@ import { personalAgent } from "~/state/personalAgent";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { toastManager } from "../ui/toast";
+import { toastAgentOperationFailure } from "./agentOperationToast";
 
 /**
  * Off goes through the relay, so it works from any device. On reuses the agent's last provider and
@@ -40,13 +41,10 @@ export function usePersonalAgentToggle() {
   const apply = async (enabled: boolean) => {
     if (!enabled) {
       const result = await disable();
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not turn the agent off`,
-          description: failureCopy(squashAtomCommandFailure(result), m, gt`Try again.`),
-        });
-      }
+      toastAgentOperationFailure(result, m, {
+        title: gt`Could not turn the agent off`,
+        fallback: gt`Try again.`,
+      });
       return;
     }
     if (environmentId === null) {

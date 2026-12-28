@@ -37,6 +37,7 @@ import { Textarea } from "../ui/textarea";
 import { AgentModelRow, BlockedPeopleRows, useEnvironmentAgent } from "./environmentAgent";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { toastAgentOperationFailure } from "../personalAgent/agentOperationToast";
 
 export function AgentSettingsPanel() {
   return useProfessionalMode() ? <ProfessionalAgentSettings /> : <AssistantSettings />;
@@ -141,6 +142,7 @@ function ProfessionalAgentSettings() {
 
 /** Works from any device, even while the agent's environment is offline. */
 function RelayTurnOffButton() {
+  const m = useMessages();
   const disable = useAtomCommand(personalAgent.disable, { reportFailure: false });
   return (
     <Button
@@ -148,7 +150,12 @@ function RelayTurnOffButton() {
       variant="outline"
       onClick={() => {
         assistantUsedByHand();
-        void disable();
+        void disable().then((result) =>
+          toastAgentOperationFailure(result, m, {
+            title: m(msg("Could not turn the agent off")),
+            fallback: m(msg("Try again.")),
+          }),
+        );
       }}
     >
       <T>Turn off</T>

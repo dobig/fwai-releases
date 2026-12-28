@@ -560,6 +560,9 @@ describe("MessagesTimeline work rows", () => {
 
     // fwai: the first layout of a thread follows the end instantly, so stream only after it settles
     await vi.waitFor(() => expect(container.querySelector("[data-timeline-settling]")).toBeNull());
+    // fwai: and after Legend's initial scroll reveals its rows; a row streamed sooner restarts that scroll at the top
+    const endRow = (list = props.listRef.current!.getState()) => list.elementAtIndex(list.end); // fwai:
+    await vi.waitFor(() => expect(endRow()?.parentElement?.style.opacity).toBe("1")); // fwai:
     // Start a smooth streaming pin, then narrow the viewport while it is running.
     await screen.rerender(
       <MessagesTimeline {...props} timelineEntries={[...entries, reply("first")]} />,

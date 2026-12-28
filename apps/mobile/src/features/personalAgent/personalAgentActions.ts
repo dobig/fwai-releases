@@ -16,6 +16,7 @@ import { useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { openSettings } from "../settings/settings-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { alertAgentOperationFailure } from "./agentOperationAlert";
 
 const failureMessage = (failure: unknown) =>
   failure instanceof Error && failure.message ? failure.message : "Try again.";
@@ -77,12 +78,7 @@ export function usePersonalAgentToggle() {
   const apply = async (enabled: boolean) => {
     if (!enabled) {
       const result = await disable();
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        Dialog.alert(
-          "Could not turn the agent off",
-          failureMessage(squashAtomCommandFailure(result)),
-        );
-      }
+      await alertAgentOperationFailure(result, "Could not turn the agent off");
       return;
     }
     const environmentId = environments.length === 1 ? environments[0]!.environmentId : null;
