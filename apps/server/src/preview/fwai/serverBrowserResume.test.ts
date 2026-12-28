@@ -20,7 +20,7 @@ import { vi } from "vite-plus/test";
 import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as Broker from "../../mcp/PreviewAutomationBroker.ts";
-import * as VaultService from "../../vault/VaultService.ts";
+import * as FwaiVaultFill from "./vaultFill.testkit.ts";
 import * as DesktopChannel from "../DesktopBrowserChannel.ts";
 import * as Manager from "../Manager.ts";
 import * as PreviewAgentActivity from "../PreviewAgentActivity.ts";
@@ -92,7 +92,7 @@ const layer = ServerBrowser.layer.pipe(
           installed: Effect.succeedNone,
         }),
       ),
-      Layer.mock(VaultService.VaultService)({}),
+      FwaiVaultFill.secretRequests(),
     ),
   ),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-fwai-resume-" })),

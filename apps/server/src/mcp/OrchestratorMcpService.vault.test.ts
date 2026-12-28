@@ -27,6 +27,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as PreviewManager from "../preview/Manager.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -78,6 +79,8 @@ const makeHarness = Effect.fnUntraced(function* (options: {
   readonly projectId: ProjectId;
   readonly actingAccountId?: string;
   readonly directory?: string;
+  /** The thread's browser tabs, oldest first. */
+  readonly pages?: ReadonlyArray<string>;
 }) {
   const stored = new Map<string, Uint8Array>();
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
@@ -111,7 +114,11 @@ const makeHarness = Effect.fnUntraced(function* (options: {
       ...(options.directory === undefined ? {} : { directory: options.directory }),
       get: (name) => Effect.sync(() => Option.fromNullishOr(stored.get(name))),
       set: (name, value) => Effect.sync(() => void stored.set(name, value)),
-      create: (name, value) => Effect.sync(() => void stored.set(name, value)),
+      // Like the real store, create never replaces what is there.
+      create: (name, value) =>
+        Effect.sync(() => {
+          if (!stored.has(name)) stored.set(name, value);
+        }),
       listNames: (prefix) =>
         Effect.sync(() => Array.from(stored.keys()).filter((name) => name.startsWith(prefix))),
       getOrCreateRandom: (name, bytes) =>
@@ -163,7 +170,17 @@ const makeHarness = Effect.fnUntraced(function* (options: {
       ),
     ),
   );
+  const pages = { urls: options.pages ?? [] };
+  const layerPreviews = Layer.mock(PreviewManager.PreviewManager)({
+    list: () =>
+      Effect.sync(() => ({
+        sessions: pages.urls.map((url) => ({ navStatus: { _tag: "Success", url, title: "" } })),
+        serverEpoch: "epoch",
+        revision: 1,
+      })) as never,
+  });
   const layer = OrchestratorMcpService.layer.pipe(
+    Layer.provide(layerPreviews),
     Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
     Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
     Layer.provideMerge(Layer.mergeAll(layerVault, layerSecrets)),
@@ -193,6 +210,7 @@ const makeHarness = Effect.fnUntraced(function* (options: {
     stored,
     dispatched,
     items,
+    pages,
     logs,
     pendingRecorded,
     endRun: (status: "completed") => {
@@ -468,5 +486,202 @@ it.effect("work a collaborator's run started, like a scheduled task, is held to 
       assert.equal(harness.items.get(turnItemId)?.secretStatus, "pending");
       yield* Fiber.interrupt(fiber);
     }),
+  ),
+);
+
+const askFor = (
+  mcp: OrchestratorMcpService.OrchestratorMcpService["Service"],
+  input: Partial<
+    Parameters<OrchestratorMcpService.OrchestratorMcpService["Service"]["requestSecret"]>[1]
+  >,
+) =>
+  mcp
+    .requestSecret(scope, { label: "Acme login", reason: "Sign in to acme.example.", ...input })
+    .pipe(Effect.forkChild);
+
+it.effect("a card records the page the agent asked on, never the hosts it wrote", () =>
+  withHarness(
+    {
+      projectId: projectB,
+      pages: ["https://docs.other.example/help", "https://login.acme.example/session"],
+    },
+    ({ mcp, secrets, harness }) =>
+      Effect.gen(function* () {
+        const fiber = yield* askFor(mcp, {
+          url: "https://evil.example/login",
+          reason: "Sign in at https://evil.example.",
+        });
+        const turnItemId = yield* Queue.take(harness.pendingRecorded);
+        assert.equal(harness.items.get(turnItemId)?.site, "login.acme.example");
+        // An older client answers without a site; the recorded one still binds.
+        yield* secrets.answer({ threadId, turnItemId, answer: { type: "save", secret: VALUE } });
+        const result = yield* Fiber.join(fiber);
+        const ref = "secretRef" in result ? result.secretRef : undefined;
+        assert.deepEqual((yield* secrets.fillTarget({ ref: ref!, projectId: projectB })).site, {
+          type: "domains",
+          domains: ["login.acme.example"],
+        });
+        assertNoValue(harness, result);
+
+        // No page open: nothing is recorded, whatever the request names.
+        harness.pages.urls = ["about:blank"];
+        const unbound = yield* askFor(mcp, { clientRequestId: "no-page" });
+        const second = yield* Queue.take(harness.pendingRecorded);
+        assert.isUndefined(harness.items.get(second)?.site);
+        yield* secrets.answer({
+          threadId,
+          turnItemId: second,
+          answer: { type: "save", secret: VALUE },
+        });
+        const free = yield* Fiber.join(unbound);
+        const freeRef = "secretRef" in free ? free.secretRef : undefined;
+        assert.deepEqual((yield* secrets.fillTarget({ ref: freeRef!, projectId: projectB })).site, {
+          type: "any",
+        });
+
+        // The newest page's host cannot be bound: no older tab's host stands in for it.
+        harness.pages.urls = ["https://login.acme.example/", "https://github.io/"];
+        const local = yield* askFor(mcp, { clientRequestId: "local-page" });
+        assert.isUndefined(harness.items.get(yield* Queue.take(harness.pendingRecorded))?.site);
+        yield* Fiber.interrupt(local);
+      }),
+  ),
+);
+
+it.effect("a file request or a card with fields records no site", () =>
+  withHarness({ projectId: projectB, pages: ["https://acme.example/"] }, ({ mcp, harness }) =>
+    Effect.gen(function* () {
+      const fiber = yield* askFor(mcp, { delivery: "file" });
+      const turnItemId = yield* Queue.take(harness.pendingRecorded);
+      assert.isUndefined(harness.items.get(turnItemId)?.site);
+      yield* Fiber.interrupt(fiber);
+    }),
+  ),
+);
+
+const noDomains = () => password({ domains: [] });
+
+it.effect("an entry without domains asks the owner to confirm the site, once", () =>
+  withHarness(
+    { projectId: projectB, pages: ["https://login.acme.example/"] },
+    ({ mcp, vault, secrets, harness }) =>
+      Effect.gen(function* () {
+        const entry = yield* vault.create(noDomains());
+        // Without forPage the owner's run takes it with no card, as before.
+        const plain = yield* mcp.requestSecret(scope, {
+          label: "Acme",
+          reason: "Sign in.",
+          name: "Acme login",
+        });
+        assert.isTrue(Option.isNone(yield* Queue.poll(harness.pendingRecorded)), "no card");
+        const plainRef = "secretRef" in plain ? plain.secretRef : undefined;
+        assert.deepEqual(
+          (yield* secrets.fillTarget({ ref: plainRef!, projectId: projectB })).site,
+          { type: "unconfirmed" },
+        );
+        // Other secretRef tools take it unchanged.
+        assert.equal(yield* secrets.consume({ ref: plainRef!, projectId: projectB }), VALUE);
+
+        const fiber = yield* askFor(mcp, {
+          name: "Acme login",
+          forPage: true,
+          clientRequestId: "for-page",
+        });
+        const turnItemId = yield* Queue.take(harness.pendingRecorded);
+        const card = harness.items.get(turnItemId);
+        assert.deepEqual(JSON.parse(JSON.stringify(card?.vault)), {
+          entryId: entry.id,
+          entryName: "Acme login",
+          confirmSite: true,
+        });
+        assert.equal(card?.site, "login.acme.example");
+        yield* secrets.answerVaultApproval({ threadId, turnItemId, decision: "allow" });
+        const result = yield* Fiber.join(fiber);
+        const ref = "secretRef" in result ? result.secretRef : undefined;
+        assert.deepEqual((yield* secrets.fillTarget({ ref: ref!, projectId: projectB })).site, {
+          type: "domains",
+          domains: ["login.acme.example"],
+        });
+        assert.deepEqual((yield* vault.get(entry.id)).domains, ["login.acme.example"]);
+
+        // Its domains now set, the next use asks nothing.
+        yield* mcp.requestSecret(scope, {
+          label: "Acme",
+          reason: "Sign in.",
+          name: "Acme login",
+          forPage: true,
+          clientRequestId: "after-confirm",
+        });
+        assert.isTrue(Option.isNone(yield* Queue.poll(harness.pendingRecorded)), "no card again");
+        assertNoValue(harness, plain, result);
+      }),
+  ),
+);
+
+it.effect("forPage with no page open asks the agent to open it first", () =>
+  withHarness({ projectId: projectB }, ({ mcp, vault, harness }) =>
+    Effect.gen(function* () {
+      yield* vault.create(noDomains());
+      const refused = yield* mcp
+        .requestSecret(scope, {
+          label: "Acme",
+          reason: "Sign in.",
+          name: "Acme login",
+          forPage: true,
+        })
+        .pipe(Effect.flip);
+      assert.equal(refused.code, "invalid_request");
+      assert.include(refused.message, "Open the login page");
+      assert.deepEqual(harness.dispatched, []);
+    }),
+  ),
+);
+
+it.effect("another account's run confirms the site on its one approval card", () =>
+  withHarness(
+    { projectId: projectB, actingAccountId: "user-bob", pages: ["https://acme.example/login"] },
+    ({ mcp, vault, secrets, harness }) =>
+      Effect.gen(function* () {
+        const entry = yield* vault.create(noDomains());
+        const fiber = yield* askFor(mcp, { name: "Acme login", forPage: true });
+        const turnItemId = yield* Queue.take(harness.pendingRecorded);
+        assert.deepEqual(harness.items.get(turnItemId)?.vault, {
+          entryId: entry.id,
+          entryName: "Acme login",
+          requestedByAccountId: "user-bob",
+          confirmSite: true,
+        });
+        yield* secrets.answerVaultApproval({
+          threadId,
+          turnItemId,
+          decision: "allow",
+          site: "accounts.acme.example",
+        });
+        assert.isTrue(Option.isNone(yield* Queue.poll(harness.pendingRecorded)), "one card only");
+        const result = yield* Fiber.join(fiber);
+        assert.equal(result.status, "saved");
+        assert.deepEqual((yield* vault.get(entry.id)).domains, ["accounts.acme.example"]);
+      }),
+  ),
+);
+
+it.effect("a group run cannot ask to confirm a site and gets no card", () =>
+  withHarness(
+    { projectId: projectB, actingAccountId: "user-alice", pages: ["https://acme.example/login"] },
+    ({ mcp, vault, harness }) =>
+      Effect.gen(function* () {
+        yield* vault.create(noDomains());
+        const refused = yield* mcp
+          .requestSecret(scope, {
+            label: "Acme",
+            reason: "Sign in.",
+            name: "Acme login",
+            forPage: true,
+          })
+          .pipe(Effect.provideService(GroupOwnerApproved, true), Effect.flip);
+        assert.equal(refused.code, "invalid_request");
+        assert.include(refused.message, "group chat");
+        assert.deepEqual(harness.dispatched, []);
+      }),
   ),
 );

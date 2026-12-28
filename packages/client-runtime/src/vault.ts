@@ -21,7 +21,11 @@ import {
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-import type { SecretRequestItem, SecretRequestReply } from "./secretRequest.ts";
+import type {
+  SecretRequestItem,
+  SecretRequestReply,
+  SecretRequestSource,
+} from "./secretRequest.ts";
 
 /** The Settings form. `value` is always empty when editing: a stored value never reaches a client. */
 export interface VaultDraft {
@@ -425,18 +429,63 @@ export const vaultSyncConfirmations = {
   },
 } as const;
 
-/** The vault's answers to a secret request card, beside its typed and reference answers. */
+/**
+ * The vault's answers to a secret request card, beside its typed and reference answers. `site` is
+ * the card's site row as the user left it: what the value may be typed into pages on.
+ */
 export type VaultSecretRequestReply =
-  /** A typed value also kept in the vault, as the card's **Save to vault** form describes it. */
+  /** A typed value with its site, also kept in the vault while **Save to vault** is on. */
   | {
       readonly type: "save";
       readonly values: Readonly<Record<string, string>>;
-      readonly saveToVault: VaultDraft;
+      /** Left out, the server binds the site it recorded on the card. */
+      readonly site?: string;
+      readonly saveToVault?: VaultDraft;
+    }
+  /** A value read through a secret provider, with its site. */
+  | {
+      readonly type: "reference";
+      readonly source: SecretRequestSource;
+      readonly reference: string;
+      readonly site: string;
     }
   | { readonly type: "vault"; readonly entryId: VaultEntryId; readonly alsoAllowProject?: boolean };
 
 export const isVaultReply = (reply: SecretRequestReply): reply is VaultSecretRequestReply =>
-  reply.type === "vault" || (reply.type === "save" && "saveToVault" in reply);
+  reply.type === "vault" ||
+  (reply.type === "save" && ("saveToVault" in reply || "site" in reply)) ||
+  (reply.type === "reference" && "site" in reply);
+
+/**
+ * Whether a pending card shows the site row: a single value handed to the agent as a reference,
+ * typed or read through a secret provider, which it may type into a page. File requests and cards
+ * with fields are never typed into pages.
+ */
+export const secretRequestShowsSite = (
+  item: Pick<SecretRequestItem, "delivery" | "fields" | "vault">,
+): boolean => item.delivery !== "file" && item.fields === undefined && item.vault === undefined;
+
+/** The site row's text when the card opens: the page the agent asked on, or empty for any site. */
+export const secretRequestSiteDraft = (item: Pick<SecretRequestItem, "site">): string =>
+  item.site ?? "";
+
+/**
+ * The site the server binds for the row's text: its host, null for any site, or undefined while it
+ * names more than one.
+ */
+export function secretRequestSiteAnswer(text: string): string | null | undefined {
+  const hosts = parseVaultDomains(text);
+  return hosts.length > 1 ? undefined : (hosts[0] ?? null);
+}
+
+/** Why the site row cannot be sent as it is, or null. */
+export const secretRequestSiteIssue = (text: string, resolve: M = mSource): string | null =>
+  secretRequestSiteAnswer(text) === undefined
+    ? resolve(msg("Enter one site, or clear it to allow any site."))
+    : null;
+
+export const SECRET_REQUEST_SITE_LABEL = msg("Type into pages on");
+export const SECRET_REQUEST_ANY_SITE = msg("Any site");
 
 /**
  * The answer for a vault reply, or null as for any reply that cannot be sent yet. An entry holds
@@ -460,20 +509,41 @@ export function vaultReplyInput<Item extends Pick<SecretRequestItem, "id" | "thr
       },
     };
   }
-  if (vaultSaveFromRequestIssue(reply.saveToVault) !== null) return null;
+  const site = reply.site === undefined ? undefined : secretRequestSiteAnswer(reply.site);
+  if (reply.site !== undefined && site === undefined) return null;
+  if (reply.type === "reference") {
+    const { type, source, reference } = reply;
+    const read = answerInput(item, { type, source, reference });
+    if (read === null || read.answer.type !== "reference" || site === undefined) return read;
+    return { ...read, answer: { type, reference: read.answer.reference, site } };
+  }
+  const { saveToVault } = reply;
+  if (saveToVault !== undefined && vaultSaveFromRequestIssue(saveToVault) !== null) return null;
   const typed = answerInput(item, { type: "save", values: reply.values });
   if (typed === null || typed.answer.type !== "save" || !("secret" in typed.answer)) return typed;
-  return {
-    ...typed,
-    answer: { ...typed.answer, saveToVault: vaultSaveFromRequest(reply.saveToVault) },
-  };
+  const { secret } = typed.answer;
+  if (saveToVault !== undefined) {
+    return {
+      ...typed,
+      answer: {
+        type: "save",
+        secret,
+        saveToVault: vaultSaveFromRequest(saveToVault),
+        ...(site === undefined ? {} : { site }),
+      },
+    };
+  }
+  return site === undefined ? typed : { ...typed, answer: { type: "save", secret, site } };
 }
 
 export type VaultRequestDisplay =
   | {
       readonly kind: "approval-pending";
       readonly entryName: string;
-      readonly requestedByAccountId: string;
+      /** Absent when the owner's own run asks to confirm the site. */
+      readonly requestedByAccountId?: string;
+      /** The entry has no domains: the answer confirms the site it may be typed into pages on. */
+      readonly confirmSite: boolean;
     }
   | { readonly kind: "pending-elsewhere"; readonly label: string }
   | {
@@ -483,8 +553,9 @@ export type VaultRequestDisplay =
     };
 
 /**
- * A request naming a vault entry is never answered with a value: the owner's run used it, or a
- * run acting for `requestedByAccountId` waits for the owner to allow it. Null for other requests.
+ * A request naming a vault entry is never answered with a value: the owner's run used it, a run
+ * acting for `requestedByAccountId` waits for the owner to allow it, or the owner confirms the site
+ * an entry without domains may be typed into pages on. Null for other requests.
  */
 export function vaultRequestDisplay(
   item: Pick<SecretRequestItem, "secretStatus" | "delivery" | "vault">,
@@ -494,12 +565,19 @@ export function vaultRequestDisplay(
   const { vault } = item;
   if (vault === undefined) return null;
   const name = vault.entryName;
-  if (item.secretStatus === "pending" && vault.requestedByAccountId !== undefined) {
+  const confirmSite = vault.confirmSite === true;
+  if (
+    item.secretStatus === "pending" &&
+    (vault.requestedByAccountId !== undefined || confirmSite)
+  ) {
     return visibility === "local"
       ? {
           kind: "approval-pending",
           entryName: name,
-          requestedByAccountId: vault.requestedByAccountId,
+          ...(vault.requestedByAccountId === undefined
+            ? {}
+            : { requestedByAccountId: vault.requestedByAccountId }),
+          confirmSite,
         }
       : {
           kind: "pending-elsewhere",
@@ -533,14 +611,20 @@ export function vaultRequestDisplay(
 
 export const vaultApprovalPrompt = (
   input: {
-    readonly requesterName: string;
+    /** Absent when the owner's own run asks to confirm a site. */
+    readonly requesterName: string | undefined;
     readonly entryName: string;
     readonly threadTitle: string | undefined;
   },
   resolve: M = mSource,
 ) => {
   const { requesterName: requester, entryName: entry, threadTitle: thread } = input;
+  if (requester === undefined) return resolve(msg`Type ${{ entry }} into a page?`);
   return thread
     ? resolve(msg`${{ requester }} wants to use ${{ entry }} in ${{ thread }}`)
     : resolve(msg`${{ requester }} wants to use ${{ entry }}`);
 };
+
+/** The site a `confirmSite` approval sends, or undefined while the row names none or several. */
+export const vaultApprovalSite = (text: string): string | undefined =>
+  secretRequestSiteAnswer(text) ?? undefined;

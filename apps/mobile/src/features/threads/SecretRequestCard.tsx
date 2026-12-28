@@ -145,7 +145,7 @@ function PendingSecretRequestForm(props: {
     } else if (secretRequestReference(source, reference) === undefined) {
       setError(source.invalidReferenceMessage);
     } else {
-      void send({ type: "reference", source, reference });
+      void send(fwaiVault.referenceReply(source, reference)); // fwai:
     }
   };
   const canSave =

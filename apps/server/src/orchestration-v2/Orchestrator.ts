@@ -12502,7 +12502,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
             ...(command.fields === undefined ? {} : { fields: command.fields }),
             secretStatus: command.secretStatus,
-            ...(command.vault === undefined ? {} : { vault: command.vault }), // fwai:
+            ...FwaiFields.secretRequestFields(command), // fwai:
           };
       if (
         !unchanged &&

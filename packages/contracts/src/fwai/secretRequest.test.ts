@@ -20,6 +20,16 @@ describe("SecretRequestAnswerInput with the vault", () => {
     });
   });
 
+  it("keeps the site the user left on the card, a host or null for any site", () => {
+    for (const site of ["login.example.com", null]) {
+      expect(decode({ ...base, answer: { type: "save", secret: "s", site } }).answer).toEqual({
+        type: "save",
+        secret: "s",
+        site,
+      });
+    }
+  });
+
   it("answers with a vault entry", () => {
     expect(
       decode({ ...base, answer: { type: "vault", entryId: "entry-1", alsoAllowProject: true } })

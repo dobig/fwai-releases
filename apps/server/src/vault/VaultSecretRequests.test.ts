@@ -1,190 +1,227 @@
 // The vault side of SecretRequests (VaultSecretRequests): vault answers, Save to vault, owner
 // approvals, owner runs using an entry with no card, and form fills.
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   NodeId,
   ProjectId,
   RunId,
-  ThreadId,
-  TurnItemId,
+  SecretRef,
   VaultEntryId,
-  type OrchestrationV2SecretRequestVault,
-  type OrchestrationV2ServerCommand,
   type VaultScope,
 } from "@t3tools/contracts";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as PlatformError from "effect/PlatformError";
 
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as SecretRequests from "../secrets/SecretRequests.ts";
-import * as VaultService from "./VaultService.ts";
-import { withVault } from "./VaultService.testkit.ts";
+import {
+  projectId,
+  providerReference,
+  seedEntry,
+  threadId,
+  turnItemId,
+  withService,
+} from "./VaultSecretRequests.testkit.ts";
 
-const threadId = ThreadId.make("thread-orchestrator");
-const turnItemId = TurnItemId.make("turn-item:secret-request:1");
-const projectId = ProjectId.make("project-1");
-const noSecretProviders = SecretResolver.layer({
-  drivers: [],
-  secretProviders: Effect.succeed({}),
-}).pipe(Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
+const storeNameOf = (ref: SecretRef) => `secret-request-${ref.slice("secret-ref:".length)}`;
 
-const withService = <A, E>(
-  body: (input: {
-    readonly service: SecretRequests.SecretRequests["Service"];
-    readonly stored: Map<string, Uint8Array>;
-    readonly dispatched: Array<OrchestrationV2ServerCommand>;
-    readonly vault: VaultService.VaultService["Service"];
-  }) => Effect.Effect<A, E>,
-  options: {
-    readonly fields?: ReadonlyArray<{ readonly name: string; readonly label: string }>;
-    readonly closedFirst?: boolean;
-    readonly failedRecords?: number;
-    readonly vault?: OrchestrationV2SecretRequestVault;
-    readonly actingAccountId?: string;
-  } = {},
-) =>
+it.effect("a typed answer not saved to the vault binds the page the agent asked on", () =>
+  withService(
+    ({ service, stored }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save", secret: "typed-password" },
+        });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        assert.deepEqual(yield* service.fillTarget({ ref, projectId }), {
+          site: { type: "domains", domains: ["login.example.com"] },
+        });
+        assert.deepEqual(yield* service.openFill({ ref, projectId }), {
+          value: "typed-password",
+          site: { type: "domains", domains: ["login.example.com"] },
+        });
+        yield* service.spendFill({ ref, projectId });
+        assert.isFalse(stored.has(storeNameOf(ref)));
+        const again = yield* service.openFill({ ref, projectId }).pipe(Effect.flip);
+        assert.equal(again.reason, "ref_unavailable");
+      }),
+    { site: "login.example.com" },
+  ),
+);
+
+it.effect("the site comes only from the page or the user, never from label, reason or url", () =>
   Effect.gen(function* () {
-    const stored = new Map<string, Uint8Array>();
-    const dispatched: Array<OrchestrationV2ServerCommand> = [];
-    let secretStatus = "pending";
-    let failedRecords = options.failedRecords ?? 0;
-    const layerDependencies = Layer.mergeAll(
-      NodeCrypto.layer,
-      NodeServices.layer,
-      noSecretProviders,
-      Layer.succeed(
-        ServerSecretStore.ServerSecretStore,
-        ServerSecretStore.ServerSecretStore.of({
-          get: (name) => Effect.yieldNow.pipe(Effect.as(Option.fromNullishOr(stored.get(name)))),
-          set: (name, value) => Effect.sync(() => void stored.set(name, value)),
-          listNames: (prefix) =>
-            Effect.sync(() => Array.from(stored.keys()).filter((name) => name.startsWith(prefix))),
-          create: (name, value) =>
-            stored.has(name)
-              ? Effect.fail(
-                  new ServerSecretStore.SecretStorePersistError({
-                    resource: name,
-                    cause: new PlatformError.PlatformError(
-                      new PlatformError.SystemError({
-                        _tag: "AlreadyExists",
-                        module: "FileSystem",
-                        method: "open",
-                      }),
-                    ),
-                  } as never),
-                )
-              : Effect.sync(() => void stored.set(name, value)),
-          getOrCreateRandom: (name, bytes) =>
-            Effect.sync(() => {
-              const existing = stored.get(name);
-              if (existing) return existing;
-              const value = new Uint8Array(bytes).fill(7);
-              stored.set(name, value);
-              return value;
-            }),
-          remove: (name) => Effect.sync(() => void stored.delete(name)),
+    // The card names github.com in its url and reason, but no page was open.
+    yield* withService(({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "v" } });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        assert.deepEqual((yield* service.fillTarget({ ref, projectId })).site, { type: "any" });
+      }),
+    );
+    for (const [site, expected] of [
+      ["accounts.other.org", { type: "domains", domains: ["accounts.other.org"] }],
+      [null, { type: "any" }],
+    ] as const) {
+      yield* withService(
+        ({ service }) =>
+          Effect.gen(function* () {
+            yield* service.answer({
+              threadId,
+              turnItemId,
+              answer: { type: "save", secret: "v", site },
+            });
+            const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+            assert.deepEqual((yield* service.fillTarget({ ref, projectId })).site, expected);
+          }),
+        { site: "login.example.com" },
+      );
+    }
+    yield* withService(
+      ({ service, dispatched }) =>
+        Effect.gen(function* () {
+          const refused = yield* service
+            .answer({ threadId, turnItemId, answer: { type: "save", secret: "v", site: "com" } })
+            .pipe(Effect.flip);
+          assert.equal(refused.reason, "invalid_site");
+          assert.equal(dispatched.length, 0);
+          assert.isTrue(Option.isNone(yield* service.savedRef({ threadId, turnItemId })));
         }),
-      ),
-      Layer.mock(ThreadManagementService.ThreadManagementService)({
-        // Reads yield like a real store, so two answers can both see a pending card.
-        getThreadRecords: () =>
-          Effect.yieldNow.pipe(
-            Effect.as({
-              thread: { projectId },
-              runs: [
-                {
-                  id: "run-1",
-                  status: "running",
-                  ...(options.actingAccountId === undefined
-                    ? {}
-                    : { actingAccountId: options.actingAccountId }),
-                },
-              ],
-              turnItems: [
-                {
-                  id: turnItemId,
-                  threadId,
-                  runId: "run-1",
-                  nodeId: "node-root",
-                  type: "secret_request",
-                  label: "GitHub token",
-                  reason: "Used as GH_TOKEN.",
-                  url: "https://github.com/settings/tokens",
-                  ...(options.fields === undefined ? {} : { fields: options.fields }),
-                  ...(options.vault === undefined ? {} : { vault: options.vault }),
-                  secretStatus,
-                },
-              ],
-            } as never),
-          ),
-        dispatch: (command) => {
-          if (command.type === "secret_request.record" && failedRecords > 0) {
-            failedRecords -= 1;
-            return Effect.fail(new Error("orchestrator unavailable") as never);
-          }
-          return Effect.sync(() => {
-            dispatched.push(command);
-            if (options.closedFirst && command.type === "secret_request.record") {
-              secretStatus = "cancelled";
-            } else if (command.type === "secret_request.record" && secretStatus === "pending") {
-              secretStatus = command.secretStatus;
-            }
-            return {} as never;
-          });
-        },
-      }),
+      { site: "login.example.com" },
     );
-    return yield* Effect.gen(function* () {
-      const service = yield* SecretRequests.SecretRequests;
-      const vault = yield* VaultService.VaultService;
-      return yield* body({ service, stored, dispatched, vault });
-    }).pipe(
-      Effect.provide(SecretRequests.layer.pipe(Layer.provideMerge(withVault(layerDependencies)))),
-    );
-  });
+  }),
+);
 
-// An entry with a fixed id, so the approval card can name it before the service starts.
-const seedEntry = (stored: Map<string, Uint8Array>, id: VaultEntryId) =>
-  stored.set(
-    `vault-entry-${id}`,
-    new TextEncoder().encode(
-      JSON.stringify({
-        id,
-        name: "GitHub",
-        kind: "password",
-        domains: ["github.com"],
-        scope: "global",
-        value: "vault-value-hunter2",
-        version: 1,
-        createdAt: "2026-11-24T00:00:00.000Z",
-        updatedAt: "2026-11-24T00:00:00.000Z",
+it.effect("Save to vault binds this use the same way and adds an entry", () =>
+  Effect.gen(function* () {
+    const sites: Array<unknown> = [];
+    for (const save of [false, true]) {
+      yield* withService(
+        ({ service, vault }) =>
+          Effect.gen(function* () {
+            yield* service.answer({
+              threadId,
+              turnItemId,
+              answer: save
+                ? {
+                    type: "save",
+                    secret: "typed-password",
+                    site: "login.example.com",
+                    saveToVault: {
+                      name: "Example",
+                      kind: "password",
+                      scope: "global",
+                      domains: [],
+                    },
+                  }
+                : { type: "save", secret: "typed-password", site: "login.example.com" },
+            });
+            const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+            const target = yield* service.fillTarget({ ref, projectId });
+            sites.push(target.site);
+            const { entries } = yield* vault.list();
+            assert.equal(entries.length, save ? 1 : 0);
+            assert.equal(target.entryId, save ? entries[0]?.id : undefined);
+            assert.equal(yield* service.consume({ ref, projectId }), "typed-password");
+          }),
+        { site: "login.example.com" },
+      );
+    }
+    assert.deepEqual(sites[0], sites[1]);
+  }),
+);
+
+it.effect("a value read through a secret provider binds the card's site like a typed one", () =>
+  Effect.gen(function* () {
+    for (const [answered, expected] of [
+      [{}, { type: "domains", domains: ["login.example.com"] }],
+      [{ site: "accounts.example.org" }, { type: "domains", domains: ["accounts.example.org"] }],
+      [{ site: null }, { type: "any" }],
+    ] as const) {
+      yield* withService(
+        ({ service, stored }) =>
+          Effect.gen(function* () {
+            yield* service.answer({
+              threadId,
+              turnItemId,
+              answer: { type: "reference", reference: providerReference, ...answered },
+            });
+            const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+            // Stored with its site, never left to the fallback for refs from before sites.
+            const record = JSON.parse(new TextDecoder().decode(stored.get(storeNameOf(ref))));
+            assert.deepEqual(record.site, expected);
+            assert.deepEqual(yield* service.openFill({ ref, projectId }), {
+              value: "provider-password",
+              site: expected,
+            });
+          }),
+        { site: "login.example.com" },
+      );
+    }
+  }),
+);
+
+it.effect("values from a card with fields are stored as never typed into pages", () =>
+  withService(
+    ({ service, stored }) =>
+      Effect.gen(function* () {
+        yield* service.answer({
+          threadId,
+          turnItemId,
+          answer: { type: "save", values: { username: "alice", password: "pw" } },
+        });
+        const names = [...stored.keys()].filter((name) =>
+          /^secret-request-[0-9a-f]{32}$/.test(name),
+        );
+        assert.equal(names.length, 2);
+        for (const name of names) {
+          const ref = SecretRef.make(`secret-ref:${name.slice("secret-request-".length)}`);
+          assert.deepEqual((yield* service.fillTarget({ ref, projectId })).site, { type: "none" });
+        }
       }),
-    ),
-  );
+    {
+      site: "login.example.com",
+      fields: [
+        { name: "username", label: "Username" },
+        { name: "password", label: "Password" },
+      ],
+    },
+  ),
+);
 
-it.effect("a form fill uses only a vault-backed ref, once, and leaves a typed one usable", () =>
-  withService(({ service, stored }) =>
+it.effect("only one of two racing fills spends a ref", () =>
+  withService(
+    ({ service }) =>
+      Effect.gen(function* () {
+        yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "v" } });
+        const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+        const results = yield* Effect.forEach(
+          [1, 2],
+          () => Effect.exit(service.spendFill({ ref, projectId })),
+          { concurrency: "unbounded" },
+        );
+        assert.equal(results.filter((exit) => exit._tag === "Success").length, 1);
+      }),
+    { site: "example.com" },
+  ),
+);
+
+it.effect("a ref saved before sites binds its entry's current domains, or any site", () =>
+  withService(({ service, stored, vault }) =>
     Effect.gen(function* () {
-      yield* service.answer({
-        threadId,
-        turnItemId,
-        answer: { type: "save", secret: "ghp_secret" },
-      });
+      yield* service.answer({ threadId, turnItemId, answer: { type: "save", secret: "v" } });
       const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
-      assert.isUndefined(yield* service.consumeForFill({ ref, projectId }));
+      const name = storeNameOf(ref);
+      const { site: _site, ...legacy } = JSON.parse(new TextDecoder().decode(stored.get(name)));
+      stored.set(name, new TextEncoder().encode(JSON.stringify(legacy)));
+      assert.deepEqual((yield* service.fillTarget({ ref, projectId })).site, { type: "any" });
 
-      const name = `secret-request-${ref.slice("secret-ref:".length)}`;
-      const record = JSON.parse(new TextDecoder().decode(stored.get(name)));
-      stored.set(name, new TextEncoder().encode(JSON.stringify({ ...record, entryId: "entry-1" })));
-      assert.equal(yield* service.consumeForFill({ ref, projectId }), "entry-1");
-      const again = yield* service.consumeForFill({ ref, projectId }).pipe(Effect.flip);
-      assert.equal(again.reason, "ref_unavailable");
+      const entry = yield* vault.create(vaultEntry());
+      stored.set(name, new TextEncoder().encode(JSON.stringify({ ...legacy, entryId: entry.id })));
+      assert.deepEqual(yield* service.fillTarget({ ref, projectId }), {
+        site: { type: "domains", domains: ["github.com"] },
+        entryId: entry.id,
+      });
     }),
   ),
 );
@@ -218,7 +255,10 @@ it.effect(
           assert.isFalse(leaks(dispatched));
 
           const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
-          assert.equal(yield* service.consumeForFill({ ref, projectId }), entry.id);
+          assert.deepEqual(yield* service.fillTarget({ ref, projectId }), {
+            site: { type: "domains", domains: ["github.com"] },
+            entryId: entry.id,
+          });
           const used = yield* vault.get(entry.id);
           assert.include(used.lastUse, {
             threadId,
@@ -287,7 +327,7 @@ it.effect("a typed answer saved to the vault succeeds or fails with its entry", 
       assert.equal(yield* vault.readValue(saved!.id), "typed-value");
       assert.isFalse(JSON.stringify(dispatched).includes("Acme"));
       const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
-      assert.equal(yield* service.consumeForFill({ ref, projectId }), saved!.id);
+      assert.equal((yield* service.fillTarget({ ref, projectId })).entryId, saved!.id);
     }),
   ),
 );
@@ -462,4 +502,92 @@ it.effect("a Save to vault answer that loses to the card closing takes its entry
       }),
     { closedFirst: true },
   ),
+);
+
+it.effect("an entry without domains is not typed into pages until a site is confirmed", () =>
+  withService(({ service, vault }) =>
+    Effect.gen(function* () {
+      const entry = yield* vault.create({ ...vaultEntry(), domains: [] });
+      yield* service.answer({ threadId, turnItemId, answer: { type: "vault", entryId: entry.id } });
+      const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+      assert.deepEqual(yield* service.fillTarget({ ref, projectId }), {
+        site: { type: "unconfirmed" },
+        entryId: entry.id,
+      });
+      // Every other secretRef tool takes it as before.
+      assert.equal(yield* service.consume({ ref, projectId }), VAULT_VALUE);
+    }),
+  ),
+);
+
+const confirmFor = (entryId: VaultEntryId, requestedByAccountId?: string) => ({
+  entryId,
+  entryName: "GitHub",
+  confirmSite: true,
+  ...(requestedByAccountId === undefined ? {} : { requestedByAccountId }),
+});
+
+it.effect("the owner confirms the site of an entry without domains, and it is written back", () =>
+  Effect.gen(function* () {
+    const entryId = VaultEntryId.make("entry-no-domains");
+    for (const requestedByAccountId of [undefined, "user-bob"]) {
+      yield* withService(
+        ({ service, stored, dispatched, vault }) =>
+          Effect.gen(function* () {
+            seedEntry(stored, entryId, []);
+            const invalid = yield* service
+              .answerVaultApproval({ threadId, turnItemId, decision: "allow", site: "com" })
+              .pipe(Effect.flip);
+            assert.equal(invalid.reason, "invalid_site");
+            assert.deepEqual((yield* vault.get(entryId)).domains, []);
+
+            yield* service.answerVaultApproval({
+              threadId,
+              turnItemId,
+              decision: "allow",
+              site: "accounts.example.com",
+            });
+            assert.include(dispatched[0] as object, { secretStatus: "saved" });
+            assert.deepEqual((yield* vault.get(entryId)).domains, ["accounts.example.com"]);
+            const ref = Option.getOrThrow(yield* service.savedRef({ threadId, turnItemId }));
+            assert.deepEqual((yield* service.fillTarget({ ref, projectId })).site, {
+              type: "domains",
+              domains: ["accounts.example.com"],
+            });
+            assert.isFalse(leaks(dispatched));
+          }),
+        {
+          vault: confirmFor(entryId, requestedByAccountId),
+          site: "login.example.com",
+          ...(requestedByAccountId === undefined ? {} : { actingAccountId: requestedByAccountId }),
+        },
+      );
+    }
+  }),
+);
+
+it.effect("an approval without a site confirms the page the agent asked on", () =>
+  Effect.gen(function* () {
+    const entryId = VaultEntryId.make("entry-no-domains");
+    yield* withService(
+      ({ service, stored, vault }) =>
+        Effect.gen(function* () {
+          seedEntry(stored, entryId, []);
+          yield* service.answerVaultApproval({ threadId, turnItemId, decision: "allow" });
+          assert.deepEqual((yield* vault.get(entryId)).domains, ["login.example.com"]);
+        }),
+      { vault: confirmFor(entryId), site: "login.example.com" },
+    );
+    yield* withService(
+      ({ service, stored }) =>
+        Effect.gen(function* () {
+          seedEntry(stored, entryId, []);
+          const refused = yield* service
+            .answerVaultApproval({ threadId, turnItemId, decision: "allow" })
+            .pipe(Effect.flip);
+          assert.equal(refused.reason, "site_required");
+        }),
+      { vault: confirmFor(entryId) },
+    );
+  }),
 );

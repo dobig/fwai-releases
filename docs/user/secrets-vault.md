@@ -23,10 +23,23 @@ another project cannot use it; when one asks, the card lists the entry with **Al
 
 ## Domains
 
-A password's domains say which sites it may be typed into by the built-in browser. `example.com`
+The built-in browser types a secret only into pages on the site it is bound to. `example.com`
 covers `login.example.com`, but `alice.github.io` never covers `bob.github.io`. Values are typed
-only into `https` pages, or `http` on localhost. An entry with no domains is never typed into a
-page; agents can still use it in commands and tools.
+only into `https` pages, or `http` on localhost. The site limits only typing into pages; agents can
+still use the secret in commands and tools.
+
+- **A secret you type into a request card**, or read from a secret provider there, is bound to the
+  page the agent had open when it asked, shown under **Type into pages on**, or to any site when no
+  page was open. Change it to one other site, or clear it to allow any site. Turning on **Save to vault** does not change this; the new
+  entry's own domains are set in its form and may stay empty. A secret from a card that asks for
+  several values is never typed into pages.
+- **A saved entry** is typed only into pages on its domains. The first time an agent types an entry
+  with no domains into a page, the card asks you to confirm the site, with no need to type the
+  password again. The site you confirm is added to the entry's domains; remove it in **Settings →
+  Secrets**.
+
+A secret typed into a page is used up. If the page is on the wrong site or not `https`, nothing is
+typed and the agent can try again on the right page.
 
 The value is typed by the machine running the thread. A desktop browser tab for a thread on
 another machine cannot be filled.
@@ -35,7 +48,9 @@ another machine cannot be filled.
 
 When a collaborator's message starts a run in a thread you shared, and that run asks for an entry,
 you are asked first: "<account> wants to use <name> in <thread>", **Approve once** or **Decline**, on
-every device and by push. Each use asks again. Approving hands the value to their agent.
+every device and by push. Each use asks again. Approving hands the value to their agent. When the
+entry has no domains and their agent will type it into a page, the same card asks you to confirm
+the site.
 
 If a share lets the collaborator's agent run commands without your approval, that agent can read
 your saved secrets without asking. Share with that setting only with people you trust with them.

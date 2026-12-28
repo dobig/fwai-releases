@@ -16795,6 +16795,9 @@
   "8288774962321d56": "Désactiver la synchronisation partout ?",
   "aed6c9a2ef2ca80d": "Cela supprime les copies synchronisées dans fwai Connect. Chaque machine conserve ses propres entrées.",
   "688280f8a1e75025": "Désactiver",
+  "4e33883df5d66ae5": "Saisissez un seul site, ou videz le champ pour autoriser tous les sites.",
+  "017082202c3fc35a": "Saisir dans les pages de",
+  "34d30b61b7531dc4": "N'importe quel site",
   "09ba343962484e0f": "Point de terminaison utilisé par le QR code et l’URL d’appairage",
   "dd89d1ad1667ec1e": ["Connecté depuis ", ["duration"]],
   "4c036a30f07c7caf": ["Dernière connexion à ", ["time"]],
@@ -24777,6 +24780,7 @@
   "96c1255eb4c74fa4": ["La demande d’utilisation de « ", ["name"], " » a expiré"],
   "248d0f419ea746e0": ["Une commande peut lire « ", ["name"], " »"],
   "b4e28d713fb342a8": ["« ", ["name"], " » utilisé"],
+  "9245a8c03feeb62d": ["Saisir ", ["entry"], " dans une page ?"],
   "4fbd0843313335c3": [
     ["requester"],
     " veut utiliser « ",
@@ -24943,6 +24947,7 @@
     " »"
   ],
   "7c789ffa266850cb": "Refuser",
+  "536dcad0f1f30bd2": "Autoriser",
   "6fd4c6d8b3c40fae": "Approuver une fois",
   "6c17e7240d09a459": "Enregistrer dans le coffre",
   "64509bf770e0c632": "Domaines",

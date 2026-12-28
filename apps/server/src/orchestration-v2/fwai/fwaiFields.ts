@@ -528,3 +528,14 @@ export const maxModeUnderRun = (
   run?.runtimeModeCeiling === undefined
     ? maxRuntimeMode
     : narrowerRuntimeMode(maxRuntimeMode ?? "full-access", run.runtimeModeCeiling);
+
+/** The fwai fields a `secret_request.record` command carries onto its card. */
+export const secretRequestFields = (
+  command: Pick<
+    Extract<OrchestrationV2ServerCommand, { readonly type: "secret_request.record" }>,
+    "vault" | "site"
+  >,
+) => ({
+  ...(command.vault === undefined ? {} : { vault: command.vault }),
+  ...(command.site === undefined ? {} : { site: command.site }),
+});

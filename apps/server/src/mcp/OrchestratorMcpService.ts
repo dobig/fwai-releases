@@ -172,6 +172,7 @@ import * as FwaiCallerRun from "./fwai/callerRun.ts"; // fwai:
 import * as FwaiWindow from "./fwai/agentWindowDelegation.ts"; // fwai:
 import * as FwaiScheduledTask from "./fwai/scheduledTaskFields.ts"; // fwai:
 import * as FwaiSecretWait from "./fwai/secretRequestWait.ts"; // fwai:
+import * as FwaiSecretSite from "./fwai/secretSite.ts"; // fwai:
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 
@@ -1589,6 +1590,7 @@ const make = Effect.gen(function* () {
   });
   const secretRequests = yield* SecretRequests.SecretRequests;
   const vault = yield* VaultService.VaultService;
+  const fwaiPageSite = yield* FwaiSecretSite.pageSiteReader; // fwai: request_secret binds the page
 
   const requireCapability = (scope: McpInvocationScope) =>
     scope.capabilities.has("orchestration")
@@ -3009,6 +3011,7 @@ const make = Effect.gen(function* () {
     requestSecret: Effect.fn("OrchestratorMcpService.requestSecret")(function* (scope, input) {
       const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_secret");
       const threadId = threadScope.thread.threadId;
+      const fwaiPage = yield* fwaiPageSite(threadId); // fwai: the page it is asked on
       const run = ThreadManagementService.latestActiveRun(parent);
       if (
         run === undefined ||
@@ -3088,7 +3091,8 @@ const make = Effect.gen(function* () {
         if (lookup.type === "out_of_scope" || lookup.type === "ambiguous_name") {
           return yield* vaultFailure(lookup.type);
         }
-        if (lookup.type === "ok" && /* fwai: */ (yield* FwaiCallerRun.mayUseVault(run))) {
+        const fwaiUse = yield* FwaiSecretSite.namedEntryUse(input, lookup, run, scope, fwaiPage); // fwai:
+        if (lookup.type === "ok" && /* fwai: */ fwaiUse.withoutCard) {
           yield* secretRequests
             .useVaultEntry({
               ...FwaiCallerRun.vaultUseAccount(run), // fwai:
@@ -3113,10 +3117,12 @@ const make = Effect.gen(function* () {
             entryId: lookup.entry.id,
             entryName: lookup.entry.name,
             requestedByAccountId: run.actingAccountId,
+            ...(fwaiUse.confirmSite ? { confirmSite: true } : {}), // fwai: the owner confirms the site
           };
         }
       }
       yield* FwaiCallerRun.refuseGroupSecretCard(vaultApproval); // fwai: a group run asks no card
+      const fwaiSite = FwaiSecretSite.cardSite(input, delivery, fwaiPage); // fwai:
       const record = (secretStatus: "pending" | "cancelled") =>
         threadManagement
           .dispatch({
@@ -3138,6 +3144,7 @@ const make = Effect.gen(function* () {
             ...(input.fields === undefined ? {} : { fields: input.fields }),
             secretStatus,
             ...(vaultApproval === undefined ? {} : { vault: vaultApproval }),
+            ...fwaiSite, // fwai:
           })
           .pipe(
             Effect.mapError((error) =>

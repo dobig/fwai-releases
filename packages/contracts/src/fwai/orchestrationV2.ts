@@ -21,7 +21,7 @@ import {
   FwaiLocalExecThreadMetadataUpdateFields,
 } from "./localExec.ts";
 import { ThreadShare, ThreadShareStatus } from "./threadShare.ts";
-import { VaultEntryId, VaultEntryName } from "./vault.ts";
+import { VaultDomain, VaultEntryId, VaultEntryName } from "./vault.ts";
 
 /** Field packs and union members fwai adds to upstream's orchestration V2 schemas. */
 
@@ -251,11 +251,22 @@ export const OrchestrationV2SecretRequestVault = Schema.Struct({
   entryId: VaultEntryId,
   entryName: VaultEntryName,
   requestedByAccountId: Schema.optional(TrimmedNonEmptyString),
+  /**
+   * The entry has no domains and the agent will type it into a page: the owner confirms the site
+   * (the card's `site`, which they may change) before it is used, and it is written back to the
+   * entry. Without `requestedByAccountId` it is the owner's own run asking.
+   */
+  confirmSite: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2SecretRequestVault = typeof OrchestrationV2SecretRequestVault.Type;
 
 export const FwaiSecretRequestFields = {
   vault: Schema.optional(OrchestrationV2SecretRequestVault),
+  /**
+   * The host of the thread's page when the agent asked, read by the server. The value is bound to
+   * it for typing into pages unless the user changes it on the card.
+   */
+  site: Schema.optional(VaultDomain),
 } as const;
 
 /** Server-only commands; spread into upstream's `OrchestrationV2InternalCommand`. */

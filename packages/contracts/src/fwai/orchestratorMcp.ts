@@ -28,8 +28,10 @@ export const FWAI_ORCHESTRATOR_MCP_DELEGATED_TASK_STATUSES = [
 /** Spread into upstream's `OrchestratorMcpRequestSecretInput`. */
 export const FwaiOrchestratorMcpRequestSecretFields = {
   name: Schema.optional(VaultEntryName).annotate({
-    description:
-      "A vault entry from secret_list. The owner's runs get it without a card; others wait for the owner to allow it.",
+    description: "An entry from secret_list; others' runs need the owner's OK.",
+  }),
+  forPage: Schema.optional(Schema.Boolean).annotate({
+    description: "With `name`, to fill the open page.",
   }),
 } as const;
 

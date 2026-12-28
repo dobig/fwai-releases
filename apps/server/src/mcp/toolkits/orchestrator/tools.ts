@@ -229,7 +229,7 @@ const RequestSecretTool = Tool.make("request_secret", {
 
 const SecretListTool = Tool.make("secret_list", {
   description:
-    "List the vault entries this project may use: name, kind, username and domains, never values. Pass an entry's name to `request_secret`.",
+    "List vault entries this project may use: name, kind, username, domains; never values. Pass a name to `request_secret`.", // fwai:
   success: OrchestratorMcpSecretListResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
