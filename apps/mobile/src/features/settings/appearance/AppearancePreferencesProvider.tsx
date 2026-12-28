@@ -53,6 +53,7 @@ import {
   getMobileUniwindThemeName,
   type MobileThemeRuntimeState,
 } from "../../../lib/mobileThemeRuntime";
+import { mathRenderingOn } from "../../../fwai/math/mathRendering"; // fwai:
 
 interface AppearancePreferencesContextValue {
   readonly appearance: ResolvedAppearance;
@@ -323,7 +324,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     updatePreferences({ codeWordBreak: value });
   };
 
-  const mathRenderingEnabled = storedPreferences?.mathRenderingEnabled === true;
+  const mathRenderingEnabled = mathRenderingOn(storedPreferences); // fwai:
   const setMathRenderingEnabled = (value: boolean) =>
     updatePreferences({ mathRenderingEnabled: value });
 

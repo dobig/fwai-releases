@@ -13,9 +13,11 @@ export const FwaiClientSettingsFields = {
 
 /**
  * What a new user starts with and "restore defaults" goes back to: general mode, in the system's
- * language. Settings saved without a language still decode as English.
+ * language, with formulas rendered. Settings saved without a language still decode as English, and
+ * saved settings keep their Render math.
  */
 export const FWAI_NEW_CLIENT_SETTINGS = {
   fwaiProfessionalMode: false,
   language: "system",
+  mathRenderingEnabled: true,
 } as const;

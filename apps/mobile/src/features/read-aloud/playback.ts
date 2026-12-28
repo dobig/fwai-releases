@@ -21,6 +21,7 @@ import { environmentSession } from "../../state/session";
 import { createAudioPlaybackSession, disposeAudioPlayer } from "../../lib/audioSession";
 import { uuidv4 } from "../../lib/uuid";
 import { runSpeech } from "../voice-input/voiceDestination";
+import { mathRenderingOn } from "../../fwai/math/mathRendering"; // fwai:
 
 function pauseInBackground(settings: ReadAloudSettings) {
   const shouldPause = !settings.backgroundPlayback && AppState.currentState !== "active";
@@ -147,7 +148,7 @@ export const warmReadAloud = environmentReadAloud.warm;
  */
 function prepareReadAloudMath(markdown: string): Promise<SpeakMath> | undefined {
   const preferences = appAtomRegistry.get(mobilePreferencesAtom);
-  if (!AsyncResult.isSuccess(preferences) || !preferences.value.mathRenderingEnabled)
+  if (!AsyncResult.isSuccess(preferences) || !mathRenderingOn(preferences.value) /* fwai: */)
     return undefined;
   const environmentId = preferences.value.readAloud?.environmentId;
   const prepared = environmentId ? connection(environmentId) : null;

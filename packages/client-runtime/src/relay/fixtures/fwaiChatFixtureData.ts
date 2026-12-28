@@ -75,6 +75,10 @@ const SCREENSHOT: ChatMessageAttachment = {
   height: 240,
 };
 
+/** Formulas wider than a phone, in a sentence and in a list, beside text with dollar signs. */
+const MATH_REPLY =
+  "下面是几种公式写法，宽的那几个在手机上应该能左右拖动。\n\n① 单独成段\n\n$$\nf(x) = a_0 + a_1 x + a_2 x^2 + a_3 x^3 + a_4 x^4 + a_5 x^5 + a_6 x^6 + a_7 x^7 + a_8 x^8 + a_9 x^9 + a_{10} x^{10} + R_{10}(x)\n$$\n\n② 很宽的分数\n\n$$\nP(A_i \\mid B) = \\frac{P(B \\mid A_i)\\,P(A_i)}{P(B \\mid A_1)\\,P(A_1) + P(B \\mid A_2)\\,P(A_2) + P(B \\mid A_3)\\,P(A_3) + P(B \\mid A_4)\\,P(A_4) + P(B \\mid A_5)\\,P(A_5)}\n$$\n\n③ 句子里\n\n展开后得到 $(a+b)^6 = a^6 + 6a^5b + 15a^4b^2 + 20a^3b^3 + 15a^2b^4 + 6ab^5 + b^6 + 0 \\cdot (a^7 + b^7 + c^7)$，这就是二项式定理的一个例子。短公式 $E = mc^2$ 留在句子里。\n\n④ 列表里\n\n1. 正弦的泰勒展开：\n\n   $$\\sin x = x - \\frac{x^3}{3!} + \\frac{x^5}{5!} - \\frac{x^7}{7!} + \\frac{x^9}{9!} - \\frac{x^{11}}{11!} + \\frac{x^{13}}{13!} - \\frac{x^{15}}{15!} + \\cdots$$\n2. 余弦：$\\cos x = 1 - \\frac{x^2}{2!} + \\frac{x^4}{4!} - \\frac{x^6}{6!} + \\frac{x^8}{8!} - \\frac{x^{10}}{10!} + \\frac{x^{12}}{12!} - \\cdots$\n3. 指数函数 $e^x$ 的展开留作练习。\n\n普通文字：午饭 $5 和 $10 两种，路径写作 $HOME/$PATH。\n";
+
 const LONG_REPLY = `Here is what changed on \`release/1.4\` since Monday.
 
 ## Features
@@ -630,6 +634,19 @@ export function chatFixtureData(
   });
   merged(4, 0, 200);
   merged(5, 0, 90);
+  const mathTrigger = say(ALICE, at(0, 60), `@${PLANNER.name} show me some wide formulas`, {
+    mentions: [{ kind: "bot", id: PLANNER.id }],
+  });
+  delivery += 1;
+  botSays(PLANNER, at(0, 58), MATH_REPLY, mathTrigger, {
+    deliveryId: `fixture-delivery-${delivery}`,
+    hop: 1,
+    trigger: { kind: "user", userId: ALICE.userId, username: ALICE.username },
+    rootUserId: ALICE.userId,
+    rootUsername: ALICE.username,
+    startedAt: at(0, 60),
+    finishedAt: at(0, 58),
+  });
   const lastRead = say(
     BOB,
     at(0, 50),
