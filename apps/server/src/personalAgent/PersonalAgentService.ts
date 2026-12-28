@@ -109,9 +109,8 @@ import {
   openedThreadFacts,
   withOpenedThread,
 } from "./agentOpenedThreads.ts";
-import { lastFinishedRun, openedThreadDone } from "./agentOpenedThreadReport.ts";
+import { lastFinishedRun, openedThreadReport } from "./agentOpenedThreadReport.ts";
 import { requestProgress, requestRuns } from "./agentWorkResult.ts";
-import { runIdentityFields } from "../orchestration-v2/fwai/fwaiFields.ts";
 import { registerCurrentWindow } from "../orchestration-v2/fwai/windowAttendance.ts";
 import { isApprovedTask, withTaskGrant } from "./agentTaskGrant.ts";
 import { asOwnWindowModeCommand, windowMode } from "./windowMode.ts";
@@ -2143,27 +2142,17 @@ const make = Effect.gen(function* () {
       const { runs: opening } = yield* orchestrator.getThreadRecords(windowId, ["runs"], {
         runIds: [record.runId],
       });
-      const opener = opening.find((run) => run.id === record.runId);
-      // A schedule's or another account's turn there is not the window's work.
-      if (
-        opener !== undefined &&
-        last.unattended !== true &&
-        last.actingAccountId === undefined &&
-        last.originBotDeliveryId === undefined
-      ) {
-        yield* dispatch({
-          ...openedThreadDone({
-            windowId,
-            run: last,
-            link: formatThreadLink(
-              { environmentId: yield* environmentId, threadId },
-              facts.thread.title,
-            ),
-            title: facts.thread.title,
-          }),
-          ...runIdentityFields(opener),
-        });
-      }
+      const report = openedThreadReport({
+        windowId,
+        opener: opening.find((run) => run.id === record.runId),
+        run: last,
+        link: formatThreadLink(
+          { environmentId: yield* environmentId, threadId },
+          facts.thread.title,
+        ),
+        title: facts.thread.title,
+      });
+      if (report !== null) yield* dispatch(report);
       yield* persist((config) => ({
         ...config,
         openedThreads: changeOpenedThread(config.openedThreads, threadId, {

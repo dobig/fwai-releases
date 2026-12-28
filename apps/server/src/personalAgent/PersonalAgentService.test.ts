@@ -11,6 +11,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type AgentDecision,
   type AgentProposal,
@@ -58,6 +59,7 @@ import * as ProviderInstanceRegistryHydration from "../provider/ProviderInstance
 import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ThreadShareService from "../threadShare/ThreadShareService.ts";
+import { newOpenedThread } from "./agentOpenedThreads.ts";
 import { personalAgentRuntimePolicy } from "./personalAgentPolicy.ts";
 import * as PersonalAgentRelay from "./PersonalAgentRelay.ts";
 import * as PersonalAgentRuntimePolicy from "./PersonalAgentRuntimePolicy.ts";
@@ -285,6 +287,10 @@ function makeWorld(
       userMessageId: string;
       status: string;
       linkTask?: { linkId: string };
+      originClientSessionId?: string;
+      actingAccountId?: string;
+      originBotDeliveryId?: string;
+      unattended?: boolean;
     }>;
     /** The stored window; its mode and name are as this version makes them unless said. */
     readonly window?: {
@@ -412,15 +418,18 @@ function makeWorld(
       Effect.suspend(() => strictNotice(command) ?? dispatchNow(command)),
     getThreadShell: (threadId: string) => Effect.succeed(shells.get(threadId) ?? null),
     restartContinuationPending: () => Effect.succeed(false),
+    delegatedTaskResultPending: () => Effect.succeed(false),
     getThreadRecords: (threadId: string) =>
       Effect.succeed({
         thread: {
           id: threadId,
           deletedAt: null,
           archivedAt: null,
+          lineage: { parentThreadId: null },
           ...(input.window ?? { runtimeMode: "full-access", titleRenamed: true }),
         },
         runs: runs.filter((run) => run.threadId === undefined || run.threadId === threadId),
+        contextTransfers: [],
         messages: [],
         subagents: [],
         providerThreads: [],
@@ -2125,6 +2134,104 @@ describe("PersonalAgentService", () => {
       expect((yield* service.getState).enabled).toBe(false);
       yield* service.receive(delivery("request", request()));
       expect(messagesTo(world.dispatched, AGENT_THREAD)).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+});
+
+describe("the report of a thread the window opened", () => {
+  const OPENED = ThreadId.make("opened-thread");
+  const phone = "session-phone";
+  const reportOf = (source: object) => {
+    const world = makeWorld({
+      config: {
+        openedThreads: [
+          newOpenedThread({
+            threadId: OPENED,
+            windowId: AGENT_THREAD,
+            runId: RunId.make("run-open"),
+          }),
+        ],
+      },
+      runs: [
+        {
+          threadId: AGENT_THREAD,
+          id: "run-open",
+          userMessageId: "open-it",
+          status: "completed",
+          originClientSessionId: phone,
+          ...source,
+        },
+        // The owner went on from the laptop after it opened the thread.
+        {
+          threadId: AGENT_THREAD,
+          id: "run-later",
+          userMessageId: "something-else",
+          status: "completed",
+          originClientSessionId: "session-laptop",
+        },
+        { threadId: OPENED, id: "run-done", userMessageId: "fix-it", status: "completed" },
+      ],
+    });
+    return Effect.gen(function* () {
+      yield* (yield* PersonalAgentService.PersonalAgentService).reportOpenedThread(OPENED);
+      const reports = messagesTo(world.dispatched, AGENT_THREAD).filter(
+        (command) => command.messageId === "personal-agent:opened-thread-done:run-done",
+      );
+      expect(reports).toHaveLength(1);
+      return reports[0]!;
+    }).pipe(Effect.provide(world.layer));
+  };
+
+  it.effect("wakes the window with the client of the owner's turn that opened it", () =>
+    Effect.gen(function* () {
+      const report = yield* reportOf({});
+      expect(report.originClientSessionId).toBe(phone);
+      expect(report.inheritedOriginClient).toBe(true);
+      expect(report.actingAccountId).toBeUndefined();
+    }),
+  );
+
+  it.effect.each([
+    ["a colleague's", { actingAccountId: "bob" }],
+    ["a group chat's", { originBotDeliveryId: "delivery-1" }],
+    ["a scheduled or webhook's", { unattended: true }],
+  ] as const)("lends no client when %s turn opened it", ([, source]) =>
+    Effect.gen(function* () {
+      const report = yield* reportOf(source);
+      expect(report).not.toHaveProperty("originClientSessionId");
+      expect(report).not.toHaveProperty("inheritedOriginClient");
+      expect(report).toMatchObject(source);
+    }),
+  );
+
+  it.effect("a colleague's request and its answer wake nothing with a client", () => {
+    const world = makeWorld({
+      runs: [
+        {
+          id: "run-owner",
+          userMessageId: "mine",
+          status: "completed",
+          originClientSessionId: phone,
+        },
+      ],
+    });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.receive(delivery("request", request()));
+      yield* service.receive(
+        delivery("reply", request({ status: "replied", reply: { text: "Two plans.", at: "t" } })),
+      );
+      const wakes = world.dispatched.filter((command) => command.type === "message.dispatch");
+      expect(wakes.map((wake) => wake.messageId)).toEqual(
+        expect.arrayContaining([
+          "personal-agent:triage:areq_1",
+          "personal-agent:wake:areq_1:replied",
+        ]),
+      );
+      for (const wake of wakes) {
+        expect(wake).not.toHaveProperty("originClientSessionId");
+        expect(wake).not.toHaveProperty("inheritedOriginClient");
+      }
     }).pipe(Effect.provide(world.layer));
   });
 });

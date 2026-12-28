@@ -14,7 +14,10 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { parentRunIdentity } from "../orchestration-v2/fwai/delegatedWakeIdentity.ts";
+import {
+  parentRunIdentity,
+  parentRunWakeFields,
+} from "../orchestration-v2/fwai/delegatedWakeIdentity.ts";
 import {
   TASK_APPROVAL_WAKE_PREFIX,
   taskApprovalWake,
@@ -105,11 +108,12 @@ const wakeFor = Effect.fn("AgentTaskApprovals.wakeFor")(function* (
       ),
   });
   if (verdict === null) return null;
-  const { kind, supervised, task, opened } = verdict;
+  const { kind, supervised, task, opened, ownersOwn } = verdict;
   const question = request.kind === "user_input";
   // A task's question has upstream's own wake.
   if (question && !opened) return null;
-  const identity = yield* parentRunIdentity(projections, task);
+  // The owner's client only where nobody else's run asked or delegated on the way.
+  const identity = yield* (ownersOwn ? parentRunWakeFields : parentRunIdentity)(projections, task);
   if (Option.isNone(identity)) return null;
   return {
     decides: kind === "decide" || (question && kind === "tell"),

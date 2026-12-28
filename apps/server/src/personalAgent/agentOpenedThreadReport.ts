@@ -11,6 +11,7 @@ import { reportLabel } from "@t3tools/provider-core/server/notification";
 import { agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
 
 import { isActiveRun } from "../orchestration-v2/CommandPolicy.ts";
+import { wakeSourceFields } from "../orchestration-v2/fwai/fwaiFields.ts";
 import { cancelledBeforeStart } from "../orchestration-v2/RestartBackgroundNote.ts";
 
 /** The run whose end is the thread's; null while a turn runs or is queued. */
@@ -31,7 +32,7 @@ const openedThreadDoneText = (input: {
   );
 
 /** One per run, by its id: a repeat after a restart changes nothing. */
-export const openedThreadDone = (input: {
+const openedThreadDone = (input: {
   readonly windowId: ThreadId;
   readonly run: Pick<OrchestrationV2Run, "id" | "threadId" | "status">;
   readonly link: string;
@@ -57,4 +58,28 @@ export const openedThreadDone = (input: {
     createdBy: "agent",
     creationSource: "server",
   } satisfies OrchestrationV2ServerCommand;
+};
+
+/**
+ * The window's report of `run`, as the window's turn that opened the thread: its account and, when
+ * that turn is the owner's own, its client, so a chat send from the report still reaches them.
+ * None when that turn is unknown, or `run` was a schedule's or another account's.
+ */
+export const openedThreadReport = (input: {
+  readonly windowId: ThreadId;
+  readonly opener: OrchestrationV2Run | undefined;
+  readonly run: OrchestrationV2Run;
+  readonly link: string;
+  readonly title: string;
+}) => {
+  const { opener, run } = input;
+  if (
+    opener === undefined ||
+    run.unattended === true ||
+    run.actingAccountId !== undefined ||
+    run.originBotDeliveryId !== undefined
+  ) {
+    return null;
+  }
+  return { ...openedThreadDone(input), ...wakeSourceFields(opener) };
 };

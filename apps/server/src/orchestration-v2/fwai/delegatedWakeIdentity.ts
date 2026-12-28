@@ -13,7 +13,7 @@ type Task = Pick<OrchestrationV2Subagent, "id" | "threadId" | "runId" | "childTh
 /**
  * The identity of the run that delegated `task`; none, with a warning, when that run is unknown or
  * cannot be read. The wake then fails closed: it is not sent rather than sent as the owner.
- * The personal agent's window wakes with this, borrowing no client: not decided yet.
+ * The personal agent's window wakes with this for work someone else had a part in (`ownersOwn`).
  */
 export const parentRunIdentity = Effect.fn("fwai.parentRunIdentity")(function* (
   projections: ProjectionStoreV2["Service"],

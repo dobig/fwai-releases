@@ -1,6 +1,7 @@
 // fwai: a server wake that comes of an owner turn borrows that turn's client (a delegated task's
-// question, an answered link card, a failed move, a message to the owner's own task), and the provider's wake-up
-// after it still does; a colleague's, group chat's or unattended turn lends none and stays theirs.
+// question, an answered link card, a failed move, a message to the owner's own task, the report of
+// a thread the personal agent's window opened), and the provider's wake-up after it still does; a
+// colleague's, group chat's or unattended turn lends none and stays theirs.
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- reads this package's own sources.
 import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- reads this package's own sources.
@@ -10,7 +11,9 @@ import * as NodeURL from "node:url";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthSessionId,
   CommandId,
+  EnvironmentId,
   EventId,
   MessageId,
   type OrchestrationV2Command,
@@ -32,8 +35,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as FwaiClientActions from "../../fwai/clientActions/FwaiClientActions.ts";
+import { callerRunFields } from "../../mcp/fwai/callerRun.ts";
+import { requestOriginClient } from "../../mcp/fwai/currentClient/originClient.ts";
+import { borrowsClient } from "../../mcp/fwai/modeGate.ts";
+import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { handoffWakeFields } from "../../peer/handoff/fwaiHandoffWake.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import { openedThreadReport } from "../../personalAgent/agentOpenedThreadReport.ts";
 import * as ProjectionReplay from "../../../testkit/ProjectionReplay.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import { CodexProviderCapabilities } from "../Adapters/CodexAdapter.ts";
@@ -453,11 +462,123 @@ it.effect(
     }).pipe(Effect.provide(harness("steered-snapshot")), Effect.scoped),
 );
 
+/**
+ * `fwai_chat_send` from the thread's latest run, as `/mcp` auth reads it: it reaches the phone, and
+ * the borrowed client still asks the owner first.
+ */
+const chatSendFrom = Effect.fn("chatSendFrom")(
+  function* (threadId: ThreadId) {
+    const projection = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(threadId);
+    const thread = {
+      threadId,
+      providerSessionId: "wake-source-client",
+      providerInstanceId: instanceId,
+    };
+    const { fwaiRun } = yield* callerRunFields(
+      {
+        projections: Option.some({
+          getThreadRecords: () => Effect.succeed({ ...projection, turnItems: [] }),
+        } as unknown as ProjectionStore.ProjectionStoreV2["Service"]),
+        sql: Option.none(),
+      },
+      { thread, issuedAt: 0 },
+    );
+    const scope: McpInvocationContext.McpInvocationScope = {
+      environmentId: EnvironmentId.make("environment-wake-source"),
+      requestNamespace: "wake-source-client",
+      thread,
+      client: undefined,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+      fwaiRun,
+    };
+    const sent: Array<string> = [];
+    const actions = yield* FwaiClientActions.FwaiClientActions;
+    const session = { sessionId: AuthSessionId.make(phone) };
+    const requests = yield* actions.connect(session, { surface: "mobile" });
+    yield* Stream.runForEach(requests, (request) => {
+      if (request.request.action === "chat") sent.push(request.request.chat.tool);
+      return actions.respond(session, {
+        requestId: request.requestId,
+        outcome: { type: "ok", result: { action: "chat", result: {} } },
+      });
+    }).pipe(Effect.forkScoped);
+    yield* requestOriginClient({
+      action: "chat",
+      chat: { tool: "send", input: { action: "send", conversationId: "c-1", body: "Fixed." } },
+    }).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
+    assert.deepStrictEqual(sent, ["send"]);
+    assert.isTrue(borrowsClient(scope));
+  },
+  Effect.scoped,
+  Effect.provide(FwaiClientActions.layer.pipe(Layer.provide(NodeCrypto.layer))),
+);
+
+const windowOf = (name: string) =>
+  ThreadId.make(`personal-agent-${name}-0b6f7a1e-3c2d-4e5f-8a9b-1c2d3e4f5a6b`);
+
+/** The owner's next message in the window, from another client, and its turn's end. */
+const speakFromLaptop = Effect.fnUntraced(function* (windowId: ThreadId) {
+  yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`laptop:${windowId}`),
+    threadId: windowId,
+    messageId: MessageId.make(`laptop:${windowId}`),
+    text: "Something else.",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "user",
+    creationSource: "web",
+    originClientSessionId: "session-laptop",
+  });
+  const later = (yield* runsOf(windowId)).at(-1)!;
+  assert.strictEqual(later.originClientSessionId, "session-laptop");
+  const now = yield* DateTime.now;
+  yield* write(
+    windowId,
+    { ...later, status: "completed", startedAt: now, completedAt: now },
+    "laptop-ended",
+  );
+});
+
+it.effect.each(Object.entries(sources))(
+  "a thread %s window turn opened reports back with that turn's client, or none",
+  ([name, source]) =>
+    Effect.gen(function* () {
+      const windowId = windowOf(`opened-${name.replaceAll(/\W/g, "")}`);
+      const opener = yield* runningTurn(windowId, source);
+      yield* settle(windowId);
+      // The owner went on from the laptop: the report still goes to the turn that opened it.
+      yield* speakFromLaptop(windowId);
+      const opened = ThreadId.make(`thread:opened:${windowId}`);
+      yield* runningTurn(opened, {});
+      yield* settle(opened);
+      const report = openedThreadReport({
+        windowId,
+        opener,
+        run: (yield* runsOf(opened))[0]!,
+        link: `t3-thread://v2/env/${opened}`,
+        title: "Fix the build",
+      });
+      assert.isNotNull(report);
+      const woken = yield* nextRun(
+        windowId,
+        Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+          orchestrator.dispatch(report!),
+        ),
+      );
+      assertClient(woken, source);
+      if (Object.keys(source).length > 0) return;
+      const now = yield* DateTime.now;
+      yield* write(windowId, { ...woken, status: "running", startedAt: now }, "report-running");
+      yield* chatSendFrom(windowId);
+    }).pipe(Effect.provide(harness(`opened-report-${name}`)), Effect.scoped),
+);
+
 const ENTRY = /\btype: "message\.dispatch"(?:,| as const)|\.sendToThread\(/g;
 type Decision = `borrows: ${string}` | `own: ${string}` | `none: ${string}`;
 const SENDER_RULE =
   "borrows: the sender's owner turn lends it to its own task only (resolveActingAccountId)";
-const NOT_DECIDED = "none: the personal agent's window, not decided yet";
 
 /**
  * Every place the server dispatches a message, in source order per file, and whether the run it
@@ -484,7 +605,10 @@ const DISPATCHES: Record<string, ReadonlyArray<Decision>> = {
   "orchestration-v2/fwai/OrchestratorFwai.ts": [
     "none: a linked thread's task acts for its requester",
   ],
-  "orchestration-v2/fwai/taskApprovalWake.ts": [NOT_DECIDED, NOT_DECIDED],
+  "orchestration-v2/fwai/taskApprovalWake.ts": [
+    "none: a colleague's work asks for permission; what it asks comes from them",
+    "borrows: parentRunWakeFields, the window's turn that delegated the task or opened the thread",
+  ],
   "orchestration-v2/IdleCompactionService.ts": ["none: a maintenance /compact, not a turn of work"],
   "orchestration-v2/Orchestrator.ts": [
     "borrows: continuationFields, the run that asked for the worktree handoff",
@@ -506,9 +630,15 @@ const DISPATCHES: Record<string, ReadonlyArray<Decision>> = {
   "orchestration-v2/ThreadMessageIntake.ts": [SENDER_RULE],
   "orchestration-v2/usageLimitRecovery.ts": ["borrows: continues the run a usage limit stopped"],
   "peer/handoff/ThreadHandoff.ts": ["borrows: handoffWakeFields, the run that asked for the move"],
-  "personalAgent/agentOpenedThreadReport.ts": [NOT_DECIDED],
-  "personalAgent/agentWindowReminderCommand.ts": [NOT_DECIDED],
-  "personalAgent/PersonalAgentService.ts": [NOT_DECIDED],
+  "personalAgent/agentOpenedThreadReport.ts": [
+    "borrows: openedThreadReport, the window's turn that opened the thread",
+  ],
+  "personalAgent/agentWindowReminderCommand.ts": [
+    "none: a reminder joins the running turn and keeps that turn's client",
+  ],
+  "personalAgent/PersonalAgentService.ts": [
+    "none: a colleague's request, or their answer; its words come from them",
+  ],
   "scheduledTasks/ScheduledTaskService.ts": ["none: a scheduled task's run is unattended"],
   "workflows/WorkflowAgentThreads.ts": ["none: a workflow's step comes from no client"],
 };

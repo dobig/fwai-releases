@@ -91,6 +91,8 @@ export interface WindowVerdict {
   > & { readonly runId: RunId };
   /** It is no task but a top-level thread the window opened and still looks after. */
   readonly opened: boolean;
+  /** The owner's own attended runs alone asked and delegated on every hop, whatever the modes. */
+  readonly ownersOwn: boolean;
 }
 
 /** What the agent's own record says of a thread. */
@@ -119,6 +121,7 @@ export const windowVerdict = Effect.fn("fwai.agentWindow.verdict")(function* <E>
   let runId = yield* askingRunId(projections, id, requestId);
   let supervised = false;
   let decides = true;
+  let ownersOwn = true;
   let othersInvolved = false;
   for (let depth = 0; depth < MAX_WINDOW_DEPTH; depth++) {
     const { thread, runs, contextTransfers } = yield* projections.getThreadRecords(id, [
@@ -141,7 +144,8 @@ export const windowVerdict = Effect.fn("fwai.agentWindow.verdict")(function* <E>
       decides = !supervised && thread.runtimeMode !== "full-access";
     }
     const run = runs.find((entry) => entry.id === runId);
-    decides &&= run !== undefined && isOwnAttendedRun(run);
+    ownersOwn &&= run !== undefined && isOwnAttendedRun(run);
+    decides &&= ownersOwn;
     othersInvolved ||=
       !ownerAlone(thread) ||
       tookOtherContext(id, contextTransfers) ||
@@ -174,12 +178,14 @@ export const windowVerdict = Effect.fn("fwai.agentWindow.verdict")(function* <E>
       tookOtherContext(windowId, window.contextTransfers) ||
       delegating === undefined ||
       isOthersRun(delegating);
-    decides &&= !othersInvolved && delegating !== undefined && isOwnAttendedRun(delegating);
+    ownersOwn &&= !othersInvolved && delegating !== undefined && isOwnAttendedRun(delegating);
+    decides &&= ownersOwn;
     return {
       kind: decides ? "decide" : othersInvolved ? "notify" : "tell",
       supervised,
       task,
       opened: opened !== undefined,
+      ownersOwn,
     } satisfies WindowVerdict;
   }
   return null;
