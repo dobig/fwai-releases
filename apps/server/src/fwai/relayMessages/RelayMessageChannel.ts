@@ -39,6 +39,12 @@ import {
 } from "./RelayMessageCore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { AgentChannelSignals, agentDesktopHandlings } from "../agentMessages/AgentChannelLocal.ts";
+import {
+  ChatBotChannelSignals,
+  chatBotBindingReplaced,
+  chatBotDesktopHandlings,
+} from "../../chatBot/ChatBotChannel.ts";
+import * as ChatBotTopicStore from "../../chatBot/ChatBotTopicStore.ts";
 import { fwaiServerFeatureOpen } from "../fwaiFeatureGate.ts";
 import * as RelayMessageTypes from "./RelayMessageTypes.ts";
 
@@ -128,12 +134,14 @@ const make = Effect.gen(function* () {
   const trigger = Queue.offer(rounds, undefined).pipe(Effect.asVoid);
   const triggerInbox = Queue.offer(inbox, undefined).pipe(Effect.asVoid);
 
+  const replaced = yield* RelayMessageTypes.DesktopBindingReplaced;
   const core = yield* makeRelayMessageCore({
     sql,
     types,
     readBinding: binding.read,
     stampBinding: binding.peek,
     onBinding: (next) => PubSub.publish(bindingEvents, next).pipe(Effect.asVoid),
+    onBindingReplaced: (key) => Effect.forEach(replaced, (hook) => hook(key), { discard: true }),
     onSend: trigger,
   });
   yield* core.start();
@@ -353,35 +361,64 @@ const layerReconnects = Layer.effect(
   }),
 );
 
-/** The personal agent is the first feature on the channel; closed on this stage, nothing is. */
+/** The personal agent and group AIs on the channel, each where its stage is open. */
 const layerTypes = Layer.effect(
   RelayMessageTypes.DesktopMessageTypes,
   Effect.gen(function* () {
-    if (!(yield* fwaiServerFeatureOpen("agentMessages"))) return RelayMessageTypes.make([]);
+    const sql = yield* SqlClient.SqlClient;
+    const agent = yield* fwaiServerFeatureOpen("agentMessages");
+    const chatBots = yield* fwaiServerFeatureOpen("chatBotMessages");
     const binding = yield* RelayMessageBinding;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const random = yield* SecureRandom.SecureRandom;
-    return RelayMessageTypes.make(
-      agentDesktopHandlings({
-        sql: yield* SqlClient.SqlClient,
-        account: binding.peek.pipe(Effect.map((current) => current?.accountId ?? null)),
-        environmentId: environment.getEnvironmentId,
-        signals: yield* AgentChannelSignals,
-        uuid: random.uuidV4().pipe(Effect.orDie),
-      }),
-    );
+    return RelayMessageTypes.make([
+      ...(agent
+        ? agentDesktopHandlings({
+            sql,
+            account: binding.peek.pipe(Effect.map((current) => current?.accountId ?? null)),
+            environmentId: environment.getEnvironmentId,
+            signals: yield* AgentChannelSignals,
+            uuid: random.uuidV4().pipe(Effect.orDie),
+          })
+        : []),
+      ...(chatBots
+        ? chatBotDesktopHandlings({
+            sql,
+            signals: yield* ChatBotChannelSignals,
+            topics: yield* ChatBotTopicStore.ChatBotTopicStore,
+          })
+        : []),
+    ]);
   }),
 );
 
-/** The channel as the server runs it, with the personal agent's types where its stage is open. */
+/** What group AIs keep under a message's binding goes with that binding's outbox rows. */
+const layerBindingReplaced = Layer.effectContext(
+  Effect.gen(function* () {
+    const hooks = (yield* fwaiServerFeatureOpen("chatBotMessages"))
+      ? [
+          chatBotBindingReplaced({
+            sql: yield* SqlClient.SqlClient,
+            signals: yield* ChatBotChannelSignals,
+          }),
+        ]
+      : [];
+    return Context.make(RelayMessageTypes.DesktopBindingReplaced, hooks);
+  }),
+);
+
+/** The channel as the server runs it, with each feature's types where its stage is open. */
+const layerSignals = Layer.merge(AgentChannelSignals.layer, ChatBotChannelSignals.layer);
+
 export const layerLive = layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      layerTypes.pipe(Layer.provide(layerBinding)),
+      layerTypes.pipe(Layer.provide(Layer.merge(layerBinding, ChatBotTopicStore.layer))),
+      layerBindingReplaced,
       layerBinding,
       layerTransport,
       layerReconnects,
     ),
   ),
-  Layer.provideMerge(Layer.merge(layerBinding, AgentChannelSignals.layer)),
+  Layer.provideMerge(Layer.merge(layerBinding, layerSignals)),
 );

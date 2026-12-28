@@ -63,7 +63,7 @@ const normalizeRelayUrl = (relayUrl: string) => {
  * relay address is another binding, so moving an environment to a new relay domain drops what
  * waits (docs/fwai/relay-deploy.md, "Message channel").
  */
-const bindingKey = (binding: RelayBinding) =>
+export const bindingKey = (binding: RelayBinding) =>
   JSON.stringify([normalizeRelayUrl(binding.relayUrl), binding.accountId]);
 
 export type RelaySyncOutcome =
@@ -182,6 +182,11 @@ export interface RelayMessageCoreOptions {
   readonly stampBinding?: Effect.Effect<RelayBinding | null>;
   /** A complete binding appeared or its credential changed: owners reconcile their copies. */
   readonly onBinding?: (binding: RelayBinding) => Effect.Effect<void>;
+  /**
+   * In the transaction that drops other bindings' rows: owners drop what they keep under the
+   * binding key of a message (`fwai_message_outbox.binding`) the same way.
+   */
+  readonly onBindingReplaced?: (key: string) => Effect.Effect<void, SqlError.SqlError>;
   /** After a message is written, so a round starts. */
   readonly onSend?: Effect.Effect<void>;
   /** Defaults to `RELAY_MESSAGES_OUTBOX_EVENT_LIMIT`; tests lower it. */
@@ -368,6 +373,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
         Effect.gen(function* () {
           yield* sql`DELETE FROM fwai_message_outbox WHERE binding != ${key}`;
           yield* sql`DELETE FROM fwai_message_inbox WHERE binding != ${key}`;
+          if (options.onBindingReplaced !== undefined) yield* options.onBindingReplaced(key);
         }),
       );
       keyBackoff.clear();

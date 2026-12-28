@@ -81,6 +81,14 @@ export class DesktopMessageTypes extends Context.Service<
   ReadonlyMap<string, DesktopMessageHandling<unknown>>
 >()("t3/fwai/relayMessages/RelayMessageTypes/DesktopMessageTypes") {}
 
+/**
+ * Runs in the transaction that drops other bindings' outbox rows when a new complete binding
+ * takes effect, so what a feature keeps under a message's binding goes with it.
+ */
+export const DesktopBindingReplaced = Context.Reference<
+  ReadonlyArray<(key: string) => Effect.Effect<void, SqlError.SqlError>>
+>("t3/fwai/relayMessages/RelayMessageTypes/DesktopBindingReplaced", { defaultValue: () => [] });
+
 export const make = (
   types: ReadonlyArray<DesktopMessageHandling<unknown>>,
 ): ReadonlyMap<string, DesktopMessageHandling<unknown>> => {
