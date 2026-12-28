@@ -89,8 +89,11 @@ export interface ClientTopicHandler<B = unknown, P = unknown> {
     readonly body: B;
     readonly pos: P | undefined;
   }) => Effect.Effect<ReadonlyArray<TopicRef> | void>;
-  /** No access, or no longer there: stop syncing it. Never deletes local history. */
-  readonly gone: (key: string) => Effect.Effect<void>;
+  /**
+   * No access, or no longer there: stop syncing it. Never deletes local history. Returns other
+   * topic items it changed too.
+   */
+  readonly gone: (key: string) => Effect.Effect<ReadonlyArray<TopicRef> | void>;
   /** A read of it failed; it is asked for again after a backoff. */
   readonly failed?: (key: string) => Effect.Effect<void>;
   /** This relay does not serve the topic (404, `unsupported`, switch closed): read the old way. */
@@ -134,6 +137,10 @@ export interface ClientSyncEngineOptions {
 export type ClientSyncWake = "start" | "foreground" | "network" | "fallback";
 
 export interface ClientSyncEngine {
+  /** Whether `clientSync` is open where this build runs; closed, features keep the old reads. */
+  readonly open: boolean;
+  /** Topics a feature registers after the engine is made; each topic once. */
+  readonly register: (handlers: ReadonlyArray<ClientTopicHandler<unknown, unknown>>) => void;
   /** The signed-in account, or null. A change drops everything the old one had. */
   readonly setAccount: (account: string | null) => Effect.Effect<void>;
   readonly follow: (ref: TopicRef) => Effect.Effect<void>;
@@ -172,6 +179,8 @@ interface ItemState {
   pos: unknown;
   /** Local only: grows on every change, so an older read never overwrites newer content. */
   counter: number;
+  /** Content writes: pushes, the old endpoints and applied reads. */
+  writes: number;
   inFlight: number;
   /** Incremental pushes that came during a request, applied in order once it ends. */
   buffered: Array<{ readonly generation: number; readonly apply: Effect.Effect<void> }>;
@@ -217,12 +226,27 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
   const open = fwaiFeatureOpen("clientSync", options.environment);
 
   const topics = new Map<string, ClientTopicHandler<unknown, unknown>>();
-  for (const handler of options.topics ?? []) {
-    if (topics.has(handler.definition.topic)) {
-      throw new Error(`Client topic ${handler.definition.topic} is registered twice`);
+  const topicBodyDecoders = new Map<string, (input: unknown) => Option.Option<unknown>>();
+  const topicPosDecoders = new Map<string, (input: unknown) => Option.Option<unknown>>();
+  const register = (handlers: ReadonlyArray<ClientTopicHandler<unknown, unknown>>) => {
+    for (const handler of handlers) {
+      if (topics.has(handler.definition.topic)) {
+        throw new Error(`Client topic ${handler.definition.topic} is registered twice`);
+      }
+      topics.set(handler.definition.topic, handler);
+      topicBodyDecoders.set(
+        handler.definition.topic,
+        Schema.decodeUnknownOption(handler.definition.body),
+      );
+      if (handler.definition.pos !== undefined) {
+        topicPosDecoders.set(
+          handler.definition.topic,
+          Schema.decodeUnknownOption(handler.definition.pos),
+        );
+      }
     }
-    topics.set(handler.definition.topic, handler);
-  }
+  };
+  register(options.topics ?? []);
   const operations = new Map<string, ClientOperationHandler<unknown>>();
   const bodyDecoders = new Map<string, (input: unknown) => Option.Option<unknown>>();
   for (const handler of options.operations ?? []) {
@@ -233,19 +257,6 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     operations.set(handler.definition.type, handler);
     bodyDecoders.set(handler.definition.type, Schema.decodeUnknownOption(handler.definition.body));
   }
-  const topicBodyDecoders = new Map(
-    [...topics.values()].map((handler) => [
-      handler.definition.topic,
-      Schema.decodeUnknownOption(handler.definition.body),
-    ]),
-  );
-  const topicPosDecoders = new Map(
-    [...topics.values()].flatMap((handler) =>
-      handler.definition.pos === undefined
-        ? []
-        : [[handler.definition.topic, Schema.decodeUnknownOption(handler.definition.pos)] as const],
-    ),
-  );
 
   // Plain state: every change happens on one fiber at a time between yields.
   let account: string | null = null;
@@ -312,6 +323,10 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     state.counter += 1;
     state.pos = undefined;
   };
+  const wrote = (state: ItemState) => {
+    change(state);
+    state.writes += 1;
+  };
   const itemOf = (ref: TopicRef) => items.get(refId(ref));
   /** Still the follow a request was sent for: an unfollow and a new follow make a new one. */
   const followed = (state: ItemState) => items.get(refId(state.ref)) === state;
@@ -328,7 +343,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
           Effect.tap(() =>
             Effect.sync(() => {
               const state = itemOf(ref);
-              if (state !== undefined) change(state);
+              if (state !== undefined) wrote(state);
             }),
           ),
         );
@@ -355,7 +370,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
         yield* next.apply.pipe(
           Effect.catchCause(() => Effect.logWarning("A buffered client sync push failed")),
         );
-        change(state);
+        wrote(state);
       }
     }).pipe(Effect.ensuring(Effect.sync(() => void (state.flushing = false))));
   });
@@ -375,6 +390,12 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     return have;
   });
 
+  interface Concluded {
+    readonly overtaken: ReadonlySet<ItemState>;
+    readonly ran: ReadonlyArray<ItemState>;
+  }
+  const NOTHING_CONCLUDED: Concluded = { overtaken: new Set(), ran: [] };
+
   interface Judged {
     readonly state: ItemState;
     readonly handler: ClientTopicHandler<unknown, unknown>;
@@ -382,6 +403,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     readonly body: unknown;
     readonly pos: unknown;
     readonly refetch: boolean;
+    readonly writes: number;
   }
 
   /**
@@ -393,8 +415,12 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     response: RelayClientSyncResponse,
     asked: ReadonlyArray<{ readonly state: ItemState; readonly counter: number }>,
     sentGeneration: number,
-    /** Concludes the request's operations; returns items the old endpoints changed meanwhile. */
-    conclude: Effect.Effect<ReadonlySet<ItemState>>,
+    /**
+     * Concludes the request's operations: `overtaken`, items the old endpoints changed meanwhile;
+     * `ran`, one entry per write it counted for an operation that ran, which this response's own
+     * reads already show.
+     */
+    conclude: Effect.Effect<Concluded>,
   ) {
     const askedById = new Map(asked.map((entry) => [refId(entry.state.ref), entry]));
     const seen = new Set<string>();
@@ -436,6 +462,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
             body: undefined,
             pos: undefined,
             refetch: false,
+            writes: entry.state.writes,
           });
         continue;
       }
@@ -456,6 +483,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
             body: body.value,
             pos,
             refetch: true,
+            writes: entry.state.writes,
           });
         } else {
           refetch(entry.state);
@@ -469,6 +497,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
         body: body.value,
         pos,
         refetch: false,
+        writes: entry.state.writes,
       });
     }
     const newlyUnsupported = new Set<string>();
@@ -501,7 +530,9 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       }
     }
 
-    const overtaken = yield* conclude;
+    const { overtaken, ran } = yield* conclude;
+    const ownWrites = new Map<ItemState, number>();
+    for (const state of ran) ownWrites.set(state, (ownWrites.get(state) ?? 0) + 1);
     yield* notifyFailed(failedReads);
 
     const ordered = judged.slice().sort((a, b) => (a.handler.order ?? 0) - (b.handler.order ?? 0));
@@ -516,17 +547,32 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       }
       if (receive.gone === true) {
         items.delete(refId(state.ref));
-        yield* handler.gone(state.ref.key);
+        const touched = yield* handler.gone(state.ref.key);
+        for (const ref of touched ?? []) {
+          const other = itemOf(ref);
+          if (other !== undefined) change(other);
+        }
         continue;
       }
+      // Judged before a push, the old endpoints, the other line or an operation it concluded
+      // wrote it: this read is older.
+      const writtenMeanwhile =
+        handler.definition.kind === "whole" &&
+        state.writes !== entry.writes + (ownWrites.get(state) ?? 0);
+      if (writtenMeanwhile && handler.mergeWhenChanged !== true) {
+        refetch(state);
+        continue;
+      }
+      const readAgain = entry.refetch || writtenMeanwhile;
       const touched = yield* handler.apply({
         key: state.ref.key,
         body: entry.body,
         pos: entry.pos,
       });
       state.counter += 1;
-      if (handler.definition.kind === "whole") state.pos = entry.refetch ? undefined : receive.pos;
-      if (entry.refetch) {
+      state.writes += 1;
+      if (handler.definition.kind === "whole") state.pos = readAgain ? undefined : receive.pos;
+      if (readAgain) {
         refetch(state);
       } else if (!pendingIds.has(refId(state.ref))) {
         state.failures = 0;
@@ -620,7 +666,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
           if (result.failure.reason === "not_found") return yield* enterFallback;
           return yield* retryLater;
         }
-        yield* applyReads(result.success, asked, sentGeneration, Effect.succeed(new Set()));
+        yield* applyReads(result.success, asked, sentGeneration, Effect.succeed(NOTHING_CONCLUDED));
       }),
     ).pipe(
       // A transport that died left these items unread: they are asked for again later.
@@ -671,7 +717,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     const exit = yield* Effect.exit(
       operation.handler.legacy({ key: operation.key, body: operation.body }),
     );
-    for (const state of states) change(state);
+    for (const state of states) wrote(state);
     // An old endpoint that failed may or may not have run it.
     const outcome: OperationOutcome = exit._tag === "Success" ? exit.value : { _tag: "Unknown" };
     if (later === undefined) yield* Deferred.succeed(operation.outcome, outcome);
@@ -787,6 +833,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
           const later: Settled = [];
           const conclude = Effect.gen(function* () {
             const overtaken = new Set<ItemState>();
+            const ran: Array<ItemState> = [];
             let readAgain = false;
             for (const operation of batch) {
               if (generation !== sentGeneration) break;
@@ -797,7 +844,9 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
                 continue;
               }
               for (const state of affected(operation)) {
-                change(state);
+                // It ran: a read of the other line that left before may hold the old content.
+                wrote(state);
+                ran.push(state);
                 // Not read back in this response (followed meanwhile, or past the 500 a request
                 // holds): a read that left before the operation ran may hold the old content.
                 if (!readBack.has(state) && topicServed(state.ref.topic)) {
@@ -828,7 +877,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
               }
             }
             if (readAgain) yield* kickRead;
-            return overtaken;
+            return { overtaken, ran } satisfies Concluded;
           });
           yield* applyReads(response, served, sentGeneration, conclude).pipe(
             Effect.ensuring(
@@ -957,6 +1006,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       ref,
       pos: undefined,
       counter: 0,
+      writes: 0,
       inFlight: 0,
       buffered: [],
       flushing: false,
@@ -1080,7 +1130,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       return;
     }
     yield* apply;
-    change(state);
+    wrote(state);
     // A whole topic read while this push came in is read again once that read ends.
     if (state.inFlight > 0) {
       state.dirty = true;
@@ -1092,6 +1142,8 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
   const idle = settle(isIdle);
 
   return {
+    open,
+    register,
     setAccount,
     follow,
     unfollow,

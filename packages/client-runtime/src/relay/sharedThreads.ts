@@ -14,6 +14,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as AgentSharesSync from "./fwaiSync/agentSharesSync.ts";
+import * as FwaiClientSync from "./fwaiSync/clientSyncService.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import * as SharedThreadEvents from "./sharedThreadEvents.ts";
 import { RelayConnectionRegistration, isSharedEnvironmentEntry } from "../connection/catalog.ts";
@@ -110,6 +111,8 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   const connectivity = yield* Connectivity.Connectivity;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  // The message channel's engine reads with the same wakes and push connections.
+  const sync = yield* FwaiClientSync.FwaiClientSync;
   const state = yield* SubscriptionRef.make(EMPTY_RELAY_SHARED_THREADS_STATE);
   const refreshLock = yield* Semaphore.make(1);
   const generation = yield* Ref.make(0);
@@ -294,9 +297,10 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   const scope = yield* Effect.scope;
   const startEvents = SharedThreadEvents.runSharedThreadEvents({
     authorize: authorizeEvents,
-    refresh: Effect.all([Ref.set(socketOpen, true), refreshAll("start"), chatCatchUp("opened")], {
-      discard: true,
-    }),
+    refresh: Effect.all(
+      [Ref.set(socketOpen, true), refreshAll("start"), chatCatchUp("opened"), sync.pushConnected],
+      { discard: true },
+    ),
     onClose: Ref.set(socketOpen, false),
     onHint: (hint) => {
       switch (hint.type) {
@@ -332,6 +336,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
         if (reason === "credentials-changed") {
           // Before the state empties: a read of the old account that answers later is dropped.
           if (agentSync !== null) yield* agentSync.engine.setAccount(null);
+          yield* sync.syncAccount;
           yield* Ref.update(generation, (value) => value + 1);
           yield* SubscriptionRef.set(state, EMPTY_RELAY_SHARED_THREADS_STATE);
           yield* SubscriptionRef.set(orgRequests, EMPTY_ORG_SHARE_REQUESTS_STATE);
@@ -354,6 +359,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
             // A socket kept through the background may have died unnoticed: it is pinged now.
             if (reason !== "application-active-long") yield* Queue.offer(probes, undefined);
             yield* chatCatchUp("woke");
+            yield* sync.wake("foreground");
           }
         }
       }),
@@ -362,7 +368,9 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   );
   yield* connectivity.changes.pipe(
     Stream.filter((status) => status !== "offline"),
-    Stream.runForEach(() => Queue.offer(kicks, undefined)),
+    Stream.runForEach(() =>
+      Queue.offer(kicks, undefined).pipe(Effect.andThen(sync.wake("network"))),
+    ),
     Effect.forkScoped,
   );
   yield* Effect.sleep(SharedThreadEvents.FALLBACK_POLL_INTERVAL).pipe(
@@ -383,4 +391,6 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   });
 });
 
-export const layer = Layer.effect(RelaySharedThreads, make());
+export const layer = Layer.effect(RelaySharedThreads, make()).pipe(
+  Layer.provideMerge(FwaiClientSync.layer),
+);

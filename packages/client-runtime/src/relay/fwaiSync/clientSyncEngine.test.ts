@@ -1051,4 +1051,225 @@ describe("review cases", () => {
         expect(w.legacy).toEqual([`read:${List.topic}:`]);
       }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "a read is not applied over a push that came while an earlier topic's apply waited",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const gate = yield* Deferred.make<void>();
+        const Other = defineRelayClientTopic({
+          topic: "test.other",
+          kind: "whole",
+          body: Schema.Struct({ v: Schema.Number }),
+        });
+        const otherItem = { topic: Other.topic, key: "" };
+        const w = yield* world({
+          topics: [
+            topicHandler({
+              definition: Other,
+              apply: () =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(gate);
+                }),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            topicHandler({
+              definition: List,
+              order: 1,
+              apply: ({ key, body }) => Effect.sync(() => void w.list.set(key, body.v)),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+          ],
+        });
+        yield* w.engine.follow(otherItem);
+        yield* w.engine.follow(listItem);
+        const read = yield* w.take;
+        yield* w.answer(read, {
+          receive: [
+            { ...otherItem, pos: "po", body: { v: 1 } },
+            { ...listItem, pos: "p1", body: { v: 1 } },
+          ],
+        });
+        yield* Deferred.await(started);
+        // Judged unchanged, then a newer list came by push before its turn to apply.
+        yield* w.engine.push(
+          listItem,
+          Effect.sync(() => void w.list.set("", 2)),
+        );
+        yield* Deferred.succeed(gate, undefined);
+        const again = yield* w.take;
+        expect(w.list.get("")).toBe(2);
+        expect(again.request.have).toEqual([listItem]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "an older read waiting to apply never overwrites the other line's newer read-back",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const gate = yield* Deferred.make<void>();
+        const Other = defineRelayClientTopic({
+          topic: "test.other",
+          kind: "whole",
+          body: Schema.Struct({ v: Schema.Number }),
+        });
+        const otherItem = { topic: Other.topic, key: "" };
+        const w = yield* world({
+          topics: [
+            topicHandler({
+              definition: Other,
+              apply: () =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(gate);
+                }),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            topicHandler({
+              definition: List,
+              order: 1,
+              apply: ({ key, body }) => Effect.sync(() => void w.list.set(key, body.v)),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+          ],
+        });
+        yield* w.engine.follow(otherItem);
+        yield* w.engine.follow(listItem);
+        const read = yield* w.take;
+        yield* w.answer(read, {
+          receive: [
+            { ...otherItem, pos: "po", body: { v: 1 } },
+            { ...listItem, pos: "p2", body: { v: 2 } },
+          ],
+        });
+        yield* Deferred.await(started);
+        // The read is judged and waits; an operation on the other line runs and reads back.
+        const sending = yield* w.engine
+          .send({ type: SetValue.type, key: "k", body: { v: 3 } })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const send = yield* w.take;
+        yield* w.answer(send, {
+          results: [{ id: idOf(send) }],
+          receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+        });
+        expect(yield* Fiber.join(sending)).toEqual({ _tag: "Accepted" });
+        expect(w.list.get("")).toBe(3);
+        yield* Deferred.succeed(gate, undefined);
+        const again = yield* w.take;
+        expect(w.list.get("")).toBe(3);
+        expect(again.request.have).toEqual([listItem]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "an older read never applies after the other line concluded an operation it waits to read back",
+    () =>
+      Effect.gen(function* () {
+        const readWaits = yield* Deferred.make<void>();
+        const releaseRead = yield* Deferred.make<void>();
+        const sendWaits = yield* Deferred.make<void>();
+        const releaseSend = yield* Deferred.make<void>();
+        const readApplied = yield* Deferred.make<void>();
+        const whole = (topic: string) =>
+          defineRelayClientTopic({
+            topic,
+            kind: "whole",
+            body: Schema.Struct({ v: Schema.Number }),
+          });
+        const Other = whole("test.other");
+        const Third = whole("test.third");
+        const Last = whole("test.last");
+        const otherItem = { topic: Other.topic, key: "" };
+        const thirdItem = { topic: Third.topic, key: "" };
+        const lastItem = { topic: Last.topic, key: "" };
+        const w = yield* world({
+          topics: [
+            topicHandler({
+              definition: Other,
+              apply: () =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(readWaits, undefined);
+                  yield* Deferred.await(releaseRead);
+                }),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            topicHandler({
+              definition: Third,
+              apply: ({ body }) =>
+                body.v === 3
+                  ? Effect.gen(function* () {
+                      yield* Deferred.succeed(sendWaits, undefined);
+                      yield* Deferred.await(releaseSend);
+                    })
+                  : Effect.void,
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            topicHandler({
+              definition: List,
+              order: 1,
+              apply: ({ key, body }) => Effect.sync(() => void w.list.set(key, body.v)),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            // Applied last on the read line: by then it has decided about the list.
+            topicHandler({
+              definition: Last,
+              order: 2,
+              apply: () => Deferred.succeed(readApplied, undefined).pipe(Effect.asVoid),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+          ],
+          operations: [
+            operationHandler({
+              definition: SetValue,
+              affects: () => [thirdItem, listItem],
+              legacy: () => Effect.succeed({ _tag: "Accepted" }),
+            }),
+          ],
+        });
+        for (const item of [otherItem, thirdItem, listItem, lastItem]) {
+          yield* w.engine.follow(item);
+        }
+        const read = yield* w.take;
+        yield* w.answer(read, {
+          receive: [
+            { ...otherItem, pos: "po", body: { v: 1 } },
+            { ...thirdItem, pos: "t0", body: { v: 0 } },
+            { ...listItem, pos: "p2", body: { v: 2 } },
+            { ...lastItem, pos: "l1", body: { v: 1 } },
+          ],
+        });
+        // The read line judged the list at 2 and waits on an earlier topic's apply.
+        yield* Deferred.await(readWaits);
+        const sending = yield* w.engine
+          .send({ type: SetValue.type, key: "k", body: { v: 3 } })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const send = yield* w.take;
+        yield* w.answer(send, {
+          results: [{ id: idOf(send) }],
+          receive: [
+            { ...thirdItem, pos: "t3", body: { v: 3 } },
+            { ...listItem, pos: "p3", body: { v: 3 } },
+          ],
+        });
+        // The operation concluded; its read-back waits on a lower-order topic's apply.
+        yield* Deferred.await(sendWaits);
+        yield* Deferred.succeed(releaseRead, undefined);
+        yield* Deferred.await(readApplied);
+        expect(w.list.get("")).toBeUndefined();
+        yield* Deferred.succeed(releaseSend, undefined);
+        expect(yield* Fiber.join(sending)).toEqual({ _tag: "Accepted" });
+        expect(w.list.get("")).toBe(3);
+      }).pipe(Effect.scoped),
+  );
 });

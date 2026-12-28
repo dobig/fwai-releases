@@ -11,7 +11,16 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import {
+  RelayClientSyncClosedError,
+  type RelayClientReceive,
+  type RelayClientSyncRequest,
+  type RelayClientSyncResponse,
+} from "@t3tools/contracts/fwai/relayApi";
+import type { FwaiStage } from "@t3tools/shared/fwaiDesktopIdentity";
+
 import * as RelayChat from "./chat.ts";
+import * as FwaiClientSync from "./fwaiSync/clientSyncService.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import type * as RelaySharedThreads from "./sharedThreads.ts";
 import { RelaySharedThreads as RelaySharedThreadsService } from "./sharedThreads.ts";
@@ -26,6 +35,8 @@ const makeHarness = Effect.fn("RelayChatTest.makeHarness")(function* (input?: {
   readonly relayEnabled?: boolean;
   readonly online?: boolean;
   readonly account?: string | undefined;
+  /** Where the build runs; with it the switch is read on the message channel where it is open. */
+  readonly sync?: FwaiStage;
 }) {
   /** The switch as the relay stores it, shared by every device of the account. */
   const relayEnabled = yield* Ref.make(input?.relayEnabled ?? false);
@@ -42,6 +53,18 @@ const makeHarness = Effect.fn("RelayChatTest.makeHarness")(function* (input?: {
   const reads = yield* Queue.unbounded<boolean>();
   const writes = yield* Queue.unbounded<boolean>();
   const chatChanges = yield* PubSub.unbounded<RelaySharedThreads.ChatChange>();
+  /**
+   * How the relay answers on the message channel: `closed` as it declares its 404, `not_found` as
+   * a relay without the route (a bare 404), `unsupported` without the topic, `failing` a 500.
+   */
+  const syncMode = yield* Ref.make<"open" | "closed" | "not_found" | "unsupported" | "failing">(
+    "open",
+  );
+  /** One entry per message channel request that reached the relay. */
+  const syncReads = yield* Queue.unbounded<RelayClientSyncRequest>();
+  const syncGate = yield* Ref.make<Gate>(Option.none());
+  /** The relay's event seq, taken before each read as the relay takes it. */
+  const eventSeq = yield* Ref.make(10);
   const stored = new Map(Object.entries(input?.cached ?? {}));
   const storeWrites: Array<string> = [];
   const waitOn = (gate: Ref.Ref<Gate>) =>
@@ -78,44 +101,97 @@ const makeHarness = Effect.fn("RelayChatTest.makeHarness")(function* (input?: {
         return { enabled: payload.enabled, updatedAt: "2026-12-05T00:00:00.000Z" };
       }),
   };
+  const fakeSyncClient = {
+    syncClientMessages: ({ payload }: { readonly payload: RelayClientSyncRequest }) =>
+      Effect.gen(function* () {
+        yield* Queue.offer(syncReads, payload);
+        const mode = yield* Ref.get(syncMode);
+        if (mode === "closed") return yield* new RelayClientSyncClosedError({});
+        if (mode === "not_found" || mode === "failing") {
+          return yield* new ManagedRelay.ManagedRelayRequestFailedError({
+            action: "call relay chat",
+            cause: null,
+            status: mode === "not_found" ? 404 : 500,
+          });
+        }
+        const seq = yield* Ref.getAndUpdate(eventSeq, (n) => n + 1);
+        const preferences = { enabled: yield* Ref.get(relayEnabled), updatedAt: null };
+        yield* waitOn(syncGate);
+        const topics = [...new Set(payload.have.map((item) => item.topic))];
+        const receive: Array<RelayClientReceive> = [];
+        if (mode === "open") {
+          for (const item of payload.have) {
+            const pos = JSON.stringify(preferences);
+            if (item.topic !== "chat.preferences" || item.pos === pos) continue;
+            receive.push({
+              topic: item.topic,
+              key: item.key,
+              pos,
+              body: { eventSeq: seq, preferences },
+            });
+          }
+        }
+        return {
+          results: [],
+          receive,
+          unsupported: mode === "unsupported" ? topics : [],
+          pending: [],
+        } satisfies RelayClientSyncResponse;
+      }),
+  };
   const relay = {
     chatCall: (call: {
       readonly request: {
         readonly call: (client: never, headers: unknown) => Effect.Effect<unknown, never>;
+        readonly group?: string;
       };
-    }) => call.request.call(fakeChatClient as never, { authorization: "DPoP t", dpop: "p" }),
+    }) =>
+      call.request.call(
+        (call.request.group === "fwaiClientSync" ? fakeSyncClient : fakeChatClient) as never,
+        { authorization: "DPoP t", dpop: "p" },
+      ),
   } as unknown as ManagedRelay.ManagedRelayClient["Service"];
+  const session = ClientCapabilities.CloudSession.of({
+    identity: Ref.get(account).pipe(
+      Effect.map((accountId) =>
+        accountId === undefined ? Option.none() : Option.some({ accountId }),
+      ),
+    ),
+    clerkToken: Ref.get(account).pipe(
+      Effect.flatMap((accountId) =>
+        accountId === undefined
+          ? Effect.fail(credentialMissingError("relay"))
+          : Effect.succeed(`token-${accountId}`),
+      ),
+    ),
+  });
+  const connectivity = Connectivity.Connectivity.of({
+    status: Ref.get(online).pipe(Effect.map((up) => (up ? "online" : "offline"))),
+    changes: Stream.empty,
+  });
+  const layerSync =
+    input?.sync === undefined
+      ? Layer.empty
+      : FwaiClientSync.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(ManagedRelay.ManagedRelayClient, relay),
+              Layer.succeed(ClientCapabilities.CloudSession, session),
+              Layer.succeed(Connectivity.Connectivity, connectivity),
+              Layer.succeed(FwaiClientSync.ClientSyncEnvironment, input.sync),
+            ),
+          ),
+        );
   const layer = RelayChat.layer.pipe(
+    Layer.provideMerge(layerSync),
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(ManagedRelay.ManagedRelayClient, relay),
         Layer.succeed(RelaySharedThreadsService, {
           chatChanges,
         } as unknown as RelaySharedThreadsService["Service"]),
-        Layer.succeed(
-          ClientCapabilities.CloudSession,
-          ClientCapabilities.CloudSession.of({
-            identity: Ref.get(account).pipe(
-              Effect.map((accountId) =>
-                accountId === undefined ? Option.none() : Option.some({ accountId }),
-              ),
-            ),
-            clerkToken: Ref.get(account).pipe(
-              Effect.flatMap((accountId) =>
-                accountId === undefined
-                  ? Effect.fail(credentialMissingError("relay"))
-                  : Effect.succeed(`token-${accountId}`),
-              ),
-            ),
-          }),
-        ),
-        Layer.succeed(
-          Connectivity.Connectivity,
-          Connectivity.Connectivity.of({
-            status: Ref.get(online).pipe(Effect.map((up) => (up ? "online" : "offline"))),
-            changes: Stream.empty,
-          }),
-        ),
+        Layer.succeed(ClientCapabilities.CloudSession, session),
+        Layer.succeed(Connectivity.Connectivity, connectivity),
         Layer.succeed(RelayChat.ChatPreferencesCache, {
           getItem: (key) => stored.get(key) ?? null,
           setItem: (key, value) => {
@@ -142,6 +218,9 @@ const makeHarness = Effect.fn("RelayChatTest.makeHarness")(function* (input?: {
     storeWrites,
     closeReads: closeGate(readGate),
     closeWrites: closeGate(writeGate),
+    syncMode,
+    syncReads,
+    closeSyncReads: closeGate(syncGate),
   };
 });
 
@@ -409,6 +488,95 @@ describe("RelayChat preferences", () => {
         yield* Ref.set(harness.account, undefined);
         yield* PubSub.publish(harness.chatChanges, catchUp("opened", false));
         yield* preferencesWhere((state) => !state.signedIn && state.ready && !state.enabled);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+});
+
+describe("RelayChat preferences on the message channel", () => {
+  const idle = Effect.gen(function* () {
+    yield* (yield* FwaiClientSync.FwaiClientSync).idle;
+  });
+  const pushed = (eventSeq: number, enabled: boolean, pushPreview = true) =>
+    ({
+      type: "chat-preferences",
+      v: 1,
+      eventSeq,
+      preferences: { enabled, updatedAt: null, pushPreview },
+    }) satisfies RelaySharedThreads.ChatChange;
+
+  it.effect("applies the read, and not a push older than it", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ sync: "dev", relayEnabled: true });
+      yield* Effect.gen(function* () {
+        expect(yield* loaded).toMatchObject({ enabled: true, ready: true });
+        expect(yield* Queue.size(harness.syncReads)).toBeGreaterThan(0);
+        expect(yield* Queue.size(harness.reads)).toBe(0);
+
+        // Sent before the read took its event seq, arriving after it.
+        yield* PubSub.publish(harness.chatChanges, pushed(5, false));
+        yield* PubSub.publish(harness.chatChanges, pushed(50, true, false));
+        yield* preferencesWhere((state) => !state.pushPreview);
+        expect(harness.storeWrites).toEqual(["fwai.chat.enabled.usr_me=1"]);
+        expect(yield* Queue.size(harness.reads)).toBe(0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect(
+    "reads the old way when the switch is closed, the relay has no route, or no topic",
+    () =>
+      Effect.gen(function* () {
+        for (const [stage, mode] of [
+          ["prod", "open"],
+          ["dev", "closed"],
+          ["dev", "not_found"],
+          ["dev", "unsupported"],
+        ] as const) {
+          const harness = yield* makeHarness({ sync: stage, relayEnabled: true });
+          yield* Ref.set(harness.syncMode, mode);
+          yield* Effect.gen(function* () {
+            expect(yield* loaded).toMatchObject({ enabled: true, ready: true });
+            expect(yield* Queue.take(harness.reads)).toBe(true);
+            expect((yield* Queue.size(harness.syncReads)) > 0).toBe(stage === "dev");
+          }).pipe(Effect.provide(harness.layer));
+        }
+      }),
+  );
+
+  it.effect("ends ready with the error when the first read fails and nothing is cached", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ sync: "dev" });
+      yield* Ref.set(harness.syncMode, "failing");
+      yield* Effect.gen(function* () {
+        const state = yield* preferencesWhere((state) => state.ready);
+        expect(state).toMatchObject({ loaded: false, enabled: false });
+        expect(Option.isSome(state.error)).toBe(true);
+        expect(yield* Queue.size(harness.reads)).toBe(0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("drops a read that crossed a write, so the older value never comes back", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ sync: "dev" });
+      yield* Effect.gen(function* () {
+        const chat = yield* service;
+        yield* loaded;
+        yield* idle;
+        yield* Queue.clear(harness.syncReads);
+
+        // Another device turned it on; the read that brings that is held while this one turns
+        // it off.
+        yield* Ref.set(harness.relayEnabled, true);
+        const release = yield* harness.closeSyncReads;
+        yield* PubSub.publish(harness.chatChanges, { type: "chat-changed" });
+        yield* Queue.take(harness.syncReads);
+        yield* chat.setEnabled(false);
+        yield* Deferred.succeed(release, undefined);
+        yield* idle;
+        expect(yield* current).toMatchObject({ enabled: false, loaded: true });
+        expect(harness.storeWrites).toEqual(["fwai.chat.enabled.usr_me=0"]);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

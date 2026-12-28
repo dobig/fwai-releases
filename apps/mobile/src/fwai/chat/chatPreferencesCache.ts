@@ -1,7 +1,9 @@
-import { RelayChat } from "@t3tools/client-runtime/state/chat";
+import { FwaiClientSync, RelayChat } from "@t3tools/client-runtime/state/chat";
+import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import * as Layer from "effect/Layer";
 
+import { mobileFeatureEnvironment } from "../fwaiFeatureEnvironment";
 import { layerMobileChatStore } from "./chatLocalStore";
 import { layerMobileChatFixture } from "./fwaiChatFixtureLayer";
 
@@ -11,8 +13,8 @@ const secureKey = (key: string) => key.replace(/[^\w.-]/g, "_");
 
 /**
  * fwai: the messages switch's last value per account, for offline starts, the device's chat
- * history store, and in dev the chat fixture; all reach the runtime through the one hook in
- * connection/runtime.ts.
+ * history store, the message channel's stage, and in dev the chat fixture; all reach the runtime
+ * through the one hook in connection/runtime.ts.
  */
 export const layerChatPreferencesCache = Layer.mergeAll(
   Layer.succeed(RelayChat.ChatPreferencesCache, {
@@ -21,4 +23,9 @@ export const layerChatPreferencesCache = Layer.mergeAll(
   }),
   layerMobileChatStore,
   layerMobileChatFixture,
+  // The stage chat reads on the message channel by (`clientSync`), from the build's variant.
+  Layer.succeed(
+    FwaiClientSync.ClientSyncEnvironment,
+    mobileFeatureEnvironment(Constants.expoConfig?.extra?.appVariant),
+  ),
 );

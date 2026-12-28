@@ -43,6 +43,8 @@ import type {
   FwaiRelayApi,
   RelayClientSyncClosedError,
   RelayClientSyncConflictError,
+  RelayClientSyncRequest,
+  RelayClientSyncResponse,
   RelayFeatureGuidesResponse,
 } from "@t3tools/contracts/fwai/relayApi";
 import {
@@ -259,6 +261,30 @@ export function makeFwaiChatCall(
       )
       .pipe(Effect.withSpan("clientRuntime.managedRelay.chatCall"), withRelayClientTracing);
 }
+
+/**
+ * One request on the clients' message channel. The relay's own "closed" (404) and "another
+ * account" (409) answers come back as values, so the engine can tell them from a failure.
+ */
+export const syncClientMessages = (
+  payload: RelayClientSyncRequest,
+): FwaiChatRequest<
+  RelayClientSyncResponse | "closed" | "account_mismatch",
+  Exclude<
+    Effect.Error<ReturnType<FwaiClientSyncClient["syncClientMessages"]>>,
+    RelayClientSyncClosedError | RelayClientSyncConflictError
+  >
+> => ({
+  group: "fwaiClientSync",
+  target: (urls) => ({ method: "POST", url: urls.syncClientMessages() }),
+  call: (client, headers) =>
+    client.syncClientMessages({ headers, payload }).pipe(
+      Effect.catchTags({
+        RelayClientSyncClosedError: () => Effect.succeed("closed" as const),
+        RelayClientSyncConflictError: () => Effect.succeed("account_mismatch" as const),
+      }),
+    ),
+});
 
 type FeatureGuidesRequest = FwaiChatRequest<
   RelayFeatureGuidesResponse,
