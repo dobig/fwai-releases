@@ -119,6 +119,8 @@ const known: ReadonlySet<string> = new Set([
   msg("That vault entry no longer exists or is not available here."),
   msg("Could not save the secret to the vault."),
   msg("Another vault entry visible to this project already has that name."),
+  msg("Enter a site such as example.com, or clear it to allow any site."),
+  msg("Enter the site this secret may be typed into."),
   msg("Could not load the secret request."),
   msg("This secret request no longer exists."),
   msg("This secret request was already answered."),

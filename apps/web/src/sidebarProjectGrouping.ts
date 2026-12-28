@@ -13,7 +13,7 @@ import {
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { msg, mSource, type Msg } from "gt-react";
-import { assistantProjectTitle } from "./fwai/generalMode/assistantProject"; // fwai:
+import { assistantProjectTitle } from "./fwai/generalMode/assistantProjectKeys"; // fwai:
 
 import type { MessageResolver } from "./i18n/messages";
 import type { Project } from "./types";

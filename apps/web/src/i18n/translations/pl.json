@@ -11023,6 +11023,8 @@
   "652ac8754f1adc02": "Ten wpis sejfu już nie istnieje lub nie jest tu dostępny.",
   "5ab4d41227ec3474": "Nie udało się zapisać sekretu w sejfie.",
   "34b886faf6abab0f": "Inny wpis sejfu widoczny dla tego projektu ma już tę nazwę.",
+  "cfd0ef706cd24b62": "Wpisz witrynę, np. example.com, albo wyczyść pole, aby zezwolić na każdą witrynę.",
+  "912b276ba28ae41d": "Wpisz witrynę, na której można wpisać ten sekret.",
   "dd1d55ebf9de830c": "Nie udało się wczytać prośby o sekret.",
   "c4145484dd087511": "Ta prośba o sekret już nie istnieje.",
   "8734936c5103fe3d": "Na tę prośbę o sekret już odpowiedziano.",

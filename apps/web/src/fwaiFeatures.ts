@@ -2,9 +2,6 @@
 // controls that would otherwise switch them on (docs/fwai/upstream-ledger.tsv).
 import { fwaiWebFeatureOpen } from "./fwai/fwaiFeatureEnvironment";
 
-/** Upstream's links between environments (peer links), separate from fwai's linked threads. */
-export const FWAI_PEER_LINKS = false;
-
 /** Upstream asks users to star pingdotgg/t3code on GitHub after a few prompts. */
 export const FWAI_GITHUB_STAR_PROMPT = false;
 

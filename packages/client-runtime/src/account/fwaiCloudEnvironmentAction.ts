@@ -18,7 +18,7 @@ import type {
  * How long the tool's answer waits for a read, then for the switch, to settle; the switch goes on
  * after. Both waits stay under the server's timeout for the answer.
  */
-export const FWAI_CLOUD_ENVIRONMENT_ACTION_WAIT_MS = 20_000;
+const FWAI_CLOUD_ENVIRONMENT_ACTION_WAIT_MS = 20_000;
 
 const BUSY: ReadonlySet<FwaiCloudEnvironmentViewState["phase"]> = new Set([
   "loading",

@@ -24866,6 +24866,8 @@
   "652ac8754f1adc02": "Dieser Tresor-Eintrag existiert nicht mehr oder ist hier nicht verfügbar.",
   "5ab4d41227ec3474": "Das Geheimnis konnte nicht im Tresor gespeichert werden.",
   "34b886faf6abab0f": "Ein anderer Tresor-Eintrag, der für dieses Projekt sichtbar ist, hat bereits diesen Namen.",
+  "cfd0ef706cd24b62": "Gib eine Website wie example.com ein oder leere das Feld, um jede Website zu erlauben.",
+  "912b276ba28ae41d": "Gib die Website ein, auf der dieses Geheimnis eingegeben werden darf.",
   "dd1d55ebf9de830c": "Die Geheimnisanfrage konnte nicht geladen werden.",
   "c4145484dd087511": "Diese Geheimnisanfrage existiert nicht mehr.",
   "8734936c5103fe3d": "Diese Geheimnisanfrage wurde bereits beantwortet.",

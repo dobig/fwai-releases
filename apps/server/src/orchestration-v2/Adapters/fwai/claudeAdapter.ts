@@ -37,10 +37,13 @@ export { agentFacingMcpText };
 /** The name the adapter registers the built-in MCP server under. */
 export const MCP_SERVER_NAME = FWAI_MCP_SERVER_NAME;
 
+/** Upstream's read-only tools that write in fwai: `t3_worktree_status` adds a repository. */
+const WRITING_UPSTREAM_TOOLS: ReadonlySet<string> = new Set(["mcp__t3-code__t3_worktree_status"]);
+
 /** fwai's read-only tools, pre-approved next to upstream's, all under agent-facing names. */
 export const withReadOnlyMcpTools = (upstream: ReadonlyArray<string>): ReadonlyArray<string> =>
   [
-    ...upstream,
+    ...upstream.filter((tool) => !WRITING_UPSTREAM_TOOLS.has(tool)),
     // The personal agent's own tools (#22); the MCP server refuses them to other threads.
     "mcp__t3-code__fwai_agent_colleagues",
     "mcp__t3-code__fwai_agent_inbox",

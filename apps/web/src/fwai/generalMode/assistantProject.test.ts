@@ -5,8 +5,8 @@ import { expect, it } from "vite-plus/test";
 
 import { environmentServerConfigsAtom } from "../../state/server";
 import { environmentThreadShells } from "../../state/threads";
-import { assistantProjectKeysAtom, assistantProjectTitle } from "./assistantProject";
-import { isAssistantProject } from "./assistantProjectKeys";
+import { assistantProjectKeysAtom } from "./assistantProject";
+import { assistantProjectTitle, isAssistantProject } from "./assistantProjectKeys";
 
 it("translates only the assistant's own project, not another with the same title", () => {
   const environmentId = EnvironmentId.make("env");

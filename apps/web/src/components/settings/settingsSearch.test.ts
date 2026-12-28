@@ -155,7 +155,7 @@ describe("searchSettings", () => {
   it("hides rows this build leaves out", () => {
     const hidden = ITEMS.map((item) => ({ ...item, hidden: item.id === "word-wrap" }));
     expect(searchSettings("word wrap", hidden).map((item) => item.id)).not.toContain("word-wrap");
-    expect(searchSettings("privacy policy").map((item) => item.id)).not.toContain("privacy-policy");
+    expect(searchSettings("update track").map((item) => item.id)).not.toContain("update-track");
   });
 
   it("hides settings whose controls are unavailable", () => {

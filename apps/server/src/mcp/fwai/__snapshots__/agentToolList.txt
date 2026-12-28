@@ -4,7 +4,7 @@ preview_open 09d3819bd835ff
 preview_navigate 1dfce6af9e69ff
 preview_resize 0e44373b757537
 preview_set_appearance 0e76eab470446a
-preview_act 09a7557bcc6212
+preview_act 01e2847135ea49
 preview_evaluate 00542f1a353e46
 preview_wait_for 157f44001fad4f
 preview_recording_start 103257c6aae548
@@ -19,8 +19,8 @@ fwai_code_background_wait 0d8673951ec709
 schedule_task 0ecd0d3ece9851
 list_scheduled_tasks 13803ea0c4b421
 delete_scheduled_task 1b114a4a6dc881
-request_secret 000cb4a0ea13c9
-secret_list 0e90eef4e00367
+request_secret 13289de3aee002
+secret_list 0e7e65521740dd
 create_threads 139010cf78691d
 fwai_code_thread_list 085f6467bd40b4
 fwai_code_thread_read 0fad14720f3903
@@ -44,7 +44,7 @@ fwai_code_link_assign 0c094eb2ea96a2
 fwai_code_link_activity 046f67c8ddd88b
 fwai_code_agent_request 1da3fc11c5d0ed
 fwai_code_agent_colleagues 17d9cddb9d3fae
-fwai_code_agent_inbox 17e4802ae4810b
+fwai_code_agent_inbox 0bc5f7b330a36a
 fwai_code_agent_propose 197ef92215fcfe
 fwai_code_agent_thread_list 0d077ba5b5661e
 fwai_code_agent_thread_read 0016bed6b630cf
@@ -76,7 +76,7 @@ fwai_code_local_device 0e230238263333
 fwai_code_local_device_settings 06278041696154
 fwai_code_account_environments 078c4ca7159939
 fwai_code_connect 12857594376717
-fwai_code_personal_agent 0ff890398ba134
+fwai_code_personal_agent 19e25ca0e53bfe
 fwai_code_client_preferences_read 077955dc520b05
 fwai_code_client_preferences_update 06d841411a5d65
 fwai_code_settings_read 0030cf4fef354f
@@ -94,7 +94,7 @@ fwai_code_chat_send 0fdc2197a89ea8
 fwai_code_chat_group 0b8e5d17c88002
 fwai_code_chat_contacts 03bd27ce8109b3
 fwai_code_chat_preferences 03116ea25d032d
-fwai_code_group_ai 056a2f95b3c9d5
+fwai_code_group_ai 02336a4a83534d
 fwai_code_group_schedules 132c2abf28be27
 fwai_code_link_group 174ce3f1af42a3
 fwai_code_project_from_thread 1603479f4b000e

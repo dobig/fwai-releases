@@ -210,6 +210,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
   readonly preflight?: (route: ConnectionRoute) => Effect.Effect<ConnectionDriver.RoutePreflight>;
   readonly inboundFrames?: Effect.Effect<number>;
   readonly awaitingReply?: (attempt: number) => Effect.Effect<boolean>;
+  readonly awaitRequest?: Effect.Effect<void>; // fwai: as a real session parks until a request leaves
 }) {
   const networkStatus = yield* SubscriptionRef.make<NetworkStatus>(
     options?.networkStatus ?? "online",
@@ -277,6 +278,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
         probe: options?.probe?.(attempt) ?? Effect.void,
         inboundFrames: options?.inboundFrames ?? Effect.succeed(0),
         awaitingReply: options?.awaitingReply?.(attempt) ?? Effect.succeed(false),
+        ...(options?.awaitRequest === undefined ? {} : { awaitRequest: options.awaitRequest }), // fwai:
         closed: Deferred.await(closed),
       } satisfies RpcSession.RpcSession),
       () =>
@@ -1560,6 +1562,8 @@ describe("EnvironmentSupervisor", () => {
         ),
       );
       const harness = yield* makeHarness({
+        // fwai: no request leaves, so four hours pass without a check every second
+        awaitRequest: Effect.never,
         prepare: () =>
           remoteAuthorization
             .authorizeDpop({ expectedEnvironmentId: TARGET.environmentId })

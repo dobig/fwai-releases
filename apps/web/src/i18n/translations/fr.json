@@ -24899,6 +24899,8 @@
   "652ac8754f1adc02": "Cette entrée du coffre n’existe plus ou n’est pas disponible ici.",
   "5ab4d41227ec3474": "Impossible d’enregistrer le secret dans le coffre.",
   "34b886faf6abab0f": "Une autre entrée du coffre visible par ce projet porte déjà ce nom.",
+  "cfd0ef706cd24b62": "Saisissez un site comme example.com, ou videz le champ pour autoriser tous les sites.",
+  "912b276ba28ae41d": "Saisissez le site sur lequel ce secret peut être saisi.",
   "dd1d55ebf9de830c": "Impossible de charger la demande de secret.",
   "c4145484dd087511": "Cette demande de secret n’existe plus.",
   "8734936c5103fe3d": "Cette demande de secret a déjà reçu une réponse.",

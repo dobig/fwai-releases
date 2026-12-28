@@ -156,6 +156,15 @@ vi.mock("@effect/atom-react", async () => {
   return { useAtomValue: <A>(atom: Atom.Atom<A>) => appAtomRegistry.get(atom) };
 });
 vi.mock("./entities", () => ({ useEnvironmentServerConfig: () => null }));
+// fwai: the real modules need the app's connection runtime and outbox, which this test leaves out
+vi.mock("../fwai/localExec/useFwaiLocalExecRows", () => ({
+  useFwaiLocalExecTurnItems: (_thread: unknown, rows: unknown) => rows, // fwai:
+})); // fwai:
+vi.mock("../fwai/inlineOptions/fwaiInlineOptionsState", () => ({
+  hasPicks: () => false, // fwai:
+  withInlineOptions: (_thread: unknown, text: string) => text, // fwai:
+  releaseInlineOptions: () => {}, // fwai:
+})); // fwai:
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("./query", () => ({ useEnvironmentQuery: () => ({ data: undefined }) }));
 vi.mock("./session", () => ({

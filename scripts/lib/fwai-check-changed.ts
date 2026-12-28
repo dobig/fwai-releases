@@ -1,5 +1,5 @@
 // fwai: checks `scripts/check-changed.ts` runs for fwai's own generated files and records.
-import { nativeInputsMayChange } from "./fwai-mobile-native-inputs.ts";
+import { nativeInputsMayChange } from "./fwai-mobile-native-paths.ts";
 
 const TOOL_WORKER_INPUTS = [
   "apps/server/src/fwai/plugins/tools/",

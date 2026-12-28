@@ -1901,6 +1901,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             className="relative h-full min-h-0"
             data-assistant-citation-viewport="true"
             data-timeline-loading={loading ? "true" : undefined}
+            data-timeline-settling={settlingListIdentity === null ? undefined : ""} // fwai: tests wait for it
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
           >

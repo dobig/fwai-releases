@@ -149,6 +149,8 @@
         "src/cloud/managedRelayState.ts": ["exports"],
         "src/components/cloud/TunnelUsage.tsx": ["exports"],
         "src/components/settings/SecretProviderDialog.logic.ts": ["exports"],
+        // fwai: GitHubIcon and GoogleIcon serve only the first-run sign-in step fwai leaves unregistered.
+        "src/components/Icons.tsx": ["exports"], // fwai:
       },
       // fwai: mirrors apps/web/tsconfig.fwai.json (upstream files kept unregistered for porting);
       // scripts/lib/fwai-unregistered-web-files.test.ts keeps the two lists equal.

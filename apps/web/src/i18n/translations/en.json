@@ -24473,6 +24473,8 @@
   "652ac8754f1adc02": "That vault entry no longer exists or is not available here.",
   "5ab4d41227ec3474": "Could not save the secret to the vault.",
   "34b886faf6abab0f": "Another vault entry visible to this project already has that name.",
+  "cfd0ef706cd24b62": "Enter a site such as example.com, or clear it to allow any site.",
+  "912b276ba28ae41d": "Enter the site this secret may be typed into.",
   "dd1d55ebf9de830c": "Could not load the secret request.",
   "c4145484dd087511": "This secret request no longer exists.",
   "8734936c5103fe3d": "This secret request was already answered.",

@@ -710,6 +710,7 @@ it.effect.each([
           createdBy: "user",
           creationSource: "web",
           mode: "auto",
+          unattended: true, // fwai: another task's run, the only kind a task's message steers
         });
         yield* effectWorker.drain();
         yield* awaitRunningTurn(threadManagement, threadId);
@@ -1026,6 +1027,7 @@ it.effect("a declined steer reads as queued until its own run starts, however lo
         createdBy: "user",
         creationSource: "web",
         mode: "auto",
+        unattended: true, // fwai: another task's run, the only kind a task's message steers
       });
       yield* effectWorker.drain();
       yield* awaitRunningTurn(threadManagement, threadId);

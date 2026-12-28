@@ -1317,10 +1317,10 @@ describe("UsageService", () => {
       yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
       const museStarted = yield* Deferred.make<void>();
       const museReady = yield* Deferred.make<string>();
-      const museHome = NodePath.join(home, "muse");
-      yield* Effect.promise(() =>
-        NodeFSP.mkdir(NodePath.join(museHome, "sessions"), { recursive: true }),
+      yield* Effect.promise(
+        () => NodeFSP.mkdir(NodePath.join(home, "muse", "sessions"), { recursive: true }), // fwai:
       );
+      const museHome = yield* Effect.promise(() => NodeFSP.realpath(NodePath.join(home, "muse"))); // fwai: macOS's tmpdir is a symlink
       const museSources = (summary: UsageSummary) =>
         summary.sources
           .filter((source) => source.fingerprint.provider === "muse")

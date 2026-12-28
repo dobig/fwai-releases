@@ -668,7 +668,7 @@ it.effect("an agent here works on a linked environment's threads within its own 
         threadId: boxThread,
         message: "Change course.",
       });
-      expect(failureOf(planned)).toMatchObject({ code: "interaction_mode_escalation_denied" });
+      expect(planned.content).toMatchObject([{ text: expect.stringContaining("plan mode") }]); // fwai:
       expect((yield* Ref.get(seen)).sends).toHaveLength(1);
 
       // stop=true stops the thread there as its Stop button does: the whole
@@ -828,23 +828,24 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
           ...args,
         });
 
-      const first = yield* launch("thread:laptop-plan");
+      // fwai: plan mode launches nothing, so the full-access caller's modes go along instead
+      const first = yield* launch("thread:laptop-full"); // fwai:
       expect(first.isError).toBe(false);
       expect(first.structuredContent).toMatchObject({
         projectId: boxProject,
         modelSelection: codex,
       });
-      const retried = yield* launch("thread:laptop-plan");
+      const retried = yield* launch("thread:laptop-full"); // fwai:
       const [launched, relaunched] = (yield* Ref.get(seen)).launches;
       // The thread there runs with the caller's own modes here, below the
       // link's full access, and a retry asks for the same thread.
-      expect(launched).toMatchObject({ runtimeMode: "full-access", interactionMode: "plan" });
+      expect(launched).toMatchObject({ runtimeMode: "full-access", interactionMode: "default" }); // fwai:
       expect(relaunched?.threadId).toBe(launched?.threadId);
       expect(retried.structuredContent).toEqual(first.structuredContent);
 
       // An escalation past the caller's own modes is refused here.
       const escalated = yield* launch("thread:laptop-plan", { interactionMode: "default" });
-      expect(failureOf(escalated)).toMatchObject({ code: "interaction_mode_escalation_denied" });
+      expect(escalated.content).toMatchObject([{ text: expect.stringContaining("plan mode") }]); // fwai:
       // A pending upload lives here, so it cannot go along.
       yield* Ref.set(b.bearers, []);
       const withUpload = yield* launch("thread:laptop-full", {
@@ -886,7 +887,7 @@ it.effect("brings a repository to a linked environment, only through full access
         environmentId: box.environmentId,
         ...register,
       });
-      expect(failureOf(planned)).toMatchObject({ code: "capability_denied" });
+      expect(planned.content).toMatchObject([{ text: expect.stringContaining("plan mode") }]); // fwai:
       expect(yield* Ref.get(b.bearers)).toEqual([]);
 
       // Nor may a full-access agent through a link with less: the box holds it.

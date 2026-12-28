@@ -149,6 +149,7 @@ function launcherFixture() {
     "scripts/check-changed.ts",
     "scripts/check-changed-command.ts",
     "scripts/lib/fwai-check-changed.ts", // fwai:
+    "scripts/lib/fwai-mobile-native-paths.ts", // fwai:
     ".github/scripts/ci-changes.cjs",
   ]) {
     write(file, NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", file), "utf8"));
