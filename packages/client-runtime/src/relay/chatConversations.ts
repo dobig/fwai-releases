@@ -32,6 +32,9 @@ import type {
   RelayChatRefusedCode as FwaiChatRefusalCode,
   RelayChatSearchResponse,
   RelayChatEvent,
+  RelayChatConversationResponse,
+  RelayChatDeliveredResponse,
+  RelayChatMessageResponse,
   RelayChatMessagesResponse,
 } from "@t3tools/contracts";
 import {
@@ -40,8 +43,18 @@ import {
   chatSearchQueryReady,
 } from "@t3tools/contracts";
 import {
+  CHAT_DELIVERED_PER_OPERATION,
   CHAT_SYNC_ACCOUNT_KEY,
   ChatBotPermissionsTopic,
+  ChatClearOperation,
+  ChatDeliveredOperation,
+  ChatDeliveredResult,
+  ChatEditOperation,
+  ChatHideOperation,
+  ChatMuteOperation,
+  ChatReadOperation,
+  ChatRecallOperation,
+  chatOperationKeys,
   ChatContactsTopic,
   ChatConversationsTopic,
   ChatGroupTopic,
@@ -79,7 +92,23 @@ import {
   FwaiChatStore,
 } from "./fwaiChatStore.ts";
 import * as FwaiChatRelay from "./fwaiChatRelay.ts";
-import { topicHandler, type TopicRef } from "./fwaiSync/clientSyncEngine.ts";
+import {
+  awaitChatOperation,
+  legacyChatOutcome,
+  withinTtl,
+  type ChatOperationAnswer,
+  type ChatOperationError,
+} from "./fwaiSync/chatOperationsSync.ts";
+import {
+  ClientOperationOffline,
+  ClientOperationUnknown,
+} from "./fwaiSync/clientOperationErrors.ts";
+import {
+  operationHandler,
+  topicHandler,
+  type OperationOutcome,
+  type TopicRef,
+} from "./fwaiSync/clientSyncEngine.ts";
 import * as FwaiClientSync from "./fwaiSync/clientSyncService.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import * as RelaySharedThreads from "./sharedThreads.ts";
@@ -180,6 +209,13 @@ export type ChatError =
   | ConnectionAttemptError
   | ChatStaleError;
 
+/** fwai: a person's own operation can also find no network, or get no answer, on the channel. */
+export type ChatOperationFailure = ChatError | ChatOperationError;
+
+const isOperationOffline = Schema.is(ClientOperationOffline);
+const decodeDelivered = Schema.decodeUnknownOption(ChatDeliveredResult);
+const isOperationUnknown = Schema.is(ClientOperationUnknown);
+
 /** What a failed chat request means for the person, read from the relay's typed refusal. */
 export type ChatFailure =
   | FwaiChatRefusalCode
@@ -189,10 +225,16 @@ export type ChatFailure =
   | "invite_unavailable"
   | "rate_limited"
   | "offline"
+  /** Not sent on the message channel: there was no network. */
+  | "no_network"
+  /** Sent on the message channel without an answer: the next sync shows whether it happened. */
+  | "unknown"
   | "failed";
 
 export function chatFailure(error: unknown): ChatFailure {
   const tagged = error as { readonly _tag?: unknown; readonly cause?: unknown } | null;
+  if (isOperationOffline(error)) return "no_network";
+  if (isOperationUnknown(error)) return "unknown";
   const cause = (tagged?._tag === "ManagedRelayRequestFailedError" ? tagged.cause : error) as {
     readonly _tag?: unknown;
     readonly code?: unknown;
@@ -653,14 +695,20 @@ export class RelayChatConversations extends Context.Service<
       seq: number,
       body: string,
       mentions?: ReadonlyArray<ChatMention>,
-    ) => Effect.Effect<void, ChatError>;
+    ) => Effect.Effect<void, ChatOperationFailure>;
     /**
      * Takes back the author's own message within the recall window, or deletes one as a group's
      * owner or admin; the relay decides which.
      */
-    readonly deleteMessage: (conversationId: string, seq: number) => Effect.Effect<void, ChatError>;
+    readonly deleteMessage: (
+      conversationId: string,
+      seq: number,
+    ) => Effect.Effect<void, ChatOperationFailure>;
     /** Records that the person has read up to `seq`; earlier or equal seqs are no-ops. */
-    readonly markRead: (conversationId: string, seq: number) => Effect.Effect<void, ChatError>;
+    readonly markRead: (
+      conversationId: string,
+      seq: number,
+    ) => Effect.Effect<void, ChatOperationFailure>;
     readonly openDm: (userId: string) => Effect.Effect<ChatConversationSummary, ChatError>;
     readonly removeContact: (userId: string) => Effect.Effect<void, ChatError>;
     readonly block: (userId: string) => Effect.Effect<void, ChatError>;
@@ -677,14 +725,14 @@ export class RelayChatConversations extends Context.Service<
     readonly setHidden: (
       conversationId: string,
       hidden: boolean,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /**
      * Deletes the conversation on this person's side: what was said so far is gone for them and
      * it is hidden. Nobody else is affected; the group is not left.
      */
     readonly clearConversation: (
       conversationId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /** Brings a hidden conversation back to the list, e.g. when a search opens it. */
     readonly reveal: (conversationId: string) => Effect.Effect<void>;
     /** Group invitations waiting for the signed-in person. */
@@ -702,7 +750,7 @@ export class RelayChatConversations extends Context.Service<
     readonly setMuted: (
       conversationId: string,
       muted: boolean,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly setMemberRole: (
       conversationId: string,
       userId: string,
@@ -1180,6 +1228,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   });
   /** Conversations whose delivery cursor may move; sent after each catch-up. */
   const ackDirty = new Set<string>();
+  /** Syncing: where delivered reports wait for their answers, beside the loop. */
+  const ackScope = yield* Effect.scope;
   const imageKicks = yield* Queue.sliding<void>(1);
   /** Asked by an open, a reconnect or opening a conversation; kept until a pass takes it. */
   let retryFailedImages = false;
@@ -2061,6 +2111,66 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     }
   });
 
+  const writeAcked = (started: number, answered: RelayChatDeliveredResponse["cursors"]) =>
+    commit(started, (opened) =>
+      promise(() =>
+        opened.writeMany(
+          answered.map((cursor) => ({
+            id: cursor.conversationId,
+            op: { type: "acked", deliveredThrough: cursor.deliveredThrough } as const,
+          })),
+        ),
+      ),
+    ).pipe(Effect.ignore);
+  /**
+   * Syncing: the same cursors as operations on the message channel. Their answers are awaited
+   * beside the loop, which an answer lost until its ttl closes must not hold up.
+   */
+  const flushAcksOnChannel = Effect.fn("RelayChatConversations.flushAcksOnChannel")(function* (
+    cursors: ReadonlyArray<{ conversationId: string; from: number; seq: number }>,
+    started: number,
+  ) {
+    const chunks: Array<typeof cursors> = [];
+    for (let at = 0; at < cursors.length; at += CHAT_DELIVERED_PER_OPERATION) {
+      chunks.push(cursors.slice(at, at + CHAT_DELIVERED_PER_OPERATION));
+    }
+    yield* Effect.forEach(
+      chunks,
+      (chunk) =>
+        withinTtl(
+          sync.send({
+            type: ChatDeliveredOperation.type,
+            key: chatOperationKeys.delivered,
+            body: { cursors: chunk },
+          }),
+        ).pipe(Effect.flatMap((outcome) => afterDelivered(chunk, outcome, started))),
+      { concurrency: "unbounded", discard: true },
+    ).pipe(Effect.forkIn(ackScope));
+  });
+  const afterDelivered = Effect.fn("RelayChatConversations.afterDelivered")(function* (
+    chunk: ReadonlyArray<{ readonly conversationId: string }>,
+    outcome: OperationOutcome,
+    started: number,
+  ) {
+    const answer = yield* awaitChatOperation<ChatError, ChatStaleError>(
+      Effect.succeed(outcome),
+      () => new ChatStaleError(),
+    ).pipe(Effect.result);
+    if (answer._tag === "Success") {
+      const delivered = decodeDelivered(
+        answer.success._tag === "Channel" ? answer.success.data : answer.success.value,
+      );
+      if (Option.isSome(delivered)) return yield* writeAcked(started, delivered.value.cursors);
+      if (epoch === started) for (const cursor of chunk) ackDirty.add(cursor.conversationId);
+      return;
+    }
+    const failure = answer.failure as { readonly _tag: string; readonly status?: number };
+    if (failure._tag === "ChatStaleError") return;
+    // A relay without delivery cursors keeps everything: nothing to tell it.
+    if (failure.status === 404) return;
+    if (epoch === started) for (const cursor of chunk) ackDirty.add(cursor.conversationId);
+  });
+
   /**
    * Tells the relay what this device now holds (plan §1.1): only a persistent store, only from
    * where it holds everything the relay keeps, and not past an image still to download.
@@ -2090,6 +2200,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       }),
     );
     if (Option.isNone(found) || found.value.length === 0) return;
+    if (syncing) return yield* flushAcksOnChannel(found.value, started);
     for (let at = 0; at < found.value.length; at += DELIVERED_PER_REQUEST) {
       const chunk = found.value.slice(at, at + DELIVERED_PER_REQUEST);
       const result = yield* Effect.result(request(FwaiChatRelay.markDelivered(chunk)));
@@ -2974,6 +3085,92 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     dirty.groups.add(id);
     yield* kick;
   });
+  /**
+   * Syncing: the person's own operations go on the message channel (U4b), each reading back what
+   * it changed in the same request. The engine hands one to its old endpoint below when the relay
+   * does not serve it, and only if it was never sent without an answer.
+   */
+  const conversationOf = (body: { readonly conversationId: string }) => [
+    refs.messages(body.conversationId),
+  ];
+  // Hiding, clearing and muting change only the summary, which the list carries.
+  const listOf = () => [refs.conversations];
+  sync.registerOperations([
+    operationHandler({
+      definition: ChatEditOperation,
+      affects: conversationOf,
+      legacy: ({ body: { conversationId, seq, body, mentions } }) =>
+        legacyChatOutcome(
+          request(
+            FwaiChatRelay.editMessage(conversationId, seq, {
+              body,
+              ...(mentions === undefined ? {} : { mentions }),
+            }),
+          ),
+        ),
+    }),
+    operationHandler({
+      definition: ChatRecallOperation,
+      affects: conversationOf,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.deleteMessage(body.conversationId, body.seq))),
+    }),
+    operationHandler({
+      definition: ChatHideOperation,
+      affects: listOf,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.setHidden(body.conversationId, body.hidden))),
+    }),
+    operationHandler({
+      definition: ChatClearOperation,
+      affects: listOf,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.clearConversation(body.conversationId))),
+    }),
+    operationHandler({
+      definition: ChatMuteOperation,
+      affects: listOf,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.setMuted(body.conversationId, body.muted))),
+    }),
+    operationHandler({
+      definition: ChatReadOperation,
+      // Only the newest unsent read of a conversation goes out.
+      replaceUnsent: true,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.markRead(body.conversationId, body.seq))),
+    }),
+    operationHandler({
+      definition: ChatDeliveredOperation,
+      legacy: ({ body }) => legacyChatOutcome(request(FwaiChatRelay.markDelivered(body.cursors))),
+    }),
+  ]);
+  const operate = (type: string, key: string, body: unknown) =>
+    awaitChatOperation<ChatError, ChatStaleError>(
+      sync.send({ type, key, body }),
+      () => new ChatStaleError(),
+    );
+  /**
+   * The summary after an operation on the channel: what its read-back placed, or, when that does
+   * not show the change yet (not followed, or read past the request's limit), the relay's.
+   */
+  const summaryAfter = Effect.fn("RelayChatConversations.summaryAfter")(function* (
+    id: string,
+    shows: (summary: ChatConversationSummary) => boolean,
+  ) {
+    const placed = yield* summaryOf(id);
+    if (placed !== undefined && shows(placed)) return placed;
+    const read = yield* Effect.result(request(FwaiChatRelay.getConversation(id)));
+    // It was done: a failed read leaves what is held for the next sync to settle.
+    if (read._tag === "Failure") {
+      if (placed !== undefined) return placed;
+      return yield* read.failure;
+    }
+    const { conversation } = read.success;
+    yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
+    return conversation;
+  });
+
   const editMessage = Effect.fn("RelayChatConversations.editMessage")(function* (
     id: string,
     seq: number,
@@ -2981,11 +3178,30 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     mentions: ReadonlyArray<ChatMention> = [],
   ) {
     const started = yield* opEpoch;
-    const { message } = yield* request(
-      FwaiChatRelay.editMessage(id, seq, { body, ...(mentions.length > 0 ? { mentions } : {}) }),
-    );
+    const edit = { body, ...(mentions.length > 0 ? { mentions } : {}) };
+    if (syncing) {
+      const answer = yield* operate(ChatEditOperation.type, chatOperationKeys.message(id, seq), {
+        conversationId: id,
+        seq,
+        ...edit,
+      });
+      return yield* afterMessageOperation(id, answer, started);
+    }
+    const { message } = yield* request(FwaiChatRelay.editMessage(id, seq, edit));
     yield* applyChangedMessage(id, message, started);
   });
+  /** An old endpoint's answer is applied as before; the channel's was read back already. */
+  const afterMessageOperation = Effect.fn("RelayChatConversations.afterMessageOperation")(
+    function* (id: string, answer: ChatOperationAnswer, started: number) {
+      if (answer._tag === "Legacy") {
+        const { message } = answer.value as RelayChatMessageResponse;
+        return yield* applyChangedMessage(id, message, started);
+      }
+      // A recall or an edit dropping an AI may have cancelled AI work shown below the messages.
+      dirty.groups.add(id);
+      yield* kick;
+    },
+  );
   const uploadAttachment = Effect.fn("RelayChatConversations.uploadAttachment")(function* (
     id: string,
     name: string,
@@ -3054,6 +3270,13 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     seq: number,
   ) {
     const started = yield* opEpoch;
+    if (syncing) {
+      const answer = yield* operate(ChatRecallOperation.type, chatOperationKeys.message(id, seq), {
+        conversationId: id,
+        seq,
+      });
+      return yield* afterMessageOperation(id, answer, started);
+    }
     const { message } = yield* request(FwaiChatRelay.deleteMessage(id, seq));
     yield* applyChangedMessage(id, message, started);
   });
@@ -3069,7 +3292,20 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         ? item
         : { ...item, lastReadSeq: seq, unreadCount: seq >= item.seq ? 0 : item.unreadCount },
     );
-    yield* request(FwaiChatRelay.markRead(id, seq));
+    if (!syncing) return yield* request(FwaiChatRelay.markRead(id, seq));
+    const outcome = yield* withinTtl(
+      sync.send({
+        type: ChatReadOperation.type,
+        key: chatOperationKeys.read(id),
+        body: { conversationId: id, seq },
+      }),
+    );
+    // A newer read of the same conversation took its place before it went out.
+    if (outcome._tag === "Replaced") return;
+    yield* awaitChatOperation<ChatError, ChatStaleError>(
+      Effect.succeed(outcome),
+      () => new ChatStaleError(),
+    );
   });
 
   const rememberUnknown = (userIds: ReadonlyArray<string>) =>
@@ -3119,6 +3355,16 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     id: string,
     muted: boolean,
   ) {
+    if (syncing) {
+      const answer = yield* operate(ChatMuteOperation.type, chatOperationKeys.muted(id), {
+        conversationId: id,
+        muted,
+      });
+      if (answer._tag === "Channel") {
+        return yield* summaryAfter(id, (summary) => summary.muted === muted);
+      }
+      return yield* applyGroupChange((answer.value as RelayChatConversationResponse).conversation);
+    }
     const { conversation } = yield* request(FwaiChatRelay.setMuted(id, muted));
     return yield* applyGroupChange(conversation);
   });
@@ -3404,6 +3650,18 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     id: string,
     hidden: boolean,
   ) {
+    if (syncing) {
+      const answer = yield* operate(ChatHideOperation.type, chatOperationKeys.hidden(id), {
+        conversationId: id,
+        hidden,
+      });
+      if (answer._tag === "Channel") {
+        return yield* summaryAfter(id, (summary) => (summary.hidden === true) === hidden);
+      }
+      const { conversation } = answer.value as RelayChatConversationResponse;
+      yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
+      return conversation;
+    }
     const { conversation } = yield* request(FwaiChatRelay.setHidden(id, hidden));
     yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
     return conversation;
@@ -3412,6 +3670,24 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const clearConversation = Effect.fn("RelayChatConversations.clearConversation")(function* (
     id: string,
   ) {
+    if (syncing) {
+      const before = yield* summaryOf(id);
+      const answer = yield* operate(ChatClearOperation.type, chatOperationKeys.hidden(id), {
+        conversationId: id,
+      });
+      const conversation =
+        answer._tag === "Channel"
+          ? yield* summaryAfter(
+              id,
+              (summary) =>
+                summary.hidden === true &&
+                (summary.readableFrom ?? 0) > (before?.readableFrom ?? 0),
+            )
+          : (answer.value as RelayChatConversationResponse).conversation;
+      yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
+      yield* dropClearedMessages(id, conversation.readableFrom ?? 0);
+      return conversation;
+    }
     const { conversation } = yield* request(FwaiChatRelay.clearConversation(id));
     yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
     yield* dropClearedMessages(id, conversation.readableFrom ?? 0);

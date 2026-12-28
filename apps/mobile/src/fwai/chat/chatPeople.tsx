@@ -7,11 +7,13 @@ import {
 import { colleagueAvatarColor, colleagueInitial } from "@t3tools/client-runtime/sharing/colleagues";
 import {
   CHAT_COPY,
+  chatFailureText,
   chatFailureTextWithOrganization,
   RelayChatConversations,
 } from "@t3tools/client-runtime/state/chat";
 import {
   type AtomCommandResult,
+  isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ChatConversationKind } from "@t3tools/contracts";
@@ -139,14 +141,31 @@ export function ChatAvatar(props: {
 export function alertChatFailure(error: unknown, kind?: ChatConversationKind) {
   void (async () => {
     const m = await getMessages();
+    const failure = RelayChatConversations.chatFailure(error);
+    // Sent without an answer is not a failure: the next sync shows what happened.
+    if (failure === "unknown") {
+      Alert.alert(chatFailureText(failure, m));
+      return;
+    }
     const text = await chatFailureTextWithOrganization(
-      RelayChatConversations.chatFailure(error),
+      failure,
       m,
       currentOrganizationStore(),
       kind,
     );
     Alert.alert(m(CHAT_COPY.actionFailed), text);
   })();
+}
+
+/**
+ * fwai: a settings write on the message channel that found no network or got no answer says so;
+ * any other failure is reported as before.
+ */
+export function reportChatOperationNotice(result: AtomCommandResult<unknown, unknown>) {
+  if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+  const failure = RelayChatConversations.chatFailure(squashAtomCommandFailure(result));
+  if (failure !== "unknown" && failure !== "no_network") return;
+  void getMessages().then((m) => Alert.alert(chatFailureText(failure, m)));
 }
 
 /** While a list has nothing: loading, or why the first read failed with a way to read again. */

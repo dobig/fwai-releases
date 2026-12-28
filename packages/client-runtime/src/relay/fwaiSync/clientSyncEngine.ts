@@ -141,6 +141,8 @@ export interface ClientSyncEngine {
   readonly open: boolean;
   /** Topics a feature registers after the engine is made; each topic once. */
   readonly register: (handlers: ReadonlyArray<ClientTopicHandler<unknown, unknown>>) => void;
+  /** Operation types a feature registers after the engine is made; each type once. */
+  readonly registerOperations: (handlers: ReadonlyArray<ClientOperationHandler<unknown>>) => void;
   /** The signed-in account, or null. A change drops everything the old one had. */
   readonly setAccount: (account: string | null) => Effect.Effect<void>;
   readonly follow: (ref: TopicRef) => Effect.Effect<void>;
@@ -249,14 +251,20 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
   register(options.topics ?? []);
   const operations = new Map<string, ClientOperationHandler<unknown>>();
   const bodyDecoders = new Map<string, (input: unknown) => Option.Option<unknown>>();
-  for (const handler of options.operations ?? []) {
-    assertClientOperationType(handler.definition);
-    if (operations.has(handler.definition.type)) {
-      throw new Error(`Client operation ${handler.definition.type} is registered twice`);
+  const registerOperations = (handlers: ReadonlyArray<ClientOperationHandler<unknown>>) => {
+    for (const handler of handlers) {
+      assertClientOperationType(handler.definition);
+      if (operations.has(handler.definition.type)) {
+        throw new Error(`Client operation ${handler.definition.type} is registered twice`);
+      }
+      operations.set(handler.definition.type, handler);
+      bodyDecoders.set(
+        handler.definition.type,
+        Schema.decodeUnknownOption(handler.definition.body),
+      );
     }
-    operations.set(handler.definition.type, handler);
-    bodyDecoders.set(handler.definition.type, Schema.decodeUnknownOption(handler.definition.body));
-  }
+  };
+  registerOperations(options.operations ?? []);
 
   // Plain state: every change happens on one fiber at a time between yields.
   let account: string | null = null;
@@ -1144,6 +1152,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
   return {
     open,
     register,
+    registerOperations,
     setAccount,
     follow,
     unfollow,

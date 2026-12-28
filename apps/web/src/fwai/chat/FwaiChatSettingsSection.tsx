@@ -14,6 +14,7 @@ import { SettingsRow, SettingsSection } from "../../components/settings/settings
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
+import { reportChatOperationNotice } from "./chatPeople";
 import { ChatConfirmDialog } from "./FwaiChatDialogs";
 
 /**
@@ -44,7 +45,7 @@ export function FwaiChatSettingsSection(props: { readonly cloudConfigured?: bool
           <Switch
             checked={preferences.enabled}
             disabled={preferences.saving || !preferences.signedIn}
-            onCheckedChange={(checked) => void setEnabled(checked)}
+            onCheckedChange={(checked) => void setEnabled(checked).then(reportChatOperationNotice)}
             aria-label={row.title}
           />
         }
@@ -56,7 +57,9 @@ export function FwaiChatSettingsSection(props: { readonly cloudConfigured?: bool
             <Switch
               checked={preferences.discoverable}
               disabled={preferences.saving}
-              onCheckedChange={(checked) => void updatePreferences({ discoverable: checked })}
+              onCheckedChange={(checked) =>
+                void updatePreferences({ discoverable: checked }).then(reportChatOperationNotice)
+              }
               aria-label={m(CHAT_CONTACT_REQUEST_COPY.discoverableTitle)}
             />
           }

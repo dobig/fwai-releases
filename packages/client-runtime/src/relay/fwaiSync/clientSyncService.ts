@@ -11,17 +11,17 @@ import * as ManagedRelay from "../managedRelay.ts";
 import { ClientSyncEnvironment } from "./agentSharesSync.ts";
 import * as ClientSyncEngine from "./clientSyncEngine.ts";
 
-// fwai: a client's sync engine for features that register topics here (chat so far; shares and
-// the agent run their own in agentSharesSync.ts). The share push channel (sharedThreads.ts) tells
-// it when the app wakes and the push channel connects. Closed or with nothing followed, it never
-// makes a request.
+// fwai: a client's sync engine for features that register topics and operations here (chat so
+// far; shares and the agent run their own in agentSharesSync.ts). The share push channel
+// (sharedThreads.ts) tells it when the app wakes and the push channel connects. Closed or with
+// nothing followed, it never makes a request.
 
 /** The environment the build names, the same one the shares and agent sync read. */
 export { ClientSyncEnvironment };
 
 export type FwaiClientSyncShape = Omit<
   ClientSyncEngine.ClientSyncEngine,
-  "setAccount" | "submit" | "send"
+  "setAccount" | "submit"
 > & {
   /** Brings the engine's account in line with the session's; a change drops what it had. */
   readonly syncAccount: Effect.Effect<void>;
@@ -31,6 +31,9 @@ export type FwaiClientSyncShape = Omit<
 const closed: FwaiClientSyncShape = {
   open: false,
   register: () => undefined,
+  registerOperations: () => undefined,
+  // Never reached: a feature sends on the channel only where it is open.
+  send: () => Effect.succeed({ _tag: "Unknown" }),
   syncAccount: Effect.void,
   follow: () => Effect.void,
   unfollow: () => Effect.void,
@@ -98,7 +101,12 @@ export const make = Effect.fn("FwaiClientSync.make")(function* () {
   return {
     open: engine.open,
     register: engine.register,
+    registerOperations: engine.registerOperations,
     syncAccount,
+    send: Effect.fn("FwaiClientSync.send")(function* (input) {
+      yield* syncAccount;
+      return yield* engine.send(input);
+    }),
     follow: Effect.fn("FwaiClientSync.follow")(function* (ref) {
       yield* syncAccount;
       yield* engine.follow(ref);

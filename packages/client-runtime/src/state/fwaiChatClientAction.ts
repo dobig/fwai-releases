@@ -68,7 +68,11 @@ export function fwaiChatFailureText(cause: unknown): string {
       return `Could not reach chat (${String(tagged.reason)}): ${String(tagged.detail)}`;
   }
   const failure = RelayChatConversations.chatFailure(cause);
-  if (failure === "offline") {
+  if (failure === "unknown") {
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- read by the agent, not shown to people
+    return "Sent, but no answer came back; read the conversation again to see whether it happened.";
+  }
+  if (failure === "offline" || failure === "no_network") {
     // oxlint-disable-next-line t3code/no-untranslated-copy -- read by the agent, not shown to people
     return "This client is offline or the relay did not answer.";
   }

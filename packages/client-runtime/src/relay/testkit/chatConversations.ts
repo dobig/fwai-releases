@@ -18,7 +18,9 @@ import {
   ChatInvitationsTopic,
   ChatMessagesTopic,
   RelayClientSyncClosedError,
+  RelayMessageRefusal,
   type RelayClientIncrementalPos,
+  type RelayClientMessageResult,
   type RelayClientReceive,
   type RelayClientSyncRequest,
   type RelayClientSyncResponse,
@@ -168,16 +170,25 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   const hiddenListGate = yield* Ref.make<Option.Option<Deferred.Deferred<void>>>(Option.none());
   /** The main list's answer, when set, instead of the relay's own conversation. */
   const listAnswer = yield* Ref.make<Option.Option<ChatConversationSummary>>(Option.none());
+  /** The person's own settings of the conversation, as the relay holds them. */
+  const own = yield* Ref.make({ muted: false, hidden: false, readableFrom: 0, metaRevision: 0 });
   const currentSummary = Effect.gen(function* () {
     const all = yield* Ref.get(messages);
     const changed = yield* Ref.get(revision);
     const kept = yield* Ref.get(retainedFrom);
+    const { muted, hidden, readableFrom, metaRevision } = yield* Ref.get(own);
     return {
       ...summary(all.at(-1)?.seq ?? 0, yield* Ref.get(lastRead)),
+      muted,
       ...(changed === 0 ? {} : { revision: changed }),
       ...(kept === 1 ? {} : { retainedFrom: kept }),
+      ...(hidden ? { hidden } : {}),
+      ...(readableFrom === 0 ? {} : { readableFrom }),
+      ...(metaRevision === 0 ? {} : { metaRevision }),
     };
   });
+  const setOwn = (change: Partial<{ muted: boolean; hidden: boolean; readableFrom: number }>) =>
+    Ref.update(own, (state) => ({ ...state, ...change, metaRevision: state.metaRevision + 1 }));
   /** The relay applies an edit (a body) or a recall (null) and counts it. */
   const change = (seq: number, body: string | null) =>
     Effect.gen(function* () {
@@ -217,6 +228,14 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   const syncFailing = yield* Ref.make(false);
   /** Topics the relay lists as `unsupported`. */
   const syncUnsupported = yield* Ref.make<ReadonlySet<string>>(new Set());
+  /** Operation types the relay refuses as `unsupported`, as an older relay does. */
+  const syncUnsupportedTypes = yield* Ref.make<ReadonlySet<string>>(new Set());
+  /** Responses to requests with operations that fail after the relay ran them. */
+  const syncLoseAnswers = yield* Ref.make(0);
+  /** Operations get no conclusion (the relay is busy); a closing one still does. */
+  const syncHoldOperations = yield* Ref.make(false);
+  /** Operation types the relay refuses, with the code it refuses them with. */
+  const syncRefusals = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   /** The next sync request waits on this, when set (once), after it has read the relay. */
   const syncGate = yield* Ref.make<Option.Option<Deferred.Deferred<void>>>(Option.none());
   /** Conversations the relay answers `gone` for. */
@@ -421,6 +440,19 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
             : { ...(yield* currentSummary), hidden: payload.hidden },
         };
       }),
+    setChatMuted: ({ payload }: { readonly payload: { readonly muted: boolean } }) =>
+      Effect.gen(function* () {
+        yield* record(`muted:${payload.muted}`);
+        yield* setOwn({ muted: payload.muted });
+        return { conversation: yield* currentSummary };
+      }),
+    clearChatConversation: () =>
+      Effect.gen(function* () {
+        yield* record("clear");
+        const last = (yield* Ref.get(messages)).at(-1)?.seq ?? 0;
+        yield* setOwn({ hidden: true, readableFrom: last + 1 });
+        return { conversation: yield* currentSummary };
+      }),
     getChatConversation: ({ params }: { readonly params: { readonly id: string } }) =>
       record(`get:${params.id}`).pipe(
         Effect.andThen(currentSummary),
@@ -536,6 +568,60 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
         return { conversation: left };
       }),
   };
+  /** Each operation's conclusion by message id, as the relay's receipts keep it. */
+  const receipts = new Map<string, RelayClientMessageResult>();
+  /** Operations the relay ran, by type, however often each was sent. */
+  const ran = yield* Ref.make<ReadonlyArray<string>>([]);
+  /** One operation's run on the relay's state; null is no conclusion (sent again). */
+  const runOperation = (sent: {
+    readonly id: string;
+    readonly type: string;
+    readonly body: never;
+  }): Effect.Effect<Omit<RelayClientMessageResult, "id"> | null> =>
+    Effect.gen(function* () {
+      yield* Ref.update(ran, (all) => [...all, sent.type]);
+      const body = sent.body as {
+        readonly seq: number;
+        readonly body: string;
+        readonly hidden: boolean;
+        readonly muted: boolean;
+        readonly cursors: ReadonlyArray<{ conversationId: string; from: number; seq: number }>;
+      };
+      switch (sent.type) {
+        case "chat.edit":
+          yield* record(`edit:${body.seq}`);
+          yield* change(body.seq, body.body);
+          return {};
+        case "chat.recall":
+          yield* record(`delete:${body.seq}`);
+          yield* change(body.seq, null);
+          return {};
+        case "chat.hide":
+          yield* record(`hidden:${body.hidden}`);
+          yield* setOwn({ hidden: body.hidden });
+          return {};
+        case "chat.mute":
+          yield* record(`muted:${body.muted}`);
+          yield* setOwn({ muted: body.muted });
+          return {};
+        case "chat.clear": {
+          yield* record("clear");
+          const last = (yield* Ref.get(messages)).at(-1)?.seq ?? 0;
+          yield* setOwn({ hidden: true, readableFrom: last + 1 });
+          return {};
+        }
+        case "chat.read":
+          return {
+            data: yield* fakeChatClient.markChatRead({ payload: { seq: body.seq } }),
+          };
+        case "chat.delivered":
+          return {
+            data: yield* fakeChatClient.markChatDelivered({ payload: { cursors: body.cursors } }),
+          };
+        default:
+          return { refused: RelayMessageRefusal.unsupported };
+      }
+    });
   /** The relay's side of the clients' message channel, over the same state as the endpoints. */
   const syncClientMessages = ({ payload }: { readonly payload: RelayClientSyncRequest }) =>
     Effect.gen(function* () {
@@ -545,6 +631,50 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
         return yield* new RelayClientSyncClosedError({});
       }
       if (yield* Ref.get(syncFailing)) return yield* failed();
+      // `send` before `have`, in order; a key waits for its head to have a conclusion.
+      const results: Array<RelayClientMessageResult> = [];
+      const blocked = new Set<string>();
+      const unsupportedTypes = yield* Ref.get(syncUnsupportedTypes);
+      for (const raw of payload.send) {
+        const sent = raw as {
+          readonly id: RelayClientMessageResult["id"];
+          readonly type: string;
+          readonly key: string;
+          readonly ttlSeconds: number;
+          readonly body: never;
+        };
+        if (blocked.has(sent.key)) continue;
+        const known = receipts.get(sent.id);
+        if (known !== undefined) {
+          results.push(known);
+          continue;
+        }
+        if (unsupportedTypes.has(sent.type)) {
+          results.push({ id: sent.id, refused: RelayMessageRefusal.unsupported });
+          continue;
+        }
+        const refusal = (yield* Ref.get(syncRefusals)).get(sent.type);
+        const outcome =
+          sent.ttlSeconds === 0
+            ? { refused: RelayMessageRefusal.expired }
+            : (yield* Ref.get(syncHoldOperations))
+              ? null
+              : refusal !== undefined
+                ? { refused: refusal }
+                : yield* runOperation(sent);
+        if (outcome === null) {
+          blocked.add(sent.key);
+          continue;
+        }
+        const result = { id: sent.id, ...outcome };
+        receipts.set(sent.id, result);
+        results.push(result);
+      }
+      // The relay ran what it could, and its answer is lost on the way back.
+      if ((yield* Ref.get(syncLoseAnswers)) > 0 && payload.send.length > 0) {
+        yield* Ref.update(syncLoseAnswers, (n) => n - 1);
+        return yield* failed();
+      }
       const unsupported = yield* Ref.get(syncUnsupported);
       const gone = yield* Ref.get(syncGone);
       const receive: Array<RelayClientReceive> = [];
@@ -668,7 +798,7 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
       const gate = yield* Ref.getAndSet(syncGate, Option.none());
       if (Option.isSome(gate)) yield* Deferred.await(gate.value);
       const response: RelayClientSyncResponse = {
-        results: [],
+        results,
         receive,
         unsupported: [...new Set(payload.have.map((item) => item.topic))].filter((topic) =>
           unsupported.has(topic),
@@ -765,6 +895,14 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     syncClosed,
     syncFailing,
     syncUnsupported,
+    syncUnsupportedTypes,
+    syncLoseAnswers,
+    syncHoldOperations,
+    syncRefusals,
+    /** The relay's side of the channel, for a request that arrives late. */
+    relaySync: syncClientMessages,
+    ran,
+    own,
     syncGate,
     syncGone,
     contactIds,

@@ -13,6 +13,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import {
   RelayClientSyncClosedError,
+  type RelayClientMessageResult,
   type RelayClientReceive,
   type RelayClientSyncRequest,
   type RelayClientSyncResponse,
@@ -114,9 +115,25 @@ const makeHarness = Effect.fn("RelayChatTest.makeHarness")(function* (input?: {
             status: mode === "not_found" ? 404 : 500,
           });
         }
+        // Operations run before the read, as the relay runs `send` before `have`.
+        const results: Array<RelayClientMessageResult> = [];
+        for (const raw of payload.send) {
+          const sent = raw as { readonly id: string; readonly body: { readonly enabled: boolean } };
+          if (mode === "unsupported") {
+            results.push({ id: sent.id as RelayClientMessageResult["id"], refused: "unsupported" });
+            continue;
+          }
+          yield* Queue.offer(writes, sent.body.enabled);
+          yield* waitOn(writeGate);
+          // No conclusion: the client sends it again.
+          if (yield* Ref.get(failWrites)) continue;
+          yield* Ref.set(relayEnabled, sent.body.enabled);
+          results.push({ id: sent.id as RelayClientMessageResult["id"] });
+        }
         const seq = yield* Ref.getAndUpdate(eventSeq, (n) => n + 1);
         const preferences = { enabled: yield* Ref.get(relayEnabled), updatedAt: null };
-        yield* waitOn(syncGate);
+        // Only reads wait at the gate: a write goes out on the other line meanwhile.
+        if (payload.send.length === 0) yield* waitOn(syncGate);
         const topics = [...new Set(payload.have.map((item) => item.topic))];
         const receive: Array<RelayClientReceive> = [];
         if (mode === "open") {
@@ -132,7 +149,7 @@ const makeHarness = Effect.fn("RelayChatTest.makeHarness")(function* (input?: {
           }
         }
         return {
-          results: [],
+          results,
           receive,
           unsupported: mode === "unsupported" ? topics : [],
           pending: [],
@@ -555,6 +572,30 @@ describe("RelayChat preferences on the message channel", () => {
         expect(yield* Queue.size(harness.reads)).toBe(0);
       }).pipe(Effect.provide(harness.layer));
     }),
+  );
+
+  it.effect(
+    "an old read that crossed a write made on the channel never brings the old value back",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({ sync: "dev", relayEnabled: true });
+        // An older relay: the switch is read, and written, the old way.
+        yield* Ref.set(harness.syncMode, "unsupported");
+        yield* Effect.gen(function* () {
+          const chat = yield* service;
+          yield* loaded;
+          yield* idle;
+          yield* Queue.clear(harness.reads);
+          const release = yield* harness.closeReads;
+          yield* PubSub.publish(harness.chatChanges, { type: "chat-changed" });
+          expect(yield* Queue.take(harness.reads)).toBe(true);
+          yield* chat.setEnabled(false);
+          expect(yield* Queue.take(harness.writes)).toBe(false);
+          yield* Deferred.succeed(release, undefined);
+          yield* idle;
+          expect(yield* current).toMatchObject({ enabled: false, saving: false });
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.effect("drops a read that crossed a write, so the older value never comes back", () =>

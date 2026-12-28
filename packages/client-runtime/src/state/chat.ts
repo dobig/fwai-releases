@@ -486,6 +486,10 @@ export function chatFailureText(
       return resolve(msg("Too many requests. Try again in a minute."));
     case "offline":
       return resolve(msg("You are offline."));
+    case "no_network":
+      return resolve(msg("No network connection."));
+    case "unknown":
+      return resolve(msg("Result unknown"));
     case "not_found":
       return resolve(msg("This conversation is not available."));
     case "not_allowed":

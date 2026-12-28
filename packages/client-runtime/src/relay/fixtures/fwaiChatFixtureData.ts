@@ -27,7 +27,8 @@ const BOB = { userId: "fixture-user-bob", username: "Bob Park" };
 
 export const FIXTURE_GROUP_ID = "fixture-group-release";
 export const FIXTURE_DM_ID = "fixture-dm-alice";
-const DM_BOB_ID = "fixture-dm-bob";
+export const FIXTURE_DM_BOB_ID = "fixture-dm-bob";
+const DM_BOB_ID = FIXTURE_DM_BOB_ID;
 
 const PLANNER = { id: "fixture-bot-planner", name: "Planner" };
 const REVIEWER = { id: "fixture-bot-reviewer", name: "Reviewer" };

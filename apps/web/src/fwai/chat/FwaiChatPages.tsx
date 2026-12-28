@@ -35,7 +35,13 @@ import {
 import { SidebarInset } from "../../components/ui/sidebar";
 import { Spinner } from "../../components/ui/spinner";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
-import { ChatAvatar, ChatListPlaceholder, GroupAvatar, useOpenDirectMessage } from "./chatPeople";
+import {
+  ChatAvatar,
+  ChatListPlaceholder,
+  GroupAvatar,
+  reportChatOperationNotice,
+  useOpenDirectMessage,
+} from "./chatPeople";
 import { FwaiChatContacts } from "./FwaiChatContacts";
 import { FwaiChatConversation } from "./FwaiChatConversation";
 import { NewMessageDialog } from "./FwaiChatDialogs";
@@ -383,7 +389,11 @@ export function FwaiChatInvitePage({ token }: { readonly token: string }) {
       </EmptyHeader>
       <EmptyContent className="flex-row justify-center">
         {preferences.signedIn ? (
-          <Button size="sm" disabled={preferences.saving} onClick={() => void setEnabled(true)}>
+          <Button
+            size="sm"
+            disabled={preferences.saving}
+            onClick={() => void setEnabled(true).then(reportChatOperationNotice)}
+          >
             {m(preferences.saving ? CHAT_COPY.turningOn : CHAT_COPY.turnOn)}
           </Button>
         ) : null}

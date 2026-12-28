@@ -12,6 +12,7 @@ import {
   type ChatMessageAttachment,
   chatAttachmentExtension,
 } from "@t3tools/contracts";
+import { RELAY_CLIENT_SYNC_ONLINE_TTL_SECONDS } from "@t3tools/contracts/fwai/relayApi";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -26,10 +27,15 @@ import {
   type ChatFixtureOwnBotThread,
   chatFixturePreview,
   FIXTURE_IMAGES,
+  FIXTURE_DM_BOB_ID,
   FIXTURE_SELF_ID,
   FIXTURE_SELF_NAME,
 } from "./fwaiChatFixtureData.ts";
 import { FwaiChatLayerOverride } from "../fwaiChatLayer.ts";
+import {
+  ClientOperationOffline,
+  ClientOperationUnknown,
+} from "../fwaiSync/clientOperationErrors.ts";
 import { ManagedRelayRequestFailedError } from "../managedRelay.ts";
 import { PersonalAgentLayerOverride } from "../personalAgent.ts";
 import * as PersonalAgentFixture from "./fwaiPersonalAgentFixture.ts";
@@ -47,6 +53,11 @@ export interface ChatFixtureOptions {
   readonly ownBotThread?: ChatFixtureOwnBotThread | undefined;
   /** The personal agent and shares: where a share points, the relay's age, going offline. */
   readonly personalAgent?: Omit<PersonalAgentFixture.PersonalAgentFixtureOptions, "ownBotThread">;
+  /**
+   * Whether the device has a network now (web: the browser's); with `offlineAfterSeconds` it has
+   * none from then on. Without one, edits, recalls, muting, hiding and clearing find no network.
+   */
+  readonly online?: Effect.Effect<boolean>;
 }
 
 const notInFixture = () =>
@@ -76,6 +87,31 @@ function mimeTypeOf(name: string): { readonly kind: "image" | "file"; readonly m
 
 const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOptions) {
   const nowMs = yield* Clock.currentTimeMillis;
+  const offlineAfter = options.personalAgent?.offlineAfterSeconds;
+  const online = Effect.flatMap(Clock.currentTimeMillis, (at) =>
+    offlineAfter !== undefined && at - nowMs >= offlineAfter * 1_000
+      ? Effect.succeed(false)
+      : (options.online ?? Effect.succeed(true)),
+  );
+  /**
+   * A person's own operation as the message channel answers it: no network says so at once, and
+   * muting Bob never hears back, so "Result unknown" shows after a minute and nothing changes.
+   */
+  const operation = <A, E>(
+    effect: Effect.Effect<A, E>,
+    unanswered = false,
+  ): Effect.Effect<A, E | ClientOperationOffline | ClientOperationUnknown> =>
+    Effect.flatMap(
+      online,
+      (up): Effect.Effect<A, E | ClientOperationOffline | ClientOperationUnknown> =>
+        !up
+          ? Effect.fail(new ClientOperationOffline())
+          : unanswered
+            ? Effect.sleep(`${RELAY_CLIENT_SYNC_ONLINE_TTL_SECONDS} seconds`).pipe(
+                Effect.andThen(Effect.fail(new ClientOperationUnknown())),
+              )
+            : effect,
+    );
   const data = chatFixtureData(nowMs, options.ownBotThread);
   const isoNow = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
@@ -193,9 +229,37 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
   const messagesOf = (id: string) =>
     SubscriptionRef.get(timelines).pipe(Effect.map((map) => map.get(id)?.messages ?? []));
   const summaryOf = (id: string) =>
-    SubscriptionRef.get(conversations).pipe(
-      Effect.map((state) => state.conversations.find((summary) => summary.id === id)),
+    Effect.all([SubscriptionRef.get(conversations), SubscriptionRef.get(hiddenConversations)]).pipe(
+      Effect.map(([shown, tucked]) =>
+        [...shown.conversations, ...tucked.conversations].find((summary) => summary.id === id),
+      ),
     );
+  const byUpdate = (a: ChatConversationSummary, b: ChatConversationSummary) =>
+    a.updatedAt === b.updatedAt ? 0 : a.updatedAt < b.updatedAt ? 1 : -1;
+  /** Changes a summary and puts it in the list it now belongs to: shown, or hidden. */
+  const placeSummary = (
+    id: string,
+    change: (summary: ChatConversationSummary) => ChatConversationSummary,
+  ) =>
+    Effect.gen(function* () {
+      const next = change(yield* requireSummary(id));
+      const hidden = next.hidden === true;
+      yield* SubscriptionRef.update(conversations, (state) => ({
+        ...state,
+        conversations: [
+          ...state.conversations.filter((summary) => summary.id !== id),
+          ...(hidden ? [] : [next]),
+        ].sort(byUpdate),
+      }));
+      yield* SubscriptionRef.update(hiddenConversations, (state) => ({
+        ...state,
+        conversations: [
+          ...state.conversations.filter((summary) => summary.id !== id),
+          ...(hidden ? [next] : []),
+        ].sort(byUpdate),
+      }));
+      return next;
+    });
   const requireSummary = (id: string) =>
     summaryOf(id).pipe(
       Effect.filterOrFail(
@@ -501,8 +565,8 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     retry: () => Effect.void,
     dropUpload: (_id, attachmentId) => Effect.sync(() => void files.delete(attachmentId)),
     discard: () => Effect.void,
-    editMessage,
-    deleteMessage,
+    editMessage: (id, seq, body, mentions) => operation(editMessage(id, seq, body, mentions)),
+    deleteMessage: (id, seq) => operation(deleteMessage(id, seq)),
     markRead,
     openDm: (userId) =>
       SubscriptionRef.get(conversations).pipe(
@@ -526,9 +590,24 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     refresh: Effect.void,
     hiddenConversations,
     loadHidden: Effect.void,
-    setHidden: (id, hidden) => setSummary(id, (summary) => ({ ...summary, hidden })),
-    clearConversation: fail,
-    reveal: (id) => updateSummary(id, (summary) => ({ ...summary, hidden: false })),
+    setHidden: (id, hidden) => operation(placeSummary(id, (summary) => ({ ...summary, hidden }))),
+    clearConversation: (id) =>
+      operation(
+        updateMessages(id, () => []).pipe(
+          Effect.andThen(
+            placeSummary(id, (summary) => ({
+              ...summary,
+              hidden: true,
+              readableFrom: summary.seq + 1,
+              lastMessage: null,
+              unreadCount: 0,
+              lastReadSeq: summary.seq,
+            })),
+          ),
+        ),
+      ),
+    reveal: (id) =>
+      placeSummary(id, (summary) => ({ ...summary, hidden: false })).pipe(Effect.ignore),
     invitations,
     group: (id) =>
       SubscriptionRef.changes(groups).pipe(
@@ -539,7 +618,11 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
       ),
     createGroup: fail,
     renameGroup: (id, title) => setSummary(id, (summary) => ({ ...summary, title })),
-    setMuted: (id, muted) => setSummary(id, (summary) => ({ ...summary, muted })),
+    setMuted: (id, muted) =>
+      operation(
+        setSummary(id, (summary) => ({ ...summary, muted })),
+        id === FIXTURE_DM_BOB_ID,
+      ),
     setMemberRole: fail,
     removeMember: fail,
     leaveGroup: fail,

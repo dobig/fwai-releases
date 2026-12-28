@@ -12,6 +12,7 @@ import { SettingsSection } from "../../features/settings/components/SettingsSect
 import { SettingsSwitchRow } from "../../features/settings/components/SettingsSwitchRow";
 import { chat } from "../../state/chat";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { reportChatOperationNotice } from "./chatPeople";
 
 /**
  * Settings → General: the account's "messages and group chats" switch. Always shown, signed out
@@ -46,7 +47,7 @@ export function FwaiChatSettingsSection() {
         subtitle={m(preferences.signedIn ? CHAT_COPY.switchDescription : CHAT_COPY.signInFirst)}
         value={preferences.enabled}
         disabled={preferences.saving || !preferences.signedIn}
-        onValueChange={(value) => void setEnabled(value)}
+        onValueChange={(value) => void setEnabled(value).then(reportChatOperationNotice)}
       />
       {preferences.signedIn && preferences.enabled ? (
         <SettingsSwitchRow
@@ -54,7 +55,9 @@ export function FwaiChatSettingsSection() {
           label={m(CHAT_COPY.pushPreviewTitle)}
           value={preferences.pushPreview}
           disabled={preferences.saving}
-          onValueChange={(value) => void updatePreferences({ pushPreview: value })}
+          onValueChange={(value) =>
+            void updatePreferences({ pushPreview: value }).then(reportChatOperationNotice)
+          }
         />
       ) : null}
       {preferences.signedIn && preferences.enabled ? (
@@ -63,7 +66,9 @@ export function FwaiChatSettingsSection() {
           label={m(CHAT_CONTACT_REQUEST_COPY.discoverableTitle)}
           value={preferences.discoverable}
           disabled={preferences.saving}
-          onValueChange={(value) => void updatePreferences({ discoverable: value })}
+          onValueChange={(value) =>
+            void updatePreferences({ discoverable: value }).then(reportChatOperationNotice)
+          }
         />
       ) : null}
       {/* Shown whether or not messages are on: the history stays here when they are off. */}

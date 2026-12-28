@@ -23,7 +23,12 @@ import { SettingsScreen } from "../../features/settings/components/SettingsScree
 import { chat } from "../../state/chat";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { currentOrganizationStore } from "../../features/cloud/fwaiAccount";
-import { ChatAvatar, ChatGroupAvatar, useOpenDirectMessage } from "./chatPeople";
+import {
+  ChatAvatar,
+  ChatGroupAvatar,
+  reportChatOperationNotice,
+  useOpenDirectMessage,
+} from "./chatPeople";
 import { useChatExternalContext } from "./useChatExternalContext";
 
 type InviteState =
@@ -248,7 +253,7 @@ export function ChatInviteRouteScreen(props: StaticScreenProps<{ readonly token:
                   loading={preferences.saving}
                   disabled={preferences.saving}
                   label={m(preferences.saving ? CHAT_COPY.turningOn : CHAT_COPY.turnOn)}
-                  onPress={() => void setEnabled(true)}
+                  onPress={() => void setEnabled(true).then(reportChatOperationNotice)}
                 />
               ) : undefined
             }

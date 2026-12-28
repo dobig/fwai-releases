@@ -4,14 +4,25 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ChatPreferences, RelayChatPreferencesUpdate } from "@t3tools/contracts";
-import { CHAT_SYNC_ACCOUNT_KEY, ChatPreferencesTopic } from "@t3tools/contracts/fwai/relayApi";
+import {
+  CHAT_SYNC_ACCOUNT_KEY,
+  ChatPreferencesOperation,
+  ChatPreferencesTopic,
+  chatOperationKeys,
+} from "@t3tools/contracts/fwai/relayApi";
 
 import * as FwaiChatRelay from "./fwaiChatRelay.ts";
-import { topicHandler } from "./fwaiSync/clientSyncEngine.ts";
+import {
+  awaitChatOperation,
+  legacyChatOutcome,
+  type ChatOperationError,
+} from "./fwaiSync/chatOperationsSync.ts";
+import { operationHandler, topicHandler } from "./fwaiSync/clientSyncEngine.ts";
 import * as FwaiClientSync from "./fwaiSync/clientSyncService.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import * as RelaySharedThreads from "./sharedThreads.ts";
@@ -93,6 +104,18 @@ export class ChatPreferencesCache extends Context.Reference<ChatPreferencesStora
   { defaultValue: () => browserStorage() ?? memoryStorage() },
 ) {}
 
+export type RelayChatPreferencesError =
+  | ManagedRelay.ManagedRelayClientError
+  | ConnectionAttemptError
+  // fwai: on the message channel, no network or no answer.
+  | ChatOperationError;
+
+/** The account changed while a write was out: its answer belongs to nobody on screen. */
+class PreferencesDropped extends Schema.TaggedError<PreferencesDropped>()(
+  "PreferencesDropped",
+  {},
+) {}
+
 const cacheKey = (accountId: string) => `fwai.chat.enabled.${accountId}`;
 
 /**
@@ -106,13 +129,11 @@ export class RelayChat extends Context.Service<
     readonly preferences: SubscriptionRef.SubscriptionRef<RelayChatPreferencesState>;
     readonly refreshPreferences: Effect.Effect<void>;
     /** Shows the new value only once the relay has stored it. */
-    readonly setEnabled: (
-      enabled: boolean,
-    ) => Effect.Effect<void, ManagedRelay.ManagedRelayClientError | ConnectionAttemptError>;
+    readonly setEnabled: (enabled: boolean) => Effect.Effect<void, RelayChatPreferencesError>;
     /** Changes what the update names, like `setEnabled`. */
     readonly update: (
       update: RelayChatPreferencesUpdate,
-    ) => Effect.Effect<void, ManagedRelay.ManagedRelayClientError | ConnectionAttemptError>;
+    ) => Effect.Effect<void, RelayChatPreferencesError>;
   }
 >()("@t3tools/client-runtime/relay/chat/RelayChat") {}
 
@@ -237,8 +258,67 @@ export const make = Effect.fn("RelayChat.make")(function* () {
     )
     .pipe(Effect.withSpan("RelayChat.refreshPreferences"));
 
+  /**
+   * Syncing: the write is an operation on the message channel that reads the switch back in the
+   * same request, through the same function a `chat-preferences` push goes through.
+   */
+  sync.registerOperations([
+    operationHandler({
+      definition: ChatPreferencesOperation,
+      affects: () => [preferencesRef],
+      legacy: ({ body }) =>
+        legacyChatOutcome(
+          session.clerkToken.pipe(
+            Effect.flatMap((clerkToken) =>
+              relay.chatCall({ clerkToken, request: FwaiChatRelay.setChatPreferences(body) }),
+            ),
+          ),
+        ),
+    }),
+  ]);
+  const updateOnChannel = Effect.fn("RelayChat.updateOnChannel")(function* (
+    target: string | undefined,
+    changes: RelayChatPreferencesUpdate,
+  ) {
+    const stillShown = Effect.all([accountId, Ref.get(shownAccount)]).pipe(
+      Effect.map(
+        ([account, shown]) => target !== undefined && account === target && shown === target,
+      ),
+    );
+    const setSaving = Effect.fn("RelayChat.setSaving")(function* (saving: boolean) {
+      if (yield* stillShown) {
+        yield* SubscriptionRef.update(preferences, (previous) => ({ ...previous, saving }));
+      }
+    });
+    // An old read the engine fell back to that left before this write no longer applies. The
+    // count in flight stays as it is: the channel reads the switch back during the write.
+    const crossed = Effect.sync(() => {
+      if (target !== undefined) writesOf(target).generation++;
+    });
+    yield* crossed;
+    yield* setSaving(true);
+    yield* Effect.gen(function* () {
+      const answer = yield* awaitChatOperation<RelayChatPreferencesError, PreferencesDropped>(
+        sync.send({
+          type: ChatPreferencesOperation.type,
+          key: chatOperationKeys.preferences,
+          body: changes,
+        }),
+        () => new PreferencesDropped(),
+      );
+      // The old endpoint's answer, when the relay did not serve the operation.
+      if (answer._tag === "Legacy" && target !== undefined && (yield* stillShown)) {
+        yield* commit(target, answer.value as ChatPreferences);
+      }
+    }).pipe(
+      Effect.catchTags({ PreferencesDropped: () => Effect.void }),
+      Effect.ensuring(crossed.pipe(Effect.andThen(setSaving(false)))),
+    );
+  });
+
   const update: RelayChat["Service"]["update"] = Effect.fn("RelayChat.update")(function* (changes) {
     const target = yield* accountId;
+    if (sync.open) return yield* updateOnChannel(target, changes);
     const token = yield* session.clerkToken;
     const stillShown = Ref.get(shownAccount).pipe(Effect.map((shown) => shown === target));
     const setSaving = Effect.fn("RelayChat.setSaving")(function* (saving: boolean) {
