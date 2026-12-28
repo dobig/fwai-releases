@@ -266,6 +266,12 @@ const expected = [
     "/v1/environment/messages/sync",
     "RelayMessagesBodyLimit,RelayEnvironmentAuth",
   ],
+  [
+    "fwaiClientSync",
+    "POST",
+    "/v1/client/messages/sync",
+    "RelayMessagesBodyLimit,RelayDpopClientAuth",
+  ],
 ];
 
 describe("FwaiRelayApi", () => {

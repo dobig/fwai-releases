@@ -53,6 +53,13 @@ import {
   RelayAgentSyncResponse,
 } from "./relayAgent.ts";
 import {
+  RELAY_CLIENT_SYNC_PATH,
+  RelayClientSyncClosedError,
+  RelayClientSyncConflictError,
+  RelayClientSyncRequest,
+  RelayClientSyncResponse,
+} from "./relayClientSync.ts";
+import {
   RelayLinkEnvelope,
   RelayLinkPresenceRequest,
   RelayLinkPresenceResponse,
@@ -515,6 +522,25 @@ export const FwaiMessagesGroup = HttpApiGroup.make("fwaiMessages")
       .middleware(RelayEnvironmentAuth),
   )
   .annotate(OpenApi.Description, "The one message channel between an environment and the relay.");
+
+/** Clients on the message channel: the same messages, under the account's DPoP sign-in. */
+const FwaiClientSyncGroup = HttpApiGroup.make("fwaiClientSync")
+  .add(
+    HttpApiEndpoint.post("syncClientMessages", RELAY_CLIENT_SYNC_PATH, {
+      headers: RelayDpopRequestHeaders,
+      payload: RelayClientSyncRequest,
+      success: RelayClientSyncResponse,
+      error: [
+        ...RelayAuthAndInternalErrors,
+        RelayClientSyncConflictError,
+        RelayClientSyncClosedError,
+      ],
+    })
+      .annotate(OpenApi.Summary, "Send operations and read topics on the message channel")
+      .middleware(RelayMessagesBodyLimit)
+      .middleware(RelayDpopClientAuth),
+  )
+  .annotate(OpenApi.Description, "Clients on the message channel, under their account sign-in.");
 
 /** Linked threads across environments (#21). */
 const FwaiLinksGroup = HttpApiGroup.make("fwaiLinks")
@@ -1433,6 +1459,7 @@ export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
     FwaiChatBotsGroup,
     FwaiChatBotPermissionsGroup,
     FwaiMessagesGroup,
+    FwaiClientSyncGroup,
   )
   .annotate(OpenApi.Title, "fwai Relay API")
   .annotate(OpenApi.Version, "1.0.0")
@@ -1443,5 +1470,6 @@ export const FwaiRelayApi = HttpApi.make("FwaiRelayApi")
 export type FwaiRelayApi = typeof FwaiRelayApi;
 
 export * from "./relayMessages.ts";
+export * from "./relayClientSync.ts";
 export * from "./agentMessages.ts";
 export * from "./chatBotMessages.ts";
