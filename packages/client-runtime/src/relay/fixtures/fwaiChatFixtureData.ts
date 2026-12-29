@@ -356,6 +356,19 @@ export interface ChatFixtureData {
   readonly deliveries: ReadonlyArray<ChatBotDeliverySummary>;
   /** The AIs' permission cards: Planner's for Sam to answer, Reviewer's that waits on Alice. */
   readonly permissionRequests: ReadonlyArray<ChatBotPermissionRequest>;
+  /**
+   * Sam's messages to Bob written offline and kept on the device: one that left without an
+   * answer, one that never left, and one past its day.
+   */
+  readonly unsent: ReadonlyMap<string, ReadonlyArray<ChatFixtureUnsent>>;
+}
+
+export interface ChatFixtureUnsent {
+  readonly clientMessageId: string;
+  readonly body: string;
+  readonly createdAt: string;
+  readonly status: "waiting" | "failed";
+  readonly maybeSent: boolean;
 }
 
 /** The request Planner holds open, waiting for Sam (its owner) to approve two of its calls. */
@@ -799,7 +812,32 @@ export function chatFixtureData(
     confirmedBy: SELF.userId,
   });
 
+  const unsent: ReadonlyArray<ChatFixtureUnsent> = [
+    {
+      clientMessageId: "fixture-unsent-apk",
+      body: "No rush on the APK, I can wait until tomorrow morning. Was the build from your branch signed with the release key?",
+      createdAt: at(1, 30),
+      status: "failed",
+      maybeSent: true,
+    },
+    {
+      clientMessageId: "fixture-unsent-logs",
+      body: "Tried it on the train: the keyboard no longer covers the composer, but the send button jumps when the suggestion bar opens. I put the screen recording and logs in the shared drive.",
+      createdAt: at(0, 12),
+      status: "waiting",
+      maybeSent: true,
+    },
+    {
+      clientMessageId: "fixture-unsent-tomorrow",
+      body: "Let's look at it together tomorrow after standup?",
+      createdAt: at(0, 11),
+      status: "waiting",
+      maybeSent: false,
+    },
+  ];
+
   return {
+    unsent: new Map([[DM_BOB_ID, unsent]]),
     summaries: [
       summary(
         FIXTURE_GROUP_ID,

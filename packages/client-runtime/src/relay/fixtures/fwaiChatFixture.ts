@@ -126,6 +126,12 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
   const conversations = yield* SubscriptionRef.make<RelayChatConversations.ChatConversationsState>({
     ...RelayChatConversations.EMPTY_CHAT_CONVERSATIONS_STATE,
     conversations: data.summaries,
+    unsent: new Map(
+      [...data.unsent].flatMap(([id, list]) => {
+        const failed = list.filter((unsent) => unsent.status === "failed").length;
+        return failed === 0 ? [] : [[id, failed] as const];
+      }),
+    ),
     loaded: true,
   });
   const timelines = yield* SubscriptionRef.make<
@@ -139,6 +145,18 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
           {
             ...RelayChatConversations.EMPTY_CHAT_TIMELINE_STATE,
             messages,
+            pending: (data.unsent.get(summary.id) ?? []).map(
+              (unsent): RelayChatConversations.ChatPendingMessage => ({
+                clientMessageId: unsent.clientMessageId,
+                body: unsent.body,
+                mentions: [],
+                createdAt: unsent.createdAt,
+                status: unsent.status,
+                failure: unsent.status === "failed" ? "failed" : null,
+                queued: true,
+                ...(unsent.maybeSent ? { maybeSent: true } : {}),
+              }),
+            ),
             syncedSeq: summary.seq,
             syncedRevision: summary.revision ?? 0,
             hintedSeq: summary.seq,
@@ -226,6 +244,31 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
       next.set(id, { ...timeline, messages, syncedSeq: seq, hintedSeq: seq });
       return next;
     });
+  /** Takes an unsent message off its conversation; what it was, if it was there. */
+  const takeUnsent = (id: string, clientMessageId: string) =>
+    SubscriptionRef.modify(timelines, (map) => {
+      const timeline = map.get(id);
+      const unsent = timeline?.pending.find((item) => item.clientMessageId === clientMessageId);
+      if (timeline === undefined || unsent === undefined) return [undefined, map] as const;
+      const next = new Map(map);
+      next.set(id, {
+        ...timeline,
+        pending: timeline.pending.filter((item) => item.clientMessageId !== clientMessageId),
+      });
+      return [unsent, next] as const;
+    }).pipe(
+      Effect.tap((unsent) =>
+        unsent?.status !== "failed"
+          ? Effect.void
+          : SubscriptionRef.update(conversations, (state) => {
+              const left = (state.unsent.get(id) ?? 1) - 1;
+              const counts = new Map(state.unsent);
+              if (left > 0) counts.set(id, left);
+              else counts.delete(id);
+              return { ...state, unsent: counts };
+            }),
+      ),
+    );
   const messagesOf = (id: string) =>
     SubscriptionRef.get(timelines).pipe(Effect.map((map) => map.get(id)?.messages ?? []));
   const summaryOf = (id: string) =>
@@ -553,7 +596,7 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
         Effect.map((message): RelayChatConversations.ChatSendOutcome =>
           message === undefined
             ? { status: "failed", clientMessageId: newId("message"), failure: "not_found" }
-            : { status: "sent", clientMessageId: message.clientMessageId ?? "", message },
+            : { status: "sent", clientMessageId: message.clientMessageId ?? "", seq: message.seq },
         ),
       ),
     readTimelineNow: (id) => timelineNow(id),
@@ -562,9 +605,15 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     readBots: botsNow,
     uploadAttachment,
     attachmentLinks,
-    retry: () => Effect.void,
+    // An unsent one sent again goes at once; a deleted one goes from memory.
+    retry: (id, clientMessageId) =>
+      takeUnsent(id, clientMessageId).pipe(
+        Effect.flatMap((unsent) =>
+          unsent === undefined ? Effect.void : sendMessage(id, unsent.body).pipe(Effect.asVoid),
+        ),
+      ),
     dropUpload: (_id, attachmentId) => Effect.sync(() => void files.delete(attachmentId)),
-    discard: () => Effect.void,
+    discard: (id, clientMessageId) => takeUnsent(id, clientMessageId).pipe(Effect.asVoid),
     editMessage: (id, seq, body, mentions) => operation(editMessage(id, seq, body, mentions)),
     deleteMessage: (id, seq) => operation(deleteMessage(id, seq)),
     markRead,

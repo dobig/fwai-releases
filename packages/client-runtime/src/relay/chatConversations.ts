@@ -31,6 +31,7 @@ import type {
   RelayChatContactRequestsResponse,
   RelayChatRefusedCode as FwaiChatRefusalCode,
   RelayChatSearchResponse,
+  RelayChatSendResponse,
   RelayChatEvent,
   RelayChatConversationResponse,
   RelayChatDeliveredResponse,
@@ -44,6 +45,7 @@ import {
 } from "@t3tools/contracts";
 import {
   CHAT_DELIVERED_PER_OPERATION,
+  CHAT_SEND_TTL_SECONDS,
   CHAT_SYNC_ACCOUNT_KEY,
   ChatBotPermissionsTopic,
   ChatClearOperation,
@@ -60,6 +62,8 @@ import {
   ChatGroupTopic,
   ChatInvitationsTopic,
   ChatMessagesTopic,
+  ChatSendOperation,
+  type ChatSendBody,
   type ChatSyncGroupBody,
   type ChatSyncMessagesBody,
   type RelayClientIncrementalPos,
@@ -91,7 +95,16 @@ import {
   chatLocalSearchTerms,
   FwaiChatStore,
 } from "./fwaiChatStore.ts";
+import { type ChatOutboxHandle, type ChatOutboxRow, FwaiChatOutbox } from "./fwaiChatOutbox.ts";
 import * as FwaiChatRelay from "./fwaiChatRelay.ts";
+import {
+  chatOutboxPending,
+  chatSendBody,
+  chatSendDeadline,
+  chatSendFailure,
+  chatSendLanded,
+  type ChatSendLanded,
+} from "./fwaiChatSendQueue.ts";
 import {
   awaitChatOperation,
   legacyChatOutcome,
@@ -138,6 +151,8 @@ const SIGN_OUT_TIMEOUT = Duration.seconds(15);
 const REFRESH_WAIT = Duration.seconds(20);
 /** How long a one-off read waits for the message channel before it reads the old way. */
 const SYNC_READ_WAIT = Duration.seconds(15);
+/** A send already out when its caller stopped waiting: how much longer, per round. */
+const SEND_ANSWER_WAIT = Duration.seconds(5);
 /** An attachment link is asked for again this long before it expires. */
 const LINK_REUSE_MARGIN_MS = 60_000;
 /** A jump to a message shows this many after it, and a page before it. */
@@ -406,7 +421,7 @@ export function chatCanManage(
 
 /** How one send ended, by its client message id; `stale`: the account or switch changed meanwhile. */
 export type ChatSendOutcome =
-  | { readonly status: "sent"; readonly clientMessageId: string; readonly message: ChatMessage }
+  | { readonly status: "sent"; readonly clientMessageId: string; readonly seq: number }
   | { readonly status: "failed"; readonly clientMessageId: string; readonly failure: ChatFailure }
   | { readonly status: "stale"; readonly clientMessageId: string };
 
@@ -420,8 +435,18 @@ export interface ChatPendingMessage {
   /** The message it answers. */
   readonly replyToSeq?: number;
   readonly createdAt: string;
-  readonly status: "sending" | "failed";
+  /**
+   * `waiting`: kept on this device and sent once the network is back (or after an attempt went
+   * unanswered); `sent`: stored by the relay, shown until the message itself is read.
+   */
+  readonly status: "sending" | "waiting" | "failed" | "sent";
   readonly failure: ChatFailure | null;
+  /** Kept on this device until it is in the conversation (the message channel's send queue). */
+  readonly queued?: true;
+  /** An attempt went out without an answer: it may already be in the conversation. */
+  readonly maybeSent?: true;
+  /** Sent: the seq the relay gave it. */
+  readonly seq?: number;
 }
 
 export interface ChatTimelineState {
@@ -928,6 +953,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const shared = yield* RelaySharedThreads.RelaySharedThreads;
   const chat = yield* RelayChat.RelayChat;
   const store = yield* FwaiChatStore;
+  const outboxes = yield* FwaiChatOutbox;
   const sync = yield* FwaiClientSync.FwaiClientSync;
   /**
    * Reads go through the message channel's engine (`clientSync` open): the dirty flags below
@@ -1034,10 +1060,52 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const backfills = new Set<string>();
   /** Syncing: each conversation's position as the store last answered it, for the engine. */
   const positions = new Map<string, RelayClientIncrementalPos>();
+  /** Syncing: the send queue's rows of this epoch as last read or written, by client message id. */
+  const rowsHeld = new Map<string, ChatOutboxRow>();
+  /** Syncing: the send queue's operations out on the engine, message id → client message id. */
+  const inEngine = new Map<string, string>();
+  /** Syncing: queued rows an attempt left unanswered; they show as waiting. */
+  const stalled = new Set<string>();
+  /** Syncing: rows to delete, as their message is in the history now (or was deleted). */
+  const outboxDrops = yield* Queue.unbounded<{
+    readonly epoch: number;
+    readonly ids: ReadonlyArray<string>;
+  }>();
+  /** Syncing: each conversation's first readable seq as the store last answered it. */
+  const readableAt = new Map<string, number>();
+  /** Sent rows the history holds now, or that a clear left below what may be read, go. */
+  const settleSentRows = (meta: ChatLocalMetaView) => {
+    const readable = meta.summary?.readableFrom ?? 1;
+    readableAt.set(meta.id, readable);
+    if (rowsHeld.size === 0) return;
+    const ids = [...rowsHeld.values()]
+      .filter(
+        (row) =>
+          row.conversationId === meta.id &&
+          row.state === "sent" &&
+          row.seq !== undefined &&
+          ((meta.tailFrom > 0 && row.seq <= meta.syncedSeq) || row.seq < readable),
+      )
+      .map((row) => row.clientMessageId);
+    if (ids.length > 0) Queue.offerUnsafe(outboxDrops, { epoch, ids });
+  };
+  /**
+   * Rows whose message the relay has go, whatever their state and whether or not the
+   * conversation is open: read or pushed here, sent from another tab or by an earlier attempt.
+   */
+  const settleLandedRows = (id: string, messages: ReadonlyArray<ChatMessage>) => {
+    if (rowsHeld.size === 0 || messages.length === 0) return;
+    const landed = new Set(messages.map((message) => message.clientMessageId));
+    const ids = [...rowsHeld.values()]
+      .filter((row) => row.conversationId === id && landed.has(row.clientMessageId))
+      .map((row) => row.clientMessageId);
+    if (ids.length > 0) Queue.offerUnsafe(outboxDrops, { epoch, ids });
+  };
   const notePosition = (meta: ChatLocalMetaView) => {
     if (meta.tailFrom > 0) {
       positions.set(meta.id, { after: meta.syncedSeq, changedAfter: meta.syncedRevision });
     }
+    settleSentRows(meta);
   };
   /** The version of each part of the person's own lists last applied (push or read). */
   const contactVersions = { contacts: 0, blocks: 0, contactRequests: 0, invitations: 0 };
@@ -1070,13 +1138,27 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     f: (timeline: ChatTimelineState) => ChatTimelineState,
   ) {
     let failed = 0;
+    let gone: ReadonlyArray<string> = [];
     yield* write(timelines, (map) => {
       const next = new Map(map);
-      const updated = f(map.get(id) ?? EMPTY_CHAT_TIMELINE_STATE);
+      const before = map.get(id) ?? EMPTY_CHAT_TIMELINE_STATE;
+      const updated = f(before);
       failed = updated.pending.filter((item) => item.status === "failed").length;
+      // A queued bubble that left (its message read, here or from another tab) takes its row.
+      if (before.pending !== updated.pending && rowsHeld.size > 0) {
+        const kept = new Set(updated.pending.map((item) => item.clientMessageId));
+        gone = before.pending
+          .filter((item) => item.queued === true && !kept.has(item.clientMessageId))
+          .map((item) => item.clientMessageId)
+          .filter((clientMessageId) => rowsHeld.has(clientMessageId));
+      }
       next.set(id, updated);
       return next;
     });
+    if (gone.length > 0) {
+      const at = yield* opEpoch;
+      yield* Queue.offer(outboxDrops, { epoch: at, ids: gone });
+    }
     yield* write(conversations, (state) => {
       if ((state.unsent.get(id) ?? 0) === failed) return state;
       const unsent = new Map(state.unsent);
@@ -1131,7 +1213,15 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     // Stored after it is shown: reading and placing it stay one step for other placements.
     yield* commit(started, (opened) =>
       promise(() => opened.write(id, { type: "summary", summary: next })),
-    ).pipe(Effect.ignore);
+    ).pipe(
+      // A clear moves what may be read: a sent bubble below it goes (this account's only).
+      Effect.tap((written) =>
+        Effect.sync(() => {
+          if (started === epoch) settleSentRows(written.meta);
+        }),
+      ),
+      Effect.ignore,
+    );
   });
 
   const markAll = Effect.sync(() => {
@@ -1243,6 +1333,43 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const promise = <A>(f: () => Promise<A>) =>
     Effect.tryPromise({ try: f, catch: (cause) => new ChatStoreError({ cause }) });
 
+  /** Syncing: the account's unsent messages, opened and closed with `handle`. */
+  let outbox: ChatOutboxHandle | undefined;
+  /** Syncing: asks the send queue to read its rows and send what waits, for this epoch. */
+  const outboxResumes = yield* Queue.sliding<number>(1);
+  /** The timer for the earliest day to end; interrupted when an earlier one or a switch replaces it. */
+  let deadlineTimer: Fiber.Fiber<void> | undefined;
+  let deadlineArmedAt = Number.POSITIVE_INFINITY;
+  /**
+   * Syncing: what this epoch's queue held. Its operations not out now are taken back from the
+   * engine; one out now still answers, and is dropped as stale.
+   */
+  const dropQueue = Effect.gen(function* () {
+    for (const messageId of inEngine.keys()) yield* sync.withdraw(messageId);
+    inEngine.clear();
+    stalled.clear();
+    rowsHeld.clear();
+    if (deadlineTimer !== undefined) yield* Fiber.interrupt(deadlineTimer);
+    deadlineTimer = undefined;
+    deadlineArmedAt = Number.POSITIVE_INFINITY;
+  });
+  /**
+   * Syncing: the outbox goes where the history goes: memory with a memory store. One whose
+   * history is not on this device (a rollback's older code deleted it) is deleted first.
+   */
+  const openOutbox = Effect.fn("RelayChatConversations.openOutbox")(function* (
+    account: string,
+    persistent: boolean,
+    historyPresent: boolean,
+  ) {
+    if (!persistent) return outboxes.memory(account);
+    if (!historyPresent) yield* promise(() => outboxes.destroy(account)).pipe(Effect.ignore);
+    const opened = yield* Effect.result(promise(() => outboxes.open(account)));
+    if (opened._tag === "Success") return opened.success;
+    yield* Effect.logWarning("Chat outbox unavailable", { cause: opened.failure });
+    return outboxes.memory(account);
+  });
+
   const wantNow = Effect.gen(function* () {
     const account = yield* accountId;
     const preferences = yield* SubscriptionRef.get(chat.preferences);
@@ -1270,6 +1397,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     legacy.groups.clear();
     backfills.clear();
     positions.clear();
+    readableAt.clear();
     contactVersions.contacts = 0;
     contactVersions.blocks = 0;
     contactVersions.contactRequests = 0;
@@ -1364,10 +1492,16 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     epoch++;
     applied = undefined;
     yield* unfollowAll;
+    yield* dropQueue;
     yield* clearMemory;
     const closing = handle;
     handle = undefined;
     if (closing !== undefined) yield* promise(() => closing.close()).pipe(Effect.ignore);
+    const closingOutbox = outbox;
+    outbox = undefined;
+    if (closingOutbox !== undefined) {
+      yield* promise(() => closingOutbox.close()).pipe(Effect.ignore);
+    }
     const present =
       want.account === undefined
         ? false
@@ -1396,12 +1530,14 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         yield* clearMemory;
         handle = store.memory(active);
       }
+      if (syncing) outbox = yield* openOutbox(active, handle.persistent, present);
       yield* syncing ? followAll : markAll;
       yield* kick;
       yield* kickImages(true);
     }
     // Before `localHistory`, so whoever it wakes sees the state as applied.
     applied = { ...want, degraded };
+    if (syncing && want.active !== undefined) yield* Queue.offer(outboxResumes, epoch);
     yield* SubscriptionRef.set(localHistory, {
       accountId: want.account,
       present: present || handle?.persistent === true,
@@ -1600,6 +1736,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         const metas = new Map(
           (yield* promise(() => opened.metas())).map((meta) => [meta.id, meta]),
         );
+        // A clear the list brought moves what may be read: a sent bubble below it goes.
+        for (const meta of metas.values()) settleSentRows(meta);
         for (const summary of listedSummaries) {
           const meta = metas.get(summary.id);
           if (syncing) {
@@ -1876,6 +2014,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     Effect.gen(function* () {
       const stored = yield* promise(() => opened.write(id, { type: "newest", page }));
       notePosition(stored.meta);
+      settleLandedRows(id, page.messages);
       if (!show) return stored.meta;
       // Already synced by another tab: this page only adds to what it holds.
       const shown = yield* promise(() => opened.range(id, { limit: PAGE_SIZE }));
@@ -1903,6 +2042,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     Effect.gen(function* () {
       const stored = yield* promise(() => opened.write(id, { type: "forward", after, page }));
       notePosition(stored.meta);
+      settleLandedRows(id, page.messages);
       yield* showStored(id, stored.meta, stored.rows);
       return stored;
     });
@@ -1917,6 +2057,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       Effect.gen(function* () {
         const stored = yield* promise(() => opened.applyChanges(id, messages, progress));
         notePosition(stored.meta);
+        settleLandedRows(id, messages);
         yield* showStored(id, stored.meta, stored.rows, { patchOnly: true });
         return stored;
       });
@@ -2101,7 +2242,9 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       yield* upsertSummary(page.conversation);
       const written = yield* Effect.result(
         commit(started, (opened) =>
-          promise(() => opened.write(id, { type: "backfill", before: tailFrom, page })),
+          promise(() => opened.write(id, { type: "backfill", before: tailFrom, page })).pipe(
+            Effect.tap(() => Effect.sync(() => settleLandedRows(id, page.messages))),
+          ),
         ),
       );
       if (written._tag === "Failure") return true;
@@ -2702,6 +2845,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
           const stored = yield* promise(() =>
             opened.write(id, { type: "backfill", before, page: relayPage }),
           );
+          settleLandedRows(id, relayPage.messages);
           const older = stored.rows.filter((m) => m.seq < first.seq);
           yield* updateTimeline(id, (timeline) => ({
             ...timeline,
@@ -2889,6 +3033,70 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     } satisfies RelayChatSearchResponse;
   });
 
+  /** What the relay answered a send with: stored, shown in place of its bubble, and listed. */
+  const landMessage = Effect.fn("RelayChatConversations.landMessage")(function* (
+    id: string,
+    clientMessageId: string,
+    response: Pick<RelayChatSendResponse, "message" | "botMentions">,
+    started: number,
+  ) {
+    const message = response.message;
+    const notices = (response.botMentions ?? []).filter((mention) => mention.outcome !== "queued");
+    // Stored when it joins what is synced; otherwise shown from memory until the pull reads it.
+    // An unjoined send past syncedSeq shows as this device knows it (overlay); an unheld one at
+    // or below it shows when the fill reaches it. The pending bubble goes either way.
+    const stored = yield* commit(started, (opened) =>
+      promise(async () => {
+        const written = await opened.write(id, { type: "send", message });
+        const kept = written.stale ? await opened.overlay(id, [message]) : written.rows;
+        return { ...written, kept };
+      }),
+    ).pipe(Effect.option);
+    if (Option.isNone(stored)) return;
+    notePosition(stored.value.meta);
+    settleLandedRows(id, [message]);
+    const kept = stored.value.kept;
+    yield* updateTimeline(id, (timeline) => ({
+      ...timeline,
+      ...mergeChatMessages(timeline, kept),
+      pending: timeline.pending.filter((item) => item.clientMessageId !== clientMessageId),
+      syncedSeq: Math.max(timeline.syncedSeq, stored.value.meta.syncedSeq),
+      botMentionNotices:
+        notices.length === 0 || timeline.botMentionNotices.some((n) => n.seq === message.seq)
+          ? timeline.botMentionNotices
+          : [
+              ...timeline.botMentionNotices,
+              ...notices.map((notice) => ({ ...notice, seq: message.seq })),
+            ],
+    }));
+    // A woken AI shows as working at once: its delivery is in the group's list.
+    if ((response.botMentions ?? []).some((mention) => mention.outcome === "queued")) {
+      dirty.groups.add(id);
+      yield* kick;
+    }
+    ackDirty.add(id);
+    if (stored.value.stale) dirty.conversations.add(id);
+    yield* kick;
+    // Sending reads everything before it, as the relay records, and makes it the latest message;
+    // in a hidden conversation it brings it back, as the relay does.
+    const held = yield* summaryOf(id);
+    if (held !== undefined) {
+      yield* placeSummary(id, (summary = held) =>
+        summary.seq > message.seq
+          ? { ...summary, hidden: false }
+          : {
+              ...summary,
+              hidden: false,
+              seq: message.seq,
+              lastReadSeq: message.seq,
+              unreadCount: 0,
+              updatedAt: message.createdAt,
+              lastMessage: chatPreviewOf(message),
+            },
+      );
+    }
+  });
+
   const attempt = Effect.fn("RelayChatConversations.attempt")(function* (
     id: string,
     clientMessageId: string,
@@ -2931,62 +3139,12 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       return { status: "failed", clientMessageId, failure } satisfies ChatSendOutcome;
     }
     const message = result.success.message;
-    const sent = { status: "sent", clientMessageId, message } satisfies ChatSendOutcome;
-    const notices = (result.success.botMentions ?? []).filter(
-      (mention) => mention.outcome !== "queued",
-    );
-    // Stored when it joins what is synced; otherwise shown from memory until the pull reads it.
-    // An unjoined send past syncedSeq shows as this device knows it (overlay); an unheld one at
-    // or below it shows when the fill reaches it. The pending bubble goes either way.
-    const stored = yield* commit(started, (opened) =>
-      promise(async () => {
-        const written = await opened.write(id, { type: "send", message });
-        const kept = written.stale ? await opened.overlay(id, [message]) : written.rows;
-        return { ...written, kept };
-      }),
-    ).pipe(Effect.option);
-    if (Option.isNone(stored)) return sent;
-    notePosition(stored.value.meta);
-    const kept = stored.value.kept;
-    yield* updateTimeline(id, (timeline) => ({
-      ...timeline,
-      ...mergeChatMessages(timeline, kept),
-      pending: timeline.pending.filter((item) => item.clientMessageId !== clientMessageId),
-      syncedSeq: Math.max(timeline.syncedSeq, stored.value.meta.syncedSeq),
-      botMentionNotices:
-        notices.length === 0 || timeline.botMentionNotices.some((n) => n.seq === message.seq)
-          ? timeline.botMentionNotices
-          : [
-              ...timeline.botMentionNotices,
-              ...notices.map((notice) => ({ ...notice, seq: message.seq })),
-            ],
-    }));
-    // A woken AI shows as working at once: its delivery is in the group's list.
-    if ((result.success.botMentions ?? []).some((mention) => mention.outcome === "queued")) {
-      dirty.groups.add(id);
-      yield* kick;
-    }
-    ackDirty.add(id);
-    if (stored.value.stale) dirty.conversations.add(id);
-    yield* kick;
-    // Sending reads everything before it, as the relay records, and makes it the latest message;
-    // in a hidden conversation it brings it back, as the relay does.
-    const held = yield* summaryOf(id);
-    if (held !== undefined) {
-      yield* placeSummary(id, (summary = held) =>
-        summary.seq > message.seq
-          ? { ...summary, hidden: false }
-          : {
-              ...summary,
-              hidden: false,
-              seq: message.seq,
-              lastReadSeq: message.seq,
-              unreadCount: 0,
-              updatedAt: message.createdAt,
-              lastMessage: chatPreviewOf(message),
-            },
-      );
-    }
+    const sent = {
+      status: "sent",
+      clientMessageId,
+      seq: message.seq,
+    } satisfies ChatSendOutcome;
+    yield* landMessage(id, clientMessageId, result.success, started);
     return sent;
   });
 
@@ -2994,7 +3152,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const attemptInOrder = (id: string, clientMessageId: string) =>
     sendLockOf(id).withPermits(1)(attempt(id, clientMessageId));
 
-  const sendForOutcome = Effect.fn("RelayChatConversations.sendForOutcome")(function* (
+  const sendNow = Effect.fn("RelayChatConversations.sendNow")(function* (
     id: string,
     body: string,
     mentions: ReadonlyArray<ChatMention> = [],
@@ -3024,15 +3182,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     return yield* attemptInOrder(id, clientMessageId);
   });
 
-  const send = (
-    id: string,
-    body: string,
-    mentions?: ReadonlyArray<ChatMention>,
-    attachments?: ReadonlyArray<ChatMessageAttachment>,
-    replyToSeq?: number,
-  ) => sendForOutcome(id, body, mentions, attachments, replyToSeq).pipe(Effect.asVoid);
-
-  const retry = (id: string, clientMessageId: string) =>
+  const retryNow = (id: string, clientMessageId: string) =>
     updateTimeline(id, (timeline) => ({
       ...timeline,
       pending: timeline.pending.map((pending) =>
@@ -3042,7 +3192,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       ),
     })).pipe(Effect.andThen(attemptInOrder(id, clientMessageId)), Effect.asVoid);
 
-  const discard = Effect.fn("RelayChatConversations.discard")(function* (
+  const discardNow = Effect.fn("RelayChatConversations.discardNow")(function* (
     id: string,
     clientMessageId: string,
   ) {
@@ -3063,6 +3213,646 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       );
     }
   });
+
+  // The send queue, on the message channel only: a message is written to this device's
+  // outbox first, goes out by itself (offline too, for a day), and its bubble stays until the
+  // message is in the history. Off the channel, sends run as above.
+
+  /** Whether the device is offline now: queued bubbles then wait instead of sending. */
+  let offline = (yield* connectivity.status) === "offline";
+  /** Orders this device's new rows after every row it read. */
+  let lastOrder = 0;
+
+  const randomUuid = Effect.gen(function* () {
+    const bytes: Array<number> = [];
+    for (let i = 0; i < 16; i++) bytes.push(yield* Random.nextIntBetween(0, 255));
+    bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+    bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+    const hex = bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  });
+
+  /** The current account's outbox, under the lock; none once the account or switch changed. */
+  const withOutbox = <A>(f: (opened: ChatOutboxHandle) => Promise<A>) =>
+    accountLock.withPermits(1)(
+      Effect.gen(function* () {
+        const started = yield* opEpoch;
+        yield* syncAccountLocked;
+        const opened = outbox;
+        if (started !== epoch || applied?.active === undefined || opened === undefined) {
+          return Option.none<A>();
+        }
+        const result = yield* Effect.result(Effect.uninterruptible(promise(() => f(opened))));
+        if (result._tag === "Success") return Option.some(result.success);
+        yield* Effect.logWarning("Chat outbox failed", { cause: result.failure });
+        if (!opened.persistent) return Option.none<A>();
+        // Closed by another tab or broken: memory from here, as the history does; what was
+        // written here before stays on the device for the next start.
+        const memory = outboxes.memory(opened.accountId);
+        outbox = memory;
+        return yield* Effect.uninterruptible(promise(() => f(memory))).pipe(Effect.option);
+      }),
+    );
+
+  /** The bubble a row shows, in place of the one it had. */
+  const showRow = Effect.fn("RelayChatConversations.showRow")(function* (row: ChatOutboxRow) {
+    if ((yield* opEpoch) !== epoch) return;
+    rowsHeld.set(row.clientMessageId, row);
+    const pending = chatOutboxPending(row, offline || stalled.has(row.clientMessageId));
+    let landed = false;
+    yield* updateTimeline(row.conversationId, (timeline) => {
+      const at = timeline.pending.findIndex((item) => item.clientMessageId === row.clientMessageId);
+      // Its message is shown already (read before its row): no second bubble, and the row goes.
+      if (timeline.messages.some((message) => message.clientMessageId === row.clientMessageId)) {
+        landed = true;
+        if (at < 0) return timeline;
+        return {
+          ...timeline,
+          pending: timeline.pending.filter((item) => item.clientMessageId !== row.clientMessageId),
+        };
+      }
+      if (at < 0) return { ...timeline, pending: [...timeline.pending, pending] };
+      const next = [...timeline.pending];
+      next[at] = pending;
+      return { ...timeline, pending: next };
+    });
+    if (landed) yield* Queue.offer(outboxDrops, { epoch, ids: [row.clientMessageId] });
+  });
+
+  /** A row and its bubble go, and whatever of it the engine still holds. */
+  const dropRows = Effect.fn("RelayChatConversations.dropRows")(function* (
+    ids: ReadonlyArray<string>,
+  ) {
+    if ((yield* opEpoch) !== epoch) return;
+    for (const clientMessageId of ids) {
+      const row = rowsHeld.get(clientMessageId);
+      rowsHeld.delete(clientMessageId);
+      stalled.delete(clientMessageId);
+      for (const [messageId, held] of inEngine) {
+        if (held === clientMessageId && (yield* sync.withdraw(messageId))) {
+          inEngine.delete(messageId);
+        }
+      }
+      yield* withOutbox((opened) => opened.remove(clientMessageId));
+      if (row !== undefined) {
+        yield* updateTimeline(row.conversationId, (timeline) => ({
+          ...timeline,
+          pending: timeline.pending.filter((item) => item.clientMessageId !== clientMessageId),
+        }));
+      }
+    }
+  });
+
+  /** Syncing: a conversation's messages are followed, so its sent bubbles can be read in. */
+  const followMessages = (id: string) =>
+    followed.has(refKey(refs.messages(id))) ? Effect.void : followRef(refs.messages(id));
+
+  /** One timer for the earliest day to end; never a poll. */
+  const armDeadline: Effect.Effect<void> = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const queued = [...rowsHeld.values()].filter((row) => row.state === "queued");
+    if (queued.length === 0) return;
+    const at = Math.min(...queued.map((row) => chatSendDeadline(row, now)));
+    if (at >= deadlineArmedAt) return;
+    deadlineArmedAt = at;
+    const started = epoch;
+    const previous = deadlineTimer;
+    deadlineTimer = yield* Effect.sleep(Math.max(0, at - now)).pipe(
+      Effect.andThen(
+        Effect.suspend(() => {
+          // Past its sleep it is no longer the timer: rearming from here must not stop it.
+          deadlineTimer = undefined;
+          deadlineArmedAt = Number.POSITIVE_INFINITY;
+          return expireRows.pipe(
+            Effect.catchCause((cause) => Effect.logWarning("Chat send deadline failed", { cause })),
+          );
+        }),
+      ),
+      Effect.provideService(ChatOperationEpoch, started),
+      Effect.forkIn(serviceScope),
+    );
+    // Replaced before it is stopped: another arming meanwhile never loses track of a timer.
+    if (previous !== undefined) yield* Fiber.interrupt(previous);
+  });
+
+  /**
+   * A day without an answer: not sent, and sent again only by hand. One that left may be stored
+   * all the same: it shows once read, and a resend finds it by its client message id.
+   */
+  const expireRows: Effect.Effect<void> = Effect.gen(function* () {
+    if ((yield* opEpoch) !== epoch) return;
+    const now = yield* Clock.currentTimeMillis;
+    for (const row of rowsHeld.values()) {
+      if (row.state !== "queued" || chatSendDeadline(row, now) > now) continue;
+      yield* sync.withdraw(row.messageId);
+      const failed = yield* withOutbox((opened) =>
+        opened.update(row.clientMessageId, (held) =>
+          held.state === "queued" && held.messageId === row.messageId
+            ? { ...held, state: "failed", failure: "failed" }
+            : held,
+        ),
+      );
+      if (Option.isSome(failed) && failed.value !== undefined) yield* showRow(failed.value);
+    }
+    yield* armDeadline;
+  });
+
+  /** How the engine's answer for one attempt of a row ends it. */
+  const settleSend = Effect.fn("RelayChatConversations.settleSend")(function* (
+    row: ChatOutboxRow,
+    messageId: string,
+    outcome: OperationOutcome,
+  ) {
+    const clientMessageId = row.clientMessageId;
+    const id = row.conversationId;
+    const stale = { status: "stale", clientMessageId } satisfies ChatSendOutcome;
+    const started = yield* opEpoch;
+    if (started !== epoch) return stale;
+    inEngine.delete(messageId);
+    switch (outcome._tag) {
+      case "Accepted": {
+        const landed: ChatSendLanded | undefined = chatSendLanded(outcome.data);
+        if (landed === undefined) {
+          yield* Effect.logWarning("A chat send was accepted without a seq");
+          return { status: "failed", clientMessageId, failure: "failed" } satisfies ChatSendOutcome;
+        }
+        stalled.delete(clientMessageId);
+        // Read back in the same request: the history may hold it already, or a clear passed it.
+        const settled = () => {
+          const held = positions.get(id);
+          return (
+            (held !== undefined && held.after >= landed.seq) ||
+            landed.seq < (readableAt.get(id) ?? 1)
+          );
+        };
+        // Any attempt that landed sends it, a newer one too.
+        const sent = yield* withOutbox((opened) =>
+          opened.update(clientMessageId, (held) => ({
+            ...withoutFailure(held),
+            state: "sent",
+            seq: landed.seq,
+            maybeSent: false,
+          })),
+        );
+        if (Option.isSome(sent) && sent.value !== undefined) {
+          if (settled()) rowsHeld.set(clientMessageId, sent.value);
+          else yield* showRow(sent.value);
+        }
+        if (landed.message !== undefined) {
+          // The old endpoint answered the message itself, stored as it always was.
+          yield* landMessage(
+            id,
+            clientMessageId,
+            { message: landed.message, botMentions: landed.botMentions },
+            started,
+          );
+        } else {
+          const notices = (landed.botMentions ?? []).filter((it) => it.outcome !== "queued");
+          if (notices.length > 0) {
+            yield* updateTimeline(id, (timeline) =>
+              timeline.botMentionNotices.some((n) => n.seq === landed.seq)
+                ? timeline
+                : {
+                    ...timeline,
+                    botMentionNotices: [
+                      ...timeline.botMentionNotices,
+                      ...notices.map((notice) => ({ ...notice, seq: landed.seq })),
+                    ],
+                  },
+            );
+          }
+          if ((landed.botMentions ?? []).some((mention) => mention.outcome === "queued")) {
+            dirty.groups.add(id);
+          }
+          ackDirty.add(id);
+          yield* kick;
+        }
+        if (settled() && rowsHeld.has(clientMessageId)) {
+          yield* dropRows([clientMessageId]);
+        } else if (rowsHeld.has(clientMessageId)) {
+          yield* followMessages(id);
+        }
+        return { status: "sent", clientMessageId, seq: landed.seq } satisfies ChatSendOutcome;
+      }
+      case "Refused": {
+        const failure = chatSendFailure(outcome.code);
+        // A newer attempt (sent again by hand) has its own answer coming.
+        const failed = yield* withOutbox((opened) =>
+          opened.update(clientMessageId, (held) =>
+            held.messageId !== messageId || held.state !== "queued"
+              ? held
+              : { ...held, state: "failed", failure, maybeSent: false },
+          ),
+        );
+        if (Option.isSome(failed) && failed.value !== undefined) {
+          yield* showRow(failed.value);
+          if (failed.value.state === "failed" && failure !== "failed") {
+            // A refusal usually means the conversation turned read-only; show why.
+            dirty.list = true;
+            yield* kick;
+          }
+        }
+        yield* armDeadline;
+        return { status: "failed", clientMessageId, failure } satisfies ChatSendOutcome;
+      }
+      case "Unknown":
+      case "Offline": {
+        // The old endpoint failed without an answer (it may have run): sent again on the next
+        // wake, the network back or a catch-up.
+        stalled.add(clientMessageId);
+        const held = yield* withOutbox((opened) =>
+          opened.update(clientMessageId, (row) =>
+            row.state === "queued" ? { ...row, maybeSent: true } : row,
+          ),
+        );
+        if (Option.isSome(held) && held.value !== undefined) yield* showRow(held.value);
+        return {
+          status: "failed",
+          clientMessageId,
+          failure: offline ? "offline" : "failed",
+        } satisfies ChatSendOutcome;
+      }
+      case "Withdrawn": {
+        // Deleted here: it stays deleted.
+        if (!rowsHeld.has(clientMessageId)) return stale;
+        // Another tab may have sent, resent or deleted it: show the row as it is now.
+        const now = yield* withOutbox((opened) => opened.get(clientMessageId));
+        if (Option.isSome(now)) {
+          if (now.value === undefined) yield* dropRows([clientMessageId]);
+          else yield* showRow(now.value);
+        }
+        return stale;
+      }
+      case "Replaced":
+      case "Dropped":
+        return stale;
+    }
+  });
+
+  /** A row written before this one, in its conversation, that waits outside the engine. */
+  const heldBehind = (row: ChatOutboxRow) => {
+    const out = new Set(inEngine.values());
+    for (const other of rowsHeld.values()) {
+      if (
+        other.conversationId === row.conversationId &&
+        other.state === "queued" &&
+        other.clientMessageId !== row.clientMessageId &&
+        (other.order < row.order ||
+          (other.order === row.order && other.clientMessageId < row.clientMessageId)) &&
+        !out.has(other.clientMessageId)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  /**
+   * Hands a queued row to the engine once per attempt; answers how that attempt ends. One behind
+   * an earlier message that waits (its old-endpoint send went unanswered) waits with it, so a
+   * conversation's messages go in the order written.
+   */
+  const submitRow = Effect.fn("RelayChatConversations.submitRow")(function* (row: ChatOutboxRow) {
+    const started = yield* opEpoch;
+    if (started !== epoch || inEngine.has(row.messageId)) return Option.none();
+    if (heldBehind(row)) {
+      stalled.add(row.clientMessageId);
+      yield* showRow(row);
+      return Option.none();
+    }
+    yield* followMessages(row.conversationId);
+    // Before the engine can send it: its hooks look the row up by the attempt's id.
+    inEngine.set(row.messageId, row.clientMessageId);
+    const waiting = yield* sync.submit({
+      type: ChatSendOperation.type,
+      key: row.conversationId,
+      body: chatSendBody(row),
+      resume: { id: row.messageId, createdAt: row.attemptAt },
+    });
+    const fiber = yield* waiting.pipe(
+      Effect.flatMap((outcome) => settleSend(row, row.messageId, outcome)),
+      Effect.provideService(ChatOperationEpoch, started),
+      Effect.forkIn(serviceScope),
+    );
+    return Option.some(fiber);
+  });
+
+  /**
+   * Reads the outbox (other tabs write it too) and sends what waits: at sign-in, when the
+   * network is back and on every catch-up. A clock set back since a row was written never gives
+   * it more than a day.
+   */
+  const resumeOutbox = Effect.fn("RelayChatConversations.resumeOutbox")(function* () {
+    const rows = yield* withOutbox((opened) => opened.list());
+    if (Option.isNone(rows)) return;
+    const now = yield* Clock.currentTimeMillis;
+    const listed = new Set(rows.value.map((row) => row.clientMessageId));
+    for (const [clientMessageId, row] of rowsHeld) {
+      // Deleted in another tab.
+      if (!listed.has(clientMessageId) && row.state !== "sent") yield* dropRows([clientMessageId]);
+    }
+    // One not known as sent whose message the history holds (stored just before a kill, or
+    // read by another tab) is neither shown nor sent again.
+    const inHistory = new Set<string | null>();
+    for (const id of new Set(
+      rows.value.filter((row) => row.state !== "sent").map((row) => row.conversationId),
+    )) {
+      const newest = yield* withStore((opened) =>
+        promise(() => opened.range(id, { limit: PAGE_SIZE })),
+      );
+      if (Option.isSome(newest)) {
+        for (const message of newest.value.messages) inHistory.add(message.clientMessageId);
+      }
+    }
+    for (const stored of rows.value) {
+      lastOrder = Math.max(lastOrder, stored.order);
+      let row = stored;
+      if (row.attemptAt > now) {
+        const moved = yield* withOutbox((opened) =>
+          opened.update(row.clientMessageId, (held) => ({
+            ...held,
+            attemptAt: Math.min(held.attemptAt, now),
+          })),
+        );
+        if (Option.isSome(moved) && moved.value !== undefined) row = moved.value;
+      }
+      if (inHistory.has(row.clientMessageId)) {
+        rowsHeld.set(row.clientMessageId, row);
+        yield* dropRows([row.clientMessageId]);
+        continue;
+      }
+      if (row.state === "sent") {
+        const held = positions.get(row.conversationId);
+        if (
+          row.seq !== undefined &&
+          ((held !== undefined && held.after >= row.seq) ||
+            row.seq < (readableAt.get(row.conversationId) ?? 1))
+        ) {
+          rowsHeld.set(row.clientMessageId, row);
+          yield* dropRows([row.clientMessageId]);
+          continue;
+        }
+        // Not read yet: only read, never sent again.
+        yield* showRow(row);
+        yield* followMessages(row.conversationId);
+        continue;
+      }
+      yield* showRow(row);
+      if (row.state === "queued") yield* submitRow(row);
+    }
+    yield* armDeadline;
+  });
+
+  /** Queues a new message: written here first, then handed to the engine. */
+  const queueSend = Effect.fn("RelayChatConversations.queueSend")(function* (
+    id: string,
+    body: string,
+    mentions: ReadonlyArray<ChatMention>,
+    attachments: ReadonlyArray<ChatMessageAttachment>,
+    replyToSeq: number | undefined,
+  ) {
+    const clientMessageId = yield* newClientMessageId;
+    const now = yield* Clock.currentTimeMillis;
+    lastOrder = Math.max(lastOrder + 1, now);
+    const row: ChatOutboxRow = {
+      clientMessageId,
+      conversationId: id,
+      body,
+      mentions,
+      ...(attachments.length > 0 ? { attachments } : {}),
+      ...(replyToSeq === undefined ? {} : { replyToSeq }),
+      createdAt: DateTime.formatIso(yield* DateTime.now),
+      order: lastOrder,
+      messageId: yield* randomUuid,
+      attemptAt: now,
+      state: "queued",
+      maybeSent: false,
+    };
+    // A send goes to the newest messages, out of any window a search opened.
+    yield* updateTimeline(id, (timeline) => ({ ...timeline, around: null }));
+    yield* showRow(row);
+    const written = yield* withOutbox((opened) => opened.put(row));
+    if (Option.isNone(written)) {
+      rowsHeld.delete(clientMessageId);
+      yield* updateTimeline(id, (timeline) => ({
+        ...timeline,
+        pending: timeline.pending.filter((item) => item.clientMessageId !== clientMessageId),
+      }));
+      return { clientMessageId, written: false, fiber: Option.none() };
+    }
+    const fiber = yield* submitRow(row);
+    yield* armDeadline;
+    return { clientMessageId, written: true, fiber };
+  });
+
+  const sendForOutcome = (
+    id: string,
+    body: string,
+    mentions: ReadonlyArray<ChatMention> = [],
+    attachments: ReadonlyArray<ChatMessageAttachment> = [],
+    replyToSeq?: number,
+  ): Effect.Effect<ChatSendOutcome> =>
+    !syncing
+      ? sendNow(id, body, mentions, attachments, replyToSeq)
+      : Effect.gen(function* () {
+          const queued = yield* queueSend(id, body, mentions, attachments, replyToSeq);
+          const { clientMessageId } = queued;
+          if (!queued.written) {
+            return { status: "stale", clientMessageId } satisfies ChatSendOutcome;
+          }
+          // A caller that waits (an agent's action) hears soon. Not sent by then, it is taken
+          // back, so "not sent" is true; one out now is waited for until it answers.
+          for (let round = 0; round < 4; round++) {
+            if (Option.isSome(queued.fiber) && !offline) {
+              const outcome = yield* Fiber.join(queued.fiber.value).pipe(
+                Effect.timeoutOption(round === 0 ? SYNC_READ_WAIT : SEND_ANSWER_WAIT),
+              );
+              if (Option.isSome(outcome)) return outcome.value;
+            }
+            const row = rowsHeld.get(clientMessageId);
+            const out = row !== undefined && inEngine.has(row.messageId);
+            if (!out || (yield* sync.withdraw(row.messageId))) {
+              yield* dropRows([clientMessageId]);
+              return {
+                status: "failed",
+                clientMessageId,
+                failure: offline ? "offline" : "failed",
+              } satisfies ChatSendOutcome;
+            }
+            if (Option.isNone(queued.fiber)) break;
+          }
+          return { status: "failed", clientMessageId, failure: "failed" } satisfies ChatSendOutcome;
+        });
+
+  const send = (
+    id: string,
+    body: string,
+    mentions?: ReadonlyArray<ChatMention>,
+    attachments?: ReadonlyArray<ChatMessageAttachment>,
+    replyToSeq?: number,
+  ) =>
+    syncing
+      ? queueSend(id, body, mentions ?? [], attachments ?? [], replyToSeq).pipe(Effect.asVoid)
+      : sendNow(id, body, mentions, attachments, replyToSeq).pipe(Effect.asVoid);
+
+  /** Sent again by hand: the same message, a new id and a new day; judged afresh. */
+  const retry = Effect.fn("RelayChatConversations.retry")(function* (
+    id: string,
+    clientMessageId: string,
+  ) {
+    const held = rowsHeld.get(clientMessageId);
+    if (!syncing || held === undefined) return yield* retryNow(id, clientMessageId);
+    if (held.state !== "failed") return;
+    const messageId = yield* randomUuid;
+    const now = yield* Clock.currentTimeMillis;
+    const again = yield* withOutbox((opened) =>
+      opened.update(clientMessageId, (row) =>
+        row.state !== "failed"
+          ? row
+          : { ...withoutFailure(row), state: "queued", messageId, attemptAt: now },
+      ),
+    );
+    if (Option.isNone(again) || again.value === undefined) return;
+    stalled.delete(clientMessageId);
+    yield* showRow(again.value);
+    if (again.value.state === "queued") yield* submitRow(again.value);
+    yield* armDeadline;
+  });
+
+  /** Deleted by the person: on this device, and never sent from here again. */
+  const discard = Effect.fn("RelayChatConversations.discard")(function* (
+    id: string,
+    clientMessageId: string,
+  ) {
+    const held = rowsHeld.get(clientMessageId);
+    if (!syncing || held === undefined) return yield* discardNow(id, clientMessageId);
+    yield* dropRows([clientMessageId]);
+    // The sender's own copies of what was never sent.
+    const fileIds = (held.attachments ?? []).map((attachment) => attachment.id);
+    if (held.state !== "sent" && fileIds.length > 0) {
+      yield* withStore((opened) =>
+        Effect.forEach(fileIds, (fileId) => promise(() => opened.deleteFile(fileId)), {
+          discard: true,
+        }),
+      );
+    }
+  });
+
+  /** The old endpoint, for a relay that does not take chat sends on the channel. */
+  const legacySend = (body: ChatSendBody): Effect.Effect<OperationOutcome> => {
+    const { conversationId, mentions, replyToSeq, attachmentIds, ...payload } = body;
+    return request(
+      FwaiChatRelay.sendMessage(conversationId, {
+        ...payload,
+        ...(mentions === undefined ? {} : { mentions }),
+        ...(replyToSeq === undefined ? {} : { replyToSeq }),
+        ...(attachmentIds === undefined ? {} : { attachmentIds }),
+      }),
+    ).pipe(
+      Effect.map((response): OperationOutcome => ({ _tag: "Accepted", data: response })),
+      Effect.catch((error) => {
+        const failure = error._tag === "ChatStaleError" ? "failed" : chatFailure(error);
+        return Effect.succeed<OperationOutcome>(
+          failure === "offline" || failure === "failed" || failure === "rate_limited"
+            ? { _tag: "Unknown" }
+            : { _tag: "Refused", code: failure },
+        );
+      }),
+    );
+  };
+
+  const rowOfAttempt = (messageId: string) => {
+    const clientMessageId = inEngine.get(messageId);
+    return clientMessageId === undefined ? undefined : rowsHeld.get(clientMessageId);
+  };
+  sync.registerOperations([
+    operationHandler({
+      definition: ChatSendOperation,
+      ttlSeconds: CHAT_SEND_TTL_SECONDS,
+      queueOffline: true,
+      // Both paths find an earlier send by its client message id.
+      legacyAfterUnknown: true,
+      affects: (body) => [refs.messages(body.conversationId)],
+      // Another tab may have sent it, sent it again by hand or deleted it.
+      stillWanted: ({ id, body }) =>
+        withOutbox((opened) => opened.get(body.clientMessageId)).pipe(
+          Effect.map(
+            (row) =>
+              Option.isSome(row) &&
+              row.value !== undefined &&
+              row.value.state === "queued" &&
+              row.value.messageId === id,
+          ),
+        ),
+      attempted: (messageId) =>
+        Effect.suspend(() => {
+          const row = rowOfAttempt(messageId);
+          if (row === undefined || row.maybeSent) return Effect.void;
+          return withOutbox((opened) =>
+            opened.update(row.clientMessageId, (held) =>
+              held.messageId === messageId && held.state === "queued"
+                ? { ...held, maybeSent: true }
+                : held,
+            ),
+          ).pipe(
+            // Stored before the request leaves: after a kill it still asks before a delete.
+            Effect.flatMap((updated) =>
+              Option.isSome(updated) && updated.value !== undefined
+                ? showRow(updated.value)
+                : Effect.void,
+            ),
+          );
+        }),
+      unanswered: (messageId) =>
+        Effect.suspend(() => {
+          const row = rowOfAttempt(messageId);
+          if (row === undefined || stalled.has(row.clientMessageId)) return Effect.void;
+          stalled.add(row.clientMessageId);
+          return showRow(row);
+        }),
+      legacy: ({ body }) => legacySend(body),
+    }),
+  ]);
+
+  // Rows whose message the history now holds, or that left their bubble, go.
+  yield* Queue.take(outboxDrops).pipe(
+    Effect.flatMap(({ epoch: at, ids }) =>
+      dropRows(ids).pipe(Effect.provideService(ChatOperationEpoch, at)),
+    ),
+    Effect.catchCause((cause) => Effect.logWarning("Chat outbox drop failed", { cause })),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+  yield* Queue.take(outboxResumes).pipe(
+    Effect.flatMap((at) =>
+      at === epoch
+        ? resumeOutbox().pipe(Effect.provideService(ChatOperationEpoch, at))
+        : Effect.void,
+    ),
+    Effect.catchCause((cause) => Effect.logWarning("Chat outbox resume failed", { cause })),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+  if (syncing) {
+    // Offline, queued bubbles wait; back online, what waits goes (the engine sends on the wake).
+    yield* connectivity.changes.pipe(
+      Stream.runForEach((status) =>
+        Effect.gen(function* () {
+          const now = status === "offline";
+          if (now === offline) return;
+          offline = now;
+          const at = epoch;
+          yield* Effect.forEach(
+            [...rowsHeld.values()].filter((row) => row.state === "queued"),
+            (row) => showRow(row).pipe(Effect.provideService(ChatOperationEpoch, at)),
+            { discard: true },
+          );
+          if (!now) yield* Queue.offer(outboxResumes, at);
+        }),
+      ),
+      Effect.forkScoped,
+    );
+  }
 
   /** Shows the changed message at once; the list re-read brings its preview and revision. */
   const applyChangedMessage = Effect.fn("RelayChatConversations.applyChangedMessage")(function* (
@@ -3894,6 +4684,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
               promise(() => opened.write(id, { type: "send", message })).pipe(
                 Effect.tap((stored) => {
                   notePosition(stored.meta);
+                  settleLandedRows(id, [message]);
                   if (stored.stale) gap = true;
                   return showStored(id, stored.meta, stored.rows);
                 }),
@@ -4303,6 +5094,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
               // The engine reads on the same wake and connection; it only needs what to follow.
               // A group AI change missed meanwhile shows when the group's AIs are read again.
               if (change.type === "catch-up" && syncing) {
+                // What another tab wrote, or what waits since an attempt went unanswered, goes too.
+                yield* Queue.offer(outboxResumes, epoch);
                 return yield* refollow.pipe(Effect.andThen(bumpBots));
               }
               if (change.type === "catch-up") {
@@ -4380,6 +5173,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
           return yield* new ChatLocalHistoryError({ step: "signed_out" });
         }
         epoch++;
+        yield* dropQueue;
         yield* clearMemory;
         applied = undefined;
         const closing = handle;
@@ -4389,9 +5183,26 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
             Effect.mapError((error) => new ChatLocalHistoryError({ step: "close", cause: error })),
           );
         }
+        // Unsent messages go with the history: nothing of them stays for anyone.
+        const closingOutbox = outbox;
+        outbox = undefined;
+        if (closingOutbox !== undefined) {
+          yield* promise(() => closingOutbox.close()).pipe(
+            Effect.mapError((error) => new ChatLocalHistoryError({ step: "close", cause: error })),
+          );
+        }
         yield* promise(() => store.destroy(account)).pipe(
           Effect.mapError((error) => new ChatLocalHistoryError({ step: "destroy", cause: error })),
         );
+        const destroyOutbox = promise(() => outboxes.destroy(account));
+        // Off the message channel there is no outbox to keep: deleting history works as before.
+        yield* syncing
+          ? destroyOutbox.pipe(
+              Effect.mapError(
+                (error) => new ChatLocalHistoryError({ step: "destroy", cause: error }),
+              ),
+            )
+          : destroyOutbox.pipe(Effect.ignore);
         // A new store starts clean: no failure or other tab carried over from the old one.
         openFailed.delete(account);
         closedByOtherTab.delete(account);
@@ -4719,6 +5530,11 @@ const fetchBytes = (url: string) =>
     },
     catch: (cause) => new ChatStoreError({ cause }),
   });
+
+const withoutFailure = (row: ChatOutboxRow): ChatOutboxRow => {
+  const { failure: _failure, ...rest } = row;
+  return rest;
+};
 
 const newClientMessageId = Effect.gen(function* () {
   const now = yield* Clock.currentTimeMillis;

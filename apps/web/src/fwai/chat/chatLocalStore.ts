@@ -4,6 +4,7 @@ import * as Layer from "effect/Layer";
 
 import { FWAI_WEB_ENVIRONMENT } from "../fwaiFeatureEnvironment";
 import { type ChatBlobScope, closeBlobScope, makeBlobScope } from "./chatBlobUrls";
+import { layerWebChatOutbox } from "./chatOutboxStore";
 
 // fwai: chat history on web and desktop, one IndexedDB database per account
 // (`fwai-chat:<sha256(account)[0..16]>`); desktop's `fwai://app` origin keeps it in userData.
@@ -312,4 +313,6 @@ export const layerWebChatStore = Layer.mergeAll(
   ),
   // The stage chat reads on the message channel by (`clientSync`); desktop windows are this bundle.
   Layer.succeed(FwaiClientSync.ClientSyncEnvironment, FWAI_WEB_ENVIRONMENT),
+  // Unsent messages, apart from the history so its schema version stays as it is.
+  layerWebChatOutbox,
 );

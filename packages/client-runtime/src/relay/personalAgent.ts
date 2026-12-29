@@ -145,6 +145,7 @@ const settled = (
     case "Unknown":
     case "Replaced":
     case "Dropped":
+    case "Withdrawn":
       return Effect.fail(new ClientOperationUnknown());
   }
 };

@@ -276,9 +276,18 @@ function PendingRow(props: {
   const m = useMessages();
   const retry = useAtomCommand(chat.retry, { reportFailure: false });
   const discard = useAtomCommand(chat.discard, { reportFailure: false });
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const { pending } = props;
   const input = { conversationId: props.conversationId, clientMessageId: pending.clientMessageId };
   const context = useChatExternalContext(props.kind, pending.failure === "external_not_allowed");
+  // One that went out without an answer may be in the conversation already: asked first.
+  const onDiscard = () =>
+    pending.maybeSent === true ? setConfirmDiscard(true) : void discard(input);
+  const discardButton = (
+    <Button size="micro" variant="ghost-muted" onClick={onDiscard}>
+      {m(CHAT_COPY.discard)}
+    </Button>
+  );
   return (
     <ChatMessageLayout
       startsRun={props.startsRun}
@@ -292,7 +301,7 @@ function PendingRow(props: {
           dir="auto"
           className={cn(
             "text-sm leading-normal whitespace-pre-wrap text-foreground wrap-anywhere",
-            pending.status === "sending" && "opacity-60",
+            (pending.status === "sending" || pending.status === "waiting") && "opacity-60",
           )}
         >
           {pending.body}
@@ -303,8 +312,13 @@ function PendingRow(props: {
           <PendingAttachments attachments={pending.attachments} />
         </div>
       ) : null}
-      {pending.status === "sending" ? (
+      {pending.status === "sent" ? null : pending.status === "sending" ? (
         <p className="mt-0.5 text-xs text-muted-foreground">{m(CHAT_COPY.sending)}</p>
+      ) : pending.status === "waiting" ? (
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span className="text-muted-foreground">{m(CHAT_COPY.waitingToSend)}</span>
+          {discardButton}
+        </p>
       ) : (
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span className="text-destructive">
@@ -316,11 +330,18 @@ function PendingRow(props: {
           <Button size="micro" variant="outline" onClick={() => void retry(input)}>
             {m(CHAT_COPY.retry)}
           </Button>
-          <Button size="micro" variant="ghost-muted" onClick={() => void discard(input)}>
-            {m(CHAT_COPY.discard)}
-          </Button>
+          {discardButton}
         </p>
       )}
+      {confirmDiscard ? (
+        <ChatConfirmDialog
+          title={m(CHAT_COPY.discardMaybeSentTitle)}
+          detail={m(CHAT_COPY.discardMaybeSentDetail)}
+          confirmLabel={m(CHAT_COPY.discard)}
+          onConfirm={() => discard(input)}
+          onClose={() => setConfirmDiscard(false)}
+        />
+      ) : null}
     </ChatMessageLayout>
   );
 }

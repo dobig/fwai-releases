@@ -346,7 +346,7 @@ const runSend = Effect.fn("fwai.chatClientAction.send")(function* (
       );
       switch (outcome.status) {
         case "sent":
-          return { seq: outcome.message.seq } satisfies FwaiChatToolResult;
+          return { seq: outcome.seq } satisfies FwaiChatToolResult;
         case "failed":
           // Not left on screen as "Not sent": the agent hears why and may send again.
           yield* service.discard(id, outcome.clientMessageId);

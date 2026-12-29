@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 
 import { mobileFeatureEnvironment } from "../fwaiFeatureEnvironment";
 import { layerMobileChatStore } from "./chatLocalStore";
+import { layerMobileChatOutbox } from "./chatOutboxStore";
 import { layerMobileChatFixture } from "./fwaiChatFixtureLayer";
 
 const deviceOnly = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
@@ -13,8 +14,8 @@ const secureKey = (key: string) => key.replace(/[^\w.-]/g, "_");
 
 /**
  * fwai: the messages switch's last value per account, for offline starts, the device's chat
- * history store, the message channel's stage, and in dev the chat fixture; all reach the runtime
- * through the one hook in connection/runtime.ts.
+ * history store and outbox of unsent messages, the message channel's stage, and in dev the chat
+ * fixture; all reach the runtime through the one hook in connection/runtime.ts.
  */
 export const layerChatPreferencesCache = Layer.mergeAll(
   Layer.succeed(RelayChat.ChatPreferencesCache, {
@@ -22,6 +23,7 @@ export const layerChatPreferencesCache = Layer.mergeAll(
     setItem: (key, value) => SecureStore.setItem(secureKey(key), value, deviceOnly),
   }),
   layerMobileChatStore,
+  layerMobileChatOutbox,
   layerMobileChatFixture,
   // The stage chat reads on the message channel by (`clientSync`), from the build's variant.
   Layer.succeed(

@@ -104,6 +104,7 @@ const settleChatOperation = <L, S>(
       return Effect.fail(stale());
     case "Unknown":
     case "Replaced":
+    case "Withdrawn":
       return Effect.fail(new ClientOperationUnknown());
   }
 };

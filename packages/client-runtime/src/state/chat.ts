@@ -39,6 +39,7 @@ import { createRuntimeCommand } from "./runtime.ts";
 export * as RelayChat from "../relay/chat.ts";
 export * as RelayChatConversations from "../relay/chatConversations.ts";
 export * as FwaiChatStore from "../relay/fwaiChatStore.ts";
+export * as FwaiChatOutbox from "../relay/fwaiChatOutbox.ts";
 export * as FwaiClientSync from "../relay/fwaiSync/clientSyncService.ts";
 export * from "./chatBots.ts";
 export * from "./fwaiChatBotPickers.ts";
@@ -141,7 +142,12 @@ export const CHAT_COPY = {
   tooManyAttachments: msg("A message carries up to 10 files."),
   send: msg({ context: "button, send a chat message" })`Send`,
   sending: msg("Sending…"),
+  waitingToSend: msg({
+    context: "status of a message kept on the device until it can be sent",
+  })`Waiting to send`,
   notSent: msg("Not sent"),
+  discardMaybeSentTitle: msg("Delete this message?"),
+  discardMaybeSentDetail: msg("It may have been sent already."),
   hideConversation: msg({
     context: "menu item, take a conversation off the list until a new message arrives",
   })`Hide`,

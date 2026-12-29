@@ -17,7 +17,9 @@ import {
   ChatGroupTopic,
   ChatInvitationsTopic,
   ChatMessagesTopic,
+  ChatSendOperation,
   RelayClientSyncClosedError,
+  type ChatSendBody,
   RelayMessageRefusal,
   type RelayClientIncrementalPos,
   type RelayClientMessageResult,
@@ -37,6 +39,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as RelayChat from "../chat.ts";
 import * as RelayChatConversations from "../chatConversations.ts";
+import { FwaiChatOutbox, type ChatOutboxFactory } from "../fwaiChatOutbox.ts";
 import { FwaiChatStore, type ChatStoreFactory } from "../fwaiChatStore.ts";
 import * as FwaiClientSync from "../fwaiSync/clientSyncService.ts";
 import * as ManagedRelay from "../managedRelay.ts";
@@ -134,6 +137,8 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   readonly online?: boolean;
   /** The device's chat store; the default forgets everything. */
   readonly store?: ChatStoreFactory;
+  /** The device's outbox of unsent messages; the default forgets everything. */
+  readonly outbox?: ChatOutboxFactory;
   /** Runs the message channel's engine where this stage is (`clientSync` opens on dev). */
   readonly sync?: FwaiStage;
 }) {
@@ -240,9 +245,15 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   const syncGate = yield* Ref.make<Option.Option<Deferred.Deferred<void>>>(Option.none());
   /** Conversations the relay answers `gone` for. */
   const syncGone = yield* Ref.make<ReadonlySet<string>>(new Set());
+  /** Conversations listed as usual whose messages the relay answers `gone` for. */
+  const syncMessagesGone = yield* Ref.make<ReadonlySet<string>>(new Set());
   /** The person's contacts as the relay lists them, and the event seq it hands out. */
   const contactIds = yield* Ref.make<ReadonlyArray<string>>([]);
   const eventSeq = yield* Ref.make(10);
+  /** The next sends on the channel are refused with this code, when set. */
+  const syncSendRefusal = yield* Ref.make<Option.Option<string>>(Option.none());
+  /** Each AI wake the relay started, by the message that named it. */
+  const wakes = yield* Ref.make<ReadonlyArray<string>>([]);
   /** Every sync request and response, as sent. */
   const exchanges = yield* Ref.make<
     ReadonlyArray<{
@@ -382,7 +393,11 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     sendChatMessage: ({
       payload,
     }: {
-      readonly payload: { readonly clientMessageId: string; readonly body: string };
+      readonly payload: {
+        readonly clientMessageId: string;
+        readonly body: string;
+        readonly mentions?: ReadonlyArray<{ readonly kind: string; readonly id: string }>;
+      };
     }) =>
       Effect.gen(function* () {
         yield* record(`send:${payload.clientMessageId}`);
@@ -393,18 +408,7 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
           yield* Deferred.await(gate.value);
         }
         if (yield* Ref.get(failSends)) return yield* failed();
-        const all = yield* Ref.get(messages);
-        const existing = all.find((m) => m.clientMessageId === payload.clientMessageId);
-        if (existing) return { message: existing, created: false };
-        const sent = message(all.length + 1, "usr_me", payload.body, payload.clientMessageId);
-        yield* Ref.set(messages, [...all, sent]);
-        yield* Ref.set(lastRead, sent.seq);
-        const mentioned = yield* Ref.get(botMentions);
-        return {
-          message: sent,
-          created: true,
-          ...(mentioned.length > 0 ? { botMentions: mentioned } : {}),
-        };
+        return yield* storeMessage(payload);
       }),
     markChatRead: ({ payload }: { readonly payload: { readonly seq: number } }) =>
       Effect.gen(function* () {
@@ -568,6 +572,72 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
         return { conversation: left };
       }),
   };
+  /** The relay stores a message once per client id; a new one wakes the AIs it names. */
+  const storeMessage = (payload: {
+    readonly clientMessageId: string;
+    readonly body: string;
+    readonly mentions?: ReadonlyArray<{ readonly kind: string; readonly id: string }> | undefined;
+  }): Effect.Effect<{
+    readonly message: ChatMessage;
+    readonly created: boolean;
+    readonly botMentions?: ReadonlyArray<ChatBotMentionOutcome>;
+  }> =>
+    Effect.gen(function* () {
+      const all = yield* Ref.get(messages);
+      const existing = all.find((m) => m.clientMessageId === payload.clientMessageId);
+      if (existing) return { message: existing, created: false };
+      const sent = message(all.length + 1, "usr_me", payload.body, payload.clientMessageId);
+      yield* Ref.set(messages, [...all, sent]);
+      yield* Ref.set(lastRead, sent.seq);
+      if ((payload.mentions ?? []).some((mention) => mention.kind === "bot")) {
+        yield* Ref.update(wakes, (all) => [...all, payload.clientMessageId]);
+      }
+      const mentioned = yield* Ref.get(botMentions);
+      return {
+        message: sent,
+        created: true,
+        ...(mentioned.length > 0 ? { botMentions: mentioned } : {}),
+      };
+    });
+  /** A `chat.send` on the channel, as the relay's handler runs it. */
+  const sendOnChannel = (raw: unknown) =>
+    Effect.gen(function* () {
+      const sent = raw as {
+        readonly id: string;
+        readonly type: string;
+        readonly key: string;
+        readonly ttlSeconds: number;
+        readonly body: ChatSendBody;
+      };
+      yield* record(`sync-send:${sent.body.clientMessageId}`);
+      if ((yield* Ref.get(syncUnsupportedTypes)).has(sent.type)) {
+        return { id: sent.id, refused: "unsupported" } as RelayClientMessageResult;
+      }
+      const earlier = (yield* Ref.get(messages)).find(
+        (m) => m.clientMessageId === sent.body.clientMessageId,
+      );
+      if (earlier !== undefined) {
+        return { id: sent.id, data: { seq: earlier.seq } } as RelayClientMessageResult;
+      }
+      if (sent.ttlSeconds === 0) {
+        return { id: sent.id, refused: "expired" } as RelayClientMessageResult;
+      }
+      const refusal = yield* Ref.get(syncSendRefusal);
+      if (Option.isSome(refusal)) {
+        return { id: sent.id, refused: refusal.value } as RelayClientMessageResult;
+      }
+      if ((yield* Ref.get(account)) !== "usr_me" || sent.key !== CONVERSATION) {
+        return { id: sent.id, refused: "not_found" } as RelayClientMessageResult;
+      }
+      const stored = yield* storeMessage(sent.body);
+      return {
+        id: sent.id,
+        data: {
+          seq: stored.message.seq,
+          ...(stored.botMentions === undefined ? {} : { botMentions: stored.botMentions }),
+        },
+      } as RelayClientMessageResult;
+    });
   /** Each operation's conclusion by message id, as the relay's receipts keep it. */
   const receipts = new Map<string, RelayClientMessageResult>();
   /** Operations the relay ran, by type, however often each was sent. */
@@ -644,6 +714,11 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
           readonly body: never;
         };
         if (blocked.has(sent.key)) continue;
+        // A send keeps no receipt: it finds an earlier one by its client message id.
+        if (sent.type === ChatSendOperation.type) {
+          results.push(yield* sendOnChannel(raw));
+          continue;
+        }
         const known = receipts.get(sent.id);
         if (known !== undefined) {
           results.push(known);
@@ -733,7 +808,11 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
             break;
           }
           case ChatMessagesTopic.topic: {
-            if (gone.has(item.key) || (yield* Ref.get(account)) !== "usr_me") {
+            if (
+              gone.has(item.key) ||
+              (yield* Ref.get(syncMessagesGone)).has(item.key) ||
+              (yield* Ref.get(account)) !== "usr_me"
+            ) {
               receive.push({ topic: item.topic, key: item.key, gone: true });
               break;
             }
@@ -867,6 +946,7 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
         } as unknown as RelayChat.RelayChat["Service"]),
         Layer.succeed(ClientCapabilities.CloudSession, session),
         ...(input?.store === undefined ? [] : [Layer.succeed(FwaiChatStore, input.store)]),
+        ...(input?.outbox === undefined ? [] : [Layer.succeed(FwaiChatOutbox, input.outbox)]),
         Layer.succeed(Connectivity.Connectivity, connectivity),
       ),
     ),
@@ -905,6 +985,9 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     own,
     syncGate,
     syncGone,
+    syncMessagesGone,
+    syncSendRefusal,
+    wakes,
     contactIds,
     eventSeq,
     exchanges,

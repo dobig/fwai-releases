@@ -13,16 +13,13 @@ import * as ClientSyncEngine from "./clientSyncEngine.ts";
 
 // fwai: a client's sync engine for features that register topics and operations here (chat so
 // far; shares and the agent run their own in agentSharesSync.ts). The share push channel
-// (sharedThreads.ts) tells it when the app wakes and the push channel connects. Closed or with
-// nothing followed, it never makes a request.
+// (sharedThreads.ts) tells it when the app wakes, the network is back and the push channel
+// connects. Closed, or with nothing followed or queued, it never makes a request.
 
 /** The environment the build names, the same one the shares and agent sync read. */
 export { ClientSyncEnvironment };
 
-export type FwaiClientSyncShape = Omit<
-  ClientSyncEngine.ClientSyncEngine,
-  "setAccount" | "submit"
-> & {
+export type FwaiClientSyncShape = Omit<ClientSyncEngine.ClientSyncEngine, "setAccount"> & {
   /** Brings the engine's account in line with the session's; a change drops what it had. */
   readonly syncAccount: Effect.Effect<void>;
 };
@@ -37,6 +34,8 @@ const closed: FwaiClientSyncShape = {
   syncAccount: Effect.void,
   follow: () => Effect.void,
   unfollow: () => Effect.void,
+  submit: () => Effect.succeed(Effect.succeed({ _tag: "Dropped" })),
+  withdraw: () => Effect.succeed(false),
   wake: () => Effect.void,
   pushConnected: Effect.void,
   hint: () => Effect.void,
@@ -112,6 +111,11 @@ export const make = Effect.fn("FwaiClientSync.make")(function* () {
       yield* engine.follow(ref);
     }),
     unfollow: engine.unfollow,
+    submit: Effect.fn("FwaiClientSync.submit")(function* (input) {
+      yield* syncAccount;
+      return yield* engine.submit(input);
+    }),
+    withdraw: engine.withdraw,
     wake: Effect.fn("FwaiClientSync.wake")(function* (reason) {
       yield* syncAccount;
       yield* engine.wake(reason);
