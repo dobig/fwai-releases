@@ -1,12 +1,11 @@
 // fwai: the `group_ai` client action. What the relay takes only from the AI owner's (or a group
 // admin's) own account runs here, through the same chat service the chat screens use, so the
 // screens show the change too.
-import type {
-  ChatBotPolicy,
-  FwaiClientGroupAiOperation,
-  FwaiGroupAiGroupView,
-  FwaiGroupAiPolicyChange,
-  RelayChatBotsResponse,
+import {
+  type FwaiClientGroupAiOperation,
+  type FwaiGroupAiGroupView,
+  mergedChatBotPolicy,
+  type RelayChatBotsResponse,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -63,14 +62,6 @@ const viewOf = (conversationId: string, response: RelayChatBotsResponse): FwaiGr
   schedules: response.schedules,
 });
 
-const mergedPolicy = (base: ChatBotPolicy, change: FwaiGroupAiPolicyChange): ChatBotPolicy => {
-  const next = { ...base };
-  for (const [key, value] of Object.entries(change)) {
-    if (value !== undefined) Object.assign(next, { [key]: value });
-  }
-  return next;
-};
-
 /** Runs one operation with the signed-in account; answers with each group it touched as it is now. */
 const runFwaiGroupAiOperation = Effect.fn("fwai.clientActions.groupAi")(function* (
   operation: FwaiClientGroupAiOperation,
@@ -107,7 +98,7 @@ const runFwaiGroupAiOperation = Effect.fn("fwai.clientActions.groupAi")(function
         if (bot === undefined) {
           return yield* new FwaiGroupAiBotMissingError({ botId: operation.botId });
         }
-        change = { ...rest, policy: mergedPolicy(bot.policy, policy) };
+        change = { ...rest, policy: mergedChatBotPolicy(bot.policy, policy) };
       }
       const response = yield* chat.updateBot(operation.conversationId, operation.botId, change);
       return [viewOf(operation.conversationId, response)];

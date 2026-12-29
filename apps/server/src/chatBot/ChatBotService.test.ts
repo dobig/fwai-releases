@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import { afterAll, assert, describe, it } from "@effect/vitest";
 import {
   type RuntimeMode,
+  chatBotConcurrentDeliveriesFields,
   chatBotPresetGrant,
   DEFAULT_CHAT_BOT_MACHINE_CEILING,
   CHAT_MESSAGE_BODY_MAX_BYTES,
@@ -1641,7 +1642,7 @@ const askedBy = (
 
 const withLimit = (limit: number): ChatBot => ({
   ...bot,
-  policy: { ...bot.policy, concurrentDeliveries: limit },
+  policy: { ...bot.policy, ...chatBotConcurrentDeliveriesFields(limit) },
 });
 
 const stateOf = (deliveryId: string) =>
@@ -1752,6 +1753,41 @@ it.effect("with a limit of two, four requests run two at a time in the order the
         yield* finishRun(world, "d4", "Four");
         yield* untilAll(world, ["relay:reply:d3:Three:[]", "relay:reply:d4:Four:[]"]);
         assert.strictEqual(world.runs.length, 4);
+      }),
+    );
+  }),
+);
+
+it.effect("eight run at once under a limit of eight, and lowering it stops none of them", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        const ids = Array.from({ length: 9 }, (_, index) => `d${index + 1}`);
+        const running = ids.slice(0, 8);
+        const deliveries = ids.map((id, index) => askedBy(id, `person-${id}`, 10 + index));
+        world.syncs.push(syncResponse({ bots: [withLimit(8)], deliveries }));
+        yield* service.sync;
+        yield* untilAll(
+          world,
+          running.map((id) => `dispatch:${id}:person-${id}:${id}`),
+        );
+        for (const id of running) assert.strictEqual(yield* stateOf(id), "running");
+        assert.strictEqual(yield* stateOf("d9"), "queued");
+
+        world.syncs.push(syncResponse({ bots: [withLimit(1)], deliveries: [] }));
+        yield* service.sync;
+        for (const id of running) assert.strictEqual(yield* stateOf(id), "running");
+        for (const id of running.slice(0, 7)) {
+          yield* finishRun(world, id, id);
+          yield* until(world, `relay:reply:${id}:${id}:[]`);
+        }
+        // One still runs, which is all the new limit allows.
+        assert.strictEqual(yield* stateOf("d9"), "queued");
+        yield* finishRun(world, "d8", "d8");
+        yield* until(world, "dispatch:d9:person-d9:d9");
+        yield* finishRun(world, "d9", "d9");
+        yield* until(world, "relay:reply:d9:d9:[]");
       }),
     );
   }),

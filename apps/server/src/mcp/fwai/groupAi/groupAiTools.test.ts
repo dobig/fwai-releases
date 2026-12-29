@@ -653,7 +653,7 @@ it.effect("changes, pauses and resumes an AI in the client the message came from
       name: "Helper 2",
       instructions: "Answer build questions.",
       instructionsPublic: false,
-      policy: { runtimeModeCeiling: "approval-required", concurrentDeliveries: 2 },
+      policy: { runtimeModeCeiling: "approval-required", concurrentDeliveries: 12 },
     });
     // Only the fields given: the app merges them onto the AI as the relay has it.
     expect(asked[0]).toEqual({
@@ -664,7 +664,11 @@ it.effect("changes, pauses and resumes an AI in the client the message came from
         name: "Helper 2",
         instructions: "Answer build questions.",
         instructionsPublic: false,
-        policy: { runtimeModeCeiling: "approval-required", concurrentDeliveries: 2 },
+        policy: {
+          runtimeModeCeiling: "approval-required",
+          concurrentDeliveries: 5,
+          maxConcurrentDeliveries: 12,
+        },
       },
     });
     expect(updated).toMatchObject({
@@ -680,7 +684,8 @@ it.effect("changes, pauses and resumes an AI in the client the message came from
     expect(world.bots[0]?.policy).toEqual({
       ...DEFAULT_CHAT_BOT_POLICY,
       runtimeModeCeiling: "approval-required",
-      concurrentDeliveries: 2,
+      concurrentDeliveries: 5,
+      maxConcurrentDeliveries: 12,
       mentionPolicy: "org_members_only",
     });
 

@@ -27,7 +27,9 @@ It works topic by topic, each topic in its own side chat of its thread, whoever 
 reply to its answer, or to the message that woke it, goes on in that topic's side chat, so it sees
 what it did before; a new message without a reply goes to the open topic it continues, or starts a
 new one. To be sure a request continues a topic, reply to it. Each scheduled task keeps one topic.
-Requests in one topic run one after another; different topics run at the same time.
+Requests in one topic, or from one person, run one after another; others run at the same time, three
+at once unless its owner sets another number (1 to 100) under **Requests at once**. More at once uses
+more of your computer.
 
 When the AI leaves work running in the background, such as a long build or a wait for a free
 machine, its answer so far is posted in the group right away and it shows **In the background**

@@ -1,4 +1,5 @@
 import type {
+  ChatBot,
   ChatBotGrant,
   FwaiPermissionId,
   ChatBotGroupCap,
@@ -21,6 +22,8 @@ import {
   chatAttachmentMaxBytes,
   chatAttachmentNameAllowed,
   chatAttachmentNameIsVideo,
+  type FwaiGroupAiPolicyChange,
+  mergedChatBotPolicy,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -757,6 +760,12 @@ export function chatLocalHistoryShown(
   return preferences.signedIn && local.accountId === preferences.accountId && local.present;
 }
 
+interface BotPolicyUpdate {
+  readonly conversationId: string;
+  readonly bot: ChatBot;
+  readonly change: FwaiGroupAiPolicyChange;
+}
+
 /** The messages switch, conversations and contacts; shared by web and mobile. */
 export function createChatAtoms<R, E>(
   runtime: Atom.AtomRuntime<
@@ -1318,6 +1327,25 @@ export function createChatAtoms<R, E>(
         return service.updateBot(conversationId, botId, change);
       },
     ),
+    /**
+     * Changes some of a bot's policy. An update carries the whole policy, so a bot's changes run
+     * one after another, each on what the one before it left.
+     */
+    updateBotPolicy: createRuntimeCommand(runtime, {
+      label: "chat:update-bot-policy",
+      concurrency: { mode: "serial", key: ({ bot }: BotPolicyUpdate) => bot.id },
+      execute: ({ conversationId, bot, change }: BotPolicyUpdate, registry) =>
+        conversations.pipe(
+          Effect.flatMap((service) => {
+            const current =
+              registry.get(groupAtom(conversationId)).bots.find((item) => item.id === bot.id) ??
+              bot;
+            return service.updateBot(conversationId, bot.id, {
+              policy: mergedChatBotPolicy(current.policy, change),
+            });
+          }),
+        ),
+    }),
     setBotCap: command(
       "set-bot-cap",
       (service, input: { readonly conversationId: string; readonly cap: ChatBotGroupCap }) =>
