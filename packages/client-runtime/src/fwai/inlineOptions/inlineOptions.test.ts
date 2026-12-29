@@ -1,9 +1,17 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
+import {
+  readAloudPosition,
+  readAloudShownText,
+  readAloudSpeech,
+  readAloudTapAtShown,
+} from "@t3tools/shared/read-aloud";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   answeredInlineQuestionCount,
+  blankInlineOptionsCards,
+  composeInlineOptionsMessage,
   formatInlineOptionsAnswer,
   inlineAnswersFromMessage,
   inlineOptionsQuestionForFence,
@@ -585,5 +593,154 @@ describe("what closes a reply's options", () => {
     store.releaseClosed(ref, timeline);
     expect(store.hasPicks(ref, timeline)).toBe(true);
     expect(store.composeForSend(ref, timeline, "go")).toBe("数据存哪：存云端\n\ngo");
+  });
+});
+
+describe("questions with their own text", () => {
+  const ASKING = `Three things.
+
+\`\`\`options
+id: 1
+label: 数据存哪
+question: 笔记数据存在哪里？
+  以后还能改吗？
+detail: 断网就会丢。
+- 存本地 (recommended)
+  不需要账号。
+- 存云端
+\`\`\`
+
+\`\`\`options
+id: 2
+label: Platforms
+question: Which platforms first?
+multiple: true
+- Web
+- iOS
+- Android
+\`\`\`
+
+\`\`\`options
+id: 3
+label: 范围
+- 只改 web
+- 全部客户端
+\`\`\`
+`;
+  const [storage, platforms, scope] = parseInlineOptionsMessage(ASKING)!.questions as [
+    NonNullable<ReturnType<typeof parseInlineOptionsBlock>>,
+    NonNullable<ReturnType<typeof parseInlineOptionsBlock>>,
+    NonNullable<ReturnType<typeof parseInlineOptionsBlock>>,
+  ];
+
+  it("renders a fence only when its question, detail and descriptions match the reply's", () => {
+    const questions = [storage, platforms, scope];
+    const fence = (body: string) => inlineOptionsQuestionForFence(questions, body)?.id ?? null;
+    const body =
+      "id: 1\nlabel: 数据存哪\nquestion: 笔记数据存在哪里？\n  以后还能改吗？\ndetail: 断网就会丢。\n- 存本地 (recommended)\n  不需要账号。\n- 存云端";
+    expect(fence(body)).toBe("1");
+    expect(fence(body.replace("断网就会丢。", "别的说明"))).toBeNull();
+    expect(fence(body.replace("不需要账号。", "别的结果"))).toBeNull();
+  });
+
+  it("writes each question on its line with the answer under it, and reads every kind back", () => {
+    const cases: InlineOptionsAnswers[] = [
+      { selections: { "1": ["存本地"], "2": ["Web", "iOS"], "3": ["全部客户端"] }, custom: {} },
+      { selections: { "2": ["Android"] }, custom: { "1": "先存本地，以后再说" } },
+      { selections: { "3": ["只改 web"] }, custom: { "2": "Only the CLI, for now" } },
+    ];
+    for (const answers of cases) {
+      const answer = formatInlineOptionsAnswer([storage, platforms, scope], answers);
+      const message = composeInlineOptionsMessage(answer, "Also add a README.");
+      expect(inlineAnswersFromMessage([storage, platforms, scope], message)).toEqual(answers);
+    }
+    expect(formatInlineOptionsAnswer([storage, platforms, scope], cases[0]!)).toBe(
+      "笔记数据存在哪里？ 以后还能改吗？\n→ 存本地\nWhich platforms first?\n→ Web, iOS\n范围：全部客户端",
+    );
+  });
+
+  it("gives questions that share their text their answers in order, and none when it cannot tell", () => {
+    const first = parseInlineOptionsBlock("id: a\nquestion: 改哪里？\n- web\n- 手机")!;
+    const second = parseInlineOptionsBlock("id: b\nquestion: 改哪里？\n- web\n- 桌面")!;
+    const both: InlineOptionsAnswers = { selections: { a: ["手机"], b: ["web"] }, custom: {} };
+    const answer = formatInlineOptionsAnswer([first, second], both);
+    expect(answer).toBe("改哪里？\n→ 手机\n改哪里？\n→ web");
+    expect(inlineAnswersFromMessage([first, second], answer)).toEqual(both);
+    const one = formatInlineOptionsAnswer([first, second], {
+      selections: { b: ["web"] },
+      custom: {},
+    });
+    expect(inlineAnswersFromMessage([first, second], one)).toEqual(NO_INLINE_OPTIONS_ANSWERS);
+  });
+
+  it("reads only answers before the typed text, and a question line taken as no label's answer", () => {
+    const labelled = parseInlineOptionsBlock("id: 2\nlabel: Storage\n- EU\n- US")!;
+    const asked = parseInlineOptionsBlock("id: 1\nquestion: Storage: EU or US?\n- EU\n- US")!;
+    expect(
+      inlineAnswersFromMessage([asked, labelled], "Storage: EU or US?\n→ US\nStorage: EU"),
+    ).toEqual({ selections: { "1": ["US"], "2": ["EU"] }, custom: {} });
+    expect(inlineAnswersFromMessage([asked], "Hi\n\nStorage: EU or US?\n→ US")).toEqual(
+      NO_INLINE_OPTIONS_ANSWERS,
+    );
+  });
+});
+
+describe("read aloud beside a card", () => {
+  const CARD = `\`\`\`options
+id: 1
+question: Where should notes live? 📦
+detail: Now every edit goes to the server.
+- Store locally (recommended)
+  No account needed.
+- Store in the cloud
+\`\`\``;
+  const LEAD = "下面几件事需要你来定 👇";
+
+  it("keeps every offset and line, and leaves fences shown as code", () => {
+    // Shown as code: an invalid block, one in a list item, and one whose language is not "options".
+    const code = "```options\nid: 2\n- Only one\n```";
+    const listed = "1. Which?\n\n   ```options\n   id: 3\n   - Red\n   - Blue\n   ```";
+    const capital = "```Options\nid: 4\n- Left\n- Right\n```";
+    const reply = `${LEAD}\n\n${CARD}\n\n${code}\n\n${listed}\n\n${capital}\n`;
+    const blanked = blankInlineOptionsCards(reply);
+    expect(blanked).toHaveLength(reply.length);
+    expect(blanked.split("\n").map((line) => line.length)).toEqual(
+      reply.split("\n").map((line) => line.length),
+    );
+    expect(blanked.trim().startsWith(LEAD)).toBe(true);
+    expect(blanked).not.toContain("Store");
+    expect(blanked).toContain(`${code}\n\n${listed}\n\n${capital}`);
+    expect(blankInlineOptionsCards(code)).toBe(code);
+  });
+
+  // A native view reports no text for a card, so a card word read aloud must place nothing.
+  it.each([
+    ["at the end of the reply", `${LEAD}\n\n${CARD}\n`, LEAD],
+    [
+      "with text and a list after it",
+      `${LEAD}\n\n${CARD}\n\nIf you store locally first, you can move later.\n\n- 选好后点发送。\n`,
+      `${LEAD}\nIf you store locally first, you can move later.\n• 选好后点发送。`,
+    ],
+  ])("highlights nothing for a card %s, and the text around it where it is", (_, reply, shown) => {
+    const speech = readAloudSpeech(reply, true);
+    const locate = readAloudShownText(blankInlineOptionsCards(reply), shown);
+    const at = (spoken: string, from = 0) => {
+      const start = speech.text.indexOf(spoken, from);
+      return locate(readAloudPosition(speech, start, start + spoken.length)!);
+    };
+    for (const word of ["Where", "edit", "Store", "account", "cloud"])
+      expect(at(word)).toEqual({ block: null, word: null });
+    if (!shown.includes("If you")) return;
+    const prose = speech.text.indexOf("If you");
+    const store = shown.indexOf("store");
+    expect(at("store", prose).word).toEqual({ start: store, end: store + "store".length });
+    expect(at("选好后点发送").block).toEqual({
+      start: shown.indexOf("•"),
+      end: shown.length,
+    });
+    expect(readAloudTapAtShown(blankInlineOptionsCards(reply), shown, store)).toEqual({
+      from: reply.indexOf("store locally first"),
+      word: true,
+    });
   });
 });

@@ -2,17 +2,21 @@
 // record: what the user picked is read back from the user message that follows it, so there is no
 // table, RPC or contract field. Web and mobile render the buttons; this module holds the rules.
 
-export interface InlineOption {
-  readonly label: string;
-  readonly recommended: boolean;
-}
+import {
+  inlineOptionsQuestionLine,
+  parseInlineOptionsBlock,
+  type InlineOptionsQuestion,
+} from "@t3tools/shared/fwaiInlineOptionsBlock";
+import { parseMarkdownWithMath } from "@t3tools/shared/markdownMath";
 
-export interface InlineOptionsQuestion {
-  readonly id: string;
-  readonly label: string;
-  readonly multiple: boolean;
-  readonly options: ReadonlyArray<InlineOption>;
-}
+export {
+  inlineOptionsHasQuestion,
+  inlineOptionsHeading,
+  inlineOptionsQuestionLine,
+  parseInlineOptionsBlock,
+  type InlineOption,
+  type InlineOptionsQuestion,
+} from "@t3tools/shared/fwaiInlineOptionsBlock";
 
 /** Question id → the labels of the options picked for it. */
 export type InlineOptionsSelections = Readonly<Record<string, ReadonlyArray<string>>>;
@@ -31,51 +35,6 @@ export const NO_INLINE_OPTIONS_ANSWERS: InlineOptionsAnswers = {
   selections: NO_INLINE_OPTIONS_SELECTIONS,
   custom: {},
 };
-
-const RECOMMENDED_MARKER = /\s*[(（]\s*(?:recommended|推荐)\s*[)）]\s*$/iu;
-const FIELD = /^([A-Za-z]+)\s*[:：]\s*(.*)$/u;
-const OPTION = /^[-*+]\s+(.+)$/u;
-
-/** The body of one ```options fence, or null when it is not a valid question. */
-export function parseInlineOptionsBlock(code: string): InlineOptionsQuestion | null {
-  let id: string | null = null;
-  let label: string | null = null;
-  let multiple = false;
-  const options: InlineOption[] = [];
-  for (const raw of code.split("\n")) {
-    const line = raw.trim();
-    if (line.length === 0) continue;
-    const option = OPTION.exec(line);
-    if (option) {
-      const text = option[1]!.trim();
-      const recommended = RECOMMENDED_MARKER.test(text);
-      const optionLabel = text.replace(RECOMMENDED_MARKER, "").trim();
-      if (optionLabel.length === 0) return null;
-      if (options.some((existing) => existing.label === optionLabel)) return null;
-      options.push({ label: optionLabel, recommended });
-      continue;
-    }
-    const field = FIELD.exec(line);
-    if (!field || options.length > 0) return null;
-    const value = field[2]!.trim();
-    switch (field[1]!.toLowerCase()) {
-      case "id":
-        id = value;
-        break;
-      case "label":
-        label = value;
-        break;
-      case "multiple":
-        if (!/^(?:true|false)$/iu.test(value)) return null;
-        multiple = value.toLowerCase() === "true";
-        break;
-      default:
-        return null;
-    }
-  }
-  if (!id || !label || options.length < 2) return null;
-  return { id, label, multiple, options };
-}
 
 const FENCE_OPEN = /^( *)(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/u;
 
@@ -163,15 +122,68 @@ export function inlineOptionsQuestionForFence(
   return question && sameQuestion(question, fence) ? question : null;
 }
 
+type MarkdownNode =
+  | ReturnType<typeof parseMarkdownWithMath>
+  | ReturnType<typeof parseMarkdownWithMath>["children"][number];
+
+const FENCE_CLOSE = /^(?:`{3,}|~{3,})\s*$/u;
+
+/**
+ * Each closed ```options code block in `markdown` that a native view can show as a card: one not
+ * in a list item, which it lays out as text, and with the language written exactly so.
+ */
+function optionsBlockSlots(markdown: string) {
+  const slots: Array<{ readonly code: string; readonly start: number; readonly end: number }> = [];
+  const visit = (node: MarkdownNode) => {
+    if (node.type === "listItem") return;
+    if (node.type === "code") {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (node.lang !== "options" || start === undefined || end === undefined) return;
+      const source = markdown.slice(start, end);
+      const last = source.slice(source.lastIndexOf("\n") + 1).replace(/^[\s>]*/u, "");
+      if (source.includes("\n") && FENCE_CLOSE.test(last))
+        slots.push({ code: node.value, start, end });
+      return;
+    }
+    if ("children" in node) for (const child of node.children) visit(child);
+  };
+  visit(parseMarkdownWithMath(markdown));
+  return slots;
+}
+
+/**
+ * `markdown` with each ```options block the reply shows as a card turned to spaces, keeping every
+ * offset and line break. A native view reports no text for a card, so read aloud places none of
+ * the card's words and they cannot take the matches of the reply's text around it.
+ */
+export function blankInlineOptionsCards(markdown: string): string {
+  const questions = parseInlineOptionsMessage(markdown)?.questions;
+  if (!questions) return markdown;
+  let blanked = "";
+  let at = 0;
+  for (const slot of optionsBlockSlots(markdown)) {
+    if (inlineOptionsQuestionForFence(questions, slot.code) === null) continue;
+    // One space per UTF-16 unit, so an emoji keeps its two.
+    blanked +=
+      markdown.slice(at, slot.start) + markdown.slice(slot.start, slot.end).replace(/[^\n]/g, " ");
+    at = slot.end;
+  }
+  return blanked + markdown.slice(at);
+}
+
 function sameQuestion(left: InlineOptionsQuestion, right: InlineOptionsQuestion): boolean {
   return (
     left.label === right.label &&
+    left.question === right.question &&
+    left.detail === right.detail &&
     left.multiple === right.multiple &&
     left.options.length === right.options.length &&
     left.options.every(
       (option, index) =>
         option.label === right.options[index]!.label &&
-        option.recommended === right.options[index]!.recommended,
+        option.recommended === right.options[index]!.recommended &&
+        option.description === right.options[index]!.description,
     )
   );
 }
@@ -296,11 +308,15 @@ export function inlineOptionsSendOnPick(questions: ReadonlyArray<InlineOptionsQu
   return questions.length === 1 && !questions[0]!.multiple;
 }
 
+/** Starts the line under a question that holds its answer. */
+const ANSWER_MARK = "→";
 const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/u;
 
 /**
  * `Storage: Local`, one line per answered question, in the reply's order. An "Other" answer takes
  * the place of the labels: `Storage: <text>`. The question's id stays out: the user never sees it.
+ * A question with its own text is named by it instead, on a line of its own: `Where?` then
+ * `→ Local`.
  */
 export function formatInlineOptionsAnswer(
   questions: ReadonlyArray<InlineOptionsQuestion>,
@@ -316,8 +332,12 @@ export function formatInlineOptionsAnswer(
               .map((option) => option.label)
               .filter((label) => answers.selections[question.id]?.includes(label));
       if (picked.length === 0) return [];
-      const cjk = CJK.test(question.label) || picked.some((label) => CJK.test(label));
-      return [`${question.label}${cjk ? "：" : ": "}${picked.join(cjk ? "、" : ", ")}`];
+      const asked = inlineOptionsQuestionLine(question);
+      const cjk = CJK.test(asked ?? question.label) || picked.some((label) => CJK.test(label));
+      const answer = picked.join(cjk ? "、" : ", ");
+      return asked === null
+        ? [`${question.label}${cjk ? "：" : ": "}${answer}`]
+        : [asked, `${ANSWER_MARK} ${answer}`];
     })
     .join("\n");
 }
@@ -371,7 +391,8 @@ function answerAfterLabel(line: string, label: string): string | null {
 /**
  * What a user message answered, read from the lines `formatInlineOptionsAnswer` writes. A line
  * that is not wholly the question's options is its "Other" text; one that is reads as the options.
- * Messages sent before the id left them start each line with `<id>. `.
+ * Messages sent before the id left them start each line with `<id>. `. A question with its own
+ * text is read from that text's line and the `→` line under it.
  */
 export function inlineAnswersFromMessage(
   questions: ReadonlyArray<InlineOptionsQuestion>,
@@ -390,8 +411,30 @@ export function inlineAnswersFromMessage(
     if (picked === null || picked.length === 0) custom[question.id] = answer;
     else selections[question.id] = labels.filter((l) => picked.includes(l));
   };
+  // The answer lines come before the first blank line. Questions that share a name, by their
+  // text or their label, take its lines in turn, and none when the count shows a gap.
+  const blank = lines.findIndex((line) => line.length === 0);
+  const answerLines = blank === -1 ? lines : lines.slice(0, blank);
+  const taken = new Set<number>();
+  const byText = new Map<string, InlineOptionsQuestion[]>();
+  for (const question of questions) {
+    const line = inlineOptionsQuestionLine(question);
+    if (line !== null) byText.set(line, [...(byText.get(line) ?? []), question]);
+  }
+  for (const [line, sharing] of byText) {
+    const found = answerLines.flatMap((candidate, index) => {
+      const next = answerLines[index + 1];
+      if (candidate !== line || next === undefined || !next.startsWith(ANSWER_MARK)) return [];
+      taken.add(index).add(index + 1);
+      const answer = next.slice(ANSWER_MARK.length).trim();
+      return answer ? [answer] : [];
+    });
+    if (found.length === sharing.length)
+      sharing.forEach((question, i) => read(question, found[i]!));
+  }
   const unread: InlineOptionsQuestion[] = [];
   for (const question of questions) {
+    if (inlineOptionsQuestionLine(question) !== null) continue;
     const legacy = new RegExp(`^${escapeRegExp(question.id)}[.．、]\\s*`, "u");
     const answer = lines
       .map((line) => {
@@ -402,14 +445,12 @@ export function inlineAnswersFromMessage(
     if (answer) read(question, answer);
     else unread.push(question);
   }
-  // The answer lines come before the first blank line. Each names its question by label alone, so
-  // questions that share one take its lines in turn, and none when the count shows a gap.
-  const blank = lines.findIndex((line) => line.length === 0);
   const longestFirst = [...new Set(unread.map((question) => question.label))].sort(
     (left, right) => right.length - left.length,
   );
   const answersByLabel = new Map<string, string[]>();
-  for (const line of blank === -1 ? lines : lines.slice(0, blank)) {
+  for (const [index, line] of answerLines.entries()) {
+    if (taken.has(index)) continue;
     for (const label of longestFirst) {
       const answer = answerAfterLabel(line, label);
       if (answer === null) continue;

@@ -3,6 +3,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import { speakFwaiOptionsBlock } from "./fwaiReadAloudOptions.ts"; // fwai:
 import { remarkCodexDirectives } from "./codexMarkdownDirectives.ts";
 import { remarkGithubAlerts } from "./markdownGithubAlerts.ts";
 import { markdownMathRanges, mayContainMath, parseMarkdownWithMath } from "./markdownMath.ts";
@@ -425,6 +426,7 @@ export function readAloudSpeech(
       }
     else if (node.type === "math" || (speakMath && node.type === "code" && node.lang === "math"))
       speak(spread(formula(node.value, node), node), node);
+    else if (node.type === "code" && speakFwaiOptionsBlock(markdown, node, speak)) return; // fwai:
     else if (node.type === "code") {
       // A diagram's source says nothing a listener can follow.
       if (!skipCodeBlocks && node.lang !== "mermaid")

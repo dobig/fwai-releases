@@ -9,6 +9,8 @@ import {
 import {
   answeredInlineQuestionCount,
   everyInlineQuestionHasRecommendation,
+  inlineOptionsHasQuestion,
+  inlineOptionsHeading,
   inlineOptionsQuestionForFence,
   inlineOptionsSendOnPick,
   inlineOptionsStatus,
@@ -148,15 +150,21 @@ export function fence(
   if (question === null || (isStreaming && !isClosedCodeFence(node, text, codeBlock.code))) {
     return null;
   }
-  return <InlineOptionsQuestionBlock scope={scope} question={question} />;
+  const speech = {
+    "data-speech-start": node?.properties.dataSpeechStart as number | undefined,
+    "data-speech-end": node?.properties.dataSpeechEnd as number | undefined,
+  };
+  return <InlineOptionsQuestionBlock scope={scope} question={question} speech={speech} />;
 }
 
 function InlineOptionsQuestionBlock({
   scope,
   question,
+  speech,
 }: {
   scope: InlineOptionsScope;
   question: InlineOptionsQuestion;
+  speech: Record<`data-speech-${"start" | "end"}`, number | undefined>;
 }) {
   const gt = useGT();
   const draft = useAtomValue(fwaiInlineOptionsStore.draftAtom(scope.threadRef));
@@ -174,6 +182,10 @@ function InlineOptionsQuestionBlock({
   const last = scope.questions.at(-1)?.id === question.id;
   const focusOther = useRef(false);
   const otherInputId = useId();
+  const headingId = useId();
+  const detailId = useId();
+  const descriptionId = useId();
+  const asks = inlineOptionsHasQuestion(question);
   const otherLabel = gt({ context: "a choice that lets the user type their own answer" })`Other`;
 
   const pick = (label: string) =>
@@ -185,23 +197,60 @@ function InlineOptionsQuestionBlock({
 
   return (
     <div className="my-2 min-w-0" data-fwai-inline-options={question.id}>
+      {asks ? null : (
+        <div
+          id={headingId}
+          className="mb-1 px-1 text-xs font-medium text-muted-foreground wrap-anywhere"
+          {...speech}
+        >
+          {question.label}
+        </div>
+      )}
       <div
         role={question.multiple ? "group" : "radiogroup"}
-        aria-label={question.label}
+        aria-labelledby={headingId}
+        aria-describedby={asks && question.detail !== undefined ? detailId : undefined}
         className="flex flex-col gap-0.5 rounded-lg border border-border/70 p-1"
       >
-        {question.options.map((option) => {
+        {asks ? (
+          // Read aloud finds the fence by its markdown range here, and its words only in this
+          // text: the options' own words could match an "Other" answer below.
+          <div className="flex flex-col gap-0.5 px-2 pt-1.5 pb-1" {...speech}>
+            <div
+              id={headingId}
+              className="text-sm font-semibold whitespace-pre-line text-foreground wrap-anywhere"
+            >
+              {inlineOptionsHeading(question)}
+            </div>
+            {question.detail !== undefined ? (
+              <>
+                {/* Read aloud runs two divs' text together; the newline keeps their words apart. */}
+                {"\n"}
+                <div
+                  id={detailId}
+                  className="text-sm whitespace-pre-line text-muted-foreground wrap-anywhere"
+                >
+                  {question.detail}
+                </div>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+        {question.options.map((option, index) => {
           const checked = picked.includes(option.label);
+          const describedBy =
+            option.description === undefined ? undefined : `${descriptionId}-${index}`;
           return (
             <button
               key={option.label}
               type="button"
               role={question.multiple ? "checkbox" : "radio"}
               aria-checked={checked}
+              aria-describedby={describedBy}
               disabled={!enabled}
               onClick={() => pick(option.label)}
               className={cn(
-                "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start text-sm outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+                "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-start text-sm outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
                 checked ? "text-foreground" : "text-foreground/75",
                 enabled ? "cursor-pointer hover:bg-muted/40" : "cursor-default",
                 !enabled && !checked && "opacity-60",
@@ -214,7 +263,18 @@ function InlineOptionsQuestionBlock({
                   <RadioMark checked={checked} />
                 )}
               </span>
-              <span className="min-w-0 flex-1 font-medium wrap-anywhere">{option.label}</span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="font-medium wrap-anywhere">{option.label}</span>
+                {describedBy !== undefined ? (
+                  <span
+                    id={describedBy}
+                    aria-hidden
+                    className="text-xs whitespace-pre-line text-muted-foreground wrap-anywhere"
+                  >
+                    {option.description}
+                  </span>
+                ) : null}
+              </span>
               {option.recommended ? (
                 <Badge variant="secondary" size="sm" className="shrink-0">
                   {gt({ context: "an option the agent suggests" })`Recommended`}

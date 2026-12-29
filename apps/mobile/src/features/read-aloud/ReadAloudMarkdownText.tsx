@@ -15,6 +15,7 @@ import { useReadAloudSettings } from "./useReadAloudSettings";
 import { followReadAloud } from "./readAloudFollow";
 import { readAloudSelectionSource, readAloudTapSource } from "./readAloudTap";
 import { readAloudController } from "./playback";
+import { blankInlineOptionsCards } from "@t3tools/client-runtime/fwai/inline-options/inlineOptions"; // fwai:
 
 /** The web's `--read-aloud-block` and `--read-aloud-word`: its info blue at these strengths. */
 const READ_ALOUD_TINT = {
@@ -35,7 +36,7 @@ const locators = new WeakMap<
 function locator(markdown: string, shown: RenderedTextChangeEvent, math: boolean) {
   const cached = locators.get(shown);
   if (cached?.markdown === markdown && cached.math === math) return cached.locate;
-  const locate = readAloudShownText(markdown, shown.text, { math });
+  const locate = readAloudShownText(blankInlineOptionsCards(markdown), shown.text, { math }); // fwai:
   locators.set(shown, { markdown, math, locate });
   return locate;
 }

@@ -5,7 +5,10 @@ import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   answeredInlineQuestionCount,
   everyInlineQuestionHasRecommendation,
+  inlineOptionsHasQuestion,
+  inlineOptionsHeading,
   inlineOptionsQuestionForFence,
+  inlineOptionsQuestionLine,
   inlineOptionsSendOnPick,
   inlineAnswersFromMessage,
   inlineOptionsStatus,
@@ -139,16 +142,33 @@ function InlineOptionsQuestionBlock({
 
   const pick = (label: string) =>
     fwaiInlineOptionsStore.pick(scope.threadRef, scope.messageId, scope.questions, question, label);
+  const asks = inlineOptionsHasQuestion(question);
+  const heading = inlineOptionsHeading(question);
+  // A question without a short label would be read again before every option.
+  const optionPrefix =
+    question.label === inlineOptionsQuestionLine(question) ? "" : `${question.label}, `;
 
   return (
     <View className="my-1 gap-2">
-      <ListSection>
+      <ListSection title={asks ? undefined : question.label}>
+        {asks ? (
+          <View accessible accessibilityRole="header" className="gap-1 px-4 pt-3 pb-2.5">
+            <Text textRole="body" className="font-t3-semibold text-foreground">
+              {heading}
+            </Text>
+            {question.detail !== undefined ? (
+              <Text textRole="footnote" className="text-foreground-muted">
+                {question.detail}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
         {question.options.map((option, index) => {
           const checked = picked.includes(option.label);
           return (
             <View
               key={option.label}
-              className={index > 0 ? "border-t border-border-subtle" : undefined}
+              className={index > 0 || asks ? "border-t border-border-subtle" : undefined}
             >
               <Pressable
                 accessibilityRole={question.multiple ? "checkbox" : "radio"}
@@ -156,9 +176,10 @@ function InlineOptionsQuestionBlock({
                 // VoiceOver reads only the focused option, so each one names its question.
                 accessibilityLabel={
                   option.recommended
-                    ? `${question.label}, ${option.label}, ${recommended}`
-                    : `${question.label}, ${option.label}`
+                    ? `${optionPrefix}${option.label}, ${recommended}`
+                    : `${optionPrefix}${option.label}`
                 }
+                accessibilityHint={option.description}
                 disabled={!enabled}
                 className={cn(
                   "min-h-12 flex-row items-center gap-3 px-4 py-2.5 active:bg-subtle",
@@ -166,22 +187,29 @@ function InlineOptionsQuestionBlock({
                 )}
                 onPress={() => pick(option.label)}
               >
-                <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
-                  <Text textRole="body" className="shrink">
-                    {option.label}
-                  </Text>
-                  {option.recommended ? (
-                    <View className="rounded-md bg-secondary px-1.5 py-0.5">
-                      <Text textRole="caption" className="text-secondary-foreground">
-                        {recommended}
-                      </Text>
-                    </View>
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <View className="flex-row flex-wrap items-center gap-2">
+                    <Text textRole="body" className="shrink">
+                      {option.label}
+                    </Text>
+                    {option.recommended ? (
+                      <View className="rounded-md bg-secondary px-1.5 py-0.5">
+                        <Text textRole="caption" className="text-secondary-foreground">
+                          {recommended}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  {option.description !== undefined ? (
+                    <Text textRole="footnote" className="text-foreground-muted">
+                      {option.description}
+                    </Text>
                   ) : null}
                 </View>
                 <View
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
-                  className="size-6 items-center justify-center"
+                  className="size-6 shrink-0 items-center justify-center"
                 >
                   {checked ? (
                     <SymbolView
@@ -205,7 +233,7 @@ function InlineOptionsQuestionBlock({
               disabled: !enabled,
               ...(scope.answerable ? { expanded: otherOpen } : {}),
             }}
-            accessibilityLabel={`${question.label}, ${otherLabel}`}
+            accessibilityLabel={`${optionPrefix}${otherLabel}`}
             disabled={!enabled}
             className={cn(
               "min-h-12 flex-row items-center gap-3 px-4 py-2.5 active:bg-subtle",
@@ -227,7 +255,7 @@ function InlineOptionsQuestionBlock({
             <View
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
-              className="size-6 items-center justify-center"
+              className="size-6 shrink-0 items-center justify-center"
             >
               {otherChecked ? (
                 <SymbolView
@@ -244,7 +272,7 @@ function InlineOptionsQuestionBlock({
             <OtherInput
               scope={scope}
               question={question}
-              label={`${question.label}, ${otherLabel}`}
+              label={`${optionPrefix}${otherLabel}`}
               initialText={answers.custom[question.id] ?? ""}
               editable={enabled}
               claimFocus={claimFocus}
