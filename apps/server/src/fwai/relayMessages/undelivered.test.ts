@@ -229,6 +229,7 @@ it.effect("fails inbound link deliveries until LinkService binds, then hands the
       membership: () => Effect.void,
       receive: () => Effect.succeed({ accepted: true }),
       sendLegacy: () => Effect.void,
+      home: () => Effect.succeed(null),
     };
     yield* inbound.bind(handlers);
     assert.strictEqual(yield* inbound.handlers, handlers);

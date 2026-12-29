@@ -23,6 +23,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { LinkChannelState, makeLinkChannelState } from "./LinkChannelState.ts";
+
 // fwai: how the link business (LinkService) and the message channel meet. The channel is built
 // below LinkService, so neither imports the other: LinkService asks `LinkChannelPort` to send and
 // binds `LinkInbound` to receive.
@@ -44,13 +46,18 @@ export type LinkOutgoing =
 
 /** What the channel learns after the fact. */
 export type LinkChannelEvent =
-  /** An answer that came after `sendTask`'s wait ended. */
+  /**
+   * A late answer, or the relay's refusal of the task as one. Its sender is checked against the
+   * target only while the task has a marker or a waiter: LinkService checks it against its own
+   * task. One that does not accept keeps the marker: `clearPending` once the task is failed.
+   */
   | { readonly _tag: "LateAnswer"; readonly answer: LinkTaskAnswer }
   /** The relay refused a message for good, e.g. a view for want of the home's own share. */
   | { readonly _tag: "Refused"; readonly message: LinkOutgoing; readonly code: string }
   /**
    * An event the relay accepted but could not deliver. The outbox row is gone by then: recompute
-   * from `type` and `key` (`linkTargetKey`, `linkTaskKey`) what still has to go.
+   * from `type` and `key` (`linkTargetKey`, `linkTaskKey`) what still has to go. Never for
+   * `link.task`: the port moves the task to the old path or fails it itself.
    */
   | { readonly _tag: "Undelivered"; readonly notice: RelayUndeliveredBody };
 
@@ -157,6 +164,15 @@ export interface LinkInboundHandlers {
   ) => Effect.Effect<RelayLinkReceipt, LinkInboundRetry>;
   /** For a peer that cannot take the channel: the old `link_outbox`. */
   readonly sendLegacy: (envelope: RelayLinkEnvelope) => Effect.Effect<void>;
+  /**
+   * The environment this one holds as the group's home for that member thread, null when it holds
+   * no membership. A view a task brings applies only from that computer, or from the first one
+   * while none is held.
+   */
+  readonly home: (
+    linkId: RelayLinkDelivery["linkId"],
+    threadId: RelayLinkDelivery["target"]["threadId"],
+  ) => Effect.Effect<string | null, LinkInboundRetry>;
 }
 
 export class LinkInboundUnbound extends Schema.TaggedError<LinkInboundUnbound>()(
@@ -182,16 +198,20 @@ export class LinkInbound extends Context.Reference<LinkInboundService>(
   },
 ) {}
 
-export const layerInbound = Layer.sync(LinkInbound, (): LinkInboundService => {
-  let bound: LinkInboundHandlers | null = null;
-  return {
-    bind: Effect.fn("LinkInbound.bind")((handlers: LinkInboundHandlers) =>
-      Effect.sync(() => {
+/** Also the state the link types and the open port share (`LinkChannelState`). */
+export const layerInbound = Layer.effectContext(
+  Effect.gen(function* () {
+    const state = yield* makeLinkChannelState;
+    let bound: LinkInboundHandlers | null = null;
+    const inbound: LinkInboundService = {
+      bind: Effect.fn("LinkInbound.bind")(function* (handlers: LinkInboundHandlers) {
         bound = handlers;
+        yield* state.setBound(handlers);
       }),
-    ),
-    handlers: Effect.suspend(() =>
-      bound === null ? Effect.fail(new LinkInboundUnbound()) : Effect.succeed(bound),
-    ),
-  };
-});
+      handlers: Effect.suspend(() =>
+        bound === null ? Effect.fail(new LinkInboundUnbound()) : Effect.succeed(bound),
+      ),
+    };
+    return Context.make(LinkInbound, inbound).pipe(Context.add(LinkChannelState, state));
+  }),
+);

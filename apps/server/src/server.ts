@@ -235,6 +235,7 @@ import * as FwaiDesktopLocalGrantRoute from "./fwai/desktop/localGrantRoute.ts";
 import * as FwaiLocalDevice from "./fwai/localDevice/FwaiLocalDevice.ts"; // fwai: cloud link
 import * as FwaiLocalSync from "./fwai/localSync/FwaiLocalSync.ts"; // fwai: cloud sync
 import * as FwaiRelayMessages from "./fwai/relayMessages/RelayMessageChannel.ts"; // fwai:
+import * as FwaiLinkChannelPort from "./fwai/relayMessages/link/LinkChannelPortLive.ts"; // fwai:
 import * as FwaiRelayMessagesWake from "./fwai/relayMessages/wakeRoute.ts"; // fwai:
 import * as FwaiSecretProvidersOff from "./fwai/secretProvidersOff.ts"; // fwai:
 import * as FwaiCloudReadyNotice from "./fwai/notifications/cloudReadyNotice.ts"; // fwai:
@@ -959,6 +960,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
     ),
   ), // fwai: the receiver tells the desktop app about held sync
   Layer.provideMerge(FwaiLocalDevice.layer.pipe(Layer.provide(layerHostPowerMonitor))), // fwai:
+  Layer.provideMerge(FwaiLinkChannelPort.layer), // fwai: linked threads on the message channel
   Layer.provideMerge(FwaiRelayMessages.layerLive), // fwai: the message channel to the relay
   Layer.provideMerge(FwaiGatewayAuth.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provideMerge(FwaiAttestation.layer),
