@@ -1,6 +1,7 @@
 // When vault sync catches up: at startup and on each relay reconnect after a random 0–30 s wait
 // (so a relay deploy does not make every environment fetch at once), and on each `vault.changed`
-// hint. Each run refreshes membership, then syncs entries. There is no periodic polling.
+// hint, by tunnel or on the message channel. Each run refreshes membership, then syncs entries.
+// There is no periodic polling.
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -10,6 +11,7 @@ import * as Random from "effect/Random";
 import * as Stream from "effect/Stream";
 
 import * as CloudManagedEndpointRuntime from "../../cloud/ManagedEndpointRuntime.ts";
+import { VaultChangedSignal } from "../../fwai/relayMessages/hints/VaultChangedSignal.ts";
 import * as VaultEntrySync from "./VaultEntrySync.ts";
 import * as VaultSyncKeys from "./VaultSyncKeys.ts";
 
@@ -41,6 +43,12 @@ const make = Effect.gen(function* () {
     yield* entrySync.syncNow();
   });
   yield* Stream.fromQueue(requests).pipe(Stream.runForEach(catchUp), Effect.forkScoped);
+
+  const hints = yield* (yield* VaultChangedSignal).subscribe;
+  yield* hints.pipe(
+    Stream.runForEach(() => Queue.offer(requests, undefined)),
+    Effect.forkScoped,
+  );
 
   const afterJitter = Effect.gen(function* () {
     const millis = yield* Random.nextIntBetween(0, Duration.toMillis(RECONNECT_JITTER));

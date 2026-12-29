@@ -9,6 +9,7 @@ import {
   type LinkChain,
   type LinkChainId,
   type LinkActivityEntry,
+  LINK_ACTIVITY_PER_MEMBER,
   type LinkChainTask,
   type LinkCreateInput,
   type LinkCreateResult,
@@ -45,21 +46,36 @@ import {
   type RelayLinkReceiptCode,
   type RelayLinkSendResponse,
 } from "@t3tools/contracts/relay";
+import {
+  type LinkGroupView,
+  type LinkMembershipBody,
+  type LinkTaskFields,
+  linkTargetKey,
+  type RelayUndeliveredBody,
+  linkTaskKey,
+} from "@t3tools/contracts/fwai/relayApi";
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { CloudManagedEndpointRuntime } from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as LinkChannelPort from "../fwai/relayMessages/link/LinkChannelPort.ts";
+import { ShareAcceptedSignal } from "../fwai/relayMessages/share/ShareAcceptedSignal.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ChatBotStore from "../chatBot/ChatBotStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -84,6 +100,7 @@ import {
   renderLinkContext,
   renderLinkContextUpdate,
 } from "./LinkContext.ts";
+import { linkOutgoing, type LinkOutgoingOptions } from "./linkChannelMessages.ts";
 import * as LinkRelay from "./LinkRelay.ts";
 import * as LinkStore from "./LinkStore.ts";
 import * as LinkTurnContext from "./LinkTurnContext.ts";
@@ -209,17 +226,29 @@ export class LinkService extends Context.Service<
   }
 >()("t3/link/LinkService") {}
 
+/** Errors of this machine's storage or orchestration, not of the request: worth another try. */
+const transientFailures = new WeakSet<LinkError>();
+const isTransientFailure = (error: LinkError) => transientFailures.has(error);
+const transient = (error: LinkError) => {
+  transientFailures.add(error);
+  return error;
+};
+
 const storeFailure = (cause: unknown) =>
-  new LinkError({
-    code: "invalid_request",
-    message: `Link storage failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-  });
+  transient(
+    new LinkError({
+      code: "invalid_request",
+      message: `Link storage failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+    }),
+  );
 
 const orchestrationFailure = (cause: unknown) =>
-  new LinkError({
-    code: "invalid_request",
-    message: cause instanceof Error ? cause.message : String(cause),
-  });
+  transient(
+    new LinkError({
+      code: "invalid_request",
+      message: cause instanceof Error ? cause.message : String(cause),
+    }),
+  );
 
 const notAPeer = (message = "That peer is not in a link group with this thread.") =>
   new LinkError({ code: "not_a_peer", message });
@@ -321,7 +350,56 @@ function linkAssignPresenceRefusal(
 type LinkAssignOutcome =
   | { readonly kind: "accepted"; readonly requiresApproval?: boolean }
   | { readonly kind: "refused"; readonly error: LinkError }
-  | { readonly kind: "unknown"; readonly error: LinkError };
+  | { readonly kind: "unknown"; readonly error: LinkError }
+  /** Sent on the message channel and not answered yet: the task waits, under its deadline. */
+  | { readonly kind: "queued" };
+
+/** How long an assignment waits for the peer's answer on the message channel. */
+const CHANNEL_ANSWER_WAIT = Duration.seconds(15);
+/** A task sent on the channel with no answer by then has failed: the channel holds it 10 minutes. */
+const LINK_TASK_DEADLINE_MS = 11 * 60 * 1000;
+const DEADLINE_RESULT =
+  "That peer's environment did not take the task in time. Try later, or do the work yourself.";
+
+/** What a channel answer means for the requester, as a relay receipt would. */
+function linkAnswerOutcome(
+  answer: LinkChannelPort.LinkTaskAnswer | { readonly refused: string },
+): LinkAssignOutcome {
+  if ("refused" in answer) {
+    switch (answer.refused) {
+      case "not_authorized":
+      case "denied":
+        return { kind: "refused", error: notShared() };
+      case "rate_limited":
+        return linkAssignOutcome({ outcome: "rate_limited" });
+      default:
+        return {
+          kind: "refused",
+          error: new LinkError({
+            code: "invalid_request",
+            message: `fwai Connect refused the task (${answer.refused.slice(0, 100)}).`,
+          }),
+        };
+    }
+  }
+  if (answer.code === "expired") {
+    return {
+      kind: "refused",
+      error: peerOffline("That peer's environment did not start the task in time. Try later."),
+    };
+  }
+  return linkAssignOutcome({
+    outcome: "delivered",
+    receipt: {
+      accepted: answer.accepted,
+      ...(answer.code === undefined ? {} : { code: answer.code }),
+      ...(answer.message === undefined ? {} : { message: answer.message }),
+      ...(answer.requiresApproval === undefined
+        ? {}
+        : { requiresApproval: answer.requiresApproval }),
+    },
+  });
+}
 
 function linkAssignOutcome(response: RelayLinkSendResponse | null): LinkAssignOutcome {
   if (response === null) return { kind: "unknown", error: peerOffline(NOT_CONNECTED_MESSAGE) };
@@ -468,6 +546,22 @@ const make = Effect.gen(function* () {
   // shown as queued.
   const inFlight = new Map<NodeId, string>();
   const serviceScope = yield* Scope.Scope;
+  // The message channel. Closed, links keep their envelopes, outbox and timers.
+  const port = yield* LinkChannelPort.LinkChannelPort;
+  const inbound = yield* LinkChannelPort.LinkInbound;
+  const shareSignals = yield* Effect.serviceOption(ShareAcceptedSignal);
+  const endpoints = yield* Effect.serviceOption(CloudManagedEndpointRuntime);
+  // Something waits in the outbox: the retry timer runs only then while the channel is open.
+  const outboxFilled = yield* Queue.sliding<void>(1);
+  // An answer that came while its assignment was still settling, for the settle to take.
+  const lateAnswers = new Map<NodeId, LinkChannelPort.LinkTaskAnswer>();
+  // Messages the relay refused for good, by what they are about; sent again on a share or a sync.
+  const refused = new Map<string, LinkChannelPort.LinkOutgoing>();
+  // Tasks past their deadline whose sync failed: judged again after the next successful sync.
+  const awaitingSync = new Set<NodeId>();
+  const expiring = new Set<NodeId>();
+  const expireAgain = new Set<NodeId>();
+  const deadlines = new Set<NodeId>();
 
   const listGroups = store.listGroups.pipe(Effect.mapError(storeFailure));
   const listMemberships = store.listRemoteMemberships.pipe(Effect.mapError(storeFailure));
@@ -531,11 +625,60 @@ const make = Effect.gen(function* () {
   /** Sends the outbox without holding up the caller: taking an envelope never waits on the network. */
   const flushLater = Effect.forkIn(flushOutbox, serviceScope).pipe(Effect.asVoid);
 
-  const enqueue = Effect.fn("LinkService.enqueue")(function* (
+  /** Sends a message on the open channel; false when it is closed or would not take it. */
+  const sendOnChannel = (message: LinkChannelPort.LinkOutgoing) =>
+    port.open.pipe(
+      Effect.flatMap((open) =>
+        open
+          ? port.send(message).pipe(
+              Effect.as(true),
+              Effect.catchTags({
+                LinkChannelError: (error) =>
+                  Effect.logWarning("The message channel did not take a link message", {
+                    type: message.type,
+                    reason: error.reason,
+                  }).pipe(Effect.as(false)),
+              }),
+            )
+          : Effect.succeed(false),
+      ),
+    );
+
+  /** The sender's latest activity in the group, newest last, as `link.activity` carries it. */
+  const latestActivity = (linkId: LinkGroupId, member: LinkThreadRef) =>
+    store.listActivity([linkId]).pipe(
+      Effect.map((rows) =>
+        rows
+          .filter((row) => sameThread(row.member, member))
+          .slice(0, LINK_ACTIVITY_PER_MEMBER)
+          .map((row) => row.entry)
+          .toReversed(),
+      ),
+      Effect.mapError(storeFailure),
+    );
+
+  /** Into the old outbox, for the relay's HTTP path; the retry timer wakes for it. */
+  const enqueueLegacy = Effect.fn("LinkService.enqueueLegacy")(function* (
     envelope: RelayLinkEnvelope,
-    options: { readonly flush?: boolean } = {},
   ) {
     yield* store.enqueue(envelope, yield* nowMs).pipe(Effect.mapError(storeFailure));
+    yield* Queue.offer(outboxFilled, undefined);
+  });
+
+  /** On the message channel while it is open; otherwise, or where it fails, in the outbox. */
+  const enqueue = Effect.fn("LinkService.enqueue")(function* (
+    envelope: RelayLinkEnvelope,
+    options: { readonly flush?: boolean } & LinkOutgoingOptions = {},
+  ) {
+    const message =
+      envelope.body.kind === "activity" && (yield* port.open)
+        ? linkOutgoing(envelope, {
+            ...options,
+            entries: yield* latestActivity(envelope.linkId, envelope.sender),
+          })
+        : linkOutgoing(envelope, options);
+    if (message !== null && (yield* sendOnChannel(message))) return;
+    yield* enqueueLegacy(envelope);
     if (options.flush !== false) yield* flushOutbox;
   });
 
@@ -548,6 +691,61 @@ const make = Effect.gen(function* () {
       title: (shell?.title ?? member.title ?? "").slice(0, 512),
       owner: member.owner ?? null,
     } satisfies RelayLinkMemberInfo;
+  });
+
+  /** The group as its home tells members, at `version`. */
+  const groupView = Effect.fn("LinkService.groupView")(function* (
+    group: Pick<LinkGroup, "name" | "status" | "members">,
+    version: number,
+  ) {
+    return {
+      linkName: group.name,
+      status: group.status,
+      members: yield* Effect.forEach(group.members, memberInfo),
+      version,
+    } satisfies LinkGroupView;
+  });
+
+  /** Home to member: the group now, or `null` once the member is out of it. */
+  const sendView = Effect.fn("LinkService.sendView")(function* (
+    linkId: LinkGroupId,
+    speaker: LinkThreadRef,
+    member: LinkThreadRef,
+    view: LinkGroupView | null,
+    removedAt?: number,
+  ) {
+    const target = { environmentId: member.environmentId, threadId: member.threadId };
+    const sender = { environmentId, threadId: speaker.threadId };
+    if (view === null) {
+      yield* store.dequeue(`joined:${linkId}:${refKey(member)}`).pipe(Effect.ignore);
+      yield* enqueue(
+        {
+          id: `left:${linkId}:${refKey(member)}`,
+          linkId,
+          sender,
+          target,
+          body: { kind: "member-left", reason: "user" },
+        },
+        { flush: false, ...(removedAt === undefined ? {} : { version: removedAt }) },
+      );
+      return;
+    }
+    yield* enqueue(
+      {
+        id: `joined:${linkId}:${refKey(member)}`,
+        linkId,
+        sender,
+        target,
+        body: {
+          kind: "member-joined",
+          linkName: view.linkName,
+          status: view.status,
+          members: [...view.members],
+          version: view.version,
+        },
+      },
+      { flush: false },
+    );
   });
 
   /** Tells remote members what changed. The first local member speaks for the home. */
@@ -568,41 +766,16 @@ const make = Effect.gen(function* () {
     let queued = false;
     const afterSpeaker = speaker(after);
     if (after !== undefined && afterSpeaker !== undefined && remoteAfter.length > 0) {
-      const members = yield* Effect.forEach(after.members, memberInfo);
+      const view = yield* groupView(after, version);
       for (const member of remoteAfter) {
-        yield* enqueue(
-          {
-            id: `joined:${linkId}:${refKey(member)}`,
-            linkId,
-            sender: { environmentId, threadId: afterSpeaker.threadId },
-            target: { environmentId: member.environmentId, threadId: member.threadId },
-            body: {
-              kind: "member-joined",
-              linkName: after.name,
-              status: after.status,
-              members,
-              version,
-            },
-          },
-          { flush: false },
-        );
+        yield* sendView(linkId, afterSpeaker, member, view);
         queued = true;
       }
     }
     const beforeSpeaker = speaker(before) ?? afterSpeaker;
     if (beforeSpeaker !== undefined) {
       for (const member of removed) {
-        yield* store.dequeue(`joined:${linkId}:${refKey(member)}`).pipe(Effect.ignore);
-        yield* enqueue(
-          {
-            id: `left:${linkId}:${refKey(member)}`,
-            linkId,
-            sender: { environmentId, threadId: beforeSpeaker.threadId },
-            target: { environmentId: member.environmentId, threadId: member.threadId },
-            body: { kind: "member-left", reason: "user" },
-          },
-          { flush: false },
-        );
+        yield* sendView(linkId, beforeSpeaker, member, null, version);
         queued = true;
       }
     }
@@ -914,12 +1087,24 @@ const make = Effect.gen(function* () {
       Effect.mapError(orchestrationFailure),
     );
 
-  /** Whether a task is unfinished: by the requester's record, or by the run when that is remote. */
-  const rowOpen = Effect.fn("LinkService.rowOpen")(function* (row: LinkStore.LinkTaskIndexRow) {
+  /** Tasks sent on the message channel that have no conclusion yet. */
+  const pendingTaskIds = port.pending.pipe(
+    Effect.map((markers) => new Set<string>(markers.map((marker) => marker.taskId))),
+  );
+
+  /**
+   * Whether a task is unfinished: by the requester's record, or by the run when that is remote.
+   * An intent with no record yet is open while it is being sent or its marker waits for an answer.
+   */
+  const rowOpen = Effect.fn("LinkService.rowOpen")(function* (
+    row: LinkStore.LinkTaskIndexRow,
+    pending: ReadonlySet<string>,
+  ) {
     if (inFlight.has(row.taskId)) return true;
     if (isLocal(row.requester)) {
       const task = yield* readTaskRecord(row);
-      return task === "unreadable" || (task !== "missing" && isOpen(task));
+      if (task === "missing") return pending.has(row.taskId);
+      return task === "unreadable" || isOpen(task);
     }
     const run = yield* assigneeRun(row).pipe(Effect.orElseSucceed(() => undefined));
     return run !== undefined && !isTerminalRun(run);
@@ -929,8 +1114,9 @@ const make = Effect.gen(function* () {
   const waitingThreads = Effect.fn("LinkService.waitingThreads")(function* (chainId: LinkChainId) {
     const waiting = new Set<ThreadId>();
     const tasks = yield* store.chainTasks(chainId).pipe(Effect.mapError(storeFailure));
+    const pending = yield* pendingTaskIds;
     for (const row of tasks) {
-      if (!(yield* rowOpen(row))) continue;
+      if (!(yield* rowOpen(row, pending))) continue;
       waiting.add(row.requester.threadId);
       waiting.add(row.assignee.threadId);
     }
@@ -941,6 +1127,8 @@ const make = Effect.gen(function* () {
   interface SentAssignment {
     readonly envelope: LinkAssignEnvelope;
     readonly row: LinkStore.LinkTaskIndexRow;
+    /** The group as its home holds it, when the requester's thread is at the home. */
+    readonly view?: LinkGroupView;
   }
 
   /**
@@ -1065,6 +1253,15 @@ const make = Effect.gen(function* () {
           yield* store.recordTask(row(taskId)).pipe(Effect.mapError(storeFailure));
           return { kind: "assigned", taskId } as const;
         }
+        // A task from the home carries the group, so a view still on its way cannot refuse it.
+        const view =
+          found.view.membership === undefined && (yield* port.open)
+            ? yield* groupView(
+                found.view,
+                (yield* store.groupVersions(found.view.linkId).pipe(Effect.mapError(storeFailure)))
+                  .version,
+              )
+            : undefined;
         // The intent lands before anything is sent: a crash before the answer still calls it back.
         const intent = row(NodeId.make(yield* newId("link-task")));
         inFlight.set(intent.taskId, input.task);
@@ -1072,7 +1269,12 @@ const make = Effect.gen(function* () {
           Effect.mapError(storeFailure),
           Effect.onError(() => Effect.sync(() => inFlight.delete(intent.taskId))),
         );
-        return { kind: "sent", envelope, row: intent } as const;
+        return {
+          kind: "sent",
+          envelope,
+          row: intent,
+          ...(view === undefined ? {} : { view }),
+        } as const;
       }),
     );
   });
@@ -1088,6 +1290,22 @@ const make = Effect.gen(function* () {
     );
     // Not sent, so there is nothing to call back.
     if (refusal !== null) return { kind: "refused", error: refusal } satisfies LinkAssignOutcome;
+    const task = {
+      taskId: row.taskId,
+      chainId: envelope.link.chainId,
+      hop: envelope.link.hop,
+      parentTaskId: envelope.link.parentTaskId,
+      text: envelope.task,
+      sender: envelope.sender,
+      requesterRuntimeMode: envelope.requesterRuntimeMode,
+    };
+    if (yield* port.open) {
+      const answer = yield* sendTaskOnChannel(sent, task);
+      if (answer === null) return { kind: "queued" } satisfies LinkAssignOutcome;
+      if (answer !== "unsupported") return linkAnswerOutcome(answer);
+      // The peer cannot take the channel: the old way, in this same call, with no deadline.
+      yield* port.clearPending(row.taskId);
+    }
     // A membership view still waiting to be delivered must land before the task does.
     yield* flushOutbox;
     const response = yield* relay.send({
@@ -1095,18 +1313,42 @@ const make = Effect.gen(function* () {
       linkId: envelope.link.linkId,
       sender: envelope.requester,
       target: envelope.assignee,
-      body: {
-        kind: "task",
-        taskId: row.taskId,
-        chainId: envelope.link.chainId,
-        hop: envelope.link.hop,
-        parentTaskId: envelope.link.parentTaskId,
-        text: envelope.task,
-        sender: envelope.sender,
-        requesterRuntimeMode: envelope.requesterRuntimeMode,
-      },
+      body: { kind: "task", ...task },
     });
     return linkAssignOutcome(response);
+  });
+
+  /**
+   * `link.task` with its intent, "no conclusion yet" marker and outbox row in one transaction,
+   * then the wait for the answer. "unsupported" where the channel would not take it.
+   */
+  const sendTaskOnChannel = Effect.fn("LinkService.sendTaskOnChannel")(function* (
+    sent: SentAssignment,
+    task: LinkTaskFields,
+  ) {
+    const { envelope, row } = sent;
+    const pending = yield* port
+      .sendTask({
+        task: {
+          linkId: envelope.link.linkId,
+          sender: envelope.requester,
+          target: envelope.assignee,
+          task,
+        },
+        ...(sent.view === undefined ? {} : { view: sent.view }),
+        record: store.recordTask(row),
+      })
+      .pipe(
+        Effect.asSome,
+        Effect.catchCause((cause) =>
+          Effect.logWarning("The message channel did not take a linked task", { cause }).pipe(
+            Effect.as(Option.none()),
+          ),
+        ),
+      );
+    if (Option.isNone(pending)) return "unsupported" as const;
+    yield* scheduleDeadline(row.taskId, yield* nowMs);
+    return yield* pending.value.answer(CHANNEL_ANSWER_WAIT);
   });
 
   const cancelEnvelope = (
@@ -1120,10 +1362,13 @@ const make = Effect.gen(function* () {
     body: { kind: "cancel", taskId: row.taskId, stoppedBy },
   });
 
-  /** Under `writes` again: records a task the peer took, or drops the intent and calls it back. */
+  /**
+   * Under `writes` again: records a task the peer took, or one a silent peer may still take (shown
+   * queued until its deadline), or drops the intent and calls it back.
+   */
   const settleAssignment = Effect.fn("LinkService.settleAssignment")(function* (
     sent: SentAssignment,
-    outcome: LinkAssignOutcome,
+    given: LinkAssignOutcome,
   ) {
     const { envelope, row } = sent;
     let calledBack = false;
@@ -1132,10 +1377,18 @@ const make = Effect.gen(function* () {
       yield* enqueue(cancelEnvelope(row, stoppedBy), { flush: false });
       calledBack = true;
       yield* store.deleteTask(row.taskId).pipe(Effect.mapError(storeFailure));
+      yield* port.clearPending(row.taskId);
     });
     return yield* writes
       .withPermits(1)(
         Effect.gen(function* () {
+          // An answer that came just after the wait ended decides instead of the silence.
+          const late = lateAnswers.get(row.taskId);
+          lateAnswers.delete(row.taskId);
+          const outcome =
+            given.kind === "queued" && late !== undefined ? linkAnswerOutcome(late) : given;
+          // Only silence keeps the "no conclusion yet" marker, and with it the deadline.
+          if (outcome.kind !== "queued") yield* port.clearPending(row.taskId);
           if (outcome.kind === "refused") {
             yield* store.deleteTask(row.taskId).pipe(Effect.mapError(storeFailure));
             return yield* outcome.error;
@@ -1144,10 +1397,11 @@ const make = Effect.gen(function* () {
             yield* callBack(UNCONFIRMED_STOPPER);
             return yield* outcome.error;
           }
-          if (outcome.requiresApproval !== undefined) {
+          if (outcome.kind === "accepted" && outcome.requiresApproval !== undefined) {
             approvals.set(refKey(envelope.assignee), outcome.requiresApproval);
           }
-          // Stopped while the peer was deciding: the stop skipped it, so it is called back here.
+          // Stopped while the peer was deciding, or before a silent peer answered: the stop
+          // skipped it, so it is called back here.
           const stoppedBy = yield* store
             .chainStoppedBy(row.chainId)
             .pipe(Effect.mapError(storeFailure));
@@ -1298,6 +1552,7 @@ const make = Effect.gen(function* () {
         : Effect.gen(function* () {
             // Sent once the caller lets go of `writes`.
             yield* enqueue(cancelEnvelope(row, stoppedBy), { flush: false });
+            if (isLocal(row.requester)) yield* port.clearPending(row.taskId);
             // The requester learns at once; whatever the peer reports later is ignored.
             if (isLocal(row.requester)) {
               yield* orchestrator
@@ -1386,6 +1641,9 @@ const make = Effect.gen(function* () {
 
   const getChain = Effect.fn("LinkService.getChain")(function* (chainId: LinkChainId) {
     const rows = yield* store.chainTasks(chainId).pipe(Effect.mapError(storeFailure));
+    // With the channel open nothing asks on a timer; someone looking asks once, in the background.
+    if (yield* port.open) yield* Effect.forkIn(checkRemoteTasks(rows), serviceScope);
+    const pending = yield* pendingTaskIds;
     const tasks: Array<LinkChainTask> = [];
     for (const row of rows) {
       const task = yield* taskRecord(row);
@@ -1402,11 +1660,12 @@ const make = Effect.gen(function* () {
         requester: row.requester,
         assignee: row.assignee,
         prompt: task?.prompt ?? inFlight.get(row.taskId) ?? "",
-        status: inFlight.has(row.taskId)
-          ? "queued"
-          : task === undefined && run !== undefined
-            ? runTaskStatus(run)
-            : chainTaskStatus(task),
+        status:
+          inFlight.has(row.taskId) || (task === undefined && pending.has(row.taskId))
+            ? "queued"
+            : task === undefined && run !== undefined
+              ? runTaskStatus(run)
+              : chainTaskStatus(task),
         stoppedBy: task?.link?.stoppedBy ?? null,
         result: chainTaskResult(task?.result),
         createdAt: DateTime.formatIso(DateTime.makeUnsafe(row.createdAtMs)),
@@ -1492,32 +1751,50 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
 
+  const receivedTaskRow = (
+    delivery: RelayLinkDelivery,
+    body: Extract<RelayLinkEnvelopeBody, { readonly kind: "task" }>,
+  ) =>
+    nowMs.pipe(
+      Effect.map((createdAtMs): LinkStore.LinkTaskIndexRow => ({
+        taskId: body.taskId,
+        linkId: delivery.linkId,
+        chainId: body.chainId,
+        parentTaskId: body.parentTaskId,
+        hop: body.hop,
+        requester: delivery.sender,
+        assignee: local(delivery.target.threadId),
+        createdAtMs,
+      })),
+    );
+
+  /** A task this environment already runs: recorded again and answered as before; else null. */
+  const takenAgain = Effect.fn("LinkService.takenAgain")(function* (
+    delivery: RelayLinkDelivery,
+    body: Extract<RelayLinkEnvelopeBody, { readonly kind: "task" }>,
+  ) {
+    const targetThreadId = delivery.target.threadId;
+    if ((yield* existingTaskRun(targetThreadId, body.taskId, delivery.sender)) === undefined) {
+      return null;
+    }
+    yield* store
+      .recordTask(yield* receivedTaskRow(delivery, body))
+      .pipe(Effect.mapError(storeFailure));
+    const access = yield* remoteAccess(delivery, targetThreadId, "collaborator").pipe(
+      Effect.orElseSucceed(() => ({ requiresApproval: true })),
+    );
+    return { accepted: true, requiresApproval: access.requiresApproval } satisfies RelayLinkReceipt;
+  });
+
   const receiveTask = Effect.fn("LinkService.receiveTask")(function* (
     delivery: RelayLinkDelivery,
     body: Extract<RelayLinkEnvelopeBody, { readonly kind: "task" }>,
   ) {
     const targetThreadId = delivery.target.threadId;
-    const taskRow: LinkStore.LinkTaskIndexRow = {
-      taskId: body.taskId,
-      linkId: delivery.linkId,
-      chainId: body.chainId,
-      parentTaskId: body.parentTaskId,
-      hop: body.hop,
-      requester: delivery.sender,
-      assignee: local(targetThreadId),
-      createdAtMs: yield* nowMs,
-    };
+    const taskRow = yield* receivedTaskRow(delivery, body);
     // Already taken: the same answer again, before any check could call it a cycle.
-    if ((yield* existingTaskRun(targetThreadId, body.taskId, delivery.sender)) !== undefined) {
-      yield* store.recordTask(taskRow).pipe(Effect.mapError(storeFailure));
-      const access = yield* remoteAccess(delivery, targetThreadId, "collaborator").pipe(
-        Effect.orElseSucceed(() => ({ requiresApproval: true })),
-      );
-      return {
-        accepted: true,
-        requiresApproval: access.requiresApproval,
-      } satisfies RelayLinkReceipt;
-    }
+    const again = yield* takenAgain(delivery, body);
+    if (again !== null) return again;
     const shell = yield* threadShell(targetThreadId);
     if (
       shell === null ||
@@ -1632,9 +1909,17 @@ const make = Effect.gen(function* () {
     group: LinkGroup,
     member: LinkThreadRef,
     reason: LinkMemberRemovalReason,
+    leftAt: number | null = null,
   ) {
     const queued = yield* writes.withPermits(1)(
       Effect.gen(function* () {
+        // A leave from before the member's latest join is stale, judged under the lock.
+        if (leftAt !== null) {
+          const { joined } = yield* store
+            .groupVersions(group.linkId, member)
+            .pipe(Effect.mapError(storeFailure));
+          if (joined === null || leftAt < joined) return false;
+        }
         return yield* runCommand(
           {
             type: "link.member.remove",
@@ -1773,15 +2058,16 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const receiptOf = (error: LinkError) =>
+    Effect.succeed({
+      accepted: false,
+      code: RECEIPT_CODES[error.code] ?? "unavailable",
+      message: error.message.slice(0, 500),
+    } satisfies RelayLinkReceipt);
+
   const receive = (delivery: RelayLinkDelivery) =>
     receiveKind(delivery).pipe(
-      Effect.catch((error: LinkError) =>
-        Effect.succeed({
-          accepted: false,
-          code: RECEIPT_CODES[error.code] ?? "unavailable",
-          message: error.message.slice(0, 500),
-        } satisfies RelayLinkReceipt),
-      ),
+      Effect.catch(receiptOf),
       Effect.catchCause((cause) =>
         Effect.logWarning("Failed to take a linked-thread envelope", { cause }).pipe(
           Effect.as({ accepted: false, code: "unavailable" } satisfies RelayLinkReceipt),
@@ -1792,9 +2078,21 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  /** A run here for a requester elsewhere: report its progress, then return its result. */
-  const returnRemoteResult = Effect.fn("LinkService.returnRemoteResult")(
-    function* (threadId: ThreadId, runId: OrchestrationV2Run["id"]) {
+  /**
+   * A run here for a requester elsewhere: report its progress, then return its result. `again`
+   * reports a state already reported; `legacy` goes the old way, past a channel that could not
+   * deliver.
+   */
+  const reportRun = Effect.fn("LinkService.reportRun")(
+    function* (
+      threadId: ThreadId,
+      runId: OrchestrationV2Run["id"],
+      options: { readonly again?: boolean; readonly legacy?: boolean } = {},
+    ) {
+      const send = (envelope: RelayLinkEnvelope) =>
+        options.legacy === true
+          ? enqueueLegacy(envelope).pipe(Effect.andThen(flushOutbox))
+          : enqueue(envelope);
       const { runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"]);
       const run = runs.find((candidate) => candidate.id === runId);
       const linkTask = run?.linkTask;
@@ -1815,9 +2113,10 @@ const make = Effect.gen(function* () {
             : run.status === "running" || run.status === "starting"
               ? "running"
               : null;
-        if (state === null || reportedStates.get(linkTask.taskId) === state) return;
+        if (state === null) return;
+        if (options.again !== true && reportedStates.get(linkTask.taskId) === state) return;
         reportedStates.set(linkTask.taskId, state);
-        yield* enqueue(
+        yield* send(
           envelope({ kind: "status", taskId: linkTask.taskId, state }, `status:${linkTask.taskId}`),
         );
         return;
@@ -1833,7 +2132,7 @@ const make = Effect.gen(function* () {
         turnItemTypes: ["assistant_message", "error"],
       });
       yield* store.dequeue(`status:${linkTask.taskId}`).pipe(Effect.ignore);
-      yield* enqueue(
+      yield* send(
         envelope(
           stoppedBy !== null && run.status !== "completed"
             ? { kind: "result", taskId: linkTask.taskId, outcome: "stopped", text: "", stoppedBy }
@@ -1855,7 +2154,7 @@ const make = Effect.gen(function* () {
         ),
       );
     },
-    (effect, threadId, runId) =>
+    (effect, threadId, runId, _options) =>
       effect.pipe(
         reportLock.withPermits(1),
         Effect.catchCause((cause) =>
@@ -1863,6 +2162,8 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
+  const returnRemoteResult = (threadId: ThreadId, runId: OrchestrationV2Run["id"]) =>
+    reportRun(threadId, runId, {});
 
   const activity = Effect.fn("LinkService.activity")(function* (
     callerThreadId: ThreadId,
@@ -2085,34 +2386,46 @@ const make = Effect.gen(function* () {
       yield* store
         .deleteRemoteMembership({ linkId: membership.linkId, threadId })
         .pipe(Effect.mapError(storeFailure));
-      yield* enqueue({
-        id: `left:${membership.linkId}:${refKey(local(threadId))}`,
-        linkId: membership.linkId,
-        sender: local(threadId),
-        target: membership.home,
-        body: { kind: "member-left", reason },
-      });
+      yield* leaveGroup(membership, reason);
     }
   });
 
+  /** Member to home: this thread no longer holds its place, as of the last view it saw. */
+  const leaveGroup = (
+    membership: Pick<LinkStore.LinkRemoteMembership, "linkId" | "threadId" | "home" | "version">,
+    reason: LinkMemberRemovalReason,
+  ) =>
+    enqueue(
+      {
+        id: `left:${membership.linkId}:${refKey(local(membership.threadId))}`,
+        linkId: membership.linkId,
+        sender: local(membership.threadId),
+        target: membership.home,
+        body: { kind: "member-left", reason },
+      },
+      { toHome: true, version: membership.version ?? 0 },
+    );
+
   /** Whether the home's owner still reaches this thread through a share here (#20). */
-  const homeStillShared = (threadId: ThreadId) => (membership: LinkStore.LinkRemoteMembership) =>
-    membership.relation === "same_account"
-      ? Effect.succeed(true)
-      : orchestrator.getThreadRecords(threadId, []).pipe(
-          Effect.map(
-            ({ thread }) =>
-              threadAccessFor(
-                {
-                  accountId: membership.homeAccountId,
-                  organization: membership.homeOrganization,
-                  shareIds: [],
-                },
-                thread,
-              ) !== null,
-          ),
-          Effect.orElseSucceed(() => false),
-        );
+  const homeStillShared =
+    (threadId: ThreadId, whenUnreadable = false) =>
+    (membership: LinkStore.LinkRemoteMembership) =>
+      membership.relation === "same_account"
+        ? Effect.succeed(true)
+        : orchestrator.getThreadRecords(threadId, []).pipe(
+            Effect.map(
+              ({ thread }) =>
+                threadAccessFor(
+                  {
+                    accountId: membership.homeAccountId,
+                    organization: membership.homeOrganization,
+                    shareIds: [],
+                  },
+                  thread,
+                ) !== null,
+            ),
+            Effect.orElseSucceed(() => whenUnreadable),
+          );
 
   /** Archiving or deleting a thread takes it out of its groups; settling does not. */
   const removeThread = Effect.fn("LinkService.removeThread")(function* (
@@ -2197,28 +2510,37 @@ const make = Effect.gen(function* () {
   );
 
   /** Marks remote tasks whose environment went away, and clears the mark when it is back. */
-  const checkRemoteTasks = Effect.gen(function* () {
-    const recent = yield* store
-      .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
-      .pipe(Effect.mapError(storeFailure));
-    for (const row of recent) {
-      if (!isLocal(row.requester) || isLocal(row.assignee)) continue;
-      const task = yield* taskRecord(row);
-      if (task === undefined || !isOpen(task)) continue;
-      const presence = yield* relay.presence({ sender: row.requester, targets: [row.assignee] });
-      if (presence === null) continue;
-      const online = presence.peers[0]?.online === true;
-      if (online && task.link?.remoteState !== "peer_offline") continue;
-      if (!online && task.link?.remoteState === "peer_offline") continue;
-      yield* orchestrator
-        .applyRemoteLinkUpdate(row.requester.threadId, row.taskId, {
-          type: "state",
-          state: online ? "running" : "peer_offline",
-        })
-        .pipe(Effect.ignore);
-    }
-  }).pipe(
-    Effect.catchCause((cause) => Effect.logWarning("Failed to check remote link tasks", { cause })),
+  const checkRemoteTasks = Effect.fn("LinkService.checkRemoteTasks")(
+    /** The chain's rows, or null for every recent task. */
+    function* (rows: ReadonlyArray<LinkStore.LinkTaskIndexRow> | null) {
+      const recent =
+        rows ??
+        (yield* store
+          .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
+          .pipe(Effect.mapError(storeFailure)));
+      for (const row of recent) {
+        if (!isLocal(row.requester) || isLocal(row.assignee)) continue;
+        const task = yield* taskRecord(row);
+        if (task === undefined || !isOpen(task)) continue;
+        const presence = yield* relay.presence({ sender: row.requester, targets: [row.assignee] });
+        if (presence === null) continue;
+        const online = presence.peers[0]?.online === true;
+        if (online && task.link?.remoteState !== "peer_offline") continue;
+        if (!online && task.link?.remoteState === "peer_offline") continue;
+        yield* orchestrator
+          .applyRemoteLinkUpdate(row.requester.threadId, row.taskId, {
+            type: "state",
+            state: online ? "running" : "peer_offline",
+          })
+          .pipe(Effect.ignore);
+      }
+    },
+    (effect, _rows) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to check remote link tasks", { cause }),
+        ),
+      ),
   );
 
   /**
@@ -2233,8 +2555,543 @@ const make = Effect.gen(function* () {
         if ((yield* readTaskRecord(row)) !== "missing") return;
         yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
         yield* store.deleteTask(row.taskId).pipe(Effect.mapError(storeFailure));
+        yield* port.clearPending(row.taskId);
       }),
     );
+
+  const logCause = (message: string) => (cause: Cause.Cause<unknown>) =>
+    Effect.logWarning(message, { cause });
+
+  /**
+   * A task sent on the channel whose deadline passed with no conclusion: its requester learns it
+   * failed and wakes, and the peer is told to drop it. "retry" while its record cannot be read.
+   */
+  const concludeExpired = (taskId: NodeId) =>
+    writes.withPermits(1)(
+      Effect.gen(function* () {
+        const markers = yield* port.pending;
+        if (!markers.some((marker) => marker.taskId === taskId) || inFlight.has(taskId)) {
+          return false;
+        }
+        const row = yield* store.getTask(taskId).pipe(Effect.mapError(storeFailure));
+        if (row === null || !isLocal(row.requester)) {
+          yield* port.clearPending(taskId);
+          return false;
+        }
+        const task = yield* readTaskRecord(row);
+        if (task === "unreadable") return "retry" as const;
+        if (task === "missing") {
+          yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+          yield* store.deleteTask(taskId).pipe(Effect.mapError(storeFailure));
+        } else if (isOpen(task)) {
+          yield* orchestrator
+            .applyRemoteLinkUpdate(row.requester.threadId, taskId, {
+              type: "result",
+              outcome: "failed",
+              text: DEADLINE_RESULT,
+            })
+            .pipe(Effect.mapError(orchestrationFailure));
+          yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+        }
+        yield* port.clearPending(taskId);
+        return true;
+      }),
+    );
+
+  /**
+   * The deadline (N3): sync first, and fail the task only when the sync went through and still
+   * brought no conclusion. A failed sync waits for the next successful one. A marker of an earlier
+   * binding can never conclude, nor can any once the channel is closed.
+   */
+  const expire = (taskId: NodeId): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      // A sync that came while this task was being judged: judged once more right after.
+      if (expiring.has(taskId)) {
+        expireAgain.add(taskId);
+        return Effect.void;
+      }
+      expiring.add(taskId);
+      return Effect.gen(function* () {
+        const marker = (yield* port.pending).find((candidate) => candidate.taskId === taskId);
+        if (marker === undefined) {
+          awaitingSync.delete(taskId);
+          return;
+        }
+        awaitingSync.add(taskId);
+        if (marker.current && (yield* port.open) && !(yield* port.settle(taskId))) return;
+        const concluded = yield* concludeExpired(taskId);
+        if (concluded === "retry") return;
+        awaitingSync.delete(taskId);
+        if (concluded) yield* flushLater;
+      }).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            expiring.delete(taskId);
+            return expireAgain.delete(taskId) ? expire(taskId) : Effect.void;
+          }),
+        ),
+      );
+    }).pipe(Effect.catchCause(logCause("Failed to conclude a linked task past its deadline")));
+
+  /** One timer per task the channel holds with no conclusion (N1); none for the old path. */
+  const scheduleDeadline = Effect.fn("LinkService.scheduleDeadline")(function* (
+    taskId: NodeId,
+    createdAtMs: number,
+  ) {
+    if (deadlines.has(taskId)) return;
+    deadlines.add(taskId);
+    const wait = createdAtMs + LINK_TASK_DEADLINE_MS - (yield* nowMs);
+    yield* (wait > 0 ? Effect.sleep(Duration.millis(wait)) : Effect.void).pipe(
+      Effect.andThen(expire(taskId)),
+      Effect.ensuring(Effect.sync(() => deadlines.delete(taskId))),
+      Effect.forkIn(serviceScope, { startImmediately: true }),
+    );
+  });
+
+  /** An answer that came after its assignment stopped waiting. */
+  const lateAnswer = (answer: LinkChannelPort.LinkTaskAnswer) =>
+    writes
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const taskId = answer.taskId;
+          if (inFlight.has(taskId)) {
+            lateAnswers.set(taskId, answer);
+            return false;
+          }
+          const row = yield* store.getTask(taskId).pipe(Effect.mapError(storeFailure));
+          if (row === null || !isLocal(row.requester) || !sameThread(row.assignee, answer.sender)) {
+            return false;
+          }
+          const task = yield* readTaskRecord(row);
+          // Unreadable or gone: the marker stays for the deadline to conclude.
+          if (typeof task === "string") return false;
+          yield* port.clearPending(taskId);
+          // Taken after this side gave up on it: told again to drop it.
+          if (!isOpen(task)) {
+            if (!answer.accepted) return false;
+            yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+            return true;
+          }
+          if (answer.accepted) {
+            if (answer.requiresApproval !== undefined) {
+              approvals.set(refKey(row.assignee), answer.requiresApproval);
+            }
+            return false;
+          }
+          const outcome = linkAnswerOutcome(answer);
+          if (outcome.kind !== "refused" && outcome.kind !== "unknown") return false;
+          yield* orchestrator
+            .applyRemoteLinkUpdate(row.requester.threadId, taskId, {
+              type: "result",
+              outcome: "failed",
+              text: outcome.error.message,
+            })
+            .pipe(Effect.mapError(orchestrationFailure));
+          if (outcome.kind === "refused") return false;
+          yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+          return true;
+        }),
+      )
+      .pipe(Effect.flatMap((queued) => (queued ? flushLater : Effect.void)));
+
+  /** Home to member, again: the group as it is now, or `null` when the member is out of it. */
+  const resendView = Effect.fn("LinkService.resendView")(function* (
+    linkId: LinkGroupId,
+    speaker: LinkThreadRef,
+    member: LinkThreadRef,
+  ) {
+    const group = (yield* listGroups).find((candidate) => candidate.linkId === linkId);
+    const { version } = yield* store.groupVersions(linkId).pipe(Effect.mapError(storeFailure));
+    const groupSpeaker = group?.members.find((candidate) => isLocal(candidate));
+    if (group !== undefined && groupSpeaker !== undefined) {
+      if (group.members.some((candidate) => sameThread(candidate, member))) {
+        yield* sendView(linkId, groupSpeaker, member, yield* groupView(group, version));
+        return;
+      }
+    }
+    if (isLocal(speaker)) yield* sendView(linkId, speaker, member, null, version);
+  });
+
+  /** A remote requester's task run here: its state or result, worked out again from the run. */
+  const reportTaskAgain = Effect.fn("LinkService.reportTaskAgain")(function* (
+    row: LinkStore.LinkTaskIndexRow,
+    options: { readonly legacy?: boolean } = {},
+  ) {
+    if (!isLocal(row.assignee) || isLocal(row.requester)) return;
+    const run = yield* assigneeRun(row).pipe(Effect.orElseSucceed(() => undefined));
+    if (run !== undefined)
+      yield* reportRun(row.assignee.threadId, run.id, { again: true, ...options });
+  });
+
+  /** A cancel worked out again: only for a task stopped, called back or given up here. */
+  const cancelAgain = Effect.fn("LinkService.cancelAgain")(function* (
+    row: LinkStore.LinkTaskIndexRow,
+    options: { readonly legacy?: boolean } = {},
+  ) {
+    if (!isLocal(row.requester) || isLocal(row.assignee) || inFlight.has(row.taskId)) return;
+    const stoppedBy = yield* store.chainStoppedBy(row.chainId).pipe(Effect.mapError(storeFailure));
+    const task = yield* readTaskRecord(row);
+    // A task its peer completed was never cancelled; one given up here was.
+    const stopper =
+      stoppedBy ??
+      (task === "missing" ||
+      (typeof task !== "string" && !isOpen(task) && task.status !== "completed")
+        ? UNCONFIRMED_STOPPER
+        : null);
+    if (stopper === null) return;
+    if (options.legacy === true) yield* enqueueLegacy(cancelEnvelope(row, stopper));
+    else yield* enqueue(cancelEnvelope(row, stopper), { flush: false });
+  });
+
+  const refusedKey = (message: LinkChannelPort.LinkOutgoing) =>
+    [
+      message.type,
+      message.body.linkId,
+      message.body.sender.threadId,
+      message.body.target.environmentId,
+      message.body.target.threadId,
+      "taskId" in message.body ? message.body.taskId : "",
+    ].join("\u0000");
+
+  /** A message the relay refused, worked out again now that a share or a sync may let it pass. */
+  const resendRefused = Effect.fn("LinkService.resendRefused")(
+    function* (message: LinkChannelPort.LinkOutgoing) {
+      switch (message.type) {
+        case "link.view":
+          return yield* resendView(message.body.linkId, message.body.sender, message.body.target);
+        case "link.membership":
+          if (!(yield* sendOnChannel(message))) refused.set(refusedKey(message), message);
+          return;
+        case "link.status":
+        case "link.result":
+        case "link.cancel": {
+          const row = yield* store.getTask(message.body.taskId).pipe(Effect.mapError(storeFailure));
+          if (row === null) return;
+          if (message.type === "link.cancel") return yield* cancelAgain(row);
+          return yield* reportTaskAgain(row);
+        }
+        case "link.answer":
+        case "link.activity":
+          return;
+      }
+    },
+    (effect, _message) =>
+      effect.pipe(Effect.catchCause(logCause("Failed to resend a refused link message"))),
+  );
+
+  /**
+   * The home's share of a thread that speaks for groups reached the relay: their members get the
+   * group again, whether or not the refusal of the last view has been heard yet.
+   */
+  const speakerViewsAgain = Effect.fn("LinkService.speakerViewsAgain")(
+    function* (threadId: ThreadId) {
+      if (!(yield* port.open)) return;
+      for (const group of yield* listGroups) {
+        const speaker = group.members.find((member) => isLocal(member));
+        if (speaker?.threadId !== threadId) continue;
+        for (const member of group.members) {
+          if (!isLocal(member)) yield* resendView(group.linkId, speaker, member);
+        }
+      }
+    },
+    (effect, _threadId) =>
+      effect.pipe(Effect.catchCause(logCause("Failed to resend link views after a share"))),
+  );
+
+  /** Every refused message, or only those a thread sent, once more. */
+  const retryRefused = Effect.fn("LinkService.retryRefused")(function* (senderThreadId?: ThreadId) {
+    // A snapshot: a message refused again goes back in, for the next retry.
+    for (const [key, message] of Array.from(refused)) {
+      if (senderThreadId !== undefined && message.body.sender.threadId !== senderThreadId) {
+        continue;
+      }
+      refused.delete(key);
+      yield* resendRefused(message);
+    }
+    yield* flushLater;
+  });
+
+  /** An event the relay took and could not deliver: what still has to go, the old way. */
+  const undelivered = Effect.fn("LinkService.undelivered")(function* (
+    notice: RelayUndeliveredBody,
+  ) {
+    if (notice.type !== "link.cancel" && notice.type !== "link.result") return;
+    const recent = yield* store
+      .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
+      .pipe(Effect.mapError(storeFailure));
+    for (const row of recent) {
+      if (notice.type === "link.cancel") {
+        if (linkTargetKey({ linkId: row.linkId, target: row.assignee }) !== notice.key) continue;
+        yield* cancelAgain(row, { legacy: true });
+      } else if (linkTaskKey(row.taskId) === notice.key) {
+        yield* reportTaskAgain(row, { legacy: true });
+      }
+    }
+    yield* flushLater;
+  });
+
+  const channelEvent = (event: LinkChannelPort.LinkChannelEvent) => {
+    switch (event._tag) {
+      case "LateAnswer":
+        return lateAnswer(event.answer);
+      case "Refused":
+        return Effect.sync(() => {
+          refused.set(refusedKey(event.message), event.message);
+        });
+      case "Undelivered":
+        return undelivered(event.notice);
+    }
+  };
+
+  /** Why a thread here can no longer hold a place in a group homed elsewhere; null when it can. */
+  const cannotHold = Effect.fn("LinkService.cannotHold")(function* (
+    delivery: RelayLinkDelivery | null,
+    membership: Pick<LinkStore.LinkRemoteMembership, "threadId">,
+    stillShared: Effect.Effect<boolean>,
+  ) {
+    // A read that fails says nothing: the place is kept until a read says otherwise.
+    const read = yield* orchestrator.getThreadShell(membership.threadId).pipe(Effect.option);
+    if (Option.isNone(read)) return null;
+    const shell = read.value;
+    if (shell === null || shell.deletedAt !== null) return "thread-deleted" as const;
+    if (shell.archivedAt !== null) return "thread-archived" as const;
+    if (
+      shell.lineage.relationshipToParent === "subagent" ||
+      (yield* isGroupBotThread(membership.threadId))
+    ) {
+      return "user" as const;
+    }
+    if (delivery !== null) {
+      const access = yield* remoteAccess(delivery, membership.threadId, "any").pipe(
+        Effect.match({
+          onFailure: (error) => (isTransientFailure(error) ? "unknown" : "ended"),
+          onSuccess: () => "granted",
+        }),
+      );
+      if (access === "unknown") return null;
+      if (access === "ended") return "share-ended" as const;
+    }
+    return (yield* stillShared) ? null : ("share-ended" as const);
+  });
+
+  /**
+   * Home to member on the channel. A view older than the one held is ignored, also a removal; a
+   * thread that cannot hold its place tells the home it left.
+   */
+  const applyChannelView = Effect.fn("LinkService.applyChannelView")(function* (
+    delivery: RelayLinkDelivery,
+    version: number | undefined,
+  ) {
+    const body = delivery.body;
+    if (body.kind !== "member-joined" && body.kind !== "member-left") return;
+    const threadId = delivery.target.threadId;
+    const held = (yield* listMemberships).find(
+      (membership) => membership.linkId === delivery.linkId && membership.threadId === threadId,
+    );
+    const incoming = version ?? (body.kind === "member-joined" ? body.version : undefined);
+    if (isStaleView(held?.version, incoming)) return;
+    const drop =
+      held === undefined
+        ? Effect.void
+        : store
+            .deleteRemoteMembership({ linkId: delivery.linkId, threadId })
+            .pipe(Effect.mapError(storeFailure));
+    if (body.kind === "member-left") {
+      if (held?.home.environmentId === delivery.sender.environmentId) yield* drop;
+      return;
+    }
+    if (!body.members.some((member) => sameThread(member, local(threadId)))) {
+      yield* drop;
+      return;
+    }
+    const reason = yield* cannotHold(delivery, { threadId }, Effect.succeed(true));
+    if (reason !== null) {
+      yield* drop;
+      yield* leaveGroup(
+        {
+          linkId: delivery.linkId,
+          threadId,
+          home: delivery.sender,
+          ...(incoming === undefined ? {} : { version: incoming }),
+        },
+        reason,
+      );
+      yield* flushLater;
+      return;
+    }
+    yield* store
+      .putRemoteMembership({
+        linkId: delivery.linkId,
+        threadId,
+        home: delivery.sender,
+        name: body.linkName,
+        status: body.status,
+        members: body.members,
+        homeAccountId: delivery.actingAccountId,
+        homeOrganization: delivery.actingOrganization,
+        relation: delivery.relation,
+        ...(incoming === undefined ? {} : { version: incoming }),
+      })
+      .pipe(Effect.mapError(storeFailure));
+  });
+
+  /**
+   * At the home: a member says whether its thread still holds its place. A leave from before the
+   * member's latest join is stale; an outdated member gets the group now, a stranger `null`.
+   */
+  const memberHolds = Effect.fn("LinkService.memberHolds")(function* (body: LinkMembershipBody) {
+    const group = (yield* listGroups).find((candidate) => candidate.linkId === body.linkId);
+    const member = { environmentId: body.sender.environmentId, threadId: body.sender.threadId };
+    const listed = group?.members.some((candidate) => sameThread(candidate, member)) === true;
+    const versions = yield* store
+      .groupVersions(body.linkId, member)
+      .pipe(Effect.mapError(storeFailure));
+    if (!body.held) {
+      if (group !== undefined && listed) {
+        yield* removeFromHome(group, member, body.reason ?? "share-ended", body.version);
+      }
+      return;
+    }
+    const speaker = group?.members.find((candidate) => isLocal(candidate));
+    if (group !== undefined && listed && speaker !== undefined) {
+      // A home restored from an older database answers with the member's version, or the member
+      // would keep ignoring it as stale.
+      if (body.version !== versions.version) {
+        const version = Math.max(versions.version, body.version);
+        yield* sendView(body.linkId, speaker, member, yield* groupView(group, version));
+      }
+    } else if (isLocal(body.target)) {
+      // Never older than what the member holds, or it would keep a group the home does not know.
+      yield* sendView(
+        body.linkId,
+        body.target,
+        member,
+        null,
+        Math.max(versions.version, body.version),
+      );
+    }
+    yield* flushLater;
+  });
+
+  /** Status and results from the channel; one for a task still settling is delivered again. */
+  const receiveFromChannel = Effect.fn("LinkService.receiveFromChannel")(function* (
+    delivery: RelayLinkDelivery,
+  ) {
+    const body = delivery.body;
+    if (body.kind === "status" || body.kind === "result") {
+      const row = yield* store.getTask(body.taskId).pipe(Effect.mapError(storeFailure));
+      if (row !== null && isLocal(row.requester) && sameThread(row.assignee, delivery.sender)) {
+        if (inFlight.has(row.taskId)) {
+          return yield* new LinkChannelPort.LinkInboundRetry({ cause: "still settling" });
+        }
+        yield* port.clearPending(row.taskId);
+        const task = yield* readTaskRecord(row);
+        // Running after this side gave up on it: told again to drop it.
+        if (body.kind === "status" && typeof task !== "string" && !isOpen(task)) {
+          yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+          yield* flushLater;
+        }
+      }
+    }
+    // This machine's own failure: delivered again, since the marker that would end the task is gone.
+    return yield* receiveKind(delivery).pipe(
+      Effect.catch((error) =>
+        isTransientFailure(error)
+          ? Effect.fail(new LinkChannelPort.LinkInboundRetry({ cause: error }))
+          : receiptOf(error),
+      ),
+    );
+  });
+
+  const isInboundRetry = Schema.is(LinkChannelPort.LinkInboundRetry);
+  /** Whatever goes wrong taking a channel delivery makes the channel deliver it again. */
+  const retryLater = <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, LinkChannelPort.LinkInboundRetry, R> =>
+    effect.pipe(
+      Effect.catchCause((cause) => {
+        const error = Cause.squash(cause);
+        return Effect.fail(
+          isInboundRetry(error) ? error : new LinkChannelPort.LinkInboundRetry({ cause: error }),
+        );
+      }),
+    );
+
+  yield* inbound.bind({
+    existing: (delivery) =>
+      delivery.body.kind === "task"
+        ? retryLater(writes.withPermits(1)(takenAgain(delivery, delivery.body)))
+        : Effect.succeed(null),
+    applyView: (delivery, info) => retryLater(applyChannelView(delivery, info.version)),
+    membership: (body) => retryLater(memberHolds(body)),
+    receive: (delivery) => retryLater(receiveFromChannel(delivery)),
+    sendLegacy: (envelope) =>
+      enqueueLegacy(envelope).pipe(
+        Effect.andThen(flushLater),
+        Effect.catchCause(logCause("Failed to queue a link envelope for the old path")),
+      ),
+  });
+
+  /**
+   * Start and each new binding: the home tells every remote member the group, and each member
+   * tells each home whether it still holds its place.
+   */
+  const reconcile = Effect.gen(function* () {
+    for (const group of yield* listGroups) {
+      const speaker = group.members.find((member) => isLocal(member));
+      const remote = group.members.filter((member) => !isLocal(member));
+      if (speaker === undefined || remote.length === 0) continue;
+      const { version } = yield* store
+        .groupVersions(group.linkId)
+        .pipe(Effect.mapError(storeFailure));
+      const view = yield* groupView(group, version);
+      for (const member of remote) yield* sendView(group.linkId, speaker, member, view);
+    }
+    for (const membership of yield* listMemberships) {
+      const reason = yield* cannotHold(
+        null,
+        membership,
+        homeStillShared(membership.threadId, true)(membership),
+      );
+      if (reason !== null) {
+        yield* store
+          .deleteRemoteMembership({ linkId: membership.linkId, threadId: membership.threadId })
+          .pipe(Effect.mapError(storeFailure));
+        yield* leaveGroup(membership, reason);
+        continue;
+      }
+      yield* sendOnChannel({
+        type: "link.membership",
+        body: {
+          linkId: membership.linkId,
+          sender: local(membership.threadId),
+          target: membership.home,
+          held: true,
+          version: membership.version ?? 0,
+        },
+      });
+    }
+    yield* reconnected;
+  }).pipe(Effect.catchCause(logCause("Failed to reconcile link groups over the message channel")));
+
+  /**
+   * After a reconnect: tasks run here say how they go, refused messages go again, and remote tasks
+   * are checked once for an environment that went away.
+   */
+  const reconnected = Effect.gen(function* () {
+    const recent = yield* store
+      .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
+      .pipe(Effect.mapError(storeFailure));
+    for (const row of recent) {
+      if (!isLocal(row.assignee) || isLocal(row.requester)) continue;
+      const run = yield* assigneeRun(row).pipe(Effect.orElseSucceed(() => undefined));
+      if (run !== undefined && !isTerminalRun(run)) {
+        yield* reportRun(row.assignee.threadId, run.id, { again: true });
+      }
+    }
+    yield* retryRefused();
+    yield* checkRemoteTasks(null);
+  }).pipe(Effect.catchCause(logCause("Failed to catch up linked threads after a reconnect")));
 
   // Catch up on threads archived or deleted while the server was down, on remote tasks it stopped
   // before their answer, and on link tasks whose run ended before its result was returned.
@@ -2258,17 +3115,80 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(storeFailure));
     for (const row of recent) yield* reclaimIntent(row).pipe(Effect.ignore);
     for (const row of recent) yield* delivery.result(row).pipe(Effect.ignore);
+    // Deadlines of tasks the channel holds; also once it is closed, until none is left.
+    for (const marker of yield* port.pending) {
+      const taskId = NodeId.make(marker.taskId);
+      if (marker.current) yield* scheduleDeadline(taskId, marker.createdAtMs);
+      else yield* expire(taskId);
+    }
     yield* flushOutbox;
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("Failed to reconcile link groups", { cause })),
     Effect.forkScoped,
   );
-  yield* flushOutbox.pipe(
-    Effect.repeat(Schedule.spaced("1 minute")),
-    Effect.delay("1 minute"),
+
+  yield* port.events.pipe(
+    Stream.runForEach((event) =>
+      channelEvent(event).pipe(
+        Effect.catchCause(logCause("Failed to handle a link channel event")),
+      ),
+    ),
     Effect.forkScoped,
   );
-  yield* checkRemoteTasks.pipe(
+  // Timers do not run while the machine sleeps: the first sync after waking also judges every
+  // task the wall clock says is past its deadline.
+  const judgeAfterSync = Effect.gen(function* () {
+    const now = yield* nowMs;
+    const due = new Set(awaitingSync);
+    for (const marker of yield* port.pending) {
+      if (marker.createdAtMs + LINK_TASK_DEADLINE_MS <= now) due.add(NodeId.make(marker.taskId));
+    }
+    yield* Effect.forEach(due, expire, { discard: true });
+  });
+  yield* port.synced.pipe(
+    Stream.runForEach(() => judgeAfterSync),
+    Effect.forkScoped,
+  );
+  yield* port.reconcile.pipe(
+    Stream.runForEach(() => reconcile),
+    Effect.forkScoped,
+  );
+  if (Option.isSome(shareSignals)) {
+    yield* (yield* shareSignals.value.subscribe).pipe(
+      Stream.runForEach((threadId) =>
+        port.open.pipe(
+          Effect.flatMap((open) =>
+            open
+              ? Effect.andThen(speakerViewsAgain(threadId), retryRefused(threadId))
+              : Effect.void,
+          ),
+        ),
+      ),
+      Effect.forkScoped,
+    );
+  }
+  if (Option.isSome(endpoints)) {
+    yield* (endpoints.value.tunnelConnectedBroadcast ?? Stream.empty).pipe(
+      // cloudflared opens several connections per reconnect; one catch-up covers them.
+      Stream.debounce("3 seconds"),
+      Stream.runForEach(() =>
+        port.open.pipe(Effect.flatMap((open) => (open ? reconnected : Effect.void))),
+      ),
+      Effect.forkScoped,
+    );
+  }
+
+  // With the channel closed, as before: the outbox every minute and remote tasks every 3 minutes.
+  // With it open, nothing on a timer: the outbox only while something waits in it.
+  yield* Effect.gen(function* () {
+    if (yield* port.open) {
+      const waiting = yield* store.listOutbox.pipe(Effect.orElseSucceed(() => []));
+      if (waiting.length === 0) return yield* Queue.take(outboxFilled);
+    }
+    yield* flushOutbox;
+  }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.delay("1 minute"), Effect.forkScoped);
+  yield* port.open.pipe(
+    Effect.flatMap((open) => (open ? Effect.void : checkRemoteTasks(null))),
     Effect.repeat(Schedule.spaced("3 minutes")),
     Effect.delay("3 minutes"),
     Effect.forkScoped,

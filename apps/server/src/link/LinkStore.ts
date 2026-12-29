@@ -84,6 +84,17 @@ export class LinkStore extends Context.Service<
       events: ReadonlyArray<UnsequencedLinkEvent>,
     ) => Effect.Effect<ReadonlyArray<LinkEvent>, LinkStoreError>;
     readonly hasCommand: (commandId: CommandId) => Effect.Effect<boolean, LinkStoreError>;
+    /**
+     * The group's view version (its latest event's sequence, 0 with none) and the version at
+     * which `member` last joined it, null when it never did.
+     */
+    readonly groupVersions: (
+      linkId: LinkGroupId,
+      member?: LinkThreadRef,
+    ) => Effect.Effect<
+      { readonly version: number; readonly joined: number | null },
+      LinkStoreError
+    >;
     readonly recordTask: (row: LinkTaskIndexRow) => Effect.Effect<void, LinkStoreError>;
     readonly getTask: (taskId: NodeId) => Effect.Effect<LinkTaskIndexRow | null, LinkStoreError>;
     /** Drops a task the other environment never took, or that this one called back. */
@@ -148,6 +159,16 @@ const encodeActivity = Schema.encodeEffect(ActivityJson);
 const EnvelopeJson = Schema.fromJsonString(RelayLinkEnvelope);
 const decodeEnvelope = Schema.decodeUnknownEffect(EnvelopeJson);
 const encodeEnvelope = Schema.encodeEffect(EnvelopeJson);
+
+interface LinkEventDbRow {
+  readonly sequence: number;
+  readonly event_id: string;
+  readonly link_id: string;
+  readonly command_id: string;
+  readonly event_type: string;
+  readonly occurred_at: string;
+  readonly payload_json: string;
+}
 
 interface TaskDbRow {
   readonly task_id: string;
@@ -248,6 +269,51 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.length > 0),
       NodeSqliteClient.readOnly,
       mapError("hasCommand"),
+    );
+
+  const groupVersions = (linkId: LinkGroupId, member?: LinkThreadRef) =>
+    Effect.all([
+      sql<{ readonly version: number | null }>`
+        SELECT MAX(sequence) AS version FROM link_events WHERE link_id = ${linkId}
+      `,
+      member === undefined
+        ? Effect.succeed([])
+        : sql<LinkEventDbRow>`
+            SELECT sequence, event_id, link_id, command_id, event_type, occurred_at, payload_json
+            FROM link_events
+            WHERE link_id = ${linkId}
+              AND event_type IN ('link.created', 'link.member-added', 'link.member-removed')
+            ORDER BY sequence
+          `,
+    ]).pipe(
+      Effect.flatMap(([[latest], rows]) =>
+        Effect.gen(function* () {
+          const same = (ref: LinkThreadRef) =>
+            ref.environmentId === member?.environmentId && ref.threadId === member.threadId;
+          let joined: number | null = null;
+          let present = false;
+          for (const row of rows) {
+            const event = yield* decodeEvent({
+              sequence: row.sequence,
+              eventId: row.event_id,
+              linkId: row.link_id,
+              commandId: row.command_id,
+              type: row.event_type,
+              occurredAt: row.occurred_at,
+              payload: yield* decodePayload(row.payload_json),
+            });
+            const added =
+              (event.type === "link.created" && event.payload.members.some(same)) ||
+              (event.type === "link.member-added" && same(event.payload.member));
+            if (added && !present) joined = event.sequence;
+            if (added) present = true;
+            if (event.type === "link.member-removed" && same(event.payload)) present = false;
+          }
+          return { version: latest?.version ?? 0, joined };
+        }),
+      ),
+      NodeSqliteClient.readOnly,
+      mapError("groupVersions"),
     );
 
   const recordTask = (row: LinkTaskIndexRow) =>
@@ -480,6 +546,7 @@ const make = Effect.gen(function* () {
     listGroups,
     commit,
     hasCommand,
+    groupVersions,
     recordTask,
     getTask,
     deleteTask,

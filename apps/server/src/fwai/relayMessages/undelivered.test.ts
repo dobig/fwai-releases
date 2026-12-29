@@ -99,11 +99,17 @@ const notice = (type: string): RelayUndeliveredBody => ({
   reason: "expired",
 });
 
-it.effect("registers nothing yet, with the switches open or closed, so nothing more is sent", () =>
+it.effect("registers only the vault hint, where its switch is open, so nothing more is sent", () =>
   Effect.gen(function* () {
-    for (const stage of ["dev", "prod"] as const) {
+    for (const [stage, open] of [
+      ["dev", ["vault.changed"]],
+      ["prod", []],
+    ] as const) {
       const features = yield* featureDesktopMessages().pipe(withStage(stage));
-      assert.deepStrictEqual(features, []);
+      assert.deepStrictEqual(
+        features.map((feature) => feature.definition.type),
+        [...open],
+      );
       const types = [
         RelayMessageTypes.handling({ definition: Note, handle: () => Effect.void }),
         ...features,
@@ -111,12 +117,15 @@ it.effect("registers nothing yet, with the switches open or closed, so nothing m
       const request = yield* firstRequest(types);
       assert.isTrue(request._tag === "Some");
       if (request._tag === "Some") {
-        assert.deepStrictEqual(request.value.accepts, [Note.type]);
+        assert.deepStrictEqual(request.value.accepts, [Note.type, ...open]);
         assert.deepStrictEqual(request.value.send, []);
       }
-      // Alone, they leave the channel silent.
-      assert.strictEqual((yield* firstRequest(features))._tag, "None");
     }
+    // Closed, they leave the channel silent.
+    assert.strictEqual(
+      (yield* firstRequest(yield* featureDesktopMessages().pipe(withStage("prod"))))._tag,
+      "None",
+    );
   }).pipe(Effect.scoped),
 );
 

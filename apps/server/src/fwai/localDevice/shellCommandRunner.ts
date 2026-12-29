@@ -181,6 +181,7 @@ export const make = Effect.fn("ShellCommandRunner.make")(function* (
         yield* onSpawned;
 
         const ready = yield* Deferred.make<void>();
+        const stdout = new PreludeFilter(marker, true);
         const pump = (
           stream: FwaiLocalExecOutputStream,
           bytes: Stream.Stream<Uint8Array, unknown>,
@@ -190,7 +191,8 @@ export const make = Effect.fn("ShellCommandRunner.make")(function* (
           const decoder = new TextDecoder();
           const emit = Effect.fn("ShellCommandRunner.emit")(function* (text: string) {
             const out = filter.push(text);
-            if (filter.ready) {
+            // Only stdout's marker starts the command; stderr's may be read first.
+            if (filter === stdout && filter.ready) {
               if (filter.path !== null && /[\\/]/u.test(filter.path)) loginPath = filter.path;
               yield* Deferred.succeed(ready, undefined);
             }
@@ -210,7 +212,6 @@ export const make = Effect.fn("ShellCommandRunner.make")(function* (
             Effect.ignore,
           );
         };
-        const stdout = new PreludeFilter(marker, true);
         const pumps = yield* Effect.all(
           [
             pump("stdout", handle.stdout, stdout),
