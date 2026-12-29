@@ -77,7 +77,11 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as ChatBotAttachmentFiles from "./ChatBotAttachmentFiles.ts";
-import type { ChatBotServiceJob } from "./ChatBotChannel.ts";
+import {
+  chatBotReportUnanswered,
+  holdChatBotDelivery,
+  type ChatBotServiceJob,
+} from "./ChatBotChannel.ts";
 import { makeChatBotChannelOps } from "./chatBotChannelOps.ts";
 import * as ChatBotGrants from "./ChatBotGrants.ts";
 import {
@@ -2877,8 +2881,19 @@ const make = Effect.gen(function* () {
 
   const receive: ChatBotService["Service"]["receive"] = Effect.fn("ChatBotService.receive")(
     function* (delivery) {
-      // fwai: on the message channel its deliveries come as messages, not posts.
-      if (yield* onChannel) return;
+      // fwai: a post on the message channel: the relay may have gone back to the old path.
+      if (channel !== null && (yield* channel.on)) {
+        // The relay counts it delivered: held as a channel delivery is, so it runs either way.
+        if (delivery.type === "delivery") {
+          const touched = yield* channel.sql.withTransaction(
+            holdChatBotDelivery(channel, delivery.envelope),
+          );
+          if (touched) yield* channel.signals.taskWake;
+          yield* channel.signals.wake;
+        }
+        // Refused, the old path takes over: a sync runs what was held and stops what was cancelled.
+        return yield* (yield* channel.on) ? probe : syncNow;
+      }
       if (delivery.type === "sync") return yield* syncNow;
       yield* accept(delivery.envelope, "post");
     },
@@ -3395,17 +3410,25 @@ const make = Effect.gen(function* () {
       Effect.withSpan("ChatBotService.channelWork"),
     );
 
+  /**
+   * Fallen back before it is written, the old sync runs as the report's refusal would have it:
+   * a refused channel message other than the report falls back without queuing one.
+   */
   const channelReport: Effect.Effect<void> = Effect.gen(function* () {
-    if (channel === null || !(yield* channel.on)) return;
+    if (channel === null) return;
+    if (!(yield* channel.on)) return yield* syncNow;
     const tasks = Option.isNone(scheduleHook) ? [] : yield* scheduleHook.value.bindings;
+    const botIds = (yield* store.bots).map((bot) => bot.id).slice(0, CHAT_BOT_REPORT_LIST_MAX);
+    const openDeliveryIds = (yield* store.open)
+      .map((row) => ChatBotDeliveryId.make(row.deliveryId))
+      .slice(0, CHAT_BOT_REPORT_LIST_MAX);
+    if (!(yield* channel.on)) return yield* syncNow;
     yield* channel.sendPlain({
       type: ChatBotReportMessage.type,
       key: CHAT_BOT_REPORT_KEY,
       body: {
-        botIds: (yield* store.bots).map((bot) => bot.id).slice(0, CHAT_BOT_REPORT_LIST_MAX),
-        openDeliveryIds: (yield* store.open)
-          .map((row) => ChatBotDeliveryId.make(row.deliveryId))
-          .slice(0, CHAT_BOT_REPORT_LIST_MAX),
+        botIds,
+        openDeliveryIds,
         scheduleKeys: tasks
           .map((task) => ({
             botId: ChatBotId.make(task.botId),
@@ -3421,6 +3444,21 @@ const make = Effect.gen(function* () {
       Effect.logWarning("Group AIs could not report to the relay", { cause }),
     ),
     Effect.withSpan("ChatBotService.channelReport"),
+  );
+
+  /** Asks the relay whether it still has the channel; once, until that report is answered. */
+  const probeLock = yield* Semaphore.make(1);
+  const probe: Effect.Effect<void> = probeLock.withPermits(1)(
+    Effect.gen(function* () {
+      if (channel === null) return;
+      if (!(yield* chatBotReportUnanswered(channel.sql))) return yield* channelReport;
+      // The report out answers for this one; fallen back meanwhile, the old sync is due now.
+      if (!(yield* channel.on)) yield* syncNow;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Group AIs could not probe the relay", { cause }),
+      ),
+    ),
   );
 
   /** A message the relay has no channel for, done the old way. */
@@ -3458,6 +3496,7 @@ const make = Effect.gen(function* () {
   )(
     function* (job) {
       if (job._tag === "Unsupported") return yield* unsupported(job.type, job.body);
+      if (job._tag === "Probe") return yield* probe;
       yield* store.botsChanged;
       const { botId, before, after } = job;
       if (after === null || after.status === "removed") return yield* unbind(botId);
