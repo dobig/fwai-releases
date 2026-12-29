@@ -41,6 +41,7 @@ import {
 } from "../fwaiSync/clientOperationErrors.ts";
 import { ManagedRelayRequestFailedError } from "../managedRelay.ts";
 import { PersonalAgentLayerOverride } from "../personalAgent.ts";
+import * as FwaiChatBotFixture from "./fwaiChatBotFixture.ts";
 import * as PersonalAgentFixture from "./fwaiPersonalAgentFixture.ts";
 
 export { FIXTURE_DM_ID, FIXTURE_GROUP_ID, FIXTURE_SELF_ID } from "./fwaiChatFixtureData.ts";
@@ -650,6 +651,101 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     }),
   );
 
+  /** Group AI changes in memory, as the relay's old endpoints make them. */
+  const botMemory: FwaiChatBotFixture.ChatBotFixtureOps = {
+    updateBot: (id, botId, change) =>
+      updateBots(id, (group) => ({
+        ...group,
+        bots: group.bots.map((bot) =>
+          bot.id !== botId
+            ? bot
+            : {
+                ...bot,
+                ...(change.name === undefined ? {} : { name: change.name }),
+                ...(change.policy === undefined ? {} : { policy: change.policy }),
+                ...(change.paused === undefined
+                  ? {}
+                  : change.paused
+                    ? { status: "paused" as const, pausedReason: "owner" as const }
+                    : { status: "active" as const, pausedReason: null }),
+              },
+        ),
+      })),
+    setBotCap: (id, cap) => updateBots(id, (group) => ({ ...group, botCap: cap })),
+    removeBot: fail,
+    cancelBotDelivery: (id, deliveryId) =>
+      updateBots(id, (group) => ({
+        ...group,
+        deliveries: group.deliveries.filter((delivery) => delivery.id !== deliveryId),
+      })),
+    retryBotDelivery: (id, deliveryId) =>
+      updateBots(id, (group) => ({
+        ...group,
+        failedDeliveries: group.failedDeliveries.filter((delivery) => delivery.id !== deliveryId),
+      })),
+    stopBotChain: fail,
+    decideBotPermission: (id, requestId, decision) =>
+      Effect.gen(function* () {
+        const decidedAt = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+        yield* updateGroup(id, (group) => ({
+          ...group,
+          permissionRequests: group.permissionRequests.map((card) =>
+            card.id !== requestId
+              ? card
+              : {
+                  ...card,
+                  state: decision.decision === "approve" ? "approved" : "denied",
+                  decidedAt,
+                  ...(decision.decision === "approve"
+                    ? { grantedOnce: decision.once, grantedAlways: decision.always }
+                    : {}),
+                  ...(decision.decision === "deny_snooze"
+                    ? { end: "snoozed" as const }
+                    : decision.decision === "ignore"
+                      ? { end: "ignored" as const }
+                      : {}),
+                },
+          ),
+        }));
+        return yield* ownPermissionCards;
+      }),
+    cancelBotPermission: (id, requestId) =>
+      updateBots(id, (group) => ({
+        ...group,
+        permissionRequests: group.permissionRequests.map((card) =>
+          card.id === requestId ? { ...card, state: "void", end: "cancelled" } : card,
+        ),
+      })),
+    pauseBotPermissions: (_id, botId, paused) =>
+      Effect.sync(() => {
+        if (paused) pausedPermissionBots.add(botId);
+        else pausedPermissionBots.delete(botId);
+      }).pipe(Effect.andThen(ownPermissionCards)),
+    setBotScheduleEnabled: (id, _botId, scheduleId, enabled) =>
+      updateBots(id, (group) => ({
+        ...group,
+        schedules: group.schedules.map((schedule) =>
+          schedule.id === scheduleId ? { ...schedule, enabled } : schedule,
+        ),
+      })),
+    deleteBotSchedule: (id, _botId, scheduleId) =>
+      updateBots(id, (group) => ({
+        ...group,
+        schedules: group.schedules.filter((schedule) => schedule.id !== scheduleId),
+      })),
+    confirmBotSchedule: (id) => botsNow(id),
+  };
+  // As in the app: on the message channel's engine, unless the fixture plays an older relay.
+  const botOps =
+    options.personalAgent?.sync === "legacy"
+      ? botMemory
+      : yield* FwaiChatBotFixture.onChannel({
+          memory: botMemory,
+          botsNow,
+          cards: ownPermissionCards,
+          online,
+        });
+
   const chat = RelayChat.RelayChat.of({
     preferences,
     refreshPreferences: Effect.void,
@@ -853,84 +949,8 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
       manage(answerRequest(requestId, "block")).pipe(Effect.asVoid),
     withdrawContactRequest: (requestId) =>
       manage(answerRequest(requestId, "withdraw")).pipe(Effect.asVoid),
-    updateBot: (id, botId, change) =>
-      updateBots(id, (group) => ({
-        ...group,
-        bots: group.bots.map((bot) =>
-          bot.id !== botId
-            ? bot
-            : {
-                ...bot,
-                ...(change.name === undefined ? {} : { name: change.name }),
-                ...(change.policy === undefined ? {} : { policy: change.policy }),
-                ...(change.paused === undefined
-                  ? {}
-                  : change.paused
-                    ? { status: "paused" as const, pausedReason: "owner" as const }
-                    : { status: "active" as const, pausedReason: null }),
-              },
-        ),
-      })),
-    setBotCap: (id, cap) => updateBots(id, (group) => ({ ...group, botCap: cap })),
-    removeBot: fail,
-    cancelBotDelivery: fail,
-    retryBotDelivery: (id, deliveryId) =>
-      updateBots(id, (group) => ({
-        ...group,
-        failedDeliveries: group.failedDeliveries.filter((delivery) => delivery.id !== deliveryId),
-      })),
-    stopBotChain: fail,
+    ...botOps,
     botPermissionRequests: ownPermissionCards,
-    decideBotPermission: (id, requestId, decision) =>
-      Effect.gen(function* () {
-        const decidedAt = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
-        yield* updateGroup(id, (group) => ({
-          ...group,
-          permissionRequests: group.permissionRequests.map((card) =>
-            card.id !== requestId
-              ? card
-              : {
-                  ...card,
-                  state: decision.decision === "approve" ? "approved" : "denied",
-                  decidedAt,
-                  ...(decision.decision === "approve"
-                    ? { grantedOnce: decision.once, grantedAlways: decision.always }
-                    : {}),
-                  ...(decision.decision === "deny_snooze"
-                    ? { end: "snoozed" as const }
-                    : decision.decision === "ignore"
-                      ? { end: "ignored" as const }
-                      : {}),
-                },
-          ),
-        }));
-        return yield* ownPermissionCards;
-      }),
-    cancelBotPermission: (id, requestId) =>
-      updateBots(id, (group) => ({
-        ...group,
-        permissionRequests: group.permissionRequests.map((card) =>
-          card.id === requestId ? { ...card, state: "void", end: "cancelled" } : card,
-        ),
-      })),
-    pauseBotPermissions: (_id, botId, paused) =>
-      Effect.sync(() => {
-        if (paused) pausedPermissionBots.add(botId);
-        else pausedPermissionBots.delete(botId);
-      }).pipe(Effect.andThen(ownPermissionCards)),
-    setBotScheduleEnabled: (id, _botId, scheduleId, enabled) =>
-      updateBots(id, (group) => ({
-        ...group,
-        schedules: group.schedules.map((schedule) =>
-          schedule.id === scheduleId ? { ...schedule, enabled } : schedule,
-        ),
-      })),
-    deleteBotSchedule: (id, _botId, scheduleId) =>
-      updateBots(id, (group) => ({
-        ...group,
-        schedules: group.schedules.filter((schedule) => schedule.id !== scheduleId),
-      })),
-    confirmBotSchedule: (id) => botsNow(id),
     localHistory,
     deleteLocalHistory: () => Effect.void,
     localAttachment,

@@ -59,8 +59,19 @@ export type ClientSyncTransport = (
   request: RelayClientSyncRequest,
 ) => Effect.Effect<RelayClientSyncResponse, ClientSyncTransportFailure>;
 
+/** A `readBack` item as the response that concluded its operation read and applied it. */
+export interface ReadBack {
+  readonly ref: TopicRef;
+  readonly body: unknown;
+}
+
 export type OperationOutcome =
-  | { readonly _tag: "Accepted"; readonly data?: unknown }
+  | {
+      readonly _tag: "Accepted";
+      readonly data?: unknown;
+      /** Of its `readBack` items, those its concluding response read and applied. */
+      readonly readBack?: ReadonlyArray<ReadBack>;
+    }
   /** `data`: the relay's short reason, if it gave one; an old endpoint's own failure. */
   | { readonly _tag: "Refused"; readonly code: string; readonly data?: unknown }
   /** Sent without an answer before the old endpoint took over: it may or may not have run. */
@@ -108,6 +119,11 @@ export interface ClientOperationHandler<B = unknown> {
   readonly ttlSeconds?: number;
   /** Topic items to read back in the same request. */
   readonly affects?: (body: B) => ReadonlyArray<TopicRef>;
+  /**
+   * Of `affects`, those read back in its request even when nothing follows them, for a caller
+   * that answers with what changed; followed only for that request.
+   */
+  readonly readBack?: (body: B) => ReadonlyArray<TopicRef>;
   /** An operation never sent may be replaced by a newer one of its key. */
   readonly replaceUnsent?: boolean;
   /** Both paths dedupe it by the same id of its own, so the old one may take it after any send. */
@@ -219,6 +235,10 @@ interface ItemState {
   notBefore: number;
   failures: number;
   refetches: number;
+  /** Not followed: kept only while requests read it back (`holds`), then dropped. */
+  once: boolean;
+  /** Requests out that read it back for their operations. */
+  holds: number;
 }
 
 interface PendingOperation {
@@ -343,7 +363,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
   });
 
   const scheduleRead = Effect.gen(function* () {
-    const waiting = [...items.values()].filter(
+    const waiting = lasting().filter(
       (state) => state.dirty && state.notBefore > 0 && !unsupportedTopics.has(state.ref.topic),
     );
     if (waiting.length === 0 || !usable()) return;
@@ -383,6 +403,23 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     state.writes += 1;
   };
   const itemOf = (ref: TopicRef) => items.get(refId(ref));
+  const newItem = (ref: TopicRef, once: boolean): ItemState => ({
+    ref,
+    pos: undefined,
+    counter: 0,
+    writes: 0,
+    inFlight: 0,
+    buffered: [],
+    flushing: false,
+    dirty: !once,
+    notBefore: 0,
+    failures: 0,
+    refetches: 0,
+    once,
+    holds: 0,
+  });
+  /** What is followed: an operation's one-off read-back is never read on its own. */
+  const lasting = () => [...items.values()].filter((state) => !state.once);
   /** Still the follow a request was sent for: an unfollow and a new follow make a new one. */
   const followed = (state: ItemState) => items.get(refId(state.ref)) === state;
 
@@ -476,6 +513,8 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
      * reads already show.
      */
     conclude: Effect.Effect<Concluded>,
+    /** Filled with each item this response applied, by ref, with the body it applied. */
+    applied?: Map<string, unknown>,
   ) {
     const askedById = new Map(asked.map((entry) => [refId(entry.state.ref), entry]));
     const seen = new Set<string>();
@@ -626,6 +665,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       });
       state.counter += 1;
       state.writes += 1;
+      applied?.set(refId(state.ref), entry.body);
       if (handler.definition.kind === "whole") state.pos = readAgain ? undefined : receive.pos;
       if (readAgain) {
         refetch(state);
@@ -640,7 +680,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     }
     if (generation !== sentGeneration) return;
     // Every item of such a topic, including follows made while this request was out.
-    const legacy = [...items.values()].filter((state) => newlyUnsupported.has(state.ref.topic));
+    const legacy = lasting().filter((state) => newlyUnsupported.has(state.ref.topic));
     yield* readLegacy(legacy.map((state) => state.ref));
     // Either line may leave items to read again; the read line asks for them (or waits).
     if (asked.some((entry) => entry.state.dirty)) yield* kickRead;
@@ -667,7 +707,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     if (fallback) return;
     fallback = true;
     yield* Effect.logInfo("The relay has no client sync entry; using the old endpoints");
-    yield* readLegacy([...items.values()].map((state) => state.ref));
+    yield* readLegacy(lasting().map((state) => state.ref));
     yield* kickSend;
   });
 
@@ -675,7 +715,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     if (!usable()) return;
     const at = yield* now;
     const all = readAll;
-    const candidates = [...items.values()].filter(
+    const candidates = lasting().filter(
       (state) =>
         !unsupportedTopics.has(state.ref.topic) && (all || (state.dirty && state.notBefore <= at)),
     );
@@ -750,7 +790,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
   const affected = (operation: PendingOperation) =>
     (operation.handler.affects?.(operation.body) ?? []).flatMap((ref) => {
       const state = itemOf(ref);
-      return state === undefined ? [] : [state];
+      return state === undefined || state.once ? [] : [state];
     });
 
   /**
@@ -925,6 +965,13 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
         change(state);
         affectedStates.set(refId(state.ref), state);
       }
+      for (const ref of operation.handler.readBack?.(operation.body) ?? []) {
+        if (!topics.has(ref.topic) || !topicServed(ref.topic) || itemOf(ref) !== undefined)
+          continue;
+        const state = newItem(ref, true);
+        items.set(refId(ref), state);
+        affectedStates.set(refId(ref), state);
+      }
     }
     const tellUnanswered = (operations: ReadonlyArray<PendingOperation>) =>
       Effect.forEach(operations, (operation) =>
@@ -934,6 +981,8 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       );
     // Recorded after every operation of the batch counted its change.
     const asked = [...affectedStates.values()].map((state) => ({ state, counter: state.counter }));
+    // Held while out: an unfollow meanwhile leaves the item for this read-back, then drops it.
+    for (const { state } of asked) state.holds += 1;
     const sentGeneration = generation;
     const sentAccount = account;
     let done = false;
@@ -992,6 +1041,8 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
           const stoppedKeys = new Set<string>();
           // A caller that waits on an outcome then already sees what the response read back.
           const later: Settled = [];
+          /** Taken by the old endpoint: this response's reads are from before it ran. */
+          const tookLegacy = new Set<PendingOperation>();
           const conclude = Effect.gen(function* () {
             const overtaken = new Set<ItemState>();
             const ran: Array<ItemState> = [];
@@ -1018,6 +1069,12 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
               }
               if (entry.refused === "unsupported") {
                 unsupportedTypes.add(operation.type);
+                tookLegacy.add(operation);
+                // Its one-off read-backs were read before it ran: not applied either.
+                for (const ref of operation.handler.readBack?.(operation.body) ?? []) {
+                  const state = itemOf(ref);
+                  if (state?.once === true) overtaken.add(state);
+                }
                 // Behind one of its key that went unanswered: it goes the old way next pass.
                 if (stoppedKeys.has(operation.key)) continue;
                 const legacy = yield* toLegacy(operation, later);
@@ -1044,10 +1101,19 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
             if (readAgain) yield* kickRead;
             return { overtaken, ran } satisfies Concluded;
           });
-          yield* applyReads(response, served, sentGeneration, conclude).pipe(
+          const applied = new Map<string, unknown>();
+          // An operation that ran answers with what this same response read back for it.
+          const withReadBack = (operation: PendingOperation, outcome: OperationOutcome) => {
+            if (outcome._tag !== "Accepted" || tookLegacy.has(operation)) return outcome;
+            const readBack = (operation.handler.readBack?.(operation.body) ?? []).flatMap((ref) =>
+              applied.has(refId(ref)) ? [{ ref, body: applied.get(refId(ref)) }] : [],
+            );
+            return readBack.length === 0 ? outcome : { ...outcome, readBack };
+          };
+          yield* applyReads(response, served, sentGeneration, conclude, applied).pipe(
             Effect.ensuring(
               Effect.forEach(later, ([operation, outcome]) =>
-                Deferred.succeed(operation.outcome, outcome),
+                Deferred.succeed(operation.outcome, withReadBack(operation, outcome)),
               ),
             ),
           );
@@ -1068,6 +1134,12 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       Effect.onExit((exit) =>
         Effect.gen(function* () {
           for (const operation of batch) operation.inFlight = false;
+          for (const { state } of asked) {
+            state.holds -= 1;
+            if (state.holds === 0 && state.once && itemOf(state.ref) === state) {
+              items.delete(refId(state.ref));
+            }
+          }
           if (exit._tag === "Success" || done || generation !== sentGeneration) return;
           for (const operation of batch) operation.inconclusive = true;
           yield* tellUnanswered(batch);
@@ -1116,7 +1188,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       if (!usable()) return false;
       if (readAll) return true;
       // An item of a topic the relay does not serve is read the old way, never by this line.
-      return [...items.values()].some(
+      return lasting().some(
         (state) => state.dirty && state.notBefore === 0 && !unsupportedTopics.has(state.ref.topic),
       );
     },
@@ -1168,25 +1240,30 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
   });
 
   const follow = Effect.fn("ClientSyncEngine.follow")(function* (ref: TopicRef) {
-    if (!topics.has(ref.topic) || account === null || items.has(refId(ref))) return;
-    items.set(refId(ref), {
-      ref,
-      pos: undefined,
-      counter: 0,
-      writes: 0,
-      inFlight: 0,
-      buffered: [],
-      flushing: false,
-      dirty: true,
-      notBefore: 0,
-      failures: 0,
-      refetches: 0,
-    });
+    if (!topics.has(ref.topic) || account === null) return;
+    const held = itemOf(ref);
+    if (held !== undefined && !held.once) return;
+    if (held === undefined) {
+      items.set(refId(ref), newItem(ref, false));
+    } else {
+      // Held by an operation's read-back: followed from now, and read as a new follow is.
+      held.once = false;
+      held.pos = undefined;
+      held.dirty = true;
+      held.notBefore = 0;
+    }
     if (topicServed(ref.topic)) yield* kickRead;
     else yield* readLegacy([ref]);
   });
 
-  const unfollow = (ref: TopicRef) => Effect.sync(() => void items.delete(refId(ref)));
+  const unfollow = (ref: TopicRef) =>
+    Effect.sync(() => {
+      const state = itemOf(ref);
+      if (state === undefined) return;
+      // A request out still reads it back for its operation: dropped when that ends.
+      if (state.holds > 0) state.once = true;
+      else items.delete(refId(ref));
+    });
 
   const submit = Effect.fn("ClientSyncEngine.submit")(function* (input: SubmitInput) {
     const settled = (outcome: OperationOutcome) => Effect.succeed(outcome);
@@ -1257,12 +1334,12 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       return;
     }
     if (!usable()) {
-      yield* readLegacy([...items.values()].map((state) => state.ref));
+      yield* readLegacy(lasting().map((state) => state.ref));
       // The old endpoints send what waited for the network too.
       if (queue.length > 0) yield* kickSend;
       return;
     }
-    for (const state of items.values()) {
+    for (const state of lasting()) {
       state.notBefore = 0;
       state.failures = 0;
     }
@@ -1270,7 +1347,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     readAll = true;
     yield* kickRead;
     yield* readLegacy(
-      [...items.values()]
+      lasting()
         .filter((state) => unsupportedTopics.has(state.ref.topic))
         .map((state) => state.ref),
     );

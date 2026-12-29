@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import { ConnectionBlockedError, ConnectionTransientError } from "../connection/model.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
 import * as RelayChatConversations from "../relay/chatConversations.ts";
+import { ClientOperationOffline } from "../relay/fwaiSync/clientOperationErrors.ts";
 import { fwaiGroupAiFailureText, fwaiGroupAiOutcome } from "./fwaiGroupAiAction.ts";
 
 const schedule = {
@@ -230,6 +231,10 @@ describe("group_ai client action", () => {
         }),
       ),
     ).toBe("The relay could not be reached from the app (offline).");
+    // Not sent on the message channel: no network.
+    expect(fwaiGroupAiFailureText(new ClientOperationOffline())).toBe(
+      "The relay could not be reached from the app (offline).",
+    );
     expect(fwaiGroupAiFailureText(new RelayChatConversations.ChatStaleError())).toContain(
       "signed-in account changed",
     );

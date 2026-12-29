@@ -391,7 +391,7 @@ const FIXTURE_PERMISSION_REASON = `Bob asked me to clean up the 2.3 release thre
 export const FIXTURE_WAITING_REQUEST = `@Planner before the 10:00 sync, pull last night's staging build numbers from the release dashboard and compare them with what the "Release notes 2.4" thread says shipped. The dashboard login is saved in your vault as STAGING_DASHBOARD_TOKEN.`;
 
 /** Bob's request Reviewer answered with progress; its e2e run goes on in the background. */
-const FIXTURE_BACKGROUND_DELIVERY_ID = "fixture-delivery-background";
+export const FIXTURE_BACKGROUND_DELIVERY_ID = "fixture-delivery-background";
 const FIXTURE_BACKGROUND_REQUEST = `@Reviewer the Android e2e suite keeps timing out on the shared runners. Grab a G4 runner, run the full suite on the release branch there, and tell us which tests still fail.`;
 const FIXTURE_BACKGROUND_PROGRESS = `Started. All shared runners are busy, so I queued a reservation for a G4 runner (position 3 in the queue, usually 10–20 minutes) and set the suite to start on it as soon as it is ours.
 

@@ -40,6 +40,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   CHAT_MESSAGE_PREVIEW_MAX_LENGTH,
+  RelayChatBotRefusedCode as RelayChatBotRefusedCodeSchema,
   chatAttachmentIsVideo,
   chatSearchQueryReady,
 } from "@t3tools/contracts";
@@ -47,6 +48,7 @@ import {
   CHAT_DELIVERED_PER_OPERATION,
   CHAT_SEND_TTL_SECONDS,
   CHAT_SYNC_ACCOUNT_KEY,
+  RELAY_CLIENT_CHAT_BOT_NOT_FOUND,
   ChatBlockSet,
   ChatContactRemove,
   ChatContactRequestAccept,
@@ -116,6 +118,7 @@ import {
   chatLocalSearchTerms,
   FwaiChatStore,
 } from "./fwaiChatStore.ts";
+import * as FwaiChatBotOps from "./fwaiChatBotOps.ts";
 import { type ChatOutboxHandle, type ChatOutboxRow, FwaiChatOutbox } from "./fwaiChatOutbox.ts";
 import * as FwaiChatRelay from "./fwaiChatRelay.ts";
 import {
@@ -136,6 +139,7 @@ import {
 } from "./fwaiSync/chatOperationsSync.ts";
 import {
   ClientOperationOffline,
+  ClientOperationRefused,
   ClientOperationUnknown,
 } from "./fwaiSync/clientOperationErrors.ts";
 import {
@@ -268,7 +272,15 @@ export type ChatFailure =
   | "unknown"
   | "failed";
 
+const isOperationRefused = Schema.is(ClientOperationRefused);
+const isBotRefusedCode = Schema.is(RelayChatBotRefusedCodeSchema);
+
 export function chatFailure(error: unknown): ChatFailure {
+  // fwai: a group AI operation's refusal on the message channel (fwaiChatBotOps.ts).
+  if (isOperationRefused(error)) {
+    if (error.code === RELAY_CLIENT_CHAT_BOT_NOT_FOUND) return "bot_not_found";
+    return isBotRefusedCode(error.code) ? error.code : "failed";
+  }
   const tagged = error as { readonly _tag?: unknown; readonly cause?: unknown } | null;
   if (isOperationOffline(error)) return "no_network";
   if (isOperationUnknown(error)) return "unknown";
@@ -873,7 +885,7 @@ export class RelayChatConversations extends Context.Service<
         readonly grant?: ChatBotGrant;
         readonly confirmHighRisk?: ReadonlyArray<FwaiPermissionId>;
       },
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /**
      * Reads a group's AIs, deliveries and schedules from the relay now and shows them; the bot
      * changes above answer with the same, so a change needs no second read.
@@ -883,21 +895,21 @@ export class RelayChatConversations extends Context.Service<
     readonly setBotCap: (
       conversationId: string,
       cap: ChatBotGroupCap,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /** Its owner, or the group's owner or admins, take an AI out of the group. */
     readonly removeBot: (
       conversationId: string,
       botId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly cancelBotDelivery: (
       conversationId: string,
       deliveryId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /** Whoever started a failed AI delivery, or the AI's owner, runs it again as a new one. */
     readonly retryBotDelivery: (
       conversationId: string,
       deliveryId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /** fwai: every permission card of the caller's own AIs, across groups. */
     readonly botPermissionRequests: Effect.Effect<
       RelayChatBotPermissionRequestsResponse,
@@ -908,39 +920,45 @@ export class RelayChatConversations extends Context.Service<
       conversationId: string,
       requestId: string,
       decision: RelayChatBotPermissionDecisionRequest,
-    ) => Effect.Effect<RelayChatBotPermissionRequestsResponse, ChatError>;
+    ) => Effect.Effect<
+      RelayChatBotPermissionRequestsResponse,
+      FwaiChatBotOps.ChatBotOperationError
+    >;
     /** fwai: whoever asked, the AI's owner or an admin withdraws a card. */
     readonly cancelBotPermission: (
       conversationId: string,
       requestId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly pauseBotPermissions: (
       conversationId: string,
       botId: string,
       paused: boolean,
-    ) => Effect.Effect<RelayChatBotPermissionRequestsResponse, ChatError>;
+    ) => Effect.Effect<
+      RelayChatBotPermissionRequestsResponse,
+      FwaiChatBotOps.ChatBotOperationError
+    >;
     /** Cancels every unfinished AI delivery the chain started. */
     readonly stopBotChain: (
       conversationId: string,
       chainId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly setBotScheduleEnabled: (
       conversationId: string,
       botId: string,
       scheduleId: string,
       enabled: boolean,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly deleteBotSchedule: (
       conversationId: string,
       botId: string,
       scheduleId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly confirmBotSchedule: (
       conversationId: string,
       botId: string,
       scheduleId: string,
       updatedAt: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /** Whether this device holds history for the signed-in account. */
     readonly localHistory: SubscriptionRef.SubscriptionRef<ChatLocalHistoryState>;
     /**
@@ -4627,6 +4645,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     },
     read: boolean,
   ) {
+    // fwai: one from before an account switch writes nothing, its versions included.
+    if ((yield* opEpoch) !== epoch) return;
     const versions = groupVersions.get(id) ?? { links: 0, invitations: 0, bots: 0 };
     const take = (part: keyof typeof versions, present: boolean) => {
       if (!present) return false;
@@ -4993,7 +5013,9 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         const waiter = yield* Deferred.make<RelayChatBotPermissionRequestsResponse, ChatError>();
         botPermissionWaiters.add(waiter);
         const ref = refs.botPermissions;
+        // Already followed for another caller: read again, so this one sees what happened since.
         if (!followed.has(refKey(ref))) yield* followRef(ref);
+        else yield* sync.hint(ref);
         // The engine settles unanswered when it is offline or its read failed and waits to
         // retry: then the old read at once, not after the wait.
         yield* Effect.raceFirst(Deferred.await(waiter).pipe(Effect.ignore), sync.idle).pipe(
@@ -5348,6 +5370,33 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       });
       return touch.pipe(Effect.andThen(f(...args)), Effect.ensuring(touch));
     };
+  /**
+   * Syncing: group AI management on the message channel, read back in the same request
+   * (fwaiChatBotOps.ts); off it, the old endpoints below as before.
+   */
+  const botOps = syncing
+    ? FwaiChatBotOps.make({
+        sync,
+        refs,
+        request,
+        applyBots,
+        // Not read back in its own response (cut, overtaken or not served): read once more.
+        // It ran either way, so a failure of that read is "unknown", never the operation's.
+        botsAfter: (id) =>
+          readBots(id).pipe(
+            Effect.tap(() => bumpBots),
+            Effect.tapError(() =>
+              Effect.logInfo("A group AI operation ran; reading it back failed"),
+            ),
+            Effect.mapError(() => new ClientOperationUnknown()),
+          ),
+        cardsAfter: botPermissionRequests.pipe(
+          Effect.tapError(() => Effect.logInfo("A card operation ran; reading the cards failed")),
+          Effect.mapError(() => new ClientOperationUnknown()),
+        ),
+      })
+    : undefined;
+
   const ownLists = () => [refs.contacts];
   const groupOf = (id: string, ..._rest: ReadonlyArray<unknown>) => [refs.group(id)];
 
@@ -5649,36 +5698,50 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     ignoreContactRequest: (requestId) => operations.ignoreContactRequest({ requestId }),
     blockContactRequest: (requestId) => operations.blockContactRequest({ requestId }),
     withdrawContactRequest: (requestId) => operations.withdrawContactRequest({ requestId }),
-    updateBot: botAction("updateBot", FwaiChatRelay.updateBot),
+    updateBot: botOps?.updateBot ?? botAction("updateBot", FwaiChatRelay.updateBot),
     readBots: touching(groupOf, readBots),
-    setBotCap: botAction("setBotCap", FwaiChatRelay.setBotCap),
-    removeBot: botAction("removeBot", FwaiChatRelay.removeBot),
-    cancelBotDelivery: botAction("cancelBotDelivery", FwaiChatRelay.cancelBotDelivery),
-    retryBotDelivery: botAction("retryBotDelivery", FwaiChatRelay.retryBotDelivery),
-    stopBotChain: botAction("stopBotChain", FwaiChatRelay.stopBotChain),
+    setBotCap: botOps?.setBotCap ?? botAction("setBotCap", FwaiChatRelay.setBotCap),
+    removeBot: botOps?.removeBot ?? botAction("removeBot", FwaiChatRelay.removeBot),
+    cancelBotDelivery:
+      botOps?.cancelBotDelivery ?? botAction("cancelBotDelivery", FwaiChatRelay.cancelBotDelivery),
+    retryBotDelivery:
+      botOps?.retryBotDelivery ?? botAction("retryBotDelivery", FwaiChatRelay.retryBotDelivery),
+    stopBotChain: botOps?.stopBotChain ?? botAction("stopBotChain", FwaiChatRelay.stopBotChain),
     botPermissionRequests,
     decideBotPermission: Effect.fn("RelayChatConversations.decideBotPermission")(function* (
       id: string,
       requestId: string,
       decision: RelayChatBotPermissionDecisionRequest,
     ) {
+      const readAgain = readBots(id).pipe(Effect.ignore);
+      if (botOps !== undefined) {
+        return yield* botOps.decideBotPermission(id, requestId, decision, readAgain);
+      }
       const response = yield* request(
         FwaiChatRelay.decideBotPermissionRequest(id, requestId, decision),
       );
-      yield* readBots(id).pipe(Effect.ignore);
+      yield* readAgain;
       return response;
     }),
-    cancelBotPermission: botAction("cancelBotPermission", FwaiChatRelay.cancelBotPermissionRequest),
+    cancelBotPermission:
+      botOps?.cancelBotPermission ??
+      botAction("cancelBotPermission", FwaiChatRelay.cancelBotPermissionRequest),
     pauseBotPermissions: Effect.fn("RelayChatConversations.pauseBotPermissions")(function* (
       id: string,
       botId: string,
       paused: boolean,
     ) {
+      if (botOps !== undefined) return yield* botOps.pauseBotPermissions(id, botId, paused);
       return yield* request(FwaiChatRelay.pauseBotPermissionRequests(id, botId, paused));
     }),
-    setBotScheduleEnabled: botAction("setBotScheduleEnabled", FwaiChatRelay.setBotScheduleEnabled),
-    deleteBotSchedule: botAction("deleteBotSchedule", FwaiChatRelay.deleteBotSchedule),
-    confirmBotSchedule: botAction("confirmBotSchedule", FwaiChatRelay.confirmBotSchedule),
+    setBotScheduleEnabled:
+      botOps?.setBotScheduleEnabled ??
+      botAction("setBotScheduleEnabled", FwaiChatRelay.setBotScheduleEnabled),
+    deleteBotSchedule:
+      botOps?.deleteBotSchedule ?? botAction("deleteBotSchedule", FwaiChatRelay.deleteBotSchedule),
+    confirmBotSchedule:
+      botOps?.confirmBotSchedule ??
+      botAction("confirmBotSchedule", FwaiChatRelay.confirmBotSchedule),
   };
   // Every call is an operation of the epoch it started in (streams and refs pass through).
   const stampedService = Object.fromEntries(

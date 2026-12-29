@@ -1499,6 +1499,7 @@ export * from "./relayChatSync.ts";
 export * from "./relayChatSend.ts";
 export * from "./relayChatOperations.ts";
 export * from "./relayClientAgentShares.ts";
+export * from "./relayClientChatBots.ts";
 export * from "./relayClientChatOperations.ts";
 export * from "./agentMessages.ts";
 export * from "./chatBotMessages.ts";

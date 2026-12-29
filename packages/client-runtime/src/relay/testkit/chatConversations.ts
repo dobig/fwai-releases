@@ -5,6 +5,7 @@ import type {
   ChatBotMentionOutcome,
   ChatConversationSummary,
   ChatGroupPermission,
+  RelayChatBotPermissionRequestsResponse,
   RelayChatBotsResponse,
   ChatInvitation,
   ChatMessage,
@@ -171,6 +172,14 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   /** The group's AIs as the relay lists them; `failBots` makes the read fail. */
   const bots = yield* Ref.make<RelayChatBotsResponse>({ bots: [], deliveries: [], schedules: [] });
   const failBots = yield* Ref.make(false);
+  /** The old read of the owner's cards fails. */
+  const failCards = yield* Ref.make(false);
+  /** The owner's cards as the relay lists them, read the old way or on the channel. */
+  const botCards = yield* Ref.make<RelayChatBotPermissionRequestsResponse>({
+    requests: [],
+    silenced: [],
+    pausedBotIds: [],
+  });
   /** What the relay says of the AIs the next sends name. */
   const botMentions = yield* Ref.make<ReadonlyArray<ChatBotMentionOutcome>>([]);
   /** Edits and recalls the relay has counted. */
@@ -258,9 +267,25 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   /** The person's contacts as the relay lists them, and the event seq it hands out. */
   const contactIds = yield* Ref.make<ReadonlyArray<string>>([]);
   const eventSeq = yield* Ref.make(10);
+  /**
+   * fwai: answers each operation a sync request sends, in order, before its topics are read; an
+   * operation it leaves undefined has no conclusion, and a failure loses the whole response. None
+   * is answered by default.
+   */
+  const syncOperations = yield* Ref.make<
+    (
+      message: unknown,
+    ) => Effect.Effect<
+      RelayClientMessageResult | undefined,
+      ManagedRelay.ManagedRelayRequestFailedError
+    >
+  >(() => Effect.undefined);
   /** Group roles the relay set for each member, through either path, in order. */
   const roleChanges = yield* Ref.make<ReadonlyArray<string>>([]);
-  /** Every operation the channel's requests carried, in order, whatever became of them. */
+  /**
+   * Every operation the channel's requests carried, in order, whatever became of them; group AI
+   * operations go to `syncOperations` instead.
+   */
   const syncSent = yield* Ref.make<ReadonlyArray<{ readonly id: string; readonly type: string }>>(
     [],
   );
@@ -277,7 +302,11 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   >([]);
   const fakeChatClient = {
     listChatBotPermissionRequests: () =>
-      record("bot-permissions").pipe(Effect.as({ requests: [], silenced: [], pausedBotIds: [] })),
+      Effect.gen(function* () {
+        yield* record("bot-permissions");
+        if (yield* Ref.get(failCards)) return yield* failed();
+        return yield* Ref.get(botCards);
+      }),
     uploadChatAttachment: ({
       query,
       payload,
@@ -750,7 +779,14 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
       const results: Array<RelayClientMessageResult> = [];
       const blocked = new Set<string>();
       const unsupportedTypes = yield* Ref.get(syncUnsupportedTypes);
+      const answer = yield* Ref.get(syncOperations);
       for (const raw of payload.send) {
+        // Group AI management answers through `syncOperations`.
+        if ((raw as { readonly type: string }).type.startsWith("chat.bot.")) {
+          const result = yield* answer(raw);
+          if (result !== undefined) results.push(result);
+          continue;
+        }
         const sent = raw as {
           readonly id: RelayClientMessageResult["id"];
           readonly type: string;
@@ -850,7 +886,7 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
             break;
           }
           case ChatBotPermissionsTopic.topic: {
-            const value = { requests: [], silenced: [], pausedBotIds: [] };
+            const value = yield* Ref.get(botCards);
             whole(item.topic, item.key, item.pos, value, value);
             break;
           }
@@ -1032,6 +1068,7 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     own,
     syncGate,
     syncGone,
+    syncOperations,
     syncSent,
     roleChanges,
     syncMessagesGone,
@@ -1072,6 +1109,8 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     groups,
     bots,
     failBots,
+    failCards,
+    botCards,
     botMentions,
   };
 });

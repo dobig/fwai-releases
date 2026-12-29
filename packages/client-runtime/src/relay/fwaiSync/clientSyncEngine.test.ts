@@ -1273,3 +1273,121 @@ describe("review cases", () => {
       }).pipe(Effect.scoped),
   );
 });
+
+describe("an operation's one-off read-back", () => {
+  const SetAnswered = defineRelayMessageType({
+    type: "test.set-answered",
+    latest: false,
+    maxTtlSeconds: 60,
+    body: Schema.Struct({ v: Schema.Number }),
+  });
+  const withReadBack = Effect.gen(function* () {
+    const w = yield* world();
+    w.engine.registerOperations([
+      operationHandler({
+        definition: SetAnswered,
+        affects: () => [listItem],
+        readBack: () => [listItem],
+        legacy: () => Effect.succeed({ _tag: "Accepted" }),
+      }),
+    ]);
+    return w;
+  });
+  const sendSet = (w: Effect.Success<typeof withReadBack>) =>
+    w.engine
+      .send({ type: SetAnswered.type, key: "k", body: { v: 3 } })
+      .pipe(Effect.forkChild({ startImmediately: true }));
+
+  it.effect("reads an item nobody follows in the operation's request, and answers with it", () =>
+    Effect.gen(function* () {
+      const w = yield* withReadBack;
+      const sending = yield* sendSet(w);
+      const send = yield* w.take;
+      expect(send.request.have).toEqual([listItem]);
+      yield* w.answer(send, {
+        results: [{ id: idOf(send) }],
+        receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+      });
+      expect(yield* Fiber.join(sending)).toEqual({
+        _tag: "Accepted",
+        readBack: [{ ref: listItem, body: { v: 3 } }],
+      });
+      expect(w.list.get("")).toBe(3);
+      yield* w.engine.wake("foreground");
+      yield* w.noRequest;
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("written while its request is out, it is not the operation's answer", () =>
+    Effect.gen(function* () {
+      const w = yield* withReadBack;
+      const sending = yield* sendSet(w);
+      const send = yield* w.take;
+      // A push (older or newer, nobody knows) lands before the response.
+      yield* w.engine.push(
+        listItem,
+        Effect.sync(() => void w.list.set("", 2)),
+      );
+      yield* w.answer(send, {
+        results: [{ id: idOf(send) }],
+        receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+      });
+      expect(yield* Fiber.join(sending)).toEqual({ _tag: "Accepted" });
+      expect(w.list.get("")).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("unfollowed while its read-back is out, the operation still gets it", () =>
+    Effect.gen(function* () {
+      const w = yield* withReadBack;
+      yield* w.engine.follow(listItem);
+      yield* w.answer(yield* w.take, { receive: [{ ...listItem, pos: "p1", body: { v: 1 } }] });
+      const sending = yield* sendSet(w);
+      const send = yield* w.take;
+      yield* w.engine.unfollow(listItem);
+      yield* w.answer(send, {
+        results: [{ id: idOf(send) }],
+        receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+      });
+      expect(yield* Fiber.join(sending)).toEqual({
+        _tag: "Accepted",
+        readBack: [{ ref: listItem, body: { v: 3 } }],
+      });
+      // Not followed after it.
+      yield* w.engine.wake("foreground");
+      yield* w.noRequest;
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "followed while that request is out, it is read as a new follow, even if it fails",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* withReadBack;
+        const sending = yield* sendSet(w);
+        const send = yield* w.take;
+        yield* w.engine.follow(listItem);
+        const own = yield* w.take;
+        expect(own.request.have).toEqual([listItem]);
+        yield* w.fail(send, "failed");
+        yield* w.answer(own, { receive: [{ ...listItem, pos: "p1", body: { v: 1 } }] });
+        expect(w.list.get("")).toBe(1);
+        yield* TestClock.adjust("2 seconds");
+        const again = yield* w.take;
+        expect(again.request.have).toEqual([listItem]);
+        yield* w.answer(again, {
+          results: [{ id: idOf(again) }],
+          receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+        });
+        expect(yield* Fiber.join(sending)).toEqual({
+          _tag: "Accepted",
+          readBack: [{ ref: listItem, body: { v: 3 } }],
+        });
+        yield* w.engine.wake("foreground");
+        const woken = yield* w.take;
+        expect(woken.request.have).toEqual([{ ...listItem, pos: "p3" }]);
+        yield* w.answer(woken, {});
+        yield* w.noRequest;
+      }).pipe(Effect.scoped),
+  );
+});

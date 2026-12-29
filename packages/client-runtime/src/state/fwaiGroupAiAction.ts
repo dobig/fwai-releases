@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import { type Atom, AtomRegistry } from "effect/reactivity";
 
 import * as RelayChatConversations from "../relay/chatConversations.ts";
+import { isClientOperationUnknown } from "../relay/fwaiSync/clientOperationErrors.ts";
 import type { FwaiClientActionOutcome } from "./fwaiClientActions.ts";
 
 export class FwaiGroupAiBotMissingError extends Schema.TaggedError<FwaiGroupAiBotMissingError>()(
@@ -29,6 +30,8 @@ const AGENT_TEXT = {
   signedOut: "The app is not signed in to its fwai account; the user signs in there first.",
   token: "The app could not get its account's relay token",
   offline: "The relay could not be reached from the app (offline).",
+  unknown:
+    "The app sent it but no answer came back, so it may or may not have happened. Read the group again before retrying.",
   signing: "The app could not sign its relay request",
   refused: "The relay refused it with this account",
   missing: "The group has no such AI",
@@ -41,13 +44,14 @@ export const fwaiGroupAiFailureText = (error: unknown): string => {
     return `${AGENT_TEXT.missing}: ${(error as FwaiGroupAiBotMissingError).botId}.`;
   }
   if (tag === "ChatStaleError") return AGENT_TEXT.stale;
+  if (isClientOperationUnknown(error)) return AGENT_TEXT.unknown;
   const reason = (error as { readonly reason?: unknown } | null | undefined)?.reason;
   if (tag === "ConnectionBlockedError" && reason === "authentication") return AGENT_TEXT.signedOut;
   if (tag === "ConnectionBlockedError" || tag === "ConnectionTransientError") {
     return `${AGENT_TEXT.token} (${String(reason)}).`;
   }
   const failure = RelayChatConversations.chatFailure(error);
-  if (failure === "offline") return AGENT_TEXT.offline;
+  if (failure === "offline" || failure === "no_network") return AGENT_TEXT.offline;
   if (tag?.startsWith("ManagedRelay") === true && tag !== "ManagedRelayRequestFailedError") {
     return `${AGENT_TEXT.signing} (${tag}).`;
   }
