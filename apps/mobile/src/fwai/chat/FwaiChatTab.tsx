@@ -245,9 +245,10 @@ function InvitationCard(props: { readonly invitation: ChatInvitation }) {
   const detail = `${chatCopy.invitedBy(chatPersonName(invitation.inviterUsername, m), m)} · ${chatCopy.memberCount(invitation.memberCount, m)}${(invitation.botCount ?? 0) > 0 ? ` · ${chatBotCopy.aiCount(invitation.botCount!, m)}` : ""}`;
   const run = async (kind: "join" | "ignore") => {
     setBusy(kind);
-    const done =
+    const end =
       kind === "join" ? await actions.join(invitation.id) : await actions.ignore(invitation);
-    if (!done) setBusy(null);
+    // Unknown leaves the card until the next sync shows what happened.
+    if (end !== "done") setBusy(null);
   };
   return (
     <View className="mx-4 mb-3 overflow-hidden rounded-2xl border-continuous bg-grouped-card">

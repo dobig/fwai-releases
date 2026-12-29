@@ -47,6 +47,26 @@ import {
   CHAT_DELIVERED_PER_OPERATION,
   CHAT_SEND_TTL_SECONDS,
   CHAT_SYNC_ACCOUNT_KEY,
+  ChatBlockSet,
+  ChatContactRemove,
+  ChatContactRequestAccept,
+  ChatContactRequestAccepted,
+  ChatContactRequestBlock,
+  ChatContactRequestIgnore,
+  ChatContactRequestWithdraw,
+  ChatGroupDissolve,
+  ChatGroupInvite,
+  ChatGroupInvited,
+  ChatGroupLeave,
+  ChatGroupRemoveMember,
+  ChatGroupRename,
+  ChatGroupRevokeLink,
+  ChatGroupSetRole,
+  ChatGroupTransfer,
+  ChatInvitationAccept,
+  ChatInvitationAccepted,
+  ChatInvitationDecline,
+  ChatInvitationRevoke,
   ChatBotPermissionsTopic,
   ChatClearOperation,
   ChatDeliveredOperation,
@@ -67,6 +87,7 @@ import {
   type ChatSyncGroupBody,
   type ChatSyncMessagesBody,
   type RelayClientIncrementalPos,
+  type RelayMessageTypeDefinition,
 } from "@t3tools/contracts/fwai/relayApi";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -107,6 +128,7 @@ import {
 } from "./fwaiChatSendQueue.ts";
 import {
   awaitChatOperation,
+  checkChatOperationBody,
   legacyChatOutcome,
   withinTtl,
   type ChatOperationAnswer,
@@ -735,9 +757,9 @@ export class RelayChatConversations extends Context.Service<
       seq: number,
     ) => Effect.Effect<void, ChatOperationFailure>;
     readonly openDm: (userId: string) => Effect.Effect<ChatConversationSummary, ChatError>;
-    readonly removeContact: (userId: string) => Effect.Effect<void, ChatError>;
-    readonly block: (userId: string) => Effect.Effect<void, ChatError>;
-    readonly unblock: (userId: string) => Effect.Effect<void, ChatError>;
+    readonly removeContact: (userId: string) => Effect.Effect<void, ChatOperationFailure>;
+    readonly block: (userId: string) => Effect.Effect<void, ChatOperationFailure>;
+    readonly unblock: (userId: string) => Effect.Effect<void, ChatOperationFailure>;
     readonly createContactInvite: Effect.Effect<RelayChatInviteCreated, ChatError>;
     readonly previewInvite: (token: string) => Effect.Effect<RelayChatInvitePreview, ChatError>;
     readonly acceptInvite: (token: string) => Effect.Effect<ChatContact, ChatError>;
@@ -770,7 +792,7 @@ export class RelayChatConversations extends Context.Service<
     readonly renameGroup: (
       conversationId: string,
       title: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /** Turns the signed-in person's push notifications for one conversation off or on. */
     readonly setMuted: (
       conversationId: string,
@@ -780,22 +802,22 @@ export class RelayChatConversations extends Context.Service<
       conversationId: string,
       userId: string,
       role: "admin" | "member",
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly removeMember: (
       conversationId: string,
       userId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly leaveGroup: (
       conversationId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /** Hands the group to another member; the owner becomes an admin. */
     readonly transferGroup: (
       conversationId: string,
       userId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly dissolveGroup: (
       conversationId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly createGroupLink: (
       conversationId: string,
       options: { readonly expiresInSeconds: number; readonly maxUses: number },
@@ -803,36 +825,40 @@ export class RelayChatConversations extends Context.Service<
     readonly revokeGroupLink: (
       conversationId: string,
       inviteId: string,
-    ) => Effect.Effect<void, ChatError>;
+    ) => Effect.Effect<void, ChatOperationFailure>;
     readonly joinGroup: (token: string) => Effect.Effect<ChatConversationSummary, ChatError>;
     /** Invites people into a group; each says yes or no. Returns what happened per person. */
     readonly inviteContacts: (
       conversationId: string,
       userIds: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyArray<ChatInvitationOutcome>, ChatError>;
+    ) => Effect.Effect<ReadonlyArray<ChatInvitationOutcome>, ChatOperationFailure>;
     /** Takes back a waiting invitation (its inviter, or the group's owner and admins). */
     readonly revokeInvitation: (
       conversationId: string,
       invitationId: string,
-    ) => Effect.Effect<void, ChatError>;
+    ) => Effect.Effect<void, ChatOperationFailure>;
     readonly previewInvitation: (
       invitationId: string,
     ) => Effect.Effect<RelayChatInvitationPreview, ChatError>;
     readonly acceptInvitation: (
       invitationId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /** Ignores an invitation; its inviter is not told. */
-    readonly declineInvitation: (invitationId: string) => Effect.Effect<void, ChatError>;
+    readonly declineInvitation: (invitationId: string) => Effect.Effect<void, ChatOperationFailure>;
     /** Contact requests both ways, re-read with received invitations. */
     readonly contactRequests: SubscriptionRef.SubscriptionRef<ChatContactRequestsState>;
     /** Asks whoever an exact username or email finds to be a contact. */
     readonly addContact: (query: string) => Effect.Effect<RelayChatAddContactResponse, ChatError>;
-    readonly acceptContactRequest: (requestId: string) => Effect.Effect<ChatContact, ChatError>;
+    readonly acceptContactRequest: (
+      requestId: string,
+    ) => Effect.Effect<ChatContact, ChatOperationFailure>;
     /** Ignores a request; its sender is not told. */
-    readonly ignoreContactRequest: (requestId: string) => Effect.Effect<void, ChatError>;
+    readonly ignoreContactRequest: (requestId: string) => Effect.Effect<void, ChatOperationFailure>;
     /** Ignores a request and blocks its sender. */
-    readonly blockContactRequest: (requestId: string) => Effect.Effect<void, ChatError>;
-    readonly withdrawContactRequest: (requestId: string) => Effect.Effect<void, ChatError>;
+    readonly blockContactRequest: (requestId: string) => Effect.Effect<void, ChatOperationFailure>;
+    readonly withdrawContactRequest: (
+      requestId: string,
+    ) => Effect.Effect<void, ChatOperationFailure>;
     /** Its owner pauses, resumes, renames or re-tunes an AI. */
     readonly updateBot: (
       conversationId: string,
@@ -5323,8 +5349,238 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       return touch.pipe(Effect.andThen(f(...args)), Effect.ensuring(touch));
     };
   const ownLists = () => [refs.contacts];
-  const ownInvitations = () => [refs.invitations];
   const groupOf = (id: string, ..._rest: ReadonlyArray<unknown>) => [refs.group(id)];
+
+  /**
+   * A summary as the channel's read-back left it; read on its own when the read-back did not
+   * replace the one held before (`before`), which would show the conversation as it was. The
+   * change was done: a failed read keeps what is held.
+   */
+  const summaryReadBack = (id: string, before: ChatConversationSummary | undefined) =>
+    summaryAfter(id, (summary) => summary !== before);
+
+  /**
+   * A contact or group change: on the message channel when it is open, with a receipt and the
+   * topics it changes read back in the same request; elsewhere, and where the relay does not take
+   * it, the old endpoint as before.
+   */
+  const chatOperation = <B, A, C = undefined>(spec: {
+    readonly definition: RelayMessageTypeDefinition<B>;
+    /** What the call needs from local state before it is sent: for its key and its answer. */
+    readonly before?: (body: B) => Effect.Effect<C>;
+    readonly key: (body: B, before: C) => string;
+    readonly affects: (body: B) => ReadonlyArray<TopicRef>;
+    readonly legacy: (body: B) => Effect.Effect<A, ChatError>;
+    /** What the call returns once the relay ran it; `data` is its short answer. */
+    readonly answer: (body: B, data: unknown, before: C) => Effect.Effect<A, ChatOperationFailure>;
+  }) => {
+    if (!syncing) return (body: B): Effect.Effect<A, ChatOperationFailure> => spec.legacy(body);
+    const checkBody = checkChatOperationBody(spec.definition);
+    sync.registerOperations([
+      operationHandler({
+        definition: spec.definition,
+        affects: spec.affects,
+        legacy: ({ body }) => legacyChatOutcome(atEpoch(spec.legacy(body))),
+      }),
+    ]);
+    return (body: B): Effect.Effect<A, ChatOperationFailure> =>
+      Effect.gen(function* () {
+        yield* checkBody(body);
+        const before = (spec.before === undefined ? undefined : yield* spec.before(body)) as C;
+        const settled = yield* operate(spec.definition.type, spec.key(body, before), body);
+        return settled._tag === "Legacy"
+          ? (settled.value as A)
+          : yield* spec.answer(body, settled.data, before);
+      });
+  };
+  const decodeAccepted = Schema.decodeUnknownOption(ChatContactRequestAccepted);
+  const decodeJoined = Schema.decodeUnknownOption(ChatInvitationAccepted);
+  const decodeInvited = Schema.decodeUnknownOption(ChatGroupInvited);
+  /** The person's own lists and the conversations their contacts change. */
+  const contactRefs = () => [refs.contacts, refs.conversations];
+  /** A block also hides or brings back the invitations between the two of them. */
+  const blockRefs = () => [...contactRefs(), refs.invitations];
+  /** A group's summary, its messages (the system message) and its details. */
+  const groupRefs = (body: { readonly conversationId: string }) => [
+    refs.conversations,
+    refs.messages(body.conversationId),
+    refs.group(body.conversationId),
+  ];
+  const none = () => Effect.void;
+  const groupChange = <B extends { readonly conversationId: string }>(
+    definition: RelayMessageTypeDefinition<B>,
+    legacy: (body: B) => Effect.Effect<ChatConversationSummary, ChatError>,
+    affects: (body: B) => ReadonlyArray<TopicRef> = groupRefs,
+  ) =>
+    chatOperation({
+      definition,
+      before: (body) => summaryOf(body.conversationId),
+      key: (body) => chatOperationKeys.group(body.conversationId),
+      affects,
+      legacy,
+      answer: (body, _data, before) => summaryReadBack(body.conversationId, before),
+    });
+  /** A contact request as this device holds it, if it does. */
+  const requestCard = (requestId: string) =>
+    SubscriptionRef.get(contactRequests).pipe(
+      Effect.map((state) =>
+        [...state.incoming, ...state.outgoing].find((item) => item.id === requestId),
+      ),
+    );
+  /** Keyed by the other person, so an answer and a later block or removal of them keep order. */
+  const contactRequestChange = <A>(
+    definition: RelayMessageTypeDefinition<{ readonly requestId: string }>,
+    legacy: (requestId: string) => Effect.Effect<A, ChatError>,
+    answer: (
+      data: unknown,
+      card: ChatContactRequest | undefined,
+    ) => Effect.Effect<A, ChatOperationFailure>,
+    affects: () => ReadonlyArray<TopicRef> = contactRefs,
+  ) =>
+    chatOperation({
+      definition,
+      before: (body) => requestCard(body.requestId),
+      key: (body, card) =>
+        card === undefined
+          ? chatOperationKeys.contactRequest(body.requestId)
+          : chatOperationKeys.person(card.userId),
+      affects,
+      legacy: (body) => legacy(body.requestId),
+      answer: (_body, data, card) => answer(data, card),
+    });
+  const operations = {
+    acceptContactRequest: contactRequestChange(
+      ChatContactRequestAccept,
+      acceptContactRequest,
+      Effect.fn("RelayChatConversations.acceptedContact")(function* (data, card) {
+        const userId = Option.getOrUndefined(decodeAccepted(data))?.userId;
+        const listed = (yield* SubscriptionRef.get(contacts)).contacts.find(
+          (item) => item.userId === userId,
+        );
+        if (listed !== undefined || userId === undefined) {
+          return listed ?? (yield* new ClientOperationUnknown());
+        }
+        // A colleague needs no contact row: the list may not name them.
+        return {
+          userId,
+          username: card?.userId === userId ? card.username : null,
+          createdAt: DateTime.formatIso(yield* DateTime.now),
+        } satisfies ChatContact;
+      }),
+    ),
+    ignoreContactRequest: contactRequestChange(
+      ChatContactRequestIgnore,
+      ignoreContactRequest,
+      none,
+    ),
+    blockContactRequest: contactRequestChange(
+      ChatContactRequestBlock,
+      blockContactRequest,
+      none,
+      blockRefs,
+    ),
+    withdrawContactRequest: contactRequestChange(
+      ChatContactRequestWithdraw,
+      withdrawContactRequest,
+      none,
+    ),
+    removeContact: chatOperation({
+      definition: ChatContactRemove,
+      key: (body) => chatOperationKeys.person(body.userId),
+      affects: contactRefs,
+      legacy: (body) => removeContact(body.userId),
+      answer: none,
+    }),
+    setBlocked: chatOperation({
+      definition: ChatBlockSet,
+      key: (body) => chatOperationKeys.person(body.userId),
+      affects: blockRefs,
+      legacy: (body) => (body.blocked ? block(body.userId) : unblock(body.userId)),
+      answer: none,
+    }),
+    renameGroup: groupChange(ChatGroupRename, (body) =>
+      groupAction("renameGroup", FwaiChatRelay.renameGroup)(body.conversationId, body.title),
+    ),
+    setMemberRole: groupChange(ChatGroupSetRole, (body) =>
+      groupAction("setMemberRole", FwaiChatRelay.setMemberRole)(
+        body.conversationId,
+        body.userId,
+        body.role,
+      ),
+    ),
+    removeMember: groupChange(ChatGroupRemoveMember, (body) =>
+      groupAction("removeMember", FwaiChatRelay.removeMember)(body.conversationId, body.userId),
+    ),
+    // Out of the group, an invitation to it that waited for them shows again.
+    leaveGroup: groupChange(
+      ChatGroupLeave,
+      (body) => groupAction("leaveGroup", FwaiChatRelay.leaveGroup)(body.conversationId),
+      (body) => [...groupRefs(body), refs.invitations],
+    ),
+    transferGroup: groupChange(ChatGroupTransfer, (body) =>
+      groupAction("transferGroup", FwaiChatRelay.transferGroup)(body.conversationId, body.userId),
+    ),
+    dissolveGroup: groupChange(ChatGroupDissolve, (body) =>
+      groupAction("dissolveGroup", FwaiChatRelay.dissolveGroup)(body.conversationId),
+    ),
+    revokeGroupLink: chatOperation({
+      definition: ChatGroupRevokeLink,
+      key: (body) => chatOperationKeys.groupLink(body.conversationId, body.inviteId),
+      affects: (body) => [refs.group(body.conversationId)],
+      legacy: (body) => revokeGroupLink(body.conversationId, body.inviteId),
+      answer: none,
+    }),
+    inviteContacts: chatOperation({
+      definition: ChatGroupInvite,
+      key: (body) => chatOperationKeys.group(body.conversationId),
+      affects: groupRefs,
+      legacy: (body) => inviteContacts(body.conversationId, body.userIds),
+      answer: Effect.fn("RelayChatConversations.invited")(function* (
+        body: typeof ChatGroupInvite.body.Type,
+        data: unknown,
+      ) {
+        const outcomes = Option.getOrUndefined(decodeInvited(data))?.outcomes;
+        if (outcomes === undefined || outcomes.length !== body.userIds.length) {
+          return yield* new ClientOperationUnknown();
+        }
+        const results = body.userIds.flatMap(
+          (userId, index): ReadonlyArray<ChatInvitationOutcome> => {
+            const outcome = outcomes[index];
+            return outcome === null || outcome === undefined ? [] : [{ userId, outcome }];
+          },
+        );
+        yield* rememberUnknown(
+          results.flatMap((item) => (item.outcome === "unknown_account" ? [item.userId] : [])),
+        );
+        return results;
+      }),
+    }),
+    acceptInvitation: chatOperation({
+      definition: ChatInvitationAccept,
+      key: (body) => chatOperationKeys.invitation(body.invitationId),
+      affects: () => [refs.invitations, refs.conversations],
+      legacy: (body) => acceptInvitation(body.invitationId),
+      answer: Effect.fn("RelayChatConversations.joined")(function* (_body, data) {
+        const joined = Option.getOrUndefined(decodeJoined(data));
+        if (joined === undefined) return yield* new ClientOperationUnknown();
+        return yield* summaryReadBack(joined.conversationId, undefined);
+      }),
+    }),
+    declineInvitation: chatOperation({
+      definition: ChatInvitationDecline,
+      key: (body) => chatOperationKeys.invitation(body.invitationId),
+      affects: () => [refs.invitations],
+      legacy: (body) => declineInvitation(body.invitationId),
+      answer: none,
+    }),
+    revokeInvitation: chatOperation({
+      definition: ChatInvitationRevoke,
+      key: (body) => chatOperationKeys.invitation(body.invitationId),
+      affects: (body) => [refs.group(body.conversationId)],
+      legacy: (body) => revokeInvitation(body.conversationId, body.invitationId),
+      answer: none,
+    }),
+  };
 
   const service: RelayChatConversations["Service"] = {
     dropUpload,
@@ -5352,9 +5608,9 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     deleteMessage,
     markRead,
     openDm,
-    removeContact: touching(ownLists, removeContact),
-    block: touching(ownLists, block),
-    unblock: touching(ownLists, unblock),
+    removeContact: (userId) => operations.removeContact({ userId }),
+    block: (userId) => operations.setBlocked({ userId, blocked: true }),
+    unblock: (userId) => operations.setBlocked({ userId, blocked: false }),
     createContactInvite: entry(request(FwaiChatRelay.createContactInvite)),
     previewInvite,
     acceptInvite: touching(ownLists, acceptInvite),
@@ -5368,27 +5624,31 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     group,
     readGroupNow,
     createGroup: groupAction("createGroup", FwaiChatRelay.createGroup),
-    renameGroup: groupAction("renameGroup", FwaiChatRelay.renameGroup),
+    renameGroup: (conversationId, title) => operations.renameGroup({ conversationId, title }),
     setMuted,
-    setMemberRole: groupAction("setMemberRole", FwaiChatRelay.setMemberRole),
-    removeMember: groupAction("removeMember", FwaiChatRelay.removeMember),
-    leaveGroup: groupAction("leaveGroup", FwaiChatRelay.leaveGroup),
-    transferGroup: groupAction("transferGroup", FwaiChatRelay.transferGroup),
-    dissolveGroup: groupAction("dissolveGroup", FwaiChatRelay.dissolveGroup),
+    setMemberRole: (conversationId, userId, role) =>
+      operations.setMemberRole({ conversationId, userId, role }),
+    removeMember: (conversationId, userId) => operations.removeMember({ conversationId, userId }),
+    leaveGroup: (conversationId) => operations.leaveGroup({ conversationId }),
+    transferGroup: (conversationId, userId) => operations.transferGroup({ conversationId, userId }),
+    dissolveGroup: (conversationId) => operations.dissolveGroup({ conversationId }),
     createGroupLink: touching(groupOf, createGroupLink),
-    revokeGroupLink: touching(groupOf, revokeGroupLink),
+    revokeGroupLink: (conversationId, inviteId) =>
+      operations.revokeGroupLink({ conversationId, inviteId }),
     joinGroup: groupAction("joinGroup", FwaiChatRelay.joinGroup),
-    inviteContacts: touching(groupOf, inviteContacts),
-    revokeInvitation: touching(groupOf, revokeInvitation),
+    inviteContacts: (conversationId, userIds) =>
+      operations.inviteContacts({ conversationId, userIds }),
+    revokeInvitation: (conversationId, invitationId) =>
+      operations.revokeInvitation({ conversationId, invitationId }),
     previewInvitation,
-    acceptInvitation: touching(ownInvitations, acceptInvitation),
-    declineInvitation: touching(ownInvitations, declineInvitation),
+    acceptInvitation: (invitationId) => operations.acceptInvitation({ invitationId }),
+    declineInvitation: (invitationId) => operations.declineInvitation({ invitationId }),
     contactRequests,
     addContact: touching(ownLists, addContact),
-    acceptContactRequest: touching(ownLists, acceptContactRequest),
-    ignoreContactRequest: touching(ownLists, ignoreContactRequest),
-    blockContactRequest: touching(ownLists, blockContactRequest),
-    withdrawContactRequest: touching(ownLists, withdrawContactRequest),
+    acceptContactRequest: (requestId) => operations.acceptContactRequest({ requestId }),
+    ignoreContactRequest: (requestId) => operations.ignoreContactRequest({ requestId }),
+    blockContactRequest: (requestId) => operations.blockContactRequest({ requestId }),
+    withdrawContactRequest: (requestId) => operations.withdrawContactRequest({ requestId }),
     updateBot: botAction("updateBot", FwaiChatRelay.updateBot),
     readBots: touching(groupOf, readBots),
     setBotCap: botAction("setBotCap", FwaiChatRelay.setBotCap),

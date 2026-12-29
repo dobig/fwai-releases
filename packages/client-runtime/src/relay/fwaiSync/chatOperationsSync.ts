@@ -1,4 +1,5 @@
 import {
+  RelayChatInviteUnavailableError,
   RelayChatNotFoundError,
   RelayChatRefusedCode,
   RelayChatRefusedError,
@@ -6,7 +7,10 @@ import {
 import {
   CHAT_OPERATION_NOT_FOUND,
   RELAY_CLIENT_SYNC_ONLINE_TTL_SECONDS,
+  RELAY_MESSAGES_MAX_BODY_BYTES,
   RelayMessageRefusal,
+  relayMessageJsonBytes,
+  type RelayMessageTypeDefinition,
 } from "@t3tools/contracts/fwai/relayApi";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -18,9 +22,10 @@ import { LEGACY_FAILED } from "./agentSharesSync.ts";
 import { ClientOperationOffline, ClientOperationUnknown } from "./clientOperationErrors.ts";
 import type { OperationOutcome } from "./clientSyncEngine.ts";
 
-// fwai: a person's own chat operations on the message channel (U4b), as the chat services see
-// them: a refusal comes back as the old endpoint's error, an old endpoint the engine fell back to
-// answers with its own value, and one sent without an answer is "unknown", never a failure.
+// fwai: chat operations on the message channel, a person's own (U4b) and contact and group
+// management (U4c), as the chat services see them: a refusal comes back as the old endpoint's
+// error, an old endpoint the engine fell back to answers with its own value, and one sent without
+// an answer is "unknown", never a failure.
 
 /** What an operation answered: on the channel, its short `data`; the old way, the old answer. */
 export type ChatOperationAnswer =
@@ -64,11 +69,35 @@ const chatRefusalError = (code: string): ManagedRelayRequestFailedError => {
       status: 404,
     });
   }
+  if (code === "invite_unavailable") {
+    return new ManagedRelayRequestFailedError({
+      action: "call relay chat",
+      cause: new RelayChatInviteUnavailableError({ code, traceId: TRACE_ID }),
+      status: 404,
+    });
+  }
   return new ManagedRelayRequestFailedError({
     action: "call relay chat",
     cause: isRefusedCode(code) ? new RelayChatRefusedError({ code, traceId: TRACE_ID }) : null,
     ...(isRefusedCode(code) ? { status: 403 } : {}),
   });
+};
+
+/**
+ * A body the channel cannot take (the engine dies on one) fails as a typed request error before
+ * anything is sent, so screens and agent tools read it as the old endpoint's failure.
+ */
+export const checkChatOperationBody = <B>(definition: RelayMessageTypeDefinition<B>) => {
+  const decode = Schema.decodeUnknownOption(definition.body);
+  return (body: B): Effect.Effect<void, ManagedRelayRequestFailedError> =>
+    Option.isSome(decode(body)) && relayMessageJsonBytes(body) <= RELAY_MESSAGES_MAX_BODY_BYTES
+      ? Effect.void
+      : Effect.fail(
+          new ManagedRelayRequestFailedError({
+            action: "call relay chat",
+            cause: new Error(`${definition.type}: the request is not valid`),
+          }),
+        );
 };
 
 export type ChatOperationError =

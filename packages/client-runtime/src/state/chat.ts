@@ -51,6 +51,7 @@ export * from "./fwaiChatAttachmentLinks.ts";
 export * from "./fwaiChatBotCap.ts";
 export * from "./fwaiChatClientAction.ts";
 export * from "./fwaiChatDrafts.ts";
+export * from "./fwaiChatActionEnd.ts";
 export * from "./fwaiChatReplyTap.ts";
 export * from "./fwaiChatReplyMention.ts";
 export * from "./fwaiChatScheduleRuns.ts";

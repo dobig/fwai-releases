@@ -29,7 +29,9 @@ export const layerWebChatFixture =
             return fixture.layerOverride({
               attachmentScope: makeBlobScope(),
               ownBotThread,
-              // The browser going offline: the person's own chat operations find no network.
+              managementUnanswered:
+                fixtureSetting("t3code:fwai-chat-fixture-management") === "unanswered",
+              // The browser going offline: every chat operation and change finds no network.
               online: Effect.sync(() => navigator.onLine),
               // Alice's share points at this real thread; `legacy` makes the relay an older one.
               personalAgent: {

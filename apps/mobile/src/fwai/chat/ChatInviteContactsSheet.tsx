@@ -9,6 +9,7 @@ import {
   chatInviteCandidates,
   chatPersonName,
   chatToggleInvitee,
+  RelayChatConversations,
 } from "@t3tools/client-runtime/state/chat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ChatConversationSummary, ChatInvitationOutcome } from "@t3tools/contracts";
@@ -69,7 +70,10 @@ function InviteContacts(props: { readonly summary: ChatConversationSummary }) {
     const result = await inviteContacts({ conversationId: summary.id, userIds });
     setSending(false);
     if (result._tag === "Failure") {
-      alertChatFailure(squashAtomCommandFailure(result));
+      const failure = squashAtomCommandFailure(result);
+      alertChatFailure(failure);
+      // Sent without an answer: the group's invitations show what happened.
+      if (RelayChatConversations.chatFailure(failure) === "unknown") navigation.goBack();
       return;
     }
     if (result.value.every((outcome) => outcome.outcome === "invited")) {

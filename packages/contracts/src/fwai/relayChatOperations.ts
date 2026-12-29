@@ -81,7 +81,9 @@ export const ChatDeliveredResult = RelayChatDeliveredResponse;
 
 /**
  * One key per thing an operation changes, so operations on it keep their order: a message's edits
- * and recall, a conversation's hidden state (hide, show, clear), its mute, the account's preferences.
+ * and recall, a conversation's hidden state (hide, show, clear), its mute, the account's preferences;
+ * for contact and group management (`relayClientChatOperations.ts`), a group's membership, title
+ * and ownership share one, each link, invitation, contact request and person their own.
  */
 export const chatOperationKeys = {
   message: (conversationId: string, seq: number) => `chat-message:${conversationId}:${seq}`,
@@ -90,6 +92,12 @@ export const chatOperationKeys = {
   read: (conversationId: string) => `chat-read:${conversationId}`,
   preferences: "chat-preferences",
   delivered: "chat-delivered",
+  contactRequest: (requestId: string) => `chat-contact-request:${requestId}`,
+  person: (userId: string) => `chat-person:${userId}`,
+  group: (conversationId: string) => `chat-group:${conversationId}`,
+  groupLink: (conversationId: string, inviteId: string) =>
+    `chat-group-link:${conversationId}:${inviteId}`,
+  invitation: (invitationId: string) => `chat-invitation:${invitationId}`,
 } as const;
 
 /** The old endpoints' "not found", as an operation's refusal code. */

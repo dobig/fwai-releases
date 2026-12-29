@@ -132,6 +132,14 @@ const failed = () =>
     status: 500,
   });
 
+/** Contact and group management on the channel (U4c), by the prefix of its types. */
+const MANAGEMENT_TYPES = {
+  has: (type: string) =>
+    ["chat.contact-request.", "chat.contact.", "chat.group.", "chat.invitation."].some((prefix) =>
+      type.startsWith(prefix),
+    ) || type === "chat.block",
+};
+
 export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(function* (input?: {
   readonly enabled?: boolean;
   readonly online?: boolean;
@@ -250,6 +258,12 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   /** The person's contacts as the relay lists them, and the event seq it hands out. */
   const contactIds = yield* Ref.make<ReadonlyArray<string>>([]);
   const eventSeq = yield* Ref.make(10);
+  /** Group roles the relay set for each member, through either path, in order. */
+  const roleChanges = yield* Ref.make<ReadonlyArray<string>>([]);
+  /** Every operation the channel's requests carried, in order, whatever became of them. */
+  const syncSent = yield* Ref.make<ReadonlyArray<{ readonly id: string; readonly type: string }>>(
+    [],
+  );
   /** The next sends on the channel are refused with this code, when set. */
   const syncSendRefusal = yield* Ref.make<Option.Option<string>>(Option.none());
   /** Each AI wake the relay started, by the message that named it. */
@@ -557,6 +571,18 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
         yield* Ref.update(sent, (all) => [...all, ...added]);
         return { results, invitations: yield* Ref.get(sent) };
       }),
+    setChatMemberRole: ({
+      params,
+      payload,
+    }: {
+      readonly params: { readonly id: string; readonly userId: string };
+      readonly payload: { readonly role: string };
+    }) =>
+      Effect.gen(function* () {
+        yield* record(`role:${params.userId}:${payload.role}`);
+        yield* Ref.update(roleChanges, (all) => [...all, `${params.userId}:${payload.role}`]);
+        return { conversation: groupSummary("owner") };
+      }),
     leaveChatGroup: ({ params }: { readonly params: { readonly id: string } }) =>
       Effect.gen(function* () {
         yield* record(`leave:${params.id}`);
@@ -656,6 +682,10 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
         readonly hidden: boolean;
         readonly muted: boolean;
         readonly cursors: ReadonlyArray<{ conversationId: string; from: number; seq: number }>;
+        readonly conversationId: string;
+        readonly userId: string;
+        readonly role: string;
+        readonly invitationId: string;
       };
       switch (sent.type) {
         case "chat.edit":
@@ -688,8 +718,23 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
           return {
             data: yield* fakeChatClient.markChatDelivered({ payload: { cursors: body.cursors } }),
           };
+        case "chat.group.role":
+          yield* Ref.update(roleChanges, (all) => [...all, `${body.userId}:${body.role}`]);
+          return {};
+        case "chat.group.leave":
+          yield* fakeChatClient.leaveChatGroup({ params: { id: body.conversationId } });
+          return {};
+        case "chat.invitation.accept": {
+          const { conversation } = yield* fakeChatClient.acceptChatInvitation({
+            params: { invitationId: body.invitationId },
+          });
+          return { data: { conversationId: conversation.id } };
+        }
         default:
-          return { refused: RelayMessageRefusal.unsupported };
+          // Contact and group management the tests do not look into: accepted as it is.
+          return MANAGEMENT_TYPES.has(sent.type)
+            ? {}
+            : { refused: RelayMessageRefusal.unsupported };
       }
     });
   /** The relay's side of the clients' message channel, over the same state as the endpoints. */
@@ -713,6 +758,8 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
           readonly ttlSeconds: number;
           readonly body: never;
         };
+        yield* record(`op:${sent.type}:${sent.ttlSeconds === 0 ? "close" : "send"}`);
+        yield* Ref.update(syncSent, (all) => [...all, { id: sent.id, type: sent.type }]);
         if (blocked.has(sent.key)) continue;
         // A send keeps no receipt: it finds an earlier one by its client message id.
         if (sent.type === ChatSendOperation.type) {
@@ -985,6 +1032,8 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
     own,
     syncGate,
     syncGone,
+    syncSent,
+    roleChanges,
     syncMessagesGone,
     syncSendRefusal,
     wakes,

@@ -8,12 +8,15 @@ import {
   type ChatBotRun,
   type ChatBotSchedule,
   type ChatConversationSummary,
+  type ChatInvitation,
   type ChatMention,
   type ChatMessage,
   type ChatMessageAttachment,
   type ChatParticipant,
   type ChatSystemEvent,
   DEFAULT_CHAT_BOT_POLICY,
+  type RelayChatContactRequestsResponse,
+  type RelayChatInvitationPreview,
   EnvironmentId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -356,6 +359,10 @@ export interface ChatFixtureData {
   readonly deliveries: ReadonlyArray<ChatBotDeliverySummary>;
   /** The AIs' permission cards: Planner's for Sam to answer, Reviewer's that waits on Alice. */
   readonly permissionRequests: ReadonlyArray<ChatBotPermissionRequest>;
+  /** People asking Sam to be contacts, and the one Sam asked. */
+  readonly contactRequests: RelayChatContactRequestsResponse;
+  /** A group Alice invited Sam to, as its preview shows it. */
+  readonly invitations: ReadonlyArray<RelayChatInvitationPreview>;
   /**
    * Sam's messages to Bob written offline and kept on the device: one that left without an
    * answer, one that never left, and one past its day.
@@ -812,6 +819,21 @@ export function chatFixtureData(
     confirmedBy: SELF.userId,
   });
 
+  const designReview: ChatInvitation = {
+    id: "fixture-invitation-design",
+    conversationId: "fixture-group-design",
+    title: "Design review",
+    inviterUserId: ALICE.userId,
+    inviterUsername: ALICE.username,
+    inviteeUserId: SELF.userId,
+    inviteeUsername: SELF.username,
+    memberCount: 4,
+    hasExternalMembers: false,
+    botCount: 0,
+    createdAt: at(0, 20),
+    expiresAt: at(-7),
+  };
+
   const unsent: ReadonlyArray<ChatFixtureUnsent> = [
     {
       clientMessageId: "fixture-unsent-apk",
@@ -837,6 +859,51 @@ export function chatFixtureData(
   ];
 
   return {
+    invitations: [
+      {
+        invitation: designReview,
+        members: [
+          { ...ALICE, role: "owner", external: false },
+          { ...BOB, role: "admin", external: false },
+          { userId: "fixture-user-mira", username: "Mira Santos", role: "member", external: false },
+          {
+            userId: "fixture-user-theo",
+            username: "Theo Lindqvist",
+            role: "member",
+            external: false,
+          },
+        ],
+        bots: [],
+      },
+    ],
+    // People outside the organization asking to be contacts, and one Sam asked.
+    contactRequests: {
+      incoming: [
+        {
+          id: "fixture-request-dana",
+          direction: "incoming",
+          userId: "fixture-user-dana",
+          username: "Dana Whitfield",
+          createdAt: at(0, 45),
+        },
+        {
+          id: "fixture-request-ken",
+          direction: "incoming",
+          userId: "fixture-user-ken",
+          username: "Ken Okafor",
+          createdAt: at(1, 30),
+        },
+      ],
+      outgoing: [
+        {
+          id: "fixture-request-lena",
+          direction: "outgoing",
+          userId: "fixture-user-lena",
+          username: "Lena Fischer",
+          createdAt: at(2, 15),
+        },
+      ],
+    },
     unsent: new Map([[DM_BOB_ID, unsent]]),
     summaries: [
       summary(

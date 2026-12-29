@@ -6,7 +6,10 @@ import {
   CHAT_ATTACHMENT_IMAGE_TYPES,
   CHAT_ATTACHMENT_VIDEO_TYPES,
   type ChatAttachmentLink,
+  type ChatContact,
   type ChatConversationSummary,
+  type ChatParticipant,
+  type ChatSystemEvent,
   type ChatMention,
   type ChatMessage,
   type ChatMessageAttachment,
@@ -53,9 +56,12 @@ export interface ChatFixtureOptions {
   readonly ownBotThread?: ChatFixtureOwnBotThread | undefined;
   /** The personal agent and shares: where a share points, the relay's age, going offline. */
   readonly personalAgent?: Omit<PersonalAgentFixture.PersonalAgentFixtureOptions, "ownBotThread">;
+  /** Contact and group changes never hear back, so they end "unknown". */
+  readonly managementUnanswered?: boolean;
   /**
    * Whether the device has a network now (web: the browser's); with `offlineAfterSeconds` it has
-   * none from then on. Without one, edits, recalls, muting, hiding and clearing find no network.
+   * none from then on. Without one, the person's own operations and contact and group changes
+   * find no network.
    */
   readonly online?: Effect.Effect<boolean>;
 }
@@ -195,12 +201,14 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
   const contacts = yield* SubscriptionRef.make(
     loadedEmpty(RelayChatConversations.EMPTY_CHAT_CONTACTS_STATE),
   );
-  const invitations = yield* SubscriptionRef.make(
-    loadedEmpty(RelayChatConversations.EMPTY_CHAT_INVITATIONS_STATE),
-  );
-  const contactRequests = yield* SubscriptionRef.make(
-    loadedEmpty(RelayChatConversations.EMPTY_CHAT_CONTACT_REQUESTS_STATE),
-  );
+  const invitations = yield* SubscriptionRef.make<RelayChatConversations.ChatInvitationsState>({
+    ...loadedEmpty(RelayChatConversations.EMPTY_CHAT_INVITATIONS_STATE),
+    invitations: data.invitations.map((preview) => preview.invitation),
+  });
+  const contactRequests = yield* SubscriptionRef.make({
+    ...loadedEmpty(RelayChatConversations.EMPTY_CHAT_CONTACT_REQUESTS_STATE),
+    ...data.contactRequests,
+  });
   const hiddenConversations = yield* SubscriptionRef.make(
     loadedEmpty(RelayChatConversations.EMPTY_CHAT_HIDDEN_CONVERSATIONS_STATE),
   );
@@ -545,6 +553,89 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     return { hits, nextCursor: null };
   });
 
+  // Contact and group changes end as on the message channel: without a network they are not
+  // sent, and with `managementUnanswered` they never hear back.
+  const manage = <A, E>(effect: Effect.Effect<A, E>) =>
+    Effect.gen(function* () {
+      if (!(yield* online)) return yield* new ClientOperationOffline();
+      if (options.managementUnanswered === true) return yield* new ClientOperationUnknown();
+      return yield* effect;
+    });
+  const personIn = (summary: ChatConversationSummary, userId: string) => ({
+    userId,
+    username: summary.members.find((member) => member.userId === userId)?.username ?? null,
+  });
+  const self = { userId: FIXTURE_SELF_ID, username: FIXTURE_SELF_NAME };
+  /** A group change with its system message, as the relay writes both. */
+  const changeGroup = Effect.fn("FwaiChatFixture.changeGroup")(function* (
+    id: string,
+    change: (summary: ChatConversationSummary) => {
+      readonly summary: ChatConversationSummary;
+      readonly event: ChatSystemEvent;
+      readonly body: string;
+    },
+  ) {
+    const before = yield* requireSummary(id);
+    const { summary, event, body } = change(before);
+    const createdAt = yield* isoNow;
+    const held = yield* messagesOf(id);
+    const message: ChatMessage = {
+      conversationId: id,
+      seq: Math.max(before.seq, ...held.map((item) => item.seq)) + 1,
+      authorKind: "system",
+      authorId: FIXTURE_SELF_ID,
+      authorUsername: FIXTURE_SELF_NAME,
+      clientMessageId: null,
+      body,
+      mentions: [],
+      replyToSeq: null,
+      createdAt,
+      system: event,
+    };
+    yield* updateMessages(id, (messages) => [...messages, message]);
+    return yield* setSummary(id, () => ({
+      ...summary,
+      seq: message.seq,
+      lastReadSeq: message.seq,
+      unreadCount: 0,
+      lastMessage: chatFixturePreview(message),
+      updatedAt: createdAt,
+    }));
+  });
+  const withMember = (
+    summary: ChatConversationSummary,
+    userId: string,
+    change: (member: ChatParticipant) => ChatParticipant,
+  ) => summary.members.map((member) => (member.userId === userId ? change(member) : member));
+  const answerRequest = Effect.fn("FwaiChatFixture.answerRequest")(function* (
+    requestId: string,
+    answer: "accept" | "ignore" | "block" | "withdraw",
+  ) {
+    const state = yield* SubscriptionRef.get(contactRequests);
+    const request = [...state.incoming, ...state.outgoing].find((item) => item.id === requestId);
+    if (request === undefined) return yield* notInFixture();
+    yield* SubscriptionRef.set(contactRequests, {
+      ...state,
+      incoming: state.incoming.filter((item) => item.id !== requestId),
+      outgoing: state.outgoing.filter((item) => item.id !== requestId),
+    });
+    const createdAt = yield* isoNow;
+    const person = { userId: request.userId, username: request.username, createdAt };
+    if (answer === "accept") {
+      yield* SubscriptionRef.update(contacts, (current) => ({
+        ...current,
+        contacts: [...current.contacts, person],
+      }));
+    }
+    if (answer === "block") {
+      yield* SubscriptionRef.update(contacts, (current) => ({
+        ...current,
+        blocks: [...current.blocks, person],
+      }));
+    }
+    return person satisfies ChatContact;
+  });
+
   const fail = () => Effect.fail(notInFixture());
   const pausedPermissionBots = new Set<string>();
   /** Sam's AIs' cards of every group, as the relay lists them for their owner. */
@@ -666,31 +757,102 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
         Stream.changes,
       ),
     createGroup: fail,
-    renameGroup: (id, title) => setSummary(id, (summary) => ({ ...summary, title })),
+    renameGroup: (id, title) =>
+      manage(
+        changeGroup(id, (summary) => ({
+          summary: { ...summary, title },
+          event: { type: "renamed", actor: self, title },
+          body: `${FIXTURE_SELF_NAME} renamed the group to ${title}`,
+        })),
+      ),
     setMuted: (id, muted) =>
       operation(
         setSummary(id, (summary) => ({ ...summary, muted })),
         id === FIXTURE_DM_BOB_ID,
       ),
-    setMemberRole: fail,
-    removeMember: fail,
-    leaveGroup: fail,
-    transferGroup: fail,
-    dissolveGroup: fail,
+    setMemberRole: (id, userId, role) =>
+      manage(
+        changeGroup(id, (summary) => ({
+          summary: { ...summary, members: withMember(summary, userId, (m) => ({ ...m, role })) },
+          event: { type: "role_changed", actor: self, targets: [personIn(summary, userId)], role },
+          body: `${FIXTURE_SELF_NAME} changed a role`,
+        })),
+      ),
+    removeMember: (id, userId) =>
+      manage(
+        changeGroup(id, (summary) => ({
+          summary: {
+            ...summary,
+            members: withMember(summary, userId, (m) => ({ ...m, state: "removed" })),
+          },
+          event: { type: "removed", actor: self, targets: [personIn(summary, userId)] },
+          body: `${FIXTURE_SELF_NAME} removed someone`,
+        })),
+      ),
+    leaveGroup: (id) =>
+      manage(
+        changeGroup(id, (summary) => ({
+          summary: {
+            ...summary,
+            state: "left",
+            canSend: false,
+            readonlyReason: "left",
+            members: withMember(summary, FIXTURE_SELF_ID, (m) => ({ ...m, state: "left" })),
+          },
+          event: { type: "left", actor: self },
+          body: `${FIXTURE_SELF_NAME} left`,
+        })),
+      ),
+    transferGroup: (id, userId) =>
+      manage(
+        changeGroup(id, (summary) => ({
+          summary: {
+            ...summary,
+            members: summary.members.map((member) =>
+              member.userId === userId
+                ? { ...member, role: "owner" as const }
+                : member.userId === FIXTURE_SELF_ID
+                  ? { ...member, role: "admin" as const }
+                  : member,
+            ),
+          },
+          event: { type: "transferred", actor: self, targets: [personIn(summary, userId)] },
+          body: `${FIXTURE_SELF_NAME} handed the group over`,
+        })),
+      ),
+    dissolveGroup: () => manage(fail()),
     createGroupLink: fail,
     revokeGroupLink: fail,
     joinGroup: fail,
     inviteContacts: fail,
     revokeInvitation: fail,
-    previewInvitation: fail,
-    acceptInvitation: fail,
-    declineInvitation: fail,
+    previewInvitation: (invitationId) =>
+      SubscriptionRef.get(invitations).pipe(
+        Effect.flatMap((state) => {
+          const preview = data.invitations.find((item) => item.invitation.id === invitationId);
+          return preview !== undefined && state.invitations.some((item) => item.id === invitationId)
+            ? Effect.succeed(preview)
+            : fail();
+        }),
+      ),
+    // Joining needs the group's history, which the fixture does not hold.
+    acceptInvitation: () => manage(fail()),
+    declineInvitation: (invitationId) =>
+      manage(
+        SubscriptionRef.update(invitations, (state) => ({
+          ...state,
+          invitations: state.invitations.filter((item) => item.id !== invitationId),
+        })),
+      ),
     contactRequests,
     addContact: fail,
-    acceptContactRequest: fail,
-    ignoreContactRequest: fail,
-    blockContactRequest: fail,
-    withdrawContactRequest: fail,
+    acceptContactRequest: (requestId) => manage(answerRequest(requestId, "accept")),
+    ignoreContactRequest: (requestId) =>
+      manage(answerRequest(requestId, "ignore")).pipe(Effect.asVoid),
+    blockContactRequest: (requestId) =>
+      manage(answerRequest(requestId, "block")).pipe(Effect.asVoid),
+    withdrawContactRequest: (requestId) =>
+      manage(answerRequest(requestId, "withdraw")).pipe(Effect.asVoid),
     updateBot: (id, botId, change) =>
       updateBots(id, (group) => ({
         ...group,
