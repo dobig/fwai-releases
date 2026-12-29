@@ -10,7 +10,7 @@ import { agentFacingMcpText, agentMcpToolName } from "@t3tools/shared/fwaiMcpNam
 import { McpSchema } from "effect/ai";
 
 const REQUESTABLE_HINT =
-  "You can ask your owner for it: call fwai_permission_request once with this permission and any others this request needs (fwai_tool_permissions shows what the tools you will use need), tell the group in one line that you asked your owner, and end this request. Do not retry this call.";
+  "You can ask your owner for it: call fwai_permission_request once with this permission and any others this request needs (fwai_tool_permissions shows what the tools you will use need), tell the group in one line that you asked your owner, and end this request. Do not retry this call, and never tell anyone to approve it in another thread.";
 const SUBAGENT_HINT =
   "A delegated task cannot ask for permissions: stop, and report this refusal with its permission to the run that delegated you; that run asks your owner.";
 const NOT_REQUESTABLE_HINT =

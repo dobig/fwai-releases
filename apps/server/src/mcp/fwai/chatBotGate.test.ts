@@ -795,7 +795,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
       // fwai-chat-bot-* cases for chat_attachment, chat_attach, chat_group_read, chat_add_bot,
       // chat_resolve (resolves-own-done-report and its control) and permission_request (the
       // asks-owner, not-requestable, search-then-ask and looks-up-then-asks cases).
-      expect(bytes).toBeLessThanOrEqual(4_600);
+      expect(bytes).toBeLessThanOrEqual(4_800);
     }),
   );
 });

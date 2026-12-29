@@ -118,6 +118,7 @@ import {
 import { registerWakeDeliveryResolver } from "../orchestration-v2/fwai/fwaiWakeIdentity.ts";
 import { type CheckedReplyFile, readCheckedReplyFile } from "./ChatBotReplyFiles.ts";
 import { chatBotPrompt, formatGroupInfo, formatGroupMessages } from "./chatBotPrompt.ts";
+import * as ChatBotSentContext from "./chatBotSentContext.ts";
 import { forgetScreenshots } from "./chatBotScreenshots.ts";
 
 // fwai: group chat bots on this environment. The relay holds bots, deliveries and chains; this
@@ -573,6 +574,9 @@ const make = Effect.gen(function* () {
   /** Deliveries being put in a topic, and each bot's last one, which the next waits for. */
   const routing = new Set<string>();
   const routingTail = new Map<string, Deferred.Deferred<void>>();
+
+  /** What each side chat was sent, so a topic's later turns carry only what is new. */
+  const sentContexts = ChatBotSentContext.makeSentContexts();
 
   /** Why each `failing` delivery failed, told with it again; after a restart, `unknown`. */
   const failures = new Map<string, ChatBotDeliveryFailure>();
@@ -2164,6 +2168,25 @@ const make = Effect.gen(function* () {
     return (yield* topics.ofMessage(envelope.bot.id, replyToSeq))?.topicId === topic.topicId;
   });
 
+  /** What decides whether the side chat's next turn needs the whole briefing again. */
+  const sideChatFacts = Effect.fn("ChatBotService.sideChatFacts")(function* (
+    threadId: ThreadId,
+    envelope: ChatBotEnvelope,
+  ) {
+    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    const compactions = yield* threads
+      .getThreadRecords(threadId, ["turnItems"], { turnItemTypes: ["compaction"] })
+      .pipe(
+        Effect.map(({ turnItems }) => turnItems.length),
+        Effect.orElseSucceed(() => null),
+      );
+    return {
+      briefing: ChatBotSentContext.briefingOf(envelope),
+      provider: shell?.modelSelection.instanceId ?? null,
+      compactions,
+    } satisfies ChatBotSentContext.ChatBotSideChatFacts;
+  });
+
   // An organization's policy caps every run here; a grant never lifts a side chat above it.
   const managedMaxRuntimeMode =
     Option.getOrUndefined(serverSettings)?.managedPolicy?.limits?.maxRuntimeMode;
@@ -2441,19 +2464,21 @@ const make = Effect.gen(function* () {
         const folder = Option.isNone(attachmentFiles)
           ? undefined
           : yield* attachmentFiles.value.prepare(deliveryId);
+        const facts = yield* sideChatFacts(threadId, envelope);
+        const sent = ChatBotSentContext.alreadySent(sentContexts.get(threadId), facts);
         const dispatched = yield* threads
           .dispatch({
             type: "message.dispatch",
             commandId: commandIdFor(deliveryId),
             messageId: MessageId.make(`chat-bot:${deliveryId}`),
             threadId,
-            text: chatBotPrompt(
-              envelope,
+            text: chatBotPrompt(envelope, {
               taskPrompt,
-              folder,
-              true,
-              yield* repliesInTopic(envelope, topic, threadId),
-            ),
+              replyFolder: folder,
+              repliesInTopic: yield* repliesInTopic(envelope, topic, threadId),
+              ownerUserId: bot.ownerUserId,
+              sent,
+            }),
             attachments: [],
             createdBy: "agent",
             creationSource: "server",
@@ -2475,6 +2500,7 @@ const make = Effect.gen(function* () {
           yield* reportFailed(deliveryId, { reason: "unknown" });
           return yield* promptUsed;
         }
+        sentContexts.set(threadId, ChatBotSentContext.afterSend(facts, sent, envelope));
         const run = (yield* deliveryRuns(threadId, deliveryId))[0];
         if (run === undefined) {
           yield* reportFailed(deliveryId, { reason: "unknown" });
