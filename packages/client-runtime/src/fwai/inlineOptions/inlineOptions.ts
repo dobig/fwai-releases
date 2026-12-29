@@ -8,6 +8,7 @@ import {
   type InlineOptionsQuestion,
 } from "@t3tools/shared/fwaiInlineOptionsBlock";
 import { parseMarkdownWithMath } from "@t3tools/shared/markdownMath";
+import type { Code, List, ListItem, Nodes } from "mdast";
 
 export {
   inlineOptionsHasQuestion,
@@ -122,52 +123,283 @@ export function inlineOptionsQuestionForFence(
   return question && sameQuestion(question, fence) ? question : null;
 }
 
-type MarkdownNode =
-  | ReturnType<typeof parseMarkdownWithMath>
-  | ReturnType<typeof parseMarkdownWithMath>["children"][number];
-
 const FENCE_CLOSE = /^(?:`{3,}|~{3,})\s*$/u;
+const QUOTE_MARKER = /^ {0,3}> ?/u;
+const LIST_MARKER = /^ *(?:[-+*]|\d{1,9}[.)])/u;
+/** An ```options fence on a list marker's line or indented as a list item's content is. */
+const LISTED_OPTIONS_FENCE =
+  /^[ \t>]*?(?:(?:[-+*]|\d{1,9}[.)])[ \t]+|[ \t]{2,})(?:`{3,}|~{3,})[ \t]*options/mu;
+
+interface OptionsCardBlock {
+  readonly question: InlineOptionsQuestion;
+  readonly node: Code;
+  readonly start: number;
+  readonly end: number;
+  /** The quotes around the block, or around the outermost list it is in. */
+  readonly quotes: number;
+  /** The lists it is in, outermost first, each with the item holding it; none for a card in place. */
+  readonly lists: ReadonlyArray<{ readonly list: List; readonly item: ListItem }>;
+  /** What follows the outermost list in its quote or the document. */
+  readonly next: Nodes | undefined;
+}
 
 /**
- * Each closed ```options code block in `markdown` that a native view can show as a card: one not
- * in a list item, which it lays out as text, and with the language written exactly so.
+ * Each closed ```options block in `markdown`, its language written exactly so, that asks one of
+ * `questions` where a native view can show it as a card: in the document or a quote, which the
+ * view replaces in place, or in list items it can be moved out of. The view lays a list out as
+ * text, so nothing inside one is replaced, and a quote in a list item keeps its blocks.
  */
-function optionsBlockSlots(markdown: string) {
-  const slots: Array<{ readonly code: string; readonly start: number; readonly end: number }> = [];
-  const visit = (node: MarkdownNode) => {
-    if (node.type === "listItem") return;
+function optionsCardBlocks(
+  markdown: string,
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+): ReadonlyArray<OptionsCardBlock> {
+  const blocks: OptionsCardBlock[] = [];
+  if (questions.length === 0 || !markdown.includes("options")) return blocks;
+  const visit = (
+    node: Nodes,
+    quotes: number,
+    lists: OptionsCardBlock["lists"],
+    next: Nodes | undefined,
+  ) => {
     if (node.type === "code") {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
       if (node.lang !== "options" || start === undefined || end === undefined) return;
       const source = markdown.slice(start, end);
       const last = source.slice(source.lastIndexOf("\n") + 1).replace(/^[\s>]*/u, "");
-      if (source.includes("\n") && FENCE_CLOSE.test(last))
-        slots.push({ code: node.value, start, end });
+      if (!source.includes("\n") || !FENCE_CLOSE.test(last)) return;
+      // A fence on its list marker's line cannot leave the item.
+      const before = markdown.slice(markdown.lastIndexOf("\n", start - 1) + 1, start);
+      if (lists.length > 0 && !/^[ >]*$/u.test(before)) return;
+      const question = inlineOptionsQuestionForFence(questions, node.value);
+      if (question) blocks.push({ question, node, start, end, quotes, lists, next });
       return;
     }
-    if ("children" in node) for (const child of node.children) visit(child);
+    if (node.type === "root" || (node.type === "blockquote" && lists.length === 0)) {
+      const inner = node.type === "blockquote" ? quotes + 1 : quotes;
+      node.children.forEach((child, index) => visit(child, inner, lists, node.children[index + 1]));
+      return;
+    }
+    if (node.type === "list") {
+      for (const item of node.children) {
+        for (const child of item.children)
+          visit(child, quotes, [...lists, { list: node, item }], next);
+      }
+    }
   };
-  visit(parseMarkdownWithMath(markdown));
-  return slots;
+  visit(parseMarkdownWithMath(markdown), 0, [], undefined);
+  return blocks;
 }
 
 /**
- * `markdown` with each ```options block the reply shows as a card turned to spaces, keeping every
- * offset and line break. A native view reports no text for a card, so read aloud places none of
+ * `markdown` with `block` moved to where its outermost list sits, then the rest of each item and
+ * list it was in, unindented so nothing turns into code; later items keep their numbers, and a
+ * list that would join the one before it takes another marker. Null when that cannot be done.
+ */
+function moveOutOfLists(markdown: string, block: OptionsCardBlock): string | null {
+  const lines = markdown.split("\n");
+  const unquoted = (index: number) => {
+    let prefix = "";
+    let rest = lines[index] ?? "";
+    for (let depth = 0; depth < block.quotes; depth++) {
+      const marker = QUOTE_MARKER.exec(rest);
+      if (!marker) break;
+      prefix += marker[0];
+      rest = rest.slice(marker[0].length);
+    }
+    return { prefix, rest };
+  };
+  const indent = (index: number) => /^ */u.exec(unquoted(index).rest)![0].length;
+  const startLine = (node: Nodes) => node.position!.start.line - 1;
+  const endLine = (node: Nodes) => node.position!.end.line - 1;
+
+  type Part = Nodes | ReadonlyArray<ListItem>;
+  const parts: Array<{ from: number; to: number; cols: number; blocks: ReadonlyArray<Part> }> = [
+    {
+      from: startLine(block.node),
+      to: endLine(block.node),
+      cols: indent(startLine(block.node)),
+      blocks: [],
+    },
+  ];
+  for (let depth = block.lists.length - 1; depth >= 0; depth--) {
+    const { list, item } = block.lists[depth]!;
+    const holder = depth === block.lists.length - 1 ? block.node : block.lists[depth + 1]!.list;
+    const rest = item.children.slice(item.children.indexOf(holder) + 1);
+    if (rest.length > 0) {
+      const first = item.children[0]!;
+      parts.push({
+        from: startLine(rest[0]!),
+        to: endLine(item),
+        cols: first.position!.start.column - 1 - unquoted(startLine(first)).prefix.length,
+        blocks: rest.map((child) => (child.type === "list" ? child.children : child)),
+      });
+    }
+    const later = list.children.slice(list.children.indexOf(item) + 1);
+    if (later.length > 0) {
+      // A list that starts again counts from its first number: `1.` on every item would restart.
+      if (list.ordered) {
+        const number = (list.start ?? 1) + list.children.indexOf(later[0]!);
+        const { prefix, rest } = unquoted(startLine(later[0]!));
+        lines[startLine(later[0]!)] = prefix + rest.replace(/\d{1,9}/u, String(number));
+      }
+      parts.push({
+        from: startLine(later[0]!),
+        to: endLine(list),
+        // The outermost list stays where it is, so what follows it does not join its last item.
+        cols: depth === 0 ? 0 : indent(startLine(later[0]!)),
+        blocks: [later],
+      });
+    }
+  }
+
+  const markerOf = (item: ListItem) => {
+    const marker = LIST_MARKER.exec(unquoted(startLine(item)).rest)?.[0];
+    return marker?.at(-1);
+  };
+  const setMarker = (item: ListItem, marker: string) => {
+    const { prefix, rest } = unquoted(startLine(item));
+    const at = LIST_MARKER.exec(rest)![0].length - 1;
+    lines[startLine(item)] = `${prefix}${rest.slice(0, at)}${marker}${rest.slice(at + 1)}`;
+  };
+  const following = block.next?.type === "list" ? markerOf(block.next.children[0]!) : undefined;
+  const sequence = parts.flatMap((part) => part.blocks);
+  let previous: string | undefined;
+  for (const [index, entry] of sequence.entries()) {
+    if (!Array.isArray(entry)) {
+      previous = undefined;
+      continue;
+    }
+    const items = entry as ReadonlyArray<ListItem>;
+    const current = markerOf(items[0]!);
+    if (current === undefined) return null;
+    const last = index === sequence.length - 1;
+    let marker: string | undefined = current;
+    if (current === previous || (last && current === following)) {
+      marker = (".)".includes(current) ? [".", ")"] : ["-", "*", "+"]).find(
+        (choice) => choice !== previous && !(last && choice === following),
+      );
+      if (marker === undefined) return null;
+      for (const item of items) setMarker(item, marker);
+    }
+    previous = marker;
+  }
+
+  const moved: string[] = [];
+  for (const [index, part] of parts.entries()) {
+    if (index > 0) moved.push(Array.from({ length: block.quotes }, () => ">").join(" "));
+    for (let at = part.from; at <= part.to; at++) {
+      const { prefix, rest } = unquoted(at);
+      const spaces = /^ */u.exec(rest)![0].length;
+      if (rest[spaces] === "\t") return null;
+      moved.push(prefix + rest.slice(Math.min(spaces, part.cols)));
+    }
+  }
+  const after = lines.slice(endLine(block.lists[0]!.list) + 1);
+  // A line right after the list, such as `---`, could otherwise turn a moved paragraph into a heading.
+  if (after.length > 0 && !/^[ >]*$/u.test(after[0]!)) {
+    moved.push(Array.from({ length: block.quotes }, () => ">").join(" "));
+  }
+  return [...lines.slice(0, parts[0]!.from), ...moved, ...after].join("\n");
+}
+
+interface NativeInlineOptionsLayout {
+  readonly questions: ReadonlyArray<InlineOptionsQuestion>;
+  /** The markdown the native view draws. */
+  readonly markdown: string;
+  /** The ids of the questions it shows as cards. */
+  readonly cards: ReadonlySet<string>;
+  /** `questions` without those it leaves as code; the same array when it shows them all. */
+  readonly shown: ReadonlyArray<InlineOptionsQuestion>;
+  /** The card blocks in the markdown it was given. */
+  readonly blocks: ReadonlyArray<OptionsCardBlock>;
+}
+
+const nativeLayouts = new Map<string, NativeInlineOptionsLayout>();
+
+function nativeInlineOptionsLayout(
+  markdown: string,
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+): NativeInlineOptionsLayout {
+  const cached = nativeLayouts.get(markdown);
+  // The reply asks with all its questions and its views with those shown: the same layout.
+  if (cached?.questions === questions || cached?.shown === questions) return cached!;
+  const original = optionsCardBlocks(markdown, questions);
+  let current = markdown;
+  let blocks = original;
+  const stuck = new Set<string>();
+  for (;;) {
+    const target = blocks.find((block) => block.lists.length > 0 && !stuck.has(block.question.id));
+    if (target === undefined) break;
+    const moved = moveOutOfLists(current, target);
+    const after = moved === null ? [] : optionsCardBlocks(moved, questions);
+    // Moving one block must leave it in place and take no other card away.
+    if (
+      moved === null ||
+      after.length < blocks.length ||
+      !after.some((block) => block.question.id === target.question.id && block.lists.length === 0)
+    ) {
+      stuck.add(target.question.id);
+      continue;
+    }
+    current = moved;
+    blocks = after;
+  }
+  const cards = new Set(
+    blocks.filter((block) => block.lists.length === 0).map((block) => block.question.id),
+  );
+  const shown = questions.filter((question) => cards.has(question.id));
+  return remember(nativeLayouts, markdown, {
+    questions,
+    markdown: current,
+    cards,
+    shown: shown.length === questions.length ? questions : shown,
+    blocks: original,
+  });
+}
+
+/**
+ * The markdown a native view draws for a reply asking `questions`: each ```options block it can
+ * show as a card moved out of the list items it is in, where the view could not replace it. Only
+ * for drawing: copies, read aloud and what is sent keep the reply's own text.
+ */
+export function inlineOptionsNativeMarkdown(
+  markdown: string,
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+): string {
+  if (questions.length === 0 || !LISTED_OPTIONS_FENCE.test(markdown)) return markdown;
+  return nativeInlineOptionsLayout(markdown, questions).markdown;
+}
+
+/**
+ * The reply's questions a native view shows as cards. One it would leave as code cannot be
+ * answered there, so it is not counted, and the rest still send.
+ */
+export function inlineOptionsNativeQuestions(
+  markdown: string,
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+): ReadonlyArray<InlineOptionsQuestion> {
+  return nativeInlineOptionsLayout(markdown, questions).shown;
+}
+
+/**
+ * `markdown` with each ```options block a native view shows as a card turned to spaces, keeping
+ * every offset and line break. The view reports no text for a card, so read aloud places none of
  * the card's words and they cannot take the matches of the reply's text around it.
  */
 export function blankInlineOptionsCards(markdown: string): string {
   const questions = parseInlineOptionsMessage(markdown)?.questions;
   if (!questions) return markdown;
+  const { cards, blocks } = nativeInlineOptionsLayout(markdown, questions);
   let blanked = "";
   let at = 0;
-  for (const slot of optionsBlockSlots(markdown)) {
-    if (inlineOptionsQuestionForFence(questions, slot.code) === null) continue;
+  for (const block of blocks) {
+    if (!cards.has(block.question.id)) continue;
     // One space per UTF-16 unit, so an emoji keeps its two.
     blanked +=
-      markdown.slice(at, slot.start) + markdown.slice(slot.start, slot.end).replace(/[^\n]/g, " ");
-    at = slot.end;
+      markdown.slice(at, block.start) +
+      markdown.slice(block.start, block.end).replace(/[^\n]/g, " ");
+    at = block.end;
   }
   return blanked + markdown.slice(at);
 }

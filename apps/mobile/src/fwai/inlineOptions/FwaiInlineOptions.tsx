@@ -7,6 +7,8 @@ import {
   everyInlineQuestionHasRecommendation,
   inlineOptionsHasQuestion,
   inlineOptionsHeading,
+  inlineOptionsNativeMarkdown,
+  inlineOptionsNativeQuestions,
   inlineOptionsQuestionForFence,
   inlineOptionsQuestionLine,
   inlineOptionsSendOnPick,
@@ -58,17 +60,20 @@ export function InlineOptionsReply(props: {
   readonly text: string;
   readonly children: ReactNode;
 }) {
-  const questions = parseInlineOptionsMessage(props.text)?.questions ?? null;
+  const parsed = parseInlineOptionsMessage(props.text)?.questions ?? null;
   const threadKey =
-    props.reply && questions ? scopedThreadKey(props.environmentId, props.reply.threadId) : null;
+    props.reply && parsed ? scopedThreadKey(props.environmentId, props.reply.threadId) : null;
   const threadRef = threadKey === null ? null : parseScopedThreadKey(threadKey);
   const timeline = useAtomValue(threadKey === null ? NO_TIMELINE : timelineAtom(threadKey));
   const messageId = props.reply?.messageId ?? "";
   const status = threadRef ? inlineOptionsStatus(timeline, messageId) : null;
   const answerable = status?.kind === "answerable";
   const answer = status?.kind === "readonly" ? status.answer : null;
+  // Only cards are counted and sent; a block the view would leave as code is not a question here.
+  const questions =
+    parsed && answerable ? inlineOptionsNativeQuestions(props.text, parsed) : parsed;
   const scope =
-    threadRef && questions
+    threadRef && questions && questions.length > 0
       ? {
           threadRef,
           messageId,
@@ -97,6 +102,11 @@ export function replyOf(props: {
     environmentId: props.environmentId,
     reply: props.readAloudId === undefined ? undefined : props.citationSource,
   };
+}
+
+/** What the native view draws: the reply's ```options blocks out of list items, so they can be cards. */
+export function nativeMarkdown(scope: InlineOptionsScope | null, markdown: string): string {
+  return scope === null ? markdown : inlineOptionsNativeMarkdown(markdown, scope.questions);
 }
 
 /** The buttons for one finished ```options fence, or undefined to keep the native code block. */

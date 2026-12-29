@@ -6,6 +6,8 @@ import {
   readAloudSpeech,
   readAloudTapAtShown,
 } from "@t3tools/shared/read-aloud";
+import { parseMarkdownWithMath } from "@t3tools/shared/markdownMath";
+import type { Nodes } from "mdast";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -14,6 +16,8 @@ import {
   composeInlineOptionsMessage,
   formatInlineOptionsAnswer,
   inlineAnswersFromMessage,
+  inlineOptionsNativeMarkdown,
+  inlineOptionsNativeQuestions,
   inlineOptionsQuestionForFence,
   inlineOptionsStatus,
   inlineOptionsTimelineMessages,
@@ -697,11 +701,14 @@ detail: Now every edit goes to the server.
   const LEAD = "下面几件事需要你来定 👇";
 
   it("keeps every offset and line, and leaves fences shown as code", () => {
-    // Shown as code: an invalid block, one in a list item, and one whose language is not "options".
+    // Shown as code: an invalid block, one in a list item that is not valid, and one whose
+    // language is not "options". A valid block in a list item is moved out and shown as a card.
     const code = "```options\nid: 2\n- Only one\n```";
-    const listed = "1. Which?\n\n   ```options\n   id: 3\n   - Red\n   - Blue\n   ```";
+    const listed = "1. Which?\n\n   ```options\n   id: 3\n   - Red\n   ```";
     const capital = "```Options\nid: 4\n- Left\n- Right\n```";
-    const reply = `${LEAD}\n\n${CARD}\n\n${code}\n\n${listed}\n\n${capital}\n`;
+    const card =
+      "2. Which size?\n\n   ```options\n   id: 5\n   label: Size\n   - S\n   - M\n   ```";
+    const reply = `${LEAD}\n\n${CARD}\n\n${code}\n\n${listed}\n\n${capital}\n\n${card}\n`;
     const blanked = blankInlineOptionsCards(reply);
     expect(blanked).toHaveLength(reply.length);
     expect(blanked.split("\n").map((line) => line.length)).toEqual(
@@ -709,7 +716,8 @@ detail: Now every edit goes to the server.
     );
     expect(blanked.trim().startsWith(LEAD)).toBe(true);
     expect(blanked).not.toContain("Store");
-    expect(blanked).toContain(`${code}\n\n${listed}\n\n${capital}`);
+    expect(blanked).toContain(`${code}\n\n${listed}\n\n${capital}\n\n2. Which size?\n\n `);
+    expect(blanked).not.toContain("Size");
     expect(blankInlineOptionsCards(code)).toBe(code);
   });
 
@@ -741,6 +749,199 @@ detail: Now every edit goes to the server.
     expect(readAloudTapAtShown(blankInlineOptionsCards(reply), shown, store)).toEqual({
       from: reply.indexOf("store locally first"),
       word: true,
+    });
+  });
+});
+
+describe("options blocks in list items on a native view", () => {
+  const block = (id: string, label: string, indent = "") =>
+    [`\`\`\`options`, `id: ${id}`, `label: ${label}`, "- 本地 (recommended)", "- 云端", "```"]
+      .map((line) => indent + line)
+      .join("\n");
+
+  // What a native view replaces with a card: a code block in the document or a quote, none in a
+  // list item. Also every paragraph's text and each list's first number, which must survive.
+  const shownAs = (markdown: string) => {
+    const cards: string[] = [];
+    const text: string[] = [];
+    const starts: Array<number | null> = [];
+    const visit = (node: Nodes, inList: boolean) => {
+      if (node.type === "code" && node.lang === "options" && !inList) cards.push(node.value);
+      if (node.type === "code" && !node.lang) text.push(`indented code: ${node.value}`);
+      if (node.type === "text") text.push(node.value);
+      if (node.type === "list" && node.ordered) starts.push(node.start ?? null);
+      if ("children" in node)
+        for (const child of node.children) visit(child, inList || node.type === "listItem");
+    };
+    visit(parseMarkdownWithMath(markdown), false);
+    return { cards, text, starts };
+  };
+  const nativeView = (markdown: string) => {
+    const questions = parseInlineOptionsMessage(markdown)!.questions;
+    const drawn = inlineOptionsNativeMarkdown(markdown, questions);
+    const shown = inlineOptionsNativeQuestions(markdown, questions);
+    return { questions, drawn, shown, cards: shownAs(drawn).cards };
+  };
+  const cardIds = (cards: ReadonlyArray<string>) =>
+    cards.map((code) => parseInlineOptionsBlock(code)!.id);
+
+  it.each([
+    ["the only question", `1. 存哪？\n\n${block("1", "存储", "   ")}\n`],
+    [
+      "the last question, after a card",
+      `1. 第一个问题\n\n${block("1", "存储")}\n\n2. 第二个问题\n\n${block("2", "平台", "   ")}\n`,
+    ],
+    [
+      "not the last question",
+      `- 先定存储\n\n${block("1", "存储", "  ")}\n\n- 再定平台\n\n${block("2", "平台")}\n`,
+    ],
+    [
+      "in a nested list",
+      `1. 外层\n   - 内层\n\n${block("1", "存储", "     ")}\n\n   - 下一项\n2. 外层二\n`,
+    ],
+    [
+      "one of two in the same item",
+      `- 两件事\n\n${block("1", "存储", "  ")}\n\n${block("2", "平台", "  ")}\n\n  选好后发送。\n- 完\n`,
+    ],
+  ])("shows a block in a list item as %s as a card, counted once", (_, reply) => {
+    const { questions, drawn, shown, cards } = nativeView(reply);
+    expect(shownAs(reply).cards.length).toBeLessThan(questions.length);
+    expect(shown).toBe(questions);
+    expect(cardIds(cards)).toEqual(questions.map((question) => question.id));
+    expect(shownAs(drawn).text).toEqual(shownAs(reply).text);
+  });
+
+  it("keeps what follows the block, unindented, and later items' numbers", () => {
+    const reply = [
+      "1. 第一个问题",
+      "2. 第二个问题",
+      "",
+      block("2", "平台", "   "),
+      "",
+      "   这一项里块后面的话",
+      "",
+      "     缩进多的一段",
+      "3. 第三项",
+      "   - 子项",
+      "",
+      "结尾",
+    ].join("\n");
+    expect(nativeView(reply).drawn).toBe(
+      [
+        "1. 第一个问题",
+        "2. 第二个问题",
+        "",
+        block("2", "平台"),
+        "",
+        "这一项里块后面的话",
+        "",
+        "  缩进多的一段",
+        "",
+        "3. 第三项",
+        "   - 子项",
+        "",
+        "结尾",
+      ].join("\n"),
+    );
+    const before = shownAs(reply);
+    const after = shownAs(nativeView(reply).drawn);
+    expect(after.text).toEqual(before.text);
+    expect(after.starts).toEqual([1, 3]);
+  });
+
+  it("keeps lists apart that would join once out of their nesting", () => {
+    const bullets = `- a\n  - b\n\n${block("1", "存储", "    ")}\n  - c\n- d\n`;
+    expect(nativeView(bullets).drawn).toBe(`- a\n  - b\n\n${block("1", "存储")}\n\n- c\n\n* d\n`);
+    const ordered = `1. a\n   1. b\n\n${block("1", "存储", "      ")}\n   2. c\n2. d\n`;
+    const drawn = nativeView(ordered).drawn;
+    expect(drawn).toBe(`1. a\n   1. b\n\n${block("1", "存储")}\n\n2. c\n\n2) d\n`);
+    expect(shownAs(drawn).starts).toEqual([1, 1, 2, 2]);
+    expect(shownAs(drawn).text).toEqual(shownAs(ordered).text);
+  });
+
+  it("keeps numbers written as all 1s, a rule after the list, and text after an indented list", () => {
+    const ones = `1. a\n\n${block("1", "存储", "   ")}\n1. b\n1. c\n`;
+    expect(nativeView(ones).drawn).toBe(`1. a\n\n${block("1", "存储")}\n\n2. b\n1. c\n`);
+    expect(shownAs(nativeView(ones).drawn).starts).toEqual([1, 2]);
+    const rule = `- a\n\n${block("1", "存储", "  ")}\n\n  tail\n---\nafter\n`;
+    const ruled = parseMarkdownWithMath(nativeView(rule).drawn).children.map((node) => node.type);
+    expect(ruled).toEqual(["list", "code", "paragraph", "thematicBreak", "paragraph"]);
+    const indented = `   - x\n\n${block("1", "存储", "     ")}\n   - y\n\n  para\n`;
+    const drawn = parseMarkdownWithMath(nativeView(indented).drawn).children.map((n) => n.type);
+    expect(drawn).toEqual(["list", "code", "list", "paragraph"]);
+  });
+
+  it("moves a block out of a list inside a quote to the quote", () => {
+    const quoted = `> 1. q\n>\n${block("1", "存储", ">    ")}\n> 2. r\n`;
+    const questions = parseInlineOptionsMessage(block("1", "存储"))!.questions;
+    const drawn = inlineOptionsNativeMarkdown(quoted, questions);
+    expect(drawn).toBe(`> 1. q\n>\n${block("1", "存储", "> ")}\n>\n> 2. r\n`);
+    expect(cardIds(shownAs(drawn).cards)).toEqual(["1"]);
+  });
+
+  it.each([
+    ["an ordinary code block", "- 看这段\n\n  ```ts\n  const a = 1;\n  ```\n"],
+    [
+      "an invalid block",
+      `- 选\n\n  \`\`\`options\n  id: 9\n  - 只有一项\n  \`\`\`\n\n${block("1", "存储")}\n`,
+    ],
+    [
+      "a block whose id another uses",
+      `- 一\n\n${block("1", "存储", "  ")}\n- 二\n\n${block("1", "平台", "  ")}\n\n${block("2", "平台")}\n`,
+    ],
+    [
+      "a block still streaming",
+      `${block("2", "平台")}\n\n- 一\n\n  \`\`\`options\n  id: 1\n  label: 存储\n  - 本地`,
+    ],
+  ])("leaves %s where it is", (_, reply) => {
+    const questions = parseInlineOptionsMessage(reply)?.questions ?? [];
+    expect(inlineOptionsNativeMarkdown(reply, questions)).toBe(reply);
+  });
+
+  it("does not count a block the view leaves as code, and the rest still send", () => {
+    const capital = "```Options\nid: 1\nlabel: 存储\n- 本地\n- 云端\n```";
+    const reply = `${capital}\n\n- 再定平台\n\n${block("2", "平台", "  ")}\n`;
+    const { questions, shown, cards } = nativeView(reply);
+    expect(questions.map((question) => question.id)).toEqual(["1", "2"]);
+    expect(shown.map((question) => question.id)).toEqual(["2"]);
+    expect(cardIds(cards)).toEqual(["2"]);
+    const answers = recommendedInlineAnswers(shown);
+    expect(answeredInlineQuestionCount(shown, answers)).toBe(shown.length);
+    expect(formatInlineOptionsAnswer(shown, answers)).toBe("平台：本地");
+  });
+
+  it("reads aloud around a card moved out of a list, highlighting none of its words", () => {
+    const reply = [
+      "- 先说存储",
+      "",
+      "  ```options",
+      "  id: 1",
+      "  question: Where should notes live?",
+      "  - Store locally (recommended)",
+      "  - Store in the cloud",
+      "  ```",
+      "",
+      "  If you store locally first, you can move later.",
+      "- 选好后点发送。",
+      "",
+    ].join("\n");
+    const shown = "• 先说存储\nIf you store locally first, you can move later.\n• 选好后点发送。";
+    const speech = readAloudSpeech(reply, true);
+    const locate = readAloudShownText(blankInlineOptionsCards(reply), shown);
+    const at = (spoken: string, from = 0) => {
+      const start = speech.text.indexOf(spoken, from);
+      return locate(readAloudPosition(speech, start, start + spoken.length)!);
+    };
+    for (const word of ["Where", "Store", "cloud"])
+      expect(at(word)).toEqual({ block: null, word: null });
+    const store = shown.indexOf("store");
+    expect(at("store", speech.text.indexOf("If you")).word).toEqual({
+      start: store,
+      end: store + "store".length,
+    });
+    expect(at("选好后点发送").block).toEqual({
+      start: shown.lastIndexOf("•"),
+      end: shown.length,
     });
   });
 });

@@ -73,6 +73,7 @@ export const SCENARIOS = [
   { id: "bench-heavy", name: "Heavy turn", file: "./dev-replay/bench_heavy_transcript.ndjson" },
   { id: "bench-stream", name: "Long stream", file: "./dev-replay/bench_stream_transcript.ndjson" },
   { id: "fwai-options", name: "Options", file: "./dev-replay/fwai_options.ndjson" }, // fwai:
+  { id: "fwai-lists", name: "Options in lists", file: "./dev-replay/fwai_lists.ndjson" }, // fwai:
   { id: "fwai-math", name: "Wide math", file: "./dev-replay/fwai_math.ndjson" }, // fwai:
 ] as const;
 
