@@ -3,7 +3,7 @@
 # and checks that a commit on main got there that way.
 #
 #   scripts/fwai-merge-pr.sh <PR> [--emergency "<reason>"]
-#   scripts/fwai-merge-pr.sh --check-merged <sha>      (fwai-ci.yml, on a push to main)
+#   scripts/fwai-merge-pr.sh --check-merged <sha>      (fwai-main-commit.yml, on a push to main)
 #
 # It merges only when the PR targets main, is open, not a draft, has no `needs-human`, has
 # `agent:approved`, has no conflicts, no check on its head failed or still runs, and `fwai CI` passed
