@@ -1,8 +1,6 @@
 // fwai: the isolated engine plugin tools run in. No Node global is reachable; computing, memory,
 // stack, results, host calls and messages are bounded; waiting on the server costs no computing;
 // every call ends its worker, and the server's event loop stays responsive meanwhile.
-import * as NodePerfHooks from "node:perf_hooks";
-
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -48,6 +46,25 @@ const failedMessage = (outcome: ToolOutcome) =>
 const resultOf = (outcome: ToolOutcome) => {
   assert.strictEqual(outcome._tag, "done", failedMessage(outcome));
   return outcome._tag === "done" ? outcome.result : undefined;
+};
+
+/**
+ * The longest the server thread computes between two turns of its event loop. Wall-clock delay
+ * also counts the time a busy machine gives the thread no CPU; this does not.
+ */
+const sampleThreadComputing = () => {
+  let longestMs = 0;
+  let last = process.threadCpuUsage();
+  // oxlint-disable-next-line effecttsgo/global-timers -- it samples real event loop turns; a Schedule would run as fibers inside what it measures.
+  const turns = setInterval(() => {
+    const now = process.threadCpuUsage();
+    longestMs = Math.max(longestMs, (now.user - last.user + now.system - last.system) / 1000);
+    last = now;
+  }, 1);
+  return {
+    stop: () => clearInterval(turns),
+    longestMs: () => longestMs,
+  };
 };
 
 describe("PluginToolWorkers", () => {
@@ -280,8 +297,7 @@ describe("PluginToolWorkers", () => {
   it.live("leaves no worker behind after 50 calls and keeps the event loop responsive", () =>
     Effect.gen(function* () {
       const workers = yield* PluginToolWorkers;
-      const histogram = NodePerfHooks.monitorEventLoopDelay({ resolution: 10 });
-      histogram.enable();
+      const computing = sampleThreadComputing();
       const outcomes = yield* Effect.forEach(
         Array.from({ length: 50 }, (_, index) => index),
         (index) =>
@@ -294,11 +310,19 @@ describe("PluginToolWorkers", () => {
             `probe-${index}`,
           ).pipe(Effect.map((outcome) => outcome._tag)),
         { concurrency: 4 },
-      );
-      histogram.disable();
+      ).pipe(Effect.ensuring(Effect.sync(computing.stop)));
       assert.strictEqual(outcomes.filter((tag) => tag === "done").length, 25);
       assert.strictEqual(yield* workers.running, 0);
-      assert.isBelow(histogram.max / 1e6, 50, "the server's event loop delay in ms");
+      // `running` counts slots; the diagnostic report lists the worker threads still alive.
+      const report = process.report.getReport();
+      const alive =
+        "workers" in report && Array.isArray(report.workers) ? report.workers.length : -1;
+      assert.strictEqual(alive, 0, "worker threads still alive");
+      assert.isBelow(
+        computing.longestMs(),
+        50,
+        "the server thread's computing between event loop turns in ms",
+      );
     }).pipe(Effect.provide(workersLayer)),
   );
 
