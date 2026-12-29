@@ -6,9 +6,12 @@ import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import * as ShareChannel from "./ShareChannel.ts";
+
 // fwai: a thread's shares reached the relay, or the relay changed their status. Links listen for
 // it to resend a view the relay refused for want of a share. Both share paths, old and new, fire
-// it.
+// it. Its layer also provides `ShareChannel`, so the channel's share callbacks and RelayGrantSync
+// meet wherever the channel provides this signal.
 
 export class ShareAcceptedSignal extends Context.Service<
   ShareAcceptedSignal,
@@ -22,16 +25,19 @@ export class ShareAcceptedSignal extends Context.Service<
     readonly subscribe: Effect.Effect<Stream.Stream<ThreadId>, never, Scope.Scope>;
   }
 >()("t3/fwai/relayMessages/share/ShareAcceptedSignal") {
-  static readonly layer = Layer.effect(
-    ShareAcceptedSignal,
-    Effect.gen(function* () {
-      const accepted = yield* PubSub.unbounded<ThreadId>();
-      return ShareAcceptedSignal.of({
-        accepted: Effect.fn("ShareAcceptedSignal.accepted")(function* (threadId: ThreadId) {
-          yield* PubSub.publish(accepted, threadId);
-        }),
-        subscribe: PubSub.subscribe(accepted).pipe(Effect.map(Stream.fromSubscription)),
-      });
-    }),
+  static readonly layer = Layer.merge(
+    Layer.effect(
+      ShareAcceptedSignal,
+      Effect.gen(function* () {
+        const accepted = yield* PubSub.unbounded<ThreadId>();
+        return ShareAcceptedSignal.of({
+          accepted: Effect.fn("ShareAcceptedSignal.accepted")(function* (threadId: ThreadId) {
+            yield* PubSub.publish(accepted, threadId);
+          }),
+          subscribe: PubSub.subscribe(accepted).pipe(Effect.map(Stream.fromSubscription)),
+        });
+      }),
+    ),
+    ShareChannel.layer,
   );
 }

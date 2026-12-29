@@ -13,8 +13,12 @@ import type {
   RelayThreadShareClaim,
 } from "@t3tools/contracts/relay";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
+import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
@@ -22,6 +26,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { readRelayConnection } from "../cloud/config.ts";
+import * as RelayMessageChannel from "../fwai/relayMessages/RelayMessageChannel.ts";
+import { ShareAcceptedSignal } from "../fwai/relayMessages/share/ShareAcceptedSignal.ts";
+import * as ShareChannel from "../fwai/relayMessages/share/ShareChannel.ts";
+import {
+  makeShareChannelPath,
+  type ShareChannelPath,
+  type ShareChannelPathDeps,
+} from "../fwai/relayMessages/share/ShareChannelPath.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { makeFwaiRelayEnvironmentClient } from "../relay/fwaiRelayEnvironmentClient.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -30,6 +42,11 @@ import * as ThreadShareService from "./ThreadShareService.ts";
 /** The relay counts an environment online for six minutes after it last reported in. */
 const RELAY_GRANT_POLL_INTERVAL = "3 minutes";
 const RELAY_TITLE_MAX_LENGTH = 512;
+/**
+ * While shares go on the message channel the poll only keeps this environment online on the
+ * relay; its answer changes nothing. Off once the relay tracks presence itself.
+ */
+const RELAY_GRANT_HEARTBEAT = true;
 
 export class RelayGrantSyncError extends Schema.TaggedError<RelayGrantSyncError>()(
   "RelayGrantSyncError",
@@ -74,6 +91,12 @@ export interface RelayGrantSyncDeps {
   }) => Effect.Effect<void, RelayGrantSyncError>;
   /** Records an invite link acceptance (#58); fails when the link no longer allows it. */
   readonly acceptClaim: (claim: RelayThreadShareClaim) => Effect.Effect<void, RelayGrantSyncError>;
+  /** The relay took the thread's shares (`ShareAcceptedSignal`). */
+  readonly accepted?: (threadId: ThreadId) => Effect.Effect<void>;
+  /** A push got no answer: the relay may still apply it later. */
+  readonly pushFailed?: (threadId: ThreadId) => Effect.Effect<void>;
+  /** Whether the poll still reports in while the channel carries shares. */
+  readonly heartbeat?: boolean;
 }
 
 /**
@@ -86,6 +109,8 @@ export function makeRelayGrantSync(deps: RelayGrantSyncDeps) {
   const known = new Set<ThreadId>();
   const dirty = new Set<ThreadId>();
   let reconciledKey: string | null = null;
+  // The message channel carries shares: the poll only reports in.
+  let channelActive = false;
 
   const apply = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -138,11 +163,13 @@ export function makeRelayGrantSync(deps: RelayGrantSyncDeps) {
       .pipe(Effect.option);
     if (response._tag === "None") {
       dirty.add(threadId);
+      if (deps.pushFailed !== undefined) yield* deps.pushFailed(threadId);
       return;
     }
     dirty.delete(threadId);
     if (shares.length > 0) known.add(threadId);
     else known.delete(threadId);
+    if (shares.length > 0 && deps.accepted !== undefined) yield* deps.accepted(threadId);
     yield* apply(threadId, shares, response.value.shares);
     yield* acceptClaims(response.value.claims);
   });
@@ -155,6 +182,12 @@ export function makeRelayGrantSync(deps: RelayGrantSyncDeps) {
   const poll = Effect.fn("RelayGrantSync.poll")(function* () {
     const client = yield* deps.connect;
     if (client === null) return;
+    if (channelActive) {
+      if ((deps.heartbeat ?? RELAY_GRANT_HEARTBEAT) && known.size > 0) {
+        yield* client.list.pipe(Effect.ignore);
+      }
+      return;
+    }
     const reconcile = client.key !== reconciledKey;
     // Nothing to learn; the next share change pushes and starts polling again.
     if (!reconcile && known.size === 0 && dirty.size === 0) return;
@@ -200,7 +233,22 @@ export function makeRelayGrantSync(deps: RelayGrantSyncDeps) {
     }
   };
 
-  return { push, poll, affects };
+  return {
+    push,
+    poll,
+    affects,
+    setChannelActive: (active: boolean) => {
+      channelActive = active;
+    },
+    /** The next poll pushes every thread again, as for a new link. */
+    forgetLink: () => {
+      reconciledKey = null;
+    },
+    noteSent: (threadId: ThreadId, hasShares: boolean) => {
+      if (hasShares) known.add(threadId);
+      else known.delete(threadId);
+    },
+  };
 }
 
 const connectToRelay = readRelayConnection.pipe(
@@ -224,65 +272,211 @@ const connectToRelay = readRelayConnection.pipe(
 
 type SyncItem = { readonly type: "push"; readonly threadId: ThreadId } | { readonly type: "poll" };
 
+/** The message channel, where this environment's stage registers `share.*` on it. */
+export interface RelayGrantSyncChannel {
+  readonly share: ShareChannel.ShareChannelService;
+  readonly bound: Effect.Effect<boolean>;
+  readonly send: ShareChannelPathDeps["send"];
+  /** Each new complete binding; the one at start comes before this subscribes. */
+  readonly bindings: Stream.Stream<unknown>;
+  readonly reconnected: Stream.Stream<void>;
+  readonly switchQuietMs?: number;
+  readonly resendAfterFailureMs?: number;
+}
+
+export interface RelayGrantSyncRun<E> {
+  readonly deps: Omit<RelayGrantSyncDeps, "accepted" | "pushFailed">;
+  readonly events: Stream.Stream<OrchestrationV2DomainEvent, E>;
+  readonly accepted: (threadId: ThreadId) => Effect.Effect<void>;
+  readonly channel?: RelayGrantSyncChannel;
+  readonly pollInterval?: Duration.Input;
+}
+
+type Control =
+  | { readonly _tag: "Event"; readonly event: ShareChannel.ShareChannelEvent }
+  | { readonly _tag: "Rebound" }
+  | { readonly _tag: "Reconnected" };
+
+/**
+ * Runs the old push and poll through one worker and, where the channel takes shares, the path
+ * that moves them onto it (`ShareChannelPath`).
+ */
+export const runRelayGrantSync = Effect.fn("RelayGrantSync.run")(function* <E>(
+  run: RelayGrantSyncRun<E>,
+) {
+  let path: ShareChannelPath | null = null;
+  const sync = makeRelayGrantSync({
+    ...run.deps,
+    accepted: run.accepted,
+    pushFailed: (threadId) => (path === null ? Effect.void : path.failed(threadId)),
+  });
+  // Old pushes and polls queued or running, so the channel takes over only once none is.
+  let inFlight = 0;
+  let idle = Deferred.makeUnsafe<void>();
+  Deferred.doneUnsafe(idle, Effect.void);
+  const hold = () => {
+    inFlight += 1;
+    if (inFlight === 1) idle = Deferred.makeUnsafe<void>();
+  };
+  const release = Effect.sync(() => {
+    inFlight -= 1;
+    if (inFlight === 0) Deferred.doneUnsafe(idle, Effect.void);
+  });
+  const worker = yield* makeDrainableWorker((item: SyncItem) =>
+    (item.type === "push" ? sync.push(item.threadId) : sync.poll()).pipe(Effect.ensuring(release)),
+  );
+  const enqueue = (item: SyncItem) =>
+    Effect.sync(hold).pipe(Effect.andThen(worker.enqueue(item)), Effect.asVoid);
+
+  const channel = run.channel;
+  if (channel !== undefined && (yield* channel.share.registered)) {
+    path = yield* makeShareChannelPath({
+      share: channel.share,
+      bound: channel.bound,
+      send: channel.send,
+      listSharedThreadIds: run.deps.listSharedThreadIds,
+      readThread: run.deps.readThread,
+      setStatus: run.deps.setStatus,
+      acceptClaim: run.deps.acceptClaim,
+      accepted: run.accepted,
+      old: {
+        hold,
+        push: (threadId) => worker.enqueue({ type: "push", threadId }).pipe(Effect.asVoid),
+        inFlight: () => inFlight,
+        drained: Effect.suspend(() => Deferred.await(idle)),
+        setChannelActive: sync.setChannelActive,
+        reconcile: Effect.sync(sync.forgetLink).pipe(Effect.andThen(enqueue({ type: "poll" }))),
+        noteSent: sync.noteSent,
+      },
+      ...(channel.switchQuietMs === undefined ? {} : { switchQuietMs: channel.switchQuietMs }),
+      ...(channel.resendAfterFailureMs === undefined
+        ? {}
+        : { resendAfterFailureMs: channel.resendAfterFailureMs }),
+    });
+    const shares = path;
+    yield* channel.share.bind(shares.status);
+    // One at a time and in order: a conclusion never overtakes the reset that made it stale.
+    const control = yield* Queue.unbounded<Control>();
+    const events = yield* channel.share.subscribe;
+    yield* Queue.offer(control, { _tag: "Rebound" });
+    yield* forkParked(
+      Stream.runForEach(events, (event) => Queue.offer(control, { _tag: "Event", event })),
+    );
+    yield* forkParked(
+      Stream.runForEach(channel.bindings, () => Queue.offer(control, { _tag: "Rebound" })),
+    );
+    yield* forkParked(
+      Stream.runForEach(channel.reconnected, () => Queue.offer(control, { _tag: "Reconnected" })),
+    );
+    yield* forkParked(
+      Stream.fromQueue(control).pipe(
+        Stream.runForEach((item) =>
+          (item._tag === "Event"
+            ? shares.onEvent(item.event)
+            : item._tag === "Rebound"
+              ? shares.rebound()
+              : shares.reconnected()
+          ).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Thread shares on the message channel failed a step", { cause }),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  yield* forkParked(
+    Stream.runForEach(run.events, (event) =>
+      !sync.affects(event)
+        ? Effect.void
+        : path === null
+          ? enqueue({ type: "push", threadId: event.threadId })
+          : path.change(event.threadId),
+    ),
+  );
+  const retryFailed = path === null ? Effect.void : path.retryFailed();
+  yield* forkParked(
+    enqueue({ type: "poll" }).pipe(
+      Effect.andThen(retryFailed),
+      Effect.repeat(Schedule.spaced(run.pollInterval ?? RELAY_GRANT_POLL_INTERVAL)),
+    ),
+  );
+  return { mode: path === null ? Effect.succeed("old" as const) : path.mode };
+});
+
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
     const threadShares = yield* ThreadShareService.ThreadShareService;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const sql = yield* SqlClient.SqlClient;
-    const sync = makeRelayGrantSync({
-      listSharedThreadIds: sql<{ readonly thread_id: string }>`
-        SELECT thread_id FROM orchestration_v2_projection_threads
-        WHERE json_array_length(payload_json, '$.shares') > 0
-      `.pipe(
-        Effect.map((rows) => rows.map((row) => ThreadId.make(row.thread_id))),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Could not list shared threads", { cause }).pipe(Effect.as([])),
-        ),
-      ),
-      connect: connectToRelay.pipe(
-        Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Could not reach fwai Connect for thread grants", { cause }).pipe(
-            Effect.as(null),
+    const signal = yield* Effect.serviceOption(ShareAcceptedSignal);
+    const messages = yield* Effect.serviceOption(RelayMessageChannel.RelayMessageChannel);
+    const binding = yield* Effect.serviceOption(RelayMessageChannel.RelayMessageBinding);
+    const share = yield* ShareChannel.ShareChannel;
+    yield* runRelayGrantSync({
+      deps: {
+        listSharedThreadIds: sql<{ readonly thread_id: string }>`
+          SELECT thread_id FROM orchestration_v2_projection_threads
+          WHERE json_array_length(payload_json, '$.shares') > 0
+          ORDER BY updated_at DESC
+        `.pipe(
+          Effect.map((rows) => rows.map((row) => ThreadId.make(row.thread_id))),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not list shared threads", { cause }).pipe(Effect.as([])),
           ),
         ),
-      ),
-      readThread: (threadId) =>
-        Effect.all([
-          threadShares.list(threadId).pipe(
-            Effect.map((listed): ReadonlyArray<ThreadShare> | null => listed.shares),
-            Effect.catch((error) =>
-              error.reason === "thread_unavailable"
-                ? Effect.succeed(null)
-                : Effect.fail(failedTo("read_thread")(error)),
+        connect: connectToRelay.pipe(
+          Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not reach fwai Connect for thread grants", { cause }).pipe(
+              Effect.as(null),
             ),
           ),
-          threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null)),
-        ]).pipe(
-          Effect.map(([shares, shell]) =>
-            shares === null ? null : { title: shell?.title ?? "", shares },
-          ),
         ),
-      setStatus: (input) =>
-        threadShares.setStatus(input).pipe(Effect.mapError(failedTo("set_status"))),
-      acceptClaim: (claim) =>
-        threadShares.acceptClaim(claim).pipe(Effect.mapError(failedTo("accept_claim"))),
+        readThread: (threadId) =>
+          Effect.all([
+            threadShares.list(threadId).pipe(
+              Effect.map((listed): ReadonlyArray<ThreadShare> | null => listed.shares),
+              Effect.catch((error) =>
+                error.reason === "thread_unavailable"
+                  ? Effect.succeed(null)
+                  : Effect.fail(failedTo("read_thread")(error)),
+              ),
+            ),
+            threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null)),
+          ]).pipe(
+            Effect.map(([shares, shell]) =>
+              shares === null ? null : { title: shell?.title ?? "", shares },
+            ),
+          ),
+        setStatus: (input) =>
+          threadShares.setStatus(input).pipe(Effect.mapError(failedTo("set_status"))),
+        acceptClaim: (claim) =>
+          threadShares.acceptClaim(claim).pipe(Effect.mapError(failedTo("accept_claim"))),
+      },
+      events: threads.streamDomainEvents,
+      accepted: (threadId) =>
+        Option.isSome(signal) ? signal.value.accepted(threadId) : Effect.void,
+      ...(Option.isNone(messages)
+        ? {}
+        : {
+            channel: {
+              share,
+              bound: Option.isNone(binding)
+                ? Effect.succeed(false)
+                : binding.value.peek.pipe(Effect.map((current) => current !== null)),
+              send: (message, written) =>
+                sql
+                  .withTransaction(
+                    messages.value.send(message).pipe(Effect.tap((id) => written(id))),
+                  )
+                  .pipe(Effect.mapError(failedTo("send"))),
+              bindings: messages.value.bindings,
+              reconnected: messages.value.reconnected,
+            },
+          }),
     });
-    const worker = yield* makeDrainableWorker((item: SyncItem) =>
-      item.type === "push" ? sync.push(item.threadId) : sync.poll(),
-    );
-    yield* forkParked(
-      Stream.runForEach(threads.streamDomainEvents, (event) =>
-        sync.affects(event)
-          ? worker.enqueue({ type: "push", threadId: event.threadId })
-          : Effect.void,
-      ),
-    );
-    yield* forkParked(
-      worker
-        .enqueue({ type: "poll" })
-        .pipe(Effect.repeat(Schedule.spaced(RELAY_GRANT_POLL_INTERVAL))),
-    );
   }),
 );
