@@ -8,6 +8,7 @@ import {
   ProviderRequestKind,
 } from "@t3tools/contracts";
 import { activeShareFields, threadShellFields } from "./fwai/fwaiFields.ts"; // fwai:
+import * as AgentWindowReply from "./fwai/agentWindowReply.ts"; // fwai:
 import { automationLaneSql } from "./fwai/automationThreads.ts"; // fwai:
 import { ownerJoinedFields } from "./fwai/windowAttendance.ts"; // fwai:
 import { fwaiRunPayload, steeredClientFields } from "./fwai/steerOriginClient.ts"; // fwai:
@@ -1576,7 +1577,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "hasActionableProposedPlan"
   >;
 
-type ShellThreadRow = {
+type ShellThreadRow = AgentWindowReply.AgentReplyRow /* fwai: */ & {
   readonly thread_id: string;
   readonly payload_json: string;
   readonly inherits_history: number;
@@ -2389,6 +2390,9 @@ export function threadShellFromProjection(
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     ...threadShellFields(projection.thread, pendingRuntimeRequest), // fwai:
+    ...AgentWindowReply.agentReplyFields(projection.thread.id, runs, (run) =>
+      isQuietRunForShell(run, projection),
+    ), // fwai:
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -2565,7 +2569,7 @@ function isActivityRunForShell(
   return isInterruptibleRunForShell(run) || run.status === "waiting";
 }
 
-type ShellThreadState = {
+type ShellThreadState = Pick<OrchestrationV2ThreadShell, "fwaiAgentReplyAt"> /* fwai: */ & {
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
@@ -2680,6 +2684,9 @@ function shellFromState(input: {
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     ...threadShellFields(input.state.thread, input.state.pendingRuntimeRequest), // fwai:
+    ...(input.state.fwaiAgentReplyAt === undefined
+      ? {}
+      : { fwaiAgentReplyAt: input.state.fwaiAgentReplyAt }), // fwai:
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
@@ -11344,6 +11351,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ) AS latest_run_stop_requested,
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
               ${quietShellRunTools("presented")} AS latest_run_quiet_tools_json,
+              ${AgentWindowReply.agentReplyAtSql(sql, isSilentShellRun, quietShellRunTools)} AS fwai_agent_reply_at, -- fwai:
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               (
@@ -12251,6 +12259,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunStopRequested,
           latestRunBackgroundWake,
           latestRunQuiet,
+          ...AgentWindowReply.agentReplyRowFields(thread.id, row), // fwai:
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
           blockedOnThreadWait: deriveBlockedOnThreadWait({
             activeRun:

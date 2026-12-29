@@ -435,9 +435,10 @@ const wakeAwareVisitShell = Atom.family((key: string) => {
   }).pipe(Atom.withLabel(`mobile-thread-visit-shell:${key}`));
 });
 
+const inFrontVisitShell = FwaiDetail.whileInFront(wakeAwareVisitShell); // fwai:
 const threadVisitTracker = createThreadVisitTracker({
   viewingAtom: FwaiDetail.appAttentionAtom, // fwai: thread visits wait for the app to be active
-  threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
+  threadShellAtom: (ref) => inFrontVisitShell(threadKey(ref)), // fwai: only a screen in front
   sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
   visit: threadEnvironment.visit,
 });
@@ -1346,13 +1347,11 @@ function ThreadDetailBody(
   };
   const showContent = props.showContent ?? true;
   // Showing the thread counts as viewing it, before its live shell arrives too.
-  useAtomMount(
-    threadVisitTracker(
-      showContent && !props.draftMode
-        ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
-        : null,
-    ),
-  );
+  // fwai: mounted by ThreadVisits, which also asks whether this screen is in front.
+  const visitedThreadRef =
+    showContent && !props.draftMode
+      ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
+      : null;
   const layoutVariant = props.layoutVariant ?? "compact";
   const isSplitLayout = layoutVariant !== "compact";
   const contentMaxWidth =
@@ -1646,6 +1645,8 @@ function ThreadDetailBody(
   return (
     <View className="flex-1" onLayout={handleScreenLayout}>
       <ThreadViewEffects threadRef={props.selectedThreadDetailRef} />
+      {/* fwai: */}
+      <FwaiDetail.ThreadVisits tracker={threadVisitTracker} threadRef={visitedThreadRef} />
       {!usesNativeWorkspaceColumns ? <NativeLayoutObserver onChange={setScreenMetrics} /> : null}
       {props.draftMode ? (
         props.draftMode.content(

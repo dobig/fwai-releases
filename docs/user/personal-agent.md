@@ -33,6 +33,9 @@ jumps twice and its antenna turns red. It stays red until you have read the mess
 devices, and decided the request. Asleep, it wakes up for this. As a still icon it hops and keeps a
 red dot; in the header it only has the dot. If your system reduces motion, only the red light shows.
 
+A conversation you left open on one computer does not count as read while nobody uses that window. It
+does once you move the mouse there, press a key or switch back to it.
+
 The first time, a short guide introduces it. It shows once, on your computer or your phone. If fwai Bot is
 off and you never turned it off, fwai offers once to turn it on; after **Maybe later** it is in **Settings → fwai Bot**.
 

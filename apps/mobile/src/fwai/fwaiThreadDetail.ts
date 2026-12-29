@@ -1,6 +1,10 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { useNavigation } from "@react-navigation/native";
+import { RegistryContext, useAtomMount } from "@effect/atom-react";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import type { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
+import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Atom } from "effect/reactivity";
+import { useCallback, useContext } from "react";
 import { AppState, Keyboard } from "react-native";
 
 import { AgentRequestCards } from "../features/threads/AgentRequestCards";
@@ -9,6 +13,8 @@ import { FwaiThreadStatusBars } from "./fwaiThreadStatusBars";
 
 export { AgentRequestCards, FwaiThreadStatusBars as ThreadShareStatusBar };
 export { sideChatReplyLanded as jumpLanded } from "./chat/sideChatReply";
+export { whileInFront } from "./fwaiThreadVisits";
+import { showInFront } from "./fwaiThreadVisits";
 
 /** Set in a thread someone shared with this account, where at most the composer is usable. */
 export interface FwaiSharedThread {
@@ -25,6 +31,20 @@ export const appAttentionAtom = Atom.make((get) => {
   get.addFinalizer(() => subscription.remove());
   return AppState.currentState === "active";
 }).pipe(Atom.withLabel("mobile-thread-visit-tracker:app-attention"));
+
+/** Counts the thread as viewed while this screen is in front; see `whileInFront`. */
+export function ThreadVisits(props: {
+  readonly tracker: ReturnType<typeof createThreadVisitTracker>;
+  readonly threadRef: ScopedThreadRef | null;
+}) {
+  const registry = useContext(RegistryContext);
+  const key = props.threadRef === null ? null : threadKey(props.threadRef);
+  useAtomMount(props.tracker(props.threadRef));
+  useFocusEffect(
+    useCallback(() => (key === null ? undefined : showInFront(registry, key)), [key, registry]),
+  );
+  return null;
+}
 
 /** What the thread screen offers in a shared thread; the owner's own permissions otherwise. */
 export function fwaiSharedThreadAccess(props: {

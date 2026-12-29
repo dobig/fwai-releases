@@ -7,6 +7,7 @@ import { type ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../../connection/catalog";
+import { whileAttended } from "../../fwai/agentFigure/agentWindowAttendance"; // fwai:
 import { useThreadHtmlPreviewTheme } from "../../hooks/useHtmlRenderTheme";
 import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
 import { useOwnerWindow } from "../../lib/ownerWindow";
@@ -44,8 +45,9 @@ function threadVisitTrackerFor(view: Window) {
     const activity = getDocumentActivity(view);
     return activity.visible && activity.focused;
   };
+  const visitShell = whileAttended(view, wakeAwareVisitShell); // fwai:
   const tracker = createThreadVisitTracker({
-    threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
+    threadShellAtom: (ref) => visitShell(threadKey(ref)), // fwai:
     sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
     visit: threadEnvironment.visit,
     markLocalVisit: (ref, visitedAt) =>

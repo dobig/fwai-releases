@@ -176,6 +176,11 @@ export const FwaiThreadShellFields = {
   fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
   /** A group AI's thread: lists keep a live one in the "Group bot" folder, a retired one settled. */
   fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
+  /**
+   * When the personal agent's window last replied, whatever run came after; null before its first.
+   * Only on that window, and absent from older servers.
+   */
+  fwaiAgentReplyAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
 } as const;
 
 /**
@@ -218,6 +223,7 @@ export const FWAI_THREAD_SHELL_WIRE_POLICY = {
   proposedShareCount: "keep",
   fwaiScheduledTaskId: "keep",
   fwaiGroupBot: "keep",
+  fwaiAgentReplyAt: "keep",
 } as const;
 
 /** What `thread.create` itself carries, with or without a first message. */

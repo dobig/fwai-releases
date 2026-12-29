@@ -4,6 +4,7 @@ import {
   type ScopedThreadRef,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";
 
@@ -21,7 +22,12 @@ const at = (minute: number) => `2026-12-28T10:${String(minute).padStart(2, "0")}
 const window = (
   replied: number | null,
   seen: number,
-  over: { readonly status?: string; readonly quiet?: boolean } = {},
+  over: {
+    readonly status?: string;
+    readonly quiet?: boolean;
+    /** The last reply the server names; null when it names none. */
+    readonly said?: number | null;
+  } = {},
 ) =>
   ({
     latestRun: {
@@ -29,7 +35,12 @@ const window = (
       completedAt: replied === null ? null : at(replied),
     },
     lastVisitedAt: at(seen),
-    source: { latestRunQuiet: over.quiet === true },
+    source: {
+      latestRunQuiet: over.quiet === true,
+      ...(over.said === undefined
+        ? {}
+        : { fwaiAgentReplyAt: over.said === null ? null : DateTime.makeUnsafe(at(over.said)) }),
+    },
   }) as unknown as EnvironmentThreadShell;
 
 const request = (id: string, over: Partial<AgentRequest> = {}) =>
@@ -100,6 +111,28 @@ it.each([
   app.played();
   app.shell(after);
   expect(app.now()).toEqual({ unread: true, arriving: 0 });
+});
+
+it("shows a reply the app never saw end, as the next run was queued by then, until it is seen", () => {
+  const app = follow(window(null, 2, { said: 1 }));
+  expect(app.now()).toEqual({ unread: false, arriving: 0 });
+  app.shell(window(null, 2, { status: "queued", said: 3 }));
+  expect(app.now()).toEqual({ unread: true, arriving: 1 });
+  app.shell(window(null, 4, { said: 3 }));
+  expect(app.now()).toEqual({ unread: false, arriving: 0 });
+});
+
+it("drops a reply the server says is gone, as after a rollback, but not one an older server hides", () => {
+  const app = follow(window(1, 1));
+  app.shell(window(3, 2));
+  app.shell(window(null, 2));
+  expect(app.now().unread).toBe(true);
+  app.shell(window(null, 2, { said: null }));
+  expect(app.now().unread).toBe(false);
+});
+
+it("shows a reply from before the app opened with the agent at work again, without an arrival", () => {
+  expect(follow(window(null, 2, { said: 3 })).now()).toEqual({ unread: true, arriving: 0 });
 });
 
 it("plays a new request, not one that waited at start, and clears it once decided", () => {
