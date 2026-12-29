@@ -258,11 +258,15 @@ export const commandThreadId = (
   command: Extract<
     OrchestrationV2ServerCommand,
     {
-      readonly type: "link_task.assign" | "link_task.mark-stopped" | "delegated_task.worktree-kept";
+      readonly type:
+        | "link_task.assign"
+        | "link_task.mark-stopped"
+        | "delegated_task.worktree-kept"
+        | "scheduled_task.empty-run";
     }
   >,
 ): ThreadId =>
-  command.type === "delegated_task.worktree-kept"
+  command.type === "delegated_task.worktree-kept" || command.type === "scheduled_task.empty-run"
     ? command.threadId
     : command.type === "link_task.mark-stopped"
       ? command.requesterThreadId

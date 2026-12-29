@@ -26,6 +26,7 @@ import * as PersonalAgentStore from "../../personalAgent/PersonalAgentStore.ts";
 import * as PersonalAgentWorkspace from "../../personalAgent/PersonalAgentWorkspace.ts";
 import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
 import * as FwaiClientActions from "../../fwai/clientActions/FwaiClientActions.ts";
+import * as WebhookEmptyRunRetry from "../../fwai/webhookEmptyRunRetry.ts";
 import * as FwaiConfirmCards from "../../fwai/confirmCards/FwaiConfirmCards.ts";
 import * as FwaiDesktopCalls from "../../fwai/desktop/FwaiDesktopCalls.ts";
 import * as LocalExecHub from "../../fwai/localExec/LocalExecHub.ts";
@@ -276,6 +277,17 @@ export const make = <
         DelegatedWorktreeReclaim.layerWatcher,
         DelegatedWorktreeReclaim.layer,
       ).pipe(Layer.provide(Layer.merge(layers.orchestrator, ProjectStore.layer))),
+      // A webhook run that ends without doing anything is sent again once, then failed.
+      WebhookEmptyRunRetry.layerWatcher.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layers.orchestrator,
+            layers.threadManagement,
+            ProjectionStore.layer,
+            ChatBotScheduleHook.layer,
+          ),
+        ),
+      ),
     ),
   };
 };

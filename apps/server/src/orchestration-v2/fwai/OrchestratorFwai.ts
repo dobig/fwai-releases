@@ -88,7 +88,15 @@ type WorktreeKeptCommand = Extract<
   OrchestrationV2ServerCommand,
   { readonly type: "delegated_task.worktree-kept" }
 >;
-export type FwaiDispatchCommand = ThreadShareCommand | LinkTaskCommand | WorktreeKeptCommand;
+type ScheduledTaskEmptyRunCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "scheduled_task.empty-run" }
+>;
+export type FwaiDispatchCommand =
+  | ThreadShareCommand
+  | LinkTaskCommand
+  | WorktreeKeptCommand
+  | ScheduledTaskEmptyRunCommand;
 
 interface DelegatedCompletionPlan {
   readonly task: OrchestrationV2Subagent;
@@ -797,6 +805,95 @@ export const makeOrchestratorFwai = <
     },
   );
 
+  const dispatchScheduledTaskEmptyRun = Effect.fn("orchestrationV2.dispatch.scheduledTaskEmptyRun")(
+    function* (command: ScheduledTaskEmptyRunCommand, events: Events) {
+      const projection = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs", "turnItems"], {
+          runIds: [command.runId],
+          turnItemRunId: command.runId,
+          turnItemTypes: ["system_notice", "error"],
+        })
+        .pipe(mapDispatchError(command));
+      const run = projection.runs.find((candidate) => candidate.id === command.runId);
+      const itemId = idAllocator.derive.runSignalTurnItem({
+        runId: command.runId,
+        signal: `fwai-empty-run:${command.outcome}`,
+      });
+      const refusal =
+        run === undefined || run.status !== "completed"
+          ? `Run ${command.runId} has not completed.`
+          : projection.turnItems.some((item) => item.id === itemId)
+            ? `Run ${command.runId} is already noted.`
+            : null;
+      if (refusal !== null || run === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: refusal,
+        });
+      }
+      const now = yield* DateTime.now;
+      const scope = {
+        threadId: command.threadId,
+        runId: run.id,
+        ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+      };
+      const base = {
+        id: itemId,
+        threadId: command.threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        providerThreadId: run.providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: yield* nextTurnItemOrdinal(projection),
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      };
+      const emitEvent = emit(events, command);
+      if (command.outcome === "retrying") {
+        yield* emitEvent({
+          ...scope,
+          type: "turn-item.updated",
+          payload: {
+            ...base,
+            type: "system_notice",
+            status: "completed",
+            level: "info",
+            title: "Retrying once",
+            message: command.message,
+          },
+        });
+        return;
+      }
+      yield* emitEvent({
+        ...scope,
+        type: "turn-item.updated",
+        payload: {
+          ...base,
+          type: "error",
+          status: "failed",
+          title: "Run did nothing",
+          failure: {
+            class: "unknown",
+            message: command.message,
+            code: "fwai_webhook_empty_run",
+            retryable: false,
+          },
+        },
+      });
+      yield* emitEvent({
+        ...scope,
+        type: "run.updated",
+        payload: { ...run, status: "failed" },
+      });
+    },
+  );
+
   /** Callers hold the requester's dispatch lock, as for a child's parent. */
   const finalizeLinkTask = Effect.fn("Orchestrator.finalizeLinkTask")(function* (
     assigneeThreadId: ThreadId,
@@ -1005,6 +1102,8 @@ export const makeOrchestratorFwai = <
         return dispatchLinkTaskMarkStopped(command, events);
       case "delegated_task.worktree-kept":
         return dispatchDelegatedWorktreeKept(command, events);
+      case "scheduled_task.empty-run":
+        return dispatchScheduledTaskEmptyRun(command, events);
     }
   };
 

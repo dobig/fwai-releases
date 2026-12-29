@@ -364,4 +364,16 @@ export const FwaiOrchestrationV2InternalCommands = [
     taskId: NodeId,
     reason: TrimmedNonEmptyString,
   }),
+  /**
+   * A webhook run that completed without doing anything: `retrying` adds a notice to the
+   * run once its prompt has been sent again; `failed` adds the reason as an error and fails the run.
+   */
+  Schema.Struct({
+    type: Schema.Literal("scheduled_task.empty-run"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    outcome: Schema.Literals(["retrying", "failed"]),
+    message: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  }),
 ] as const;
