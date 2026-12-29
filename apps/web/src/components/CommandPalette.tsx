@@ -286,7 +286,6 @@ import {
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
-import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
@@ -1820,7 +1819,8 @@ function OpenCommandPaletteDialog(props: {
       title: gt`Link pull request to thread`,
       icon: <PullRequestGlyph.link className={ITEM_ICON_CLASS} />,
       run: async () => {
-        openLinkPullRequestDialog(threadRef);
+        const dialog = await import("./pullRequest/LinkPullRequestDialog"); // fwai: not at startup
+        dialog.openLinkPullRequestDialog(threadRef); // fwai:
       },
     });
     actionItems.push({
