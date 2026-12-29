@@ -1001,6 +1001,40 @@ describe("a relay that goes back to the old path while this computer is on the c
     ),
   );
 
+  it.effect("a post ended just as its delivery is held still asks, and runs once refused", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        world.synced = oldSync();
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            const gate = {
+              reached: yield* Deferred.make<void>(),
+              go: yield* Deferred.make<void>(),
+            };
+            channel.wakeGate = gate;
+            const posting = yield* post("d1").pipe(Effect.forkChild);
+            yield* Deferred.await(gate.reached);
+            // The relay's timeout ends the post once its delivery is written, before the probe.
+            yield* Effect.sync(() => posting.interruptUnsafe());
+            yield* Deferred.succeed(gate.go, undefined);
+            yield* Fiber.await(posting);
+            // Held for a bot not here: only the probe can find the relay went back to the old path.
+            yield* untilLogged(channel, report);
+            assert.strictEqual(yield* stateOf("d1"), "queued");
+            yield* relayRound(channel, { answer: chatBotsOff });
+            yield* untilLogged(channel, "dispatch:d1");
+            assert.strictEqual(runsOf(world, "d1"), 1);
+          }),
+        );
+      }),
+    ),
+  );
+
   it.effect("many posts while a report is unanswered send no second one", () =>
     withDatabase(
       Effect.gen(function* () {

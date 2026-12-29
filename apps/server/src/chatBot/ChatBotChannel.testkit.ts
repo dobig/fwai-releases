@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -42,6 +43,13 @@ export interface ChannelWorld {
   readonly seen: Map<string, SentMessage>;
   core: RelayMessageCore | undefined;
   ids: number;
+  /**
+   * The next wake of the channel's work waits here, past the interrupts of its caller: one
+   * landing then finds the delivery written.
+   */
+  wakeGate:
+    | { readonly reached: Deferred.Deferred<void>; readonly go: Deferred.Deferred<void> }
+    | undefined;
 }
 
 const ALICE_BINDING: RelayBinding = {
@@ -58,6 +66,7 @@ export const makeChannelWorld = Effect.gen(function* () {
     seen: new Map(),
     core: undefined,
     ids: 0,
+    wakeGate: undefined,
   };
   return world;
 });
@@ -71,10 +80,23 @@ export const channelLayer = (world: ChannelWorld) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const topics = yield* ChatBotTopicStore.ChatBotTopicStore;
-      const signals = Context.get(
+      const built = Context.get(
         yield* Layer.build(ChatBotChannelSignals.layer),
         ChatBotChannelSignals,
       );
+      const signals = ChatBotChannelSignals.of({
+        ...built,
+        wake: Effect.suspend(() => {
+          const gate = world.wakeGate;
+          if (gate === undefined) return built.wake;
+          world.wakeGate = undefined;
+          return Deferred.succeed(gate.reached, undefined).pipe(
+            Effect.andThen(Deferred.await(gate.go)),
+            Effect.andThen(built.wake),
+            Effect.uninterruptible,
+          );
+        }),
+      });
       const bindingEvents = yield* PubSub.unbounded<RelayBinding>();
       const core = yield* makeRelayMessageCore({
         sql,
