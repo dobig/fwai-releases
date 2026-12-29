@@ -9,9 +9,9 @@ import * as Schema from "effect/Schema";
 import type * as SqlError from "effect/sql/SqlError";
 
 // fwai: the message types this environment handles on the channel to the relay, each with its
-// callbacks. Every callback runs inside the SQLite transaction that records its outcome, so a
-// business write commits together with "handled", "refused" or "failed". With no types the channel
-// never calls the relay.
+// callbacks. Every callback but `run` runs inside the SQLite transaction that records its outcome,
+// so a business write commits together with "handled", "refused" or "failed". With no types the
+// channel never calls the relay.
 
 /** A callback's own failure: its transaction rolls back. */
 export class DesktopMessageHandlerError extends Schema.TaggedError<DesktopMessageHandlerError>()(
@@ -57,6 +57,22 @@ export interface DesktopMessageHandling<A = unknown> {
   readonly handle?: (
     delivery: DesktopDelivery<A>,
   ) => Effect.Effect<void, DesktopMessageCallbackError>;
+  /**
+   * Instead of `handle`: outside any transaction, marked handled in one of its own after it. At
+   * least once (a crash before the mark runs it again), so idempotent; 30 seconds at most. A key
+   * carries only `run` types or only `handle` types: each loop keeps a key's order on its own.
+   */
+  readonly run?: (
+    delivery: DesktopDelivery<A>,
+    context: { readonly receivedAt: number },
+  ) => Effect.Effect<void, DesktopMessageCallbackError>;
+  /** A `run` type with a slot of its own, so slow runs of other types never hold it up. */
+  readonly reserved?: boolean;
+  /**
+   * Messages of this type, for revocations, go ahead of backoff and of a request in flight that
+   * carries none of them, and their keys go first in a request.
+   */
+  readonly prompt?: boolean;
   /** The relay accepted a message this environment sent; runs as its outbox row is removed. */
   readonly onAccepted?: (
     message: DesktopSentMessage,
@@ -96,6 +112,12 @@ export const make = (
   for (const type of types) {
     if (byType.has(type.definition.type)) {
       throw new Error(`Message type ${type.definition.type} is registered twice`);
+    }
+    if (type.handle !== undefined && type.run !== undefined) {
+      throw new Error(`Message type ${type.definition.type} has both handle and run`);
+    }
+    if (type.reserved === true && type.run === undefined) {
+      throw new Error(`Message type ${type.definition.type} is reserved without run`);
     }
     byType.set(type.definition.type, type);
   }

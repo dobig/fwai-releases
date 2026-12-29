@@ -1503,3 +1503,6 @@ export * from "./relayClientChatBots.ts";
 export * from "./relayClientChatOperations.ts";
 export * from "./agentMessages.ts";
 export * from "./chatBotMessages.ts";
+export * from "./shareMessages.ts";
+export * from "./linkMessages.ts";
+export * from "./relayHintMessages.ts";

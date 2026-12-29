@@ -12,11 +12,14 @@ import {
   type RelayMessagesSyncRequest,
   type RelayMessagesSyncResponse,
 } from "@t3tools/contracts/fwai/relayApi";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -24,6 +27,7 @@ import type * as SqlError from "effect/sql/SqlError";
 
 import type {
   DesktopFailedDelivery,
+  DesktopMessageCallbackError,
   DesktopMessageHandling,
   DesktopSentMessage,
 } from "./RelayMessageTypes.ts";
@@ -37,8 +41,17 @@ const SEQ_STATE = "seq";
 const OUTBOX_SCAN = 200;
 const KEY_BACKOFF_MS = 1_000;
 const KEY_BACKOFF_MAX_MS = 5 * 60_000;
+/** While a `prompt` message waits, neither its key nor the channel backs off longer. */
+export const PROMPT_BACKOFF_MAX_MS = 60_000;
+export const REQUEST_TIMEOUT_MS = 15_000;
+const PROMPT_REQUEST_TIMEOUT_MS = 10_000;
+/** Past its timeout plus this, an answer is stale: the timer alone stops it near the timeout. */
+export const STALE_GRACE_MS = 1_000;
 const INBOX_ATTEMPTS = 10;
 const INBOX_CONCURRENCY = 4;
+const RUN_SLOTS = 4;
+const RUN_RESERVED_SLOTS = 1;
+const RUN_TIMEOUT = Duration.seconds(30);
 const INBOX_RETENTION_MS = RELAY_MESSAGES_RECEIPT_RETENTION_DAYS * 24 * 60 * 60_000;
 
 /** Relay address, account and credential, read together under the link-state lock. */
@@ -91,6 +104,13 @@ export interface RelaySyncRound {
   readonly rows: ReadonlyArray<RoundRow>;
   /** Sendable rows were left out for the size limits; another round should follow. */
   readonly full: boolean;
+  /** It carries a `prompt` message: never abandoned for another, and on the shorter timeout. */
+  readonly prompt: boolean;
+  /** Its answer counts only within this long of `startedAt` by the system clock. */
+  readonly timeoutMs: number;
+  readonly startedAt: number;
+  /** `prompt` writes made before it began; a key written after it never backs off on its answer. */
+  readonly promptWrites: number;
 }
 
 export interface RelaySyncFinish {
@@ -100,6 +120,36 @@ export interface RelaySyncFinish {
   readonly failed: boolean;
   /** New deliveries landed in the inbox. */
   readonly received: boolean;
+  /** The relay answered and the answer was taken in. */
+  readonly synced: boolean;
+  /** Taken in, and the relay had nothing more to hand out. */
+  readonly caughtUp: boolean;
+}
+
+const settled = (again: boolean): RelaySyncFinish => ({
+  again,
+  failed: false,
+  received: false,
+  synced: false,
+  caughtUp: false,
+});
+const failedFinish: RelaySyncFinish = { ...settled(false), failed: true };
+
+/** An inbox row a `run` loop slot holds until its run ends. */
+export interface RelayRunClaim {
+  readonly row: RelayInboxRow;
+  readonly reserved: boolean;
+}
+
+export interface RelayInboxRow {
+  readonly seq: number;
+  readonly binding: string;
+  readonly type: string;
+  readonly key: string;
+  readonly attempts: number;
+  readonly nextAttemptAt: number | null;
+  readonly receivedAt: number;
+  readonly deliveryJson: string;
 }
 
 export class RelayMessageOutboxFull extends Schema.TaggedError<RelayMessageOutboxFull>()(
@@ -150,8 +200,8 @@ const remainingSeconds = (message: StoredMessage, now: number) => {
   return Math.min(Math.max(left, 0), message.ttlSeconds);
 };
 
-const backoffMs = (attempts: number) =>
-  Math.min(KEY_BACKOFF_MS * 2 ** Math.max(attempts - 1, 0), KEY_BACKOFF_MAX_MS);
+const backoffMs = (attempts: number, max = KEY_BACKOFF_MAX_MS) =>
+  Math.min(KEY_BACKOFF_MS * 2 ** Math.max(attempts - 1, 0), max);
 
 const sentMessage = (message: StoredMessage): DesktopSentMessage => ({
   id: message.id,
@@ -189,6 +239,8 @@ export interface RelayMessageCoreOptions {
   readonly onBindingReplaced?: (key: string) => Effect.Effect<void, SqlError.SqlError>;
   /** After a message is written, so a round starts. */
   readonly onSend?: Effect.Effect<void>;
+  /** After a `prompt` message is written, inside the writer's transaction: signal, never wait. */
+  readonly onPrompt?: Effect.Effect<void>;
   /** Defaults to `RELAY_MESSAGES_OUTBOX_EVENT_LIMIT`; tests lower it. */
   readonly outboxEventLimit?: number;
   /** Acks per request, `RELAY_MESSAGES_MAX_ACK` by default; tests lower it to build a backlog. */
@@ -245,9 +297,16 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     ]),
   );
   const accepts = [...types.values()]
-    .filter((type) => type.handle !== undefined)
+    .filter((type) => type.handle !== undefined || type.run !== undefined)
     .map((type) => type.definition.type)
     .toSorted();
+  const runTypes = [...types.values()]
+    .filter((type) => type.run !== undefined)
+    .map((type) => type.definition.type);
+  const promptTypes = [...types.values()]
+    .filter((type) => type.prompt === true)
+    .map((type) => type.definition.type);
+  const isPrompt = (type: string) => types.get(type)?.prompt === true;
   const faults = Effect.fn("RelayMessageCore.faults")(function* () {
     return yield* RelayMessageCoreFaults;
   });
@@ -270,6 +329,14 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
   // By key alone, not (type, key): order is kept per key across types, here and on the relay
   // (its `blocked`), so a later type must not overtake an open message of the same key.
   const keyBackoff = new Map<string, { readonly attempts: number; readonly until: number }>();
+  // The count of `prompt` writes, and each key's latest: a round's answer leaving a key open
+  // backs it off only if nothing was written to it since the round began.
+  let promptWrites = 0;
+  const promptedAt = new Map<string, number>();
+  // `run` slots in use, and the keys they hold: a key runs one delivery at a time.
+  const runningKeys = new Set<string>();
+  let runningSlots = 0;
+  let runningReserved = 0;
 
   const reserve = Effect.fn("RelayMessageCore.reserve")(function* (upTo: number) {
     yield* durably(
@@ -358,7 +425,13 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     yield* sql`INSERT INTO fwai_message_outbox (id, binding, type, key, latest, message_json)
       VALUES (${message.id}, ${binding}, ${input.type}, ${input.key},
         ${definition.latest ? 1 : 0}, ${yield* encodeStored(message).pipe(Effect.orDie)})`;
+    if (handling.prompt === true) {
+      keyBackoff.delete(input.key);
+      promptWrites += 1;
+      promptedAt.set(input.key, promptWrites);
+    }
     if (options.onSend !== undefined) yield* options.onSend;
+    if (handling.prompt === true && options.onPrompt !== undefined) yield* options.onPrompt;
     return message.id;
   });
 
@@ -377,6 +450,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
         }),
       );
       keyBackoff.clear();
+      promptedAt.clear();
     }
     const fresh = changed || current?.credential !== binding.credential;
     current = { key, credential: binding.credential };
@@ -392,6 +466,36 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     const key = bindingKey(binding);
     const seq = yield* takeSeq();
     const at = yield* now;
+    const writesBefore = promptWrites;
+    type Candidate = {
+      readonly seq: number;
+      readonly id: string;
+      readonly key: string;
+      readonly latest: number;
+      readonly sent: number;
+      readonly messageJson: string;
+    };
+    // Keys with a `prompt` message go first as whole keys, each still in the order written: an
+    // older value of the key put after a newer one would bring a revoked share back.
+    const passes = promptTypes.length === 0 ? (["all"] as const) : (["prompt", "rest"] as const);
+    const candidatesAfter = (pass: (typeof passes)[number], after: number) =>
+      pass === "all"
+        ? sql<Candidate>`SELECT seq, id, key, latest, sent, message_json AS "messageJson"
+            FROM fwai_message_outbox
+            WHERE binding = ${key} AND seq > ${after} ORDER BY seq LIMIT ${OUTBOX_SCAN}`
+        : pass === "prompt"
+          ? sql<Candidate>`SELECT seq, id, key, latest, sent, message_json AS "messageJson"
+              FROM fwai_message_outbox o
+              WHERE binding = ${key} AND seq > ${after} AND EXISTS (
+                SELECT 1 FROM fwai_message_outbox p WHERE p.binding = o.binding
+                  AND p.key = o.key AND p.type IN ${sql.in(promptTypes)})
+              ORDER BY seq LIMIT ${OUTBOX_SCAN}`
+          : sql<Candidate>`SELECT seq, id, key, latest, sent, message_json AS "messageJson"
+              FROM fwai_message_outbox o
+              WHERE binding = ${key} AND seq > ${after} AND NOT EXISTS (
+                SELECT 1 FROM fwai_message_outbox p WHERE p.binding = o.binding
+                  AND p.key = o.key AND p.type IN ${sql.in(promptTypes)})
+              ORDER BY seq LIMIT ${OUTBOX_SCAN}`;
     const built = yield* transaction(
       Effect.gen(function* () {
         const ack = (yield* sql<{ readonly id: string }>`
@@ -403,67 +507,60 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
         const waiting = new Set<string>();
         let bytes = 0;
         let full = false;
-        let after = -1;
         // Pages past keys held by backoff, so their rows never take other keys' places; the
         // request is full only when a row that could go now was left out.
-        scan: for (;;) {
-          const candidates = yield* sql<{
-            readonly seq: number;
-            readonly id: string;
-            readonly key: string;
-            readonly latest: number;
-            readonly sent: number;
-            readonly messageJson: string;
-          }>`SELECT seq, id, key, latest, sent, message_json AS "messageJson"
-            FROM fwai_message_outbox
-            WHERE binding = ${key} AND seq > ${after} ORDER BY seq LIMIT ${OUTBOX_SCAN}`;
-          for (const candidate of candidates) {
-            after = num(candidate.seq);
-            // Held keys are skipped on the column, so a stuck key's rows are never decoded.
-            if (held.has(candidate.key)) continue;
-            const backoff = keyBackoff.get(candidate.key);
-            if (backoff !== undefined && backoff.until > at) {
-              held.add(candidate.key);
-              waiting.add(candidate.key);
-              continue;
+        scan: for (const pass of passes) {
+          let after = -1;
+          for (;;) {
+            const candidates = yield* candidatesAfter(pass, after);
+            for (const candidate of candidates) {
+              after = num(candidate.seq);
+              // Held keys are skipped on the column, so a stuck key's rows are never decoded.
+              if (held.has(candidate.key)) continue;
+              const backoff = keyBackoff.get(candidate.key);
+              if (backoff !== undefined && backoff.until > at) {
+                held.add(candidate.key);
+                waiting.add(candidate.key);
+                continue;
+              }
+              const message = Option.getOrNull(decodeStored(candidate.messageJson));
+              if (message === null) {
+                yield* sql`DELETE FROM fwai_message_outbox WHERE id = ${candidate.id}`;
+                continue;
+              }
+              const ttlSeconds = remainingSeconds(message, at);
+              if (ttlSeconds === 0 && candidate.sent === 0) {
+                yield* refuse(message, RelayMessageRefusal.expired);
+                yield* sql`DELETE FROM fwai_message_outbox WHERE id = ${candidate.id}`;
+                continue;
+              }
+              const size = relayMessageJsonBytes(message.body);
+              if (
+                send.length >= RELAY_MESSAGES_MAX_SEND ||
+                (send.length > 0 && bytes + size > RELAY_MESSAGES_MAX_BATCH_BYTES)
+              ) {
+                full = true;
+                break scan;
+              }
+              bytes += size;
+              waiting.add(message.key);
+              send.push({
+                id: message.id,
+                type: message.type,
+                key: message.key,
+                ...(ttlSeconds === undefined ? {} : { ttlSeconds }),
+                body: message.body,
+              });
+              rows.push({
+                id: message.id,
+                type: message.type,
+                key: message.key,
+                latest: candidate.latest === 1,
+                wasSent: candidate.sent === 1,
+              });
             }
-            const message = Option.getOrNull(decodeStored(candidate.messageJson));
-            if (message === null) {
-              yield* sql`DELETE FROM fwai_message_outbox WHERE id = ${candidate.id}`;
-              continue;
-            }
-            const ttlSeconds = remainingSeconds(message, at);
-            if (ttlSeconds === 0 && candidate.sent === 0) {
-              yield* refuse(message, RelayMessageRefusal.expired);
-              yield* sql`DELETE FROM fwai_message_outbox WHERE id = ${candidate.id}`;
-              continue;
-            }
-            const size = relayMessageJsonBytes(message.body);
-            if (
-              send.length >= RELAY_MESSAGES_MAX_SEND ||
-              (send.length > 0 && bytes + size > RELAY_MESSAGES_MAX_BATCH_BYTES)
-            ) {
-              full = true;
-              break scan;
-            }
-            bytes += size;
-            waiting.add(message.key);
-            send.push({
-              id: message.id,
-              type: message.type,
-              key: message.key,
-              ...(ttlSeconds === undefined ? {} : { ttlSeconds }),
-              body: message.body,
-            });
-            rows.push({
-              id: message.id,
-              type: message.type,
-              key: message.key,
-              latest: candidate.latest === 1,
-              wasSent: candidate.sent === 1,
-            });
+            if (candidates.length < OUTBOX_SCAN) break;
           }
-          if (candidates.length < OUTBOX_SCAN) break;
         }
         // The whole outbox was read: a key with nothing left waits for nothing.
         if (!full) {
@@ -480,13 +577,31 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
       }),
     );
     yield* point("begin.afterCommit");
+    const prompt = built.rows.some((row) => isPrompt(row.type));
     const round: RelaySyncRound = {
       binding,
       request: { account: binding.accountId, seq, accepts, ack: built.ack, send: built.send },
       rows: built.rows,
       full: built.full || built.ack.length >= ackLimit,
+      prompt,
+      timeoutMs: prompt ? PROMPT_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+      startedAt: yield* now,
+      promptWrites: writesBefore,
     };
     return round;
+  });
+
+  /** The channel stopped waiting for this round's answer: its rows wait as if it had none. */
+  const abandon = Effect.fn("RelayMessageCore.abandon")(function* (round: RelaySyncRound) {
+    yield* transaction(releaseRound(round));
+  });
+
+  /** A `prompt` message waits in the outbox of the binding the channel saw last. */
+  const promptWaiting = Effect.fn("RelayMessageCore.promptWaiting")(function* () {
+    if (promptTypes.length === 0 || current === null) return false;
+    const rows = yield* sql<{ readonly id: string }>`SELECT id FROM fwai_message_outbox
+      WHERE binding = ${current.key} AND type IN ${sql.in(promptTypes)} LIMIT 1`;
+    return rows.length > 0;
   });
 
   const releaseRound = (round: RelaySyncRound) =>
@@ -506,6 +621,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     paused = true;
     // A resume starts over: what is left goes at once, and backoff of a key gone holds nothing.
     keyBackoff.clear();
+    promptedAt.clear();
     const key = bindingKey(round.binding);
     const firstSent = new Set(round.rows.filter((row) => !row.wasSent).map((row) => row.id));
     yield* transaction(
@@ -575,8 +691,14 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     outcome: RelaySyncOutcome,
   ) {
     const key = bindingKey(round.binding);
-    const failed: RelaySyncFinish = { again: false, failed: true, received: false };
+    const failed = failedFinish;
     const now_ = yield* now;
+    // Measured on the system clock, which runs on while the computer sleeps: an answer that took
+    // longer than the round's timeout may be stale, so none of it is stored or acknowledged.
+    if (outcome._tag !== "Failed" && now_ - round.startedAt > round.timeoutMs + STALE_GRACE_MS) {
+      yield* transaction(releaseRound(round));
+      return failed;
+    }
     if (outcome._tag !== "Failed") {
       // The answer belongs to the binding the request was made for, never to a newer one.
       const binding = yield* options.readBinding;
@@ -586,7 +708,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
         binding.credential !== round.binding.credential
       ) {
         yield* transaction(releaseRound(round));
-        return { again: true, failed: false, received: false } satisfies RelaySyncFinish;
+        return settled(true);
       }
     }
     switch (outcome._tag) {
@@ -598,10 +720,10 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
       case "StaleSeq":
         nextSeq = Math.max(nextSeq, outcome.maxSeq + 1);
         yield* transaction(releaseRound(round));
-        return { again: true, failed: false, received: false } satisfies RelaySyncFinish;
+        return settled(true);
       case "NotFound":
         yield* downgrade(round);
-        return { again: false, failed: false, received: false } satisfies RelaySyncFinish;
+        return settled(false);
       case "Ok":
         break;
     }
@@ -633,12 +755,27 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
           }
           yield* sql`DELETE FROM fwai_message_outbox WHERE id = ${row.id}`;
         }
+        const promptKeys = new Set(
+          promptTypes.length === 0 || open.size === 0
+            ? []
+            : (yield* sql<{ readonly key: string }>`SELECT DISTINCT key FROM fwai_message_outbox
+                WHERE binding = ${key} AND type IN ${sql.in(promptTypes)}
+                  AND key IN ${sql.in([...open])}`).map((row) => row.key),
+        );
         for (const openKey of open) {
+          if ((promptedAt.get(openKey) ?? 0) > round.promptWrites) {
+            keyBackoff.delete(openKey);
+            continue;
+          }
           const attempts = (keyBackoff.get(openKey)?.attempts ?? 0) + 1;
-          keyBackoff.set(openKey, { attempts, until: now_ + backoffMs(attempts) });
+          const max = promptKeys.has(openKey) ? PROMPT_BACKOFF_MAX_MS : KEY_BACKOFF_MAX_MS;
+          keyBackoff.set(openKey, { attempts, until: now_ + backoffMs(attempts, max) });
         }
         for (const row of round.rows) {
           if (!open.has(row.key)) keyBackoff.delete(row.key);
+          if ((promptedAt.get(row.key) ?? Infinity) <= round.promptWrites) {
+            promptedAt.delete(row.key);
+          }
         }
         yield* releaseRound(round);
         yield* point("finish.beforeCommit");
@@ -650,6 +787,8 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
       again: response.more || response.receive.length > 0 || round.full,
       failed: false,
       received: received > 0,
+      synced: true,
+      caughtUp: !response.more,
     } satisfies RelaySyncFinish;
   });
 
@@ -702,19 +841,10 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     yield* markFinished(seq, "failed", at);
   });
 
-  interface InboxRow {
-    readonly seq: number;
-    readonly binding: string;
-    readonly type: string;
-    readonly key: string;
-    readonly attempts: number;
-    readonly nextAttemptAt: number | null;
-    readonly receivedAt: number;
-    readonly deliveryJson: string;
-  }
+  type InboxRow = RelayInboxRow;
 
-  const handleOne = Effect.fn("RelayMessageCore.handleOne")(function* (row: InboxRow) {
-    const at = yield* now;
+  /** What a delivery is, and why it cannot be handled (`null`: it can). */
+  const judge = (row: InboxRow, at: number) => {
     const raw = Option.getOrNull(decodeUnknown(row.deliveryJson));
     const delivery = Option.getOrNull(decodeDelivery(raw));
     const handling = delivery === null ? undefined : types.get(delivery.type);
@@ -727,11 +857,75 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
         ? delivery !== null && handling === undefined
           ? RelayMessageRefusal.unsupported
           : RelayMessageRefusal.invalid
-        : handling?.handle === undefined
+        : handling?.handle === undefined && handling?.run === undefined
           ? RelayMessageRefusal.unsupported
           : delivery.ttlSeconds !== undefined && row.receivedAt + delivery.ttlSeconds * 1_000 <= at
             ? RelayMessageRefusal.expired
             : null;
+    const decoded =
+      reason === null
+        ? {
+            id: delivery!.id,
+            type: delivery!.type,
+            key: delivery!.key,
+            ...(delivery!.from === undefined ? {} : { from: delivery!.from }),
+            body: Option.getOrThrow(body!),
+          }
+        : null;
+    return { raw, handling, reason, delivery: decoded };
+  };
+
+  /** A latest delivery that a newer one of its type and key already replaced. */
+  const replaced = Effect.fn("RelayMessageCore.replaced")(function* (row: InboxRow) {
+    const newer = yield* sql<{ readonly seq: number }>`
+      SELECT seq FROM fwai_message_inbox WHERE binding = ${row.binding}
+        AND type = ${row.type} AND key = ${row.key} AND seq > ${row.seq} LIMIT 1`;
+    return newer.length > 0;
+  });
+
+  /** A failed attempt: retried with backoff, or failed for good after ten. */
+  const retryLater = Effect.fn("RelayMessageCore.retryLater")(function* (
+    row: InboxRow,
+    raw: unknown,
+    at: number,
+    cause: unknown,
+    /** A run's attempt may end long after the binding changed: only a live row is failed. */
+    checked = false,
+  ) {
+    yield* Effect.logWarning("A channel delivery could not be handled", {
+      type: row.type,
+      attempt: row.attempts + 1,
+      cause,
+    });
+    const attempts = row.attempts + 1;
+    const record =
+      attempts >= INBOX_ATTEMPTS
+        ? fail(row.seq, raw, "failed", at)
+        : sql`UPDATE fwai_message_inbox SET attempts = ${attempts},
+              next_attempt_at = ${at + backoffMs(attempts)}
+            WHERE seq = ${row.seq} AND state = ${"pending"}`.pipe(Effect.asVoid);
+    yield* transaction(
+      checked
+        ? Effect.gen(function* () {
+            if ((yield* liveBindingKey) !== row.binding) return;
+            const still = yield* sql<{ readonly state: string }>`
+              SELECT state FROM fwai_message_inbox WHERE seq = ${row.seq}`;
+            if (still[0]?.state === "pending") yield* record;
+          })
+        : record,
+    ).pipe(
+      Effect.catchTags({
+        SqlError: (cause: SqlError.SqlError) =>
+          Effect.logWarning("Could not record a failed delivery", { cause }),
+        DesktopMessageHandlerError: (cause) =>
+          Effect.logWarning("A delivery's failure callback failed", { cause }),
+      }),
+    );
+  });
+
+  const handleOne = Effect.fn("RelayMessageCore.handleOne")(function* (row: InboxRow) {
+    const at = yield* now;
+    const { raw, handling, reason, delivery } = judge(row, at);
     const outcome = yield* transaction(
       Effect.gen(function* () {
         if ((yield* liveBindingKey) !== row.binding) return "skipped" as const;
@@ -741,27 +935,10 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
         if (reason !== null) {
           yield* fail(row.seq, raw, reason, at);
         } else if (handling!.definition.latest) {
-          const newer = yield* sql<{ readonly seq: number }>`
-            SELECT seq FROM fwai_message_inbox WHERE binding = ${row.binding}
-              AND type = ${row.type} AND key = ${row.key} AND seq > ${row.seq} LIMIT 1`;
-          if (newer.length === 0) {
-            yield* handling!.handle!({
-              id: delivery!.id,
-              type: delivery!.type,
-              key: delivery!.key,
-              ...(delivery!.from === undefined ? {} : { from: delivery!.from }),
-              body: Option.getOrThrow(body!),
-            });
-          }
+          if (!(yield* replaced(row))) yield* handling!.handle!(delivery!);
           yield* markFinished(row.seq, "done", at);
         } else {
-          yield* handling!.handle!({
-            id: delivery!.id,
-            type: delivery!.type,
-            key: delivery!.key,
-            ...(delivery!.from === undefined ? {} : { from: delivery!.from }),
-            body: Option.getOrThrow(body!),
-          });
+          yield* handling!.handle!(delivery!);
           yield* markFinished(row.seq, "done", at);
         }
         yield* point("handle.beforeCommit");
@@ -774,56 +951,63 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
       }),
     );
     if (typeof outcome === "string") return;
-    yield* Effect.logWarning("A channel delivery could not be handled", {
-      type: row.type,
-      attempt: row.attempts + 1,
-      cause: outcome.retry,
-    });
-    const attempts = row.attempts + 1;
-    yield* transaction(
-      attempts >= INBOX_ATTEMPTS
-        ? fail(row.seq, raw, "failed", at)
-        : sql`UPDATE fwai_message_inbox SET attempts = ${attempts},
-              next_attempt_at = ${at + backoffMs(attempts)}
-            WHERE seq = ${row.seq} AND state = ${"pending"}`.pipe(Effect.asVoid),
-    ).pipe(
-      Effect.catchTags({
-        SqlError: (cause: SqlError.SqlError) =>
-          Effect.logWarning("Could not record a failed delivery", { cause }),
-        DesktopMessageHandlerError: (cause) =>
-          Effect.logWarning("A delivery's failure callback failed", { cause }),
-      }),
-    );
+    yield* retryLater(row, raw, at, outcome.retry);
   });
 
-  /** Handles what waits, each key in arrival order, keys side by side. When to come back. */
   /** The binding as it is now, not as the last round saw it: an account may have switched since. */
   const liveBindingKey = Effect.map(options.stampBinding ?? options.readBinding, (binding) =>
     binding === null ? null : bindingKey(binding),
   );
 
+  const pendingRows = Effect.fn("RelayMessageCore.pendingRows")(function* (
+    binding: string,
+    kind: "handle" | "run",
+  ) {
+    const rows =
+      runTypes.length === 0
+        ? kind === "run"
+          ? []
+          : yield* sql<Record<string, unknown>>`
+            SELECT seq, binding, type, key, attempts, next_attempt_at AS "nextAttemptAt",
+              received_at AS "receivedAt", delivery_json AS "deliveryJson"
+            FROM fwai_message_inbox WHERE binding = ${binding} AND state = ${"pending"}
+            ORDER BY seq`
+        : kind === "run"
+          ? yield* sql<Record<string, unknown>>`
+            SELECT seq, binding, type, key, attempts, next_attempt_at AS "nextAttemptAt",
+              received_at AS "receivedAt", delivery_json AS "deliveryJson"
+            FROM fwai_message_inbox WHERE binding = ${binding} AND state = ${"pending"}
+              AND type IN ${sql.in(runTypes)}
+            ORDER BY seq`
+          : yield* sql<Record<string, unknown>>`
+            SELECT seq, binding, type, key, attempts, next_attempt_at AS "nextAttemptAt",
+              received_at AS "receivedAt", delivery_json AS "deliveryJson"
+            FROM fwai_message_inbox WHERE binding = ${binding} AND state = ${"pending"}
+              AND type NOT IN ${sql.in(runTypes)}
+            ORDER BY seq`;
+    const pending = rows.map((row): InboxRow => ({
+      seq: num(row.seq),
+      binding: String(row.binding),
+      type: String(row.type),
+      key: String(row.key),
+      attempts: num(row.attempts),
+      nextAttemptAt: row.nextAttemptAt === null ? null : num(row.nextAttemptAt),
+      receivedAt: num(row.receivedAt),
+      deliveryJson: String(row.deliveryJson),
+    }));
+    const heads = new Map<string, InboxRow>();
+    for (const row of pending) if (!heads.has(row.key)) heads.set(row.key, row);
+    return heads;
+  });
+
+  /** Handles what waits for `handle`, each key in arrival order, keys side by side. When to come back. */
   const drainInbox = Effect.fn("RelayMessageCore.drainInbox")(function* () {
     const binding = yield* liveBindingKey;
     if (binding === null) return { nextAt: null };
     let nextAt: number | null = null;
     for (;;) {
       const at = yield* now;
-      const pending = (yield* sql<Record<string, unknown>>`
-        SELECT seq, binding, type, key, attempts, next_attempt_at AS "nextAttemptAt",
-          received_at AS "receivedAt", delivery_json AS "deliveryJson"
-        FROM fwai_message_inbox WHERE binding = ${binding} AND state = ${"pending"}
-        ORDER BY seq`).map((row): InboxRow => ({
-        seq: num(row.seq),
-        binding: String(row.binding),
-        type: String(row.type),
-        key: String(row.key),
-        attempts: num(row.attempts),
-        nextAttemptAt: row.nextAttemptAt === null ? null : num(row.nextAttemptAt),
-        receivedAt: num(row.receivedAt),
-        deliveryJson: String(row.deliveryJson),
-      }));
-      const heads = new Map<string, InboxRow>();
-      for (const row of pending) if (!heads.has(row.key)) heads.set(row.key, row);
+      const heads = yield* pendingRows(binding, "handle");
       const due: Array<InboxRow> = [];
       nextAt = null;
       for (const head of heads.values()) {
@@ -841,12 +1025,144 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     return { nextAt };
   });
 
+  /**
+   * Claims the next deliveries for `run`, one per key, as many as slots are free: four, and one
+   * more for reserved types. Each claim is released when its `runOne` ends. When to come back.
+   */
+  const takeRuns = Effect.fn("RelayMessageCore.takeRuns")(function* () {
+    const claims: Array<RelayRunClaim> = [];
+    if (runTypes.length === 0) return { claims, nextAt: null };
+    const binding = yield* liveBindingKey;
+    if (binding === null) return { claims, nextAt: null };
+    const at = yield* now;
+    let nextAt: number | null = null;
+    for (const head of (yield* pendingRows(binding, "run")).values()) {
+      if (runningKeys.has(head.key)) continue;
+      if (head.nextAttemptAt !== null && head.nextAttemptAt > at) {
+        if (nextAt === null || head.nextAttemptAt < nextAt) nextAt = head.nextAttemptAt;
+        continue;
+      }
+      const reserved = types.get(head.type)?.reserved === true;
+      if (reserved ? runningReserved >= RUN_RESERVED_SLOTS : runningSlots >= RUN_SLOTS) continue;
+      if (reserved) runningReserved += 1;
+      else runningSlots += 1;
+      runningKeys.add(head.key);
+      claims.push({ row: head, reserved });
+    }
+    return { claims, nextAt };
+  });
+
+  const release = (claim: RelayRunClaim) =>
+    Effect.sync(() => {
+      runningKeys.delete(claim.row.key);
+      if (claim.reserved) runningReserved -= 1;
+      else runningSlots -= 1;
+    });
+
+  const markRun = Effect.fn("RelayMessageCore.markRun")(function* (
+    row: InboxRow,
+    act: (raw: unknown, at: number) => Effect.Effect<void, DesktopMessageCallbackError>,
+    raw: unknown,
+  ) {
+    const at = yield* now;
+    return yield* transaction(
+      Effect.gen(function* () {
+        if ((yield* liveBindingKey) !== row.binding) return;
+        const still = yield* sql<{ readonly state: string }>`
+          SELECT state FROM fwai_message_inbox WHERE seq = ${row.seq}`;
+        if (still[0]?.state !== "pending") return;
+        yield* act(raw, at);
+        yield* point("run.beforeCommit");
+      }),
+    ).pipe(
+      Effect.as(null),
+      Effect.catchTags({
+        SqlError: (cause: SqlError.SqlError) => Effect.succeed(cause),
+        DesktopMessageHandlerError: (cause) => Effect.succeed(cause),
+      }),
+    );
+  });
+
+  /**
+   * Runs one claimed delivery outside any transaction once the binding is checked, then marks it
+   * in a transaction of its own; at least once, since a crash before the mark runs it again.
+   */
+  const runOne = Effect.fn("RelayMessageCore.runOne")(
+    function* (claim: RelayRunClaim) {
+      const { row } = claim;
+      const at = yield* now;
+      const { raw, handling, reason, delivery } = judge(row, at);
+      if ((yield* liveBindingKey) !== row.binding) return;
+      const still = yield* sql<{ readonly state: string }>`
+      SELECT state FROM fwai_message_inbox WHERE seq = ${row.seq}`;
+      if (still[0]?.state !== "pending") return;
+      // A mark that could not be written counts as a failed attempt, so it backs off.
+      const marked = (failure: unknown) =>
+        failure === null
+          ? Effect.void
+          : Effect.flatMap(now, (at) => retryLater(row, raw, at, failure, true));
+      if (reason !== null) {
+        return yield* marked(yield* markRun(row, (raw, at) => fail(row.seq, raw, reason, at), raw));
+      }
+      if (handling!.definition.latest && (yield* replaced(row))) {
+        return yield* marked(
+          yield* markRun(row, (_, at) => markFinished(row.seq, "done", at), raw),
+        );
+      }
+      // In a fiber of its own: an interruption inside the run is its failure, while one of this
+      // fiber (shutdown, a crash in the tests) stops the wait and leaves the row to run again.
+      const exit = yield* handling!.run!(delivery!, { receivedAt: row.receivedAt }).pipe(
+        Effect.timeoutOption(RUN_TIMEOUT),
+        Effect.forkChild,
+        Effect.flatMap(Fiber.await),
+      );
+      yield* point("run.beforeMark");
+      if (Exit.isSuccess(exit) && Option.isSome(exit.value)) {
+        yield* marked(yield* markRun(row, (_, at) => markFinished(row.seq, "done", at), raw));
+        yield* point("run.afterCommit");
+        return;
+      }
+      yield* retryLater(
+        row,
+        raw,
+        yield* now,
+        Exit.isSuccess(exit) ? "timed out" : Cause.squash(exit.cause),
+        true,
+      );
+    },
+    (effect, claim) => Effect.ensuring(effect, release(claim)),
+  );
+
+  /** Pending inbox rows that match, by seq, under the live binding; `null` without one. */
+  const pendingMatching = Effect.fn("RelayMessageCore.pendingMatching")(function* (
+    matches: (delivery: { readonly type: string; readonly key: string }) => boolean,
+    among?: ReadonlyArray<number>,
+  ) {
+    const binding = yield* liveBindingKey;
+    if (binding === null) return null;
+    const rows = yield* sql<{ readonly seq: number; readonly type: string; readonly key: string }>`
+      SELECT seq, type, key FROM fwai_message_inbox
+      WHERE binding = ${binding} AND state = ${"pending"} ORDER BY seq`;
+    const within = among === undefined ? null : new Set(among);
+    return {
+      binding,
+      seqs: rows
+        .filter((row) => (within === null || within.has(num(row.seq))) && matches(row))
+        .map((row) => num(row.seq)),
+    };
+  });
+
   return {
     start,
     send,
     begin,
     finish,
+    abandon,
+    promptWaiting,
     drainInbox,
+    takeRuns,
+    runOne,
+    pendingMatching,
     nextKeyRetry,
     /** The tunnel reconnected: try the relay again after a downgrade. */
     resume: Effect.sync(() => {

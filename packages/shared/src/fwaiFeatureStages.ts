@@ -17,6 +17,12 @@ export const FWAI_FEATURE_STAGES = {
   clientSync: "dev",
   /** Group AIs and group tasks on the message channel. */
   chatBotMessages: "dev",
+  /** Thread shares' grants and status on the message channel. */
+  shareMessages: "dev",
+  /** Linked threads' tasks, views and activity on the message channel. */
+  linkMessages: "dev",
+  /** The relay's vault-changed hint on the message channel. */
+  vaultMessages: "dev",
 } as const satisfies Readonly<Record<string, FwaiStage>>;
 
 export type FwaiFeature = keyof typeof FWAI_FEATURE_STAGES;

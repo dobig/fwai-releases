@@ -7,6 +7,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -32,6 +33,8 @@ import {
 import * as CloudManagedEndpointRuntime from "../../cloud/ManagedEndpointRuntime.ts";
 import {
   makeRelayMessageCore,
+  PROMPT_BACKOFF_MAX_MS,
+  REQUEST_TIMEOUT_MS,
   type RelayBinding,
   type RelayMessageInvalid,
   type RelayMessageOutboxFull,
@@ -47,16 +50,20 @@ import {
 import * as ChatBotTopicStore from "../../chatBot/ChatBotTopicStore.ts";
 import { fwaiServerFeatureOpen } from "../fwaiFeatureGate.ts";
 import * as RelayMessageTypes from "./RelayMessageTypes.ts";
+import * as LinkChannelPort from "./link/LinkChannelPort.ts";
+import { ShareAcceptedSignal } from "./share/ShareAcceptedSignal.ts";
+import { featureDesktopMessages } from "./undelivered.ts";
 
 // fwai: the environment's message channel to the relay, driven by pushes only: at start, on each
 // tunnel reconnect, on a wake, after a write, and while the relay says there is more. Failures
-// back off from one second to five minutes. There is no periodic sync.
+// back off from one second to five minutes, one minute while a `prompt` message waits. There is
+// no periodic sync.
 
 const RECONNECT_DEBOUNCE = Duration.seconds(3);
 const RECONNECT_JITTER_MS = 10_000;
-const REQUEST_TIMEOUT = Duration.seconds(15);
 const FAILURE_BACKOFF_MS = 1_000;
 const FAILURE_BACKOFF_MAX_MS = 5 * 60_000;
+const CATCH_UP_TIMEOUT = Duration.seconds(30);
 
 /** The relay address, account and credential: together under the link-state lock, or not. */
 export class RelayMessageBinding extends Context.Service<
@@ -107,22 +114,61 @@ export class RelayMessageChannel extends Context.Service<
   }
 >()("t3/fwai/relayMessages/RelayMessageChannel") {}
 
+const failedOutcome: RelaySyncOutcome = { _tag: "Failed" };
+
+/** Catching up with the relay on demand, beside the channel. */
+export class RelayMessageCatchUp extends Context.Service<
+  RelayMessageCatchUp,
+  {
+    /**
+     * Syncs until the relay has nothing more to hand out, then waits for the inbox rows that match
+     * at that moment to be handled. False without a binding, when a request fails, or after 30 s.
+     * Never inside a transaction or callback of the channel's: its rounds wait for the writer.
+     */
+    readonly catchUp: (
+      matches: (delivery: { readonly type: string; readonly key: string }) => boolean,
+    ) => Effect.Effect<boolean>;
+    /** Each sync whose answer the channel took in. */
+    readonly synced: Stream.Stream<void>;
+  }
+>()("t3/fwai/relayMessages/RelayMessageChannel/RelayMessageCatchUp") {}
+
+interface RoundEnd {
+  readonly round: number;
+  readonly result: "caughtUp" | "more" | "failed" | "abandoned" | "skipped";
+}
+
 const make = Effect.gen(function* () {
   const types = yield* RelayMessageTypes.DesktopMessageTypes;
   const bindingEvents = yield* PubSub.unbounded<RelayBinding>();
   const bindings = Stream.fromPubSub(bindingEvents);
   const reconnectEvents = yield* PubSub.sliding<void>(1);
   const reconnected = Stream.fromPubSub(reconnectEvents);
+  const syncedEvents = yield* PubSub.unbounded<void>();
+  const synced = Stream.fromPubSub(syncedEvents);
   if (types.size === 0) {
     // Nothing registered: no request is ever made.
-    return RelayMessageChannel.of({
-      send: Effect.fn("RelayMessageChannel.send")(function* (input) {
-        return yield* Effect.die(new Error(`${input.type} is not a registered message type`));
+    return Context.make(
+      RelayMessageChannel,
+      RelayMessageChannel.of({
+        send: Effect.fn("RelayMessageChannel.send")(function* (input) {
+          return yield* Effect.die(new Error(`${input.type} is not a registered message type`));
+        }),
+        wake: Effect.void,
+        bindings,
+        reconnected,
       }),
-      wake: Effect.void,
-      bindings,
-      reconnected,
-    });
+    ).pipe(
+      Context.add(
+        RelayMessageCatchUp,
+        RelayMessageCatchUp.of({
+          catchUp: Effect.fn("RelayMessageCatchUp.catchUp")(function* () {
+            return yield* Effect.succeed(false);
+          }),
+          synced,
+        }),
+      ),
+    );
   }
   const sql = yield* SqlClient.SqlClient;
   const binding = yield* RelayMessageBinding;
@@ -131,8 +177,32 @@ const make = Effect.gen(function* () {
   // Sliding: triggers that arrive during a round collapse into one more round.
   const rounds = yield* Queue.sliding<void>(1);
   const inbox = yield* Queue.sliding<void>(1);
+  const runs = yield* Queue.sliding<void>(1);
   const trigger = Queue.offer(rounds, undefined).pipe(Effect.asVoid);
   const triggerInbox = Queue.offer(inbox, undefined).pipe(Effect.asVoid);
+  const triggerRuns = Queue.offer(runs, undefined).pipe(Effect.asVoid);
+  const roundEnds = yield* PubSub.unbounded<RoundEnd>();
+  // Something in the inbox was handled or run, for `catchUp` to look again.
+  const processed = yield* PubSub.sliding<void>(1);
+
+  // A failure holds rounds back until its backoff ends; a wake, a reconnect or a `prompt` write
+  // goes ahead at once.
+  let failures = 0;
+  let backoffUntil = 0;
+  let forced = false;
+  let backoffTimer: Fiber.Fiber<void> | null = null;
+  // The round waiting on the network, if any. A `prompt` write abandons it unless it carries a
+  // `prompt` message itself; `finish` and `store` are never cut short.
+  let inFlight: { prompt: boolean; readonly abandon: Deferred.Deferred<void> } | null = null;
+  const force = Effect.sync(() => {
+    forced = true;
+  }).pipe(Effect.andThen(trigger));
+  // Inside the writer's transaction: it only signals, since waiting on the round would wait on
+  // the writer's own lock.
+  const onPrompt = Effect.sync(() => {
+    forced = true;
+    if (inFlight !== null && !inFlight.prompt) Deferred.doneUnsafe(inFlight.abandon, Effect.void);
+  }).pipe(Effect.andThen(trigger));
 
   const replaced = yield* RelayMessageTypes.DesktopBindingReplaced;
   const core = yield* makeRelayMessageCore({
@@ -143,6 +213,7 @@ const make = Effect.gen(function* () {
     onBinding: (next) => PubSub.publish(bindingEvents, next).pipe(Effect.asVoid),
     onBindingReplaced: (key) => Effect.forEach(replaced, (hook) => hook(key), { discard: true }),
     onSend: trigger,
+    onPrompt,
   });
   yield* core.start();
 
@@ -158,46 +229,83 @@ const make = Effect.gen(function* () {
     );
   });
 
-  // A failure holds rounds back until its backoff ends; a wake or a reconnect says the relay is
-  // there again and goes ahead at once.
-  let failures = 0;
-  let backoffUntil = 0;
-  let forced = false;
-  let backoffTimer: Fiber.Fiber<void> | null = null;
-  const force = Effect.sync(() => {
-    forced = true;
-  }).pipe(Effect.andThen(trigger));
+  let roundCount = 0;
   const round = Effect.fn("RelayMessageChannel.round")(function* () {
+    const number = ++roundCount;
+    const end = (result: RoundEnd["result"]) =>
+      PubSub.publish(roundEnds, { round: number, result }).pipe(Effect.asVoid);
     const skipBackoff = forced;
     forced = false;
-    if (!skipBackoff && (yield* Clock.currentTimeMillis) < backoffUntil) return;
-    const next = yield* core.begin();
-    if (next === null) return;
+    if (!skipBackoff && (yield* Clock.currentTimeMillis) < backoffUntil)
+      return yield* end("skipped");
+    const abandon = yield* Deferred.make<void>();
+    const flight = { prompt: false, abandon };
+    inFlight = flight;
+    const sent = yield* Effect.gen(function* () {
+      const next = yield* core.begin();
+      if (next === null) return null;
+      flight.prompt = next.prompt;
+      // A `prompt` write that came while the request was built and is not in it.
+      if (!next.prompt && Deferred.isDoneUnsafe(abandon)) return { next, outcome: null };
+      const answer = transport
+        .sync(next.binding, next.request)
+        .pipe(
+          Effect.timeoutOption(Duration.millis(next.timeoutMs)),
+          Effect.map(Option.getOrElse(() => failedOutcome)),
+        );
+      const outcome = next.prompt
+        ? yield* answer
+        : yield* Effect.raceFirst(answer, Deferred.await(abandon).pipe(Effect.as(null)));
+      return { next, outcome };
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          inFlight = null;
+        }),
+      ),
+    );
+    if (sent === null) return yield* end("failed");
+    const { next, outcome } = sent;
     yield* Effect.annotateCurrentSpan({
       "relay_messages.seq": next.request.seq,
       "relay_messages.send": next.request.send.length,
       "relay_messages.ack": next.request.ack.length,
     });
-    const outcome = yield* transport.sync(next.binding, next.request);
+    if (outcome === null) {
+      // Abandoned: no conclusion for its rows and no failure; a later seq goes out at once.
+      yield* Effect.annotateCurrentSpan({ "relay_messages.outcome": "Abandoned" });
+      yield* core.abandon(next);
+      yield* force;
+      return yield* end("abandoned");
+    }
     const finished = yield* core.finish(next, outcome);
     yield* Effect.annotateCurrentSpan({ "relay_messages.outcome": outcome._tag });
-    if (finished.received) yield* triggerInbox;
+    if (finished.synced) yield* PubSub.publish(syncedEvents, undefined);
+    if (finished.received) {
+      yield* triggerInbox;
+      yield* triggerRuns;
+    }
     if (backoffTimer !== null) yield* Fiber.interrupt(backoffTimer);
     backoffTimer = null;
     if (finished.failed) {
       failures += 1;
-      const delay = Math.min(FAILURE_BACKOFF_MS * 2 ** (failures - 1), FAILURE_BACKOFF_MAX_MS);
+      const max = (yield* core.promptWaiting()) ? PROMPT_BACKOFF_MAX_MS : FAILURE_BACKOFF_MAX_MS;
+      const delay = Math.min(FAILURE_BACKOFF_MS * 2 ** (failures - 1), max);
       backoffUntil = (yield* Clock.currentTimeMillis) + delay;
       backoffTimer = yield* Effect.sleep(Duration.millis(delay)).pipe(
         Effect.andThen(trigger),
         Effect.forkScoped,
       );
-      return;
+      return yield* end("failed");
     }
     failures = 0;
     backoffUntil = 0;
     if (finished.again) yield* trigger;
     yield* retryAt(core.nextKeyRetry());
+    // Only an older relay (404) ends a round neither answered nor to be repeated.
+    yield* end(
+      finished.caughtUp ? "caughtUp" : finished.synced || finished.again ? "more" : "failed",
+    );
   });
 
   yield* Stream.fromQueue(rounds).pipe(
@@ -221,6 +329,7 @@ const make = Effect.gen(function* () {
     Stream.runForEach(() =>
       Effect.gen(function* () {
         const { nextAt } = yield* core.drainInbox();
+        yield* PubSub.publish(processed, undefined);
         if (inboxTimer !== null) yield* Fiber.interrupt(inboxTimer);
         inboxTimer = null;
         if (nextAt === null) return;
@@ -233,6 +342,40 @@ const make = Effect.gen(function* () {
         Effect.catchCauseIf(
           (cause) => !Cause.hasInterrupts(cause),
           (cause) => Effect.logWarning("The message channel inbox failed", { cause }),
+        ),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
+  // Deliveries for `run`: a free slot takes the next one at once, never waiting for a batch.
+  let runsTimer: Fiber.Fiber<void> | null = null;
+  yield* Stream.fromQueue(runs).pipe(
+    Stream.runForEach(() =>
+      Effect.gen(function* () {
+        const { claims, nextAt } = yield* core.takeRuns();
+        for (const claim of claims) {
+          yield* core.runOne(claim).pipe(
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterrupts(cause),
+              (cause) => Effect.logWarning("A message channel run failed", { cause }),
+            ),
+            Effect.ensuring(PubSub.publish(processed, undefined).pipe(Effect.andThen(triggerRuns))),
+            Effect.forkScoped,
+          );
+        }
+        if (runsTimer !== null) yield* Fiber.interrupt(runsTimer);
+        runsTimer = null;
+        if (nextAt === null) return;
+        const delay = Math.max(nextAt - (yield* Effect.clockWith((c) => c.currentTimeMillis)), 0);
+        runsTimer = yield* Effect.sleep(Duration.millis(delay)).pipe(
+          Effect.andThen(triggerRuns),
+          Effect.forkScoped,
+        );
+      }).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterrupts(cause),
+          (cause) => Effect.logWarning("The message channel runs failed", { cause }),
         ),
       ),
     ),
@@ -263,11 +406,44 @@ const make = Effect.gen(function* () {
 
   yield* trigger;
   yield* triggerInbox;
+  yield* triggerRuns;
 
-  return RelayMessageChannel.of({ send: core.send, wake: force, bindings, reconnected });
+  const catchUp = Effect.fn("RelayMessageCatchUp.catchUp")(
+    function* (matches: (delivery: { readonly type: string; readonly key: string }) => boolean) {
+      if ((yield* binding.read) === null) return false;
+      const ends = yield* PubSub.subscribe(roundEnds);
+      const progress = yield* PubSub.subscribe(processed);
+      // Rounds numbered after this one started after the call, and see `forced`.
+      const after = roundCount;
+      yield* force;
+      for (;;) {
+        const ended = yield* PubSub.take(ends);
+        if (ended.round <= after) continue;
+        if (ended.result === "failed") return false;
+        if (ended.result === "caughtUp") break;
+      }
+      const waiting = yield* core.pendingMatching(matches);
+      if (waiting === null) return false;
+      for (;;) {
+        const left = yield* core.pendingMatching(matches, waiting.seqs);
+        if (left === null || left.binding !== waiting.binding) return false;
+        if (left.seqs.length === 0) return true;
+        yield* PubSub.take(progress);
+      }
+    },
+    Effect.scoped,
+    Effect.timeoutOption(CATCH_UP_TIMEOUT),
+    Effect.map(Option.getOrElse(() => false)),
+    Effect.orElseSucceed(() => false),
+  );
+
+  return Context.make(
+    RelayMessageChannel,
+    RelayMessageChannel.of({ send: core.send, wake: force, bindings, reconnected }),
+  ).pipe(Context.add(RelayMessageCatchUp, RelayMessageCatchUp.of({ catchUp, synced })));
 });
 
-export const layer = Layer.effect(RelayMessageChannel, make);
+export const layer = Layer.effectContext(make);
 
 const readSecret = (secrets: ServerSecretStore.ServerSecretStore["Service"], name: string) =>
   secrets.get(name).pipe(
@@ -304,8 +480,6 @@ const decodeConflict = Schema.decodeUnknownOption(
     maxSeq: RelayMessagesConflictError.fields.maxSeq,
   }),
 );
-
-const failedOutcome: RelaySyncOutcome = { _tag: "Failed" };
 
 export const layerTransport = Layer.effect(
   RelayMessageTransport,
@@ -344,7 +518,7 @@ export const layerTransport = Layer.effect(
               return failedOutcome;
           }
         },
-        Effect.timeoutOption(REQUEST_TIMEOUT),
+        Effect.timeoutOption(Duration.millis(REQUEST_TIMEOUT_MS)),
         Effect.map(Option.getOrElse(() => failedOutcome)),
         Effect.orElseSucceed(() => failedOutcome),
         Effect.catchDefect(() => Effect.succeed(failedOutcome)),
@@ -361,7 +535,7 @@ const layerReconnects = Layer.effect(
   }),
 );
 
-/** The personal agent and group AIs on the channel, each where its stage is open. */
+/** Each feature's types on the channel, where its stage is open. */
 const layerTypes = Layer.effect(
   RelayMessageTypes.DesktopMessageTypes,
   Effect.gen(function* () {
@@ -388,6 +562,7 @@ const layerTypes = Layer.effect(
             topics: yield* ChatBotTopicStore.ChatBotTopicStore,
           })
         : []),
+      ...(yield* featureDesktopMessages()),
     ]);
   }),
 );
@@ -408,7 +583,12 @@ const layerBindingReplaced = Layer.effectContext(
 );
 
 /** The channel as the server runs it, with each feature's types where its stage is open. */
-const layerSignals = Layer.merge(AgentChannelSignals.layer, ChatBotChannelSignals.layer);
+const layerSignals = Layer.mergeAll(
+  AgentChannelSignals.layer,
+  ChatBotChannelSignals.layer,
+  ShareAcceptedSignal.layer,
+  LinkChannelPort.layerInbound,
+);
 
 export const layerLive = layer.pipe(
   Layer.provide(
