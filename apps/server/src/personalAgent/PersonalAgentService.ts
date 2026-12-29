@@ -95,6 +95,7 @@ import {
   canEnforceReadOnlyTriage,
   colleagueGrants,
   confinesReadsToGrantedPaths,
+  draftReminderPrompt,
   isAgentWindowThreadId,
   isRequestThreadId,
   requestIdOfThread,
@@ -304,6 +305,15 @@ const isTerminalRun = (run: Pick<OrchestrationV2Run, "status">) =>
   run.status === "interrupted" ||
   run.status === "cancelled" ||
   run.status === "rolled_back";
+
+/** The approved action is over, and the agent has drafted nothing since for the owner. */
+const awaitsDraft = (request: AgentRequest) =>
+  request.status === "accepted" &&
+  request.decision !== null &&
+  request.decision.action.kind !== "grant_access" &&
+  !asksToHandleRequest(request.decision.action) &&
+  (request.execution?.state === "done" || request.execution?.state === "failed") &&
+  !agentProposedAfterExecution(request);
 
 /** The request (its work key) a dispatched run works for, from its link task's synthetic group id. */
 const agentRequestIdOfRun = (run: Pick<OrchestrationV2Run, "linkTask">): string | null =>
@@ -1461,6 +1471,35 @@ const make = Effect.gen(function* () {
       const { runs } = yield* orchestrator
         .getThreadRecords(threadId, ["runs"])
         .pipe(Effect.orElseSucceed(() => ({ runs: [] as ReadonlyArray<OrchestrationV2Run> })));
+      // With the runs a restart or a usage limit continues them in, which carry no such id.
+      const turnsOf = (...kinds: ReadonlyArray<string>) =>
+        requestRuns({ runs, messages: [] }, ({ userMessageId }) =>
+          kinds.some((kind) => userMessageId === `personal-agent:${kind}:${key}`),
+        );
+      const drafting = turnsOf("result", "result-again");
+      if (drafting.length > 0) {
+        // Its turn ended without a draft: reminded once, then the owner answers it themselves.
+        const reminded = turnsOf("result-reminder");
+        for (const run of reminded.length > 0 ? reminded : drafting) {
+          if (!isTerminalRun(run) || (yield* orchestrator.restartContinuationPending(run))) return;
+        }
+        // Where it is held: a sync's copy may be older than a draft proposed meanwhile.
+        const known = yield* requestAt(key);
+        if (!known.known || known.request === null || !awaitsDraft(known.request)) return;
+        if (reminded.length > 0) return yield* handBack(known.request, key);
+        yield* notice({
+          key: `result-reminder:${key}`,
+          threadId,
+          text: draftReminderPrompt(request.id),
+          notification: {
+            source: { kind: "system" },
+            outcome: "updated",
+            summary: "Answer still needs a draft",
+          },
+        });
+        yield* stopIfOver(key);
+        return;
+      }
       const pathsEnforced = yield* agentConfinesReads(config);
       const send = (noticeKey: string) =>
         notice({
@@ -1554,14 +1593,21 @@ const make = Effect.gen(function* () {
     key: string,
     agentThreadId: ThreadId,
   ) {
-    const messages = ["triage", "triage-again", "access", "result", "result-again"].map(
-      (kind) => `personal-agent:${kind}:${key}`,
-    );
+    const messages = [
+      "triage",
+      "triage-again",
+      "access",
+      "result",
+      "result-again",
+      "result-reminder",
+    ].map((kind) => `personal-agent:${kind}:${key}`);
     const isItsMessage = (id: string) =>
       messages.some((message) => id === message || id.startsWith(`${message}:`));
     const { runs } = yield* orchestrator.getThreadRecords(agentThreadId, ["runs"]);
-    for (const run of runs) {
-      if (!isItsMessage(run.userMessageId) || isTerminalRun(run)) continue;
+    // A turn a restart or a usage limit continued goes on in a run without its message id.
+    const turns = requestRuns({ runs, messages: [] }, (run) => isItsMessage(run.userMessageId));
+    for (const run of turns) {
+      if (isTerminalRun(run)) continue;
       const commandId = CommandId.make(`personal-agent:stop:${key}:${run.id}`);
       yield* dispatch(
         run.status === "queued"
@@ -1619,11 +1665,7 @@ const make = Effect.gen(function* () {
       return;
     }
     if (awaitsProposalAfterConsent(request)) return yield* triage(request, key, config);
-    const needsDraft =
-      request.decision?.action.kind !== "grant_access" &&
-      (request.execution.state === "done" || request.execution.state === "failed") &&
-      !agentProposedAfterExecution(request);
-    if (needsDraft) yield* draftReply(request, key, config);
+    if (awaitsDraft(request)) yield* draftReply(request, key, config);
   });
 
   const proposeForAgent = Effect.fn("PersonalAgentService.proposeForAgent")(function* (
@@ -1937,9 +1979,22 @@ const make = Effect.gen(function* () {
   });
 
   /** `inbox`: a request to this account's agent. `outbox`: one sent from this environment. */
-  const handle = (role: "inbox" | "outbox", request: AgentRequest) =>
+  const handle = (
+    role: "inbox" | "outbox",
+    request: AgentRequest,
+    /** The copy to act on, read once it is its turn; null when there is nothing to do. */
+    current: Effect.Effect<AgentRequest | null> = Effect.succeed(request),
+  ) =>
     handling
-      .withPermits(1)(role === "inbox" ? handleInbox(request) : handleOutbox(request))
+      .withPermits(1)(
+        Effect.flatMap(current, (latest) =>
+          latest === null
+            ? Effect.void
+            : role === "inbox"
+              ? handleInbox(latest)
+              : handleOutbox(latest),
+        ),
+      )
       .pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Personal agent could not handle a request", {
@@ -2009,17 +2064,35 @@ const make = Effect.gen(function* () {
 
   let scannedOldPath = false;
   const handleSynced = Effect.fnUntraced(function* (synced: RelayAgentSyncResponse | null) {
-    if (synced !== null && !scannedOldPath && (yield* pathNow) === "old") {
-      scannedOldPath = true;
-      // A run that ended while this computer was down reports now, as on the channel.
-      for (const request of synced.inbox) {
-        if (request.status !== "accepted" || request.execution?.state !== "running") continue;
-        const threadId = yield* workOf({ request, key: request.id });
-        if (threadId !== null) yield* handling.withPermits(1)(reportWork(threadId, request.id));
+    if (synced !== null && (yield* pathNow) === "old") {
+      // Nothing else offers such a result again until its thread changes.
+      const unreportedBefore = Array.from(unreported.values());
+      if (!scannedOldPath) {
+        scannedOldPath = true;
+        // A run that ended while this computer was down reports now, as on the channel. Pending
+        // too: its running report may have been lost, and the run ended since.
+        for (const request of synced.inbox) {
+          const state = request.execution?.state;
+          if (request.status !== "accepted" || (state !== "running" && state !== "pending")) {
+            continue;
+          }
+          const threadId = yield* workOf({ request, key: request.id });
+          if (threadId !== null) yield* handling.withPermits(1)(reportWork(threadId, request.id));
+        }
+      }
+      for (const { threadId, key } of unreportedBefore) {
+        yield* handling.withPermits(1)(reportWork(threadId, key));
       }
     }
     for (const request of synced?.outbox ?? []) yield* handle("outbox", request);
-    for (const request of synced?.inbox ?? []) yield* handle("inbox", request);
+    // As held when its turn comes, not as the sync read it: a report or a push may have changed
+    // it since, and one that closed it was handled as it closed.
+    for (const request of synced?.inbox ?? []) {
+      const current = Effect.map(Ref.get(oldInbox), (inbox) =>
+        inbox === null ? request : (inbox.get(request.id) ?? null),
+      );
+      yield* handle("inbox", request, current);
+    }
     yield* handling.withPermits(1)(work.sweep);
   });
 
@@ -2045,12 +2118,15 @@ const make = Effect.gen(function* () {
   const openWork = new Map<string, Set<string>>();
   const noteOpenWork = (threadId: ThreadId, key: string) =>
     void openWork.set(threadId, (openWork.get(threadId) ?? new Set()).add(key));
+  /** Ended work whose result the relay has not taken yet, by thread and key. */
+  const unreported = new Map<string, { readonly threadId: ThreadId; readonly key: string }>();
 
   const reportWork = Effect.fn("PersonalAgentService.reportWork")(
     function* (threadId: ThreadId, key: string) {
       noteOpenWork(threadId, key);
       const { requestId, resetCount } = parseAgentWorkKey(key);
       const over = Effect.sync(() => {
+        unreported.delete(`${threadId}\n${key}`);
         openWork.get(threadId)?.delete(key);
         if (openWork.get(threadId)?.size === 0) openWork.delete(threadId);
       });
@@ -2100,6 +2176,7 @@ const make = Effect.gen(function* () {
             : `The run ${run.status}.`,
         result: text,
       };
+      unreported.set(`${threadId}\n${key}`, { threadId, key });
       const updated =
         via === null
           ? ((yield* relay.reportExecution(requestId, payload).pipe(Effect.tap(noteOldAnswer)))

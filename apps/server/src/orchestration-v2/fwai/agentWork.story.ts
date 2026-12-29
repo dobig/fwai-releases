@@ -875,6 +875,24 @@ for (const path of ["old", "channel"] as const) {
           if (result !== undefined) assert.include(request?.execution?.result ?? "", result);
         }),
       );
+    /** The result turn drafts the answer, so nothing reminds it. */
+    const drafts = (alice: Computer) =>
+      act("it drafts the answer", () =>
+        Effect.map(
+          alice.service().propose({
+            callerThreadId: DRAFT,
+            requestId: "areq_1",
+            proposal: {
+              summary: "done",
+              action: { kind: "answer" },
+              draft: "Done.",
+              disclosure: [],
+              suspicious: [],
+            },
+          }),
+          (outcome) => assert.equal(outcome.outcome, "awaiting_owner"),
+        ),
+      );
 
     it.effect(
       "starts with the approved task and the window's context, once, across restarts",
@@ -1338,6 +1356,7 @@ for (const path of ["old", "channel"] as const) {
         act("let it report", () => Effect.void),
         reported(alice, "done", "FINAL"),
         ...Story.turnStarts(DRAFT, /FINAL/),
+        drafts(alice),
         Story.emit(Provider.turnCompleted(DRAFT)),
         act("nothing more", alice.restart),
         Story.runs(DRAFT, ["completed"]),
@@ -1417,6 +1436,7 @@ for (const path of ["old", "channel"] as const) {
         act("let it report", () => Effect.void),
         reported(alice, "failed"),
         ...Story.turnStarts(DRAFT, /interrupted/),
+        drafts(alice),
         Story.emit(Provider.turnCompleted(DRAFT)),
         act("nothing more", alice.restart),
         Story.runs(DRAFT, ["completed"]),
@@ -1494,6 +1514,7 @@ for (const path of ["old", "channel"] as const) {
         act("the watchers see it", () => Effect.void),
         reported(alice, "failed"),
         ...Story.turnStarts(DRAFT, /archived or deleted/),
+        drafts(alice),
         Story.emit(Provider.turnCompleted(DRAFT)),
         act("nothing more", alice.restart),
         Story.runs(DRAFT, ["completed"]),

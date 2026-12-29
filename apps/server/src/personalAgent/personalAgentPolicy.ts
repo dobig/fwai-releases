@@ -396,6 +396,11 @@ export function workResultPrompt(input: {
   ].join("\n");
 }
 
+/** Once, after the turn `workResultPrompt` started ended without a draft. */
+export function draftReminderPrompt(requestId: string): string {
+  return `Request ${requestId} still has no draft answer, so your user has nothing to approve. Draft it from the result earlier in this thread and call fwai_code_agent_propose with requestId "${requestId}" now, with action "answer" (or "decline"). Do not open files or threads.`;
+}
+
 /**
  * What the approved action asks a thread's agent to do; empty when it only opens a thread. The
  * approved text is the owner's words to the colleague, except on sends decided before `task`

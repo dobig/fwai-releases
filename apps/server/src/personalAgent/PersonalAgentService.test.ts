@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   AGENT_HANDLE_REQUEST,
+  agentRequestAwaitsOwner,
   AgentRequestId,
   EMPTY_PERSONAL_AGENT_PERMISSIONS,
   EnvironmentId,
@@ -35,7 +36,7 @@ import type { RelayAgentDelivery, RelayAgentExecutionRequest } from "@t3tools/co
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import { decideRule } from "@t3tools/shared/fwaiAgentRequestRules";
+import { decideRule, proposeRule } from "@t3tools/shared/fwaiAgentRequestRules";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -296,6 +297,8 @@ function makeWorld(
       userMessageId: string;
       status: string;
       linkTask?: { linkId: string };
+      ordinal?: number;
+      restartContinuationOfRunId?: string;
       originClientSessionId?: string;
       actingAccountId?: string;
       originBotDeliveryId?: string;
@@ -320,6 +323,8 @@ function makeWorld(
     readonly reports?: Readonly<Record<string, ProviderStatus>>;
     /** The real registry and settings, instead of instances that are always there. */
     readonly registry?: Layer.Layer<RegistryServices>;
+    /** The request as the relay holds it once proposed, where not a pending one with it. */
+    readonly proposed?: (id: string, proposal: AgentProposal) => AgentRequest;
   } = {},
 ) {
   const runs = [...(input.runs ?? [])];
@@ -342,6 +347,8 @@ function makeWorld(
      * rejected, which stays recorded under its command id; an accepted id only replays.
      */
     strictThreads: false,
+    /** Ended runs wait for the server's restart to continue them. */
+    restartPending: false,
   };
   const rejectedCommands = new Set<string>();
   const acceptedCommands = new Set<string>();
@@ -350,6 +357,8 @@ function makeWorld(
     claim: Effect.void as Effect.Effect<void>,
     setup: Effect.void as Effect.Effect<void>,
     turnOn: Effect.void as Effect.Effect<void>,
+    /** After the relay read the inbox a sync returns, before that answer arrives. */
+    sync: Effect.void as Effect.Effect<void>,
     /** As a command reaches the orchestrator. */
     dispatch: (_command: OrchestrationV2ServerCommand): Effect.Effect<void> => Effect.void,
     /** As a message leaves on the channel. */
@@ -433,7 +442,7 @@ function makeWorld(
     dispatch: (command: OrchestrationV2ServerCommand) =>
       Effect.suspend(() => strictNotice(command) ?? dispatchNow(command)),
     getThreadShell: (threadId: string) => Effect.succeed(shells.get(threadId) ?? null),
-    restartContinuationPending: () => Effect.succeed(false),
+    restartContinuationPending: () => Effect.sync(() => faults.restartPending),
     delegatedTaskResultPending: () => Effect.succeed(false),
     getThreadRecords: (threadId: string) =>
       Effect.succeed({
@@ -546,9 +555,9 @@ function makeWorld(
         created.push(payload);
         return { outcome: "created" as const, request: request() };
       }),
-    sync: Effect.sync(() => {
+    sync: Effect.suspend(() => {
       relaySyncs += 1;
-      return faults.unlinked
+      const answer = faults.unlinked
         ? "unlinked"
         : {
             agent:
@@ -559,9 +568,10 @@ function makeWorld(
                     threadId: agentThread,
                     enabledAt: "now",
                   },
-            inbox: input.inbox ?? [],
+            inbox: [...(input.inbox ?? [])],
             outbox: [],
           };
+      return Effect.as(during.sync, answer);
     }),
     prior: (id) =>
       Effect.sync(() => {
@@ -571,7 +581,10 @@ function makeWorld(
     propose: (id, proposal) =>
       Effect.sync(() => {
         proposals.push({ id, proposal });
-        return { request: request({ id: AgentRequestId.make(id), proposal }) };
+        return {
+          request:
+            input.proposed?.(id, proposal) ?? request({ id: AgentRequestId.make(id), proposal }),
+        };
       }),
     decideByRules: (id, decision) =>
       Effect.sync(() => {
@@ -715,6 +728,7 @@ function makeWorld(
     relayWrites,
     faults,
     rejectedCommands,
+    acceptedCommands,
     during,
     projectsCreated: () => projectsCreated,
   };
@@ -1347,6 +1361,29 @@ describe("PersonalAgentService", () => {
       expect(stops).toEqual([
         expect.objectContaining({ threadId: REQUEST_THREAD, runId: "run-triage" }),
       ]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("does not act on the sync's copy of a request a push closed meanwhile", () => {
+    const inbox: Array<AgentRequest> = [];
+    const world = makeWorld({ inbox });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      inbox.push(request());
+      // The relay read it as pending; the owner answers it before that sync's answer arrives.
+      world.during.sync = Effect.gen(function* () {
+        world.during.sync = Effect.void;
+        yield* service.receive(
+          delivery("decided", request({ status: "replied", reply: { text: "2", at: "t" } })),
+        );
+      });
+      yield* service.sync;
+      expect(
+        world.dispatched.filter(
+          (command) => "threadId" in command && command.threadId === REQUEST_THREAD,
+        ),
+      ).toEqual([]);
     }).pipe(Effect.provide(world.layer));
   });
 
@@ -2619,6 +2656,309 @@ it.effect("is off while its computer is not linked, and as the relay says once i
   }).pipe(Effect.provide(world.layer));
 });
 
+/** Approved work is over and its result reported; the agent has drafted nothing since. */
+const finishedWithoutDraft = request({
+  ...approvedWithoutDraft("send_to_thread"),
+  execution: {
+    state: "done",
+    detail: "Your thread finished the work.",
+    result: "Introspection returns organization: null for inactive orgs.",
+    updatedAt: "2026-11-12T11:00:00.000Z",
+  },
+});
+
+/** Where each kind's turn comes in the request's thread; a restart's run follows its own. */
+const turnOrder = (kind: string) =>
+  2 * ["triage", "result", "result-again", "result-reminder"].indexOf(kind);
+
+/** A turn of the request's thread, started by the service's message of that kind. */
+const requestTurn = (kind: string, status: string) => ({
+  threadId: REQUEST_THREAD,
+  id: `run-${kind}`,
+  ordinal: turnOrder(kind),
+  userMessageId: `personal-agent:${kind}:areq_1`,
+  status,
+});
+
+/** The run a restart continues that turn in; it carries no mark of the service's message. */
+const continuedTurn = (kind: string, status: string) => ({
+  threadId: REQUEST_THREAD,
+  id: `run-${kind}-continued`,
+  ordinal: turnOrder(kind) + 1,
+  userMessageId: `message:restart-continuation:run-${kind}`,
+  restartContinuationOfRunId: `run-${kind}`,
+  status,
+});
+
+const ownerAnswer = (text: string): AgentDecision => ({
+  decision: "accept",
+  action: { kind: "answer" },
+  text,
+});
+
+describe("approved work whose answer is not drafted", () => {
+  /** Its thread is there: the drafting turn already ran in it. */
+  const stuckWorld = (
+    inbox: ReadonlyArray<AgentRequest>,
+    runs: ReadonlyArray<ReturnType<typeof requestTurn> | ReturnType<typeof continuedTurn>>,
+    proposed?: (id: string, proposal: AgentProposal) => AgentRequest,
+  ) => {
+    const world = makeWorld({
+      config: { permissions: startPermissions },
+      inbox,
+      runs,
+      ...(proposed === undefined ? {} : { proposed }),
+    });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    world.faults.strictThreads = true;
+    for (const run of runs) world.acceptedCommands.add(run.userMessageId);
+    return world;
+  };
+  const toRequestThread = (world: ReturnType<typeof makeWorld>) =>
+    messagesTo(world.dispatched, REQUEST_THREAD).map((message) => message.commandId);
+  const proposedOn = (value: AgentRequest, proposal: AgentProposal, at: string) => {
+    const proposed = proposeRule(value, proposal, at);
+    if (!proposed.ok) throw new Error("The relay refused the proposal.");
+    return proposed.value;
+  };
+
+  it.effect.each([{ first: "result" }, { first: "result-again" }])(
+    "reminds once after the $first turn ended without a draft, then the owner answers",
+    ({ first }) => {
+      const inbox = [finishedWithoutDraft];
+      const world = stuckWorld(inbox, [requestTurn(first, "failed")]);
+      // An older version sent the first id before the thread existed.
+      if (first === "result-again") world.rejectedCommands.add("personal-agent:result:areq_1");
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        // Without a newer draft the owner can neither answer nor decline it.
+        expect(
+          decideRule(finishedWithoutDraft, ownerAnswer("x"), "alice", "2026-11-12T11:02:00.000Z")
+            .ok,
+        ).toBe(false);
+        yield* service.sync;
+        yield* service.sync;
+        expect(toRequestThread(world)).toEqual(["personal-agent:result-reminder:areq_1"]);
+        world.runs.push(requestTurn("result-reminder", "running"));
+        yield* service.sync;
+        expect(world.proposals).toEqual([]);
+        world.runs.at(-1)!.status = "failed";
+        yield* service.sync;
+        expect(world.proposals).toHaveLength(1);
+        const proposal = world.proposals[0]!.proposal as AgentProposal;
+        expect(proposal).toMatchObject({ action: { kind: "answer" }, draft: "" });
+        const card = proposedOn(finishedWithoutDraft, proposal, "2026-11-12T11:05:00.000Z");
+        expect(agentRequestAwaitsOwner(card)).toBe(true);
+        inbox[0] = card;
+        yield* service.sync;
+        expect(world.proposals).toHaveLength(1);
+        expect(toRequestThread(world)).toHaveLength(1);
+        // Nothing reached the requester before the owner answered.
+        expect(messagesTo(world.dispatched, "bob-thread")).toEqual([]);
+
+        const answered = decideRule(
+          card,
+          ownerAnswer("Inactive orgs come back as organization: null."),
+          "alice",
+          "2026-11-12T11:06:00.000Z",
+        );
+        if (!answered.ok || answered.value.kind !== "updated") {
+          return yield* Effect.die(new Error("The owner could not answer."));
+        }
+        inbox.length = 0;
+        yield* service.receive(delivery("reply", answered.value.request));
+        yield* service.sync;
+        const replies = messagesTo(world.dispatched, "bob-thread");
+        expect(replies).toHaveLength(1);
+        expect(replies[0]?.text).toContain("Inactive orgs come back as organization: null.");
+        expect(world.dispatched.some((command) => command.type === "link_task.assign")).toBe(false);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect.each([
+    { status: "queued", restartPending: false, continued: false },
+    { status: "running", restartPending: false, continued: false },
+    { status: "interrupted", restartPending: true, continued: false },
+    { status: "interrupted", restartPending: false, continued: true },
+  ])(
+    "neither reminds nor hands back while the drafting turn is $status (restart pending: $restartPending, continued: $continued)",
+    ({ status, restartPending, continued }) => {
+      const world = stuckWorld(
+        [finishedWithoutDraft],
+        [requestTurn("result", status), ...(continued ? [continuedTurn("result", "running")] : [])],
+      );
+      world.faults.restartPending = restartPending;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* service.sync;
+        yield* service.sync;
+        expect(toRequestThread(world)).toEqual([]);
+        expect(world.proposals).toEqual([]);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("does not hand back while a restart continues the reminder's turn", () => {
+    const world = stuckWorld(
+      [finishedWithoutDraft],
+      [
+        requestTurn("result", "failed"),
+        requestTurn("result-reminder", "interrupted"),
+        continuedTurn("result-reminder", "running"),
+      ],
+    );
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      yield* service.sync;
+      expect(toRequestThread(world)).toEqual([]);
+      expect(world.proposals).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect.each([{ kind: "result" }, { kind: "result-reminder" }])(
+    "stops the $kind turn a restart continued when the request closes",
+    ({ kind }) => {
+      const world = makeWorld({
+        runs: [requestTurn(kind, "interrupted"), continuedTurn(kind, "running")],
+      });
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* service.receive(
+          delivery("decided", request({ status: "replied", reply: { text: "2", at: "t" } })),
+        );
+        const stops = world.dispatched.filter((command) => command.type === "run.interrupt");
+        expect(stops).toEqual([
+          expect.objectContaining({ threadId: REQUEST_THREAD, runId: `run-${kind}-continued` }),
+        ]);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("neither reminds nor hands back when a draft lands while a sync is out", () => {
+    const inbox = [finishedWithoutDraft];
+    const proposedAt = "2026-11-12T11:01:00.000Z";
+    const world = stuckWorld(inbox, [requestTurn("result", "running")], (_id, proposal) =>
+      proposedOn(finishedWithoutDraft, proposal, proposedAt),
+    );
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      // The turn drafts and ends after the relay read the inbox this sync brings back.
+      world.during.sync = Effect.gen(function* () {
+        world.during.sync = Effect.void;
+        yield* service.propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: answerDraft,
+        });
+        world.runs[0]!.status = "completed";
+        inbox[0] = proposedOn(
+          finishedWithoutDraft,
+          world.proposals[0]!.proposal as never,
+          proposedAt,
+        );
+      }).pipe(Effect.orDie);
+      yield* service.sync;
+      yield* service.sync;
+      expect(toRequestThread(world)).toEqual([]);
+      expect(world.proposals.map(({ proposal }) => proposal)).toEqual([
+        expect.objectContaining({ draft: answerDraft.draft }),
+      ]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("reports on the next sync a result the relay could not take, and drafts once", () => {
+    const inbox: Array<AgentRequest> = inboxWhileRunning("send_to_thread");
+    const world = makeWorld({ config: { permissions: startPermissions }, inbox });
+    world.faults.strictThreads = true;
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.receive(delivery("decided", approvedWithoutDraft("send_to_thread")));
+      // This start's first sync is done before the work ends.
+      yield* service.sync;
+      world.faults.reportLost = true;
+      yield* runWork(service, world, "send_to_thread");
+      expect(world.reports.map(({ report }) => report.state)).toEqual(["running"]);
+      world.faults.reportLost = false;
+      yield* service.sync;
+      expect(world.reports.map(({ report }) => report.state)).toEqual(["running", "done"]);
+      expect(toRequestThread(world)).toEqual(["personal-agent:result:areq_1"]);
+      // The relay now holds it as done; its draft is under way.
+      inbox[0] = finishedWithoutDraft;
+      world.runs.push(requestTurn("result", "running"));
+      yield* service.sync;
+      expect(world.reports).toHaveLength(2);
+      expect(toRequestThread(world)).toHaveLength(1);
+      expect(
+        world.dispatched.filter((command) => command.type === "link_task.assign"),
+      ).toHaveLength(1);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect(
+    "reports after a restart a result whose running and done reports were both lost, and runs it once",
+    () => {
+      // The relay still holds it as pending; the work ran to its end before the restart.
+      const world = makeWorld({
+        config: { permissions: startPermissions },
+        inbox: [approvedWithoutDraft("send_to_thread")],
+        runs: [
+          {
+            threadId: GATEWAY_THREAD,
+            id: workEnded.id,
+            userMessageId: "m-1",
+            status: "completed",
+            linkTask: { linkId: "agent:areq_1" },
+          },
+        ],
+      });
+      world.faults.strictThreads = true;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* service.sync;
+        expect(world.reports.map(({ report }) => report.state)).toEqual(["done"]);
+        expect(toRequestThread(world)).toEqual(["personal-agent:result:areq_1"]);
+        expect(world.dispatched.some((command) => command.type === "link_task.assign")).toBe(false);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect.each([
+    { started: "a sync", syncedBefore: true },
+    { started: "a push before this start's first sync", syncedBefore: false },
+  ])(
+    "reports a result whose running and done reports were both lost, started by $started, and runs it once",
+    ({ syncedBefore }) => {
+      // The relay never took the running report, so it still holds the request as pending.
+      const inbox: Array<AgentRequest> = [approvedWithoutDraft("send_to_thread")];
+      const world = makeWorld({ config: { permissions: startPermissions }, inbox });
+      world.faults.strictThreads = true;
+      world.faults.reportLost = true;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        if (syncedBefore) yield* service.sync;
+        else yield* service.receive(delivery("decided", approvedWithoutDraft("send_to_thread")));
+        yield* runWork(service, world, "send_to_thread");
+        expect(world.reports).toEqual([]);
+        world.faults.reportLost = false;
+        yield* service.sync;
+        expect(world.reports.map(({ report }) => report.state)).toEqual(["done"]);
+        expect(toRequestThread(world)).toEqual(["personal-agent:result:areq_1"]);
+        inbox[0] = finishedWithoutDraft;
+        world.runs.push(requestTurn("result", "running"));
+        yield* service.sync;
+        expect(world.reports).toHaveLength(1);
+        expect(toRequestThread(world)).toHaveLength(1);
+        expect(
+          world.dispatched.filter((command) => command.type === "link_task.assign"),
+        ).toHaveLength(1);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+});
+
 describe("on the message channel", () => {
   const rowsOf = Effect.map(SqlClient.SqlClient, makeAgentRows);
 
@@ -3197,6 +3537,77 @@ describe("on the message channel", () => {
           reply: null,
         });
         expect(repliesSent(world.sent)).toEqual([]);
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  it.effect(
+    "reminds once after the drafting turn ended without a draft, then the owner answers",
+    () => {
+      const world = makeWorld({
+        config: { permissions: startPermissions },
+        runs: [requestTurn("result", "failed")],
+      });
+      world.shells.set(REQUEST_THREAD, shell);
+      world.acceptedCommands.add("personal-agent:result:areq_1");
+      world.faults.strictThreads = true;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* TestClock.setTime(Date.parse("2026-11-12T11:02:00.000Z"));
+        yield* hold(finishedWithoutDraft);
+        // Without a newer draft the owner's answer changes nothing.
+        yield* decide(ownerAnswer("Words nobody drafted."), "cmd-early");
+        yield* service.channelWork;
+        yield* service.channelWork;
+        expect(
+          messagesTo(world.dispatched, REQUEST_THREAD).map((message) => message.commandId),
+        ).toEqual(["personal-agent:result-reminder:areq_1"]);
+        world.runs.push(requestTurn("result-reminder", "running"));
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.proposal).toBeNull();
+        world.runs.at(-1)!.status = "failed";
+        yield* service.channelWork;
+        const card = (yield* heldNow("areq_1"))!.request!;
+        expect(card.proposal).toMatchObject({ action: { kind: "answer" }, draft: "" });
+        expect(agentRequestAwaitsOwner(card)).toBe(true);
+        expect(card.reply).toBeNull();
+        expect(repliesSent(world.sent)).toEqual([]);
+
+        yield* decide(ownerAnswer("Inactive orgs come back as organization: null."), "cmd-answer");
+        yield* service.channelWork;
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.status).toBe("replied");
+        expect(repliesSent(world.sent)).toEqual(["Inactive orgs come back as organization: null."]);
+        expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  it.effect.each([
+    { status: "running", restartPending: false, continued: false },
+    { status: "interrupted", restartPending: true, continued: false },
+    { status: "interrupted", restartPending: false, continued: true },
+  ])(
+    "neither reminds nor hands back while the drafting turn is $status (restart pending: $restartPending, continued: $continued)",
+    ({ status, restartPending, continued }) => {
+      const world = makeWorld({
+        config: { permissions: startPermissions },
+        runs: [
+          requestTurn("result", status),
+          ...(continued ? [continuedTurn("result", "running")] : []),
+        ],
+      });
+      world.shells.set(REQUEST_THREAD, shell);
+      world.acceptedCommands.add("personal-agent:result:areq_1");
+      world.faults.strictThreads = true;
+      world.faults.restartPending = restartPending;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* hold(finishedWithoutDraft);
+        yield* service.channelWork;
+        yield* service.channelWork;
+        expect(messagesTo(world.dispatched, REQUEST_THREAD)).toEqual([]);
+        expect((yield* heldNow("areq_1"))?.request?.proposal).toBeNull();
       }).pipe(Effect.provide(world.channelLayer));
     },
   );
