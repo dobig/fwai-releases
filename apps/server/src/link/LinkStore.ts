@@ -86,6 +86,8 @@ export class LinkStore extends Context.Service<
     readonly hasCommand: (commandId: CommandId) => Effect.Effect<boolean, LinkStoreError>;
     readonly recordTask: (row: LinkTaskIndexRow) => Effect.Effect<void, LinkStoreError>;
     readonly getTask: (taskId: NodeId) => Effect.Effect<LinkTaskIndexRow | null, LinkStoreError>;
+    /** Drops a task the other environment never took, or that this one called back. */
+    readonly deleteTask: (taskId: NodeId) => Effect.Effect<void, LinkStoreError>;
     readonly chainTasks: (
       chainId: LinkChainId,
     ) => Effect.Effect<ReadonlyArray<LinkTaskIndexRow>, LinkStoreError>;
@@ -268,6 +270,12 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => (rows[0] === undefined ? null : toTask(rows[0]))),
       NodeSqliteClient.readOnly,
       mapError("getTask"),
+    );
+
+  const deleteTask = (taskId: NodeId) =>
+    sql`DELETE FROM link_tasks WHERE task_id = ${taskId}`.pipe(
+      Effect.asVoid,
+      mapError("deleteTask"),
     );
 
   const chainTasks = (chainId: LinkChainId) =>
@@ -474,6 +482,7 @@ const make = Effect.gen(function* () {
     hasCommand,
     recordTask,
     getTask,
+    deleteTask,
     chainTasks,
     tasksSince,
     stopChain,

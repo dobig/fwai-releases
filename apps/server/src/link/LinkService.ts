@@ -40,8 +40,10 @@ import {
   type RelayLinkEnvelope,
   type RelayLinkEnvelopeBody,
   type RelayLinkMemberInfo,
+  type RelayLinkPresenceResponse,
   type RelayLinkReceipt,
   type RelayLinkReceiptCode,
+  type RelayLinkSendResponse,
 } from "@t3tools/contracts/relay";
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
 import * as Context from "effect/Context";
@@ -53,6 +55,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
@@ -135,11 +138,10 @@ export interface LinkAssignEnvelope {
 }
 
 /**
- * Every assign, result and cancel goes through here. Local members are delivered in process;
- * members in other environments get envelopes through the relay (#21 phase 2).
+ * Every result and cancel goes through here. Local members are delivered in process; members in
+ * other environments get envelopes through the relay (#21 phase 2).
  */
 export interface LinkDelivery {
-  readonly assign: (envelope: LinkAssignEnvelope) => Effect.Effect<NodeId, LinkError>;
   /** Returns a finished run's result to its requester; local runs also do this as they end. */
   readonly result: (task: LinkStore.LinkTaskIndexRow) => Effect.Effect<void, LinkError>;
   /** Interrupts the assignee's run for the task, or drops it from the queue. */
@@ -282,6 +284,81 @@ const LINK_ERROR_CODES: Partial<Record<RelayLinkReceiptCode, LinkErrorCode>> = {
   not_authorized: "not_authorized",
 };
 
+const NOT_CONNECTED_MESSAGE =
+  "This environment is not linked to fwai Connect, or cannot reach it, so it cannot reach other environments.";
+const peerOffline = (
+  message = "That peer's environment is offline. Try later, or do the work yourself.",
+) => new LinkError({ code: "peer_offline", message });
+
+const notShared = () =>
+  notAuthorized(
+    "Neither one account nor a share in both directions links these threads. Ask your user to share them.",
+  );
+
+/** Who a task is called back as when its requester never heard whether the peer took it. */
+const UNCONFIRMED_STOPPER = "the requester, which did not hear back";
+const UNRECORDED_STOPPER = "the requester, which could not record it";
+/** A requester taking back a task it never held is no person's stop: the chain stays open. */
+const CALL_BACK_STOPPERS: ReadonlySet<string> = new Set([UNCONFIRMED_STOPPER, UNRECORDED_STOPPER]);
+
+/** Before a task is sent: what the relay already says it cannot deliver, refused at once. */
+function linkAssignPresenceRefusal(
+  presence: RelayLinkPresenceResponse | null,
+  assignee: LinkThreadRef,
+): LinkError | null {
+  if (presence === null) return peerOffline(NOT_CONNECTED_MESSAGE);
+  const peer = presence.peers.find((candidate) => sameThread(candidate, assignee));
+  if (peer?.authorized !== true) {
+    return notShared();
+  }
+  return peer.online ? null : peerOffline();
+}
+
+/**
+ * What the answer to a sent task means for the requester. A relay timeout (`peer_offline` after
+ * forwarding), an `unavailable` receipt or no answer at all may hide a task the peer took.
+ */
+type LinkAssignOutcome =
+  | { readonly kind: "accepted"; readonly requiresApproval?: boolean }
+  | { readonly kind: "refused"; readonly error: LinkError }
+  | { readonly kind: "unknown"; readonly error: LinkError };
+
+function linkAssignOutcome(response: RelayLinkSendResponse | null): LinkAssignOutcome {
+  if (response === null) return { kind: "unknown", error: peerOffline(NOT_CONNECTED_MESSAGE) };
+  switch (response.outcome) {
+    case "peer_offline":
+      return { kind: "unknown", error: peerOffline() };
+    case "not_authorized":
+      return { kind: "refused", error: notShared() };
+    case "rate_limited":
+      return {
+        kind: "refused",
+        error: new LinkError({
+          code: "rate_limited",
+          message: "Too many tasks crossed to other environments just now. Wait, or ask your user.",
+        }),
+      };
+    case "delivered":
+      break;
+  }
+  const receipt = response.receipt;
+  if (receipt?.accepted === true) {
+    return receipt.requiresApproval === undefined
+      ? { kind: "accepted" }
+      : { kind: "accepted", requiresApproval: receipt.requiresApproval };
+  }
+  if (receipt?.code === undefined || receipt.code === "unavailable") {
+    return { kind: "unknown", error: peerOffline() };
+  }
+  return {
+    kind: "refused",
+    error: new LinkError({
+      code: LINK_ERROR_CODES[receipt.code] ?? "invalid_request",
+      message: receipt.message ?? "The peer's environment refused the task.",
+    }),
+  };
+}
+
 function chainTaskStatus(task: OrchestrationV2Subagent | undefined): LinkTaskStatus {
   if (task === undefined) return "failed";
   if (task.link?.stoppedBy !== undefined && !isOpen(task)) return "stopped";
@@ -387,6 +464,10 @@ const make = Effect.gen(function* () {
   const approvals = new Map<string, boolean>();
   // The last state reported for each task run here for a remote requester.
   const reportedStates = new Map<NodeId, string>();
+  // Remote tasks between their intent row and the peer's answer, with their text: open work,
+  // shown as queued.
+  const inFlight = new Map<NodeId, string>();
+  const serviceScope = yield* Scope.Scope;
 
   const listGroups = store.listGroups.pipe(Effect.mapError(storeFailure));
   const listMemberships = store.listRemoteMemberships.pipe(Effect.mapError(storeFailure));
@@ -447,6 +528,9 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /** Sends the outbox without holding up the caller: taking an envelope never waits on the network. */
+  const flushLater = Effect.forkIn(flushOutbox, serviceScope).pipe(Effect.asVoid);
+
   const enqueue = Effect.fn("LinkService.enqueue")(function* (
     envelope: RelayLinkEnvelope,
     options: { readonly flush?: boolean } = {},
@@ -473,7 +557,7 @@ const make = Effect.gen(function* () {
     version: number,
   ) {
     const linkId = (after ?? before)?.linkId;
-    if (linkId === undefined) return;
+    if (linkId === undefined) return false;
     const remoteAfter = (after?.members ?? []).filter((member) => !isLocal(member));
     const removed = (before?.members ?? []).filter(
       (member) =>
@@ -522,9 +606,10 @@ const make = Effect.gen(function* () {
         queued = true;
       }
     }
-    if (queued) yield* flushOutbox;
+    return queued;
   });
 
+  /** Commits a membership command; true when envelopes wait in the outbox for its caller to send. */
   const runCommand = Effect.fn("LinkService.runCommand")(function* (
     command: LinkCommand,
     groups: ReadonlyArray<LinkGroup>,
@@ -532,21 +617,23 @@ const make = Effect.gen(function* () {
     const before = groups.find((group) => group.linkId === command.linkId);
     const decided = decideLinkCommand({ command, group: before, now: yield* DateTime.now });
     if (Result.isFailure(decided)) return yield* decided.failure;
-    if (decided.success.length === 0) return;
+    if (decided.success.length === 0) return false;
     const committed = yield* store.commit(decided.success).pipe(Effect.mapError(storeFailure));
     yield* PubSub.publish(changes, undefined);
     const after = (yield* listGroups).find((group) => group.linkId === command.linkId);
     // Event sequences only grow, so the last one versions this view of the group.
-    yield* syncMembers(before, after, committed.at(-1)?.sequence ?? 0);
+    return yield* syncMembers(before, after, committed.at(-1)?.sequence ?? 0);
   });
 
   const userCommand = (build: (commandId: CommandId) => LinkCommand) =>
-    writes.withPermits(1)(
-      Effect.gen(function* () {
-        const command = build(yield* newCommandId("user"));
-        yield* runCommand(command, yield* listGroups);
-      }),
-    );
+    writes
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const command = build(yield* newCommandId("user"));
+          return yield* runCommand(command, yield* listGroups);
+        }),
+      )
+      .pipe(Effect.flatMap((queued) => (queued ? flushOutbox : Effect.void)));
 
   const linkableThread = Effect.fn("LinkService.linkableThread")(function* (threadId: ThreadId) {
     const shell = yield* threadShell(threadId);
@@ -801,14 +888,24 @@ const make = Effect.gen(function* () {
     return { environmentId: found.member.environmentId, threadId: found.member.threadId };
   });
 
-  // A remote requester's record lives in its own environment; reading it here finds nothing.
+  /**
+   * The requester's record of a task, or why there is none: "missing" when the thread has no such
+   * task (a remote requester's record lives in its own environment), "unreadable" when reading failed.
+   */
+  const readTaskRecord = (
+    row: LinkStore.LinkTaskIndexRow,
+  ): Effect.Effect<OrchestrationV2Subagent | "missing" | "unreadable"> =>
+    isLocal(row.requester)
+      ? orchestrator.getThreadRecords(row.requester.threadId, ["subagents"]).pipe(
+          Effect.map(
+            ({ subagents }) => subagents.find((task) => task.id === row.taskId) ?? "missing",
+          ),
+          Effect.orElseSucceed(() => "unreadable" as const),
+        )
+      : Effect.succeed("missing");
+
   const taskRecord = (row: LinkStore.LinkTaskIndexRow) =>
-    orchestrator.getThreadRecords(row.requester.threadId, ["subagents"]).pipe(
-      Effect.map(({ subagents }) =>
-        isLocal(row.requester) ? subagents.find((task) => task.id === row.taskId) : undefined,
-      ),
-      Effect.orElseSucceed(() => undefined),
-    );
+    readTaskRecord(row).pipe(Effect.map((task) => (typeof task === "string" ? undefined : task)));
 
   const assigneeRun = (row: LinkStore.LinkTaskIndexRow) =>
     orchestrator.getThreadRecords(row.assignee.threadId, ["runs"]).pipe(
@@ -819,9 +916,10 @@ const make = Effect.gen(function* () {
 
   /** Whether a task is unfinished: by the requester's record, or by the run when that is remote. */
   const rowOpen = Effect.fn("LinkService.rowOpen")(function* (row: LinkStore.LinkTaskIndexRow) {
+    if (inFlight.has(row.taskId)) return true;
     if (isLocal(row.requester)) {
-      const task = yield* taskRecord(row);
-      return task !== undefined && isOpen(task);
+      const task = yield* readTaskRecord(row);
+      return task === "unreadable" || (task !== "missing" && isOpen(task));
     }
     const run = yield* assigneeRun(row).pipe(Effect.orElseSucceed(() => undefined));
     return run !== undefined && !isTerminalRun(run);
@@ -839,14 +937,20 @@ const make = Effect.gen(function* () {
     return waiting;
   });
 
-  const assign = Effect.fn("LinkService.assign")(function* (input: {
+  /** A remote assignment whose intent row is written and whose answer is still to come. */
+  interface SentAssignment {
+    readonly envelope: LinkAssignEnvelope;
+    readonly row: LinkStore.LinkTaskIndexRow;
+  }
+
+  /**
+   * Under `writes`: the checks, then either the whole local assignment or a remote one's intent
+   * row. Nothing here waits on the network.
+   */
+  const prepareAssignment = Effect.fn("LinkService.prepareAssignment")(function* (input: {
     readonly callerThreadId: ThreadId;
     readonly peerId: string;
     readonly task: string;
-    /**
-     * What the calling MCP request was held to (`/mcp` auth's caller run): a run on a credential
-     * another account's run reached acts for that account, under the stricter ceiling.
-     */
     readonly callerRun?: LinkAssignCallerRun;
   }) {
     return yield* writes.withPermits(1)(
@@ -921,7 +1025,7 @@ const make = Effect.gen(function* () {
           environmentId: found.member.environmentId,
           threadId: found.member.threadId,
         };
-        const taskId = yield* delivery.assign({
+        const envelope: LinkAssignEnvelope = {
           commandId: yield* newCommandId("assign"),
           requester: local(input.callerThreadId),
           requesterRunId: run.id,
@@ -945,22 +1049,167 @@ const make = Effect.gen(function* () {
             }),
             purpose: callerMember?.purpose ?? "",
           },
+        };
+        const row = (taskId: NodeId): LinkStore.LinkTaskIndexRow => ({
+          taskId,
+          linkId: found.view.linkId,
+          chainId: decided.success.chainId,
+          parentTaskId: decided.success.parentTaskId,
+          hop: decided.success.hop,
+          requester: local(input.callerThreadId),
+          assignee,
+          createdAtMs,
         });
-        yield* store
-          .recordTask({
-            taskId,
-            linkId: found.view.linkId,
-            chainId: decided.success.chainId,
-            parentTaskId: decided.success.parentTaskId,
-            hop: decided.success.hop,
-            requester: local(input.callerThreadId),
-            assignee,
-            createdAtMs,
-          })
-          .pipe(Effect.mapError(storeFailure));
-        return { taskId, peerId: input.peerId };
+        if (isLocal(assignee)) {
+          const taskId = yield* assignLocal(envelope);
+          yield* store.recordTask(row(taskId)).pipe(Effect.mapError(storeFailure));
+          return { kind: "assigned", taskId } as const;
+        }
+        // The intent lands before anything is sent: a crash before the answer still calls it back.
+        const intent = row(NodeId.make(yield* newId("link-task")));
+        inFlight.set(intent.taskId, input.task);
+        yield* store.recordTask(intent).pipe(
+          Effect.mapError(storeFailure),
+          Effect.onError(() => Effect.sync(() => inFlight.delete(intent.taskId))),
+        );
+        return { kind: "sent", envelope, row: intent } as const;
       }),
     );
+  });
+
+  /** Asks the relay, then sends. Holds no lock: the peer may be assigning back meanwhile. */
+  const deliverAssignment = Effect.fn("LinkService.deliverAssignment")(function* (
+    sent: SentAssignment,
+  ) {
+    const { envelope, row } = sent;
+    const refusal = linkAssignPresenceRefusal(
+      yield* relay.presence({ sender: envelope.requester, targets: [envelope.assignee] }),
+      envelope.assignee,
+    );
+    // Not sent, so there is nothing to call back.
+    if (refusal !== null) return { kind: "refused", error: refusal } satisfies LinkAssignOutcome;
+    // A membership view still waiting to be delivered must land before the task does.
+    yield* flushOutbox;
+    const response = yield* relay.send({
+      id: `task:${row.taskId}`,
+      linkId: envelope.link.linkId,
+      sender: envelope.requester,
+      target: envelope.assignee,
+      body: {
+        kind: "task",
+        taskId: row.taskId,
+        chainId: envelope.link.chainId,
+        hop: envelope.link.hop,
+        parentTaskId: envelope.link.parentTaskId,
+        text: envelope.task,
+        sender: envelope.sender,
+        requesterRuntimeMode: envelope.requesterRuntimeMode,
+      },
+    });
+    return linkAssignOutcome(response);
+  });
+
+  const cancelEnvelope = (
+    row: LinkStore.LinkTaskIndexRow,
+    stoppedBy: string,
+  ): RelayLinkEnvelope => ({
+    id: `cancel:${row.taskId}`,
+    linkId: row.linkId,
+    sender: row.requester,
+    target: row.assignee,
+    body: { kind: "cancel", taskId: row.taskId, stoppedBy },
+  });
+
+  /** Under `writes` again: records a task the peer took, or drops the intent and calls it back. */
+  const settleAssignment = Effect.fn("LinkService.settleAssignment")(function* (
+    sent: SentAssignment,
+    outcome: LinkAssignOutcome,
+  ) {
+    const { envelope, row } = sent;
+    let calledBack = false;
+    // Queued before the intent goes, so a crash in between still calls the task back.
+    const callBack = Effect.fn("LinkService.callBack")(function* (stoppedBy: string) {
+      yield* enqueue(cancelEnvelope(row, stoppedBy), { flush: false });
+      calledBack = true;
+      yield* store.deleteTask(row.taskId).pipe(Effect.mapError(storeFailure));
+    });
+    return yield* writes
+      .withPermits(1)(
+        Effect.gen(function* () {
+          if (outcome.kind === "refused") {
+            yield* store.deleteTask(row.taskId).pipe(Effect.mapError(storeFailure));
+            return yield* outcome.error;
+          }
+          if (outcome.kind === "unknown") {
+            yield* callBack(UNCONFIRMED_STOPPER);
+            return yield* outcome.error;
+          }
+          if (outcome.requiresApproval !== undefined) {
+            approvals.set(refKey(envelope.assignee), outcome.requiresApproval);
+          }
+          // Stopped while the peer was deciding: the stop skipped it, so it is called back here.
+          const stoppedBy = yield* store
+            .chainStoppedBy(row.chainId)
+            .pipe(Effect.mapError(storeFailure));
+          if (stoppedBy !== null) {
+            yield* callBack(stoppedBy);
+            return yield* new LinkError({
+              code: "chain_stopped",
+              message:
+                "This work was stopped by a person. Do not reassign it; tell your user it was stopped.",
+            });
+          }
+          yield* orchestrator
+            .dispatch({
+              type: "link_task.assign",
+              commandId: envelope.commandId,
+              remote: "assignee",
+              taskId: row.taskId,
+              requester: envelope.requester,
+              requesterRunId: envelope.requesterRunId,
+              requesterNodeId: envelope.requesterNodeId,
+              assignee: envelope.assignee,
+              task: envelope.task,
+              link: envelope.link,
+              sender: envelope.sender,
+            })
+            .pipe(
+              Effect.mapError(orchestrationFailure),
+              // The peer already queued it; take it back so nothing runs without a requester.
+              Effect.tapError(() => callBack(UNRECORDED_STOPPER).pipe(Effect.ignore)),
+            );
+          return row.taskId;
+        }).pipe(Effect.ensuring(Effect.sync(() => inFlight.delete(row.taskId)))),
+      )
+      .pipe(Effect.ensuring(Effect.suspend(() => (calledBack ? flushLater : Effect.void))));
+  });
+
+  const assign = Effect.fn("LinkService.assign")(function* (input: {
+    readonly callerThreadId: ThreadId;
+    readonly peerId: string;
+    readonly task: string;
+    /**
+     * What the calling MCP request was held to (`/mcp` auth's caller run): a run on a credential
+     * another account's run reached acts for that account, under the stricter ceiling.
+     */
+    readonly callerRun?: LinkAssignCallerRun;
+  }) {
+    // Only the wait for the peer can be interrupted; whatever ends it, the intent is settled.
+    const taskId = yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const prepared = yield* prepareAssignment(input);
+        if (prepared.kind === "assigned") return prepared.taskId;
+        const outcome = yield* restore(deliverAssignment(prepared)).pipe(
+          Effect.onError(() =>
+            settleAssignment(prepared, { kind: "unknown", error: peerOffline() }).pipe(
+              Effect.ignore,
+            ),
+          ),
+        );
+        return yield* settleAssignment(prepared, outcome);
+      }),
+    );
+    return { taskId, peerId: input.peerId };
   });
 
   const assignLocal = (envelope: LinkAssignEnvelope) =>
@@ -999,95 +1248,6 @@ const make = Effect.gen(function* () {
         }),
       );
 
-  /** The other environment decides first; the task is recorded here only once it took it. */
-  const assignRemote = Effect.fn("LinkService.assignRemote")(function* (
-    envelope: LinkAssignEnvelope,
-  ) {
-    const taskId = NodeId.make(yield* newId("link-task"));
-    // A membership view still waiting to be delivered must land before the task does.
-    yield* flushOutbox;
-    const response = yield* relay.send({
-      id: `task:${taskId}`,
-      linkId: envelope.link.linkId,
-      sender: envelope.requester,
-      target: envelope.assignee,
-      body: {
-        kind: "task",
-        taskId,
-        chainId: envelope.link.chainId,
-        hop: envelope.link.hop,
-        parentTaskId: envelope.link.parentTaskId,
-        text: envelope.task,
-        sender: envelope.sender,
-        requesterRuntimeMode: envelope.requesterRuntimeMode,
-      },
-    });
-    if (response === null) {
-      return yield* new LinkError({
-        code: "peer_offline",
-        message:
-          "This environment is not linked to fwai Connect, or cannot reach it, so it cannot reach other environments.",
-      });
-    }
-    if (response.outcome === "peer_offline") {
-      return yield* new LinkError({
-        code: "peer_offline",
-        message: "That peer's environment is offline. Try later, or do the work yourself.",
-      });
-    }
-    if (response.outcome === "not_authorized") {
-      return yield* notAuthorized(
-        "Neither one account nor a share in both directions links these threads. Ask your user to share them.",
-      );
-    }
-    if (response.outcome === "rate_limited") {
-      return yield* new LinkError({
-        code: "rate_limited",
-        message: "Too many tasks crossed to other environments just now. Wait, or ask your user.",
-      });
-    }
-    const receipt = response.receipt;
-    if (receipt === undefined || !receipt.accepted) {
-      return yield* new LinkError({
-        code:
-          (receipt?.code === undefined ? undefined : LINK_ERROR_CODES[receipt.code]) ??
-          "invalid_request",
-        message: receipt?.message ?? "The peer's environment refused the task.",
-      });
-    }
-    if (receipt.requiresApproval !== undefined) {
-      approvals.set(refKey(envelope.assignee), receipt.requiresApproval);
-    }
-    yield* orchestrator
-      .dispatch({
-        type: "link_task.assign",
-        commandId: envelope.commandId,
-        remote: "assignee",
-        taskId,
-        requester: envelope.requester,
-        requesterRunId: envelope.requesterRunId,
-        requesterNodeId: envelope.requesterNodeId,
-        assignee: envelope.assignee,
-        task: envelope.task,
-        link: envelope.link,
-        sender: envelope.sender,
-      })
-      .pipe(
-        Effect.mapError(orchestrationFailure),
-        // The peer already queued it; take it back so nothing runs without a requester.
-        Effect.tapError(() =>
-          enqueue({
-            id: `cancel:${taskId}`,
-            linkId: envelope.link.linkId,
-            sender: envelope.requester,
-            target: envelope.assignee,
-            body: { kind: "cancel", taskId, stoppedBy: "the requester, which could not record it" },
-          }).pipe(Effect.ignore),
-        ),
-      );
-    return taskId;
-  });
-
   const cancelLocal = Effect.fn("LinkDelivery.cancelLocal")(
     function* (row: LinkStore.LinkTaskIndexRow) {
       const run = yield* assigneeRun(row);
@@ -1114,8 +1274,6 @@ const make = Effect.gen(function* () {
   );
 
   const delivery: LinkDelivery = {
-    assign: (envelope) =>
-      isLocal(envelope.assignee) ? assignLocal(envelope) : assignRemote(envelope),
     result: (row) =>
       isLocal(row.requester) && isLocal(row.assignee)
         ? assigneeRun(row).pipe(
@@ -1138,13 +1296,8 @@ const make = Effect.gen(function* () {
       isLocal(row.assignee)
         ? cancelLocal(row)
         : Effect.gen(function* () {
-            yield* enqueue({
-              id: `cancel:${row.taskId}`,
-              linkId: row.linkId,
-              sender: row.requester,
-              target: row.assignee,
-              body: { kind: "cancel", taskId: row.taskId, stoppedBy },
-            });
+            // Sent once the caller lets go of `writes`.
+            yield* enqueue(cancelEnvelope(row, stoppedBy), { flush: false });
             // The requester learns at once; whatever the peer reports later is ignored.
             if (isLocal(row.requester)) {
               yield* orchestrator
@@ -1163,14 +1316,17 @@ const make = Effect.gen(function* () {
   const stopSubtree = Effect.fn("LinkService.stopSubtree")(function* (
     root: LinkStore.LinkTaskIndexRow,
     stoppedBy: string,
+    options: { readonly stopChain?: boolean } = {},
   ) {
-    yield* store
-      .stopChain({
-        chainId: root.chainId,
-        stoppedBy,
-        stoppedAt: DateTime.formatIso(yield* DateTime.now),
-      })
-      .pipe(Effect.mapError(storeFailure));
+    if (options.stopChain !== false) {
+      yield* store
+        .stopChain({
+          chainId: root.chainId,
+          stoppedBy,
+          stoppedAt: DateTime.formatIso(yield* DateTime.now),
+        })
+        .pipe(Effect.mapError(storeFailure));
+    }
     const chain = yield* store.chainTasks(root.chainId).pipe(Effect.mapError(storeFailure));
     // Top-down, so each assignee is interrupted before its own tasks' results could wake it.
     const subtree: Array<LinkStore.LinkTaskIndexRow> = [root];
@@ -1178,7 +1334,9 @@ const make = Effect.gen(function* () {
       const parent = subtree[index]!;
       subtree.push(...chain.filter((row) => row.parentTaskId === parent.taskId));
     }
-    for (const row of subtree) {
+    // A task still waiting on its peer's answer has no record yet; settling it calls it back.
+    const settled = subtree.filter((row) => !inFlight.has(row.taskId));
+    for (const row of settled) {
       if (!isLocal(row.requester)) continue;
       yield* orchestrator
         .dispatch({
@@ -1190,7 +1348,7 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.ignore);
     }
-    for (const row of subtree) yield* delivery.cancel(row, stoppedBy);
+    for (const row of settled) yield* delivery.cancel(row, stoppedBy);
   });
 
   const stopTask = Effect.fn("LinkService.stopTask")(function* (input: {
@@ -1198,18 +1356,20 @@ const make = Effect.gen(function* () {
     readonly taskId: NodeId;
     readonly stoppedBy: string;
   }) {
-    yield* writes.withPermits(1)(
-      Effect.gen(function* () {
-        const root = yield* store.getTask(input.taskId).pipe(Effect.mapError(storeFailure));
-        if (root === null || root.requester.threadId !== input.requesterThreadId) {
-          return yield* new LinkError({
-            code: "not_found",
-            message: `Link task ${input.taskId} does not belong to thread ${input.requesterThreadId}.`,
-          });
-        }
-        yield* stopSubtree(root, input.stoppedBy);
-      }),
-    );
+    yield* writes
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const root = yield* store.getTask(input.taskId).pipe(Effect.mapError(storeFailure));
+          if (root === null || root.requester.threadId !== input.requesterThreadId) {
+            return yield* new LinkError({
+              code: "not_found",
+              message: `Link task ${input.taskId} does not belong to thread ${input.requesterThreadId}.`,
+            });
+          }
+          yield* stopSubtree(root, input.stoppedBy);
+        }),
+      )
+      .pipe(Effect.ensuring(flushOutbox));
   });
 
   const stopTaskIfLinked = Effect.fn("LinkService.stopTaskIfLinked")(function* (input: {
@@ -1241,9 +1401,12 @@ const make = Effect.gen(function* () {
         parentTaskId: row.parentTaskId,
         requester: row.requester,
         assignee: row.assignee,
-        prompt: task?.prompt ?? "",
-        status:
-          task === undefined && run !== undefined ? runTaskStatus(run) : chainTaskStatus(task),
+        prompt: task?.prompt ?? inFlight.get(row.taskId) ?? "",
+        status: inFlight.has(row.taskId)
+          ? "queued"
+          : task === undefined && run !== undefined
+            ? runTaskStatus(run)
+            : chainTaskStatus(task),
         stoppedBy: task?.link?.stoppedBy ?? null,
         result: chainTaskResult(task?.result),
         createdAt: DateTime.formatIso(DateTime.makeUnsafe(row.createdAtMs)),
@@ -1306,11 +1469,55 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * The run this environment already started for a task from that requester. A task delivered
+   * again (its first answer lost, or this environment stopped before recording it) finds it here.
+   */
+  const existingTaskRun = (
+    assigneeThreadId: ThreadId,
+    taskId: NodeId,
+    requester: LinkThreadRef,
+  ): Effect.Effect<OrchestrationV2Run | undefined> =>
+    orchestrator.getThreadRecords(assigneeThreadId, ["runs"]).pipe(
+      Effect.map(({ runs }) =>
+        runs
+          .filter(
+            (run) =>
+              run.linkTask?.taskId === taskId && sameThread(run.linkTask.requester, requester),
+          )
+          .toSorted((left, right) => right.ordinal - left.ordinal)
+          .at(0),
+      ),
+      // Unread, the task goes through the checks; its command id keeps a second run from starting.
+      Effect.orElseSucceed(() => undefined),
+    );
+
   const receiveTask = Effect.fn("LinkService.receiveTask")(function* (
     delivery: RelayLinkDelivery,
     body: Extract<RelayLinkEnvelopeBody, { readonly kind: "task" }>,
   ) {
     const targetThreadId = delivery.target.threadId;
+    const taskRow: LinkStore.LinkTaskIndexRow = {
+      taskId: body.taskId,
+      linkId: delivery.linkId,
+      chainId: body.chainId,
+      parentTaskId: body.parentTaskId,
+      hop: body.hop,
+      requester: delivery.sender,
+      assignee: local(targetThreadId),
+      createdAtMs: yield* nowMs,
+    };
+    // Already taken: the same answer again, before any check could call it a cycle.
+    if ((yield* existingTaskRun(targetThreadId, body.taskId, delivery.sender)) !== undefined) {
+      yield* store.recordTask(taskRow).pipe(Effect.mapError(storeFailure));
+      const access = yield* remoteAccess(delivery, targetThreadId, "collaborator").pipe(
+        Effect.orElseSucceed(() => ({ requiresApproval: true })),
+      );
+      return {
+        accepted: true,
+        requiresApproval: access.requiresApproval,
+      } satisfies RelayLinkReceipt;
+    }
     const shell = yield* threadShell(targetThreadId);
     if (
       shell === null ||
@@ -1381,18 +1588,7 @@ const make = Effect.gen(function* () {
         ...(delivery.relation === "shared" ? { actingAccountId: delivery.actingAccountId } : {}),
       })
       .pipe(Effect.mapError(orchestrationFailure));
-    yield* store
-      .recordTask({
-        taskId: body.taskId,
-        linkId: delivery.linkId,
-        chainId: body.chainId,
-        parentTaskId: body.parentTaskId,
-        hop: body.hop,
-        requester: delivery.sender,
-        assignee: local(targetThreadId),
-        createdAtMs: yield* nowMs,
-      })
-      .pipe(Effect.mapError(storeFailure));
+    yield* store.recordTask(taskRow).pipe(Effect.mapError(storeFailure));
     return { accepted: true, requiresApproval: access.requiresApproval } satisfies RelayLinkReceipt;
   });
 
@@ -1408,14 +1604,38 @@ const make = Effect.gen(function* () {
     return row;
   });
 
+  /** The task a cancel names: its row, or the run this environment started before recording it. */
+  const cancelledTask = Effect.fn("LinkService.cancelledTask")(function* (
+    delivery: RelayLinkDelivery,
+    taskId: NodeId,
+  ) {
+    const row = yield* store.getTask(taskId).pipe(Effect.mapError(storeFailure));
+    if (row !== null) {
+      return isLocal(row.assignee) && sameThread(row.requester, delivery.sender) ? row : null;
+    }
+    const run = yield* existingTaskRun(delivery.target.threadId, taskId, delivery.sender);
+    if (run?.linkTask === undefined) return null;
+    return {
+      taskId,
+      linkId: run.linkTask.linkId,
+      chainId: run.linkTask.chainId,
+      // Only the tasks derived from this one matter to a stop, and they name it themselves.
+      parentTaskId: null,
+      hop: run.linkTask.hop,
+      requester: run.linkTask.requester,
+      assignee: local(delivery.target.threadId),
+      createdAtMs: yield* nowMs,
+    } satisfies LinkStore.LinkTaskIndexRow;
+  });
+
   const removeFromHome = Effect.fn("LinkService.removeFromHome")(function* (
     group: LinkGroup,
     member: LinkThreadRef,
     reason: LinkMemberRemovalReason,
   ) {
-    yield* writes.withPermits(1)(
+    const queued = yield* writes.withPermits(1)(
       Effect.gen(function* () {
-        yield* runCommand(
+        return yield* runCommand(
           {
             type: "link.member.remove",
             commandId: yield* newCommandId("member-left"),
@@ -1427,6 +1647,7 @@ const make = Effect.gen(function* () {
         );
       }),
     );
+    if (queued) yield* flushLater;
   });
 
   const receiveKind = Effect.fn("LinkService.receiveKind")(function* (
@@ -1460,11 +1681,21 @@ const make = Effect.gen(function* () {
         return { accepted: true };
       }
       case "cancel": {
-        const row = yield* store.getTask(body.taskId).pipe(Effect.mapError(storeFailure));
-        if (row === null || !isLocal(row.assignee) || !sameThread(row.requester, delivery.sender)) {
-          return yield* notAPeer("No such task came from that thread.");
-        }
-        yield* writes.withPermits(1)(stopSubtree(row, `${body.stoppedBy} on the other side`));
+        // Looked up under the same hold as the stop, so a task still being taken is found.
+        yield* writes
+          .withPermits(1)(
+            Effect.gen(function* () {
+              const row = yield* cancelledTask(delivery, body.taskId);
+              if (row === null) return yield* notAPeer("No such task came from that thread.");
+              const callBack = CALL_BACK_STOPPERS.has(body.stoppedBy);
+              yield* stopSubtree(
+                row,
+                callBack ? body.stoppedBy : `${body.stoppedBy} on the other side`,
+                { stopChain: !callBack },
+              );
+            }),
+          )
+          .pipe(Effect.ensuring(flushLater));
         return { accepted: true };
       }
       case "member-joined": {
@@ -1888,13 +2119,14 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     reason: "thread-archived" | "thread-deleted",
   ) {
-    yield* writes.withPermits(1)(
+    const queued = yield* writes.withPermits(1)(
       Effect.gen(function* () {
         const groups = yield* listGroups;
+        let queued = false;
         for (const group of groups.filter((candidate) =>
           candidate.members.some((member) => sameThread(member, local(threadId))),
         )) {
-          yield* runCommand(
+          const sent = yield* runCommand(
             {
               type: "link.member.remove",
               commandId: yield* newCommandId("thread-removed"),
@@ -1904,9 +2136,12 @@ const make = Effect.gen(function* () {
             },
             yield* listGroups,
           );
+          queued ||= sent;
         }
+        return queued;
       }),
     );
+    if (queued) yield* flushOutbox;
     yield* leaveRemoteGroups(threadId, reason, () => Effect.succeed(false));
   });
 
@@ -1986,8 +2221,23 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("Failed to check remote link tasks", { cause })),
   );
 
-  // Catch up on threads archived or deleted while the server was down, and on link tasks whose
-  // run ended before its result was returned.
+  /**
+   * An intent row a stopped server left: sent here to another environment, never recorded and not
+   * being sent now. The peer may have taken it, so it is called back. A record that cannot be read
+   * leaves the row alone.
+   */
+  const reclaimIntent = (row: LinkStore.LinkTaskIndexRow) =>
+    writes.withPermits(1)(
+      Effect.gen(function* () {
+        if (!isLocal(row.requester) || isLocal(row.assignee) || inFlight.has(row.taskId)) return;
+        if ((yield* readTaskRecord(row)) !== "missing") return;
+        yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+        yield* store.deleteTask(row.taskId).pipe(Effect.mapError(storeFailure));
+      }),
+    );
+
+  // Catch up on threads archived or deleted while the server was down, on remote tasks it stopped
+  // before their answer, and on link tasks whose run ended before its result was returned.
   yield* Effect.gen(function* () {
     for (const group of yield* listGroups) {
       for (const member of group.members) {
@@ -2006,6 +2256,7 @@ const make = Effect.gen(function* () {
     const recent = yield* store
       .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
       .pipe(Effect.mapError(storeFailure));
+    for (const row of recent) yield* reclaimIntent(row).pipe(Effect.ignore);
     for (const row of recent) yield* delivery.result(row).pipe(Effect.ignore);
     yield* flushOutbox;
   }).pipe(
