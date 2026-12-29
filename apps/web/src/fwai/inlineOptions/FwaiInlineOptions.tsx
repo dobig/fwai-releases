@@ -13,7 +13,6 @@ import {
   inlineOptionsSendOnPick,
   inlineOptionsStatus,
   inlineAnswersFromMessage,
-  inlineOptionsTimelineMessages,
   inlineOtherAnswer,
   NO_INLINE_OPTIONS_ANSWERS,
   parseInlineOptionsMessage,
@@ -27,6 +26,7 @@ import {
   makeInlineOptionsStore,
   pendingDraft,
 } from "@t3tools/client-runtime/fwai/inline-options/inlineOptionsStore";
+import { makeInlineOptionsTimelineAtom } from "@t3tools/client-runtime/fwai/inline-options/inlineOptionsTimeline";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
@@ -47,6 +47,7 @@ import { environmentThreadDetails } from "../../state/threads";
 import { AgentMessageFace } from "../agentFigure/AgentMessageFace";
 
 const fwaiInlineOptionsStore = makeInlineOptionsStore(appAtomRegistry);
+const shownTimelineAtom = makeInlineOptionsTimelineAtom(() => environmentThreadDetails);
 
 /** The chat view's optimistic user messages: sent, not yet shown by the server. */
 const optimisticMessagesAtom = Atom.family((threadKey: string) =>
@@ -65,7 +66,7 @@ const timelineAtom = Atom.family((threadKey: string) => {
   if (ref === null) return NO_TIMELINE;
   return Atom.make((get) =>
     withPendingInlineOptionsMessages(
-      inlineOptionsTimelineMessages(get(environmentThreadDetails.quietVisibleTurnItemsAtom(ref))),
+      get(shownTimelineAtom(threadKey)),
       get(optimisticMessagesAtom(threadKey)),
     ),
   ).pipe(Atom.withLabel(`fwai-inline-options-timeline:${threadKey}`));
@@ -384,8 +385,9 @@ export function useInlineOptionsOptimistic(
     );
     // An acknowledged send leaves this list as the server's copy arrives, which closes the reply
     // and frees its picks; a failed one leaves with no copy, and its picks stay for the retry.
-    const shown = appAtomRegistry.get(environmentThreadDetails.quietVisibleTurnItemsAtom(ref));
-    fwaiInlineOptionsStore.releaseClosed(ref, inlineOptionsTimelineMessages(shown));
+    if (appAtomRegistry.get(fwaiInlineOptionsStore.draftAtom(ref)) !== null) {
+      fwaiInlineOptionsStore.releaseClosed(ref, appAtomRegistry.get(shownTimelineAtom(viewKey)));
+    }
     return () => appAtomRegistry.set(atom, []);
   }, [viewKey, optimisticMessages]);
 }

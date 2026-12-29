@@ -431,19 +431,24 @@ export interface InlineOptionsTimelineMessage {
   readonly streaming: boolean;
   /** Read for user messages only. */
   readonly text?: string | undefined;
+  /** A user message the user wrote: not a scheduled task's, another thread's or a link's. */
+  readonly own?: boolean | undefined;
+  /** A finished reply that asks at least one valid question. */
+  readonly asks?: boolean | undefined;
 }
 
 export type InlineOptionsStatus =
   | { readonly kind: "answerable" }
-  /** `answer` is the user message right after the reply, which shows what was picked. */
+  /** `answer` is the user's own message that closed the reply, which shows what was picked. */
   | { readonly kind: "readonly"; readonly answer: string | null };
 
 const READ_ONLY: InlineOptionsStatus = { kind: "readonly", answer: null };
 const ANSWERABLE: InlineOptionsStatus = { kind: "answerable" };
 
 /**
- * Only the newest finished reply takes answers. Any later user message, picked or typed, closes it;
- * so does a later reply.
+ * A finished reply takes answers until, after it, the user writes a message of their own, which
+ * is its answer, or a later finished reply asks questions of its own, which leave it unanswered.
+ * Notifications, automatic messages and replies that ask nothing pass over it.
  */
 export function inlineOptionsStatus(
   messages: ReadonlyArray<InlineOptionsTimelineMessage>,
@@ -453,11 +458,13 @@ export function inlineOptionsStatus(
     (message) => message.role === "assistant" && message.messageId === messageId,
   );
   if (index === -1) return READ_ONLY;
-  const later = messages.slice(index + 1);
-  const reply = later.find((message) => message.role === "user");
-  if (reply) return { kind: "readonly", answer: reply.text ?? null };
-  if (later.length > 0 || messages[index]!.streaming) return READ_ONLY;
-  return ANSWERABLE;
+  for (const message of messages.slice(index + 1)) {
+    if (message.role === "user" && message.own === true) {
+      return { kind: "readonly", answer: message.text ?? null };
+    }
+    if (message.role === "assistant" && message.asks === true) return READ_ONLY;
+  }
+  return messages[index]!.streaming ? READ_ONLY : ANSWERABLE;
 }
 
 /** A user message this client has sent that the thread does not show yet (optimistic or queued). */
@@ -487,12 +494,21 @@ export function withPendingInlineOptionsMessages(
           messageId: message.messageId,
           streaming: false,
           text: message.text,
+          own: true,
         })),
       ];
 }
 
+interface MessageSource {
+  readonly createdBy?: string;
+  readonly scheduledTaskId?: string | undefined;
+  readonly senderThreadId?: string | undefined;
+  readonly linkedSender?: unknown;
+  readonly idleCompaction?: string | undefined;
+}
+
 interface TurnItemLike {
-  readonly item: {
+  readonly item: MessageSource & {
     readonly type: string;
     readonly messageId?: string;
     readonly streaming?: boolean;
@@ -500,21 +516,83 @@ interface TurnItemLike {
   };
 }
 
-/** The thread's user and assistant messages, in timeline order, from its visible turn items. */
+/**
+ * The server's `isUsersOwnMessage`, for the fields a user message turn item carries too. A
+ * `/compact` the client sends by itself before the user's message is not the user's either.
+ */
+export function isUsersOwnInlineOptionsMessage(item: MessageSource): boolean {
+  return (
+    item.createdBy === "user" &&
+    item.scheduledTaskId === undefined &&
+    item.senderThreadId === undefined &&
+    item.linkedSender === undefined &&
+    item.idleCompaction === undefined
+  );
+}
+
+const replyAsks = new WeakMap<object, boolean>();
+
+/** Read once per finished reply item; a streaming one, or one without its text, asks nothing. */
+function asksQuestions(item: TurnItemLike["item"]): boolean {
+  if (item.streaming === true || item.text === undefined) return false;
+  let asks = replyAsks.get(item);
+  if (asks === undefined) {
+    asks = parseInlineOptionsMessage(item.text) !== null;
+    replyAsks.set(item, asks);
+  }
+  return asks;
+}
+
+/**
+ * The thread's user and assistant messages, in timeline order, from its visible turn items. A
+ * reply asks questions only when its row still holds its text, as the full rows do.
+ */
 export function inlineOptionsTimelineMessages(
   rows: ReadonlyArray<TurnItemLike>,
 ): ReadonlyArray<InlineOptionsTimelineMessage> {
-  return rows.flatMap(({ item }) =>
-    (item.type === "user_message" || item.type === "assistant_message") &&
-    item.messageId !== undefined
-      ? [
-          {
-            role: item.type === "user_message" ? ("user" as const) : ("assistant" as const),
-            messageId: item.messageId,
-            streaming: item.streaming === true,
-            text: item.type === "user_message" ? item.text : undefined,
-          },
-        ]
-      : [],
+  return rows.flatMap(({ item }): ReadonlyArray<InlineOptionsTimelineMessage> => {
+    if (item.messageId === undefined) return [];
+    if (item.type === "user_message") {
+      return [
+        {
+          role: "user",
+          messageId: item.messageId,
+          streaming: item.streaming === true,
+          text: item.text,
+          own: isUsersOwnInlineOptionsMessage(item),
+        },
+      ];
+    }
+    if (item.type !== "assistant_message") return [];
+    return [
+      {
+        role: "assistant",
+        messageId: item.messageId,
+        streaming: item.streaming === true,
+        asks: asksQuestions(item),
+      },
+    ];
+  });
+}
+
+/** Whether two timelines say the same, so a holder can keep the one it has. */
+export function sameInlineOptionsTimeline(
+  left: ReadonlyArray<InlineOptionsTimelineMessage>,
+  right: ReadonlyArray<InlineOptionsTimelineMessage>,
+): boolean {
+  return (
+    left === right ||
+    (left.length === right.length &&
+      left.every((message, index) => {
+        const other = right[index]!;
+        return (
+          message.role === other.role &&
+          message.messageId === other.messageId &&
+          message.streaming === other.streaming &&
+          message.text === other.text &&
+          message.own === other.own &&
+          message.asks === other.asks
+        );
+      }))
   );
 }

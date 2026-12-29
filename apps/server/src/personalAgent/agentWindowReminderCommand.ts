@@ -4,6 +4,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
   RunId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -17,6 +18,15 @@ import { isAgentWindowThreadId } from "./personalAgentPolicy.ts";
 export const AGENT_WINDOW_REMINDER_AFTER = Duration.seconds(30);
 
 const REMINDER_ID_PREFIX = "fwai-agent-window-reminder:";
+
+/** Work a steered message can join: the agent reads it with the result, before it writes on. */
+export const TOOL_ITEMS: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
+  "command_execution",
+  "dynamic_tool",
+  "file_change",
+  "file_search",
+  "web_search",
+]);
 
 export const AGENT_WINDOW_REMINDER_SUMMARY = "Reminded the agent to hand longer work to a task";
 

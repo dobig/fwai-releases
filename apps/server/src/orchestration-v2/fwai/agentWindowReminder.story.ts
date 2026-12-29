@@ -51,6 +51,10 @@ const reminderUnread = (threadId: ThreadId): ProviderEventBuilder => ({
     }),
 });
 
+/** A tool call the reply is running, which is what the reminder may join. */
+const toolRunning = (threadId: ThreadId, status: "running" | "completed" = "running") =>
+  Provider.commandItem(threadId, { id: "tool-build", command: "vp run build", status });
+
 const reminderItem = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.find(
     (item) => item.type === "notification" && item.summary === AGENT_WINDOW_REMINDER_SUMMARY,
@@ -66,6 +70,7 @@ for (const driver of ["claudeAgent", "codex"] as const) {
     it.effect("is steered into the running reply and shown as a system notice", () =>
       story(
         Story.runningTurn(WINDOW, "refactor the build"),
+        Story.emit(toolRunning(WINDOW)),
         Story.when(reminder(WINDOW)),
         Story.call(Provider.steerTurn, { threadId: WINDOW, text: /background task/ }),
         Story.succeed(Provider.steerTurn),
@@ -90,6 +95,7 @@ for (const driver of ["claudeAgent", "codex"] as const) {
     it.effect("left unread when the reply ends is dropped, not run as a new turn", () =>
       story(
         Story.runningTurn(WINDOW, "refactor the build"),
+        Story.emit(toolRunning(WINDOW)),
         Story.when(reminder(WINDOW)),
         Story.call(Provider.steerTurn, { threadId: WINDOW }),
         Story.succeed(Provider.steerTurn),
@@ -108,6 +114,7 @@ for (const driver of ["claudeAgent", "codex"] as const) {
     it.effect("declined by the reply is dropped, not run as a new turn", () =>
       story(
         Story.runningTurn(WINDOW, "refactor the build"),
+        Story.emit(toolRunning(WINDOW)),
         Story.when(reminder(WINDOW)),
         Story.call(Provider.steerTurn, { threadId: WINDOW }),
         Story.fail(Provider.steerTurn, Provider.steerDeclined()),
@@ -116,6 +123,24 @@ for (const driver of ["claudeAgent", "codex"] as const) {
         Story.runs(WINDOW, ["completed"]),
         Story.projection(WINDOW, (p) => {
           assert.equal(reminderItem(p)?.status, "cancelled");
+        }),
+      ),
+    );
+
+    it.effect("sent after its tool call ended is dropped, and starts no turn", () =>
+      story(
+        Story.runningTurn(WINDOW, "refactor the build"),
+        Story.emit(toolRunning(WINDOW)),
+        Story.emit(toolRunning(WINDOW, "completed")),
+        Story.when(reminder(WINDOW)),
+        Story.runs(WINDOW, ["running"]),
+        Story.projection(WINDOW, (p) => {
+          assert.isUndefined(reminderItem(p));
+        }),
+        Story.emit(Provider.turnCompleted(WINDOW)),
+        Story.runs(WINDOW, ["completed"]),
+        Story.projection(WINDOW, (p) => {
+          assert.isUndefined(reminderItem(p));
         }),
       ),
     );

@@ -8,6 +8,7 @@ import {
   inlineAnswersFromMessage,
   inlineOptionsQuestionForFence,
   inlineOptionsStatus,
+  inlineOptionsTimelineMessages,
   NO_INLINE_OPTIONS_ANSWERS,
   parseInlineOptionsBlock,
   parseInlineOptionsMessage,
@@ -167,8 +168,8 @@ describe("picking and sending", () => {
     const store = makeInlineOptionsStore(registry);
     const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
     const timeline: InlineOptionsTimelineMessage[] = [
-      { role: "user", messageId: "u1", streaming: false, text: "plan it" },
-      { role: "assistant", messageId: "a1", streaming: false },
+      { role: "user", messageId: "u1", streaming: false, text: "plan it", own: true },
+      { role: "assistant", messageId: "a1", streaming: false, asks: true },
     ];
     store.setAnswers(ref, "a1", [storage, platforms], picks({ "2": ["iOS"] }));
     expect(store.composeForSend(ref, timeline, "  Keep it small.  ")).toBe(
@@ -177,7 +178,7 @@ describe("picking and sending", () => {
     // Once the user has replied, the reply is closed and its picks no longer ride along.
     const replied = [
       ...timeline,
-      { role: "user" as const, messageId: "u2", streaming: false, text: "x" },
+      { role: "user" as const, messageId: "u2", streaming: false, text: "x", own: true },
     ];
     expect(store.composeForSend(ref, replied, "next")).toBe("next");
   });
@@ -450,14 +451,16 @@ describe("inlineOptionsStatus", () => {
     messageId,
     streaming: false,
     text,
+    own: true,
   });
   const assistant = (messageId: string, streaming = false): InlineOptionsTimelineMessage => ({
     role: "assistant",
     messageId,
     streaming,
+    asks: !streaming,
   });
 
-  it("answers only the newest finished reply, and reads back the reply that follows it", () => {
+  it("answers a finished reply until a later one asks, and reads back the reply that follows it", () => {
     expect(inlineOptionsStatus([user("u1", "go"), assistant("a1")], "a1")).toEqual({
       kind: "answerable",
     });
@@ -472,5 +475,115 @@ describe("inlineOptionsStatus", () => {
     expect(
       inlineOptionsStatus([assistant("a1"), user("u2", "1. A: b"), assistant("a2")], "a1"),
     ).toEqual({ kind: "readonly", answer: "1. A: b" });
+  });
+});
+
+describe("what closes a reply's options", () => {
+  const questions = parseInlineOptionsMessage(REPLY)!.questions;
+  const LATER = "Next:\n\n```options\nid: 1\nlabel: Ship it\n- Now (recommended)\n- Later\n```\n";
+  const reply = (messageId: string, text: string, streaming = false) => ({
+    item: { type: "assistant_message", messageId, text, streaming },
+  });
+  const user = (
+    messageId: string,
+    text: string,
+    source: {
+      readonly createdBy?: string;
+      readonly scheduledTaskId?: string;
+      readonly senderThreadId?: string;
+      readonly linkedSender?: unknown;
+      readonly authorAccountId?: string;
+      readonly idleCompaction?: string;
+    } = {},
+  ) => ({ item: { type: "user_message", messageId, text, createdBy: "user", ...source } });
+  const notice = (id: string) => ({ item: { type: "notification", id, summary: "Task finished" } });
+  const status = (rows: Parameters<typeof inlineOptionsTimelineMessages>[0], messageId: string) =>
+    inlineOptionsStatus(inlineOptionsTimelineMessages(rows), messageId);
+  const ANSWERABLE = { kind: "answerable" };
+
+  it("stays answerable after a notification and a reply that asks nothing", () => {
+    expect(
+      status(
+        [user("u1", "plan it"), reply("a1", REPLY), notice("n1"), reply("a2", "Still checking.")],
+        "a1",
+      ),
+    ).toEqual(ANSWERABLE);
+  });
+
+  it("stays answerable after a scheduled task's, another thread's, a link's or an idle /compact", () => {
+    const answerLike = "数据存哪：存云端";
+    expect(
+      status(
+        [
+          reply("a1", REPLY),
+          user("s1", answerLike, { scheduledTaskId: "task-1" }),
+          user("t1", answerLike, { senderThreadId: "thread-2" }),
+          user("l1", answerLike, { linkedSender: { environmentId: "env-2" } }),
+          user("x1", answerLike, { createdBy: "system" }),
+          user("c1", "/compact", { idleCompaction: "onReturn" }),
+        ],
+        "a1",
+      ),
+    ).toEqual(ANSWERABLE);
+  });
+
+  it("takes the user's answer after a reply that asks nothing, on the questions it answers", () => {
+    const rows = [user("u1", "plan it"), reply("a1", REPLY), reply("a2", "Running the tests now.")];
+    expect(status(rows, "a1")).toEqual(ANSWERABLE);
+    const answered = status([...rows, user("u2", "数据存哪：存云端\nPlatforms: iOS")], "a1");
+    expect(answered).toEqual({ kind: "readonly", answer: "数据存哪：存云端\nPlatforms: iOS" });
+    expect(
+      inlineAnswersFromMessage(questions, answered.kind === "readonly" ? answered.answer! : ""),
+    ).toEqual({ selections: { "1": ["存云端"], "2": ["iOS"] }, custom: {} });
+  });
+
+  it("closes a reply unanswered once a later one asks, even the very same questions", () => {
+    for (const later of [LATER, REPLY]) {
+      const rows = [reply("a1", REPLY), reply("a2", later, true)];
+      // A later reply still streaming asks nothing yet.
+      expect(status(rows, "a1")).toEqual(ANSWERABLE);
+      const finished = [reply("a1", REPLY), reply("a2", later)];
+      expect(status(finished, "a1")).toEqual({ kind: "readonly", answer: null });
+      expect(status(finished, "a2")).toEqual(ANSWERABLE);
+      const answered = [...finished, user("u2", "Ship it: Now")];
+      expect(status(answered, "a1")).toEqual({ kind: "readonly", answer: null });
+      expect(status(answered, "a2")).toEqual({ kind: "readonly", answer: "Ship it: Now" });
+    }
+  });
+
+  it("closes on whatever the user types, a collaborator who can send included", () => {
+    expect(status([reply("a1", REPLY), user("u2", "Let's talk first")], "a1")).toEqual({
+      kind: "readonly",
+      answer: "Let's talk first",
+    });
+    expect(
+      status([reply("a1", REPLY), user("u2", "Ok", { authorAccountId: "account-2" })], "a1"),
+    ).toEqual({ kind: "readonly", answer: "Ok" });
+  });
+
+  it("is not closed by a later reply whose options are invalid or unfinished", () => {
+    const oneChoice = "```options\nid: 1\nlabel: Ship it\n- Now\n```\n";
+    const unclosed = "```options\nid: 1\nlabel: Ship it\n- Now\n- Later\n";
+    expect(
+      status([reply("a1", REPLY), reply("a2", oneChoice), reply("a3", unclosed)], "a1"),
+    ).toEqual(ANSWERABLE);
+  });
+
+  it("keeps unsent picks through a notification and a reply that asks nothing, and sends them", () => {
+    const registry = AtomRegistry.make();
+    const store = makeInlineOptionsStore(registry);
+    const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
+    store.setAnswers(ref, "a1", questions, {
+      selections: { "1": ["存云端"] },
+      custom: {},
+    });
+    const timeline = inlineOptionsTimelineMessages([
+      reply("a1", REPLY),
+      notice("n1"),
+      reply("a2", "Still checking."),
+    ]);
+    store.releaseClosed(ref, timeline);
+    expect(store.hasPicks(ref, timeline)).toBe(true);
+    expect(store.composeForSend(ref, timeline, "go")).toBe("数据存哪：存云端\n\ngo");
   });
 });
