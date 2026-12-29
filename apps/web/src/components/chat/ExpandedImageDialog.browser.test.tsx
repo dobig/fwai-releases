@@ -96,7 +96,15 @@ describe("ExpandedImageDialog", () => {
     canvas.height = 64;
     const src = canvas.toDataURL("image/png");
     const file = new File([await (await fetch(src)).blob()], "shot.png", { type: "image/png" });
-    const save = vi.fn(async (saved: File) => ({ src, file: saved }));
+    // Held until checked: Done stays disabled while it saves. Encoding first starts the image
+    // worker, which on a busy runner takes longer than waitFor's 1s.
+    const saveCalled = Promise.withResolvers<void>();
+    const saveHeld = Promise.withResolvers<void>();
+    const save = vi.fn(async (saved: File) => {
+      saveCalled.resolve();
+      await saveHeld.promise;
+      return { src, file: saved };
+    });
     const edit = { file, name: "shot.png", mimeType: "image/png", save };
     await using screen = await render(
       <ExpandedImageDialog
@@ -143,7 +151,10 @@ describe("ExpandedImageDialog", () => {
     await expect.element(done).toHaveFocus();
 
     await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    await expect.element(done).toBeDisabled();
+    await saveCalled.promise;
+    expect(save).toHaveBeenCalledOnce();
+    saveHeld.resolve();
     await expect.element(done).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Draw on image" })).toHaveFocus();
   });
