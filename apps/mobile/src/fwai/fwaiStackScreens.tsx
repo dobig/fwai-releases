@@ -26,6 +26,8 @@ import { ThreadLinkPickerSheet } from "../features/threads/ThreadLinkPickerSheet
 import { ThreadLinksSheet } from "../features/threads/ThreadLinksSheet";
 import { ThreadCopySheet } from "./threadCopy/ThreadCopySheet";
 import { FwaiPullsAndIssuesSettingsPage } from "./inbox/FwaiSettingsTabs";
+import { FwaiPluginReviewSheet } from "./plugins/FwaiPluginReviewSheet";
+import { FwaiPluginsSettingsPage } from "./plugins/FwaiPluginsSettingsPage";
 
 function modelPickerDetent() {
   if (Platform.OS !== "ios" || Platform.isPad || !initialWindowMetrics) return 0.8;
@@ -42,10 +44,17 @@ export const FWAI_SETTINGS_PAGE_SCREENS = {
     linking: "settings/pull-requests-and-issues",
     options: pageRoute({ itemStyle: "standard" }),
   }),
+  /** Plugins the environments already have: review, on and off, uninstall. */
+  SettingsFwaiPlugins: createNativeStackScreen({
+    screen: FwaiPluginsSettingsPage,
+    linking: "settings/plugins",
+    options: pageRoute({ itemStyle: "standard" }),
+  }),
 };
 
 export const FWAI_SETTINGS_PAGE_TITLES = {
   SettingsFwaiPullsAndIssues: msg("Pull requests and issues"),
+  SettingsFwaiPlugins: msg("Plugins"),
 };
 
 /**
@@ -85,7 +94,8 @@ export const FWAI_THREAD_PAGE_SCREENS = {
 
 /**
  * A thread's link groups, its "Link with…" picker and "Copy to another environment…", the group chat sheets, Settings >
- * Providers' add/edit provider instance sheet and Settings > fwai account's account deletion, after the agents sheet.
+ * Providers' add/edit provider instance sheet, Settings > fwai account's account deletion and a plugin's
+ * review, after the agents sheet.
  */
 export const FWAI_THREAD_SHEET_SCREENS = {
   ThreadLinks: createNativeStackScreen({
@@ -164,6 +174,10 @@ export const FWAI_THREAD_SHEET_SCREENS = {
   FwaiDeleteAccount: createNativeStackScreen({
     screen: DeleteAccountScreen,
     options: sheetRoute({ detent: 0.75, androidMaxDetent: 0.95 }),
+  }),
+  FwaiPluginReview: createNativeStackScreen({
+    screen: FwaiPluginReviewSheet,
+    options: sheetRoute({ detent: "full" }),
   }),
 };
 

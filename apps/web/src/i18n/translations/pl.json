@@ -4603,7 +4603,7 @@
   "4bae83791973317a": ["Nie zmienia ani uprawnień AI, ani limitu na ", ["environment"], "."],
   "64c16f1f41b4e684": ["Wycofane przez ", ["person"], "."],
   "bcc147e33c8372a5": [["bot"], " prosi o uprawnienia, aby kontynuować dla ", ["person"]],
-  "900945ffa9e78b3d": "Permissions",
+  "900945ffa9e78b3d": "Uprawnienia",
   "df272f6304cca002": "Preset",
   "04d957ecb71f4f81": "Standard",
   "ea7537fda3b57f02": "The defaults. It cannot ask for more.",
@@ -9394,6 +9394,7 @@
   "5f1f54e42cd5b57a": "Poprzedni katalog roboczy",
   "68b22e747355ffc4": ["Klonowanie ", ["name"]],
   "744985ab3a0d1e4e": "Anuluj",
+  "543213b21fb88255": "Zatwierdź aktualizację",
   "60bbf444f2350154": "Nie udało się anulować klonowania",
   "ca12aec1c4a4dc0d": ["Sklonowano ", ["name"]],
   "a268d27673dea311": "Otwórz projekt",
@@ -12155,6 +12156,7 @@
   "aca49af80df5d1da": ["Uprawnienia: ", ["mode"], ". ", ["description"]],
   "a780c1b51c861343": ["Uprawnienia: ", ["mode"]],
   "77a5a402f217da4b": "Uprawnienia",
+  "19f60b8a88be9bb2": "Nie prosi o uprawnienia",
   "6e389393e0a32fda": "Twoja następna wiadomość rozpocznie nową sesję",
   "e037b5138d879a2a": "Agent nie zobaczy wcześniejszych wiadomości w tym wątku.",
   "47d48991411b7be7": "Zachowaj bieżącą sesję",
@@ -14989,6 +14991,8 @@
   "17a0b5c6314db438": "Ogranicz przezroczystość",
   "99d8416db9c14812": "Pokaż obramowania",
   "b82ec43baf55cf6d": "Sieć",
+  "53270fb25ca24db4": "Nie prosi o zewnętrzne domeny HTTP ani WebSocket",
+  "54b6ea177ebc925c": "Jego narzędzia łączą się z",
   "d41ca29da08b4323": "Dostępność",
   "06982c843603cbbf": "Nakładka ramek elementów",
   "eb6c7d708ea2dece": "Powiadomienie push",
@@ -27108,7 +27112,7 @@
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
   "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "60b330d6c0b5f65c": "Plugins",
+  "60b330d6c0b5f65c": "Wtyczki",
   "194721f149d5635a": "ogólne prosty programista projekty gałęzie terminal",
   "baade43755bad99a": "Udostępnione przeze mnie",
   "71f8e3f4f1ee9102": "osobisty agent",
@@ -27383,7 +27387,7 @@
     },
     " server on this environment. Update the server to use it."
   ],
-  "461243bd0c804d8e": "Manage plugins",
+  "461243bd0c804d8e": "Zarządzaj wtyczkami",
   "19171bbe09bbb9ea": "This plugin is not installed on this environment.",
   "24ec431e94e0151c": [
     {
@@ -27406,89 +27410,52 @@
     },
     " is waiting for your review in Settings."
   ],
-  "31fab43629c00658": "Read this environment's name and project names",
-  "42d66654289c5213": "Read your threads and their messages, and open a thread",
-  "0e01712b40f223c9": "Start threads and send messages, after you confirm each one",
-  "2e0cdc9f6145a794": "Generate text with this environment's model",
-  "2f804c7752806e2d": "Keep its own data on this environment",
-  "7c10664562610b91": "Connects to",
-  "62ac87105245d625": "Loads scripts, styles and media from",
-  "2502afb48d057369": "Embeds pages from",
-  "9f784d487390c0c2": "Uses as base URL",
+  "31fab43629c00658": "Odczytywać nazwę tego środowiska i nazwy projektów",
+  "42d66654289c5213": "Czytać twoje wątki i ich wiadomości oraz otwierać wątek",
+  "0e01712b40f223c9": "Zakładać wątki i wysyłać wiadomości, po potwierdzeniu każdej z nich",
+  "2e0cdc9f6145a794": "Generować tekst modelem tego środowiska",
+  "2f804c7752806e2d": "Przechowywać własne dane w tym środowisku",
+  "7c10664562610b91": "Łączy się z",
+  "62ac87105245d625": "Wczytuje skrypty, style i multimedia z",
+  "2502afb48d057369": "Osadza strony z",
+  "9f784d487390c0c2": "Używa jako bazowego URL",
+  "6538a7755b3268d5": ["Zainstalować ", ["name"], " ", ["version"], "?"],
+  "6bff49ce9750fccb": ["Zaktualizować ", ["name"], " do ", ["version"], "?"],
   "fbe14faa66129f13": "New",
+  "7eac02f98716ad05": ["Nie prosi już o: ", ["list"]],
+  "d8bfc07b11f2bbe5": "Może czytać treść twoich wątków i przekazywać ją do każdej domeny, do której ma dostęp.",
+  "12d57f382f065ab7": "Uruchamia prompty na modelu generowania tekstu tego środowiska (przez bramę, gdy routing przez bramę jest włączony), co zużywa twój limit modelu.",
+  "f0201931f59a7de9": "Może wysyłać to, co odczyta z twoich wątków, do dostawcy tego modelu.",
+  "d06c81b3f6c449fb": "Narzędzia dla twoich sesji",
+  "c3b0c5d7a20c115f": "Po zatwierdzeniu twoje sesje używają ich bez pytania.",
+  "4a7546eda3432a8a": "Kod narzędzi się zmienił.",
+  "86813f5da495173d": ["Usunięte narzędzia: ", ["list"]],
   "22aed0ba25059ea9": "Nowa",
-  "ee5b9e286789a55f": "Before",
-  "c7648dfcbeb5dcc1": "After",
+  "5e24e1ce635fa8f4": ["Jego narzędzia nie łączą się już z: ", ["list"]],
+  "d879ee81229966c4": "Jego narzędzia mogą odczytać dane, które przechowuje w tym środowisku, i wysłać je do tych domen.",
+  "56670c9da8831e3a": "Pokazywane agentom twoich sesji",
+  "ee5b9e286789a55f": "Przed",
+  "c7648dfcbeb5dcc1": "Po",
+  "2be18e274e0cb51b": "Klucze zapisanych danych",
+  "35a81e9618aee4ec": "Dane, których ta wersja nie akceptuje",
+  "b1610de2740fa7f7": "Zachowaj istniejące dane i zatwierdź",
+  "343cb34fd9c36f2f": "Usuń te klucze i zatwierdź",
   "cc51ad60dd1485ee": "Install",
-  "a5453c775cf10e74": [
-    "Update ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " to ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "?"
-  ],
-  "cfbf63d96999caef": [
-    "Install ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "?"
-  ],
-  "12db88474e6cde9a": "No permissions requested",
-  "a17c2745b58ab041": [
-    "No longer asks to:",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "bdc2bb795a062d11": "It can read what your threads say and pass it to any domain it can reach.",
-  "fe36c8f065ecb2b4": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
-  "0a6148ae0c9a3f11": "It can send what it reads from your threads to that model's provider.",
-  "4c799b37532d742f": "Narzędzia dla twoich sesji",
-  "5eac06bba7b66f5d": "Po zatwierdzeniu twoje sesje używają ich bez pytania.",
-  "224738b549a0d25c": "Kod narzędzi się zmienił.",
-  "ec639d9282245851": [
-    "Usunięte narzędzia: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "87837f9114afce57": "Network",
-  "f6a98baff6d9be49": "Requests no outside HTTP or WebSocket domains",
+  "e194fb35add2c6a0": "Wtyczka zmieniła się podczas przeglądu. Przejrzyj ją ponownie.",
+  "c2f9eb1e8b19cd02": "Tylko odczyt",
+  "fd16071cbcf2cee8": "Może zmieniać dane",
   "6716e91ccef1ba27": "Jego narzędzia łączą się z",
-  "f853a1efe6a2f1d3": [
-    "Jego narzędzia nie łączą się już z: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "afe8c78e3e03fba8": "Jego narzędzia mogą odczytać dane, które przechowuje w tym środowisku, i wysłać je do tych domen.",
-  "c37953638cc46a6c": "Shown to your session agents",
-  "815a9900708a726e": "Stored data keys",
-  "ea0bcaafaab1f40f": "Data this version does not accept",
-  "33bd25c729731553": "Keep the existing data and approve",
-  "5049aa8c56b99dee": "Delete these keys and approve",
-  "61e92ab4649d1fd7": "Approve update",
   "7062455e53bab239": "wymagany",
+  "c3e11452903721fa": ["Wymagane, ale niewymienione: ", ["names"]],
+  "26de6cd0f625bf12": ["Musi być ", ["value"]],
+  "187f23cfd3ccbc56": ["Jedno z ", ["values"]],
+  "79a107b89a43f3a1": ["Każdy element: ", ["description"]],
+  "3a75f8d807955eb0": ["Każdy element ", ["type"]],
+  "b9c69430b047b489": ["Postać ", ["form"]],
   "8792341d46da651a": "Nowe",
   "d22999c8c2f56aae": "Zmienione",
   "59ebca8be178ad7f": "Argumenty",
+  "22c701a90426e9f2": "Brak argumentów",
   "a4d8bb7020152a2d": [
     "Wymagane, ale niewymienione:",
     " ",
@@ -27575,10 +27542,10 @@
   "3b8342f6e8bdad4f": "Could not upload the plugin",
   "e83b5fe93c86524d": "Could not read the update",
   "a0e56128f9bb105f": "Could not approve the plugin",
-  "4e44a32d956edfd7": "Could not discard the update",
-  "2083b243c2165ce7": "Could not change the plugin",
+  "4e44a32d956edfd7": "Nie udało się odrzucić aktualizacji",
+  "2083b243c2165ce7": "Nie udało się zmienić wtyczki",
   "b01009080b1503fe": ["Uninstall ", ["name"], "?\nIts data on this environment is deleted too."],
-  "71637b31a51ffb16": ["Could not uninstall ", ["name"]],
+  "71637b31a51ffb16": ["Nie udało się odinstalować ", ["name"]],
   "086122d53b22d6dd": "Install",
   "fdc1d111c1e2d0b6": [
     [
@@ -27593,17 +27560,17 @@
     ]
   ],
   "fbe516c72d675e81": "Review",
-  "957374b11531ede3": ["Turn ", ["name"], " on or off"],
-  "fdcf26a33767bef3": ["More for ", ["name"]],
+  "957374b11531ede3": ["Włącz lub wyłącz ", ["name"]],
+  "fdcf26a33767bef3": ["Więcej dla ", ["name"]],
   "d6879a19a37a01ca": "Plugin archive URL",
   "8dc94d1cf1d8bc70": "Continue",
   "b10843e83be99b24": "Connect one of your environments to install plugins on it",
   "151dc85dc2c96f79": "From a folder…",
   "cae3895a24e7ac21": "From a .zip file…",
   "c2b0704ff008d0fb": "From a URL…",
-  "582e155f909e9bc4": "Loading plugins…",
-  "de329c80bb5b1d0d": "No plugins yet",
-  "43ac63c5b90ff24e": "Waiting for review",
+  "582e155f909e9bc4": "Wczytywanie wtyczek…",
+  "de329c80bb5b1d0d": "Brak wtyczek",
+  "43ac63c5b90ff24e": "Czeka na przegląd",
   "7732c6b8a8477e77": [
     "Update ",
     {
@@ -27612,9 +27579,9 @@
     },
     " waiting"
   ],
-  "47357a98b6f0c284": "Its files changed on disk, so it no longer loads. Install it again.",
-  "4b09b978ae78b758": "Discard the waiting update",
-  "cc0e82d6578ff61e": "Uninstall",
+  "47357a98b6f0c284": "Jej pliki na dysku się zmieniły, więc już się nie wczytuje. Zainstaluj ją ponownie.",
+  "4b09b978ae78b758": "Odrzuć oczekującą aktualizację",
+  "cc0e82d6578ff61e": "Odinstaluj",
   "af62d06363af1703": [
     "Narzędzia w ",
     {

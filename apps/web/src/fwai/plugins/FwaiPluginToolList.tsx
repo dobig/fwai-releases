@@ -1,91 +1,25 @@
 // fwai: a plugin's tools as the owner reviews them: each tool's title, name, full description,
 // every argument with every nested description, and whether it only reads. Nothing is cut or
 // folded away, because the owner approves exactly this for sessions to use without asking.
+import {
+  FWAI_SCHEMA_NOTHING_COVERED as NOTHING_COVERED,
+  type FwaiSchemaNode as SchemaNode,
+  fwaiSchemaBranches as branchesOf,
+  fwaiSchemaCoveredByType as coveredByType,
+  fwaiSchemaDescription as descriptionOf,
+  fwaiSchemaEnum as enumOf,
+  fwaiSchemaHasConst as hasConst,
+  fwaiSchemaHasDetail as hasDetail,
+  fwaiSchemaHasInner as hasInner,
+  fwaiSchemaProperties as propertiesOf,
+  fwaiSchemaTypeText as typeText,
+  fwaiSchemaUnlistedRequired as unlistedRequiredOf,
+  isFwaiSchemaNode as isNode,
+} from "@t3tools/client-runtime/fwai/plugins/toolSchema";
 import type { FwaiPluginTool } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
 
 import { Badge } from "../../components/ui/badge";
-
-type SchemaNode = Readonly<Record<string, unknown>>;
-
-const isNode = (value: unknown): value is SchemaNode =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const branchesOf = (node: SchemaNode): ReadonlyArray<SchemaNode> =>
-  [node.anyOf, node.oneOf].flatMap((list) => (Array.isArray(list) ? list.filter(isNode) : []));
-
-/** A short type expression: `string`, `"low" | "high"`, `object[]`. JSON type names stay English. */
-function typeText(node: SchemaNode): string {
-  if (Object.hasOwn(node, "const")) return JSON.stringify(node.const);
-  if (Array.isArray(node.enum)) return node.enum.map((value) => JSON.stringify(value)).join(" | ");
-  const branches = branchesOf(node);
-  if (branches.length > 0) return branches.map(typeText).join(" | ");
-  if (node.type === "array") {
-    const item = isNode(node.items) ? typeText(node.items) : "any";
-    return item.includes(" | ") ? `(${item})[]` : `${item}[]`;
-  }
-  return typeof node.type === "string" ? node.type : "any";
-}
-
-const propertiesOf = (node: SchemaNode): ReadonlyArray<readonly [string, SchemaNode]> =>
-  isNode(node.properties)
-    ? Object.entries(node.properties).flatMap(([name, child]) =>
-        isNode(child) ? [[name, child] as const] : [],
-      )
-    : [];
-
-const descriptionOf = (node: SchemaNode) =>
-  typeof node.description === "string" && node.description !== "" ? node.description : null;
-
-const hasConst = (node: SchemaNode) => Object.hasOwn(node, "const");
-const enumOf = (node: SchemaNode) => (Array.isArray(node.enum) ? node.enum : null);
-
-const unlistedRequiredOf = (node: SchemaNode): ReadonlyArray<string> => {
-  const names = new Set(propertiesOf(node).map(([name]) => name));
-  return Array.isArray(node.required)
-    ? node.required.filter((name): name is string => typeof name === "string" && !names.has(name))
-    : [];
-};
-
-interface TypeCoverage {
-  readonly const: boolean;
-  readonly enum: boolean;
-  readonly branches: boolean;
-  readonly items: boolean;
-}
-
-const NOTHING_COVERED: TypeCoverage = { const: false, enum: false, branches: false, items: false };
-
-/** Which keywords `typeText` already prints for a node; the rest is rendered as detail. */
-function coveredByType(node: SchemaNode): TypeCoverage {
-  const isConst = hasConst(node);
-  const isEnum = !isConst && enumOf(node) !== null;
-  const branches = !isConst && !isEnum && branchesOf(node).length > 0;
-  return {
-    const: isConst,
-    enum: isEnum,
-    branches,
-    items: !isConst && !isEnum && !branches && node.type === "array",
-  };
-}
-
-// Every text-bearing keyword the contract's safe schema allows (description, property and
-// required names, const, enum, items, anyOf/oneOf) must reach the owner at every level, the top
-// level included, because approving sends `reviewedTools`.
-function hasInner(node: SchemaNode, covered: TypeCoverage): boolean {
-  return (
-    propertiesOf(node).length > 0 ||
-    unlistedRequiredOf(node).length > 0 ||
-    (hasConst(node) && !covered.const) ||
-    (enumOf(node) !== null && !covered.enum) ||
-    branchesOf(node).some((branch) => !covered.branches || hasDetail(branch)) ||
-    (isNode(node.items) && (!covered.items || hasDetail(node.items)))
-  );
-}
-
-/** Whether a node whose type text is already shown has anything more to show. */
-const hasDetail = (node: SchemaNode): boolean =>
-  descriptionOf(node) !== null || hasInner(node, coveredByType(node));
 
 const detailText = "whitespace-pre-wrap break-words text-muted-foreground text-xs";
 const valueCode = "break-all font-mono";

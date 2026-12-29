@@ -3255,7 +3255,7 @@
   "4bae83791973317a": ["Não muda as permissões da IA nem o teto de ", ["environment"], "."],
   "64c16f1f41b4e684": ["Retirada por ", ["person"], "."],
   "bcc147e33c8372a5": [["bot"], " pede permissões para continuar para ", ["person"]],
-  "900945ffa9e78b3d": "Permissions",
+  "900945ffa9e78b3d": "Permissões",
   "df272f6304cca002": "Preset",
   "04d957ecb71f4f81": "Standard",
   "ea7537fda3b57f02": "The defaults. It cannot ask for more.",
@@ -7908,6 +7908,7 @@
   "5f1f54e42cd5b57a": "Worktree anterior",
   "68b22e747355ffc4": ["Clonando ", ["name"]],
   "744985ab3a0d1e4e": "Cancelar",
+  "543213b21fb88255": "Aprovar atualização",
   "60bbf444f2350154": "Falha ao cancelar o clone",
   "ca12aec1c4a4dc0d": [["name"], " clonado"],
   "a268d27673dea311": "Abrir projeto",
@@ -10159,6 +10160,7 @@
   "aca49af80df5d1da": ["Permissões: ", ["mode"], ". ", ["description"]],
   "a780c1b51c861343": ["Permissões: ", ["mode"]],
   "77a5a402f217da4b": "Permissões",
+  "19f60b8a88be9bb2": "Nenhuma permissão solicitada",
   "6e389393e0a32fda": "Sua próxima mensagem inicia uma nova sessão",
   "e037b5138d879a2a": "O agente não verá as mensagens anteriores desta thread.",
   "47d48991411b7be7": "Manter a sessão atual",
@@ -12874,6 +12876,8 @@
   "17a0b5c6314db438": "Reduzir transparência",
   "99d8416db9c14812": "Mostrar bordas",
   "b82ec43baf55cf6d": "Rede",
+  "53270fb25ca24db4": "Não solicita domínios HTTP ou WebSocket externos",
+  "54b6ea177ebc925c": "Suas ferramentas se conectam a",
   "d41ca29da08b4323": "Acessibilidade",
   "06982c843603cbbf": "Sobrepor os quadros dos elementos",
   "eb6c7d708ea2dece": "Notificação push",
@@ -25693,7 +25697,7 @@
     },
     " server on this environment. Update the server to use it."
   ],
-  "461243bd0c804d8e": "Manage plugins",
+  "461243bd0c804d8e": "Gerenciar plugins",
   "19171bbe09bbb9ea": "This plugin is not installed on this environment.",
   "24ec431e94e0151c": [
     {
@@ -25716,89 +25720,52 @@
     },
     " is waiting for your review in Settings."
   ],
-  "31fab43629c00658": "Read this environment's name and project names",
-  "42d66654289c5213": "Read your threads and their messages, and open a thread",
-  "0e01712b40f223c9": "Start threads and send messages, after you confirm each one",
-  "2e0cdc9f6145a794": "Generate text with this environment's model",
-  "2f804c7752806e2d": "Keep its own data on this environment",
-  "7c10664562610b91": "Connects to",
-  "62ac87105245d625": "Loads scripts, styles and media from",
-  "2502afb48d057369": "Embeds pages from",
-  "9f784d487390c0c2": "Uses as base URL",
+  "31fab43629c00658": "Ler o nome deste ambiente e os nomes dos projetos",
+  "42d66654289c5213": "Ler suas threads e as mensagens delas, e abrir uma thread",
+  "0e01712b40f223c9": "Iniciar threads e enviar mensagens, depois que você confirmar cada uma",
+  "2e0cdc9f6145a794": "Gerar texto com o modelo deste ambiente",
+  "2f804c7752806e2d": "Guardar os próprios dados neste ambiente",
+  "7c10664562610b91": "Conecta-se a",
+  "62ac87105245d625": "Carrega scripts, estilos e mídia de",
+  "2502afb48d057369": "Incorpora páginas de",
+  "9f784d487390c0c2": "Usa como URL base",
+  "6538a7755b3268d5": ["Instalar ", ["name"], " ", ["version"], "?"],
+  "6bff49ce9750fccb": ["Atualizar ", ["name"], " para ", ["version"], "?"],
   "fbe14faa66129f13": "New",
+  "7eac02f98716ad05": ["Não pede mais para: ", ["list"]],
+  "d8bfc07b11f2bbe5": "Ele pode ler o que suas threads dizem e repassar para qualquer domínio que alcance.",
+  "12d57f382f065ab7": "Ele executa prompts no modelo de geração de texto deste ambiente (pelo gateway quando o roteamento por gateway está ativado), o que consome sua cota do modelo.",
+  "f0201931f59a7de9": "Ele pode enviar o que lê das suas threads ao provedor desse modelo.",
+  "d06c81b3f6c449fb": "Ferramentas para suas sessões",
+  "c3b0c5d7a20c115f": "Depois de aprovadas, suas sessões as usam sem perguntar.",
+  "4a7546eda3432a8a": "O código das ferramentas mudou.",
+  "86813f5da495173d": ["Ferramentas removidas: ", ["list"]],
   "22aed0ba25059ea9": "Novo",
-  "ee5b9e286789a55f": "Before",
-  "c7648dfcbeb5dcc1": "After",
+  "5e24e1ce635fa8f4": ["Suas ferramentas não se conectam mais a: ", ["list"]],
+  "d879ee81229966c4": "Suas ferramentas podem ler os dados que ele guarda neste ambiente e enviá-los a estes domínios.",
+  "56670c9da8831e3a": "Mostrado aos agentes das suas sessões",
+  "ee5b9e286789a55f": "Antes",
+  "c7648dfcbeb5dcc1": "Depois",
+  "2be18e274e0cb51b": "Chaves dos dados armazenados",
+  "35a81e9618aee4ec": "Dados que esta versão não aceita",
+  "b1610de2740fa7f7": "Manter os dados existentes e aprovar",
+  "343cb34fd9c36f2f": "Excluir estas chaves e aprovar",
   "cc51ad60dd1485ee": "Install",
-  "a5453c775cf10e74": [
-    "Update ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " to ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "?"
-  ],
-  "cfbf63d96999caef": [
-    "Install ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "?"
-  ],
-  "12db88474e6cde9a": "No permissions requested",
-  "a17c2745b58ab041": [
-    "No longer asks to:",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "bdc2bb795a062d11": "It can read what your threads say and pass it to any domain it can reach.",
-  "fe36c8f065ecb2b4": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
-  "0a6148ae0c9a3f11": "It can send what it reads from your threads to that model's provider.",
-  "4c799b37532d742f": "Ferramentas para suas sessões",
-  "5eac06bba7b66f5d": "Depois de aprovadas, suas sessões as usam sem perguntar.",
-  "224738b549a0d25c": "O código das ferramentas mudou.",
-  "ec639d9282245851": [
-    "Ferramentas removidas: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "87837f9114afce57": "Network",
-  "f6a98baff6d9be49": "Requests no outside HTTP or WebSocket domains",
+  "e194fb35add2c6a0": "O plugin mudou enquanto você o revisava. Revise de novo.",
+  "c2f9eb1e8b19cd02": "Só lê",
+  "fd16071cbcf2cee8": "Pode alterar dados",
   "6716e91ccef1ba27": "Suas ferramentas se conectam a",
-  "f853a1efe6a2f1d3": [
-    "Suas ferramentas não se conectam mais a: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "afe8c78e3e03fba8": "Suas ferramentas podem ler os dados que ele guarda neste ambiente e enviá-los a estes domínios.",
-  "c37953638cc46a6c": "Shown to your session agents",
-  "815a9900708a726e": "Stored data keys",
-  "ea0bcaafaab1f40f": "Data this version does not accept",
-  "33bd25c729731553": "Keep the existing data and approve",
-  "5049aa8c56b99dee": "Delete these keys and approve",
-  "61e92ab4649d1fd7": "Approve update",
   "7062455e53bab239": "obrigatório",
+  "c3e11452903721fa": ["Obrigatório, mas não listado: ", ["names"]],
+  "26de6cd0f625bf12": ["Deve ser ", ["value"]],
+  "187f23cfd3ccbc56": ["Um de ", ["values"]],
+  "79a107b89a43f3a1": ["Cada item: ", ["description"]],
+  "3a75f8d807955eb0": ["Cada item ", ["type"]],
+  "b9c69430b047b489": ["Forma ", ["form"]],
   "8792341d46da651a": "Nova",
   "d22999c8c2f56aae": "Alterada",
   "59ebca8be178ad7f": "Argumentos",
+  "22c701a90426e9f2": "Sem argumentos",
   "a4d8bb7020152a2d": [
     "Obrigatório, mas não listado:",
     " ",
@@ -25885,10 +25852,10 @@
   "3b8342f6e8bdad4f": "Could not upload the plugin",
   "e83b5fe93c86524d": "Could not read the update",
   "a0e56128f9bb105f": "Could not approve the plugin",
-  "4e44a32d956edfd7": "Could not discard the update",
-  "2083b243c2165ce7": "Could not change the plugin",
+  "4e44a32d956edfd7": "Não foi possível descartar a atualização",
+  "2083b243c2165ce7": "Não foi possível alterar o plugin",
   "b01009080b1503fe": ["Uninstall ", ["name"], "?\nIts data on this environment is deleted too."],
-  "71637b31a51ffb16": ["Could not uninstall ", ["name"]],
+  "71637b31a51ffb16": ["Não foi possível desinstalar ", ["name"]],
   "086122d53b22d6dd": "Install",
   "fdc1d111c1e2d0b6": [
     [
@@ -25901,17 +25868,17 @@
     ]
   ],
   "fbe516c72d675e81": "Review",
-  "957374b11531ede3": ["Turn ", ["name"], " on or off"],
-  "fdcf26a33767bef3": ["More for ", ["name"]],
+  "957374b11531ede3": ["Ativar ou desativar ", ["name"]],
+  "fdcf26a33767bef3": ["Mais para ", ["name"]],
   "d6879a19a37a01ca": "Plugin archive URL",
   "8dc94d1cf1d8bc70": "Continue",
   "b10843e83be99b24": "Connect one of your environments to install plugins on it",
   "151dc85dc2c96f79": "From a folder…",
   "cae3895a24e7ac21": "From a .zip file…",
   "c2b0704ff008d0fb": "From a URL…",
-  "582e155f909e9bc4": "Loading plugins…",
-  "de329c80bb5b1d0d": "No plugins yet",
-  "43ac63c5b90ff24e": "Waiting for review",
+  "582e155f909e9bc4": "Carregando plugins…",
+  "de329c80bb5b1d0d": "Nenhum plugin ainda",
+  "43ac63c5b90ff24e": "Aguardando revisão",
   "7732c6b8a8477e77": [
     "Update ",
     {
@@ -25920,9 +25887,9 @@
     },
     " waiting"
   ],
-  "47357a98b6f0c284": "Its files changed on disk, so it no longer loads. Install it again.",
-  "4b09b978ae78b758": "Discard the waiting update",
-  "cc0e82d6578ff61e": "Uninstall",
+  "47357a98b6f0c284": "Os arquivos dele mudaram no disco, então ele não carrega mais. Instale de novo.",
+  "4b09b978ae78b758": "Descartar a atualização pendente",
+  "cc0e82d6578ff61e": "Desinstalar",
   "af62d06363af1703": [
     "Ferramentas de ",
     {

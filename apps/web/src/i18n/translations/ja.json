@@ -2970,7 +2970,7 @@
   "4bae83791973317a": ["AI の権限も ", ["environment"], " の上限も変更しません。"],
   "64c16f1f41b4e684": [["person"], " が取り下げました。"],
   "bcc147e33c8372a5": [["bot"], " が ", ["person"], " の作業を続けるために権限を申請しています"],
-  "900945ffa9e78b3d": "Permissions",
+  "900945ffa9e78b3d": "権限",
   "df272f6304cca002": "Preset",
   "04d957ecb71f4f81": "Standard",
   "ea7537fda3b57f02": "The defaults. It cannot ask for more.",
@@ -7545,6 +7545,7 @@
   "5f1f54e42cd5b57a": "前のワークツリー",
   "68b22e747355ffc4": [["name"], " をクローンしています"],
   "744985ab3a0d1e4e": "キャンセル",
+  "543213b21fb88255": "更新を承認",
   "60bbf444f2350154": "クローンをキャンセルできませんでした",
   "ca12aec1c4a4dc0d": [["name"], " をクローンしました"],
   "a268d27673dea311": "プロジェクトを開く",
@@ -9616,6 +9617,7 @@
   "aca49af80df5d1da": ["権限: ", ["mode"], "。", ["description"]],
   "a780c1b51c861343": ["権限: ", ["mode"]],
   "77a5a402f217da4b": "権限",
+  "19f60b8a88be9bb2": "要求する権限はありません",
   "6e389393e0a32fda": "次のメッセージで新しいセッションが始まります",
   "e037b5138d879a2a": "エージェントはこのスレッドの以前のメッセージを参照できません。",
   "47d48991411b7be7": "現在のセッションを維持",
@@ -12296,6 +12298,8 @@
   "17a0b5c6314db438": "透明度を下げる",
   "99d8416db9c14812": "枠線を表示",
   "b82ec43baf55cf6d": "ネットワーク",
+  "53270fb25ca24db4": "外部の HTTP / WebSocket ドメインは要求しません",
+  "54b6ea177ebc925c": "ツールの接続先",
   "d41ca29da08b4323": "アクセシビリティ",
   "06982c843603cbbf": "要素のフレームを重ねて表示",
   "eb6c7d708ea2dece": "プッシュ通知",
@@ -23182,7 +23186,7 @@
   "6d7f7e9d1c304fbf": "レビューガイドの作成に失敗しました",
   "3c0251c48f1b09b1": "ガイドを開く",
   "f105ebba00bd4f07": "レビューガイドを開始できませんでした",
-  "60b330d6c0b5f65c": "Plugins",
+  "60b330d6c0b5f65c": "プラグイン",
   "194721f149d5635a": "一般 シンプル 開発者 プロジェクト ブランチ ターミナル",
   "60b223a4ed49fb07": "このマシンのキーが変わりました。更新してコードをもう一度照合してください。",
   "93cd1976850fed52": ["リレーがマシンリクエストを拒否しました (", ["reason"], ")。"],
@@ -24621,7 +24625,7 @@
     },
     " server on this environment. Update the server to use it."
   ],
-  "461243bd0c804d8e": "Manage plugins",
+  "461243bd0c804d8e": "プラグインを管理",
   "19171bbe09bbb9ea": "This plugin is not installed on this environment.",
   "24ec431e94e0151c": [
     {
@@ -24644,89 +24648,52 @@
     },
     " is waiting for your review in Settings."
   ],
-  "31fab43629c00658": "Read this environment's name and project names",
-  "42d66654289c5213": "Read your threads and their messages, and open a thread",
-  "0e01712b40f223c9": "Start threads and send messages, after you confirm each one",
-  "2e0cdc9f6145a794": "Generate text with this environment's model",
-  "2f804c7752806e2d": "Keep its own data on this environment",
-  "7c10664562610b91": "Connects to",
-  "62ac87105245d625": "Loads scripts, styles and media from",
-  "2502afb48d057369": "Embeds pages from",
-  "9f784d487390c0c2": "Uses as base URL",
+  "31fab43629c00658": "この環境の名前とプロジェクト名を読み取る",
+  "42d66654289c5213": "スレッドとそのメッセージを読み取り、スレッドを開く",
+  "0e01712b40f223c9": "スレッドの開始とメッセージの送信（毎回あなたの確認後）",
+  "2e0cdc9f6145a794": "この環境のモデルでテキストを生成する",
+  "2f804c7752806e2d": "この環境に独自のデータを保存する",
+  "7c10664562610b91": "接続先",
+  "62ac87105245d625": "スクリプト・スタイル・メディアの読み込み元",
+  "2502afb48d057369": "ページの埋め込み元",
+  "9f784d487390c0c2": "ベース URL として使用",
+  "6538a7755b3268d5": [["name"], " ", ["version"], " をインストールしますか？"],
+  "6bff49ce9750fccb": [["name"], " を ", ["version"], " に更新しますか？"],
   "fbe14faa66129f13": "New",
+  "7eac02f98716ad05": ["今後は要求しない権限: ", ["list"]],
+  "d8bfc07b11f2bbe5": "スレッドの内容を読み取り、到達できる任意のドメインに送信できます。",
+  "12d57f382f065ab7": "この環境のテキスト生成モデルでプロンプトを実行します（ゲートウェイ経由のルーティングが有効な場合はゲートウェイ経由）。モデルの利用枠を消費します。",
+  "f0201931f59a7de9": "スレッドから読み取った内容をそのモデルの提供元に送信できます。",
+  "d06c81b3f6c449fb": "セッション用のツール",
+  "c3b0c5d7a20c115f": "承認すると、セッションは確認なしでこれらを使います。",
+  "4a7546eda3432a8a": "ツールのコードが変更されました。",
+  "86813f5da495173d": ["削除されたツール: ", ["list"]],
   "22aed0ba25059ea9": "新規",
-  "ee5b9e286789a55f": "Before",
-  "c7648dfcbeb5dcc1": "After",
+  "5e24e1ce635fa8f4": ["ツールが接続しなくなった先: ", ["list"]],
+  "d879ee81229966c4": "ツールは、この環境に保存したデータを読み取り、これらのドメインに送信できます。",
+  "56670c9da8831e3a": "セッションのエージェントに表示",
+  "ee5b9e286789a55f": "更新前",
+  "c7648dfcbeb5dcc1": "更新後",
+  "2be18e274e0cb51b": "保存データのキー",
+  "35a81e9618aee4ec": "このバージョンが受け付けないデータ",
+  "b1610de2740fa7f7": "既存のデータを残して承認",
+  "343cb34fd9c36f2f": "これらのキーを削除して承認",
   "cc51ad60dd1485ee": "Install",
-  "a5453c775cf10e74": [
-    "Update ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " to ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "?"
-  ],
-  "cfbf63d96999caef": [
-    "Install ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "?"
-  ],
-  "12db88474e6cde9a": "No permissions requested",
-  "a17c2745b58ab041": [
-    "No longer asks to:",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "bdc2bb795a062d11": "It can read what your threads say and pass it to any domain it can reach.",
-  "fe36c8f065ecb2b4": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
-  "0a6148ae0c9a3f11": "It can send what it reads from your threads to that model's provider.",
-  "4c799b37532d742f": "セッション用のツール",
-  "5eac06bba7b66f5d": "承認すると、セッションは確認なしでこれらを使います。",
-  "224738b549a0d25c": "ツールのコードが変更されました。",
-  "ec639d9282245851": [
-    "削除されたツール: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "87837f9114afce57": "Network",
-  "f6a98baff6d9be49": "Requests no outside HTTP or WebSocket domains",
+  "e194fb35add2c6a0": "確認中にプラグインが変更されました。もう一度確認してください。",
+  "c2f9eb1e8b19cd02": "読み取りのみ",
+  "fd16071cbcf2cee8": "データを変更できる",
   "6716e91ccef1ba27": "ツールの接続先",
-  "f853a1efe6a2f1d3": [
-    "ツールが接続しなくなった先: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "afe8c78e3e03fba8": "ツールは、この環境に保存したデータを読み取り、これらのドメインに送信できます。",
-  "c37953638cc46a6c": "Shown to your session agents",
-  "815a9900708a726e": "Stored data keys",
-  "ea0bcaafaab1f40f": "Data this version does not accept",
-  "33bd25c729731553": "Keep the existing data and approve",
-  "5049aa8c56b99dee": "Delete these keys and approve",
-  "61e92ab4649d1fd7": "Approve update",
   "7062455e53bab239": "必須",
+  "c3e11452903721fa": ["必須だが一覧にない: ", ["names"]],
+  "26de6cd0f625bf12": ["固定値 ", ["value"]],
+  "187f23cfd3ccbc56": ["次のいずれか ", ["values"]],
+  "79a107b89a43f3a1": ["各要素: ", ["description"]],
+  "3a75f8d807955eb0": ["各要素 ", ["type"]],
+  "b9c69430b047b489": ["形式 ", ["form"]],
   "8792341d46da651a": "新規",
   "d22999c8c2f56aae": "変更",
   "59ebca8be178ad7f": "引数",
+  "22c701a90426e9f2": "引数なし",
   "a4d8bb7020152a2d": [
     "必須だが一覧にない:",
     " ",
@@ -24813,10 +24780,10 @@
   "3b8342f6e8bdad4f": "Could not upload the plugin",
   "e83b5fe93c86524d": "Could not read the update",
   "a0e56128f9bb105f": "Could not approve the plugin",
-  "4e44a32d956edfd7": "Could not discard the update",
-  "2083b243c2165ce7": "Could not change the plugin",
+  "4e44a32d956edfd7": "更新を破棄できませんでした",
+  "2083b243c2165ce7": "プラグインを変更できませんでした",
   "b01009080b1503fe": ["Uninstall ", ["name"], "?\nIts data on this environment is deleted too."],
-  "71637b31a51ffb16": ["Could not uninstall ", ["name"]],
+  "71637b31a51ffb16": [["name"], " をアンインストールできませんでした"],
   "086122d53b22d6dd": "Install",
   "fdc1d111c1e2d0b6": [
     [
@@ -24828,17 +24795,17 @@
     ]
   ],
   "fbe516c72d675e81": "Review",
-  "957374b11531ede3": ["Turn ", ["name"], " on or off"],
-  "fdcf26a33767bef3": ["More for ", ["name"]],
+  "957374b11531ede3": [["name"], " のオン/オフ"],
+  "fdcf26a33767bef3": [["name"], " のその他の操作"],
   "d6879a19a37a01ca": "Plugin archive URL",
   "8dc94d1cf1d8bc70": "Continue",
   "b10843e83be99b24": "Connect one of your environments to install plugins on it",
   "151dc85dc2c96f79": "From a folder…",
   "cae3895a24e7ac21": "From a .zip file…",
   "c2b0704ff008d0fb": "From a URL…",
-  "582e155f909e9bc4": "Loading plugins…",
-  "de329c80bb5b1d0d": "No plugins yet",
-  "43ac63c5b90ff24e": "Waiting for review",
+  "582e155f909e9bc4": "プラグインを読み込んでいます…",
+  "de329c80bb5b1d0d": "プラグインはまだありません",
+  "43ac63c5b90ff24e": "確認待ち",
   "7732c6b8a8477e77": [
     "Update ",
     {
@@ -24847,9 +24814,9 @@
     },
     " waiting"
   ],
-  "47357a98b6f0c284": "Its files changed on disk, so it no longer loads. Install it again.",
-  "4b09b978ae78b758": "Discard the waiting update",
-  "cc0e82d6578ff61e": "Uninstall",
+  "47357a98b6f0c284": "ディスク上のファイルが変更されたため読み込めません。もう一度インストールしてください。",
+  "4b09b978ae78b758": "待機中の更新を破棄",
+  "cc0e82d6578ff61e": "アンインストール",
   "af62d06363af1703": [
     "",
     {

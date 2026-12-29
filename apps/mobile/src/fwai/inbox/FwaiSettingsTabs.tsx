@@ -1,4 +1,6 @@
-// fwai: Settings entries for the tabs hidden from the tab bar by default (dobig/fwai_code#473).
+// fwai: Settings entries for the tabs hidden from the tab bar by default (dobig/fwai_code#473),
+// and Plugins while one of the account's own environments has them on.
+import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
 import type { ComponentProps } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,6 +11,10 @@ import { useSelectWorkspaceTab } from "../../features/layout/workspace/useSelect
 import { SettingsRow } from "../../features/settings/components/SettingsRow";
 import { SettingsScreen } from "../../features/settings/components/SettingsScreen";
 import { SettingsSection } from "../../features/settings/components/SettingsSection";
+import {
+  fwaiPluginEnvironmentIdsAtom,
+  fwaiPluginsWaitingCountAtom,
+} from "../plugins/pluginManagementState";
 import { FWAI_SETTINGS_TAB_ENTRIES } from "./settingsTabEntries";
 
 export { withoutTabsWithEntries } from "./settingsTabEntries";
@@ -18,12 +24,27 @@ type SettingsListRow = ComponentProps<typeof SettingsRow> & { readonly id: strin
 /** The rows at the top of the Settings list, where upstream puts sections the bar has no room for. */
 export function useFwaiSettingsTabRows(): SettingsListRow[] {
   const m = useMessages();
-  return FWAI_SETTINGS_TAB_ENTRIES.map((entry) => ({
+  const gt = useGT();
+  const pluginsOn = useAtomValue(fwaiPluginEnvironmentIdsAtom).length > 0;
+  const waiting = useAtomValue(fwaiPluginsWaitingCountAtom);
+  const rows: SettingsListRow[] = FWAI_SETTINGS_TAB_ENTRIES.map((entry) => ({
     id: entry.target,
     icon: entry.icon,
     label: m(entry.label),
     target: entry.target,
   }));
+  if (pluginsOn) {
+    rows.push({
+      id: "SettingsFwaiPlugins",
+      icon: "puzzlepiece.extension",
+      label: gt`Plugins`,
+      ...(waiting > 0
+        ? { value: gt`${{ count: waiting }} waiting`, valuePosition: "trailing" as const }
+        : {}),
+      target: "SettingsFwaiPlugins",
+    });
+  }
+  return rows;
 }
 
 /**

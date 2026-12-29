@@ -7766,6 +7766,7 @@
   "5f1f54e42cd5b57a": "Previous worktree",
   "68b22e747355ffc4": ["Cloning ", ["name"]],
   "744985ab3a0d1e4e": "Cancel",
+  "543213b21fb88255": "Approve update",
   "60bbf444f2350154": "Failed to cancel clone",
   "ca12aec1c4a4dc0d": ["Cloned ", ["name"]],
   "a268d27673dea311": "Open project",
@@ -9968,6 +9969,7 @@
   "aca49af80df5d1da": ["Permissions: ", ["mode"], ". ", ["description"]],
   "a780c1b51c861343": ["Permissions: ", ["mode"]],
   "77a5a402f217da4b": "Permissions",
+  "19f60b8a88be9bb2": "No permissions requested",
   "6e389393e0a32fda": "Your next message starts a fresh session",
   "e037b5138d879a2a": "The agent won't see earlier messages in this thread.",
   "47d48991411b7be7": "Keep the current session",
@@ -12640,6 +12642,8 @@
   "17a0b5c6314db438": "Reduce Transparency",
   "99d8416db9c14812": "Show Borders",
   "b82ec43baf55cf6d": "Network",
+  "53270fb25ca24db4": "Requests no outside HTTP or WebSocket domains",
+  "54b6ea177ebc925c": "Its tools connect to",
   "d41ca29da08b4323": "Accessibility",
   "06982c843603cbbf": "Overlay element frames",
   "eb6c7d708ea2dece": "Push notification",
@@ -25420,80 +25424,43 @@
   "62ac87105245d625": "Loads scripts, styles and media from",
   "2502afb48d057369": "Embeds pages from",
   "9f784d487390c0c2": "Uses as base URL",
+  "6538a7755b3268d5": ["Install ", ["name"], " ", ["version"], "?"],
+  "6bff49ce9750fccb": ["Update ", ["name"], " to ", ["version"], "?"],
   "fbe14faa66129f13": "New",
+  "7eac02f98716ad05": ["No longer asks to: ", ["list"]],
+  "d8bfc07b11f2bbe5": "It can read what your threads say and pass it to any domain it can reach.",
+  "12d57f382f065ab7": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
+  "f0201931f59a7de9": "It can send what it reads from your threads to that model's provider.",
+  "d06c81b3f6c449fb": "Tools for your sessions",
+  "c3b0c5d7a20c115f": "Once approved, your sessions use these without asking.",
+  "4a7546eda3432a8a": "The tools' code changed.",
+  "86813f5da495173d": ["Removed tools: ", ["list"]],
   "22aed0ba25059ea9": "New",
+  "5e24e1ce635fa8f4": ["Its tools no longer connect to: ", ["list"]],
+  "d879ee81229966c4": "Its tools can read the data it keeps on this environment and send it to these domains.",
+  "56670c9da8831e3a": "Shown to your session agents",
   "ee5b9e286789a55f": "Before",
   "c7648dfcbeb5dcc1": "After",
+  "2be18e274e0cb51b": "Stored data keys",
+  "35a81e9618aee4ec": "Data this version does not accept",
+  "b1610de2740fa7f7": "Keep the existing data and approve",
+  "343cb34fd9c36f2f": "Delete these keys and approve",
   "cc51ad60dd1485ee": "Install",
-  "a5453c775cf10e74": [
-    "Update ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " to ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "?"
-  ],
-  "cfbf63d96999caef": [
-    "Install ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "?"
-  ],
-  "12db88474e6cde9a": "No permissions requested",
-  "a17c2745b58ab041": [
-    "No longer asks to:",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "bdc2bb795a062d11": "It can read what your threads say and pass it to any domain it can reach.",
-  "fe36c8f065ecb2b4": "It runs prompts on this environment's text generation model (through the gateway when gateway routing is on), which uses your model quota.",
-  "0a6148ae0c9a3f11": "It can send what it reads from your threads to that model's provider.",
-  "4c799b37532d742f": "Tools for your sessions",
-  "5eac06bba7b66f5d": "Once approved, your sessions use these without asking.",
-  "224738b549a0d25c": "The tools' code changed.",
-  "ec639d9282245851": [
-    "Removed tools: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "87837f9114afce57": "Network",
-  "f6a98baff6d9be49": "Requests no outside HTTP or WebSocket domains",
+  "e194fb35add2c6a0": "The plugin changed while you were reviewing it. Review it again.",
+  "c2f9eb1e8b19cd02": "Only reads",
+  "fd16071cbcf2cee8": "Can change data",
   "6716e91ccef1ba27": "Its tools connect to",
-  "f853a1efe6a2f1d3": [
-    "Its tools no longer connect to: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "afe8c78e3e03fba8": "Its tools can read the data it keeps on this environment and send it to these domains.",
-  "c37953638cc46a6c": "Shown to your session agents",
-  "815a9900708a726e": "Stored data keys",
-  "ea0bcaafaab1f40f": "Data this version does not accept",
-  "33bd25c729731553": "Keep the existing data and approve",
-  "5049aa8c56b99dee": "Delete these keys and approve",
-  "61e92ab4649d1fd7": "Approve update",
   "7062455e53bab239": "required",
+  "c3e11452903721fa": ["Required but not listed: ", ["names"]],
+  "26de6cd0f625bf12": ["Must be ", ["value"]],
+  "187f23cfd3ccbc56": ["One of ", ["values"]],
+  "79a107b89a43f3a1": ["Each item: ", ["description"]],
+  "3a75f8d807955eb0": ["Each item ", ["type"]],
+  "b9c69430b047b489": ["Form ", ["form"]],
   "8792341d46da651a": "New",
   "d22999c8c2f56aae": "Changed",
   "59ebca8be178ad7f": "Arguments",
+  "22c701a90426e9f2": "No arguments",
   "a4d8bb7020152a2d": [
     "Required but not listed:",
     " ",

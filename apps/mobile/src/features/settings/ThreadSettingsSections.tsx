@@ -31,6 +31,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { FwaiFocusLabsSection } from "../../fwai/focus/FwaiFocusLabsSection"; // fwai: Focus
+import { FwaiPluginsLabsSection } from "../../fwai/plugins/FwaiPluginsLabsSection"; // fwai: Plugins
 import {
   managedSettingReason,
   resolveMobileSettingsTargets,
@@ -120,6 +121,7 @@ export function SettingsLabsRouteScreen() {
           </Text>
         </View>
         <FwaiFocusLabsSection /* fwai: Focus */ />
+        <FwaiPluginsLabsSection /* fwai: Plugins */ />
         <MachineBetaSection
           title={gt`Thread groups`}
           icon="square.grid.2x2"

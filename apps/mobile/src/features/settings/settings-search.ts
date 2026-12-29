@@ -1,6 +1,7 @@
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { FWAI_CHAT_SETTINGS_KEYWORDS } from "../../fwai/chat/chatSettingsKeywords"; // fwai: chat
 import { FWAI_CHAT_BOT_CEILING_KEYWORDS } from "../../fwai/chat/chatBotCeilingKeywords"; // fwai: group AIs
+import { FWAI_PLUGINS_LABS_KEYWORDS } from "../../fwai/plugins/pluginsLabsKeywords"; // fwai: plugins
 import { mSource, msg, type Msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -242,6 +243,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`start from remote`,
   ],
   SettingsLabs: [
+    ...FWAI_PLUGINS_LABS_KEYWORDS, // fwai: plugins
     msg({ context: "settings search keyword" })`beta`,
     msg({ context: "settings search keyword" })`boring sidebar`,
     msg({ context: "settings search keyword" })`group by project`,
