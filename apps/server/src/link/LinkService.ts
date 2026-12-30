@@ -1944,16 +1944,21 @@ const make = Effect.gen(function* () {
         return yield* writes.withPermits(1)(receiveTask(delivery, body));
       case "status": {
         const row = yield* requestedTask(delivery, body.taskId);
+        // Nothing is recorded to update while the assignment settles, so its deadline stays.
+        const settling = inFlight.has(row.taskId);
         yield* orchestrator
           .applyRemoteLinkUpdate(row.requester.threadId, row.taskId, {
             type: "state",
             state: body.state,
           })
           .pipe(Effect.mapError(orchestrationFailure));
+        // The peer has the task: it may have left the channel before its answer got here.
+        if (!settling) yield* port.clearPending(row.taskId);
         return { accepted: true };
       }
       case "result": {
         const row = yield* requestedTask(delivery, body.taskId);
+        const settling = inFlight.has(row.taskId);
         yield* orchestrator
           .applyRemoteLinkUpdate(row.requester.threadId, row.taskId, {
             type: "result",
@@ -1963,6 +1968,7 @@ const make = Effect.gen(function* () {
               body.stoppedBy === undefined ? undefined : `${body.stoppedBy} on the other side`,
           })
           .pipe(Effect.mapError(orchestrationFailure));
+        if (!settling) yield* port.clearPending(row.taskId);
         return { accepted: true };
       }
       case "cancel": {

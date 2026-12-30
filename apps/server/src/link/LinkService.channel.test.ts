@@ -1022,6 +1022,67 @@ it.effect(
     ),
 );
 
+it.effect("a status or result that comes the old way ends the deadline of a channel task", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { net, onLaptop, mine, theirs, linkId, assign, laptopEnd } = yield* pair("old-path", {
+        server: { held: true },
+      });
+      const receive = (body: RelayLinkEnvelopeBody) =>
+        net.http.receivers.get(laptop)!(
+          deliveryOf(
+            net,
+            {
+              linkId,
+              sender: { environmentId: server, threadId: theirs },
+              target: { environmentId: laptop, threadId: mine },
+            },
+            body,
+          ),
+        );
+      const { taskId: done } = yield* assign();
+      assert.isTrue(laptopEnd.markers.has(done!));
+      const result = { kind: "result", taskId: done!, outcome: "completed", text: "done" } as const;
+      assert.isTrue((yield* receive(result)).accepted);
+      assert.isFalse(laptopEnd.markers.has(done!));
+
+      const { taskId: running } = yield* assign();
+      assert.isTrue(laptopEnd.markers.has(running!));
+      const status = { kind: "status", taskId: running!, state: "running" } as const;
+      assert.isTrue((yield* receive(status)).accepted);
+      yield* TestClock.adjust("12 minutes");
+      assert.equal((yield* onLaptop.inside(requesterTask(mine, running!)))?.status, "running");
+      assert.lengthOf(cancelsFor(laptopEnd, running!), 0);
+    }),
+  ),
+);
+
+it.effect("a result that comes the old way before the task is recorded leaves its deadline", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { net, onLaptop, mine, theirs, linkId, assign, laptopEnd } = yield* pair("old-early", {
+        server: { held: true },
+      });
+      net.beforeAnswer = (taskId) =>
+        net.http.receivers.get(laptop)!(
+          deliveryOf(
+            net,
+            {
+              linkId,
+              sender: { environmentId: server, threadId: theirs },
+              target: { environmentId: laptop, threadId: mine },
+            },
+            { kind: "result", taskId: NodeId.make(taskId), outcome: "completed", text: "done" },
+          ),
+        ).pipe(Effect.map((receipt) => assert.isTrue(receipt.accepted)));
+      const { taskId } = yield* assign();
+      assert.isTrue(laptopEnd.markers.has(taskId!));
+      yield* TestClock.adjust("12 minutes");
+      assert.equal((yield* onLaptop.inside(requesterTask(mine, taskId!)))?.status, "failed");
+    }),
+  ),
+);
+
 it.effect("a view the relay refused goes again once the home's share is accepted", () =>
   Effect.scoped(
     Effect.gen(function* () {
