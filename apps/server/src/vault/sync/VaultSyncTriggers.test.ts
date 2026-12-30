@@ -73,7 +73,7 @@ it.effect(
               syncNow: () => Queue.offer(runs, undefined).pipe(Effect.andThen(Queue.take(release))),
             }),
             Layer.mock(CloudManagedEndpointRuntime.CloudManagedEndpointRuntime)({
-              tunnelConnectedBroadcast: Stream.empty,
+              tunnelConnectedBroadcast: Stream.never,
             }),
             Layer.succeed(VaultChangedSignal.VaultChangedSignal, signal),
           ),
