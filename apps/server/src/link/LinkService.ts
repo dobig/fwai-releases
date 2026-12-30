@@ -3030,6 +3030,17 @@ const make = Effect.gen(function* () {
         Effect.andThen(flushLater),
         Effect.catchCause(logCause("Failed to queue a link envelope for the old path")),
       ),
+    home: (linkId, threadId) =>
+      retryLater(
+        listMemberships.pipe(
+          Effect.map(
+            (memberships) =>
+              memberships.find(
+                (membership) => membership.linkId === linkId && membership.threadId === threadId,
+              )?.home.environmentId ?? null,
+          ),
+        ),
+      ),
   });
 
   /**

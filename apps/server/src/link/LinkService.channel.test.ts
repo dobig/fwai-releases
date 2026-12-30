@@ -1007,9 +1007,15 @@ it.effect(
           task!.body.view?.members.map((member) => member.threadId),
           group.members.map((member) => member.threadId),
         );
+        const { home } = yield* handlersOf(net, server);
+        assert.isNull(yield* home(group.linkId, theirs));
         // The view replaced at the relay goes behind the task.
         net.ends.get(server)!.held = false;
         yield* drain(net, server, (items) => items.toReversed());
+        // From now on only the home's computer may bring this thread a view.
+        assert.equal(yield* home(group.linkId, theirs), laptop);
+        assert.isNull(yield* home(group.linkId, mine));
+        assert.isNull(yield* home(LinkGroupId.make("link:other"), theirs));
         assert.lengthOf(yield* onServer.inside(runsFor(theirs, taskId!)), 1);
         assert.equal((yield* onLaptop.inside(requesterTask(mine, taskId!)))?.result, null);
       }),
