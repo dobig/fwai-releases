@@ -1,12 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Checks signatures and certificates with node:crypto, independently of the code under test.
 import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, expect, it } from "@effect/vitest";
+import { assert, beforeAll, beforeEach, describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -626,7 +628,52 @@ if (bin === "expo-updates" && args[0] === "runtimeversion:resolve") {
 }
 `;
 
-const TestLayer = Layer.mergeAll(NodeServices.layer, SecureRandom.layerWebCrypto);
+// Every prod publish hashes this checkout's native inputs (nativeInputsHash): a walk through about a
+// thousand installed packages, one file call at a time, that takes seconds and several times that
+// on a busy machine. They do not change while the tests run, so each lookup under them is made
+// once per file and answered from memory after.
+const installedPackages = ["node_modules", "apps/mobile/node_modules"].map(
+  (dir) => `${NodePath.resolve(import.meta.dirname, "..", dir)}${NodePath.sep}`,
+);
+const onceForInstalled = <A>() => {
+  const answers = new Map<string, { readonly value: A }>();
+  return <E>(read: (path: string) => Effect.Effect<A, E>) =>
+    (path: string): Effect.Effect<A, E> => {
+      if (!installedPackages.some((dir) => path.startsWith(dir))) return read(path);
+      const known = answers.get(path);
+      if (known) return Effect.succeed(known.value);
+      return Effect.tap(read(path), (value) => Effect.sync(() => answers.set(path, { value })));
+    };
+};
+const existsOnce = onceForInstalled<boolean>();
+const realPathOnce = onceForInstalled<string>();
+const textOnce = onceForInstalled<string>();
+const directoryOnce = onceForInstalled<Array<string>>();
+const InstalledPackagesOnce = Layer.effect(
+  FileSystem.FileSystem,
+  Effect.map(FileSystem.FileSystem, (fs) =>
+    FileSystem.FileSystem.of({
+      ...fs,
+      exists: existsOnce(fs.exists),
+      realPath: realPathOnce(fs.realPath),
+      readFileString: (path, encoding) =>
+        encoding === undefined
+          ? textOnce((each) => fs.readFileString(each))(path)
+          : fs.readFileString(path, encoding),
+      readDirectory: (path, options) =>
+        options === undefined
+          ? directoryOnce((each) => fs.readDirectory(each))(path)
+          : fs.readDirectory(path, options),
+    }),
+  ),
+).pipe(Layer.provide(NodeServices.layer));
+
+// Its FileSystem comes last, so it is the one the tests and the tool use.
+const TestLayer = Layer.mergeAll(
+  NodeServices.layer,
+  SecureRandom.layerWebCrypto,
+  InstalledPackagesOnce,
+);
 
 /** A line of the support file with builds tagged <prefix>/<n>. */
 const supportLine = (
@@ -756,6 +803,33 @@ const later =
     });
 
 describe("mobile update signing and releases", () => {
+  // Each tool call of the current test and how long it took, printed when the test fails or times out.
+  const steps: Array<string> = [];
+  beforeEach(({ onTestFailed }) => {
+    steps.length = 0;
+    onTestFailed(() => {
+      process.stderr.write(`tool calls, in order:\n${steps.join("\n")}\n`);
+    });
+  });
+  const step =
+    (label: string) =>
+    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.gen(function* () {
+        const at = steps.push(`unfinished: ${label}`) - 1;
+        const started = yield* Clock.currentTimeMillis;
+        return yield* Effect.onExit(effect, (exit) =>
+          Effect.map(Clock.currentTimeMillis, (now) => {
+            const seconds = ((now - started) / 1000).toFixed(1);
+            steps[at] =
+              `${seconds}s ${label} -> ${Exit.isSuccess(exit) ? "ok" : Exit.hasInterrupts(exit) ? "stopped" : "failed"}`;
+          }),
+        );
+      });
+
+  // Seconds on a busy machine, and it fills the installed packages' cache: once here, not in the
+  // first test that publishes to prod.
+  beforeAll(() => repoNativeInputs.pipe(Effect.asVoid, Effect.provide(TestLayer)));
+
   /** A sandbox for ~/.fwai-signing, the offline key and the root certificate, plus a fake `gh`. */
   const sandbox = Effect.fn("test.sandbox")(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1178,8 +1252,8 @@ describe("mobile update signing and releases", () => {
     const path = yield* Path.Path;
     const box = yield* sandbox();
     const keyFile = path.join(box.offline, "root-key.age");
-    yield* box.provide(initRoot(keyFile, Option.some(box.recipient)));
-    yield* box.provide(issueLeaf(keyFile, Option.some(box.identity)));
+    yield* box.provide(initRoot(keyFile, Option.some(box.recipient))).pipe(step("init-root"));
+    yield* box.provide(issueLeaf(keyFile, Option.some(box.identity))).pipe(step("issue-leaf"));
     yield* fs.makeDirectory(box.ghDir, { recursive: true });
     const summary = path.join(box.dir, "step-summary.md");
     const runCli = Command.runWith(command, { version: "0.0.0" });
@@ -1192,10 +1266,12 @@ describe("mobile update signing and releases", () => {
     }
     return {
       publish: (stage: string, commit: string, args: ReadonlyArray<string> = []) =>
-        box.provide(runCli(["publish", "--stage", stage, ...args]), {
-          FWAI_OTA_COMMIT: commit,
-          GITHUB_STEP_SUMMARY: summary,
-        }),
+        box
+          .provide(runCli(["publish", "--stage", stage, ...args]), {
+            FWAI_OTA_COMMIT: commit,
+            GITHUB_STEP_SUMMARY: summary,
+          })
+          .pipe(step(["publish --stage", stage, ...args].join(" "))),
       setRuntimes: (runtimes: Record<string, string>) =>
         fs.writeFileString(box.runtimes, JSON.stringify(runtimes)),
       setBuilds: (
@@ -1382,48 +1458,68 @@ describe("mobile update signing and releases", () => {
       }),
     ).pipe(Effect.provide(TestLayer)),
   );
+  const prodLines = {
+    "main/ios": supportLine("1.0.29", "ios", [
+      ["1.0.29", "rv-m29"],
+      ["1.0.31", "rv-m31"],
+    ]),
+    "cn/ios": supportLine("1.0.29", "ios-cn", [
+      ["1.0.29", "rv-c29"],
+      ["1.0.31", "rv-c29"],
+    ]),
+    "main/android": supportLine("1.0.32", "android", [["1.0.32", "rv-a32"]]),
+  };
+  const prodBuilds = {
+    "ios/9": { runtime: "rv-m35", version: "1.0.35" },
+    "ios-cn/9": { runtime: "rv-c35", version: "1.0.35" },
+    "ios-dev/1": "rv-dev",
+  };
+  /** A prod sandbox whose checkout builds main iOS rv-m35, CN rv-c-next (no build yet), Android rv-a32. */
+  const prodSandbox = Effect.fn("test.prodSandbox")(function* (
+    builds: Record<
+      string,
+      string | { readonly runtime?: string; readonly version: string }
+    > = prodBuilds,
+  ) {
+    const prod = yield* devSandbox();
+    yield* prod.setRuntimes({ ios: "rv-m35", "ios:cn": "rv-c-next", android: "rv-a32" });
+    yield* prod.setBuilds(builds);
+    yield* prod.setSupport(prodLines);
+    return prod;
+  });
+  const groupsOf = (tags: ReadonlyArray<string>) =>
+    tags.map((tag) => tag.replace(/-\d{8}T\d{6}Z$/, "")).toSorted();
+
+  it.live(
+    "a prod publish stops before anything goes out on a build tag without a runtime or unvouched native inputs",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          // A tag that names no runtime stops the publish before anything goes out.
+          const prod = yield* prodSandbox({ "ios/9": { version: "1.0.35" } });
+          const unreadable = yield* prod.publish("prod", "c0ffee0001").pipe(Effect.flip);
+          expect(unreadable.message).toContain("ios/9 records no runtime");
+          // A native change nobody vouched for stops it too.
+          yield* prod.setBuilds(prodBuilds);
+          yield* prod.setSupport(prodLines, "0".repeat(64));
+          const unvouched = yield* prod.publish("prod", "c0ffee0001").pipe(Effect.flip);
+          expect(unvouched.message).toContain("native-inputs --record");
+          expect(yield* prod.tags).toEqual([]);
+        }),
+      ).pipe(Effect.provide(TestLayer)),
+  );
+
   it.live(
     "one prod publish reaches every build at or above minVersion, exporting once per app; a rerun fills only what failed",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const prod = yield* devSandbox();
-          const lines = {
-            "main/ios": supportLine("1.0.29", "ios", [
-              ["1.0.29", "rv-m29"],
-              ["1.0.31", "rv-m31"],
-            ]),
-            "cn/ios": supportLine("1.0.29", "ios-cn", [
-              ["1.0.29", "rv-c29"],
-              ["1.0.31", "rv-c29"],
-            ]),
-            "main/android": supportLine("1.0.32", "android", [["1.0.32", "rv-a32"]]),
-          };
-          yield* prod.setRuntimes({ ios: "rv-m35", "ios:cn": "rv-c-next", android: "rv-a32" });
-          // A tag that names no runtime stops the publish before anything goes out.
-          yield* prod.setBuilds({ "ios/9": { version: "1.0.35" } });
-          yield* prod.setSupport(lines);
-          const unreadable = yield* prod.publish("prod", "c0ffee0001").pipe(Effect.flip);
-          expect(unreadable.message).toContain("ios/9 records no runtime");
-          // A native change nobody vouched for stops it too.
-          yield* prod.setBuilds({
-            "ios/9": { runtime: "rv-m35", version: "1.0.35" },
-            "ios-cn/9": { runtime: "rv-c35", version: "1.0.35" },
-            "ios-dev/1": "rv-dev",
-          });
-          yield* prod.setSupport(lines, "0".repeat(64));
-          const unvouched = yield* prod.publish("prod", "c0ffee0001").pipe(Effect.flip);
-          expect(unvouched.message).toContain("native-inputs --record");
-          expect(yield* prod.tags).toEqual([]);
-
-          yield* prod.setSupport(lines);
+          const prod = yield* prodSandbox();
           yield* prod.failCreate(["rv-c35"]);
           const partial = yield* prod.publish("prod", "c0ffee0001").pipe(Effect.flip);
           expect(partial.message).toContain("not done for 1 group(s)");
           expect(partial.message).toContain("production/ios (cn) runtime rv-c35");
           expect(partial.message).toContain("publishes only what is missing");
-          const groupsOf = (tags: ReadonlyArray<string>) =>
-            tags.map((tag) => tag.replace(/-\d{8}T\d{6}Z$/, "")).toSorted();
           const first = yield* prod.tags;
           expect(groupsOf(first)).toEqual([
             "ota-production-android-rv-a32",
@@ -1470,19 +1566,46 @@ describe("mobile update signing and releases", () => {
           expect(groupsOf(second.filter((tag) => !first.includes(tag)))).toEqual([
             "ota-production-ios-rv-c35",
           ]);
+        }),
+      ).pipe(Effect.provide(TestLayer)),
+  );
+
+  it.live(
+    "new code reaches every prod group; each app's groups are withdrawn or rolled back together, and nothing is deleted",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const prod = yield* prodSandbox();
+          yield* prod.publish("prod", "c0ffee0001");
+          const first = yield* prod.tags;
+          expect(groupsOf(first)).toEqual([
+            "ota-production-android-rv-a32",
+            "ota-production-ios-rv-c29",
+            "ota-production-ios-rv-c35",
+            "ota-production-ios-rv-m29",
+            "ota-production-ios-rv-m31",
+            "ota-production-ios-rv-m35",
+          ]);
+          const mainContent = (yield* prod.recordOf(first.find((tag) => tag.includes("rv-m29"))!))
+            ?.contentId;
+          assert(mainContent, "the first publish recorded no content id");
 
           // New code reaches every group; then each app's groups are withdrawn or rolled back together.
           yield* prod.setCode("v2");
           yield* prod.publish("prod", "c0ffee0002").pipe(later(2));
           const third = yield* prod.tags;
-          expect(groupsOf(third.filter((tag) => !second.includes(tag)))).toHaveLength(6);
-          yield* prod.box.provide(withdraw("prod", "ios", { app: "main" })).pipe(later(3));
+          expect(groupsOf(third.filter((tag) => !first.includes(tag)))).toHaveLength(6);
+          yield* prod.box
+            .provide(withdraw("prod", "ios", { app: "main" }))
+            .pipe(step("withdraw prod ios --app main"), later(3));
           for (const runtime of ["rv-m29", "rv-m31", "rv-m35"]) {
             const live = yield* prod.live(`production/ios/${runtime}`);
             expect(live.record).toMatchObject({ kind: "withdraw", contentId: mainContent });
           }
           expect((yield* prod.live("production/ios/rv-c29")).record.kind).toBe("publish");
-          yield* prod.box.provide(rollback("prod", "ios", { app: "cn" })).pipe(later(4));
+          yield* prod.box
+            .provide(rollback("prod", "ios", { app: "cn" }))
+            .pipe(step("rollback prod ios --app cn"), later(4));
           for (const runtime of ["rv-c29", "rv-c35"]) {
             expect((yield* prod.live(`production/ios/${runtime}`)).record.kind).toBe("rollback");
           }
