@@ -5,6 +5,7 @@ import {
   type ModelSelection,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2StoredEvent,
   ProjectId,
   type RelayChatBotDelivery,
   type RelayChatBotSyncResponse,
@@ -22,6 +23,7 @@ import {
   ChatBotReplyMessage,
   ChatBotReportMessage,
 } from "@t3tools/contracts/fwai/relayApi";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -488,6 +490,69 @@ describe("a group AI's request on the message channel", () => {
   );
 });
 
+describe("a group AI's request the relay ended", () => {
+  const threadDeleted = {
+    sequence: 2,
+    event: {
+      id: "event-deleted",
+      type: "thread.deleted",
+      threadId,
+      occurredAt: DateTime.makeUnsafe(now),
+    },
+  } as unknown as OrchestrationV2StoredEvent;
+
+  it.effect("ends cancelled when this computer cancels it before taking up the end", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            yield* relayRound(channel, { receive: [botMessage, deliveryMessage("d1")] });
+            yield* untilLogged(channel, `send:${ChatBotDeliveryStateMessage.type}:d1:running`);
+            yield* relayRound(channel);
+            yield* untilLogged(channel, "dispatch:d1");
+            // The relay's end is written, and the service has not taken it up yet ...
+            const rows = makeChatBotChannelRows(yield* SqlClient.SqlClient);
+            yield* rows.deliveries.setState("d1", "stopping", Date.parse(now));
+            // ... when the AI's thread is deleted here, which cancels its requests.
+            const service = yield* ChatBotService.ChatBotService;
+            yield* service.onEvent(threadDeleted);
+            yield* untilLogged(channel, "interrupt:run-d1");
+            yield* untilLogged(channel, "state:d1:cancelled");
+          }),
+        );
+      }),
+    ),
+  );
+
+  it.effect("left stopping is settled by a server started without the channel", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        yield* Effect.gen(function* () {
+          const store = yield* ChatBotStore.ChatBotStore;
+          yield* store.replaceBots([bot]);
+          yield* store.hold(envelope("d1"));
+          yield* store.update("d1", { state: "stopping" });
+        }).pipe(Effect.provide(ChatBotStore.layer));
+        yield* serve(world, channel, untilLogged(channel, "state:d1:cancelled")).pipe(
+          Effect.provideService(FwaiFeatureGate, {
+            environment: "dev",
+            stages: {},
+            rpcs: {},
+            httpPaths: {},
+          }),
+        );
+      }),
+    ),
+  );
+});
+
 describe("a group AI's progress on the message channel", () => {
   const leaveRunning = (world: World, deliveryId: string) =>
     world.backgroundTasks.set(String(topicThreadIdFor(deliveryId)), [
@@ -706,6 +771,55 @@ describe("a group AI's progress on the message channel", () => {
             assert.deepStrictEqual(yield* roundsOf("moved"), []);
           }),
         );
+      }),
+    ),
+  );
+
+  it.effect("a reply the relay takes after this computer cancelled its request ends it done", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        const database = yield* Effect.context<SqlClient.SqlClient>();
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            yield* relayRound(channel, { receive: [botMessage, deliveryMessage("d1")] });
+            yield* untilLogged(channel, `send:${ChatBotDeliveryStateMessage.type}:d1:running`);
+            yield* relayRound(channel);
+            yield* untilLogged(channel, "dispatch:d1");
+            yield* finishRun(world, "d1", "Done.");
+            yield* untilLogged(channel, `send:${ChatBotReplyMessage.type}:d1`);
+            // The relay takes the reply, but its answer has not come when the AI's thread is
+            // deleted: cancelled here.
+            yield* relayRound(channel, {
+              answer: (message) => (message.type === ChatBotReplyMessage.type ? "hold" : "accept"),
+            });
+            const service = yield* ChatBotService.ChatBotService;
+            yield* service.onEvent({
+              sequence: 2,
+              event: {
+                id: "event-deleted",
+                type: "thread.deleted",
+                threadId,
+                occurredAt: DateTime.makeUnsafe(now),
+              },
+            } as unknown as OrchestrationV2StoredEvent);
+            yield* untilLogged(channel, "state:d1:cancelled");
+          }),
+        ).pipe(Effect.provideContext(database));
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* untilLogged(channel, `send:${ChatBotReportMessage.type}:report`);
+            // The relay posted the reply: done here too, as the group shows.
+            yield* relayRound(channel);
+            assert.strictEqual(yield* stateOf("d1"), "done");
+          }),
+        ).pipe(Effect.provideContext(database));
       }),
     ),
   );

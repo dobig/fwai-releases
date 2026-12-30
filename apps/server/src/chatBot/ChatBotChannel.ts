@@ -375,8 +375,14 @@ export const chatBotDesktopHandlings = (
               }
               return;
             }
-            // The relay posted the reply, or closed it on its last progress: it is done.
-            if (UNFINISHED_STATES.includes(row.state)) {
+            // The relay posted the reply, or closed it on its last progress: it is done, also when
+            // this computer cancelled or failed it meanwhile (the relay refuses either once it
+            // ended it).
+            if (
+              UNFINISHED_STATES.includes(row.state) ||
+              row.state === "cancelled" ||
+              row.state === "failed"
+            ) {
               yield* rows.deliveries.setState(body.deliveryId, "done", at);
             }
             yield* rows.deliveries.clearAttachments(body.deliveryId);

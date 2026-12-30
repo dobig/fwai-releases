@@ -902,6 +902,8 @@ const make = Effect.gen(function* () {
     }
     const row = yield* store.get(deliveryId);
     if (row === undefined) return;
+    // fwai: one the relay already ended settles that way, or no later sync would pick it up.
+    if (row.state === "stopping" && !settle) return yield* fork(settleStopping(deliveryId));
     if (!(ChatBotStore.OPEN_STATES.includes(row.state) || (settle && row.state === "stopping"))) {
       return;
     }
@@ -956,15 +958,17 @@ const make = Effect.gen(function* () {
     if (settle) {
       if (current !== undefined) yield* Deferred.await(current.done);
       // A reply the relay took meanwhile ended it as `done`; only `stopping` becomes cancelled.
-      yield* channel!.sql
-        .withTransaction(
-          Effect.gen(function* () {
-            if ((yield* store.get(deliveryId))?.state === "stopping") {
-              yield* store.update(deliveryId, { state: "cancelled" });
-            }
-          }),
-        )
-        .pipe(Effect.orDie);
+      const cancelStopping = Effect.gen(function* () {
+        if ((yield* store.get(deliveryId))?.state === "stopping") {
+          yield* store.update(deliveryId, { state: "cancelled" });
+        }
+      });
+      // fwai: a server started without the channel (another stage, the switch off) still settles
+      // what an earlier one left stopping.
+      const transactions = channel?.sql ?? Option.getOrUndefined(sql);
+      yield* transactions === undefined
+        ? cancelStopping
+        : transactions.withTransaction(cancelStopping).pipe(Effect.orDie);
       yield* nudgeSchedules;
     }
   });
@@ -2823,7 +2827,9 @@ const make = Effect.gen(function* () {
 
   /** A delivery the relay ended: its runs stop, then it is `cancelled`; once at a time. */
   const settling = new Set<string>();
-  const settleStopping = Effect.fn("ChatBotService.settleStopping")(function* (deliveryId: string) {
+  const settleStopping: (deliveryId: string) => Effect.Effect<void> = Effect.fn(
+    "ChatBotService.settleStopping",
+  )(function* (deliveryId: string) {
     if (settling.has(deliveryId)) return;
     settling.add(deliveryId);
     yield* stopDelivery(deliveryId, "cancelled", true).pipe(
