@@ -11,7 +11,7 @@ import { SettingsSection } from "../../components/settings/settingsLayout";
 import { useServerConfigs } from "../../state/entities";
 import { useProfessionalMode } from "./professionalMode";
 
-export function ArchivedSection(props: {
+type ArchivedSectionProps = {
   readonly title: string;
   readonly project: ComponentProps<typeof ProjectFavicon>["project"] &
     Parameters<typeof isScratchProject>[0] & {
@@ -19,12 +19,20 @@ export function ArchivedSection(props: {
       readonly title: string;
     };
   readonly children: ReactNode;
-}) {
+};
+
+export function ArchivedSection(props: ArchivedSectionProps) {
+  // An archived snapshot's projects are not marked as scratch, and `title` may be translated.
+  const scratchRoot = useServerConfigs().get(props.project.environmentId)?.scratchWorkspaceRoot;
+  return <ArchivedProjectSection {...props} scratchRoot={scratchRoot} />;
+}
+
+export function ArchivedProjectSection(
+  props: ArchivedSectionProps & { readonly scratchRoot: string | undefined },
+) {
   const m = useMessages();
   const professionalMode = useProfessionalMode();
-  const { title, project, children } = props;
-  // An archived snapshot's projects are not marked as scratch, and `title` may be translated.
-  const scratchRoot = useServerConfigs().get(project.environmentId)?.scratchWorkspaceRoot;
+  const { title, project, scratchRoot, children } = props;
   const unnamed =
     !professionalMode &&
     project.title === SCRATCH_PROJECT_TITLE &&
