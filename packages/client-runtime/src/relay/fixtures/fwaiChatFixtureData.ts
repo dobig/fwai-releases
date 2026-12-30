@@ -46,6 +46,8 @@ const LABELED = { id: "fixture-schedule-labeled", name: "Issue labeled" };
  * chat" under an early run lands on its answer far up that side chat.
  */
 const LABEL_EVENTS = { id: "fixture-schedule-label-events", name: "Label events (webhook)" };
+/** The reader's own AI's one-time task, paused before its time and past it now. */
+const LAUNCH_NOTE = { id: "fixture-schedule-launch-note", name: "Launch day announcement" };
 /** The reader's own AI's long-named task with long reports, one resolved. */
 const READINESS = {
   id: "fixture-schedule-readiness",
@@ -976,6 +978,17 @@ export function chatFixtureData(
         "Every Friday at 16:00",
         "Summarize whether each app is ready to release.",
       ),
+      {
+        ...schedule(
+          LAUNCH_NOTE,
+          PLANNER.id,
+          SELF,
+          `once at ${at(1, 120)}`,
+          "Post the launch announcement with the release notes link.",
+        ),
+        enabled: false,
+        nextAt: null,
+      },
     ],
     failedDeliveries: [
       {

@@ -574,6 +574,8 @@ export function chatFailureText(
       return resolve(msg("This AI has reached its limit."));
     case "schedules_off":
       return resolve(msg("Scheduled tasks are off for this AI."));
+    case "schedule_passed":
+      return resolve(msg("The run time has passed. Pick a time in the future."));
     case "limited":
       return resolve(msg("Too many AI requests in this group right now. Try again in a minute."));
   }

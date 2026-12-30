@@ -9227,6 +9227,7 @@
   "740ba46fbe317eca": "This AI request already finished.",
   "73306a0a296ebdad": "This AI has reached its limit.",
   "3fed317d3194afab": "Scheduled tasks are off for this AI.",
+  "d04b5b8d31768bff": "Czas uruchomienia już minął. Wybierz czas w przyszłości.",
   "508b0ec83984b860": "Za dużo żądań do AI w tej grupie. Spróbuj ponownie za minutę.",
   "5e4ba6ce03a0548c": "Group",
   "fc1b865b5863ae4b": [["actor"], " created the group"],

@@ -14,6 +14,8 @@ import {
   type ChatMessage,
   type ChatMessageAttachment,
   chatAttachmentExtension,
+  chatBotScheduleOncePassed,
+  RelayChatBotRefusedError,
 } from "@t3tools/contracts";
 import { RELAY_CLIENT_SYNC_ONLINE_TTL_SECONDS } from "@t3tools/contracts/fwai/relayApi";
 import * as Clock from "effect/Clock";
@@ -722,12 +724,25 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
         else pausedPermissionBots.delete(botId);
       }).pipe(Effect.andThen(ownPermissionCards)),
     setBotScheduleEnabled: (id, _botId, scheduleId, enabled) =>
-      updateBots(id, (group) => ({
-        ...group,
-        schedules: group.schedules.map((schedule) =>
-          schedule.id === scheduleId ? { ...schedule, enabled } : schedule,
-        ),
-      })),
+      Effect.gen(function* () {
+        const row = (yield* groupNow(id)).schedules.find((schedule) => schedule.id === scheduleId);
+        if (
+          enabled &&
+          row?.enabled === false &&
+          chatBotScheduleOncePassed(row.schedule, yield* Clock.currentTimeMillis)
+        ) {
+          return yield* new ManagedRelayRequestFailedError({
+            action: "call relay chat",
+            cause: new RelayChatBotRefusedError({ code: "schedule_passed", traceId: "fixture" }),
+          });
+        }
+        return yield* updateBots(id, (group) => ({
+          ...group,
+          schedules: group.schedules.map((schedule) =>
+            schedule.id === scheduleId ? { ...schedule, enabled } : schedule,
+          ),
+        }));
+      }),
     deleteBotSchedule: (id, _botId, scheduleId) =>
       updateBots(id, (group) => ({
         ...group,

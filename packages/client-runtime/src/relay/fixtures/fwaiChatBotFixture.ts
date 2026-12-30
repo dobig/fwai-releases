@@ -2,9 +2,10 @@
 // fwaiChatBotOps.ts, against a relay in memory: every operation keeps a receipt and changes the
 // fixture's memory once, no network says so at once, and stopping Reviewer's background work
 // never hears back, so "Result unknown" shows after a minute.
-import type {
-  RelayChatBotPermissionRequestsResponse,
-  RelayChatBotsResponse,
+import {
+  type RelayChatBotPermissionRequestsResponse,
+  RelayChatBotRefusedError,
+  type RelayChatBotsResponse,
 } from "@t3tools/contracts";
 import {
   ChatBotPermissionsTopic,
@@ -29,6 +30,7 @@ import {
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import type * as RelayChatConversations from "../chatConversations.ts";
 import * as FwaiChatBotOps from "../fwaiChatBotOps.ts";
@@ -57,6 +59,12 @@ type Result = RelayClientSyncResponse["results"][number];
 
 /** What the fixture's memory refuses (actions it does not hold) reads as the generic error. */
 const NOT_IN_FIXTURE = "not_in_fixture";
+
+const isBotRefused = Schema.is(RelayChatBotRefusedError);
+
+/** The code of a refusal the memory makes as the relay would, else the generic one. */
+const refusalOf = (error: { readonly cause?: unknown }) =>
+  isBotRefused(error.cause) ? error.cause.code : NOT_IN_FIXTURE;
 
 export const onChannel = Effect.fn("FwaiChatBotFixture.onChannel")(function* (input: {
   /** The fixture's changes in memory, as the old endpoints made them. */
@@ -155,7 +163,7 @@ export const onChannel = Effect.fn("FwaiChatBotFixture.onChannel")(function* (in
               ? Option.some(RelayMessageRefusal.expired)
               : yield* apply(message.type, message.body).pipe(
                   Effect.as(Option.none<string>()),
-                  Effect.orElseSucceed(() => Option.some(NOT_IN_FIXTURE)),
+                  Effect.catch((error) => Effect.succeedSome(refusalOf(error))),
                 );
           result = Option.match(ran, {
             onNone: () => ({ id: message.id }),

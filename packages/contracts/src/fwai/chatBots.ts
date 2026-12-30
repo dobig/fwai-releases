@@ -87,6 +87,16 @@ export const ChatBotSchedulePrompt = TrimmedNonEmptyString.check(
 );
 /** How a webhook task's schedule reads: it has no next time, yet runs on each request. */
 export const CHAT_BOT_WEBHOOK_SCHEDULE = "webhook";
+/**
+ * A one-time task whose time is not after `nowMs`, read from the text its environment mirrors
+ * (`once at <time>`): a paused task has no `nextAt` to tell it by.
+ */
+export const chatBotScheduleOncePassed = (schedule: string, nowMs: number) => {
+  const at = /^once at (.+)$/.exec(schedule)?.[1];
+  if (at === undefined) return false;
+  const time = Date.parse(at);
+  return Number.isFinite(time) && time <= nowMs;
+};
 /** One per due time of a group task. */
 export const ChatBotFireKey = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 const CHAT_BOT_SELECTED_MAX = 200;
@@ -813,6 +823,8 @@ export const RelayChatBotRefusedCode = Schema.Literals([
   "history_limit",
   "schedule_limit",
   "schedules_off",
+  /** A one-time task turned back on after its time passed: it would never run. */
+  "schedule_passed",
   /** It cannot be done for these people now; deliberately does not say why. */
   "unavailable",
   /** An upload whose bytes are not what its name says, or a type chats do not take. */
