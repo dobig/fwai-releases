@@ -7,6 +7,7 @@ import * as NodeUtil from "node:util";
 
 import { matchesTestPath, readRunSummary } from "./lib/cached-tests.ts";
 import { shardedTestFiles } from "./lib/sharded-tests.ts";
+import { fwaiFinishCachedTests } from "./lib/fwai-cached-test-results.ts"; // fwai:
 
 const root = NodePath.resolve(import.meta.dirname, "..");
 const { values, positionals } = NodeUtil.parseArgs({
@@ -87,6 +88,7 @@ const result = NodeChildProcess.spawnSync(
   },
 );
 if (result.error) throw result.error;
+result.status = fwaiFinishCachedTests({ root, env, concurrency, result, shard: values.shard }); // fwai:
 const cacheRunMs = performance.now() - started;
 process.exitCode = result.status ?? 1;
 if (verifyHits > 0) {
