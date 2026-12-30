@@ -96,8 +96,9 @@ vi.mock(import("~/state/chat"), async () => {
       .filter((id) => !relay.gone.has(id))
       .map((id) => ({
         id,
+        // Tagged with the id, so a test can tell which image was downloaded.
         url: id.startsWith("img")
-          ? picture(640, 360)
+          ? `${picture(640, 360)}#${id}`
           : id.startsWith("vid")
             ? relay.videoUrl
             : `https://relay.test/files/${id}`,
@@ -397,6 +398,11 @@ describe("chat attachments", () => {
       fetched.push(String(input));
       return realFetch(input, init);
     });
+    // Only the relay's image links: the page also polls for its environment on its own schedule.
+    const downloads = () =>
+      fetched
+        .filter((url) => url.startsWith("data:image/png"))
+        .map((url) => url.slice(url.lastIndexOf("#") + 1));
     try {
       await using screen = await render(
         <AppAtomRegistryProvider>
@@ -406,7 +412,7 @@ describe("chat attachments", () => {
       // Not on this device and no link yet: still openable, nothing fetched.
       const fresh = screen.getByRole("button", { name: "Preview fresh.png" });
       await expect.element(fresh).toBeEnabled();
-      expect(fetched).toEqual([]);
+      expect(downloads()).toEqual([]);
 
       await userEvent.click(fresh);
       const dialog = page.getByRole("dialog");
@@ -415,7 +421,7 @@ describe("chat attachments", () => {
         document.querySelector<HTMLImageElement>('[role="dialog"] img')?.getAttribute("src") ?? "";
       // Fetched from the relay, kept, and shown from this device's copy.
       await vi.waitFor(() => expect(shown()).toMatch(/^blob:/));
-      expect(fetched.filter((url) => url.startsWith("data:image/png"))).toHaveLength(1);
+      expect(downloads()).toEqual(["img-fresh"]);
       await userEvent.keyboard("{Escape}");
       await expect.element(dialog).not.toBeInTheDocument();
       await vi.waitFor(() =>
@@ -426,7 +432,6 @@ describe("chat attachments", () => {
 
       // The relay no longer has this one: opening asks it again, then shows nothing.
       const asked = relay.linkRequests.filter((ids) => ids.includes("img-expired")).length;
-      const before = fetched.length;
       await userEvent.click(screen.getByRole("button", { name: "Preview expired.png" }));
       await vi.waitFor(() =>
         expect(relay.linkRequests.filter((ids) => ids.includes("img-expired")).length).toBe(
@@ -437,7 +442,7 @@ describe("chat attachments", () => {
         .element(screen.getByRole("button", { name: "Preview expired.png" }))
         .toBeEnabled();
       expect(document.querySelector('[role="dialog"]')).toBeNull();
-      expect(fetched).toHaveLength(before);
+      expect(downloads()).toEqual(["img-fresh"]);
       expect(document.querySelector('img[alt="expired.png"]')).toBeNull();
     } finally {
       spy.mockRestore();
