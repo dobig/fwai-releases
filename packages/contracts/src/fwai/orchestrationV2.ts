@@ -20,7 +20,7 @@ import {
   FwaiLocalExecRunFields,
   FwaiLocalExecThreadMetadataUpdateFields,
 } from "./localExec.ts";
-import { ThreadShare, ThreadShareStatus } from "./threadShare.ts";
+import { ThreadShare, ThreadShareRevokedLink, ThreadShareStatus } from "./threadShare.ts";
 import { VaultDomain, VaultEntryId, VaultEntryName } from "./vault.ts";
 
 /** Field packs and union members fwai adds to upstream's orchestration V2 schemas. */
@@ -76,6 +76,8 @@ export const FwaiAppThreadFields = {
   fwaiGatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** People in the owner's organization this thread is shared with (#20). */
   shares: Schema.optional(Schema.Array(ThreadShare)),
+  /** Set by the server only: single links revoked here that have not expired. */
+  revokedLinks: Schema.optional(Schema.Array(ThreadShareRevokedLink)),
   /** Set by the server only: the scheduled task whose run opened this thread. */
   fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
   fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),

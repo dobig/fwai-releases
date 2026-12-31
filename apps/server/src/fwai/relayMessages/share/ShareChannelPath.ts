@@ -1,9 +1,4 @@
-import {
-  ThreadId,
-  type ThreadShare,
-  type ThreadShareId,
-  type ThreadShareStatus,
-} from "@t3tools/contracts";
+import { ThreadId, type ThreadShareId, type ThreadShareStatus } from "@t3tools/contracts";
 import {
   RELAY_MESSAGES_MAX_BODY_BYTES,
   RelayMessageRefusal,
@@ -24,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import type { RelayGrantSyncError } from "../../../threadShare/RelayGrantSync.ts";
+import { relayGrantPush, type RelayThreadCopy } from "../../../threadShare/relayGrantPush.ts";
 import {
   ShareStatusRetry,
   ShareWriting,
@@ -39,7 +35,6 @@ import {
 const SWITCH_QUIET_MS = 10_000;
 /** After switching past a failed old push, every thread's grants go once more this much later. */
 const RESEND_AFTER_FAILURE_MS = 30_000;
-const RELAY_TITLE_MAX_LENGTH = 512;
 
 /** A status or invite acceptance this thread can never record; retrying cannot help. */
 const PERMANENT_FAILURES = new Set(["link_closed", "chat_bot_bound", "settled"]);
@@ -79,10 +74,7 @@ export interface ShareChannelPathDeps {
   readonly listSharedThreadIds: Effect.Effect<ReadonlyArray<ThreadId>>;
   readonly readThread: (
     threadId: ThreadId,
-  ) => Effect.Effect<
-    { readonly title: string; readonly shares: ReadonlyArray<ThreadShare> } | null,
-    RelayGrantSyncError
-  >;
+  ) => Effect.Effect<RelayThreadCopy | null, RelayGrantSyncError>;
   readonly setStatus: (input: {
     readonly threadId: ThreadId;
     readonly shareId: ThreadShareId;
@@ -167,14 +159,9 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
   const sendGrants = Effect.fn("ShareChannelPath.sendGrants")(function* (threadId: ThreadId) {
     yield* writes.withPermits(1)(
       Effect.gen(function* () {
-        const thread = yield* deps.readThread(threadId);
-        // A proposal grants nothing until the owner approves it, so the relay never sees one.
-        const shares = (thread?.shares ?? []).filter((share) => share.status !== "proposed");
-        const body = yield* encodeGrants({
-          threadId,
-          title: (thread?.title ?? "").slice(0, RELAY_TITLE_MAX_LENGTH),
-          shares,
-        });
+        const grants = relayGrantPush(yield* deps.readThread(threadId));
+        const { shares } = grants;
+        const body = yield* encodeGrants({ threadId, ...grants });
         retry.delete(threadId);
         yield* write(ShareGrantsMessage.type, shareThreadKey(threadId), body);
         deps.old.noteSent(threadId, shares.length > 0);

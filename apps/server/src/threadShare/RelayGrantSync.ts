@@ -37,11 +37,11 @@ import {
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { makeFwaiRelayEnvironmentClient } from "../relay/fwaiRelayEnvironmentClient.ts";
 import { forkParked } from "../serverActivation.ts";
+import { relayGrantPush, type RelayThreadCopy } from "./relayGrantPush.ts";
 import * as ThreadShareService from "./ThreadShareService.ts";
 
 /** The relay counts an environment online for six minutes after it last reported in. */
 const RELAY_GRANT_POLL_INTERVAL = "3 minutes";
-const RELAY_TITLE_MAX_LENGTH = 512;
 /**
  * Whether the poll still reports in while shares go on the message channel; its answer changes
  * nothing. Off: the relay judges an owner online from its channel mailbox (ShareReachability).
@@ -80,10 +80,7 @@ export interface RelayGrantSyncDeps {
   /** Null when the thread is gone, so its grants are removed; fails when it cannot be read. */
   readonly readThread: (
     threadId: ThreadId,
-  ) => Effect.Effect<
-    { readonly title: string; readonly shares: ReadonlyArray<ThreadShare> } | null,
-    RelayGrantSyncError
-  >;
+  ) => Effect.Effect<RelayThreadCopy | null, RelayGrantSyncError>;
   readonly setStatus: (input: {
     readonly threadId: ThreadId;
     readonly shareId: ThreadShareId;
@@ -152,15 +149,9 @@ export function makeRelayGrantSync(deps: RelayGrantSyncDeps) {
       dirty.add(threadId);
       return;
     }
-    const thread = read.value;
-    // A proposal grants nothing until the owner approves it, so the relay never sees one.
-    const shares = (thread?.shares ?? []).filter((share) => share.status !== "proposed");
-    const response = yield* client
-      .sync(threadId, {
-        title: (thread?.title ?? "").slice(0, RELAY_TITLE_MAX_LENGTH),
-        shares,
-      })
-      .pipe(Effect.option);
+    const payload = relayGrantPush(read.value);
+    const { shares } = payload;
+    const response = yield* client.sync(threadId, payload).pipe(Effect.option);
     if (response._tag === "None") {
       dirty.add(threadId);
       if (deps.pushFailed !== undefined) yield* deps.pushFailed(threadId);
@@ -443,18 +434,19 @@ export const layer = Layer.effectDiscard(
         ),
         readThread: (threadId) =>
           Effect.all([
-            threadShares.list(threadId).pipe(
-              Effect.map((listed): ReadonlyArray<ThreadShare> | null => listed.shares),
-              Effect.catch((error) =>
-                error.reason === "thread_unavailable"
-                  ? Effect.succeed(null)
-                  : Effect.fail(failedTo("read_thread")(error)),
+            threadShares
+              .listForRelay(threadId)
+              .pipe(
+                Effect.catch((error) =>
+                  error.reason === "thread_unavailable"
+                    ? Effect.succeed(null)
+                    : Effect.fail(failedTo("read_thread")(error)),
+                ),
               ),
-            ),
             threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null)),
           ]).pipe(
-            Effect.map(([shares, shell]) =>
-              shares === null ? null : { title: shell?.title ?? "", shares },
+            Effect.map(([listed, shell]): RelayThreadCopy | null =>
+              listed === null ? null : { title: shell?.title ?? "", ...listed },
             ),
           ),
         setStatus: (input) =>

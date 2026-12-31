@@ -5,6 +5,7 @@ import { AuthAccountOrganization } from "./auth.ts";
 import {
   THREAD_SHARE_LIMIT,
   ThreadShare,
+  ThreadShareRevokedLink,
   ThreadShareRole,
   ThreadShareStatus,
   ThreadShareTargetKind,
@@ -48,6 +49,10 @@ export const RelayThreadGrantSyncRequest = Schema.Struct({
   title: Schema.String.check(Schema.isMaxLength(512)),
   /** Every share the thread has now; an empty list removes the thread's grants. */
   shares: Schema.Array(ThreadShare).check(Schema.isMaxLength(THREAD_SHARE_LIMIT)),
+  /** Single links the owner revoked; computers older than it leave this out. */
+  revokedLinks: Schema.optional(
+    Schema.Array(ThreadShareRevokedLink).check(Schema.isMaxLength(THREAD_SHARE_LIMIT)),
+  ),
 });
 export type RelayThreadGrantSyncRequest = typeof RelayThreadGrantSyncRequest.Type;
 

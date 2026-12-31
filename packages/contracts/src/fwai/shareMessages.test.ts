@@ -67,9 +67,13 @@ const share = (index: number) => ({
   viaShareId: id(`via-${index}`),
 });
 const shares = Array.from({ length: THREAD_SHARE_LIMIT }, (_, index) => share(index));
+const revokedLinks = Array.from({ length: THREAD_SHARE_LIMIT }, (_, index) => ({
+  id: id(`revoked-${index}`),
+  expiresAt: at,
+}));
 
 const largest: Record<string, unknown> = {
-  "share.grants": { threadId: id("thread", 512), title: cjk(512), shares },
+  "share.grants": { threadId: id("thread", 512), title: cjk(512), shares, revokedLinks },
   "share.status": {
     threadId: id("thread", 512),
     shares: shares.map((entry) => ({ id: entry.id, status: "rejected" })),
@@ -126,12 +130,20 @@ describe("share and vault hint message types", () => {
   it("refuses one share, claim or thread past its limit", () => {
     const [grants, report, status] = [ShareGrantsMessage, ShareReportMessage, ShareStatusMessage];
     const over = <A>(list: ReadonlyArray<A>) => [...list, list[0]];
-    const grantsBody = largest["share.grants"] as { shares: ReadonlyArray<unknown> };
+    const grantsBody = largest["share.grants"] as {
+      shares: ReadonlyArray<unknown>;
+      revokedLinks: ReadonlyArray<unknown>;
+    };
     const statusBody = largest["share.status"] as { claims: ReadonlyArray<unknown> };
     const reportBody = largest["share.report"] as { threadIds: ReadonlyArray<unknown> };
     expect(Exit.isFailure(decode(grants, { ...grantsBody, shares: over(grantsBody.shares) }))).toBe(
       true,
     );
+    expect(
+      Exit.isFailure(
+        decode(grants, { ...grantsBody, revokedLinks: over(grantsBody.revokedLinks) }),
+      ),
+    ).toBe(true);
     expect(Exit.isFailure(decode(status, { ...statusBody, claims: over(statusBody.claims) }))).toBe(
       true,
     );

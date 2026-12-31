@@ -4,6 +4,7 @@ import {
   ThreadShareId,
   type OrchestrationV2DomainEvent,
   type ThreadShare,
+  type ThreadShareRevokedLink,
   type ThreadShareStatus,
 } from "@t3tools/contracts";
 import {
@@ -283,7 +284,10 @@ type Relay = Effect.Success<typeof makeRelay>;
 
 /** The computer's threads, as ThreadShareService keeps them. */
 const makeThreads = Effect.gen(function* () {
-  const threads = new Map<ThreadId, { title: string; shares: Array<ThreadShare> }>();
+  const threads = new Map<
+    ThreadId,
+    { title: string; shares: Array<ThreadShare>; revokedLinks?: Array<ThreadShareRevokedLink> }
+  >();
   const changes: Array<ThreadId> = [];
   const accepted: Array<RelayThreadShareClaim> = [];
   /** Each status or acceptance recorded from the relay. */
@@ -359,7 +363,11 @@ const startComputer = (
       } as OrchestrationV2DomainEvent).pipe(Effect.asVoid);
     const setShares = (threadId: ThreadId, shares: Array<ThreadShare>) =>
       Effect.gen(function* () {
-        local.threads.set(threadId, { title: `Title of ${threadId}`, shares });
+        local.threads.set(threadId, {
+          ...local.threads.get(threadId),
+          title: `Title of ${threadId}`,
+          shares,
+        });
         local.changes.push(threadId);
         yield* changed(threadId);
       });
@@ -815,6 +823,25 @@ it.effect("never sends a proposed share, and never applies a status to one", () 
       }
     }
     assert.isFalse(relay.landings.some((landing) => landing.shareIds.includes("s2")));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("sends the single links revoked on a thread, also once it has no shares left", () =>
+  Effect.gen(function* () {
+    const { relay, local, computer } = yield* makeWorld();
+    yield* untilChannel(computer);
+    const revokedLinks = [
+      { id: ThreadShareId.make("share:link"), expiresAt: "2999-01-01T00:00:00.000Z" },
+    ];
+    local.threads.set(thread, { title: "Fix login", shares: [], revokedLinks });
+    yield* relay.clearLandings;
+    yield* computer.setShares(thread, []);
+    yield* relay.nextLanding((landing) => landing.threadId === thread && landing.via === "channel");
+    const sent = relay.requests
+      .flatMap((request) => request.send as ReadonlyArray<{ type: string; body: unknown }>)
+      .filter((message) => message.type === ShareGrantsMessage.type)
+      .map((message) => message.body as ShareGrantsBody);
+    assert.deepStrictEqual(sent.at(-1)?.revokedLinks, revokedLinks);
   }).pipe(Effect.scoped),
 );
 

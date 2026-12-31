@@ -3,6 +3,7 @@ import {
   ThreadId,
   ThreadShareId,
   type ThreadShare,
+  type ThreadShareRevokedLink,
   type ThreadShareStatus,
 } from "@t3tools/contracts";
 import type { RelayThreadGrantSyncRequest, RelayThreadShareClaim } from "@t3tools/contracts/relay";
@@ -27,7 +28,10 @@ const orgShare = (status: ThreadShareStatus): ThreadShare => ({
 });
 
 function makeWorld() {
-  const threads = new Map<ThreadId, { title: string; shares: Array<ThreadShare> }>();
+  const threads = new Map<
+    ThreadId,
+    { title: string; shares: Array<ThreadShare>; revokedLinks?: Array<ThreadShareRevokedLink> }
+  >();
   const relay = new Map<ThreadId, Map<string, ThreadShareStatus>>();
   const pushes: Array<{ threadId: ThreadId; payload: RelayThreadGrantSyncRequest }> = [];
   const state = { linked: true, key: "link-1", relayDown: false, listCalls: 0 };
@@ -101,6 +105,20 @@ describe("RelayGrantSync", () => {
         { threadId: threadA, payload: { title: "Fix login", shares: [orgShare("active")] } },
       ]);
       expect(world.threads.get(threadA)?.shares[0]?.status).toBe("pending_approval");
+    }),
+  );
+
+  it.effect("sends the single links revoked on a thread, also once it has no shares left", () =>
+    Effect.gen(function* () {
+      const world = makeWorld();
+      const revokedLinks = [
+        { id: ThreadShareId.make("share:link"), expiresAt: "2999-01-01T00:00:00.000Z" },
+      ];
+      world.threads.set(threadA, { title: "Fix login", shares: [], revokedLinks });
+      yield* world.sync.push(threadA);
+      expect(world.pushes).toEqual([
+        { threadId: threadA, payload: { title: "Fix login", shares: [], revokedLinks } },
+      ]);
     }),
   );
 
