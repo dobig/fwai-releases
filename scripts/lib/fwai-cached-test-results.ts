@@ -65,11 +65,19 @@ export function fwaiFinishCachedTests(options: {
   const stopped = new Set<string>();
   let current = { run: request.run, ...options.result };
   let runs = 1;
+  const hits: Array<string> = [];
+  const ran = new Set<string>();
   for (;;) {
     const summary = readRunSummary(cacheRoot, current.run);
-    if (!summary && current.status === 0 && runs === 1) return 0;
+    if (!summary && current.status === 0 && runs === 1) {
+      writeCacheStats(env, { files: request.files.length, summary: false, status: 0 });
+      return 0;
+    }
     const pending = request.files.filter((file) => !results.has(file));
     const round = classifyRun(summary?.tasks ?? [], pending);
+    const hit = cachedFiles(summary?.tasks ?? [], pending);
+    hits.push(...hit);
+    for (const file of round.results.keys()) if (!hit.includes(file)) ran.add(file);
     for (const [file, result] of round.results) {
       results.set(file, result);
       // Named right away: a job timeout would cut off the summary printed at the end.
@@ -104,6 +112,8 @@ export function fwaiFinishCachedTests(options: {
   }
   const failed = [...results].filter(([, result]) => result.kind === "failed");
   const missing = request.files.filter((file) => !results.has(file));
+  const status = failed.length || missing.length ? current.status || 1 : current.status;
+  writeCacheStats(env, { files: request.files.length, summary: true, hits, ran: [...ran], status });
   const passed = results.size - failed.length;
   if (missing.length && current.status === 0) {
     console.log(
@@ -136,6 +146,39 @@ export function fwaiFinishCachedTests(options: {
   }
   if (failed.length || missing.length) return current.status || 1;
   return current.status;
+}
+
+// fwai CI's shared test cache (scripts/fwai-ci-test-cache.ts) reads which files hit and which ran
+// from the file T3CODE_FWAI_TEST_CACHE_STATS names.
+function writeCacheStats(env: NodeJS.ProcessEnv, update: Record<string, unknown>) {
+  const file = env.T3CODE_FWAI_TEST_CACHE_STATS;
+  if (!file) return;
+  let stats: Record<string, unknown> = {};
+  try {
+    stats = JSON.parse(NodeFS.readFileSync(file, "utf8")) as Record<string, unknown>;
+  } catch {
+    // First write.
+  }
+  NodeFS.writeFileSync(file, `${JSON.stringify({ ...stats, ...update })}\n`);
+}
+
+function cachedFiles(tasks: ReadonlyArray<unknown>, files: ReadonlyArray<string>) {
+  return tasks.flatMap((task) =>
+    typeof task === "object" &&
+    task !== null &&
+    "result" in task &&
+    typeof task.result === "object" &&
+    task.result !== null &&
+    "CacheHit" in task.result
+      ? taskFiles(task, files)
+      : [],
+  );
+}
+
+function taskFiles(task: object, files: ReadonlyArray<string>) {
+  const command = "command" in task && typeof task.command === "string" ? task.command : "";
+  const cwd = "cwd" in task && typeof task.cwd === "string" ? task.cwd : "";
+  return files.filter((file) => command.includes(` ${shellArg(cwd, file)}`));
 }
 
 function shellArg(cwd: string, file: string) {
