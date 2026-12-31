@@ -1420,7 +1420,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     if (queue.length > 0) {
       sendNotBefore = 0;
       for (const operation of queue) operation.retryAt = 0;
-      yield* kickSend;
+      yield* kickSend("retry");
     }
     if (!usable()) return;
     let waiting = false;
@@ -1429,7 +1429,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       state.notBefore = 0;
       waiting = true;
     }
-    if (waiting) yield* kickRead;
+    if (waiting) yield* kickRead("retry");
   }).pipe(Effect.withSpan("ClientSyncEngine.retry"));
 
   const pushConnected = Effect.gen(function* () {
