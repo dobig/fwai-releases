@@ -30,6 +30,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
 import { sha256Hex } from "../../link/linkEnvelopeRoute.ts";
+import { FwaiFeatureGate } from "../fwaiFeatureGate.ts";
 import createChannelTables from "../../persistence/fwai/Migrations/027_RelayMessages.ts";
 import * as RelayMessageChannel from "./RelayMessageChannel.ts";
 import {
@@ -192,6 +193,49 @@ it.effect("a written message starts a round", () =>
       [id],
     );
   }).pipe(Effect.scoped),
+);
+
+it.effect("tells a dev relay why each request went out", () =>
+  Effect.gen(function* () {
+    const ok: RelaySyncOutcome = {
+      _tag: "Ok",
+      response: { results: [], receive: [], more: false },
+    };
+    const { channel, calls, reconnect } = yield* makeChannel({
+      types: [RelayMessageTypes.handling({ definition: Note, handle: () => Effect.void })],
+      answers: [ok, { _tag: "Failed" }],
+    });
+    const reason = Effect.map(Queue.take(calls), (request) => request.reason);
+    assert.deepStrictEqual(yield* reason, ["start"]);
+    yield* channel.wake;
+    assert.deepStrictEqual(yield* reason, ["wake"]);
+    yield* TestClock.adjust("1 second");
+    assert.deepStrictEqual(yield* reason, ["retry"]);
+    yield* reconnect;
+    yield* TestClock.adjust("3 seconds");
+    assert.deepStrictEqual(yield* reason, ["reconnect"]);
+    yield* channel.send({ type: Note.type, key: "k", body: { text: "hi" } });
+    assert.deepStrictEqual(yield* reason, ["send"]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a staging or prod server sends no reason", () =>
+  Effect.forEach(["staging", "prod"] as const, (environment) =>
+    Effect.gen(function* () {
+      const { channel, calls } = yield* makeChannel({
+        types: [RelayMessageTypes.handling({ definition: Note, handle: () => Effect.void })],
+      });
+      assert.notProperty(yield* Queue.take(calls), "reason");
+      yield* channel.wake;
+      assert.notProperty(yield* Queue.take(calls), "reason");
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(FwaiFeatureGate, {
+        ...FwaiFeatureGate.defaultValue(),
+        environment,
+      }),
+    ),
+  ),
 );
 
 const sentIds = (request: RelayMessagesSyncRequest) =>

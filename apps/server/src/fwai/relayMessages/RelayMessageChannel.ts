@@ -2,6 +2,8 @@ import {
   RELAY_MESSAGES_SYNC_PATH,
   RelayMessagesConflictError,
   RelayMessagesSyncResponse,
+  withRelaySyncReason,
+  type RelayEnvironmentSyncReason,
   type RelayMessagesSyncRequest,
 } from "@t3tools/contracts/fwai/relayApi";
 import * as Cause from "effect/Cause";
@@ -48,7 +50,7 @@ import {
   chatBotDesktopHandlings,
 } from "../../chatBot/ChatBotChannel.ts";
 import * as ChatBotTopicStore from "../../chatBot/ChatBotTopicStore.ts";
-import { fwaiServerFeatureOpen } from "../fwaiFeatureGate.ts";
+import { FwaiFeatureGate, fwaiServerFeatureOpen } from "../fwaiFeatureGate.ts";
 import * as RelayMessageTypes from "./RelayMessageTypes.ts";
 import * as LinkChannelPort from "./link/LinkChannelPort.ts";
 import { ShareAcceptedSignal } from "./share/ShareAcceptedSignal.ts";
@@ -174,11 +176,18 @@ const make = Effect.gen(function* () {
   const binding = yield* RelayMessageBinding;
   const transport = yield* RelayMessageTransport;
   const reconnects = yield* RelayMessageReconnects;
+  const { environment } = yield* FwaiFeatureGate;
   // Sliding: triggers that arrive during a round collapse into one more round.
   const rounds = yield* Queue.sliding<void>(1);
   const inbox = yield* Queue.sliding<void>(1);
   const runs = yield* Queue.sliding<void>(1);
-  const trigger = Queue.offer(rounds, undefined).pipe(Effect.asVoid);
+  // Why the next request goes out, for the dev relay's log; `more` is what one says when nothing
+  // else asked for it.
+  const reasons = new Set<RelayEnvironmentSyncReason>();
+  const trigger = (reason: RelayEnvironmentSyncReason) =>
+    Effect.sync(() => {
+      if (reason !== "more") reasons.add(reason);
+    }).pipe(Effect.andThen(Queue.offer(rounds, undefined)), Effect.asVoid);
   const triggerInbox = Queue.offer(inbox, undefined).pipe(Effect.asVoid);
   const triggerRuns = Queue.offer(runs, undefined).pipe(Effect.asVoid);
   const roundEnds = yield* PubSub.unbounded<RoundEnd>();
@@ -194,15 +203,16 @@ const make = Effect.gen(function* () {
   // The round waiting on the network, if any. A `prompt` write abandons it unless it carries a
   // `prompt` message itself; `finish` and `store` are never cut short.
   let inFlight: { prompt: boolean; readonly abandon: Deferred.Deferred<void> } | null = null;
-  const force = Effect.sync(() => {
-    forced = true;
-  }).pipe(Effect.andThen(trigger));
+  const force = (reason: RelayEnvironmentSyncReason) =>
+    Effect.sync(() => {
+      forced = true;
+    }).pipe(Effect.andThen(trigger(reason)));
   // Inside the writer's transaction: it only signals, since waiting on the round would wait on
   // the writer's own lock.
   const onPrompt = Effect.sync(() => {
     forced = true;
     if (inFlight !== null && !inFlight.prompt) Deferred.doneUnsafe(inFlight.abandon, Effect.void);
-  }).pipe(Effect.andThen(trigger));
+  }).pipe(Effect.andThen(trigger("send")));
 
   const replaced = yield* RelayMessageTypes.DesktopBindingReplaced;
   const core = yield* makeRelayMessageCore({
@@ -212,7 +222,7 @@ const make = Effect.gen(function* () {
     stampBinding: binding.peek,
     onBinding: (next) => PubSub.publish(bindingEvents, next).pipe(Effect.asVoid),
     onBindingReplaced: (key) => Effect.forEach(replaced, (hook) => hook(key), { discard: true }),
-    onSend: trigger,
+    onSend: trigger("send"),
     onPrompt,
   });
   yield* core.start();
@@ -224,7 +234,7 @@ const make = Effect.gen(function* () {
     if (at === null) return;
     const delay = Math.max(at - (yield* Effect.clockWith((clock) => clock.currentTimeMillis)), 0);
     retryTimer = yield* Effect.sleep(Duration.millis(delay)).pipe(
-      Effect.andThen(trigger),
+      Effect.andThen(trigger("retry")),
       Effect.forkScoped,
     );
   });
@@ -243,12 +253,18 @@ const make = Effect.gen(function* () {
     inFlight = flight;
     const sent = yield* Effect.gen(function* () {
       const next = yield* core.begin();
-      if (next === null) return null;
+      if (next === null) {
+        reasons.clear();
+        return null;
+      }
+      if (failures > 0) reasons.add("retry");
+      const why = reasons.size === 0 ? (["more"] as const) : [...reasons];
+      reasons.clear();
       flight.prompt = next.prompt;
       // A `prompt` write that came while the request was built and is not in it.
       if (!next.prompt && Deferred.isDoneUnsafe(abandon)) return { next, outcome: null };
       const answer = transport
-        .sync(next.binding, next.request)
+        .sync(next.binding, withRelaySyncReason(environment, next.request, why))
         .pipe(
           Effect.timeoutOption(Duration.millis(next.timeoutMs)),
           Effect.map(Option.getOrElse(() => failedOutcome)),
@@ -275,7 +291,8 @@ const make = Effect.gen(function* () {
       // Abandoned: no conclusion for its rows and no failure; a later seq goes out at once.
       yield* Effect.annotateCurrentSpan({ "relay_messages.outcome": "Abandoned" });
       yield* core.abandon(next);
-      yield* force;
+      // Only a `prompt` write abandons a round; its request may have taken that reason.
+      yield* force("send");
       return yield* end("abandoned");
     }
     const finished = yield* core.finish(next, outcome);
@@ -293,14 +310,14 @@ const make = Effect.gen(function* () {
       const delay = Math.min(FAILURE_BACKOFF_MS * 2 ** (failures - 1), max);
       backoffUntil = (yield* Clock.currentTimeMillis) + delay;
       backoffTimer = yield* Effect.sleep(Duration.millis(delay)).pipe(
-        Effect.andThen(trigger),
+        Effect.andThen(trigger("retry")),
         Effect.forkScoped,
       );
       return yield* end("failed");
     }
     failures = 0;
     backoffUntil = 0;
-    if (finished.again) yield* trigger;
+    if (finished.again) yield* trigger("more");
     yield* retryAt(core.nextKeyRetry());
     // Only an older relay (404) ends a round neither answered nor to be repeated.
     yield* end(
@@ -315,7 +332,7 @@ const make = Effect.gen(function* () {
           (cause) => !Cause.hasInterrupts(cause),
           (cause) =>
             Effect.logWarning("The message channel round failed", { cause }).pipe(
-              Effect.andThen(trigger),
+              Effect.andThen(trigger("retry")),
               Effect.delay(Duration.millis(FAILURE_BACKOFF_MS)),
             ),
         ),
@@ -397,14 +414,14 @@ const make = Effect.gen(function* () {
         }
         connectedBefore = true;
         yield* core.resume;
-        yield* force;
+        yield* force("reconnect");
         yield* PubSub.publish(reconnectEvents, undefined);
       }),
     ),
     Effect.forkScoped,
   );
 
-  yield* trigger;
+  yield* trigger("start");
   yield* triggerInbox;
   yield* triggerRuns;
 
@@ -415,7 +432,7 @@ const make = Effect.gen(function* () {
       const progress = yield* PubSub.subscribe(processed);
       // Rounds numbered after this one started after the call, and see `forced`.
       const after = roundCount;
-      yield* force;
+      yield* force("catch-up");
       for (;;) {
         const ended = yield* PubSub.take(ends);
         if (ended.round <= after) continue;
@@ -439,7 +456,7 @@ const make = Effect.gen(function* () {
 
   return Context.make(
     RelayMessageChannel,
-    RelayMessageChannel.of({ send: core.send, wake: force, bindings, reconnected }),
+    RelayMessageChannel.of({ send: core.send, wake: force("wake"), bindings, reconnected }),
   ).pipe(Context.add(RelayMessageCatchUp, RelayMessageCatchUp.of({ catchUp, synced })));
 });
 

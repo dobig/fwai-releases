@@ -5,6 +5,7 @@ import {
   RelayMessageType,
   type RelayMessageTypeDefinition,
 } from "./relayMessages.ts";
+import { RelaySyncReasonField } from "./relaySyncReason.ts";
 
 // fwai: the clients' entry to the message channel: phones, the web and desktop windows send
 // the same `RelayMessage`s an environment does and read topics, under their account sign-in. The
@@ -50,6 +51,8 @@ export const RelayClientSyncRequest = Schema.Struct({
   account: Schema.String,
   send: Schema.Array(Schema.Unknown).check(Schema.isMaxLength(RELAY_CLIENT_SYNC_MAX_SEND)),
   have: Schema.Array(RelayClientHave).check(Schema.isMaxLength(RELAY_CLIENT_SYNC_MAX_HAVE)),
+  /** Why it went out (`RELAY_CLIENT_SYNC_REASONS`); dev builds only, for the relay's log. */
+  reason: RelaySyncReasonField,
 });
 export type RelayClientSyncRequest = typeof RelayClientSyncRequest.Type;
 

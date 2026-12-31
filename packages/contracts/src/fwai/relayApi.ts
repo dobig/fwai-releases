@@ -1495,6 +1495,7 @@ export type FwaiRelayApi = typeof FwaiRelayApi;
 export * from "./featureGuides.ts";
 export * from "./relayMessages.ts";
 export * from "./relayClientSync.ts";
+export * from "./relaySyncReason.ts";
 export * from "./relayChatSync.ts";
 export * from "./relayChatSend.ts";
 export * from "./relayChatOperations.ts";

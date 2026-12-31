@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { RelaySyncReasonField } from "./relaySyncReason.ts";
+
 // fwai: the one message channel between an environment (the desktop server) and the relay.
 // Content travels only on the sync request the environment makes; the relay can only wake the
 // environment, and a wake carries nothing. The wire format is hard to change once shipped: add
@@ -97,6 +99,8 @@ export const RelayMessagesSyncRequest = Schema.Struct({
   /** Delivery ids written to disk. */
   ack: Schema.Array(RelayMessageId).check(Schema.isMaxLength(RELAY_MESSAGES_MAX_ACK)),
   send: Schema.Array(Schema.Unknown).check(Schema.isMaxLength(RELAY_MESSAGES_MAX_SEND)),
+  /** Why it went out (`RELAY_ENVIRONMENT_SYNC_REASONS`); dev builds only, for the relay's log. */
+  reason: RelaySyncReasonField,
 });
 export type RelayMessagesSyncRequest = typeof RelayMessagesSyncRequest.Type;
 

@@ -4,6 +4,7 @@ import {
   RelayClientIncrementalPos,
   defineRelayClientTopic,
   defineRelayMessageType,
+  withRelaySyncReason,
   type RelayClientSyncRequest,
   type RelayClientSyncResponse,
 } from "@t3tools/contracts/fwai/relayApi";
@@ -1390,4 +1391,71 @@ describe("an operation's one-off read-back", () => {
         yield* w.noRequest;
       }).pipe(Effect.scoped),
   );
+});
+
+describe("why a request went out", () => {
+  it.effect("names what asked for it, each once, merged while a request was out", () =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      yield* w.engine.follow(listItem);
+      const first = yield* w.take;
+      expect(first.request.reason).toEqual(["follow"]);
+      yield* w.engine.hint(listItem);
+      yield* w.engine.wake("foreground");
+      yield* w.engine.hint(listItem);
+      yield* w.answer(first, {});
+      const second = yield* w.take;
+      expect(second.request.reason).toEqual(["hint", "foreground"]);
+      yield* w.answer(second, {});
+      yield* w.engine.pushConnected;
+      const third = yield* w.take;
+      expect(third.request.reason).toEqual(["push-connected"]);
+      yield* w.answer(third, { pending: [listItem] });
+      // Nothing new asked: the relay left work.
+      const fourth = yield* w.take;
+      expect(fourth.request.reason).toEqual(["more"]);
+      yield* w.answer(fourth, {});
+      yield* w.noRequest;
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("says retry once a request failed, on either line", () =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      yield* w.engine.follow(logItem);
+      yield* w.fail(yield* w.take, "failed");
+      yield* w.engine.idle;
+      yield* TestClock.adjust("1 second");
+      const read = yield* w.take;
+      expect(read.request.reason).toEqual(["retry"]);
+      yield* w.answer(read, {});
+      yield* w.noRequest;
+
+      const outcome = yield* w.engine.submit({
+        type: Chat.type,
+        key: "c1",
+        body: { clientMessageId: "m1" },
+      });
+      const send = yield* w.take;
+      expect(send.request.reason).toEqual(["send"]);
+      yield* w.fail(send, "failed");
+      yield* w.engine.idle;
+      yield* TestClock.adjust("1 second");
+      const again = yield* w.take;
+      expect(again.request.reason).toEqual(["retry"]);
+      yield* w.answer(again, { results: [{ id: idOf(again) }] });
+      expect(yield* outcome).toEqual({ _tag: "Accepted" });
+    }).pipe(Effect.scoped),
+  );
+
+  it("is sent by dev builds only", () => {
+    const request = { account: "acct-a", send: [], have: [] };
+    expect(withRelaySyncReason("dev", request, ["hint", "hint", "send"])).toEqual({
+      ...request,
+      reason: ["hint", "send"],
+    });
+    for (const environment of ["staging", "prod"]) {
+      expect(withRelaySyncReason(environment, request, ["hint"])).toEqual(request);
+    }
+  });
 });

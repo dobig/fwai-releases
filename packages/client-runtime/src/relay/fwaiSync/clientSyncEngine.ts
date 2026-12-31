@@ -6,7 +6,9 @@ import {
   RelayClientReceive,
   assertClientOperationType,
   relayMessageJsonBytes,
+  withRelaySyncReason,
   type RelayClientHave,
+  type RelayClientSyncReason,
   type RelayClientSyncRequest,
   type RelayClientSyncResponse,
   type RelayClientTopicDefinition,
@@ -338,19 +340,39 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
   /** The last send run found no network: the line waits for a kick instead of running again. */
   let sendHeld = false;
 
+  /**
+   * Why each line's next request goes out, for the dev relay's log: kicks add, a request takes.
+   * `more` (work the last answer left) is what a request says when nothing else asked for it.
+   */
+  const readReasons = new Set<RelayClientSyncReason>();
+  const sendReasons = new Set<RelayClientSyncReason>();
+  const addReason = (reasons: Set<RelayClientSyncReason>, reason: RelayClientSyncReason) => {
+    if (reason !== "more") reasons.add(reason);
+  };
+  const takeReasons = (reasons: Set<RelayClientSyncReason>, retry: boolean) => {
+    if (retry) reasons.add("retry");
+    const taken = reasons.size === 0 ? (["more"] as const) : [...reasons];
+    reasons.clear();
+    return taken;
+  };
+
   const lineState: LineState = { busy: false, kicked: false };
   const readLine = yield* SubscriptionRef.make(lineState);
   const sendLine = yield* SubscriptionRef.make(lineState);
   const readKicks = yield* Queue.sliding<void>(1);
   const sendKicks = yield* Queue.sliding<void>(1);
-  const kickRead = SubscriptionRef.update(readLine, (state) => ({ ...state, kicked: true })).pipe(
-    Effect.andThen(Queue.offer(readKicks, undefined)),
-    Effect.asVoid,
-  );
-  const kickSend = SubscriptionRef.update(sendLine, (state) => ({ ...state, kicked: true })).pipe(
-    Effect.andThen(Queue.offer(sendKicks, undefined)),
-    Effect.asVoid,
-  );
+  const kickRead = (reason: RelayClientSyncReason) =>
+    Effect.sync(() => addReason(readReasons, reason)).pipe(
+      Effect.andThen(SubscriptionRef.update(readLine, (state) => ({ ...state, kicked: true }))),
+      Effect.andThen(Queue.offer(readKicks, undefined)),
+      Effect.asVoid,
+    );
+  const kickSend = (reason: RelayClientSyncReason) =>
+    Effect.sync(() => addReason(sendReasons, reason)).pipe(
+      Effect.andThen(SubscriptionRef.update(sendLine, (state) => ({ ...state, kicked: true }))),
+      Effect.andThen(Queue.offer(sendKicks, undefined)),
+      Effect.asVoid,
+    );
   let readTimer: Fiber.Fiber<void> | undefined;
   let sendTimer: Fiber.Fiber<void> | undefined;
   const schedule = Effect.fn("ClientSyncEngine.schedule")(function* (
@@ -372,9 +394,10 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       (state) => state.dirty && state.notBefore > 0 && !unsupportedTopics.has(state.ref.topic),
     );
     if (waiting.length === 0 || !usable()) return;
+    const first = waiting.reduce((a, b) => (b.notBefore < a.notBefore ? b : a));
     readTimer = yield* schedule(
-      Math.min(...waiting.map((state) => state.notBefore)),
-      kickRead,
+      first.notBefore,
+      kickRead(first.failures > 0 ? "retry" : "more"),
       readTimer,
     );
   });
@@ -394,7 +417,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       .map((operation) => operation.retryAt);
     if (sendNotBefore > 0 && sendable()) times.push(sendNotBefore);
     if (times.length === 0) return;
-    sendTimer = yield* schedule(Math.min(...times), kickSend, sendTimer);
+    sendTimer = yield* schedule(Math.min(...times), kickSend("retry"), sendTimer);
   });
   const usable = () => open && !fallback && account !== null;
   const topicServed = (topic: string) => usable() && !unsupportedTopics.has(topic);
@@ -688,7 +711,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     const legacy = lasting().filter((state) => newlyUnsupported.has(state.ref.topic));
     yield* readLegacy(legacy.map((state) => state.ref));
     // Either line may leave items to read again; the read line asks for them (or waits).
-    if (asked.some((entry) => entry.state.dirty)) yield* kickRead;
+    if (asked.some((entry) => entry.state.dirty)) yield* kickRead("more");
   });
 
   /** Marks items as in a request; their buffered pushes apply when it ends, however it ends. */
@@ -713,11 +736,14 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     fallback = true;
     yield* Effect.logInfo("The relay has no client sync entry; using the old endpoints");
     yield* readLegacy(lasting().map((state) => state.ref));
-    yield* kickSend;
+    yield* kickSend("fallback");
   });
 
   const runRead = Effect.gen(function* () {
-    if (!usable()) return;
+    if (!usable()) {
+      readReasons.clear();
+      return;
+    }
     const at = yield* now;
     const all = readAll;
     const candidates = lasting().filter(
@@ -726,6 +752,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     );
     if (candidates.length === 0) {
       readAll = false;
+      readReasons.clear();
       return;
     }
     const chosen = candidates.slice(0, RELAY_CLIENT_SYNC_MAX_HAVE);
@@ -743,6 +770,10 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     }
     const sentGeneration = generation;
     const sentAccount = account!;
+    const reasons = takeReasons(
+      readReasons,
+      chosen.some((state) => state.failures > 0),
+    );
     yield* Effect.annotateCurrentSpan({ "client_sync.have": have.length });
     const retryLater = Effect.gen(function* () {
       const failedAt = yield* now;
@@ -758,7 +789,13 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       asked,
       Effect.gen(function* () {
         const result = yield* Effect.result(
-          options.transport({ account: sentAccount, send: [], have }),
+          options.transport(
+            withRelaySyncReason(
+              options.environment,
+              { account: sentAccount, send: [], have },
+              reasons,
+            ),
+          ),
         );
         done = true;
         if (generation !== sentGeneration) return;
@@ -923,7 +960,10 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
 
   const runSend = Effect.gen(function* () {
     sendHeld = false;
-    if (queue.length === 0) return;
+    if (queue.length === 0) {
+      sendReasons.clear();
+      return;
+    }
     const offline = !(yield* online);
     if (offline) {
       // One never sent is not kept: no network, as `submit` says. Operations that wait for the
@@ -949,6 +989,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     const goesNow = (operation: PendingOperation) =>
       !operation.inFlight && !(offline && operation.handler.queueOffline === true);
     if (!open || fallback || account === null) {
+      sendReasons.clear();
       yield* legacyPass(queue.filter(goesNow));
       return;
     }
@@ -957,11 +998,14 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     );
     const at = yield* now;
     if (sendNotBefore > at) {
-      sendTimer = yield* schedule(sendNotBefore, kickSend, sendTimer);
+      sendTimer = yield* schedule(sendNotBefore, kickSend("retry"), sendTimer);
       return;
     }
     const batch = nextBatch(offline);
-    if (batch.length === 0) return;
+    if (batch.length === 0) {
+      sendReasons.clear();
+      return;
+    }
     const affectedStates = new Map<string, ItemState>();
     for (const operation of batch) {
       operation.inFlight = true;
@@ -990,6 +1034,10 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     for (const { state } of asked) state.holds += 1;
     const sentGeneration = generation;
     const sentAccount = account;
+    const reasons = takeReasons(
+      sendReasons,
+      batch.some((operation) => operation.sends > 1),
+    );
     let done = false;
     yield* Effect.gen(function* () {
       for (const operation of batch) {
@@ -1017,7 +1065,13 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
         served,
         Effect.gen(function* () {
           const result = yield* Effect.result(
-            options.transport({ account: sentAccount, send, have }),
+            options.transport(
+              withRelaySyncReason(
+                options.environment,
+                { account: sentAccount, send, have },
+                reasons,
+              ),
+            ),
           );
           done = true;
           for (const operation of batch) operation.inFlight = false;
@@ -1103,7 +1157,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
                 );
               }
             }
-            if (readAgain) yield* kickRead;
+            if (readAgain) yield* kickRead("send");
             return { overtaken, ran } satisfies Concluded;
           });
           const applied = new Map<string, unknown>();
@@ -1237,6 +1291,8 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     fallback = false;
     unsupportedTopics.clear();
     unsupportedTypes.clear();
+    readReasons.clear();
+    sendReasons.clear();
     sendNotBefore = 0;
     sendFailures = 0;
     for (const operation of queue.splice(0)) {
@@ -1257,7 +1313,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       held.dirty = true;
       held.notBefore = 0;
     }
-    if (topicServed(ref.topic)) yield* kickRead;
+    if (topicServed(ref.topic)) yield* kickRead("follow");
     else yield* readLegacy([ref]);
   });
 
@@ -1319,7 +1375,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     // The account may have changed while this was being made: never queue it for the new one.
     if (generation !== sentGeneration) return settled({ _tag: "Dropped" });
     queue.push(operation);
-    yield* kickSend;
+    yield* kickSend("send");
     return Deferred.await(operation.outcome);
   });
   const send = (input: Parameters<typeof submit>[0]) => Effect.flatten(submit(input));
@@ -1331,17 +1387,17 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     return true;
   });
 
-  const wake = Effect.fn("ClientSyncEngine.wake")(function* (_reason: ClientSyncWake) {
+  const wakeFor = Effect.fn("ClientSyncEngine.wake")(function* (reason: RelayClientSyncReason) {
     sendNotBefore = 0;
     for (const operation of queue) operation.retryAt = 0;
     if (account === null || items.size === 0) {
-      if (queue.length > 0) yield* kickSend;
+      if (queue.length > 0) yield* kickSend(reason);
       return;
     }
     if (!usable()) {
       yield* readLegacy(lasting().map((state) => state.ref));
       // The old endpoints send what waited for the network too.
-      if (queue.length > 0) yield* kickSend;
+      if (queue.length > 0) yield* kickSend(reason);
       return;
     }
     for (const state of lasting()) {
@@ -1350,14 +1406,15 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     }
     sendNotBefore = 0;
     readAll = true;
-    yield* kickRead;
+    yield* kickRead(reason);
     yield* readLegacy(
       lasting()
         .filter((state) => unsupportedTopics.has(state.ref.topic))
         .map((state) => state.ref),
     );
-    if (queue.length > 0) yield* kickSend;
+    if (queue.length > 0) yield* kickSend(reason);
   });
+  const wake = (reason: ClientSyncWake) => wakeFor(reason);
 
   const retry = Effect.gen(function* () {
     if (queue.length > 0) {
@@ -1381,7 +1438,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
       unsupportedTopics.clear();
       unsupportedTypes.clear();
     }
-    yield* wake("start");
+    yield* wakeFor("push-connected");
   }).pipe(Effect.withSpan("ClientSyncEngine.pushConnected"));
 
   const hint = Effect.fn("ClientSyncEngine.hint")(function* (ref: TopicRef) {
@@ -1390,7 +1447,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     if (!topicServed(ref.topic)) return yield* readLegacy([ref]);
     state.dirty = true;
     state.notBefore = 0;
-    yield* kickRead;
+    yield* kickRead("hint");
   });
 
   const push = Effect.fn("ClientSyncEngine.push")(function* (
@@ -1410,7 +1467,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     if (state.inFlight > 0) {
       state.dirty = true;
       state.notBefore = 0;
-      yield* kickRead;
+      yield* kickRead("push");
     }
   });
 
