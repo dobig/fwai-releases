@@ -9,6 +9,7 @@ import {
 import { personalAgentRequestThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import {
   AGENT_WAIT_SHOWN_AFTER_MS,
+  agentRequestCancellable,
   agentRequestNeedsDecision,
   agentRequestWaitKey,
 } from "@t3tools/client-runtime/sharing/personal-agent";
@@ -343,7 +344,7 @@ function SentDetails({ request }: { readonly request: AgentRequest }) {
         >
           {m(msg("Open thread"))}
         </Button>
-        {request.status === "pending" ? (
+        {agentRequestCancellable(request) ? (
           <Button
             size="xs"
             variant="ghost"

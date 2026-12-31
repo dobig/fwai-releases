@@ -73,11 +73,18 @@ export const AGENT_WAIT_SHOWN_AFTER_MS = 5_000;
 
 /** The state that, held unchanged, earns the waiting wording. */
 export function agentRequestWaitKey(request: AgentRequest): string {
-  return `${request.status}:${request.progress ?? ""}:${request.submitted?.commandId ?? ""}`;
+  return `${request.status}:${request.progress ?? ""}:${request.submitted?.commandId ?? ""}:${request.cancelling === true ? "cancelling" : ""}`;
 }
+
+/** The requester may still withdraw it: open, and no withdrawal of theirs on its way. */
+export const agentRequestCancellable = (request: AgentRequest): boolean =>
+  request.status === "pending" && request.cancelling !== true;
 
 /** One line for a request's state, as the requester sees it. */
 export function requesterStatusLabel(request: AgentRequest, waited = false): string {
+  if (request.cancelling === true && isAgentRequestOpen(request.status)) {
+    return waited ? "Cancels once their computer is online" : "Cancelling";
+  }
   switch (request.status) {
     case "pending":
       switch (request.progress) {

@@ -3,6 +3,7 @@ import {
   AGENT_WAIT_SHOWN_AFTER_MS,
   acceptDecision,
   actionLabel,
+  agentRequestCancellable,
   agentRequestWaitKey,
   findOrganizationMember,
   proposedTask,
@@ -17,6 +18,7 @@ import {
 import {
   type AgentDecision,
   type AgentRequest,
+  agentRequestWithdrawing,
   asksToHandleRequest,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -130,7 +132,9 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
       <Text className="text-sm text-foreground" numberOfLines={6}>
         {request.body}
       </Text>
-      {request.submitted !== undefined ? (
+      {agentRequestWithdrawing(request) ? (
+        <Text className="text-xs text-foreground-muted">Withdrawn by the sender</Text>
+      ) : request.submitted !== undefined ? (
         <Text className="text-xs text-foreground-muted">
           {waited ? "Submitted, waiting for your computer" : "Submitted"}
         </Text>
@@ -385,7 +389,7 @@ export function SentRequestCard(props: {
       {request.status === "rejected" && request.decision?.reason ? (
         <Text className="text-xs text-foreground-muted">{request.decision.reason}</Text>
       ) : null}
-      {request.status === "pending" ? (
+      {agentRequestCancellable(request) ? (
         <Button label="Cancel request" tone="text" onPress={onCancel} />
       ) : null}
     </View>

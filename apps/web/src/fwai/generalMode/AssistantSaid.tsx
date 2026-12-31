@@ -2,6 +2,7 @@
 // colleague's request with the reply it drafted (dobig/fwai_code#831).
 import {
   agentRequestAwaitsOwner,
+  agentRequestWithdrawing,
   type AgentProposedAction,
   type AgentRequest,
   type ThreadId,
@@ -107,7 +108,8 @@ function Greeting() {
 export function AssistantRequestMessage({ request }: { readonly request: AgentRequest }) {
   const m = useMessages();
   const name = useColleagueName(request.from.accountId);
-  const waiting = agentRequestAwaitsOwner(request);
+  // A withdrawal waiting for the computer leaves nothing to decide.
+  const waiting = agentRequestAwaitsOwner(request) && !agentRequestWithdrawing(request);
   const summary = proposalSummaryCopy(request, m);
   return (
     <Message>
@@ -146,7 +148,7 @@ function Quote({ children }: { readonly children: ReactNode }) {
 }
 
 function Outcome({ request, name }: { readonly request: AgentRequest; readonly name: string }) {
-  switch (request.status) {
+  switch (agentRequestWithdrawing(request) ? "cancelled" : request.status) {
     case "replied":
       return (
         <T>

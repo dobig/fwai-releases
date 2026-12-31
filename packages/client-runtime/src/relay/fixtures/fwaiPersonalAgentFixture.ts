@@ -132,6 +132,33 @@ function requests(nowMs: number): Array<AgentRequest> {
         expiresAt: at(12 - 7 * 24 * 60),
       },
     },
+    {
+      ...request({
+        id: "fixture-agent-request-dave",
+        from: "fixture-user-dave",
+        threadTitle: "Staging certificates",
+        minutesAgo: 18,
+        body: "Does the staging TLS certificate renew on its own, or do I need to rotate it by hand before it expires next week?",
+        context: null,
+        proposal: {
+          summary:
+            "Dave asks whether the staging certificate renews by itself. The ops thread says it renews 30 days before expiry.",
+          action: { kind: "answer" },
+          draft:
+            "It renews on its own, 30 days before expiry; the last renewal ran on the 3rd. Nothing to rotate by hand.",
+          disclosure: ["When the staging certificate renews"],
+          suspicious: [],
+          proposedAt: at(16),
+        },
+      }),
+      // Dave withdrew it; your computer has yet to confirm.
+      submitted: {
+        commandId: "fixture-command-dave",
+        kind: "cancel",
+        at: at(4),
+        expiresAt: at(-7 * 24 * 60),
+      },
+    },
   ];
 }
 
@@ -299,11 +326,12 @@ const relay =
               ? null
               : "not_found";
           case RelayClientAgentCancel.type:
-            return change(String(body.requestId), (request) => ({
-              ...request,
-              status: "cancelled",
-              updatedAt: at,
-            }))
+            // On the channel a withdrawal waits for the computer handling it, which never answers here.
+            return change(String(body.requestId), (request) =>
+              legacy
+                ? { ...request, status: "cancelled", updatedAt: at }
+                : { ...request, cancelling: true },
+            )
               ? null
               : "not_found";
           case RelayClientAgentBlock.type: {

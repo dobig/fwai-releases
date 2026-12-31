@@ -333,13 +333,19 @@ export const agentDesktopHandlings = (
               if (row === null || row.request === null || row.generation !== body.generation) {
                 return;
               }
+              // A withdrawal that does not apply is not the owner's to hear of: the requester sees
+              // the request's real state once the relay has the command concluded.
+              const ownError = (message: string) =>
+                body.command.kind === "cancel" ? null : message;
               if (!row.open || row.forward !== null) {
                 yield* rows.put({
                   ...row,
                   lastCommandId: body.commandId,
-                  commandError: row.open
-                    ? "A forward of this request is still on its way."
-                    : "The request already ended.",
+                  commandError: ownError(
+                    row.open
+                      ? "A forward of this request is still on its way."
+                      : "The request already ended.",
+                  ),
                   dirty: row.open,
                   updatedAt: at,
                 });
@@ -350,7 +356,7 @@ export const agentDesktopHandlings = (
                 rows.put({
                   ...row,
                   lastCommandId: body.commandId,
-                  commandError: refusal.message,
+                  commandError: ownError(refusal.message),
                   dirty: true,
                   updatedAt: at,
                 });
@@ -408,13 +414,22 @@ export const agentDesktopHandlings = (
                 typeof body.commandId === "string"
                   ? body.commandId
                   : null;
+              const cancel =
+                typeof body === "object" &&
+                body !== null &&
+                "command" in body &&
+                typeof body.command === "object" &&
+                body.command !== null &&
+                "kind" in body.command &&
+                body.command.kind === "cancel";
               const row = yield* rows.get(accountId, "handling", delivery.key);
               if (row === null || commandId === null || !row.open) return;
               yield* rows.put({
                 ...row,
                 lastCommandId: commandId,
-                commandError:
-                  reason === RelayMessageRefusal.expired
+                commandError: cancel
+                  ? null
+                  : reason === RelayMessageRefusal.expired
                     ? "The decision reached this computer too late."
                     : "This computer could not carry out the decision.",
                 dirty: true,

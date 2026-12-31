@@ -178,6 +178,11 @@ export const AgentRequest = Schema.Struct({
   expiresAt: IsoDateTime,
   /** The requester's view only. */
   progress: Schema.optionalKey(AgentRequestProgress),
+  /**
+   * The requester's view only: their withdrawal waits for the handling computer. `progress` keeps
+   * its value meanwhile, since older clients know no other.
+   */
+  cancelling: Schema.optionalKey(Schema.Literal(true)),
   /** The owner's view only: a decision waiting for the handling computer. */
   submitted: Schema.optionalKey(AgentSubmittedCommand),
   /** The owner's view only: why the handling computer could not carry out the last decision. */
@@ -619,6 +624,10 @@ export const agentProposedAfterExecution = ({ execution, proposal }: AgentReques
   proposal !== null &&
   (execution?.state === "done" || execution?.state === "failed") &&
   proposal.proposedAt > execution.updatedAt;
+
+/** The owner's view: the requester withdrew it, and the handling computer has yet to confirm. */
+export const agentRequestWithdrawing = (request: AgentRequest): boolean =>
+  request.submitted?.kind === "cancel";
 
 /** Requests a person may still decide on. */
 export function agentRequestAwaitsOwner(request: AgentRequest): boolean {

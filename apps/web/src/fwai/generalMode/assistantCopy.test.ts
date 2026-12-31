@@ -1,7 +1,12 @@
 import { AGENT_HANDLE_REQUEST, type AgentRequest } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
-import { proposalSummaryCopy, wasHandledByAgent } from "./assistantCopy";
+import {
+  proposalSummaryCopy,
+  receivedRequestStatusCopy,
+  sentRequestStatusCopy,
+  wasHandledByAgent,
+} from "./assistantCopy";
 
 const m = ((text: string) => `translated: ${text}`) as never;
 const request = (action: object | null, decided: object | null = null, summary = "Its own words") =>
@@ -28,4 +33,17 @@ it("leads to the agent's thread only where there is one", () => {
   expect(wasHandledByAgent(request(AGENT_HANDLE_REQUEST, AGENT_HANDLE_REQUEST))).toBe(true);
   expect(wasHandledByAgent(request(answer))).toBe(true);
   expect(wasHandledByAgent(request(null))).toBe(true);
+});
+
+it("a withdrawal waiting for the computer: cancelling to the sender, withdrawn to the recipient", () => {
+  const cancelling = { status: "pending", progress: "received", cancelling: true } as AgentRequest;
+  expect(sentRequestStatusCopy(cancelling)).toBe("Cancelling");
+  expect(sentRequestStatusCopy(cancelling, true)).toBe("Cancels once their computer is online");
+  const withdrawn = {
+    status: "pending",
+    proposal: null,
+    submitted: { commandId: "acmd_1", kind: "cancel", at: "t", expiresAt: "t" },
+  } as unknown as AgentRequest;
+  expect(receivedRequestStatusCopy(withdrawn)).toBe("Withdrawn by the sender");
+  expect(receivedRequestStatusCopy(withdrawn, true)).toBe("Withdrawn by the sender");
 });

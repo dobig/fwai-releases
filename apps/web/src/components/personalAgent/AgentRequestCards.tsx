@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   AGENT_WAIT_SHOWN_AFTER_MS,
+  agentRequestCancellable,
   agentRequestWaitKey,
   proposedTask,
   requestsForApproval,
@@ -368,7 +369,7 @@ function ThreadAgentRequestCards({
             <span className="text-muted-foreground">{m(msg("Asked"))}</span>
             <Colleague userId={request.toAccountId} />
             <SentStatus request={request} />
-            {request.status === "pending" ? (
+            {agentRequestCancellable(request) ? (
               <Button
                 className="ml-auto"
                 size="xs"

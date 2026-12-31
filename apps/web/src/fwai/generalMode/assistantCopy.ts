@@ -1,6 +1,8 @@
 import {
   agentRequestAwaitsOwner,
+  agentRequestWithdrawing,
   asksToHandleRequest,
+  isAgentRequestOpen,
   type AgentProposedAction,
   type AgentRequest,
 } from "@t3tools/contracts";
@@ -60,6 +62,9 @@ export const wasHandledByAgent = ({ decision, proposal }: AgentRequest): boolean
  * so a wait on the other computer shows as one.
  */
 export function sentRequestStatusCopy(request: AgentRequest, waited = false): string {
+  if (request.cancelling === true && isAgentRequestOpen(request.status)) {
+    return waited ? msg("Cancels once their computer is online") : msg("Cancelling");
+  }
   switch (request.status) {
     case "pending":
       switch (request.progress) {
@@ -95,6 +100,7 @@ export function sentRequestStatusCopy(request: AgentRequest, waited = false): st
 
 /** A request's state as its recipient sees it. */
 export function receivedRequestStatusCopy(request: AgentRequest, waited = false): string {
+  if (agentRequestWithdrawing(request)) return msg("Withdrawn by the sender");
   if (request.submitted !== undefined) {
     return waited ? msg("Submitted, waiting for your computer") : msg("Submitted");
   }

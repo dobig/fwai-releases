@@ -12,6 +12,8 @@ import {
 
 import {
   acceptDecision,
+  agentRequestCancellable,
+  agentRequestWaitKey,
   chooseAgentModel,
   defaultAgentModel,
   parseAskCommand,
@@ -19,6 +21,7 @@ import {
   requestsAwaitingDecision,
   requestsForApproval,
   requestsForThread,
+  requesterStatusLabel,
   withExtraReadPath,
   withProjectGrant,
   withSendTarget,
@@ -83,6 +86,22 @@ describe("acceptDecision", () => {
 });
 
 describe("request lists", () => {
+  it("a withdrawal on its way: cancelling for the requester, nothing to decide for the owner", () => {
+    const cancelling = request({ progress: "received", cancelling: true });
+    expect(requesterStatusLabel(cancelling)).toBe("Cancelling");
+    expect(requesterStatusLabel(cancelling, true)).toBe("Cancels once their computer is online");
+    expect(agentRequestCancellable(cancelling)).toBe(false);
+    expect(agentRequestCancellable(request({ progress: "received" }))).toBe(true);
+    // The wait starts over: "Received" may have stood long before the withdrawal.
+    expect(agentRequestWaitKey(cancelling)).not.toBe(
+      agentRequestWaitKey(request({ progress: "received" })),
+    );
+    const withdrawn = request({
+      submitted: { commandId: "acmd_1", kind: "cancel", at: "t", expiresAt: "t" },
+    });
+    expect(requestsAwaitingDecision([withdrawn])).toEqual([]);
+  });
+
   it("shows a thread only the requests it sent", () => {
     const mine = request();
     const other = request({
