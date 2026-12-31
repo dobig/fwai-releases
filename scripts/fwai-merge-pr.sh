@@ -8,7 +8,7 @@
 # It merges only when the PR targets main, is open, not a draft, has no `needs-human`, has
 # `agent:approved`, has no conflicts, no check on its head failed or still runs, and `fwai CI` passed
 # on its current head, reported by GitHub Actions from .github/workflows/fwai-ci.yml. It merges with
-# --match-head-commit, squash (`upstream-sync`: a merge commit). It never waits: on a running check
+# --match-head-commit, squash. It never waits: on a running check
 # it exits 22/27 and the caller waits for GitHub's notification (watch_pull_request), then runs it
 # again.
 #
@@ -185,11 +185,8 @@ pending="$(jq -r '[.[] | select(.state == "pending") | .name] | join(", ")' <<<"
 [ "$(field .mergeable)" = MERGEABLE ] ||
   refuse 16 "GitHub has not computed whether #$pr merges cleanly yet; reading it started that, run this once more"
 
-method=--squash
-! has_label upstream-sync || method=--merge
-
 echo "fwai-merge-pr: merging #$pr ($title) at $head, $ci_name passed ($ci_url)"
-gh pr merge "$pr" -R "$repo" "$method" --delete-branch --match-head-commit "$head" ||
+gh pr merge "$pr" -R "$repo" --squash --delete-branch --match-head-commit "$head" ||
   refuse 30 "gh pr merge failed for #$pr at $head; read #$pr and run this again"
 
 echo "fwai-merge-pr: merged #$pr"
