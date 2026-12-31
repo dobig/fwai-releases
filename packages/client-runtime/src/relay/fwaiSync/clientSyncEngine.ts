@@ -209,6 +209,11 @@ export interface ClientSyncEngine {
   readonly withdraw: (id: string) => Effect.Effect<boolean>;
   /** App start, foreground, network back or the fallback timer: read everything followed. */
   readonly wake: (reason: ClientSyncWake) => Effect.Effect<void>;
+  /**
+   * A network notice that changes nothing (a repeat, or unknown and online): failed reads and
+   * operations waiting for a retry go now. Reads nothing else, and nothing the old way.
+   */
+  readonly retry: Effect.Effect<void>;
   /** The push channel (re)connected: try the relay again after a 404, and read everything. */
   readonly pushConnected: Effect.Effect<void>;
   /** A push that only says a topic changed. */
@@ -1354,6 +1359,22 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     if (queue.length > 0) yield* kickSend;
   });
 
+  const retry = Effect.gen(function* () {
+    if (queue.length > 0) {
+      sendNotBefore = 0;
+      for (const operation of queue) operation.retryAt = 0;
+      yield* kickSend;
+    }
+    if (!usable()) return;
+    let waiting = false;
+    for (const state of lasting()) {
+      if (!state.dirty || unsupportedTopics.has(state.ref.topic)) continue;
+      state.notBefore = 0;
+      waiting = true;
+    }
+    if (waiting) yield* kickRead;
+  }).pipe(Effect.withSpan("ClientSyncEngine.retry"));
+
   const pushConnected = Effect.gen(function* () {
     if (fallback) {
       fallback = false;
@@ -1406,6 +1427,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
     send,
     withdraw,
     wake,
+    retry,
     pushConnected,
     hint,
     push,

@@ -80,6 +80,8 @@ export class RelayPersonalAgent extends Context.Service<
   {
     readonly state: SubscriptionRef.SubscriptionRef<RelayPersonalAgentState>;
     readonly refresh: Effect.Effect<void>;
+    /** As `RelaySharedThreads.refreshOnForeground`, for the agent's inbox. */
+    readonly refreshOnForeground: Effect.Effect<void>;
     /** The request as it is now; on the message channel, unknown when its read-back missed. */
     readonly decide: (input: {
       readonly requestId: string;
@@ -216,6 +218,7 @@ export const onChannel = Effect.fn("RelayPersonalAgent.onChannel")(function* (
   return RelayPersonalAgent.of({
     state,
     refresh: sync.readNow(AgentSharesSync.AGENT_TOPIC),
+    refreshOnForeground: sync.signIn,
     decide: Effect.fn("RelayPersonalAgent.decide")(function* (input) {
       const data = yield* operate(
         RelayClientAgentDecide.type,
@@ -354,6 +357,7 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
   return RelayPersonalAgent.of({
     state,
     refresh,
+    refreshOnForeground: refresh,
     decide,
     cancel,
     setBlocked,

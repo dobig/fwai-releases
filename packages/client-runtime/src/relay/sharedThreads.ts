@@ -20,7 +20,11 @@ import * as SharedThreadEvents from "./sharedThreadEvents.ts";
 import { RelayConnectionRegistration, isSharedEnvironmentEntry } from "../connection/catalog.ts";
 import * as Connectivity from "../connection/connectivity.ts";
 import { mapManagedRelayError } from "../connection/errors.ts";
-import type { ConnectionAttemptError, ConnectionBlockedError } from "../connection/model.ts";
+import type {
+  ConnectionAttemptError,
+  ConnectionBlockedError,
+  NetworkStatus,
+} from "../connection/model.ts";
 import { RelayConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
@@ -89,6 +93,11 @@ export class RelaySharedThreads extends Context.Service<
   {
     readonly state: SubscriptionRef.SubscriptionRef<RelaySharedThreadsState>;
     readonly refresh: Effect.Effect<void>;
+    /**
+     * What a screen runs when the app comes forward. On the message channel the engine reads on
+     * that same wake, so this only signs in (a first read when nothing was followed yet).
+     */
+    readonly refreshOnForeground: Effect.Effect<void>;
     readonly orgRequests: SubscriptionRef.SubscriptionRef<OrgShareRequestsState>;
     /** Re-reads the pending requests, also for an account the relay last refused. */
     readonly refreshOrgRequests: Effect.Effect<void, ManagedRelay.ManagedRelayClientError>;
@@ -349,7 +358,9 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
         } else {
           yield* Queue.offer(kicks, undefined);
         }
-        if (reason !== "network-changed") {
+        // Another network (Wi-Fi and cellular): pushes may have been lost on the way.
+        if (reason === "network-changed") yield* sync.wake("network");
+        else {
           // Agent requests and chat catch up with shares: a hint missed while away is never resent.
           yield* refreshAll("foreground").pipe(Effect.forkScoped);
           // A new account starts from scratch, whatever the socket says.
@@ -366,11 +377,23 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
     ),
     Effect.forkScoped,
   );
+  // Only the network coming back reads everything: phones repeat the same state on every return
+  // to the foreground and on each path update, and those only send what waits for a retry.
+  // Seeded beside the subscription, never before it: on phones the first read waits on native code.
+  let network: NetworkStatus | undefined;
+  yield* connectivity.status.pipe(
+    Effect.tap((status) => Effect.sync(() => void (network ??= status))),
+    Effect.forkScoped,
+  );
   yield* connectivity.changes.pipe(
-    Stream.filter((status) => status !== "offline"),
-    Stream.runForEach(() =>
-      Queue.offer(kicks, undefined).pipe(Effect.andThen(sync.wake("network"))),
-    ),
+    Stream.runForEach((status) => {
+      const previous = network;
+      network = status;
+      if (status === "offline") return Effect.void;
+      return Queue.offer(kicks, undefined).pipe(
+        Effect.andThen(previous === "offline" ? sync.wake("network") : sync.retry),
+      );
+    }),
     Effect.forkScoped,
   );
   yield* Effect.sleep(SharedThreadEvents.FALLBACK_POLL_INTERVAL).pipe(
@@ -382,6 +405,7 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   return RelaySharedThreads.of({
     state,
     refresh,
+    refreshOnForeground: agentSync === null ? refresh : agentSync.signIn,
     orgRequests,
     refreshOrgRequests,
     agentRevision,

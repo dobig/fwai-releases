@@ -37,6 +37,7 @@ const closed: FwaiClientSyncShape = {
   submit: () => Effect.succeed(Effect.succeed({ _tag: "Dropped" })),
   withdraw: () => Effect.succeed(false),
   wake: () => Effect.void,
+  retry: Effect.void,
   pushConnected: Effect.void,
   hint: () => Effect.void,
   push: (_ref, apply) => apply,
@@ -120,6 +121,7 @@ export const make = Effect.fn("FwaiClientSync.make")(function* () {
       yield* syncAccount;
       yield* engine.wake(reason);
     }),
+    retry: syncAccount.pipe(Effect.andThen(engine.retry)),
     pushConnected: syncAccount.pipe(Effect.andThen(engine.pushConnected)),
     hint: engine.hint,
     push: engine.push,

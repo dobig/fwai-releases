@@ -61,6 +61,14 @@ export function createSharedThreadAtoms<R, E>(
     execute: (_input: void) =>
       RelaySharedThreads.RelaySharedThreads.pipe(Effect.flatMap((service) => service.refresh)),
   });
+  const refreshOnForeground = createRuntimeCommand(runtime, {
+    label: "relay-shared-threads:refresh-on-foreground",
+    concurrency: { mode: "singleFlight", key: () => "refresh-on-foreground" },
+    execute: (_input: void) =>
+      RelaySharedThreads.RelaySharedThreads.pipe(
+        Effect.flatMap((service) => service.refreshOnForeground),
+      ),
+  });
   const open = createRuntimeCommand(runtime, {
     label: "relay-shared-threads:open",
     concurrency: { mode: "serial", key: () => "open" },
@@ -146,6 +154,7 @@ export function createSharedThreadAtoms<R, E>(
     stateValueAtom,
     groupsAtom,
     refresh,
+    refreshOnForeground,
     open,
     previewInvite,
     acceptInvite,

@@ -169,9 +169,9 @@ function OrgShareRequestsNotice(props: { readonly count: number; readonly pane: 
 export function SharedThreadSections(props: { readonly pane: Pane }) {
   const groups = useAtomValue(sharedThreads.groupsAtom);
   const pendingRequests = useAtomValue(sharedThreads.pendingOrgShareRequestCountAtom);
-  const refresh = useAtomCommand(sharedThreads.refresh, { reportFailure: false });
+  const refresh = useAtomCommand(sharedThreads.refreshOnForeground, { reportFailure: false });
   const appActive = useAppActive();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads the relay's shared-thread list when it comes on screen; the runtime's push channel keeps it current.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads the relay's shared-thread list when it comes on screen (the message channel reads it on that wake itself); the runtime's push channel keeps it current.
   useEffect(() => {
     if (appActive) void refresh();
   }, [appActive, refresh]);

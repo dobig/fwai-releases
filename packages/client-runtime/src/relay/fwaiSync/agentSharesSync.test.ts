@@ -8,6 +8,8 @@ import {
 } from "@t3tools/contracts";
 import {
   RelayClientSyncClosedError,
+  defineRelayClientTopic,
+  defineRelayMessageType,
   type RelayClientAgentValue,
   type RelayClientSyncRequest,
   type RelayClientSyncResponse,
@@ -22,13 +24,18 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { TestClock } from "effect/testing";
 
 import type { ConnectionCatalogEntry } from "../../connection/catalog.ts";
 import * as Connectivity from "../../connection/connectivity.ts";
-import { ConnectionBlockedError, RelayConnectionTarget } from "../../connection/model.ts";
+import {
+  ConnectionBlockedError,
+  RelayConnectionTarget,
+  type NetworkStatus,
+} from "../../connection/model.ts";
 import * as EnvironmentRegistry from "../../connection/registry.ts";
 import * as ConnectionWakeups from "../../connection/wakeups.ts";
 import * as ClientCapabilities from "../../platform/capabilities.ts";
@@ -37,6 +44,8 @@ import * as RelayPersonalAgent from "../personalAgent.ts";
 import * as SharedThreadEvents from "../sharedThreadEvents.ts";
 import * as RelaySharedThreads from "../sharedThreads.ts";
 import { ClientSyncEnvironment } from "./agentSharesSync.ts";
+import { operationHandler, topicHandler, type OperationOutcome } from "./clientSyncEngine.ts";
+import * as FwaiClientSync from "./clientSyncService.ts";
 
 // Shares and the personal agent on the clients' message channel, through the real share and agent
 // services and engine, against a small model of the relay entry: what one foreground reads, how a
@@ -89,13 +98,30 @@ const sharedEntry = (environmentId: EnvironmentId): ConnectionCatalogEntry => ({
   enabled: true,
 });
 
+/** A chat-like feature on the other engine (FwaiClientSync): lists and messages kept offline. */
+const ChatList = defineRelayClientTopic({
+  topic: "test.list",
+  kind: "whole",
+  body: Schema.Struct({ v: Schema.Number }),
+});
+const ChatSend = defineRelayMessageType({
+  type: "test.chat",
+  latest: false,
+  maxTtlSeconds: 24 * 60 * 60,
+  body: Schema.Struct({ clientMessageId: Schema.String }),
+});
+
 /** The relay entry as far as these topics and operations go; receipts by message id. */
 interface RelayModel {
-  mode: "open" | "closed" | "unsupported";
+  /** `closed`: the relay's own closed entry; `missing`: an older relay's bare 404. */
+  mode: "open" | "closed" | "missing" | "unsupported";
   shares: ReadonlyArray<RelaySharedThread>;
   agent: RelayClientAgentValue;
   failShares: boolean;
   failAgent: boolean;
+  /** What every `test.list` key holds, and the keys whose reads fail. */
+  chat: number;
+  readonly failChat: Set<string>;
   /** Runs the request, then fails its reply, so the client never hears the answer. */
   loseReplies: number;
   /** Runs the request, then waits for this before answering. */
@@ -133,6 +159,12 @@ const answer = (model: RelayModel, request: RelayClientSyncRequest): RelayClient
       results.push({ id: message.id, refused: "unsupported" } as never);
       continue;
     }
+    if (message.type === ChatSend.type) {
+      const sent = { id: message.id } as never;
+      model.receipts.set(message.id, sent);
+      results.push(sent);
+      continue;
+    }
     let result: RelayClientSyncResponse["results"][number];
     if (message.ttlSeconds === 0) {
       result = { id: message.id, refused: "expired" } as never;
@@ -155,6 +187,17 @@ const answer = (model: RelayModel, request: RelayClientSyncRequest): RelayClient
   for (const item of request.have) {
     if (model.mode === "unsupported") {
       unsupported.add(item.topic);
+      continue;
+    }
+    if (item.topic === ChatList.topic) {
+      if (model.failChat.has(item.key)) {
+        pending.push({ topic: item.topic, key: item.key, failed: true });
+        continue;
+      }
+      const pos = String(model.chat);
+      if (item.pos !== pos) {
+        receive.push({ topic: item.topic, key: item.key, pos, body: { v: model.chat } });
+      }
       continue;
     }
     if (
@@ -181,6 +224,8 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
     agent: { inbox: [agentRequest("pending")], outbox: [], agent: null, blocked: [] },
     failShares: false,
     failAgent: false,
+    chat: 1,
+    failChat: new Set(),
     loseReplies: 0,
     hold: null,
     arrived: null,
@@ -189,7 +234,9 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
     decisions: 0,
     legacy: { shares: 0, agent: 0, decide: 0 },
   };
-  const online = yield* SubscriptionRef.make<"online" | "offline">("online");
+  const online = yield* SubscriptionRef.make<NetworkStatus>("online");
+  /** Each network notice the platform sends, repeats included. */
+  const network = yield* Queue.unbounded<NetworkStatus>();
   const signedIn = { value: true };
   /** Holds every sign-in read until it opens, as a slow keychain would. */
   const tokenGate = { value: null as Deferred.Deferred<void> | null };
@@ -249,6 +296,13 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
                   cause: new RelayClientSyncClosedError({}),
                 });
               }
+              if (model.mode === "missing") {
+                return yield* new ManagedRelay.ManagedRelayRequestFailedError({
+                  action: "call relay chat",
+                  cause: null,
+                  status: 404,
+                });
+              }
               const response = answer(model, payload);
               if (model.hold !== null) yield* Deferred.await(model.hold);
               if (model.loseReplies > 0) {
@@ -291,7 +345,7 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
       Connectivity.Connectivity,
       Connectivity.Connectivity.of({
         status: SubscriptionRef.get(online),
-        changes: Stream.empty,
+        changes: Stream.fromQueue(network),
       }),
     ),
     Layer.succeed(
@@ -309,7 +363,7 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
     Layer.provideMerge(RelaySharedThreads.layer),
     Layer.provide(deps),
   );
-  return { model, online, signedIn, tokenGate, connections, wakeups, removed, layer };
+  return { model, online, network, signedIn, tokenGate, connections, wakeups, removed, layer };
 });
 
 type Harness = Effect.Success<ReturnType<typeof makeHarness>>;
@@ -320,6 +374,7 @@ const drain = Effect.gen(function* () {
     for (let step = 0; step < 50; step += 1) yield* Effect.yieldNow;
     const shared = yield* RelaySharedThreads.RelaySharedThreads;
     if (shared.agentSync !== null) yield* shared.agentSync.engine.idle;
+    yield* (yield* FwaiClientSync.FwaiClientSync).idle;
   }
 });
 
@@ -654,6 +709,216 @@ describe("the old endpoints take over", () => {
         yield* drain;
         expect(harness.model.legacy.decide).toBe(1);
         expect(harness.model.decisions).toBe(0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+});
+
+const isChatRequest = (request: RelayClientSyncRequest) =>
+  request.have.some((item) => item.topic === ChatList.topic) ||
+  request.send.some((message) => (message as { readonly type: string }).type === ChatSend.type);
+
+/** Requests each engine made: chat's and the shares-and-agent one's. */
+const requestsByEngine = (model: RelayModel) => ({
+  chat: model.requests.filter(isChatRequest).length,
+  sharesAndAgent: model.requests.filter((request) => !isChatRequest(request)).length,
+});
+
+/** Follows two chat lists on the chat engine; `legacy` counts their reads the old way. */
+const followChat = Effect.gen(function* () {
+  const sync = yield* FwaiClientSync.FwaiClientSync;
+  const seen = { values: new Map<string, number>(), legacy: 0 };
+  sync.register([
+    topicHandler({
+      definition: ChatList,
+      apply: ({ key, body }) => Effect.sync(() => void seen.values.set(key, body.v)),
+      gone: () => Effect.void,
+      legacy: () => Effect.sync(() => void (seen.legacy += 1)),
+    }),
+  ]);
+  sync.registerOperations([
+    operationHandler({
+      definition: ChatSend,
+      ttlSeconds: 24 * 60 * 60,
+      queueOffline: true,
+      legacyAfterUnknown: true,
+      legacy: () => Effect.succeed<OperationOutcome>({ _tag: "Accepted" }),
+    }),
+  ]);
+  yield* sync.follow({ topic: ChatList.topic, key: "a" });
+  yield* sync.follow({ topic: ChatList.topic, key: "b" });
+  yield* drain;
+  return { sync, seen };
+});
+
+/** Network notices one at a time, each handled before the next, as a phone spreads them out. */
+const notices = (harness: Harness, statuses: ReadonlyArray<NetworkStatus>) =>
+  Effect.forEach(statuses, (status) =>
+    SubscriptionRef.set(harness.online, status).pipe(
+      Effect.andThen(Queue.offer(harness.network, status)),
+      Effect.andThen(drain),
+    ),
+  );
+
+describe("network notices and coming back (#1200)", () => {
+  it.effect("one return from a long background reads each engine at most twice", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "dev" });
+      yield* Effect.gen(function* () {
+        const { shared, agent } = yield* services;
+        // A screen on its first mount, before the push channel opens: the first read.
+        yield* shared.refreshOnForeground;
+        yield* drain;
+        expect(requestsByEngine(harness.model)).toEqual({ chat: 0, sharesAndAgent: 1 });
+        yield* opened(harness);
+        yield* followChat;
+        harness.model.requests.length = 0;
+
+        // The wakeup, the network state the phone repeats on every return and path update, the
+        // screens that read when the app comes forward, then the replaced push channel opening.
+        yield* Queue.offer(harness.wakeups, "application-active-long");
+        yield* drain;
+        yield* notices(harness, ["online", "online", "online"]);
+        yield* Effect.all([shared.refreshOnForeground, agent.refreshOnForeground], {
+          concurrency: "unbounded",
+        });
+        yield* drain;
+        const reconnected = yield* Queue.take(harness.connections);
+        yield* reconnected.onOpen;
+        yield* drain;
+
+        expect(requestsByEngine(harness.model)).toEqual({ chat: 2, sharesAndAgent: 2 });
+        expect(harness.model.legacy).toEqual({ shares: 0, agent: 0, decide: 0 });
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("repeated network notices with nothing waiting send nothing", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "dev" });
+      yield* Effect.gen(function* () {
+        yield* opened(harness);
+        const { seen } = yield* followChat;
+        harness.model.requests.length = 0;
+
+        yield* notices(harness, ["online", "online", "unknown", "online"]);
+        expect(harness.model.requests).toEqual([]);
+        expect(seen.legacy).toBe(0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("the network coming back, or another network, reads everything a lost push hid", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "dev" });
+      yield* Effect.gen(function* () {
+        yield* opened(harness);
+        const { seen } = yield* followChat;
+
+        yield* notices(harness, ["offline"]);
+        // Changed while offline; its push never arrived.
+        harness.model.chat = 2;
+        harness.model.requests.length = 0;
+        yield* notices(harness, ["online"]);
+        expect(requestsByEngine(harness.model)).toEqual({ chat: 1, sharesAndAgent: 0 });
+        expect(harness.model.requests[0]!.have.map((item) => item.key).toSorted()).toEqual([
+          "a",
+          "b",
+        ]);
+        expect([...seen.values]).toEqual([
+          ["a", 2],
+          ["b", 2],
+        ]);
+
+        // Wi-Fi to cellular: the state stays online and the path changes.
+        harness.model.chat = 3;
+        harness.model.requests.length = 0;
+        yield* Queue.offer(harness.wakeups, "network-changed");
+        yield* notices(harness, ["online"]);
+        expect(requestsByEngine(harness.model)).toEqual({ chat: 1, sharesAndAgent: 0 });
+        expect([...seen.values]).toEqual([
+          ["a", 3],
+          ["b", 3],
+        ]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect(
+    "a repeated notice sends a failed read and an unanswered message now, nothing else",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({ environment: "dev" });
+        yield* Effect.gen(function* () {
+          yield* opened(harness);
+          const { sync, seen } = yield* followChat;
+
+          // A read of `a` fails and waits out its backoff (the test clock never moves).
+          harness.model.chat = 2;
+          harness.model.failChat.add("a");
+          yield* sync.hint({ topic: ChatList.topic, key: "a" });
+          yield* drain;
+          harness.model.failChat.clear();
+          harness.model.requests.length = 0;
+          yield* notices(harness, ["online"]);
+          expect(harness.model.requests.map((request) => request.have)).toEqual([
+            [{ topic: ChatList.topic, key: "a", pos: "1" }],
+          ]);
+          expect(seen.values.get("a")).toBe(2);
+          expect(seen.values.get("b")).toBe(1);
+
+          // A message whose reply was lost waits out the send backoff.
+          harness.model.loseReplies = 1;
+          const outcome = yield* sync.submit({
+            type: ChatSend.type,
+            key: "conv-1",
+            body: { clientMessageId: "m1" },
+          });
+          yield* drain;
+          harness.model.requests.length = 0;
+          yield* notices(harness, ["online"]);
+          expect(harness.model.requests).toHaveLength(1);
+          expect(harness.model.requests[0]!.have).toEqual([]);
+          expect(
+            harness.model.requests[0]!.send.map((message) => (message as { body: unknown }).body),
+          ).toEqual([{ clientMessageId: "m1" }]);
+          expect(yield* outcome).toEqual({ _tag: "Accepted" });
+
+          // A message held for the network, which went without a notice reaching this client.
+          yield* SubscriptionRef.set(harness.online, "offline");
+          const held = yield* sync.submit({
+            type: ChatSend.type,
+            key: "conv-1",
+            body: { clientMessageId: "m2" },
+          });
+          yield* drain;
+          harness.model.requests.length = 0;
+          yield* notices(harness, ["online"]);
+          expect(harness.model.requests.map((request) => request.have)).toEqual([[]]);
+          expect(yield* held).toEqual({ _tag: "Accepted" });
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.effect("after falling back to the old endpoints a repeated notice reads nothing", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "dev" });
+      yield* Effect.gen(function* () {
+        yield* opened(harness);
+        const { sync, seen } = yield* followChat;
+        harness.model.mode = "missing";
+        yield* sync.hint({ topic: ChatList.topic, key: "a" });
+        yield* drain;
+        expect(seen.legacy).toBe(2);
+        harness.model.requests.length = 0;
+
+        yield* notices(harness, ["online", "online"]);
+        expect(seen.legacy).toBe(2);
+        expect(harness.model.requests).toEqual([]);
+
+        // The network really coming back still reads the old way.
+        yield* notices(harness, ["offline", "online"]);
+        expect(seen.legacy).toBe(4);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

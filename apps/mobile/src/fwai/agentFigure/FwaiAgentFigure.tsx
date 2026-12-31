@@ -101,8 +101,8 @@ function HomeFigure({ routeName }: { readonly routeName: string | undefined }) {
   const typing = useSoftKeyboardShowing();
   const active = useAppActive();
   useFollowAgentUnread();
-  const refresh = useAtomCommand(personalAgent.refresh, { reportFailure: false });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the relay's agent inbox when the app comes forward; the push channel keeps it current
+  const refresh = useAtomCommand(personalAgent.refreshOnForeground, { reportFailure: false });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the relay's agent inbox when the app comes forward (the message channel reads it on that wake itself); the push channel keeps it current
   useEffect(() => {
     if (active) void refresh();
   }, [active, refresh]);

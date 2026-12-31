@@ -42,6 +42,11 @@ export function createPersonalAgentAtoms<R, E>(
       concurrency: { mode: "singleFlight", key: () => "refresh" },
       execute: (_input: void) => withService((service) => service.refresh),
     }),
+    refreshOnForeground: createRuntimeCommand(runtime, {
+      label: "personal-agent:refresh-on-foreground",
+      concurrency: { mode: "singleFlight", key: () => "refresh-on-foreground" },
+      execute: (_input: void) => withService((service) => service.refreshOnForeground),
+    }),
     decide: createRuntimeCommand(runtime, {
       label: "personal-agent:decide",
       concurrency: { mode: "serial", key: (input) => input.requestId },
