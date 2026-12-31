@@ -48,6 +48,8 @@ interface Network {
   readonly online: Set<string>;
   readonly receivers: Map<string, (delivery: RelayLinkDelivery) => Effect.Effect<RelayLinkReceipt>>;
   readonly sent: Array<RelayLinkEnvelope>;
+  /** Environments the relay says may no longer send to or hear from the asking thread. */
+  readonly unauthorized: Set<string>;
   /** Runs before the relay forwards an envelope, as long as the forward takes. */
   beforeDeliver?: ((envelope: RelayLinkEnvelope) => Effect.Effect<void>) | undefined;
   /** Runs once the target answered. */
@@ -66,6 +68,7 @@ const makeNetwork = (owners: Record<string, string>): Network => ({
   online: new Set(),
   receivers: new Map(),
   sent: [],
+  unauthorized: new Set(),
 });
 
 const asDelivery = (network: Network, envelope: RelayLinkEnvelope): RelayLinkDelivery => ({
@@ -105,7 +108,7 @@ const fakeRelay = (network: Network, self: EnvironmentId): LinkRelay.LinkRelay["
       Effect.succeed({
         peers: request.targets.map((target) => ({
           ...target,
-          authorized: true,
+          authorized: !network.unauthorized.has(target.environmentId),
           online: reachable(target.environmentId),
           relation: "same_account" as const,
         })),
@@ -615,6 +618,294 @@ it.effect("leaving a group and a cancel return without waiting on an unreachable
         body: { kind: "member-left", reason: "user" },
       });
       assert.isTrue(left.accepted);
+    }),
+  ),
+);
+
+it.effect("a home ignores an old-path leave from before the member was added back", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { network, onLaptop, mine, theirs, linkId } = yield* pair("left-before-rejoin");
+      const member = { environmentId: server, threadId: theirs };
+      const members = LinkService.LinkService.use((links) => links.snapshot).pipe(
+        Effect.map(
+          (snapshot) =>
+            snapshot.groups
+              .find((group) => group.linkId === linkId)
+              ?.members.filter((candidate) => candidate.threadId === theirs).length ?? 0,
+        ),
+      );
+      const leave = (version: number) =>
+        deliver(network, {
+          id: `left:${linkId}:${server}:${theirs}`,
+          linkId,
+          sender: member,
+          target: { environmentId: laptop, threadId: mine },
+          body: { kind: "member-left", reason: "user", version },
+        });
+      const setMember = (input: {
+        readonly threadId: ThreadId;
+        readonly environmentId?: EnvironmentId;
+      }) =>
+        onLaptop.inside(
+          LinkService.LinkService.use((links) =>
+            links.setMember({ linkId, ...input, purpose: "owns staging" }),
+          ),
+        );
+      // A third member, so the group outlives the server's removal.
+      yield* setMember({
+        threadId: yield* onLaptop.inside(seedThread("left-before-rejoin-docs", "docs")),
+      });
+      const { version: before } = yield* onLaptop.inside(
+        inStore((store) => store.groupVersions(linkId, member)),
+      );
+      yield* onLaptop.inside(
+        LinkService.LinkService.use((links) => links.removeMember({ linkId, ...member })),
+      );
+      yield* setMember(member);
+      assert.equal(yield* onLaptop.inside(members), 1);
+
+      // Sent while it still held the view from before its removal: the re-add stands.
+      assert.isTrue((yield* leave(before)).accepted);
+      assert.equal(yield* onLaptop.inside(members), 1);
+      // As of the view it was added back at, it leaves.
+      const { joined } = yield* onLaptop.inside(
+        inStore((store) => store.groupVersions(linkId, member)),
+      );
+      assert.isTrue((yield* leave(joined!)).accepted);
+      assert.equal(yield* onLaptop.inside(members), 0);
+    }),
+  ),
+);
+
+it.effect("a view queued again while the one before it is on the wire stays to be sent", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { network, onLaptop, mine, theirs, linkId } = yield* pair("requeued");
+      const view = (version: number): RelayLinkEnvelope => ({
+        id: `joined:${linkId}:${server}:${theirs}`,
+        linkId,
+        sender: { environmentId: laptop, threadId: mine },
+        target: { environmentId: server, threadId: theirs },
+        body: {
+          kind: "member-joined",
+          linkName: "requeued",
+          status: "active",
+          members: [
+            {
+              environmentId: laptop,
+              threadId: mine,
+              purpose: "owns fwai_code",
+              title: "",
+              owner: null,
+            },
+            {
+              environmentId: server,
+              threadId: theirs,
+              purpose: version === 10 ? "owns staging" : "owns prod",
+              title: "staging",
+              owner: null,
+            },
+          ],
+          version,
+        },
+      });
+      yield* onLaptop.inside(inStore((store) => store.enqueue(view(10), 0)));
+      // While version 10 is on the wire, a change queues version 11 under the same id.
+      network.beforeDeliver = (envelope) =>
+        envelope.body.kind === "member-joined" && envelope.body.version === 10
+          ? onLaptop.inside(inStore((store) => store.enqueue(view(11), 1))).pipe(Effect.orDie)
+          : Effect.void;
+      yield* onLaptop.inside(LinkService.LinkService.use((links) => links.flushOutbox));
+      network.beforeDeliver = undefined;
+      const waiting = yield* onLaptop.inside(inStore((store) => store.listOutbox));
+      assert.deepEqual(
+        waiting.map(({ envelope }) =>
+          envelope.body.kind === "member-joined" ? envelope.body.version : envelope.id,
+        ),
+        [11],
+      );
+    }),
+  ),
+);
+
+it.effect("an ask arriving while its task is being taken finds the run, not a lost task", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { network, onServer, mine, theirs, linkId } = yield* pair("ask-race");
+      const reached = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      // The server takes the task slowly: its first look at its runs waits.
+      const slow = yield* startLinks(
+        network,
+        server,
+        onServer.context,
+        pauseFirstRunsRead(theirs, reached, release),
+      );
+      network.receivers.set(server, (delivery) =>
+        LinkService.LinkService.use((links) => links.receive(delivery)).pipe(
+          Effect.provideContext(slow),
+        ),
+      );
+      const taskId = NodeId.make("link-task:ask-race");
+      const sender = { environmentId: laptop, threadId: mine };
+      const target = { environmentId: server, threadId: theirs };
+      const taking = yield* deliver(network, {
+        id: `task:${taskId}`,
+        linkId,
+        sender,
+        target,
+        body: {
+          kind: "task",
+          taskId,
+          chainId: LinkChainId.make("chain:ask-race"),
+          hop: 1,
+          parentTaskId: null,
+          text: "Deploy",
+          sender: { threadTitle: "fwai_code thread", projectTitle: "fwai_code", purpose: "" },
+          requesterRuntimeMode: "full-access",
+        },
+      }).pipe(Effect.forkChild);
+      yield* Deferred.await(reached);
+      const asking = yield* deliver(network, {
+        id: `ask:${taskId}`,
+        linkId,
+        sender,
+        target,
+        body: { kind: "status", taskId, state: "running", ask: true },
+      }).pipe(Effect.forkChild);
+      // The ask gets as far as it can while the task is half taken.
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(release, undefined);
+      assert.isTrue((yield* Fiber.join(taking)).accepted);
+      assert.isTrue((yield* Fiber.join(asking)).accepted);
+      yield* LinkService.LinkService.use((links) => links.flushOutbox).pipe(
+        Effect.provideContext(slow),
+      );
+      const lost = network.sent.filter(
+        (envelope) =>
+          envelope.body.kind === "result" &&
+          envelope.body.taskId === taskId &&
+          envelope.body.outcome === "failed",
+      );
+      assert.deepEqual(lost, []);
+      assert.isTrue(stillRuns(yield* onServer.inside(runsFor(theirs, taskId))));
+    }),
+  ),
+);
+
+it.effect("a run that reports on a task its requester ended is called back", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { network, onLaptop, onServer, mine, theirs, assign } = yield* pair("ended-status");
+      assert.equal(yield* assign(), "assigned");
+      const task = sentTask(network);
+      const taskId = taskIdOf(task);
+      // Stopped while the server is away; the cancel then goes missing (a power loss there).
+      network.online.delete(server);
+      yield* onLaptop.inside(
+        LinkService.LinkService.use((links) =>
+          links.stopTask({ requesterThreadId: mine, taskId, stoppedBy: "the user" }),
+        ),
+      );
+      yield* onLaptop.inside(inStore((store) => store.dequeue(`cancel:${taskId}`)));
+      network.online.add(server);
+      const cancelsBefore = cancelsSent(network, taskId).length;
+      assert.isTrue(stillRuns(yield* onServer.inside(runsFor(theirs, taskId))));
+      // The run says how it goes: the laptop, which ended the task, calls it back.
+      const receipt = yield* deliver(network, {
+        id: `status:${taskId}`,
+        linkId: task.linkId,
+        sender: task.target,
+        target: task.sender,
+        body: { kind: "status", taskId, state: "running" },
+      });
+      assert.isTrue(receipt.accepted);
+      yield* onLaptop.inside(LinkService.LinkService.use((links) => links.flushOutbox));
+      assert.lengthOf(cancelsSent(network, taskId), cancelsBefore + 1);
+      assert.isFalse(stillRuns(yield* onServer.inside(runsFor(theirs, taskId))));
+    }),
+  ),
+);
+
+it.effect("a task its assignee says it lost is called back too, for a copy still on its way", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { network, onLaptop, onServer, theirs, assign } = yield* pair("lost-copy");
+      assert.equal(yield* assign(), "assigned");
+      const task = sentTask(network);
+      const taskId = taskIdOf(task);
+      // The server answers an ask that it has no such task, while a copy of it still runs there.
+      const receipt = yield* deliver(network, {
+        id: `result:${taskId}`,
+        linkId: task.linkId,
+        sender: task.target,
+        target: task.sender,
+        body: { kind: "result", taskId, outcome: "failed", text: LinkService.LOST_RESULT },
+      });
+      assert.isTrue(receipt.accepted);
+      yield* onLaptop.inside(LinkService.LinkService.use((links) => links.flushOutbox));
+      assert.lengthOf(cancelsSent(network, taskId), 1);
+      assert.isFalse(stillRuns(yield* onServer.inside(runsFor(theirs, taskId))));
+    }),
+  ),
+);
+
+it.effect("a run that reports on a task its requester has no record of is called back", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { network, onLaptop, onServer, theirs, assign } = yield* pair("disowned");
+      assert.equal(yield* assign(), "assigned");
+      const task = sentTask(network);
+      const taskId = taskIdOf(task);
+      // A power loss rolled the laptop back to before it recorded the task.
+      yield* onLaptop.inside(inStore((store) => store.deleteTask(taskId)));
+      yield* deliver(network, {
+        id: `status:${taskId}`,
+        linkId: task.linkId,
+        sender: task.target,
+        target: task.sender,
+        body: { kind: "status", taskId, state: "running" },
+      });
+      yield* onLaptop.inside(LinkService.LinkService.use((links) => links.flushOutbox));
+      assert.lengthOf(cancelsSent(network, taskId), 1);
+      assert.isFalse(stillRuns(yield* onServer.inside(runsFor(theirs, taskId))));
+    }),
+  ),
+);
+
+it.effect("a requester whose own binding the relay refuses does not end its tasks", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const cases: ReadonlyArray<readonly [string, ReadonlyArray<string>, string]> = [
+        // Only the peer is refused: it can no longer send anything back, so the task ends.
+        ["peer refused", [server], "cancel"],
+        // This side is refused too: its own binding, which says nothing about the peer.
+        ["both refused", [server, laptop], "status"],
+      ];
+      for (const [name, refused, first] of cases) {
+        const { network, onLaptop, mine, assign } = yield* pair(`access-${name}`);
+        assert.equal(yield* assign(), "assigned", name);
+        const task = sentTask(network);
+        const taskId = taskIdOf(task);
+        const next = yield* Deferred.make<string>();
+        network.beforeDeliver = (envelope) =>
+          envelope.id === `cancel:${taskId}` || envelope.id === `ask:${taskId}`
+            ? Deferred.succeed(next, envelope.body.kind).pipe(Effect.asVoid)
+            : Effect.void;
+        for (const environmentId of refused) network.unauthorized.add(environmentId);
+        // Someone looks at the chain: the relay is asked about both threads.
+        if (task.body.kind !== "task") return assert.fail("not a task");
+        const chainId = task.body.chainId;
+        yield* onLaptop.inside(LinkService.LinkService.use((links) => links.getChain(chainId)));
+        // The task ends and is called back, or the peer is asked after it.
+        assert.equal(yield* Deferred.await(next), first, name);
+        network.beforeDeliver = undefined;
+        const record = (yield* onLaptop.inside(
+          Orchestrator.OrchestratorV2.use((orchestrator) => orchestrator.getThreadProjection(mine)),
+        )).subagents.find((subagent) => subagent.id === taskId);
+        assert.equal(record?.status === "failed", first === "cancel", name);
+      }
     }),
   ),
 );

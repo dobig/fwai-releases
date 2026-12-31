@@ -110,6 +110,8 @@ export const legacyEnvelopes = (
             envelope(message, `left:${body.linkId}:${refKey(body.sender)}`, {
               kind: "member-left",
               ...(body.reason === undefined ? {} : { reason: body.reason }),
+              // 0: the member held no versioned view; the old path then sends none, as before.
+              ...(body.version === 0 ? {} : { version: body.version }),
             }),
           ];
     }
@@ -129,6 +131,7 @@ export const legacyEnvelopes = (
           kind: "status",
           taskId: message.body.taskId,
           state: message.body.state,
+          ...(message.body.ask === true ? { ask: true as const } : {}),
         }),
       ];
     case "link.result": {

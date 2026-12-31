@@ -184,11 +184,15 @@ export const LinkAnswerBody = Schema.Struct({
 export type LinkAnswerBody = typeof LinkAnswerBody.Type;
 export const LinkAnswerMessage = defineEvent("link.answer", LinkAnswerBody, DAY_SECONDS);
 
-/** Assignee → requester, as its run changes state. */
+/**
+ * Assignee → requester, as its run changes state. With `ask`, requester → assignee: where is the
+ * task? As the `status` envelope's `ask`.
+ */
 export const LinkStatusBody = Schema.Struct({
   ...LinkMessageFields,
   taskId: NodeId,
   state: Schema.Literals(["queued", "running", "waiting_for_owner_approval"]),
+  ask: Schema.optionalKey(Schema.Literal(true)),
 });
 export type LinkStatusBody = typeof LinkStatusBody.Type;
 export const LinkStatusMessage = defineLatest("link.status", LinkStatusBody);

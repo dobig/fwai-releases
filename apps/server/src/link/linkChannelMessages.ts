@@ -54,7 +54,15 @@ export function linkOutgoing(
         body: { ...base, taskId: body.taskId, stoppedBy: body.stoppedBy },
       };
     case "status":
-      return { type: "link.status", body: { ...base, taskId: body.taskId, state: body.state } };
+      return {
+        type: "link.status",
+        body: {
+          ...base,
+          taskId: body.taskId,
+          state: body.state,
+          ...(body.ask === true ? { ask: true as const } : {}),
+        },
+      };
     case "result":
       return {
         type: "link.result",

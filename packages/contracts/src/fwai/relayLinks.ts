@@ -69,11 +69,16 @@ export const RelayLinkEnvelopeBody = Schema.Union([
     /** The requester's mode; the assignee never runs broader than it. */
     requesterRuntimeMode: RuntimeMode,
   }),
-  /** Assignee to requester, as its run changes state. Not in #21's list: approval waits need it. */
+  /**
+   * Assignee to requester, as its run changes state. Not in #21's list: approval waits need it.
+   * With `ask`, requester to assignee: where is the task? The assignee reports it again, or, holding
+   * no trace of it (lost to a power loss), returns it failed; it never starts it. `state` is ignored.
+   */
   Schema.Struct({
     kind: Schema.Literal("status"),
     taskId: NodeId,
     state: Schema.Literals(["queued", "running", "waiting_for_owner_approval"]),
+    ask: Schema.optional(Schema.Literal(true)),
   }),
   /** Assignee to requester, once, when the run that handled the task ends. */
   Schema.Struct({
@@ -103,6 +108,8 @@ export const RelayLinkEnvelopeBody = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("member-left"),
     reason: Schema.optional(LinkMemberRemovalReason),
+    /** Member to home: the last view the member held; a home that re-added it since ignores it. */
+    version: Schema.optional(NonNegativeInt),
   }),
   /** Member to member: one line on what the sender's run just did (#37). */
   Schema.Struct({

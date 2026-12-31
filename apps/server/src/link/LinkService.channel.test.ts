@@ -176,7 +176,12 @@ const envelopeBody = (message: LinkChannelPort.LinkOutgoing): RelayLinkEnvelopeB
     case "link.cancel":
       return { kind: "cancel", taskId: message.body.taskId, stoppedBy: message.body.stoppedBy };
     case "link.status":
-      return { kind: "status", taskId: message.body.taskId, state: message.body.state };
+      return {
+        kind: "status",
+        taskId: message.body.taskId,
+        state: message.body.state,
+        ...(message.body.ask === true ? { ask: true as const } : {}),
+      };
     case "link.result":
       return {
         kind: "result",
@@ -1081,6 +1086,92 @@ it.effect("a result that comes the old way before the task is recorded leaves it
       assert.equal((yield* onLaptop.inside(requesterTask(mine, taskId!)))?.status, "failed");
     }),
   ),
+);
+
+it.effect(
+  "an intent its marker still waits on, with no record yet, keeps its thread busy on the chain",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { net, onLaptop, mine, theirs, linkId, laptopEnd } = yield* pair("intent", {
+          server: { held: true },
+        });
+        // As a stop leaves it until the startup catch-up reclaims it: the row and its marker only.
+        const taskId = NodeId.make("link-task:intent");
+        const chainId = LinkChainId.make("chain:intent");
+        const createdAtMs = DateTime.toEpochMillis(yield* DateTime.now);
+        yield* onLaptop.inside(
+          inStore((store) =>
+            store.recordTask({
+              taskId,
+              linkId,
+              chainId,
+              parentTaskId: null,
+              hop: 1,
+              requester: { environmentId: laptop, threadId: mine },
+              assignee: { environmentId: server, threadId: theirs },
+              createdAtMs,
+            }),
+          ),
+        );
+        laptopEnd.markers.set(taskId, { taskId, createdAtMs, current: true });
+        // The server's run hands work on that chain back to the laptop's thread: a cycle.
+        const receipt = yield* net.http.receivers.get(laptop)!(
+          deliveryOf(
+            net,
+            {
+              linkId,
+              sender: { environmentId: server, threadId: theirs },
+              target: { environmentId: laptop, threadId: mine },
+            },
+            {
+              kind: "task",
+              taskId: NodeId.make("link-task:back"),
+              chainId,
+              hop: 2,
+              parentTaskId: taskId,
+              text: "Back to you",
+              sender: { threadTitle: "staging", projectTitle: "staging", purpose: "owns staging" },
+              requesterRuntimeMode: "full-access",
+            },
+          ),
+        );
+        assert.deepEqual([receipt.accepted, receipt.code], [false, "cycle"]);
+      }),
+    ),
+);
+
+it.effect(
+  "a task taken after its deadline failed it is called back, though the deadline's own cancel was lost",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { net, onLaptop, onServer, mine, theirs, assign, laptopEnd, serverEnd } = yield* pair(
+          "late-take",
+          { server: { held: true } },
+        );
+        // A busy thread: the task's run would queue there and report no state of its own.
+        yield* onServer.inside(sendUserMessage(theirs, "late-take-busy", "A long job"));
+        const { taskId } = yield* assign();
+        const afterSequence = yield* onLaptop.inside(latestSequence);
+        net.refuse = (message) => (message.type === "link.cancel" ? "denied" : undefined);
+        yield* TestClock.adjust("11 minutes");
+        const failed = yield* onLaptop.inside(awaitResult(mine, taskId!, afterSequence));
+        assert.equal(failed.status, "failed");
+        assert.lengthOf(cancelsFor(laptopEnd, taskId!), 1);
+        net.refuse = undefined;
+
+        // The server takes it only now; its acceptance alone calls the run back.
+        const recancelled = yield* awaitSent(
+          net,
+          (message) => message.type === "link.cancel" && message.body.taskId === taskId,
+        );
+        serverEnd.held = false;
+        yield* sync(net, server);
+        yield* recancelled;
+        assert.isFalse(stillRuns(yield* onServer.inside(runsFor(theirs, taskId!))));
+      }),
+    ),
 );
 
 it.effect("a view the relay refused goes again once the home's share is accepted", () =>

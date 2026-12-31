@@ -392,6 +392,19 @@ export const makeLinkDesktopMessages = (deps: {
       const target = taskIdOf === undefined ? null : yield* fromTarget(taskIdOf(body), body.sender);
       if (target !== null && !target.matches) return;
       const bound = yield* handlers;
+      // The target reports only a task it took, and its run can report before the answer goes
+      // out on the same key: a caller still waiting has its acceptance now.
+      if (taskIdOf !== undefined && state.waiters.has(taskIdOf(body))) {
+        const runState = "state" in body ? body.state : undefined;
+        yield* resolveWaiter(taskIdOf(body), {
+          linkId: body.linkId,
+          sender: body.sender,
+          target: body.target,
+          taskId: taskIdOf(body) as LinkTaskAnswer["taskId"],
+          accepted: true,
+          ...(runState === "waiting_for_owner_approval" ? { requiresApproval: true } : {}),
+        });
+      }
       const info: LinkInboundInfo = {
         relay: who.sender.relay,
         ...("version" in body && typeof body.version === "number" ? { version: body.version } : {}),

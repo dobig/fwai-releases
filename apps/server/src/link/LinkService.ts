@@ -255,6 +255,8 @@ const notAPeer = (message = "That peer is not in a link group with this thread."
 
 const notAuthorized = (message: string) => new LinkError({ code: "not_authorized", message });
 
+type LinkStatusState = Extract<RelayLinkEnvelopeBody, { readonly kind: "status" }>["state"];
+
 const isOpen = (task: Pick<OrchestrationV2Subagent, "result" | "status">) =>
   task.result === null &&
   task.status !== "completed" &&
@@ -277,7 +279,20 @@ const sameThread = (left: LinkThreadRef, right: LinkThreadRef) =>
 const isStaleView = (held: number | undefined, incoming: number | undefined) =>
   held !== undefined && incoming !== undefined && incoming < held;
 
+/** A view no newer than the one a thread left the group at. */
+const leftSince = (left: number | null, incoming: number | undefined) =>
+  left !== null && incoming !== undefined && incoming <= left;
+
 const OUTBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Envelopes the relay refused on the old path that go again on a share, binding or reconnect. */
+const RESENT_WHEN_REFUSED: ReadonlySet<string> = new Set([
+  "member-left",
+  "cancel",
+  "status",
+  "result",
+]);
+const ACCESS_ENDED_RESULT =
+  "That peer's thread is no longer shared both ways with this one, so its result cannot come back.";
 
 /** The chain lists every hop's reply at once; the full text stays in the requester's record. */
 export const LINK_CHAIN_RESULT_MAX_LENGTH = 4_000;
@@ -360,6 +375,11 @@ const CHANNEL_ANSWER_WAIT = Duration.seconds(15);
 const LINK_TASK_DEADLINE_MS = 11 * 60 * 1000;
 const DEADLINE_RESULT =
   "That peer's environment did not take the task in time. Try later, or do the work yourself.";
+/** An assignee's answer for a task it took and no longer has: it fails, and never runs again. */
+export const LOST_RESULT =
+  "That peer's environment no longer has this task (its data was rolled back, e.g. by a power loss, or its thread was deleted), so it did not finish and will not run again. Assign it again if it is still needed.";
+/** How often one task is asked after at most; each ask makes the assignee report it again. */
+const ASK_INTERVAL_MS = 60_000;
 
 /** What a channel answer means for the requester, as a relay receipt would. */
 function linkAnswerOutcome(
@@ -434,6 +454,31 @@ function linkAssignOutcome(response: RelayLinkSendResponse | null): LinkAssignOu
       code: LINK_ERROR_CODES[receipt.code] ?? "invalid_request",
       message: receipt.message ?? "The peer's environment refused the task.",
     }),
+  };
+}
+
+/** The refusal an old-path send of a task got, as the channel's answer would carry it. */
+function taskEnvelopeRefusal(
+  envelope: RelayLinkEnvelope,
+  response: RelayLinkSendResponse,
+): LinkChannelPort.LinkTaskAnswer | null {
+  if (envelope.body.kind !== "task") return null;
+  const receipt = response.receipt;
+  if (response.outcome === "delivered" && (receipt === undefined || receipt.accepted)) return null;
+  const code =
+    response.outcome === "not_authorized"
+      ? "not_authorized"
+      : response.outcome === "delivered"
+        ? receipt?.code
+        : undefined;
+  return {
+    linkId: envelope.linkId,
+    sender: envelope.target,
+    target: envelope.sender,
+    taskId: envelope.body.taskId,
+    accepted: false,
+    ...(code === undefined ? {} : { code }),
+    ...(receipt?.message === undefined ? {} : { message: receipt.message }),
   };
 }
 
@@ -555,6 +600,8 @@ const make = Effect.gen(function* () {
   const outboxFilled = yield* Queue.sliding<void>(1);
   // An answer that came while its assignment was still settling, for the settle to take.
   const lateAnswers = new Map<NodeId, LinkChannelPort.LinkTaskAnswer>();
+  /** A run's state that came while its assignment settled, before there was a record to show it. */
+  const earlyStates = new Map<NodeId, LinkStatusState>();
   // Messages the relay refused for good, by what they are about; sent again on a share or a sync.
   const refused = new Map<string, LinkChannelPort.LinkOutgoing>();
   // Tasks past their deadline whose sync failed: judged again after the next successful sync.
@@ -589,7 +636,7 @@ const make = Effect.gen(function* () {
     newId(`link:${operation}`).pipe(Effect.map(CommandId.make));
   const nowMs = Effect.map(DateTime.now, DateTime.toEpochMillis);
 
-  const flushOutbox = outboxLock
+  const flushOutbox: Effect.Effect<void> = outboxLock
     .withPermits(1)(
       Effect.gen(function* () {
         const pending = yield* store.listOutbox.pipe(Effect.orElseSucceed(() => []));
@@ -601,15 +648,26 @@ const make = Effect.gen(function* () {
           }
           const response = yield* relay.send(envelope);
           if (response === null) return;
+          const notAuthorized =
+            response.outcome === "not_authorized" || response.receipt?.code === "not_authorized";
           // A membership view may be refused until the reverse share reaches the relay.
           const retry =
             response.outcome === "peer_offline" ||
             response.outcome === "rate_limited" ||
-            (envelope.body.kind === "member-joined" &&
-              (response.outcome === "not_authorized" ||
-                response.receipt?.code === "not_authorized"));
+            (envelope.body.kind === "member-joined" && notAuthorized);
           if (retry) continue;
-          yield* store.dequeue(envelope.id).pipe(Effect.ignore);
+          yield* store.dequeue(envelope.id, envelope).pipe(Effect.ignore);
+          // A leave, cancel or run report refused while a share or binding is revoked goes again
+          // on the next share, binding or reconnect, as one the channel refused; never on a timer.
+          // Its requester ends the task itself once the relay says it can no longer hear from here.
+          if (notAuthorized && RESENT_WHEN_REFUSED.has(envelope.body.kind)) {
+            yield* store.parkRefused(envelope, now).pipe(Effect.ignore);
+          }
+          // A task the channel moved here after its caller stopped waiting: a refusal ends it.
+          if (envelope.body.kind === "task") {
+            const refusal = taskEnvelopeRefusal(envelope, response);
+            if (refusal !== null) yield* Effect.forkIn(lateAnswer(refusal), serviceScope);
+          }
           if (response.receipt?.requiresApproval !== undefined) {
             approvals.set(refKey(envelope.target), response.receipt.requiresApproval);
           }
@@ -730,6 +788,8 @@ const make = Effect.gen(function* () {
       );
       return;
     }
+    // Back in the group: a leave still waiting to go is out of date.
+    yield* store.dequeue(`left:${linkId}:${refKey(member)}`).pipe(Effect.ignore);
     yield* enqueue(
       {
         id: `joined:${linkId}:${refKey(member)}`,
@@ -788,14 +848,48 @@ const make = Effect.gen(function* () {
     groups: ReadonlyArray<LinkGroup>,
   ) {
     const before = groups.find((group) => group.linkId === command.linkId);
-    const decided = decideLinkCommand({ command, group: before, now: yield* DateTime.now });
+    const now = yield* DateTime.now;
+    const decided = decideLinkCommand({ command, group: before, now });
     if (Result.isFailure(decided)) return yield* decided.failure;
     if (decided.success.length === 0) return false;
-    const committed = yield* store.commit(decided.success).pipe(Effect.mapError(storeFailure));
+    // The home speaks for its group through a thread of its own: once none is left, it ends.
+    const homeless =
+      command.type === "link.member.remove" &&
+      before !== undefined &&
+      !decided.success.some((event) => event.type === "link.ended") &&
+      !before.members.some(
+        (member) => isLocal(member) && !sameThread(member, local(command.member.threadId)),
+      ) &&
+      isLocal(command.member);
+    // Its own command id, so its event ids differ from the removal's.
+    const ending = homeless
+      ? decideLinkCommand({
+          command: {
+            type: "link.end",
+            linkId: command.linkId,
+            commandId: CommandId.make(`${command.commandId}:end`),
+          },
+          group: before,
+          now,
+        })
+      : undefined;
+    const events =
+      ending !== undefined && Result.isSuccess(ending)
+        ? [...decided.success, ...ending.success]
+        : decided.success;
+    // The change and the views it queues commit together, so a stop between them loses neither.
+    const queued = yield* store
+      .transaction(
+        Effect.gen(function* () {
+          const committed = yield* store.commit(events).pipe(Effect.mapError(storeFailure));
+          const after = (yield* listGroups).find((group) => group.linkId === command.linkId);
+          // Event sequences only grow, so the last one versions this view of the group.
+          return yield* syncMembers(before, after, committed.at(-1)?.sequence ?? 0);
+        }),
+      )
+      .pipe(Effect.mapError((error) => (error._tag === "LinkError" ? error : storeFailure(error))));
     yield* PubSub.publish(changes, undefined);
-    const after = (yield* listGroups).find((group) => group.linkId === command.linkId);
-    // Event sequences only grow, so the last one versions this view of the group.
-    return yield* syncMembers(before, after, committed.at(-1)?.sequence ?? 0);
+    return queued;
   });
 
   const userCommand = (build: (commandId: CommandId) => LinkCommand) =>
@@ -1432,8 +1526,31 @@ const make = Effect.gen(function* () {
               // The peer already queued it; take it back so nothing runs without a requester.
               Effect.tapError(() => callBack(UNRECORDED_STOPPER).pipe(Effect.ignore)),
             );
+          // States that came while it settled, in order; the flight clears in the same step that
+          // finds none left, so a later state takes the ordinary path and none falls between.
+          while (true) {
+            const early = earlyStates.get(row.taskId);
+            earlyStates.delete(row.taskId);
+            if (early === undefined) {
+              inFlight.delete(row.taskId);
+              break;
+            }
+            yield* orchestrator
+              .applyRemoteLinkUpdate(row.requester.threadId, row.taskId, {
+                type: "state",
+                state: early,
+              })
+              .pipe(Effect.ignore);
+          }
           return row.taskId;
-        }).pipe(Effect.ensuring(Effect.sync(() => inFlight.delete(row.taskId)))),
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              inFlight.delete(row.taskId);
+              earlyStates.delete(row.taskId);
+            }),
+          ),
+        ),
       )
       .pipe(Effect.ensuring(Effect.suspend(() => (calledBack ? flushLater : Effect.void))));
   });
@@ -1641,8 +1758,8 @@ const make = Effect.gen(function* () {
 
   const getChain = Effect.fn("LinkService.getChain")(function* (chainId: LinkChainId) {
     const rows = yield* store.chainTasks(chainId).pipe(Effect.mapError(storeFailure));
-    // With the channel open nothing asks on a timer; someone looking asks once, in the background.
-    if (yield* port.open) yield* Effect.forkIn(checkRemoteTasks(rows), serviceScope);
+    // Someone looking asks once, in the background: who is away, and where each task taken is.
+    yield* Effect.forkIn(checkRemoteTasks(rows, { ask: true }), serviceScope);
     const pending = yield* pendingTaskIds;
     const tasks: Array<LinkChainTask> = [];
     for (const row of rows) {
@@ -1881,6 +1998,32 @@ const make = Effect.gen(function* () {
     return row;
   });
 
+  /**
+   * A run still going reports on a task this thread has no record of, e.g. one a power loss rolled
+   * back after it went out: the run is called back, so nobody works for a requester that forgot it.
+   */
+  const disown = Effect.fn("LinkService.disown")(
+    function* (delivery: RelayLinkDelivery, taskId: NodeId) {
+      if (!isLocal(delivery.target)) return;
+      if ((yield* store.getTask(taskId).pipe(Effect.mapError(storeFailure))) !== null) return;
+      yield* enqueue(
+        {
+          id: `cancel:${taskId}`,
+          linkId: delivery.linkId,
+          sender: delivery.target,
+          target: delivery.sender,
+          body: { kind: "cancel", taskId, stoppedBy: UNRECORDED_STOPPER },
+        },
+        { flush: false },
+      );
+      yield* flushLater;
+    },
+    (effect, _delivery, _taskId) =>
+      effect.pipe(
+        Effect.catchCause(logCause("Failed to call back a run this thread has no record of")),
+      ),
+  );
+
   /** The task a cancel names: its row, or the run this environment started before recording it. */
   const cancelledTask = Effect.fn("LinkService.cancelledTask")(function* (
     delivery: RelayLinkDelivery,
@@ -1903,6 +2046,62 @@ const make = Effect.gen(function* () {
       assignee: local(delivery.target.threadId),
       createdAtMs: yield* nowMs,
     } satisfies LinkStore.LinkTaskIndexRow;
+  });
+
+  /**
+   * A requester asks after a task it handed to this thread. The run here reports it again; a task
+   * this environment holds no trace of (rolled back by a power loss, its thread deleted) goes back
+   * failed and is never started. A read that fails answers nothing: the requester asks again.
+   */
+  const answerAsk = Effect.fn("LinkService.answerAsk")(function* (
+    delivery: RelayLinkDelivery,
+    taskId: NodeId,
+  ) {
+    const threadId = delivery.target.threadId;
+    // Under the same hold as taking a task, so one being taken is found.
+    const found = yield* writes.withPermits(1)(
+      Effect.gen(function* () {
+        const row = yield* store.getTask(taskId).pipe(Effect.mapError(storeFailure));
+        if (
+          row !== null &&
+          !(isLocal(row.assignee) && sameThread(row.requester, delivery.sender))
+        ) {
+          return "foreign" as const;
+        }
+        const shell = yield* orchestrator
+          .getThreadShell(threadId)
+          .pipe(Effect.mapError(orchestrationFailure));
+        if (shell === null || shell.deletedAt !== null) return "lost" as const;
+        const { runs } = yield* orchestrator
+          .getThreadRecords(threadId, ["runs"])
+          .pipe(Effect.mapError(orchestrationFailure));
+        const run = runs
+          .filter(
+            (candidate) =>
+              candidate.linkTask?.taskId === taskId &&
+              sameThread(candidate.linkTask.requester, delivery.sender),
+          )
+          .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+        return run ?? ("lost" as const);
+      }),
+    );
+    if (found === "foreign") return yield* notAPeer("No such task came from that thread.");
+    if (found === "lost") {
+      yield* enqueue(
+        {
+          id: `result:${taskId}`,
+          linkId: delivery.linkId,
+          sender: local(threadId),
+          target: delivery.sender,
+          body: { kind: "result", taskId, outcome: "failed", text: LOST_RESULT },
+        },
+        { flush: false },
+      );
+      yield* flushLater;
+    } else {
+      yield* reportRun(threadId, found.id, { again: true });
+    }
+    return { accepted: true } satisfies RelayLinkReceipt;
   });
 
   const removeFromHome = Effect.fn("LinkService.removeFromHome")(function* (
@@ -1943,9 +2142,26 @@ const make = Effect.gen(function* () {
       case "task":
         return yield* writes.withPermits(1)(receiveTask(delivery, body));
       case "status": {
-        const row = yield* requestedTask(delivery, body.taskId);
-        // Nothing is recorded to update while the assignment settles, so its deadline stays.
+        if (body.ask === true) return yield* answerAsk(delivery, body.taskId);
+        const row = yield* requestedTask(delivery, body.taskId).pipe(
+          Effect.tapError(() => disown(delivery, body.taskId)),
+        );
+        // Nothing is recorded to update while the assignment settles, so its deadline stays and
+        // the state waits for the record.
         const settling = inFlight.has(row.taskId);
+        if (settling) {
+          earlyStates.set(row.taskId, body.state);
+          return { accepted: true };
+        }
+        // Running after this side ended it (its cancel lost, e.g. to the peer's power loss): told
+        // again to drop it, on either path.
+        const task = yield* readTaskRecord(row);
+        if (typeof task !== "string" && !isOpen(task)) {
+          yield* port.clearPending(row.taskId);
+          yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+          yield* flushLater;
+          return { accepted: true };
+        }
         yield* orchestrator
           .applyRemoteLinkUpdate(row.requester.threadId, row.taskId, {
             type: "state",
@@ -1953,12 +2169,22 @@ const make = Effect.gen(function* () {
           })
           .pipe(Effect.mapError(orchestrationFailure));
         // The peer has the task: it may have left the channel before its answer got here.
-        if (!settling) yield* port.clearPending(row.taskId);
+        yield* port.clearPending(row.taskId);
         return { accepted: true };
       }
       case "result": {
+        // A run that ended needs no call-back, even for a task this thread forgot.
         const row = yield* requestedTask(delivery, body.taskId);
         const settling = inFlight.has(row.taskId);
+        // Lost there: a copy of the task still on its way (in a channel inbox it may wait behind
+        // the ask) is called back; the cancel goes on the task's own key, after it.
+        if (body.outcome === "failed" && body.text === LOST_RESULT && !settling) {
+          const task = yield* readTaskRecord(row);
+          if (typeof task !== "string" && isOpen(task)) {
+            yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+            yield* flushLater;
+          }
+        }
         yield* orchestrator
           .applyRemoteLinkUpdate(row.requester.threadId, row.taskId, {
             type: "result",
@@ -2007,10 +2233,19 @@ const make = Effect.gen(function* () {
           (membership) =>
             membership.linkId === delivery.linkId && membership.threadId === targetThreadId,
         );
-        // A replayed or reordered delivery must not roll the group back.
-        if (isStaleView(held?.version, body.version)) {
+        // A replayed or reordered delivery must not roll the group back, nor bring back a group
+        // this thread left since. Unlike on the channel, no answer: an older home's build could not
+        // tell a late view from a rollback, and would take a re-added member out again.
+        const left = yield* store
+          .leftAt(delivery.linkId, targetThreadId)
+          .pipe(Effect.mapError(storeFailure));
+        if (
+          isStaleView(held?.version, body.version) ||
+          (held === undefined && leftSince(left, body.version))
+        ) {
           return { accepted: true, requiresApproval: access.requiresApproval };
         }
+        yield* store.clearLeft(delivery.linkId, targetThreadId).pipe(Effect.mapError(storeFailure));
         yield* store
           .putRemoteMembership({
             linkId: delivery.linkId,
@@ -2031,7 +2266,12 @@ const make = Effect.gen(function* () {
         const home = (yield* listGroups).find((group) => group.linkId === delivery.linkId);
         if (home !== undefined) {
           if (home.members.some((member) => sameThread(member, delivery.sender))) {
-            yield* removeFromHome(home, delivery.sender, body.reason ?? "share-ended");
+            yield* removeFromHome(
+              home,
+              delivery.sender,
+              body.reason ?? "share-ended",
+              body.version ?? null,
+            );
           }
           return { accepted: true };
         }
@@ -2044,6 +2284,9 @@ const make = Effect.gen(function* () {
         if (membership !== undefined) {
           yield* store
             .deleteRemoteMembership({ linkId: membership.linkId, threadId: membership.threadId })
+            .pipe(Effect.mapError(storeFailure));
+          yield* store
+            .putLeft(membership.linkId, membership.threadId, membership.version ?? 0)
             .pipe(Effect.mapError(storeFailure));
         }
         return { accepted: true };
@@ -2093,11 +2336,17 @@ const make = Effect.gen(function* () {
     function* (
       threadId: ThreadId,
       runId: OrchestrationV2Run["id"],
-      options: { readonly again?: boolean; readonly legacy?: boolean } = {},
+      options: {
+        readonly again?: boolean;
+        readonly legacy?: boolean;
+        readonly flush?: boolean;
+      } = {},
     ) {
       const send = (envelope: RelayLinkEnvelope) =>
         options.legacy === true
-          ? enqueueLegacy(envelope).pipe(Effect.andThen(flushOutbox))
+          ? enqueueLegacy(envelope).pipe(
+              Effect.andThen(options.flush === false ? Effect.void : flushOutbox),
+            )
           : enqueue(envelope);
       const { runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"]);
       const run = runs.find((candidate) => candidate.id === runId);
@@ -2389,10 +2638,11 @@ const make = Effect.gen(function* () {
   ) {
     for (const membership of yield* listMemberships) {
       if (membership.threadId !== threadId || (yield* stillShared(membership))) continue;
+      // The leave first: a stop between the two still tells the home.
+      yield* leaveGroup(membership, reason);
       yield* store
         .deleteRemoteMembership({ linkId: membership.linkId, threadId })
         .pipe(Effect.mapError(storeFailure));
-      yield* leaveGroup(membership, reason);
     }
   });
 
@@ -2400,6 +2650,7 @@ const make = Effect.gen(function* () {
   const leaveGroup = (
     membership: Pick<LinkStore.LinkRemoteMembership, "linkId" | "threadId" | "home" | "version">,
     reason: LinkMemberRemovalReason,
+    options: { readonly flush?: boolean } = {},
   ) =>
     enqueue(
       {
@@ -2407,10 +2658,31 @@ const make = Effect.gen(function* () {
         linkId: membership.linkId,
         sender: local(membership.threadId),
         target: membership.home,
-        body: { kind: "member-left", reason },
+        body: {
+          kind: "member-left",
+          reason,
+          ...(membership.version === undefined ? {} : { version: membership.version }),
+        },
       },
-      { toHome: true, version: membership.version ?? 0 },
+      { toHome: true, version: membership.version ?? 0, ...options },
     );
+
+  /**
+   * On the channel, the home lists this thread at or below the version it left the group at:
+   * rolled back past that change (a power loss), or a view held back on the way. It hears again
+   * that it left, with that version, so a home that added it back since ignores the leave.
+   */
+  const leftAgain = (delivery: RelayLinkDelivery, left: number | null) =>
+    leaveGroup(
+      {
+        linkId: delivery.linkId,
+        threadId: delivery.target.threadId,
+        home: delivery.sender,
+        version: left ?? 0,
+      },
+      "user",
+      { flush: false },
+    ).pipe(Effect.andThen(flushLater));
 
   /** Whether the home's owner still reaches this thread through a share here (#20). */
   const homeStillShared =
@@ -2515,22 +2787,96 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  /** Marks remote tasks whose environment went away, and clears the mark when it is back. */
+  /**
+   * Asks the assignee where a task it took is: on the channel (the old way for a peer that cannot
+   * take it), or once over the relay. Its answer comes back as a status or a result.
+   */
+  const asked = new Map<NodeId, number>();
+  const askAssignee = (row: LinkStore.LinkTaskIndexRow) => {
+    const envelope: RelayLinkEnvelope = {
+      id: `ask:${row.taskId}`,
+      linkId: row.linkId,
+      sender: row.requester,
+      target: row.assignee,
+      body: { kind: "status", taskId: row.taskId, state: "running", ask: true },
+    };
+    const message = linkOutgoing(envelope);
+    return (message === null ? Effect.succeed(false) : sendOnChannel(message)).pipe(
+      Effect.flatMap((sent) => (sent ? Effect.void : relay.send(envelope).pipe(Effect.asVoid))),
+    );
+  };
+
+  /**
+   * Marks remote tasks whose environment went away, and clears the mark when it is back. With
+   * `ask`, an online assignee is asked after each task it took, so one it lost comes back failed.
+   */
   const checkRemoteTasks = Effect.fn("LinkService.checkRemoteTasks")(
     /** The chain's rows, or null for every recent task. */
-    function* (rows: ReadonlyArray<LinkStore.LinkTaskIndexRow> | null) {
+    function* (
+      rows: ReadonlyArray<LinkStore.LinkTaskIndexRow> | null,
+      options: { readonly ask?: boolean } = {},
+    ) {
       const recent =
         rows ??
         (yield* store
           .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
           .pipe(Effect.mapError(storeFailure)));
+      // A task still waiting for its answer, or still queued the old way, was not taken yet.
+      const notTaken = new Set<string>();
+      if (options.ask === true) {
+        for (const taskId of yield* pendingTaskIds) notTaken.add(taskId);
+        for (const { envelope } of yield* store.listOutbox.pipe(Effect.mapError(storeFailure))) {
+          if (envelope.body.kind === "task") notTaken.add(envelope.body.taskId);
+        }
+      }
+      const now = yield* nowMs;
+      // Past the interval an entry says nothing; it goes, so the map holds a minute's asks.
+      for (const [taskId, at] of asked) if (now - at >= ASK_INTERVAL_MS) asked.delete(taskId);
       for (const row of recent) {
         if (!isLocal(row.requester) || isLocal(row.assignee)) continue;
         const task = yield* taskRecord(row);
         if (task === undefined || !isOpen(task)) continue;
-        const presence = yield* relay.presence({ sender: row.requester, targets: [row.assignee] });
+        // This thread too: a refusal of both is this side's own binding, which ends nothing.
+        const presence = yield* relay.presence({
+          sender: row.requester,
+          targets: [row.assignee, row.requester],
+        });
         if (presence === null) continue;
-        const online = presence.peers[0]?.online === true;
+        const peer = presence.peers.find((candidate) => sameThread(candidate, row.assignee));
+        const self = presence.peers.find((candidate) => sameThread(candidate, row.requester));
+        // The peer can no longer send this thread anything: the task ends here, and is called back.
+        if (peer?.authorized === false && self?.authorized === true) {
+          yield* writes.withPermits(1)(
+            Effect.gen(function* () {
+              const current = yield* taskRecord(row);
+              if (current === undefined || !isOpen(current)) return;
+              // The cancel first: a stop between the two still calls the run back.
+              yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+              yield* orchestrator
+                .applyRemoteLinkUpdate(row.requester.threadId, row.taskId, {
+                  type: "result",
+                  outcome: "failed",
+                  text: ACCESS_ENDED_RESULT,
+                })
+                .pipe(Effect.mapError(orchestrationFailure));
+              yield* port.clearPending(row.taskId);
+            }),
+          );
+          yield* flushLater;
+          continue;
+        }
+        const online = peer?.online === true;
+        // Only a peer that answers is asked: an offline or sleeping one never counts as lost.
+        if (
+          options.ask === true &&
+          online &&
+          !notTaken.has(row.taskId) &&
+          !inFlight.has(row.taskId) &&
+          now - (asked.get(row.taskId) ?? -Infinity) >= ASK_INTERVAL_MS
+        ) {
+          asked.set(row.taskId, now);
+          yield* askAssignee(row);
+        }
         if (online && task.link?.remoteState !== "peer_offline") continue;
         if (!online && task.link?.remoteState === "peer_offline") continue;
         yield* orchestrator
@@ -2541,7 +2887,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.ignore);
       }
     },
-    (effect, _rows) =>
+    (effect, _rows, _options) =>
       effect.pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Failed to check remote link tasks", { cause }),
@@ -2590,6 +2936,8 @@ const make = Effect.gen(function* () {
           yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
           yield* store.deleteTask(taskId).pipe(Effect.mapError(storeFailure));
         } else if (isOpen(task)) {
+          // The cancel first: a stop between the two still calls the run back.
+          yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
           yield* orchestrator
             .applyRemoteLinkUpdate(row.requester.threadId, taskId, {
               type: "result",
@@ -2597,7 +2945,6 @@ const make = Effect.gen(function* () {
               text: DEADLINE_RESULT,
             })
             .pipe(Effect.mapError(orchestrationFailure));
-          yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
         }
         yield* port.clearPending(taskId);
         return true;
@@ -2672,9 +3019,10 @@ const make = Effect.gen(function* () {
           // Unreadable or gone: the marker stays for the deadline to conclude.
           if (typeof task === "string") return false;
           yield* port.clearPending(taskId);
-          // Taken after this side gave up on it: told again to drop it.
+          // Taken after this side gave up on it: told again to drop it. One its peer completed
+          // was never given up.
           if (!isOpen(task)) {
-            if (!answer.accepted) return false;
+            if (!answer.accepted || task.status === "completed") return false;
             yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
             return true;
           }
@@ -2686,6 +3034,10 @@ const make = Effect.gen(function* () {
           }
           const outcome = linkAnswerOutcome(answer);
           if (outcome.kind !== "refused" && outcome.kind !== "unknown") return false;
+          // The cancel first: a stop between the two still calls the run back.
+          if (outcome.kind === "unknown") {
+            yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
+          }
           yield* orchestrator
             .applyRemoteLinkUpdate(row.requester.threadId, taskId, {
               type: "result",
@@ -2693,9 +3045,7 @@ const make = Effect.gen(function* () {
               text: outcome.error.message,
             })
             .pipe(Effect.mapError(orchestrationFailure));
-          if (outcome.kind === "refused") return false;
-          yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
-          return true;
+          return outcome.kind === "unknown";
         }),
       )
       .pipe(Effect.flatMap((queued) => (queued ? flushLater : Effect.void)));
@@ -2721,7 +3071,7 @@ const make = Effect.gen(function* () {
   /** A remote requester's task run here: its state or result, worked out again from the run. */
   const reportTaskAgain = Effect.fn("LinkService.reportTaskAgain")(function* (
     row: LinkStore.LinkTaskIndexRow,
-    options: { readonly legacy?: boolean } = {},
+    options: { readonly legacy?: boolean; readonly flush?: boolean } = {},
   ) {
     if (!isLocal(row.assignee) || isLocal(row.requester)) return;
     const run = yield* assigneeRun(row).pipe(Effect.orElseSucceed(() => undefined));
@@ -2804,6 +3154,37 @@ const make = Effect.gen(function* () {
       effect.pipe(Effect.catchCause(logCause("Failed to resend link views after a share"))),
   );
 
+  /** An envelope the old path's relay refused, worked out again into the old outbox. */
+  const resendRefusedLegacy = Effect.fn("LinkService.resendRefusedLegacy")(function* (
+    envelope: RelayLinkEnvelope,
+  ) {
+    const body = envelope.body;
+    switch (body.kind) {
+      case "cancel":
+      case "status":
+      case "result": {
+        const row = yield* store.getTask(body.taskId).pipe(Effect.mapError(storeFailure));
+        if (row === null) return;
+        if (body.kind === "cancel") return yield* cancelAgain(row, { legacy: true });
+        return yield* reportTaskAgain(row, { legacy: true, flush: false });
+      }
+      case "member-left": {
+        const homed = (yield* listGroups).some((group) => group.linkId === envelope.linkId);
+        if (homed) return yield* resendView(envelope.linkId, envelope.sender, envelope.target);
+        // A member's leave, unless it holds its place again since.
+        const held = (yield* listMemberships).some(
+          (membership) =>
+            membership.linkId === envelope.linkId &&
+            membership.threadId === envelope.sender.threadId,
+        );
+        if (!held) yield* enqueueLegacy(envelope);
+        return;
+      }
+      default:
+        return;
+    }
+  });
+
   /** Every refused message, or only those a thread sent, once more. */
   const retryRefused = Effect.fn("LinkService.retryRefused")(function* (senderThreadId?: ThreadId) {
     // A snapshot: a message refused again goes back in, for the next retry.
@@ -2813,6 +3194,18 @@ const make = Effect.gen(function* () {
       }
       refused.delete(key);
       yield* resendRefused(message);
+    }
+    // Each unparked only once its resend is queued, so a stop in between loses none; the flush
+    // after them parks again whatever is refused again.
+    const parked = yield* store
+      .listRefused((yield* nowMs) - OUTBOX_MAX_AGE_MS)
+      .pipe(Effect.orElseSucceed(() => []));
+    for (const { envelope, parked: value } of parked) {
+      if (senderThreadId !== undefined && envelope.sender.threadId !== senderThreadId) continue;
+      yield* resendRefusedLegacy(envelope).pipe(
+        Effect.andThen(store.unparkRefused(envelope.id, value)),
+        Effect.catchCause(logCause("Failed to resend a refused link envelope")),
+      );
     }
     yield* flushLater;
   });
@@ -2896,12 +3289,26 @@ const make = Effect.gen(function* () {
     );
     const incoming = version ?? (body.kind === "member-joined" ? body.version : undefined);
     if (isStaleView(held?.version, incoming)) return;
+    const left = yield* store.leftAt(delivery.linkId, threadId).pipe(Effect.mapError(storeFailure));
+    if (held === undefined && body.kind === "member-joined" && leftSince(left, incoming)) {
+      yield* leftAgain(delivery, left);
+      return;
+    }
     const drop =
       held === undefined
         ? Effect.void
         : store
             .deleteRemoteMembership({ linkId: delivery.linkId, threadId })
-            .pipe(Effect.mapError(storeFailure));
+            .pipe(
+              Effect.andThen(
+                store.putLeft(
+                  delivery.linkId,
+                  threadId,
+                  Math.max(held.version ?? 0, incoming ?? 0),
+                ),
+              ),
+              Effect.mapError(storeFailure),
+            );
     if (body.kind === "member-left") {
       if (held?.home.environmentId === delivery.sender.environmentId) yield* drop;
       return;
@@ -2912,7 +3319,6 @@ const make = Effect.gen(function* () {
     }
     const reason = yield* cannotHold(delivery, { threadId }, Effect.succeed(true));
     if (reason !== null) {
-      yield* drop;
       yield* leaveGroup(
         {
           linkId: delivery.linkId,
@@ -2922,9 +3328,11 @@ const make = Effect.gen(function* () {
         },
         reason,
       );
+      yield* drop;
       yield* flushLater;
       return;
     }
+    yield* store.clearLeft(delivery.linkId, threadId).pipe(Effect.mapError(storeFailure));
     yield* store
       .putRemoteMembership({
         linkId: delivery.linkId,
@@ -2991,12 +3399,6 @@ const make = Effect.gen(function* () {
           return yield* new LinkChannelPort.LinkInboundRetry({ cause: "still settling" });
         }
         yield* port.clearPending(row.taskId);
-        const task = yield* readTaskRecord(row);
-        // Running after this side gave up on it: told again to drop it.
-        if (body.kind === "status" && typeof task !== "string" && !isOpen(task)) {
-          yield* enqueue(cancelEnvelope(row, UNCONFIRMED_STOPPER), { flush: false });
-          yield* flushLater;
-        }
       }
     }
     // This machine's own failure: delivered again, since the marker that would end the task is gone.
@@ -3049,11 +3451,8 @@ const make = Effect.gen(function* () {
       ),
   });
 
-  /**
-   * Start and each new binding: the home tells every remote member the group, and each member
-   * tells each home whether it still holds its place.
-   */
-  const reconcile = Effect.gen(function* () {
+  /** The home tells every remote member the group as it is now. */
+  const homeViewsAgain = Effect.gen(function* () {
     for (const group of yield* listGroups) {
       const speaker = group.members.find((member) => isLocal(member));
       const remote = group.members.filter((member) => !isLocal(member));
@@ -3064,6 +3463,26 @@ const make = Effect.gen(function* () {
       const view = yield* groupView(group, version);
       for (const member of remote) yield* sendView(group.linkId, speaker, member, view);
     }
+  });
+
+  /**
+   * Start and each new binding: the home tells every remote member the group, and each member
+   * tells each home whether it still holds its place.
+   */
+  // A new binding also brings again what a task run here reported under the earlier one, which
+  // the relay may have dropped with it.
+  const reconcile = Effect.suspend(() => reconnected).pipe(
+    Effect.catchCause(logCause("Failed to reconcile link groups over the message channel")),
+  );
+
+  /**
+   * After a reconnect: tasks run here say how they go, refused messages go again, and remote tasks
+   * are checked once for an environment that went away.
+   */
+  const reconnected = Effect.gen(function* () {
+    // A view the relay took but a member's older build dropped comes again now; each member says
+    // again which groups it holds, so a removal the relay dropped on the way is answered anew.
+    yield* homeViewsAgain;
     for (const membership of yield* listMemberships) {
       const reason = yield* cannotHold(
         null,
@@ -3071,10 +3490,10 @@ const make = Effect.gen(function* () {
         homeStillShared(membership.threadId, true)(membership),
       );
       if (reason !== null) {
+        yield* leaveGroup(membership, reason);
         yield* store
           .deleteRemoteMembership({ linkId: membership.linkId, threadId: membership.threadId })
           .pipe(Effect.mapError(storeFailure));
-        yield* leaveGroup(membership, reason);
         continue;
       }
       yield* sendOnChannel({
@@ -3088,26 +3507,24 @@ const make = Effect.gen(function* () {
         },
       });
     }
-    yield* reconnected;
-  }).pipe(Effect.catchCause(logCause("Failed to reconcile link groups over the message channel")));
 
-  /**
-   * After a reconnect: tasks run here say how they go, refused messages go again, and remote tasks
-   * are checked once for an environment that went away.
-   */
-  const reconnected = Effect.gen(function* () {
     const recent = yield* store
       .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
       .pipe(Effect.mapError(storeFailure));
+    // Each task still running here for another environment says how it goes; one that ended is
+    // reported again when its requester asks. Each task stopped or given up here calls its run
+    // back again: a cancel the relay refused is kept only until a restart.
     for (const row of recent) {
-      if (!isLocal(row.assignee) || isLocal(row.requester)) continue;
-      const run = yield* assigneeRun(row).pipe(Effect.orElseSucceed(() => undefined));
-      if (run !== undefined && !isTerminalRun(run)) {
-        yield* reportRun(row.assignee.threadId, run.id, { again: true });
+      if (isLocal(row.assignee) && !isLocal(row.requester)) {
+        const run = yield* assigneeRun(row).pipe(Effect.orElseSucceed(() => undefined));
+        if (run !== undefined && !isTerminalRun(run)) {
+          yield* reportRun(row.assignee.threadId, run.id, { again: true });
+        }
       }
+      yield* cancelAgain(row);
     }
     yield* retryRefused();
-    yield* checkRemoteTasks(null);
+    yield* checkRemoteTasks(null, { ask: true });
   }).pipe(Effect.catchCause(logCause("Failed to catch up linked threads after a reconnect")));
 
   // Catch up on threads archived or deleted while the server was down, on remote tasks it stopped
@@ -3127,6 +3544,9 @@ const make = Effect.gen(function* () {
         }
       }
     }
+    // On the old path the home tells every remote member the group again: a change committed
+    // just before a stop may never have queued its view. The channel's reconcile does it there.
+    if (!(yield* port.open)) yield* homeViewsAgain;
     const recent = yield* store
       .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
       .pipe(Effect.mapError(storeFailure));
@@ -3138,7 +3558,16 @@ const make = Effect.gen(function* () {
       if (marker.current) yield* scheduleDeadline(taskId, marker.createdAtMs);
       else yield* expire(taskId);
     }
+    // Off the channel, start does what its reconnect would: a cancel the channel refused before
+    // was kept only in memory, and what the old path's relay refused goes again.
+    if (!(yield* port.open)) {
+      for (const row of recent) yield* cancelAgain(row, { legacy: true }).pipe(Effect.ignore);
+      yield* retryRefused();
+    }
     yield* flushOutbox;
+    // The channel's reconcile asks after remote tasks; on the old path, start does, once a task
+    // still queued here has gone first.
+    if (!(yield* port.open)) yield* checkRemoteTasks(recent, { ask: true });
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("Failed to reconcile link groups", { cause })),
     Effect.forkScoped,
@@ -3177,7 +3606,7 @@ const make = Effect.gen(function* () {
           Effect.flatMap((open) =>
             open
               ? Effect.andThen(speakerViewsAgain(threadId), retryRefused(threadId))
-              : Effect.void,
+              : retryRefused(threadId),
           ),
         ),
       ),
@@ -3186,10 +3615,11 @@ const make = Effect.gen(function* () {
   }
   if (Option.isSome(endpoints)) {
     yield* (endpoints.value.tunnelConnectedBroadcast ?? Stream.empty).pipe(
-      // cloudflared opens several connections per reconnect; one catch-up covers them.
+      // cloudflared opens several connections per reconnect; one catch-up covers them. Off the
+      // channel, what the old path's relay refused goes again.
       Stream.debounce("3 seconds"),
       Stream.runForEach(() =>
-        port.open.pipe(Effect.flatMap((open) => (open ? reconnected : Effect.void))),
+        port.open.pipe(Effect.flatMap((open) => (open ? reconnected : retryRefused()))),
       ),
       Effect.forkScoped,
     );
@@ -3205,7 +3635,7 @@ const make = Effect.gen(function* () {
     yield* flushOutbox;
   }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.delay("1 minute"), Effect.forkScoped);
   yield* port.open.pipe(
-    Effect.flatMap((open) => (open ? Effect.void : checkRemoteTasks(null))),
+    Effect.flatMap((open) => (open ? Effect.void : checkRemoteTasks(null, {}))),
     Effect.repeat(Schedule.spaced("3 minutes")),
     Effect.delay("3 minutes"),
     Effect.forkScoped,

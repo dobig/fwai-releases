@@ -423,10 +423,10 @@ it.effect("an old peer gets each message the old way, once; a task in the same c
     yield* TestClock.adjust("1 hour");
     yield* desk.drain;
     yield* desk.jobsDone;
-    const legacy = (yield* callsOf(desk))
-      .filter((call) => call.kind === "sendLegacy")
-      .map((call) => call.envelope.id)
-      .toSorted();
+    const moved = (yield* callsOf(desk)).flatMap((call) =>
+      call.kind === "sendLegacy" ? [call.envelope] : [],
+    );
+    const legacy = moved.map((envelope) => envelope.id).toSorted();
     assert.deepStrictEqual(legacy, [
       "activity:link-1:a1:env-peer:t-peer",
       "activity:link-1:a2:env-peer:t-peer",
@@ -436,6 +436,11 @@ it.effect("an old peer gets each message the old way, once; a task in the same c
       "result:task-r",
       "status:task-s",
     ]);
+    // A leave keeps its version the old way, so the home can tell one from before a re-add.
+    assert.deepStrictEqual(moved.find((envelope) => envelope.body.kind === "member-left")?.body, {
+      kind: "member-left",
+      version: 3,
+    });
     // The caller sent the task the old way itself: no marker, nothing in the old outbox.
     assert.deepStrictEqual(yield* desk.port.pending, []);
     assert.strictEqual(desk.violations(), 0);
