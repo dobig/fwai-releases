@@ -318,8 +318,8 @@ describe("fwai-merge-pr.sh", () => {
       "failed",
       {
         __typename: "CheckRun",
-        workflowName: "fwai message channel",
-        name: "tests",
+        workflowName: "fwai upstream drift",
+        name: "Upstream drift",
         status: "COMPLETED",
         conclusion: "FAILURE",
       },
@@ -330,8 +330,8 @@ describe("fwai-merge-pr.sh", () => {
       "running",
       {
         __typename: "CheckRun",
-        workflowName: "fwai message channel",
-        name: "tests",
+        workflowName: "fwai upstream drift",
+        name: "Upstream drift",
         status: "IN_PROGRESS",
       },
       27,
