@@ -7,7 +7,9 @@ import {
   RelayClientAgentBlock,
   RelayClientAgentCancel,
   RelayClientAgentDecide,
+  RelayClientAgentDisable,
   RelayClientAgentTopic,
+  RelayClientSharesTopic,
   type RelayClientAgentValue,
   type RelayClientSyncResponse,
 } from "@t3tools/contracts/fwai/relayApi";
@@ -270,6 +272,15 @@ function shares(sharedThread: ChatFixtureOwnBotThread | undefined): Array<RelayS
   ];
 }
 
+/** What this relay serves; another feature on the same engine is told `unsupported`. */
+const AGENT_TOPICS = new Set<string>([RelayClientAgentTopic.topic, RelayClientSharesTopic.topic]);
+const AGENT_TYPES = new Set<string>([
+  RelayClientAgentDecide.type,
+  RelayClientAgentCancel.type,
+  RelayClientAgentBlock.type,
+  RelayClientAgentDisable.type,
+]);
+
 /** Decisions on this request run, but their reply never comes while their ttl lasts. */
 const UNANSWERED = "fixture-agent-request-bob";
 
@@ -359,6 +370,11 @@ const relay =
               readonly body: Record<string, unknown>;
             };
             let result = receipts.get(message.id);
+            // Another feature's type on the one engine: not this relay's.
+            if (!AGENT_TYPES.has(message.type)) {
+              results.push({ id: message.id, refused: "unsupported" });
+              continue;
+            }
             if (result === undefined) {
               const refused =
                 message.ttlSeconds === 0 ? "expired" : run(message.type, message.body, at);
@@ -372,7 +388,8 @@ const relay =
             results.push(result);
           }
           if (lost) return yield* new ClientSyncTransportFailure({ reason: "failed" });
-          const receive = request.have.flatMap((item) => {
+          const served = request.have.filter((item) => AGENT_TOPICS.has(item.topic));
+          const receive = served.flatMap((item) => {
             const body = item.topic === RelayClientAgentTopic.topic ? value : { threads };
             const pos = JSON.stringify(body);
             return item.pos === pos ? [] : [{ topic: item.topic, key: item.key, pos, body }];
@@ -380,7 +397,11 @@ const relay =
           return {
             results,
             receive,
-            unsupported: [],
+            unsupported: [
+              ...new Set(
+                request.have.flatMap((item) => (AGENT_TOPICS.has(item.topic) ? [] : [item.topic])),
+              ),
+            ],
             pending: [],
           } satisfies RelayClientSyncResponse;
         });
@@ -407,7 +428,7 @@ const relay =
                 at - startMs >= offlineAfter * 1_000 ? Effect.succeed(false) : app.online,
               ),
         account: Effect.succeed(FIXTURE_SELF_ID),
-        legacyShares: app.applyShares(threads),
+        legacyShares: Effect.succeed(threads),
         legacyAgent: (agent) =>
           SubscriptionRef.set(agent, { value: Option.some(value), error: Option.none() }),
         legacyOperation: (type, body) =>
@@ -440,12 +461,12 @@ const relay =
       };
     });
 
-/** In place of the relay: the share service runs its engine on the fixture's relay. */
+/** In place of the relay: the client's sync engine runs on the fixture's relay. */
 export const relayOverride = (options: PersonalAgentFixtureOptions) =>
   Layer.succeed(AgentSharesSync.AgentSharesRelayOverride, relay(options));
 
 /**
- * The fixture's RelayPersonalAgent, on the share service's engine as in the app. Signing in reads
+ * The fixture's RelayPersonalAgent, on the client's sync engine as in the app. Signing in reads
  * both topics, as the push channel opening would.
  */
 export const layer = Layer.effect(

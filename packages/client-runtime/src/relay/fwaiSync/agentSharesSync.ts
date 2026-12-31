@@ -7,15 +7,11 @@ import {
   RelayClientAgentTopic,
   RelayClientSharesTopic,
   type RelayClientAgentValue,
-  type RelayClientSyncRequest,
   type RelayMessageTypeDefinition,
 } from "@t3tools/contracts/fwai/relayApi";
 import type { RelaySharedThread } from "@t3tools/contracts/relay";
 import type { FwaiStage } from "@t3tools/shared/fwaiDesktopIdentity";
-import { fwaiFeatureOpen } from "@t3tools/shared/fwaiFeatureStages";
-import { decodeRelayJwt } from "@t3tools/shared/relayJwt";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -26,20 +22,18 @@ import type { ConnectionAttemptError } from "../../connection/model.ts";
 import * as ClientCapabilities from "../../platform/capabilities.ts";
 import * as ManagedRelay from "../managedRelay.ts";
 import {
-  ClientSyncTransportFailure,
-  make as makeEngine,
   operationHandler,
   topicHandler,
-  type ClientSyncEngine,
   type ClientSyncTransport,
   type OperationOutcome,
   type TopicRef,
 } from "./clientSyncEngine.ts";
+import type { FwaiClientSyncShape } from "./clientSyncService.ts";
 
-// fwai: threads shared with the account and its personal agent on the relay's message channel.
-// Only where `clientSync` is open; elsewhere the share and agent services use the old endpoints as
-// before. The engine falls back to them on its own for a relay without the entry (404) or a topic
-// or type it does not serve.
+// fwai: shared threads and the personal agent on the client's one sync engine (FwaiClientSync),
+// beside chat. Only where `clientSync` is open; elsewhere the services use the old endpoints. The
+// engine falls back to them on its own for a relay without the entry (404) or a topic or type it
+// does not serve.
 
 /** The environment this build belongs to; unset, the build is prod and the switch decides. */
 export class ClientSyncEnvironment extends Context.Reference<FwaiStage>(
@@ -68,61 +62,22 @@ const EMPTY_AGENT_SNAPSHOT: AgentSnapshot = { value: Option.none(), error: Optio
 export const LEGACY_FAILED = "legacy_failed";
 
 export interface AgentSharesSync {
-  readonly engine: ClientSyncEngine;
+  /** The client's one engine, shared with chat. */
+  readonly engine: FwaiClientSyncShape;
   /** What the `agent` topic holds, however it was read. */
   readonly agent: SubscriptionRef.SubscriptionRef<AgentSnapshot>;
   /** Reads the account from the session and follows both topics for it; cheap when unchanged. */
   readonly signIn: Effect.Effect<void>;
-  /** Asks for one topic now and waits until the engine has nothing left to do. */
+  /** Asks for one topic now and waits for that read alone, never for chat's work. */
   readonly readNow: (ref: TopicRef) => Effect.Effect<void>;
+  /** Reads both topics now and nothing else, as their own fallback timer does. */
+  readonly readBoth: Effect.Effect<void>;
+  /**
+   * The sign-in changed: forgets both topics, so a read out now never applies, and the next
+   * `signIn` reads them from scratch.
+   */
+  readonly forget: Effect.Effect<void>;
 }
-
-const accountOf = (token: string) =>
-  decodeRelayJwt(token).pipe(
-    Effect.map((claims) =>
-      typeof claims.sub === "string" && claims.sub !== "" ? claims.sub : null,
-    ),
-    Effect.orElseSucceed(() => null),
-  );
-
-const failureOf = (error: ManagedRelay.ManagedRelayClientError): ClientSyncTransportFailure => {
-  if (error._tag === "ManagedRelayRequestFailedError") {
-    const tag = (error.cause as { readonly _tag?: unknown } | null | undefined)?._tag;
-    if (tag === "RelayClientSyncClosedError" || error.status === 404) {
-      return new ClientSyncTransportFailure({ reason: "not_found" });
-    }
-    if (tag === "RelayClientSyncConflictError" || error.status === 409) {
-      return new ClientSyncTransportFailure({ reason: "account_mismatch" });
-    }
-  }
-  return new ClientSyncTransportFailure({ reason: "failed" });
-};
-
-/** Signs the request like chat; a failure says nothing about what the relay did. */
-const relayTransport =
-  (
-    relay: ManagedRelay.ManagedRelayClient["Service"],
-    session: ClientCapabilities.CloudSession["Service"],
-  ): ClientSyncTransport =>
-  (request: RelayClientSyncRequest) =>
-    Effect.gen(function* () {
-      const token = yield* session.clerkToken.pipe(
-        Effect.tapError((error) =>
-          Effect.logDebug("No sign-in for the client sync request", { error: error._tag }),
-        ),
-        Effect.mapError(() => new ClientSyncTransportFailure({ reason: "not_sent" })),
-      );
-      return yield* relay
-        .chatCall({
-          clerkToken: token,
-          request: {
-            group: "fwaiClientSync",
-            target: (urls) => ({ method: "POST", url: urls.syncClientMessages() }),
-            call: (client, headers) => client.syncClientMessages({ headers, payload: request }),
-          },
-        })
-        .pipe(Effect.mapError(failureOf));
-    });
 
 /** An old endpoint answered, or failed with its own error the services show as before. */
 const legacyOutcome = <A>(
@@ -135,13 +90,9 @@ const legacyOutcome = <A>(
     ),
   );
 
-/** What the engine reaches: the relay and the old endpoints in the app, memory in the dev fixture. */
-export interface AgentSharesPorts {
-  readonly environment: FwaiStage;
-  readonly transport: ClientSyncTransport;
+/** What shares and the agent reach besides the engine: the old endpoints and the share list. */
+interface AgentSharesPorts {
   readonly online: Effect.Effect<boolean>;
-  /** The signed-in account, as the relay names it; null when signed out. */
-  readonly account: Effect.Effect<string | null>;
   /** Writes a full list of shared threads, the only one that may remove shared environments. */
   readonly applyShares: (threads: ReadonlyArray<RelaySharedThread>) => Effect.Effect<void>;
   /** The old `GET /v1/shared-threads` refresh. */
@@ -156,10 +107,22 @@ export interface AgentSharesPorts {
   readonly legacyOperation: (type: string, body: unknown) => Effect.Effect<OperationOutcome>;
 }
 
-/** The relay side the app does not decide: the entry, the account and the old endpoints. */
-export type AgentSharesRelay = (
-  app: Pick<AgentSharesPorts, "online" | "applyShares">,
-) => Effect.Effect<Omit<AgentSharesPorts, "environment" | "applyShares" | "sharesFailed">>;
+/** The relay of the dev fixture: the engine's entry and account, and the old endpoints. */
+export interface AgentSharesRelayPorts {
+  readonly transport: ClientSyncTransport;
+  readonly online: Effect.Effect<boolean>;
+  /** The signed-in account, as the relay names it; null when signed out. */
+  readonly account: Effect.Effect<string | null>;
+  /** The old `GET /v1/shared-threads`: the full list. */
+  readonly legacyShares: Effect.Effect<ReadonlyArray<RelaySharedThread>>;
+  readonly legacyAgent: AgentSharesPorts["legacyAgent"];
+  readonly legacyOperation: AgentSharesPorts["legacyOperation"];
+}
+
+/** Built once, by the engine (FwaiClientSync), from the app's network state. */
+export type AgentSharesRelay = (app: {
+  readonly online: Effect.Effect<boolean>;
+}) => Effect.Effect<AgentSharesRelayPorts>;
 
 /**
  * The relay from somewhere other than the network. Only dev builds set it, to the local chat
@@ -170,7 +133,10 @@ export class AgentSharesRelayOverride extends Context.Reference<AgentSharesRelay
   { defaultValue: () => undefined },
 ) {}
 
-const build = Effect.fn("AgentSharesSync.build")(function* (ports: AgentSharesPorts) {
+const build = Effect.fn("AgentSharesSync.build")(function* (
+  engine: FwaiClientSyncShape,
+  ports: AgentSharesPorts,
+) {
   const agent = yield* SubscriptionRef.make(EMPTY_AGENT_SNAPSHOT);
   // Offline, a failed read is expected and says nothing new, as the old reads skipped it.
   const whenOnline = (effect: Effect.Effect<void>) =>
@@ -181,77 +147,75 @@ const build = Effect.fn("AgentSharesSync.build")(function* (ports: AgentSharesPo
       affects: () => [AGENT_TOPIC],
       legacy: ({ body }) => ports.legacyOperation(definition.type, body),
     });
-  // The app's own source where it has one (Expo crypto on phones).
-  const random = yield* Effect.serviceOption(SecureRandom.SecureRandom);
-  const engine = yield* makeEngine({
-    transport: ports.transport,
-    environment: ports.environment,
-    online: ports.online,
-    topics: [
-      topicHandler({
-        definition: RelayClientSharesTopic,
-        apply: ({ body }) => ports.applyShares(body.threads),
-        // Never sent for an account-wide topic; nothing is removed without a full list.
-        gone: () => Effect.void,
-        failed: () => whenOnline(ports.sharesFailed),
-        legacy: () => ports.legacyShares,
-      }),
-      topicHandler({
-        definition: RelayClientAgentTopic,
-        apply: ({ body }) =>
-          SubscriptionRef.set(agent, { value: Option.some(body), error: Option.none() }),
-        gone: () => Effect.void,
-        // As the old read did, so a screen waiting for the first read stops waiting.
-        failed: () =>
-          whenOnline(
-            SubscriptionRef.update(agent, (current) => ({
-              ...current,
-              error: Option.some(
-                mapManagedRelayError(
-                  new ManagedRelay.ManagedRelayRequestFailedError({
-                    action: "call relay personal agent",
-                    cause: null,
-                  }),
-                ),
+  engine.register([
+    topicHandler({
+      definition: RelayClientSharesTopic,
+      apply: ({ body }) => ports.applyShares(body.threads),
+      // Never sent for an account-wide topic; nothing is removed without a full list.
+      gone: () => Effect.void,
+      failed: () => whenOnline(ports.sharesFailed),
+      legacy: () => ports.legacyShares,
+    }),
+    topicHandler({
+      definition: RelayClientAgentTopic,
+      apply: ({ body }) =>
+        SubscriptionRef.set(agent, { value: Option.some(body), error: Option.none() }),
+      gone: () => Effect.void,
+      // As the old read did, so a screen waiting for the first read stops waiting.
+      failed: () =>
+        whenOnline(
+          SubscriptionRef.update(agent, (current) => ({
+            ...current,
+            error: Option.some(
+              mapManagedRelayError(
+                new ManagedRelay.ManagedRelayRequestFailedError({
+                  action: "call relay personal agent",
+                  cause: null,
+                }),
               ),
-            })),
-          ),
-        legacy: () => ports.legacyAgent(agent),
-      }),
-    ],
-    operations: [
-      operation(RelayClientAgentDecide),
-      operation(RelayClientAgentCancel),
-      operation(RelayClientAgentBlock),
-      operation(RelayClientAgentDisable),
-    ],
-  }).pipe(
-    Effect.provideService(
-      SecureRandom.SecureRandom,
-      Option.getOrElse(random, () => SecureRandom.make(SecureRandom.randomBytesUnsafe)),
-    ),
-  );
+            ),
+          })),
+        ),
+      legacy: () => ports.legacyAgent(agent),
+    }),
+  ]);
+  engine.registerOperations([
+    operation(RelayClientAgentDecide),
+    operation(RelayClientAgentCancel),
+    operation(RelayClientAgentBlock),
+    operation(RelayClientAgentDisable),
+  ]);
 
   let account: string | null = null;
   const signIn = Effect.gen(function* () {
-    const next = yield* ports.account;
+    const next = yield* engine.syncAccount;
     if (next !== account) {
       account = next;
       yield* SubscriptionRef.set(agent, EMPTY_AGENT_SNAPSHOT);
     }
-    yield* engine.setAccount(next);
     if (next === null) return;
     yield* engine.follow(SHARES_TOPIC);
     yield* engine.follow(AGENT_TOPIC);
   }).pipe(Effect.withSpan("AgentSharesSync.signIn"));
 
-  const readNow = (ref: TopicRef) =>
-    signIn.pipe(Effect.andThen(engine.hint(ref)), Effect.andThen(engine.idle));
+  const readNow = (ref: TopicRef) => signIn.pipe(Effect.andThen(engine.readNow(ref)));
+  const readBoth = signIn.pipe(
+    Effect.andThen(engine.hint(SHARES_TOPIC)),
+    Effect.andThen(engine.hint(AGENT_TOPIC)),
+  );
+  // A new follow is read without the digest, and an answer to the old one is no longer applied.
+  const forget = Effect.gen(function* () {
+    yield* engine.unfollow(SHARES_TOPIC);
+    yield* engine.unfollow(AGENT_TOPIC);
+    account = null;
+    yield* SubscriptionRef.set(agent, EMPTY_AGENT_SNAPSHOT);
+  }).pipe(Effect.withSpan("AgentSharesSync.forget"));
 
-  return { engine, agent, signIn, readNow } satisfies AgentSharesSync;
+  return { engine, agent, signIn, readNow, readBoth, forget } satisfies AgentSharesSync;
 });
 
 export const make = Effect.fn("AgentSharesSync.make")(function* (input: {
+  readonly engine: FwaiClientSyncShape;
   readonly relay: ManagedRelay.ManagedRelayClient["Service"];
   readonly session: ClientCapabilities.CloudSession["Service"];
   readonly connectivity: Connectivity.Connectivity["Service"];
@@ -259,19 +223,19 @@ export const make = Effect.fn("AgentSharesSync.make")(function* (input: {
   readonly legacyShares: AgentSharesPorts["legacyShares"];
   readonly sharesFailed: AgentSharesPorts["sharesFailed"];
 }) {
-  const environment = yield* ClientSyncEnvironment;
-  const { relay, session, connectivity } = input;
-  const online = Effect.map(connectivity.status, (status) => status !== "offline");
-  const override = yield* AgentSharesRelayOverride;
-  if (override !== undefined) {
-    return yield* build({
-      environment: "dev",
+  const { engine, relay, session, connectivity } = input;
+  const fixture = engine.fixture;
+  if (fixture !== undefined) {
+    return yield* build(engine, {
+      online: fixture.online,
       applyShares: input.applyShares,
+      legacyShares: Effect.flatMap(fixture.legacyShares, input.applyShares),
       sharesFailed: input.sharesFailed,
-      ...(yield* override({ online, applyShares: input.applyShares })),
+      legacyAgent: fixture.legacyAgent,
+      legacyOperation: fixture.legacyOperation,
     });
   }
-  if (!fwaiFeatureOpen("clientSync", environment)) return null;
+  if (!engine.open) return null;
   const withToken = <A, E>(
     run: (clerkToken: string) => Effect.Effect<A, E>,
   ): Effect.Effect<A, E | ConnectionAttemptError> => Effect.flatMap(session.clerkToken, run);
@@ -326,15 +290,8 @@ export const make = Effect.fn("AgentSharesSync.make")(function* (input: {
     }
   };
 
-  return yield* build({
-    environment,
-    transport: relayTransport(relay, session),
-    online,
-    account: Effect.result(session.clerkToken).pipe(
-      Effect.flatMap((token) =>
-        token._tag === "Success" ? accountOf(token.success) : Effect.succeed(null),
-      ),
-    ),
+  return yield* build(engine, {
+    online: Effect.map(connectivity.status, (status) => status !== "offline"),
     applyShares: input.applyShares,
     legacyShares: input.legacyShares,
     sharesFailed: input.sharesFailed,

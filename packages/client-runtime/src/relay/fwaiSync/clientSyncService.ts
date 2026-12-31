@@ -8,20 +8,29 @@ import * as Connectivity from "../../connection/connectivity.ts";
 import * as ClientCapabilities from "../../platform/capabilities.ts";
 import * as FwaiChatRelay from "../fwaiChatRelay.ts";
 import * as ManagedRelay from "../managedRelay.ts";
-import { ClientSyncEnvironment } from "./agentSharesSync.ts";
+import {
+  AgentSharesRelayOverride,
+  ClientSyncEnvironment,
+  type AgentSharesRelayPorts,
+} from "./agentSharesSync.ts";
 import * as ClientSyncEngine from "./clientSyncEngine.ts";
 
-// fwai: a client's sync engine for features that register topics and operations here (chat so
-// far; shares and the agent run their own in agentSharesSync.ts). The share push channel
-// (sharedThreads.ts) tells it when the app wakes, the network is back and the push channel
-// connects. Closed, or with nothing followed or queued, it never makes a request.
+// fwai: the client's one sync engine: chat, shares and the personal agent (agentSharesSync.ts)
+// register their topics and operations here, so a wake reads all of them in one request. The share
+// push channel (sharedThreads.ts) tells it when the app wakes, the network is back and the push
+// channel connects. Closed, or with nothing followed or queued, it never makes a request.
 
 /** The environment the build names, the same one the shares and agent sync read. */
 export { ClientSyncEnvironment };
 
 export type FwaiClientSyncShape = Omit<ClientSyncEngine.ClientSyncEngine, "setAccount"> & {
-  /** Brings the engine's account in line with the session's; a change drops what it had. */
-  readonly syncAccount: Effect.Effect<void>;
+  /**
+   * Brings the engine's account in line with the session's; a change drops what it had. Returns
+   * the account it now syncs, or null.
+   */
+  readonly syncAccount: Effect.Effect<string | null>;
+  /** The dev fixture's relay when it runs this engine (`AgentSharesRelayOverride`). */
+  readonly fixture: AgentSharesRelayPorts | undefined;
 };
 
 /** Closed: what a client without the engine has; every feature keeps its old reads. */
@@ -31,7 +40,8 @@ const closed: FwaiClientSyncShape = {
   registerOperations: () => undefined,
   // Never reached: a feature sends on the channel only where it is open.
   send: () => Effect.succeed({ _tag: "Unknown" }),
-  syncAccount: Effect.void,
+  syncAccount: Effect.succeed(null),
+  fixture: undefined,
   follow: () => Effect.void,
   unfollow: () => Effect.void,
   submit: () => Effect.succeed(Effect.succeed({ _tag: "Dropped" })),
@@ -41,6 +51,8 @@ const closed: FwaiClientSyncShape = {
   pushConnected: Effect.void,
   hint: () => Effect.void,
   push: (_ref, apply) => apply,
+  awaitRead: () => Effect.void,
+  readNow: () => Effect.void,
   idle: Effect.void,
 };
 
@@ -57,7 +69,10 @@ const transportFailureReason = (
   if (typeof error !== "object" || error === null || !("_tag" in error)) return "failed";
   if (error._tag !== "ManagedRelayRequestFailedError") return "failed";
   const status = "status" in error ? error.status : undefined;
-  return status === 404 ? "not_found" : status === 409 ? "account_mismatch" : "failed";
+  const cause = "cause" in error ? (error.cause as { readonly _tag?: unknown } | null) : null;
+  if (cause?._tag === "RelayClientSyncClosedError" || status === 404) return "not_found";
+  if (cause?._tag === "RelayClientSyncConflictError" || status === 409) return "account_mismatch";
+  return "failed";
 };
 
 /** @public */
@@ -69,14 +84,22 @@ export const make = Effect.fn("FwaiClientSync.make")(function* () {
 
   const transport: ClientSyncEngine.ClientSyncTransport = (request) =>
     session.clerkToken.pipe(
-      Effect.flatMap((clerkToken) =>
-        relay.chatCall({ clerkToken, request: FwaiChatRelay.syncClientMessages(request) }),
+      // No sign-in: the request never left, so nothing it carried may have run.
+      Effect.tapError((error) =>
+        Effect.logDebug("No sign-in for the client sync request", { error: error._tag }),
       ),
       Effect.mapError(
-        (error) =>
-          new ClientSyncEngine.ClientSyncTransportFailure({
-            reason: transportFailureReason(error),
-          }),
+        () => new ClientSyncEngine.ClientSyncTransportFailure({ reason: "not_sent" }),
+      ),
+      Effect.flatMap((clerkToken) =>
+        relay.chatCall({ clerkToken, request: FwaiChatRelay.syncClientMessages(request) }).pipe(
+          Effect.mapError(
+            (error) =>
+              new ClientSyncEngine.ClientSyncTransportFailure({
+                reason: transportFailureReason(error),
+              }),
+          ),
+        ),
       ),
       Effect.filterOrFail(
         (answer): answer is Exclude<typeof answer, string> => typeof answer !== "string",
@@ -87,22 +110,36 @@ export const make = Effect.fn("FwaiClientSync.make")(function* () {
       ),
     );
 
+  const online = connectivity.status.pipe(Effect.map((status) => status !== "offline"));
+  const override = yield* AgentSharesRelayOverride;
+  const fixture = override === undefined ? undefined : yield* override({ online });
+  // The app's own source where it has one (Expo crypto on phones).
+  const random = yield* Effect.serviceOption(SecureRandom.SecureRandom);
   const engine = yield* ClientSyncEngine.make({
-    transport,
-    environment,
-    online: connectivity.status.pipe(Effect.map((status) => status !== "offline")),
-  });
-
-  const syncAccount = session.identity.pipe(
-    Effect.map((identity) => Option.getOrNull(Option.map(identity, (it) => it.accountId))),
-    Effect.flatMap(engine.setAccount),
+    transport: fixture?.transport ?? transport,
+    // The fixture runs the channel in any stage.
+    environment: fixture === undefined ? environment : "dev",
+    online: fixture?.online ?? online,
+  }).pipe(
+    Effect.provideService(
+      SecureRandom.SecureRandom,
+      Option.getOrElse(random, () => SecureRandom.make(SecureRandom.randomBytesUnsafe)),
+    ),
   );
+
+  const account =
+    fixture?.account ??
+    session.identity.pipe(
+      Effect.map((identity) => Option.getOrNull(Option.map(identity, (it) => it.accountId))),
+    );
+  const syncAccount = account.pipe(Effect.tap(engine.setAccount));
 
   return {
     open: engine.open,
     register: engine.register,
     registerOperations: engine.registerOperations,
     syncAccount,
+    fixture,
     send: Effect.fn("FwaiClientSync.send")(function* (input) {
       yield* syncAccount;
       return yield* engine.send(input);
@@ -125,10 +162,10 @@ export const make = Effect.fn("FwaiClientSync.make")(function* () {
     pushConnected: syncAccount.pipe(Effect.andThen(engine.pushConnected)),
     hint: engine.hint,
     push: engine.push,
+    awaitRead: engine.awaitRead,
+    readNow: engine.readNow,
     idle: engine.idle,
   } satisfies FwaiClientSyncShape;
 });
 
-export const layer = Layer.effect(FwaiClientSync, make()).pipe(
-  Layer.provide(SecureRandom.layerWebCrypto),
-);
+export const layer = Layer.effect(FwaiClientSync, make());

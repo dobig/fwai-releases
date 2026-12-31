@@ -382,7 +382,7 @@ export const make = Effect.fn("RelayChat.make")(function* () {
     if ((yield* connectivity.status) === "offline") return yield* markReady();
     // A read that failed (its retry waits) leaves what the cache had and says so, as the old read
     // did. An old read the engine fell back to settles the state itself.
-    yield* sync.idle.pipe(
+    yield* sync.awaitRead(preferencesRef).pipe(
       Effect.andThen(Effect.suspend(() => (legacyRead ? Fiber.await(legacyRead) : Effect.void))),
       Effect.andThen(Effect.all([SubscriptionRef.get(preferences), Ref.get(shownAccount)])),
       Effect.flatMap(([state, shown]) => {

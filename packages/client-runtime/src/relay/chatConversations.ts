@@ -5018,9 +5018,10 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         else yield* sync.hint(ref);
         // The engine settles unanswered when it is offline or its read failed and waits to
         // retry: then the old read at once, not after the wait.
-        yield* Effect.raceFirst(Deferred.await(waiter).pipe(Effect.ignore), sync.idle).pipe(
-          Effect.timeoutOption(SYNC_READ_WAIT),
-        );
+        yield* Effect.raceFirst(
+          Deferred.await(waiter).pipe(Effect.ignore),
+          sync.awaitRead(ref),
+        ).pipe(Effect.timeoutOption(SYNC_READ_WAIT));
         if (legacyBotRead !== undefined) yield* Fiber.await(legacyBotRead);
         if (yield* Deferred.isDone(waiter)) return yield* Deferred.await(waiter);
         botPermissionWaiters.delete(waiter);

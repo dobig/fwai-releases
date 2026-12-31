@@ -39,6 +39,7 @@ import {
 import * as EnvironmentRegistry from "../../connection/registry.ts";
 import * as ConnectionWakeups from "../../connection/wakeups.ts";
 import * as ClientCapabilities from "../../platform/capabilities.ts";
+import * as PersonalAgentFixture from "../fixtures/fwaiPersonalAgentFixture.ts";
 import * as ManagedRelay from "../managedRelay.ts";
 import * as RelayPersonalAgent from "../personalAgent.ts";
 import * as SharedThreadEvents from "../sharedThreadEvents.ts";
@@ -126,6 +127,12 @@ interface RelayModel {
   loseReplies: number;
   /** Runs the request, then waits for this before answering. */
   hold: Deferred.Deferred<void> | null;
+  /** The same, only for requests that carry a chat message. */
+  holdChat: Deferred.Deferred<void> | null;
+  /** Chat messages the relay refuses. */
+  refuseChat: boolean;
+  /** Topics this relay does not serve, the rest it does. */
+  readonly unsupportedTopics: Set<string>;
   /** Told when the next request reaches the relay. */
   arrived: Deferred.Deferred<void> | null;
   readonly receipts: Map<string, RelayClientSyncResponse["results"][number]>;
@@ -160,7 +167,9 @@ const answer = (model: RelayModel, request: RelayClientSyncRequest): RelayClient
       continue;
     }
     if (message.type === ChatSend.type) {
-      const sent = { id: message.id } as never;
+      const sent = (
+        model.refuseChat ? { id: message.id, refused: "denied" } : { id: message.id }
+      ) as never;
       model.receipts.set(message.id, sent);
       results.push(sent);
       continue;
@@ -185,7 +194,7 @@ const answer = (model: RelayModel, request: RelayClientSyncRequest): RelayClient
   const pending: Array<RelayClientSyncResponse["pending"][number]> = [];
   const unsupported = new Set<string>();
   for (const item of request.have) {
-    if (model.mode === "unsupported") {
+    if (model.mode === "unsupported" || model.unsupportedTopics.has(item.topic)) {
       unsupported.add(item.topic);
       continue;
     }
@@ -228,6 +237,9 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
     failChat: new Set(),
     loseReplies: 0,
     hold: null,
+    holdChat: null,
+    refuseChat: false,
+    unsupportedTopics: new Set(),
     arrived: null,
     receipts: new Map(),
     requests: [],
@@ -238,6 +250,8 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
   /** Each network notice the platform sends, repeats included. */
   const network = yield* Queue.unbounded<NetworkStatus>();
   const signedIn = { value: true };
+  /** The signed-in account the session names. */
+  const account = { value: "usr_me" };
   /** Holds every sign-in read until it opens, as a slow keychain would. */
   const tokenGate = { value: null as Deferred.Deferred<void> | null };
   const connections = yield* Queue.unbounded<SharedThreadEvents.SharedThreadEventsHandlers>();
@@ -263,7 +277,8 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
     listSharedThreads: () => Effect.sync(() => ((model.legacy.shares += 1), model.shares)),
     authorizeSharedThreadEvents: () =>
       Effect.succeedSome("wss://relay.example.test/v1/shared-threads/events"),
-    listOrgShareRequests: () => Effect.succeed([]),
+    // An HTTP call: other fibers run before it answers.
+    listOrgShareRequests: () => Effect.yieldNow.pipe(Effect.as([])),
     listAgentRequests: () =>
       Effect.sync(() => {
         model.legacy.agent += 1;
@@ -305,6 +320,9 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
               }
               const response = answer(model, payload);
               if (model.hold !== null) yield* Deferred.await(model.hold);
+              if (model.holdChat !== null && isChatRequest(payload)) {
+                yield* Deferred.await(model.holdChat);
+              }
               if (model.loseReplies > 0) {
                 model.loseReplies -= 1;
                 return yield* failedReply();
@@ -327,7 +345,9 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
     Layer.succeed(
       ClientCapabilities.CloudSession,
       ClientCapabilities.CloudSession.of({
-        identity: Effect.succeedSome({ accountId: "usr_me" }),
+        identity: Effect.sync(() =>
+          signedIn.value ? Option.some({ accountId: account.value }) : Option.none(),
+        ),
         clerkToken: Effect.suspend(() =>
           (tokenGate.value === null ? Effect.void : Deferred.await(tokenGate.value)).pipe(
             Effect.andThen(
@@ -363,7 +383,18 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
     Layer.provideMerge(RelaySharedThreads.layer),
     Layer.provide(deps),
   );
-  return { model, online, network, signedIn, tokenGate, connections, wakeups, removed, layer };
+  return {
+    model,
+    online,
+    network,
+    signedIn,
+    account,
+    tokenGate,
+    connections,
+    wakeups,
+    removed,
+    layer,
+  };
 });
 
 type Harness = Effect.Success<ReturnType<typeof makeHarness>>;
@@ -718,11 +749,10 @@ const isChatRequest = (request: RelayClientSyncRequest) =>
   request.have.some((item) => item.topic === ChatList.topic) ||
   request.send.some((message) => (message as { readonly type: string }).type === ChatSend.type);
 
-/** Requests each engine made: chat's and the shares-and-agent one's. */
-const requestsByEngine = (model: RelayModel) => ({
-  chat: model.requests.filter(isChatRequest).length,
-  sharesAndAgent: model.requests.filter((request) => !isChatRequest(request)).length,
-});
+/** The topics one request reads, each once. */
+const topicsOf = (request: RelayClientSyncRequest) =>
+  [...new Set(request.have.map((item) => item.topic))].toSorted();
+const ALL_TOPICS = ["agent", "shares", ChatList.topic];
 
 /** Follows two chat lists on the chat engine; `legacy` counts their reads the old way. */
 const followChat = Effect.gen(function* () {
@@ -761,7 +791,7 @@ const notices = (harness: Harness, statuses: ReadonlyArray<NetworkStatus>) =>
   );
 
 describe("network notices and coming back (#1200)", () => {
-  it.effect("one return from a long background reads each engine at most twice", () =>
+  it.effect("one return from a long background makes two requests, each with every topic", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ environment: "dev" });
       yield* Effect.gen(function* () {
@@ -769,7 +799,7 @@ describe("network notices and coming back (#1200)", () => {
         // A screen on its first mount, before the push channel opens: the first read.
         yield* shared.refreshOnForeground;
         yield* drain;
-        expect(requestsByEngine(harness.model)).toEqual({ chat: 0, sharesAndAgent: 1 });
+        expect(harness.model.requests.map(topicsOf)).toEqual([["agent", "shares"]]);
         yield* opened(harness);
         yield* followChat;
         harness.model.requests.length = 0;
@@ -787,7 +817,8 @@ describe("network notices and coming back (#1200)", () => {
         yield* reconnected.onOpen;
         yield* drain;
 
-        expect(requestsByEngine(harness.model)).toEqual({ chat: 2, sharesAndAgent: 2 });
+        // One for the foreground and one once the push channel reconnects.
+        expect(harness.model.requests.map(topicsOf)).toEqual([ALL_TOPICS, ALL_TOPICS]);
         expect(harness.model.legacy).toEqual({ shares: 0, agent: 0, decide: 0 });
       }).pipe(Effect.provide(harness.layer));
     }),
@@ -820,11 +851,12 @@ describe("network notices and coming back (#1200)", () => {
         harness.model.chat = 2;
         harness.model.requests.length = 0;
         yield* notices(harness, ["online"]);
-        expect(requestsByEngine(harness.model)).toEqual({ chat: 1, sharesAndAgent: 0 });
-        expect(harness.model.requests[0]!.have.map((item) => item.key).toSorted()).toEqual([
-          "a",
-          "b",
-        ]);
+        expect(harness.model.requests.map(topicsOf)).toEqual([ALL_TOPICS]);
+        expect(
+          harness.model.requests[0]!.have.flatMap((item) =>
+            item.topic === ChatList.topic ? [item.key] : [],
+          ),
+        ).toEqual(["a", "b"]);
         expect([...seen.values]).toEqual([
           ["a", 2],
           ["b", 2],
@@ -835,7 +867,7 @@ describe("network notices and coming back (#1200)", () => {
         harness.model.requests.length = 0;
         yield* Queue.offer(harness.wakeups, "network-changed");
         yield* notices(harness, ["online"]);
-        expect(requestsByEngine(harness.model)).toEqual({ chat: 1, sharesAndAgent: 0 });
+        expect(harness.model.requests.map(topicsOf)).toEqual([ALL_TOPICS]);
         expect([...seen.values]).toEqual([
           ["a", 3],
           ["b", 3],
@@ -920,6 +952,254 @@ describe("network notices and coming back (#1200)", () => {
         yield* notices(harness, ["offline", "online"]);
         expect(seen.legacy).toBe(4);
       }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+});
+
+const decideReject = (agent: RelayPersonalAgent.RelayPersonalAgent["Service"]) =>
+  agent.decide({ requestId: REQUEST_ID, decision: { decision: "reject" } });
+
+describe("one engine for chat, shares and the agent (#988)", () => {
+  it.effect("a hint reads only its feature's topic; the fallback timer never reads chat", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "dev" });
+      yield* Effect.gen(function* () {
+        const connection = yield* opened(harness);
+        const { sync } = yield* followChat;
+        harness.model.requests.length = 0;
+
+        yield* connection.onHint({ type: "agent-requests-changed" });
+        yield* drain;
+        yield* connection.onHint({ type: "shares-changed" });
+        yield* drain;
+        yield* sync.hint({ topic: ChatList.topic, key: "a" });
+        yield* drain;
+        expect(
+          harness.model.requests.map((request) => request.have.map((item) => item.topic)),
+        ).toEqual([["agent"], ["shares"], [ChatList.topic]]);
+
+        harness.model.requests.length = 0;
+        yield* TestClock.adjust(SharedThreadEvents.FALLBACK_POLL_INTERVAL);
+        yield* drain;
+        expect(harness.model.requests.map(topicsOf)).toEqual([["agent", "shares"]]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("an account change during a request applies nothing of the old account", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "dev" });
+      yield* Effect.gen(function* () {
+        const { shared, agent } = yield* services;
+        yield* opened(harness);
+        const { seen } = yield* followChat;
+        expect(yield* inboxStatus(agent)).toBe("pending");
+        // Every status the inbox ever shows, so an old answer applied then replaced still counts.
+        const statuses: Array<string | undefined> = [];
+        yield* SubscriptionRef.changes(agent.state).pipe(
+          Stream.runForEach((state) => Effect.sync(() => statuses.push(state.inbox[0]?.status))),
+          Effect.forkChild,
+        );
+
+        // The old account's news, read by a request that answers after the account changed.
+        harness.model.shares = [sharedThread(OWNER_ENVIRONMENT)];
+        harness.model.agent = { ...harness.model.agent, inbox: [agentRequest("accepted")] };
+        harness.model.chat = 5;
+        const hold = yield* Deferred.make<void>();
+        const arrived = yield* Deferred.make<void>();
+        harness.model.hold = hold;
+        harness.model.arrived = arrived;
+        harness.model.requests.length = 0;
+        yield* Queue.offer(harness.wakeups, "application-active");
+        yield* Deferred.await(arrived);
+        expect(harness.model.requests.map(topicsOf)).toEqual([ALL_TOPICS]);
+
+        harness.account.value = "usr_other";
+        yield* Queue.offer(harness.wakeups, "credentials-changed");
+        yield* SubscriptionRef.changes(shared.state).pipe(
+          Stream.filter((state) => !state.loaded),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+        // What the new account holds.
+        harness.model.shares = [];
+        harness.model.agent = { ...harness.model.agent, inbox: [] };
+        harness.model.hold = null;
+        yield* Deferred.succeed(hold, undefined);
+        yield* drain;
+
+        const shares = yield* SubscriptionRef.get(shared.state);
+        expect(shares.threads).toEqual([]);
+        expect(harness.removed).toEqual([]);
+        expect((yield* SubscriptionRef.get(agent.state)).inbox).toEqual([]);
+        expect(statuses).not.toContain("accepted");
+        expect(seen.values.get("a")).toBe(1);
+        expect(seen.values.get("b")).toBe(1);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a topic that fails or is unsupported falls back alone; a 404 takes everyone", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "dev" });
+      yield* Effect.gen(function* () {
+        const { shared, agent } = yield* services;
+        harness.model.failAgent = true;
+        harness.model.shares = [sharedThread(OWNER_ENVIRONMENT)];
+        yield* opened(harness);
+        const { sync, seen } = yield* followChat;
+        // Only the agent's read failed: shares and chat applied, on the channel.
+        expect(Option.isSome((yield* SubscriptionRef.get(agent.state)).error)).toBe(true);
+        expect((yield* SubscriptionRef.get(shared.state)).threads).toEqual(harness.model.shares);
+        expect(seen.values.get("a")).toBe(1);
+
+        // A relay that serves chat and shares but not the agent: only the agent goes the old way.
+        harness.model.failAgent = false;
+        harness.model.unsupportedTopics.add("agent");
+        harness.model.chat = 2;
+        yield* Queue.offer(harness.wakeups, "application-active");
+        yield* drain;
+        expect(harness.model.legacy).toMatchObject({ shares: 0, agent: 1 });
+        expect(seen.legacy).toBe(0);
+        expect(seen.values.get("a")).toBe(2);
+        expect((yield* SubscriptionRef.get(agent.state)).loaded).toBe(true);
+
+        // An older relay (404): every feature reads the old way.
+        harness.model.mode = "missing";
+        yield* sync.hint({ topic: ChatList.topic, key: "a" });
+        yield* drain;
+        expect(seen.legacy).toBe(2);
+        expect(harness.model.legacy.shares).toBe(1);
+        expect(harness.model.legacy.agent).toBe(2);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("with the switch closed chat, shares and the agent all read the old way", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "prod" });
+      yield* Effect.gen(function* () {
+        yield* opened(harness);
+        const { seen } = yield* followChat;
+        expect(seen.legacy).toBe(2);
+        expect(harness.model.legacy.shares).toBeGreaterThan(0);
+        expect(harness.model.legacy.agent).toBeGreaterThan(0);
+        expect(harness.model.requests).toEqual([]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a retried chat message never holds up a decision, and the other way round", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "dev" });
+      yield* Effect.gen(function* () {
+        const { agent } = yield* services;
+        yield* opened(harness);
+        const { sync } = yield* followChat;
+
+        // The message's reply is lost: it waits out its backoff (the clock never moves here).
+        harness.model.loseReplies = 1;
+        const message = yield* sync.submit({
+          type: ChatSend.type,
+          key: "conv-1",
+          body: { clientMessageId: "m1" },
+        });
+        yield* drain;
+        const decided = yield* decideReject(agent);
+        expect(decided?.status).toBe("rejected");
+        expect(harness.model.decisions).toBe(1);
+        yield* TestClock.adjust("1 second");
+        yield* drain;
+        expect(yield* message).toEqual({ _tag: "Accepted" });
+
+        // A decision whose reply is lost: a message sent meanwhile goes at once.
+        harness.model.loseReplies = 1;
+        const cancelling = yield* agent
+          .cancel(REQUEST_ID)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* drain;
+        const sent = yield* sync.send({
+          type: ChatSend.type,
+          key: "conv-1",
+          body: { clientMessageId: "m2" },
+        });
+        expect(sent).toEqual({ _tag: "Accepted" });
+        yield* TestClock.adjust("1 second");
+        yield* drain;
+        expect(Exit.isSuccess(yield* Fiber.await(cancelling))).toBe(true);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("a queued or refused message never holds up a decision; readNow skips chat", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "dev" });
+      yield* Effect.gen(function* () {
+        const { shared, agent } = yield* services;
+        yield* opened(harness);
+        const { sync } = yield* followChat;
+
+        // Held for the network, then the network is back before any notice reaches the client.
+        yield* SubscriptionRef.set(harness.online, "offline");
+        const queued = yield* sync.submit({
+          type: ChatSend.type,
+          key: "conv-1",
+          body: { clientMessageId: "m1" },
+        });
+        yield* drain;
+        yield* SubscriptionRef.set(harness.online, "online");
+        harness.model.requests.length = 0;
+        expect((yield* decideReject(agent))?.status).toBe("rejected");
+        expect(yield* queued).toEqual({ _tag: "Accepted" });
+        expect(harness.model.requests).toHaveLength(1);
+
+        // Refused: told at once, and the next decision goes as before.
+        harness.model.refuseChat = true;
+        expect(
+          yield* sync.send({ type: ChatSend.type, key: "conv-1", body: { clientMessageId: "m2" } }),
+        ).toEqual({ _tag: "Refused", code: "denied" });
+        expect((yield* agent.cancel(REQUEST_ID))?.status).toBe("rejected");
+
+        // A message is out and unanswered: reading the agent or shares waits only for its own read.
+        harness.model.refuseChat = false;
+        const holdChat = yield* Deferred.make<void>();
+        const arrived = yield* Deferred.make<void>();
+        harness.model.holdChat = holdChat;
+        harness.model.arrived = arrived;
+        const out = yield* sync.submit({
+          type: ChatSend.type,
+          key: "conv-2",
+          body: { clientMessageId: "m3" },
+        });
+        yield* Deferred.await(arrived);
+        harness.model.arrived = null;
+        harness.model.agent = { ...harness.model.agent, inbox: [agentRequest("accepted")] };
+        yield* agent.refresh;
+        expect(yield* inboxStatus(agent)).toBe("accepted");
+        harness.model.shares = [sharedThread(OWNER_ENVIRONMENT)];
+        yield* shared.refresh;
+        expect((yield* SubscriptionRef.get(shared.state)).threads).toEqual(harness.model.shares);
+        yield* Deferred.succeed(holdChat, undefined);
+        expect(yield* out).toEqual({ _tag: "Accepted" });
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("the dev fixture's relay runs the one engine in any stage; others fall back", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({ environment: "prod" });
+      yield* Effect.gen(function* () {
+        const { shared, agent } = yield* services;
+        yield* opened(harness);
+        const { seen } = yield* followChat;
+        expect((yield* SubscriptionRef.get(shared.state)).threads).toHaveLength(3);
+        expect((yield* SubscriptionRef.get(agent.state)).loaded).toBe(true);
+        // Chat is not the fixture's: told `unsupported`, it reads the old way.
+        expect(seen.legacy).toBe(2);
+        expect(harness.model.requests).toEqual([]);
+      }).pipe(
+        Effect.provide(harness.layer.pipe(Layer.provide(PersonalAgentFixture.relayOverride({})))),
+      );
     }),
   );
 });

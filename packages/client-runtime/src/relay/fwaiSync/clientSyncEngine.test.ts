@@ -1459,3 +1459,85 @@ describe("why a request went out", () => {
     }
   });
 });
+
+/**
+ * Lets every fiber go on for a while, then says whether this one has ended. A wait that ends
+ * too early has no milestone to await.
+ */
+const endedMeanwhile = (fiber: Fiber.Fiber<void>) =>
+  Effect.gen(function* () {
+    for (let step = 0; step < 100; step += 1) yield* Effect.yieldNow;
+    return fiber.pollUnsafe() !== undefined;
+  });
+
+describe("awaitRead", () => {
+  it.effect("waits while the read line asks the feature for its position", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const w = yield* world({
+        topics: [
+          topicHandler({
+            definition: Log,
+            position: () => Deferred.await(gate).pipe(Effect.as({ after: 0, changedAfter: 0 })),
+            apply: () => Effect.void,
+            gone: () => Effect.void,
+            legacy: () => Effect.void,
+          }),
+        ],
+      });
+      yield* w.engine.follow(logItem);
+      for (let step = 0; step < 100; step += 1) yield* Effect.yieldNow;
+      const waiting = yield* Effect.forkChild(w.engine.awaitRead(logItem));
+      expect(yield* endedMeanwhile(waiting)).toBe(false);
+      yield* Deferred.succeed(gate, undefined);
+      const read = yield* w.take;
+      expect(yield* endedMeanwhile(waiting)).toBe(false);
+      yield* w.answer(read, {});
+      yield* Fiber.join(waiting);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("waits for a read again that a change during the read made due now", () =>
+    Effect.gen(function* () {
+      // Any time but 0: a read again due now must not look like a backoff.
+      yield* TestClock.adjust("1 hour");
+      const w = yield* world();
+      yield* w.engine.follow(listItem);
+      const first = yield* w.take;
+      const waiting = yield* Effect.forkChild(w.engine.awaitRead(listItem));
+      yield* w.engine.push(
+        listItem,
+        Effect.sync(() => void w.list.set("", 2)),
+      );
+      yield* w.answer(first, { receive: [{ ...listItem, pos: "p1", body: { v: 1 } }] });
+      const again = yield* w.take;
+      expect(yield* endedMeanwhile(waiting)).toBe(false);
+      yield* w.answer(again, { receive: [{ ...listItem, pos: "p2", body: { v: 2 } }] });
+      yield* Fiber.join(waiting);
+      expect(w.list.get("")).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("waits for a full read a wake queued behind another item's read", () =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      yield* w.engine.follow(listItem);
+      yield* w.engine.follow(logItem);
+      yield* w.answer(yield* w.take, {});
+      yield* w.noRequest;
+      yield* w.engine.hint(listItem);
+      const listRead = yield* w.take;
+      expect(listRead.request.have.map((item) => item.topic)).toEqual([List.topic]);
+      yield* w.engine.wake("foreground");
+      const waiting = yield* Effect.forkChild(w.engine.awaitRead(logItem));
+      expect(yield* endedMeanwhile(waiting)).toBe(false);
+      yield* w.answer(listRead, {});
+      const full = yield* w.take;
+      expect(full.request.have.map((item) => item.topic).toSorted()).toEqual(
+        [List.topic, Log.topic].toSorted(),
+      );
+      yield* w.answer(full, {});
+      yield* Fiber.join(waiting);
+    }).pipe(Effect.scoped),
+  );
+});

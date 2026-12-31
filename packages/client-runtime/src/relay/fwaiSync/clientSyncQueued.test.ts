@@ -54,10 +54,15 @@ const world = (
   Effect.gen(function* () {
     const requests = yield* Queue.unbounded<Exchange>();
     let up = false;
+    /** How often the engine asked for the network: once per send run, so a spin shows here. */
+    const checks = { value: 0 };
     const told: Array<string> = [];
     const engine = yield* make({
       environment: "dev",
-      online: Effect.sync(() => up),
+      online: Effect.sync(() => {
+        checks.value += 1;
+        return up;
+      }),
       transport: (request) =>
         Effect.gen(function* () {
           const reply = yield* Deferred.make<RelayClientSyncResponse, ClientSyncTransportFailure>();
@@ -100,7 +105,13 @@ const world = (
       Effect.andThen(engine.wake("network")),
     );
     const goOffline = Effect.sync(() => void (up = false));
-    return { engine, requests, noRequest, goOnline, goOffline, told };
+    /** Runs of the send line while every fiber goes on for a while; `idle` may hang on a spin. */
+    const runsMeanwhile = Effect.gen(function* () {
+      const before = checks.value;
+      for (let step = 0; step < 200; step += 1) yield* Effect.yieldNow;
+      return checks.value - before;
+    });
+    return { engine, requests, noRequest, goOnline, goOffline, told, runsMeanwhile };
   }).pipe(Effect.provide(SecureRandom.layerWebCrypto));
 
 describe("client sync operations that wait for the network", () => {
@@ -346,6 +357,37 @@ describe("client sync operations that wait for the network", () => {
     }),
   );
 
+  it.effect("a conversation that fails twice waits for its first message, without spinning", () =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      const one = yield* w.engine.submit({ type: Queued.type, key: "c1", body: { n: 1 } });
+      const two = yield* w.engine.submit({ type: Queued.type, key: "c1", body: { n: 2 } });
+      yield* w.goOnline;
+      const both = yield* Queue.take(w.requests);
+      expect(both.request.send).toHaveLength(2);
+      const failed = new ClientSyncTransportFailure({ reason: "failed" });
+      yield* Deferred.fail(both.reply, failed);
+      yield* TestClock.adjust("1 second");
+      const head = yield* Queue.take(w.requests);
+      const [first] = head.request.send as ReadonlyArray<{ id: string }>;
+      expect(head.request.send).toHaveLength(1);
+      yield* Deferred.fail(head.reply, failed);
+      // The second's backoff ran out with the first's; only the first's new one counts.
+      yield* w.noRequest;
+      yield* TestClock.adjust("2 seconds");
+      const again = yield* Queue.take(w.requests);
+      expect((again.request.send as ReadonlyArray<{ id: string }>).map((m) => m.id)).toEqual([
+        first!.id,
+      ]);
+      yield* Deferred.succeed(again.reply, { ...empty, results: [{ id: first!.id as never }] });
+      expect(yield* one).toEqual({ _tag: "Accepted" });
+      const next = yield* Queue.take(w.requests);
+      const [second] = next.request.send as ReadonlyArray<{ id: string }>;
+      yield* Deferred.succeed(next.reply, { ...empty, results: [{ id: second!.id as never }] });
+      expect(yield* two).toEqual({ _tag: "Accepted" });
+    }),
+  );
+
   it.effect("an account change drops them unsent", () =>
     Effect.gen(function* () {
       const w = yield* world();
@@ -355,6 +397,73 @@ describe("client sync operations that wait for the network", () => {
       expect(yield* Fiber.join(waiting)).toEqual({ _tag: "Dropped" });
       yield* w.goOnline;
       yield* w.noRequest;
+    }),
+  );
+
+  it.effect(
+    "a key's backoff that ends inside the rate limit waits for the limit, never spins",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        yield* w.goOnline;
+        const one = yield* w.engine.submit({ type: Queued.type, key: "c1", body: { n: 1 } });
+        const first = yield* Queue.take(w.requests);
+        yield* Deferred.fail(first.reply, new ClientSyncTransportFailure({ reason: "failed" }));
+        yield* w.engine.idle;
+        // c1 waits until 1 s; c2 goes at 0.5 s and meets a 5 s rate limit.
+        yield* TestClock.adjust("500 millis");
+        const two = yield* w.engine.submit({ type: Queued.type, key: "c2", body: { n: 2 } });
+        const limited = yield* Queue.take(w.requests);
+        expect(limited.request.send).toHaveLength(1);
+        yield* Deferred.succeed(limited.reply, { ...empty, retryAfter: 5 });
+        yield* w.engine.idle;
+        yield* TestClock.adjust("500 millis");
+        expect(yield* w.runsMeanwhile).toBeLessThanOrEqual(1);
+        yield* w.noRequest;
+        yield* TestClock.adjust("4 seconds");
+        yield* w.noRequest;
+        yield* TestClock.adjust("500 millis");
+        const both = yield* Queue.take(w.requests);
+        const sent = both.request.send as ReadonlyArray<{ id: string; body: { n: number } }>;
+        expect(sent.map((message) => message.body.n)).toEqual([1, 2]);
+        yield* Deferred.succeed(both.reply, {
+          ...empty,
+          results: sent.map((message) => ({ id: message.id as never })),
+        });
+        expect([yield* one, yield* two]).toEqual([{ _tag: "Accepted" }, { _tag: "Accepted" }]);
+      }),
+  );
+
+  it.effect("offline, a held message past its backoff never spins the line for another", () =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      yield* w.goOnline;
+      const queued = yield* w.engine.submit({ type: Queued.type, key: "c1", body: { n: 1 } });
+      const online = yield* w.engine.submit({ type: Online.type, key: "k", body: { n: 2 } });
+      const first = yield* Queue.take(w.requests);
+      expect(first.request.send).toHaveLength(2);
+      const failed = new ClientSyncTransportFailure({ reason: "failed" });
+      yield* Deferred.fail(first.reply, failed);
+      yield* w.engine.idle;
+      yield* w.goOffline;
+      // Both backoffs end: the online one, sent before, goes again; the held message waits.
+      yield* TestClock.adjust("1 second");
+      const retried = yield* Queue.take(w.requests);
+      expect((retried.request.send as ReadonlyArray<{ type: string }>).map((m) => m.type)).toEqual([
+        Online.type,
+      ]);
+      yield* Deferred.fail(retried.reply, failed);
+      expect(yield* w.runsMeanwhile).toBeLessThanOrEqual(1);
+      yield* w.noRequest;
+      yield* w.goOnline;
+      const both = yield* Queue.take(w.requests);
+      const sent = both.request.send as ReadonlyArray<{ id: string }>;
+      expect(sent).toHaveLength(2);
+      yield* Deferred.succeed(both.reply, {
+        ...empty,
+        results: sent.map((message) => ({ id: message.id as never })),
+      });
+      expect([yield* queued, yield* online]).toEqual([{ _tag: "Accepted" }, { _tag: "Accepted" }]);
     }),
   );
 });
