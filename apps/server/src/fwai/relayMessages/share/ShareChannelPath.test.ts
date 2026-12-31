@@ -720,9 +720,9 @@ it.effect("with the switch closed nothing goes on the channel", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect("with the heartbeat off, the channel path makes no timed request at all", () =>
+it.effect("with the heartbeat off (the default), the channel path makes no timed request", () =>
   Effect.gen(function* () {
-    const { relay, computer } = yield* makeWorld({ heartbeat: false });
+    const { relay, computer } = yield* makeWorld();
     yield* untilChannel(computer);
     yield* advance("1 minute");
     const requests = relay.requests.length;
@@ -735,7 +735,7 @@ it.effect("with the heartbeat off, the channel path makes no timed request at al
 
 it.effect("with the heartbeat on, the channel path only reports in, every three minutes", () =>
   Effect.gen(function* () {
-    const { relay, computer } = yield* makeWorld();
+    const { relay, computer } = yield* makeWorld({ heartbeat: true });
     yield* untilChannel(computer);
     yield* advance("1 minute");
     const lists = relay.state.listCalls;

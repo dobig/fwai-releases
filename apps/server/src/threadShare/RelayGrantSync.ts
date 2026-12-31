@@ -43,10 +43,10 @@ import * as ThreadShareService from "./ThreadShareService.ts";
 const RELAY_GRANT_POLL_INTERVAL = "3 minutes";
 const RELAY_TITLE_MAX_LENGTH = 512;
 /**
- * While shares go on the message channel the poll only keeps this environment online on the
- * relay; its answer changes nothing. Off once the relay tracks presence itself.
+ * Whether the poll still reports in while shares go on the message channel; its answer changes
+ * nothing. Off: the relay judges an owner online from its channel mailbox (ShareReachability).
  */
-const RELAY_GRANT_HEARTBEAT = true;
+const RELAY_GRANT_HEARTBEAT = false;
 
 export class RelayGrantSyncError extends Schema.TaggedError<RelayGrantSyncError>()(
   "RelayGrantSyncError",
@@ -109,7 +109,7 @@ export function makeRelayGrantSync(deps: RelayGrantSyncDeps) {
   const known = new Set<ThreadId>();
   const dirty = new Set<ThreadId>();
   let reconciledKey: string | null = null;
-  // The message channel carries shares: the poll only reports in.
+  // The message channel carries shares: the poll does nothing (or only reports in).
   let channelActive = false;
 
   const apply = Effect.fnUntraced(function* (
@@ -244,6 +244,11 @@ export function makeRelayGrantSync(deps: RelayGrantSyncDeps) {
     forgetLink: () => {
       reconciledKey = null;
     },
+    /** Whether the current link has been reconciled from scratch; true while unlinked. */
+    reconciled: Effect.map(
+      deps.connect,
+      (client) => client === null || client.key === reconciledKey,
+    ),
     noteSent: (threadId: ThreadId, hasShares: boolean) => {
       if (hasShares) known.add(threadId);
       else known.delete(threadId);
@@ -346,6 +351,7 @@ export const runRelayGrantSync = Effect.fn("RelayGrantSync.run")(function* <E>(
         drained: Effect.suspend(() => Deferred.await(idle)),
         setChannelActive: sync.setChannelActive,
         reconcile: Effect.sync(sync.forgetLink).pipe(Effect.andThen(enqueue({ type: "poll" }))),
+        reconciled: sync.reconciled,
         noteSent: sync.noteSent,
       },
       ...(channel.switchQuietMs === undefined ? {} : { switchQuietMs: channel.switchQuietMs }),

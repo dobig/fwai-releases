@@ -56,10 +56,12 @@ export interface ShareOldPath {
   readonly inFlight: () => number;
   /** Returns once nothing is queued or running on the old path. */
   readonly drained: Effect.Effect<void>;
-  /** The poll only reports in while the channel carries shares. */
+  /** The poll stays quiet while the channel carries shares. */
   readonly setChannelActive: (active: boolean) => void;
   /** Reconcile everything on the old path again, now. */
   readonly reconcile: Effect.Effect<void>;
+  /** The current link was reconciled; until then the old path's poll tries again. */
+  readonly reconciled: Effect.Effect<boolean>;
   /** Which threads the relay holds grants for, so their renames and deletions are sent. */
   readonly noteSent: (threadId: ThreadId, hasShares: boolean) => void;
 }
@@ -126,6 +128,8 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
   const retry = new Set<ThreadId>();
   // A thread is read and written as one step, so an older read never lands after a newer one.
   const writes = yield* Semaphore.make(1);
+  // The first binding is the start, which the old path's first poll already reconciles.
+  let bindingsSeen = 0;
 
   const enter = (next: ShareChannelMode) => {
     mode = next;
@@ -246,6 +250,11 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
         yield* Effect.sleep(Duration.millis(wait));
         continue;
       }
+      // Only the old reconcile clears what the relay holds for an earlier link of this computer.
+      if (!(yield* deps.old.reconciled)) {
+        yield* Effect.sleep(Duration.millis(quietMs));
+        continue;
+      }
       const switched = yield* Effect.sync(() => {
         if (generation !== at || mode !== "switching") return "gone" as const;
         if (deps.old.inFlight() > 0) return "again" as const;
@@ -310,10 +319,17 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
     for (const threadId of Array.from(retry)) yield* trySendGrants(threadId);
   });
 
-  /** Start and every new binding: send everything again and wait for the report's answer. */
+  /**
+   * Start and every new binding: send everything again and wait for the report's answer. A new
+   * binding also reconciles the old way before the switch: the relay may hold this computer's
+   * grants under the account it was linked to before, which no report of this one names.
+   */
   const rebound = Effect.fn("ShareChannelPath.rebound")(function* () {
     unsupported = false;
+    const wasOld = mode === "old";
     yield* reset(true);
+    if (bindingsSeen > 0 && wasOld) yield* deps.old.reconcile;
+    bindingsSeen += 1;
     yield* resendAll(true);
   });
 
