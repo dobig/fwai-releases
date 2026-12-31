@@ -39,6 +39,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { collectUint8StreamText } from "./collectStreamText.ts";
 import * as ProviderLatestVersions from "./ProviderLatestVersions.ts";
+import * as FwaiProject from "./fwai/fwaiProjectLocalInstall.ts"; // fwai:
 
 const LATEST_VERSION_TIMEOUT_MS = 4_000;
 const PROBE_TIMEOUT_MS = 10_000;
@@ -180,6 +181,7 @@ export function makeTargetedProviderUpdateAction(
   const update = capabilities.update;
   const packageName = capabilities.packageName;
   if (!update || !packageName) return null;
+  if (update.fwaiProject) return FwaiProject.pinUpdate(update, version, "target"); // fwai:
   if (
     !/^(?:npm-global:|bun-global$|pnpm-global$|vite-plus-global$|yarn-global$|volta$)/.test(
       update.lockKey,
@@ -210,6 +212,7 @@ export function resolveLatestProviderUpdateAction(
   latestVersion: string | null,
 ): ProviderMaintenanceCommandAction | null {
   const update = capabilities.update;
+  if (update?.fwaiProject) return FwaiProject.pinUpdate(update, latestVersion, "latest"); // fwai:
   if (update?.lockKey !== "pnpm-global" || latestVersion === null) return update;
   return makeTargetedProviderUpdateAction(capabilities, latestVersion) ?? update;
 }
@@ -1159,7 +1162,7 @@ export const resolvePackageManagedProviderMaintenance = Effect.fn(
     );
   }
 
-  return fallback;
+  return (yield* FwaiProject.resolveMaintenance(definition, context)) ?? fallback; // fwai:
 });
 
 /**

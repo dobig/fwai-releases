@@ -1,5 +1,6 @@
 import type { ProviderDriverKind } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
+import type { FwaiProjectLocalInstall } from "./fwai/fwaiProjectLocalInstall.ts"; // fwai:
 
 export interface ProviderMaintenanceCapabilities {
   readonly provider: ProviderDriverKind;
@@ -50,4 +51,6 @@ export interface ProviderMaintenanceCommandAction {
   readonly lockKey: string;
   /** The provider's environment, including its PATH and custom home. */
   readonly env?: NodeJS.ProcessEnv;
+  readonly cwd?: string; // fwai: the project folder a project-local update runs in
+  readonly fwaiProject?: FwaiProjectLocalInstall; // fwai: set on project-local updates
 }
