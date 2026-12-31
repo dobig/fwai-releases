@@ -1,4 +1,5 @@
 import * as PubSub from "effect/PubSub";
+import type { AnyRouter } from "@tanstack/react-router";
 import type { Connectivity as ConnectivityTypes } from "@t3tools/client-runtime/connection";
 import type { ClientCapabilities as CapabilityTypes } from "@t3tools/client-runtime/platform";
 import type {
@@ -22,19 +23,28 @@ const relay = vi.hoisted(() => ({
   chatChanges: undefined as unknown,
 }));
 
+/** The gateway account the app shell signed in; null where the build has no account features. */
+const gateway = vi.hoisted(() => ({
+  session: null as import("@t3tools/client-runtime/account").FwaiAccountSession | null,
+}));
+
 // The real RelayChat service and atoms; only the relay, the session and the push channel are fakes.
 vi.mock(import("~/state/chat"), async () => {
   const Effect = await import("effect/Effect");
   const PubSub = await import("effect/PubSub");
   const { createChatAtoms, RelayChat, RelayChatConversations } =
     await import("@t3tools/client-runtime/state/chat");
-  const { ManagedRelay, SharedThreads } = await import("@t3tools/client-runtime/relay");
+  const { ManagedRelay, managedRelaySessionAtom, SharedThreads } =
+    await import("@t3tools/client-runtime/relay");
   const { Connectivity } = await import("@t3tools/client-runtime/connection");
   const { ClientCapabilities } = await import("@t3tools/client-runtime/platform");
   const Layer = await import("effect/Layer");
   const Option = await import("effect/Option");
   const Stream = await import("effect/Stream");
   const { Atom } = await import("effect/reactivity");
+  const { appAtomRegistry, subscribeAtomChanges } = await import("../../rpc/atomRegistry");
+  const relayAccount = () =>
+    relay.account ?? appAtomRegistry.get(managedRelaySessionAtom)?.accountId;
   const failed = () =>
     new ManagedRelay.ManagedRelayRequestFailedError({
       action: "call relay chat",
@@ -110,7 +120,19 @@ vi.mock(import("~/state/chat"), async () => {
         Layer.effect(
           SharedThreads.RelaySharedThreads,
           PubSub.unbounded<SharedThreadsTypes.ChatChange>().pipe(
-            Effect.tap((chatChanges) => Effect.sync(() => void (relay.chatChanges = chatChanges))),
+            Effect.tap((chatChanges) =>
+              Effect.sync(() => {
+                relay.chatChanges = chatChanges;
+                // As the push channel does when the relay account changes.
+                subscribeAtomChanges(managedRelaySessionAtom, () =>
+                  PubSub.publishUnsafe(chatChanges, {
+                    type: "catch-up",
+                    reason: "woke",
+                    socketOpen: false,
+                  }),
+                );
+              }),
+            ),
             Effect.map(
               (chatChanges) =>
                 ({ chatChanges }) as unknown as SharedThreadsTypes.RelaySharedThreads["Service"],
@@ -119,12 +141,11 @@ vi.mock(import("~/state/chat"), async () => {
         ),
         Layer.succeed(ClientCapabilities.CloudSession, {
           identity: Effect.sync(() => {
-            return relay.account === undefined
-              ? Option.none()
-              : Option.some({ accountId: relay.account });
+            const account = relayAccount();
+            return account === undefined ? Option.none() : Option.some({ accountId: account });
           }),
           clerkToken: Effect.suspend(() =>
-            relay.account === undefined
+            relayAccount() === undefined
               ? Effect.fail(new Error("Signed out.") as never)
               : Effect.succeed("token"),
           ),
@@ -148,8 +169,19 @@ vi.mock(import("~/cloud/publicConfig"), async (original) => ({
   hasCloudPublicConfig: () => true,
 }));
 
+vi.mock(import("~/fwaiAccount/session"), async (original) => ({
+  ...(await original()),
+  getFwaiAccountSession: () => gateway.session,
+}));
+
+const { createFwaiAccountSession } = await import("@t3tools/client-runtime/account");
+const { makeFakeFwaiGateway } = await import("@t3tools/shared/testing/fwaiGatewayFake");
+const { chat } = await import("~/state/chat");
+const { appAtomRegistry } = await import("../../rpc/atomRegistry");
+const { ManagedRelayAuthProvider } = await import("../../cloud/managedAuth");
 const { FwaiChatSidebarToggle } = await import("./FwaiChatSidebarToggle");
-const { FwaiChatHomePage, FwaiChatInvitePage } = await import("./FwaiChatPages");
+const { FwaiChatContactsPage, FwaiChatConversationPage, FwaiChatHomePage, FwaiChatInvitePage } =
+  await import("./FwaiChatPages");
 const { FwaiChatSettingsSection } = await import("./FwaiChatSettingsSection");
 const { FwaiChatSidebarSwitch } = await import("./FwaiChatSidebar");
 const { SidebarProvider, useSidebar } = await import("../../components/ui/sidebar");
@@ -183,6 +215,68 @@ function reset(input: { readonly enabled: boolean; readonly account?: string | u
 }
 
 const TOKEN = "abcdefghijklmnopqrstuvwx";
+
+/**
+ * A page opened cold, as after a reload or from a pasted link: the shell has restored the gateway
+ * account, but the relay session is not attached yet, so chat still reads as signed out. The real
+ * account service attaches it once `ManagedRelayAuthProvider` mounts.
+ */
+async function coldOpen(input: { readonly enabled: boolean }) {
+  reset({ enabled: input.enabled, account: undefined });
+  const fake = makeFakeFwaiGateway((request) =>
+    request.path === "/v1/auth/introspect"
+      ? { status: 200, body: { active: true, sub: "usr_me", fwai_access: { allowed: true } } }
+      : { status: 404 },
+  );
+  const session = createFwaiAccountSession({
+    gateway: { gatewayUrl: "https://gateway.test", clientId: "fwai" },
+    device: { deviceName: "browser", platform: "web", appVersion: "0.1.0" },
+    storage: {
+      load: async () =>
+        JSON.stringify({
+          accessToken: "access",
+          refreshToken: "refresh",
+          expiresAtEpochMs: null,
+          user: { id: "usr_me", username: "me", email: null },
+        }),
+      save: async () => {},
+      clear: async () => {},
+    },
+    httpClient: fake.layer,
+  });
+  await session.start();
+  expect(session.getState().status).toBe("signedIn");
+  gateway.session = session;
+  const unmount = appAtomRegistry.mount(chat.preferencesValueAtom);
+  hint({ type: "catch-up", reason: "opened", socketOpen: false });
+  await expect
+    .poll(() => appAtomRegistry.get(chat.preferencesValueAtom))
+    .toMatchObject({ ready: true, enabled: false, accountId: undefined });
+  return {
+    [Symbol.dispose]() {
+      unmount();
+      gateway.session = null;
+    },
+  };
+}
+
+/** The three pages behind the switch, and what each shows once it is on. */
+const SWITCHED_PAGES = [
+  {
+    path: "/chat/c1",
+    shows: "alice",
+    page: () => <FwaiChatConversationPage conversationId="c1" />,
+  },
+  { path: "/chat", shows: "Select a conversation", page: () => <FwaiChatHomePage /> },
+  { path: "/chat/contacts", shows: "Contacts", page: () => <FwaiChatContactsPage /> },
+];
+
+/** Every location the router went to, from the one it was opened at. */
+function visits(router: AnyRouter) {
+  const paths = [router.state.location.pathname];
+  router.history.subscribe(() => paths.push(router.history.location.pathname));
+  return paths;
+}
 
 describe("messages and group chats entry points", () => {
   it("shows no entry point while the switch is off, and /chat goes home", async () => {
@@ -395,5 +489,68 @@ describe("messages and group chats entry points", () => {
       </AppAtomRegistryProvider>,
     );
     expect(screen.container.textContent).toBe("");
+  });
+
+  it("stays on a chat page opened cold until the relay account attaches", async () => {
+    for (const { path, shows, page } of SWITCHED_PAGES) {
+      using _cold = await coldOpen({ enabled: true });
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <ManagedRelayAuthProvider>{page()}</ManagedRelayAuthProvider>
+        </AppAtomRegistryProvider>,
+        { router: path },
+      );
+      const paths = visits(screen.router!);
+      await expect.element(screen.getByText(shows).first()).toBeVisible();
+      expect(paths, path).toEqual([path]);
+      expect(screen.router?.state.location.pathname).toBe(path);
+    }
+  });
+
+  it("shows a link opened cold without asking to sign in or turn messages on", async () => {
+    using _cold = await coldOpen({ enabled: true });
+    const seen: Array<string> = [];
+    const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    try {
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <ManagedRelayAuthProvider>
+            <FwaiChatInvitePage token={TOKEN} />
+          </ManagedRelayAuthProvider>
+        </AppAtomRegistryProvider>,
+      );
+      await expect.element(screen.getByRole("button", { name: "Add contact" })).toBeVisible();
+    } finally {
+      observer.disconnect();
+    }
+    for (const text of seen) {
+      expect(text).not.toContain("Sign in to your fwai account");
+      expect(text).not.toContain("Messages and group chats are off");
+    }
+  });
+
+  it("still sends chat pages opened cold home, and asks to turn messages on, when off", async () => {
+    for (const { path, page } of SWITCHED_PAGES) {
+      using _cold = await coldOpen({ enabled: false });
+      await using screen = await render(
+        <AppAtomRegistryProvider>
+          <ManagedRelayAuthProvider>{page()}</ManagedRelayAuthProvider>
+        </AppAtomRegistryProvider>,
+        { router: path },
+      );
+      await expect.poll(() => [path, screen.router?.state.location.pathname]).toEqual([path, "/"]);
+    }
+    using _cold = await coldOpen({ enabled: false });
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ManagedRelayAuthProvider>
+          <FwaiChatInvitePage token={TOKEN} />
+        </ManagedRelayAuthProvider>
+      </AppAtomRegistryProvider>,
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Turn on messages and group chats" }))
+      .toBeVisible();
   });
 });
