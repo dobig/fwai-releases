@@ -345,6 +345,10 @@
       "types": "./src/fwaiDesktopUpdate.ts",
       "import": "./src/fwaiDesktopUpdate.ts"
     },
+    "./fwaiDesktopUpdateMirror": {
+      "types": "./src/fwaiDesktopUpdateMirror.ts",
+      "import": "./src/fwaiDesktopUpdateMirror.ts"
+    },
     "./relayUrl": {
       "types": "./src/relayUrl.ts",
       "import": "./src/relayUrl.ts"
