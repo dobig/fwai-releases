@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
+import { makeLinkResultMarks } from "../fwai/relayMessages/link/linkResultMarks.ts";
 import { applyLinkEvent } from "./LinkDecider.ts";
 
 export class LinkStoreError extends Schema.TaggedError<LinkStoreError>()("LinkStoreError", {
@@ -189,6 +190,14 @@ export class LinkStore extends Context.Service<
       envelopeId: string,
       parked: string,
     ) => Effect.Effect<void, LinkStoreError>;
+    /** The peer answered a task's result envelope on the old path: a start need not resend it. */
+    readonly putResultSent: (
+      taskId: string,
+      atMs: number,
+      envelopeId: string,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /** Tasks whose result was handed over at or after `sinceMs` (`linkResultMarks`). */
+    readonly resultsSent: (sinceMs: number) => Effect.Effect<ReadonlySet<string>, LinkStoreError>;
     /** Keeps the member's newest entries in the group; an entry already held is left alone. */
     readonly putActivity: (row: LinkActivityRow) => Effect.Effect<boolean, LinkStoreError>;
     /** Newest first. */
@@ -596,6 +605,11 @@ const make = Effect.gen(function* () {
     (effect) => effect.pipe(mapError("listRefused")),
   );
 
+  const resultMarks = makeLinkResultMarks(sql);
+  const putResultSent = (taskId: string, atMs: number, envelopeId: string) =>
+    resultMarks.put(taskId, atMs, envelopeId).pipe(mapError("putResultSent"));
+  const resultsSent = (sinceMs: number) => resultMarks.since(sinceMs).pipe(mapError("resultsSent"));
+
   const transaction = <A, E, R>(
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, E | LinkStoreError, R> =>
@@ -694,6 +708,8 @@ const make = Effect.gen(function* () {
     parkRefused,
     listRefused,
     unparkRefused,
+    putResultSent,
+    resultsSent,
     transaction,
     listGroups,
     commit,

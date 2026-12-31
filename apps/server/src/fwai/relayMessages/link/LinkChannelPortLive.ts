@@ -125,6 +125,7 @@ export const layer = Layer.effect(
       readonly type: string;
       readonly key: string;
       readonly body: unknown;
+      readonly background?: string;
     }) {
       const own = { refused: false };
       yield* sql
@@ -176,7 +177,10 @@ export const layer = Layer.effect(
         ),
       );
 
-    const send = Effect.fn("LinkChannelPort.send")(function* (input: LinkOutgoing) {
+    const send = Effect.fn("LinkChannelPort.send")(function* (
+      input: LinkOutgoing,
+      options?: { readonly background?: boolean },
+    ) {
       const message: LinkOutgoing =
         input.type === "link.activity"
           ? {
@@ -189,6 +193,7 @@ export const layer = Layer.effect(
         type: message.type,
         key: outgoingKey(message),
         body: message.body,
+        ...(options?.background === true ? { background: message.body.linkId } : {}),
       });
       if (refused) yield* fallBack(message);
     });

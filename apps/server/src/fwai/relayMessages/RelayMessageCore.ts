@@ -38,6 +38,8 @@ import type {
 
 const SEQ_BLOCK = 1_000_000;
 const SEQ_STATE = "seq";
+/** When the last catch-up row went: a start within a minute of it waits out that minute. */
+const BACKGROUND_STATE = "background.sentAt";
 const OUTBOX_SCAN = 200;
 const KEY_BACKOFF_MS = 1_000;
 const KEY_BACKOFF_MAX_MS = 5 * 60_000;
@@ -45,6 +47,15 @@ const KEY_BACKOFF_MAX_MS = 5 * 60_000;
 export const PROMPT_BACKOFF_MAX_MS = 60_000;
 export const REQUEST_TIMEOUT_MS = 15_000;
 const PROMPT_REQUEST_TIMEOUT_MS = 10_000;
+/**
+ * Catch-up rows (`background`) sent in any minute, each attempt counted, a retry too: half of what
+ * the relay takes from a computer, and a sixth of a group's, which every computer in the group
+ * shares, so two or three of them catching up at once (as after a release) leave new messages
+ * most of it.
+ */
+export const BACKGROUND_PER_MINUTE = 60;
+export const BACKGROUND_PER_GROUP_PER_MINUTE = 5;
+const BACKGROUND_WINDOW_MS = 60_000;
 /** Past its timeout plus this, an answer is stale: the timer alone stops it near the timeout. */
 export const STALE_GRACE_MS = 1_000;
 const INBOX_ATTEMPTS = 10;
@@ -96,13 +107,18 @@ interface RoundRow {
   readonly latest: boolean;
   /** Sent in an earlier round, or possibly so: every row is after a restart. */
   readonly wasSent: boolean;
+  /** The group a catch-up row is paced under; null for a new row. */
+  readonly background: string | null;
 }
 
 export interface RelaySyncRound {
   readonly binding: RelayBinding;
   readonly request: RelayMessagesSyncRequest;
   readonly rows: ReadonlyArray<RoundRow>;
-  /** Sendable rows were left out for the size limits; another round should follow. */
+  /**
+   * Sendable rows were left out for the size limits, or stepped aside for a new row of their key;
+   * another round should follow.
+   */
   readonly full: boolean;
   /** It carries a `prompt` message: never abandoned for another, and on the shorter timeout. */
   readonly prompt: boolean;
@@ -181,6 +197,8 @@ const StoredMessage = Schema.Struct({
   ttlSeconds: Schema.optionalKey(Schema.Number),
   expiresAt: Schema.optionalKey(Schema.Number),
   createdAt: Schema.Number,
+  /** A catch-up row, paced under this group; never `prompt`. */
+  background: Schema.optionalKey(Schema.String),
 });
 type StoredMessage = typeof StoredMessage.Type;
 const StoredMessageJson = Schema.fromJsonString(StoredMessage);
@@ -333,6 +351,18 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
   // backs it off only if nothing was written to it since the round began.
   let promptWrites = 0;
   const promptedAt = new Map<string, number>();
+  // Catch-up rows sent in the last minute, oldest first, by group; and when one held back for
+  // that may go, as a one-shot retry rather than a poll.
+  let backgroundSent: ReadonlyArray<{ readonly at: number; readonly group: string }> = [];
+  let backgroundFreeAt: number | null = null;
+  // Keys pacing held in the last request: their retry is `backgroundFreeAt`, never a backoff
+  // that ended while they waited, which would bring the next request at once, again and again.
+  let pacedKeys = new Set<string>();
+  // Catch-up waits until then: the rest of the minute after the process before last sent catch-up,
+  // as its counts are gone, and a group's minute once the relay left one of its rows open (its
+  // limit is shared with the group's other computers).
+  let quietUntil: number | null = null;
+  const groupHeldUntil = new Map<string, number>();
   // `run` slots in use, and the keys they hold: a key runs one delivery at a time.
   const runningKeys = new Set<string>();
   let runningSlots = 0;
@@ -359,6 +389,10 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
       SELECT value FROM fwai_message_channel WHERE name = ${SEQ_STATE}`;
     const reserved = rows[0] === undefined ? 0 : Number(rows[0].value);
     nextSeq = Math.max(yield* now, reserved + 1);
+    const [lastBackground] = yield* sql<{ readonly value: string }>`
+      SELECT value FROM fwai_message_channel WHERE name = ${BACKGROUND_STATE}`;
+    const sentAt = Number(lastBackground?.value);
+    quietUntil = Number.isFinite(sentAt) ? sentAt + BACKGROUND_WINDOW_MS : null;
     yield* reserve(nextSeq + SEQ_BLOCK);
     yield* transaction(sql`UPDATE fwai_message_outbox SET sent = 1, in_flight = NULL`);
     yield* refreshBinding();
@@ -378,6 +412,8 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     readonly key: string;
     readonly body: unknown;
     readonly ttlSeconds?: number;
+    /** A catch-up row: paced under this group (`BACKGROUND_PER_MINUTE`), never `prompt`. */
+    readonly background?: string;
   }) {
     const handling = types.get(input.type);
     if (handling === undefined) {
@@ -410,6 +446,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
       return message.id;
     }
     const binding = bindingKey(stamp);
+    let background = input.background;
     if (!definition.latest) {
       const [count] = yield* sql<{ readonly count: unknown }>`
         SELECT COUNT(*) AS count FROM fwai_message_outbox
@@ -418,20 +455,36 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
         return yield* new RelayMessageOutboxFull();
       }
     } else {
+      // A catch-up copy that replaces one not yet sent goes as that one would have.
+      const replaced = yield* sql<{ readonly background: unknown }>`
+        SELECT json_extract(message_json, '$.background') AS background FROM fwai_message_outbox
+        WHERE binding = ${binding} AND type = ${input.type} AND key = ${input.key}
+          AND in_flight IS NULL`;
+      if (replaced.some((row) => row.background === null)) background = undefined;
       yield* sql`DELETE FROM fwai_message_outbox
         WHERE binding = ${binding} AND type = ${input.type} AND key = ${input.key}
           AND in_flight IS NULL`;
     }
+    // A new message takes its key's waiting catch-up copies along (one per `latest` type at most),
+    // so it never waits behind them; catch-up events step aside instead (`begin`).
+    if (background === undefined) {
+      yield* sql`UPDATE fwai_message_outbox
+        SET message_json = json_remove(message_json, '$.background')
+        WHERE binding = ${binding} AND key = ${input.key} AND latest = 1
+          AND json_extract(message_json, '$.background') IS NOT NULL`;
+    }
+    const stored = background === undefined ? message : { ...message, background };
     yield* sql`INSERT INTO fwai_message_outbox (id, binding, type, key, latest, message_json)
       VALUES (${message.id}, ${binding}, ${input.type}, ${input.key},
-        ${definition.latest ? 1 : 0}, ${yield* encodeStored(message).pipe(Effect.orDie)})`;
-    if (handling.prompt === true) {
+        ${definition.latest ? 1 : 0}, ${yield* encodeStored(stored).pipe(Effect.orDie)})`;
+    const prompt = handling.prompt === true && background === undefined;
+    if (prompt) {
       keyBackoff.delete(input.key);
       promptWrites += 1;
       promptedAt.set(input.key, promptWrites);
     }
     if (options.onSend !== undefined) yield* options.onSend;
-    if (handling.prompt === true && options.onPrompt !== undefined) yield* options.onPrompt;
+    if (prompt && options.onPrompt !== undefined) yield* options.onPrompt;
     return message.id;
   });
 
@@ -474,37 +527,81 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
       readonly latest: number;
       readonly sent: number;
       readonly messageJson: string;
+      readonly background: string | null;
     };
     // Keys with a `prompt` message go first as whole keys, each still in the order written: an
     // older value of the key put after a newer one would bring a revoked share back.
     const passes = promptTypes.length === 0 ? (["all"] as const) : (["prompt", "rest"] as const);
     const candidatesAfter = (pass: (typeof passes)[number], after: number) =>
       pass === "all"
-        ? sql<Candidate>`SELECT seq, id, key, latest, sent, message_json AS "messageJson"
+        ? sql<Candidate>`SELECT seq, id, key, latest, sent, message_json AS "messageJson",
+              json_extract(message_json, '$.background') AS background
             FROM fwai_message_outbox
             WHERE binding = ${key} AND seq > ${after} ORDER BY seq LIMIT ${OUTBOX_SCAN}`
         : pass === "prompt"
-          ? sql<Candidate>`SELECT seq, id, key, latest, sent, message_json AS "messageJson"
+          ? sql<Candidate>`SELECT seq, id, key, latest, sent, message_json AS "messageJson",
+                json_extract(message_json, '$.background') AS background
               FROM fwai_message_outbox o
               WHERE binding = ${key} AND seq > ${after} AND EXISTS (
                 SELECT 1 FROM fwai_message_outbox p WHERE p.binding = o.binding
-                  AND p.key = o.key AND p.type IN ${sql.in(promptTypes)})
+                  AND p.key = o.key AND p.type IN ${sql.in(promptTypes)}
+                  AND json_extract(p.message_json, '$.background') IS NULL)
               ORDER BY seq LIMIT ${OUTBOX_SCAN}`
-          : sql<Candidate>`SELECT seq, id, key, latest, sent, message_json AS "messageJson"
+          : sql<Candidate>`SELECT seq, id, key, latest, sent, message_json AS "messageJson",
+                json_extract(message_json, '$.background') AS background
               FROM fwai_message_outbox o
               WHERE binding = ${key} AND seq > ${after} AND NOT EXISTS (
                 SELECT 1 FROM fwai_message_outbox p WHERE p.binding = o.binding
-                  AND p.key = o.key AND p.type IN ${sql.in(promptTypes)})
+                  AND p.key = o.key AND p.type IN ${sql.in(promptTypes)}
+                  AND json_extract(p.message_json, '$.background') IS NULL)
               ORDER BY seq LIMIT ${OUTBOX_SCAN}`;
+    // A clock set back leaves no stamp in the future to hold catch-up for as long.
+    const paced = backgroundSent.filter(
+      (entry) => entry.at > at - BACKGROUND_WINDOW_MS && entry.at <= at,
+    );
+    const perGroup = new Map<string, number>();
+    for (const entry of paced) perGroup.set(entry.group, (perGroup.get(entry.group) ?? 0) + 1);
+    // A clock set back ends no hold early, and leaves none longer than a minute from now.
+    const hold = (until: number | null) =>
+      until === null || until <= at ? null : Math.min(until, at + BACKGROUND_WINDOW_MS);
+    quietUntil = hold(quietUntil);
+    for (const [group, until] of groupHeldUntil) {
+      const held = hold(until);
+      if (held === null) groupHeldUntil.delete(group);
+      else groupHeldUntil.set(group, held);
+    }
+    /** When a catch-up row of `group` may go, or null when it may now. */
+    const pacedUntil = (group: string) => {
+      if (quietUntil !== null) return quietUntil;
+      const held = groupHeldUntil.get(group);
+      if (held !== undefined) return held;
+      if (paced.length >= BACKGROUND_PER_MINUTE) return paced[0]!.at + BACKGROUND_WINDOW_MS;
+      if ((perGroup.get(group) ?? 0) < BACKGROUND_PER_GROUP_PER_MINUTE) return null;
+      return paced.find((entry) => entry.group === group)!.at + BACKGROUND_WINDOW_MS;
+    };
+    let freeAt: number | null = null;
+    const pacedNow = new Set<string>();
     const built = yield* transaction(
       Effect.gen(function* () {
         const ack = (yield* sql<{ readonly id: string }>`
           SELECT id FROM fwai_message_inbox WHERE binding = ${key} AND acked = 0
           ORDER BY seq LIMIT ${ackLimit}`).map((row) => row.id);
+        // Keys where a catch-up event waits alongside a new row. The event only repeats one that
+        // went before, so the new row need not follow it: it steps aside to a later request, still
+        // paced, and never rides along unpaced however many there are.
+        const stepAside = new Set(
+          (yield* sql<{ readonly key: string }>`SELECT DISTINCT key FROM fwai_message_outbox b
+            WHERE binding = ${key} AND latest = 0
+              AND json_extract(message_json, '$.background') IS NOT NULL
+              AND EXISTS (SELECT 1 FROM fwai_message_outbox n
+                WHERE n.binding = b.binding AND n.key = b.key
+                  AND json_extract(n.message_json, '$.background') IS NULL)`).map((row) => row.key),
+        );
         const send: Array<unknown> = [];
         const rows: Array<RoundRow> = [];
         const held = new Set<string>();
         const waiting = new Set<string>();
+        const aside = new Set<string>();
         let bytes = 0;
         let full = false;
         // Pages past keys held by backoff, so their rows never take other keys' places; the
@@ -521,6 +618,24 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
               if (backoff !== undefined && backoff.until > at) {
                 held.add(candidate.key);
                 waiting.add(candidate.key);
+                continue;
+              }
+              if (
+                candidate.background !== null &&
+                candidate.latest === 0 &&
+                stepAside.has(candidate.key)
+              ) {
+                waiting.add(candidate.key);
+                aside.add(candidate.key);
+                continue;
+              }
+              // A catch-up row past its share waits, and its key with it.
+              const until = candidate.background === null ? null : pacedUntil(candidate.background);
+              if (until !== null) {
+                held.add(candidate.key);
+                waiting.add(candidate.key);
+                pacedNow.add(candidate.key);
+                freeAt = freeAt === null ? until : Math.min(freeAt, until);
                 continue;
               }
               const message = Option.getOrNull(decodeStored(candidate.messageJson));
@@ -543,6 +658,10 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
                 break scan;
               }
               bytes += size;
+              if (message.background !== undefined) {
+                paced.push({ at, group: message.background });
+                perGroup.set(message.background, (perGroup.get(message.background) ?? 0) + 1);
+              }
               waiting.add(message.key);
               send.push({
                 id: message.id,
@@ -557,6 +676,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
                 key: message.key,
                 latest: candidate.latest === 1,
                 wasSent: candidate.sent === 1,
+                background: message.background ?? null,
               });
             }
             if (candidates.length < OUTBOX_SCAN) break;
@@ -572,17 +692,25 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
           yield* sql`UPDATE fwai_message_outbox SET sent = 1, in_flight = ${seq}
             WHERE id IN ${sql.in(rows.map((row) => row.id))}`;
         }
+        if (rows.some((row) => row.background !== null)) {
+          yield* sql`INSERT INTO fwai_message_channel (name, value)
+            VALUES (${BACKGROUND_STATE}, ${String(at)})
+            ON CONFLICT (name) DO UPDATE SET value = excluded.value`;
+        }
         yield* point("begin.beforeCommit");
-        return { ack, send, rows, full };
+        return { ack, send, rows, full, aside };
       }),
     );
+    backgroundSent = paced;
+    backgroundFreeAt = freeAt;
+    pacedKeys = pacedNow;
     yield* point("begin.afterCommit");
-    const prompt = built.rows.some((row) => isPrompt(row.type));
+    const prompt = built.rows.some((row) => isPrompt(row.type) && row.background === null);
     const round: RelaySyncRound = {
       binding,
       request: { account: binding.accountId, seq, accepts, ack: built.ack, send: built.send },
       rows: built.rows,
-      full: built.full || built.ack.length >= ackLimit,
+      full: built.full || built.ack.length >= ackLimit || built.aside.size > 0,
       prompt,
       timeoutMs: prompt ? PROMPT_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
       startedAt: yield* now,
@@ -600,7 +728,8 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
   const promptWaiting = Effect.fn("RelayMessageCore.promptWaiting")(function* () {
     if (promptTypes.length === 0 || current === null) return false;
     const rows = yield* sql<{ readonly id: string }>`SELECT id FROM fwai_message_outbox
-      WHERE binding = ${current.key} AND type IN ${sql.in(promptTypes)} LIMIT 1`;
+      WHERE binding = ${current.key} AND type IN ${sql.in(promptTypes)}
+        AND json_extract(message_json, '$.background') IS NULL LIMIT 1`;
     return rows.length > 0;
   });
 
@@ -742,6 +871,10 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
         for (const row of round.rows) {
           const result = open.has(row.key) ? undefined : results.get(row.id);
           if (result === undefined) {
+            // Over a limit, or a mailbox that takes no more: that group's catch-up rests a minute.
+            if (!open.has(row.key) && row.background !== null) {
+              groupHeldUntil.set(row.background, now_ + BACKGROUND_WINDOW_MS);
+            }
             open.add(row.key);
             continue;
           }
@@ -760,6 +893,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
             ? []
             : (yield* sql<{ readonly key: string }>`SELECT DISTINCT key FROM fwai_message_outbox
                 WHERE binding = ${key} AND type IN ${sql.in(promptTypes)}
+                  AND json_extract(message_json, '$.background') IS NULL
                   AND key IN ${sql.in([...open])}`).map((row) => row.key),
         );
         for (const openKey of open) {
@@ -770,6 +904,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
           const attempts = (keyBackoff.get(openKey)?.attempts ?? 0) + 1;
           const max = promptKeys.has(openKey) ? PROMPT_BACKOFF_MAX_MS : KEY_BACKOFF_MAX_MS;
           keyBackoff.set(openKey, { attempts, until: now_ + backoffMs(attempts, max) });
+          pacedKeys.delete(openKey);
         }
         for (const row of round.rows) {
           if (!open.has(row.key)) keyBackoff.delete(row.key);
@@ -792,10 +927,11 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     } satisfies RelaySyncFinish;
   });
 
-  /** The earliest moment a key held back by backoff may be sent; `null` when none is. */
+  /** The earliest moment a key held back by backoff or pacing may be sent; `null` when none is. */
   const nextKeyRetry = () => {
-    let earliest: number | null = null;
-    for (const { until } of keyBackoff.values()) {
+    let earliest: number | null = backgroundFreeAt;
+    for (const [key, { until }] of keyBackoff) {
+      if (pacedKeys.has(key)) continue;
       if (earliest === null || until < earliest) earliest = until;
     }
     return earliest;

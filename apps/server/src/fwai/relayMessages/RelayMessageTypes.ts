@@ -69,8 +69,8 @@ export interface DesktopMessageHandling<A = unknown> {
   /** A `run` type with a slot of its own, so slow runs of other types never hold it up. */
   readonly reserved?: boolean;
   /**
-   * Messages of this type, for revocations, go ahead of backoff and of a request in flight that
-   * carries none of them, and their keys go first in a request.
+   * Messages of this type (revocations, link tasks, answers and stops) go ahead of backoff and of
+   * a request in flight that carries none of them, and their keys go first in a request.
    */
   readonly prompt?: boolean;
   /** The relay accepted a message this environment sent; runs as its outbox row is removed. */

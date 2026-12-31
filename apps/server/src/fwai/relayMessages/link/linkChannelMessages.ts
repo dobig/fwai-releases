@@ -57,6 +57,7 @@ import {
   type LinkOutgoingTask,
 } from "./linkChannelWire.ts";
 import { makeLinkPendingMarkers } from "./linkPendingMarkers.ts";
+import { makeLinkResultMarks } from "./linkResultMarks.ts";
 
 // fwai: the link types on the channel. Every delivery is a `run`: outside any transaction, so it
 // may reach LinkService (through `LinkInbound`) and the orchestrator behind it. The callbacks that
@@ -107,6 +108,7 @@ export const makeLinkDesktopMessages = (deps: {
 }): DesktopFeatureMessages & { readonly resume: Effect.Effect<void, unknown> } => {
   const { sql, state, inbound } = deps;
   const markers = makeLinkPendingMarkers(sql);
+  const resultMarks = makeLinkResultMarks(sql);
 
   const publish = (event: LinkChannelEvent) =>
     PubSub.publish(state.events, event).pipe(Effect.asVoid);
@@ -482,16 +484,35 @@ export const makeLinkDesktopMessages = (deps: {
       notice.reason,
     );
   });
-  const undelivered = (notice: RelayUndeliveredBody) => afterCommit(undeliveredLater(notice));
+  const undelivered = (notice: RelayUndeliveredBody) =>
+    (notice.type === LinkResultMessage.type ? resultMarks.dropSentAs(notice.id) : Effect.void).pipe(
+      Effect.andThen(afterCommit(undeliveredLater(notice))),
+    );
+
+  /** The relay took a result: a start need not report it again. */
+  const resultAccepted = Effect.fn("LinkChannel.resultAccepted")(function* (
+    message: DesktopSentMessage,
+  ) {
+    const taskId = (message.body as { readonly taskId?: unknown }).taskId;
+    if (typeof taskId !== "string") return;
+    yield* resultMarks.put(taskId, yield* Clock.currentTimeMillis, message.id);
+  });
 
   const types: ReadonlyArray<DesktopMessageHandling<unknown>> = [
+    // A task, its answer and a stop go ahead of catch-up and of other link messages.
     handling({
       definition: LinkTaskMessage,
+      prompt: true,
       run: runTask,
       onRefused: refused("link.task"),
       onFailed: (failed, reason) => afterCommit(taskFailed(failed, reason)),
     }),
-    handling({ definition: LinkAnswerMessage, run: runAnswer, onRefused: refused("link.answer") }),
+    handling({
+      definition: LinkAnswerMessage,
+      prompt: true,
+      run: runAnswer,
+      onRefused: refused("link.answer"),
+    }),
     handling({
       definition: LinkStatusMessage,
       run: runReceived("link.status", (body) => body.taskId),
@@ -500,10 +521,12 @@ export const makeLinkDesktopMessages = (deps: {
     handling({
       definition: LinkResultMessage,
       run: runReceived("link.result", (body) => body.taskId),
+      onAccepted: resultAccepted,
       onRefused: refused("link.result"),
     }),
     handling({
       definition: LinkCancelMessage,
+      prompt: true,
       run: runReceived("link.cancel"),
       onRefused: refused("link.cancel"),
     }),

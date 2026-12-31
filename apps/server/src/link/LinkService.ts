@@ -284,6 +284,21 @@ const leftSince = (left: number | null, incoming: number | undefined) =>
   left !== null && incoming !== undefined && incoming <= left;
 
 const OUTBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Set while a start or reconnect catches up: what it sends on the channel is catch-up, paced so
+ * new tasks, answers and stops keep their room at the relay.
+ */
+const LinkCatchUp = Context.Reference<boolean>("t3/link/LinkService/LinkCatchUp", {
+  defaultValue: () => false,
+});
+/** A tunnel connection this soon after start is the start's own, not a reconnect. */
+const FIRST_CONNECT_MS = 2 * 60_000;
+const asCatchUp = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, LinkCatchUp, true);
+/** New work found during a catch-up (a leave, a stop, what a flush concludes) is not catch-up. */
+const notCatchUp = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, LinkCatchUp, false);
 /** Envelopes the relay refused on the old path that go again on a share, binding or reconnect. */
 const RESENT_WHEN_REFUSED: ReadonlySet<string> = new Set([
   "member-left",
@@ -657,6 +672,13 @@ const make = Effect.gen(function* () {
             (envelope.body.kind === "member-joined" && notAuthorized);
           if (retry) continue;
           yield* store.dequeue(envelope.id, envelope).pipe(Effect.ignore);
+          if (
+            envelope.body.kind === "result" &&
+            response.outcome === "delivered" &&
+            !notAuthorized
+          ) {
+            yield* store.putResultSent(envelope.body.taskId, now, envelope.id).pipe(Effect.ignore);
+          }
           // A leave, cancel or run report refused while a share or binding is revoked goes again
           // on the next share, binding or reconnect, as one the channel refused; never on a timer.
           // Its requester ends the task itself once the relay says it can no longer hear from here.
@@ -678,6 +700,7 @@ const make = Effect.gen(function* () {
       Effect.catchCause((cause) =>
         Effect.logWarning("Failed to send linked-thread envelopes", { cause }),
       ),
+      notCatchUp,
     );
 
   /** Sends the outbox without holding up the caller: taking an envelope never waits on the network. */
@@ -685,10 +708,10 @@ const make = Effect.gen(function* () {
 
   /** Sends a message on the open channel; false when it is closed or would not take it. */
   const sendOnChannel = (message: LinkChannelPort.LinkOutgoing) =>
-    port.open.pipe(
-      Effect.flatMap((open) =>
+    Effect.all([port.open, LinkCatchUp]).pipe(
+      Effect.flatMap(([open, background]) =>
         open
-          ? port.send(message).pipe(
+          ? port.send(message, { background }).pipe(
               Effect.as(true),
               Effect.catchTags({
                 LinkChannelError: (error) =>
@@ -3501,11 +3524,8 @@ const make = Effect.gen(function* () {
     Effect.catchCause(logCause("Failed to reconcile link groups over the message channel")),
   );
 
-  /**
-   * After a reconnect: tasks run here say how they go, refused messages go again, and remote tasks
-   * are checked once for an environment that went away.
-   */
-  const reconnected = Effect.gen(function* () {
+  /** What a reconnect sends again, as catch-up: paced behind new messages. */
+  const sendAgain = Effect.gen(function* () {
     // A view the relay took but a member's older build dropped comes again now; each member says
     // again which groups it holds, so a removal the relay dropped on the way is answered anew.
     yield* homeViewsAgain;
@@ -3516,7 +3536,7 @@ const make = Effect.gen(function* () {
         homeStillShared(membership.threadId, true)(membership),
       );
       if (reason !== null) {
-        yield* leaveGroup(membership, reason);
+        yield* notCatchUp(leaveGroup(membership, reason));
         yield* store
           .deleteRemoteMembership({ linkId: membership.linkId, threadId: membership.threadId })
           .pipe(Effect.mapError(storeFailure));
@@ -3550,8 +3570,31 @@ const make = Effect.gen(function* () {
       yield* cancelAgain(row);
     }
     yield* retryRefused();
+  });
+
+  /**
+   * After a reconnect: tasks run here say how they go, refused messages go again, and remote tasks
+   * are checked once for an environment that went away.
+   */
+  const reconnected = Effect.gen(function* () {
+    yield* asCatchUp(sendAgain);
     yield* checkRemoteTasks(null, { ask: true });
   }).pipe(Effect.catchCause(logCause("Failed to catch up linked threads after a reconnect")));
+
+  /**
+   * A task's result at start, as `delivery.result` returns it; on the channel a run still going
+   * reports its state in the reconcile instead, once.
+   */
+  const resultAtStart = Effect.fn("LinkService.resultAtStart")(function* (
+    row: LinkStore.LinkTaskIndexRow,
+    onChannel: boolean,
+  ) {
+    if (onChannel && isLocal(row.assignee) && !isLocal(row.requester)) {
+      const run = yield* assigneeRun(row).pipe(Effect.orElseSucceed(() => undefined));
+      if (run === undefined || !isTerminalRun(run)) return;
+    }
+    yield* delivery.result(row);
+  });
 
   // Catch up on threads archived or deleted while the server was down, on remote tasks it stopped
   // before their answer, and on link tasks whose run ended before its result was returned.
@@ -3576,8 +3619,23 @@ const make = Effect.gen(function* () {
     const recent = yield* store
       .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
       .pipe(Effect.mapError(storeFailure));
+    // Only results never handed over go again: a run that ended just before the stop, or one the
+    // relay could not deliver. A requester that lost one asks after it.
+    const handedOver = yield* store
+      .resultsSent((yield* nowMs) - OUTBOX_MAX_AGE_MS)
+      .pipe(Effect.orElseSucceed((): ReadonlySet<string> => new Set()));
+    const onChannel = yield* port.open;
     for (const row of recent) yield* reclaimIntent(row).pipe(Effect.ignore);
-    for (const row of recent) yield* delivery.result(row).pipe(Effect.ignore);
+    yield* asCatchUp(
+      Effect.gen(function* () {
+        // Newest first: the result really missing (a run that ended just before the stop) goes
+        // before a day of others on the first start without marks.
+        for (const row of recent.toReversed()) {
+          if (handedOver.has(row.taskId)) continue;
+          yield* resultAtStart(row, onChannel).pipe(Effect.ignore);
+        }
+      }),
+    );
     // Deadlines of tasks the channel holds; also once it is closed, until none is left.
     for (const marker of yield* port.pending) {
       const taskId = NodeId.make(marker.taskId);
@@ -3640,12 +3698,22 @@ const make = Effect.gen(function* () {
     );
   }
   if (Option.isSome(endpoints)) {
+    // The process's first connection, soon after it starts, is part of its start, whose reconcile
+    // already sent everything again: it only asks after remote tasks, which needs the relay.
+    let connectedBefore = false;
+    const startedAt = yield* nowMs;
     yield* (endpoints.value.tunnelConnectedBroadcast ?? Stream.empty).pipe(
       // cloudflared opens several connections per reconnect; one catch-up covers them. Off the
       // channel, what the old path's relay refused goes again.
       Stream.debounce("3 seconds"),
       Stream.runForEach(() =>
-        port.open.pipe(Effect.flatMap((open) => (open ? reconnected : retryRefused()))),
+        Effect.gen(function* () {
+          const first = !connectedBefore && (yield* nowMs) - startedAt < FIRST_CONNECT_MS;
+          connectedBefore = true;
+          if (!(yield* port.open)) return yield* retryRefused();
+          if (first) return yield* checkRemoteTasks(null, { ask: true });
+          yield* reconnected;
+        }),
       ),
       Effect.forkScoped,
     );

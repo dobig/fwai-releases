@@ -103,6 +103,8 @@ export class RelayMessageChannel extends Context.Service<
       readonly key: string;
       readonly body: unknown;
       readonly ttlSeconds?: number;
+      /** A catch-up row, paced under this group so new messages keep their room at the relay. */
+      readonly background?: string;
     }) => Effect.Effect<
       string,
       RelayMessageOutboxFull | RelayMessageInvalid | RelayMessageTypes.DesktopMessageCallbackError

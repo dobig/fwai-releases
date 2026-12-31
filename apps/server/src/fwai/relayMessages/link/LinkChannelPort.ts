@@ -95,8 +95,14 @@ export interface LinkChannelPortService {
     },
     E | LinkChannelError
   >;
-  /** Any other link message; where the peer cannot take it, the port falls back to the old path. */
-  readonly send: (message: LinkOutgoing) => Effect.Effect<void, LinkChannelError>;
+  /**
+   * Any other link message; where the peer cannot take it, the port falls back to the old path.
+   * `background`: catch-up, paced under its group so new messages keep their room at the relay.
+   */
+  readonly send: (
+    message: LinkOutgoing,
+    options?: { readonly background?: boolean },
+  ) => Effect.Effect<void, LinkChannelError>;
   /** Tasks sent on the channel that have no conclusion yet. */
   readonly pending: Effect.Effect<ReadonlyArray<LinkPendingTask>>;
   readonly clearPending: (taskId: string) => Effect.Effect<void>;
