@@ -31,12 +31,14 @@ import {
   AGENT_ENVIRONMENT_KEY,
   AgentCommandMessage,
   AgentEnvironmentMessage,
+  RELAY_MESSAGES_MAX_BODY_BYTES,
+  relayMessageJsonBytes,
 } from "@t3tools/contracts/fwai/relayApi";
 import type { RelayAgentDelivery, RelayAgentExecutionRequest } from "@t3tools/contracts/relay";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import { decideRule, proposeRule } from "@t3tools/shared/fwaiAgentRequestRules";
+import { agentStateOf, decideRule, proposeRule } from "@t3tools/shared/fwaiAgentRequestRules";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -58,6 +60,7 @@ import {
 } from "../fwai/agentMessages/AgentChannelLocal.ts";
 import { makeAgentRows, newRow, type AgentRow } from "../fwai/agentMessages/agentRows.ts";
 import * as RelayMessageChannel from "../fwai/relayMessages/RelayMessageChannel.ts";
+import { RelayMessageInvalid } from "../fwai/relayMessages/RelayMessageCore.ts";
 import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -693,20 +696,25 @@ function makeWorld(
     NodeCryptoLayer.layer,
     scopeFixture,
   );
+  /** The account this computer is linked to; a test switches it. */
+  const linked = { binding: ALICE_BINDING as typeof ALICE_BINDING | null };
   const channelDeps = Layer.mergeAll(
     agentTables,
     Layer.succeed(RelayMessageChannel.RelayMessageChannel, {
+      // As the channel takes a message: one too large is refused, and nothing is written.
       send: (message: { readonly type: string; readonly key: string; readonly body: unknown }) =>
-        Effect.sync(() => {
-          sent.push(message);
-          return `message-${sent.length}`;
-        }).pipe(Effect.tap(() => during.send(message.type))),
+        relayMessageJsonBytes(message.body) > RELAY_MESSAGES_MAX_BODY_BYTES
+          ? Effect.fail(new RelayMessageInvalid({ reason: "body too large" }))
+          : Effect.sync(() => {
+              sent.push(message);
+              return `message-${sent.length}`;
+            }).pipe(Effect.tap(() => during.send(message.type))),
       reconnected: Stream.empty,
       bindings: Stream.empty,
     } as unknown as RelayMessageChannel.RelayMessageChannel["Service"]),
     Layer.succeed(RelayMessageChannel.RelayMessageBinding, {
-      read: Effect.succeed(ALICE_BINDING),
-      peek: Effect.succeed(ALICE_BINDING),
+      read: Effect.sync(() => linked.binding),
+      peek: Effect.sync(() => linked.binding),
     }),
     AgentChannelSignals.layer,
   );
@@ -731,6 +739,7 @@ function makeWorld(
     acceptedCommands,
     during,
     projectsCreated: () => projectsCreated,
+    linked,
   };
 }
 
@@ -3132,6 +3141,157 @@ describe("on the message channel", () => {
     }).pipe(Effect.provide(world.channelLayer));
   });
 
+  const ranToItsEnd = {
+    id: "run-1",
+    userMessageId: "m-1",
+    status: "completed",
+    linkTask: { linkId: "agent:areq_1" },
+  };
+
+  /** States sent for areq_1 that say its work went `state`. */
+  const statesSent = (
+    sent: ReadonlyArray<{ readonly type: string; readonly key: string; readonly body: unknown }>,
+    state: string,
+  ) =>
+    sent.filter((message) => {
+      const body = message.body as {
+        readonly state?: { readonly execution?: { readonly state?: string } | null };
+      };
+      return (
+        message.type === "agent.state" &&
+        message.key === "areq_1" &&
+        body.state?.execution?.state === state
+      );
+    }).length;
+
+  const assigns = (dispatched: ReadonlyArray<OrchestrationV2ServerCommand>) =>
+    dispatched.filter((command) => command.type === "link_task.assign").length;
+
+  it.effect("reports once, and never runs again, work assigned just before a crash", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      // Assigned before the crash, which came before it said so; the run ended meanwhile.
+      world.runs.push(ranToItsEnd);
+      const approval = sendAccepted("pending");
+      // After the restart the relay holds the approval again before anything runs.
+      yield* hold(approval, { registeredAt: null, confirmed: false, dirty: true });
+      yield* service.channelWork;
+      expect(statesSent(world.sent, "done")).toBe(0);
+      const rows = yield* rowsOf;
+      const row = yield* heldNow("areq_1");
+      yield* rows.put({ ...row!, registeredAt: approval.decision!.at });
+      yield* service.channelWork;
+      yield* service.channelWork;
+      expect((yield* heldNow("areq_1"))?.request?.execution).toMatchObject({
+        state: "done",
+        result: "Introspection returns organization: null for inactive orgs.",
+      });
+      expect(assigns(world.dispatched)).toBe(0);
+      expect(statesSent(world.sent, "done")).toBe(1);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("says a run assigned before a crash is running, and reports its end once", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const working = { ...ranToItsEnd, status: "running" };
+      world.runs.push(working);
+      yield* hold(sendAccepted("pending"));
+      yield* service.channelWork;
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+      working.status = "completed";
+      yield* service.onRunUpdated(GATEWAY_THREAD, workEnded);
+      yield* service.channelWork;
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("done");
+      expect(assigns(world.dispatched)).toBe(0);
+      expect(statesSent(world.sent, "done")).toBe(1);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect(
+    "reports a run that ended during an upgrade, its request come after the first pass",
+    () => {
+      const world = makeWorld();
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        world.runs.push(ranToItsEnd);
+        // The relay answered the first report: on the channel, before it handed the request over.
+        yield* answered;
+        yield* service.channelWork;
+        yield* hold(sendAccepted("running"), { confirmed: false, dirty: true });
+        yield* service.channelWork;
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("done");
+        expect(assigns(world.dispatched)).toBe(0);
+        expect(statesSent(world.sent, "done")).toBe(1);
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  /** The computer is linked to `accountId` now, its requests on the channel. */
+  const linkTo = (world: ReturnType<typeof makeWorld>, accountId: string) =>
+    Effect.gen(function* () {
+      world.linked.binding = { ...ALICE_BINDING, accountId };
+      yield* (yield* rowsOf).setValue(accountId, "path", "channel");
+      yield* Ref.set((yield* AgentChannelSignals).path, { accountId, path: "channel" });
+    });
+
+  it.effect("reports work finished under the account this computer was linked to next", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      world.runs.push(ranToItsEnd);
+      yield* answered;
+      yield* service.channelWork;
+      yield* linkTo(world, "carol");
+      const rows = yield* rowsOf;
+      yield* rows.put({
+        ...newRow({ accountId: "carol", role: "handling", requestId: "areq_1", at: 0 }),
+        generation: 1,
+        request: { ...sendAccepted("running"), toAccountId: "carol" },
+        confirmed: true,
+      });
+      yield* service.channelWork;
+      expect((yield* rows.get("carol", "handling", "areq_1"))?.request?.execution?.state).toBe(
+        "done",
+      );
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect.each([
+    { meanwhile: "carol", passed: true },
+    { meanwhile: "carol", passed: false },
+    { meanwhile: "carol before the relay answered", passed: false },
+    { meanwhile: "no account", passed: false },
+  ])(
+    "reports work that ended while this computer was linked to $meanwhile (a pass then: $passed)",
+    ({ meanwhile, passed }) => {
+      const world = makeWorld();
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        const working = { ...ranToItsEnd, status: "running" };
+        world.runs.push(working);
+        yield* hold(sendAccepted("running"));
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+        // It ends while alice's requests are not the ones here, so nothing reports it then.
+        if (meanwhile === "carol") yield* linkTo(world, "carol");
+        else if (meanwhile === "no account") world.linked.binding = null;
+        else world.linked.binding = { ...ALICE_BINDING, accountId: "carol" };
+        working.status = "completed";
+        yield* service.onRunUpdated(GATEWAY_THREAD, workEnded);
+        if (passed) yield* service.channelWork;
+        yield* linkTo(world, "alice");
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("done");
+        expect(statesSent(world.sent, "done")).toBe(1);
+        expect(world.reports).toEqual([]);
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
   it.effect("ignores the end of a run from before the request was reset", () => {
     const world = makeWorld();
     return Effect.gen(function* () {
@@ -3438,6 +3598,111 @@ describe("on the message channel", () => {
         expect(held?.proposal).toMatchObject({ action: { kind: "answer" }, draft: "" });
       }).pipe(Effect.provide(watching));
     });
+  });
+
+  /** Within the proposal's limits, yet each control character takes six bytes in JSON. */
+  const tooLarge = {
+    summary: "s",
+    action: { kind: "answer" as const },
+    draft: "\u0001".repeat(32_000),
+    disclosure: Array.from({ length: 40 }, () => "\u0002".repeat(500)),
+    suspicious: [],
+  };
+
+  it.effect("refuses a proposal too large for the relay, and keeps nothing of it", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* hold(allowedRequest);
+      const before = yield* heldNow("areq_1");
+      const refused = yield* service
+        .propose({ callerThreadId: REQUEST_THREAD, requestId: "areq_1", proposal: tooLarge })
+        .pipe(Effect.flip);
+      expect(refused.detail).toContain("too large to send");
+      expect(yield* heldNow("areq_1")).toEqual(before);
+      expect(world.sent).toEqual([]);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("sends and runs other requests while one too large to send is held", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      // Written by a version that did not check its size.
+      const large = request({
+        id: AgentRequestId.make("areq_large"),
+        proposal: { ...tooLarge, proposedAt: "2026-11-12T10:10:00.000Z" },
+      });
+      yield* hold(large, { confirmed: false, dirty: true });
+      yield* hold(sendAccepted("pending"));
+      yield* service.channelWork;
+      expect(assigns(world.dispatched)).toBe(1);
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+      expect(statesSent(world.sent, "running")).toBe(1);
+      expect(world.sent.some((message) => message.key === "areq_large")).toBe(false);
+      expect((yield* heldNow("areq_large"))?.dirty).toBe(false);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  /** Its state ten bytes under the relay's limit: any longer detail makes it too large to send. */
+  const nearlyTooLarge = (value: AgentRequest): AgentRequest => {
+    const pending = {
+      ...value,
+      // Proposed before it ran, so its state keeps the approved text.
+      proposal: { ...tooLarge, draft: "", proposedAt: "2026-11-12T09:50:00.000Z" },
+      decision: { ...value.decision!, text: "" },
+    };
+    const room =
+      RELAY_MESSAGES_MAX_BODY_BYTES -
+      10 -
+      relayMessageJsonBytes({ generation: 1, state: agentStateOf(pending) });
+    // Six bytes each in JSON.
+    const text = "\u0001".repeat(Math.floor(room / 6)) + "x".repeat(room % 6);
+    return { ...pending, decision: { ...pending.decision, text } };
+  };
+
+  it.effect.each([
+    { ran: "before the first pass", assigned: 0 },
+    { ran: "on the first pass", assigned: 1 },
+  ])(
+    "says again that a run is going when saying so failed, and never runs it again (it ran $ran)",
+    ({ ran, assigned }) => {
+      const world = makeWorld();
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        const working = { ...ranToItsEnd, status: "running" };
+        if (ran === "before the first pass") world.runs.push(working);
+        // Saying it runs fails before it is written: that state would be too large to send.
+        yield* hold(nearlyTooLarge(sendAccepted("pending")));
+        yield* service.channelWork;
+        if (ran === "on the first pass") world.runs.push(working);
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("pending");
+        expect(assigns(world.dispatched)).toBe(assigned);
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  it.effect("reports a run's end on the next pass when reporting it first failed", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const working = { ...ranToItsEnd, status: "running" };
+      world.runs.push(working);
+      const small = sendAccepted("running");
+      yield* hold(nearlyTooLarge(small));
+      yield* service.channelWork;
+      // Its end would be too large to send this time, and is not written.
+      working.status = "completed";
+      yield* service.onRunUpdated(GATEWAY_THREAD, workEnded);
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+      const rows = yield* rowsOf;
+      yield* rows.put({ ...(yield* heldNow("areq_1"))!, request: small });
+      yield* service.channelWork;
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("done");
+      expect(statesSent(world.sent, "done")).toBe(1);
+      expect(assigns(world.dispatched)).toBe(0);
+    }).pipe(Effect.provide(world.channelLayer));
   });
 
   const repliesSent = (sent: ReadonlyArray<{ readonly type: string; readonly body: unknown }>) =>

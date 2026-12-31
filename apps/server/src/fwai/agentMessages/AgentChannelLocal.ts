@@ -20,7 +20,9 @@ import {
   AgentReportMessage,
   AgentRequestMessage,
   AgentStateMessage,
+  RELAY_MESSAGES_MAX_BODY_BYTES,
   RelayMessageRefusal,
+  relayMessageJsonBytes,
   type AgentAskBody,
   type AgentStateBody,
 } from "@t3tools/contracts/fwai/relayApi";
@@ -118,6 +120,7 @@ const isLocalError = Schema.is(AgentChannelLocalError);
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const PRIOR_REQUESTS_LIMIT = 5;
 const ASK_WAIT = Duration.seconds(10);
+const TOO_LARGE = "That is too large to send to the relay. Make the text shorter, then try again.";
 
 const refusalReason = (code: string) => {
   switch (code) {
@@ -686,6 +689,22 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
     ...(row.commandError === null ? {} : { commandError: row.commandError }),
   });
 
+  /**
+   * A state the channel refuses to take, as one too large, is its row's alone: kept back and logged,
+   * while the rest of the transaction goes on. Any other failure still undoes it all.
+   */
+  const keptBackIfInvalid = (requestId: string, sending: ReturnType<Send>) =>
+    sending.pipe(
+      Effect.asVoid,
+      Effect.catchTags({
+        RelayMessageInvalid: (error) =>
+          Effect.logWarning("Personal agent kept back a state the relay would not take", {
+            requestId,
+            reason: error.reason,
+          }),
+      }),
+    );
+
   /** Sends what waits: changed states and decided forwards. */
   const flush = Effect.fn("AgentChannelOps.flush")(function* () {
     const accountId = yield* deps.account;
@@ -716,7 +735,10 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
           if (!row.dirty) continue;
           // Cleared first: a refusal the send answers at once lands on top of it.
           yield* rows.put({ ...row, dirty: false });
-          yield* send({ type: AgentStateMessage.type, key: row.requestId, body: stateBody(row) });
+          yield* keptBackIfInvalid(
+            row.requestId,
+            send({ type: AgentStateMessage.type, key: row.requestId, body: stateBody(row) }),
+          );
         }
       }),
     );
@@ -860,19 +882,22 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
         const applied = apply(row, nextUpdatedAt(row.request.updatedAt, at));
         if (!applied.ok) return applied;
         const next = applied.request;
-        yield* rows.put(
-          isAgentRequestOpen(next.status)
-            ? {
-                ...row,
-                request: next,
-                dirty: true,
-                confirmed: false,
-                registeredAt:
-                  next.decision?.at === row.request.decision?.at ? row.registeredAt : null,
-                updatedAt: at,
-              }
-            : closedRow(row, next, null, at),
-        );
+        const changed: AgentRow = isAgentRequestOpen(next.status)
+          ? {
+              ...row,
+              request: next,
+              dirty: true,
+              confirmed: false,
+              registeredAt:
+                next.decision?.at === row.request.decision?.at ? row.registeredAt : null,
+              updatedAt: at,
+            }
+          : closedRow(row, next, null, at);
+        // Never written: the relay would refuse its state, and nothing could tell it of the request.
+        if (relayMessageJsonBytes(stateBody(changed)) > RELAY_MESSAGES_MAX_BODY_BYTES) {
+          return { ok: false, message: TOO_LARGE } as const;
+        }
+        yield* rows.put(changed);
         return { ok: true, request: next } as const;
       }),
     );

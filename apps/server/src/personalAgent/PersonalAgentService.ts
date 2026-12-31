@@ -2120,6 +2120,8 @@ const make = Effect.gen(function* () {
     void openWork.set(threadId, (openWork.get(threadId) ?? new Set()).add(key));
   /** Ended work whose result the relay has not taken yet, by thread and key. */
   const unreported = new Map<string, { readonly threadId: ThreadId; readonly key: string }>();
+  /** Work keys whose runs were looked for since this account's requests were read here. */
+  let checkedRuns = { accountId: null as string | null, keys: new Set<string>() };
 
   const reportWork = Effect.fn("PersonalAgentService.reportWork")(
     function* (threadId: ThreadId, key: string) {
@@ -2130,11 +2132,19 @@ const make = Effect.gen(function* () {
         openWork.get(threadId)?.delete(key);
         if (openWork.get(threadId)?.size === 0) openWork.delete(threadId);
       });
-      const via = yield* onChannel;
+      const path = yield* pathNow;
+      const via = path === "channel" ? channelOps : null;
       if (via !== null) {
         // A run from before the request went back to pending says nothing about it now.
         const held = yield* via.ops.handledOf(requestId).pipe(Effect.orElseSucceed(() => null));
-        if (held === null || held.resetCount !== resetCount) return yield* over;
+        if (held === null || held.resetCount !== resetCount) {
+          // Held by another account linked meanwhile: looked for again once it is back.
+          checkedRuns.keys.delete(key);
+          return yield* over;
+        }
+      } else if (channelOps !== null) {
+        // Unlinked, or another account's requests are the ones here: looked for again once back.
+        checkedRuns.keys.delete(key);
       }
       // Ended already, as when its thread was archived: one result, one draft.
       const known = yield* requestAt(key);
@@ -2177,6 +2187,10 @@ const make = Effect.gen(function* () {
         result: text,
       };
       unreported.set(`${threadId}\n${key}`, { threadId, key });
+      // Neither path takes it yet: the old one would send it under whoever is linked now.
+      if (channelOps !== null && (path === "unknown" || (yield* channelOps.account) === null)) {
+        return;
+      }
       const updated =
         via === null
           ? ((yield* relay.reportExecution(requestId, payload).pipe(Effect.tap(noteOldAnswer)))
@@ -2186,6 +2200,8 @@ const make = Effect.gen(function* () {
               .pipe(Effect.orElseSucceed(() => null));
       // Refused for a request that is closed: nothing will be asked for it again.
       if (updated !== null || (known.known && known.request === null)) yield* over;
+      // Not taken: the next channel pass looks for it again.
+      else checkedRuns.keys.delete(key);
       if (updated !== null) yield* draftReply(updated, key, yield* store.get);
     },
     Effect.catchCause((cause) =>
@@ -2255,7 +2271,47 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  let scannedRuns = false;
+  /**
+   * A run that ended while this computer was down, or before it said the run started, reports
+   * now, once per request and count: an action that ran already never runs again. A run that left
+   * pending reports as running, and its end as it comes.
+   */
+  const reportedRanBefore = Effect.fn("PersonalAgentService.reportedRanBefore")(function* (
+    via: NonNullable<typeof channelOps>,
+    held: HandledRequest,
+  ) {
+    const state = held.request.execution?.state;
+    if (held.request.status !== "accepted") return false;
+    // Only once the relay holds its approval, as before it runs.
+    if (state !== "running" && !(state === "pending" && held.registered)) return false;
+    if (checkedRuns.keys.has(held.key)) return false;
+    checkedRuns.keys.add(held.key);
+    const threadId = yield* workOf(held);
+    if (threadId === null) {
+      // Not run yet: once it is, the next pass finds it instead of running it again.
+      checkedRuns.keys.delete(held.key);
+      return false;
+    }
+    yield* reportWork(threadId, held.key);
+    // Ended, but the relay could not be told: the next pass tries again, and it never runs again.
+    if (unreported.has(`${threadId}\n${held.key}`)) {
+      checkedRuns.keys.delete(held.key);
+      return true;
+    }
+    const now = yield* via.ops.handledOf(held.request.id).pipe(Effect.orElseSucceed(() => null));
+    if (now?.resetCount === held.resetCount && now.request.execution?.state === "pending") {
+      const started = now.request.decision?.action.kind === "start_thread";
+      const said = yield* report(
+        now.request,
+        "running",
+        started ? "Started a thread for it." : "Sent to your thread.",
+      );
+      // Still pending: the next pass says so again, rather than run it again.
+      if (said === null) checkedRuns.keys.delete(held.key);
+    }
+    return true;
+  });
+
   const channelWork = handling
     .withPermits(1)(
       Effect.gen(function* () {
@@ -2265,9 +2321,10 @@ const make = Effect.gen(function* () {
         yield* via.ops.flush();
         yield* switching.withPermits(1)(reconcile);
         if (!(yield* store.get).enabled) yield* via.ops.returnAllowed();
+        // Another account's requests: what was looked at for an earlier one says nothing of them.
+        const accountId = yield* via.account;
+        if (checkedRuns.accountId !== accountId) checkedRuns = { accountId, keys: new Set() };
         const { handling: handled, asked } = yield* via.ops.attention();
-        const scan = !scannedRuns;
-        scannedRuns = true;
         for (const row of handled) {
           const held = handledRequestOf(row);
           if (row.work.stop === true) {
@@ -2278,14 +2335,7 @@ const make = Effect.gen(function* () {
             if (!row.open || !asRead) continue;
           }
           if (!row.open || held === null) continue;
-          // A run that ended while this computer was down reports now.
-          if (scan && held.request.execution?.state === "running") {
-            const threadId = yield* workOf(held);
-            if (threadId !== null) {
-              yield* reportWork(threadId, held.key);
-              continue;
-            }
-          }
+          if (yield* reportedRanBefore(via, held)) continue;
           yield* handleInbox(held.request, held).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("Personal agent could not handle a request", {
