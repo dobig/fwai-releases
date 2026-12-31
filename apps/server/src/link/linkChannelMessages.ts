@@ -38,15 +38,10 @@ export function linkOutgoing(
     }
     case "member-left": {
       const reason = body.reason === undefined ? {} : { reason: body.reason };
+      const version = body.version ?? options.version ?? 0;
       return options.toHome === true
-        ? {
-            type: "link.membership",
-            body: { ...base, held: false, version: options.version ?? 0, ...reason },
-          }
-        : {
-            type: "link.view",
-            body: { ...base, view: null, version: options.version ?? 0, ...reason },
-          };
+        ? { type: "link.membership", body: { ...base, held: false, version, ...reason } }
+        : { type: "link.view", body: { ...base, view: null, version, ...reason } };
     }
     case "cancel":
       return {

@@ -92,6 +92,8 @@ export const legacyEnvelopes = (
             envelope(message, `left:${body.linkId}:${refKey(body.target)}`, {
               kind: "member-left",
               ...(body.reason === undefined ? {} : { reason: body.reason }),
+              // The version that removed the member; 0 (none known) is left out, as in `sendView`.
+              ...(body.version === 0 ? {} : { version: body.version }),
             }),
           ]
         : [

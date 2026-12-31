@@ -678,6 +678,120 @@ it.effect("a home ignores an old-path leave from before the member was added bac
   ),
 );
 
+it.effect(
+  "an old-path removal from the home is ordered by the version that removed the member",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { network, onLaptop, onServer, mine, theirs, linkId } =
+          yield* pair("removal-version");
+        const home = { environmentId: laptop, threadId: mine };
+        const target = { environmentId: server, threadId: theirs };
+        const members = [
+          { ...home, purpose: "owns fwai_code", title: "fwai_code", owner: null },
+          { ...target, purpose: "owns staging", title: "staging", owner: null },
+        ];
+        const view = (group: LinkGroupId, version: number) =>
+          deliver(network, {
+            id: `joined:${group}:${server}:${theirs}`,
+            linkId: group,
+            sender: home,
+            target,
+            body: {
+              kind: "member-joined",
+              linkName: "removal",
+              status: "active",
+              members,
+              version,
+            },
+          });
+        const removal = (group: LinkGroupId, version?: number) =>
+          deliver(network, {
+            id: `left:${group}:${server}:${theirs}`,
+            linkId: group,
+            sender: home,
+            target,
+            body: {
+              kind: "member-left",
+              reason: "user",
+              ...(version === undefined ? {} : { version }),
+            },
+          });
+        const held = (group: LinkGroupId) =>
+          onServer.inside(
+            inStore((store) => store.listRemoteMemberships).pipe(
+              Effect.map((rows) =>
+                rows.filter((row) => row.linkId === group).map((row) => row.version),
+              ),
+            ),
+          );
+        const leftAt = (group: LinkGroupId) =>
+          onServer.inside(inStore((store) => store.leftAt(group, theirs)));
+
+        // The home sends the version that removed the member the old way.
+        yield* onLaptop.inside(
+          LinkService.LinkService.use((links) => links.removeMember({ linkId, ...target })),
+        );
+        const { version: removedAt } = yield* onLaptop.inside(
+          inStore((store) => store.groupVersions(linkId)),
+        );
+        const sentRemoval = network.sent.findLast(
+          (envelope) => envelope.body.kind === "member-left",
+        );
+        assert.deepStrictEqual(sentRemoval?.body, {
+          kind: "member-left",
+          reason: "user",
+          version: removedAt,
+        });
+
+        const group = LinkGroupId.make("link:removal-version-held");
+        assert.isTrue((yield* view(group, 3)).accepted);
+        assert.deepStrictEqual(yield* held(group), [3]);
+        // From before the view held (added back since): the member keeps its place.
+        assert.isTrue((yield* removal(group, 2)).accepted);
+        assert.deepStrictEqual(yield* held(group), [3]);
+        // Removed at 6; a view at 5 the relay held back lands after it: the group stays gone.
+        assert.isTrue((yield* removal(group, 6)).accepted);
+        assert.deepStrictEqual(yield* held(group), []);
+        assert.strictEqual(yield* leftAt(group), 6);
+        assert.isTrue((yield* view(group, 5)).accepted);
+        assert.deepStrictEqual(yield* held(group), []);
+        // Added back: the group is there again.
+        assert.isTrue((yield* view(group, 7)).accepted);
+        assert.deepStrictEqual(yield* held(group), [7]);
+        // From an older home, or through a relay that drops the field: out, at the version held.
+        assert.isTrue((yield* removal(group)).accepted);
+        assert.deepStrictEqual(yield* held(group), []);
+        assert.strictEqual(yield* leftAt(group), 7);
+
+        // A removal that lands before the view it follows ever did: that view stays out too.
+        const unseen = LinkGroupId.make("link:removal-version-unseen");
+        assert.isTrue((yield* removal(unseen, 9)).accepted);
+        assert.strictEqual(yield* leftAt(unseen), 9);
+        assert.isTrue((yield* view(unseen, 8)).accepted);
+        assert.deepStrictEqual(yield* held(unseen), []);
+        assert.isTrue((yield* view(unseen, 10)).accepted);
+        assert.deepStrictEqual(yield* held(unseen), [10]);
+
+        // Holding nothing, a removal from an account the thread is not shared with sets nothing.
+        const stranger = LinkGroupId.make("link:removal-version-stranger");
+        const planted = yield* network.receivers.get(server)!({
+          ...asDelivery(network, {
+            id: `left:${stranger}:${server}:${theirs}`,
+            linkId: stranger,
+            sender: home,
+            target,
+            body: { kind: "member-left", reason: "user", version: 2 ** 40 },
+          }),
+          actingAccountId: "mallory",
+          relation: "shared",
+        });
+        assert.isTrue(planted.accepted);
+        assert.isNull(yield* leftAt(stranger));
+      }),
+    ),
+);
+
 it.effect("a view queued again while the one before it is on the wire stays to be sent", () =>
   Effect.scoped(
     Effect.gen(function* () {

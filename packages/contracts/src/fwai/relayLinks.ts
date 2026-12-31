@@ -108,7 +108,11 @@ export const RelayLinkEnvelopeBody = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("member-left"),
     reason: Schema.optional(LinkMemberRemovalReason),
-    /** Member to home: the last view the member held; a home that re-added it since ignores it. */
+    /**
+     * As a `link.view`'s version. Home to member: the change that removed it; a member holding a
+     * newer view ignores it, and a view no newer does not bring the group back. Member to home: the
+     * last view the member held; a home that re-added it since ignores it.
+     */
     version: Schema.optional(NonNegativeInt),
   }),
   /** Member to member: one line on what the sender's run just did (#37). */

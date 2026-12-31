@@ -400,6 +400,10 @@ it.effect("an old peer gets each message the old way, once; a task in the same c
       at: "2026-12-29T00:00:00.000Z",
     });
     yield* desk.port.send({ type: "link.view", body: { ...base, view: VIEW, version: 3 } });
+    yield* desk.port.send({
+      type: "link.view",
+      body: { ...base, linkId: LinkGroupId.make("link-2"), view: null, version: 5 },
+    });
     yield* desk.port.send({ type: "link.membership", body: { ...base, held: false, version: 3 } });
     yield* desk.port.send({
       type: "link.cancel",
@@ -433,13 +437,17 @@ it.effect("an old peer gets each message the old way, once; a task in the same c
       "cancel:task-c",
       "joined:link-1:env-peer:t-peer",
       "left:link-1:env-me:t-me",
+      "left:link-2:env-peer:t-peer",
       "result:task-r",
       "status:task-s",
     ]);
-    // A leave keeps its version the old way, so the home can tell one from before a re-add.
-    assert.deepStrictEqual(moved.find((envelope) => envelope.body.kind === "member-left")?.body, {
+    // A leave keeps its version the old way, so the home can tell one from before a re-add; a
+    // removal keeps the version that removed the member, so a view held back cannot undo it.
+    const left = (id: string) => moved.find((envelope) => envelope.id === id)?.body;
+    assert.deepStrictEqual(left("left:link-1:env-me:t-me"), { kind: "member-left", version: 3 });
+    assert.deepStrictEqual(left("left:link-2:env-peer:t-peer"), {
       kind: "member-left",
-      version: 3,
+      version: 5,
     });
     // The caller sent the task the old way itself: no marker, nothing in the old outbox.
     assert.deepStrictEqual(yield* desk.port.pending, []);
@@ -1048,7 +1056,7 @@ it.effect("hands each inbound kind to LinkService in the old delivery's shape", 
       ["applyView", "membership", "receive"],
     );
     const view = info(calls[0]) as RelayLinkDelivery;
-    assert.deepStrictEqual(view.body, { kind: "member-left", reason: "user" });
+    assert.deepStrictEqual(view.body, { kind: "member-left", reason: "user", version: 4 });
     assert.deepStrictEqual(
       [view.actingAccountId, view.relation, view.sender, view.target],
       ["acct", "same_account", PEER, ME],

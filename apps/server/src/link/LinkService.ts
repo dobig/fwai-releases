@@ -782,7 +782,12 @@ const make = Effect.gen(function* () {
           linkId,
           sender,
           target,
-          body: { kind: "member-left", reason: "user" },
+          body: {
+            kind: "member-left",
+            reason: "user",
+            // 0: no events recorded for the group; the member then goes by the view it holds.
+            ...(removedAt === undefined || removedAt === 0 ? {} : { version: removedAt }),
+          },
         },
         { flush: false, ...(removedAt === undefined ? {} : { version: removedAt }) },
       );
@@ -2134,6 +2139,40 @@ const make = Effect.gen(function* () {
     if (queued) yield* flushLater;
   });
 
+  /**
+   * Home to member on the old path: out of the group as of `version`, the change that removed it.
+   * A removal older than the view held is stale. The version left at never goes below it, so a
+   * view the relay held back cannot bring the group back. Without one (an older home or relay),
+   * the member records the version it held, as before.
+   */
+  const applyLegacyRemoval = Effect.fn("LinkService.applyLegacyRemoval")(function* (
+    delivery: RelayLinkDelivery,
+    version: number | undefined,
+  ) {
+    const { linkId } = delivery;
+    const threadId = delivery.target.threadId;
+    const held = (yield* listMemberships).find(
+      (membership) => membership.linkId === linkId && membership.threadId === threadId,
+    );
+    if (held === undefined) {
+      if (version === undefined) return;
+      // Holding nothing, only a sender whose view it would take may set where it left.
+      const allowed = yield* remoteAccess(delivery, threadId, "any").pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!allowed) return;
+    } else {
+      if (held.home.environmentId !== delivery.sender.environmentId) return;
+      if (isStaleView(held.version, version)) return;
+      yield* store.deleteRemoteMembership({ linkId, threadId }).pipe(Effect.mapError(storeFailure));
+    }
+    const left = yield* store.leftAt(linkId, threadId).pipe(Effect.mapError(storeFailure));
+    yield* store
+      .putLeft(linkId, threadId, Math.max(left ?? 0, held?.version ?? 0, version ?? 0))
+      .pipe(Effect.mapError(storeFailure));
+  });
+
   const receiveKind = Effect.fn("LinkService.receiveKind")(function* (
     delivery: RelayLinkDelivery,
   ): Effect.fn.Return<RelayLinkReceipt, LinkError> {
@@ -2275,20 +2314,7 @@ const make = Effect.gen(function* () {
           }
           return { accepted: true };
         }
-        const membership = (yield* listMemberships).find(
-          (candidate) =>
-            candidate.linkId === delivery.linkId &&
-            candidate.threadId === delivery.target.threadId &&
-            candidate.home.environmentId === delivery.sender.environmentId,
-        );
-        if (membership !== undefined) {
-          yield* store
-            .deleteRemoteMembership({ linkId: membership.linkId, threadId: membership.threadId })
-            .pipe(Effect.mapError(storeFailure));
-          yield* store
-            .putLeft(membership.linkId, membership.threadId, membership.version ?? 0)
-            .pipe(Effect.mapError(storeFailure));
-        }
+        yield* applyLegacyRemoval(delivery, body.version);
         return { accepted: true };
       }
       case "activity": {
