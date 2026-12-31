@@ -40,7 +40,7 @@
       "entry": [
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
-        // fwai: brand audit and output check, run by hand at each upstream sync.
+        // fwai: brand audit and output check, run by hand when copy, branding or hosts change.
         "fwai-brand-audit.ts",
         "fwai-brand-check.ts",
         "fwai-brand-translations.ts",
