@@ -16,12 +16,12 @@ import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, type TextInputInstance, View } from "react-native";
 
+import { RelativeTime } from "../../components/RelativeTime";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ListSection } from "../../components/ui/ListSection";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { SearchField } from "../../components/ui/SearchField";
-import { relativeTime } from "../../lib/time";
 import { chat } from "../../state/chat";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useChatSelfId } from "./chatPeople";
@@ -159,7 +159,7 @@ function HitRow(props: {
           {heading}
         </Text>
         <Text textRole="footnote" className="text-foreground-muted">
-          {relativeTime(hit.createdAt, undefined, m)}
+          <RelativeTime timestamp={hit.createdAt} />
         </Text>
       </View>
       <Highlighted text={hit.snippet} query={props.query} />
