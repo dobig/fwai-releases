@@ -185,10 +185,15 @@ import { appAtomRegistry } from "./atom-registry";
 import { buildPendingNewTasks } from "./pending-new-tasks-model";
 import { pendingThreadCreationOutcomesAtom } from "./pending-thread-creation";
 import { environmentSession } from "./session";
-import { dispatchingQueuedMessageIdsAtom, editingQueuedMessageIdsAtom } from "./use-thread-outbox";
+import {
+  dispatchingQueuedMessageIdsAtom,
+  editingQueuedMessageIdsAtom,
+  retryingQueuedMessageIdsAtom,
+} from "./use-thread-outbox";
 
 const sendingMessageIds = () => Object.keys(appAtomRegistry.get(dispatchingQueuedMessageIdsAtom));
 import { createThreadOutboxDelivery } from "./threadOutboxDelivery";
+import { editPendingThreadMessage } from "./edit-pending-thread-message";
 import { workspaceConnections } from "./workspace";
 
 const message = (overrides: Partial<QueuedThreadMessage> = {}): QueuedThreadMessage => ({
@@ -623,6 +628,30 @@ describe("queued delivery timing", () => {
     finishFirst.resolve(AsyncResult.success({}));
     await allDelivered.promise.finally(release);
     expect(state.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an accepted message out of the editor until its failed removal succeeds", async () => {
+    setOperateGrant("secondary", true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    state.cleanups.push(() => vi.useRealTimers());
+    const accepted = message();
+    const removalRetrying = Promise.withResolvers<void>();
+    const release = appAtomRegistry.subscribe(retryingQueuedMessageIdsAtom, (ids) => {
+      if (ids[accepted.messageId]) removalRetrying.resolve();
+    });
+    state.removeStoredMessage.mockRejectedValueOnce(new Error("The file could not be deleted"));
+    await state.manager.enqueue(accepted);
+    startDelivery();
+    await removalRetrying.promise.finally(release);
+
+    expect(sendingMessageIds()).toEqual([accepted.messageId]);
+    expect(await editPendingThreadMessage(accepted)).toBe(false);
+    expect(remaining()).toEqual([accepted]);
+
+    await deliveryAfter(() => void vi.advanceTimersByTimeAsync(threadOutboxRetryDelayMs(1)));
+    expect(sendingMessageIds()).toEqual([]);
+    expect(remaining()).toEqual([]);
+    expect(state.start).toHaveBeenCalledOnce();
   });
 
   it("sends another thread's message while one thread's send is still running", async () => {
