@@ -662,6 +662,12 @@ const make = Effect.gen(function* () {
             continue;
           }
           const response = yield* relay.send(envelope);
+          // A question goes once, never on this timer: asked again on the next start or reconnect,
+          // and not holding up what waits behind it at a relay that cannot read it (an older one).
+          if (envelope.body.kind === "member-held") {
+            yield* store.dequeue(envelope.id, envelope).pipe(Effect.ignore);
+            continue;
+          }
           if (response === null) return;
           const notAuthorized =
             response.outcome === "not_authorized" || response.receipt?.code === "not_authorized";
@@ -787,19 +793,27 @@ const make = Effect.gen(function* () {
     } satisfies LinkGroupView;
   });
 
-  /** Home to member: the group now, or `null` once the member is out of it. */
+  /**
+   * Home to member: the group now, or `null` once the member is out of it. `legacy` answers a
+   * member that asked the old way, the way it can take.
+   */
   const sendView = Effect.fn("LinkService.sendView")(function* (
     linkId: LinkGroupId,
     speaker: LinkThreadRef,
     member: LinkThreadRef,
     view: LinkGroupView | null,
     removedAt?: number,
+    options: { readonly legacy?: boolean } = {},
   ) {
     const target = { environmentId: member.environmentId, threadId: member.threadId };
     const sender = { environmentId, threadId: speaker.threadId };
+    const put = (envelope: RelayLinkEnvelope, outgoing: LinkOutgoingOptions = {}) =>
+      options.legacy === true
+        ? enqueueLegacy(envelope)
+        : enqueue(envelope, { flush: false, ...outgoing });
     if (view === null) {
       yield* store.dequeue(`joined:${linkId}:${refKey(member)}`).pipe(Effect.ignore);
-      yield* enqueue(
+      yield* put(
         {
           id: `left:${linkId}:${refKey(member)}`,
           linkId,
@@ -812,28 +826,25 @@ const make = Effect.gen(function* () {
             ...(removedAt === undefined || removedAt === 0 ? {} : { version: removedAt }),
           },
         },
-        { flush: false, ...(removedAt === undefined ? {} : { version: removedAt }) },
+        removedAt === undefined ? {} : { version: removedAt },
       );
       return;
     }
     // Back in the group: a leave still waiting to go is out of date.
     yield* store.dequeue(`left:${linkId}:${refKey(member)}`).pipe(Effect.ignore);
-    yield* enqueue(
-      {
-        id: `joined:${linkId}:${refKey(member)}`,
-        linkId,
-        sender,
-        target,
-        body: {
-          kind: "member-joined",
-          linkName: view.linkName,
-          status: view.status,
-          members: [...view.members],
-          version: view.version,
-        },
+    yield* put({
+      id: `joined:${linkId}:${refKey(member)}`,
+      linkId,
+      sender,
+      target,
+      body: {
+        kind: "member-joined",
+        linkName: view.linkName,
+        status: view.status,
+        members: [...view.members],
+        version: view.version,
       },
-      { flush: false },
-    );
+    });
   });
 
   /** Tells remote members what changed. The first local member speaks for the home. */
@@ -2340,6 +2351,20 @@ const make = Effect.gen(function* () {
         yield* applyLegacyRemoval(delivery, body.version);
         return { accepted: true };
       }
+      case "member-held": {
+        // Asked the old way, the member hears back the old way: it may not take the channel.
+        yield* memberHolds(
+          {
+            linkId: delivery.linkId,
+            sender: delivery.sender,
+            target: delivery.target,
+            held: true,
+            version: body.version,
+          },
+          { legacy: true },
+        );
+        return { accepted: true };
+      }
       case "activity": {
         const targetThreadId = delivery.target.threadId;
         if ((yield* threadShell(targetThreadId)) === null) {
@@ -3402,7 +3427,10 @@ const make = Effect.gen(function* () {
    * At the home: a member says whether its thread still holds its place. A leave from before the
    * member's latest join is stale; an outdated member gets the group now, a stranger `null`.
    */
-  const memberHolds = Effect.fn("LinkService.memberHolds")(function* (body: LinkMembershipBody) {
+  const memberHolds = Effect.fn("LinkService.memberHolds")(function* (
+    body: LinkMembershipBody,
+    options: { readonly legacy?: boolean } = {},
+  ) {
     const group = (yield* listGroups).find((candidate) => candidate.linkId === body.linkId);
     const member = { environmentId: body.sender.environmentId, threadId: body.sender.threadId };
     const listed = group?.members.some((candidate) => sameThread(candidate, member)) === true;
@@ -3421,7 +3449,14 @@ const make = Effect.gen(function* () {
       // would keep ignoring it as stale.
       if (body.version !== versions.version) {
         const version = Math.max(versions.version, body.version);
-        yield* sendView(body.linkId, speaker, member, yield* groupView(group, version));
+        yield* sendView(
+          body.linkId,
+          speaker,
+          member,
+          yield* groupView(group, version),
+          undefined,
+          options,
+        );
       }
     } else if (isLocal(body.target)) {
       // Never older than what the member holds, or it would keep a group the home does not know.
@@ -3431,6 +3466,7 @@ const make = Effect.gen(function* () {
         member,
         null,
         Math.max(versions.version, body.version),
+        options,
       );
     }
     yield* flushLater;
@@ -3524,11 +3560,12 @@ const make = Effect.gen(function* () {
     Effect.catchCause(logCause("Failed to reconcile link groups over the message channel")),
   );
 
-  /** What a reconnect sends again, as catch-up: paced behind new messages. */
-  const sendAgain = Effect.gen(function* () {
-    // A view the relay took but a member's older build dropped comes again now; each member says
-    // again which groups it holds, so a removal the relay dropped on the way is answered anew.
-    yield* homeViewsAgain;
+  /**
+   * Member to each home: whether this thread still holds its place, at the last view it got, so a
+   * view or removal that never reached it is answered anew. On the channel where the home takes
+   * it, otherwise the old way, and the home answers on the same path.
+   */
+  const askHomes = Effect.gen(function* () {
     for (const membership of yield* listMemberships) {
       const reason = yield* cannotHold(
         null,
@@ -3542,17 +3579,25 @@ const make = Effect.gen(function* () {
           .pipe(Effect.mapError(storeFailure));
         continue;
       }
-      yield* sendOnChannel({
-        type: "link.membership",
-        body: {
+      yield* enqueue(
+        {
+          id: `held:${membership.linkId}:${refKey(local(membership.threadId))}`,
           linkId: membership.linkId,
           sender: local(membership.threadId),
           target: membership.home,
-          held: true,
-          version: membership.version ?? 0,
+          body: { kind: "member-held", version: membership.version ?? 0 },
         },
-      });
+        { flush: false },
+      );
     }
+  }).pipe(Effect.catchCause(logCause("Failed to ask the homes of linked groups again")));
+
+  /** What a reconnect sends again, as catch-up: paced behind new messages. */
+  const sendAgain = Effect.gen(function* () {
+    // A view the relay took but a member's older build dropped comes again now; each member asks
+    // again after the groups it holds, so a removal the relay dropped on the way is answered anew.
+    yield* homeViewsAgain;
+    yield* askHomes;
 
     const recent = yield* store
       .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
@@ -3614,8 +3659,12 @@ const make = Effect.gen(function* () {
       }
     }
     // On the old path the home tells every remote member the group again: a change committed
-    // just before a stop may never have queued its view. The channel's reconcile does it there.
-    if (!(yield* port.open)) yield* homeViewsAgain;
+    // just before a stop may never have queued its view. Each member asks after the groups it
+    // holds, which a home that removed it answers. The channel's reconcile does both there.
+    if (!(yield* port.open)) {
+      yield* homeViewsAgain;
+      yield* askHomes;
+    }
     const recent = yield* store
       .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
       .pipe(Effect.mapError(storeFailure));
@@ -3704,13 +3753,13 @@ const make = Effect.gen(function* () {
     const startedAt = yield* nowMs;
     yield* (endpoints.value.tunnelConnectedBroadcast ?? Stream.empty).pipe(
       // cloudflared opens several connections per reconnect; one catch-up covers them. Off the
-      // channel, what the old path's relay refused goes again.
+      // channel, members ask their homes again and what the old path's relay refused goes again.
       Stream.debounce("3 seconds"),
       Stream.runForEach(() =>
         Effect.gen(function* () {
           const first = !connectedBefore && (yield* nowMs) - startedAt < FIRST_CONNECT_MS;
           connectedBefore = true;
-          if (!(yield* port.open)) return yield* retryRefused();
+          if (!(yield* port.open)) return yield* Effect.andThen(askHomes, retryRefused());
           if (first) return yield* checkRemoteTasks(null, { ask: true });
           yield* reconnected;
         }),

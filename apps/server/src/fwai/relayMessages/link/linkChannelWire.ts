@@ -63,8 +63,7 @@ const envelope = (
 
 /**
  * The same message as old envelopes, for a peer that cannot take the channel. Empty where the
- * old path had no such envelope: an answer was the HTTP response, and a member said only that
- * it left.
+ * old path had no such envelope: an answer was the HTTP response.
  */
 export const legacyEnvelopes = (
   message: LinkOutgoing | LinkOutgoingTask,
@@ -107,7 +106,12 @@ export const legacyEnvelopes = (
     case "link.membership": {
       const { body } = message;
       return body.held
-        ? []
+        ? [
+            envelope(message, `held:${body.linkId}:${refKey(body.sender)}`, {
+              kind: "member-held",
+              version: body.version,
+            }),
+          ]
         : [
             envelope(message, `left:${body.linkId}:${refKey(body.sender)}`, {
               kind: "member-left",

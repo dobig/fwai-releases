@@ -115,6 +115,15 @@ export const RelayLinkEnvelopeBody = Schema.Union([
      */
     version: Schema.optional(NonNegativeInt),
   }),
+  /**
+   * Member to home, as `link.membership` with `held`: my thread still holds its place, at the last
+   * view it got. The home answers the old way, with `member-joined` or `member-left`. A home that
+   * does not know this kind refuses it, and the member keeps what it holds.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("member-held"),
+    version: NonNegativeInt,
+  }),
   /** Member to member: one line on what the sender's run just did (#37). */
   Schema.Struct({
     kind: Schema.Literal("activity"),

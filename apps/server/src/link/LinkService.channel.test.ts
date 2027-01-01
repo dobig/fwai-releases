@@ -168,7 +168,7 @@ const envelopeBody = (message: LinkChannelPort.LinkOutgoing): RelayLinkEnvelopeB
         : viewBody(message.body.view);
     case "link.membership":
       return message.body.held
-        ? null
+        ? { kind: "member-held", version: message.body.version }
         : {
             kind: "member-left",
             ...(message.body.reason === undefined ? {} : { reason: message.body.reason }),

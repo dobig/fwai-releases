@@ -43,6 +43,11 @@ export function linkOutgoing(
         ? { type: "link.membership", body: { ...base, held: false, version, ...reason } }
         : { type: "link.view", body: { ...base, view: null, version, ...reason } };
     }
+    case "member-held":
+      return {
+        type: "link.membership",
+        body: { ...base, held: true, version: body.version },
+      };
     case "cancel":
       return {
         type: "link.cancel",
