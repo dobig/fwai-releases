@@ -17,7 +17,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { LEAVE_IT, LEAVE_IT_HERE, questionRule } from "../../orchestration-v2/fwai/questionRule.ts";
-import { asksTheSame } from "./jobRepeats.ts";
+import { itemsOf, questionsOf } from "./jobModel.ts";
 import { withSecrets } from "./jobSecrets.testkit.ts";
 import { jobsGoLive } from "./jobsLive.ts";
 import { asksText } from "./jobText.ts";
@@ -216,7 +216,7 @@ describe("what tasks at any depth ask the user", () => {
   );
 
   it.effect.each([[1], [2]] as const)(
-    "is asked once when an agent %i up asks the same again",
+    "is asked once when the Bot says an agent %i up asks the same in other words",
     ([up]) =>
       Effect.gen(function* () {
         const { world, shown, one, two, three } = yield* setup;
@@ -231,11 +231,28 @@ describe("what tasks at any depth ask the user", () => {
         yield* world.ask(three, "size", SIZE, ["大图", "小图"]);
         // Its own parent may still answer it.
         assert.isEmpty(yield* shown());
-        yield* world.ask(asker, "again", `“问尺寸”子任务问：${SIZE}选了才会写文件。`, [
-          "大图（推荐）",
-          "小图",
+        yield* world.ask(asker, "again", "配图你想要哪种尺寸？定了才会写文件。", [
+          "大一点（推荐）",
+          "小一点",
         ]);
-        const closed = world.sent.filter((command) => command.type === "runtime-request.respond");
+        // Nothing here reads the words: until the Bot says so, they are two.
+        const responded = () =>
+          world.sent.filter((command) => command.type === "runtime-request.respond");
+        assert.isEmpty(responded());
+        assert.lengthOf((yield* questions)[0] as ReadonlyArray<unknown>, 2);
+        const number = (requestId: string) =>
+          Effect.map(
+            world.job("J1"),
+            (detail) =>
+              `i${questionsOf(detail).find(({ body }) => body.requestId === requestId)!.id}`,
+          );
+        const { results } = yield* world.apply([
+          { op: "answer", job: "J1", item: yield* number("again"), same: yield* number("size") },
+        ]);
+        assert.include(results[0], "Its agent is told so");
+        // As the store's changes reach it.
+        yield* world.asks().jobsChanged([1]);
+        const closed = responded();
         assert.deepEqual(
           closed.map(({ threadId, requestId, createdBy }) => ({ threadId, requestId, createdBy })),
           [{ threadId: asker, requestId: RuntimeRequestId.make("again"), createdBy: "agent" }],
@@ -258,51 +275,158 @@ describe("what tasks at any depth ask the user", () => {
       }),
   );
 
-  it("is the same question only when it is nearly the same, both ways and with its options", () => {
-    const part = (text: string, ...options: ReadonlyArray<string>) => ({
-      id: text,
-      text,
-      options,
-      multiple: false,
-    });
-    const asked = part("用大字还是小字？（将写进 docs/font.md）", "大字", "小字");
-    const merge = part("标语可以合并吗？", "合并（推荐）", "不合并");
-    const english = part("Which color should the site use?", "Blue", "Green");
-    const goOn = part("继续吗？", "继续", "停");
-    for (const [again, of, same] of [
-      [
-        part("“问字体”在等你回答：docs/font.md 用大字还是小字？选定后它会提交", "大字", "小字"),
-        asked,
-        true,
-      ],
-      [part("标语可以合并吗？检查都过了", "合并", "不合并"), merge, true],
-      [
-        part("The color task asks: which color should the site use?", "Blue", "Green"),
-        english,
-        true,
-      ],
-      [goOn, goOn, true],
-      // Short, it can be asked of anything: with other options, or none, nothing tells.
-      [part("要不要先跳过测试，然后继续吗？", "继续", "停"), goOn, false],
-      [part("继续吗？"), goOn, false],
-      [part("用哪个颜色？", "红", "绿"), part("用哪个颜色？", "黑", "白"), false],
-      [part("“问字体”问：用哪个？", "大字", "小字"), asked, false],
-      [
-        part("把等待时间改成 60s 可以吗？", "可以", "不行"),
-        part("把等待时间改成 30s 可以吗？", "可以", "不行"),
-        false,
-      ],
-      // It asks something more, of another file, or something else.
-      [part("用大字还是小字？要顺便推送吗？", "大字", "小字"), asked, false],
-      [part("图片用大图还是小图？", "大图", "小图"), asked, false],
-      [part("docs/title.md 用大字还是小字？", "大字", "小字"), asked, false],
-      [part("总览可以合并吗？", "合并", "不合并"), merge, false],
-      [part("手机问候语用哪句？", "你好"), part("网页问候语用哪句？", "你好"), false],
-      [part("Which font should the site use?", "Blue", "Green"), english, false],
-    ] as const) {
-      assert.equal(asksTheSame(again, of, "问字体"), same, again.text);
-    }
-  });
+  it.effect("is merged only by the Bot's word, of two open ones of a job, never out of a yes", () =>
+    Effect.gen(function* () {
+      const { world, shown, one, two, three } = yield* setup;
+      world.settlesRequests = true;
+      yield* world.jobs().reportSteps(one, [], {
+        option: "合并",
+        action: "merge",
+        for: "新版合进主分支",
+      });
+      yield* world.ask(one, "merge", "新版改好了，合进主分支吗？", ["合并", "先不合"]);
+      yield* world.ask(two, "again", "上线前可以先合进去吗？", ["可以", "先不"]);
+      yield* world.ask(three, "code", "验证码发到哪个邮箱？", ["工作邮箱", "私人邮箱"]);
+      const number = (requestId: string) =>
+        Effect.map(
+          world.job("J1"),
+          (detail) =>
+            `i${questionsOf(detail).find(({ body }) => body.requestId === requestId)!.id}`,
+        );
+      const [merge, again, code] = [
+        yield* number("merge"),
+        yield* number("again"),
+        yield* number("code"),
+      ];
+      const refused = (item: string, same: string) =>
+        Effect.map(
+          Effect.flip(world.apply([{ op: "answer", job: "J1", item, same }])),
+          ({ message }) => message,
+        );
+      // The user's pick has to reach the agent that asked for their yes: the other one closes.
+      assert.include(yield* refused(merge, again), `\`item\` ${again} with \`same\` ${merge}`);
+      assert.include(yield* refused(merge, merge), "another question");
+      const { child: other } = yield* world.delegate(WINDOW, "另一件", {
+        name: "另一件",
+        result: "b",
+      });
+      yield* world.ask(other, "else", "另一件用哪个？", ["甲", "乙"]);
+      const elsewhere = `i${questionsOf(yield* world.job("J2")).at(-1)!.id}`;
+      assert.include(yield* refused(code, elsewhere), "only questions of one job");
+      // Answered in the same moment: that answer stands, and nothing closes.
+      yield* world.answer(three, "code", "工作邮箱");
+      const { results } = yield* world.apply([
+        { op: "answer", job: "J1", item: code, same: again },
+      ]);
+      assert.include(results[0], `${code} is answered already`);
+      const sent = world.sent.length;
+      yield* world.apply([{ op: "answer", job: "J1", item: again, same: merge }]);
+      assert.isAbove(world.sent.length, sent);
+      yield* world.asks().jobsChanged([1]);
+      assert.include(yield* refused(again, merge), "closed already");
+      const { questions } = yield* world.feed().get("J1");
+      assert.sameDeepMembers(
+        questions.map(({ item, status }) => [item, status]),
+        [
+          [merge, "open"],
+          [code, "answered"],
+        ],
+      );
+      assert.deepEqual(
+        brief(yield* shown()).filter(([, , as]) => as === "waits"),
+        [["merge", "question", "waits"]],
+      );
+      // The record keeps which one it went into.
+      const closed = itemsOf(yield* world.job("J1"), "question").find(
+        ({ body }) => body.requestId === "again",
+      )!;
+      assert.deepEqual([closed.status, closed.body.into], ["dropped", merge]);
+      assert.include(yield* world.jobs().read(["J1"]), `(the same as ${merge})`);
+    }),
+  );
+
+  it.effect("stays as it ended when it was settled as the Bot merged it, or asks more", () =>
+    Effect.gen(function* () {
+      const { world, two, three } = yield* setup;
+      world.settlesRequests = true;
+      yield* world.ask(three, "size", "图片用大图还是小图？", ["大图", "小图"]);
+      yield* world.ask(two, "again", "配图要多大？", ["大", "小"]);
+      yield* world.ask(two, "both", ["配图要多大？", "要加边框吗？"], ["要", "不要"]);
+      const number = (requestId: string) =>
+        Effect.map(
+          world.job("J1"),
+          (detail) =>
+            `i${itemsOf(detail, "question").find(({ body }) => body.requestId === requestId)!.id}`,
+        );
+      const [size, again, both] = [
+        yield* number("size"),
+        yield* number("again"),
+        yield* number("both"),
+      ];
+      const refused = yield* Effect.flip(
+        world.apply([{ op: "answer", job: "J1", item: both, same: size }]),
+      );
+      assert.include(refused.message, "more than one thing");
+      // Its answer reached it before the Bot's word: nothing of that is lost.
+      world.listen(false);
+      yield* world.answer(two, "again", "大");
+      world.listen(true);
+      const { results } = yield* world.apply([
+        { op: "answer", job: "J1", item: again, same: size },
+      ]);
+      assert.include(results[0], "settled meanwhile");
+      const answered = itemsOf(yield* world.job("J1"), "question").find(
+        ({ body }) => body.requestId === "again",
+      )!;
+      assert.deepEqual(
+        [answered.status, answered.body.into, answered.body.answer],
+        ["answered", undefined, "大"],
+      );
+      assert.isEmpty(world.sent.filter(({ type }) => type === "runtime-request.respond"));
+    }),
+  );
+
+  it.effect.each([
+    ["answered", "an agent's"],
+    ["cancelled", "an agent's"],
+    ["answered", "the Bot's own"],
+  ] as const)(
+    "merges nothing when the one it keeps was %s as the Bot merged %s into it",
+    ([how, whose]) =>
+      Effect.gen(function* () {
+        const { world, two, three } = yield* setup;
+        world.settlesRequests = true;
+        yield* world.ask(three, "size", "图片用大图还是小图？", ["大图", "小图"]);
+        if (whose === "an agent's") yield* world.ask(two, "again", "配图要多大？", ["大", "小"]);
+        else yield* world.apply([{ op: "ask", job: "J1", text: "配图要多大？" }]);
+        const questions = Effect.map(world.job("J1"), (detail) => itemsOf(detail, "question"));
+        const [size, again] = (yield* questions).map(({ id }) => `i${id}`);
+        // The kept one ended before the record heard of it.
+        world.listen(false);
+        if (how === "answered") yield* world.answer(three, "size", "大图");
+        else {
+          const { requests } = world.threads.get(three)!;
+          requests[0] = { ...requests[0]!, status: "cancelled" };
+        }
+        world.listen(true);
+        const { results } = yield* world.apply([
+          { op: "answer", job: "J1", item: again!, same: size! },
+        ]);
+        assert.include(results[0], `${size} was settled meanwhile, so nothing is merged`);
+        assert.isEmpty(world.sent.filter(({ type }) => type === "runtime-request.respond"));
+        const [kept, left] = yield* questions;
+        assert.deepEqual(
+          [kept!.status, left!.status, left!.body.into],
+          [how === "answered" ? "answered" : "dropped", "open", undefined],
+        );
+        // What is left is a card again, not something the Bot was told waits for the user.
+        const { questions: listed } = yield* world.feed().get("J1");
+        assert.deepEqual(
+          listed.flatMap(({ item, status }) => (status === "open" ? [item] : [])),
+          [again],
+        );
+      }),
+  );
 
   it.effect("is the user's at once when nobody above is at work, and in seconds when one is", () =>
     Effect.gen(function* () {
@@ -361,18 +485,20 @@ describe("what tasks at any depth ask the user", () => {
     }),
   );
 
-  it.effect("stands for one above that asks for two at once, each left to the user", () =>
+  it.effect("closes none by its words where one above asks for two at once in theirs", () =>
     Effect.gen(function* () {
-      const { world, shown, one, two, three } = yield* setup;
+      const { world, one, two, three } = yield* setup;
       const SIZE = "图片用大图还是小图？";
       const COLOR = "网站主色用蓝色还是绿色？";
       yield* world.ask(two, "color", COLOR, ["A", "B"]);
       yield* world.ask(three, "size", SIZE, ["A", "B"]);
       yield* world.ask(one, "both", [SIZE, COLOR], ["A", "B"]);
-      assert.sameDeepMembers(brief(yield* shown()), [
-        ["size", "question", "waits"],
-        ["color", "question", "waits"],
-      ]);
+      assert.isEmpty(world.sent.filter(({ type }) => type === "runtime-request.respond"));
+      const { questions } = yield* world.feed().get("J1");
+      assert.lengthOf(
+        questions.filter(({ status }) => status === "open"),
+        3,
+      );
     }),
   );
 

@@ -65,6 +65,7 @@ import {
   clip,
   isOpen,
   itemsOf,
+  type ItemOf,
   type HaltedOutside,
   type JobActor,
   type JobDetail,
@@ -108,7 +109,7 @@ import {
 import * as JobReader from "./JobReader.ts";
 import { gapOf, withState } from "./jobState.ts";
 import { SAYS, sayingOf } from "./jobSays.ts";
-import { type Repeat, repeatsIn, repeatText } from "./jobRepeats.ts";
+import { repeatText } from "./jobRepeats.ts";
 import * as JobStore from "./JobStore.ts";
 import { ENDED_PAGE } from "./JobStore.ts";
 import {
@@ -494,65 +495,58 @@ const make = Effect.gen(function* () {
     return detail;
   });
 
-  /** The threads above each that asks something, nearest first, and what those are called. */
-  const askersIn = Effect.fnUntraced(function* (detail: JobDetail) {
-    const threadIds = new Set(
-      questionsOf(detail).flatMap(({ status, body }) =>
-        status === "open" && body.source === "request" && body.threadId !== undefined
-          ? [body.threadId]
-          : [],
-      ),
-    );
-    const above = new Map<string, ReadonlyArray<string>>();
-    const titles = new Map<string, string>();
-    if (threadIds.size < 2) return { above, titles };
-    for (const threadId of threadIds) {
-      const parents: Array<ThreadId> = [];
-      // Also past one that was deleted since: its record still says what it was a task of.
-      let thread = yield* projections.findThread(ThreadId.make(threadId));
-      titles.set(threadId, thread?.title ?? "");
-      while (thread !== null && thread.lineage.relationshipToParent === "subagent") {
-        const parent: ThreadId | null = thread.lineage.parentThreadId;
-        if (parent === null || parents.includes(parent)) break;
-        parents.push(parent);
-        thread = yield* projections.findThread(parent);
-      }
-      above.set(threadId, parents);
-    }
-    return { above, titles };
-  });
+  const requestOf = (question: ItemOf<"question">) => {
+    const { source, threadId, requestId } = question.body;
+    return source !== "request" || threadId === undefined || requestId === undefined
+      ? Effect.undefined
+      : projections.getRuntimeRequest(ThreadId.make(threadId), RuntimeRequestId.make(requestId));
+  };
 
   /**
-   * Takes back what an agent asks the user although a task below it asks them the same: that one's
-   * card stays, now for the user whether or not the agent has ended its turn. Marked on the record
-   * first, so that nobody who hears of the end still counts it as a question.
+   * Tells the agent whose request the Bot closed as the same as another that the user has it on a
+   * card already. Where either was settled in the same moment, nothing is merged: the closed one is
+   * open on the record again, for the next look at the job to say how the other ended, and the Bot
+   * hears of it.
    */
-  const withoutRepeats = Effect.fnUntraced(function* (folded: JobDetail, now: number) {
-    const { above, titles } = yield* askersIn(folded);
-    const repeats = isOpen(folded)
-      ? repeatsIn(folded, above, (threadId) => titles.get(threadId) ?? "")
-      : [];
-    const detail = repeats.reduce(
-      (current, { item, of }) =>
-        of.reduce(
-          (marked, one) => changeItem(marked, one, { body: { leftToUser: true } }),
-          changeItem(current, item, { status: "dropped", endedAt: now, body: { into: of[0].ref } }),
-        ),
-      folded,
-    );
-    return { detail, repeats, titles };
-  });
-
-  /** One that was answered in the same moment stands, and its agent passes that on. */
   const closeRepeat = Effect.fnUntraced(function* (
-    jobId: number,
-    { item, of }: Repeat,
-    title: string,
+    { jobId, item, of }: Extract<JobEffect, { type: "repeat" }>,
+    now: number,
   ) {
+    const request = yield* requestOf(item);
+    const kept = yield* requestOf(of);
+    const settled =
+      request !== undefined && request?.status !== "pending"
+        ? item
+        : kept !== undefined && kept?.status !== "pending"
+          ? of
+          : null;
+    if (settled !== null) {
+      const detail = yield* store.detail(jobId);
+      const find = (one: ItemOf<"question">) =>
+        detail === null ? undefined : itemsOf(detail, "question").find(({ id }) => id === one.id);
+      const [stored, other] = [find(item), find(of)];
+      if (detail !== null && stored?.body.into !== undefined) {
+        const reopened = changeItem(detail, stored, {
+          status: "open",
+          endedAt: null,
+          body: { into: undefined },
+        });
+        const back =
+          other === undefined
+            ? reopened
+            : changeItem(reopened, other, { body: { leftToUser: of.body.leftToUser } });
+        yield* save(detail, back, "facts", "system", now);
+      }
+      return `i${settled.id} was settled meanwhile, so nothing is merged: if it was answered, see whether that answers i${(settled === item ? of : item).id} too.`;
+    }
+    if (request === undefined || request === null) return null;
     const threadId = ThreadId.make(item.body.threadId!);
     const requestId = RuntimeRequestId.make(item.body.requestId!);
-    const request = yield* projections.getRuntimeRequest(threadId, requestId);
-    if (request?.status !== "pending") return;
+    const asker =
+      of.body.threadId === undefined
+        ? null
+        : yield* projections.findThread(ThreadId.make(of.body.threadId));
+    const title = asker?.title.trim() || null;
     const commandId = CommandId.make(`fwai-job-repeat:${requestId}`);
     yield* orchestrator
       .dispatch(
@@ -577,11 +571,12 @@ const make = Effect.gen(function* () {
           Effect.logWarning("a repeated question could not be closed", {
             jobId,
             requestId,
-            of: of[0].body.requestId,
+            of: of.id,
             cause,
           }),
         ),
       );
+    return null;
   });
   /**
    * A task that was stopped before it had a result reports nothing when it is set to work again, so
@@ -626,19 +621,12 @@ const make = Effect.gen(function* () {
     );
     const others = yield* store.details(waitsOn);
     const threads = yield* reader.threads(before);
-    const {
-      detail: folded,
-      repeats,
-      titles,
-    } = yield* withoutRepeats(
-      foldFacts(before, {
-        threads,
-        jobs: new Map(others.map(({ job }) => [job.id, job.judgment])),
-        now,
-        bootAt,
-      }),
+    const folded = foldFacts(before, {
+      threads,
+      jobs: new Map(others.map(({ job }) => [job.id, job.judgment])),
       now,
-    );
+      bootAt,
+    });
     const asked = isOpen(folded)
       ? yield* reader.asked(folded, yield* agents.currentWindow, now)
       : [];
@@ -657,9 +645,6 @@ const make = Effect.gen(function* () {
     // nothing new in it gives them another version to read.
     const told = threadGone && after === before ? { ...before } : after;
     yield* save(before, told, "facts", "system", now);
-    for (const repeat of repeats) {
-      yield* closeRepeat(jobId, repeat, titles.get(repeat.of[0].body.threadId!) ?? "");
-    }
     if (after.runs !== before.runs) yield* tellResumedEnd(jobId, now);
   });
 
@@ -2210,6 +2195,8 @@ const make = Effect.gen(function* () {
         if (isOpen(start) && !isOpen(after)) yield* release(after);
       }
       const cameOfIt = new Map<number, string>();
+      /** By item: a question closed as the same as another that had been settled meanwhile. */
+      const meanwhile = new Map<string, string>();
       for (const effect of outcome.effects) {
         if (effect.type === "stop") {
           cameOfIt.set(effect.jobId, yield* stopWork(effect));
@@ -2224,6 +2211,11 @@ const make = Effect.gen(function* () {
             effect,
             `${FWAI_JOB_NOTE_IDS.ask}${key}:J${effect.jobId}:i${effect.item}:correct`,
           );
+          continue;
+        }
+        if (effect.type === "repeat") {
+          const settled = yield* closeRepeat(effect, now);
+          if (settled !== null) meanwhile.set(`i${effect.item.id}`, settled);
           continue;
         }
         const { resumed, left } = yield* goOn(effect, `${caller.runId}:J${effect.jobId}:${now}`);
@@ -2244,14 +2236,15 @@ const make = Effect.gen(function* () {
             ? jobLabel(created[Number(line.slice(1))]!.job.id)
             : on;
           const about = asked.find(({ job }) => jobLabel(job.id) === label);
-          if (op === "ask" && about !== undefined) {
+          if (op === "ask" && ops[index]!.item === undefined && about !== undefined) {
             return askedText(about, askedRef(caller.runId, text!));
           }
           if (line.startsWith("#")) {
             const { job } = created[Number(line.slice(1))]!;
             return `${jobLabel(job.id)} is open: ${job.body.name}. Give it an owner with delegate_task and \`job.id\`.`;
           }
-          const id = ops[index]!.job;
+          const { job: id, item, same } = ops[index]!;
+          if (same !== undefined) return meanwhile.get(item ?? "") ?? line;
           return `${line}${id !== undefined && (op === "close" || op === "reopen") ? (cameOfIt.get(jobNumber(id)) ?? "") : ""}`;
         }),
       };
@@ -2355,8 +2348,8 @@ const make = Effect.gen(function* () {
             yield* respond(effect);
             continue;
           }
-          // Only the Bot withdraws its own words.
-          if (effect.type === "correct") continue;
+          // Only the Bot withdraws its own words, and says which two questions are one.
+          if (effect.type === "correct" || effect.type === "repeat") continue;
           const { left } = yield* goOn(effect, operationId);
           if (left !== "" && outcome.askIfNeeded !== undefined) {
             ask = `${outcome.askIfNeeded}${left}`;

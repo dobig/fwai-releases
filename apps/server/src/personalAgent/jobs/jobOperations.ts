@@ -48,6 +48,7 @@ import {
 import { chainJobs, chainMembers, type Separation, unchainJob } from "./jobChain.ts";
 import { SAY_PLAINLY, SAYS, saysJob, saysUntil } from "./jobSays.ts";
 import { closeBlockers } from "./jobState.ts";
+import { questionNumbers } from "./jobText.ts";
 
 export interface OperationInput {
   readonly jobs: ReadonlyMap<number, JobDetail>;
@@ -79,6 +80,13 @@ export type JobEffect =
       readonly answers: Readonly<Record<string, string>>;
     }
   | { readonly type: "stop"; readonly jobId: number; readonly dropped: boolean }
+  | {
+      /** A question the Bot closed as the same as `of`, one of them an agent's request. */
+      readonly type: "repeat";
+      readonly jobId: number;
+      readonly item: ItemOf<"question">;
+      readonly of: ItemOf<"question">;
+    }
   | {
       /** Words of the user's the Bot had put on this job by mistake: its owner is told. */
       readonly type: "correct";
@@ -1202,6 +1210,77 @@ const withdrawn = (
   };
 };
 
+/**
+ * The Bot says `item` asks what `name` does: `item` closes, and the other waits for the user. Only
+ * its word merges two questions, and only two open ones of one job. A request marked as needing the
+ * user's yes stays, for their pick has to reach the agent that asked.
+ */
+const sameQuestion = (
+  start: JobDetail,
+  item: ItemOf<"question">,
+  name: string,
+  { jobs, now }: OperationInput,
+): { readonly detail: JobDetail; readonly line: string; readonly effect?: JobEffect } => {
+  const label = jobLabel(start.job.id);
+  if (`i${item.id}` === name) return refuse(`\`same\` names another question than \`item\`.`);
+  const kept = itemsOf(start, "question").find(({ id }) => `i${id}` === name);
+  if (kept === undefined) {
+    const other = [...jobs.values()].find((detail) =>
+      detail.items.some(({ kind, id }) => kind === "question" && `i${id}` === name),
+    );
+    return refuse(
+      other === undefined
+        ? `${label} has no question ${name}.`
+        : `${name} is of ${jobLabel(other.job.id)}, not ${label}: only questions of one job are merged. Leave both.`,
+    );
+  }
+  // Answered in the same moment: that answer stands, and the Bot judges what it answers.
+  const answered = [item, kept].find(({ status }) => status === "answered");
+  if (answered !== undefined) {
+    return {
+      detail: start,
+      line: `i${answered.id} is answered already: see whether that answers i${(answered === item ? kept : item).id} too.`,
+    };
+  }
+  const closed = [item, kept].find(
+    ({ status, body }) => status !== "open" || body.into !== undefined,
+  );
+  if (closed !== undefined) return refuse(`i${closed.id} is closed already: nothing to merge.`);
+  // Its other parts, and what the user gave for any, would go with it.
+  if ((item.body.parts?.length ?? 0) > 1) {
+    return refuse(`i${item.id} asks more than one thing: leave both.`);
+  }
+  const needsYes = (one: ItemOf<"question">) =>
+    one.body.source === "request" && one.body.consent !== undefined;
+  if (needsYes(item)) {
+    return refuse(
+      needsYes(kept)
+        ? `i${item.id} and ${name} each need your user's yes for the agent that asked: leave both.`
+        : `i${item.id} needs your user's yes for the agent that asked it, so it stays: close the other instead, \`item\` ${name} with \`same\` i${item.id}.`,
+    );
+  }
+  const dropped = changeItem(start, item, {
+    status: "dropped",
+    endedAt: now,
+    body: { into: name },
+  });
+  const detail =
+    kept.body.source === "request"
+      ? changeItem(dropped, kept, { body: { leftToUser: true } })
+      : dropped;
+  const isRequest = (one: ItemOf<"question">) =>
+    one.body.source === "request" && one.body.requestId !== undefined;
+  const told = isRequest(item);
+  return {
+    detail: progressed(detail, now),
+    line: `i${item.id} is closed as the same as ${name}, which waits for your user.${told ? " Its agent is told so." : ""}`,
+    // A request may have been settled since the record last looked: that is checked before it counts.
+    ...(told || isRequest(kept)
+      ? { effect: { type: "repeat" as const, jobId: start.job.id, item, of: kept } }
+      : {}),
+  };
+};
+
 const change = (
   start: JobDetail,
   op: FwaiJobOperation,
@@ -1269,13 +1348,26 @@ const change = (
       }
       return did(detail, `${label} is checked.`);
     }
-    case "ask":
-      return did(
-        withItem(start, askedNow(op, input)),
-        `${label} waits for your user once you have asked.`,
-      );
+    case "ask": {
+      if (op.item === undefined) {
+        return did(
+          withItem(start, askedNow(op, input)),
+          `${label} waits for your user once you have asked.`,
+        );
+      }
+      const known = itemNamed(start, "question", op.item);
+      if (known.body.into !== undefined) {
+        return refuse(`${op.item} went into another question of ${label}: ask that one.`);
+      }
+      if (known.status !== "open") return refuse(`${op.item} is ${known.status}: ask anew.`);
+      return {
+        detail: start,
+        line: `${op.item} is on record already: give the options block \`id: ${questionNumbers(known).join("`, `id: ")}\`.`,
+      };
+    }
     case "answer": {
       const item = itemNamed(start, "question", op.item);
+      if (op.same !== undefined) return sameQuestion(start, item, op.same, input);
       // Marked as needing their yes: answered by them, or with their own words.
       const isTheirs = item.status === "open" && item.body.consent !== undefined;
       if (op.as === "withdrawn" || op.as === "cancelled") {
@@ -1472,7 +1564,7 @@ const applyAll = (
       lines.push(`#${created.length - 1}`);
       continue;
     }
-    if (op.op === "ask" && op.job === undefined) {
+    if (op.op === "ask" && op.job === undefined && op.item === undefined) {
       // Of no job, it waits until it is answered all the same.
       const name = clip(op.text ?? "", 120);
       const fresh = newJob({ name, result: SAYS.answer, unfiled: true, now: input.now });

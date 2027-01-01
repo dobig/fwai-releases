@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { cardsOf, questionsOf } from "./jobModel.ts";
+import { cardsOf, itemsOf, questionsOf } from "./jobModel.ts";
 import { makeJobWorld, WINDOW } from "./jobWorld.testkit.ts";
 
 type World = Effect.Success<typeof makeJobWorld>;
@@ -82,6 +82,13 @@ const slowLogin = Effect.gen(function* () {
   return { world, owner, results, request: request!, again: again!, merge: merge! };
 });
 
+/** Step A, once the Bot has said that the fix it registered is the one its owner asks. */
+const sameAsked = Effect.gen(function* () {
+  const made = yield* slowLogin;
+  yield* made.world.apply([{ op: "answer", job: "J1", item: made.again, same: made.request }]);
+  return made;
+});
+
 /** Step B: two owners ask which greeting, and the Bot registers the merge for each. */
 const greetings = Effect.gen(function* () {
   const world = yield* makeJobWorld;
@@ -94,11 +101,12 @@ const greetings = Effect.gen(function* () {
     yield* world.ask(child, `${place}?`, `${place}欢迎语用哪个？`, ["早上好", "你好"]);
     owners.push(child);
   }
+  // One question for both, in the very same words: fwai reads no more into words than that.
   yield* world.apply(
-    ["网页", "手机"].map((place, index) => ({
+    ["J1", "J2"].map((job) => ({
       op: "ask" as const,
-      job: `J${index + 1}`,
-      text: `${place}欢迎语写好后，是否直接合进 demo-shop 本地主分支？`,
+      job,
+      text: "欢迎语写好后，是否直接合进 demo-shop 本地主分支？",
     })),
   );
   const [[web, webMerge], [phone, phoneMerge]] = [
@@ -211,7 +219,7 @@ describe("one question, asked by an owner, registered by the Bot and shown on a 
   );
 
   const answered = Effect.fnUntraced(function* (numbered: boolean) {
-    const made = yield* slowLogin;
+    const made = yield* sameAsked;
     const { world, request, merge } = made;
     yield* world.end(
       WINDOW,
@@ -268,6 +276,119 @@ describe("one question, asked by an owner, registered by the Bot and shown on a 
       const { world, request, again, merge } = yield* slowLogin;
       yield* world.end(WINDOW, "completed", card(merge, "合并", MERGE));
       assert.deepEqual(yield* open(world, "J1"), [request, again, merge]);
+    }),
+  );
+});
+
+/** An owner and the task below it, each asking the user with its question tool. */
+const twoAskers = Effect.fnUntraced(function* (
+  below: readonly [string, ReadonlyArray<string>],
+  above: readonly [string, ReadonlyArray<string>],
+) {
+  const world = yield* makeJobWorld;
+  world.settlesRequests = true;
+  yield* world.says("商品详情页改一下");
+  const { child: owner } = yield* world.delegate(WINDOW, "详情页", {
+    name: "商品详情页",
+    result: "改好",
+  });
+  yield* world.end(WINDOW);
+  const { child: task } = yield* world.delegate(owner, "改样式");
+  yield* world.ask(task, "below", ...below);
+  yield* world.ask(owner, "above", ...above);
+  const number = (requestId: string) =>
+    Effect.map(
+      world.job("J1"),
+      (detail) =>
+        `i${itemsOf(detail, "question").find(({ body }) => body.requestId === requestId)!.id}`,
+    );
+  yield* world.startRun(WINDOW, { text: "they ask", createdBy: "agent" });
+  return { world, owner, task, below: yield* number("below"), above: yield* number("above") };
+});
+
+describe("two agents of a job that ask the user", () => {
+  const BANNER = ["深蓝色", "浅灰色"];
+
+  it.effect("keep both cards when they are nearly alike, and each answer goes to its asker", () =>
+    Effect.gen(function* () {
+      const { world, owner, task, below, above } = yield* twoAskers(
+        ["这一版的商品详情页，顶部横幅的背景颜色改成深蓝色还是浅灰色？", BANNER],
+        ["这一版的商品详情页，底部横幅的背景颜色改成深蓝色还是浅灰色？", BANNER],
+      );
+      assert.isEmpty(responses(world));
+      assert.deepEqual(yield* open(world, "J1"), [below, above]);
+      yield* world.end(
+        WINDOW,
+        "completed",
+        `${card(below, "顶部横幅", BANNER)}\n\n${card(above, "底部横幅", BANNER)}`,
+      );
+      yield* world.says("顶部横幅：深蓝色\n底部横幅：浅灰色");
+      assert.sameDeepMembers(answersSent(world), [
+        [task, ["深蓝色"]],
+        [owner, ["浅灰色"]],
+      ]);
+    }),
+  );
+
+  it.effect(
+    "are one card once the Bot says they ask one thing, in the window, details and thread",
+    () =>
+      Effect.gen(function* () {
+        const SIZE = ["大图", "小图"];
+        const { world, owner, task, below, above } = yield* twoAskers(
+          ["配图用大图还是小图？", SIZE],
+          ["图片尺寸你来定：放大一点，还是缩小一点？", ["放大", "缩小"]],
+        );
+        yield* world.end(
+          WINDOW,
+          "completed",
+          `${card(below, "配图", SIZE)}\n\n${card(above, "图片尺寸", ["放大", "缩小"])}`,
+        );
+        yield* world.apply([{ op: "answer", job: "J1", item: above, same: below }]);
+        yield* world.asks().jobsChanged([1]);
+        // The owner is told the user has it on the other card, and nothing goes to the one below.
+        assert.deepEqual(
+          responses(world).map(({ threadId, createdBy }) => [threadId, createdBy]),
+          [[owner, "agent"]],
+        );
+        assert.match(String(Object.values(responses(world)[0]!.answers ?? {})[0]), /another card/u);
+        assert.deepEqual(yield* cards(world), [`${above} dropped`, `${below} open`].toSorted());
+        const { questions } = yield* world.feed().get("J1");
+        assert.deepEqual(
+          questions.map(({ item }) => item),
+          [below],
+        );
+        const [state] = yield* world.asks().subscribe.pipe(Stream.take(1), Stream.runCollect);
+        assert.deepEqual(
+          state!.asks.map(({ id }) => id),
+          ["below"],
+        );
+        yield* world.says("配图：大图");
+        assert.deepEqual(answersSent(world).at(-1), [task, ["大图"]]);
+        assert.isEmpty(yield* open(world, "J1"));
+      }),
+  );
+
+  it.effect("is the one on record when the Bot asks it by number or in its very words", () =>
+    Effect.gen(function* () {
+      const world = yield* makeJobWorld;
+      world.settlesRequests = true;
+      yield* world.says("改欢迎页");
+      const { child } = yield* world.delegate(WINDOW, "欢迎页", { name: "欢迎页", result: "a" });
+      yield* world.ask(child, "image", "欢迎页用哪张图？", ["图一", "图二"]);
+      yield* world.startRun(WINDOW, { text: "it asks", createdBy: "agent" });
+      const [request] = yield* open(world, "J1");
+      const refused = yield* Effect.flip(world.apply([{ op: "ask", item: request }]));
+      assert.include(refused.message, "needs `job`");
+      const { results } = yield* world.apply([{ op: "ask", job: "J1", item: request }]);
+      assert.include(results[0], `\`id: ${request}\``);
+      assert.deepEqual(yield* open(world, "J1"), [request]);
+      yield* world.apply([{ op: "ask", job: "J1", text: "欢迎页用哪张图" }], { answers: false });
+      assert.lengthOf(yield* open(world, "J1"), 2);
+      yield* world.end(WINDOW, "completed", card(request!, "欢迎页配图", ["图一", "图二"]));
+      assert.deepEqual(yield* open(world, "J1"), [request]);
+      yield* world.says("欢迎页配图：图二");
+      assert.deepEqual(answersSent(world), [[child, ["图二"]]]);
     }),
   );
 });
@@ -849,7 +970,7 @@ it.effect("a card for several jobs goes by the name of the one opened first", ()
 
 it.effect("an answer that is refused takes no other of the same message with it", () =>
   Effect.gen(function* () {
-    const { world, request, merge } = yield* slowLogin;
+    const { world, request, merge } = yield* sameAsked;
     yield* world.end(
       WINDOW,
       "completed",

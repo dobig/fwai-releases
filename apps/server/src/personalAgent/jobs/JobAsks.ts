@@ -32,7 +32,7 @@ import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../../serverActivation.ts";
 import * as PersonalAgentService from "../PersonalAgentService.ts";
 import { type AskPlace, askPlace } from "./askPlace.ts";
-import { clip, type Job, jobLabel } from "./jobModel.ts";
+import { clip, type Job, jobLabel, questionsOf } from "./jobModel.ts";
 import * as JobReader from "./JobReader.ts";
 import { questionDueAt } from "./JobReader.ts";
 import * as JobService from "./JobService.ts";
@@ -410,10 +410,21 @@ const make = Effect.gen(function* () {
     }, lock),
     jobsChanged: Effect.fnUntraced(function* (jobIds) {
       const moved: Array<ThreadId> = [];
-      for (const [threadId, { job, aside }] of watched) {
+      for (const [threadId, { job, aside, held, asks }] of watched) {
         if (job === null || !jobIds.includes(job)) continue;
         const detail = yield* store.detail(job);
-        if ((detail?.job.judgment === "parked") !== aside) moved.push(threadId);
+        // fwai Bot may have left one that waited for an agent above to the user.
+        const leftToUser =
+          held &&
+          detail !== null &&
+          questionsOf(detail).some(
+            ({ status, body }) =>
+              status === "open" &&
+              body.threadId === threadId &&
+              body.leftToUser === true &&
+              !asks.some(({ id }) => id === body.requestId),
+          );
+        if ((detail?.job.judgment === "parked") !== aside || leftToUser) moved.push(threadId);
       }
       yield* lookAt(moved);
     }, lock),

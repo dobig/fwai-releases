@@ -925,6 +925,24 @@ describe("the window's tools, for its jobs", () => {
     }),
   );
 
+  it.effect("say who asks each open question, so the Bot can tell two that ask one thing", () =>
+    Effect.gen(function* () {
+      const { world, child } = yield* passing;
+      const { child: task } = yield* world.delegate(child, "改样式");
+      yield* world.ask(task, "color", "按钮用蓝色还是绿色？", ["蓝色", "绿色"]);
+      yield* world.ask(child, "size", "按钮做大还是做小？", ["大", "小"]);
+      yield* world.apply([{ op: "ask", job: "J1", text: "按钮文字要改吗？" }]);
+      const record = yield* world.jobs().read(["J1"]);
+      for (const line of [
+        "open, asked by a task below its owner (step 改样式): 按钮用蓝色还是绿色？ (蓝色 / 绿色)",
+        "open, asked by its owner: 按钮做大还是做小？ (大 / 小)",
+        "open, asked by you: 按钮文字要改吗？",
+      ]) {
+        assert.include(record, line);
+      }
+    }),
+  );
+
   it.effect("tell the Bot what to do next with what its call returned", () =>
     Effect.gen(function* () {
       const result = yield* passChecked({ payload: {}, next: "ask" }, () =>

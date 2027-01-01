@@ -83,7 +83,7 @@ export const askedText = (detail: JobDetail, ref: string): string => {
         ]),
     ...owners.map(
       (one) =>
-        `Its owner asks this already: ${JSON.stringify(clip(one.body.text, 160))}. If that is your question, your user has it on a card already: withdraw i${item.id} (op answer, as withdrawn) and print nothing. Only if fwai told you to ask it yourself, ask it as \`id: ${questionNumbers(one).join("`, `id: ")}\`.`,
+        `Its owner asks this already: ${JSON.stringify(clip(one.body.text, 160))}. If that is your question, your user has it on a card already: close i${item.id} as the same (op answer, \`item\` i${item.id}, \`same\` i${one.id}) and print nothing. Only if fwai told you to ask it yourself, ask it as \`id: ${questionNumbers(one).join("`, `id: ")}\`.`,
     ),
   ].join(" ");
 };
@@ -227,6 +227,20 @@ const timeOf = (when: number | null) => (when === null ? "" : stamp(when));
 const section = (title: string, lines: ReadonlyArray<string>) =>
   lines.length === 0 ? [] : [`${title}:`, ...lines.map(bullet)];
 
+/** Who asks a question, so the Bot can tell whether two cards ask one thing. */
+const askedBy = (detail: JobDetail, { source, threadId }: ItemOf<"question">["body"]) => {
+  if (source !== "request") return ", asked by you";
+  const run = detail.runs.findLast((one) => one.threadId === threadId);
+  if (run === undefined) return ", asked by an agent of the job";
+  if (run.role === "review") return ", asked by its reviewer";
+  if (run.role === "helper") {
+    return `, asked by a task below its owner${run.step === null ? "" : ` (step ${run.step})`}`;
+  }
+  return run.threadId === ownerThread(detail)
+    ? ", asked by its owner"
+    : ", asked by an earlier owner";
+};
+
 /** One job in full, for the Bot. `i12` names an item for `fwai_job`. */
 export const jobRecord = (
   detail: JobDetail,
@@ -292,7 +306,13 @@ export const jobRecord = (
       ),
       ...section(
         "Questions",
-        questionsOf(detail).flatMap(({ id, status, endedAt, body }) => {
+        itemsOf(detail, "question").flatMap(({ id, status, endedAt, body }) => {
+          if (body.into !== undefined) {
+            // Older records name the other by its ref.
+            const other = itemsOf(detail, "question").find(({ ref }) => ref === body.into);
+            const into = other === undefined ? body.into : `i${other.id}`;
+            return [`i${id} ${status}${askedBy(detail, body)}: ${body.text} (the same as ${into})`];
+          }
           const answer =
             body.answer === undefined
               ? ""
@@ -303,7 +323,7 @@ export const jobRecord = (
                       : ` (${timeOf(endedAt)})`
                     : ` (${body.answeredBy === undefined ? `their answer ${timeOf(body.saidAt)} on another card, not on this one: ${body.context ?? ""}` : `said ${timeOf(body.saidAt)}`}${body.answeredBy === undefined ? "" : ", before they had this card"}; answered with it by fwai Bot ${timeOf(endedAt)})`
                 }`;
-          const from = body.source === "request" ? ", asked by its agent" : "";
+          const from = askedBy(detail, body);
           if (status !== "open" || body.parts === undefined || body.parts.length < 2) {
             const options = body.options.length === 0 ? "" : ` (${body.options.join(" / ")})`;
             return [`i${id} ${status}${from}: ${body.text}${options}${answer}`];

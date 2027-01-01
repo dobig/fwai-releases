@@ -81,7 +81,8 @@ const readBy = (jobs: ReadonlyArray<JobDetail>) => {
 export const windowQuestions = (detail: JobDetail): ReadonlyArray<FwaiJobWindowQuestion> => {
   const { judgment } = detail.job;
   const over = judgment !== "open" && judgment !== "parked";
-  const all = questionsOf(detail).flatMap((item) =>
+  // Also one the Bot closed as the same as another: a card missing here would still take answers.
+  const all = itemsOf(detail, "question").flatMap((item) =>
     cardsOf(item).map(({ messageId, optionsId, part }) => {
       const given = part === undefined ? undefined : item.body.given?.[part];
       const answer = item.body.answer ?? given;

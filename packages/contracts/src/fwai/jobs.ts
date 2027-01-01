@@ -160,6 +160,8 @@ export const FwaiJobOperation = Schema.Struct({
   aliases: Schema.optional(Names),
   proof: Schema.optional(FwaiJobConditionProof),
   item: Schema.optional(Schema.String.check(Schema.isPattern(/^i[1-9]\d{0,9}$/u))),
+  /** `answer`: the question of the job that asks what `item` does; `item` closes, this one stays. */
+  same: Schema.optional(Schema.String.check(Schema.isPattern(/^i[1-9]\d{0,9}$/u))),
   text: Schema.optional(Text),
   quote: Schema.optional(Text),
   why: Schema.optional(text(300)),

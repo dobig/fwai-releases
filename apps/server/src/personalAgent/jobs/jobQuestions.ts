@@ -40,7 +40,6 @@ import {
 } from "./jobAnswers.ts";
 import { type JobLanguage, notYet } from "./jobLanguage.ts";
 import { newJob } from "./jobOperations.ts";
-import { asksTheSame } from "./jobRepeats.ts";
 import { SAYS } from "./jobSays.ts";
 import { jobNamedIn } from "./jobUserWords.ts";
 
@@ -62,31 +61,21 @@ const optionsOf = (question: InlineOptionsQuestion) => {
 /** The question that holds the shorter words, "the fix" in "which fix do you want?". */
 const holds = (text: string, words: string) =>
   [...bare(words)].length > 1 && bare(text).includes(bare(words));
-/** How much two texts have in common, by their pairs of characters: 1 for the same. */
-const likeness = (left: string, right: string) => {
-  const pairs = (text: string) => {
-    const chars = [...bare(text)];
-    return chars.slice(1).map((char, index) => `${chars[index]}${char}`);
-  };
-  const [a, rest] = [pairs(left), pairs(right)];
-  const total = a.length + rest.length;
-  let shared = 0;
-  for (const pair of a) {
-    const at = rest.indexOf(pair);
-    if (at === -1) continue;
-    rest.splice(at, 1);
-    shared += 1;
-  }
-  return total === 0 ? 0 : (2 * shared) / total;
-};
-const ALIKE = 0.6;
-const numbersIn = (text: string) => new Set(text.match(/\d+/gu) ?? []);
-/** In nearly the same words, and of the same thing: "merge #10" is not "merge #11". */
-const sameThing = (left: string, right: string) => {
-  const [a, b] = [numbersIn(left), numbersIn(right)];
+/**
+ * Asked in the same words, spaces and marks aside, with the same options where both give some: an
+ * `ask` often gives none. Anything less the Bot says with `same`, for alike is not the same.
+ */
+const asksAlike = (
+  left: { readonly text: string; readonly options: ReadonlyArray<string> },
+  right: { readonly text: string; readonly options: ReadonlyArray<string> },
+) => {
+  const within = (some: ReadonlyArray<string>, all: ReadonlyArray<string>) =>
+    some.every((option) => all.some((other) => same(plainOption(other), plainOption(option))));
   return (
-    likeness(left, right) >= ALIKE &&
-    (a.size === 0 || b.size === 0 || (a.size === b.size && [...a].every((one) => b.has(one))))
+    same(left.text, right.text) &&
+    (left.options.length === 0 ||
+      right.options.length === 0 ||
+      (within(left.options, right.options) && within(right.options, left.options)))
   );
 };
 
@@ -202,8 +191,8 @@ const partNumbered = (
 
 /**
  * What an agent of the job asks already, where the Bot registered it as a question of its own: in
- * nearly its words with its options, or marked as consent to the same thing. When in doubt both
- * stay, for one that is gone nobody answers.
+ * the very same words and options, or marked as consent to the very same thing. Otherwise both
+ * stay, unless the Bot says they are one.
  */
 const askedByOwner = (
   detail: JobDetail,
@@ -211,27 +200,25 @@ const askedByOwner = (
   question: InlineOptionsQuestion,
 ) => {
   const { consent } = item.body;
-  const part: RequestPart = {
-    id: question.id,
-    text: textOf(question),
-    options: question.options.map(({ label }) => label),
-    multiple: question.multiple,
-  };
+  const options = question.options.map(({ label }) => label);
   const found = questionsOf(detail).flatMap((asked) =>
     openParts(asked)
       .filter((one) => {
         const theirs = asked.body.consent;
         if (theirs !== undefined || consent !== undefined) {
-          return theirs?.action === consent?.action && sameThing(theirs!.for, consent!.for);
+          return theirs?.action === consent?.action && same(theirs!.for, consent!.for);
         }
-        return [part, { ...part, text: item.body.text }].some((mine) => asksTheSame(mine, one, ""));
+        return [textOf(question), item.body.text].some((text) => asksAlike({ text, options }, one));
       })
       .map((one) => ({ item: asked, part: one })),
   );
   return found.length === 1 ? found[0]! : null;
 };
 
-/** Several jobs the Bot registered the same question for, one each; none when they differ. */
+/**
+ * Several jobs the Bot registered the same question for, in the same words, one each; none when
+ * they differ. Asked in other words, the block's `id` names each.
+ */
 const askedForAll = (
   waitingFor: ReadonlyArray<JobDetail>,
   runId: string,
@@ -241,9 +228,7 @@ const askedForAll = (
   );
   const [first] = asked;
   return asked.length > 1 &&
-    asked.every(
-      (items) => items.length === 1 && likeness(items[0]!.body.text, first![0]!.body.text) >= ALIKE,
-    )
+    asked.every((items) => items.length === 1 && asksAlike(items[0]!.body, first![0]!.body))
     ? waitingFor
     : [];
 };
@@ -429,12 +414,13 @@ export const fileQuestions = (input: {
     return found || unclear.size > 0;
   };
   /**
-   * The Bot registered for this reply what the job's owner had asked already: the two are one. Only
-   * where the words say so, for another question of the same job is just that.
+   * The Bot registered for this reply what the job's owner had asked already, in the very same
+   * words: the two are one. Asked in words of its own, it is another until the Bot says it is not.
    */
   const absorb = (index: number, into: string, question: InlineOptionsQuestion) => {
     const asked = questionsOf(jobs[index]!).find((item) => `i${item.id}` === into);
     if (asked?.body.source !== "request") return;
+    const shown = { text: textOf(question), options: question.options.map(({ label }) => label) };
     const twice = questionsOf(jobs[index]!).find(
       (item) =>
         isAnnouncement(item, runId) &&
@@ -442,10 +428,7 @@ export const fileQuestions = (input: {
         !input.questions.some(({ id }) =>
           jobQuestionNumbers(id).some((number) => number.item === `i${item.id}`),
         ) &&
-        (sameThing(item.body.text, asked.body.text) ||
-          // Not by the subject alone: whether to merge the greeting is not which greeting.
-          ([question.label, textOf(question)].some((words) => holds(item.body.text, words)) &&
-            question.options.some(({ label }) => holds(item.body.text, label)))),
+        [asked.body, shown].some((one) => asksAlike(item.body, one)),
     );
     if (twice === undefined) return;
     jobs[index] = changeItem(jobs[index]!, twice, {
