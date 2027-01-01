@@ -8,7 +8,7 @@ import {
   MessageId,
   NodeId,
   type OrchestrationV2Run,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import type { LinkGroupView, LinkTaskBody } from "@t3tools/contracts/fwai/relayApi";
 import type {
@@ -18,7 +18,7 @@ import type {
   RelayLinkReceipt,
 } from "@t3tools/contracts/relay";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import type * as Context from "effect/Context";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -27,6 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -482,10 +483,15 @@ const crash = (net: Net, id: EnvironmentId) =>
   });
 
 /** A new LinkService over the same database, nothing in memory; its startup catch-up runs. */
-const restart = (net: Net, id: EnvironmentId, context: Context.Context<EnvironmentServices>) =>
+const restart = (
+  net: Net,
+  id: EnvironmentId,
+  context: Context.Context<EnvironmentServices>,
+  store: Layer.Layer<LinkStore.LinkStore, never, SqlClient.SqlClient> = LinkStore.layer,
+) =>
   Effect.gen(function* () {
     const links = Layer.fresh(LinkService.layer).pipe(
-      Layer.provide(Layer.mergeAll(LinkStore.layer, ProjectStore.layer, NodeCryptoLayer.layer)),
+      Layer.provide(Layer.mergeAll(store, ProjectStore.layer, NodeCryptoLayer.layer)),
       Layer.provide(Layer.succeed(LinkRelay.LinkRelay, fakeRelay(net, id))),
       Layer.provide(
         Layer.succeed(ServerEnvironment.ServerEnvironment, {
@@ -495,7 +501,7 @@ const restart = (net: Net, id: EnvironmentId, context: Context.Context<Environme
       ),
       Layer.provide(Layer.succeed(LinkChannelPort.LinkChannelPort, yield* newInstance(net, id))),
     );
-    yield* Layer.buildWithScope(links, yield* Effect.scope).pipe(
+    return yield* Layer.buildWithScope(links, yield* Effect.scope).pipe(
       Effect.provideContext(context),
       inEnvironmentDatabase,
     );
@@ -1327,4 +1333,61 @@ it.effect("with the channel open nothing reaches the network on a timer", () =>
     // Closed, the old timers still ask about the open remote task.
     assert.isAbove(yield* timedCalls(false), 0);
   }),
+);
+
+it.effect("a leave an older build queued stays queued while keeping it fails, and goes after", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const net = makeNet({ [laptop]: "alice", [server]: "alice" });
+      const onLaptop = yield* join(net, laptop);
+      yield* crash(net, laptop);
+      const linkId = LinkGroupId.make("link-older");
+      const threadId = ThreadId.make("older-member");
+      const leave: RelayLinkEnvelope = {
+        id: `left:${linkId}:${laptop}:${threadId}`,
+        linkId,
+        sender: { environmentId: laptop, threadId },
+        target: { environmentId: server, threadId: ThreadId.make("older-home") },
+        body: { kind: "member-left", version: 2 },
+      };
+      // As a build from before kept leaves left it: queued, not kept, never adopted.
+      yield* onLaptop.inside(inStore((store) => store.enqueue(leave, 0)));
+      let failing = true;
+      let adopted = false;
+      const busy = Layer.effect(
+        LinkStore.LinkStore,
+        Effect.map(Effect.service(LinkStore.LinkStore), (store) => ({
+          ...store,
+          leavingAdopted: Effect.suspend(() =>
+            failing
+              ? Effect.fail(new LinkStore.LinkStoreError({ operation: "leavingAdopted", cause: 0 }))
+              : Effect.succeed(adopted),
+          ),
+          adoptLeaving: (leaves: Parameters<typeof store.adoptLeaving>[0]) =>
+            store.adoptLeaving(leaves).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  adopted = true;
+                }),
+              ),
+            ),
+        })),
+      ).pipe(Layer.provide(LinkStore.layer));
+      const links = Context.get(
+        yield* restart(net, laptop, onLaptop.context, busy),
+        LinkService.LinkService,
+      );
+      const sentLeaves = () => net.http.sent.filter((envelope) => envelope.id === leave.id).length;
+      yield* links.flushOutbox;
+      assert.lengthOf(yield* onLaptop.inside(inStore((store) => store.listOutbox)), 1);
+      assert.strictEqual(sentLeaves(), 0);
+      failing = false;
+      yield* links.flushOutbox;
+      assert.strictEqual(sentLeaves(), 1);
+      assert.strictEqual(
+        (yield* onLaptop.inside(inStore((store) => store.leaving(linkId, threadId))))?.id,
+        leave.id,
+      );
+    }),
+  ),
 );

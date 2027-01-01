@@ -105,8 +105,10 @@ export const makeLinkDesktopMessages = (deps: {
   readonly sql: SqlClient.SqlClient;
   readonly state: LinkChannelStateService;
   readonly inbound: LinkInboundService;
+  /** Inside the refusal's transaction, before a leave's row goes (`LinkOlderLeaves`). */
+  readonly keepOlderLeaves: Effect.Effect<void, DesktopMessageHandlerError>;
 }): DesktopFeatureMessages & { readonly resume: Effect.Effect<void, unknown> } => {
-  const { sql, state, inbound } = deps;
+  const { sql, state, inbound, keepOlderLeaves } = deps;
   const markers = makeLinkPendingMarkers(sql);
   const resultMarks = makeLinkResultMarks(sql);
 
@@ -458,6 +460,9 @@ export const makeLinkDesktopMessages = (deps: {
         return yield* afterCommit(taskRefused({ ...task, taskId: task.task.taskId }, code));
       }
       const outgoing = { type, body } as LinkOutgoing;
+      if (outgoing.type === "link.membership" && !outgoing.body.held) {
+        yield* keepOlderLeaves;
+      }
       if (code === RelayMessageRefusal.unsupported) {
         return yield* afterCommit(sendOldWay(outgoing));
       }

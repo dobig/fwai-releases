@@ -46,6 +46,9 @@ import {
 } from "../../../cloud/config.ts";
 import * as CloudManagedEndpointRuntime from "../../../cloud/ManagedEndpointRuntime.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
+import * as LinkStore from "../../../link/LinkStore.ts";
+import createLinkTables from "../../../persistence/fwai/Migrations/002_LinkGroups.ts";
+import createRemoteLinkTables from "../../../persistence/fwai/Migrations/003_LinkRemote.ts";
 import createChannelTables from "../../../persistence/fwai/Migrations/027_RelayMessages.ts";
 import { FwaiFeatureGate } from "../../fwaiFeatureGate.ts";
 import * as RelayMessageChannel from "../RelayMessageChannel.ts";
@@ -169,6 +172,8 @@ const boot = (
   options: {
     /** The database the link types use, e.g. one that holds a statement. */
     readonly linkSql?: SqlClient.SqlClient;
+    /** The server's environment, which the link types see as they register. */
+    readonly environmentId?: EnvironmentId;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -179,6 +184,12 @@ const boot = (
       RelayMessageTypes.DesktopMessageTypes,
       linkDesktopMessages.pipe(
         Effect.provideService(SqlClient.SqlClient, options.linkSql ?? world.sql),
+        options.environmentId === undefined
+          ? (effect) => effect
+          : Effect.provideService(ServerEnvironment.ServerEnvironment, {
+              getEnvironmentId: Effect.succeed(options.environmentId),
+              getDescriptor: Effect.die("unused"),
+            }),
         Effect.map((link) => RelayMessageTypes.make(withUndelivered([link]))),
       ),
     ).pipe(
@@ -1072,6 +1083,9 @@ it.effect("hands each inbound kind to LinkService in the old delivery's shape", 
 it.effect("the server's channel registers the link types it shares state with", () =>
   Effect.gen(function* () {
     const world = yield* makeWorld;
+    yield* Effect.all([createLinkTables, createRemoteLinkTables]).pipe(
+      Effect.provideService(SqlClient.SqlClient, world.sql),
+    );
     const requested = yield* Deferred.make<{ readonly accepts: ReadonlyArray<string> }>();
     const fetch: typeof globalThis.fetch = (_url, init) => {
       const body = init?.body;
@@ -1106,10 +1120,9 @@ it.effect("the server's channel registers the link types it shares state with", 
             Layer.succeed(CloudManagedEndpointRuntime.CloudManagedEndpointRuntime, {
               withLinkStateLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => effect,
             } as unknown as CloudManagedEndpointRuntime.CloudManagedEndpointRuntime["Service"]),
-            Layer.succeed(
-              ServerEnvironment.ServerEnvironment,
-              {} as ServerEnvironment.ServerEnvironment["Service"],
-            ),
+            Layer.succeed(ServerEnvironment.ServerEnvironment, {
+              getEnvironmentId: Effect.succeed(ME.environmentId),
+            } as ServerEnvironment.ServerEnvironment["Service"]),
             // Links alone open, so only their types (and the undelivered notice) register.
             Layer.succeed(FwaiFeatureGate, {
               environment: "staging",
@@ -1129,6 +1142,11 @@ it.effect("the server's channel registers the link types it shares state with", 
       ),
     );
     assert.isNotNull(Context.get(context, LinkChannelState));
+    // An older build's leaves were looked for before the channel asked the relay anything.
+    const [adopted] = yield* world.sql<{ readonly name: string }>`
+      SELECT name FROM fwai_message_channel WHERE name = 'link.leaving-adopted'
+    `;
+    assert.isDefined(adopted);
     // A channel with no types registered never asks the relay anything.
     const request = yield* Deferred.await(requested).pipe(
       Effect.timeoutOption("2 hours"),
@@ -1145,6 +1163,101 @@ it.effect("the server's channel registers the link types it shares state with", 
           "relay.undelivered",
         ].toSorted(),
       ),
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.effect.each(["unsupported", "denied"])(
+  "a leave an older build left in the outbox is kept before the start sync answers %s",
+  (code) =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      const inStore = <A>(
+        use: (store: LinkStore.LinkStore["Service"]) => Effect.Effect<A, LinkStore.LinkStoreError>,
+      ) =>
+        LinkStore.LinkStore.use(use).pipe(
+          Effect.provide(LinkStore.layer),
+          Effect.provideService(SqlClient.SqlClient, world.sql),
+        );
+      yield* Effect.all([createLinkTables, createRemoteLinkTables]).pipe(
+        Effect.provideService(SqlClient.SqlClient, world.sql),
+      );
+      // The older build: its leave waits in the channel's outbox, and nothing keeps it.
+      world.online = false;
+      const older = yield* boot(world);
+      yield* older.port.send({
+        type: "link.membership",
+        body: { linkId: LINK, sender: ME, target: PEER, held: false, version: 3 },
+      });
+      yield* older.crash;
+      assert.lengthOf(yield* inStore((store) => store.queuedChannelLeaves), 1);
+
+      // This build: the start sync is answered while LinkService is still to bind.
+      world.online = true;
+      world.policy = (message) => (message.type === "link.membership" ? { refused: code } : {});
+      const desk = yield* boot(world, { environmentId: ME.environmentId });
+      assert.isTrue(yield* desk.drain);
+      assert.deepStrictEqual(yield* inStore((store) => store.queuedChannelLeaves), []);
+      const kept = yield* inStore((store) => store.leaving(LINK, ME.threadId));
+      assert.deepStrictEqual(kept && { id: kept.id, body: kept.body }, {
+        id: "left:link-1:env-me:t-me",
+        body: { kind: "member-left", version: 3 },
+      });
+      assert.isTrue(yield* inStore((store) => store.leavingAdopted));
+
+      // `unsupported`: once bound, LinkService gets it for the old path, where the kept leave goes.
+      yield* desk.bind();
+      yield* desk.jobsDone;
+      const legacy = (yield* callsOf(desk)).flatMap((call) =>
+        call.kind === "sendLegacy" ? [call.envelope.id] : [],
+      );
+      assert.deepStrictEqual(legacy, code === "unsupported" ? ["left:link-1:env-me:t-me"] : []);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("a refused leave an older build queued stays queued while keeping it fails", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    const inStore = <A>(
+      use: (store: LinkStore.LinkStore["Service"]) => Effect.Effect<A, LinkStore.LinkStoreError>,
+    ) =>
+      LinkStore.LinkStore.use(use).pipe(
+        Effect.provide(LinkStore.layer),
+        Effect.provideService(SqlClient.SqlClient, world.sql),
+      );
+    world.online = false;
+    const older = yield* boot(world);
+    yield* older.port.send({
+      type: "link.membership",
+      body: { linkId: LINK, sender: ME, target: PEER, held: false, version: 3 },
+    });
+    yield* older.crash;
+    // The link tables missing: keeping the leave fails, as the types register and as it is refused.
+    world.online = true;
+    world.policy = (message) =>
+      message.type === "link.membership" ? { refused: "unsupported" } : {};
+    const desk = yield* boot(world, { environmentId: ME.environmentId });
+    yield* nextSent(world, "link.membership");
+    yield* TestClock.adjust("1 second");
+    assert.lengthOf(yield* inStore((store) => store.queuedChannelLeaves), 1);
+    yield* Effect.all([createLinkTables, createRemoteLinkTables]).pipe(
+      Effect.provideService(SqlClient.SqlClient, world.sql),
+    );
+    // The failed round's backoff ends; the next one keeps the leave before its row goes.
+    yield* TestClock.adjust("5 seconds");
+    assert.isTrue(yield* desk.drain);
+    assert.deepStrictEqual(yield* inStore((store) => store.queuedChannelLeaves), []);
+    assert.strictEqual(
+      (yield* inStore((store) => store.leaving(LINK, ME.threadId)))?.id,
+      "left:link-1:env-me:t-me",
+    );
+    yield* desk.bind();
+    yield* desk.jobsDone;
+    assert.deepStrictEqual(
+      (yield* callsOf(desk)).flatMap((call) =>
+        call.kind === "sendLegacy" ? [call.envelope.id] : [],
+      ),
+      ["left:link-1:env-me:t-me"],
     );
   }).pipe(Effect.scoped),
 );

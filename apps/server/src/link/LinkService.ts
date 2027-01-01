@@ -104,6 +104,12 @@ import {
 } from "./LinkContext.ts";
 import { linkOutgoing, type LinkOutgoingOptions } from "./linkChannelMessages.ts";
 import * as LinkRelay from "./LinkRelay.ts";
+import {
+  adoptOlderLeaves,
+  isOwnLeaveIn,
+  OUTBOX_MAX_AGE_MS,
+  ownLeaveId,
+} from "./LinkOlderLeaves.ts";
 import * as LinkStore from "./LinkStore.ts";
 import * as LinkTurnContext from "./LinkTurnContext.ts";
 
@@ -284,8 +290,6 @@ const isStaleView = (held: number | undefined, incoming: number | undefined) =>
 /** A view no newer than the one a thread left the group at. */
 const leftSince = (left: number | null, incoming: number | undefined) =>
   left !== null && incoming !== undefined && incoming <= left;
-
-const OUTBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Set while a start or reconnect catches up: what it sends on the channel is catch-up, paced so
@@ -637,6 +641,9 @@ const make = Effect.gen(function* () {
   const isLocal = (ref: Pick<LinkThreadRef, "environmentId">) =>
     ref.environmentId === environmentId;
   const refKey = (ref: LinkThreadRef) => `${ref.environmentId}:${ref.threadId}`;
+  const leaveId = (linkId: LinkGroupId, threadId: ThreadId) =>
+    ownLeaveId(environmentId, linkId, threadId);
+  const isOwnLeave = isOwnLeaveIn(environmentId);
 
   const threadShell = (threadId: ThreadId) =>
     orchestrator.getThreadShell(threadId).pipe(
@@ -660,16 +667,26 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const pending = yield* store.listOutbox.pipe(Effect.orElseSucceed(() => []));
         const now = yield* nowMs;
-        for (const { envelope, createdAtMs } of pending) {
+        for (const { envelope: queued, createdAtMs } of pending) {
           if (now - createdAtMs > OUTBOX_MAX_AGE_MS) {
-            yield* store.dequeue(envelope.id).pipe(Effect.ignore);
+            yield* store.dequeue(queued.id).pipe(Effect.ignore);
+            continue;
+          }
+          // A thread's own leave never goes once the thread is back in the group, which an older
+          // home could not tell from a new leave.
+          const envelope = isOwnLeave(queued)
+            ? yield* ownLeaveNow(queued).pipe(Effect.orElseSucceed(() => undefined))
+            : queued;
+          if (envelope === undefined) continue;
+          if (envelope === null) {
+            yield* store.dequeue(queued.id, queued).pipe(Effect.ignore);
             continue;
           }
           const response = yield* relay.send(envelope);
           // A question goes once, never on this timer: asked again on the next start or reconnect,
           // and not holding up what waits behind it at a relay that cannot read it (an older one).
           if (envelope.body.kind === "member-held") {
-            yield* store.dequeue(envelope.id, envelope).pipe(Effect.ignore);
+            yield* store.dequeue(queued.id, queued).pipe(Effect.ignore);
             continue;
           }
           if (response === null) return;
@@ -681,7 +698,15 @@ const make = Effect.gen(function* () {
             response.outcome === "rate_limited" ||
             (envelope.body.kind === "member-joined" && notAuthorized);
           if (retry) continue;
-          yield* store.dequeue(envelope.id, envelope).pipe(Effect.ignore);
+          yield* store.dequeue(queued.id, queued).pipe(Effect.ignore);
+          // The home took this thread's leave: it goes no more, or it could follow a re-add.
+          if (
+            envelope.body.kind === "member-left" &&
+            response.outcome === "delivered" &&
+            response.receipt?.accepted === true
+          ) {
+            yield* leaveTaken(envelope).pipe(Effect.ignore);
+          }
           if (
             envelope.body.kind === "result" &&
             response.outcome === "delivered" &&
@@ -692,6 +717,7 @@ const make = Effect.gen(function* () {
           // A leave, cancel or run report refused while a share or binding is revoked goes again
           // on the next share, binding or reconnect, as one the channel refused; never on a timer.
           // Its requester ends the task itself once the relay says it can no longer hear from here.
+          // A thread's own leave parked here goes again only as the leave still kept, if any.
           if (notAuthorized && RESENT_WHEN_REFUSED.has(envelope.body.kind)) {
             yield* store.parkRefused(envelope, now).pipe(Effect.ignore);
           }
@@ -2192,6 +2218,7 @@ const make = Effect.gen(function* () {
     const held = (yield* listMemberships).find(
       (membership) => membership.linkId === linkId && membership.threadId === threadId,
     );
+    yield* leaveHeard(delivery, version);
     if (held === undefined) {
       if (version === undefined) return;
       // Holding nothing, only a sender whose view it would take may set where it left.
@@ -2322,20 +2349,29 @@ const make = Effect.gen(function* () {
         ) {
           return { accepted: true, requiresApproval: access.requiresApproval };
         }
-        yield* store.clearLeft(delivery.linkId, targetThreadId).pipe(Effect.mapError(storeFailure));
+        // Back in the group with its leave gone in one commit: a leave read in between never goes.
         yield* store
-          .putRemoteMembership({
-            linkId: delivery.linkId,
-            threadId: targetThreadId,
-            home: delivery.sender,
-            name: body.linkName,
-            status: body.status,
-            members: body.members,
-            homeAccountId: delivery.actingAccountId,
-            homeOrganization: delivery.actingOrganization,
-            relation: delivery.relation,
-            ...(body.version === undefined ? {} : { version: body.version }),
-          })
+          .transaction(
+            Effect.andThen(
+              store.clearLeft(
+                delivery.linkId,
+                targetThreadId,
+                leaveId(delivery.linkId, targetThreadId),
+              ),
+              store.putRemoteMembership({
+                linkId: delivery.linkId,
+                threadId: targetThreadId,
+                home: delivery.sender,
+                name: body.linkName,
+                status: body.status,
+                members: body.members,
+                homeAccountId: delivery.actingAccountId,
+                homeOrganization: delivery.actingOrganization,
+                relation: delivery.relation,
+                ...(body.version === undefined ? {} : { version: body.version }),
+              }),
+            ),
+          )
           .pipe(Effect.mapError(storeFailure));
         return { accepted: true, requiresApproval: access.requiresApproval };
       }
@@ -2721,34 +2757,147 @@ const make = Effect.gen(function* () {
   ) {
     for (const membership of yield* listMemberships) {
       if (membership.threadId !== threadId || (yield* stillShared(membership))) continue;
-      // The leave first: a stop between the two still tells the home.
-      yield* leaveGroup(membership, reason);
-      yield* store
-        .deleteRemoteMembership({ linkId: membership.linkId, threadId })
-        .pipe(Effect.mapError(storeFailure));
+      yield* leaveGroup(membership, reason, {
+        drop: store.deleteRemoteMembership({ linkId: membership.linkId, threadId }),
+      });
     }
   });
 
-  /** Member to home: this thread no longer holds its place, as of the last view it saw. */
-  const leaveGroup = (
+  /** A member's leave to its home, on the channel or the old way. */
+  const sendLeave = (envelope: RelayLinkEnvelope, options: { readonly flush?: boolean } = {}) =>
+    enqueue(envelope, {
+      toHome: true,
+      version: envelope.body.kind === "member-left" ? (envelope.body.version ?? 0) : 0,
+      ...options,
+    });
+
+  /**
+   * Member to home: this thread no longer holds its place, as of the last view it saw. Kept until
+   * the home's removal comes back: a refusal or answer lost on the way says nothing. Kept in the
+   * same commit as `drop` gives up the place, so a start or reconnect in between never finds a kept
+   * leave for a place still held, nor the place gone and no leave kept.
+   */
+  const leaveGroup = Effect.fn("LinkService.leaveGroup")(function* (
     membership: Pick<LinkStore.LinkRemoteMembership, "linkId" | "threadId" | "home" | "version">,
     reason: LinkMemberRemovalReason,
-    options: { readonly flush?: boolean } = {},
-  ) =>
-    enqueue(
-      {
-        id: `left:${membership.linkId}:${refKey(local(membership.threadId))}`,
-        linkId: membership.linkId,
-        sender: local(membership.threadId),
-        target: membership.home,
-        body: {
-          kind: "member-left",
-          reason,
-          ...(membership.version === undefined ? {} : { version: membership.version }),
-        },
+    options: {
+      readonly flush?: boolean;
+      readonly drop?: Effect.Effect<void, LinkStore.LinkStoreError>;
+    } = {},
+  ) {
+    const { drop, ...sendOptions } = options;
+    const envelope: RelayLinkEnvelope = {
+      id: leaveId(membership.linkId, membership.threadId),
+      linkId: membership.linkId,
+      sender: local(membership.threadId),
+      target: membership.home,
+      body: {
+        kind: "member-left",
+        reason,
+        ...(membership.version === undefined ? {} : { version: membership.version }),
       },
-      { toHome: true, version: membership.version ?? 0, ...options },
+    };
+    const atMs = yield* nowMs;
+    yield* store
+      .transaction(Effect.andThen(store.putLeaving(envelope, atMs), drop ?? Effect.void))
+      .pipe(Effect.mapError(storeFailure));
+    yield* sendLeave(envelope, sendOptions);
+  });
+
+  /**
+   * The home took this thread out of the group: its leave, if one is kept, was heard. A removal
+   * from before the view it left at (one held back on the way) is not the answer to it.
+   */
+  const leaveHeard = Effect.fn("LinkService.leaveHeard")(function* (
+    delivery: RelayLinkDelivery,
+    version: number | undefined,
+  ) {
+    const { linkId } = delivery;
+    const threadId = delivery.target.threadId;
+    const kept = yield* store.leaving(linkId, threadId);
+    if (kept === null || kept.target.environmentId !== delivery.sender.environmentId) return;
+    const leftAtVersion = kept.body.kind === "member-left" ? (kept.body.version ?? 0) : 0;
+    if (version !== undefined && version <= leftAtVersion) return;
+    yield* store.clearLeaving(linkId, threadId);
+  }, Effect.mapError(storeFailure));
+
+  /** The home took a leave on the old path: kept no more, unless a newer one was kept since. */
+  const leaveTaken = Effect.fn("LinkService.leaveTaken")(function* (envelope: RelayLinkEnvelope) {
+    const threadId = envelope.sender.threadId;
+    const kept = yield* store.leaving(envelope.linkId, threadId);
+    if (kept === null || !sameThread(kept.target, envelope.target)) return;
+    // 0 and none are the same leave: the old path leaves a 0 out.
+    const version = (body: RelayLinkEnvelope["body"]) =>
+      body.kind === "member-left" ? (body.version ?? 0) : undefined;
+    if (version(kept.body) !== version(envelope.body)) return;
+    yield* store.clearLeaving(envelope.linkId, threadId);
+  }, Effect.mapError(storeFailure));
+
+  /** Member to home: this thread still holds its place, at the last view it got. */
+  const heldEnvelope = (
+    membership: Pick<LinkStore.LinkRemoteMembership, "linkId" | "threadId" | "home" | "version">,
+  ): RelayLinkEnvelope => ({
+    id: `held:${membership.linkId}:${refKey(local(membership.threadId))}`,
+    linkId: membership.linkId,
+    sender: local(membership.threadId),
+    target: membership.home,
+    body: { kind: "member-held", version: membership.version ?? 0 },
+  });
+
+  /** This thread's leave still kept for the group, as it went; null once answered or too old. */
+  const keptLeave = (linkId: LinkGroupId, threadId: ThreadId) =>
+    nowMs.pipe(
+      Effect.flatMap((now) => store.leaving(linkId, threadId, now - OUTBOX_MAX_AGE_MS)),
+      Effect.mapError(storeFailure),
     );
+
+  // Usually done already, as the link channel registered (before its first sync). Until it has
+  // succeeded, no own leave is sent or dropped: an older build's may not be kept yet.
+  let olderLeavesAdopted = false;
+  const adoptOlder = Effect.suspend(() =>
+    olderLeavesAdopted
+      ? Effect.void
+      : adoptOlderLeaves({ store, environmentId }).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              olderLeavesAdopted = true;
+            }),
+          ),
+          Effect.mapError(storeFailure),
+        ),
+  );
+
+  /**
+   * This thread's own leave as it goes now: only the one kept, whatever copy waited. None once the
+   * home has it, it is too old, or the thread is back in the group (`clearLeft`). Fails while an
+   * older build's leaves may not be kept yet; each caller then keeps its copy for the next try.
+   */
+  const ownLeave = (linkId: LinkGroupId, threadId: ThreadId) =>
+    adoptOlder.pipe(Effect.andThen(keptLeave(linkId, threadId)));
+  const ownLeaveNow = (envelope: RelayLinkEnvelope) =>
+    ownLeave(envelope.linkId, envelope.sender.threadId);
+
+  /**
+   * Each leave its home has not answered yet, once more, with the version it left at: a home that
+   * added the thread back since ignores it. A thread back in its group holds no leave
+   * (`clearLeft`), so an older home, which cannot tell a late leave, never gets one.
+   */
+  const leavesAgain = Effect.gen(function* () {
+    yield* adoptOlder;
+    // The leaves before the places: a rejoin clears its leave as it holds the place again.
+    const kept = yield* store
+      .listLeaving((yield* nowMs) - OUTBOX_MAX_AGE_MS)
+      .pipe(Effect.mapError(storeFailure));
+    if (kept.length === 0) return;
+    const memberships = yield* listMemberships;
+    for (const envelope of kept) {
+      const held = memberships.some(
+        (membership) =>
+          membership.linkId === envelope.linkId && membership.threadId === envelope.sender.threadId,
+      );
+      if (!held) yield* sendLeave(envelope, { flush: false });
+    }
+  });
 
   /**
    * On the channel, the home lists this thread at or below the version it left the group at:
@@ -2826,6 +2975,13 @@ const make = Effect.gen(function* () {
         Effect.asVoid,
         Effect.catchCause((cause) => Effect.logWarning(message, { threadId, cause })),
       );
+
+  // Before anything can flush the outbox; tried again before each own leave while it fails.
+  yield* adoptOlder.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Failed to keep the leaves an older build queued", { cause }),
+    ),
+  );
 
   const afterSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
   yield* Stream.merge(
@@ -3198,9 +3354,28 @@ const make = Effect.gen(function* () {
       switch (message.type) {
         case "link.view":
           return yield* resendView(message.body.linkId, message.body.sender, message.body.target);
-        case "link.membership":
-          if (!(yield* sendOnChannel(message))) refused.set(refusedKey(message), message);
+        case "link.membership": {
+          // Worked out from now, never the copy refused: a newer one may have gone on its key since.
+          const { linkId, sender } = message.body;
+          const membership = (yield* listMemberships).find(
+            (candidate) => candidate.linkId === linkId && candidate.threadId === sender.threadId,
+          );
+          if (membership === undefined) {
+            // Only a leave still kept: one whose thread is back in the group never goes again.
+            const kept = yield* ownLeave(linkId, sender.threadId).pipe(
+              Effect.tapError(() =>
+                Effect.sync(() => {
+                  refused.set(refusedKey(message), message);
+                }),
+              ),
+            );
+            if (kept === null) return;
+            return yield* sendLeave(kept, { flush: false });
+          }
+          const held = linkOutgoing(heldEnvelope(membership));
+          if (held !== null && !(yield* sendOnChannel(held))) refused.set(refusedKey(held), held);
           return;
+        }
         case "link.status":
         case "link.result":
         case "link.cancel": {
@@ -3252,16 +3427,15 @@ const make = Effect.gen(function* () {
         return yield* reportTaskAgain(row, { legacy: true, flush: false });
       }
       case "member-left": {
+        if (isOwnLeave(envelope)) {
+          const leave = yield* ownLeaveNow(envelope);
+          if (leave !== null) yield* enqueueLegacy(leave);
+          return;
+        }
+        // A removal from here, the home; an ended group is no longer listed and goes as it was.
         const homed = (yield* listGroups).some((group) => group.linkId === envelope.linkId);
         if (homed) return yield* resendView(envelope.linkId, envelope.sender, envelope.target);
-        // A member's leave, unless it holds its place again since.
-        const held = (yield* listMemberships).some(
-          (membership) =>
-            membership.linkId === envelope.linkId &&
-            membership.threadId === envelope.sender.threadId,
-        );
-        if (!held) yield* enqueueLegacy(envelope);
-        return;
+        return yield* enqueueLegacy(envelope);
       }
       default:
         return;
@@ -3377,7 +3551,7 @@ const make = Effect.gen(function* () {
       yield* leftAgain(delivery, left);
       return;
     }
-    const drop =
+    const giveUp =
       held === undefined
         ? Effect.void
         : store
@@ -3390,14 +3564,16 @@ const make = Effect.gen(function* () {
                   Math.max(held.version ?? 0, incoming ?? 0),
                 ),
               ),
-              Effect.mapError(storeFailure),
             );
+    const drop = giveUp.pipe(Effect.mapError(storeFailure));
     if (body.kind === "member-left") {
       if (held?.home.environmentId === delivery.sender.environmentId) yield* drop;
+      yield* leaveHeard(delivery, incoming);
       return;
     }
     if (!body.members.some((member) => sameThread(member, local(threadId)))) {
       yield* drop;
+      yield* leaveHeard(delivery, incoming);
       return;
     }
     const reason = yield* cannotHold(delivery, { threadId }, Effect.succeed(true));
@@ -3410,25 +3586,29 @@ const make = Effect.gen(function* () {
           ...(incoming === undefined ? {} : { version: incoming }),
         },
         reason,
+        { drop: giveUp },
       );
-      yield* drop;
       yield* flushLater;
       return;
     }
-    yield* store.clearLeft(delivery.linkId, threadId).pipe(Effect.mapError(storeFailure));
     yield* store
-      .putRemoteMembership({
-        linkId: delivery.linkId,
-        threadId,
-        home: delivery.sender,
-        name: body.linkName,
-        status: body.status,
-        members: body.members,
-        homeAccountId: delivery.actingAccountId,
-        homeOrganization: delivery.actingOrganization,
-        relation: delivery.relation,
-        ...(incoming === undefined ? {} : { version: incoming }),
-      })
+      .transaction(
+        Effect.andThen(
+          store.clearLeft(delivery.linkId, threadId, leaveId(delivery.linkId, threadId)),
+          store.putRemoteMembership({
+            linkId: delivery.linkId,
+            threadId,
+            home: delivery.sender,
+            name: body.linkName,
+            status: body.status,
+            members: body.members,
+            homeAccountId: delivery.actingAccountId,
+            homeOrganization: delivery.actingOrganization,
+            relation: delivery.relation,
+            ...(incoming === undefined ? {} : { version: incoming }),
+          }),
+        ),
+      )
       .pipe(Effect.mapError(storeFailure));
   });
 
@@ -3527,11 +3707,23 @@ const make = Effect.gen(function* () {
     applyView: (delivery, info) => retryLater(applyChannelView(delivery, info.version)),
     membership: (body) => retryLater(memberHolds(body)),
     receive: (delivery) => retryLater(receiveFromChannel(delivery)),
-    sendLegacy: (envelope) =>
-      enqueueLegacy(envelope).pipe(
-        Effect.andThen(flushLater),
-        Effect.catchCause(logCause("Failed to queue a link envelope for the old path")),
-      ),
+    sendLegacy: Effect.fn("LinkService.sendLegacy")(
+      function* (envelope: RelayLinkEnvelope) {
+        // A leave the channel could not take: one refused after the thread is back in the group
+        // never goes. While that is unsure, the copy waits in the old outbox, which sends only a
+        // kept leave.
+        const sending = isOwnLeave(envelope)
+          ? yield* ownLeaveNow(envelope).pipe(Effect.orElseSucceed(() => envelope))
+          : envelope;
+        if (sending === null) return;
+        yield* enqueueLegacy(sending);
+        yield* flushLater;
+      },
+      (effect) =>
+        effect.pipe(
+          Effect.catchCause(logCause("Failed to queue a link envelope for the old path")),
+        ),
+    ),
     home: (linkId, threadId) =>
       retryLater(
         listMemberships.pipe(
@@ -3575,6 +3767,10 @@ const make = Effect.gen(function* () {
    * it, otherwise the old way, and the home answers on the same path.
    */
   const askHomes = Effect.gen(function* () {
+    // First: a leave the loop below finds is sent as it is found, so it must not go twice.
+    yield* leavesAgain.pipe(
+      Effect.catchCause(logCause("Failed to tell the homes of linked groups a leave again")),
+    );
     for (const membership of yield* listMemberships) {
       const reason = yield* cannotHold(
         null,
@@ -3582,22 +3778,17 @@ const make = Effect.gen(function* () {
         homeStillShared(membership.threadId, true)(membership),
       );
       if (reason !== null) {
-        yield* notCatchUp(leaveGroup(membership, reason));
-        yield* store
-          .deleteRemoteMembership({ linkId: membership.linkId, threadId: membership.threadId })
-          .pipe(Effect.mapError(storeFailure));
+        yield* notCatchUp(
+          leaveGroup(membership, reason, {
+            drop: store.deleteRemoteMembership({
+              linkId: membership.linkId,
+              threadId: membership.threadId,
+            }),
+          }),
+        );
         continue;
       }
-      yield* enqueue(
-        {
-          id: `held:${membership.linkId}:${refKey(local(membership.threadId))}`,
-          linkId: membership.linkId,
-          sender: local(membership.threadId),
-          target: membership.home,
-          body: { kind: "member-held", version: membership.version ?? 0 },
-        },
-        { flush: false },
-      );
+      yield* enqueue(heldEnvelope(membership), { flush: false });
     }
   }).pipe(Effect.catchCause(logCause("Failed to ask the homes of linked groups again")));
 
