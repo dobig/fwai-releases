@@ -163,7 +163,6 @@ const BEFORE_OWNER_ENVIRONMENT_TOOLS = new Set([
 const beforeCollaboratorRefused = (name: string) =>
   name.startsWith("fwai_agent_") ||
   name.startsWith("fwai_job") ||
-  name === "fwai_lookup_gate" ||
   name.startsWith("fwai_client_preferences_") ||
   name.startsWith("fwai_provider_") ||
   name === "fwai_vault" ||

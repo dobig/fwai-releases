@@ -579,7 +579,6 @@ export const TOOL_PERMISSIONS: Readonly<Record<string, ToolPermissionRule>> = {
   fwai_job: tool(["fwai.agent.act"], "actsAsCaller", { legacy: REFUSED }),
   fwai_job_read: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_job_steps: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
-  fwai_lookup_gate: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_thread_list: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_thread_read: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),
   fwai_agent_prior_request_read: tool(["fwai.agent.act"], "readsAsCaller", { legacy: REFUSED }),

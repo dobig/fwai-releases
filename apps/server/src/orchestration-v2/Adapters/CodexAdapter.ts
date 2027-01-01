@@ -1889,7 +1889,7 @@ function codexThreadRuntimeParams(input: {
   readonly mcpServerNames?: CodexMcpServerNames;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterRuntimePolicy;
-  readonly attestation?: Readonly<Record<string, Schema.Json>>; // fwai:
+  readonly attestation?: Readonly<Record<string, string>>; // fwai:
   readonly reasoningEffort?: string | undefined;
   readonly backgroundCompaction: boolean;
 }): {

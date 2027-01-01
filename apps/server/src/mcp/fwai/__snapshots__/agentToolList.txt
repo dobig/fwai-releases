@@ -11,7 +11,7 @@ preview_recording_start 103257c6aae548
 preview_recording_stop 0b058192faa49d
 preview_snapshot 158ffa652e2b59
 orchestrator_capabilities 188870da7597aa
-delegate_task 151d482dc59d8d
+delegate_task 0d44be6335a1f0
 task_status 1f71e364a22227
 task_cancel 1e6189e32d4519
 fwai_code_workflow_stop 191a5175e47105
@@ -81,7 +81,6 @@ fwai_code_personal_agent 0eb3bd69a783e8
 fwai_code_job 107548fcfffb23
 fwai_code_job_read 128c2ec133fdc0
 fwai_code_job_steps 044733d1e1758c
-fwai_code_lookup_gate 0f67304c2f909a
 fwai_code_client_preferences_read 077955dc520b05
 fwai_code_client_preferences_update 06d841411a5d65
 fwai_code_settings_read 0030cf4fef354f

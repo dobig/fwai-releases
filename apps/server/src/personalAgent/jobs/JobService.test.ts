@@ -1,8 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { FwaiJobOperation, ThreadId } from "@t3tools/contracts";
+import { FwaiDelegateJobInput, type FwaiJobOperation, type ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import { changeItem, itemsOf, type JobDetail, withItem, withJob } from "./jobModel.ts";
@@ -143,77 +144,77 @@ describe("a job from start to end", () => {
   );
 });
 
-describe("several things the user asks for at once", () => {
-  const thing = (name: string) => ({ name, result: name, covers: [name] });
+const decodeJob = Schema.decodeUnknownEffect(FwaiDelegateJobInput);
+/** As a model still sends it that learned the tool when `covers` was in it. */
+const OLD_CALL: unknown = {
+  name: "两句标语",
+  result: "两句标语",
+  covers: ["网页标语", "手机标语"],
+};
 
-  it.effect("are a job each, on one chain when they are to stay together", () =>
+describe("several things the user asks for at once", () => {
+  const thing = (name: string) => ({ name, result: name });
+
+  it.effect("are one job where the Bot opens one, on its first call", () =>
     Effect.gen(function* () {
       const world = yield* makeJobWorld;
+      yield* world.says("这两件小事放一起：网页加一句标语；手机加一句标语");
+      yield* world.delegate(WINDOW, "两句标语", thing("两句标语"));
+      assert.equal((yield* world.job("J1")).job.body.name, "两句标语");
+      yield* world.end(WINDOW);
+      yield* world.says("还有俩小活，放在一起管：docs/faq.md 加一条；docs/hours.md 加一句。");
+      yield* world.apply([
+        { op: "open", name: "两处文档", result: "两处文档", conditions: ["改好"] },
+      ]);
+      assert.equal((yield* world.job("J2")).job.body.name, "两处文档");
+    }),
+  );
+
+  it.effect("open without `covers`, and with the several an older call still sends", () =>
+    Effect.gen(function* () {
+      const world = yield* makeJobWorld;
+      yield* world.says("网页和手机各加一句标语");
+      const old = yield* decodeJob(OLD_CALL);
+      assert.notProperty(old, "covers");
+      yield* world.delegate(WINDOW, "两句标语", old);
+      yield* world.delegate(WINDOW, "页脚", thing("页脚"));
+      const names = Effect.forEach(["J1", "J2"], (id) =>
+        Effect.map(world.job(id), ({ job }) => job.body.name),
+      );
+      assert.deepEqual(yield* names, ["两句标语", "页脚"]);
+    }),
+  );
+
+  it.effect("go on one chain with `together`, and stay apart without it", () =>
+    Effect.gen(function* () {
+      const world = yield* makeJobWorld;
+      const chains = (ids: ReadonlyArray<string>) =>
+        Effect.forEach(ids, (id) => Effect.map(world.job(id), ({ job }) => job.chainId));
       yield* world.says("两件小事，这两件放一起：网页加一句标语；手机加一句标语");
-      const both = { name: "两句标语", result: "两句标语", covers: ["网页标语", "手机标语"] };
-      const refused = yield* refusalOf(world.delegate(WINDOW, "两句标语", both));
-      assert.include(refused, "`together: true`");
-      assert.isNull(yield* world.jobs().get(1));
-      // One job for what is to be kept together is held against what they wrote, a single time.
-      const one = { name: "两句标语", result: "两句标语", covers: ["两句标语两件小事放一起"] };
-      const again = yield* refusalOf(world.delegate(WINDOW, "两句标语", one));
-      assert.include(again, "这两件放一起");
-      assert.isNull(yield* world.jobs().get(1));
-      yield* TestClock.adjust(Duration.seconds(5));
-      yield* world.delegate(WINDOW, "别的", thing("别的"));
+      // Sent at the same moment, with no word that they belong together.
+      yield* world.delegate(WINDOW, "网页", thing("网页"));
+      yield* world.delegate(WINDOW, "手机", thing("手机"));
+      assert.deepEqual(yield* chains(["J1", "J2"]), [null, null]);
       for (const name of ["网页标语", "手机标语", "手表标语"]) {
         yield* world.delegate(WINDOW, name, { ...thing(name), together: true });
       }
-      const chains = Effect.forEach(["J1", "J2", "J3", "J4"], (id) =>
-        Effect.map(world.job(id), ({ job }) => job.chainId),
-      );
-      assert.deepEqual(yield* chains, [null, 2, 2, 2]);
-      // Another turn's are another group.
+      assert.deepEqual(yield* chains(["J3", "J4", "J5"]), [3, 3, 3]);
+      // Another turn's are another group, and an undone one leaves it.
       yield* world.end(WINDOW);
       yield* world.says("再来两件，也放一起");
       yield* world.delegate(WINDOW, "五", { ...thing("五"), together: true });
-      assert.isNull((yield* world.job("J5")).job.chainId);
+      assert.deepEqual(yield* chains(["J6"]), [null]);
       const { prepared } = yield* world.delegate(
         WINDOW,
         "六",
         { ...thing("六"), together: true },
         { sent: false },
       );
-      assert.equal((yield* world.job("J5")).job.chainId, 5);
+      assert.deepEqual(yield* chains(["J6"]), [6]);
       yield* prepared!.undo;
-      assert.isNull((yield* world.job("J5")).job.chainId);
-    }),
-  );
-
-  it.effect("are on one chain also when two calls went out at once and one was refused", () =>
-    Effect.gen(function* () {
-      const world = yield* makeJobWorld;
-      yield* world.says("两件小事，这两件放一起：网页加一句标语；手机加一句标语");
-      yield* refusalOf(world.delegate(WINDOW, "网页标语", thing("网页标语")));
-      yield* world.delegate(WINDOW, "手机标语", thing("手机标语"));
-      yield* TestClock.adjust(Duration.seconds(5));
-      yield* world.delegate(WINDOW, "网页标语", { ...thing("网页标语"), together: true });
-      for (const id of ["J1", "J2"]) assert.equal((yield* world.job(id)).job.chainId, 1);
-    }),
-  );
-
-  it.effect("are counted again once when one job is opened for them, however it is opened", () =>
-    Effect.gen(function* () {
-      const world = yield* makeJobWorld;
-      const open = (name: string) =>
-        world.apply([{ op: "open" as const, name, result: name, conditions: [name] }]);
-      for (const text of [
-        "还有俩小活，放在一起管：docs/faq.md 加一条；docs/hours.md 加一句。写完直接合。",
-        "把标题改了，再加个许可证，一起做",
-        "先查登录，查完连着做注释",
-        "Fix the title and add a licence, keep them together please.",
-      ]) {
-        yield* world.says(text);
-        assert.include(yield* refusalOf(open("a")), "hand", text);
-        yield* open("a");
-        yield* world.end(WINDOW);
-      }
+      assert.deepEqual(yield* chains(["J6"]), [null]);
       // Two groups in one message stay two.
+      yield* world.end(WINDOW);
       yield* world.says("网页两句放一起，手机两句放一起");
       for (const [name, together] of [
         ["一", "网页"],
@@ -223,21 +224,7 @@ describe("several things the user asks for at once", () => {
       ] as const) {
         yield* world.delegate(WINDOW, name, { ...thing(name), together });
       }
-      const chains = yield* Effect.forEach(["J5", "J6", "J7", "J8"], (id) =>
-        Effect.map(world.job(id), ({ job }) => job.chainId),
-      );
-      assert.deepEqual(chains, [5, 6, 5, 6]);
-      // One thing in several places, or two that have nothing to do with each other.
-      for (const text of [
-        "把购物篮改叫购物车，网页和邮件都要改",
-        "网页和手机的标题一起改成“示例商店”",
-        "两件互不相关的事：加个页脚；查一下测试",
-        "写好直接合，不用给我看",
-      ]) {
-        yield* world.end(WINDOW);
-        yield* world.says(text);
-        yield* open(text);
-      }
+      assert.deepEqual(yield* chains(["J8", "J9", "J10", "J11"]), [8, 9, 8, 9]);
     }),
   );
 });

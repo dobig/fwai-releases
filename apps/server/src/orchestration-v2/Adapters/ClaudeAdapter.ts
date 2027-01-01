@@ -3144,7 +3144,7 @@ export function makeClaudeQueryOptions(input: {
       : { plugins: pluginDirectories.map((path) => ({ type: "local" as const, path })) }),
     ...(Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
   };
-  FwaiClaude.addLookupHook(options, input); // fwai: stops the agent window's third lookup
+  FwaiClaude.addUnreadHook(options, input); // fwai: a job's agent reads its user's new words first
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),
     ...(input.workspace?.extraRoots ?? []),

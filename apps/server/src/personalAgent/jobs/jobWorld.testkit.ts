@@ -464,10 +464,7 @@ export const makeJobWorldOn = Effect.fnUntraced(function* (real?: RealStore) {
         window: from === WINDOW,
         commandId,
         title,
-        job:
-          job?.name === undefined || job.covers !== undefined
-            ? job
-            : { ...job, covers: [job.name] },
+        job,
         task: options.task,
       });
       const child = IdAllocator.derive.delegatedTaskThread({ commandId });

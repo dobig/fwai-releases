@@ -39,7 +39,6 @@ import {
 } from "../../../personalAgent/agentWindowInstructions.ts";
 import { jobsLive } from "../../../personalAgent/jobs/jobsLive.ts";
 import { checkUnread, isJobThread } from "../../../personalAgent/jobs/jobWordsSent.ts";
-import { checkLookup } from "../../../personalAgent/jobs/lookupGuard.ts";
 import { isAgentWindowThreadId } from "../../../personalAgent/personalAgentPolicy.ts";
 import { pluginToolsRevision } from "../../../fwai/plugins/tools/pluginToolsRevision.ts";
 
@@ -313,30 +312,19 @@ export const agentWindowSystemPrompt = (input: {
 };
 
 /**
- * The window's own calls ask before they run; its native subagents' never do. Those of a job's agent
- * wait for what the user has just written. Added to whatever hooks the query has, none included.
+ * The calls of a job's agent wait for what the user has just written. Added to whatever hooks the
+ * query has, none included.
  */
-export const addLookupHook = (
+export const addUnreadHook = (
   options: { hooks?: Partial<Record<HookEvent, Array<HookCallbackMatcher>>> },
   input: { readonly fwaiThreadId?: string | undefined },
 ): void => {
   const threadId = input.fwaiThreadId;
   if (threadId === undefined || !jobsLive()) return;
-  const inWindow = isAgentWindowThreadId(threadId);
-  if (!inWindow && !isJobThread(threadId)) return;
-  const ask: HookCallback = (call, toolUseId) => {
+  if (isAgentWindowThreadId(threadId) || !isJobThread(threadId)) return;
+  const ask: HookCallback = (call) => {
     const reason =
-      call.hook_event_name !== "PreToolUse" || (inWindow && call.agent_id !== undefined)
-        ? null
-        : !inWindow
-          ? checkUnread(threadId, call.tool_name)
-          : checkLookup({
-              threadId,
-              tool: call.tool_name,
-              input: call.tool_input,
-              id: toolUseId ?? call.tool_use_id,
-              cwd: call.cwd,
-            });
+      call.hook_event_name === "PreToolUse" ? checkUnread(threadId, call.tool_name) : null;
     return Promise.resolve(
       reason === null
         ? {}

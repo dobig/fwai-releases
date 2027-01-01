@@ -26,7 +26,6 @@ import {
   remindsRun,
   TOOL_ITEMS,
 } from "./agentWindowReminderCommand.ts";
-import { claimHandover } from "./jobs/lookupGuard.ts";
 import { isAgentWindowThreadId } from "./personalAgentPolicy.ts";
 
 /**
@@ -95,8 +94,6 @@ export const runReminders = Effect.fn("AgentWindowReminder.run")(function* (deps
       if (entry.waiting.size > 0 || entry.tools.size === 0) return;
       tracked.delete(threadId);
       if (!(yield* deps.stillRunning(threadId, entry.runId))) return;
-      // The stop before its third lookup already said the same.
-      if (!claimHandover(entry.runId)) return;
       yield* deps.dispatch(reminderCommand(threadId, entry.runId));
     },
     (effect, threadId) =>

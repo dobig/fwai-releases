@@ -115,7 +115,7 @@ const delegate = (world: Jobs, job: string): CommandBuilder => {
               window: true,
               commandId: command.commandId,
               title: job,
-              job: { name: job, result: job, covers: [job] },
+              job: { name: job, result: job },
             })
             .pipe(Effect.mapError((cause) => new StepFailed({ message: String(cause) }))),
         ),

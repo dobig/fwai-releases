@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -11,7 +11,10 @@ import * as ServerConfig from "../../../config.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import { FWAI_GATEWAY_ROUTE_ENV } from "../../../fwaiGateway/routeEnv.ts";
 import * as CodexManagedTokenBroker from "../../../provider/CodexManagedTokenBroker.ts";
+import { jobsGoLive } from "../../../personalAgent/jobs/jobsLive.ts";
+import { jobThreadsAre, turnOver, wroteOn } from "../../../personalAgent/jobs/jobWordsSent.ts";
 import { personalAgentRuntimePolicy } from "../../../personalAgent/personalAgentPolicy.ts";
+import { makeClaudeQueryOptions } from "../ClaudeAdapter.ts";
 import * as FwaiClaude from "./claudeAdapter.ts";
 
 const hostServices = ServerConfig.layerTest(process.cwd(), { prefix: "fwai-claude-adapter-" }).pipe(
@@ -165,4 +168,53 @@ it.effect("turns Claude's auto memory off for a colleague's request, and only th
     const window = (yield* turn({ cwd: "/home/user/agent" })).sdkSettings;
     assert.isUndefined(window?.autoMemoryEnabled);
   }).pipe(Effect.provide(hostServices)),
+);
+
+const claudeHooks = (threadId: string, stop = true) =>
+  makeClaudeQueryOptions({
+    modelSelection: {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-haiku-4-5",
+    },
+    nativeThreadId: "native",
+    fwaiThreadId: threadId,
+    resume: false,
+    cwd: "/work/bot",
+    ...(stop ? { onStop: () => Promise.resolve({}) } : {}),
+  }).hooks ?? {};
+
+it.effect("holds the action of a job's agent until it knows what its user wrote", () =>
+  Effect.gen(function* () {
+    yield* Effect.acquireRelease(Effect.sync(jobsGoLive), (off) => Effect.sync(off));
+    jobThreadsAre((threadId) => threadId === "owner");
+    assert.notProperty(claudeHooks("thread-1"), "PreToolUse");
+    const ask = claudeHooks("owner").PreToolUse![0]!.hooks[0]!;
+    const call = (tool: string) =>
+      Effect.promise(() =>
+        ask({ hook_event_name: "PreToolUse", tool_name: tool, tool_input: {} } as never, "call", {
+          signal: new AbortController().signal,
+        }),
+      );
+    assert.deepEqual(yield* call("Bash"), {});
+    wroteOn("owner", "message", "等等，先别合");
+    assert.deepEqual(yield* call("Read"), {});
+    const held = yield* call("Bash");
+    assert.include(JSON.stringify(held), '"permissionDecision":"deny"');
+    assert.include(JSON.stringify(held), "等等，先别合");
+    turnOver("owner");
+    assert.deepEqual(yield* call("Bash"), {});
+    // With no sign that it was read, it is not held for good.
+    wroteOn("owner", "message", "谢谢");
+    for (let index = 0; index < 5; index++) assert.notDeepEqual(yield* call("Bash"), {});
+    assert.deepEqual(yield* call("Bash"), {});
+  }).pipe(Effect.scoped),
+);
+
+it.effect("gives fwai Bot's window no hook, so none of its lookups is stopped", () =>
+  Effect.gen(function* () {
+    yield* Effect.acquireRelease(Effect.sync(jobsGoLive), (off) => Effect.sync(off));
+    const window = "personal-agent-00000000-0000-4000-8000-000000001085";
+    assert.sameMembers(Object.keys(claudeHooks(window)), ["Stop"]);
+    assert.notProperty(claudeHooks(window, false), "PreToolUse");
+  }).pipe(Effect.scoped),
 );

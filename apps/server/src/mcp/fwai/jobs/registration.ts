@@ -5,10 +5,9 @@ import { McpSchema, type McpServer } from "effect/ai";
 
 import { fwaiServerFeatureOpen } from "../../../fwai/fwaiFeatureGate.ts";
 import { linkToolRefused, WINDOW_LINK_REFUSAL } from "../../../personalAgent/jobs/windowLinks.ts";
-import { LOOKUP_GATE_TOOL } from "./lookupGate.ts";
 import { JobToolkit } from "./tools.ts";
 
-const JOB_TOOLS: ReadonlyArray<string> = [...Object.keys(JobToolkit.tools), LOOKUP_GATE_TOOL];
+const JOB_TOOLS: ReadonlyArray<string> = Object.keys(JobToolkit.tools);
 
 /** The jobs' tools, for a server the feature is closed on. */
 export const closedJobTools = Effect.map(fwaiServerFeatureOpen("botJobs"), (open) =>

@@ -17,7 +17,6 @@ const BORN_FWAI: ReadonlySet<string> = new Set([
   "fwai_job",
   "fwai_job_read",
   "fwai_job_steps",
-  "fwai_lookup_gate",
   "fwai_chat_group_read",
   "fwai_permission_request",
   "fwai_tool_permissions",

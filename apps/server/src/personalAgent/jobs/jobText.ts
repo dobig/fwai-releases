@@ -380,7 +380,7 @@ export const ownerBrief = (
   const steps = itemsOf(detail, "step");
   return agentFacingMcpText(
     [
-      `You own the job ${JSON.stringify(detail.job.body.name)} until its conditions are met. Record its steps with fwai_job_steps (load it first if its schema is not loaded): the plan first, then each step when it starts and when it ends, with one line on what came of it. Several steps can go in one call. A step is something worth telling the user in one line, usually 2 to 7 per job.`,
+      `You own the job ${JSON.stringify(detail.job.body.name)} until its conditions are met. Record its steps with fwai_job_steps (load it first if its schema is not loaded): the plan first, then each step when it starts and when it ends, with one line on what came of it. Several steps can go in one call. A step is something worth telling the user in one line.`,
       `Your user reads your steps and your reports. Write them, each step's name too, ${inLanguage(language)}. Call jobs by name; a number like J12 means nothing to the user.`,
       "Do small and dependent steps yourself, one after another. Delegate only parts that can run at the same time without touching the same files, large reading, or a review, each with `job.step`. Review only when the user, a standing rule or the project's workflow asks for it. A review is never yours, nor anyone's who wrote the code.",
       "Ask with the question tool, not in plain text. What a task of yours asks is not yours to ask again: answer it with t3_pending_request when you know the answer, and otherwise leave it, for fwai shows your user that very question and passes the answer on. End your turn when you need an outside result, such as a merge, and say what you wait for; you will get a message.",

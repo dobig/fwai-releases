@@ -49,7 +49,6 @@ import * as PersonalAgentHandlers from "../toolkits/personalAgent/handlers.ts";
 import * as FwaiPersonalAgentHandlers from "./personalAgent/handlers.ts";
 import { FwaiPersonalAgentToolkit } from "./personalAgent/tools.ts";
 import * as JobHandlers from "./jobs/handlers.ts";
-import * as LookupGate from "./jobs/lookupGate.ts";
 import { closedJobTools, jobToolSchema, windowLinkCall } from "./jobs/registration.ts";
 import { checkUserWords, passChecked } from "./jobs/userWords.ts";
 import { JobToolkit } from "./jobs/tools.ts";
@@ -350,7 +349,6 @@ export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration
     register(FwaiConnectToolkit, ConnectHandlers.layer),
     register(FwaiPersonalAgentToolkit, FwaiPersonalAgentHandlers.layer),
     register(JobToolkit, JobHandlers.layer),
-    register(LookupGate.LookupGateToolkit, LookupGate.layer),
     register(ClientPreferencesToolkit, ClientPreferencesHandlers.layer).pipe(
       Layer.provide(ThreadCommandExecutor.layer),
     ),

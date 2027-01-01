@@ -7,7 +7,6 @@ import * as Option from "effect/Option";
 import * as FwaiPluginService from "../../fwai/plugins/FwaiPluginService.ts";
 import * as JobService from "../../personalAgent/jobs/JobService.ts";
 import { jobsLive } from "../../personalAgent/jobs/jobsLive.ts";
-import { hasLookupHook } from "../../personalAgent/jobs/lookupGuard.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import type { McpInvocationScope } from "../McpInvocationContext.ts";
@@ -80,6 +79,5 @@ export const invocationFields = Effect.fn("FwaiMcp.invocationFields")(function* 
     threadId !== undefined &&
     Option.isSome(lookup.jobs) &&
     lookup.jobs.value.isOwner(threadId);
-  const fwaiLookupGate = fwaiAgentWindow && hasLookupHook(threadId);
-  return { ...run, fwaiAgentWindow, fwaiJobOwner, fwaiLookupGate, fwaiPlugins, fwaiPluginTools };
+  return { ...run, fwaiAgentWindow, fwaiJobOwner, fwaiPlugins, fwaiPluginTools };
 });

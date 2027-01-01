@@ -27,12 +27,7 @@ const listedWhen = (open: boolean) =>
     ),
     Effect.scoped,
   );
-const JOB_TOOLS = [
-  "fwai_code_job",
-  "fwai_code_job_read",
-  "fwai_code_job_steps",
-  "fwai_code_lookup_gate",
-];
+const JOB_TOOLS = ["fwai_code_job", "fwai_code_job_read", "fwai_code_job_steps"];
 const jobField = (tool: McpSchema.Tool | undefined) =>
   (tool?.inputSchema as { readonly properties?: Record<string, unknown> } | undefined)?.properties
     ?.job;
@@ -49,11 +44,6 @@ describe("the job tools", () => {
         JOB_TOOLS.length,
       );
       assert.isDefined(jobField(open.find(({ tool }) => tool.name === "delegate_task")?.tool));
-      // Codex hides a tool from the model by this alone.
-      assert.deepEqual(
-        open.find(({ tool }) => tool.name === "fwai_code_lookup_gate")?.tool._meta?.ui,
-        { visibility: ["app"] },
-      );
 
       const offered = (scope: Partial<McpInvocationContext.McpInvocationScope>) =>
         Effect.sync(() =>
@@ -71,10 +61,6 @@ describe("the job tools", () => {
       assert.isEmpty(yield* offered({}));
       assert.deepEqual(yield* offered({ fwaiJobOwner: true }), ["fwai_code_job_steps"]);
       assert.deepEqual(yield* offered({ fwaiAgentWindow: true }), JOB_TOOLS.slice(0, 2));
-      assert.deepEqual(yield* offered({ fwaiAgentWindow: true, fwaiLookupGate: true }), [
-        ...JOB_TOOLS.slice(0, 2),
-        "fwai_code_lookup_gate",
-      ]);
     }),
   );
 });

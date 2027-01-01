@@ -109,7 +109,6 @@ import * as JobReader from "./JobReader.ts";
 import { gapOf, withState } from "./jobState.ts";
 import { SAYS, sayingOf } from "./jobSays.ts";
 import { type Repeat, repeatsIn, repeatText } from "./jobRepeats.ts";
-import { countAgain, togetherWords } from "./jobTogether.ts";
 import * as JobStore from "./JobStore.ts";
 import { ENDED_PAGE } from "./JobStore.ts";
 import {
@@ -331,7 +330,7 @@ export class JobService extends Context.Service<
 /** The end of a task that its parent has yet to be told. */
 const UNTOLD: ReadonlySet<string | undefined> = new Set(["pending", "claimed"]);
 
-/** No model reads the answer to one call and makes the next this fast. */
+/** Times this close are one moment: a run started as the job was taken up is of it. */
 const SAME_MOMENT_MS = 1_000;
 
 /** A message is kept as written, cut where a record would stop being one: as in the window. */
@@ -351,15 +350,6 @@ const clientFields = (client: AuthSessionId | undefined) =>
 
 const isRefusal = Schema.is(FwaiJobRefusal);
 const refusal = (message: string) => Effect.fail(new FwaiJobRefusal({ message }));
-
-/** Why a new job is refused for what it covers; null when it is one thing. */
-const severalIn = (covers: ReadonlyArray<string> | undefined): string | null => {
-  if (covers === undefined) {
-    return "Say in `job.covers` what of your user's message this job does: one entry for each thing that could be finished and handed over by itself. Steps, files or places of one result are one entry.";
-  }
-  if (covers.length === 1) return null;
-  return `These are ${covers.length} things that can each be finished by itself, so each is a job: delegate each on its own, with its one entry in \`covers\`. If your user wants them kept together, pass \`together: true\` on every one of them in this turn; fwai then shows them as one group. Only if none of them makes sense without the others, say the one result they make as a single entry.`;
-};
 
 const findRange = Effect.fnUntraced(function* (input: FwaiJobFind, now: number) {
   const at = (text: string | undefined, otherwise: number) => {
@@ -764,12 +754,6 @@ const make = Effect.gen(function* () {
     return runs.at(-1)?.id ?? null;
   });
 
-  /** The window's turn that opened a single job for things to be kept together, and was told so. */
-  let toldToCount: {
-    readonly turn: string;
-    readonly name: string | undefined;
-    readonly at: number;
-  } | null = null;
   /** The turn whose words the Bot was shown before it asks the user for a yes they may have given. */
   let toldOfWords: string | null = null;
   /**
@@ -789,24 +773,6 @@ const make = Effect.gen(function* () {
       `Your user just wrote ${JSON.stringify(clip(words.own, 500))}. If that says yes to this and you can tell which job they mean, do not ask: put it on record (\`note\` with all of it as \`quote\`, or \`answer\` where a card waits) and send its owner on with it. Never tell your user that what they wrote does not count. If it says nothing of this, or fits several jobs, call this again and it goes through.`,
     );
   };
-  /** Once a turn: a model that counted again and still finds one thing is right about it. */
-  const refuseOneForSeveral = Effect.fnUntraced(function* (runId: string | null, name?: string) {
-    const windowId = yield* agents.currentWindow;
-    if (windowId === null || runId === null || toldToCount?.turn === runId) return;
-    const { messages } = yield* projections.getThreadRecords(windowId, ["messages"], {
-      messageRoles: ["user"],
-      messageRunIds: [RunId.make(runId)],
-    });
-    const cards = yield* cardsShown(windowId);
-    const words = messages
-      .filter((message) => isUsersOwnMessage(message) && !isAnswerId(message.id))
-      .map(({ text }) => togetherWords(ownWords(text, cards)))
-      .find((found) => found !== null);
-    if (words === undefined) return;
-    toldToCount = { turn: runId, name, at: yield* Clock.currentTimeMillis };
-    return yield* refusal(countAgain(words));
-  });
-
   /** The jobs one turn opened for things the user wants kept together go on one chain. */
   const chainTogether = Effect.fnUntraced(function* (created: JobDetail, together: string) {
     const open = yield* store.details(yield* store.openIds);
@@ -885,20 +851,8 @@ const make = Effect.gen(function* () {
         }),
       } satisfies PreparedDelegation;
     }
-    if (wanted?.name !== undefined || wanted?.result !== undefined) {
-      const refused = severalIn(wanted.covers);
-      if (refused !== null) return yield* refusal(refused);
-    }
     const turn = yield* windowRun(input.callerThreadId);
-    if ((wanted?.together ?? false) === false) yield* refuseOneForSeveral(turn, wanted?.name);
-    // Sent beside the one that was refused for that, before its answer could be read: these are the
-    // several things, which the user wants kept together.
-    const beside =
-      toldToCount !== null &&
-      toldToCount.turn === turn &&
-      toldToCount.name !== wanted?.name &&
-      now - toldToCount.at < SAME_MOMENT_MS;
-    const kept = wanted?.together ?? beside;
+    const kept = wanted?.together ?? false;
     const together =
       kept === false || turn === null ? null : kept === true ? turn : `${turn}:${kept}`;
     const name = wanted?.name ?? input.title ?? "Untitled work";
@@ -2151,10 +2105,6 @@ const make = Effect.gen(function* () {
     }, lock),
     apply: Effect.fn("JobService.apply")(function* (ops, caller) {
       const now = yield* Clock.currentTimeMillis;
-      const opens = ops.filter(({ op }) => op === "open").length;
-      if (opens === 1 && caller.answersUser && !ops.some(({ op }) => op === "chain")) {
-        yield* refuseOneForSeveral(caller.runId);
-      }
       const named = ops
         .flatMap((op) => [op.job, op.to])
         .flatMap((id) => (id ? [jobNumber(id)] : []));
