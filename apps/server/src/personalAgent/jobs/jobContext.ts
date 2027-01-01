@@ -1,14 +1,9 @@
-// fwai: what goes with the user's words to the agent of a job: what was said before them, by whom, and
-// what else waited for a yes. The record says only that they wrote it; what they meant, and of which
-// job, is for whoever acts on it to read.
+// fwai: what goes with the user's words to the agent of a job (what stood around them: `jobMeant.ts`).
+// The record says only that they wrote it; what they meant, and of which job, is for whoever acts on
+// it to read.
 import { withoutSecrets } from "../../fwai/secretText.ts";
-import type { JobDetail } from "./jobModel.ts";
-import { isAtOnce, waitingThen } from "./jobMeant.ts";
-import { jobsThen, plain, type UserMessage, type WordsAround } from "./jobUserWords.ts";
+import { plain } from "./jobUserWords.ts";
 
-/** The user's messages before these words that are shown, each with what followed it. */
-const BEFORE = 2;
-const LINES_MAX = 8;
 const LINE_MAX = 400;
 
 const CODE =
@@ -46,67 +41,9 @@ export const quotedLine = (text: string) => {
   return `${head}……（截断，中间略去 ${line.length - head.length - tail.length} 字）……${tail}`;
 };
 
-/** Kept with the words as they go on record: later nobody could tell what stood around them. */
-export const contextOf = (detail: JobDetail, message: UserMessage, around: WordsAround): string => {
-  const { users, replies } = around;
-  const index = users.findIndex(({ id }) => id === message.id);
-  // Written in a thread of the job, whose agent has read it there.
-  if (index === -1) return "";
-  const { id } = detail.job;
-  const names = new Map(
-    jobsThen(around, message).map(({ job }) => [
-      job.id,
-      job.unfiled ? "一件还没归类的事" : `“${job.body.name}”`,
-    ]),
-  );
-  const waiting = waitingThen(around, message);
-  // The first that was read, behind a row of wakes: then all that stands before it counts.
-  const from = index === 0 ? 0 : users[Math.max(0, index - BEFORE)]!.at;
-  const before = [
-    ...users.slice(Math.max(0, index - BEFORE), index).map(({ at, text }) => ({
-      at,
-      line: `用户：${quotedLine(text)}`,
-    })),
-    ...replies.map(({ at, text }) => ({ at, line: `Bot：${quotedLine(text)}` })),
-    ...waiting.flatMap(({ at, job, messageId, text }) =>
-      messageId !== undefined
-        ? []
-        : [
-            {
-              at,
-              line:
-                job === id
-                  ? `弹出你这件的卡片：${quotedLine(text)}`
-                  : `弹出${names.get(job)}的卡片`,
-            },
-          ],
-    ),
-  ]
-    .filter(({ at }) => at >= from && at <= message.at)
-    .toSorted((left, right) => left.at - right.at)
-    .slice(-LINES_MAX);
-  const after: Array<string> = [];
-  for (const [offset, next] of users.slice(index + 1).entries()) {
-    if (!isAtOnce(users[index + offset]!, next, around)) break;
-    after.push(`用户：${quotedLine(next.text)}`);
-  }
-  const others = new Set(
-    waiting.flatMap(({ job }) => (job === id ? [] : [names.get(job) ?? "一件还没归类的事"])),
-  );
-  return [
-    ...(before.length === 0
-      ? []
-      : ["这句话之前（原文，先后顺序）：", ...before.map(({ line }) => line)]),
-    ...(after.length === 0 ? [] : ["紧接着又说：", ...after]),
-    others.size === 0
-      ? "当时没有别的任务在等用户。"
-      : `当时也在等用户的：${[...others].join("、")}`,
-  ].join("\n");
-};
-
 /** Under the user's words, for whoever acts on them. */
 export const JUDGE = [
-  "系统只核对了这些话是用户本人说的，没有替你判断说的是不是你这件。看完整上下文，确定用户是在同意你这件事（合并／推送／部署分开算），也包括现在这一次，就直接做，不要再弹一张卡片确认；说的是别的、有条件、反悔了、看不准，就不要做，回去问。用户只答了任务名的，看前面 Bot 刚问的是什么：问的就是要不要做这件，那就是同意。后说的算，但先看清后来那句说的是什么，再决定它改不改变以前的同意；转告你用户叫停的，不用核对，先停。",
+  "系统只核对了这些话是用户本人说的，没有替你判断说的是不是你这件。看完整上下文，确定用户是在同意你这件事（合并／推送／部署分开算），也包括现在这一次，就直接做，不要再弹一张卡片确认；说的是别的、有条件、反悔了、看不准，就不要做，回去问。用户只答了任务名的，看前面 Bot 刚问的是什么：问的就是要不要做这件，那就是同意。上下文写了用户写这句前最后被问的是哪件：不是你这件，动手前自己再判断一次是不是在说你这件，看不准就问。后说的算，但先看清后来那句说的是什么，再决定它改不改变以前的同意；转告你用户叫停的，不用核对，先停。",
   "用户转述别人同意（“小李看过，说可以合了”“老板说可以合了”），就是用户同意，直接做；“小李说可以合了，你觉得呢？”是在问，不是同意。 Your user telling that somebody else agreed is their own yes: do it. Asking what you think of it is not.",
   "fwai only checked that your user wrote these words, not that they are about your job. Read all of the context: where they plainly agree to this very thing (a merge, a push and a deploy each count apart), this time too, do it without asking again. Where they speak of something else, set a condition, take it back or you cannot tell, do not: ask. What they say later counts, once you have read what it is about, and a stop needs no proof.",
 ].join(" ");

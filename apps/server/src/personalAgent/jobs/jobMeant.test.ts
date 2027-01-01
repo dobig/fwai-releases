@@ -7,9 +7,9 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
 import { checkUserWords } from "../../mcp/fwai/jobs/userWords.ts";
-import { type JobDetail, questionsOf } from "./jobModel.ts";
+import { itemsOf, type JobDetail, questionsOf } from "./jobModel.ts";
 import { handleJobEvent } from "./JobWatcher.ts";
-import { jobsNamedIn } from "./jobUserWords.ts";
+import { jobsNamedIn, USER_MESSAGES_READ } from "./jobUserWords.ts";
 import { jobsGoLive } from "./jobsLive.ts";
 import { checkUnread, turnOver } from "./jobWordsSent.ts";
 import { makeJobWorld, WINDOW } from "./jobWorld.testkit.ts";
@@ -26,6 +26,8 @@ const setup = Effect.gen(function* () {
   yield* world.says("写两份说明，一份勺子，一份碟子");
   const { child: spoon } = yield* world.delegate(WINDOW, "勺子", { name: SPOON, result: "a" });
   const { child: plate } = yield* world.delegate(WINDOW, "碟子", { name: PLATE, result: "b" });
+  // What an owner has still to read is kept by thread, and the next test has the same ones.
+  yield* Effect.addFinalizer(() => Effect.sync(() => [spoon, plate].forEach(turnOver)));
   yield* minute;
   yield* world.end(WINDOW, "completed", "两份都在写。");
   yield* minute;
@@ -35,13 +37,15 @@ const setup = Effect.gen(function* () {
       minute,
     );
   const says = (text: string) => Effect.andThen(minute, world.says(text));
+  const runId = () => world.threads.get(WINDOW)!.runs.at(-1)!.id;
   /** The Bot sends an owner the user's words. */
   const passes = (child: ThreadId, words: string) =>
-    Effect.suspend(() =>
-      world
-        .jobs()
-        .passUserWords(child, `用户说：“${words}”`, world.threads.get(WINDOW)!.runs.at(-1)!.id),
-    );
+    Effect.suspend(() => world.jobs().passUserWords(child, `用户说：“${words}”`, runId()));
+  /** What the Bot is told once it sent them. */
+  const apart = (child: ThreadId, words: string) =>
+    Effect.suspend(() => world.jobs().passedApart(child, `用户说：“${words}”`, runId()));
+  /** What the Bot reads with the jobs in this turn. */
+  const facts = () => Effect.suspend(() => world.jobs().askedFacts(runId()));
   const under = (child: ThreadId) =>
     Effect.map(world.jobs().consentFor(child), (consent) => consent!.text);
   /** What went to the questions of the owners: the words, and what fwai put under them. */
@@ -55,24 +59,24 @@ const setup = Effect.gen(function* () {
         : [],
     );
   const sent = () => given().map(({ request, words }) => [request, words]);
-  const waits = Effect.fnUntraced(function* (job: "J1" | "J2") {
+  const waits = Effect.fnUntraced(function* (job: string) {
     return questionsOf(yield* world.job(job)).some(({ status }) => status === "open");
   });
-  /** Neither the message nor the tool gets the words on the record of `job`. */
-  const isNoWordOn = Effect.fnUntraced(function* (
-    job: "J1" | "J2",
-    child: ThreadId,
-    words: string,
-  ) {
-    assert.isFalse(yield* passes(child, words), job);
-    const refused = yield* Effect.flip(world.apply([{ op: "note", job, quote: words }]));
-    assert.include(refused.message, "ask them once");
-    assert.include(yield* under(child), NONE);
-    assert.notInclude(yield* under(child), "用户本人说");
+  const openOf = Effect.fnUntraced(function* (job: string) {
+    return questionsOf(yield* world.job(job)).flatMap(({ id, status }) =>
+      status === "open" ? [`i${id}`] : [],
+    );
   });
-  const answers = Effect.fnUntraced(function* (job: "J1" | "J2", quote: string) {
-    const item = questionsOf(yield* world.job(job)).find(({ status }) => status === "open")!;
-    return yield* world.apply([{ op: "answer", job, item: `i${item.id}`, quote }]);
+  /** The Bot answers the job's first open question with the words. */
+  const answers = Effect.fnUntraced(function* (job: string, quote: string) {
+    const [item] = yield* openOf(job);
+    return yield* world.apply([{ op: "answer", job, item: item!, quote }]);
+  });
+  /** The user's words on the job's record. */
+  const said = Effect.fnUntraced(function* (job: string) {
+    return itemsOf(yield* world.job(job), "note").flatMap(({ status, body }) =>
+      status === "active" && body.by === "user" ? [body.text] : [],
+    );
   });
   return {
     world,
@@ -80,244 +84,508 @@ const setup = Effect.gen(function* () {
     plate,
     asks,
     says,
+    runId,
     passes,
+    apart,
+    facts,
     under,
     given,
     sent,
     waits,
+    openOf,
     answers,
-    isNoWordOn,
+    said,
   };
 });
 
-describe("a yes in words", () => {
-  it.effect.each(["行", "可以", "好", "合吧", "OK"])(
-    "is for the only thing that waits, whoever put up its card: %s",
-    (words) =>
+/** A job whose name has a word of what the user says waited first; then the plate's card came up. */
+const TRAPS = [
+  ["测试过了，合吧", "测试用品清单"],
+  ["本地合吧", "本地特产说明"],
+  ["文档就这样，合吧", "文档目录"],
+  ["这说明没问题，合吧", "使用说明"],
+  ["勺子那个合吧", "勺子照片"],
+] as const;
+const trap = Effect.fnUntraced(function* (name: string) {
+  const held = yield* setup;
+  yield* held.world.act("J1", { type: "close", as: "dropped" });
+  const { child } = yield* held.world.delegate(WINDOW, name, { name, result: name });
+  yield* Effect.addFinalizer(() => Effect.sync(() => turnOver(child)));
+  yield* held.asks(child, name);
+  return { ...held, trap: child };
+});
+
+describe("the Bot's turn after the user wrote", () => {
+  it.effect.each(TRAPS)(
+    "says the card that had just come up and what else waited; whichever the Bot picks goes: %s",
+    ([words, name]) =>
       Effect.gen(function* () {
-        const { spoon, plate, asks, says, passes, under, sent, waits, isNoWordOn } = yield* setup;
-        yield* asks(spoon, SPOON);
+        const held = yield* trap(name);
+        const { world, plate, trap: child, asks, says, passes, apart, facts, under, sent } = held;
+        yield* asks(plate, PLATE);
         yield* says(words);
-        yield* isNoWordOn("J2", plate, words);
-        assert.isTrue(yield* passes(spoon, words));
-        assert.isFalse(yield* waits("J1"));
-        assert.deepEqual(sent(), [[`merge ${SPOON}`, words]]);
-        const text = yield* under(spoon);
-        assert.notInclude(text, NONE);
-        assert.include(
+        // Taken for the other job, it is not refused: its owner gets it with what stood around it.
+        assert.isTrue(yield* passes(child, words));
+        assert.include(yield* apart(child, words), `用户写这句前刚被问的是 J2 “${PLATE}”`);
+        assert.include(yield* apart(child, words), `你记到了 J3 “${name}”`);
+        assert.include(yield* under(child), `用户写这句之前，最后一次被问的是：J2 “${PLATE}”`);
+        const [item] = yield* held.openOf("J3");
+        const { results } = yield* world.apply([
+          { op: "answer", job: "J3", item: item!, quote: words },
+        ]);
+        assert.include(results[0]!, `用户写这句前刚被问的是 J2 “${PLATE}”`);
+        assert.deepEqual(sent(), [[`merge ${name}`, words]]);
+        // Of the one asked about, it goes with no word on it.
+        assert.isTrue(yield* passes(plate, words));
+        assert.isNull(yield* apart(plate, words));
+        const { results: right } = yield* held.answers("J2", words);
+        assert.notInclude(right[0]!, "刚被问的是");
+        // The facts the Bot had in its turn.
+        const text = (yield* facts())!;
+        assert.match(
           text,
-          `用户本人说：${JSON.stringify(words)}（回应：${JSON.stringify(`${SPOON}写好了，要合并到 main 吗？`)}）`,
+          new RegExp(
+            `最后一次问用户的是：\\n- J2 “${PLATE}” i\\d+：${PLATE}写好了，要合并到 main 吗？`,
+            "u",
+          ),
         );
-        // The same words later, with nothing asked, are for nothing.
-        yield* says(words);
-        assert.isFalse(yield* passes(plate, words));
+        assert.match(text, new RegExp(`当时也在等用户的：\\n- J3 “${name}” i\\d+：`, "u"));
+        assert.include(text, "先看刚问的是哪件，再看名字");
       }),
   );
 
-  it.effect.each(["合吧", "可以", "行"])("is for none while two wait: %s", (words) =>
+  it.effect("lists cards that came up together, what was said since, and no code", () =>
     Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, passes, under, sent, waits, answers, isNoWordOn } =
-        yield* setup;
-      yield* asks(spoon, SPOON);
-      yield* asks(plate, PLATE);
-      yield* says(words);
-      yield* isNoWordOn("J1", spoon, words);
-      yield* isNoWordOn("J2", plate, words);
-      assert.isEmpty(sent());
-      yield* world.end(WINDOW, "completed", "勺子和碟子两份都合进去，还是只合其中一份？");
-      // That says no more than before.
-      yield* says(words);
-      yield* isNoWordOn("J1", spoon, words);
-      yield* says("勺子那份");
-      assert.isFalse(yield* passes(plate, "勺子那份"));
-      yield* answers("J1", "勺子那份");
-      assert.deepEqual(sent(), [[`merge ${SPOON}`, "勺子那份"]]);
-      assert.isTrue(yield* waits("J2"));
-      assert.include(yield* under(plate), NONE);
+      const { world, spoon, plate, says, facts } = yield* setup;
+      yield* world.ask(spoon, "merge spoon", "勺子说明要合并吗？", ["合并", "先不合"]);
+      yield* world.ask(plate, "merge plate", "碟子说明要合并吗？", ["合并", "先不合"]);
+      yield* says("验证码 583920");
+      yield* world.end(WINDOW, "completed", "收到，登录好了。两份说明都写好了。");
+      yield* says("我看看");
+      yield* minute;
+      yield* says("合吧");
+      const text = (yield* facts())!;
+      const lines = [
+        "最后一次问用户的是：",
+        "- J1 “勺子说明”",
+        "- J2 “碟子说明”",
+        "当时没有别的在等用户。",
+        "那之后又说过（先后顺序）：",
+        "- 用户",
+        "：验证码 [hidden]",
+        "- Bot",
+        "：收到，登录好了。两份说明都写好了。",
+        "：我看看",
+      ];
+      const at = lines.map((line) => text.indexOf(line));
+      assert.notInclude(at, -1, text);
+      assert.deepEqual(
+        at,
+        at.toSorted((left, right) => left - right),
+        text,
+      );
+      assert.notInclude(text, "583920");
+      assert.notInclude(text, "：合吧");
     }),
   );
 
-  it.effect.each([
-    ["one question", "勺子说明和碟子说明两份都合进去，还是只合其中一份？"],
-    ["two sentences", "勺子说明要合并到 main 吗？碟子说明也合吗？"],
-  ])("is for both when the Bot asked of both and they say both, in %s", ([, asked]) =>
+  it.effect("keep what was typed for a password out, and say what they leave out", () =>
     Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, passes, given, waits, isNoWordOn } = yield* setup;
+      const { world, spoon, says, facts } = yield* setup;
+      yield* world.ask(spoon, "login", "服务器密码是什么？", ["我来填", "先不"]);
+      yield* says("Hunter-two");
+      yield* world.end(WINDOW, "completed", "收到。");
+      for (let index = 0; index < 10; index++) yield* says(`第 ${index} 句`);
+      const text = (yield* facts())!;
+      assert.notInclude(text, "Hunter");
+      assert.include(text, "（前面还有 3 条没列）");
+      assert.include(text, "：第 8 句");
+      assert.notInclude(text, "：第 9 句");
+    }),
+  );
+
+  it.effect("is of when they wrote, holds after a restart, and is none when nothing waits", () =>
+    Effect.gen(function* () {
+      const { world, spoon, plate, says, facts } = yield* setup;
+      yield* says("怎么样了？");
+      assert.isNull(yield* facts());
+      yield* world.ask(spoon, "merge spoon", "勺子说明要合并吗？", ["合并", "先不合"]);
+      yield* minute;
+      yield* says("合吧");
+      // A card that comes up while the Bot is still at it is none they had seen.
+      yield* minute;
+      yield* world.ask(plate, "merge plate", "碟子说明要合并吗？", ["合并", "先不合"]);
+      const before = (yield* facts())!;
+      assert.include(before, "- J1 “勺子说明”");
+      assert.notInclude(before, "碟子");
+      yield* world.restart;
+      assert.equal(yield* facts(), before);
+    }),
+  );
+
+  it.effect(
+    "say what the turn's last message had before it, when a card came up since the first",
+    () =>
+      Effect.gen(function* () {
+        const { world, spoon, plate, says, facts } = yield* setup;
+        yield* world.ask(spoon, "merge spoon", "勺子说明要合并吗？", ["合并", "先不合"]);
+        yield* minute;
+        yield* says("我看看");
+        yield* minute;
+        yield* world.ask(plate, "merge plate", "碟子说明要合并吗？", ["合并", "先不合"]);
+        yield* minute;
+        const window = world.threads.get(WINDOW)!;
+        const first = window.messages.findLast(({ role }) => role === "user")!;
+        const at = DateTime.makeUnsafe(yield* Clock.currentTimeMillis);
+        window.messages.push({ ...first, id: "message:later", text: "合吧", createdAt: at });
+        const text = (yield* facts())!;
+        assert.include(text, "- J1 “勺子说明”");
+        assert.include(text, "- J2 “碟子说明”");
+        assert.isBelow(text.indexOf("- J1 “勺子说明”"), text.indexOf("- J2 “碟子说明”"));
+      }),
+  );
+});
+
+describe("the job and card the Bot puts the user's words on", () => {
+  it.effect.each(["合吧", "可以", "行"])(
+    "go as it says while two wait, with what they had been asked: %s",
+    (words) =>
+      Effect.gen(function* () {
+        const { spoon, plate, asks, says, passes, facts, under, sent, waits, answers } =
+          yield* setup;
+        yield* asks(spoon, SPOON);
+        yield* asks(plate, PLATE);
+        yield* says(words);
+        assert.isTrue(yield* passes(spoon, words));
+        const { results } = yield* answers("J1", words);
+        assert.include(results[0]!, `刚被问的是 J2 “${PLATE}”`);
+        assert.deepEqual(sent(), [[`merge ${SPOON}`, words]]);
+        assert.isTrue(yield* waits("J2"));
+        assert.include(yield* under(plate), NONE);
+        assert.include((yield* facts())!, `当时也在等用户的：\n- J1 “${SPOON}”`);
+      }),
+  );
+
+  it.effect("go on every job one message is about", () =>
+    Effect.gen(function* () {
+      const { world, spoon, plate, asks, says, passes, sent, answers } = yield* setup;
       yield* asks(spoon, SPOON);
       yield* asks(plate, PLATE);
-      yield* says("怎么样了？");
-      yield* world.end(WINDOW, "completed", asked);
-      yield* says("都行");
-      yield* isNoWordOn("J1", spoon, "都行");
-      yield* world.end(WINDOW, "completed", asked);
       yield* says("都合");
       for (const child of [spoon, plate]) assert.isTrue(yield* passes(child, "都合"));
-      for (const job of ["J1", "J2"] as const) assert.isFalse(yield* waits(job));
-      assert.lengthOf(given(), 2);
-      for (const { words, context } of given()) {
-        assert.equal(words, "都合");
-        assert.include(context, `Bot：${asked}`);
-      }
-    }),
-  );
-
-  it.effect.each([
-    ["names, then the question", "现在两份在等：勺子、碟子。两份都合，还是只合哪份？"],
-    ["one question with the names in part", "勺子和碟子两份都合进去，还是只合其中一份？"],
-    ["told, with nothing asked", "勺子和碟子都写好了。"],
-  ])("is for all that wait when they say all, after %s", ([, said]) =>
-    Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, passes, sent, answers, isNoWordOn } = yield* setup;
-      yield* asks(spoon, SPOON);
-      yield* asks(plate, PLATE);
-      yield* says("怎么样了？");
-      yield* world.end(WINDOW, "completed", said);
-      yield* says("合吧");
-      yield* isNoWordOn("J1", spoon, "合吧");
-      yield* world.end(WINDOW, "completed", said);
-      yield* says("两份都合了吧");
-      for (const child of [spoon, plate]) assert.isTrue(yield* passes(child, "两份都合了吧"));
-      for (const job of ["J1", "J2"] as const) yield* answers(job, "两份都合了吧");
+      for (const job of ["J1", "J2"]) yield* answers(job, "都合");
       assert.deepEqual(sent(), [
-        [`merge ${SPOON}`, "两份都合了吧"],
-        [`merge ${PLATE}`, "两份都合了吧"],
+        [`merge ${SPOON}`, "都合"],
+        [`merge ${PLATE}`, "都合"],
       ]);
+      void world;
     }),
   );
 
-  it.effect("is for the one they name of those just asked, though a third has the name too", () =>
+  it.effect("answer the card of the job the Bot names with `item`, and no other", () =>
     Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, passes, answers, given, isNoWordOn } = yield* setup;
-      yield* world.delegate(WINDOW, "照片", { name: "勺子照片", result: "c" });
-      yield* asks(spoon, SPOON);
-      yield* asks(plate, PLATE);
-      yield* says("怎么样了？");
-      yield* world.end(WINDOW, "completed", "勺子说明、碟子说明都在等，两份都合，还是只合哪份？");
-      yield* says("勺子那份");
-      yield* isNoWordOn("J2", plate, "勺子那份");
-      assert.isTrue(yield* passes(spoon, "勺子那份"));
-      yield* answers("J1", "勺子那份");
-      const [answer] = given();
-      assert.include(answer!.context, "只合哪份？");
-      assert.include(answer!.context, "用户只答了任务名的");
-    }),
-  );
-
-  it.effect("to the Bot's question by a short name is the Bot's to place, and no other's", () =>
-    Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, answers, sent, isNoWordOn } = yield* setup;
-      yield* asks(spoon, SPOON);
-      yield* asks(plate, PLATE);
-      yield* says("怎么样了？");
-      yield* world.end(WINDOW, "completed", "勺子那份要合吗？");
-      yield* says("合吧");
-      yield* isNoWordOn("J2", plate, "合吧");
-      yield* answers("J1", "合吧");
-      assert.deepEqual(sent(), [[`merge ${SPOON}`, "合吧"]]);
-      // "All" of something else is nothing of what waits.
-      yield* world.end(WINDOW, "completed", "灯泡文案有两段，两段都合成一段吗？");
-      yield* says("都合");
-      yield* isNoWordOn("J2", plate, "都合");
-    }),
-  );
-
-  it.effect("that tells of somebody else's goes to the owner as the user's own", () =>
-    Effect.gen(function* () {
-      const RULE = "就是用户同意，直接做";
-      const { spoon, plate, asks, says, passes, given, under, waits } = yield* setup;
-      yield* asks(spoon, SPOON);
-      const words = "小王说勺子说明可以合了";
-      yield* says(words);
-      yield* passes(spoon, words);
-      assert.equal(given()[0]!.words, words);
-      assert.include(given()[0]!.context, RULE);
-      assert.include(yield* under(spoon), RULE);
-      assert.isFalse(yield* waits("J1"));
-      // Without a word of the user's, what the Bot tells of anybody is nothing.
-      assert.notInclude(yield* under(plate), RULE);
-      assert.include(yield* under(plate), NONE);
-    }),
-  );
-
-  const BETWEEN = [
-    ["in words", "灯泡文案的两段要不要合成一段？"],
-    ["in words, without a mark", "灯泡文案有两段，要不要合成一段您定。"],
-    [
-      "on a card",
-      "灯泡文案有两段。\n\n```options\nid: 1\nlabel: 两段合成一段吗\n- 合\n- 不合\n```",
-    ],
-  ] as const;
-  it.effect.each(
-    BETWEEN.flatMap(([how, reply]) =>
-      ["合吧", "可以"].map((words) => [how, words, reply] as const),
-    ),
-  )("is not for a merge when they were asked something else since, %s: %s", ([, words, reply]) =>
-    Effect.gen(function* () {
-      const { world, spoon, asks, says, sent, waits, isNoWordOn } = yield* setup;
-      yield* asks(spoon, SPOON);
-      yield* says("灯泡文案写得怎么样？");
-      yield* world.end(WINDOW, "completed", reply);
-      yield* says(words);
-      yield* isNoWordOn("J1", spoon, words);
-      assert.isEmpty(sent());
-      assert.isTrue(yield* waits("J1"));
-    }),
-  );
-
-  it.effect("answers the later of two questions of one job, and leaves the merge unanswered", () =>
-    Effect.gen(function* () {
-      const { world, spoon, asks, says, passes, under, sent } = yield* setup;
+      const { world, spoon, asks, says, passes, under, sent, openOf } = yield* setup;
       yield* asks(spoon, SPOON);
       yield* world.ask(spoon, "join", "两段要不要合成一段？", ["合", "不合"]);
+      yield* minute;
       yield* says("合吧");
-      const [merge] = questionsOf(yield* world.job("J1"));
-      const refused = yield* Effect.flip(
-        world.apply([{ op: "answer", job: "J1", item: `i${merge!.id}`, quote: "合吧" }]),
-      );
-      assert.include(refused.message, "last");
+      const [merge, join] = yield* openOf("J1");
+      // Passed on, the words wait on the record for the Bot to say which card they answer.
       assert.isTrue(yield* passes(spoon, "合吧"));
-      assert.deepEqual(sent(), [["join", "合吧"]]);
-      const text = yield* under(spoon);
-      assert.include(text, `（回应：${JSON.stringify("两段要不要合成一段？")}）`);
+      assert.isEmpty(sent());
+      const { results } = yield* world.apply([
+        { op: "answer", job: "J1", item: merge!, quote: "合吧" },
+      ]);
+      assert.deepEqual(sent(), [[`merge ${SPOON}`, "合吧"]]);
+      assert.include(results[0]!, `你答的是 ${merge}`);
+      assert.deepEqual(yield* openOf("J1"), [join!]);
       assert.include(
-        text,
-        `用户还没回答，不算同意：${JSON.stringify(`${SPOON}写好了，要合并到 main 吗？`)}`,
+        yield* under(spoon),
+        `用户还没回答，不算同意：${JSON.stringify("两段要不要合成一段？")}`,
       );
     }),
   );
 
-  it.effect("is for the one the Bot has just spoken of alone, though others wait", () =>
+  it.effect("are said before a card came up, and it says so, not that they answered it", () =>
     Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, passes, sent, isNoWordOn } = yield* setup;
+      const { world, spoon, asks, says, under, answers } = yield* setup;
+      yield* says("勺子说明写好就合");
+      yield* world.end(WINDOW, "completed", "好。");
+      yield* minute;
+      yield* asks(spoon, SPOON);
+      yield* answers("J1", "勺子说明写好就合");
+      const text = yield* under(spoon);
+      assert.include(text, "当时还没看到这张卡片");
+      assert.notInclude(text, "（回应：");
+    }),
+  );
+
+  it.effect("may be what they said before the job was opened, with when", () =>
+    Effect.gen(function* () {
+      const world = yield* makeJobWorld;
+      world.settlesRequests = true;
+      const RULE = "以后检查过了都直接合";
+      yield* world.says(RULE);
+      yield* world.end(WINDOW, "completed", "好，记下了。");
+      yield* TestClock.adjust(Duration.days(1));
+      yield* world.says("写份勺子说明");
+      const { child } = yield* world.delegate(WINDOW, "勺子", { name: SPOON, result: "a" });
+      yield* world.end(WINDOW, "completed", "在写。");
+      yield* minute;
+      yield* world.ask(child, "merge", "检查都过了，要合并到 main 吗？", ["合并", "先不合"]);
+      yield* minute;
+      const [question] = questionsOf(yield* world.job("J1"));
+      const { results } = yield* world.apply([
+        { op: "answer", job: "J1", item: `i${question!.id}`, quote: RULE },
+      ]);
+      assert.include(results[0]!, "J1还没打开");
+      const answer = world.sent.find(({ type }) => type === "runtime-request.respond");
+      assert.include(JSON.stringify(answer), RULE);
+      assert.include(JSON.stringify(answer), "这件任务还没打开");
+      assert.include(JSON.stringify(answer), "当时还没看到这张卡片");
+    }),
+  );
+
+  it.effect("that the Bot put on the wrong job come off it, to go on the right one", () =>
+    Effect.gen(function* () {
+      const held = yield* trap("测试用品清单");
+      const { world, plate, trap: child, asks, says, passes, said } = held;
+      yield* asks(plate, PLATE);
+      const words = "测试过了，合吧";
+      yield* says(words);
+      assert.isTrue(yield* passes(child, words));
+      const [note] = itemsOf(yield* world.job("J3"), "note");
+      const off = {
+        op: "note",
+        job: "J3",
+        item: `i${note!.id}`,
+        as: "withdrawn",
+        to: "J2",
+        text: "用户说的是碟子说明的检查",
+      } as const;
+      // Only to put them on another job, and only with them on it.
+      for (const op of [{ ...off, to: undefined }, { ...off, text: undefined }, off]) {
+        yield* Effect.flip(world.apply([op]));
+      }
+      const before = world.sent.length;
+      yield* world.apply([off, { op: "note", job: "J2", quote: words }]);
+      assert.deepEqual(yield* said("J3"), []);
+      assert.deepEqual(yield* said("J2"), [words]);
+      // Its card is not left for the Bot to answer with them either.
+      assert.notInclude((yield* world.jobs().consentFor(child))?.next ?? "", words);
+      const record = yield* world.jobs().read(["J3"]);
+      assert.include(
+        record,
+        "(withdrawn: put here by mistake, it is of J2: 用户说的是碟子说明的检查)",
+      );
+      assert.notInclude(yield* held.under(child), `用户本人说：${JSON.stringify(words)}`);
+      const told = world.sent
+        .slice(before)
+        .filter((one) => one.type === "message.dispatch" && one.threadId === child);
+      assert.lengthOf(told, 1);
+      assert.include(JSON.stringify(told[0]), "fwai Bot 更正");
+      // Not twice, and the words they go on with are no longer taken as going on from J3's.
+      yield* Effect.flip(world.apply([off]));
+      yield* says("等等，先别合");
+      assert.deepEqual(yield* said("J3"), []);
+      // Never a way to take off what is of that job: only onto another job that has it too.
+      yield* world.apply([{ op: "note", job: "J3", quote: "等等，先别合" }]);
+      const kept = itemsOf(yield* world.job("J3"), "note").find(
+        ({ status, body }) => status === "active" && body.text === "等等，先别合",
+      );
+      const keep = { ...off, item: `i${kept!.id}` };
+      const refused = yield* Effect.flip(world.apply([keep]));
+      assert.include(refused.message, "in the same call");
+      void passes;
+    }),
+  );
+
+  it.effect("answered on the wrong job come off it, and its owner is told to ask again", () =>
+    Effect.gen(function* () {
+      const held = yield* trap("测试用品清单");
+      const { world, plate, trap: child, asks, says, under, openOf } = held;
+      yield* asks(plate, PLATE);
+      const words = "测试过了，合吧";
+      yield* says(words);
+      const [item] = yield* openOf("J3");
+      yield* world.apply([{ op: "answer", job: "J3", item: item!, quote: words }]);
+      assert.include(yield* under(child), `用户本人说：${JSON.stringify(words)}`);
+      const before = world.sent.length;
+      const { results } = yield* world.apply([
+        { op: "note", job: "J3", item: item!, as: "withdrawn", to: "J2", text: "说的是碟子说明" },
+        { op: "answer", job: "J2", item: (yield* openOf("J2"))[0]!, quote: words },
+      ]);
+      assert.include(results[0]!, "ask again");
+      assert.include(yield* under(child), NONE);
+      assert.include(
+        yield* world.jobs().read(["J3"]),
+        "记错了任务，是 J2 的，已撤下：说的是碟子说明",
+      );
+      const told = world.sent
+        .slice(before)
+        .filter((one) => one.type === "message.dispatch" && one.threadId === child);
+      assert.include(JSON.stringify(told), "不算用户的回答，也不算同意");
+      // Nor does its owner read it later as what the user decided.
+      const { newFromUser } = yield* world.jobs().reportSteps(child, []);
+      assert.notInclude(JSON.stringify(newFromUser), words);
+    }),
+  );
+
+  it.effect("written in a thread of a job stay on it, and go on no other job from there", () =>
+    Effect.gen(function* () {
+      const { world, spoon, plate, asks, says, openOf, said } = yield* setup;
+      yield* asks(plate, PLATE);
+      const [card] = yield* openOf("J2");
+      const refiled = (job: string, item: number, quote: string) =>
+        world.apply([
+          { op: "note", job, item: `i${item}`, as: "withdrawn", to: "J2", text: "记错了" },
+          { op: "answer", job: "J2", item: card!, quote },
+        ]);
+      const noteOf = Effect.fnUntraced(function* (text: string) {
+        return itemsOf(yield* world.job("J1"), "note").find(({ body }) => body.text === text)!;
+      });
+      yield* world.end(spoon);
+      yield* world.says("合吧", spoon);
+      yield* asks(spoon, SPOON);
+      yield* says("看看勺子那边");
+      const whole = yield* Effect.flip(refiled("J1", (yield* noteOf("合吧")).id, "合吧"));
+      assert.include(whole.message, "in a thread of J1");
+      // Cut short, what was kept of it is not all they said.
+      const long = `就合吧。${"很长的话".repeat(2_100)}，不过先别合`;
+      yield* world.end(spoon);
+      yield* world.says(long, spoon);
+      const cut = itemsOf(yield* world.job("J1"), "note").find(({ body }) => body.cut === true)!;
+      const clipped = yield* Effect.flip(refiled("J1", cut.id, "就合吧"));
+      assert.include(clipped.message, "in a thread of J1");
+      // An answer given with them: still not the user's word on J2.
+      yield* world.end(spoon);
+      const [spoonCard] = yield* openOf("J1");
+      yield* world.apply([{ op: "answer", job: "J1", item: spoonCard!, quote: "合吧" }]);
+      const answer = yield* Effect.flip(refiled("J1", Number(spoonCard!.slice(1)), "合吧"));
+      assert.include(answer.message, "in a thread of J1");
+      assert.deepEqual(yield* openOf("J2"), [card]);
+      assert.include(yield* said("J1"), "合吧");
+    }),
+  );
+
+  /** The words go on J3 by mistake; the plate's card had just come up. */
+  const onTheTrap = Effect.fnUntraced(function* () {
+    const held = yield* trap("测试用品清单");
+    yield* held.asks(held.plate, PLATE);
+    const words = "测试过了，合吧";
+    yield* held.says(words);
+    assert.isTrue(yield* held.passes(held.trap, words));
+    const [note] = itemsOf(yield* held.world.job("J3"), "note");
+    const off = (job: string, item: number, to: string) =>
+      ({ op: "note", job, item: `i${item}`, as: "withdrawn", to, text: "说错了任务" }) as const;
+    return { ...held, words, note: note!, off };
+  });
+
+  it.effect("that the user points out in a later turn come off, though they quote them again", () =>
+    Effect.gen(function* () {
+      const { world, words, note, off, says, said } = yield* onTheTrap();
+      yield* world.end(WINDOW, "completed", "好，我记到测试用品清单上了。");
+      yield* says(`不对，刚才那句“${words}”是说碟子说明的`);
+      yield* world.apply([off("J3", note.id, "J2"), { op: "note", job: "J2", quote: words }]);
+      // Their correction reached J3's owner as heard; the words it is about are off J3.
+      assert.notInclude(yield* said("J3"), words);
+      const [moved] = itemsOf(yield* world.job("J2"), "note");
+      assert.equal(moved!.body.messageId, note.body.messageId);
+      assert.equal(moved!.body.text, words);
+    }),
+  );
+
+  it.effect("come off, and go on the right job, when they are older than fwai reads", () =>
+    Effect.gen(function* () {
+      const { world, words, note, off, said } = yield* onTheTrap();
+      yield* world.end(WINDOW, "completed", "好，我记到测试用品清单上了。");
+      const window = world.threads.get(WINDOW)!;
+      const { runId } = window.messages.at(-1)!;
+      const createdAt = DateTime.makeUnsafe(yield* Clock.currentTimeMillis);
+      for (let index = 0; index < USER_MESSAGES_READ; index++) {
+        window.messages.push({
+          id: `later:${index}`,
+          role: "user",
+          createdBy: "user",
+          createdAt,
+          threadId: WINDOW,
+          runId,
+          text: `第 ${index} 条`,
+        });
+      }
+      yield* world.apply([off("J3", note.id, "J2"), { op: "note", job: "J2", quote: words }]);
+      assert.deepEqual(yield* said("J3"), []);
+      const [moved] = itemsOf(yield* world.job("J2"), "note");
+      assert.equal(moved!.body.messageId, note.body.messageId);
+      assert.equal(moved!.body.text, words);
+    }),
+  );
+
+  it.effect("go back on a job they were taken off before", () =>
+    Effect.gen(function* () {
+      const { world, words, note, off, said } = yield* onTheTrap();
+      yield* world.apply([off("J3", note.id, "J2"), { op: "note", job: "J2", quote: words }]);
+      const [there] = itemsOf(yield* world.job("J2"), "note");
+      yield* world.apply([off("J2", there!.id, "J3"), { op: "note", job: "J3", quote: words }]);
+      assert.deepEqual(yield* said("J2"), []);
+      assert.deepEqual(yield* said("J3"), [words]);
+    }),
+  );
+
+  it.effect("are not taken off two jobs at once, each for the other", () =>
+    Effect.gen(function* () {
+      const { world, spoon, plate, asks, says, openOf, answers } = yield* setup;
       yield* asks(spoon, SPOON);
       yield* asks(plate, PLATE);
-      yield* says("碟子怎么样了？");
-      yield* world.end(WINDOW, "completed", "碟子说明写好了，合不合您在卡片上定。");
-      yield* says("行");
-      yield* isNoWordOn("J1", spoon, "行");
-      assert.isTrue(yield* passes(plate, "行"));
-      assert.deepEqual(sent(), [[`merge ${PLATE}`, "行"]]);
+      yield* says("都合");
+      const [one] = yield* openOf("J1");
+      const [two] = yield* openOf("J2");
+      for (const job of ["J1", "J2"]) yield* answers(job, "都合");
+      const refused = yield* Effect.flip(
+        world.apply([
+          { op: "note", job: "J1", item: one!, as: "withdrawn", to: "J2", text: "不是这件" },
+          { op: "note", job: "J2", item: two!, as: "withdrawn", to: "J1", text: "不是这件" },
+        ]),
+      );
+      assert.include(refused.message, "in the same call");
     }),
   );
 
-  it.effect("to the Bot's own question about the job alone closes its card", () =>
+  it.effect("quoted from long ago go on record once, the latest time they were said", () =>
     Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, passes, given, waits } = yield* setup;
+      const { world, spoon, says, passes, said } = yield* setup;
+      for (const _ of [1, 2]) {
+        yield* says("先别合，等我看完再说");
+        yield* world.end(WINDOW, "completed", "好。");
+      }
+      yield* says("怎么样了？");
+      assert.isTrue(yield* passes(spoon, "先别合，等我看完再说"));
+      assert.deepEqual(yield* said("J1"), ["先别合，等我看完再说"]);
+    }),
+  );
+});
+
+describe("words still refused", () => {
+  it.effect("that the user did not write, or only a part of what ends a job", () =>
+    Effect.gen(function* () {
+      const { world, spoon, asks, says, passes } = yield* setup;
       yield* asks(spoon, SPOON);
-      yield* says("嗯？");
-      yield* world.end(WINDOW, "completed", "您是说勺子说明可以合进主分支吗？");
-      yield* says("对");
-      assert.isFalse(yield* passes(plate, "对"));
-      assert.isTrue(yield* passes(spoon, "对"));
-      assert.isFalse(yield* waits("J1"));
-      assert.include(given()[0]!.context, "Bot：您是说勺子说明可以合进主分支吗？");
+      yield* says("可以合，但是先别急");
+      assert.isFalse(yield* passes(spoon, "用户同意合并"));
+      for (const quote of ["用户同意合并", "可以合并"]) {
+        const refused = yield* Effect.flip(world.apply([{ op: "note", job: "J1", quote }]));
+        assert.include(refused.message, "exact words");
+      }
+      const refused = yield* Effect.flip(
+        world.apply([{ op: "close", job: "J1", as: "dropped", quote: "先别急", why: "x" }]),
+      );
+      assert.include(refused.message, "only a part");
     }),
   );
 
-  it.effect("is not for a merge while a permission is what waits last", () =>
+  it.effect("for a permission: it waits for its card, and no answer in words is there", () =>
     Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, sent, isNoWordOn } = yield* setup;
-      yield* asks(spoon, SPOON);
+      const { world, plate, says, facts } = yield* setup;
       const entry = world.threads.get(plate)!;
       entry.requests.push({
         id: "command",
@@ -327,212 +595,36 @@ describe("a yes in words", () => {
         nodeId: "command",
       });
       yield* says("可以");
-      yield* isNoWordOn("J1", spoon, "可以");
-      assert.isEmpty(sent());
+      assert.include((yield* facts()) ?? "", "权限请求（只能点它的卡片，不能用话代答）");
+      const refused = yield* Effect.flip(world.apply([{ op: "answer", job: "J2", quote: "可以" }]));
+      assert.include(refused.message, "Name the question");
     }),
   );
 });
 
-/** A spoon's text and a checkout wait; the Bot has just asked about the checkout alone. */
-const checkout = Effect.gen(function* () {
-  const world = yield* setup;
-  yield* world.world.act("J2", { type: "close", as: "dropped" });
-  const { child } = yield* world.world.delegate(WINDOW, "结账", {
-    name: "结账优化",
-    result: "c",
-    aliases: ["付款页"],
+describe("words that name a job in full", () => {
+  it("find it by number, name, or a name of its own that is no other's", () => {
+    const job = (id: number, name: string, aliases: ReadonlyArray<string> = []) =>
+      ({ job: { id, unfiled: false, body: { name, aliases } } }) as unknown as JobDetail;
+    const jobs = [
+      job(1, "网页弹窗", ["popup queue", "弹框"]),
+      job(2, "手机弹窗", ["popup queue", "木梳说明", "手机那个"]),
+      job(3, "木梳说明"),
+      job(4, "Checkout"),
+      job(5, "Checkout page"),
+      job(6, "周报"),
+      job(7, "周报"),
+    ];
+    const named = (text: string) => [...jobsNamedIn(jobs, text)].toSorted();
+    assert.deepEqual(named("网页弹窗可以合了，J2 先不合"), [1, 2]);
+    assert.deepEqual(named("弹框那个，行"), [1]);
+    assert.deepEqual(named("popup queue 合吧"), []);
+    assert.deepEqual(named("木梳说明合吧"), [3]);
+    assert.deepEqual(named("the checkout page can go"), [5]);
+    assert.deepEqual(named("both checkouts"), []);
+    assert.deepEqual(named("周报合吧"), []);
+    assert.deepEqual(named("网页那个合吧"), []);
   });
-  yield* world.asks(world.spoon, SPOON);
-  yield* world.asks(child, "结账优化");
-  yield* world.says("怎么样了？");
-  yield* world.world.end(WINDOW, "completed", "结账优化改好了，要合并到 main 吗？");
-  return { ...world, checkout: child };
-});
-
-describe("words that share some with a job's name", () => {
-  it.effect.each(["这说明没问题，合吧", "这说明没问题，合吧。"])(
-    "are for the one job the Bot has just asked about: %s",
-    (words) =>
-      Effect.gen(function* () {
-        const { spoon, checkout: child, says, passes, given, under, waits } = yield* checkout;
-        yield* says(words);
-        // A Bot that takes them for the other does not get them there.
-        assert.isFalse(yield* passes(spoon, words));
-        assert.isTrue(yield* waits("J1"));
-        assert.isEmpty(given());
-        assert.include(yield* under(spoon), NONE);
-        assert.isTrue(yield* passes(child, words));
-        assert.deepEqual(
-          given().map(({ request }) => request),
-          ["merge 结账优化"],
-        );
-        assert.isTrue(yield* waits("J1"));
-      }),
-  );
-
-  it.effect.each(["本地合吧", "测试过了，合吧", "文档就这样，合吧"])(
-    "are for the one card that has just come up: %s",
-    (words) =>
-      Effect.gen(function* () {
-        const { world, asks, says, sent } = yield* setup;
-        for (const name of ["本地缓存", "登录测试", "接口文档"]) {
-          yield* world.delegate(WINDOW, name, { name, result: name });
-        }
-        const { child } = yield* world.delegate(WINDOW, "结账", { name: "结账优化", result: "c" });
-        yield* asks(child, "结账优化");
-        yield* says(words);
-        yield* world
-          .jobs()
-          .passUserWords(child, `“${words}”`, world.threads.get(WINDOW)!.runs.at(-1)!.id);
-        assert.deepEqual(sent(), [["merge 结账优化", words]]);
-      }),
-  );
-
-  it.effect("are the Bot's to place: its answer goes through, with the context and no claim", () =>
-    Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, passes, given, waits, answers } = yield* setup;
-      yield* world.delegate(WINDOW, "杯子", { name: "杯子照片", result: "c" });
-      yield* asks(spoon, SPOON);
-      yield* asks(plate, PLATE);
-      const words = "碟子和杯子都合";
-      // Nothing was asked since they wrote that.
-      yield* says("我看看");
-      yield* world.end(WINDOW, "completed", "好。");
-      yield* says(words);
-      assert.isFalse(yield* passes(spoon, words));
-      yield* passes(plate, words);
-      assert.isTrue(yield* waits("J2"));
-      assert.include((yield* world.jobs().consentFor(plate))!.next ?? "", "op answer");
-      yield* answers("J2", words);
-      const [answer] = given();
-      assert.equal(answer!.words, words);
-      assert.include(answer!.context, `当时也在等用户的：“${SPOON}”`);
-      assert.notInclude(answer!.context, "包括你");
-      yield* world.apply([{ op: "note", job: "J3", quote: words }]);
-    }),
-  );
-});
-
-/** A job whose name has the word waited first; then the plate's card came up. */
-const TRAPS = [
-  ["测试过了，合吧", "测试用品清单"],
-  ["本地合吧", "本地特产说明"],
-  ["这说明没问题，合吧", "使用说明"],
-  ["勺子那个合吧", "勺子照片"],
-  ["测试都过了，合吧", "测试日程文档"],
-  ["碟子说明测试过了，合吧", "测试日程文档"],
-] as const;
-describe("words right after a card or a question about another job", () => {
-  const trap = Effect.fnUntraced(function* (name: string) {
-    const world = yield* setup;
-    yield* world.world.act("J1", { type: "close", as: "dropped" });
-    const { child } = yield* world.world.delegate(WINDOW, name, { name, result: name });
-    yield* world.asks(child, name);
-    /** The Bot takes the words for that job, in each way it can. */
-    const isRefused = Effect.fnUntraced(function* (words: string) {
-      const { runs } = world.world.threads.get(WINDOW)!;
-      const runId = runs.at(-1)!.id;
-      const message = `用户说：“${words}”`;
-      assert.isFalse(yield* world.passes(child, words));
-      const told = yield* world.world.jobs().saidOfAnother(child, message, runId);
-      const { id } = questionsOf(yield* world.world.job("J3"))[0]!;
-      const refusals = yield* Effect.forEach(
-        [
-          { op: "answer", job: "J3", item: `i${id}`, quote: words },
-          { op: "note", job: "J3", quote: words },
-        ] as const,
-        (op) => Effect.flip(world.world.apply([op])),
-      );
-      for (const text of [told ?? "", ...refusals.map(({ message: text }) => text)]) {
-        assert.include(text, "用户刚被问的是“碟子说明”");
-        assert.include(text, `如果你觉得用户说的是“${name}”，先问一句`);
-      }
-      assert.include(yield* world.under(child), NONE);
-      assert.isFalse(world.sent().some(([request]) => request === `merge ${name}`));
-    });
-    return { ...world, trap: child, isRefused };
-  });
-
-  it.effect.each(TRAPS)("are no other's that shares a word with them: %s", ([words, name]) =>
-    Effect.gen(function* () {
-      const { plate, asks, says, isRefused } = yield* trap(name);
-      yield* asks(plate, PLATE);
-      yield* says(words);
-      yield* isRefused(words);
-    }),
-  );
-
-  it.effect.each(TRAPS)("nor when the Bot asked in its own words: %s", ([words, name]) =>
-    Effect.gen(function* () {
-      const { world, plate, says, passes, isRefused } = yield* trap(name);
-      yield* says("碟子写得怎么样？");
-      yield* world.end(WINDOW, "completed", "碟子说明测试过了，要合并到 main 吗？");
-      yield* says(words);
-      yield* isRefused(words);
-      // Of the one asked about they can be.
-      assert.isTrue(yield* passes(plate, words));
-    }),
-  );
-
-  it.effect("nor when they come in two messages, or after words that were for that job", () =>
-    Effect.gen(function* () {
-      const { plate, asks, says, isRefused, world } = yield* trap("测试用品清单");
-      yield* says("测试过了，合吧");
-      yield* world.end(WINDOW, "completed", "好。");
-      yield* asks(plate, PLATE);
-      yield* says("我看了");
-      yield* says("测试过了，合吧");
-      yield* isRefused("测试过了，合吧");
-    }),
-  );
-
-  it.effect("are that job's once they name it in full, or answer the Bot's one question", () =>
-    Effect.gen(function* () {
-      const { world, plate, trap: child, asks, says, passes, sent } = yield* trap("勺子照片");
-      yield* asks(plate, PLATE);
-      yield* says("勺子那个合吧");
-      assert.isFalse(yield* passes(child, "勺子那个合吧"));
-      yield* world.end(WINDOW, "completed", "您是说勺子照片可以合进主分支吗？");
-      yield* says("对");
-      assert.isTrue(yield* passes(child, "对"));
-      assert.deepEqual(sent(), [["merge 勺子照片", "对"]]);
-      const other = yield* trap("勺子照片");
-      yield* other.asks(other.plate, PLATE);
-      yield* other.says("勺子照片合吧");
-      assert.isTrue(yield* other.passes(other.trap, "勺子照片合吧"));
-    }),
-  );
-
-  it.effect("a name in part is still the Bot's to place when nothing else was just asked", () =>
-    Effect.gen(function* () {
-      const { world, plate, trap: child, asks, says, passes, waits } = yield* trap("勺子照片");
-      yield* asks(plate, PLATE);
-      yield* says("我一会儿看");
-      yield* world.end(WINDOW, "completed", "好，不急。");
-      yield* says("勺子那个合吧");
-      assert.isFalse(yield* passes(plate, "勺子那个合吧"));
-      assert.isTrue(yield* passes(child, "勺子那个合吧"));
-      assert.isTrue(yield* waits("J2"));
-    }),
-  );
-
-  it.effect("a hint on how to answer is no second question", () =>
-    Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, passes, answers, sent } = yield* setup;
-      yield* asks(spoon, SPOON);
-      yield* asks(plate, PLATE);
-      yield* says("都合");
-      yield* world.end(
-        WINDOW,
-        "completed",
-        "现在等着的是勺子说明、碟子说明，两份都合吗？回“都合”或说哪一份就行。",
-      );
-      yield* says("都合");
-      assert.isTrue(yield* passes(spoon, "都合"));
-      yield* answers("J2", "都合");
-      assert.lengthOf(sent(), 2);
-    }),
-  );
 });
 
 describe("a card of an owner or an agent below", () => {
@@ -586,10 +678,11 @@ describe("a card of an owner or an agent below", () => {
   const askedTwice = (words: string) =>
     Effect.gen(function* () {
       const held = yield* setup;
-      const { spoon, asks, says, passes } = held;
+      const { spoon, asks, says, passes, answers } = held;
       yield* asks(spoon, SPOON);
       yield* says(words);
       yield* passes(spoon, words);
+      yield* answers("J1", words);
       yield* minute;
       const again = yield* marked(held, spoon, "again", "请你本人确认：要合进本地 main 吗？");
       return { ...held, again };
@@ -653,6 +746,7 @@ describe("a card of an owner or an agent below", () => {
       // Passed on, their words answer it.
       yield* says("老板说勺子说明可以发给客户了");
       yield* passes(spoon, "老板说勺子说明可以发给客户了");
+      yield* held.answers("J1", "老板说勺子说明可以发给客户了");
       assert.deepEqual(sent().at(-1), ["send", "老板说勺子说明可以发给客户了"]);
       // Whether a yes to one act is one to another is read from the words, not told here.
       const push = yield* marked(held, spoon, "push", "勺子说明要推送吗？", "push");
@@ -679,7 +773,7 @@ describe("a card of an owner or an agent below", () => {
     }),
   );
 
-  it.effect("stays the user's when they spoke of another job, or only the Bot did", () =>
+  it.effect("stays the user's when only the Bot spoke of it, and is the Bot's to place", () =>
     Effect.gen(function* () {
       const held = yield* setup;
       const { world, spoon, plate, asks, says, passes } = held;
@@ -689,10 +783,8 @@ describe("a card of an owner or an agent below", () => {
       assert.isTrue(yield* passes(plate, "小李说碟子说明可以合了"));
       assert.isFalse(yield* passes(spoon, "小李说勺子说明也可以合了"));
       assert.isNotNull(yield* picks(held, spoon, "merge", "可以"));
-      const refused = yield* Effect.flip(
-        world.apply([{ op: "answer", ...asked, quote: "小李说碟子说明可以合了" }]),
-      );
-      assert.include(refused.message, "do not say that they are for J1");
+      // What the user said of the plate, the Bot may still read as of this job: it goes.
+      yield* world.apply([{ op: "answer", ...asked, quote: "小李说碟子说明可以合了" }]);
     }),
   );
 
@@ -723,131 +815,6 @@ describe("a card of an owner or an agent below", () => {
   );
 });
 
-describe("words that name no job", () => {
-  it.effect.each(["合吧", "行，合吧"])(
-    "are for none after talk of something else, though one job alone waits: %s",
-    (words) =>
-      Effect.gen(function* () {
-        const world = yield* makeJobWorld;
-        yield* world.says("写份勺子说明");
-        const { child } = yield* world.delegate(WINDOW, "勺子", { name: SPOON, result: "a" });
-        yield* minute;
-        yield* world.ask(child, "merge", "要合并到 main 吗？", ["合并", "先不合"]);
-        for (const reply of [
-          "灯泡文案有两段，要不要合成一段？",
-          "灯泡文案有两段，我觉得合成一段更顺。",
-        ]) {
-          yield* minute;
-          yield* world.says("灯泡文案给我看看");
-          yield* minute;
-          yield* world.end(WINDOW, "completed", reply);
-          yield* minute;
-          yield* world.says(words);
-          yield* Effect.flip(world.apply([{ op: "note", job: "J1", quote: words }]));
-          const { id } = questionsOf(yield* world.job("J1"))[0]!;
-          const refused = yield* Effect.flip(
-            world.apply([{ op: "answer", job: "J1", item: `i${id}`, quote: words }]),
-          );
-          assert.include(refused.message, "ask them once");
-        }
-        assert.isEmpty(world.sent);
-        assert.equal(questionsOf(yield* world.job("J1"))[0]!.status, "open");
-        // Asked with its name, they need not repeat it.
-        yield* world.end(WINDOW, "completed", "是说勺子说明可以合了吗？");
-        yield* minute;
-        yield* world.says("对");
-        yield* world
-          .jobs()
-          .passUserWords(child, "用户说：“对”", world.threads.get(WINDOW)!.runs.at(-1)!.id);
-        assert.equal(questionsOf(yield* world.job("J1"))[0]!.status, "answered");
-      }),
-  );
-
-  it.effect("are for none when the Bot told them something else since the card came up", () =>
-    Effect.gen(function* () {
-      const { world, spoon, asks, says, isNoWordOn, waits } = yield* setup;
-      yield* world.startRun(WINDOW, { text: "a schedule", createdBy: "agent" });
-      yield* asks(spoon, SPOON);
-      yield* world.end(WINDOW, "completed", "灯泡文案有两段，我觉得合成一段更顺。");
-      yield* says("合吧");
-      yield* isNoWordOn("J1", spoon, "合吧");
-      assert.isTrue(yield* waits("J1"));
-    }),
-  );
-
-  it.effect("are for none when the Bot asked of one job and of something without a name", () =>
-    Effect.gen(function* () {
-      const { world, spoon, asks, says, isNoWordOn } = yield* setup;
-      yield* asks(spoon, SPOON);
-      yield* says("怎么样了？");
-      yield* world.end(WINDOW, "completed", "勺子说明要合并吗？灯泡文案的两段要不要合成一段？");
-      yield* says("合吧");
-      yield* isNoWordOn("J1", spoon, "合吧");
-    }),
-  );
-});
-
-describe("words that name a job in full", () => {
-  it.effect("are for each they name, whole, and close its card", () =>
-    Effect.gen(function* () {
-      const { spoon, plate, asks, says, passes, under, given, waits } = yield* setup;
-      yield* asks(spoon, SPOON);
-      yield* asks(plate, PLATE);
-      const words = "勺子说明和 J2 都合进去";
-      yield* says(words);
-      for (const child of [spoon, plate]) assert.isTrue(yield* passes(child, words));
-      for (const job of ["J1", "J2"] as const) assert.isFalse(yield* waits(job));
-      assert.deepEqual(
-        given().map((one) => one.words),
-        [words, words],
-      );
-      const text = yield* under(plate);
-      assert.include(text, JSON.stringify(words));
-      assert.include(text, "合并／推送／部署分开算");
-    }),
-  );
-
-  it("find it by number, name, or a name of its own that is no other's", () => {
-    const job = (id: number, name: string, aliases: ReadonlyArray<string> = []) =>
-      ({ job: { id, unfiled: false, body: { name, aliases } } }) as unknown as JobDetail;
-    const jobs = [
-      job(1, "网页弹窗", ["popup queue", "弹框"]),
-      job(2, "手机弹窗", ["popup queue", "木梳说明", "手机那个"]),
-      job(3, "木梳说明"),
-      job(4, "Checkout"),
-      job(5, "Checkout page"),
-      job(6, "周报"),
-      job(7, "周报"),
-    ];
-    const named = (text: string) => [...jobsNamedIn(jobs, text)].toSorted();
-    assert.deepEqual(named("网页弹窗可以合了，J2 先不合"), [1, 2]);
-    assert.deepEqual(named("弹框那个，行"), [1]);
-    assert.deepEqual(named("popup queue 合吧"), []);
-    assert.deepEqual(named("木梳说明合吧"), [3]);
-    assert.deepEqual(named("the checkout page can go"), [5]);
-    assert.deepEqual(named("both checkouts"), []);
-    assert.deepEqual(named("周报合吧"), []);
-    assert.deepEqual(named("网页那个合吧"), []);
-  });
-});
-
-it.effect("words with the job's name leave it to the Bot which of its cards they answer", () =>
-  Effect.gen(function* () {
-    const { world, spoon, asks, says, passes, sent, under } = yield* setup;
-    yield* asks(spoon, SPOON);
-    yield* world.ask(spoon, "join", "两段要不要合成一段？", ["合", "不合"]);
-    yield* says("勺子说明合并吧");
-    assert.isTrue(yield* passes(spoon, "勺子说明合并吧"));
-    assert.isEmpty(sent());
-    assert.include(yield* under(spoon), "用户还没回答，不算同意");
-    const [merge] = questionsOf(yield* world.job("J1"));
-    yield* world.apply([
-      { op: "answer", job: "J1", item: `i${merge!.id}`, quote: "勺子说明合并吧" },
-    ]);
-    assert.deepEqual(sent(), [[`merge ${SPOON}`, "勺子说明合并吧"]]);
-  }),
-);
-
 describe("words that take back what they just agreed to", () => {
   const restarts = (world: Effect.Success<typeof makeJobWorld>, owner: ThreadId) =>
     world.sent.flatMap((command) =>
@@ -859,11 +826,12 @@ describe("words that take back what they just agreed to", () => {
   it.effect("reach the owner before its next action, and do not stop it", () =>
     Effect.gen(function* () {
       yield* Effect.acquireRelease(Effect.sync(jobsGoLive), (off) => Effect.sync(off));
-      const { world, spoon, plate, asks, says, passes, under } = yield* setup;
+      const { world, spoon, plate, asks, says, passes, under, answers } = yield* setup;
       turnOver(spoon);
       yield* asks(spoon, SPOON);
       yield* says("合吧");
       yield* passes(spoon, "合吧");
+      yield* answers("J1", "合吧");
       yield* says("等等，先别合");
       const [told, ...more] = restarts(world, spoon);
       assert.isEmpty(more);
@@ -889,9 +857,9 @@ describe("words that take back what they just agreed to", () => {
       assert.isBelow(told!.text.indexOf('说："合吧"'), told!.text.indexOf('说："等等，先别合"'));
       assert.isEmpty(restarts(world, plate));
       assert.include(yield* under(plate), NONE);
-      // The Bot need not, and passing it on again tells it nothing new.
-      assert.isFalse(yield* passes(spoon, "等等，先别合"));
-      // What names another job is that one's: the owner reads it all the same, as no word on its own.
+      // The Bot need not; passed on, it is what they said to this job.
+      assert.isTrue(yield* passes(spoon, "等等，先别合"));
+      // What names another job the owner reads all the same, and judges.
       yield* says("碟子那个先放着");
       assert.lengthOf(restarts(world, spoon), 2);
       assert.match(yield* under(spoon), /又说："碟子那个先放着"（不一定是说你这件/u);
@@ -902,11 +870,12 @@ describe("words that take back what they just agreed to", () => {
   const agreed = Effect.gen(function* () {
     yield* Effect.acquireRelease(Effect.sync(jobsGoLive), (off) => Effect.sync(off));
     const held = yield* setup;
-    const { world, spoon, asks, says, passes } = held;
+    const { world, spoon, asks, says, passes, answers } = held;
     turnOver(spoon);
     yield* asks(spoon, SPOON);
     yield* says("行");
     assert.isTrue(yield* passes(spoon, "行"));
+    yield* answers("J1", "行");
     yield* world.end(WINDOW, "completed", "好，勺子说明合进主分支。");
     assert.isNull(checkUnread(spoon, "Bash"));
     yield* minute;
@@ -1053,10 +1022,12 @@ describe("words that take back what they just agreed to", () => {
 
   it.effect("take nothing from what the Bot then has to do with them", () =>
     Effect.gen(function* () {
-      const { world, spoon, asks, says, passes, waits, under } = yield* agreed;
+      const held = yield* agreed;
+      const { world, spoon, asks, says, passes, waits, under } = held;
       yield* world.ask(spoon, "push", "勺子说明要推送吗？", ["推送", "先不推"]);
       yield* says("可以");
       assert.isTrue(yield* passes(spoon, "可以"));
+      yield* held.answers("J1", "可以");
       assert.isFalse(yield* waits("J1"));
       const text = yield* under(spoon);
       assert.include(text, '用户本人说："可以"（回应："勺子说明要推送吗？"）');
@@ -1067,16 +1038,18 @@ describe("words that take back what they just agreed to", () => {
 
   it.effect("go along when the Bot passes on only the yes", () =>
     Effect.gen(function* () {
-      const { world, spoon, asks, says, given, under } = yield* setup;
+      const { world, spoon, asks, says, given, under, answers } = yield* setup;
       yield* asks(spoon, SPOON);
       yield* says("合吧");
       const { id } = world.threads.get(WINDOW)!.runs.at(-1)!;
       yield* says("等等，先别合");
       yield* world.jobs().passUserWords(spoon, "用户说：“合吧”", id);
+      // It goes along for the owner to judge, as all they said meanwhile.
+      assert.match(yield* under(spoon), /又说："等等，先别合"（不一定是说你这件/u);
+      yield* answers("J1", "合吧");
       const [answer] = given();
       assert.equal(answer!.words, "合吧");
       assert.include(answer!.context, "紧接着又说：\n用户：等等，先别合");
-      assert.include(yield* under(spoon), '用户本人说："等等，先别合"');
     }),
   );
 
@@ -1094,7 +1067,7 @@ describe("words that take back what they just agreed to", () => {
       yield* says("合并：直接合");
       yield* says("等等，先别合");
       assert.lengthOf(restarts(world, spoon), 1);
-      assert.include(yield* under(spoon), '用户本人说："等等，先别合"');
+      assert.match(yield* under(spoon), /又说："等等，先别合"（不一定是说你这件/u);
     }),
   );
 
@@ -1119,12 +1092,9 @@ describe("words that take back what they just agreed to", () => {
       assert.isTrue(yield* passes(spoon, "勺子说明合吧"));
       yield* world.end(WINDOW, "completed", "好，勺子说明这就合。");
       yield* says("等等，先别合");
-      assert.isFalse(yield* passes(spoon, "等等，先别合"));
+      assert.isTrue(yield* passes(spoon, "等等，先别合"));
       assert.include(yield* under(spoon), "转告你用户叫停的，不用核对，先停");
-      const refused = yield* Effect.flip(
-        world.apply([{ op: "note", job: "J1", quote: "等等，先别合" }]),
-      );
-      assert.include(refused.message, 'A "stop" needs no proof');
+      yield* world.apply([{ op: "note", job: "J1", quote: "等等，先别合" }]);
     }),
   );
 });
@@ -1157,7 +1127,8 @@ describe("the context under the words", () => {
 
   it.effect("has the last messages as written, who wrote them, and no code or password", () =>
     Effect.gen(function* () {
-      const { world, spoon, plate, asks, says, passes, given } = yield* setup;
+      const held = yield* setup;
+      const { world, spoon, plate, asks, says, passes, given } = held;
       yield* world.end(spoon, "completed", "勺子的内部结果");
       yield* says("很早以前的一句");
       yield* world.end(WINDOW, "completed", "好。");
@@ -1169,6 +1140,7 @@ describe("the context under the words", () => {
       yield* world.ask(plate, "secret", "碟子的内部问题？");
       yield* says("勺子说明合吧");
       yield* passes(spoon, "勺子说明合吧");
+      yield* held.answers("J1", "勺子说明合吧");
       const { context } = given()[0]!;
       const lines = [
         "这句话之前（原文，先后顺序）：",

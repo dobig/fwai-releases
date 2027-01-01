@@ -84,8 +84,6 @@ describe("the user's word that drops, parks or takes up a job", () => {
     ["a part", "标语那个放弃吧，先等等", "标语那个放弃吧"],
     ["a part", "今天做不完的话，标语那个放弃吧", "标语那个放弃吧"],
     ["a part", "小王发消息，标语那个放弃吧", "标语那个放弃吧"],
-    ["another job by name", "仓库总览放弃吧", "仓库总览放弃吧"],
-    ["another job by number", "J2 放弃吧", "J2 放弃吧"],
     ["not what they wrote", "好的", "标语放弃"],
   ] as const)("is none when it is %s: %s", ([, text, quote]) =>
     Effect.gen(function* () {
@@ -96,6 +94,17 @@ describe("the user's word that drops, parks or takes up a job", () => {
       yield* Effect.flip(world.apply([without]));
       assert.equal(yield* judgment("J1"), "open");
     }),
+  );
+
+  it.effect.each(["仓库总览放弃吧", "J2 放弃吧"])(
+    "names another job, and which one it drops is still the Bot's to judge: %s",
+    (text) =>
+      Effect.gen(function* () {
+        const { world, says, close, judgment } = yield* setup;
+        yield* says(text);
+        yield* world.apply([close("J1", "dropped", text)]);
+        assert.equal(yield* judgment("J1"), "dropped");
+      }),
   );
 
   it.effect("taken up again, may be a question too", () =>
@@ -111,24 +120,30 @@ describe("the user's word that drops, parks or takes up a job", () => {
     }),
   );
 
-  it.effect("counts in the message being answered only, and for nothing that is final", () =>
-    Effect.gen(function* () {
-      const { world, says, close, refuses } = yield* setup;
-      const text = "这个不要了";
-      yield* says(text);
-      yield* world.end(WINDOW, "completed", "好。");
-      yield* says("进度怎么样了");
-      yield* refuses(close("J1", "dropped", text), "said before");
-      yield* world.apply([{ op: "condition", job: "J1", text: "用户看过" }]);
-      const [condition] = itemsOf(yield* world.job("J1"), "condition");
-      yield* says("这个不用看了");
-      for (const op of [
-        { op: "condition", item: `i${condition!.id}`, as: "waived" },
-        { op: "close", as: "done" },
-      ] as const) {
-        yield* Effect.flip(world.apply([{ ...op, job: "J1", quote: "这个不用看了", why: WHY }]));
-      }
-    }),
+  it.effect(
+    "counts in the message being answered only, and what it waives is the Bot's to read",
+    () =>
+      Effect.gen(function* () {
+        const { world, says, close, refuses } = yield* setup;
+        const text = "这个不要了";
+        yield* says(text);
+        yield* world.end(WINDOW, "completed", "好。");
+        yield* says("进度怎么样了");
+        yield* refuses(close("J1", "dropped", text), "said before");
+        yield* world.apply([{ op: "condition", job: "J1", text: "用户看过" }]);
+        const [condition] = itemsOf(yield* world.job("J1"), "condition");
+        const waives = {
+          op: "condition",
+          job: "J1",
+          item: `i${condition!.id}`,
+          as: "waived",
+        } as const;
+        // Words of an earlier message waive nothing.
+        yield* Effect.flip(world.apply([{ ...waives, quote: text }]));
+        yield* says("这个不用看了");
+        yield* world.apply([{ ...waives, quote: "这个不用看了" }]);
+        assert.equal(itemsOf(yield* world.job("J1"), "condition")[0]!.status, "waived");
+      }),
   );
 
   it.effect("said again, is not of a job that had ended before", () =>

@@ -84,7 +84,6 @@ import {
   noteText,
 } from "./jobModel.ts";
 import {
-  answeredInWords,
   applyOperations,
   askedRef,
   commitsIn,
@@ -137,21 +136,21 @@ import {
   plain,
   repeats,
   type UserMessage,
+  USER_MESSAGES_READ,
   USER_WORDS_MAX,
   type WindowReply,
   type WordsAround,
 } from "./jobUserWords.ts";
-import { contextOf, heardOnCard, heardWords, IN_TURN, quotedLine } from "./jobContext.ts";
+import { heardOnCard, heardWords, IN_TURN } from "./jobContext.ts";
 import { isCardReply, jobThreadsAre, wroteOn } from "./jobWordsSent.ts";
 import {
-  askedInstead,
+  askedApart,
+  askedFactsText,
+  askedLastLine,
+  contextOf,
   isAtOnce,
   isOnRecord,
-  questionBefore,
-  questionAnswered,
   questionsIn,
-  shownBy,
-  standingOf,
 } from "./jobMeant.ts";
 
 /** The usual notices get this long to bring the Bot to a job before it is woken for one. */
@@ -161,7 +160,6 @@ const WAKE_ANYWAY_MS = 5 * 60_000;
 const WAKES_PER_GAP = 2;
 /** No news from anything that runs for this long is said in the list; it wakes nobody. */
 const QUIET_MS = 30 * 60_000;
-const USER_MESSAGES_READ = 300;
 /** What the Bot passes on was said lately; older words may have been about something else. */
 const WORDS_READ = 20;
 const LANGUAGE_READ = 20;
@@ -284,7 +282,7 @@ export class JobService extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<string>, Failure>;
     /**
      * Puts on the job's record, whole, the messages of the user's that one of the Bot's to its agent
-     * quotes from, when they are their word on this job (`standingOf`); false when none was added.
+     * quotes from; false when none was added.
      */
     readonly passUserWords: (
       threadId: ThreadId,
@@ -293,14 +291,20 @@ export class JobService extends Context.Service<
       runId: RunId | undefined,
     ) => Effect.Effect<boolean, Failure>;
     /**
-     * Why the user's words in a message of the Bot's to the thread's owner did not go on its record:
-     * they had just been asked about another job. Null when that is not so.
+     * For the Bot, once the user's words in its message to the thread's owner are on its record:
+     * that they had just been asked about another job, or wrote before it was opened. A fact to
+     * see, not a refusal; null when there is none.
      */
-    readonly saidOfAnother: (
+    readonly passedApart: (
       threadId: ThreadId,
       message: string,
       runId: RunId | undefined,
     ) => Effect.Effect<string | null, Failure>;
+    /**
+     * For the window's turn that answers the user: what they had been asked last before they wrote,
+     * what else waited, and what was said since. Null when nothing waited for them.
+     */
+    readonly askedFacts: (runId: RunId) => Effect.Effect<string | null, Failure>;
     /** What goes under a message to the thread, and what its sender should do about it. */
     readonly consentFor: (
       threadId: ThreadId,
@@ -1220,25 +1224,38 @@ const make = Effect.gen(function* () {
       );
   };
 
-  /** Puts on the job's record what `message` quotes of the user's word on it. */
+  /** The user's messages `message` quotes, the latest where the same words were said again. */
+  const quotedIn = Effect.fnUntraced(function* (
+    details: ReadonlyArray<JobDetail>,
+    message: string,
+    runId: RunId | undefined,
+  ) {
+    const written = yield* usersMessages(details, { runId, answersUser: runId !== undefined });
+    const users = written.filter(({ turn }) => turn !== undefined);
+    const quoted = users.filter(
+      ({ own }) => own !== "" && own.length <= USER_WORDS_MAX && repeats(message, own),
+    );
+    // Of words said before, only the latest time: the others were about what stood around them.
+    return {
+      written,
+      users,
+      said: quoted.some(({ now }) => now) ? quoted.filter(({ now }) => now) : quoted.slice(-1),
+    };
+  });
+
+  /**
+   * Puts on the job's record what `message` quotes of the user's: the Bot sends it to this job's
+   * owner, so it is this job's. A card it answers stays open for the Bot to answer (`askForConsent`).
+   */
   const recordWords = Effect.fnUntraced(function* (
     before: JobDetail,
     message: string,
     runId: RunId | undefined,
   ) {
-    const written = yield* usersMessages(
-      [before],
-      { runId, answersUser: runId !== undefined },
-      WORDS_READ,
-    );
-    const users = written.filter(({ turn }) => turn !== undefined);
-    const quoted = users.filter(({ own }) => repeats(message, own));
-    if (quoted.length === 0) return false;
-    // The same words said before were about what they were asked then.
-    const said = quoted.some(({ now }) => now) ? quoted.filter(({ now }) => now) : quoted;
+    const { written, users, said } = yield* quotedIn([before], message, runId);
+    if (said.length === 0) return false;
     const around = yield* wordsAround(said, [before], written);
     const now = yield* Clock.currentTimeMillis;
-    const effects: Array<JobEffect> = [];
     const taken = new Set<string>();
     const after = users.reduce((detail, one, index) => {
       const previous = users[index - 1];
@@ -1246,21 +1263,19 @@ const make = Effect.gen(function* () {
       const isMore =
         previous !== undefined && taken.has(previous.id) && isAtOnce(previous, one, around);
       if (!said.includes(one) && !isMore) return detail;
-      const standing = standingOf(detail, one, around);
-      if (standing === null) return detail;
+      if (one.own === "" || one.own.length > USER_WORDS_MAX) return detail;
       taken.add(one.id);
       if (isOnRecord(detail, one)) return detail;
       const context = contextOf(detail, one, around);
-      const asked = standing === "clear" ? questionAnswered(detail, one, around) : null;
-      if (asked === null) return withNote(detail, one, now, false, context);
-      const { text } = shownBy(asked, one.at, around.replies)!;
-      const words = answeredInWords(detail, asked, one, text, now, context);
-      if (words.effect !== undefined) effects.push(words.effect);
-      return words.detail;
+      if (said.includes(one)) return withNote(detail, one, now, false, context);
+      // What follows is not the Bot's to pass on, and maybe of something else.
+      const words = heardWords(one.own, "");
+      return words === null || itemsOf(detail, "note").some(({ body }) => body.messageId === one.id)
+        ? detail
+        : withHeard(detail, one, words, now, context);
     }, before);
     if (after === before) return false;
     yield* save(before, progressed(after, now), "said", "bot", now);
-    for (const effect of effects) if (effect.type === "respond") yield* respond(effect);
     return true;
   });
 
@@ -1710,6 +1725,18 @@ const make = Effect.gen(function* () {
       );
   });
 
+  /** A correction of the Bot's to the owner, in the turn it is at or else its next. */
+  const correct = Effect.fnUntraced(function* (
+    { jobId, text }: Extract<JobEffect, { type: "correct" }>,
+    key: string,
+  ) {
+    const detail = yield* store.detail(jobId);
+    if (detail === null) return;
+    const current = yield* ownersRun(detail);
+    const told = current !== null && (yield* writeOwner(detail, key, text, current.run.id));
+    if (!told) yield* writeOwner(detail, `${key}:next`, text);
+  });
+
   /** Has the stopped owner go on; false when it takes no message. */
   const resume = Effect.fnUntraced(function* (detail: JobDetail, operationId: string) {
     const resumedAt = yield* Clock.currentTimeMillis;
@@ -1815,27 +1842,26 @@ const make = Effect.gen(function* () {
       !isOnRecord(detail, one);
     if (running.size === 0 && !open.some(goesOn)) return;
     const around = one === undefined ? NOTHING_AROUND : yield* wordsAround([one], open, written);
-    const question = one === undefined ? null : questionBefore(one, around);
-    const context = question === null ? "" : `说这句之前，用户刚被问的是：${quotedLine(question)}`;
     for (const detail of open) {
-      const isMore =
-        goesOn(detail) &&
-        words === one!.own &&
-        isAtOnce(previous!, one!, around) &&
-        standingOf(detail, one!, around) !== null &&
-        // Its card is still to be answered with them, which the Bot does.
-        questionAnswered(detail, one!, around) === null;
+      const isMore = goesOn(detail) && words === one!.own && isAtOnce(previous!, one!, around);
+      const context = one === undefined ? "" : (askedLastLine(detail, one, around) ?? "");
       const run = running.get(detail.job.id);
       if (!isMore && run === undefined) continue;
       const now = yield* Clock.currentTimeMillis;
       const isKnown =
         (one !== undefined && isOnRecord(detail, one)) ||
         itemsOf(detail, "note").some(({ body }) => body.messageId === id);
-      const after = isMore
-        ? progressed(withNote(detail, one!, now, false, contextOf(detail, one!, around)), now)
-        : isKnown
-          ? detail
-          : withHeard(detail, { id, threadId, at }, words, now, context);
+      // Whether it is about this job too is for whoever reads it, as for all they say meanwhile.
+      const heardNow = isKnown
+        ? detail
+        : withHeard(
+            detail,
+            { id, threadId, at },
+            words,
+            now,
+            isMore ? contextOf(detail, one!, around) : context,
+          );
+      const after = isMore && heardNow !== detail ? progressed(heardNow, now) : heardNow;
       yield* save(detail, after, isMore ? "said" : "facts", isMore ? "user" : "system", now);
       const news = `你的用户 ${clockTime(at)} 又说了一句，在下面的记录里。不一定是说你这件：不是反悔就接着做，不用为它停下，也不用回应；反悔了、要等，就不要做还没做的，已经做了的说清楚做到哪里。你问过的事，答案会另外给你。${IN_TURN} Your user has just written again, in the record below, maybe about something else. Unless it takes back or puts off what they agreed to, go on without a word about it.`;
       const told = run !== undefined && (yield* writeOwner(after, keyFor(detail), news, run.id));
@@ -2076,7 +2102,9 @@ const make = Effect.gen(function* () {
       const unseen = itemsOf(reported, "note").filter(
         ({ status, body }) => status === "active" && body.by === "user" && !body.seenByOwner,
       );
-      const decided = questionsOf(reported).filter(({ body }) => body.forOwner === true);
+      const decided = questionsOf(reported).filter(
+        ({ status, body }) => status === "answered" && body.forOwner === true,
+      );
       const read = unseen.reduce(
         (detail, note) => changeItem(detail, note, { body: { seenByOwner: true } }),
         reported,
@@ -2188,6 +2216,7 @@ const make = Effect.gen(function* () {
         now,
         separations: yield* store.separations,
         trees,
+        windowId: yield* agents.currentWindow,
       });
       if (isRefusal(outcome)) return yield* outcome;
       const key = `${caller.runId}:${yield* store.revision}`;
@@ -2238,6 +2267,13 @@ const make = Effect.gen(function* () {
         }
         if (effect.type === "respond") {
           yield* respond(effect);
+          continue;
+        }
+        if (effect.type === "correct") {
+          yield* correct(
+            effect,
+            `${FWAI_JOB_NOTE_IDS.ask}${key}:J${effect.jobId}:i${effect.item}:correct`,
+          );
           continue;
         }
         const { resumed, left } = yield* goOn(effect, `${caller.runId}:J${effect.jobId}:${now}`);
@@ -2369,6 +2405,8 @@ const make = Effect.gen(function* () {
             yield* respond(effect);
             continue;
           }
+          // Only the Bot withdraws its own words.
+          if (effect.type === "correct") continue;
           const { left } = yield* goOn(effect, operationId);
           if (left !== "" && outcome.askIfNeeded !== undefined) {
             ask = `${outcome.askIfNeeded}${left}`;
@@ -2615,16 +2653,22 @@ const make = Effect.gen(function* () {
       const before = yield* jobOf(threadId);
       return before !== null && isOpen(before) && (yield* recordWords(before, message, runId));
     }, lock),
-    saidOfAnother: Effect.fn("JobService.saidOfAnother")(function* (threadId, message, runId) {
+    passedApart: Effect.fn("JobService.passedApart")(function* (threadId, message, runId) {
       const detail = yield* jobOf(threadId);
       if (detail === null || runId === undefined || !isOpen(detail)) return null;
-      const written = yield* usersMessages([detail], { runId, answersUser: true }, WORDS_READ);
-      const said = written.findLast(
-        (one) => one.now && one.turn !== undefined && repeats(message, one.own),
-      );
-      if (said === undefined || isOnRecord(detail, said)) return null;
-      const around = yield* wordsAround([said], [detail], written);
-      return standingOf(detail, said, around) === null ? askedInstead(detail, said, around) : null;
+      const { written, said } = yield* quotedIn([detail], message, runId);
+      const one = said.at(-1);
+      if (one === undefined) return null;
+      const around = yield* wordsAround([one], [detail], written);
+      return askedApart(detail, one, around).trim() || null;
+    }),
+    askedFacts: Effect.fn("JobService.askedFacts")(function* (runId) {
+      const written = yield* usersMessages([], { runId, answersUser: true }, WORDS_READ);
+      const now = written.filter(({ now, turn }) => now && turn !== undefined);
+      const first = now[0];
+      if (first === undefined) return null;
+      const last = now.at(-1)!;
+      return askedFactsText(yield* wordsAround([first, last], [], written), first, last);
     }),
     consentFor: Effect.fn("JobService.consentFor")(function* (threadId) {
       const detail = yield* jobOf(threadId);

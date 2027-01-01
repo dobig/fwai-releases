@@ -33,13 +33,15 @@ import {
 import { answerIn, isOption } from "./jobAnswers.ts";
 import { askedInFull, beforeCard, onlyTheUser, pickedBefore, stamp } from "./jobConsent.ts";
 import type { MergedCommits } from "./JobFolders.ts";
-import { contextOf, withContext } from "./jobContext.ts";
-import { askedInstead, askedLast, isOnRecord, shownBy, standingOf } from "./jobMeant.ts";
+import { withContext } from "./jobContext.ts";
+import { askedApart, contextOf, isOnRecord, shownBy } from "./jobMeant.ts";
 import {
   cannotEnd,
   type Ending,
   pickedFor,
   plain,
+  USER_MESSAGES_READ,
+  USER_WORDS_MAX,
   type UserMessage,
   type WordsAround,
 } from "./jobUserWords.ts";
@@ -59,6 +61,10 @@ export interface OperationInput {
   readonly merges: ReadonlyMap<number, MergedCommits>;
   /** For telling whose job the user's words are about; also jobs that ended since they wrote. */
   readonly around: WordsAround;
+  /** By job: the user's words this call takes off another job to put on it. */
+  readonly refiled?: ReadonlyMap<number, ReadonlyArray<UserMessage>>;
+  /** The Bot's window, where the user's words may be of any job. */
+  readonly windowId?: string | null;
 }
 
 /** What must happen outside the record once the change is stored. */
@@ -73,6 +79,14 @@ export type JobEffect =
       readonly answers: Readonly<Record<string, string>>;
     }
   | { readonly type: "stop"; readonly jobId: number; readonly dropped: boolean }
+  | {
+      /** Words of the user's the Bot had put on this job by mistake: its owner is told. */
+      readonly type: "correct";
+      readonly jobId: number;
+      /** What they were on record as. */
+      readonly item: number;
+      readonly text: string;
+    }
   | {
       /** A dropped or parked job was taken up again. */
       readonly type: "go_on";
@@ -103,34 +117,43 @@ const quoted = (input: OperationInput, quote: string): UserMessage =>
   refuse(
     "`quote` must be your user's exact words, from this window or a thread of the job. For a decision of your own pass `text` instead.",
   );
-/** A pick on a card says what it is about; a "yes" to a reply in words often does not. */
 const askThem = (detail: JobDetail) =>
   `ask your user now: call \`ask\` for ${jobLabel(detail.job.id)}, then end your reply with an options block whose \`id\` is the number it gives you. What they pick there, or write in answer, counts.`;
-/** The message whose words go on the job's record as the user's, or change it in their name. */
-const wordOn = (
+/**
+ * Whether a message can be the user's word on this job at all: written whole, in the window or a
+ * thread of the job, or clicked for it. Which job the words are about is the Bot's to judge.
+ */
+const mayBeFor = (detail: JobDetail, message: UserMessage) =>
+  message.decides !== undefined
+    ? message.decides === detail.job.id
+    : message.own !== "" &&
+      message.own.length <= USER_WORDS_MAX &&
+      (message.turn !== undefined ||
+        detail.runs.some(({ threadId }) => threadId === message.threadId));
+/** The words this call takes off another job for this one, when the quote is of them. */
+const refiledAs = (input: OperationInput, detail: JobDetail, quote: string) =>
+  input.refiled
+    ?.get(detail.job.id)
+    ?.findLast((message) => plain(message.own).includes(plain(quote)));
+/** The message a quote of the user's is from; the same words said before were said then. */
+const wroteIt = (
   input: OperationInput,
   detail: JobDetail,
   quote: string,
-  answers = false,
-): UserMessage => {
-  const all = input.said.filter(({ own }) => plain(own).includes(plain(quote)));
-  // The same words said before were about what they were asked then.
-  const wrote = all.some(({ now }) => now) ? all.filter(({ now }) => now) : all;
-  const latest = wrote.at(-1);
-  const instead = latest === undefined ? null : askedInstead(detail, latest, input.around);
-  const label = jobLabel(detail.job.id);
-  return (
-    wrote.findLast((message) => {
-      const standing = standingOf(detail, message, input.around);
-      return standing !== null && !(answers && standing === "goes on");
-    }) ??
-    refuse(
-      wrote.length === 0
-        ? `\`quote\` must be your user's exact words, written in this window since ${label} was opened or in a thread of it. Otherwise pass \`text\`, which is not taken for theirs.`
-        : `These are your user's exact words, but they do not say that they are for ${label}: they have no part of its name, and it is not the one thing they were asked right before. Also if you think so, ask them once, in one short sentence with the job's name in full (with several, all their names), and take what they say then; no second card, and no words for them to repeat. A "stop" needs no proof: send its owner that at once. A wish that agrees to nothing you can keep as \`text\`, which is not taken for theirs.${instead === null ? "" : ` ${instead}`}`,
-    )
+): UserMessage | undefined => {
+  const refiled = refiledAs(input, detail, quote);
+  if (refiled !== undefined) return refiled;
+  const all = input.said.filter(
+    (message) => mayBeFor(detail, message) && plain(message.own).includes(plain(quote)),
   );
+  return (all.some(({ now }) => now) ? all.filter(({ now }) => now) : all).at(-1);
 };
+/** The message whose words go on the job's record as the user's, or change it in their name. */
+const wordOn = (input: OperationInput, detail: JobDetail, quote: string): UserMessage =>
+  wroteIt(input, detail, quote) ??
+  refuse(
+    `fwai finds no message of your user's with these exact words, among the last ${USER_MESSAGES_READ} they wrote in this window and what they wrote in a thread of ${jobLabel(detail.job.id)}. \`quote\` must be their words as written. What they did not write you can keep as \`text\`, which is not taken for theirs.`,
+  );
 /** The answer to a card of the job, which fwai put on record when it came. */
 const onRecord = (input: OperationInput, detail: JobDetail, quote: string) =>
   input.said.findLast(
@@ -148,19 +171,17 @@ const answeredWith = (
   item: ItemOf<"question">,
   quote: string,
 ): { readonly message: UserMessage } | { readonly card: ItemOf<"question"> } => {
-  const recorded = input.said.findLast(
-    (message) => plain(message.own).includes(plain(quote)) && isOnRecord(detail, message),
-  );
+  const recorded =
+    refiledAs(input, detail, quote) ??
+    input.said.findLast(
+      (message) => plain(message.own).includes(plain(quote)) && isOnRecord(detail, message),
+    );
   if (recorded !== undefined) return { message: recorded };
   const wroteNow = input.said.some(
     (message) => message.now && plain(message.own).includes(plain(quote)),
   );
   const card = wroteNow ? undefined : pickedBefore(detail, item, quote);
-  return card === undefined ? { message: wordOn(input, detail, quote, true) } : { card };
-};
-const isSaidOf = (detail: JobDetail, message: UserMessage, around: WordsAround) => {
-  const standing = standingOf(detail, message, around);
-  return standing === "clear" || standing === "partly";
+  return card === undefined ? { message: wordOn(input, detail, quote) } : { card };
 };
 const decidedNow = (
   input: OperationInput,
@@ -176,10 +197,10 @@ const decidedNow = (
         (message) =>
           message.now &&
           (pickedFor(detail, message, quote) ||
-            (plain(message.own).includes(plain(quote)) && isSaidOf(detail, message, input.around))),
+            (mayBeFor(detail, message) && plain(message.own).includes(plain(quote)))),
       ) ??
       refuse(
-        `Only your user decides this, in the message you are answering, and plainly about ${jobLabel(detail.job.id)}: they name it, or answer the one question you just asked for it. Do not try other words, ${askThem(detail)}`,
+        `Only your user decides this, in the message you are answering: \`quote\` must be their words from it, as written. If they said nothing of it there, ${askThem(detail)}`,
       ));
 
 /** The user's message that drops, parks or takes up a job, and what the Bot takes it to mean. */
@@ -200,7 +221,7 @@ const endedBy = (
     .filter(({ text }) => plain(text).includes(plain(quote)))
     .map((message) => ({
       message,
-      not: cannotEnd(detail, message, quote, input.around, ending),
+      not: cannotEnd(detail, message, quote),
     }));
   const message = found.findLast(({ not }) => not === null)?.message;
   if (message === undefined) {
@@ -426,13 +447,25 @@ export const withNote = (
   seen: boolean,
   context: string,
 ): JobDetail => {
+  const notes = itemsOf(detail, "note");
+  if (
+    notes.some(
+      ({ status, body }) =>
+        status === "active" && body.messageId === message.id && body.heard !== true,
+    )
+  ) {
+    return detail;
+  }
   const note = newNote(message, message.own, now, seen, {
     saidAt: message.at,
     ...(context === "" ? {} : { context }),
   });
-  return itemsOf(detail, "note").some(({ ref }) => ref === note.ref)
-    ? detail
-    : withItem(detail, note);
+  // Taken off this job before, it keeps that ref in its history.
+  let ref = note.ref;
+  for (let again = 1; notes.some((one) => one.ref === ref); again += 1) {
+    ref = `${note.ref}:${again}`;
+  }
+  return withItem(detail, { ...note, ref });
 };
 
 /** What the user said while the owner could still act on their yes: only a stop is read from it. */
@@ -455,7 +488,7 @@ export const withHeard = (
 };
 
 /** The question as the user's own message answers it, all of it and whatever it says. */
-export const answeredInWords = (
+const answeredInWords = (
   start: JobDetail,
   item: ItemOf<"question">,
   message: UserMessage,
@@ -1013,21 +1046,15 @@ const reopen = (
       : op.quote === undefined
         ? undefined
         : userSaid(input, start, op.quote);
-  // Short words take a job up, but do not stand as the user's for what it is to do.
-  const theirs =
-    said !== undefined &&
-    (judgment === "done" || said.own === "" || isSaidOf(start, said, input.around))
-      ? said
-      : undefined;
   const back = judgment === "done" ? null : takenUp(start, now);
   let detail = back?.detail ?? start;
   for (const item of itemsOf(detail, "condition")) {
     const repeats = judgment === "done" && item.body.proof === "system" && item.status === "met";
-    if (`i${item.id}` === op.item) detail = heldAgain(detail, item, theirs, now);
+    if (`i${item.id}` === op.item) detail = heldAgain(detail, item, said, now);
     else if (repeats)
       detail = changeItem(detail, item, { status: "unmet", endedAt: null, body: { since: now } });
   }
-  if (op.text !== undefined) detail = withCondition(detail, theirs, op.text, now, op.proof);
+  if (op.text !== undefined) detail = withCondition(detail, said, op.text, now, op.proof);
   return {
     detail: progressed(
       withJob(
@@ -1069,6 +1096,110 @@ export const outputOf = (url: string, text: string | undefined, now: number) => 
   const ref =
     pull === null ? `${type}:${url}` : `pr:${pull[1]}/${pull[2]}#${pull[3]}`.toLowerCase();
   return newItem("output", ref, "active", { type, url, text: text ?? url }, now);
+};
+
+/** The user's message a note or an answer in their words has on record, if it has one. */
+const wordsOf = (item: JobDetail["items"][number] | undefined): string | undefined =>
+  item?.kind === "note"
+    ? item.status === "active" && item.body.by === "user" && item.body.heard !== true
+      ? item.body.messageId
+      : undefined
+    : item?.kind === "question" && item.status === "answered" && item.body.byUser === true
+      ? item.body.answeredBy
+      : undefined;
+
+const inItsThread = (detail: JobDetail, threadId: string | undefined) =>
+  detail.runs.some((run) => run.threadId === threadId);
+
+/** Words of the user's the Bot had put on the wrong job come off it, to go on the right one. */
+const withdrawn = (
+  start: JobDetail,
+  op: FwaiJobOperation,
+  input: OperationInput,
+): { readonly detail: JobDetail; readonly line: string; readonly effect?: JobEffect } => {
+  const label = jobLabel(start.job.id);
+  const item = start.items.find(({ id }) => `i${id}` === op.item);
+  if (item?.kind === "note" && item.body.heard === true) {
+    return refuse(
+      `fwai put i${item.id} on ${label} itself, since its owner could still act when they wrote it: it stays.`,
+    );
+  }
+  const wroteIn =
+    item?.kind === "note"
+      ? item.body.threadId
+      : input.said.find(({ id }) => id === wordsOf(item))?.threadId;
+  if (
+    (item?.kind === "note" && item.body.cut === true) ||
+    (wroteIn !== undefined && inItsThread(start, wroteIn))
+  ) {
+    return refuse(
+      `Your user wrote i${item!.id} in a thread of ${label} itself: it is of ${label}, and it stays.`,
+    );
+  }
+  if (wordsOf(item) === undefined) {
+    return refuse(
+      `Name with \`item\` your user's words that you put on ${label} by mistake: a note of theirs, or a question you answered with them. Only those come off, to go on the job they are about.`,
+    );
+  }
+  const to = op.to === undefined ? undefined : jobNumber(op.to);
+  if (to === undefined || to === start.job.id || !input.jobs.has(to)) {
+    return refuse(
+      "Withdrawing their words takes `to`, the job they are about: put them there too, with op note or answer and `quote`, in the same call.",
+    );
+  }
+  if (op.text === undefined) return refuse(`Say in \`text\` why i${item!.id} is not of ${label}.`);
+  const { now } = input;
+  const why = clip(op.text, 300);
+  if (item!.kind === "note") {
+    const { body } = item as ItemOf<"note">;
+    return {
+      detail: changeItem(start, item as ItemOf<"note">, {
+        status: "withdrawn",
+        endedAt: now,
+        body: { withdrawn: { why: op.text, to, at: now } },
+      }),
+      line: `i${item!.id} is off ${label}, and kept in its history with why.`,
+      effect: {
+        type: "correct",
+        jobId: start.job.id,
+        item: item!.id,
+        text: `fwai Bot 更正：用户 ${stamp(body.saidAt ?? body.at)} 说的 ${JSON.stringify(clip(body.text, 300))} 记错了任务，不是说你这件，已经从这件任务上撤下（${why}）。不要按它做；已经按它做了的，说清楚做到了哪里。 Correction: fwai Bot had put these words of your user's on your job by mistake and took them off. Do not act on them; say what you did on them already.`,
+      },
+    };
+  }
+  // What an agent was handed as the answer cannot be taken back from it: it is told, and asks again.
+  const question = item as ItemOf<"question">;
+  const answer = clip(question.body.answer ?? "", 300);
+  const asked = clip(question.body.inFull ?? question.body.text, 300);
+  const note = newItem(
+    "note",
+    `withdrawn:i${question.id}:${now}`,
+    "active",
+    {
+      text: `i${question.id} 的回答 ${JSON.stringify(answer)} 记错了任务，是 J${to} 的，已撤下：${why}`,
+      by: "bot",
+      at: now,
+      seenByOwner: true,
+    },
+    now,
+  );
+  return {
+    detail: withItem(
+      changeItem(start, question, {
+        status: "dropped",
+        endedAt: now,
+        body: { forOwner: undefined },
+      }),
+      note,
+    ),
+    line: `i${question.id} is off ${label}: nobody has answered it now, so ask again if it still needs an answer.`,
+    effect: {
+      type: "correct",
+      jobId: start.job.id,
+      item: question.id,
+      text: `fwai Bot 更正：你问的 ${JSON.stringify(asked)}，收到的回答 ${JSON.stringify(answer)} 是用户说别的任务的，记错了，已经撤下（${why}），不算用户的回答，也不算同意。不要按它做；已经做了的，说清楚做到了哪里；还要用户回答就再问一次。 Correction: the answer you were given was your user's words about another job, filed on yours by mistake. It answers nothing and agrees to nothing; ask again if you still need it.`,
+    },
+  };
 };
 
 const change = (
@@ -1180,12 +1311,6 @@ const change = (
       }
       const said = found?.message;
       if (said !== undefined) {
-        const last = askedLast(start, said, input.around);
-        if (last?.status === "open" && last.ref !== item.ref) {
-          return refuse(
-            `They were asked i${last.id} last, so that is what this answers, not i${item.id}.`,
-          );
-        }
         const shown = shownBy(item, said.at, input.around.replies);
         const words = answeredInWords(
           start,
@@ -1228,6 +1353,7 @@ const change = (
       );
     }
     case "note": {
+      if (op.as === "withdrawn") return withdrawn(start, op, input);
       let detail = start;
       if (op.quote !== undefined) {
         if (op.item === undefined && onRecord(input, start, op.quote) !== undefined) {
@@ -1267,10 +1393,67 @@ const change = (
   }
 };
 
+/**
+ * The user's words each withdrawal in the call takes off a job, by the job they go to: a quote of
+ * them there is of that message, also when they said the same since or it is older than fwai reads.
+ * Only words that may be the user's word on that job at all, as any quote must be.
+ */
+const refiledIn = (ops: ReadonlyArray<FwaiJobOperation>, input: OperationInput) => {
+  const refiled = new Map<number, Array<UserMessage>>();
+  for (const op of ops) {
+    if (op.op !== "note" || op.as !== "withdrawn" || op.job === undefined || op.to === undefined) {
+      continue;
+    }
+    const from = input.jobs.get(jobNumber(op.job));
+    const into = input.jobs.get(jobNumber(op.to));
+    const item = from?.items.find(({ id }) => `i${id}` === op.item);
+    const messageId = wordsOf(item);
+    if (from === undefined || into === undefined || messageId === undefined) continue;
+    const found = input.said.find(({ id }) => id === messageId);
+    const message =
+      found === undefined
+        ? savedAs(input, from, into, item!, messageId)
+        : mayBeFor(into, found)
+          ? found
+          : undefined;
+    if (message === undefined) continue;
+    const to = into.job.id;
+    refiled.set(to, [...(refiled.get(to) ?? []), message]);
+  }
+  return refiled;
+};
+/**
+ * A note of the user's as a job has it on record, for one older than fwai reads: whole, and written
+ * in the window or a thread of the job it goes to. An answer does not keep where they wrote it.
+ */
+const savedAs = (
+  input: OperationInput,
+  from: JobDetail,
+  into: JobDetail,
+  item: JobDetail["items"][number],
+  id: string,
+): UserMessage | undefined => {
+  if (item.kind !== "note") return undefined;
+  const { text, threadId, cut, saidAt, at } = item.body;
+  if (
+    cut === true ||
+    text.trim() === "" ||
+    text.length > USER_WORDS_MAX ||
+    threadId === undefined ||
+    inItsThread(from, threadId) ||
+    (threadId !== input.windowId && !inItsThread(into, threadId))
+  ) {
+    return undefined;
+  }
+  return { id, threadId, text, own: text, now: false, at: saidAt ?? at, answers: [] };
+};
+
 const applyAll = (
   ops: ReadonlyArray<FwaiJobOperation>,
-  input: OperationInput,
+  given: OperationInput,
 ): OperationOutcome => {
+  const refiled = refiledIn(ops, given);
+  const input = refiled.size === 0 ? given : { ...given, refiled };
   const jobs = new Map(input.jobs);
   const created: Array<JobDetail> = [];
   const lines: Array<string> = [];
@@ -1368,8 +1551,34 @@ const applyAll = (
     }
     const { detail, line, effect } = change(start, op, { ...input, jobs });
     jobs.set(id, detail);
-    lines.push(line);
+    const said = op.quote === undefined ? undefined : wroteIt(input, start, op.quote);
+    lines.push(
+      said === undefined
+        ? line
+        : `${line}${askedApart(start, said, input.around, op.op === "answer" ? op.item : undefined)}`,
+    );
     if (effect !== undefined) effects.push(effect);
+  }
+  for (const op of ops) {
+    if (op.op !== "note" || op.as !== "withdrawn") continue;
+    const messageId = wordsOf(
+      input.jobs.get(jobNumber(op.job!))?.items.find(({ id }) => `i${id}` === op.item),
+    );
+    const into = jobs.get(jobNumber(op.to!))!;
+    const isThere =
+      isOpen(into) &&
+      (itemsOf(into, "note").some(
+        ({ status, body }) =>
+          status === "active" && body.messageId === messageId && body.heard !== true,
+      ) ||
+        itemsOf(into, "question").some(
+          ({ status, body }) => status === "answered" && body.answeredBy === messageId,
+        ));
+    if (!isThere) {
+      refuse(
+        `Put their words on ${op.to} in the same call (op note with \`job\` ${op.to} and \`quote\`): withdrawing is only for words you put on the wrong job.`,
+      );
+    }
   }
   return { jobs, created, lines, effects, separated };
 };

@@ -1,4 +1,4 @@
-// fwai: what the user wrote themselves, and the jobs it names (which job it is for: `jobMeant.ts`).
+// fwai: what the user wrote themselves, and the jobs it names (what stood around it: `jobMeant.ts`).
 // Kept is always all they wrote, never the part the Bot quotes: a "do not" can stand before it.
 import {
   type InlineOptionsQuestion,
@@ -25,6 +25,8 @@ export interface UserMessage {
   readonly decides?: number;
 }
 
+/** What fwai reads of what the user wrote, to find what the Bot quotes. */
+export const USER_MESSAGES_READ = 300;
 /** Longer ones are not kept whole, so they are nobody's word. */
 export const USER_WORDS_MAX = 8_000;
 
@@ -80,19 +82,6 @@ export const repeats = (message: string, own: string): boolean => {
       .some((sentence) => [...sentence].length >= QUOTE_MIN && text.includes(sentence))
   );
 };
-
-/** Chinese characters, and words of other scripts for two each. */
-const lengthOf = (text: string) =>
-  (text.match(/\p{Script=Han}/gu)?.length ?? 0) +
-  2 * (text.replaceAll(/\p{Script=Han}/gu, " ").match(/[\p{L}\p{N}]+/gu)?.length ?? 0);
-const SAYS_WHAT_MIN = 12;
-const ASSENTS = String.raw`可以|好|行|同意|没问题|没事|嗯|对|是的|就这样|就按|按你|照你|都行|随便|不用|确认|批准|ok(?:ay)?\b|yes\b|yep\b|yeah\b|sure\b|fine\b|agreed?\b|approved?\b|go (?:ahead|for)\b|do it\b|no\b`;
-const ASSENT = new RegExp(`^(?:${ASSENTS})`, "iu");
-const ONLY_ASSENT = new RegExp(String.raw`^(?:${ASSENTS}|[吧的了啊呀哦]|[^\p{L}\p{N}])+$`, "iu");
-/** Nothing but a "yes" or a "no". */
-export const onlyAssents = (text: string) => ONLY_ASSENT.test(text);
-/** It does not say what it is about: only what it answers tells. */
-export const isBrief = (text: string) => lengthOf(text) < SAYS_WHAT_MIN || ASSENT.test(plain(text));
 
 /** Chinese has no spaces around it: "把J2放弃". One in a file's name is none. */
 const LABEL = /(?<![\w/\\.-])J([1-9]\d{0,8})(?![\w/\\-]|\.\w)/giu;
@@ -215,27 +204,19 @@ export type Ending = "dropped" | "parked" | "reopened";
 
 /**
  * Why the user's message cannot be what drops, parks or takes up this job; null when it can. What it
- * says is the Bot's to judge, a question too, since each of these can be turned round. Here it only
- * has to be theirs, whole and of this turn, and not by name about another job.
+ * says, and of which job, is the Bot's to judge, a question too, since each of these can be turned
+ * round. Here it only has to be theirs, whole and of this turn.
  */
 export const cannotEnd = (
   detail: JobDetail,
   message: UserMessage,
   quote: string,
-  around: WordsAround,
-  ending: Ending,
 ): string | null => {
-  const { id } = detail.job;
   const { own } = message;
-  if (message.decides !== undefined) return message.decides === id ? null : "";
+  if (message.decides !== undefined) return message.decides === detail.job.id ? null : "";
   if (!message.now || plain(quote) === "") return "It is from an earlier message.";
   if (!plain(own).includes(plain(quote))) {
     return pickedFor(detail, message, quote) ? null : "They picked that on a card of another job.";
   }
-  if (letters(quote) !== letters(own)) return "It is only a part of what they wrote.";
-  const named = jobsNamedIn(
-    [...jobsThen(around, message), ...(ending === "reopened" ? around.lately : []), detail],
-    own,
-  );
-  return named.size === 0 || named.has(id) ? null : "Their message names another job.";
+  return letters(quote) !== letters(own) ? "It is only a part of what they wrote." : null;
 };

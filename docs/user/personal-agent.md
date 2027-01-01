@@ -162,8 +162,10 @@ gone when it ends. While something is waiting for you, a line above the message 
   to several. How far a yes goes is read from what you said and what happened since: a yes to a merge
   that is then done usually does not cover what you ask for after it, so you are asked again, while
   "merge the rest as they are done" does. A retry after a failed merge or check needs no second yes, and
-  when it is unclear, you are asked. A "yes" that names no job is for the one you were asked about right
-  before. If you talked about something else since, or several jobs wait, fwai Bot asks which one.
+  when it is unclear, you are asked. fwai Bot reads which job and which question your words are for,
+  starting from what you were asked last; when it cannot tell, above all for a merge, it asks which one.
+  If it got it wrong, say so and it moves your words to the right job. Something you said before a job
+  existed, such as "from now on, merge once the checks pass", can count for it too.
   Telling it that somebody else agreed counts as your yes. Change your mind right after, and the agent
   reads that before its next step.
 - What an agent needs from you comes to fwai Bot's window too, however far down it works: a password or

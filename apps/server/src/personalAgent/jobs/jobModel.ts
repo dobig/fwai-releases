@@ -184,6 +184,10 @@ export const JOB_ITEMS = {
       saidAt: Schema.optional(Schema.Number),
       /** Said while its owner could still act on their yes, whatever it was about: it can only stop it. */
       heard: Schema.optional(Schema.Literal(true)),
+      /** fwai Bot had put it on this job by mistake and took it off, for job `to`. */
+      withdrawn: Schema.optional(
+        Schema.Struct({ why: Schema.String, to: Schema.Number, at: Schema.Number }),
+      ),
       seenByOwner: Schema.Boolean,
     }),
   },

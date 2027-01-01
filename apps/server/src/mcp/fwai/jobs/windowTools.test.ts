@@ -246,19 +246,24 @@ describe("the window's tools, for its jobs", () => {
     }),
   );
 
-  it.effect("close the card when the Bot only passes the words on, and set who asked to work", () =>
+  it.effect("leave the card to the Bot when it only passes the words on, and its answer", () =>
     Effect.gen(function* () {
       const { world, web, under } = yield* asking;
       yield* world.jobs().reportSteps(web, [], { ...MERGE, option: "合并 #10" });
       yield* world.ask(web, "merge", "要合并 PR #10 吗？", ["合并 #10", "先看"]);
       yield* TestClock.adjust(Duration.minutes(1));
       yield* world.says("可以");
-      yield* checkUserWords(
+      const { next } = yield* checkUserWords(
         "t3_thread_send",
         { threadId: web, message: "用户说“可以”。" },
         from(WINDOW, { fwaiRun: { runId: world.threads.get(WINDOW)!.runs.at(-1)!.id } }),
         known(world),
       );
+      // On record, but which card it answers is the Bot's to say.
+      assert.isFalse(world.sent.some(({ type }) => type === "runtime-request.respond"));
+      const item = `i${(yield* question(world, "merge")).id}`;
+      assert.include(next ?? "", `op answer with all of it as \`quote\` (${item})`);
+      yield* world.apply([{ op: "answer", job: "J1", item, quote: "可以" }]);
       const [sent] = world.sent.filter(({ type }) => type === "runtime-request.respond");
       assert.include(JSON.stringify(sent), `"requestId":"merge"`);
       const [answer] = Object.values((sent as { answers: object }).answers);
@@ -269,13 +274,13 @@ describe("the window's tools, for its jobs", () => {
     }),
   );
 
-  it.effect("take words they said unasked, when they tell the job", () =>
+  it.effect("take words they said unasked, for the job the Bot takes them to be of", () =>
     Effect.gen(function* () {
       const { world, web, phone, under } = yield* asking;
-      // Both are about a queue, so this names neither.
+      // Both are about a queue: the Bot judges which, or asks.
       yield* world.says("排队那个合了吧");
-      yield* Effect.flip(world.apply([{ op: "note", job: "J1", quote: "排队那个合了吧" }]));
-      assert.include((yield* under(web)).text, NONE);
+      yield* world.apply([{ op: "note", job: "J1", quote: "排队那个合了吧" }]);
+      assert.include((yield* under(web)).text, wrote("排队那个合了吧"));
       yield* world.says("网页那个合了吧");
       yield* world.apply([{ op: "note", job: "J1", quote: "网页那个合了吧" }]);
       assert.include((yield* under(web)).text, wrote("网页那个合了吧"));
@@ -378,9 +383,10 @@ describe("the window's tools, for its jobs", () => {
         yield* world.says("手机弹窗排队可以合了");
         const item = `i${(yield* waiting(world)).id}`;
         const answer = (quote: string) => world.apply([{ op: "answer", job: "J1", item, quote }]);
-        // Made up, put in other words, of the other job by name, and said before they were asked.
-        for (const quote of ["可以合并", "用户同意合并网页弹窗", "手机弹窗排队可以合了", "可以"]) {
-          yield* Effect.flip(answer(quote));
+        // Made up, or put in other words.
+        for (const quote of ["可以合并", "用户同意合并网页弹窗"]) {
+          const refused = yield* Effect.flip(answer(quote));
+          assert.include(refused.message, "exact words");
         }
         assert.include((yield* under(web)).text, NONE);
         yield* world.end(WINDOW, "completed", "那网页弹窗排队可以合吗？");
@@ -391,22 +397,22 @@ describe("the window's tools, for its jobs", () => {
       }),
   );
 
-  it.effect("take a bare yes for nothing while several jobs wait for one", () =>
+  it.effect("take a bare yes where the Bot places it while several wait, with the facts", () =>
     Effect.gen(function* () {
       const { world, web, phone, card, under } = yield* asking;
       yield* card;
+      yield* TestClock.adjust(Duration.minutes(1));
       yield* world.jobs().reportSteps(phone, [], { ...MERGE, option: "合并手机" });
       yield* world.ask(phone, "phone", "手机弹窗要合并吗？", ["合并手机", "先看"]);
       yield* TestClock.adjust(Duration.minutes(1));
       yield* world.says("可以");
+      const facts = (yield* world.jobs().askedFacts(world.threads.get(WINDOW)!.runs.at(-1)!.id))!;
+      assert.include(facts, "最后一次问用户的是：\n- J2 “手机弹窗排队”");
+      assert.include(facts, "当时也在等用户的：\n- J1 “网页弹窗排队”");
       const item = `i${(yield* waiting(world)).id}`;
-      yield* Effect.flip(world.apply([{ op: "answer", job: "J1", item, quote: "可以" }]));
-      for (const id of [web, phone]) assert.include((yield* under(id)).text, NONE);
-      // Asked which one they mean, they say it: that is the answer.
-      yield* world.end(WINDOW, "completed", "哪个可以合？");
-      yield* world.says("网页弹窗排队的可以");
-      yield* world.apply([{ op: "answer", job: "J1", item, quote: "网页弹窗排队的可以" }]);
-      assert.include((yield* under(web)).text, wrote("网页弹窗排队的可以"));
+      const { results } = yield* world.apply([{ op: "answer", job: "J1", item, quote: "可以" }]);
+      assert.include(results[0]!, "用户写这句前刚被问的是 J2 “手机弹窗排队”");
+      assert.include((yield* under(web)).text, wrote("可以"));
       assert.include((yield* under(phone)).text, NONE);
     }),
   );

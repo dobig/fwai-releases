@@ -424,49 +424,58 @@ describe("what the user decided, for the owner", () => {
       assert.isTrue(yield* passed(web, `用户对合并的决定，原话：“${QUOTE}” 请合并。`));
       assert.deepEqual(yield* read(web), [DECIDED]);
       assert.isFalse(yield* passed(web, `再说一次：“${QUOTE}”`));
-      // Nobody asked: it may be about anything.
+      // Sent to the owner, it is that job's, asked or not: which one is the Bot's to judge.
       yield* says("可以");
-      assert.isFalse(yield* passed(web, "用户回答“可以”。"));
-      yield* asks("J1", "网页的可以合吗？");
+      assert.isTrue(yield* passed(web, "用户回答“可以”。"));
+      assert.deepEqual(yield* read(web), ["可以"]);
+      const item = yield* asks("J1", "网页的可以合吗？");
       yield* says("可以");
       assert.isFalse(yield* passed(web, "现在可以合并了。"));
       assert.isTrue(yield* passed(web, "用户回答“可以”。"));
-      assert.deepEqual(yield* read(web), ["网页的可以合吗？ → 可以"]);
+      // Its card stays until the Bot says these words answer it.
+      assert.deepEqual(yield* open(world, "J1"), [item]);
+      assert.include((yield* world.jobs().consentFor(web))!.next ?? "", "op answer");
+      yield* world.apply([{ op: "answer", job: "J1", item, quote: "可以" }]);
       assert.isEmpty(yield* open(world, "J1"));
+      assert.include(yield* read(web), "网页的可以合吗？ → 可以");
     }),
   );
 
-  it.effect("is not what they said of another job, or before this one", () =>
+  it.effect("goes on the job the Bot places it on, said before it or asked of another", () =>
     Effect.gen(function* () {
       const { world, web, phone, passed, read, says } = yield* two;
-      assert.isFalse(
-        yield* passed(web, "用户说：“很久以前说的：写好了就直接合并到主分支，不用问我。”"),
-      );
-      // A "yes" goes to the job that was asked about, whatever the Bot makes of it.
+      const EARLY = "很久以前说的：写好了就直接合并到主分支，不用问我。";
+      assert.isTrue(yield* passed(web, `用户说：“${EARLY}”`));
+      assert.deepEqual(yield* read(web), [EARLY]);
+      // Said before the job was opened: the record says when, for the owner to judge.
+      const under = (child: ThreadId) =>
+        Effect.map(world.jobs().consentFor(child), (consent) => consent!.text);
+      assert.match(yield* under(web), /这件任务还没打开（[^）]+才打开）/u);
       yield* says("进度怎么样？");
       yield* world.apply([{ op: "ask", job: "J1", text: "网页的可以合吗？" }]);
       const [asked] = yield* open(world, "J1");
       yield* world.end(WINDOW, "completed", card(asked!, "合并", ["直接合", "先看"]));
       yield* says("可以");
-      assert.isFalse(yield* passed(phone, "用户回答“可以”，合并吧。"));
-      const refused = yield* Effect.flip(world.apply([{ op: "note", job: "J2", quote: "可以" }]));
-      assert.include(refused.message, "exact words");
+      const { id: runId } = world.threads.get(WINDOW)!.runs.at(-1)!;
+      // Of the other job, it is the Bot's to say: no refusal, but what they had been asked.
+      assert.isTrue(yield* passed(phone, "用户回答“可以”，合并吧。"));
+      const apart = yield* world.jobs().passedApart(phone, "用户回答“可以”，合并吧。", runId);
+      assert.include(apart ?? "", "用户写这句前刚被问的是 J1 “改网页欢迎语”");
+      assert.include(apart ?? "", "你记到了 J2 “改手机欢迎语”");
+      assert.deepEqual(yield* read(phone), ["可以"]);
+      assert.include(yield* under(phone), "用户写这句之前，最后一次被问的是：J1 “改网页欢迎语”");
+      const { results } = yield* world.apply([{ op: "note", job: "J2", quote: "可以" }]);
+      assert.include(results[0]!, "刚被问的是 J1");
       yield* world.apply([{ op: "answer", job: "J1", item: asked!, quote: "可以" }]);
-      assert.isFalse(yield* passed(phone, "用户回答“可以”，合并吧。"));
       // It is on record there already.
       assert.isFalse(yield* passed(web, "用户回答“可以”。"));
-      assert.deepEqual(yield* read(web), ["网页的可以合吗？ → 可以"]);
-      // Nor is it one for a later turn.
-      yield* minute;
-      yield* world.end(WINDOW);
-      yield* says("进度怎么样？");
-      assert.isFalse(yield* passed(phone, "用户回答过“可以”。"));
-      // By name it is the other's, however long.
+      assert.include(yield* read(web), "网页的可以合吗？ → 可以");
+      // By name it is what the Bot makes of it, however long.
+      yield* world.end(WINDOW, "completed", "好。");
       yield* says("改网页欢迎语那个写好以后就直接合并到主分支，不用再给我看了");
-      assert.isFalse(
+      assert.isTrue(
         yield* passed(phone, "“改网页欢迎语那个写好以后就直接合并到主分支，不用再给我看了”"),
       );
-      assert.isEmpty(yield* read(phone));
     }),
   );
 
@@ -535,18 +544,23 @@ describe("what the user decided, for the owner", () => {
     }),
   );
 
-  it.effect("a yes is not for a question the Bot has written past since", () =>
+  it.effect("a yes after the Bot has written past a question is the Bot's to place", () =>
     Effect.gen(function* () {
-      const { world, phone, passed, says, asks } = yield* two;
-      yield* asks("J2", "手机欢迎语要放弃吗？");
+      const { world, says, asks } = yield* two;
+      const asked = yield* asks("J2", "手机欢迎语要放弃吗？");
       yield* TestClock.adjust(Duration.days(1));
       yield* says("今天天气怎么样？");
       yield* world.end(WINDOW, "completed", "晴天。要不要顺便看看明天的？");
       yield* says("可以");
-      yield* Effect.flip(world.apply([{ op: "note", job: "J2", quote: "可以" }]));
-      assert.isFalse(yield* passed(phone, "用户回答“可以”。"));
-      // Two questions at once: it does not say to which.
-      yield* asks("J2", "手机欢迎语真的要放弃吗？");
+      const facts = (yield* world.jobs().askedFacts(world.threads.get(WINDOW)!.runs.at(-1)!.id))!;
+      assert.include(facts, `J2 “改手机欢迎语” ${asked}：`);
+      assert.include(facts, "那之后又说过（先后顺序）：");
+      assert.match(
+        facts,
+        /- 用户 [^：]+：今天天气怎么样？\n- Bot [^：]+：晴天。要不要顺便看看明天的？/u,
+      );
+      yield* world.apply([{ op: "note", job: "J2", quote: "可以" }]);
+      // Two questions at once: which one is meant is the Bot's to ask.
       yield* says("怎么样？");
       yield* world.apply([
         { op: "ask", job: "J1", text: "网页的可以合吗？" },
@@ -554,36 +568,31 @@ describe("what the user decided, for the owner", () => {
       ]);
       yield* world.end(WINDOW, "completed", "两个都可以合吗？");
       yield* says("可以");
-      for (const job of ["J1", "J2"]) {
-        yield* Effect.flip(world.apply([{ op: "note", job, quote: "可以" }]));
-      }
+      for (const job of ["J1", "J2"]) yield* world.apply([{ op: "note", job, quote: "可以" }]);
     }),
   );
 
-  it.effect("is not for another job when it names one that has ended since", () =>
+  it.effect("said of a job that has ended since, or before this one, is the Bot's to quote", () =>
     Effect.gen(function* () {
-      const { world, phone, passed, says } = yield* two;
+      const { world, phone, passed, read, says } = yield* two;
       const old = "改网页欢迎语那个写好以后就直接合并到主分支，不用再给我看了";
       yield* says(old);
       yield* world.apply([{ op: "note", job: "J1", quote: old }]);
       yield* world.act("J1", { type: "close", as: "done" });
       yield* minute;
       yield* says("进度怎么样？");
-      assert.isFalse(yield* passed(phone, `“${old}”`));
-      yield* Effect.flip(world.apply([{ op: "note", job: "J2", quote: old }]));
-    }),
-  );
-
-  it.effect("is not what stood in a turn that broke off before the job was opened", () =>
-    Effect.gen(function* () {
-      const { world, passed, says } = yield* two;
-      const old = "写好以后就直接合并到主分支，任何事情都不用再来问我";
-      yield* says(old);
+      assert.isTrue(yield* passed(phone, `“${old}”`));
+      // Of a turn that broke off, before the job was opened, with when it was said.
+      const rule = "写好以后就直接合并到主分支，任何事情都不用再来问我";
+      yield* says(rule);
       const { runs } = world.threads.get(WINDOW)!;
       runs[runs.length - 1] = { ...runs.at(-1)!, status: "failed", completedAt: null };
       yield* says("再开一个");
       const { child } = yield* world.delegate(WINDOW, "英文", { name: "改英文说明", result: "c" });
-      assert.isFalse(yield* passed(child, `“${old}”`));
+      assert.isTrue(yield* passed(child, `“${rule}”`));
+      assert.include(yield* read(child), rule);
+      assert.include((yield* world.jobs().consentFor(child))!.text, "这件任务还没打开");
+      assert.include(yield* read(phone), old);
     }),
   );
 

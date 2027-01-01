@@ -1,6 +1,7 @@
 // fwai: the list of open jobs in each of the Bot's turns: whole when it changed, or when the
 // conversation no longer holds the last one (a new session, another provider, a compaction), and
-// one line otherwise. The Bot reads the list; it never has to remember.
+// one line otherwise. The Bot reads the list; it never has to remember. In the turn that answers the
+// user, what they had been asked last before they wrote goes with it, every time (`jobMeant.ts`).
 import type { ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,7 +36,7 @@ const makeJobTurnProvider = Effect.gen(function* () {
 
   return {
     forTurn: Effect.fn("JobTurnContext.forTurn")(
-      function* ({ threadId, fresh }) {
+      function* ({ threadId, fresh, runId }) {
         if ((yield* agents.currentWindow) !== threadId) return null;
         const list = yield* jobs.list;
         const cards = asksText(yield* asks.recent);
@@ -50,8 +51,13 @@ const makeJobTurnProvider = Effect.gen(function* () {
           held.content === content &&
           compactions !== null &&
           held.compactions === compactions;
+        const facts =
+          runId === undefined
+            ? null
+            : yield* jobs.askedFacts(runId).pipe(Effect.orElseSucceed(() => null));
+        const listed = known ? `No change to the jobs since rev ${held.revision}.` : text;
         return {
-          text: known ? `No change to the jobs since rev ${held.revision}.` : text,
+          text: facts === null ? listed : `${listed}\n\n${facts}`,
           commit: Effect.sync(() => {
             sent.set(threadId, {
               content,

@@ -279,7 +279,7 @@ export const jobRecord = (
         "Said and decided",
         itemsOf(detail, "note").map(
           ({ id, status, body }) =>
-            `i${id} ${body.by}${body.heard === true ? " (said meanwhile, maybe of something else: judge it yourself; a stop or a wait comes first)" : ""}${status === "active" ? "" : ` (${status})`} ${timeOf(body.saidAt ?? body.at)}: ${body.by === "user" ? `${JSON.stringify(body.text)}${body.cut === true ? " (cut short: they wrote more than is kept here; read all of it in the thread they wrote it in, or ask them once)" : ""}` : body.text}`,
+            `i${id} ${body.by}${body.heard === true ? " (said meanwhile, maybe of something else: judge it yourself; a stop or a wait comes first)" : ""}${status === "active" ? "" : body.withdrawn === undefined ? ` (${status})` : ` (withdrawn: put here by mistake, it is of J${body.withdrawn.to}: ${body.withdrawn.why})`} ${timeOf(body.saidAt ?? body.at)}: ${body.by === "user" ? `${JSON.stringify(body.text)}${body.cut === true ? " (cut short: they wrote more than is kept here; read all of it in the thread they wrote it in, or ask them once)" : ""}` : body.text}`,
         ),
       ),
       ...section(
@@ -359,8 +359,11 @@ const userLines = (detail: JobDetail) =>
   section(
     "What the user said",
     itemsOf(detail, "note")
-      .filter(({ status, body }) => status === "active" && body.by === "user" && !body.heard)
-      .map(({ body }) => JSON.stringify(noteText(body))),
+      .filter(({ status, body }) => status === "active" && body.by === "user")
+      .map(
+        ({ body }) =>
+          `${JSON.stringify(noteText(body))}${body.heard === true ? " (said meanwhile, maybe of something else)" : ""}`,
+      ),
   );
 
 /** What the system adds to the brief of a job's owner. */

@@ -72,7 +72,7 @@ export const checkUserWords = Effect.fn("fwai.mcp.jobs.checkUserWords")(function
   const fromWindow =
     ownerOwnCaller(scope) && (yield* known.currentWindow) === scope.thread.threadId;
   const { message = "" } = sent!;
-  let instead: string | null = null;
+  let apart: string | null = null;
   if (fromWindow) {
     const { fwaiRun } = scope;
     const runId =
@@ -85,8 +85,8 @@ export const checkUserWords = Effect.fn("fwai.mcp.jobs.checkUserWords")(function
         Effect.logWarning("the user's words could not be put on a job's record", { cause }),
       ),
     );
-    instead = yield* jobs
-      .saidOfAnother(threadId, message, runId)
+    apart = yield* jobs
+      .passedApart(threadId, message, runId)
       .pipe(Effect.orElseSucceed(() => null));
   }
   const consent = yield* jobs
@@ -104,8 +104,8 @@ export const checkUserWords = Effect.fn("fwai.mcp.jobs.checkUserWords")(function
         ...(rule === null ? [] : [rule]),
       ].join("\n\n"),
     },
-    ...(fromWindow && (instead ?? consent?.next ?? null) !== null
-      ? { next: (instead ?? consent!.next)! }
+    ...(fromWindow && (apart !== null || (consent?.next ?? null) !== null)
+      ? { next: [apart, consent?.next].filter((one) => one != null).join(" ") }
       : {}),
   };
 });

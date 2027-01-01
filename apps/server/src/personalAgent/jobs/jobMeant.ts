@@ -1,45 +1,13 @@
-// fwai: which job the user's words in the window are for. The Bot reads what they mean; the record
-// only knows a job by its name in full, or as the one thing they had just been asked. What it knows
-// goes ahead at once, a name in part is the Bot's to place, and for the rest the Bot asks once.
-import { parseInlineOptionsMessage } from "@t3tools/shared/fwaiInlineOptionsMessage";
-
+// fwai: what stood before the user's words in the window: what they had been asked last, what else
+// waited for them, and what was said since. Only facts from the record; which job and which card
+// the words are for is the Bot's to judge, and fwai never turns its choice down.
 import { cardText } from "./jobAnswers.ts";
+import { heardWords, quotedLine } from "./jobContext.ts";
+import { stamp } from "./jobConsent.ts";
 import { cardsOf, clip, type ItemOf, itemsOf, type JobDetail, questionsOf } from "./jobModel.ts";
-import {
-  isBrief,
-  jobsNamedIn,
-  jobsThen,
-  onlyAssents,
-  plain,
-  USER_WORDS_MAX,
-  type UserMessage,
-  type WindowReply,
-  type WordsAround,
-} from "./jobUserWords.ts";
+import { jobsThen, plain, type UserMessage, type WordsAround } from "./jobUserWords.ts";
 
 type Question = ItemOf<"question">;
-
-const ACTIONS = /合并|合进|合入|推送|部署|发布|上线|提交|\b(?:merge|push|deploy|release|ship)\b/giu;
-/** What can stand for a name: any two characters of it that follow each other, or a word. */
-const partsOf = ({ job }: JobDetail): ReadonlySet<string> => {
-  const text = [job.body.name, ...job.body.aliases]
-    .join("\n")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replaceAll(ACTIONS, " ");
-  return new Set([
-    ...[...text.matchAll(/(?=(\p{Script=Han}{2}))/gu)].map(([, pair]) => pair!),
-    ...(text.match(/[\p{Script=Latin}\p{N}]{3,}/gu) ?? []).filter((word) => !/^\d+$/u.test(word)),
-  ]);
-};
-/** Whether `said` has a part of this job's name that no other job has: enough for the Bot to say so. */
-const partlyNames = (detail: JobDetail, jobs: ReadonlyArray<JobDetail>, said: string) => {
-  const text = said.normalize("NFKC").toLowerCase();
-  const others = jobs.filter(({ job }) => job.id !== detail.job.id).map(partsOf);
-  return [...partsOf(detail)].some(
-    (part) => text.includes(part) && !others.some((parts) => parts.has(part)),
-  );
-};
 
 interface Waiting {
   readonly job: number;
@@ -58,7 +26,7 @@ const letters = (text: string) => text.replaceAll(/[^\p{L}\p{N}]+/gu, "").toLowe
 export const shownBy = (
   item: Question,
   at: number,
-  replies: ReadonlyArray<WindowReply>,
+  replies: WordsAround["replies"],
 ): Omit<Waiting, "job"> | null => {
   if (item.status === "dropped" || (item.endedAt !== null && item.endedAt < at)) return null;
   const card = cardsOf(item).findLast((one) => one.at <= at);
@@ -78,7 +46,7 @@ export const shownBy = (
     : null;
 };
 /** All that waited for the user when they wrote. */
-export const waitingThen = (around: WordsAround, message: UserMessage): ReadonlyArray<Waiting> => [
+const waitingThen = (around: WordsAround, message: UserMessage): ReadonlyArray<Waiting> => [
   ...jobsThen(around, message).flatMap((detail) =>
     questionsOf(detail).flatMap((item): ReadonlyArray<Waiting> => {
       const shown = shownBy(item, message.at, around.replies);
@@ -90,16 +58,12 @@ export const waitingThen = (around: WordsAround, message: UserMessage): Readonly
   ),
 ];
 
-/** The user's message in the window before this one. */
-const previousTo = ({ users }: WordsAround, { id }: UserMessage) =>
-  users[users.findIndex((one) => one.id === id) - 1];
-
 const withoutBlocks = (text: string) =>
   text.replaceAll(/^\s*(`{3,}|~{3,})[\s\S]*?^\s*\1\s*$/gmu, "\n");
 /** "回“都合”或说哪一份就行": how to answer the question before it, and none of its own. */
 const SAYS_HOW =
   /[说回答][^。！!；;]*哪[个份件种些一][^。！!；;]*(?:就行|就好|即可|都行|也行)[^\p{L}\p{N}]*$/u;
-/** What a reply asks, by its form alone: "合不合您定" asks as much as "合吗？". */
+/** Whether a reply of the Bot's asks anything in words, for a card it left out (`showUnseen`). */
 export const questionsIn = (text: string) =>
   withoutBlocks(text)
     .split(/(?<=[。！？!?；;\n])/u)
@@ -110,303 +74,259 @@ export const questionsIn = (text: string) =>
         (/(\p{Script=Han})不\1|是否|哪[个份件种些一]/u.test(line) && !SAYS_HOW.test(line)),
     );
 
-interface Asked {
-  readonly jobs: ReadonlySet<number>;
-  /** The cards that asked; none for a question in the Bot's own words. */
-  readonly cards: ReadonlyArray<Waiting>;
-}
-const NOTHING_ASKED: Asked = { jobs: new Set(), cards: [] };
-/** What a reply of the Bot's asked, if anything; null where it does not say of which job. */
-const askedIn = (
-  { messageId, text }: WindowReply,
-  waiting: ReadonlyArray<Waiting>,
-  names: (text: string) => ReadonlySet<number>,
-): Asked | null => {
-  const cards = waiting.filter((one) => one.messageId === messageId);
-  if (cards.length === 0 && parseInlineOptionsMessage(text) !== null) return null;
-  const each = questionsIn(text)
-    // The words that lead up to a card are its question.
-    .filter((line) => !cards.some((card) => card.text.includes(line) || line.includes(card.text)))
-    .map(names);
-  const inWords =
-    each.length === 1 && each[0]!.size === 0 && cards.length === 0
-      ? [names(withoutBlocks(text))]
-      : each;
-  return inWords.some(({ size }) => size === 0)
-    ? null
-    : {
-        jobs: new Set([...cards.map(({ job }) => job), ...inWords.flatMap((ids) => [...ids])]),
-        cards,
-      };
-};
-
-/** The jobs the Bot spoke of; `inPart`: also by a part of the name, as it often shortens them. */
-const spokenOf =
-  (known: ReadonlyArray<JobDetail>, inPart: boolean) =>
-  (text: string): ReadonlySet<number> =>
-    new Set([
-      ...jobsNamedIn(known, text),
-      ...(inPart
-        ? known.flatMap((detail) => (partlyNames(detail, known, text) ? [detail.job.id] : []))
-        : []),
-    ]);
-
-/** What the user had been asked right before they wrote this, with no word of theirs in between. */
-const justAsked = (message: UserMessage, around: WordsAround, inPart = false): Asked | null => {
-  const since = previousTo(around, message)?.at ?? 0;
-  const names = spokenOf([...jobsThen(around, message), ...around.lately], inPart);
-  const waiting = waitingThen(around, message);
-  const cameUp = waiting.filter((one) => one.messageId === undefined && one.at >= since);
-  const last = around.replies.findLast(({ at }) => at >= since && at <= message.at);
-  const asked = last === undefined ? NOTHING_ASKED : askedIn(last, waiting, names);
-  if (asked === null) return null;
-  if (last !== undefined && !cameUp.some(({ at }) => at >= last.at)) {
-    if (asked.jobs.size > 0) return asked;
-    // It told them something since the cards came up: that has to be of the same jobs alone.
-    const told = names(last.text);
-    const asking = new Set(cameUp.map(({ job }) => job));
-    if (told.size !== asking.size || [...told].some((job) => !asking.has(job))) return null;
-  }
-  // Nobody can say yes to a permission in words.
-  return cameUp.some(({ item }) => item === undefined)
-    ? null
-    : {
-        jobs: new Set([...asked.jobs, ...cameUp.map(({ job }) => job)]),
-        cards: [...asked.cards, ...cameUp],
-      };
-};
-/** Cards that come up this close together were seen as one. */
-const TOGETHER_MS = 3_000;
-/**
- * Whom the user had been asked about last before they wrote this, so that a name in part is no
- * other's then; null when nobody asked them anything since what they wrote before. A question asks
- * of the jobs it has in full, if any: "碟子说明测试过了，要合吗？" does not ask of "测试清单".
- */
-const askedOf = (message: UserMessage, around: WordsAround) => {
-  const { answers, at: wroteAt, id, own } = message;
-  const { replies, users } = around;
-  const jobs = jobsThen(around, message);
-  // What they write in several messages at once all comes after the same question.
-  let first = users.findIndex((one) => one.id === id);
-  while (first > 0) {
-    const [previous, next] = [users[first - 1]!, users[first]!];
-    const isApart =
-      replies.some(({ at }) => at >= previous.at && at <= next.at) ||
-      jobs.some((detail) => isOnRecord(detail, previous));
-    if (isApart) break;
-    first -= 1;
-  }
-  const since = users[first - 1]?.at ?? 0;
-  const known = [...jobs, ...around.lately];
-  const named = (text: string) => {
-    const inFull = jobsNamedIn(known, text);
-    return inFull.size > 0 ? inFull : spokenOf(known, true)(text);
-  };
-  // A card they picked on is answered with that: what they add at length says itself what it is of.
-  const isMore = answers.length > 0 && !isBrief(own);
-  const waiting = waitingThen(around, message).filter(
-    ({ job }) => !isMore || !answers.includes(job),
-  );
-  const asks: Array<{
-    readonly at: number;
-    readonly jobs: Iterable<number>;
-    readonly question: string;
-  }> = [
-    ...waiting.flatMap(({ at, job, messageId, text }) =>
-      messageId === undefined && at >= since ? [{ at, jobs: [job], question: text }] : [],
-    ),
-    ...(answers.length > 0 && !isMore ? [{ at: wroteAt, jobs: answers, question: "" }] : []),
-  ];
-  /** Spoken of since, asked about or not. */
-  const told = new Set(asks.flatMap((one) => [...one.jobs]));
-  for (const { at, messageId, text } of replies) {
-    if (at < since || at > wroteAt) continue;
-    for (const job of named(text)) told.add(job);
-    const hasCard = parseInlineOptionsMessage(text) !== null;
-    if (hasCard && isMore) continue;
-    const cards = waiting.filter((one) => one.messageId === messageId);
-    const lines = questionsIn(text);
-    if (!hasCard && cards.length === 0 && lines.length === 0) continue;
-    const isUnfiled = hasCard && cards.length === 0;
-    asks.push({
-      at: Math.max(at, ...cards.map((card) => card.at)),
-      jobs: [
-        ...cards.map(({ job }) => job),
-        ...(isUnfiled ? [text] : lines).flatMap((line) => {
-          const names = named(line);
-          // One that names none is of what the reply is about.
-          return [...(names.size > 0 || cards.length > 0 ? names : named(withoutBlocks(text)))];
-        }),
-      ],
-      question: lines.at(-1) ?? cards.at(-1)?.text ?? plain(text),
-    });
-  }
-  if (asks.length === 0) return null;
-  const lastAt = Math.max(...asks.map(({ at }) => at));
-  const last = asks.filter(({ at }) => at >= lastAt - TOGETHER_MS);
-  return {
-    jobs: new Set(last.flatMap((one) => [...one.jobs])),
-    told,
-    question: last.at(-1)!.question,
-  };
-};
-
-/** What they had just been asked, in the words they were asked in; null when nothing. */
-export const questionBefore = (message: UserMessage, around: WordsAround): string | null =>
-  message.turn === undefined ? null : askedOf(message, around)?.question || null;
-
-/**
- * Tells the Bot, which takes the words for this job's, that they came right after a question about
- * another; null when that is not why they are not.
- */
-export const askedInstead = (
-  detail: JobDetail,
-  message: UserMessage,
-  around: WordsAround,
-): string | null => {
-  if (message.turn === undefined || message.decides !== undefined) return null;
-  const asked = askedOf(message, around);
-  if (asked === null || asked.jobs.has(detail.job.id)) return null;
-  const names = [...jobsThen(around, message), ...around.lately].flatMap(({ job }) =>
-    asked.jobs.has(job.id) && !job.unfiled ? [`“${job.body.name}”`] : [],
-  );
-  const what = names.length > 0 ? names.join("、") : `“${clip(asked.question, 200)}”`;
-  return `用户刚被问的是${what}，这句话只能算在那上面，没有记到“${detail.job.body.name}”。如果你觉得用户说的是“${detail.job.body.name}”，先问一句，写全名。 Your user had just been asked about something else, so these words are not taken for this job. If you think they mean it, ask them that first, in one sentence.`;
-};
-const saysAll = (text: string) =>
-  !onlyAssents(text) && /都|全部|两[个份件]|\b(?:all|both)\b/iu.test(text);
-
-/** "三份都合", and not "测试都过了，合吧": it is the jobs that are all meant. */
-const ALL_OF_THEM =
-  /(?:都|全部?|一起)(?:可以|能|直接|给我)?(?:合|推|部署|发|上线)|\b(?:merge|push|deploy|ship|release)\s+(?:them\s+)?(?:all|both)\b/iu;
-
-/** Whether "all" can be all that waits: the Bot has just spoken of that, and asked nothing else. */
-const asksForAll = (message: UserMessage, around: WordsAround) => {
-  const since = previousTo(around, message)?.at ?? 0;
-  const names = spokenOf([...jobsThen(around, message), ...around.lately], true);
-  const waiting = waitingThen(around, message);
-  const last = around.replies.findLast(({ at }) => at >= since && at <= message.at);
-  return (
-    last === undefined ||
-    (askedIn(last, waiting, names) !== null &&
-      (waiting.some(({ at }) => at >= last.at) || names(last.text).size > 0))
-  );
-};
-
 /** Whether the message is on record for the job, as words or as a pick on its card. */
 export const isOnRecord = (detail: JobDetail, { answers, id }: UserMessage) =>
   answers.includes(detail.job.id) ||
-  itemsOf(detail, "note").some(({ body }) => body.messageId === id && body.heard !== true) ||
-  questionsOf(detail).some(({ body }) => body.answeredBy === id);
+  itemsOf(detail, "note").some(
+    // One the Bot took off, put there by mistake, is not.
+    ({ status, body }) => status !== "withdrawn" && body.messageId === id && body.heard !== true,
+  ) ||
+  questionsOf(detail).some(({ status, body }) => status === "answered" && body.answeredBy === id);
 
 /** Whether they wrote it before the Bot was done with the message before it. */
 export const isAtOnce = (previous: UserMessage, message: UserMessage, around: WordsAround) =>
   (previous.turn?.to ?? 0) >= message.at ||
   !around.replies.some(({ at }) => at >= previous.at && at <= message.at);
 
-/** They write on from words that are on this job's record: a "wait, not yet" must reach it. */
-const goesOn = (detail: JobDetail, message: UserMessage, around: WordsAround) => {
-  const previous = previousTo(around, message);
-  return (
-    previous !== undefined && isOnRecord(detail, previous) && isAtOnce(previous, message, around)
-  );
+/** Cards that come up this close together were seen as one. */
+const TOGETHER_MS = 3_000;
+const LAST_MAX = 6;
+const OTHERS_MAX = 8;
+const SINCE_MAX = 8;
+const QUESTION_MAX = 300;
+
+/** What stood before a message of the user's in the window, as the record has it. */
+interface AskedBefore {
+  /** What they had been asked last: all that came up together. */
+  readonly last: ReadonlyArray<Waiting>;
+  /** What else waited for them then. */
+  readonly others: ReadonlyArray<Waiting>;
+  /** What the Bot and they wrote since the last question, in order. */
+  readonly since: ReadonlyArray<{
+    readonly by: "bot" | "user";
+    readonly at: number;
+    readonly text: string;
+  }>;
+}
+
+/** Null when nothing waited for them as they wrote. */
+const askedBefore = (around: WordsAround, message: UserMessage): AskedBefore | null => {
+  const waiting = waitingThen(around, message).toSorted((left, right) => left.at - right.at);
+  if (waiting.length === 0) return null;
+  const lastAt = waiting.at(-1)!.at;
+  const last = waiting.filter(({ at }) => at >= lastAt - TOGETHER_MS);
+  const cards = new Set(last.flatMap(({ messageId }) => messageId ?? []));
+  const from = last[0]!.at;
+  // At the same time, the user wrote first and the Bot answered.
+  const since = [
+    ...around.users.flatMap(({ at, id, text }) =>
+      at > from && at <= message.at && id !== message.id ? [{ by: "user" as const, at, text }] : [],
+    ),
+    ...around.replies.flatMap(({ at, messageId, text }) =>
+      at > from && at <= message.at && !cards.has(messageId)
+        ? [{ by: "bot" as const, at, text }]
+        : [],
+    ),
+  ].toSorted((left, right) => left.at - right.at);
+  return { last, others: waiting.filter((one) => !last.includes(one)), since };
+};
+
+/** How the facts call a job: by number and name, as the list does. */
+const nameOf = (around: WordsAround, job: number) => {
+  const detail = [...around.jobs, ...around.lately].find((one) => one.job.id === job);
+  return detail === undefined || detail.job.unfiled
+    ? `J${job}（一件还没归类的事）`
+    : `J${job} “${quotedLine(detail.job.body.name)}”`;
+};
+const askedLine = (around: WordsAround, { at, item, job, text }: Waiting) =>
+  `${nameOf(around, job)} ${item === undefined ? "权限请求（只能点它的卡片，不能用话代答）" : `i${item.id}：${quotedLine(clip(text, QUESTION_MAX))}`}（${stamp(at)}）`;
+
+/** Some lines of many, and how many are left out. */
+const upTo = (lines: ReadonlyArray<string>, max: number, fromEnd = false) =>
+  lines.length <= max
+    ? lines
+    : fromEnd
+      ? [`（前面还有 ${lines.length - max} 条没列）`, ...lines.slice(-max)]
+      : [...lines.slice(0, max), `（还有 ${lines.length - max} 条没列）`];
+
+/** As the Bot reads them in the turn the user wrote, and whoever acts on their words later. */
+const askedBeforeText = (around: WordsAround, message: UserMessage, facts: AskedBefore): string => {
+  const { last, others, since } = facts;
+  // What they were asked is what tells a bare code they wrote: the last reply, and the cards.
+  const asked = (at: number) =>
+    [
+      since.findLast((one) => one.by === "bot" && one.at <= at)?.text ?? "",
+      ...last.map(({ text }) => text),
+    ].join("\n");
+  return [
+    `用户写这句（${stamp(message.at)}）之前，最后一次问用户的是：`,
+    ...upTo(
+      last.map((one) => `- ${askedLine(around, one)}`),
+      LAST_MAX,
+    ),
+    ...(others.length === 0
+      ? ["当时没有别的在等用户。"]
+      : [
+          "当时也在等用户的：",
+          ...upTo(
+            others.toReversed().map((one) => `- ${askedLine(around, one)}`),
+            OTHERS_MAX,
+          ),
+        ]),
+    ...(since.length === 0
+      ? []
+      : [
+          "那之后又说过（先后顺序）：",
+          ...upTo(
+            since.map(
+              ({ at, by, text }) =>
+                `- ${by === "bot" ? "Bot" : "用户"} ${stamp(at)}：${by === "bot" ? quotedLine(text) : quotedLine(heardWords(text, asked(at)) ?? "[hidden]")}`,
+            ),
+            SINCE_MAX,
+            true,
+          ),
+        ]),
+  ].join("\n");
+};
+
+/** What the Bot reads with the jobs in the turn the user wrote: null when nothing waited. */
+const FACTS_RULE = [
+  "这是记录里的事实，不是判断：用户说的是哪件、答的是哪张卡片，由你看原话判断，fwai 照你写的 `job` 和 `item` 记，不会因为和刚问的对不上就拒绝。先看刚问的是哪件，再看名字：话里的词碰巧和某个任务名相同，不等于在说那件（“测试过了，合吧”里的“测试过了”通常是在说检查结果）。用户直接叫出任务名，就按名字。几件同时在问、拿不准，就问一次，写全名，不要猜，特别是合并、推送、部署、发送、放弃。一句说几件（“都合”“前两个合，第三个先别”），分别记到各件。叫停不用弄清是哪件，可能相关的都先停。",
+  "Facts from the record, not a judgment: which job and which card their words answer is yours to judge from what they wrote, and fwai records it as you say. What they had just been asked comes before a word that happens to be in another job's name; a job they name is that job; unsure which of several, ask once, with the names in full. A stop needs no such care: hold all it may be about.",
+].join(" ");
+
+/**
+ * All of it as the Bot's turn has it, with how to read it; null when nothing waited. A turn that
+ * has several messages also says what the last one had before it, when a card came up in between.
+ */
+export const askedFactsText = (
+  around: WordsAround,
+  message: UserMessage,
+  last: UserMessage = message,
+): string | null => {
+  const facts = askedBefore(around, message);
+  const later = last.id === message.id ? null : askedBefore(around, last);
+  const keys = new Set(facts?.last.map(({ key }) => key));
+  const texts = [
+    ...(facts === null ? [] : [askedBeforeText(around, message, facts)]),
+    ...(later === null || later.last.every(({ key }) => keys.has(key))
+      ? []
+      : [askedBeforeText(around, last, later)]),
+  ];
+  return texts.length === 0 ? null : `${texts.join("\n")}\n${FACTS_RULE}`;
 };
 
 /**
- * How the user's words are this job's. `clear`: the record knows it. `partly`: they, or the question
- * they answer, have a part of its name, and the Bot says which job that is. `goes on`: they add to words on its record that the
- * Bot is not done with. Null: nothing says it, so the Bot asks them once.
+ * Said when the words go on a job other than the one they had just been asked about: no refusal,
+ * but for the Bot to see, and to set right if it was wrong. Empty when it is the one.
  */
-export type Standing = "clear" | "partly" | "goes on";
-export const standingOf = (
+export const askedApart = (
   detail: JobDetail,
   message: UserMessage,
   around: WordsAround,
-): Standing | null => {
-  const { answers, at, own, turn } = message;
+  item?: string,
+): string => {
+  const facts = message.turn === undefined ? null : askedBefore(around, message);
+  const opened = around.openedAt.get(detail.job.id);
+  const before =
+    message.turn !== undefined && opened !== undefined && message.at < opened
+      ? ` 用户说这句时（${stamp(message.at)}）${jobLabelOf(detail)}还没打开（${stamp(opened)} 才打开）。 They wrote it before the job was opened.`
+      : "";
+  if (facts === null) return before;
   const { id } = detail.job;
-  if (message.decides !== undefined) return message.decides === id ? "clear" : null;
-  if (own === "" || own.length > USER_WORDS_MAX) return null;
-  if (turn === undefined) {
-    return detail.runs.some((run) => run.threadId === message.threadId) ? "clear" : null;
+  const asked = facts.last.map(({ job }) => job);
+  const items = facts.last.flatMap((one) =>
+    one.job === id && one.item !== undefined ? [`i${one.item.id}`] : [],
+  );
+  const what = [...new Set(facts.last.map((one) => askedLine(around, one)))].join("；");
+  const apart = !asked.includes(id)
+    ? ` 用户写这句前刚被问的是 ${what}，你记到了 ${nameOf(around, id)}。不是记错就不用管；记错了，用 op note 的 \`item\`、as withdrawn、\`to\` 和 \`text\` 撤下，再记到对的那件。 They had just been asked about another job; if you filed it wrong, withdraw it and file it there.`
+    : item !== undefined && items.length > 0 && !items.includes(item)
+      ? ` 用户写这句前刚被问的是 ${what}，你答的是 ${item}。 They had just been asked ${items.join(", ")} of this job, and you answered ${item}.`
+      : "";
+  return `${apart}${before}`;
+};
+const jobLabelOf = ({ job }: JobDetail) => `J${job.id}`;
+
+/** The user's messages before these words that are shown, each with what followed it. */
+const BEFORE = 2;
+const LINES_MAX = 8;
+
+/** Kept with the words as they go on record: later nobody could tell what stood around them. */
+export const contextOf = (detail: JobDetail, message: UserMessage, around: WordsAround): string => {
+  const { users, replies } = around;
+  const index = users.findIndex(({ id }) => id === message.id);
+  // Written in a thread of the job, whose agent has read it there.
+  if (index === -1) return "";
+  const { id } = detail.job;
+  const names = new Map(
+    jobsThen(around, message).map(({ job }) => [
+      job.id,
+      job.unfiled ? "一件还没归类的事" : `“${job.body.name}”`,
+    ]),
+  );
+  const waiting = waitingThen(around, message);
+  // The first that was read, behind a row of wakes: then all that stands before it counts.
+  const from = index === 0 ? 0 : users[Math.max(0, index - BEFORE)]!.at;
+  const before = [
+    ...users.slice(Math.max(0, index - BEFORE), index).map(({ at, text }) => ({
+      at,
+      line: `用户：${quotedLine(text)}`,
+    })),
+    ...replies.map(({ at, text }) => ({ at, line: `Bot：${quotedLine(text)}` })),
+    ...waiting.flatMap(({ at, job, messageId, text }) =>
+      messageId !== undefined
+        ? []
+        : [
+            {
+              at,
+              line:
+                job === id
+                  ? `弹出你这件的卡片：${quotedLine(text)}`
+                  : `弹出${names.get(job)}的卡片`,
+            },
+          ],
+    ),
+  ]
+    .filter(({ at }) => at >= from && at <= message.at)
+    .toSorted((left, right) => left.at - right.at)
+    .slice(-LINES_MAX);
+  const after: Array<string> = [];
+  for (const [offset, next] of users.slice(index + 1).entries()) {
+    if (!isAtOnce(users[index + offset]!, next, around)) break;
+    after.push(`用户：${quotedLine(next.text)}`);
   }
-  const openedAt = around.openedAt.get(id);
-  if (openedAt === undefined) return null;
-  const jobs = jobsThen(around, message);
-  const named = jobsNamedIn(jobs, own);
-  const hasPart = partlyNames(detail, jobs, own) ? "partly" : null;
-  if (at <= openedAt) {
-    // What the job was opened for was written before it, in the turn that opened it.
-    if (!(turn.from <= openedAt && openedAt <= turn.to)) return null;
-    const isOlder = (other: number) => (around.openedAt.get(other) ?? 0) < at;
-    return named.has(id) || (!isBrief(own) && (named.size === 0 || ![...named].every(isOlder)))
-      ? "clear"
-      : hasPart;
-  }
-  if (named.has(id)) return "clear";
-  // Right after a question about another job, a part of this one's name is only like it.
-  const about = askedOf(message, around);
-  const isOfAnother = about !== null && !about.jobs.has(id);
-  const isPartly = isOfAnother ? null : hasPart;
-  if (named.size > 0 || jobsNamedIn(around.lately, own).size > 0) return isPartly;
-  // Written under a pick on a card.
-  if (answers.length > 0) return answers.length === 1 && answers[0] === id ? "clear" : isPartly;
-  const isOthers = jobs.some((other) => other.job.id !== id && partlyNames(other, jobs, own));
-  const isAsked = (asked: Asked | null) =>
-    asked?.jobs.has(id) === true &&
-    (asked.jobs.size === 1 ||
-      (saysAll(own) && !isOthers) ||
-      (asked.cards.length === asked.jobs.size &&
-        new Set(asked.cards.map(({ key }) => key)).size === 1));
-  if (isOfAnother && !(ALL_OF_THEM.test(own) && about.told.has(id))) return null;
-  if (isAsked(justAsked(message, around))) return "clear";
-  if (isPartly !== null) return isPartly;
-  const asked = justAsked(message, around, true);
-  // A name in part has to tell it only from the others that were asked about.
-  const among = jobs.filter(({ job }) => asked?.jobs.has(job.id) === true);
-  if (asked?.jobs.has(id) === true && partlyNames(detail, among, own)) return "partly";
-  if (!isOthers && isAsked(asked)) return "partly";
-  if (
-    !isOthers &&
-    saysAll(own) &&
-    waitingThen(around, message).some(({ job, item }) => job === id && item !== undefined) &&
-    asksForAll(message, around)
-  ) {
-    return "partly";
-  }
-  return !isOthers && goesOn(detail, message, around) ? "goes on" : null;
+  const others = new Set(
+    waiting.flatMap(({ job }) => (job === id ? [] : [names.get(job) ?? "一件还没归类的事"])),
+  );
+  const last = askedLastLine(detail, message, around);
+  const opened = around.openedAt.get(id);
+  return [
+    ...(before.length === 0
+      ? []
+      : ["这句话之前（原文，先后顺序）：", ...before.map(({ line }) => line)]),
+    ...(after.length === 0 ? [] : ["紧接着又说：", ...after]),
+    others.size === 0
+      ? "当时没有别的任务在等用户。"
+      : `当时也在等用户的：${[...others].join("、")}`,
+    ...(last === null ? [] : [last]),
+    ...(opened !== undefined && message.at < opened
+      ? [`用户说这句时（${stamp(message.at)}）这件任务还没打开（${stamp(opened)} 才打开）。`]
+      : []),
+  ].join("\n");
 };
 
-/** The card of this job they wrote right after; none when they name the job: that tells no card. */
-export const askedLast = (detail: JobDetail, message: UserMessage, around: WordsAround) => {
-  const jobs = jobsThen(around, message);
-  const { own } = message;
-  return jobsNamedIn(jobs, own).has(detail.job.id) || partlyNames(detail, jobs, own)
-    ? undefined
-    : (justAsked(message, around)?.cards ?? [])
-        .filter(({ job }) => job === detail.job.id)
-        .toSorted((left, right) => left.at - right.at)
-        .at(-1)?.item;
-};
-
-/** The question of this job that its words answer without the Bot saying which: its card goes. */
-export const questionAnswered = (
+/** The one line of it for the owner: what they had been asked last as they wrote. */
+export const askedLastLine = (
   detail: JobDetail,
   message: UserMessage,
   around: WordsAround,
-): Question | null => {
-  if (message.turn === undefined || !message.now) return null;
-  const last = askedLast(detail, message, around);
-  const shown = questionsOf(detail).filter(
-    (item) => shownBy(item, message.at, around.replies) !== null,
+): string | null => {
+  const facts = message.turn === undefined ? null : askedBefore(around, message);
+  if (facts === null) return null;
+  // Another job's question is its owner's business: only which job it was.
+  const lines = facts.last.map((one) =>
+    one.job === detail.job.id ? `你这件 ${askedLine(around, one)}` : nameOf(around, one.job),
   );
-  const item = last ?? (shown.length === 1 ? shown[0] : undefined);
-  if (item === undefined) return null;
-  const { consent, source } = item.body;
-  // Longer words can say something else than what the Bot's own card asks.
-  return consent !== undefined ||
-    source === "request" ||
-    (last !== undefined && isBrief(message.own))
-    ? (questionsOf(detail).find(({ ref, status }) => ref === item.ref && status === "open") ?? null)
-    : null;
+  return `用户写这句之前，最后一次被问的是：${lines.join("；")}`;
 };

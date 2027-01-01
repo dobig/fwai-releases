@@ -414,7 +414,7 @@ export const heardNext = (detail: JobDetail): string | null => {
 export const askForConsent = (detail: JobDetail, job: string): string | null => {
   const open = questionsOf(detail).filter(({ status }) => status === "open");
   const latest = itemsOf(detail, "note").findLast(
-    ({ body }) => body.by === "user" && body.heard !== true,
+    ({ status, body }) => status === "active" && body.by === "user" && body.heard !== true,
   );
   if (
     isOpen(detail) &&
