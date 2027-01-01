@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   CHAT_BOT_CAPPABLE_PERMISSIONS,
+  CHAT_BOT_DEVELOPER_MACHINE_EXTRAS,
   CHAT_BOT_MACHINE_PERMISSIONS,
   chatBotGroupCapAllows,
   chatBotGrantFromPolicy,
@@ -28,7 +29,19 @@ describe("bot grants", () => {
       expect.arrayContaining(["chat.messages.read", "chat.messages.send", "chat.bots.invoke"]),
     );
     expect(standard.chat).not.toContain("chat.groups.read");
-    expect(chatBotPresetGrant("developer").fwai).toEqual(standard.fwai);
+    const developer = chatBotPresetGrant("developer");
+    expect(developer.chat).toEqual(standard.chat);
+    const extras = developer.fwai.filter((id) => !standard.fwai.includes(id));
+    expect(extras).toEqual([
+      "fwai.pulls.configure",
+      "fwai.pulls.link",
+      "fwai.pulls.merge",
+      "fwai.pulls.watch",
+      "fwai.worktrees.write",
+    ]);
+    expect(standard.fwai.every((id) => developer.fwai.includes(id))).toBe(true);
+    expect(extras.every((id) => CHAT_BOT_MACHINE_PERMISSIONS.includes(id))).toBe(true);
+    expect([...CHAT_BOT_DEVELOPER_MACHINE_EXTRAS].sort()).toEqual(extras);
     const owner = chatBotPresetGrant("owner");
     expect(owner.fwai).toEqual([...CHAT_BOT_MACHINE_PERMISSIONS].sort());
     expect(owner.fwai.some((id) => FWAI_PERMISSIONS[id].bot === "never")).toBe(false);
@@ -47,11 +60,22 @@ describe("bot grants", () => {
       runtimeMode: "full-access",
       converted: "fullAccess",
     });
+    expect(converted.fwai).toEqual(chatBotPresetGrant("standard").fwai);
     expect(converted.fwai).not.toContain("fwai.pulls.merge");
     expect(converted.chat).not.toContain("chat.schedules.create");
     expect(
       chatBotGrantFromPolicy({ runtimeModeCeiling: "auto", allowSchedules: true }),
     ).toMatchObject({ preset: "standard", runtimeMode: "auto" });
+  });
+
+  it("wants 开发's ★ pull request permissions confirmed, from 普通 or for a new bot", () => {
+    const developer = chatBotPresetGrant("developer");
+    const high = ["fwai.pulls.configure", "fwai.pulls.merge"] as const;
+    expect(chatBotUnconfirmedHighRisk(undefined, developer)).toEqual(high);
+    expect(chatBotUnconfirmedHighRisk(chatBotPresetGrant("standard"), developer)).toEqual(high);
+    expect(chatBotUnconfirmedHighRisk(undefined, developer, high)).toEqual([]);
+    // A stored 开发 grant keeps what it holds: nothing new to confirm.
+    expect(chatBotUnconfirmedHighRisk(developer, developer)).toEqual([]);
   });
 
   it("refuses ⛔ permissions and wants every added ★ one confirmed by itself", () => {

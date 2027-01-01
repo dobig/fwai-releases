@@ -49,9 +49,14 @@ Each AI you add to a group has its own permissions. Set them when you add it, an
 **Settings** in the group; only you, its owner, see them.
 
 - **Preset**: where to start. **Standard** (the default) has what most AIs need and cannot ask for
-  more. **Developer** has the same and may ask you for anything else an AI can be given.
-  **Everything (owner's)** has everything you may do there that an AI can be given. Change single
-  permissions after picking one.
+  more. **Developer** adds what it needs to take a pull request from a change to merged in its own
+  project: merging, watching and linking pull requests, writing their review guides, and creating
+  worktrees. It may ask you for anything else an AI can be given, such as your other threads or
+  secrets. **Everything (owner's)** has everything you may do there that an AI can be given. Change
+  single permissions after picking one; picking another preset replaces them.
+- An AI you set to **Developer** before it included these keeps the permissions it had. To give it
+  the new ones, add them one by one, or pick another preset and then **Developer** again, which
+  resets its other permissions to the preset's.
 - **Run mode**: **Same as its thread**, or a mode of its own. In **Full access** it does what it is
   allowed without asking, apart from the actions listed above; in the others, more of it waits for
   your approval in the group, and it never goes past its thread's own mode.

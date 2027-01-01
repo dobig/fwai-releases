@@ -76,6 +76,7 @@ const probe = (name: string) =>
       projectIds: Any,
       queuedRunId: Any,
       text: Any,
+      number: Any,
     }),
     success: Schema.Unknown,
   });
@@ -111,6 +112,8 @@ const NAMES = [
   "write_pull_request_guides",
   "t3_mcp_servers_read",
   "fwai_issue_update",
+  "pull_request_merge",
+  "watch_pull_request",
 ] as const;
 const ProbeToolkit = Toolkit.make(...NAMES.map(probe));
 
@@ -724,7 +727,7 @@ it.effect(
           ["list_issues", { projectIds: ["project-bot", "project-private"] }],
         ] as const;
         // What the bot does not hold is denied; what it holds but reaches past here is confirmed.
-        const confirmed = new Set(["delegate_task", "list_issues"]);
+        const confirmed = new Set(["delegate_task", "list_issues", "write_pull_request_guides"]);
         for (const [name, args] of reaching) {
           expect(yield* call(supervised, name, args, decline), name).toContain(
             confirmed.has(name) ? "did not approve" : "permission_denied",
@@ -758,6 +761,32 @@ const deniedOf = (text: string) =>
       success: { structuredContent: { code: string; requestable: boolean; hint: string } };
     }
   ).success.structuredContent;
+
+it.effect("a 开发 bot merges and watches a member's pull request in full access, unasked", () =>
+  withWorkspace(({ calls }) =>
+    Effect.gen(function* () {
+      deliveries.set("delivery-1", held("delivery-1", true));
+      // The branch's own pull request; alice asked, not olivia, the bot's owner.
+      const pr = { number: 1 };
+      yield* call(fullAccess, "pull_request_merge", pr);
+      yield* call(fullAccess, "watch_pull_request", pr);
+      expect(calls.map((entry) => entry.name)).toEqual([
+        "pull_request_merge",
+        "watch_pull_request",
+      ]);
+      botGrant = chatBotPresetGrant("standard");
+      yield* Effect.gen(function* () {
+        expect(deniedOf(yield* call(fullAccess, "pull_request_merge", pr)).code).toBe(
+          "permission_denied",
+        );
+        expect(deniedOf(yield* call(fullAccess, "watch_pull_request", pr)).code).toBe(
+          "permission_denied",
+        );
+      }).pipe(Effect.ensuring(Effect.sync(() => (botGrant = chatBotPresetGrant("developer")))));
+      expect(calls).toHaveLength(2);
+    }),
+  ),
+);
 
 it.effect("a call the bot lacks says what it needs and whether the bot may ask", () =>
   withWorkspace(({ calls }) =>

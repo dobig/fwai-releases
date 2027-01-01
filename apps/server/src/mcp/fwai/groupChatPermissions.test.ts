@@ -49,10 +49,12 @@ describe("a group chat run's calls, from the permission table and what the bot h
 
   it("denies what the bot does not hold under every preset: it asks apart, never in the call", () => {
     expect(decide("pull_request_merge")).toBe("denied");
+    expect(decide("watch_pull_request")).toBe("denied");
     expect(decide("secret_list")).toBe("denied");
     const asDeveloper = { held: developer };
-    expect(decide("pull_request_merge", {}, asDeveloper)).toBe("denied");
-    expect(decide("watch_pull_request", {}, asDeveloper)).toBe("denied");
+    // 开发 works a pull request through to merged in its own project.
+    expect(decide("pull_request_merge", {}, asDeveloper)).toBe("allow");
+    expect(decide("watch_pull_request", {}, asDeveloper)).toBe("allow");
     expect(decide("secret_list", {}, asDeveloper)).toBe("denied");
     // Held, but past this thread: 普通 cannot ask for that, so it is refused; 开发 asks.
     expect(decide("list_issues", {}, { reachesElsewhere: true })).toBe("refuse");
@@ -72,7 +74,7 @@ describe("a group chat run's calls, from the permission table and what the bot h
     expect(decide("device_open", {}, plan)).toBe("refuse");
     expect(decide("html_preview", {}, plan)).toBe("allow");
     // Not held: denied (the bot asks apart), never a card plan mode would have to refuse.
-    expect(decide("pull_request_merge", {}, { held: developer, ...plan })).toBe("denied");
+    expect(decide("secret_list", {}, { held: developer, ...plan })).toBe("denied");
     const scheduled = { unattended: true, runtimeMode: "approval-required" as const };
     expect(decide("device_open", {}, scheduled)).toBe("refuse");
     expect(decide("list_issues", {}, scheduled)).toBe("allow");

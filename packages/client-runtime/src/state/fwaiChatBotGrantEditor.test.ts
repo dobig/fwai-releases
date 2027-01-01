@@ -1,4 +1,8 @@
-import { chatBotPresetGrant, DEFAULT_CHAT_BOT_MACHINE_CEILING } from "@t3tools/contracts";
+import {
+  CHAT_BOT_DEVELOPER_MACHINE_EXTRAS,
+  chatBotPresetGrant,
+  DEFAULT_CHAT_BOT_MACHINE_CEILING,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -70,6 +74,46 @@ describe("a group AI's permissions draft", () => {
     const uncapped = chatBotGrantSections(draft, existing()).find((s) => s.id === "group")!;
     expect(uncapped.inEffect).toBe(checked.length);
     expect(uncapped.items.some((entry) => entry.groupCapOff)).toBe(false);
+  });
+
+  it("asks to confirm 开发's ★ pull request permissions, and 普通 takes all five away", () => {
+    const base = existing();
+    const developer = chatBotGrantDraftWithPreset(chatBotGrantDraft(base), base, "developer");
+    const pending = chatBotGrantUnconfirmed(developer, base);
+    expect(pending).toEqual(["fwai.pulls.configure", "fwai.pulls.merge"]);
+    const confirmed = chatBotGrantDraftConfirmed(developer, pending);
+    expect(chatBotGrantUnconfirmed(confirmed, base)).toEqual([]);
+    const write = chatBotGrantWriteOf(confirmed, base);
+    expect(write.grant).toMatchObject({
+      preset: "developer",
+      fwai: chatBotPresetGrant("developer").fwai,
+    });
+    expect(write.confirmHighRisk).toEqual(pending);
+    // The default ceiling holds every one: nothing to add there.
+    expect(write.ceilingAdd).toBeNull();
+    const saved = existing({ grant: write.grant });
+    const back = chatBotGrantDraftWithPreset(chatBotGrantDraft(saved), saved, "standard");
+    const write2 = chatBotGrantWriteOf(back, saved);
+    expect(write2.grant.fwai).toEqual(chatBotPresetGrant("standard").fwai);
+    for (const id of CHAT_BOT_DEVELOPER_MACHINE_EXTRAS) expect(write2.grant.fwai).not.toContain(id);
+    // One of them turned off alone, the rest stay.
+    const noWatch = chatBotGrantDraftWith(
+      chatBotGrantDraft(saved),
+      saved,
+      "fwai.pulls.watch",
+      false,
+    );
+    expect(chatBotGrantWriteOf(noWatch, saved).grant.fwai).toEqual(
+      write.grant.fwai.filter((id) => id !== "fwai.pulls.watch"),
+    );
+  });
+
+  it("reads a 开发 grant stored before the preset held pull requests as it is", () => {
+    const stored = { ...chatBotPresetGrant("standard"), preset: "developer" as const };
+    const base = existing({ grant: stored });
+    const draft = chatBotGrantDraft(base);
+    expect(draft).toMatchObject({ preset: "developer", fwai: stored.fwai });
+    expect(chatBotGrantWriteOf(draft, base).grant.fwai).toEqual(stored.fwai);
   });
 
   it("forgets confirmations a new preset no longer holds", () => {

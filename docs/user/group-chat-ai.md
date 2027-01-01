@@ -60,10 +60,11 @@ you tap to read in full, and **Expanded** shows each run in full like any messag
 stay where they are, with their label.
 
 Under **Permissions** you set what each AI may do, on its own: a **Preset** to start from
-(**Standard**, the default; **Developer**, which may ask you for more; or **Everything
-(owner's)**), a **Run mode**, and single permissions in the group and on your computer. It never
-gets more in the group than you may do there yourself. An AI that had **Full access** before
-permissions now uses the **Developer** preset in full access until you save its permissions.
+(**Standard**, the default; **Developer**, which can also merge pull requests in its project and
+may ask you for more; or **Everything (owner's)**), a **Run mode**, and single permissions in the
+group and on your computer. It never gets more in the group than you may do there yourself. An AI
+that had **Full access** before permissions now uses the **Developer** preset in full access, without
+merging pull requests. Save its permissions to keep or change this.
 
 When an AI may do something but its run mode wants you to confirm it, or when a **Developer** or **Everything** AI
 asks you for a permission it lacks, you get a card in the group that only you can see. See

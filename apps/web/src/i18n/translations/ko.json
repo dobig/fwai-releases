@@ -2886,7 +2886,7 @@
   "04d957ecb71f4f81": "Standard",
   "ea7537fda3b57f02": "The defaults. It cannot ask for more.",
   "5fe6301215f77d76": "Developer",
-  "428f257e50f80457": "The defaults, and it may ask you for anything else it can be given.",
+  "2bb5f099745cb87a": "풀 리퀘스트를 병합할 수 있고, 더 많은 권한을 요청할 수도 있습니다.",
   "bdeff6b772aadaaa": "Everything (owner's)",
   "523d8f63f9c264c9": "Everything you may do here that an AI can be given. You confirm each high-risk permission.",
   "526c875f7b0aef44": "Run mode",

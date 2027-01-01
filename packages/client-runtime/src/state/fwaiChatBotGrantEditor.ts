@@ -41,7 +41,7 @@ export const CHAT_BOT_GRANT_COPY = {
   presetStandard: msg({ context: "AI permissions preset, the default" })`Standard`,
   presetStandardDetail: msg("The defaults. It cannot ask for more."),
   presetDeveloper: msg({ context: "AI permissions preset, for development work" })`Developer`,
-  presetDeveloperDetail: msg("The defaults, and it may ask you for anything else it can be given."),
+  presetDeveloperDetail: msg("Can merge pull requests, and may ask you for more."),
   presetOwner: msg({
     context: "AI permissions preset, everything its owner may do",
   })`Everything (owner's)`,

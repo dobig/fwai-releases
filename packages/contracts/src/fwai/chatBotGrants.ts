@@ -124,15 +124,38 @@ export const DEFAULT_CHAT_BOT_MACHINE_CEILING: ChatBotMachineCeiling = {
   mcpServers: [],
 };
 
+/**
+ * What 开发 holds on the machine side beyond 普通: working a pull request through to merged in its
+ * own projects. The ★ ones among them still want its owner's confirming one by one.
+ */
+export const CHAT_BOT_DEVELOPER_MACHINE_EXTRAS: ReadonlyArray<FwaiPermissionId> = [
+  "fwai.pulls.merge",
+  "fwai.pulls.watch",
+  "fwai.pulls.link",
+  "fwai.pulls.configure",
+  "fwai.worktrees.write",
+];
+
+const presetMachinePermissions = (preset: ChatBotPreset): ReadonlyArray<FwaiPermissionId> => {
+  switch (preset) {
+    case "owner":
+      return sorted(CHAT_BOT_MACHINE_PERMISSIONS);
+    case "developer":
+      return sorted([
+        ...CHAT_BOT_STANDARD_MACHINE_PERMISSIONS,
+        ...CHAT_BOT_DEVELOPER_MACHINE_EXTRAS,
+      ]);
+    case "standard":
+      return sorted(CHAT_BOT_STANDARD_MACHINE_PERMISSIONS);
+  }
+};
+
 /** A preset's grant before any change by hand. */
 export const chatBotPresetGrant = (preset: ChatBotPreset): ChatBotGrant => ({
   preset,
   chat:
     preset === "owner" ? CHAT_BOT_GROUP_PERMISSIONS : sorted(CHAT_BOT_STANDARD_GROUP_PERMISSIONS),
-  fwai:
-    preset === "owner"
-      ? sorted(CHAT_BOT_MACHINE_PERMISSIONS)
-      : sorted(CHAT_BOT_STANDARD_MACHINE_PERMISSIONS),
+  fwai: presetMachinePermissions(preset),
   mcpServers: [],
   runtimeMode: null,
 });
@@ -146,14 +169,16 @@ export interface ChatBotLegacyPolicy {
 
 /**
  * An older bot's grant (the permissions design §8): `fullAccess` becomes 开发 with full-access
- * side chats (no `pull_request_merge`), the ceiling caps the side chats, `allowSchedules` is
- * `chat.schedules.create`. Who may wake it stays `mentionPolicy`.
+ * side chats but 普通's machine side (no `pull_request_merge`: its owner never confirmed it), the
+ * ceiling caps the side chats, `allowSchedules` is `chat.schedules.create`. Who may wake it stays
+ * `mentionPolicy`.
  */
 export const chatBotGrantFromPolicy = (policy: ChatBotLegacyPolicy): ChatBotGrant => {
   const fullAccess = policy.fullAccess === true;
-  const base = chatBotPresetGrant(fullAccess ? "developer" : "standard");
+  const base = chatBotPresetGrant("standard");
   return {
     ...base,
+    preset: fullAccess ? "developer" : "standard",
     chat: policy.allowSchedules
       ? base.chat
       : base.chat.filter((id) => id !== "chat.schedules.create"),

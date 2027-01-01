@@ -3323,7 +3323,11 @@ it.effect("a second hour that fails the delivery does not report it running", ()
 
 // fwai: a bot asking its owner (the permissions design §7).
 
-const developerBot: ChatBot = { ...bot, grant: chatBotPresetGrant("developer") };
+/** A 开发 bot stored before 开发 held pull requests: asking it for `fwai.pulls.merge` means something. */
+const developerBot: ChatBot = {
+  ...bot,
+  grant: { ...chatBotPresetGrant("standard"), preset: "developer" },
+};
 
 it.effect("asks the owner only from the request's own run of a 开发 bot, and returns at once", () =>
   Effect.gen(function* () {

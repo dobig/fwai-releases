@@ -14,7 +14,10 @@ import {
   type ChatMessage,
   type ChatMessageAttachment,
   chatAttachmentExtension,
+  chatBotGrantFromPolicy,
+  chatBotPolicyFieldsOf,
   chatBotScheduleOncePassed,
+  chatBotUnconfirmedHighRisk,
   RelayChatBotRefusedError,
 } from "@t3tools/contracts";
 import { RELAY_CLIENT_SYNC_ONLINE_TTL_SECONDS } from "@t3tools/contracts/fwai/relayApi";
@@ -653,26 +656,63 @@ const make = Effect.fn("FwaiChatFixture.make")(function* (options: ChatFixtureOp
     }),
   );
 
+  const updateBotInMemory = (
+    id: string,
+    botId: string,
+    change: Parameters<FwaiChatBotFixture.ChatBotFixtureOps["updateBot"]>[2],
+  ) =>
+    updateBots(id, (group) => ({
+      ...group,
+      bots: group.bots.map((bot) =>
+        bot.id !== botId
+          ? bot
+          : {
+              ...bot,
+              ...(change.name === undefined ? {} : { name: change.name }),
+              ...(change.policy === undefined ? {} : { policy: change.policy }),
+              ...(change.grant === undefined
+                ? {}
+                : {
+                    grant: change.grant,
+                    policy: {
+                      ...(change.policy ?? bot.policy),
+                      ...chatBotPolicyFieldsOf(change.grant),
+                    },
+                  }),
+              ...(change.paused === undefined
+                ? {}
+                : change.paused
+                  ? { status: "paused" as const, pausedReason: "owner" as const }
+                  : { status: "active" as const, pausedReason: null }),
+            },
+      ),
+    }));
+
   /** Group AI changes in memory, as the relay's old endpoints make them. */
   const botMemory: FwaiChatBotFixture.ChatBotFixtureOps = {
     updateBot: (id, botId, change) =>
-      updateBots(id, (group) => ({
-        ...group,
-        bots: group.bots.map((bot) =>
-          bot.id !== botId
-            ? bot
-            : {
-                ...bot,
-                ...(change.name === undefined ? {} : { name: change.name }),
-                ...(change.policy === undefined ? {} : { policy: change.policy }),
-                ...(change.paused === undefined
-                  ? {}
-                  : change.paused
-                    ? { status: "paused" as const, pausedReason: "owner" as const }
-                    : { status: "active" as const, pausedReason: null }),
-              },
-        ),
-      })),
+      Effect.gen(function* () {
+        const current = (yield* groupNow(id)).bots.find((bot) => bot.id === botId);
+        // As the relay: a grant is stored only with each ★ permission it adds confirmed.
+        if (
+          change.grant !== undefined &&
+          current !== undefined &&
+          chatBotUnconfirmedHighRisk(
+            current.grant ?? chatBotGrantFromPolicy(current.policy),
+            change.grant,
+            change.confirmHighRisk,
+          ).length > 0
+        ) {
+          return yield* new ManagedRelayRequestFailedError({
+            action: "call relay chat",
+            cause: new RelayChatBotRefusedError({
+              code: "unconfirmed_high_risk",
+              traceId: "fixture",
+            }),
+          });
+        }
+        return yield* updateBotInMemory(id, botId, change);
+      }),
     setBotCap: (id, cap) => updateBots(id, (group) => ({ ...group, botCap: cap })),
     removeBot: fail,
     cancelBotDelivery: (id, deliveryId) =>
