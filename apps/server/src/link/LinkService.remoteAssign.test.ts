@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import {
   EnvironmentId,
+  EventId,
   LinkChainId,
   LinkGroupId,
   NodeId,
@@ -16,14 +17,18 @@ import type {
 } from "@t3tools/contracts/relay";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import {
@@ -54,6 +59,8 @@ interface Network {
   beforeDeliver?: ((envelope: RelayLinkEnvelope) => Effect.Effect<void>) | undefined;
   /** Runs once the target answered. */
   afterDeliver?: ((envelope: RelayLinkEnvelope) => Effect.Effect<void>) | undefined;
+  /** Runs as the relay is asked who is online. */
+  presenceAsked?: (() => Effect.Effect<void>) | undefined;
   /** What the sender hears instead of the receipt: a timeout, a lost answer. */
   answer?:
     | ((
@@ -112,7 +119,7 @@ const fakeRelay = (network: Network, self: EnvironmentId): LinkRelay.LinkRelay["
           online: reachable(target.environmentId),
           relation: "same_account" as const,
         })),
-      }),
+      }).pipe(Effect.tap(() => network.presenceAsked?.() ?? Effect.void)),
   };
 };
 
@@ -1022,4 +1029,204 @@ it.effect("a requester whose own binding the relay refuses does not end its task
       }
     }),
   ),
+);
+
+/** The thread's run for the task leaving the queue: when, and to what. */
+const leftQueue = (threadId: ThreadId, taskId: NodeId) =>
+  EventSink.EventSinkV2.use((sink) =>
+    sink.stream({ threadId, afterSequence: 0, eventType: "run.updated" }).pipe(
+      Stream.flatMap((stored) =>
+        stored.event.type === "run.updated" &&
+        stored.event.payload.linkTask?.taskId === taskId &&
+        stored.event.payload.status !== "queued"
+          ? Stream.make(stored.event)
+          : Stream.empty,
+      ),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    ),
+  );
+
+/**
+ * The server's thread busy with a task from the server's own other thread, and the laptop's task
+ * queued behind it. `finishOwn` ends the busy run (completed, unless `ended` says otherwise) and
+ * returns once its result reached that thread, which the run's end reaction does only after it let
+ * the queue go on.
+ */
+const queuedBehindOwnTask = (key: string) =>
+  Effect.gen(function* () {
+    const setup = yield* pair(key);
+    const { onServer, theirs } = setup;
+    const own = yield* onServer.inside(seedThread(`${key}-own`, "ops"));
+    const ownTask = yield* onServer.inside(
+      LinkService.LinkService.use((links) =>
+        links
+          .create({
+            name: `${key}-own`,
+            members: [
+              { threadId: own, purpose: "runs ops" },
+              { threadId: theirs, purpose: "owns staging" },
+            ],
+          })
+          .pipe(
+            Effect.andThen(sendUserMessage(own, `${key}-own-start`, "Check staging")),
+            Effect.andThen(
+              links.assign({ callerThreadId: own, peerId: linkPeerId(theirs), task: "Logs" }),
+            ),
+          ),
+      ),
+    );
+    const [busy] = yield* onServer.inside(runsFor(theirs, ownTask.taskId));
+    assert.equal(busy?.status, "starting");
+    assert.equal(yield* setup.assign(), "assigned");
+    const taskId = taskIdOf(sentTask(setup.network));
+    const queued = yield* onServer.inside(runsFor(theirs, taskId));
+    assert.deepEqual(
+      queued.map((run) => run.status),
+      ["queued"],
+    );
+    const finishOwn = (ended: Partial<OrchestrationV2Run> = {}) =>
+      onServer.inside(
+        Effect.gen(function* () {
+          const sink = yield* EventSink.EventSinkV2;
+          const now = yield* DateTime.now;
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`event:end:${busy!.id}`),
+                type: "run.updated",
+                threadId: theirs,
+                runId: busy!.id,
+                occurredAt: now,
+                payload: {
+                  ...busy!,
+                  status: "completed",
+                  startedAt: now,
+                  completedAt: now,
+                  ...ended,
+                },
+              },
+            ],
+          });
+          yield* sink
+            .stream({ threadId: own, afterSequence: 0, eventType: "subagent.updated" })
+            .pipe(
+              Stream.filter(
+                (stored) =>
+                  stored.event.type === "subagent.updated" &&
+                  stored.event.payload.id === ownTask.taskId &&
+                  stored.event.payload.status === (ended.status ?? "completed"),
+              ),
+              Stream.runHead,
+            );
+        }),
+      );
+    return { ...setup, taskId, finishOwn };
+  });
+
+const sinceMs = (from: DateTime.Utc, to: DateTime.Utc) =>
+  DateTime.toEpochMillis(to) - DateTime.toEpochMillis(from);
+
+it.effect(
+  "after a restart, a queued task from another computer waits for its requester at most the limit, then runs once",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { network, onServer, theirs, taskId, finishOwn } =
+          yield* queuedBehindOwnTask("ask-first");
+        // The restart asks the laptop: still queued here. The laptop still wants it and says no more.
+        yield* restartLinks(network, server, onServer.context, `status:${taskId}`);
+        const askedAt = yield* DateTime.now;
+        assert.deepEqual(
+          network.sent.findLast((envelope) => envelope.id === `status:${taskId}`)?.body,
+          {
+            kind: "status",
+            taskId,
+            state: "queued",
+          },
+        );
+        const started = yield* onServer.inside(leftQueue(theirs, taskId)).pipe(Effect.forkChild);
+        // Its thread frees up meanwhile: the queue leaves it for now.
+        yield* finishOwn();
+        assert.deepEqual(
+          (yield* onServer.inside(runsFor(theirs, taskId))).map((run) => run.status),
+          ["queued"],
+        );
+        yield* TestClock.adjust(LinkService.START_ASK_WAIT);
+        const start = yield* Fiber.join(started);
+        assert.equal(start.payload.status, "starting");
+        assert.equal(sinceMs(askedAt, start.occurredAt), 10_000);
+        assert.lengthOf(yield* onServer.inside(runsFor(theirs, taskId)), 1);
+        assert.lengthOf(cancelsSent(network, taskId), 0);
+      }),
+    ),
+);
+
+it.effect("after a restart, a queued task whose requester is offline starts without waiting", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { network, onServer, theirs, taskId, finishOwn } =
+        yield* queuedBehindOwnTask("ask-offline");
+      network.online.delete(laptop);
+      const asked = yield* Deferred.make<void>();
+      network.presenceAsked = () => Deferred.succeed(asked, undefined).pipe(Effect.asVoid);
+      yield* startLinks(network, server, onServer.context);
+      yield* Deferred.await(asked);
+      const askedAt = yield* DateTime.now;
+      const started = yield* onServer.inside(leftQueue(theirs, taskId)).pipe(Effect.forkChild);
+      yield* finishOwn();
+      // A wait would end only now, too late.
+      yield* TestClock.adjust(LinkService.START_ASK_WAIT);
+      const start = yield* Fiber.join(started);
+      assert.equal(start.payload.status, "starting");
+      assert.equal(sinceMs(askedAt, start.occurredAt), 0);
+      // Nothing asked the laptop; once started, the run reports itself running as usual.
+      const states = network.sent.flatMap((envelope) =>
+        envelope.id === `status:${taskId}` && envelope.body.kind === "status"
+          ? [envelope.body.state]
+          : [],
+      );
+      assert.notInclude(states, "queued");
+      assert.include(states, "running");
+    }),
+  ),
+);
+
+it.effect(
+  "after a restart, a failure ahead of an asking task still holds the queue when the task is stopped",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { network, onLaptop, onServer, mine, theirs, taskId, finishOwn } =
+          yield* queuedBehindOwnTask("ask-failed");
+        const next = yield* onServer.inside(sendUserMessage(theirs, "ask-failed-next", "Next"));
+        yield* restartLinks(network, server, onServer.context, `status:${taskId}`);
+        // The busy run could not make its worktree: queued work would run in the project checkout.
+        yield* finishOwn({
+          status: "failed",
+          startedAt: null,
+          workspacePreparation: { type: "worktree", baseRef: "main" },
+        });
+        // The laptop's user stops the task while it asks; its run leaves the queue.
+        yield* onLaptop.inside(
+          LinkService.LinkService.use((links) =>
+            links.stopTask({ requesterThreadId: mine, taskId, stoppedBy: "the user" }),
+          ),
+        );
+        yield* onLaptop.inside(LinkService.LinkService.use((links) => links.flushOutbox));
+        assert.equal(
+          (yield* onServer.inside(leftQueue(theirs, taskId))).payload.status,
+          "cancelled",
+        );
+        yield* TestClock.adjust(LinkService.START_ASK_WAIT);
+        const { runs } = yield* onServer.inside(
+          Orchestrator.OrchestratorV2.use((orchestrator) =>
+            orchestrator.getThreadProjection(theirs),
+          ),
+        );
+        const after = runs.find((run) => run.id === next.id);
+        assert.equal(after?.status, "queued");
+        assert.isTrue(after?.queueHeld);
+      }),
+    ),
 );

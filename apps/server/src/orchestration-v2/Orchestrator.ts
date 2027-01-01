@@ -510,6 +510,7 @@ export interface OrchestratorV2Shape {
   }) => Effect.Effect<void, E | OrchestratorV2Error, R>;
   readonly applyRemoteLinkUpdate: OrchestratorFwai.FwaiOrchestratorV2Shape["applyRemoteLinkUpdate"]; // fwai:
   readonly finalizeLinkTask: OrchestratorFwai.FwaiOrchestratorV2Shape["finalizeLinkTask"]; // fwai:
+  readonly holdLinkRunStart: OrchestratorFwai.LinkRunStartHold; // fwai: asks its requester first
   readonly delegatedTaskResultPending: (
     childThreadId: ThreadId,
     taskId?: NodeId,
@@ -2830,6 +2831,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  const fwaiLinkHolds = OrchestratorFwai.makeLinkRunStartHolds(); // fwai: link runs ask first
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -2984,6 +2986,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
         return wakes.length > 0;
       }
+      if (fwaiLinkHolds.holds(queuedRun.id, options)) return; // fwai: asking
       // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
       // Started runs have prompts; cancelled queued messages do not.
       const newerRunIds = projection.runs
@@ -19903,6 +19906,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     recoverDelegatedTasks,
     recoverDelegatedTask,
     ...fwai.service, // fwai:
+    holdLinkRunStart: fwaiLinkHolds.hold(threadDispatch, startNextQueuedRun), // fwai:
     cancelDelegatedTask,
     delegatedTaskResultPending,
     interruptRunFollowingRestart,

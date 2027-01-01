@@ -59,8 +59,10 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -395,6 +397,8 @@ export const LOST_RESULT =
   "That peer's environment no longer has this task (its data was rolled back, e.g. by a power loss, or its thread was deleted), so it did not finish and will not run again. Assign it again if it is still needed.";
 /** How often one task is asked after at most; each ask makes the assignee report it again. */
 const ASK_INTERVAL_MS = 60_000;
+/** How long a run for another computer waits, after a restart, for its requester to call it back. */
+export const START_ASK_WAIT = Duration.seconds(10);
 
 /** What a channel answer means for the requester, as a relay receipt would. */
 function linkAnswerOutcome(
@@ -2404,7 +2408,7 @@ const make = Effect.gen(function* () {
   /**
    * A run here for a requester elsewhere: report its progress, then return its result. `again`
    * reports a state already reported; `legacy` goes the old way, past a channel that could not
-   * deliver.
+   * deliver; `queued` reports a run not started yet, which is otherwise left unsaid.
    */
   const reportRun = Effect.fn("LinkService.reportRun")(
     function* (
@@ -2414,6 +2418,7 @@ const make = Effect.gen(function* () {
         readonly again?: boolean;
         readonly legacy?: boolean;
         readonly flush?: boolean;
+        readonly queued?: boolean;
       } = {},
     ) {
       const send = (envelope: RelayLinkEnvelope) =>
@@ -2428,6 +2433,8 @@ const make = Effect.gen(function* () {
       if (run === undefined || linkTask === undefined || linkTask.sender.remote === undefined) {
         return;
       }
+      // An ask for a run someone started or stopped meanwhile: the run reports that itself.
+      if (options.queued === true && run.status !== "queued") return;
       const envelope = (body: RelayLinkEnvelopeBody, id: string): RelayLinkEnvelope => ({
         id,
         linkId: linkTask.linkId,
@@ -2441,7 +2448,9 @@ const make = Effect.gen(function* () {
             ? "waiting_for_owner_approval"
             : run.status === "running" || run.status === "starting"
               ? "running"
-              : null;
+              : run.status === "queued" && options.queued === true
+                ? "queued"
+                : null;
         if (state === null) return;
         if (options.again !== true && reportedStates.get(linkTask.taskId) === state) return;
         reportedStates.set(linkTask.taskId, state);
@@ -3627,6 +3636,38 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.catchCause(logCause("Failed to catch up linked threads after a reconnect")));
 
   /**
+   * A queued run for another computer's task, at start: a power loss may have rolled back its
+   * cancel or result, which cannot be told here. It reports itself queued, so a requester that
+   * ended the task calls it back; its start waits for that up to `START_ASK_WAIT`, if reachable.
+   */
+  const askBeforeStart = Effect.fn("LinkService.askBeforeStart")(function* (
+    row: LinkStore.LinkTaskIndexRow,
+    run: OrchestrationV2Run,
+  ) {
+    // Held before it asks. Unreachable ends the wait at once; otherwise it lasts the limit from
+    // now, however slow the relay is to answer or to take the report.
+    const unreachable = yield* Deferred.make<void>();
+    yield* orchestrator
+      .holdLinkRunStart(
+        row.assignee.threadId,
+        run.id,
+        Deferred.await(unreachable).pipe(Effect.timeoutOption(START_ASK_WAIT), Effect.asVoid),
+      )
+      .pipe(Effect.forkIn(serviceScope, { startImmediately: true }));
+    yield* Effect.gen(function* () {
+      const presence = yield* relay.presence({ sender: row.assignee, targets: [row.requester] });
+      const requester = presence?.peers.find((peer) => sameThread(peer, row.requester));
+      if (requester?.authorized !== true || !requester.online) {
+        return yield* Deferred.succeed(unreachable, undefined);
+      }
+      yield* reportRun(row.assignee.threadId, run.id, { again: true, queued: true });
+    }).pipe(
+      Effect.catchCause(logCause("Failed to ask a requester before its task starts")),
+      Effect.forkIn(serviceScope, { startImmediately: true }),
+    );
+  });
+
+  /**
    * A task's result at start, as `delivery.result` returns it; on the channel a run still going
    * reports its state in the reconcile instead, once.
    */
@@ -3640,6 +3681,30 @@ const make = Effect.gen(function* () {
     }
     yield* delivery.result(row);
   });
+
+  // A run asking its requester holds its start before the catch-up below is forked, so the
+  // startup recovery's queue starts come after it. Each thread's runs are read once.
+  const recentAtStart = yield* store
+    .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
+    .pipe(Effect.mapError(storeFailure), Effect.exit);
+  yield* Effect.gen(function* () {
+    if (Exit.isFailure(recentAtStart)) return;
+    const taken = recentAtStart.value.filter(
+      (row) => isLocal(row.assignee) && !isLocal(row.requester),
+    );
+    for (const threadId of new Set(taken.map((row) => row.assignee.threadId))) {
+      const { runs } = yield* orchestrator
+        .getThreadRecords(threadId, ["runs"])
+        .pipe(Effect.orElseSucceed(() => ({ runs: [] as ReadonlyArray<OrchestrationV2Run> })));
+      for (const row of taken) {
+        if (row.assignee.threadId !== threadId) continue;
+        const run = runs
+          .filter((candidate) => candidate.linkTask?.taskId === row.taskId)
+          .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+        if (run?.status === "queued") yield* askBeforeStart(row, run).pipe(Effect.ignore);
+      }
+    }
+  }).pipe(Effect.catchCause(logCause("Failed to hold link runs that ask first at start")));
 
   // Catch up on threads archived or deleted while the server was down, on remote tasks it stopped
   // before their answer, and on link tasks whose run ended before its result was returned.
@@ -3665,9 +3730,7 @@ const make = Effect.gen(function* () {
       yield* homeViewsAgain;
       yield* askHomes;
     }
-    const recent = yield* store
-      .tasksSince((yield* nowMs) - OUTBOX_MAX_AGE_MS)
-      .pipe(Effect.mapError(storeFailure));
+    const recent = yield* recentAtStart;
     // Only results never handed over go again: a run that ended just before the stop, or one the
     // relay could not deliver. A requester that lost one asks after it.
     const handedOver = yield* store

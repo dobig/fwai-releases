@@ -43,6 +43,7 @@ import {
 } from "../ThreadShareDecider.ts";
 
 export { makeAgentWindowReminderGate } from "./agentWindowReminderGate.ts";
+export { makeLinkRunStartHolds, type LinkRunStartHold } from "./linkRunStartHolds.ts";
 
 // fwai's orchestration on top of upstream's Orchestrator: thread shares (#20), the account a run
 // acts for (#20) and linked-thread tasks (#21). Orchestrator.ts builds it once and calls it from
