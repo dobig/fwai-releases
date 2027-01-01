@@ -60,6 +60,11 @@ describe("the user's word that drops, parks or takes up a job", () => {
     ["dropped", "标语那个放弃吧"],
     ["dropped", "网站标语候选不做了，仓库总览照常"],
     ["parked", "let it rest, see https://x.io/?q=1 for why"],
+    // A question can ask for it: the Bot judges what it means.
+    ["parked", "这个先别做了行吗？"],
+    ["dropped", "标语那个放弃？"],
+    ["dropped", "can we drop slogans?"],
+    ["dropped", "标语放弃?总览照常"],
   ] as const)("is what the Bot takes it to mean, on record whole: %s %s", ([as, text]) =>
     Effect.gen(function* () {
       const { world, says, close, judgment } = yield* setup;
@@ -75,9 +80,7 @@ describe("the user's word that drops, parks or takes up a job", () => {
   );
 
   it.effect.each([
-    ["a question", "标语那个放弃？", "标语那个放弃？"],
-    ["a question", "can we drop slogans?", "can we drop slogans?"],
-    ["a question", "标语放弃?总览照常", "标语放弃?总览照常"],
+    ["a part", "这个先别做了行吗？", "这个先别做了"],
     ["a part", "标语那个放弃吧，先等等", "标语那个放弃吧"],
     ["a part", "今天做不完的话，标语那个放弃吧", "标语那个放弃吧"],
     ["a part", "小王发消息，标语那个放弃吧", "标语那个放弃吧"],
@@ -91,6 +94,19 @@ describe("the user's word that drops, parks or takes up a job", () => {
       yield* refuses(close("J1", "dropped", quote), text);
       const { why: _why, ...without } = close("J1", "dropped", text);
       yield* Effect.flip(world.apply([without]));
+      assert.equal(yield* judgment("J1"), "open");
+    }),
+  );
+
+  it.effect("taken up again, may be a question too", () =>
+    Effect.gen(function* () {
+      const { world, says, close, judgment } = yield* setup;
+      yield* says("这个先别做了行吗？");
+      yield* world.apply([close("J1", "parked", "这个先别做了行吗？")]);
+      yield* world.end(WINDOW, "completed", "好，先放着。");
+      const text = "还是把它恢复吧，可以吗？";
+      yield* says(text);
+      yield* world.apply([{ op: "reopen", job: "J1", quote: text, why: WHY }]);
       assert.equal(yield* judgment("J1"), "open");
     }),
   );

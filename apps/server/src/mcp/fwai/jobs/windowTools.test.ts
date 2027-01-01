@@ -126,7 +126,7 @@ describe("the window's tools, for its jobs", () => {
     const job = (name: string) => ({
       name,
       result: name,
-      conditions: ["代码已合并，检查通过"],
+      conditions: [{ text: "代码已合并，检查通过", proof: "merged" as const }],
     });
     const { child: web } = yield* world.delegate(WINDOW, "网页", job("网页弹窗排队"));
     const { child: phone } = yield* world.delegate(WINDOW, "手机", job("手机弹窗排队"));

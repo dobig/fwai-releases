@@ -35,12 +35,31 @@ const Name = text(120);
 const Text = text(FWAI_JOB_TEXT_MAX);
 const Names = Schema.Array(Name).check(Schema.isMaxLength(12));
 
+/**
+ * Who ticks a condition: fwai once the job's pull requests are merged with no check failing, the Bot
+ * on what it looked at, or the user.
+ */
+export const FwaiJobConditionProof = Schema.Literals(["merged", "bot", "user"]);
+export type FwaiJobConditionProof = typeof FwaiJobConditionProof.Type;
+
+/** A condition in words, or with who ticks it and whether the user set it. */
+export const FwaiJobConditionInput = Schema.Union([
+  Text,
+  Schema.Struct({
+    text: Text,
+    proof: Schema.optional(FwaiJobConditionProof),
+    byUser: Schema.optional(Schema.Boolean),
+  }),
+]);
+export type FwaiJobConditionInput = typeof FwaiJobConditionInput.Type;
+const Conditions = Schema.Array(FwaiJobConditionInput).check(Schema.isMaxLength(12));
+
 /** `delegate_task`'s `job`: which job the task works on. */
 export const FwaiDelegateJobInput = Schema.Struct({
   id: Schema.optional(FwaiJobId),
   name: Schema.optional(Name),
   result: Schema.optional(Text),
-  conditions: Schema.optional(Schema.Array(Text).check(Schema.isMaxLength(12))),
+  conditions: Schema.optional(Conditions),
   aliases: Schema.optional(Names),
   covers: Schema.optional(Schema.Array(Text).check(Schema.isMinLength(1), Schema.isMaxLength(12))),
   together: Schema.optional(Schema.Union([Schema.Boolean, Name])),
@@ -62,7 +81,7 @@ export type FwaiJobStepInput = typeof FwaiJobStepInput.Type;
 export const FwaiDelegateJobFields = {
   job: Schema.optional(FwaiDelegateJobInput).annotate({
     description:
-      "fwai Bot's window: `name`, `result`, `conditions`, `aliases` open a job this task will own, with `covers`: what of your user's message it does, one entry for each thing that could be finished and handed over by itself. A job has one entry; what has more is several jobs, each delegated on its own. Steps, files or places of one result are one entry. `together` true on each of several jobs of this turn your user wants kept together ('这两件放一起', 'keep them together'): they stay separate jobs and fwai links them; with two such sets in one message, a short name for each set instead of true. `id` gives an open job a new owner. A job's owner: `step`, the step this task does; `review` true for an independent review.",
+      "fwai Bot's window: `name`, `result`, `conditions`, `aliases` open a job this task will own, with `covers`: what of your user's message it does, one entry for each thing that could be finished and handed over by itself. Each of `conditions` is text, or `{text, proof, byUser}` as fwai_job's `condition` says. A job has one entry; what has more is several jobs, each delegated on its own. Steps, files or places of one result are one entry. `together` true on each of several jobs of this turn your user wants kept together ('这两件放一起', 'keep them together'): they stay separate jobs and fwai links them; with two such sets in one message, a short name for each set instead of true. `id` gives an open job a new owner. A job's owner: `step`, the step this task does; `review` true for an independent review.",
   }),
 } as const;
 
@@ -138,8 +157,9 @@ export const FwaiJobOperation = Schema.Struct({
   job: Schema.optional(FwaiJobId),
   name: Schema.optional(Name),
   result: Schema.optional(Text),
-  conditions: Schema.optional(Schema.Array(Text).check(Schema.isMaxLength(12))),
+  conditions: Schema.optional(Conditions),
   aliases: Schema.optional(Names),
+  proof: Schema.optional(FwaiJobConditionProof),
   item: Schema.optional(Schema.String.check(Schema.isPattern(/^i[1-9]\d{0,9}$/u))),
   text: Schema.optional(Text),
   quote: Schema.optional(Text),

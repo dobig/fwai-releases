@@ -1,6 +1,11 @@
 // fwai: what `fwai_job` may change and what it may not. Pure: all operations of a call are worked
 // out over the jobs' records first, so one that is refused leaves nothing behind.
-import { FwaiJobRefusal, type FwaiJobOperation, type FwaiJobStepInput } from "@t3tools/contracts";
+import {
+  type FwaiJobConditionInput,
+  FwaiJobRefusal,
+  type FwaiJobOperation,
+  type FwaiJobStepInput,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { isSecretFile } from "../../fwai/secretFiles.ts";
@@ -291,11 +296,9 @@ const takenUp = (
 /** As `endAll` leaves what was open, or the watch of what could not be called off. */
 const ENDED_WITH_JOB: ReadonlySet<string> = new Set(["cancelled", "dropped", "still_running"]);
 
-/** A condition that speaks of merged code is ticked from the pull requests, never by hand. */
-const MERGED = /合入|合并|\bmerged?\b/iu;
-const CHECKED = /检查|默认分支|主干|\bchecks?\b|\bCI\b|\bmain\b|\bmaster\b/u;
-const proofOf = (text: string) =>
-  MERGED.test(text) && CHECKED.test(text) ? ("system" as const) : ("bot" as const);
+/** `merged` is ticked from the pull requests and git, never by hand. */
+const PROOF = { merged: "system", bot: "bot", user: "user" } as const;
+type Proof = (typeof PROOF)[keyof typeof PROOF];
 
 const COMMIT = /(?<![0-9A-Za-z])[0-9a-f]{7,64}(?![0-9A-Za-z])/giu;
 const COMMITS_MAX = 10;
@@ -309,14 +312,27 @@ export const hasPullRequest = (detail: JobDetail) =>
   );
 
 const conditionRef = (text: string) => plain(text).toLowerCase();
-export const newCondition = (text: string, source: "user" | "bot" | "default", now: number) =>
+export const newCondition = (
+  text: string,
+  source: "user" | "bot" | "default",
+  now: number,
+  proof: Proof = "bot",
+) =>
   newItem(
     "condition",
     conditionRef(text),
     "unmet",
-    { text, source, proof: proofOf(text), evidence: [], since: now },
+    { text, source, proof, evidence: [], since: now },
     now,
   );
+const conditionOf = (condition: FwaiJobConditionInput, now: number) => {
+  const {
+    text,
+    proof = "bot",
+    byUser,
+  } = typeof condition === "string" ? { text: condition } : condition;
+  return newCondition(text, byUser === true ? "user" : "bot", now, PROOF[proof]);
+};
 
 /** What the Bot is about to ask, before a card of it has been shown. */
 const askedNow = (op: FwaiJobOperation, { now, runId }: Pick<OperationInput, "now" | "runId">) => {
@@ -347,7 +363,7 @@ export const newJob = (input: {
   readonly name: string;
   readonly result: string;
   readonly aliases?: ReadonlyArray<string> | undefined;
-  readonly conditions?: ReadonlyArray<string> | undefined;
+  readonly conditions?: ReadonlyArray<FwaiJobConditionInput> | undefined;
   readonly unfiled?: boolean;
   readonly now: number;
 }): JobDetail => {
@@ -374,7 +390,7 @@ export const newJob = (input: {
     },
   };
   return (input.conditions ?? []).reduce<JobDetail>(
-    (detail, text) => withItem(detail, newCondition(text, "bot", now)),
+    (detail, condition) => withItem(detail, conditionOf(condition, now)),
     { job, items: [], runs: [] },
   );
 };
@@ -851,29 +867,69 @@ const notMerged = (
   }
 };
 
+/** It holds again; one the user withdrew or waived, only on their words. */
+const heldAgain = (
+  detail: JobDetail,
+  item: ItemOf<"condition">,
+  said: UserMessage | undefined,
+  now: number,
+  proof?: Proof,
+): JobDetail => {
+  if (
+    said === undefined &&
+    (item.status === "waived" ||
+      (item.status === "withdrawn" && item.body.evidence.at(-1)?.by !== "bot"))
+  ) {
+    return refuse(
+      `i${item.id} was that condition, and your user ${item.status === "waived" ? "waived" : "withdrew"} it: only their words set it again. Pass \`quote\`.`,
+    );
+  }
+  return changeItem(detail, item, {
+    status: "unmet",
+    endedAt: null,
+    body: {
+      since: now,
+      ...(proof === undefined ? {} : { proof }),
+      ...(said === undefined
+        ? {}
+        : {
+            source: "user" as const,
+            evidence: [...item.body.evidence, { text: said.text, by: "user" as const, at: now }],
+          }),
+    },
+  });
+};
+
 /** The Bot words it; `said` is what the user wrote for it, whole. */
-const conditionBy = (said: UserMessage | undefined, text: string, now: number) => {
-  const added = newCondition(text, said === undefined ? "bot" : "user", now);
-  return said === undefined
-    ? added
-    : {
-        ...added,
-        body: { ...added.body, evidence: [{ text: said.text, by: "user" as const, at: now }] },
-      };
+const withCondition = (
+  start: JobDetail,
+  said: UserMessage | undefined,
+  text: string,
+  now: number,
+  proof: FwaiJobOperation["proof"],
+): JobDetail => {
+  const known = itemsOf(start, "condition").find((item) => item.ref === conditionRef(text));
+  if (known === undefined) {
+    const heard = said === undefined ? [] : [{ text: said.text, by: "user" as const, at: now }];
+    const added = newCondition(
+      text,
+      said === undefined ? "bot" : "user",
+      now,
+      PROOF[proof ?? "bot"],
+    );
+    return withItem(start, { ...added, body: { ...added.body, evidence: heard } });
+  }
+  // Set again while it holds, what proves it stays as it was.
+  const held = known.status === "unmet" || known.status === "met";
+  return heldAgain(start, known, said, now, held || proof === undefined ? undefined : PROOF[proof]);
 };
 
 const condition = (start: JobDetail, op: FwaiJobOperation, input: OperationInput): JobDetail => {
   const { now } = input;
-  if (op.item === undefined) {
+  if (op.item === undefined && op.as === undefined) {
     if (op.text === undefined) return refuse("A new condition needs `text`.");
     const said = op.quote === undefined ? undefined : userSaid(input, start, op.quote);
-    const known = itemsOf(start, "condition").find((item) => item.ref === conditionRef(op.text!));
-    if ((known?.status === "waived" || known?.status === "withdrawn") && op.quote === undefined) {
-      return refuse(
-        `i${known.id} was that condition, and your user ${known.status === "waived" ? "waived" : "withdrew"} it.`,
-      );
-    }
-    return withItem(start, conditionBy(said, op.text, now));
+    return withCondition(start, said, op.text, now, op.proof);
   }
   const item = itemNamed(start, "condition", op.item);
   const evidence = (...entries: ReadonlyArray<readonly [text: string, by: JobActor]>) => ({
@@ -882,7 +938,23 @@ const condition = (start: JobDetail, op: FwaiJobOperation, input: OperationInput
   switch (op.as) {
     case "waived":
     case "withdrawn": {
-      const said = decidedNow(input, start, op.quote, "waives or withdraws a condition");
+      const theirs = op.as === "waived" || item.body.source === "user" || op.quote !== undefined;
+      if (!theirs) {
+        if (op.text === undefined)
+          return refuse(`Say in \`text\` why i${item.id} no longer holds.`);
+        return changeItem(start, item, {
+          status: op.as,
+          endedAt: now,
+          body: evidence([op.text, "bot"]),
+        });
+      }
+      const what =
+        op.as === "waived"
+          ? "waives a condition"
+          : item.body.source === "user"
+            ? `withdraws i${item.id}, a condition they set`
+            : "withdraws a condition in their name";
+      const said = decidedNow(input, start, op.quote, what);
       return changeItem(start, item, {
         status: op.as,
         endedAt: now,
@@ -951,10 +1023,11 @@ const reopen = (
   let detail = back?.detail ?? start;
   for (const item of itemsOf(detail, "condition")) {
     const repeats = judgment === "done" && item.body.proof === "system" && item.status === "met";
-    if (!repeats && `i${item.id}` !== op.item) continue;
-    detail = changeItem(detail, item, { status: "unmet", endedAt: null, body: { since: now } });
+    if (`i${item.id}` === op.item) detail = heldAgain(detail, item, theirs, now);
+    else if (repeats)
+      detail = changeItem(detail, item, { status: "unmet", endedAt: null, body: { since: now } });
   }
-  if (op.text !== undefined) detail = withItem(detail, conditionBy(theirs, op.text, now));
+  if (op.text !== undefined) detail = withCondition(detail, theirs, op.text, now, op.proof);
   return {
     detail: progressed(
       withJob(

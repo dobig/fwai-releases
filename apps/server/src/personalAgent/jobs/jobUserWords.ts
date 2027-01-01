@@ -213,13 +213,10 @@ export const pickedFor = (detail: JobDetail, message: UserMessage, quote: string
 /** What the user's words do to a job that their next words, or its menu, can turn round. */
 export type Ending = "dropped" | "parked" | "reopened";
 
-/** A question mark anywhere but within a link. */
-const asks = (text: string) =>
-  /[?？]/u.test(text.replaceAll(/\bhttps?:\/\/[^\s，。；！？]+/giu, " "));
 /**
  * Why the user's message cannot be what drops, parks or takes up this job; null when it can. What it
- * says is the Bot's to judge, since each of these can be turned round. Here it only has to be theirs, whole
- * and of this turn, no question, and not by name about another job.
+ * says is the Bot's to judge, a question too, since each of these can be turned round. Here it only
+ * has to be theirs, whole and of this turn, and not by name about another job.
  */
 export const cannotEnd = (
   detail: JobDetail,
@@ -236,7 +233,6 @@ export const cannotEnd = (
     return pickedFor(detail, message, quote) ? null : "They picked that on a card of another job.";
   }
   if (letters(quote) !== letters(own)) return "It is only a part of what they wrote.";
-  if (asks(own)) return "Their message asks something, so it decides nothing.";
   const named = jobsNamedIn(
     [...jobsThen(around, message), ...(ending === "reopened" ? around.lately : []), detail],
     own,

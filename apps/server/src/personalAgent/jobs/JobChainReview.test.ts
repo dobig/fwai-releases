@@ -287,13 +287,13 @@ describe("an owner's folder", () => {
   );
 });
 
-describe("a condition that speaks of a merge", () => {
+describe("a condition marked merged", () => {
   const merging = Effect.gen(function* () {
     const world = yield* makeJobWorld;
     const { child } = yield* world.delegate(WINDOW, "a", {
       name: "a",
       result: "a",
-      conditions: ["合入且检查通过"],
+      conditions: [{ text: "合入且检查通过", proof: "merged" }],
     });
     const condition = Effect.map(world.job("J1"), (job) => itemsOf(job, "condition")[0]!);
     const met = Effect.fnUntraced(function* (text: string) {
@@ -302,6 +302,41 @@ describe("a condition that speaks of a merge", () => {
     });
     return { world, child, condition, met };
   });
+
+  it.effect("is told by its mark, never by its words", () =>
+    Effect.gen(function* () {
+      const world = yield* makeJobWorld;
+      const { child } = yield* world.delegate(WINDOW, "a", {
+        name: "a",
+        result: "a",
+        conditions: ["合并后检查首页文案", { text: "上线了", proof: "merged" }],
+      });
+      const conditions = Effect.map(world.job("J1"), (job) => itemsOf(job, "condition"));
+      yield* world.pullRequest(child, 7, "merged");
+      const [looked, merged] = yield* conditions;
+      assert.deepEqual([looked!.status, merged!.status], ["unmet", "met"]);
+      const item = `i${looked!.id}`;
+      const text = "首页上看过了，是“新年快乐”";
+      yield* world.apply([{ op: "condition", job: "J1", item, as: "met", text }]);
+      assert.equal((yield* conditions)[0]!.status, "met");
+    }),
+  );
+
+  it.effect("is merged again once the job that was done is reopened", () =>
+    Effect.gen(function* () {
+      const { world, child, condition } = yield* merging;
+      yield* world.pullRequest(child, 7, "merged");
+      yield* world.end(child);
+      yield* world.apply([{ op: "close", job: "J1" }]);
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* world.apply([{ op: "reopen", job: "J1", text: "首页还是旧的" }]);
+      yield* world.pass(2);
+      assert.equal((yield* condition).status, "unmet");
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* world.pullRequest(child, 8, "merged");
+      assert.equal((yield* condition).status, "met");
+    }),
+  );
 
   it.effect("is not met by a pull request whose checks failed, nor by the Bot's word", () =>
     Effect.gen(function* () {
@@ -371,7 +406,7 @@ describe("work outside this computer", () => {
       const { child } = yield* world.delegate(WINDOW, "a", {
         name: "a",
         result: "a",
-        conditions: ["合入且检查通过"],
+        conditions: [{ text: "合入且检查通过", proof: "merged" }],
       });
       yield* world.end(child);
       yield* world.apply([{ op: "wait", job: "J1", url: ISSUE, labels, hours: 3 }]);

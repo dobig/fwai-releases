@@ -5,14 +5,14 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
-import { itemsOf, type JobDetail, withItem } from "./jobModel.ts";
+import { changeItem, itemsOf, type JobDetail, withItem, withJob } from "./jobModel.ts";
 import { outputOf } from "./jobOperations.ts";
 import { makeJobWorld, WINDOW } from "./jobWorld.testkit.ts";
 
 const CHECKOUT = {
   name: "结账变快",
   result: "结账页不再卡十几秒",
-  conditions: ["结账不再卡", "合入且检查通过"],
+  conditions: ["结账不再卡", { text: "合入且检查通过", proof: "merged" as const }],
   aliases: ["付款页", "checkout slow"],
 };
 const OPTIONS = `两种改法，选哪个？
@@ -811,6 +811,190 @@ describe("work that is no job", () => {
       yield* world.end(child);
       yield* world.pass(5);
       assert.equal(world.wakes(), 0);
+    }),
+  );
+});
+
+describe("a condition, by who set it", () => {
+  const FAST = {
+    name: "结账变快",
+    result: "结账页不再卡",
+    conditions: [
+      "页面不再卡",
+      { text: "手机上也快", byUser: true as const },
+      { text: "用户看过", proof: "user" as const },
+    ],
+  };
+  const setup = Effect.gen(function* () {
+    const world = yield* makeJobWorld;
+    yield* world.says("结账慢，修好，手机上也要快。");
+    yield* world.delegate(WINDOW, "结账变快", FAST);
+    const item = (index: number) =>
+      Effect.map(world.job("J1"), (job) => `i${condition(job, index).id}`);
+    const set = Effect.fnUntraced(function* (index: number, op: Partial<FwaiJobOperation>) {
+      return yield* world.apply([{ op: "condition", job: "J1", item: yield* item(index), ...op }]);
+    });
+    return { world, item, set };
+  });
+
+  it.effect("is the Bot's to withdraw, with why, when it set it", () =>
+    Effect.gen(function* () {
+      const { world, set } = yield* setup;
+      yield* world.says("进度怎么样？");
+      assert.include(yield* refusalOf(set(0, { as: "withdrawn" })), "Say in `text` why");
+      const why = "卡的是网络，不是页面";
+      const unnamed = world.apply([{ op: "condition", job: "J1", as: "withdrawn", text: why }]);
+      assert.include(yield* refusalOf(unnamed), "Name the condition with `item`");
+      yield* set(0, { as: "withdrawn", text: why });
+      const withdrawn = condition(yield* world.job("J1"), 0);
+      assert.equal(withdrawn.status, "withdrawn");
+      assert.deepInclude(withdrawn.body.evidence.at(-1), { text: why, by: "bot" });
+      assert.include(yield* world.jobs().read(["J1"]), why);
+    }),
+  );
+
+  it.effect("the user set is theirs to withdraw, and no way round to done", () =>
+    Effect.gen(function* () {
+      const { world, set } = yield* setup;
+      yield* world.says("进度怎么样？");
+      const refused = yield* refusalOf(set(1, { as: "withdrawn", text: "不需要" }));
+      assert.include(refused, "a condition they set");
+      yield* set(0, { as: "withdrawn", text: "卡的是网络" });
+      const done = yield* refusalOf(world.apply([{ op: "close", job: "J1", text: "好了" }]));
+      assert.include(done, "手机上也快");
+      assert.equal((yield* world.job("J1")).job.judgment, "open");
+      yield* world.says("结账变快那个，手机上的不用管了");
+      yield* set(1, { as: "withdrawn", quote: "手机上的不用管了" });
+      assert.deepInclude(condition(yield* world.job("J1"), 1).body.evidence.at(-1), {
+        by: "user",
+      });
+    }),
+  );
+
+  it.effect("set again: the Bot's by the Bot, one the user withdrew or waived on their word", () =>
+    Effect.gen(function* () {
+      const { world, item, set } = yield* setup;
+      yield* world.says("结账变快那个，手机上的不用管了，用户看过那条也不用了");
+      yield* set(0, { as: "withdrawn", text: "卡的是网络" });
+      yield* set(1, { as: "withdrawn", quote: "手机上的不用管了" });
+      yield* set(2, { as: "waived", quote: "用户看过那条也不用了" });
+      yield* world.end(WINDOW, "completed", "好。");
+      yield* world.says("进度怎么样？");
+      const again = (text: string) => world.apply([{ op: "condition", job: "J1", text }]);
+      const page = yield* item(0);
+      yield* world.apply([
+        { op: "condition", job: "J1", text: "页面不再卡" },
+        { op: "condition", job: "J1", item: page, as: "met", text: "首页两秒内打开" },
+      ]);
+      const back = condition(yield* world.job("J1"), 0);
+      assert.equal(back.status, "met");
+      assert.deepInclude(back.body.evidence[0], { text: "卡的是网络", by: "bot" });
+      assert.include(yield* refusalOf(again("手机上也快")), "your user withdrew it");
+      assert.include(yield* refusalOf(again("用户看过")), "your user waived it");
+    }),
+  );
+
+  it.effect("set again while it holds, keeps who set it and what proves it", () =>
+    Effect.gen(function* () {
+      const { world, set } = yield* setup;
+      yield* world.says("进度怎么样？");
+      yield* world.apply([
+        { op: "condition", job: "J1", text: "手机上也快" },
+        { op: "condition", job: "J1", text: "已合并", proof: "merged" },
+      ]);
+      yield* world.apply([{ op: "condition", job: "J1", text: "已合并", proof: "bot" }]);
+      const job = yield* world.job("J1");
+      assert.deepInclude(condition(job, 1).body, { source: "user" });
+      assert.deepInclude(condition(job, 3).body, { source: "bot", proof: "system" });
+      assert.include(yield* refusalOf(set(1, { as: "withdrawn", text: "不需要" })), "they set");
+    }),
+  );
+
+  it.effect("takes who ticks it and who set it at every way in", () =>
+    Effect.gen(function* () {
+      const world = yield* makeJobWorld;
+      yield* world.says("新年标语，合并后我自己看");
+      yield* world.apply([
+        {
+          op: "open",
+          name: "新年标语",
+          result: "首页写着新年快乐",
+          conditions: [
+            { text: "已合并", proof: "merged" },
+            { text: "我自己看过", proof: "user", byUser: true },
+            "标语写好",
+          ],
+        },
+      ]);
+      yield* world.apply([{ op: "condition", job: "J1", text: "已部署", proof: "user" }]);
+      const kept = itemsOf(yield* world.job("J1"), "condition").map(({ body }) => [
+        body.source,
+        body.proof,
+      ]);
+      assert.deepEqual(kept, [
+        ["bot", "system"],
+        ["user", "user"],
+        ["bot", "bot"],
+        ["bot", "user"],
+      ]);
+    }),
+  );
+
+  it.effect("the user withdrew is not set again by a reopen without their words", () =>
+    Effect.gen(function* () {
+      const { world, item, set } = yield* setup;
+      yield* world.says("结账变快那个，手机上的不用管了");
+      yield* set(1, { as: "withdrawn", quote: "手机上的不用管了" });
+      yield* world.end(WINDOW, "completed", "好。");
+      yield* world.says("进度怎么样？");
+      yield* world.store().save({
+        changes: [
+          {
+            before: yield* world.job("J1"),
+            after: withJob(yield* world.job("J1"), { judgment: "done", closedAt: 0 }),
+          },
+        ],
+      });
+      const reopened = world.apply([{ op: "reopen", job: "J1", text: "手机上也快" }]);
+      assert.include(yield* refusalOf(reopened), "your user withdrew it");
+      const mobile = yield* item(1);
+      const named = world.apply([{ op: "reopen", job: "J1", item: mobile }]);
+      assert.include(yield* refusalOf(named), "your user withdrew it");
+      yield* world.end(WINDOW, "completed", "好。");
+      yield* world.says("结账变快那个，手机上还是要快");
+      yield* world.apply([
+        { op: "reopen", job: "J1", item: mobile, quote: "手机上还是要快" },
+        { op: "condition", job: "J1", text: "页面还是卡", proof: "user" },
+      ]);
+      const job = yield* world.job("J1");
+      assert.equal(condition(job, 1).status, "unmet");
+      assert.deepInclude(condition(job, 1).body, { source: "user" });
+      assert.deepInclude(condition(job, 1).body.evidence.at(-1), {
+        text: "结账变快那个，手机上还是要快",
+        by: "user",
+      });
+      assert.deepInclude(condition(job, 3).body, { proof: "user" });
+    }),
+  );
+
+  it.effect("stored before proof was given is read and ticked as it was", () =>
+    Effect.gen(function* () {
+      const world = yield* makeJobWorld;
+      const { child } = yield* world.delegate(WINDOW, "a", {
+        name: "a",
+        result: "a",
+        conditions: ["合入且检查通过", "页面不再卡"],
+      });
+      const before = yield* world.job("J1");
+      const after = changeItem(before, condition(before, 0), {
+        body: { source: "default", proof: "system" },
+      });
+      yield* world.store().save({ changes: [{ before, after }] });
+      yield* world.pullRequest(child, 7, "merged");
+      assert.equal(condition(yield* world.job("J1"), 0).status, "met");
+      const item = `i${condition(yield* world.job("J1"), 1).id}`;
+      yield* world.apply([{ op: "condition", job: "J1", item, as: "met", text: "0.8 秒" }]);
+      assert.equal(condition(yield* world.job("J1"), 1).status, "met");
     }),
   );
 });

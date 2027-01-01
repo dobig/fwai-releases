@@ -173,8 +173,9 @@ gone when it ends. While something is waiting for you, a line above the message 
   never what. Questions and permissions that fwai Bot or another agent can settle do not come to you.
   A password or code asked for on another of your computers shows here while this app is connected to
   that computer too. Nothing comes up from a thread that you share or shared: answer it there.
-- Only you can drop a job, put it on hold or waive one of its conditions. Do it in the list or say so. To
-  drop a job, put it on hold or take it up again, part of its name is enough.
+- Only you can drop a job, put it on hold or waive one of its conditions, and a condition you set stays
+  until you take it back. Do it in the list or say so, also as a question. To drop a job, put it on hold
+  or take it up again, part of its name is enough.
 - A scheduled task that belongs to fwai Bot's window makes it speak first. When there is nothing you need
   to know, it says nothing. A run that failed is marked red in the card at the top right.
 - fwai Bot's window holds only your conversation and what waits for you. While fwai Bot works, open

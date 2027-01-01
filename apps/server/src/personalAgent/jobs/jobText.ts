@@ -272,7 +272,7 @@ export const jobRecord = (
         "Conditions",
         itemsOf(detail, "condition").map(
           ({ id, status, body }) =>
-            `i${id} ${status}: ${body.text}${body.proof === "bot" ? "" : ` (${body.proof} ticks it)`}${body.evidence.map((entry) => ` [${entry.text}]`).join("")}`,
+            `i${id} ${status}${body.source === "user" ? ", your user's" : ""}: ${body.text}${body.proof === "bot" ? "" : body.proof === "system" ? " (merged: fwai ticks it)" : " (your user ticks it)"}${body.evidence.map((entry) => ` [${entry.text}]`).join("")}`,
         ),
       ),
       ...section(
