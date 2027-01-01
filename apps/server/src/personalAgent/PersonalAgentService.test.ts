@@ -31,6 +31,7 @@ import {
   AGENT_ENVIRONMENT_KEY,
   AgentCommandMessage,
   AgentEnvironmentMessage,
+  AgentRequestMessage,
   RELAY_MESSAGES_MAX_BODY_BYTES,
   relayMessageJsonBytes,
 } from "@t3tools/contracts/fwai/relayApi";
@@ -3056,6 +3057,32 @@ describe("on the message channel", () => {
       expect((yield* service.inbox(AGENT_THREAD).pipe(Effect.flip)).reason).toBe(
         "relay_unavailable",
       );
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("goes the old way when the relay cannot carry the agent, with nothing to send", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* hold(request());
+      yield* service.sync;
+      expect(world.relaySyncs()).toBe(0);
+      // An older relay answered another feature's request, or this one named `agent.request`.
+      const handling = agentDesktopHandlings({
+        sql: yield* SqlClient.SqlClient,
+        account: Effect.succeed("alice"),
+        environmentId: Effect.succeed(ENV),
+        signals: yield* AgentChannelSignals,
+        uuid: Effect.succeed("uuid"),
+      }).find((candidate) => candidate.definition === AgentRequestMessage);
+      yield* handling!.onUnavailable!;
+      expect(yield* (yield* rowsOf).getValue("alice", "path")).toBe("old");
+      expect(yield* heldNow("areq_1")).toBeNull();
+      // What that relay sends the old way is read again.
+      yield* service.sync;
+      expect(world.relaySyncs()).toBe(1);
+      yield* handling!.onUnavailable!;
+      expect(yield* (yield* rowsOf).getValue("alice", "path")).toBe("old");
     }).pipe(Effect.provide(world.channelLayer));
   });
 

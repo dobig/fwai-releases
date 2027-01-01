@@ -280,6 +280,8 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
   });
 
   const onEvent = Effect.fn("ShareChannelPath.onEvent")(function* (event: ShareChannelEvent) {
+    // Also when nothing waits on the channel: an idle path would not hear it until its next write.
+    if (event._tag === "Unavailable") return yield* fallBack();
     const key =
       event.type === ShareReportMessage.type
         ? SHARE_REPORT_KEY
@@ -329,8 +331,14 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
     yield* resendAll(true);
   });
 
-  /** After a tunnel reconnect, try the channel again where the relay could not take shares. */
+  /**
+   * After a tunnel reconnect, try the channel again where the relay could not take shares. On the
+   * channel, everything goes again as at start: a relay that was rolled back or had its switch
+   * closed meanwhile, and is back before this computer noticed, never published what it took then
+   * (an acceptance, an owner's decision); it answers each thread that differs.
+   */
   const reconnected = Effect.fn("ShareChannelPath.reconnected")(function* () {
+    if (mode === "channel") return yield* resendAll(true);
     if (mode !== "old" || reportId !== null) return;
     unsupported = false;
     yield* resendAll(true);

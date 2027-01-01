@@ -80,6 +80,7 @@ export const shareDesktopMessages: Effect.Effect<DesktopFeatureMessages> = Effec
       RelayMessageTypes.handling({
         definition: ShareStatusMessage,
         reserved: true,
+        onUnavailable: channel.publish({ _tag: "Unavailable" }),
         run: Effect.fn("ShareMessages.status")(
           function* (delivery: RelayMessageTypes.DesktopDelivery<ShareStatusBody>) {
             // Only the relay decides a status, and only for the key it names.

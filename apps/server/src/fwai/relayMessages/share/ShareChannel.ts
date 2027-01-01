@@ -26,7 +26,9 @@ export type ShareChannelEvent =
       readonly id: string;
       readonly code: string;
       readonly threadId?: ThreadId;
-    };
+    }
+  /** The relay cannot take shares on the channel now: an older relay, or its switch closed. */
+  | { readonly _tag: "Unavailable" };
 
 /** Fails a `share.status` delivery so the channel retries it. */
 export class ShareStatusRetry extends Schema.TaggedError<ShareStatusRetry>()("ShareStatusRetry", {

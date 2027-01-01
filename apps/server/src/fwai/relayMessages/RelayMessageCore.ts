@@ -406,6 +406,16 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     if (onRefused !== undefined) yield* onRefused(sentMessage(message), code);
   });
 
+  /** Each named type's feature hears that the relay cannot carry it; in the caller's transaction. */
+  const unavailable = Effect.fn("RelayMessageCore.unavailable")(function* (
+    names: ReadonlyArray<string>,
+  ) {
+    for (const name of new Set(names)) {
+      const onUnavailable = types.get(name)?.onUnavailable;
+      if (onUnavailable !== undefined) yield* onUnavailable;
+    }
+  });
+
   /** Inside the caller's transaction, with its own writes. */
   const send = Effect.fn("RelayMessageCore.send")(function* (input: {
     readonly type: string;
@@ -745,7 +755,10 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
     return rows[0] === undefined ? null : Option.getOrNull(decodeStored(rows[0].messageJson));
   });
 
-  /** An older relay: messages that never reached it go back to their features, as unsupported. */
+  /**
+   * An older relay: messages that never reached it go back to their features, as unsupported, and
+   * every feature hears it, idle ones too.
+   */
   const downgrade = Effect.fn("RelayMessageCore.downgrade")(function* (round: RelaySyncRound) {
     paused = true;
     // A resume starts over: what is left goes at once, and backoff of a key gone holds nothing.
@@ -778,6 +791,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
         }
         yield* sql`UPDATE fwai_message_outbox SET in_flight = NULL
           WHERE in_flight = ${round.request.seq}`;
+        yield* unavailable([...types.keys()]);
         yield* point("downgrade.beforeCommit");
       }),
     );
@@ -912,6 +926,7 @@ export const makeRelayMessageCore = Effect.fn("RelayMessageCore.make")(function*
             promptedAt.delete(row.key);
           }
         }
+        if (response.unsupported !== undefined) yield* unavailable(response.unsupported);
         yield* releaseRound(round);
         yield* point("finish.beforeCommit");
       }),

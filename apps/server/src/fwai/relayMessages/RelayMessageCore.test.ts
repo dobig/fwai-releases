@@ -168,3 +168,38 @@ it.effect("a key with a prompt message backs off at most a minute, others up to 
     assert.strictEqual(yield* longestWait(Copy.type), 5 * 60_000);
   }),
 );
+
+it.effect(
+  "every type hears when the relay cannot carry it, with nothing waiting, and only those named",
+  () =>
+    Effect.gen(function* () {
+      const heard: Array<string> = [];
+      const hears = (type: string) =>
+        Effect.sync(() => {
+          heard.push(type);
+        });
+      const core = yield* makeCore([
+        RelayMessageTypes.handling({ definition: Note, onUnavailable: hears(Note.type) }),
+        RelayMessageTypes.handling({ definition: Copy, onUnavailable: hears(Copy.type) }),
+        RelayMessageTypes.handling({ definition: Grant }),
+      ]);
+      const answered = (unsupported?: ReadonlyArray<string>) =>
+        ({
+          _tag: "Ok",
+          response: {
+            results: [],
+            receive: [],
+            more: false,
+            ...(unsupported === undefined ? {} : { unsupported }),
+          },
+        }) as const;
+      // The relay names what it does not deliver, a type this computer lacks too.
+      yield* core.finish((yield* core.begin())!, answered([Copy.type, "other.type", Copy.type]));
+      assert.deepStrictEqual(heard, [Copy.type]);
+      yield* core.finish((yield* core.begin())!, answered());
+      assert.deepStrictEqual(heard, [Copy.type]);
+      // An older relay: the outbox is empty, and every type hears it all the same.
+      yield* core.finish((yield* core.begin())!, { _tag: "NotFound" });
+      assert.deepStrictEqual(heard.toSorted(), [Copy.type, Copy.type, Note.type].toSorted());
+    }).pipe(Effect.provide(sqlite)),
+);

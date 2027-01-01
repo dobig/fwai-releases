@@ -82,6 +82,12 @@ export interface DesktopMessageHandling<A = unknown> {
     message: DesktopSentMessage,
     code: string,
   ) => Effect.Effect<void, DesktopMessageCallbackError>;
+  /**
+   * The relay cannot carry this type now: it has no channel (404), or its answer lists the type
+   * as one it does not deliver. Runs on each such answer, with or without messages waiting, so a
+   * feature that is idle hears it too; once it has gone the old way, it should do nothing more.
+   */
+  readonly onUnavailable?: Effect.Effect<void, DesktopMessageCallbackError>;
   /** A delivery that will not be handled: expired, undecodable, unsupported or failed ten times. */
   readonly onFailed?: (
     delivery: DesktopFailedDelivery,

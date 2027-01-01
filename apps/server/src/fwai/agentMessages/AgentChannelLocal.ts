@@ -189,6 +189,16 @@ export const agentDesktopHandlings = (
       return deferred === undefined ? Effect.void : Deferred.succeed(deferred, conclusion);
     }).pipe(Effect.asVoid);
 
+  /** The relay has no channel for the agent: its copy is the record again. */
+  const toOldPath = Effect.fn("AgentChannelLocal.toOldPath")(function* (accountId: string) {
+    for (const row of yield* rows.list(accountId, "handling", "open")) {
+      yield* rows.remove(row);
+    }
+    yield* rows.setValue(accountId, "path", "old");
+    yield* rows.setValue(accountId, "reportedOnChannel", "0");
+    yield* Ref.set(deps.signals.path, { accountId, path: "old" });
+  });
+
   return [
     RelayMessageTypes.handling({
       definition: AgentAskMessage,
@@ -275,6 +285,15 @@ export const agentDesktopHandlings = (
     }),
     RelayMessageTypes.handling({
       definition: AgentRequestMessage,
+      // An idle computer on the channel would otherwise ignore what an older relay sends the old
+      // way until its next report.
+      onUnavailable: callback(
+        Effect.gen(function* () {
+          const accountId = yield* deps.account;
+          if (accountId === null || (yield* rows.getValue(accountId, "path")) === "old") return;
+          yield* withAccount(toOldPath);
+        }),
+      ),
       handle: (delivery) =>
         callback(
           withAccount((accountId) =>
@@ -522,13 +541,7 @@ export const agentDesktopHandlings = (
           withAccount((accountId) =>
             Effect.gen(function* () {
               if (code !== RelayMessageRefusal.unsupported) return;
-              // The relay has no channel for the agent: its copy is the record again.
-              for (const row of yield* rows.list(accountId, "handling", "open")) {
-                yield* rows.remove(row);
-              }
-              yield* rows.setValue(accountId, "path", "old");
-              yield* rows.setValue(accountId, "reportedOnChannel", "0");
-              yield* Ref.set(deps.signals.path, { accountId, path: "old" });
+              yield* toOldPath(accountId);
             }),
           ),
         ),

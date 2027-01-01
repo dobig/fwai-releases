@@ -115,6 +115,11 @@ export const RelayMessagesSyncResponse = Schema.Struct({
   results: Schema.Array(RelayMessageResult),
   receive: Schema.Array(Schema.Unknown).check(Schema.isMaxLength(RELAY_MESSAGES_MAX_RECEIVE)),
   more: Schema.Boolean,
+  /**
+   * The request's `accepts` this relay does not deliver, such as a feature whose switch is closed
+   * here; absent when it delivers them all. An environment older than this field ignores it.
+   */
+  unsupported: Schema.optionalKey(Schema.Array(RelayMessageType)),
 });
 export type RelayMessagesSyncResponse = typeof RelayMessagesSyncResponse.Type;
 
