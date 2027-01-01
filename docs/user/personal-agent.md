@@ -194,9 +194,10 @@ The **fwai Bot** project holds three files you can edit:
 - `MEMORY.md` is your agent's private memory: your preferences, what you call your projects, standing
   decisions. Only its own window reads it. A colleague's request never does, whatever you choose in
   **Settings → fwai Bot**.
-- `WORK.md` is what it is working on: each piece of work with its project, thread, status and what you
-  decided. It stays private too. Where fwai Bot keeps its work as jobs, this file is no longer used:
-  an old one stays as it was, and a new agent has none.
+- `WORK.md` is what it worked on before it kept jobs: each piece of work with its project, thread,
+  status and what you decided. It stays private too. Where fwai Bot keeps its work as jobs, this file
+  is no longer used: the first time, fwai Bot turns the unfinished work in an old one into jobs, once,
+  and leaves the file as it was. A new agent has none.
 - `COLLEAGUES.md` is what your agent may use to answer colleagues: what you work on, who owns what,
   where things are. With **Use COLLEAGUES.md** on, fwai adds it to every request your agent triages
   (the first 8,000 characters). Anything in it can reach any colleague who asks, so keep private
