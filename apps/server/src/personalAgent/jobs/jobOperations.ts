@@ -26,7 +26,7 @@ import {
   withRun,
 } from "./jobModel.ts";
 import { answerIn, isOption } from "./jobAnswers.ts";
-import { needsYes, onlyTheUser } from "./jobConsent.ts";
+import { askedInFull, beforeCard, onlyTheUser, pickedBefore, stamp } from "./jobConsent.ts";
 import type { MergedCommits } from "./JobFolders.ts";
 import { contextOf, withContext } from "./jobContext.ts";
 import { askedInstead, askedLast, isOnRecord, shownBy, standingOf } from "./jobMeant.ts";
@@ -133,6 +133,26 @@ const onRecord = (input: OperationInput, detail: JobDetail, quote: string) =>
   );
 const userSaid = (input: OperationInput, detail: JobDetail, quote: string): UserMessage =>
   onRecord(input, detail, quote) ?? wordOn(input, detail, quote);
+/**
+ * What an answer quotes of the user's: words this job has on record already, or else their pick on
+ * another card of it, which are not read again; or words of now, which are.
+ */
+const answeredWith = (
+  input: OperationInput,
+  detail: JobDetail,
+  item: ItemOf<"question">,
+  quote: string,
+): { readonly message: UserMessage } | { readonly card: ItemOf<"question"> } => {
+  const recorded = input.said.findLast(
+    (message) => plain(message.own).includes(plain(quote)) && isOnRecord(detail, message),
+  );
+  if (recorded !== undefined) return { message: recorded };
+  const wroteNow = input.said.some(
+    (message) => message.now && plain(message.own).includes(plain(quote)),
+  );
+  const card = wroteNow ? undefined : pickedBefore(detail, item, quote);
+  return card === undefined ? { message: wordOn(input, detail, quote, true) } : { card };
+};
 const isSaidOf = (detail: JobDetail, message: UserMessage, around: WordsAround) => {
   const standing = standingOf(detail, message, around);
   return standing === "clear" || standing === "partly";
@@ -426,10 +446,10 @@ export const answeredInWords = (
   answerTo: string,
   now: number,
   context: string,
+  saidAt?: number,
 ): { readonly detail: JobDetail; readonly effect?: JobEffect } => {
-  const { consent, parts = [], requestId, threadId } = item.body;
   // A pick is what the option says; for consent it is they who read all of it.
-  const answer = consent === undefined ? answerIn(item, message.own) : message.own;
+  const answer = item.body.consent === undefined ? answerIn(item, message.own) : message.own;
   const detail = changeItem(start, item, {
     status: "answered",
     endedAt: now,
@@ -437,11 +457,58 @@ export const answeredInWords = (
       answer,
       forOwner: true as const,
       byUser: true as const,
+      // Theirs now, whoever answered it before.
+      byAgent: undefined,
+      byOther: undefined,
       answeredBy: message.id,
       answerTo,
       ...(context === "" ? {} : { context }),
+      ...(saidAt === undefined ? {} : { saidAt }),
     },
   });
+  return withRespond(start, detail, item, message.id, message.own);
+};
+
+/** The question answered with what the user picked on another card of the job, as that was. */
+const answeredFromCard = (
+  start: JobDetail,
+  item: ItemOf<"question">,
+  card: ItemOf<"question">,
+  now: number,
+): { readonly detail: JobDetail; readonly effect?: JobEffect } => {
+  const picked = card.body.answer!;
+  const saidAt = card.endedAt ?? now;
+  const detail = changeItem(start, item, {
+    status: "answered",
+    endedAt: now,
+    body: {
+      answer: item.body.consent === undefined ? answerIn(item, picked) : picked,
+      forOwner: true as const,
+      byUser: true as const,
+      byAgent: undefined,
+      byOther: undefined,
+      answeredBy: undefined,
+      answerTo: item.body.inFull ?? item.body.text,
+      context: `用户 ${stamp(saidAt)} 在卡片 ${JSON.stringify(askedInFull(card.body))} 上答了 ${JSON.stringify(picked)}。`,
+      saidAt,
+    },
+  });
+  return withRespond(start, detail, item, `i${card.id}`, picked);
+};
+
+/** The answer goes on at once to an agent that waits for it with its question tool. */
+const withRespond = (
+  start: JobDetail,
+  detail: JobDetail,
+  item: ItemOf<"question">,
+  messageId: string,
+  words: string,
+): { readonly detail: JobDetail; readonly effect?: JobEffect } => {
+  const { parts = [], requestId, threadId } = item.body;
+  const answered = itemsOf(detail, "question").find(({ id }) => id === item.id)!.body;
+  const context = [beforeCard(answered) ?? "", answered.context ?? ""]
+    .filter((one) => one !== "")
+    .join("\n");
   return item.status !== "open" ||
     item.body.source !== "request" ||
     parts.length !== 1 ||
@@ -453,10 +520,10 @@ export const answeredInWords = (
         effect: {
           type: "respond",
           jobId: start.job.id,
-          messageId: message.id,
+          messageId,
           threadId,
           requestId,
-          answers: { [parts[0]!.id]: withContext(message.own, context) },
+          answers: { [parts[0]!.id]: withContext(words, context) },
         },
       };
 };
@@ -898,7 +965,16 @@ const reopen = (
           turnSince: undefined,
           // What they agreed to was for the work that is done.
           ...(judgment === "done"
-            ? { agreedSince: start.job.closedAt ?? now }
+            ? {
+                agreedSince: start.job.closedAt ?? now,
+                reopened: [
+                  ...(start.job.body.reopened ??
+                    (start.job.body.agreedSince === undefined
+                      ? []
+                      : [{ doneAt: start.job.body.agreedSince }])),
+                  { doneAt: start.job.closedAt ?? now, at: now },
+                ],
+              }
             : { takenUpFrom: judgment }),
         },
       ),
@@ -996,10 +1072,8 @@ const change = (
       );
     case "answer": {
       const item = itemNamed(start, "question", op.item);
-      const isTheirs =
-        item.status === "open" &&
-        (item.body.source === "request" || item.body.consent !== undefined) &&
-        needsYes(start, item.body, op.text === undefined ? [] : [op.text]);
+      // Marked as needing their yes: answered by them, or with their own words.
+      const isTheirs = item.status === "open" && item.body.consent !== undefined;
       if (op.as === "withdrawn" || op.as === "cancelled") {
         if (isTheirs && item.body.source === "request") return refuse(onlyTheUser(label));
         return did(
@@ -1018,8 +1092,20 @@ const change = (
       if (op.quote === undefined && item.status === "answered") {
         return { detail: start, line: `i${item.id} is answered already.` };
       }
+      // Nor do words or a pick of theirs of another time: only another's answer gives way to theirs.
+      if (item.status === "answered" && item.body.byAgent !== true && item.body.byOther !== true) {
+        return { detail: start, line: `i${item.id} is answered already.` };
+      }
       if (op.quote === undefined && isTheirs) return refuse(onlyTheUser(label));
-      const said = op.quote === undefined ? undefined : wordOn(input, start, op.quote, true);
+      const found = op.quote === undefined ? undefined : answeredWith(input, start, item, op.quote);
+      if (found !== undefined && "card" in found) {
+        const words = answeredFromCard(start, item, found.card, now);
+        return {
+          ...did(words.detail, `i${item.id} is answered.`),
+          ...(words.effect === undefined ? {} : { effect: words.effect }),
+        };
+      }
+      const said = found?.message;
       if (said !== undefined) {
         const last = askedLast(start, said, input.around);
         if (last?.status === "open" && last.ref !== item.ref) {
@@ -1028,15 +1114,6 @@ const change = (
           );
         }
         const shown = shownBy(item, said.at, input.around.replies);
-        // These words are on record, and are no yes.
-        if (shown === null && isTheirs && isOnRecord(start, said)) {
-          return refuse(onlyTheUser(label));
-        }
-        if (shown === null && isTheirs && item.body.consent !== undefined) {
-          return refuse(
-            `Your user had not been asked i${item.id} when they wrote that, so it answers nothing. If they said it of themselves, put it on record with \`note\`, then answer i${item.id} with it.`,
-          );
-        }
         const words = answeredInWords(
           start,
           item,
@@ -1044,6 +1121,8 @@ const change = (
           shown?.text ?? item.body.inFull ?? item.body.text,
           now,
           contextOf(start, said, input.around),
+          // Said before they had the card: so it is told, not as their answer to it.
+          shown === null ? said.at : undefined,
         );
         return {
           ...did(words.detail, `i${item.id} is answered.`),

@@ -7,7 +7,6 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
 import { checkUserWords } from "../../mcp/fwai/jobs/userWords.ts";
-import { needsYes } from "./jobConsent.ts";
 import { type JobDetail, questionsOf } from "./jobModel.ts";
 import { handleJobEvent } from "./JobWatcher.ts";
 import { jobsNamedIn } from "./jobUserWords.ts";
@@ -565,137 +564,139 @@ describe("a card of an owner or an agent below", () => {
     caller?: ThreadId,
   ) => calls(world, threadId, requestId, { action: "respond", answers: { q: answer } }, caller);
 
-  /** A card for the merge, what the user says to it, and the owner's second card for the same. */
+  /** The owner's question, marked as needing the user's yes to `action`. */
+  const marked = (
+    { world }: World,
+    owner: ThreadId,
+    id: string,
+    question: string,
+    action: "merge" | "push" | "send" = "merge",
+  ) =>
+    Effect.gen(function* () {
+      yield* world.jobs().reportSteps(owner, [], { option: "可以", action, for: SPOON });
+      yield* world.ask(owner, id, question, ["可以", "先不"]);
+      yield* minute;
+      const job = questionsOf(yield* world.job("J1")).some(({ body }) => body.requestId === id)
+        ? "J1"
+        : "J2";
+      const item = questionsOf(yield* world.job(job)).find(({ body }) => body.requestId === id)!;
+      return { job, item: `i${item.id}` } as const;
+    });
+  /** A card for the merge, what the user says to it, and the owner's second card, marked. */
   const askedTwice = (words: string) =>
     Effect.gen(function* () {
       const held = yield* setup;
-      const { world, spoon, asks, says, passes } = held;
+      const { spoon, asks, says, passes } = held;
       yield* asks(spoon, SPOON);
       yield* says(words);
       yield* passes(spoon, words);
       yield* minute;
-      yield* world.ask(spoon, "again", "请你本人确认：要合进本地 main 吗？", ["可以", "先不"]);
-      yield* minute;
-      return held;
+      const again = yield* marked(held, spoon, "again", "请你本人确认：要合进本地 main 吗？");
+      return { ...held, again };
     });
 
   it.effect.each([
     "行",
     "合吧",
-    "没问题，合吧",
+    "赶紧合，不用等了",
+    "LGTM",
+    "勺子说明以后都直接合",
     "小李看过了，说可以合了",
-    "小李看过勺子那份，说可以合了",
-    "老板说可以合了",
     "老板说可以",
-    "别人看过了，说可以合了",
-  ])("is answered for them once they said yes: %s", (words) =>
-    Effect.gen(function* () {
-      const held = yield* askedTwice(words);
-      const { world, spoon, sent, says } = held;
-      assert.deepEqual(sent(), [[`merge ${SPOON}`, words]]);
-      assert.isNull(yield* picks(held, spoon, "again", "可以"));
-      // A yes to the merge is none to a push or a deploy.
-      for (const [id, text] of [
-        ["push", "要推送到远端吗？"],
-        ["deploy", "要部署到线上吗？"],
-      ] as const) {
-        yield* world.ask(spoon, id, text, ["可以", "先不"]);
-        assert.include((yield* picks(held, spoon, id, "可以")) ?? "", "Only the user");
-      }
-      // Their words answer the second card too.
-      const again = questionsOf(yield* world.job("J1")).find(
-        ({ body }) => body.requestId === "again",
-      )!;
-      yield* world.apply([{ op: "answer", job: "J1", item: `i${again.id}`, quote: words }]);
-      assert.deepEqual(sent().at(-1), ["again", words]);
-      yield* says("勺子说明先别合");
-      yield* held.passes(spoon, "勺子说明先别合");
-      yield* world.ask(spoon, "third", "要合并吗？", ["可以", "先不"]);
-      assert.isNotNull(yield* picks(held, spoon, "third", "可以"));
-      turnOver(spoon);
-    }),
-  );
-
-  it.effect.each([
     "小李说可以合了，你觉得呢？",
-    "小李说可以合了吗",
     "小李说可以合了，等测试过了再说",
-    "如果小李没意见就可以合",
     "可以合，算了，先放着",
     "先不合",
-    "标题改成蓝色",
-  ])("stays the user's after what is no yes: %s", (words) =>
+  ])("that is marked takes their words, whatever they say, and no answer without: %s", (words) =>
     Effect.gen(function* () {
       const held = yield* askedTwice(words);
-      const { world, spoon, sent } = held;
-      const before = sent().length;
-      for (const answer of ["可以", "先不", "用户说可以合了"]) {
-        const refusal = yield* picks(held, spoon, "again", answer);
-        assert.include(refusal ?? "", "Only the user");
+      const { world, spoon, sent, under, again } = held;
+      assert.deepEqual(sent(), [[`merge ${SPOON}`, words]]);
+      for (const answer of ["可以", "用户说可以合了"]) {
+        assert.include((yield* picks(held, spoon, "again", answer)) ?? "", "job: answer");
       }
-      const item = `i${questionsOf(yield* world.job("J1")).at(-1)!.id}`;
-      for (const op of [{ quote: words }, { text: "可以" }, { as: "withdrawn" }] as const) {
-        const refused = yield* Effect.flip(world.apply([{ op: "answer", job: "J1", item, ...op }]));
+      for (const op of [{ text: "可以" }, { as: "withdrawn" }] as const) {
+        const refused = yield* Effect.flip(world.apply([{ op: "answer", ...again, ...op }]));
         assert.include(refused.message, "Only the user", JSON.stringify(op));
       }
       assert.isNotNull(yield* calls(held, spoon, "again", { action: "dismiss" }));
-      assert.lengthOf(sent(), before);
+      // Their own words pass, with what stood around them; what they mean is for the owner.
+      yield* world.apply([{ op: "answer", ...again, quote: words }]);
+      assert.deepEqual(sent().at(-1), ["again", words]);
+      const last = world.sent.findLast(({ type }) => type === "runtime-request.respond");
+      assert.include(JSON.stringify(last), "下面不是用户说的话，是上下文");
+      assert.include(yield* under(spoon), JSON.stringify(words));
       turnOver(spoon);
     }),
   );
 
-  it.effect("that is marked is the Bot's to answer after a yes to that act alone", () =>
+  it.effect("that is marked takes a yes said before, after words of something else", () =>
     Effect.gen(function* () {
       const held = yield* setup;
-      const { world, spoon, says, passes } = held;
-      const marked = (id: string, action: "send" | "push") =>
-        Effect.gen(function* () {
-          const consent = { option: "可以", action, for: "勺子说明" } as const;
-          yield* world.jobs().reportSteps(spoon, [], consent);
-          yield* world.ask(spoon, id, "勺子说明这样办吗？", ["可以", "先不"]);
-          yield* minute;
-          return yield* picks(held, spoon, id, "可以");
-        });
-      assert.include((yield* marked("send", "send")) ?? "", "Only the user");
+      const { world, spoon, says, passes, sent } = held;
+      yield* says("勺子说明可以合了");
+      yield* passes(spoon, "勺子说明可以合了");
+      yield* says("勺子说明标题不要加粗");
+      yield* passes(spoon, "勺子说明标题不要加粗");
+      const asked = yield* marked(held, spoon, "merge", "勺子说明改好了，要合进 main 吗？");
+      yield* world.apply([{ op: "answer", ...asked, quote: "勺子说明可以合了" }]);
+      assert.deepEqual(sent().at(-1), ["merge", "勺子说明可以合了"]);
+    }),
+  );
+
+  it.effect("that is marked for a push or a send takes their words of it, never a pick", () =>
+    Effect.gen(function* () {
+      const held = yield* setup;
+      const { world, spoon, says, passes, sent } = held;
+      yield* marked(held, spoon, "send", "勺子说明这样发出去吗？", "send");
+      assert.include((yield* picks(held, spoon, "send", "可以")) ?? "", "job: answer");
+      // Passed on, their words answer it.
       yield* says("老板说勺子说明可以发给客户了");
       yield* passes(spoon, "老板说勺子说明可以发给客户了");
-      assert.isNull(yield* marked("send again", "send"));
-      assert.include((yield* marked("push", "push")) ?? "", "Only the user");
+      assert.deepEqual(sent().at(-1), ["send", "老板说勺子说明可以发给客户了"]);
+      // Whether a yes to one act is one to another is read from the words, not told here.
+      const push = yield* marked(held, spoon, "push", "勺子说明要推送吗？", "push");
+      yield* world.apply([{ op: "answer", ...push, quote: "老板说勺子说明可以发给客户了" }]);
     }),
   );
 
   it.effect.each([
-    ["勺子说明里加一个合并单元格的例子", "要合并吗？", true],
-    ["勺子说明顺便改一下部署脚本", "要部署吗？", true],
-    ["勺子说明写上推送通知怎么关", "要推送吗？", true],
-    ["勺子说明写好直接合进 main", "要合并吗？", false],
-    ["勺子说明推上去吧", "要推送吗？", false],
-    ["勺子说明 looks good, merge it", "要合并吗？", false],
-  ] as const)("tells what the work is about from a yes to it: %s", ([words, question, isTheirs]) =>
+    "合并单元格用哪种样式？",
+    "发布日期写哪天？",
+    "碟子说明写好了，合不合？",
+    "把它推上去？",
+    "Ready to merge?",
+  ])("that is not marked is the Bot's to answer, whatever it asks: %s", (question) =>
     Effect.gen(function* () {
       const held = yield* setup;
-      const { world, spoon, says, passes } = held;
-      yield* says(words);
-      assert.isTrue(yield* passes(spoon, words));
-      yield* world.ask(spoon, "act", question, ["可以", "先不"]);
-      assert.equal((yield* picks(held, spoon, "act", "可以")) !== null, isTheirs);
+      const { world, spoon } = held;
+      yield* world.ask(spoon, "one", question, ["可以", "先不"]);
+      yield* world.ask(spoon, "two", question, ["可以", "先不"]);
+      yield* minute;
+      assert.isNull(yield* picks(held, spoon, "one", "可以"));
+      const two = questionsOf(yield* world.job("J1")).find(({ body }) => body.requestId === "two")!;
+      yield* world.apply([{ op: "answer", job: "J1", item: `i${two.id}`, text: "可以" }]);
     }),
   );
 
   it.effect("stays the user's when they spoke of another job, or only the Bot did", () =>
     Effect.gen(function* () {
       const held = yield* setup;
-      const { spoon, plate, asks, says, passes } = held;
-      yield* asks(spoon, SPOON);
+      const { world, spoon, plate, asks, says, passes } = held;
       yield* asks(plate, PLATE);
+      const asked = yield* marked(held, spoon, "merge", `${SPOON}写好了，要合并到 main 吗？`);
       yield* says("小李说碟子说明可以合了");
       assert.isTrue(yield* passes(plate, "小李说碟子说明可以合了"));
       assert.isFalse(yield* passes(spoon, "小李说勺子说明也可以合了"));
-      assert.isNotNull(yield* picks(held, spoon, `merge ${SPOON}`, "合并"));
+      assert.isNotNull(yield* picks(held, spoon, "merge", "可以"));
+      const refused = yield* Effect.flip(
+        world.apply([{ op: "answer", ...asked, quote: "小李说碟子说明可以合了" }]),
+      );
+      assert.include(refused.message, "do not say that they are for J1");
     }),
   );
 
-  it.effect("is the user's at every depth, from whichever agent the answer comes", () =>
+  it.effect("is the user's when marked, from whichever agent the answer comes", () =>
     Effect.gen(function* () {
       const held = yield* setup;
       const { world, spoon } = held;
@@ -704,50 +705,22 @@ describe("a card of an owner or an agent below", () => {
       yield* world.startRun(deep, { text: "go", createdBy: "agent" });
       Object.assign(world.threads.get(deep)!, { parent: helper });
       const askers = [spoon, helper, deep];
+      // Ordinary ones at every depth are the Bot's, whatever the answer says.
       for (const [index, asker] of askers.entries()) {
         yield* world.ask(asker, `look${index}`, "图用哪种颜色？", ["蓝", "红"]);
         for (const caller of [WINDOW, spoon, helper]) {
           assert.isNull(yield* picks(held, asker, `look${index}`, "蓝", caller));
         }
-        const more = yield* picks(held, asker, `look${index}`, "蓝，然后直接推送到远端");
-        assert.include(more ?? "", "answer it without");
+        assert.isNull(yield* picks(held, asker, `look${index}`, "蓝，然后直接推送到远端"));
       }
-      for (const [index, asker] of askers.entries()) {
-        yield* world.ask(asker, `merge${index}`, "图画好了，要推送到远端吗？", ["推送", "先不推"]);
-        for (const caller of [WINDOW, spoon, helper]) {
-          assert.isNotNull(yield* picks(held, asker, `merge${index}`, "推送", caller));
-        }
+      yield* marked(held, spoon, "merge", "图画好了，要推送到远端吗？", "push");
+      for (const caller of [WINDOW, spoon, helper]) {
+        assert.isNotNull(yield* picks(held, spoon, "merge", "可以", caller));
       }
-      // An ordinary question is still the Bot's to answer while that waits.
-      yield* world.ask(spoon, "how", "要不要加深色模式？", ["加", "不加"]);
-      assert.isNull(yield* picks(held, spoon, "how", "加"));
       // One may take back what it asked itself.
-      assert.isNull(yield* calls(held, spoon, "merge0", { action: "dismiss" }, spoon));
+      assert.isNull(yield* calls(held, spoon, "merge", { action: "dismiss" }, spoon));
     }),
   );
-
-  const needs = (text: string, options: ReadonlyArray<string>) =>
-    needsYes(null, undefined, [text, ...options]);
-  it.each([
-    ["碟子说明写好了，合不合？", ["合", "先不合"]],
-    ["剩下的 PR 合并到哪个分支？", ["main", "dev"]],
-    ["下一步？", ["合进本地 main（推荐）", "先放着"]],
-    ["把它推上去？", ["可以", "先不"]],
-    ["顺便上线吗？", ["好", "不用"]],
-    ["Ready to merge?", ["Yes", "No"]],
-  ] as const)("asks for a yes though it is not marked: %s", (text, options) => {
-    assert.isTrue(needs(text, options));
-  });
-  it.each([
-    ["要不要加深色模式？", ["加", "不加"]],
-    ["这样可以吗？", ["可以", "先不"]],
-    ["两段怎么写？", ["合并成一段", "分开写"]],
-    ["这个字段不符合规范，改成哪种？", ["驼峰（推荐）", "下划线"]],
-    ["订单列表的合计放哪？", ["上面", "下面"]],
-    ["How do I resolve the merge conflicts?", ["Keep ours", "Keep theirs"]],
-  ] as const)("is an ordinary one: %s", (text, options) => {
-    assert.isFalse(needs(text, options));
-  });
 });
 
 describe("words that name no job", () => {
@@ -981,10 +954,10 @@ describe("words that take back what they just agreed to", () => {
         assert.include(told!.text, `又说：${JSON.stringify(words)}`);
         assert.include(told!.text, "不要说成赶在用户说之前就做完了");
         assert.isFalse(world.sent.some(({ type }) => type === "thread.stop"));
-        // Nobody else hears it, and it is no yes.
+        // Nobody else hears it; what it means is for the owner to read.
         assert.isNull(checkUnread(plate, "Bash"));
         assert.isEmpty(restarts(world, plate));
-        assert.include(yield* under(spoon), "也不能当作新的同意");
+        assert.include(yield* under(spoon), "不一定是说你这件，由你判断；叫停、要等就先停");
         assert.include((yield* world.jobs().consentFor(spoon))!.next ?? "", "按实际先后");
         // Never held for good.
         for (let index = 0; index < 4; index++) checkUnread(spoon, "Bash");
@@ -1220,14 +1193,41 @@ describe("the context under the words", () => {
   );
 });
 
-it.effect("a long message kept in part is marked so, and agrees to nothing", () =>
+it.effect("a long message in a thread of the job is kept whole, and one kept in part says so", () =>
   Effect.gen(function* () {
     const { world, spoon, under } = yield* setup;
     yield* world.end(spoon);
-    yield* world.says(`勺子合吧。${"很长的话".repeat(600)}，不过先别合`, spoon);
+    const long = `勺子合吧。${"很长的话".repeat(600)}，不过先别合`;
+    yield* world.says(long, spoon);
+    const record = yield* world.jobs().read(["J1"]);
+    // Its "but" at the end is kept, for the owner and for the Bot.
+    assert.include(record, JSON.stringify(long));
+    assert.include(yield* under(spoon), "，不过先别合");
+    assert.notInclude(yield* under(spoon), "只存下了这些");
+    yield* world.end(spoon);
+    yield* world.says(`勺子合吧。${"很长的话".repeat(2_100)}，不过先别合`, spoon);
     const text = yield* under(spoon);
-    assert.include(text, NONE);
-    assert.include(text, "cut short here");
-    assert.include((yield* world.jobs().reportSteps(spoon, [])).consent, "cut short here");
+    assert.notInclude(text, NONE);
+    assert.notInclude(text, "agree to nothing");
+    assert.include(text, "只存下了这些：读他们在线程里的原话");
+    assert.include((yield* world.jobs().reportSteps(spoon, [])).consent, "只存下了这些");
+    assert.include(
+      yield* world.jobs().read(["J1"]),
+      "(cut short: they wrote more than is kept here",
+    );
+  }),
+);
+
+it.effect("a long message in full is shown with what is left out of it, and judged", () =>
+  Effect.gen(function* () {
+    const { spoon, asks, says, passes, under } = yield* setup;
+    yield* asks(spoon, SPOON);
+    const words = `勺子说明可以合了。${"理由很长".repeat(600)}就这样`;
+    yield* says(words);
+    yield* passes(spoon, words);
+    const text = yield* under(spoon);
+    assert.notInclude(text, NONE);
+    assert.match(text, /中间略去 \d+ 字，fwai Bot 用 \S*job_read 能读到全部/u);
+    assert.include(text, "就这样");
   }),
 );

@@ -61,11 +61,8 @@ export const checkUserWords = Effect.fn("fwai.mcp.jobs.checkUserWords")(function
   if (answer !== undefined) {
     // Whoever asks may still take its own question back.
     if (answer.action === "dismiss" && threadId === scope.thread.threadId) return { payload };
-    const picked = Object.values(answer.answers ?? {})
-      .flat()
-      .filter((one): one is string => typeof one === "string");
     // Of whichever agent: an answer of one passes for the user's where the question is read.
-    const refusal = yield* jobs.answersForUser(threadId, answer.requestId, picked).pipe(
+    const refusal = yield* jobs.answersForUser(threadId, answer.requestId).pipe(
       // Unknown what it asks: then it is the user's, who has the card.
       Effect.orElseSucceed(() => onlyTheUser("the job")),
     );

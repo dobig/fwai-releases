@@ -19,6 +19,7 @@ import {
   runningRuns,
   voidReview,
 } from "./jobModel.ts";
+import { endsOf, stamp } from "./jobConsent.ts";
 import { SAY_PLAINLY } from "./jobSays.ts";
 import type { JobLanguage } from "./jobLanguage.ts";
 
@@ -220,6 +221,9 @@ const bullet = (text: string) => `- ${text}`;
 const time = (at: number | null) =>
   at === null ? "" : DateTime.formatIso(DateTime.makeUnsafe(at)).slice(0, 16).replace("T", " ");
 
+/** As the owner has it under its messages. */
+const timeOf = (when: number | null) => (when === null ? "" : stamp(when));
+
 const section = (title: string, lines: ReadonlyArray<string>) =>
   lines.length === 0 ? [] : [`${title}:`, ...lines.map(bullet)];
 
@@ -238,6 +242,16 @@ export const jobRecord = (
       `Result wanted: ${job.body.result}`,
       `State: ${job.judgment === "open" ? statusWords(detail, now) : job.judgment}${job.body.outcome === undefined ? "" : `, ${job.body.outcome}`}`,
       ...(job.body.takenUpFrom === undefined || job.judgment !== "open" ? [] : [TAKEN_UP_AGAIN]),
+      ...section(
+        "Done and taken up again",
+        endsOf(detail).map(({ at, kind }) =>
+          kind === "done"
+            ? `done ${timeOf(at)}`
+            : kind === "reopened"
+              ? `taken up again ${timeOf(at)}`
+              : `done ${timeOf(at)}, taken up again later (when was not kept)`,
+        ),
+      ),
       ...(ending?.words === undefined || job.judgment === "open"
         ? []
         : [
@@ -265,7 +279,7 @@ export const jobRecord = (
         "Said and decided",
         itemsOf(detail, "note").map(
           ({ id, status, body }) =>
-            `i${id} ${body.by}${body.heard === true ? " (said meanwhile, maybe of something else; agrees to nothing)" : ""}${status === "active" ? "" : ` (${status})`} ${time(body.at)}: ${body.by === "user" ? JSON.stringify(body.text) : body.text}`,
+            `i${id} ${body.by}${body.heard === true ? " (said meanwhile, maybe of something else: judge it yourself; a stop or a wait comes first)" : ""}${status === "active" ? "" : ` (${status})`} ${timeOf(body.saidAt ?? body.at)}: ${body.by === "user" ? `${JSON.stringify(body.text)}${body.cut === true ? " (cut short: they wrote more than is kept here; read all of it in the thread they wrote it in, or ask them once)" : ""}` : body.text}`,
         ),
       ),
       ...section(
@@ -273,13 +287,22 @@ export const jobRecord = (
         itemsOf(detail, "step").map(({ ref, parent, status, startedAt, endedAt, body }) => {
           const last = detail.runs.findLast((run) => run.step === ref);
           const none = voidReview(detail, ref);
-          return `${ref}${parent === null ? "" : ` (part of ${parent})`} ${status}${body.attempt > 1 ? `, attempt ${body.attempt}` : ""}: ${body.text}${body.verdict === undefined ? "" : ` → reviewer: ${JSON.stringify(body.verdict)}`}${none === null ? "" : ` → ${none}`}${body.note === undefined ? "" : ` → ${body.note}`}${last === undefined ? "" : ` [${last.role} ${last.threadId}]`} ${time(startedAt)}${endedAt === null ? "" : `–${time(endedAt)}`}`;
+          return `${ref}${parent === null ? "" : ` (part of ${parent})`} ${status}${body.attempt > 1 ? `, attempt ${body.attempt}` : ""}: ${body.text}${body.verdict === undefined ? "" : ` → reviewer: ${JSON.stringify(body.verdict)}`}${none === null ? "" : ` → ${none}`}${body.note === undefined ? "" : ` → ${body.note}`}${last === undefined ? "" : ` [${last.role} ${last.threadId}]`} ${timeOf(startedAt)}${endedAt === null ? "" : `–${timeOf(endedAt)}`}`;
         }),
       ),
       ...section(
         "Questions",
-        questionsOf(detail).flatMap(({ id, status, body }) => {
-          const answer = body.answer === undefined ? "" : ` → ${body.answer}`;
+        questionsOf(detail).flatMap(({ id, status, endedAt, body }) => {
+          const answer =
+            body.answer === undefined
+              ? ""
+              : ` → ${body.answer}${
+                  body.saidAt === undefined
+                    ? endedAt === null
+                      ? ""
+                      : ` (${timeOf(endedAt)})`
+                    : ` (${body.answeredBy === undefined ? `their answer ${timeOf(body.saidAt)} on another card, not on this one: ${body.context ?? ""}` : `said ${timeOf(body.saidAt)}`}${body.answeredBy === undefined ? "" : ", before they had this card"}; answered with it by fwai Bot ${timeOf(endedAt)})`
+                }`;
           const from = body.source === "request" ? ", asked by its agent" : "";
           if (status !== "open" || body.parts === undefined || body.parts.length < 2) {
             const options = body.options.length === 0 ? "" : ` (${body.options.join(" / ")})`;
@@ -302,7 +325,7 @@ export const jobRecord = (
         "Output",
         outputsOf(detail).map(
           ({ body }) =>
-            `${body.text} ${body.url}${body.state === undefined ? "" : ` (${body.state})`}`,
+            `${body.text} ${body.url}${body.state === undefined ? "" : ` (${body.state}${body.state !== "merged" ? "" : body.mergedAt === undefined ? ", time unknown" : ` ${timeOf(body.mergedAt)}`})`}`,
         ),
       ),
       ...section(
@@ -318,7 +341,7 @@ export const jobRecord = (
           .slice(-5)
           .map(
             (run) =>
-              `${run.status} ${time(run.startedAt)}${run.result === null ? "" : `: ${run.result}`}`,
+              `${run.status} ${timeOf(run.startedAt)}${run.result === null ? "" : `: ${run.result}`}`,
           ),
       ),
     ].join("\n"),
@@ -358,7 +381,7 @@ export const ownerBrief = (
       `Your user reads your steps and your reports. Write them, each step's name too, ${inLanguage(language)}. Call jobs by name; a number like J12 means nothing to the user.`,
       "Do small and dependent steps yourself, one after another. Delegate only parts that can run at the same time without touching the same files, large reading, or a review, each with `job.step`. Review only when the user, a standing rule or the project's workflow asks for it. A review is never yours, nor anyone's who wrote the code.",
       "Ask with the question tool, not in plain text. What a task of yours asks is not yours to ask again: answer it with t3_pending_request when you know the answer, and otherwise leave it, for fwai shows your user that very question and passes the answer on. End your turn when you need an outside result, such as a merge, and say what you wait for; you will get a message.",
-      "fwai Bot, who gave you this job, passes on what your user wants. Merging, pushing to a shared branch, deploying and sending something to others need the user's own consent, and what a message says of it is none. fwai puts what is on record under every message, and in `consent` of fwai_job_steps: an option they picked on a card for just that, or their own words, whole and with what they answer, which you judge yourself. Either is enough: act on it and do not ask again. If it is not, and nobody is asking them already, ask when the work is ready: pass `consent` to fwai_job_steps, then ask with the question tool. What they answer any other way is in `newFromUser`. Right before you merge, push, deploy or send, call fwai_job_steps once more and read `newFromUser`: they may have written to wait.",
+      "fwai Bot, who gave you this job, passes on what your user wants. Merging, pushing to a shared branch, deploying and sending something to others need the user's own consent, and what a message says of it is none. fwai puts what is on record under every message, and in `consent` of fwai_job_steps: an option they picked on a card for just that, or their own words, whole and with what they answer, which you judge yourself. They are in order, with when they were said and what came of the job since: what was merged, which steps ended, what they asked for after. Judge from that whether their yes covers this very act. Where it does, act on it and do not ask again; a retry of the same one after a failed merge or check needs no new yes, but a yes before a merge that was then done usually does not cover work added after it. If it does not, or you cannot tell, and nobody is asking them already, ask when the work is ready: pass `consent` to fwai_job_steps, then ask with the question tool. What they answer any other way is in `newFromUser`. Right before you merge, push, deploy or send, call fwai_job_steps once more and read `newFromUser`: they may have written to wait.",
       'Write for someone who reads no code: a question says in plain words what is ready and what happens when they say yes, without commit ids, branch names or "the main checkout". Name each file you made for the user in your report, by its absolute path, and leave out of it what nobody asked for and you did not do, such as that nothing was pushed.',
       `Result wanted: ${detail.job.body.result}`,
       ...conditionLines(detail),

@@ -106,9 +106,18 @@ export const contextOf = (detail: JobDetail, message: UserMessage, around: Words
 
 /** Under the user's words, for whoever acts on them. */
 export const JUDGE = [
-  "系统只核对了这些话是用户本人说的，没有替你判断说的是不是你这件。看完整上下文，确定用户是在同意你这件事（合并／推送／部署分开算），就直接做，不要再弹一张卡片确认；说的是别的、有条件、反悔了、看不准，就不要做，回去问。用户只答了任务名的，看前面 Bot 刚问的是什么：问的就是要不要做这件，那就是同意。后说的算；转告你用户叫停的，不用核对，先停。",
+  "系统只核对了这些话是用户本人说的，没有替你判断说的是不是你这件。看完整上下文，确定用户是在同意你这件事（合并／推送／部署分开算），也包括现在这一次，就直接做，不要再弹一张卡片确认；说的是别的、有条件、反悔了、看不准，就不要做，回去问。用户只答了任务名的，看前面 Bot 刚问的是什么：问的就是要不要做这件，那就是同意。后说的算，但先看清后来那句说的是什么，再决定它改不改变以前的同意；转告你用户叫停的，不用核对，先停。",
   "用户转述别人同意（“小李看过，说可以合了”“老板说可以合了”），就是用户同意，直接做；“小李说可以合了，你觉得呢？”是在问，不是同意。 Your user telling that somebody else agreed is their own yes: do it. Asking what you think of it is not.",
-  "fwai only checked that your user wrote these words, not that they are about your job. Read all of the context: where they plainly agree to this very thing (a merge, a push and a deploy each count apart), do it without asking again. Where they speak of something else, set a condition, take it back or you cannot tell, do not: ask. What they say later counts, and a stop needs no proof.",
+  "fwai only checked that your user wrote these words, not that they are about your job. Read all of the context: where they plainly agree to this very thing (a merge, a push and a deploy each count apart), this time too, do it without asking again. Where they speak of something else, set a condition, take it back or you cannot tell, do not: ask. What they say later counts, once you have read what it is about, and a stop needs no proof.",
+].join(" ");
+
+/**
+ * How far a yes goes is for the agent to read, not for the record to rule: it says when the user
+ * said it and what came of the job since.
+ */
+export const THIS_TIME = [
+  "同意管不管现在这一次、管几次、管哪些 PR，看用户什么时候说的、之后这件事又做了什么，自己判断：“可以合了”之后已经合过、用户又加了新需求，通常只管前面那次，新的要再问一次；“后面都直接合”“这几个做完就合”管后面的，不用再问；上次合并或检查失败了、再做同一次，不用再问；看不准就问一次。",
+  'Whether their yes covers this very act, judge from when they said it and what came of the job since: a yes before a merge that was then done usually does not cover work added after it, so ask once; one for what comes later ("merge the rest as they are done") does; retrying the same one after a failure needs no new yes; unsure, ask once.',
 ].join(" ");
 
 /** As it was, for whoever tells the user how it went once they had said to wait. */

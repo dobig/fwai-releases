@@ -157,11 +157,15 @@ gone when it ends. While something is waiting for you, a line above the message 
 - A question stays open until you answer it, however long that takes and whatever else you talk about.
   Answer it in fwai Bot's window, in the agent's own thread or in the job's details. Of several questions
   in one message you can answer some now and the rest later.
-- Before anything is merged, pushed, deployed or sent for you, you are asked once. Pick an option or just
+- Before anything is merged, pushed, deployed or sent for you, you are asked. Pick an option or just
   write your answer; "merge the checkout one" counts too without being asked, and one sentence can say yes
-  to several. A "yes" that names no job is for the one you were asked about right before. If you talked
-  about something else since, or several jobs wait, fwai Bot asks which one. Tell it that somebody else
-  agreed, and it still asks you. Change your mind right after, and the agent reads that before its next step.
+  to several. How far a yes goes is read from what you said and what happened since: a yes to a merge
+  that is then done usually does not cover what you ask for after it, so you are asked again, while
+  "merge the rest as they are done" does. A retry after a failed merge or check needs no second yes, and
+  when it is unclear, you are asked. A "yes" that names no job is for the one you were asked about right
+  before. If you talked about something else since, or several jobs wait, fwai Bot asks which one.
+  Telling it that somebody else agreed counts as your yes. Change your mind right after, and the agent
+  reads that before its next step.
 - What an agent needs from you comes to fwai Bot's window too, however far down it works: a password or
   code to fill in, a permission, a question. The card names the agent that asks and the job it is for.
   Fill it in there, in the agent's own thread, in any thread between them or in the job's details; it

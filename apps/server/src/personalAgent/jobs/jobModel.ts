@@ -73,6 +73,13 @@ export const JobBody = Schema.Struct({
   ),
   /** What they agreed to before this is over: the job was done then, and was taken up again. */
   agreedSince: Schema.optional(Schema.Number),
+  /**
+   * Each time it was done and then taken up again, in order: whoever judges a yes of then reads it.
+   * `at` is unknown for the one a record had before these were kept (`agreedSince`).
+   */
+  reopened: Schema.optional(
+    Schema.Array(Schema.Struct({ doneAt: Schema.Number, at: Schema.optional(Schema.Number) })),
+  ),
   /** When its stopped owner was last set to work again: from then on its ends are told from here. */
   resumedAt: Schema.optional(Schema.Number),
   /** When the user last had it go on, in their list. */
@@ -207,6 +214,8 @@ export const JOB_ITEMS = {
       answerTo: Schema.optional(Schema.String),
       /** What was said before that message in the window (`jobContext.ts`). */
       context: Schema.optional(Schema.String),
+      /** When they wrote the words that answer it, before they had it before them. */
+      saidAt: Schema.optional(Schema.Number),
       /** Someone else answered, such as a colleague the thread is shared with. */
       byOther: Schema.optional(Schema.Literal(true)),
       /** The message that takes the answer to the window, until it is sent. */

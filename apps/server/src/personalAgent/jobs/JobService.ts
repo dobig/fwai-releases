@@ -5,7 +5,6 @@ import {
   type AuthSessionId,
   CommandId,
   FWAI_JOB_NOTE_IDS,
-  FWAI_JOB_TEXT_MAX,
   FwaiJobRefusal,
   type FwaiDelegateJobInput,
   type FwaiJobConsent,
@@ -52,10 +51,10 @@ import {
   askedInFull,
   askForConsent,
   clockTime,
+  beforeCard,
   consentStatus,
   heardNext,
   mayStillAct,
-  needsYes,
   onlyTheUser,
   underBrief,
 } from "./jobConsent.ts";
@@ -138,6 +137,7 @@ import {
   plain,
   repeats,
   type UserMessage,
+  USER_WORDS_MAX,
   type WindowReply,
   type WordsAround,
 } from "./jobUserWords.ts";
@@ -310,12 +310,11 @@ export class JobService extends Context.Service<
     /**
      * Before an agent answers or closes a question in the user's place, whoever asks it below the
      * window: what it is told when only the user may, else null, with the answer marked as an
-     * agent's. `picked`: what it answers.
+     * agent's.
      */
     readonly answersForUser: (
       threadId: ThreadId,
       requestId: string,
-      picked?: ReadonlyArray<string>,
     ) => Effect.Effect<string | null, Failure>;
     /** For the Bot's message to a job's owner: what to answer in, in that language. */
     readonly languageRule: (threadId: ThreadId) => Effect.Effect<string | null, Failure>;
@@ -331,11 +330,9 @@ const UNTOLD: ReadonlySet<string | undefined> = new Set(["pending", "claimed"]);
 /** No model reads the answer to one call and makes the next this fast. */
 const SAME_MOMENT_MS = 1_000;
 
-/** A message is kept as written, cut where a record would stop being one. */
+/** A message is kept as written, cut where a record would stop being one: as in the window. */
 const clipText = (text: string) =>
-  text.length <= FWAI_JOB_TEXT_MAX
-    ? text.trim()
-    : `${text.slice(0, FWAI_JOB_TEXT_MAX - 1).trimEnd()}…`;
+  text.length <= USER_WORDS_MAX ? text.trim() : `${text.slice(0, USER_WORDS_MAX - 1).trimEnd()}…`;
 
 /** Written for the user from an answer the jobs hold already. */
 const isAnswerId = (id: string) =>
@@ -2103,6 +2100,8 @@ const make = Effect.gen(function* () {
             );
       yield* save(before, after, "steps", "owner", now);
       yield* reconcileOne(before.job.id);
+      // What it reads is what the job has by now: a merge may have come in with it.
+      const latest = (yield* store.detail(before.job.id)) ?? after;
       const language = yield* languageFor(before);
       return {
         job: before.job.body.name,
@@ -2112,10 +2111,13 @@ const make = Effect.gen(function* () {
             ? []
             : [{ key: ref, text: body.text, status }],
         ),
-        consent: consentStatus(after),
+        consent: consentStatus(latest),
         newFromUser: [
           ...unseen.map(({ body }) => noteText(body)),
-          ...decided.map(({ body }) => `${askedInFull(body)} → ${body.answer}`),
+          ...decided.map((item) => {
+            const before = beforeCard(item.body);
+            return `${askedInFull(item.body)} → ${item.body.answer}${before === null ? "" : `（${before}）`}`;
+          }),
         ],
       };
     }, lock),
@@ -2577,7 +2579,7 @@ const make = Effect.gen(function* () {
           text,
           now,
           ownerThread(before) === message.threadId,
-          message.text.length > FWAI_JOB_TEXT_MAX ? { cut: true } : {},
+          message.text.length > USER_WORDS_MAX ? { cut: true } : {},
         ),
       );
       const after = progressed(answerFromThread(noted, message.text, now, message.id), now);
@@ -2637,11 +2639,7 @@ const make = Effect.gen(function* () {
       const detail = yield* jobOf(threadId);
       return detail === null ? null : underBrief(detail);
     }),
-    answersForUser: Effect.fn("JobService.answersForUser")(function* (
-      threadId,
-      requestId,
-      picked = [],
-    ) {
+    answersForUser: Effect.fn("JobService.answersForUser")(function* (threadId, requestId) {
       const above = yield* jobThreadAbove(threadId);
       // What the Bot asks in its own window has the rules of its own questions.
       if (above === null || (yield* agents.currentWindow) === threadId) return null;
@@ -2656,15 +2654,9 @@ const make = Effect.gen(function* () {
         detail === null
           ? undefined
           : itemsOf(detail, "question").find(({ body }) => body.requestId === requestId);
-      const asked = (yield* reader.questionParts(threadId, requestId)).flatMap(
-        ({ header, options, question }) => [
-          header ?? "",
-          question,
-          ...options.flatMap(({ description, label }) => [label, description ?? ""]),
-        ],
-      );
-      if (needsYes(detail, item?.body, [...asked, ...picked])) {
-        return onlyTheUser(detail === null ? "this work" : jobLabel(detail.job.id));
+      // Marked as needing their yes: the Bot answers it only with their words, by fwai_job.
+      if (detail !== null && item?.status === "open" && item.body.consent !== undefined) {
+        return onlyTheUser(jobLabel(detail.job.id));
       }
       if (detail === null || item?.status !== "open") return null;
       const now = yield* Clock.currentTimeMillis;
