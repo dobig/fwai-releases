@@ -192,7 +192,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus">,
+  item: Pick<SecretRequestItem, "secretStatus" | "expired">, // fwai:
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mSource,
 ): SecretRequestDisplay {
@@ -213,6 +213,11 @@ export function secretRequestDisplay(
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
     case "cancelled":
+      // fwai: nobody answered in time
+      if (item.expired) {
+        const label = resolve(msg({ context: "a request of an agent" })`Timed out`);
+        return { kind: "answered", outcome: "ended", label };
+      }
       return { kind: "answered", outcome: "ended", label: resolve(msg("Request ended")) };
   }
 }

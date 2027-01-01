@@ -41,6 +41,7 @@ import {
   allEnvironmentShellsBootstrappedAtom,
 } from "./shell";
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import { botWindow } from "../fwai/botJobs/botWindowState"; // fwai:
 import { waitForAtomValue } from "./waitForAtomValue";
 import { translatableError } from "@t3tools/client-runtime/errors";
 
@@ -257,9 +258,7 @@ export function useTimelineVisibleTurnItems(
   ref: ScopedThreadRef | null,
 ): ReadonlyArray<OrchestrationV2ProjectedTurnItem> {
   return useAtomValue(
-    ref === null
-      ? EMPTY_VISIBLE_TURN_ITEMS_ATOM
-      : environmentThreadDetails.timelineVisibleTurnItemsAtom(ref),
+    ref === null ? EMPTY_VISIBLE_TURN_ITEMS_ATOM : botWindow.shownRowsAtom(ref), // fwai: the Bot's window shows only the conversation
   );
 }
 

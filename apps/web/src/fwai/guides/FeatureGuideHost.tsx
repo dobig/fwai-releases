@@ -1,7 +1,12 @@
 // fwai: shows feature guides (client-runtime `fwai/guides`) on web and desktop, once each.
 import { useAtomValue } from "@effect/atom-react";
 import type { FeatureGuideController } from "@t3tools/client-runtime/fwai/guides/featureGuideController";
-import type { FEATURE_GUIDES } from "@t3tools/client-runtime/fwai/guides/featureGuides";
+import {
+  type FEATURE_GUIDES,
+  type PagedFeatureGuide,
+  pagesToShow,
+} from "@t3tools/client-runtime/fwai/guides/featureGuides";
+import type { AgentJobs } from "@t3tools/client-runtime/fwai/guides/fwaiBotGuideChoice";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useLocation, useParams, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -11,9 +16,11 @@ import { isAppModalPage, isShellLessPage } from "../../components/sidebar/mainAp
 import { useFwaiAccount } from "../../fwaiAccount/useFwaiAccount";
 import { personalAgent } from "../../state/personalAgent";
 import { isSharedEnvironmentAtom } from "../../state/sharing";
+import { useAgentWindowHere, useAgentWindowNews } from "./agentWindowHere";
 import { FeatureGuideDialog } from "./FeatureGuideDialog";
-import { featureGuideContent } from "./featureGuideContent";
+import { featureGuideContent, type FeatureGuideContent } from "./featureGuideContent";
 import { featureGuides } from "./featureGuideState";
+import { agentJobsAtom } from "./fwaiBotJobsState";
 import { useFwaiBotInvitable } from "./fwaiBotInviteState";
 
 type Guides = FeatureGuideController<(typeof FEATURE_GUIDES)[number]>;
@@ -51,12 +58,17 @@ export function FeatureGuideHost() {
   const signedOut = account.status === "signedOut";
   const accountId = account.status === "signedIn" ? account.user.id : null;
   const agentInvitable = useFwaiBotInvitable(accountId);
+  const agentJobs = useAtomValue(agentJobsAtom);
+  const agentWindow = useAgentWindowHere();
+  const { asks, loaded } = useAgentWindowNews(agentWindow);
   return (
     <FeatureGuides
       guides={featureGuides}
       account={accountId === null && !signedOut ? "loading" : accountId}
       agentOn={agentOn}
       agentInvitable={agentInvitable}
+      agentJobs={agentJobs}
+      atAgentWindow={agentWindow !== null && loaded && !asks}
       clear={clear}
     />
   );
@@ -68,17 +80,19 @@ export function FeatureGuides(props: {
   readonly account: string | null;
   readonly agentOn: boolean;
   readonly agentInvitable: boolean;
+  readonly agentJobs: AgentJobs;
+  readonly atAgentWindow: boolean;
   readonly clear: boolean;
 }) {
-  const { account, agentInvitable, agentOn, clear, guides } = props;
+  const { account, agentInvitable, agentJobs, agentOn, atAgentWindow, clear, guides } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the controller, which asks the relay and the disk, what the app shows now
   useEffect(() => {
     guides.setConditions({
       account: account === "loading" ? account : { id: account },
-      context: { agentOn, agentInvitable },
+      context: { agentOn, agentInvitable, agentJobs, atAgentWindow },
       clear,
     });
-  }, [guides, account, agentOn, agentInvitable, clear]);
+  }, [guides, account, agentOn, agentInvitable, agentJobs, atAgentWindow, clear]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- back online, a guide the relay could not answer for may show, and marks it missed are sent
   useEffect(() => {
     const check = () => void guides.check();
@@ -106,10 +120,47 @@ function GiveUp({ onGiveUp }: { readonly onGiveUp: () => void }) {
 }
 
 function ShownGuide({ guides, showing }: { readonly guides: Guides; readonly showing: Showing }) {
-  const router = useRouter();
-  const { guide, shown } = showing;
+  const { guide, introduced, shown } = showing;
   const content = featureGuideContent(guide.id);
+  if ("Tour" in content) {
+    const { Tour } = content;
+    return (
+      <Tour
+        shown={shown}
+        introduced={introduced}
+        onReady={() => void guides.onScreen()}
+        onGone={guides.close}
+      />
+    );
+  }
+  if (!("pages" in guide)) return null;
+  return (
+    <PagedGuide
+      guides={guides}
+      guide={guide}
+      shown={shown}
+      introduced={introduced}
+      content={content}
+    />
+  );
+}
+
+function PagedGuide({
+  content,
+  guide,
+  guides,
+  introduced,
+  shown,
+}: {
+  readonly guides: Guides;
+  readonly guide: PagedFeatureGuide & Pick<Showing["guide"], "id">;
+  readonly shown: boolean;
+  readonly introduced: boolean;
+  readonly content: FeatureGuideContent;
+}) {
+  const router = useRouter();
   const { Stage } = content;
+  const pages = pagesToShow(guide, introduced);
   const [page, setPage] = useState(0);
   const [left, setLeft] = useState<"skipped" | "started" | "done" | "elsewhere" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,9 +177,11 @@ function ShownGuide({ guides, showing }: { readonly guides: Guides; readonly sho
       content.start(router);
       return;
     }
+    guides.pressed(guide.id, true);
     setBusy(true);
     setError(null);
     const outcome = await content.attempt(router, () => !closed.current);
+    if (outcome._tag !== "Done") guides.pressed(guide.id, false);
     setBusy(false);
     if (outcome._tag === "Failed") setError(outcome.error);
     else leave(outcome._tag === "Done" ? "done" : "elsewhere");
@@ -136,7 +189,7 @@ function ShownGuide({ guides, showing }: { readonly guides: Guides; readonly sho
   return (
     <>
       <FeatureGuideDialog
-        guide={guide}
+        guide={{ ...guide, pages }}
         open={shown && left === null}
         page={page}
         busy={busy}
@@ -149,7 +202,7 @@ function ShownGuide({ guides, showing }: { readonly guides: Guides; readonly sho
         onStart={() => void press()}
       />
       <Stage
-        page={page}
+        page={page + guide.pages.length - pages.length}
         phase={left !== null ? "leaving" : shown ? "open" : "preparing"}
         started={left === "started"}
         stage={stage}

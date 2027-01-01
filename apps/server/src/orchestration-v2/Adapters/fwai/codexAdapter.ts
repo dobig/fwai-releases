@@ -11,6 +11,7 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
+import type * as Schema from "effect/Schema";
 
 import { GROUP_SCHEDULE_TOOLS } from "../../../chatBot/groupScheduleTools.ts";
 import { attestationRenewalDue } from "../../../fwaiGateway/attestationHeaders.ts";
@@ -20,7 +21,11 @@ import {
   FWAI_GATEWAY_PROJECT_ENV,
   isFwaiGatewayRouted,
 } from "../../../fwaiGateway/routeEnv.ts";
-import { agentWindowInstructions } from "../../../personalAgent/agentWindowInstructions.ts";
+import {
+  agentWindowInstructions,
+  agentWindowJobInstructions,
+} from "../../../personalAgent/agentWindowInstructions.ts";
+import { type CodexRawClient, makeCodexLookupHook } from "./codexLookupHook.ts";
 import { pluginToolsRevision } from "../../../fwai/plugins/tools/pluginToolsRevision.ts";
 
 /** The names the adapter registers the built-in MCP server under. */
@@ -107,8 +112,10 @@ export const attestation = Effect.fnUntraced(function* <E1, E2>(
       method: "config/read",
       params: { readonly includeLayers: boolean; readonly cwd?: string },
     ) => Effect.Effect<{ readonly config: Readonly<Record<string, unknown>> }, E2>;
+    readonly raw: CodexRawClient;
   },
 ) {
+  const lookupHook = yield* makeCodexLookupHook(client.raw);
   const expiresAt = yield* Ref.make<number | null>(null);
   const thread = (
     cwd: string | null | undefined,
@@ -141,7 +148,15 @@ export const attestation = Effect.fnUntraced(function* <E1, E2>(
       },
       sid: string | undefined,
       thr: string | null | undefined,
-    ) => thread(input.runtimePolicy?.cwd, sid, thr),
+    ) =>
+      Effect.zipWith(
+        thread(input.runtimePolicy?.cwd, sid, thr),
+        ensureInitialized.pipe(
+          Effect.andThen(lookupHook(thr, input.runtimePolicy?.cwd)),
+          Effect.orElseSucceed(() => ({})),
+        ),
+        (signed, hook): Record<string, Schema.Json> => ({ ...signed, ...hook }),
+      ),
     renewalDue: Effect.gen(function* () {
       return attestationRenewalDue(yield* Ref.get(expiresAt), yield* Clock.currentTimeMillis);
     }),
@@ -192,7 +207,14 @@ export const agentWindow = (input: {
     input.hasT3Mcp === true
       ? agentWindowInstructions(input.fwaiThreadId, { toolSearch: false })
       : undefined;
-  return value === undefined ? {} : { z_fwai_agent_window: { kind: "application", value } };
+  if (value === undefined) return {};
+  const jobs = agentWindowJobInstructions(input.fwaiThreadId);
+  return {
+    z_fwai_agent_window: { kind: "application", value },
+    ...(jobs === undefined
+      ? {}
+      : { z_fwai_agent_window_jobs: { kind: "application" as const, value: jobs } }),
+  };
 };
 
 export { pluginToolsRevision };

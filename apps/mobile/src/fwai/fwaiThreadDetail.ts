@@ -11,6 +11,9 @@ import { AgentRequestCards } from "../features/threads/AgentRequestCards";
 import { useThreadLinkPeerCount } from "../features/threads/thread-links";
 import { FwaiThreadStatusBars } from "./fwaiThreadStatusBars";
 
+export { useIsBotJobsWindow } from "./botJobs/botJobsState";
+export { JobThreadQuestions } from "./botJobs/JobQuestions";
+export { useThreadEnd } from "./botJobs/windowPlace";
 export { AgentRequestCards, FwaiThreadStatusBars as ThreadShareStatusBar };
 export { sideChatReplyLanded as jumpLanded } from "./chat/sideChatReply";
 export { whileInFront } from "./fwaiThreadVisits";

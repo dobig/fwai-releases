@@ -1,4 +1,4 @@
-import type { FeatureGuide } from "@t3tools/client-runtime/fwai/guides/featureGuides";
+import type { PagedFeatureGuide } from "@t3tools/client-runtime/fwai/guides/featureGuides";
 import { useGT, useMessages } from "gt-react";
 
 import { Button } from "../../components/ui/button";
@@ -15,7 +15,7 @@ import "./featureGuide.css";
 
 /** A guide's words and buttons below its picture area. Escape skips it; the backdrop does nothing. */
 export function FeatureGuideDialog(props: {
-  readonly guide: Pick<FeatureGuide, "pages" | "start" | "skip">;
+  readonly guide: Pick<PagedFeatureGuide, "pages" | "start" | "skip">;
   readonly open: boolean;
   readonly page: number;
   /** The last button is at work; the guide can still be closed. */

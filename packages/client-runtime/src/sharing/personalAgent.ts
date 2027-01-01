@@ -1,6 +1,5 @@
 import {
   agentRequestAwaitsOwner,
-  asksToHandleRequest,
   isAgentRequestOpen,
   type AgentDecision,
   type AgentProposedAction,
@@ -79,66 +78,6 @@ export function agentRequestWaitKey(request: AgentRequest): string {
 /** The requester may still withdraw it: open, and no withdrawal of theirs on its way. */
 export const agentRequestCancellable = (request: AgentRequest): boolean =>
   request.status === "pending" && request.cancelling !== true;
-
-/** One line for a request's state, as the requester sees it. */
-export function requesterStatusLabel(request: AgentRequest, waited = false): string {
-  if (request.cancelling === true && isAgentRequestOpen(request.status)) {
-    return waited ? "Cancels once their computer is online" : "Cancelling";
-  }
-  switch (request.status) {
-    case "pending":
-      switch (request.progress) {
-        case "queued":
-          return "Sends once you're online";
-        case "sent":
-          return waited ? "Sent, waiting for their computer to come online" : "Sent";
-        case "received":
-          return "Received, waiting for them";
-        case "answered":
-          return waited ? "Handled, arrives once their computer is online" : "Handled";
-        case undefined:
-          return "Waiting for their approval";
-      }
-    case "accepted":
-      return request.execution?.state === "running"
-        ? "Accepted, being worked on"
-        : request.execution?.state === "done" || request.execution?.state === "failed"
-          ? "Accepted, answer being prepared"
-          : "Accepted, waiting for their agent's environment";
-    case "replied":
-      return "Answered";
-    case "rejected":
-      return "Declined";
-    case "forwarded":
-      return "Forwarded to a colleague";
-    case "expired":
-      return "Expired without an answer";
-    case "cancelled":
-      return "Cancelled";
-  }
-}
-
-export function actionLabel(action: AgentProposedAction): string {
-  switch (action.kind) {
-    case "answer":
-      return "Answer";
-    case "grant_access":
-      if (asksToHandleRequest(action)) return "Handle this request";
-      return action.needs.length === 1
-        ? "Read 1 project item"
-        : `Read ${action.needs.length} project items`;
-    case "send_to_thread":
-      return "Send to one of my threads";
-    case "start_thread":
-      return "Start a thread";
-    case "share_thread":
-      return `Share a thread as ${action.role}`;
-    case "forward":
-      return "Forward to a colleague";
-    case "decline":
-      return "Decline";
-  }
-}
 
 /** Accepting what the card shows, with the owner's edits to the text. */
 /**

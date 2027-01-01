@@ -18,6 +18,7 @@ import * as LocalExecService from "../../fwai/localExec/LocalExecService.ts";
 import * as FwaiPeerLinksOff from "../../fwai/peerLinksOff.ts";
 import * as FwaiPrivacyConsent from "../../fwai/privacyConsent/FwaiPrivacyConsent.ts";
 import * as ThreadCommandExecutor from "../../orchestration-v2/ThreadCommandExecutor.ts";
+import * as JobService from "../../personalAgent/jobs/JobService.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as McpHttpServer from "../McpHttpServer.ts";
 import * as ChatAccountHandlers from "./chatAccount/handlers.ts";
@@ -47,6 +48,11 @@ import { LinkToolkit } from "../toolkits/link/tools.ts";
 import * as PersonalAgentHandlers from "../toolkits/personalAgent/handlers.ts";
 import * as FwaiPersonalAgentHandlers from "./personalAgent/handlers.ts";
 import { FwaiPersonalAgentToolkit } from "./personalAgent/tools.ts";
+import * as JobHandlers from "./jobs/handlers.ts";
+import * as LookupGate from "./jobs/lookupGate.ts";
+import { closedJobTools, jobToolSchema, windowLinkCall } from "./jobs/registration.ts";
+import { checkUserWords, passChecked } from "./jobs/userWords.ts";
+import { JobToolkit } from "./jobs/tools.ts";
 import * as ProviderHandlers from "./provider/handlers.ts";
 import { FwaiProviderToolkit } from "./provider/tools.ts";
 import {
@@ -115,6 +121,7 @@ export const withPersonalAgentGate =
   Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
     const server = yield* McpServer.McpServer;
     const agents = yield* Effect.serviceOption(PersonalAgentService.PersonalAgentService);
+    const jobs = Option.getOrUndefined(yield* Effect.serviceOption(JobService.JobService));
     const chatServices = yield* GroupChatGate.groupChatGateServices;
     const chatGate = (options: Parameters<ReturnType<typeof GroupChatGate.groupChatTool>>[0]) =>
       GroupChatListing.markingSearch(chatServices)(
@@ -152,20 +159,22 @@ export const withPersonalAgentGate =
               });
             }
             const { name } = options.tool;
-            return yield* agentWorkCall(
-              name,
-              payload,
-              scope,
-              chatServices,
-              agents.value,
-              (checked) =>
+            const linkRefusal = windowLinkCall(name, payload, thread?.threadId);
+            if (linkRefusal !== null) return linkRefusal;
+            const checked = yield* checkUserWords(name, payload, scope, {
+              jobs,
+              currentWindow: agents.value.currentWindow,
+            });
+            return yield* passChecked(checked, (passed) =>
+              agentWorkCall(name, passed, scope, chatServices, agents.value, (allowed) =>
                 agentRequestThreadCall(
                   name,
-                  checked,
+                  allowed,
                   thread?.threadId,
                   chatServices.projections,
                   options.handle,
                 ),
+              ),
             );
           }),
         });
@@ -245,10 +254,12 @@ const withAgentFacingNames =
   Effect.fnUntraced(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
     const server = yield* McpServer.McpServer;
     const disabled = yield* FwaiPeerLinksOff.DisabledMcpTools;
+    const withJobSchema = yield* jobToolSchema;
     const kept = PluginCatalogLive.makeKept();
     const renamed = McpServer.McpServer.of({
       ...server,
-      addTool: Effect.fn("McpServer.addTool")(function (options) {
+      addTool: Effect.fn("McpServer.addTool")(function (registered) {
+        const options = withJobSchema(registered);
         const { tool } = options;
         const clash = agentNameClash(server, tool.name);
         if (clash !== undefined) return Effect.die(new Error(clash));
@@ -338,6 +349,8 @@ export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration
     register(FwaiAccountEnvironmentsToolkit, AccountEnvironmentsHandlers.layer),
     register(FwaiConnectToolkit, ConnectHandlers.layer),
     register(FwaiPersonalAgentToolkit, FwaiPersonalAgentHandlers.layer),
+    register(JobToolkit, JobHandlers.layer),
+    register(LookupGate.LookupGateToolkit, LookupGate.layer),
     register(ClientPreferencesToolkit, ClientPreferencesHandlers.layer).pipe(
       Layer.provide(ThreadCommandExecutor.layer),
     ),
@@ -366,12 +379,19 @@ export const toolkitLayers = (register: typeof McpHttpServer.toolkitRegistration
     register(FwaiPluginSessionToolkit, PluginSessionToolsHandlers.layer),
   ] as const;
 
-/** Peer link tools while peer links are off, and `run_on_local` outside a cloud environment. */
+/**
+ * Peer link tools while peer links are off, `run_on_local` outside a cloud environment, and the
+ * tools of fwai Bot's jobs while those are closed here.
+ */
 export const layerDisabledMcpTools = Layer.effect(
   FwaiPeerLinksOff.DisabledMcpTools,
   Effect.gen(function* () {
     const disabled = yield* FwaiPeerLinksOff.DisabledMcpTools;
     const cloud = yield* LocalExecService.isCloudEnvironment.pipe(Effect.orDie);
-    return cloud ? disabled : new Set([...disabled, FWAI_RUN_ON_LOCAL_TOOL]);
+    return new Set([
+      ...disabled,
+      ...(cloud ? [] : [FWAI_RUN_ON_LOCAL_TOOL]),
+      ...(yield* closedJobTools),
+    ]);
   }),
 ).pipe(Layer.provide(FwaiPeerLinksOff.layerDisabledMcpTools));

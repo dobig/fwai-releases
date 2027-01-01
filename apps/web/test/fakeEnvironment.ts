@@ -112,11 +112,12 @@ const makeServerConfig = (
   supportsIssues = false,
   settings: Record<string, unknown> = {},
   scratchWorkspaceRoot?: string,
+  capabilities: Record<string, unknown> = {}, // fwai:
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
       ...descriptor,
-      capabilities: { ...descriptor.capabilities, issues: supportsIssues },
+      capabilities: { ...descriptor.capabilities, issues: supportsIssues, ...capabilities }, // fwai:
     },
     auth,
     cwd: "/workspace/render",
@@ -612,6 +613,7 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly capabilities?: Record<string, unknown>; // fwai:
   },
 ): Disposable {
   threads = fixtures;
@@ -621,6 +623,7 @@ export function installFakeEnvironment(
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
       options?.settings,
       options?.scratchWorkspaceRoot,
+      options?.capabilities, // fwai:
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
@@ -688,6 +691,27 @@ export async function rejectPendingCommand(message: string): Promise<void> {
 /** Commands the app dispatched to the environment, oldest first. */
 export function dispatchedCommands(): ReadonlyArray<OrchestrationV2Command> {
   return dispatched;
+}
+
+/** fwai: a subscription's answers, pushed by the test. */
+export function fakePushes<A>() {
+  const queue = Effect.runSync(Queue.unbounded<A>());
+  return {
+    stream: Stream.fromQueue(queue),
+    push: (item: A): void => void Effect.runSync(Queue.offer(queue, item)),
+  };
+}
+
+/** fwai: more happened in an open thread. */
+export function publishThread(thread: FakeThread): void {
+  threads = threads.map((other) => (other.id === thread.id ? thread : other));
+  const subscriber = threadSubscribers.get(thread.id);
+  if (subscriber === undefined) throw new Error("Nobody reads that thread");
+  sequence += 1;
+  const projection = projectionOf(thread);
+  Effect.runSync(
+    Queue.offer(subscriber, { kind: "snapshot", snapshotSequence: sequence, projection }),
+  );
 }
 
 /** Answers one RPC method with `handler` until disposed. */

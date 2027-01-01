@@ -1,6 +1,7 @@
 import { T } from "gt-react";
 import { type ReactNode } from "react";
 
+import { useTourPopup } from "../fwai/botJobs/exampleJobs"; // fwai:
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "./ui/sheet";
 
 export function RightPanelSheet(props: {
@@ -11,6 +12,7 @@ export function RightPanelSheet(props: {
 }) {
   return (
     <Sheet
+      {...useTourPopup()} // fwai:
       open={props.open}
       onOpenChange={(open, eventDetails) => {
         if (open) return;

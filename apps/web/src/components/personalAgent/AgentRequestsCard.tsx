@@ -1,3 +1,7 @@
+import {
+  receivedRequestStatusCopy,
+  sentRequestStatusCopy,
+} from "@t3tools/client-runtime/fwai/agent-request-copy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   agentRequestAwaitsOwner,
@@ -19,12 +23,8 @@ import { InboxIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { create } from "zustand";
 
-import {
-  proposalSummaryCopy,
-  receivedRequestStatusCopy,
-  sentRequestStatusCopy,
-  wasHandledByAgent,
-} from "~/fwai/generalMode/assistantCopy";
+import { proposalSummaryCopy, wasHandledByAgent } from "~/fwai/generalMode/assistantCopy";
+import { useIsBotJobsWindow } from "~/fwai/botJobs/botJobsState";
 import { useHeldFor } from "~/fwai/generalMode/useHeldFor";
 import { AssistantRequestMessage } from "~/fwai/generalMode/AssistantSaid";
 import { useShowsAgentRequests } from "~/fwai/generalMode/assistantThread";
@@ -134,15 +134,16 @@ export function AgentRequestsCard({ threadRef }: { readonly threadRef: ScopedThr
   const shows = useShowsAgentRequests(threadRef);
   const signedIn = useOrganizationDirectory() !== null;
   const canvas = useChatCanvas();
-  // General mode has no details card, whatever professional mode left open.
-  const professional = useProfessionalMode();
+  // General mode has a details card only where fwai Bot's jobs are, whatever professional mode left open.
+  const jobsCard = useIsBotJobsWindow(threadRef);
+  const hasDetails = useProfessionalMode() || jobsCard;
   const detailsInline = useRightPanelStore((state) =>
-    threadRef === null || !professional
+    threadRef === null || !hasDetails
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
   const detailsPopover = useRightPanelStore((state) =>
-    threadRef === null || !professional
+    threadRef === null || !hasDetails
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
   );
@@ -238,11 +239,7 @@ function RequestsCardBody() {
         </Button>
       </header>
       <ScrollArea scrollFade className="min-h-0">
-        {requests.length === 0 ? (
-          <p className="px-3 py-4 text-sm text-muted-foreground">
-            {tab === "received" ? m(msg("Nothing received yet.")) : m(msg("Nothing sent yet."))}
-          </p>
-        ) : (
+        {requests.length === 0 ? null : (
           <ul className="flex flex-col">
             {requests.map((request) => (
               <RequestRow key={request.id} request={request} role={tab} />
@@ -257,10 +254,7 @@ function RequestsCardBody() {
 /** Everything this person asked colleagues, for a page that shows it without a conversation. */
 export function SentAgentRequests() {
   const { outbox } = useAtomValue(personalAgent.stateValueAtom);
-  const m = useMessages();
-  return outbox.length === 0 ? (
-    <p className="px-4 py-3 text-muted-foreground text-sm">{m(msg("Nothing sent yet."))}</p>
-  ) : (
+  return (
     <ul className="flex flex-col">
       {outbox.toSorted(byNewest).map((request) => (
         <RequestRow key={request.id} request={request} role="sent" />

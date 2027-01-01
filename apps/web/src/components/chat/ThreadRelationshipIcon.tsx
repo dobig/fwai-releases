@@ -59,6 +59,7 @@ export function ThreadRelationshipIcon({
   anyInstanceBadge = hasInstanceBadge(providerEntries),
   status,
   fallbackIcon: FallbackIcon = BotIcon,
+  dotClassName, // fwai: a job's state has more colours
 }: {
   driver?: ProviderDriverKind | undefined;
   provider?: ServerProvider | undefined;
@@ -67,6 +68,7 @@ export function ThreadRelationshipIcon({
   anyInstanceBadge?: boolean;
   status: string | null;
   fallbackIcon?: LucideIcon;
+  dotClassName?: string; // fwai:
 }) {
   const iconClassName = "size-4 shrink-0 text-muted-foreground";
   const entry = driver
@@ -104,6 +106,7 @@ export function ThreadRelationshipIcon({
               : status === "completed"
                 ? "bg-success"
                 : "bg-muted-foreground/45",
+          dotClassName, // fwai:
         )}
         aria-hidden="true"
       />

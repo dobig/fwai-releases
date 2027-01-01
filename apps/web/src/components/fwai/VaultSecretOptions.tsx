@@ -42,9 +42,10 @@ import type {
 import { useAtomValue } from "@effect/atom-react";
 import { type Msg, T, Var, msg, useGT, useMessages } from "gt-react";
 import { KeyRoundIcon, LockIcon, MinusIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react";
+import { useContext, useEffect, useEffectEvent, useId, useState, type ReactNode } from "react";
 
 import { useNamedProjects } from "../../fwai/generalMode/assistantProject";
+import { AskAnswerContext } from "../../fwai/botJobs/taskAsksState";
 import { knownCopy } from "../../fwai/knownCopy";
 import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
@@ -147,6 +148,7 @@ function VaultApprovalRequest(props: {
   const [error, setError] = useState<string | null>(null);
   const [siteText, setSiteText] = useState(() => secretRequestSiteDraft(item));
   const site = vaultApprovalSite(siteText);
+  const onAnswer = useContext(AskAnswerContext);
   if (props.sharedEnvironment || !permitted) {
     return (
       <WorkLogRow
@@ -173,6 +175,7 @@ function VaultApprovalRequest(props: {
         ...(display.confirmSite && site !== undefined ? { site } : {}),
       },
     }).finally(() => setSubmitting(false));
+    if (!isAtomCommandInterrupted(result)) onAnswer?.(result._tag === "Success");
     if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
       setError(knownCopy(secretRequestFailureMessage(squashAtomCommandFailure(result), m), m));
     }

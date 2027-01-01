@@ -1,0 +1,79 @@
+// fwai: the tools fwai Bot's jobs are worked with: two for its window, one for a job's owner.
+import {
+  FwaiJobInput,
+  FwaiJobReadInput,
+  FwaiJobRefusal,
+  FwaiJobResult,
+  FwaiJobStepsInput,
+  FwaiJobStepsResult,
+  OrchestratorMcpFailure,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
+
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as JobService from "../../../personalAgent/jobs/JobService.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { agentWindowOnly, jobOwnerOnly } from "../agentWindowTool.ts";
+
+const dependencies = [McpInvocationContext.McpInvocationContext, JobService.JobService];
+const failure = Schema.Union([FwaiJobRefusal, OrchestratorMcpFailure]);
+
+const JobTool = Tool.make("fwai_job", {
+  description: [
+    "fwai Bot's window only. Change jobs; all `ops` or none. Every op but open and ask names `job`.",
+    "open name,result,conditions,aliases (without delegating). edit name,result,aliases.",
+    "check: you looked at the owner's result; `steps` closes what it left open.",
+    "ask text,options (what they pick from): before you ask your user, also while you go on working, and without `job` where it is about none; fwai shows the card if they were not shown one. For a merge, a push, a deploy, a message to others or anything else that cannot be taken back, with `consent`: the one option that means yes, word for word, and what exactly it allows. What they write counts as much as a pick: pass it on whole and do not ask again; what you say of it does not. Your user telling you that somebody else agreed (小李看过，说可以合了) is their yes too; asking what you think of it is not. Asked again for what they said yes to, answer it for them. answer item,quote (their words, whatever they say to it): a name in part is yours to place. They name no job and were not asked about this one alone right before: ask which, once, with the names in full; as withdrawn: no answer needed.",
+    "wait url (issue or pull request; labels, hours until it counts as stuck), until (date) or to (job); with item: stop waiting.",
+    "note quote (your user's words) or text (your decision); item: what it replaces.",
+    "condition text; or item with as met (text: the proof), waived or withdrawn (quote).",
+    "output url,text. link to: related.",
+    "chain to: same matter, one after the other; unchain. With quote when your user said so.",
+    "review_ok text: why a change after the review needs no new one.",
+    "file an unfiled job: to (job), or as job or none.",
+    "close as done (text: how it ended). reopen text,item (condition not met).",
+    'close as parked or dropped, and reopen of such a job, need your user\'s word. Any words will do: 这个不要了, 它先别做了, drop that one. Do it at once, without asking back: `quote` all they wrote in the message you answer, `why`: how you know which job and what they want. You judge what they mean: a question, a condition ("if it is not done today"), what somebody else said, or an order they take back is none; "put it aside" is parked, not dropped. Unsure which job or what: ask first, never guess.',
+  ].join("\n"),
+  parameters: FwaiJobInput,
+  success: FwaiJobResult,
+  failure,
+  failureMode: "return",
+  dependencies: [...dependencies, ThreadManagementService.ThreadManagementService],
+})
+  .annotate(Tool.Title, "Update jobs")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, agentWindowOnly);
+
+const JobReadTool = Tool.make("fwai_job_read", {
+  description:
+    "fwai Bot's window only. Read jobs in full by `ids`, before you act on them, or `find` ended ones.",
+  parameters: FwaiJobReadInput,
+  success: Schema.Struct({ jobs: Schema.String }),
+  failure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Read jobs")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, agentWindowOnly);
+
+const JobStepsTool = Tool.make("fwai_job_steps", {
+  description:
+    "Record the steps of the job you own: the plan first, then each step when it starts and when it ends. Returns the steps still open and what the user asked since.",
+  parameters: FwaiJobStepsInput,
+  success: FwaiJobStepsResult,
+  failure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Record job steps")
+  // It writes only the owner's own report, so plan and read-only modes never ask about it.
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, jobOwnerOnly);
+
+export const JobToolkit = Toolkit.make(JobTool, JobReadTool, JobStepsTool);

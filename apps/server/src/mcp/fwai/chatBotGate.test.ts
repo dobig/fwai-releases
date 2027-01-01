@@ -1,5 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as LinkService from "../../link/LinkService.ts";
+import { JobService } from "../../personalAgent/jobs/JobService.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ChatBotService from "../../chatBot/ChatBotService.ts"; // fwai:
 import * as FwaiConfirmCards from "../../fwai/confirmCards/FwaiConfirmCards.ts";
@@ -138,6 +139,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadShareService.ThreadShareService)({}),
   Layer.mock(LinkService.LinkService)({}),
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
+  Layer.mock(JobService)({ isJobThread: () => false, isOwner: () => false }),
   Layer.mock(ChatBotService.ChatBotService)({
     resolve: (input) =>
       Effect.sync(() => {
@@ -652,6 +654,7 @@ it.layer(layerTools)("group chat tool allowlist", (it) => {
         withdrawByDelivery: () => Effect.void,
         withdrawByThread: () => Effect.void,
         pending: Effect.succeed([]),
+        endOf: () => Effect.succeed(null),
         changes: Stream.empty,
         waits: Stream.empty,
       });

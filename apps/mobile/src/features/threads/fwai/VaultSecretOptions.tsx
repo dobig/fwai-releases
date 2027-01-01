@@ -42,9 +42,10 @@ import type {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useContext, useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { View, type ColorValue } from "react-native";
 
+import { AskAnswerContext } from "../../../fwai/botJobs/taskAsksState";
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput as TextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -148,6 +149,7 @@ function VaultApprovalRequest(props: {
   const [error, setError] = useState<string | null>(null);
   const [siteText, setSiteText] = useState(() => secretRequestSiteDraft(item));
   const site = vaultApprovalSite(siteText);
+  const onAnswer = useContext(AskAnswerContext);
   const ownRun = display.requestedByAccountId === undefined;
   if (props.sharedEnvironment || !permitted) {
     return (
@@ -171,6 +173,7 @@ function VaultApprovalRequest(props: {
         ...(display.confirmSite && site !== undefined ? { site } : {}),
       },
     }).finally(() => setSubmitting(false));
+    if (!isAtomCommandInterrupted(result)) onAnswer?.(result._tag === "Success");
     if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
       setError(secretRequestFailureMessage(squashAtomCommandFailure(result)));
     }

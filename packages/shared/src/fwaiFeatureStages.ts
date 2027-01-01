@@ -23,6 +23,8 @@ export const FWAI_FEATURE_STAGES = {
   linkMessages: "dev",
   /** The relay's vault-changed hint on the message channel. */
   vaultMessages: "dev",
+  /** fwai Bot keeps work as jobs, each with an owner; no panel yet. */
+  botJobs: "dev",
 } as const satisfies Readonly<Record<string, FwaiStage>>;
 
 export type FwaiFeature = keyof typeof FWAI_FEATURE_STAGES;

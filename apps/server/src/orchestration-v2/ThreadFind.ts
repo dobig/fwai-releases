@@ -26,6 +26,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { JAVASCRIPT_TRIM_WHITESPACE } from "./deferredCommandMessage.ts";
 import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
+import { hiddenInBotWindow } from "../personalAgent/jobs/jobsLive.ts"; // fwai:
 import {
   ProjectionStoreReadError,
   ProjectionStoreThreadNotFoundError,
@@ -540,9 +541,10 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
             const decoded = yield* decode(row);
             const key = textKey(decoded.item, cwd, input.skills ?? [], input.theme);
             const segments =
-              decoded.item.type === "assistant_message" &&
-              row.emptyText &&
-              embeddedResultRunIds.has(decoded.item.runId)
+              hiddenInBotWindow(input.threadId, decoded.item) || // fwai:
+              (decoded.item.type === "assistant_message" &&
+                row.emptyText &&
+                embeddedResultRunIds.has(decoded.item.runId))
                 ? []
                 : yield* Cache.get(
                     key.text.length <= 32_768 ? textCache.text : textCache.largeText,

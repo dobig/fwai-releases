@@ -12,6 +12,8 @@ import {
   type resolveAddProjectEntry,
 } from "../../components/CommandPalette.logic";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { botJobs } from "../botJobs/botJobsState";
 import { useAssistantProjectKeys } from "./assistantProject";
 import { isAssistantProject } from "./assistantProjectKeys";
 import { useProfessionalMode } from "./professionalMode";
@@ -154,6 +156,8 @@ const HIDDEN_ACTIONS: ReadonlySet<string> = new Set([
   "action:toggle-boring-sidebar",
 ]);
 
+const CODE_ACTIONS = ["action:link-pull-request", "action:open-thread-pull-requests"];
+
 /** "New project" among Add project's sources, whose value names the computer. */
 const NEW_PROJECT_SOURCE = /^action:add-project:.+:new$/;
 
@@ -176,8 +180,14 @@ export function useGeneralModePaletteActions() {
       );
     if (professionalMode) {
       if (!inAssistantProject) return;
-      // Both would act on the assistant's folder, or on whichever project comes first.
-      for (const value of ["action:new-thread", "action:project-settings"]) {
+      const { environmentId } = currentProject;
+      for (const value of [
+        // Both would act on the assistant's folder, or on whichever project comes first.
+        "action:new-thread",
+        "action:project-settings",
+        // Where fwai Bot keeps jobs, its window has nothing to do with code.
+        ...(appAtomRegistry.get(botJobs.availableAtom(environmentId)) ? CODE_ACTIONS : []),
+      ]) {
         const index = items.findIndex((item) => item.value === value);
         if (index >= 0) items.splice(index, 1);
       }

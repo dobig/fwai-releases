@@ -15,7 +15,7 @@ const decision = (kind: "allow" | "decline") => ({
 });
 
 it.each([
-  ["waiting", { status: "pending" }, /Shall I handle it/u],
+  ["waiting", { status: "pending" }, /Let fwai Bot handle this/u],
   [
     "allowed",
     {

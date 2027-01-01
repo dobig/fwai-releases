@@ -1,5 +1,6 @@
 // fwai: a child thread's approval above its parent's composer, drawn like the thread's own approval
 // card. ChildThreadApprovals.tsx hands its entry here; the answer goes out the same way.
+import { approvalReasonText } from "@t3tools/client-runtime/fwai/approval-reason";
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 import {
   fullAccessOverrideExplanation,
@@ -10,13 +11,15 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
-import { ApprovalText } from "../../components/chat/ApprovalText";
 import { ComposerPendingApprovalActions } from "../../components/chat/ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "../../components/chat/PushHooksApprovalDetails";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { AskAnswerContext } from "../botJobs/taskAsksState";
+import { failureCopy } from "../knownCopy";
+import { ApprovalWhat } from "./ApprovalWhat";
 import { FwaiDecisionCard, FwaiDecisionCardActions, FwaiDecisionCardBox } from "./FwaiDecisionCard";
 
 /** Whether ChildThreadApprovals.tsx draws its entries with `ChildApproval`. */
@@ -33,6 +36,7 @@ export function ChildApproval(props: {
   const messages = useMessages();
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const onAnswer = useContext(AskAnswerContext);
   const { approval } = entry;
   return (
     <FwaiDecisionCard
@@ -52,7 +56,7 @@ export function ChildApproval(props: {
             <PushHooksApprovalDetails pushHooks={approval.pushHooks} />
           </>
         ) : (
-          <ApprovalText text={approval.detail || approval.requestKind} />
+          <ApprovalWhat reason={approval.reason} text={approval.detail || approval.requestKind} />
         )}
       </FwaiDecisionCardBox>
       {approval.responseCapability !== "live" ? (
@@ -60,7 +64,9 @@ export function ChildApproval(props: {
           <T>Provider process is gone. Interrupt or restart the child thread to respond.</T>
         </p>
       ) : null}
-      {approval.reason ? <p className="text-muted-foreground">{approval.reason}</p> : null}
+      {approval.reason ? (
+        <p className="text-muted-foreground">{approvalReasonText(approval.reason, messages)}</p>
+      ) : null}
       {approval.fullAccessOverride ? (
         <p className="text-muted-foreground">
           {fullAccessOverrideExplanation(approval.fullAccessOverride, messages)}
@@ -81,12 +87,14 @@ export function ChildApproval(props: {
               environmentId: entry.thread.environmentId,
               input: { threadId: entry.thread.threadId, requestId, decision },
             });
+            if (!isAtomCommandInterrupted(result)) onAnswer?.(result._tag === "Success");
             if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const failure = squashAtomCommandFailure(result);
               setError(
-                failure instanceof Error
-                  ? failure.message
-                  : gt`Failed to submit approval decision.`,
+                failureCopy(
+                  squashAtomCommandFailure(result),
+                  messages,
+                  gt`Failed to submit approval decision.`,
+                ),
               );
             }
             setResponding(false);

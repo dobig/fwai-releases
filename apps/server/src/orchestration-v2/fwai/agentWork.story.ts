@@ -485,6 +485,7 @@ describe("fwai: a top-level thread the agent's window opened", () => {
             },
             projections: records(orchestrator),
             missed: new Map(),
+            told: { at: null },
           },
           { type: "runtime-request.updated", threadId: OPENED, payload: request } as never,
         );
@@ -1299,6 +1300,7 @@ for (const path of ["old", "channel"] as const) {
                   getRuntimeRequest: () => Effect.succeed(request),
                 } as unknown as ProjectionStore.ProjectionStoreV2["Service"],
                 missed: new Map(),
+                told: { at: null },
               },
               { type: "runtime-request.updated", threadId: id, payload: request } as never,
             );

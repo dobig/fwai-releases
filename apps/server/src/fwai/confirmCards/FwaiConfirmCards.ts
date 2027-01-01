@@ -91,6 +91,8 @@ export interface StandingCardInput extends Omit<ConfirmInput, "hold"> {
 /** Why a group bot's card closed: an hour without an answer is the owner letting it lapse. */
 export type ConfirmCardCloseReason = "answered" | "expired" | "withdrawn";
 
+export type ConfirmCardEnd = "approved" | "denied" | Exclude<ConfirmCardCloseReason, "answered">;
+
 /** A card of a group bot's request opening or closing, for the bot's queue. */
 export interface ConfirmCardWait {
   readonly card: FwaiConfirmCard;
@@ -126,6 +128,8 @@ export class FwaiConfirmCards extends Context.Service<
     /** Closes every card of a thread, once it is archived or deleted. */
     readonly withdrawByThread: (threadId: ThreadId) => Effect.Effect<void>;
     readonly pending: Effect.Effect<ReadonlyArray<FwaiConfirmCard>>;
+    /** How a card that is gone ended; null when that was too long ago or before a restart. */
+    readonly endOf: (cardId: string) => Effect.Effect<ConfirmCardEnd | null>;
     /** Every waiting card now, then again on every change. */
     readonly changes: Stream.Stream<FwaiConfirmCardsSnapshot>;
     readonly waits: Stream.Stream<ConfirmCardWait>;
@@ -137,6 +141,7 @@ const LONG_WAIT_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"])
 /** An answer to a card whose call already ended, kept for the retry. */
 const DECISION_KEPT_MS = FWAI_CONFIRM_CARD_EXPIRY_MS;
 const DECISIONS_KEPT = 512;
+const ENDS_KEPT = 512;
 
 type Decision = "approved" | "denied";
 
@@ -165,6 +170,11 @@ const callKey = (input: ConfirmInput) =>
     hashToolInput({ args: input.args, question: input.question ?? null }),
   ]);
 
+const gone = () =>
+  new FwaiConfirmCardError({
+    reason: "not_found",
+    message: "This card was already answered, withdrawn or expired.",
+  });
 const notOwner = () =>
   new FwaiConfirmCardError({
     reason: "not_owner",
@@ -180,6 +190,7 @@ const make = Effect.gen(function* () {
     );
   }
   const entries = new Map<FwaiConfirmCardId, Entry>();
+  const ends = new Map<string, ConfirmCardEnd>();
   /** Answers given after the call stopped waiting, by call, for its retry; each used once. */
   const decisions = new Map<
     string,
@@ -249,6 +260,8 @@ const make = Effect.gen(function* () {
         const entry = entries.get(cardId);
         if (entry === undefined) return false;
         entries.delete(cardId);
+        ends.set(cardId, options.reason === "answered" ? decision : options.reason);
+        if (ends.size > ENDS_KEPT) ends.delete(ends.keys().next().value!);
         if (options.keep || (entry.hold && decision === "approved")) {
           yield* keep(entry.key, decision, entry.card);
         }
@@ -442,15 +455,16 @@ const make = Effect.gen(function* () {
       if (isCollaboratorPrincipal(caller.principal)) return yield* notOwner();
       const entry = entries.get(input.cardId);
       if (entry === undefined) {
-        return yield* new FwaiConfirmCardError({
-          reason: "not_found",
-          message: "This card was already answered, withdrawn or expired.",
-        });
+        return yield* gone();
       }
       const decision = input.decision === "deny" ? "denied" : "approved";
       if (entry.standing !== undefined) return yield* answerStanding(entry, decision);
       // Kept for a retry only when no call is waiting to take it now.
-      yield* settle(input.cardId, decision, { keep: entry.waiters === 0, reason: "answered" });
+      const taken = yield* settle(input.cardId, decision, {
+        keep: entry.waiters === 0,
+        reason: "answered",
+      });
+      if (!taken) return yield* gone();
       const deliveryId = entry.card.deliveryId;
       if (input.decision !== "approve_for_run" || deliveryId === undefined) return;
       const tools = runGrants.get(deliveryId) ?? new Set<string>();
@@ -511,6 +525,9 @@ const make = Effect.gen(function* () {
       withdrawWhere((card) => card.threadId === threadId),
     ),
     pending: Ref.get(cards),
+    endOf: Effect.fn("FwaiConfirmCards.endOf")((cardId: string) =>
+      Effect.sync(() => ends.get(cardId) ?? null),
+    ),
     changes,
     waits: Stream.fromPubSub(waitEvents),
   });

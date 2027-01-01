@@ -183,7 +183,9 @@ const makeHarness = Effect.fnUntraced(function* () {
     /** Recorded statuses of the card, in order. */
     recorded: () =>
       dispatched.flatMap((command) =>
-        command.type === "secret_request.record" ? [command.secretStatus] : [],
+        command.type === "secret_request.record"
+          ? [command.expired === true ? "expired" : command.secretStatus]
+          : [],
       ),
     afterCardOpensRead: (effect: Effect.Effect<void>) => {
       afterNextRead.effect = effect;
@@ -340,7 +342,7 @@ it.layer(layerBase)("request_secret waits on events", (it) => {
         },
         timedOut: {
           result: { status: "timed_out", note: SECRET_REQUEST_UNSAVED_NOTE.timed_out },
-          recorded: ["pending", "cancelled"],
+          recorded: ["pending", "expired"],
         },
         runEnded: {
           result: { status: "cancelled", note: SECRET_REQUEST_UNSAVED_NOTE.cancelled },

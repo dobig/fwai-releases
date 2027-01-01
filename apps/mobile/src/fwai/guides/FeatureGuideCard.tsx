@@ -1,4 +1,4 @@
-import type { FeatureGuide } from "@t3tools/client-runtime/fwai/guides/featureGuides";
+import type { PagedFeatureGuide } from "@t3tools/client-runtime/fwai/guides/featureGuides";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -28,7 +28,7 @@ const EASE = Easing.bezier(0.3, 0.9, 0.3, 1);
 
 /** A guide's words and buttons below its picture area. What is behind it takes no touches. */
 export function FeatureGuideCard(props: {
-  readonly guide: Pick<FeatureGuide, "pages" | "start" | "skip">;
+  readonly guide: Pick<PagedFeatureGuide, "pages" | "start" | "skip">;
   readonly open: boolean;
   readonly page: number;
   /** The last button is at work; the guide can still be closed. */

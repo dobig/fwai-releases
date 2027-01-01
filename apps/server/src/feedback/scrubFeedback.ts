@@ -8,6 +8,8 @@ const TOKEN_PREFIX =
   /\b(?:sk-|sk_live_|pk_live_|rk_live_|gh[pousr]_|github_pat_|glpat-|xox[abprs]-|xapp-|npm_|hf_|AIza|AKIA|ASIA)[A-Za-z0-9_-]{8,}/gu;
 const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/gu;
 const CREDENTIAL_URL = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+@\S+/giu;
+/** fwai: what is a secret wherever it stands. */
+export const SECRET_SHAPES: ReadonlyArray<RegExp> = [CREDENTIAL_URL, TOKEN_PREFIX, JWT];
 const EMAIL = /[A-Za-z0-9.!#$%&'*+=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/gu;
 // Where an absolute path starts: `/a/`, `~/` or `~\`, `file://`, a drive, UNC, or a redacted known
 // prefix.
@@ -48,11 +50,11 @@ const entropy = (value: string) => {
 };
 
 // Long identifiers such as tool names have few digits; keys, hashes and ids have many.
-const looksRandom = (value: string) =>
+export const looksRandom = (value: string) =>
   (value.match(/\d/gu)?.length ?? 0) >= 2 && /[A-Za-z]/u.test(value) && entropy(value) >= 3.5;
 
 /** Replaces the union of what the patterns and values match, so overlaps redact whole. */
-const redactAll = (text: string, patterns: ReadonlyArray<RegExp>) => {
+export const redactAll = (text: string, patterns: ReadonlyArray<RegExp>) => {
   const spans = patterns
     .flatMap((pattern) =>
       Array.from(text.matchAll(pattern), (match) => [match.index, match.index + match[0].length]),

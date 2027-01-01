@@ -75,7 +75,7 @@ function openApp(confirm: () => Promise<boolean> = async () => true) {
     prepare: async () => {},
     confirm: async ({ id }) => id !== "fwai-bot-invite" || confirm(),
   });
-  const look = async (context: { agentOn: boolean; agentInvitable: boolean }) => {
+  const look = async (context: { agentOn: boolean; agentInvitable: boolean; agentJobs: "off" }) => {
     guides.setConditions({ account: { id: "alice" }, context, clear: true });
     await guides.check();
     await guides.onScreen();
@@ -84,8 +84,8 @@ function openApp(confirm: () => Promise<boolean> = async () => true) {
   };
   return { guides, look };
 }
-const INVITABLE = { agentOn: false, agentInvitable: true };
-const TURNED_ON = { agentOn: true, agentInvitable: false };
+const INVITABLE = { agentOn: false, agentInvitable: true, agentJobs: "off" } as const;
+const TURNED_ON = { agentOn: true, agentInvitable: false, agentJobs: "off" } as const;
 
 describe("the invite and fwai Bot's own guide", () => {
   it("maybe later: never again", async () => {

@@ -250,7 +250,7 @@ const citedHistoryAtom = Atom.family(
         },
       }).then(async (outcome) => {
         if (outcome._tag === "aborted") return;
-        if (outcome._tag === "failed" && !FwaiSideChat.isSideChatReplyActivation(key) /* fwai: */) {
+        if (outcome._tag === "failed" && !FwaiSideChat.missed(key) /* fwai: */) {
           const m = await getMessages();
           if (controller.signal.aborted) return;
           toastManager.add({

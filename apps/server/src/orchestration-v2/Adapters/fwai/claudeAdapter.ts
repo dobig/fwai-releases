@@ -2,6 +2,9 @@
 // after a 400, the `fwai-code` MCP names and the personal agent's read rules. The adapter only
 // calls in here (`// fwai:` hooks); see docs/fwai/upstream.md.
 import type {
+  HookCallback,
+  HookCallbackMatcher,
+  HookEvent,
   Settings as ClaudeSdkSettings,
   PermissionResult,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -12,6 +15,7 @@ import {
   agentFacingMcpText,
   agentMcpToolName,
 } from "@t3tools/shared/fwaiMcpNames";
+import { askedSkill, skillReason } from "@t3tools/shared/fwaiSkillApproval";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -29,7 +33,14 @@ import {
   withFwaiGatewayProject,
 } from "../../../fwaiGateway/FwaiGatewayRoute.ts";
 import { fwaiGatewayProjectFor, isFwaiGatewayRouted } from "../../../fwaiGateway/routeEnv.ts";
-import { agentWindowInstructions } from "../../../personalAgent/agentWindowInstructions.ts";
+import {
+  agentWindowInstructions,
+  agentWindowJobInstructions,
+} from "../../../personalAgent/agentWindowInstructions.ts";
+import { jobsLive } from "../../../personalAgent/jobs/jobsLive.ts";
+import { checkUnread, isJobThread } from "../../../personalAgent/jobs/jobWordsSent.ts";
+import { checkLookup } from "../../../personalAgent/jobs/lookupGuard.ts";
+import { isAgentWindowThreadId } from "../../../personalAgent/personalAgentPolicy.ts";
 import { pluginToolsRevision } from "../../../fwai/plugins/tools/pluginToolsRevision.ts";
 
 export { agentFacingMcpText };
@@ -297,7 +308,51 @@ export const agentWindowSystemPrompt = (input: {
     input.mcpServers?.[MCP_SERVER_NAME] === undefined
       ? undefined
       : agentWindowInstructions(input.fwaiThreadId, { toolSearch: true });
-  return rules === undefined ? [] : [rules];
+  const jobs = rules === undefined ? undefined : agentWindowJobInstructions(input.fwaiThreadId);
+  return [rules, jobs].filter((text) => text !== undefined);
+};
+
+/**
+ * The window's own calls ask before they run; its native subagents' never do. Those of a job's agent
+ * wait for what the user has just written. Added to whatever hooks the query has, none included.
+ */
+export const addLookupHook = (
+  options: { hooks?: Partial<Record<HookEvent, Array<HookCallbackMatcher>>> },
+  input: { readonly fwaiThreadId?: string | undefined },
+): void => {
+  const threadId = input.fwaiThreadId;
+  if (threadId === undefined || !jobsLive()) return;
+  const inWindow = isAgentWindowThreadId(threadId);
+  if (!inWindow && !isJobThread(threadId)) return;
+  const ask: HookCallback = (call, toolUseId) => {
+    const reason =
+      call.hook_event_name !== "PreToolUse" || (inWindow && call.agent_id !== undefined)
+        ? null
+        : !inWindow
+          ? checkUnread(threadId, call.tool_name)
+          : checkLookup({
+              threadId,
+              tool: call.tool_name,
+              input: call.tool_input,
+              id: toolUseId ?? call.tool_use_id,
+              cwd: call.cwd,
+            });
+    return Promise.resolve(
+      reason === null
+        ? {}
+        : {
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse",
+              permissionDecision: "deny",
+              permissionDecisionReason: reason,
+            },
+          },
+    );
+  };
+  options.hooks = {
+    ...options.hooks,
+    PreToolUse: [...(options.hooks?.PreToolUse ?? []), { hooks: [ask] }],
+  };
 };
 
 /** The plugin tool revision each live query's tools were loaded at. */
@@ -354,3 +409,17 @@ export const reloadPluginTools = Effect.fn("FwaiClaudeAdapter.reloadPluginTools"
     ),
   );
 });
+
+/** Which skill an approval is for, which Claude Code leaves out of what it asks with. */
+export const withSkill = <Presentation extends { readonly reason?: string }>(
+  toolName: string,
+  input: { readonly value: unknown },
+  presentation: Presentation,
+): Presentation => {
+  const { skill } = (input.value ?? {}) as { readonly skill?: unknown };
+  return toolName === "Skill" &&
+    typeof skill === "string" &&
+    askedSkill(skillReason(skill)) !== null
+    ? { ...presentation, reason: skillReason(skill) }
+    : presentation;
+};

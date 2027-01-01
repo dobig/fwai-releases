@@ -16,7 +16,6 @@ export function OpenConversationRow() {
   return (
     <SettingsRow
       title={<T>Earlier conversation</T>}
-      description={<T>Tasks it started may still be running and ask you there.</T>}
       control={
         <Button size="sm" variant="outline" onClick={() => void openPersonalAgent(router)}>
           <T>Open conversation</T>

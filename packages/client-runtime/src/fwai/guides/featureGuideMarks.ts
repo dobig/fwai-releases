@@ -34,18 +34,21 @@ export const isSeenHere = (marks: FeatureGuideMarks, account: string | null, id:
   marks.signedOut.includes(id) ||
   (account !== null && accountMarks(marks, account).seen.includes(id));
 
-/** Marks a guide for the account using this device; null when it has it already. */
+/** Marks a guide for the account using this device; null when it has one of its marks already. */
 export function withSeenHere(
   marks: FeatureGuideMarks,
   account: string | null,
-  id: string,
+  ids: ReadonlyArray<string>,
 ): FeatureGuideMarks | null {
-  if (isSeenHere(marks, account, id)) return null;
-  if (account === null) return { ...marks, signedOut: [...marks.signedOut, id] };
+  if (ids.some((id) => isSeenHere(marks, account, id))) return null;
+  if (account === null) return { ...marks, signedOut: [...marks.signedOut, ...ids] };
   const { seen, unsent } = accountMarks(marks, account);
   return {
     ...marks,
-    accounts: { ...marks.accounts, [account]: { seen: [...seen, id], unsent: [...unsent, id] } },
+    accounts: {
+      ...marks.accounts,
+      [account]: { seen: [...seen, ...ids], unsent: [...unsent, ...ids] },
+    },
   };
 }
 
@@ -66,6 +69,9 @@ export function withoutUnsent(
     },
   };
 }
+
+/** What seeing a guide leaves in memory. */
+export const guideMarks = ({ id, marks }: Pick<FeatureGuide, "id" | "marks">) => marks ?? [id];
 
 export const isShownOn = ({ audience }: Pick<FeatureGuide, "audience">, end: FeatureGuideEnd) =>
   audience === "either" || audience === "each" || audience === end;

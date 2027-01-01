@@ -11,6 +11,8 @@ import { T, Var } from "gt-react";
 
 import { agentWork } from "../../state/personalAgent";
 import { environmentThreadShells } from "../../state/threads";
+import { TaskAsks } from "../botJobs/TaskAsks";
+import { useTaskAskThreads } from "../botJobs/taskAsksState";
 import { FwaiAgentWorkApprovals } from "./FwaiAgentWorkApprovals";
 import { FwaiConfirmCardView } from "./FwaiConfirmCardView";
 import {
@@ -80,7 +82,12 @@ function FwaiDescendantConfirmCards(props: {
   const threads = useAtomValue(
     environmentThreadShells.environmentThreadsAtom(props.threadRef.environmentId),
   );
-  const entries = fwaiConfirmCardsOfDescendants(props.cards, threads, props.threadRef.threadId);
+  const descendants = fwaiConfirmCardsOfDescendants(props.cards, threads, props.threadRef.threadId);
+  const listed = useTaskAskThreads(
+    props.threadRef,
+    descendants.map(({ card }) => card.threadId),
+  );
+  const entries = descendants.filter(({ card }) => !listed.includes(card.threadId));
   if (entries.length === 0) return null;
   const titles = new Map(entries.map(({ card, title }) => [card.cardId, title]));
   return (
@@ -105,6 +112,7 @@ export function FwaiChildThreadConfirmCards(props: { readonly threadRef: ScopedT
       {cards.length === 0 ? null : (
         <FwaiDescendantConfirmCards threadRef={props.threadRef} cards={cards} />
       )}
+      <TaskAsks threadRef={props.threadRef} />
       <FwaiAgentWorkApprovals threadRef={props.threadRef} />
       <AgentWorkConfirmCards threadRef={props.threadRef} />
     </>

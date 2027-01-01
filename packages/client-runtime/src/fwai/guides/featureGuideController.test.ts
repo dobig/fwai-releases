@@ -13,8 +13,6 @@ const guideFor = (audience: FeatureGuideAudience, id = "new-thing"): FeatureGuid
   id,
   audience,
   mayShow: ({ agentOn }) => agentOn,
-  pages: [{ title: "New", text: { computer: "Click", phone: "Tap" } }],
-  start: "Start",
 });
 
 /** The relay as every device of every account reaches it. */
@@ -60,7 +58,7 @@ function makeDisk() {
 
 const READY: FeatureGuideConditions = {
   account: { id: "alice" },
-  context: { agentOn: true, agentInvitable: false },
+  context: { agentOn: true, agentInvitable: false, agentJobs: "off" },
   clear: true,
 };
 const settle = async () => {
@@ -145,9 +143,12 @@ describe("a guide shows only the first time", () => {
     const app = open({ relay: makeRelay() });
     expect(await app.look()).toBe("new-thing");
     app.controller.close();
-    await app.look({ context: { agentOn: false, agentInvitable: false } });
+    await app.look({ context: { agentOn: false, agentInvitable: false, agentJobs: "off" } });
     expect(await app.look()).toBeNull();
-    await app.look({ account: { id: null }, context: { agentOn: false, agentInvitable: false } });
+    await app.look({
+      account: { id: null },
+      context: { agentOn: false, agentInvitable: false, agentJobs: "off" },
+    });
     expect(await app.look()).toBeNull();
   });
 
@@ -162,9 +163,12 @@ describe("a guide shows only the first time", () => {
     expect(await look()).toBe("new-thing");
     expect(markedWhenShown).toEqual([true]);
     // Another dialog, the agent going off, a new check: none of it takes the guide away.
-    expect(await look({ clear: false, context: { agentOn: false, agentInvitable: false } })).toBe(
-      "new-thing",
-    );
+    expect(
+      await look({
+        clear: false,
+        context: { agentOn: false, agentInvitable: false, agentJobs: "off" },
+      }),
+    ).toBe("new-thing");
     await controller.check();
     expect(controller.getSnapshot()?.shown).toBe(true);
     controller.close();

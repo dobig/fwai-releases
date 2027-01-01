@@ -11,6 +11,7 @@ import {
   ThreadId,
   ThreadShareId,
   TrimmedNonEmptyString,
+  MessageId,
 } from "../baseSchemas.ts";
 import { RuntimeMode } from "../providerPolicy.ts";
 import { LinkTaskRecord, LinkTaskRun, LinkTaskSender, LinkThreadRef } from "./linkGroups.ts";
@@ -125,6 +126,8 @@ export const FwaiProviderThreadNativeMetadataFields = {
 export const FwaiRuntimeRequestFields = {
   /** The collaborator whose message started the run that asks, so the owner sees who. */
   requestedByAccountId: Schema.optional(TrimmedNonEmptyString),
+  /** The collaborator who answered it; absent when the owner or an agent did. */
+  answeredByAccountId: Schema.optional(TrimmedNonEmptyString),
 } as const;
 
 export const FwaiPendingRuntimeRequestSummaryFields = {
@@ -300,6 +303,8 @@ export const FwaiSecretRequestFields = {
    * it for typing into pages unless the user changes it on the card.
    */
   site: Schema.optional(VaultDomain),
+  /** Beside `cancelled`: nobody answered in the time the agent gave. */
+  expired: Schema.optional(Schema.Literal(true)),
 } as const;
 
 /** Server-only commands; spread into upstream's `OrchestrationV2InternalCommand`. */
@@ -377,5 +382,17 @@ export const FwaiOrchestrationV2InternalCommands = [
     runId: RunId,
     outcome: Schema.Literals(["retrying", "failed"]),
     message: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  }),
+  /**
+   * What fwai Bot asked in a turn that is over, and its words left out: `text` is the reply
+   * `messageId` with it, or a reply of its own when that turn has no such message.
+   */
+  Schema.Struct({
+    type: Schema.Literal("agent_window.reply-completed"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    messageId: MessageId,
+    text: TrimmedNonEmptyString,
   }),
 ] as const;

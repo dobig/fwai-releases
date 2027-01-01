@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { reportLabel } from "@t3tools/provider-core/server/notification";
 import { agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
+import { QUIET_REPLY } from "@t3tools/shared/fwaiQuietReply";
 
 import { parseAgentWorkKey } from "../../personalAgent/agentWorkKey.ts";
 import type { WindowVerdict } from "../../personalAgent/agentWindowTask.ts";
@@ -65,6 +66,10 @@ export const taskApprovalText = (input: {
   /** A top-level thread the window opened, not a task of it. */
   readonly opened?: boolean;
   readonly question?: boolean;
+  /** Its card shows in its own thread alone: somebody else can reach it, or one above it. */
+  readonly apart?: boolean;
+  /** The user has its card before them in the window, with all it asks. */
+  readonly carded?: boolean;
   /** Opens the asking thread. */
   readonly link: string;
 }) => {
@@ -76,13 +81,23 @@ export const taskApprovalText = (input: {
       : `Delegated task ${input.taskId}${label}`;
   // Only a task's card shows in the window too.
   const card =
-    input.opened === true
+    input.opened === true || input.apart === true
       ? "on its card in that thread, which the link opens"
       : "right here, on the card above the message box; the link is only for looking inside";
   const settled =
     "If it is no longer pending, your user or someone else answered it: end your turn without writing anything.";
   const once =
     "They are told once while this task waits: its further requests bring you no message, so say that it stays waiting for them.";
+  if (input.carded === true && input.opened !== true && input.apart !== true) {
+    const here = `Your user has its card in this window already, with what it asks. Say nothing of the card: not where it is, not that it waits, not that they should answer. Write one short sentence only for what they need and the card leaves out, such as what it is for or a risk; if you have said it, or there is nothing, your whole reply is exactly \`${QUIET_REPLY}\`, which nobody sees.`;
+    return agentFacingMcpText(
+      input.kind === "decide"
+        ? `${task} waits for permission: thread ${threadId}, request ${requestId}. List that thread's pending requests with t3_pending_request, then approve it, deny it with feedback, or leave it to your user, by this window's rules. If you approved or denied it, your whole reply is exactly \`${QUIET_REPLY}\`. If you leave it to them, fwai shows them its card. ${here} ${settled}`
+        : input.kind === "tell"
+          ? `${task} waits for your user: thread ${threadId}, request ${requestId}. Only they can answer; do not approve or deny it, and do not promise to; if you have set approveForUser on it since, decide it by this window's rules instead. ${here} ${settled}`
+          : `${task} waits for your user, and someone else may have a part in what it asks: do not look into it, approve or deny it. ${here}`,
+    );
+  }
   if (input.question === true && input.kind !== "notify") {
     return agentFacingMcpText(
       `${task} asks a question: thread ${threadId}, request ${requestId}. Read it with t3_pending_request action read, and answer it with action respond when the answer follows from what your user said. Otherwise tell them now what it wants to know, with this link: ${link} ${settled}`,
@@ -113,6 +128,8 @@ export const taskApprovalWake = (input: {
   readonly supervised: boolean;
   readonly opened?: boolean;
   readonly question?: boolean;
+  readonly apart?: boolean;
+  readonly carded?: boolean;
   readonly link: string;
 }) => {
   const { windowId, task, threadId, request, kind, supervised, link } = input;
@@ -136,6 +153,8 @@ export const taskApprovalWake = (input: {
       supervised,
       opened,
       question,
+      ...(input.apart === true ? { apart: true } : {}),
+      ...(input.carded === true ? { carded: true } : {}),
       link,
     }),
     attachments: [],

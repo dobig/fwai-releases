@@ -139,6 +139,10 @@
       "types": "./src/secretRequest.ts",
       "default": "./src/secretRequest.ts"
     },
+    "./fwai/approval-reason": {
+      "types": "./src/fwai/approvalReason.ts",
+      "default": "./src/fwai/approvalReason.ts"
+    },
     "./feedback-request": {
       "types": "./src/feedbackRequest.ts",
       "default": "./src/feedbackRequest.ts"
@@ -211,6 +215,22 @@
       "types": "./src/account/fwaiCloudEnvironment.ts",
       "default": "./src/account/fwaiCloudEnvironment.ts"
     },
+    "./state/fwai-bot-window": {
+      "types": "./src/state/fwaiBotWindow.ts",
+      "default": "./src/state/fwaiBotWindow.ts"
+    },
+    "./state/fwai-bot-jobs": {
+      "types": "./src/state/fwaiBotJobs.ts",
+      "default": "./src/state/fwaiBotJobs.ts"
+    },
+    "./state/fwai-remote-asks": {
+      "types": "./src/state/fwaiRemoteAsks.ts",
+      "default": "./src/state/fwaiRemoteAsks.ts"
+    },
+    "./state/fwai-job-asks": {
+      "types": "./src/state/fwaiJobAsks.ts",
+      "default": "./src/state/fwaiJobAsks.ts"
+    },
     "./state/fwai-notifications": {
       "types": "./src/state/fwaiNotifications.ts",
       "default": "./src/state/fwaiNotifications.ts"
@@ -231,6 +251,10 @@
       "types": "./src/fwai/plugins/*.ts",
       "default": "./src/fwai/plugins/*.ts"
     },
+    "./fwai/bot-jobs/*": {
+      "types": "./src/fwai/botJobs/*.ts",
+      "default": "./src/fwai/botJobs/*.ts"
+    },
     "./fwai/inline-options/*": {
       "types": "./src/fwai/inlineOptions/*.ts",
       "default": "./src/fwai/inlineOptions/*.ts"
@@ -246,6 +270,10 @@
     "./fwai/guides/*": {
       "types": "./src/fwai/guides/*.ts",
       "default": "./src/fwai/guides/*.ts"
+    },
+    "./fwai/agent-request-copy": {
+      "types": "./src/fwai/agentRequestCopy.ts",
+      "default": "./src/fwai/agentRequestCopy.ts"
     },
     "./fwai/agent-names": {
       "types": "./src/fwai/agentNames.ts",
@@ -302,6 +330,10 @@
     "./fwai/bot-task-results-scenarios": {
       "types": "./src/fwai/fixtures/botTaskResultsScenarios.ts",
       "default": "./src/fwai/fixtures/botTaskResultsScenarios.ts"
+    },
+    "./fwai/bot-window-scenario": {
+      "types": "./src/fwai/fixtures/botWindowScenario.ts",
+      "default": "./src/fwai/fixtures/botWindowScenario.ts"
     },
     "./state/fwai-thread-copy": {
       "types": "./src/state/fwaiThreadCopy.ts",

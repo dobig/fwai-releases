@@ -1,0 +1,1236 @@
+// fwai: what `fwai_job` may change and what it may not. Pure: all operations of a call are worked
+// out over the jobs' records first, so one that is refused leaves nothing behind.
+import { FwaiJobRefusal, type FwaiJobOperation, type FwaiJobStepInput } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+import { isSecretFile } from "../../fwai/secretFiles.ts";
+import {
+  changeItem,
+  clip,
+  type HaltedOutside,
+  isOpen,
+  type ItemOf,
+  itemsOf,
+  type Job,
+  type JobActor,
+  type JobDetail,
+  jobLabel,
+  jobNumber,
+  newItem,
+  nextAttempt,
+  ownerThread,
+  progressed,
+  runningRuns,
+  withItem,
+  withJob,
+  withRun,
+} from "./jobModel.ts";
+import { answerIn, isOption } from "./jobAnswers.ts";
+import { needsYes, onlyTheUser } from "./jobConsent.ts";
+import type { MergedCommits } from "./JobFolders.ts";
+import { contextOf, withContext } from "./jobContext.ts";
+import { askedInstead, askedLast, isOnRecord, shownBy, standingOf } from "./jobMeant.ts";
+import {
+  cannotEnd,
+  type Ending,
+  pickedFor,
+  plain,
+  type UserMessage,
+  type WordsAround,
+} from "./jobUserWords.ts";
+import { chainJobs, chainMembers, type Separation, unchainJob } from "./jobChain.ts";
+import { SAY_PLAINLY, SAYS, saysJob, saysUntil } from "./jobSays.ts";
+import { closeBlockers } from "./jobState.ts";
+
+export interface OperationInput {
+  readonly jobs: ReadonlyMap<number, JobDetail>;
+  readonly said: ReadonlyArray<UserMessage>;
+  readonly runId: string;
+  readonly now: number;
+  readonly separations: ReadonlyArray<Separation>;
+  /** What is in the job's folder now, for the jobs a review is spoken of. */
+  readonly trees: ReadonlyMap<number, string | null>;
+  /** What git says of the commits named as merged, by job. */
+  readonly merges: ReadonlyMap<number, MergedCommits>;
+  /** For telling whose job the user's words are about; also jobs that ended since they wrote. */
+  readonly around: WordsAround;
+}
+
+/** What must happen outside the record once the change is stored. */
+export type JobEffect =
+  | {
+      /** The user answered in words what an agent waits for: that goes on at once. */
+      readonly type: "respond";
+      readonly jobId: number;
+      readonly messageId: string;
+      readonly threadId: string;
+      readonly requestId: string;
+      readonly answers: Readonly<Record<string, string>>;
+    }
+  | { readonly type: "stop"; readonly jobId: number; readonly dropped: boolean }
+  | {
+      /** A dropped or parked job was taken up again. */
+      readonly type: "go_on";
+      readonly jobId: number;
+      /** What was called off outside and comes back with the job. */
+      readonly halted: ReadonlyArray<HaltedOutside>;
+      /** Who has to do something for it to go on: the owner that was stopped goes on by itself. */
+      readonly next: "owner" | "bot" | "nobody";
+    };
+
+export interface OperationOutcome {
+  readonly jobs: ReadonlyMap<number, JobDetail>;
+  readonly created: ReadonlyArray<JobDetail>;
+  readonly lines: ReadonlyArray<string>;
+  readonly effects: ReadonlyArray<JobEffect>;
+  /** Jobs the user took off a chain in this call. */
+  readonly separated: ReadonlyArray<Separation>;
+}
+
+const isRefusal = Schema.is(FwaiJobRefusal);
+const refuse = (message: string): never => {
+  throw new FwaiJobRefusal({ message });
+};
+
+/** The message a quote is part of: the Bot may not put words in the user's mouth. */
+const quoted = (input: OperationInput, quote: string): UserMessage =>
+  input.said.findLast(({ text }) => plain(text).includes(plain(quote))) ??
+  refuse(
+    "`quote` must be your user's exact words, from this window or a thread of the job. For a decision of your own pass `text` instead.",
+  );
+/** A pick on a card says what it is about; a "yes" to a reply in words often does not. */
+const askThem = (detail: JobDetail) =>
+  `ask your user now: call \`ask\` for ${jobLabel(detail.job.id)}, then end your reply with an options block whose \`id\` is the number it gives you. What they pick there, or write in answer, counts.`;
+/** The message whose words go on the job's record as the user's, or change it in their name. */
+const wordOn = (
+  input: OperationInput,
+  detail: JobDetail,
+  quote: string,
+  answers = false,
+): UserMessage => {
+  const all = input.said.filter(({ own }) => plain(own).includes(plain(quote)));
+  // The same words said before were about what they were asked then.
+  const wrote = all.some(({ now }) => now) ? all.filter(({ now }) => now) : all;
+  const latest = wrote.at(-1);
+  const instead = latest === undefined ? null : askedInstead(detail, latest, input.around);
+  const label = jobLabel(detail.job.id);
+  return (
+    wrote.findLast((message) => {
+      const standing = standingOf(detail, message, input.around);
+      return standing !== null && !(answers && standing === "goes on");
+    }) ??
+    refuse(
+      wrote.length === 0
+        ? `\`quote\` must be your user's exact words, written in this window since ${label} was opened or in a thread of it. Otherwise pass \`text\`, which is not taken for theirs.`
+        : `These are your user's exact words, but they do not say that they are for ${label}: they have no part of its name, and it is not the one thing they were asked right before. Also if you think so, ask them once, in one short sentence with the job's name in full (with several, all their names), and take what they say then; no second card, and no words for them to repeat. A "stop" needs no proof: send its owner that at once. A wish that agrees to nothing you can keep as \`text\`, which is not taken for theirs.${instead === null ? "" : ` ${instead}`}`,
+    )
+  );
+};
+/** The answer to a card of the job, which fwai put on record when it came. */
+const onRecord = (input: OperationInput, detail: JobDetail, quote: string) =>
+  input.said.findLast(
+    (message) => !plain(message.own).includes(plain(quote)) && pickedFor(detail, message, quote),
+  );
+const userSaid = (input: OperationInput, detail: JobDetail, quote: string): UserMessage =>
+  onRecord(input, detail, quote) ?? wordOn(input, detail, quote);
+const isSaidOf = (detail: JobDetail, message: UserMessage, around: WordsAround) => {
+  const standing = standingOf(detail, message, around);
+  return standing === "clear" || standing === "partly";
+};
+const decidedNow = (
+  input: OperationInput,
+  detail: JobDetail,
+  quote: string | undefined,
+  what: string,
+): UserMessage =>
+  quote === undefined
+    ? refuse(
+        `Only your user ${what}. Pass \`quote\` with their words from the message you answer. If they said none, ${askThem(detail)}`,
+      )
+    : (input.said.findLast(
+        (message) =>
+          message.now &&
+          (pickedFor(detail, message, quote) ||
+            (plain(message.own).includes(plain(quote)) && isSaidOf(detail, message, input.around))),
+      ) ??
+      refuse(
+        `Only your user decides this, in the message you are answering, and plainly about ${jobLabel(detail.job.id)}: they name it, or answer the one question you just asked for it. Do not try other words, ${askThem(detail)}`,
+      ));
+
+/** The user's message that drops, parks or takes up a job, and what the Bot takes it to mean. */
+const endedBy = (
+  input: OperationInput,
+  detail: JobDetail,
+  op: FwaiJobOperation,
+  ending: Ending,
+): { readonly message: UserMessage; readonly why: string } => {
+  const { quote, why } = op;
+  const label = jobLabel(detail.job.id);
+  if (quote === undefined) {
+    return refuse(
+      `Only your user has ${label} ${ending}. Pass as \`quote\` all they wrote in the message you answer. If they said nothing of it, ${askThem(detail)}`,
+    );
+  }
+  const found = input.said
+    .filter(({ text }) => plain(text).includes(plain(quote)))
+    .map((message) => ({
+      message,
+      not: cannotEnd(detail, message, quote, input.around, ending),
+    }));
+  const message = found.findLast(({ not }) => not === null)?.message;
+  if (message === undefined) {
+    return refuse(
+      `${found.at(-1)?.not ?? "Your user did not write that."} \`quote\` must be all they wrote in the message you answer, word for word. If that is not their word on ${label}, ${askThem(detail)}`,
+    );
+  }
+  // A pick on the job's card says both; words may mean another job, or something else.
+  const picked = !plain(message.own).includes(plain(quote));
+  if (why === undefined && message.decides === undefined && !picked) {
+    return refuse(
+      `Say in \`why\` how you know that they mean ${label} and want it ${ending}. If you do not, ${askThem(detail)}`,
+    );
+  }
+  return { message, why: why ?? "" };
+};
+
+/** Before `detail` is dropped or parked: what it takes to go on where it was. */
+const endingOf = (
+  detail: JobDetail,
+  dropped: boolean,
+  { message, why }: ReturnType<typeof endedBy>,
+  now: number,
+): NonNullable<Job["body"]["ending"]> => {
+  // One put aside before it was dropped still has what stopped then.
+  const { ran, halted } = isOpen(detail) ? {} : (detail.job.body.ending ?? {});
+  return {
+    at: now,
+    ...(message.decides !== undefined
+      ? {}
+      : { words: message.own === "" ? message.text : message.own, why }),
+    ...(ran === true || runningRuns(detail).length > 0 ? { ran: true as const } : {}),
+    ...(halted === undefined ? {} : { halted }),
+    closed: dropped
+      ? detail.items.flatMap(({ kind, ref, status }) =>
+          (kind === "step" && status !== "done" && status !== "cancelled") ||
+          (kind === "question" && status === "open") ||
+          (kind === "wait" && status === "waiting")
+            ? [{ kind, ref, status }]
+            : [],
+        )
+      : [],
+  };
+};
+
+/** A dropped or parked job as it was before, and who has to go on with it. */
+const takenUp = (
+  start: JobDetail,
+  now: number,
+): { readonly detail: JobDetail; readonly effect: JobEffect } => {
+  const { closed, at, ran, stopped, halted } = start.job.body.ending ?? {
+    closed: [],
+    at: start.job.closedAt ?? now,
+  };
+  let detail = start;
+  for (const item of start.items) {
+    const before = closed.find(({ kind, ref }) => kind === item.kind && ref === item.ref);
+    // What came to its end by itself meanwhile stays ended.
+    if (before !== undefined && ENDED_WITH_JOB.has(item.status)) {
+      detail = withItem(detail, { ...item, status: before.status, endedAt: null } as typeof item);
+    } else if (item.kind === "wait" && item.status === "still_running" && item.startedAt! >= at) {
+      detail = changeItem(detail, item, { status: "cancelled", endedAt: now });
+    }
+  }
+  const dropped = start.job.judgment === "dropped";
+  const runs = runningRuns(start).some(
+    (run) => (!dropped && stopped !== true) || run.startedAt > at,
+  );
+  // The Bot often stops the owner a moment before it closes the job, so none runs at the close.
+  const wasStopped = start.runs.findLast(({ role }) => role === "owner")?.status === "stopped";
+  // What a stopped agent asked ended with it; only the Bot's own question still waits.
+  const waits =
+    itemsOf(detail, "wait").some(({ status }) => status === "waiting") ||
+    itemsOf(detail, "question").some(
+      ({ status, body }) => status === "open" && body.source !== "request",
+    );
+  return {
+    detail: withJob(detail, {}, { ending: undefined, outcome: undefined }),
+    effect: {
+      type: "go_on",
+      jobId: start.job.id,
+      halted: halted ?? [],
+      next: runs
+        ? "nobody"
+        : ran === true || (wasStopped && !waits)
+          ? "owner"
+          : waits
+            ? "nobody"
+            : "bot",
+    },
+  };
+};
+/** As `endAll` leaves what was open, or the watch of what could not be called off. */
+const ENDED_WITH_JOB: ReadonlySet<string> = new Set(["cancelled", "dropped", "still_running"]);
+
+/** A condition that speaks of merged code is ticked from the pull requests, never by hand. */
+const MERGED = /合入|合并|\bmerged?\b/iu;
+const CHECKED = /检查|默认分支|主干|\bchecks?\b|\bCI\b|\bmain\b|\bmaster\b/u;
+const proofOf = (text: string) =>
+  MERGED.test(text) && CHECKED.test(text) ? ("system" as const) : ("bot" as const);
+
+const COMMIT = /(?<![0-9A-Za-z])[0-9a-f]{7,64}(?![0-9A-Za-z])/giu;
+const COMMITS_MAX = 10;
+/** What can be commits in `text`; git alone knows which are. */
+export const commitsIn = (text: string): ReadonlyArray<string> =>
+  [...new Set(text.toLowerCase().match(COMMIT))].slice(0, COMMITS_MAX);
+/** One that was closed proves nothing and stands in no one's way. */
+export const hasPullRequest = (detail: JobDetail) =>
+  itemsOf(detail, "output").some(
+    ({ status, body }) => status === "active" && body.type === "pr" && body.state !== "closed",
+  );
+
+const conditionRef = (text: string) => plain(text).toLowerCase();
+export const newCondition = (text: string, source: "user" | "bot" | "default", now: number) =>
+  newItem(
+    "condition",
+    conditionRef(text),
+    "unmet",
+    { text, source, proof: proofOf(text), evidence: [], since: now },
+    now,
+  );
+
+/** What the Bot is about to ask, before a card of it has been shown. */
+const askedNow = (op: FwaiJobOperation, { now, runId }: Pick<OperationInput, "now" | "runId">) => {
+  if (op.text === undefined) {
+    return refuse("`ask` needs `text`: the question as you will ask it.");
+  }
+  const { consent, options = [], step, text } = op;
+  if (
+    consent !== undefined &&
+    options.length > 0 &&
+    options.filter((option) => isOption(consent, option)).length !== 1
+  ) {
+    return refuse("One of `options` must read exactly as `consent.option` does.");
+  }
+  const body = {
+    text,
+    options,
+    source: "ask" as const,
+    runId,
+    ...(consent === undefined ? {} : { consent }),
+    ...(step === undefined ? {} : { step }),
+  };
+  return newItem("question", askedRef(runId, text), "open", body, now);
+};
+
+/** A job as it is opened, before it has a number. */
+export const newJob = (input: {
+  readonly name: string;
+  readonly result: string;
+  readonly aliases?: ReadonlyArray<string> | undefined;
+  readonly conditions?: ReadonlyArray<string> | undefined;
+  readonly unfiled?: boolean;
+  readonly now: number;
+}): JobDetail => {
+  const { now } = input;
+  const job: Job = {
+    id: 0,
+    judgment: "open",
+    state: "running",
+    reason: null,
+    stateSince: now,
+    checkedAt: now,
+    chainId: null,
+    lastActiveAt: now,
+    waitingSince: null,
+    closedAt: null,
+    seenAt: null,
+    unfiled: input.unfiled === true,
+    version: 1,
+    body: {
+      name: input.name,
+      result: input.result,
+      aliases: input.aliases ?? [],
+      progressAt: now,
+    },
+  };
+  return (input.conditions ?? []).reduce<JobDetail>(
+    (detail, text) => withItem(detail, newCondition(text, "bot", now)),
+    { job, items: [], runs: [] },
+  );
+};
+
+export const newNote = (
+  message: Pick<UserMessage, "id" | "threadId">,
+  text: string,
+  now: number,
+  seen: boolean,
+  more: { readonly saidAt?: number; readonly context?: string; readonly cut?: true } = {},
+) =>
+  newItem(
+    "note",
+    `${message.id}:${plain(text)}`,
+    "active",
+    {
+      text,
+      by: "user",
+      at: now,
+      messageId: message.id,
+      threadId: message.threadId,
+      ...more,
+      seenByOwner: seen,
+    },
+    now,
+  );
+
+/** The job with the user's words from `message`; as it was when it has them. */
+export const withNote = (
+  detail: JobDetail,
+  message: UserMessage,
+  now: number,
+  seen: boolean,
+  context: string,
+): JobDetail => {
+  const note = newNote(message, message.own, now, seen, {
+    saidAt: message.at,
+    ...(context === "" ? {} : { context }),
+  });
+  return itemsOf(detail, "note").some(({ ref }) => ref === note.ref)
+    ? detail
+    : withItem(detail, note);
+};
+
+/** What the user said while the owner could still act on their yes: only a stop is read from it. */
+export const withHeard = (
+  detail: JobDetail,
+  message: { readonly id: string; readonly threadId: string; readonly at: number },
+  words: string,
+  now: number,
+  context: string,
+): JobDetail => {
+  const note = newNote(message, words, now, true, {
+    saidAt: message.at,
+    ...(context === "" ? {} : { context }),
+  });
+  return withItem(detail, {
+    ...note,
+    ref: `heard:${message.id}`,
+    body: { ...note.body, heard: true },
+  });
+};
+
+/** The question as the user's own message answers it, all of it and whatever it says. */
+export const answeredInWords = (
+  start: JobDetail,
+  item: ItemOf<"question">,
+  message: UserMessage,
+  answerTo: string,
+  now: number,
+  context: string,
+): { readonly detail: JobDetail; readonly effect?: JobEffect } => {
+  const { consent, parts = [], requestId, threadId } = item.body;
+  // A pick is what the option says; for consent it is they who read all of it.
+  const answer = consent === undefined ? answerIn(item, message.own) : message.own;
+  const detail = changeItem(start, item, {
+    status: "answered",
+    endedAt: now,
+    body: {
+      answer,
+      forOwner: true as const,
+      byUser: true as const,
+      answeredBy: message.id,
+      answerTo,
+      ...(context === "" ? {} : { context }),
+    },
+  });
+  return item.status !== "open" ||
+    item.body.source !== "request" ||
+    parts.length !== 1 ||
+    requestId === undefined ||
+    threadId === undefined
+    ? { detail }
+    : {
+        detail,
+        effect: {
+          type: "respond",
+          jobId: start.job.id,
+          messageId: message.id,
+          threadId,
+          requestId,
+          answers: { [parts[0]!.id]: withContext(message.own, context) },
+        },
+      };
+};
+
+/** The steps an owner or the Bot reports. A step that starts again is its next attempt. */
+export const reportSteps = (
+  start: JobDetail,
+  steps: ReadonlyArray<FwaiJobStepInput>,
+  by: JobActor,
+  now: number,
+): JobDetail => {
+  let detail = start;
+  for (const input of steps) {
+    const known = itemsOf(detail, "step").find((step) => step.ref === input.key);
+    if (input.under !== undefined) {
+      const parent = itemsOf(detail, "step").find((step) => step.ref === input.under);
+      if (parent === undefined)
+        refuse(`There is no step ${input.under} to put ${input.key} under.`);
+      if (parent!.parent !== null || input.under === input.key) {
+        refuse(`Steps go two levels deep: put ${input.key} under a step that is under none.`);
+      }
+    }
+    if (known === undefined) {
+      const added = newItem(
+        "step",
+        input.key,
+        input.status,
+        {
+          text: input.text ?? input.key,
+          attempt: 1,
+          ...(input.note === undefined ? {} : { note: input.note, noteBy: by }),
+        },
+        now,
+        input.under ?? null,
+      );
+      const ended = input.status === "done" || input.status === "cancelled";
+      detail = withItem(detail, {
+        ...added,
+        startedAt: input.status === "planned" ? null : now,
+        endedAt: ended ? now : null,
+      });
+      continue;
+    }
+    if (known.body.review === true && input.status === "done" && known.status !== "done") {
+      refuse(
+        `${input.key} is a review: it is done when its reviewer has ended, never by your word.`,
+      );
+    }
+    const again =
+      input.status === "running" && (known.status === "done" || known.status === "failed");
+    detail = changeItem(detail, known, {
+      status: input.status,
+      parent: input.under ?? known.parent,
+      startedAt: again ? now : (known.startedAt ?? (input.status === "planned" ? null : now)),
+      endedAt: input.status === "done" || input.status === "cancelled" ? now : null,
+      body: {
+        ...(input.text === undefined ? {} : { text: input.text }),
+        ...(input.note === undefined ? {} : { note: input.note, noteBy: by }),
+        ...(again ? { attempt: known.body.attempt + 1 } : {}),
+      },
+    });
+  }
+  return detail === start ? detail : progressed(detail, now);
+};
+
+const withoutQuestions = (start: JobDetail, now: number): JobDetail =>
+  itemsOf(start, "question").reduce(
+    (detail, question) =>
+      question.status === "open"
+        ? changeItem(detail, question, { status: "dropped", endedAt: now })
+        : detail,
+    start,
+  );
+
+/** What an `ask` is kept under, to tell the Bot its number once it is stored. */
+export const askedRef = (runId: string, text: string) => `ask:${runId}:${plain(text)}`;
+
+const endAll = (start: JobDetail, now: number): JobDetail => {
+  let detail = withoutQuestions(start, now);
+  for (const step of itemsOf(detail, "step")) {
+    if (step.status === "done" || step.status === "cancelled") continue;
+    detail = changeItem(detail, step, { status: "cancelled", endedAt: now });
+  }
+  for (const wait of itemsOf(detail, "wait")) {
+    if (wait.status !== "waiting") continue;
+    detail = changeItem(detail, wait, { status: "cancelled", endedAt: now });
+  }
+  return detail;
+};
+
+const waitBody = (op: FwaiJobOperation, input: OperationInput, detail: JobDetail) => {
+  if (op.url !== undefined) {
+    const on = /\/issues\/\d+/u.test(op.url)
+      ? ("issue" as const)
+      : /\/(?:pull|merge_requests)\/\d+/u.test(op.url)
+        ? ("pr" as const)
+        : refuse("`url` must be an issue's or a pull request's link.");
+    return {
+      ref: `${on}:${op.url}`,
+      body: {
+        on,
+        url: op.url,
+        text: op.text ?? (on === "pr" ? SAYS.aPullRequest : SAYS.anIssue),
+        ...(op.labels === undefined ? {} : { labels: op.labels }),
+        ...(op.hours === undefined ? {} : { stuckAfterHours: op.hours }),
+      },
+    };
+  }
+  if (op.until !== undefined) {
+    const until = Date.parse(op.until);
+    if (Number.isNaN(until)) refuse("`until` must be an ISO date or time.");
+    return {
+      ref: `date:${until}`,
+      body: { on: "date" as const, until, text: op.text ?? saysUntil(op.until) },
+    };
+  }
+  if (op.to === undefined) return refuse("`wait` needs `url`, `until`, or `to` for another job.");
+  const other = jobNumber(op.to);
+  // Two jobs that wait for each other would both wait forever.
+  const waitsFor = (from: number, seen: ReadonlySet<number>): boolean => {
+    if (from === detail.job.id) return true;
+    const target = input.jobs.get(from);
+    if (target === undefined || seen.has(from)) return false;
+    return itemsOf(target, "wait").some(
+      ({ status, body }) =>
+        status === "waiting" &&
+        body.job !== undefined &&
+        waitsFor(body.job, new Set([...seen, from])),
+    );
+  };
+  if (waitsFor(other, new Set())) {
+    refuse(
+      `${op.to} waits for ${jobLabel(detail.job.id)} already, so this one cannot wait for it.`,
+    );
+  }
+  if (!input.jobs.has(other)) refuse(`There is no job ${op.to}.`);
+  const { chainId } = detail.job;
+  const chained = chainId !== null && input.jobs.get(other)?.job.chainId === chainId;
+  return {
+    ref: `job:${other}`,
+    body: {
+      on: "job" as const,
+      job: other,
+      text: op.text ?? saysJob(op.to),
+      ...(chained ? { chained: true as const } : {}),
+    },
+  };
+};
+
+const itemNamed = <K extends "question" | "condition" | "note" | "wait">(
+  detail: JobDetail,
+  kind: K,
+  name: string | undefined,
+): ItemOf<K> => {
+  const items: ReadonlyArray<ItemOf<"question" | "condition" | "note" | "wait">> = itemsOf(
+    detail,
+    kind,
+  );
+  if (name === undefined) {
+    const open = items.filter((item) => item.status === "open" || item.status === "waiting");
+    return open.length === 1
+      ? (open[0] as ItemOf<K>)
+      : refuse(`Name the ${kind} with \`item\`: fwai_job_read lists them as i1, i2….`);
+  }
+  return (
+    (items.find((item) => `i${item.id}` === name) as ItemOf<K> | undefined) ??
+    refuse(`${jobLabel(detail.job.id)} has no ${kind} ${name}.`)
+  );
+};
+
+const mustBeOpen = (detail: JobDetail) => {
+  if (!isOpen(detail)) {
+    refuse(`${jobLabel(detail.job.id)} is ${detail.job.judgment}; reopen it first.`);
+  }
+};
+
+/** An unfiled job's work, questions and words go to the job they belong to. */
+const mergeUnfiled = (from: JobDetail, into: JobDetail, now: number): JobDetail => {
+  const hasOwner = ownerThread(into) !== null;
+  const step = clip(from.job.body.name, 60);
+  let detail = into;
+  for (const item of from.items) {
+    if (item.kind === "condition") continue;
+    if (!detail.items.some((known) => known.kind === item.kind && known.ref === item.ref)) {
+      detail = withItem(detail, { ...item, id: 0, version: 0 });
+    }
+  }
+  if (from.runs.length > 0 && hasOwner && !itemsOf(detail, "step").some((s) => s.ref === step)) {
+    const last = from.runs.at(-1)!;
+    detail = withItem(detail, {
+      ...newItem(
+        "step",
+        step,
+        last.status === "running" ? "running" : last.status === "ok" ? "done" : "failed",
+        {
+          text: from.job.body.name,
+          attempt: 1,
+          ...(last.result === null ? {} : { note: clip(last.result, 300), noteBy: "system" }),
+        },
+        from.runs[0]!.startedAt,
+      ),
+      endedAt: last.endedAt,
+    });
+  }
+  for (const run of from.runs) {
+    const role = run.role === "owner" && hasOwner ? "helper" : run.role;
+    const at = run.role === "owner" && hasOwner ? step : run.step;
+    detail = withRun(detail, { ...run, role, step: at, attempt: nextAttempt(detail, role, at) });
+  }
+  return progressed(detail, now);
+};
+
+/** Nothing but the Bot's reply shows the user which job their words changed. */
+const nameIt = ({ job }: JobDetail, what: string) =>
+  ` Your user sees no notice of it: in your reply, say in one sentence that “${job.body.name}” is ${what}.`;
+
+/** Something is being done: agents that all wait for the user's answer do nothing, and keep it. */
+const isAtWork = (detail: JobDetail) =>
+  runningRuns(detail).some(
+    ({ threadId }) =>
+      !itemsOf(detail, "question").some(
+        ({ status, body }) => status === "open" && body.threadId === threadId,
+      ),
+  );
+
+const close = (
+  start: JobDetail,
+  op: FwaiJobOperation,
+  input: OperationInput,
+): { readonly detail: JobDetail; readonly line: string; readonly effect?: JobEffect } => {
+  const { now } = input;
+  const label = jobLabel(start.job.id);
+  const as = op.as ?? "done";
+  const ended = (detail: JobDetail, judgment: Job["judgment"], ending?: Job["body"]["ending"]) =>
+    progressed(
+      withJob(
+        detail,
+        { judgment, closedAt: now, seenAt: null, unfiled: false },
+        {
+          turnSince: undefined,
+          newActivityAt: undefined,
+          takenUpFrom: undefined,
+          ending,
+          ...(op.text === undefined ? {} : { outcome: op.text }),
+        },
+      ),
+      now,
+    );
+  if (as === "parked") {
+    const ending = endingOf(start, false, endedBy(input, start, op, as), now);
+    const stops = isAtWork(start);
+    return {
+      detail: ended(start, as, ending),
+      line: `${label} is parked${stops ? ", and what ran is stopped" : ""}.${nameIt(start, "put aside")}`,
+      ...(stops ? { effect: { type: "stop", jobId: start.job.id, dropped: false } as const } : {}),
+    };
+  }
+  if (as === "dropped") {
+    const ending = endingOf(start, true, endedBy(input, start, op, as), now);
+    return {
+      detail: ended(endAll(start, now), as, ending),
+      line: `${label} is dropped.${nameIt(start, "dropped")}`,
+      effect: { type: "stop", jobId: start.job.id, dropped: true },
+    };
+  }
+  if (as !== "done") return refuse("`close` takes `as` done, parked or dropped.");
+  const missing = closeBlockers(start);
+  if (missing.length === 0)
+    return { detail: ended(start, "done"), line: `${label} is done. ${SAY_PLAINLY}` };
+  if (op.quote === undefined) {
+    return refuse(`${label} cannot be done yet: ${missing.join("; ")}.`);
+  }
+  // The user called it done: what is missing is waived in their name.
+  const said = decidedNow(input, start, op.quote, "calls a job done");
+  let detail = start;
+  for (const item of itemsOf(detail, "condition")) {
+    if (item.status !== "unmet") continue;
+    detail = changeItem(detail, item, {
+      status: "waived",
+      endedAt: now,
+      body: { evidence: [...item.body.evidence, { text: said.text, by: "user", at: now }] },
+    });
+  }
+  return {
+    detail: ended(endAll(detail, now), "done"),
+    line: `${label} is done on your user's word.`,
+    ...(runningRuns(start).length === 0
+      ? {}
+      : { effect: { type: "stop", jobId: start.job.id, dropped: false } as const }),
+  };
+};
+
+/** Why `text` does not show the job's work merged; null when git finds a commit of it there. */
+const notMerged = (
+  input: OperationInput,
+  detail: JobDetail,
+  item: ItemOf<"condition">,
+  text: string,
+): { readonly why: string; readonly byGit: boolean } | null => {
+  const found = input.merges.get(detail.job.id) ?? { kind: "unreadable" };
+  const user =
+    "Pass `quote` with your user's word for it from the message you answer, or ask them.";
+  switch (found.kind) {
+    case "none":
+      return {
+        byGit: false,
+        why: `The job's folder is in no git repository, so nothing shows i${item.id}. ${user}`,
+      };
+    case "unreadable":
+      return {
+        byGit: false,
+        why: `fwai cannot read the main branch of the job's repository, so it cannot check i${item.id}. ${user}`,
+      };
+    case "read": {
+      const named = commitsIn(text);
+      if (named.some((commit) => found.commits.includes(commit))) return null;
+      return {
+        byGit: true,
+        why:
+          named.length === 0
+            ? `There is no pull request for fwai to read i${item.id} from. If there is one, register it with op output. Merged without one: name in \`text\` the commit and the branch it is on, and which checks passed.`
+            : `git finds none of ${named.join(", ")} in the history of ${found.branch} in the job's repository. Name the commit that is there; one merged elsewhere has to be fetched first.`,
+      };
+    }
+  }
+};
+
+/** The Bot words it; `said` is what the user wrote for it, whole. */
+const conditionBy = (said: UserMessage | undefined, text: string, now: number) => {
+  const added = newCondition(text, said === undefined ? "bot" : "user", now);
+  return said === undefined
+    ? added
+    : {
+        ...added,
+        body: { ...added.body, evidence: [{ text: said.text, by: "user" as const, at: now }] },
+      };
+};
+
+const condition = (start: JobDetail, op: FwaiJobOperation, input: OperationInput): JobDetail => {
+  const { now } = input;
+  if (op.item === undefined) {
+    if (op.text === undefined) return refuse("A new condition needs `text`.");
+    const said = op.quote === undefined ? undefined : userSaid(input, start, op.quote);
+    const known = itemsOf(start, "condition").find((item) => item.ref === conditionRef(op.text!));
+    if ((known?.status === "waived" || known?.status === "withdrawn") && op.quote === undefined) {
+      return refuse(
+        `i${known.id} was that condition, and your user ${known.status === "waived" ? "waived" : "withdrew"} it.`,
+      );
+    }
+    return withItem(start, conditionBy(said, op.text, now));
+  }
+  const item = itemNamed(start, "condition", op.item);
+  const evidence = (...entries: ReadonlyArray<readonly [text: string, by: JobActor]>) => ({
+    evidence: [...item.body.evidence, ...entries.map(([text, by]) => ({ text, by, at: now }))],
+  });
+  switch (op.as) {
+    case "waived":
+    case "withdrawn": {
+      const said = decidedNow(input, start, op.quote, "waives or withdraws a condition");
+      return changeItem(start, item, {
+        status: op.as,
+        endedAt: now,
+        body: evidence([said.text, "user"]),
+      });
+    }
+    case "met": {
+      // Merged in the folder alone there is no pull request to read it from.
+      if (item.body.proof === "system" && hasPullRequest(start)) {
+        return refuse(
+          `i${item.id} is ticked by fwai once the job's pull requests are merged. Register the pull request with op output if it is missing.`,
+        );
+      }
+      const unseen =
+        item.body.proof === "system" ? notMerged(input, start, item, op.text ?? "") : null;
+      // Where git cannot tell, the user can.
+      if (unseen !== null && (unseen.byGit || op.quote === undefined)) refuse(unseen.why);
+      const said =
+        item.body.proof === "user" || unseen !== null
+          ? decidedNow(input, start, op.quote, "confirms this condition")
+          : op.quote === undefined
+            ? undefined
+            : userSaid(input, start, op.quote);
+      const { text } = op;
+      if (said === undefined && text === undefined) {
+        return refuse("Say in `text` what shows that the condition is met.");
+      }
+      return changeItem(start, item, {
+        status: "met",
+        endedAt: now,
+        // The Bot's words stay the Bot's; what the user confirmed is all they wrote.
+        body: evidence(
+          ...(text === undefined ? [] : [[text, "bot"] as const]),
+          ...(said === undefined ? [] : [[said.text, "user"] as const]),
+        ),
+      });
+    }
+    default:
+      return refuse("Pass `as` met, waived or withdrawn for a condition.");
+  }
+};
+
+const reopen = (
+  start: JobDetail,
+  op: FwaiJobOperation,
+  input: OperationInput,
+): { readonly detail: JobDetail; readonly line: string; readonly effect?: JobEffect } => {
+  const { now } = input;
+  const { judgment } = start.job;
+  if (judgment === "open") return refuse(`${jobLabel(start.job.id)} is open.`);
+  if (judgment === "filed") return refuse(`${jobLabel(start.job.id)} went into another job.`);
+  const by = judgment === "done" ? undefined : endedBy(input, start, op, "reopened");
+  const said =
+    by !== undefined
+      ? by.message
+      : op.quote === undefined
+        ? undefined
+        : userSaid(input, start, op.quote);
+  // Short words take a job up, but do not stand as the user's for what it is to do.
+  const theirs =
+    said !== undefined &&
+    (judgment === "done" || said.own === "" || isSaidOf(start, said, input.around))
+      ? said
+      : undefined;
+  const back = judgment === "done" ? null : takenUp(start, now);
+  let detail = back?.detail ?? start;
+  for (const item of itemsOf(detail, "condition")) {
+    const repeats = judgment === "done" && item.body.proof === "system" && item.status === "met";
+    if (!repeats && `i${item.id}` !== op.item) continue;
+    detail = changeItem(detail, item, { status: "unmet", endedAt: null, body: { since: now } });
+  }
+  if (op.text !== undefined) detail = withItem(detail, conditionBy(theirs, op.text, now));
+  return {
+    detail: progressed(
+      withJob(
+        detail,
+        { judgment: "open", state: "running", reason: null, stateSince: now, closedAt: null },
+        {
+          newActivityAt: undefined,
+          turnSince: undefined,
+          // What they agreed to was for the work that is done.
+          ...(judgment === "done"
+            ? { agreedSince: start.job.closedAt ?? now }
+            : { takenUpFrom: judgment }),
+        },
+      ),
+      now,
+    ),
+    line: `${jobLabel(start.job.id)} is open again.${nameIt(start, "taken up again")}`,
+    ...(back === null ? {} : { effect: back.effect }),
+  };
+};
+
+export const outputOf = (url: string, text: string | undefined, now: number) => {
+  const type = /\/(?:pull|merge_requests)\/\d+/u.test(url)
+    ? ("pr" as const)
+    : /\/issues\/\d+/u.test(url)
+      ? ("issue" as const)
+      : ("file" as const);
+  const pull = /^https?:\/\/([^/]+)\/(.+?)(?:\/-)?\/(?:pull|merge_requests)\/(\d+)/u.exec(url);
+  // The same key a linked pull request gets, so the two are one.
+  const ref =
+    pull === null ? `${type}:${url}` : `pr:${pull[1]}/${pull[2]}#${pull[3]}`.toLowerCase();
+  return newItem("output", ref, "active", { type, url, text: text ?? url }, now);
+};
+
+const change = (
+  start: JobDetail,
+  op: FwaiJobOperation,
+  input: OperationInput,
+): { readonly detail: JobDetail; readonly line: string; readonly effect?: JobEffect } => {
+  const { now } = input;
+  const label = jobLabel(start.job.id);
+  const did = (detail: JobDetail, line: string) => ({ detail: progressed(detail, now), line });
+  if (op.op === "close") {
+    if (!(start.job.judgment === "parked" && op.as === "dropped")) mustBeOpen(start);
+    return close(start, op, input);
+  }
+  if (op.op === "reopen") return reopen(start, op, input);
+  if (op.op === "edit") {
+    const taken = start.job.body.setByUser?.find((field) => op[field] !== undefined);
+    if (taken !== undefined && op.quote === undefined) {
+      return refuse(
+        `Your user set the ${taken} of ${label} themselves. Only their own words change it: pass \`quote\`.`,
+      );
+    }
+    if (op.quote !== undefined) quoted(input, op.quote);
+    const body = {
+      ...(op.name === undefined ? {} : { name: op.name }),
+      ...(op.result === undefined ? {} : { result: op.result }),
+      ...(op.aliases === undefined ? {} : { aliases: op.aliases }),
+    };
+    return { detail: withJob(start, {}, body), line: `${label} changed.` };
+  }
+  if (op.op === "output") {
+    if (op.url === undefined) return refuse("`output` needs `url`: a link or an absolute path.");
+    const output = outputOf(op.url, op.text, now);
+    if (output.body.type === "file" && isSecretFile(op.url)) {
+      return refuse("That file holds a secret, so it is not listed as output.");
+    }
+    return did(withItem(start, output), `${label} has the output.`);
+  }
+  if (op.op === "link") {
+    const to = op.to === undefined ? undefined : jobNumber(op.to);
+    if (to === undefined || !input.jobs.has(to)) return refuse("`link` needs `to`, another job.");
+    return {
+      detail: withItem(start, newItem("related", `job:${to}`, "active", { job: to }, now)),
+      line: `${label} is related to ${op.to}. Use \`wait\` with \`to\` if it depends on it.`,
+    };
+  }
+  mustBeOpen(start);
+  if (op.op === "review_ok") {
+    const tree = input.trees.get(start.job.id) ?? null;
+    if (op.text === undefined) return refuse("Say in `text` why the change needs no new review.");
+    if (start.job.body.staleReview !== true || tree === null) {
+      return refuse(`${label} has no change after its review.`);
+    }
+    const reviewOk = { text: op.text, tree, at: now };
+    return did(
+      withJob(start, {}, { reviewOk, staleReview: undefined }),
+      `${label} needs no new review for what is there now. A later change does.`,
+    );
+  }
+  switch (op.op) {
+    case "check": {
+      let detail = reportSteps(start, op.steps ?? [], "bot", now);
+      for (const run of detail.runs) {
+        if (run.role === "owner" && (run.status === "failed" || run.status === "lost")) {
+          detail = withRun(detail, { ...run, body: { ...run.body, handled: true } });
+        }
+      }
+      return did(detail, `${label} is checked.`);
+    }
+    case "ask":
+      return did(
+        withItem(start, askedNow(op, input)),
+        `${label} waits for your user once you have asked.`,
+      );
+    case "answer": {
+      const item = itemNamed(start, "question", op.item);
+      const isTheirs =
+        item.status === "open" &&
+        (item.body.source === "request" || item.body.consent !== undefined) &&
+        needsYes(start, item.body, op.text === undefined ? [] : [op.text]);
+      if (op.as === "withdrawn" || op.as === "cancelled") {
+        if (isTheirs && item.body.source === "request") return refuse(onlyTheUser(label));
+        return did(
+          changeItem(start, item, { status: "dropped", endedAt: now }),
+          `i${item.id} needs no answer.`,
+        );
+      }
+      if (
+        op.quote !== undefined &&
+        item.status !== "open" &&
+        onRecord(input, start, op.quote) !== undefined
+      ) {
+        return { detail: start, line: `i${item.id} is answered already.` };
+      }
+      // What the user picked stands: the Bot's reading of it does not take its place.
+      if (op.quote === undefined && item.status === "answered") {
+        return { detail: start, line: `i${item.id} is answered already.` };
+      }
+      if (op.quote === undefined && isTheirs) return refuse(onlyTheUser(label));
+      const said = op.quote === undefined ? undefined : wordOn(input, start, op.quote, true);
+      if (said !== undefined) {
+        const last = askedLast(start, said, input.around);
+        if (last?.status === "open" && last.ref !== item.ref) {
+          return refuse(
+            `They were asked i${last.id} last, so that is what this answers, not i${item.id}.`,
+          );
+        }
+        const shown = shownBy(item, said.at, input.around.replies);
+        // These words are on record, and are no yes.
+        if (shown === null && isTheirs && isOnRecord(start, said)) {
+          return refuse(onlyTheUser(label));
+        }
+        if (shown === null && isTheirs && item.body.consent !== undefined) {
+          return refuse(
+            `Your user had not been asked i${item.id} when they wrote that, so it answers nothing. If they said it of themselves, put it on record with \`note\`, then answer i${item.id} with it.`,
+          );
+        }
+        const words = answeredInWords(
+          start,
+          item,
+          said,
+          shown?.text ?? item.body.inFull ?? item.body.text,
+          now,
+          contextOf(start, said, input.around),
+        );
+        return {
+          ...did(words.detail, `i${item.id} is answered.`),
+          ...(words.effect === undefined ? {} : { effect: words.effect }),
+        };
+      }
+      if (op.text === undefined)
+        return refuse("Pass their words in `quote`, or your reading in `text`.");
+      return did(
+        changeItem(start, item, {
+          status: "answered",
+          endedAt: now,
+          body: { answer: answerIn(item, op.text), byAgent: true as const },
+        }),
+        `i${item.id} is answered.`,
+      );
+    }
+    case "wait": {
+      if (op.item !== undefined) {
+        const item = itemNamed(start, "wait", op.item);
+        return did(
+          changeItem(start, item, { status: "cancelled", endedAt: now }),
+          `${label} no longer waits for i${item.id}.`,
+        );
+      }
+      const { ref, body } = waitBody(op, input, start);
+      return did(
+        withItem(start, newItem("wait", ref, "waiting", body, now)),
+        `${label} waits for it.`,
+      );
+    }
+    case "note": {
+      let detail = start;
+      if (op.quote !== undefined) {
+        if (op.item === undefined && onRecord(input, start, op.quote) !== undefined) {
+          return { detail: start, line: `${label} has that answer on record.` };
+        }
+        const message = wordOn(input, start, op.quote);
+        const seen = message.threadId === ownerThread(start);
+        detail = withNote(detail, message, now, seen, contextOf(start, message, input.around));
+      } else if (op.text !== undefined) {
+        detail = withItem(
+          detail,
+          newItem(
+            "note",
+            `bot:${plain(op.text)}`,
+            "active",
+            { text: op.text, by: "bot", at: now, seenByOwner: true },
+            now,
+          ),
+        );
+      } else
+        return refuse("`note` needs `quote`, your user's words, or `text`, your own decision.");
+      if (op.item !== undefined) {
+        const old = itemNamed(detail, "note", op.item);
+        if (old.body.by === "user" && op.quote === undefined) {
+          return refuse(
+            `i${old.id} is your user's: only their later words replace it. Pass \`quote\`.`,
+          );
+        }
+        detail = changeItem(detail, old, { status: "superseded", endedAt: now });
+      }
+      return did(detail, `${label} has the note.`);
+    }
+    case "condition":
+      return did(condition(start, op, input), `${label} has the condition.`);
+    default:
+      return refuse(`Unknown op ${op.op}.`);
+  }
+};
+
+const applyAll = (
+  ops: ReadonlyArray<FwaiJobOperation>,
+  input: OperationInput,
+): OperationOutcome => {
+  const jobs = new Map(input.jobs);
+  const created: Array<JobDetail> = [];
+  const lines: Array<string> = [];
+  const effects: Array<JobEffect> = [];
+  const separated: Array<Separation> = [];
+  const replace = (next: ReadonlyMap<number, JobDetail>) => {
+    for (const [id, detail] of next) jobs.set(id, detail);
+  };
+  for (const op of ops) {
+    if (op.op === "open") {
+      if (op.name === undefined || op.result === undefined) {
+        refuse("`open` needs `name` and `result`.");
+      }
+      created.push(newJob({ ...op, name: op.name!, result: op.result!, now: input.now }));
+      // Its number is known once it is stored.
+      lines.push(`#${created.length - 1}`);
+      continue;
+    }
+    if (op.op === "ask" && op.job === undefined) {
+      // Of no job, it waits until it is answered all the same.
+      const name = clip(op.text ?? "", 120);
+      const fresh = newJob({ name, result: SAYS.answer, unfiled: true, now: input.now });
+      created.push(withItem(fresh, askedNow(op, input)));
+      lines.push(`#${created.length - 1}`);
+      continue;
+    }
+    if (op.job === undefined) refuse(`\`${op.op}\` needs \`job\`.`);
+    const id = jobNumber(op.job!);
+    const start = jobs.get(id) ?? refuse(`There is no job ${op.job}.`);
+    if (op.op === "file") {
+      if (!start.job.unfiled) refuse(`${op.job} is filed already.`);
+      if (op.as === "job") {
+        jobs.set(
+          id,
+          withJob(
+            start,
+            { unfiled: false },
+            {
+              name: op.name ?? start.job.body.name,
+              result: op.result ?? start.job.body.result,
+              ...(op.aliases === undefined ? {} : { aliases: op.aliases }),
+            },
+          ),
+        );
+        lines.push(`${op.job} is a job of its own.`);
+        continue;
+      }
+      const to = op.to === undefined ? undefined : jobNumber(op.to);
+      const target = to === undefined ? undefined : jobs.get(to);
+      if (op.as !== "none" && (target === undefined || to === id)) {
+        refuse("`file` needs `to`, an existing job, or `as` job or none.");
+      }
+      if (target !== undefined) {
+        mustBeOpen(target);
+        jobs.set(to!, mergeUnfiled(start, target, input.now));
+      }
+      jobs.set(id, {
+        ...withJob(
+          start,
+          { judgment: "filed", unfiled: false, closedAt: input.now },
+          { filedInto: to ?? null },
+        ),
+        // Nobody is to answer what belongs to no job; what went elsewhere is asked there.
+        ...(target === undefined ? { items: withoutQuestions(start, input.now).items } : {}),
+        runs: target === undefined ? start.runs : [],
+      });
+      lines.push(target === undefined ? `${op.job} is no job.` : `${op.job} went into ${op.to}.`);
+      continue;
+    }
+    if (op.op === "chain") {
+      const other = op.to === undefined ? undefined : jobs.get(jobNumber(op.to));
+      if (other === undefined || other === start) refuse("`chain` needs `to`, another job.");
+      if (op.quote !== undefined) quoted(input, op.quote);
+      const next = chainJobs(
+        jobs,
+        start,
+        other!,
+        op.quote === undefined ? [...input.separations, ...separated] : null,
+      );
+      if (isRefusal(next)) throw next;
+      replace(next);
+      lines.push(`${op.job} and ${op.to} are on one chain. Tell your user.`);
+      continue;
+    }
+    if (op.op === "unchain") {
+      if (start.job.chainId === null) refuse(`${op.job} is on no chain.`);
+      if (op.quote !== undefined) {
+        quoted(input, op.quote);
+        const from = chainMembers(jobs, start).map(({ job }) => job.id);
+        separated.push({ job: id, from: from.filter((member) => member !== id) });
+      }
+      replace(unchainJob(jobs, start, input.now));
+      lines.push(`${op.job} is off its chain. Give it an owner if it still needs work.`);
+      continue;
+    }
+    const { detail, line, effect } = change(start, op, { ...input, jobs });
+    jobs.set(id, detail);
+    lines.push(line);
+    if (effect !== undefined) effects.push(effect);
+  }
+  return { jobs, created, lines, effects, separated };
+};
+
+/** All operations or none: the first that is refused is returned instead. */
+export const applyOperations = (
+  ops: ReadonlyArray<FwaiJobOperation>,
+  input: OperationInput,
+): OperationOutcome | FwaiJobRefusal => {
+  try {
+    return applyAll(ops, input);
+  } catch (error) {
+    if (isRefusal(error)) return error;
+    throw error;
+  }
+};

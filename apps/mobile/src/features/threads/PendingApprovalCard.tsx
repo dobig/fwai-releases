@@ -19,6 +19,11 @@ import { Pressable, ScrollView, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { signedInFwaiUserId, useColleagueName, useFwaiAccount } from "../cloud/fwaiAccount";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
+import {
+  approvalReasonText,
+  approvalSkillText,
+} from "@t3tools/client-runtime/fwai/approval-reason"; // fwai:
+import { SkillLine } from "../../fwai/decisionCard/SkillLine"; // fwai:
 import { fwaiApprovalHeading as fwaiHeading } from "@t3tools/client-runtime/state/fwai-confirm-cards"; // fwai:
 import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 import { FwaiApprovalLabel } from "../../fwai/decisionCard/FwaiDecisionCard"; // fwai:
@@ -49,6 +54,8 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const canRespond = props.approval.responseCapability === "live";
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
   const [explanationOpen, setExplanationOpen] = useState(false);
+  const [skillOpen, setSkillOpen] = useState(false); // fwai:
+  const skill = approvalSkillText(props.approval.reason, m); // fwai:
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = props.approval;
   const detail =
@@ -75,7 +82,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
             </View>
           ))}
         </View>
-      ) : detail ? (
+      ) : skill !== null && !skillOpen ? null : detail ? ( // fwai: what a skill says of itself is folded
         <>
           <ApprovalTextScroll parts={detail.parts} />
           {detail.hiddenLength > 0 ? (
@@ -94,9 +101,11 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
           ) : null}
         </>
       ) : null}
+      {skill === null ? null : <SkillLine text={skill} open={skillOpen} onToggle={setSkillOpen} />}
+      {/* fwai: */}
       {props.approval.reason ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">
-          {props.approval.reason}
+          {/* fwai: */ approvalReasonText(props.approval.reason, m)}
         </Text>
       ) : null}
       {props.approval.fullAccessOverride ? (

@@ -1,3 +1,4 @@
+import { JobService } from "../../src/personalAgent/jobs/JobService.ts";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -173,6 +174,7 @@ export const layer = Layer.mergeAll(
   layerStatusPushesUnused,
   layerOpsUnused,
   layerGroupAiUnused,
+  Layer.mock(JobService)({ isJobThread: () => false, isOwner: () => false }),
   // These tests build no confirm cards: a call the run mode would confirm keeps upstream's checks.
   Layer.succeed(ModeGateWithoutCardsForTests, true),
   // The local device tools read only `deviceId` when listed.

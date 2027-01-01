@@ -1,3 +1,5 @@
+import { isBotJobNote } from "../fwai/botJobs/botJobNote.ts"; // fwai:
+import { fwaiTaskNoticeText } from "../fwai/botJobs/taskNoticeText.ts"; // fwai:
 import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/threadRequests.ts";
 import type { ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
 import { linkRequestTargetName } from "../linkRequest.ts";
@@ -693,7 +695,7 @@ function itemSummary(
   resolve: M,
   locale?: string,
 ): string {
-  if (item.type === "notification") return item.summary;
+  if (item.type === "notification") return fwaiTaskNoticeText(item, resolve); // fwai:
   if (item.type === "system_notice") return item.message;
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);
   const title =
@@ -2831,6 +2833,7 @@ function appendPresentedFeedEntry(
     return;
   }
   const singleActivity = entry.activities.length === 1 ? entry.activities[0] : undefined;
+  if (isBotJobNote(singleActivity?.projectedItem.item)) return; // fwai: only for the Bot
   if (
     isContextCompactionActivityGroup(entry) ||
     isContextHandoffActivityGroup(entry) ||

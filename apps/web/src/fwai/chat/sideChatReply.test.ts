@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { resolveCitationPhase } from "../../components/chat/citationProcedure";
 import { assistantCitationFromLocation } from "../../lib/assistantCitationNavigation";
 import { type ThreadPopout, useThreadPopoutStore } from "../../threadPopoutStore";
-import { isSideChatReplyActivation, openSideChatReply } from "./sideChatReply";
+import { isSideChatReplyActivation, missed, openSideChatReply } from "./sideChatReply";
 
 // The parent-tab route is the quote route's own (`assistantCitationRoute`); these cover what this
 // opening adds: its activation, and a side chat in its own window.
@@ -61,6 +61,24 @@ describe("opening a group request's side chat at its answer", () => {
     expect(again.state.assistantCitationActivation).not.toBe(
       first.state.assistantCitationActivation,
     );
+  });
+
+  it("says when its message is gone to the opening that asked, once, and to no earlier one", () => {
+    const misses: Array<string> = [];
+    const [first, second] = ["first", "second"].map((name) => {
+      const navigate = vi.fn((_options: unknown) => Promise.resolve());
+      openSideChatReply(navigate as never, {
+        environmentId,
+        threadId: sideChat,
+        messageId,
+        quote: false,
+        hint: "",
+        onMiss: () => misses.push(name),
+      });
+      return (navigate.mock.calls[0]![0] as Navigation).state.assistantCitationActivation;
+    });
+    expect([first!, second!, second!, "a quote"].map(missed)).toEqual([true, true, true, false]);
+    expect(misses).toEqual(["second"]);
   });
 
   it("shows it in the side chat's own window when it has one, leaving this window alone", () => {

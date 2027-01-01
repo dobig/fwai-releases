@@ -228,6 +228,7 @@ import * as VaultChangedRoute from "./vault/sync/vaultChangedRoute.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as FwaiPeerLinksOff from "./fwai/peerLinksOff.ts"; // fwai:
 import * as FwaiFeatureGate from "./fwai/fwaiFeatureGate.ts"; // fwai:
+import * as FwaiJobLive from "./personalAgent/jobs/JobLive.ts"; // fwai:
 import * as FwaiThreadCopyRoute from "./fwai/threadCopy/threadCopyBundleRoute.ts"; // fwai:
 import * as FwaiPluginUploadRoute from "./fwai/plugins/pluginUploadRoute.ts"; // fwai:
 import * as FwaiSyncAgentRoute from "./fwai/sync/syncAgentRoute.ts"; // fwai:
@@ -817,6 +818,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(layerServerRestart),
   ),
   layerThreadPullRequestWorker,
+  FwaiJobLive.layer.pipe(Layer.provide([layerIssueService, layerPullRequestService])), // fwai:
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(

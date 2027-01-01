@@ -34,7 +34,8 @@ import { useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, ReplyIcon } from "lucide-react";
 import { useState } from "react";
 
-import { ApprovalText } from "../../components/chat/ApprovalText";
+import { ApprovalWhat } from "../decisionCard/ApprovalWhat";
+import { approvalReasonText } from "@t3tools/client-runtime/fwai/approval-reason";
 import type { MessageResolver } from "../../i18n/messages";
 import { ComposerPendingApprovalActions } from "../../components/chat/ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "../../components/chat/PushHooksApprovalDetails";
@@ -256,10 +257,12 @@ function FocusApprovalSingle(props: {
             <PushHooksApprovalDetails pushHooks={approval.pushHooks} />
           </>
         ) : (
-          <ApprovalText text={approval.detail || approval.requestKind} />
+          <ApprovalWhat reason={approval.reason} text={approval.detail || approval.requestKind} />
         )}
       </FwaiDecisionCardBox>
-      {approval.reason ? <p className="text-muted-foreground">{approval.reason}</p> : null}
+      {approval.reason ? (
+        <p className="text-muted-foreground">{approvalReasonText(approval.reason, m)}</p>
+      ) : null}
       {approval.fullAccessOverride ? (
         <p className="text-muted-foreground">
           {fullAccessOverrideExplanation(approval.fullAccessOverride, m)}

@@ -11,7 +11,7 @@ preview_recording_start 103257c6aae548
 preview_recording_stop 0b058192faa49d
 preview_snapshot 158ffa652e2b59
 orchestrator_capabilities 188870da7597aa
-delegate_task 1e0b10707c37ac
+delegate_task 0c0a9b5f1dba1b
 task_status 1f71e364a22227
 task_cancel 1e6189e32d4519
 fwai_code_workflow_stop 191a5175e47105
@@ -25,7 +25,7 @@ create_threads 139010cf78691d
 fwai_code_thread_list 085f6467bd40b4
 fwai_code_thread_read 0fad14720f3903
 fwai_code_thread_update 150bada3afff65
-fwai_code_thread_send 1e7f2cb4ecd32b
+fwai_code_thread_send 1b728d7054800d
 fwai_code_thread_wait 04525e77996179
 fwai_code_thread_interrupt 1e1e045fd204b1
 fwai_code_thread_force_stop 11952aec0b55c2
@@ -36,7 +36,7 @@ fwai_code_thread_configure 108ba17261d3d2
 fwai_code_thread_transfer 137497a8bd54b5
 fwai_code_thread_organize 098a0c7b12c686
 fwai_code_thread_group 02c8ad1397e07d
-fwai_code_pending_request 173d13a4ce62d3
+fwai_code_pending_request 0ea810bb7553c2
 fwai_code_queue 1d6894203191b2
 fwai_code_submit_output 03d112c1164af7
 fwai_code_link_peers 0e45826f7c13c9
@@ -49,7 +49,7 @@ fwai_code_agent_propose 197ef92215fcfe
 fwai_code_agent_thread_list 0d077ba5b5661e
 fwai_code_agent_thread_read 0016bed6b630cf
 fwai_code_agent_prior_request_read 13efae80d3387c
-fwai_code_agent_work_start 05f4171b8a912c
+fwai_code_agent_work_start 1b67f631cabfd2
 fwai_code_chat_mention 09e1bd8700e637
 fwai_code_chat_history 103f9f5eab2e3b
 fwai_code_chat_group_read 182992320dbe73
@@ -78,6 +78,10 @@ fwai_code_local_device_settings 06278041696154
 fwai_code_account_environments 078c4ca7159939
 fwai_code_connect 12857594376717
 fwai_code_personal_agent 0eb3bd69a783e8
+fwai_code_job 0f453ba0f14d5f
+fwai_code_job_read 128c2ec133fdc0
+fwai_code_job_steps 044733d1e1758c
+fwai_code_lookup_gate 0f67304c2f909a
 fwai_code_client_preferences_read 077955dc520b05
 fwai_code_client_preferences_update 06d841411a5d65
 fwai_code_settings_read 0030cf4fef354f

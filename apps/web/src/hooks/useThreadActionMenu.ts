@@ -67,6 +67,7 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
+import { isBotJobsWindow } from "../fwai/botJobs/botJobsState"; // fwai:
 import { useProfessionalMode } from "../fwai/generalMode/professionalMode"; // fwai:
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
 
@@ -171,7 +172,7 @@ export function useThreadActionMenu(input: {
         isPoppedOut: wasPoppedOut,
         canRename: onStartRename !== undefined,
         ...(groups ? { grouped: !!thread.group, groups } : {}),
-        branch: thread.branch ?? null,
+        branch: isBotJobsWindow(threadRef) ? null : (thread.branch ?? null), // fwai: no code there
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,

@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthAccessWriteScope } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
+import { useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -18,8 +19,8 @@ import { openSettings } from "../settings/settings-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { alertAgentOperationFailure } from "./agentOperationAlert";
 
-const failureMessage = (failure: unknown) =>
-  failure instanceof Error && failure.message ? failure.message : "Try again.";
+const failureMessage = (failure: unknown, fallback: string) =>
+  failure instanceof Error && failure.message ? failure.message : fallback;
 
 /** This person's own environments this session may set the agent up in; shared ones never. */
 export function useAgentEnvironments() {
@@ -60,6 +61,7 @@ export function useOpenPersonalAgent() {
  * and thread in this person's only environment; anything else opens its settings instead.
  */
 export function usePersonalAgentToggle() {
+  const gt = useGT();
   const navigation = useNavigation();
   const environments = useAgentEnvironments();
   const disable = useAtomCommand(personalAgent.disable, { reportFailure: false });
@@ -78,7 +80,7 @@ export function usePersonalAgentToggle() {
   const apply = async (enabled: boolean) => {
     if (!enabled) {
       const result = await disable();
-      await alertAgentOperationFailure(result, "Could not turn the agent off");
+      await alertAgentOperationFailure(result, gt`Could not turn the agent off`);
       return;
     }
     const environmentId = environments.length === 1 ? environments[0]!.environmentId : null;
@@ -89,22 +91,26 @@ export function usePersonalAgentToggle() {
     const current = await getState({ environmentId, input: {} });
     if (current._tag === "Failure") {
       if (!isAtomCommandInterrupted(current)) {
-        setUp("Set up the agent first", failureMessage(squashAtomCommandFailure(current)));
+        setUp(
+          gt`Set up the agent first`,
+          failureMessage(squashAtomCommandFailure(current), gt`Try again.`),
+        );
       }
       return;
     }
     if (!current.value.relayLinked || current.value.providerInstanceId === null) {
       setUp(
-        "Set up the agent first",
-        current.value.relayLinked
-          ? "Choose its provider and what it may read."
-          : "Link this environment to fwai Connect first.",
+        gt`Set up the agent first`,
+        current.value.relayLinked ? undefined : gt`Link this environment to fwai Connect first.`,
       );
       return;
     }
     const result = await setEnabled({ environmentId, input: { enabled: true } });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      setUp("Could not turn the agent on", failureMessage(squashAtomCommandFailure(result)));
+      setUp(
+        gt`Could not turn the agent on`,
+        failureMessage(squashAtomCommandFailure(result), gt`Try again.`),
+      );
     }
   };
 

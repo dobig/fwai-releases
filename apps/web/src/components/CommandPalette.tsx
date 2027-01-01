@@ -291,6 +291,7 @@ import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { removeFwaiHiddenPaletteActions, useFwaiPaletteActions } from "../fwai/fwaiPaletteActions"; // fwai:
 import { shownReference } from "../fwai/storedNames"; // fwai:
+import { paletteEntry } from "../fwai/botJobs/botJobsPalette"; // fwai:
 import * as GeneralMode from "../fwai/generalMode/generalModePalette"; // fwai: general mode
 import {
   useModeProjectGroups,
@@ -1854,6 +1855,7 @@ function OpenCommandPaletteDialog(props: {
       searchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"],
       title: gt`Show subagents`,
       disabled: !hasSubagents,
+      ...paletteEntry(threadRef, messages), // fwai: the Bot's jobs are there
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "subagents");

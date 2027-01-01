@@ -1,3 +1,5 @@
+import { isBotJobNote } from "@t3tools/client-runtime/fwai/bot-jobs/botJobNote"; // fwai:
+import { fwaiTaskNoticeText } from "@t3tools/client-runtime/fwai/bot-jobs/taskNoticeText"; // fwai:
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -162,6 +164,8 @@ export function workEntryDisplayLabel(
   resolve: MessageResolver = mSource,
 ) {
   if (entry.itemType === "system_notice") return entry.label;
+  const notice = entry.structuredPayload; // fwai:
+  if (notice?.type === "notification") return fwaiTaskNoticeText(notice, resolve); // fwai:
   if (entry.itemType === "reasoning" || entry.tone === "thinking") {
     const thought = entry.detail?.trim().replace(/\s+/g, " ");
     return thought || entry.label;
@@ -2460,6 +2464,7 @@ export function deriveMessagesTimelineRows(
     }
 
     if (timelineEntry.kind === "work") {
+      if (isBotJobNote(timelineEntry.entry.projectedItem?.item)) continue; // fwai: only for the Bot
       if (
         isPendingApproval(timelineEntry.entry) ||
         (timelineEntry.entry.itemType === "error" &&

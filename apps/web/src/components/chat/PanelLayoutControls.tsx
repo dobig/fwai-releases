@@ -5,9 +5,11 @@ import {
   Maximize2Icon,
   Minimize2Icon,
 } from "lucide-react";
+import type { EnvironmentId } from "@t3tools/contracts"; // fwai:
 import { useGT } from "gt-react";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 
+import { BotJobsDot } from "~/fwai/botJobs/BotJobsDot"; // fwai:
 import { useProfessionalMode } from "~/fwai/generalMode/professionalMode"; // fwai:
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -26,6 +28,7 @@ const THREAD_PANEL_HEADER_INSET_PX = 12;
 
 export interface PanelLayoutControlsProps {
   showThreadPanelControl?: boolean;
+  botJobs?: EnvironmentId | null; // fwai: whose jobs the details hold, in both modes
   showTerminalControl?: boolean;
   showRightPanelControl?: boolean;
   terminalAvailable: boolean;
@@ -46,6 +49,7 @@ export interface PanelLayoutControlsProps {
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
   showThreadPanelControl = true,
+  botJobs = null, // fwai:
   showTerminalControl = true,
   showRightPanelControl = true,
   terminalAvailable,
@@ -65,6 +69,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
 }: PanelLayoutControlsProps) {
   const gt = useGT();
   const professionalMode = useProfessionalMode(); // fwai:
+  const showsDetails = professionalMode || botJobs !== null; // fwai:
   const ownerDocument = useOwnerWindow().document;
   const closeFromPanelByPointer = useRef(false);
   const threadPanelToggle = (
@@ -72,7 +77,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="relative shrink-0 [-webkit-app-region:no-drag]"
       pressed={threadPanelOpen}
       onPressedChange={threadPanelPresentation === "popover" ? undefined : onToggleThreadPanel}
-      aria-label={gt`Toggle thread details panel`}
+      aria-label={botJobs ? gt`Toggle workbench` : gt`Toggle thread details panel`} // fwai:
       variant="ghost"
       size="sm"
     >
@@ -81,14 +86,19 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   );
   const threadPanelControl = (
     <SharedTooltipTrigger
-      render={<span className="flex shrink-0" data-thread-panel-toggle />}
+      render={<span className="relative flex shrink-0" data-thread-panel-toggle />} // fwai: relative
       label={
         threadPanelShortcutLabel
-          ? gt`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`
-          : gt`Toggle thread details`
+          ? botJobs // fwai:
+            ? gt`Toggle workbench (${{ shortcut: threadPanelShortcutLabel }})`
+            : gt`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`
+          : botJobs // fwai:
+            ? gt`Toggle workbench`
+            : gt`Toggle thread details`
       }
       side="bottom"
     >
+      {botJobs && !threadPanelOpen ? <BotJobsDot environmentId={botJobs} /> : null /* fwai: */}
       {threadPanelPresentation === "popover" ? (
         <PopoverTrigger handle={threadPanelPopoverHandle} render={threadPanelToggle} />
       ) : (
@@ -102,7 +112,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       data-panel-layout-controls
     >
-      {professionalMode && showThreadPanelControl ? threadPanelControl : null /* fwai: */}
+      {showsDetails && showThreadPanelControl ? threadPanelControl : null /* fwai: */}
       {professionalMode && showTerminalControl ? ( // fwai:
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}

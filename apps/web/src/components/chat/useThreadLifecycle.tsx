@@ -65,6 +65,7 @@ import { composerDraftHasUserContent, useComposerDraftStore } from "../../compos
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "~/state/session";
 import { threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
+import { useWithoutTaskAskCards } from "../../fwai/botJobs/taskAsksState"; // fwai:
 import { useChildThreadInputs, readThreadShell, waitForThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { environmentShell } from "../../state/shell";
@@ -552,7 +553,8 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     });
   };
   const onOpenRelatedThreadStable = useStableCallback(onOpenRelatedThread);
-  const childThreadInputs = useChildThreadInputs(activeThreadRef);
+  const allChildThreadInputs = useChildThreadInputs(activeThreadRef);
+  const childThreadInputs = useWithoutTaskAskCards(activeThreadRef, allChildThreadInputs); // fwai: their cards show below
   const childInputNow = childInputNowItem(
     {
       childThreadInputs,

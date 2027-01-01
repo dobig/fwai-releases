@@ -3144,6 +3144,7 @@ export function makeClaudeQueryOptions(input: {
       : { plugins: pluginDirectories.map((path) => ({ type: "local" as const, path })) }),
     ...(Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
   };
+  FwaiClaude.addLookupHook(options, input); // fwai: stops the agent window's third lookup
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),
     ...(input.workspace?.extraRoots ?? []),
@@ -14966,11 +14967,16 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             nativeRequestId,
             requestKind,
             prompt,
-            presentation: claudeApprovalPresentation({
-              permissionMode: context.queryPolicy.permissionMode,
-              prompt,
-              callbackOptions,
-            }),
+            // fwai: names the skill
+            presentation: FwaiClaude.withSkill(
+              toolName,
+              nativeToolInput,
+              claudeApprovalPresentation({
+                permissionMode: context.queryPolicy.permissionMode,
+                prompt,
+                callbackOptions,
+              }),
+            ),
           });
           const decision = yield* Deferred.make<ClaudeApprovalResponse, never>();
           yield* Ref.update(pendingRuntimeRequests, (current) => {

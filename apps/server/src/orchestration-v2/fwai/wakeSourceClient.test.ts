@@ -636,6 +636,14 @@ const DISPATCHES: Record<string, ReadonlyArray<Decision>> = {
   "personalAgent/agentWindowReminderCommand.ts": [
     "none: a reminder joins the running turn and keeps that turn's client",
   ],
+  "personalAgent/jobs/JobMemory.ts": ["none: asked by the server, once, when jobs are switched on"],
+  "personalAgent/jobs/JobService.ts": [
+    "none: jobs nobody is on, of several turns; it acts as those turns held together",
+    "own: the client the owner answered in, or none when it is sent again after a crash",
+    "none: a notice of what the owner asked in the job list; it acts as the job's own turns",
+    "none: an undone job's owner goes on; it acts as the job's own turns",
+    "own: the client the owner wrote in, to the job's owner",
+  ],
   "personalAgent/PersonalAgentService.ts": [
     "none: a colleague's request, or their answer; its words come from them",
   ],

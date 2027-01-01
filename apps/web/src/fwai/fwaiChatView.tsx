@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type M, msg } from "gt-react";
+import type { ReactNode } from "react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runsStartedBy } from "@t3tools/client-runtime/sharing/shared-threads";
 import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
@@ -20,8 +21,15 @@ import { useSignedInUserId } from "../components/sharing/colleagues";
 import { TeamPanelToggle, useTeamPanelWidthStore } from "../components/sharing/TeamPanelToggle";
 import { ThreadPersonalAgentPanel } from "../components/personalAgent/AgentRequestCards";
 import { AgentRequestsToggle } from "../components/personalAgent/AgentRequestsCard";
+import { useIsBotJobsWindow } from "./botJobs/botJobsState";
+import { OwnerQuestions, useOwnedJob } from "./botJobs/JobQuestions";
+import { botWindow } from "./botJobs/botWindowState";
+import { botCodePanels } from "./botJobs/withoutBotCode";
+import { type BotWindowEnd, BotWindowFooter } from "./botJobs/BotWindowFooter";
+import { keepsBanner } from "./botJobs/windowBanners";
 import { shortcutLabelForCommand } from "../keybindings";
 import { AgentFigureHeaderButton } from "./agentFigure/AgentFigureHeaderButton";
+import { useProfessionalMode } from "./generalMode/professionalMode";
 import { useAssistantThreadTitle } from "./generalMode/assistantThread";
 import { FwaiLocalTargetBar as LocalTargetBar } from "./localTarget/FwaiLocalTargetBar";
 
@@ -35,6 +43,8 @@ export {
   useInlineOptionsSender,
 } from "./inlineOptions/FwaiInlineOptions";
 export { useSideChatReplyQuoter } from "./chat/sideChatReply";
+export { botComposerPullRequests, botThreadBranch } from "./botJobs/withoutBotCode";
+export { useThreadEnd } from "./botJobs/windowPlace";
 import { useEnvironmentScope } from "../state/session";
 import { threadCapabilitiesAtom, threadCapabilitiesKey } from "../state/sharing";
 
@@ -74,8 +84,38 @@ export function useFwaiChatView(environmentId: EnvironmentId, threadId: ThreadId
   const stopActiveLinkTask = useStopActiveLinkTask();
   const teamPanelWidth = useTeamPanelWidthStore((state) => state.width);
   const threadTitle = useAssistantThreadTitle(scopeThreadRef(environmentId, threadId));
+  const threadRef = scopeThreadRef(environmentId, threadId);
+  const botJobs = useIsBotJobsWindow(threadRef);
+  const ownedJob = useOwnedJob(threadRef);
+  const professional = useProfessionalMode();
+  const quiet = useAtomValue(botWindow.quietAtom(threadRef));
   return {
     ...access,
+    /** The window of a Bot that keeps jobs: its jobs show there, and nothing of code does. */
+    botJobs,
+    /** It works at something no user asked for and has said nothing: no sign of it then. */
+    quiet,
+    /** General mode has a details card only for the jobs. */
+    showsDetails: professional || botJobs,
+    codePanels: <Panels extends Parameters<typeof botCodePanels>[0]>(panels: Panels) =>
+      botCodePanels(panels, botJobs),
+    /** Which notices go over the composer: in the Bot's window, few. */
+    showsBanner: (banner: { readonly id: string }) => !botJobs || keepsBanner(banner.id),
+    /**
+     * The end of the thread, with what its job asks the user. The Bot's window has an end of its
+     * own, unless its folder is gone, which upstream's tells.
+     */
+    footer: (footer: ReactNode, end: BotWindowEnd | null) =>
+      botJobs && end !== null ? (
+        <BotWindowFooter {...end} />
+      ) : ownedJob === null ? (
+        footer
+      ) : (
+        <>
+          {footer}
+          <OwnerQuestions key={ownedJob} threadRef={threadRef} job={ownedJob} />
+        </>
+      ),
     teamPanelWidth,
     threadTitle,
     interruptHandled: (

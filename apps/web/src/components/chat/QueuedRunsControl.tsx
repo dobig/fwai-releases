@@ -65,6 +65,7 @@ import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
 import { fwaiQueuedRunAccess } from "../../fwai/fwaiQueuedRuns"; // fwai:
+import { useBotQueue } from "../../fwai/botJobs/botJobsState"; // fwai:
 
 export interface EditQueuedRunRequest {
   readonly runId: RunId;
@@ -143,7 +144,7 @@ export function QueuedRunsControl({
     queuedImageAttachmentResources,
   );
   const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
-  const queued = workflow?.queuedRuns ?? [];
+  const queued = useBotQueue(props, workflow?.queuedRuns ?? []); // fwai:
   const activeRun = workflow?.activeRun ?? null;
   const fwaiQueue = fwaiQueuedRunAccess(props.ownRunIds, activeRun); // fwai:
   const canSendRun = (startsOwnTurn: boolean, stopBlocksPromotion = false) =>

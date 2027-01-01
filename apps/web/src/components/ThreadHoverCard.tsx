@@ -35,12 +35,18 @@ export function ThreadHoverCardTrigger({
   );
 }
 
+const WRAPPED_TITLE = {
+  className: "min-w-0 text-xs leading-tight font-medium wrap-anywhere text-foreground",
+}; // fwai:
+
 export function ThreadHoverCard({
   title,
   children,
   footer,
+  wrapTitle = false, // fwai: a job's name in full
 }: {
   title: string;
+  wrapTitle?: boolean; // fwai:
   children: ReactNode;
   footer?: ReactNode;
 }) {
@@ -48,6 +54,7 @@ export function ThreadHoverCard({
     <div className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
       <div
         className="min-w-0 truncate text-xs leading-tight font-medium text-foreground"
+        {...(wrapTitle && WRAPPED_TITLE)} // fwai:
         dir={textDirection(title)}
       >
         {title}

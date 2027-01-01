@@ -155,6 +155,33 @@ describe("picking and sending", () => {
     );
   });
 
+  it("does not say the question's name twice, and still reads back the option", () => {
+    const [once, several, named] = [
+      "id: 1\nlabel: 地垫说明\n- 地垫说明：再试一次合进 main\n- 先放着",
+      "id: 2\nlabel: Mat\nmultiple: true\n- Mat: again\n- Mat: later\n- later",
+      "id: 3\nlabel: 地垫说明（地垫）\n- 地垫说明：再试一次合进 main\n- 先放着",
+    ].map((block) => parseInlineOptionsBlock(block)!);
+    const picked = {
+      selections: {
+        "1": ["地垫说明：再试一次合进 main"],
+        "2": ["Mat: again", "Mat: later"],
+        "3": ["地垫说明：再试一次合进 main"],
+      },
+      custom: {},
+    };
+    const questions = [once!, several!, named!];
+    const answer = formatInlineOptionsAnswer(questions, picked);
+    expect(answer).toBe(
+      "地垫说明：再试一次合进 main\nMat: again, Mat: later\n地垫说明（地垫）：再试一次合进 main",
+    );
+    expect(inlineAnswersFromMessage(questions, answer)).toEqual(picked);
+    // As clients wrote it before.
+    expect(inlineAnswersFromMessage([once!], "地垫说明：地垫说明：再试一次合进 main")).toEqual({
+      selections: { "1": picked.selections["1"] },
+      custom: {},
+    });
+  });
+
   it("reads back options whose labels hold commas themselves", () => {
     const conflicts = parseInlineOptionsBlock(
       "id: 3\nlabel: 冲突怎么办\nmultiple: true\n- 保留两份，让用户选\n- 保留两份\n- 记录冲突日志\n- Merge, then ask",
@@ -224,6 +251,32 @@ describe("picking and sending", () => {
     expect(registry.get(store.draftAtom(ref))).not.toBeNull();
     store.releaseClosed(ref, sending);
     expect(registry.get(store.draftAtom(ref))).toBeNull();
+  });
+
+  it("sends a pick once when the reply's other question stays open", () => {
+    const store = makeInlineOptionsStore(AtomRegistry.make());
+    const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
+    const reply: InlineOptionsTimelineMessage = {
+      role: "assistant",
+      messageId: "a1",
+      streaming: false,
+      questions: [storage, platforms],
+      keptOpen: [
+        { question: "1", status: "open" },
+        { question: "2", status: "open" },
+      ],
+    };
+    store.setAnswers(ref, "a1", [storage, platforms], picks({ "2": ["iOS"] }));
+    const text = store.composeForSend(ref, [reply], "");
+    const sent: InlineOptionsTimelineMessage[] = [
+      reply,
+      { role: "user", messageId: "u1", streaming: false, own: true, text },
+    ];
+    expect(text).toContain("iOS");
+    expect(store.hasPicks(ref, sent)).toBe(false);
+    expect(store.composeForSend(ref, sent, "next")).toBe("next");
+    store.setAnswers(ref, "a1", [storage, platforms], picks({ "1": ["存云端"], "2": ["iOS"] }));
+    expect(store.composeForSend(ref, sent, "")).not.toContain("iOS");
   });
 });
 

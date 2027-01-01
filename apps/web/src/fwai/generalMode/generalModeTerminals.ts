@@ -6,6 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 
 import type { RightPanelSurface, ThreadRightPanelState } from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { BOT_JOBS_SURFACE } from "../botJobs/botJobsSurface";
 import { professionalModeAtom, savedModeAtom } from "./professionalModeAtom";
 
 type Panel = ThreadRightPanelState;
@@ -174,16 +175,24 @@ export function drawersFollowMode<
 }
 
 /** By label, so an entry upstream adds stays out until it is listed here. */
-const GENERAL_MODE_SURFACES: ReadonlySet<string> = new Set(["Browser", "Files", "Side chat"]);
+const GENERAL_MODE_SURFACES: ReadonlySet<string> = new Set([
+  "Browser",
+  "Files",
+  "Side chat",
+  BOT_JOBS_SURFACE,
+]);
+
+/** What fwai Bot's window leaves out, for no code is worked on there. */
+const CODE_SURFACES: ReadonlySet<string> = new Set(["Diff", "Pull request", "Linked items"]);
 
 /**
  * What the right panel's launcher and + menu offer in general mode. The other surfaces still work
  * where the app opens one itself, such as a page clicked in the chat.
  */
-export function useModeSurfaceActions() {
+export function useModeSurfaceActions(botJobs = false) {
   const professionalMode = useAtomValue(professionalModeAtom);
   return <T extends { readonly label: string }>(actions: ReadonlyArray<T>): ReadonlyArray<T> =>
     professionalMode
-      ? actions
+      ? actions.filter((action) => !botJobs || !CODE_SURFACES.has(action.label))
       : actions.filter((action) => GENERAL_MODE_SURFACES.has(action.label));
 }

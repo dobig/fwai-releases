@@ -13,6 +13,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
+import { QUIET_REPLY } from "@t3tools/shared/fwaiQuietReply";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -22,6 +23,7 @@ import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { newOpenedThread } from "./agentOpenedThreads.ts";
 import { handleTaskApproval, handleTurnedOn } from "./agentTaskApprovals.ts";
 import { makeTaskWaits, TASK_WAIT_QUIET, type TaskWaits } from "./agentTaskWaits.ts";
+import { jobsGoLive } from "./jobs/jobsLive.ts";
 import { EMPTY_PERSONAL_AGENT_CONFIG } from "./PersonalAgentStore.ts";
 
 const WINDOW = ThreadId.make("personal-agent-0b6f7a1e-3c2d-4e5f-8a9b-1c2d3e4f5a6b");
@@ -62,6 +64,7 @@ interface World {
   readonly waits?: TaskWaits;
   /** What earlier events left for when the agent is on; given, the agent is turned on now. */
   readonly missed?: Parameters<typeof handleTurnedOn>[0]["missed"];
+  readonly told?: Parameters<typeof handleTurnedOn>[0]["told"];
   readonly turnsOn?: boolean;
   readonly queued?: ReadonlyArray<{ readonly id: string; readonly userMessageId: string }>;
   /** The asking thread is no task but one the window opened, by `delegatedBy` or its user's turn. */
@@ -181,7 +184,7 @@ const handle = (
         }),
     },
     store: {
-      get: Effect.succeed({
+      get: Effect.sync(() => ({
         ...EMPTY_PERSONAL_AGENT_CONFIG,
         enabled: world.enabled ?? true,
         threadId: WINDOW,
@@ -199,7 +202,7 @@ const handle = (
                 }),
               ]
             : [],
-      }),
+      })),
     },
     environmentId: Effect.succeed(EnvironmentId.make("env")),
     waits: world.waits ?? {
@@ -207,6 +210,7 @@ const handle = (
       settled: () => Effect.void,
     },
     missed: world.missed ?? new Map(),
+    told: world.told ?? { at: null },
   };
   const happened = {
     id: EventId.make("event-1"),
@@ -285,6 +289,53 @@ describe("a task's permission request", () => {
         assert.include(text, `<t3-thread://v2/env/${of.threadId}>`);
         assert.notInclude(text, "Title of");
       }
+    }),
+  );
+
+  it.effect("leaves a card the user has in the window to speak for itself, once for a batch", () =>
+    Effect.gen(function* () {
+      const off = jobsGoLive();
+      const told = { at: null };
+      const world = { mode: "approval-required", told } as const;
+      const asks = (id: string, more: object = {}) =>
+        Effect.map(
+          handle(
+            { threadId: TASK, payload: request({ id: RuntimeRequestId.make(id) }) },
+            {
+              ...world,
+              ...more,
+            },
+          ),
+          textOf,
+        );
+      const [text = "", ...more] = yield* asks("a");
+      assert.deepEqual(more, []);
+      assert.include(text, QUIET_REPLY);
+      assert.include(text, "do not approve or deny it");
+      for (const said of ["the card above", "Tell them to", "t3-thread://"]) {
+        assert.notInclude(text, said);
+      }
+      assert.deepEqual(yield* asks("b"), []);
+      yield* TestClock.adjust("3 minutes");
+      assert.lengthOf(yield* asks("c"), 1);
+      // Left to the window before it was told: it has to hear of it, whatever was told just now.
+      const approvals: Array<ThreadId> = [];
+      const [left = "", ...others] = yield* asks("left", {
+        approvals,
+        waits: {
+          asked: (_thread: string, _request: string, tell: Effect.Effect<boolean>) =>
+            Effect.suspend(() => {
+              approvals.push(TASK);
+              return Effect.asVoid(tell);
+            }),
+          settled: () => Effect.void,
+        },
+      });
+      assert.deepEqual(others, []);
+      assert.include(left, "then approve it");
+      off();
+      // Without jobs the window has no such cards, and all of it is told as before.
+      assert.include((yield* asks("d"))[0], "the card above the message box");
     }),
   );
 

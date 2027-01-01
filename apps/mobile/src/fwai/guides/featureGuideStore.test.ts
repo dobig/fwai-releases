@@ -42,7 +42,7 @@ async function startApp(file: ReturnType<typeof makeFile>, relay = relayIn("up",
     prepare: async () => {},
   });
   const show = async (agentOn: boolean) => {
-    const context = { agentOn, agentInvitable: false };
+    const context = { agentOn, agentInvitable: false, agentJobs: "off" as const };
     guides.setConditions({ account: { id: "alice" }, context, clear: true });
     await guides.check();
     await guides.onScreen();

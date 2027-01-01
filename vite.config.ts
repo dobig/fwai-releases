@@ -946,6 +946,7 @@ export default defineConfig({
           "apps/mobile/src/native/SelectableMarkdownText.tsx",
           "apps/mobile/src/native/useEnrichedLinkVariants.ts",
           "apps/mobile/src/fwai/chat/chatComposerPill.tsx", // fwai: chat mention accent for the native editor
+          "apps/mobile/src/fwai/botJobs/TaskAsks.tsx", // fwai: hands SecretRequestCard its icon colour
         ],
         rules: {
           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],

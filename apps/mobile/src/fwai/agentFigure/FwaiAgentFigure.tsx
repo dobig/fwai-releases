@@ -33,7 +33,9 @@ import { openSettings } from "../../features/settings/settings-navigation";
 import { useAppActive } from "../../lib/appState";
 import { agentWorkingAtom, personalAgent } from "../../state/personalAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
+import type { PhoneRoute } from "../guides/agentWindowHere";
 import { FeatureGuideHost } from "../guides/FeatureGuideHost";
+import { useTourStep } from "../guides/tourSpots";
 import { agentFigureIsBack, noteAgentFigureHome, useAgentFigureGuided } from "./agentFigureGuided";
 import { useAgentFigurePreferences } from "./agentFigurePreferences";
 import { useAgentFigureNotice, useAgentFigureSeat } from "./AgentFigureSeat";
@@ -63,15 +65,20 @@ const WITHOUT_SEAT = 96;
 
 /** The app's pages with the figure over them. */
 export function FwaiAgentFigureLayer(props: {
-  readonly routeName: string | undefined;
+  /** The pages that are open, the one on screen last. */
+  readonly routes: ReadonlyArray<PhoneRoute>;
   readonly children: ReactNode;
 }) {
-  const guided = useAgentFigureGuided() !== null;
+  const step = useTourStep();
+  // The tour's last step is about what is under it.
+  const guided = useAgentFigureGuided() !== null || (step !== null && step !== "details");
   const pages = (
     <>
       {Platform.OS === "android" ? (
-        // iOS keeps a screen reader in the guide by itself.
+        // iOS keeps a screen reader in the guide by itself. Without `collapsable`, a guide that ends as a
+        // sheet opens takes this view out from around the pages, and the sheet lands under the others.
         <View
+          collapsable={false}
           className="flex-1"
           importantForAccessibility={guided ? "no-hide-descendants" : "auto"}
         >
@@ -80,8 +87,8 @@ export function FwaiAgentFigureLayer(props: {
       ) : (
         props.children
       )}
-      <HomeFigure routeName={props.routeName} />
-      <FeatureGuideHost routeName={props.routeName} />
+      <HomeFigure routeName={props.routes.at(-1)?.name} />
+      <FeatureGuideHost routes={props.routes} />
     </>
   );
   // On Android the native view around the pages lays its children out in a row by itself, whatever
@@ -289,7 +296,7 @@ function Figure({ returning }: { readonly returning: boolean }) {
     else if (action === "off") {
       Dialog.confirm({
         title: gt`Turn off fwai Bot?`,
-        message: gt`It stops answering colleagues. Turn it on again in Settings → fwai Bot.`,
+        message: gt`It stops answering colleagues.`,
         confirmText: gt`Turn off`,
         destructive: true,
         onConfirm: () => void toggle.set(false),

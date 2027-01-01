@@ -19,9 +19,10 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import { derivePendingUserInputProgress } from "../../pendingUserInput";
+import { AskAnswerContext, useWithoutTaskAsks } from "../../fwai/botJobs/taskAsksState";
 import { personalAgentChildQuestionsAtom } from "../../state/personalAgent";
 import { useEnvironmentScope } from "../../state/session";
 import { threadCapabilitiesAtom, threadCapabilitiesKey } from "../../state/sharing";
@@ -33,7 +34,7 @@ import { ComposerPendingUserInputPanel } from "../chat/ComposerPendingUserInputP
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 
-function ChildQuestion({ entry }: { entry: PersonalAgentChildQuestion }) {
+export function ChildQuestion({ entry }: { entry: PersonalAgentChildQuestion }) {
   const gt = useGT();
   const messages = useMessages();
   const { thread, userInput } = entry;
@@ -50,6 +51,7 @@ function ChildQuestion({ entry }: { entry: PersonalAgentChildQuestion }) {
   const [questionIndex, setQuestionIndex] = useState(0);
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const onAnswer = useContext(AskAnswerContext);
   const progress = derivePendingUserInputProgress(userInput.questions, answers, questionIndex);
   const activeQuestion = progress.activeQuestion;
   const disabled = !canAnswer || responding || userInput.responseCapability === "not_resumable";
@@ -62,6 +64,7 @@ function ChildQuestion({ entry }: { entry: PersonalAgentChildQuestion }) {
     setResponding(true);
     setError(null);
     const result = await send();
+    if (!isAtomCommandInterrupted(result)) onAnswer?.(result._tag === "Success");
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
       setError(errorDisplayMessage(failure, messages) ?? fallback);
@@ -143,11 +146,7 @@ function ChildQuestion({ entry }: { entry: PersonalAgentChildQuestion }) {
             rows={2}
             disabled={disabled}
             value={progress.customAnswer}
-            placeholder={
-              activeQuestion.options.length === 0
-                ? gt`Type your answer`
-                : gt`Type your own answer, or leave this blank to use the selected option`
-            }
+            placeholder={gt`Type your answer`}
             onChange={(event) => {
               const text = event.currentTarget.value;
               updateDraft(activeQuestion.id, (draft) =>
@@ -200,7 +199,10 @@ function ChildQuestion({ entry }: { entry: PersonalAgentChildQuestion }) {
 
 /** Above the personal agent's composer: what its tasks ask the user. */
 export function ChildThreadQuestions({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const questions = useAtomValue(personalAgentChildQuestionsAtom(threadRef));
+  const questions = useWithoutTaskAsks(
+    threadRef,
+    useAtomValue(personalAgentChildQuestionsAtom(threadRef)),
+  );
   if (questions.length === 0) return null;
   return (
     // The window's own question drawer (at most 40dvh) sits below this list, so the list gives it room.

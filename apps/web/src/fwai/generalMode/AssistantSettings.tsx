@@ -40,17 +40,18 @@ import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environmen
 import { personalAgent } from "../../state/personalAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AgentFigureSettings } from "../agentFigure/AgentFigureSettings";
+import { BotCostRow } from "../botJobs/BotCostRow";
 import { shownComputer } from "./agentSwitch";
 import { assistantUsedByHand } from "./assistantByHand";
 import { AssistantNotes } from "./AssistantNotes";
 
-/** The professional page's search row that leads into Advanced here. */
-const ADVANCED_TARGETS = ["agent-blocked"];
+/** The professional page's search rows that lead into Advanced here. */
+const ADVANCED_TARGETS = ["agent-blocked", "agent-cost"];
 
 export function AssistantSettings() {
   const gt = useGT();
   const signedIn = useOrganizationDirectory() !== null;
-  const { agent } = useAtomValue(personalAgent.stateValueAtom);
+  const { agent, outbox } = useAtomValue(personalAgent.stateValueAtom);
   const { environments } = useEnvironments();
   const primary = usePrimaryEnvironmentId();
   const own = environments.filter((environment) => !isSharedEnvironmentEntry(environment.entry));
@@ -74,7 +75,7 @@ export function AssistantSettings() {
         {signedIn ? <OpenConversationRow /> : null}
         {signedIn && agent !== null ? <AgentFigureSettings /> : null}
       </SettingsSection>
-      {signedIn ? (
+      {signedIn && outbox.length > 0 ? (
         <SettingsSection id="agent-sent-requests" title={gt`Questions you sent colleagues`}>
           <SentAgentRequests />
         </SettingsSection>
@@ -162,7 +163,6 @@ function AssistantRows({
       {state !== null && enabled && state.asksBeforeHandling === true ? (
         <SwitchRow
           title={gt`Ask me before handling a colleague's request`}
-          description={<T>When off, it starts on a request as soon as it arrives.</T>}
           checked={state.permissions.handle === "ask"}
           disabled={busy}
           onChange={(ask) => change({ handle: ask ? "ask" : "auto" })}
@@ -171,7 +171,6 @@ function AssistantRows({
       {state !== null && enabled ? (
         <SwitchRow
           title={gt`Ask me before replying`}
-          description={<T>When off, it may reply to colleagues by itself.</T>}
           checked={state.permissions.reply === "ask"}
           disabled={busy}
           onChange={(ask) => change({ reply: ask ? "ask" : "auto" })}
@@ -205,9 +204,10 @@ function AssistantRows({
         {state === null ? null : (
           <>
             <AgentModelRow agent={settings} codexNote={m(PERSONAL_AGENT_CODEX_READS)} />
+            <BotCostRow environmentId={environmentId} threadId={state.threadId} />
             <SwitchRow
               title={gt`Share chats with colleagues`}
-              description={<T>It asks you each time before sharing.</T>}
+              description={<T>Asks you each time.</T>}
               checked={state.permissions.share === "ask"}
               disabled={busy}
               onChange={(share) => change({ share: share ? "ask" : "deny" })}

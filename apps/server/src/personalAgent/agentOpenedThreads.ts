@@ -8,11 +8,11 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { ownerAlone, tookOtherContext } from "@t3tools/shared/fwaiThreadOwner";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { ownerAlone, tookOtherContext } from "./agentThreadOwner.ts";
 import { isUsersOwnMessage } from "./agentWindowReminderCommand.ts";
 import { threadMarker } from "./agentWorkMarker.ts";
 

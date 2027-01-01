@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
 import {
+  PERSONAL_AGENT_CODEX_READS,
+  requestsForApproval,
   withExtraReadPath,
   withProjectGrant,
 } from "@t3tools/client-runtime/sharing/personal-agent";
@@ -16,6 +18,7 @@ import { useState } from "react";
 import { T, msg, useGT, useMessages, type Msg } from "gt-react";
 
 import { AgentFigureSettings } from "~/fwai/agentFigure/AgentFigureSettings";
+import { BotCostRow } from "~/fwai/botJobs/BotCostRow";
 import { assistantUsedByHand } from "~/fwai/generalMode/assistantByHand";
 import { useAssistantProjectKeys } from "~/fwai/generalMode/assistantProject";
 import { isAssistantProject } from "~/fwai/generalMode/assistantProjectKeys";
@@ -125,14 +128,16 @@ function ProfessionalAgentSettings() {
       </SettingsSection>
       {signedIn ? (
         <>
-          <SettingsSection
-            id={searchableSetting("agent-requests").id}
-            title={searchableSetting("agent-requests").title}
-          >
-            <div className="px-4 py-3">
-              <AgentApprovalList emptyText={gt`No requests waiting for you.`} />
-            </div>
-          </SettingsSection>
+          {requestsForApproval(relayState.inbox).length === 0 ? null : (
+            <SettingsSection
+              id={searchableSetting("agent-requests").id}
+              title={searchableSetting("agent-requests").title}
+            >
+              <div className="px-4 py-3">
+                <AgentApprovalList />
+              </div>
+            </SettingsSection>
+          )}
           <BlockedPeopleSection blocked={relayState.blocked} />
         </>
       ) : null}
@@ -165,6 +170,7 @@ function RelayTurnOffButton() {
 
 function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const m = useMessages();
   const agent = useEnvironmentAgent(environmentId);
   const { busy, draft, error, instructions, providers, setDraft, setInstructions, state } = agent;
 
@@ -191,16 +197,13 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
           />
         }
       />
-      <AgentModelRow
-        agent={agent}
-        codexNote={gt`On Codex, a colleague's request can read any file your account can, not only what you allow below.`}
-      />
+      <AgentModelRow agent={agent} codexNote={m(PERSONAL_AGENT_CODEX_READS)} />
+      <BotCostRow environmentId={environmentId} threadId={state.threadId} />
       <SettingsRow title={gt`Your instructions`}>
         <Textarea
           aria-label={gt`Your instructions for the agent`}
           maxLength={PERSONAL_AGENT_INSTRUCTIONS_MAX_LENGTH}
           value={instructions ?? state.instructions}
-          placeholder={gt`e.g. I own the billing service. Point UI questions to @maria. Never share customer names.`}
           onChange={(event) => setInstructions(event.target.value)}
         />
         <div className="flex justify-end pt-2">
@@ -336,7 +339,6 @@ function PermissionsEditor({
       {asksBeforeHandling ? (
         <SettingsRow
           title={gt`Handle a colleague's request`}
-          description={gt`Ask waits for you before fwai Bot reads or does anything for it.`}
           control={
             <ModeSelect
               label={gt`Handle a colleague's request`}

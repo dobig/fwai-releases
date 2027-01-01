@@ -15,6 +15,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
 
+import { botJobs } from "../botJobs/botJobsState";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { acknowledgedThreadMessagesAtom } from "../../state/acknowledged-thread-messages";
@@ -42,7 +43,7 @@ export const timelineAtom = Atom.family((threadKey: string) => {
       (message) => scopedThreadKey(message.environmentId, message.threadId) === threadKey,
     );
     return withPendingInlineOptionsMessages(
-      get(shownTimelineAtom(threadKey)),
+      botJobs.keepQuestions(get, ref, get(shownTimelineAtom(threadKey))),
       [...acknowledged, ...queued].map((message) => ({
         messageId: message.messageId,
         text: message.text,

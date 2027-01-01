@@ -581,7 +581,7 @@ function RootStackLayout(props: {
                 workspaceRouteName={workspaceLocation.routeName}
               >
                 {/* fwai: */}
-                <FwaiAgentFigureLayer routeName={props.state.routes[props.state.index]?.name}>
+                <FwaiAgentFigureLayer routes={props.state.routes}>
                   {props.children}
                 </FwaiAgentFigureLayer>
                 <HardwareKeyboardCommandOverlay />

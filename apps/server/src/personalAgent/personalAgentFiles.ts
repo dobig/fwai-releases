@@ -3,7 +3,13 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { AGENT_INSTRUCTIONS, AGENT_MEMORY, AGENT_WORK } from "./personalAgentPolicy.ts";
+import { fwaiServerFeatureOpen } from "../fwai/fwaiFeatureGate.ts";
+import {
+  AGENT_INSTRUCTIONS,
+  AGENT_INSTRUCTIONS_WITH_JOBS,
+  AGENT_MEMORY,
+  AGENT_WORK,
+} from "./personalAgentPolicy.ts";
 
 /**
  * The agent's folder: MEMORY.md is the owner's private memory and WORK.md the work it carries, which
@@ -13,7 +19,7 @@ import { AGENT_INSTRUCTIONS, AGENT_MEMORY, AGENT_WORK } from "./personalAgentPol
 const AGENT_INSTRUCTIONS_FILE = "AGENTS.md";
 const AGENT_MEMORY_FILE = "MEMORY.md";
 const AGENT_COLLEAGUES_FILE = "COLLEAGUES.md";
-const AGENT_WORK_FILE = "WORK.md";
+export const AGENT_WORK_FILE = "WORK.md";
 
 /** Enough for a page of notes, small next to the rest of a triage prompt. */
 export const COLLEAGUE_NOTES_MAX_LENGTH = 8_000;
@@ -150,10 +156,26 @@ const upgraded = (template: string, previous: ReadonlyArray<string>) => (text: s
 const renamed = (previous: RegExp, name: string) => (text: string) =>
   previous.test(text) ? text.replace(previous, `$1${name}$2`) : undefined;
 
+/** WORK.md with nothing of the Bot's in it. */
+export const isUntouchedWork = (text: string) => isAnyOf(text, [AGENT_WORK, PREVIOUS_AGENT_WORK]);
+
+/** AGENTS.md as this server wants it: with jobs, work is no longer kept in WORK.md. */
+const agentInstructions = (jobs: boolean) =>
+  jobs ? AGENT_INSTRUCTIONS_WITH_JOBS : AGENT_INSTRUCTIONS;
+
 const UPGRADES: ReadonlyArray<
-  readonly [segments: ReadonlyArray<string>, next: (text: string) => string | undefined]
+  readonly [
+    segments: ReadonlyArray<string>,
+    next: (text: string, jobs: boolean) => string | undefined,
+  ]
 > = [
-  [[AGENT_INSTRUCTIONS_FILE], upgraded(AGENT_INSTRUCTIONS, PREVIOUS_AGENT_INSTRUCTIONS)],
+  [
+    [AGENT_INSTRUCTIONS_FILE],
+    (text, jobs) =>
+      upgraded(agentInstructions(jobs), [...PREVIOUS_AGENT_INSTRUCTIONS, agentInstructions(!jobs)])(
+        text,
+      ),
+  ],
   [[AGENT_MEMORY_FILE], upgraded(AGENT_MEMORY, [PREVIOUS_AGENT_MEMORY])],
   [[AGENT_WORK_FILE], upgraded(AGENT_WORK, [PREVIOUS_AGENT_WORK])],
   [[AGENT_COLLEAGUES_FILE], upgraded(AGENT_COLLEAGUES, [PREVIOUS_AGENT_COLLEAGUES])],
@@ -161,16 +183,19 @@ const UPGRADES: ReadonlyArray<
   [AGENT_ICON_FILE, (text) => (PREVIOUS_ICON.test(text) ? AGENT_ICON : undefined)],
 ];
 
-/** A new agent's folder: its instructions, memory, work and notes for colleagues. */
+/** A new agent's folder: its instructions, memory and notes for colleagues, and without jobs its work. */
 export const writeAgentFiles = Effect.fn("PersonalAgentFiles.write")(function* (directory: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const jobs = yield* fwaiServerFeatureOpen("botJobs");
   yield* fileSystem.writeFileString(
     path.join(directory, AGENT_INSTRUCTIONS_FILE),
-    AGENT_INSTRUCTIONS,
+    agentInstructions(jobs),
   );
   yield* fileSystem.writeFileString(path.join(directory, AGENT_MEMORY_FILE), AGENT_MEMORY);
-  yield* fileSystem.writeFileString(path.join(directory, AGENT_WORK_FILE), AGENT_WORK);
+  if (!jobs) {
+    yield* fileSystem.writeFileString(path.join(directory, AGENT_WORK_FILE), AGENT_WORK);
+  }
   yield* fileSystem.writeFileString(path.join(directory, AGENT_COLLEAGUES_FILE), AGENT_COLLEAGUES);
   const icon = path.join(directory, ...AGENT_ICON_FILE);
   yield* fileSystem.makeDirectory(path.dirname(icon), { recursive: true });
@@ -186,10 +211,11 @@ export const upgradeAgentFiles = Effect.fn("PersonalAgentFiles.upgrade")(functio
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const jobs = yield* fwaiServerFeatureOpen("botJobs");
   if (!(yield* fileSystem.exists(directory))) return;
   for (const [name, template] of [
     [AGENT_COLLEAGUES_FILE, AGENT_COLLEAGUES],
-    [AGENT_WORK_FILE, AGENT_WORK],
+    ...(jobs ? [] : [[AGENT_WORK_FILE, AGENT_WORK] as const]),
   ] as const) {
     const file = path.join(directory, name);
     if (yield* fileSystem.exists(file)) continue;
@@ -204,7 +230,7 @@ export const upgradeAgentFiles = Effect.fn("PersonalAgentFiles.upgrade")(functio
   for (const [segments, next] of UPGRADES) {
     const file = path.join(directory, ...segments);
     if (!(yield* fileSystem.exists(file))) continue;
-    const text = next(yield* fileSystem.readFileString(file));
+    const text = next(yield* fileSystem.readFileString(file), jobs);
     if (text !== undefined) yield* fileSystem.writeFileString(file, text);
   }
 });

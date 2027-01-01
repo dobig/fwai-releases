@@ -1009,7 +1009,7 @@ it.layer(layerServer)("fwai thread tool actions", (it) => {
             type: "approval_request",
             requestId: approval,
             requestKind: "command",
-            prompt: "rm -rf build",
+            prompt: "SHOP_TOKEN=hunter2 rm -rf build",
           },
         } as OrchestrationV2DomainEvent,
       ]);
@@ -1017,10 +1017,20 @@ it.layer(layerServer)("fwai thread tool actions", (it) => {
       expect(listed).toMatchObject({
         requestIds: [question],
         approvals: expect.arrayContaining([
-          { requestId: approval, kind: "command", prompt: "rm -rf build" },
+          { requestId: approval, kind: "command", prompt: "SHOP_TOKEN=hunter2 rm -rf build" },
           { requestId: allowed, kind: "command" },
         ]),
       });
+      // The agent's window repeats what it reads in its conversation, so it gets no secret.
+      const told = yield* ok("t3_pending_request", { action: "list", threadId: asking }).pipe(
+        Effect.provideService(PersonalAgentService.PersonalAgentService, {
+          currentWindow: Effect.succeed(activeCaller),
+          isAgentThread: () => Effect.succeed(true),
+          openedThread: () => Effect.undefined,
+        } as unknown as PersonalAgentService.PersonalAgentService["Service"]),
+      );
+      expect(JSON.stringify(told)).toContain("SHOP_TOKEN=[hidden] rm -rf build");
+      expect(JSON.stringify(told)).not.toContain("hunter2");
       const approve = {
         action: "approve",
         threadId: asking,

@@ -43,6 +43,7 @@ import {
   type TimelineWorkEntry,
   type TimelineRow,
 } from "./timelineRowContext";
+import { BotThinkingChevron } from "../../fwai/botJobs/botTurnRows"; // fwai:
 import { ProviderStartingIcon } from "./ProviderStartingIcon";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
@@ -545,6 +546,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       onClick={() => ctx.onToggleWorkGroup(groupId, row.id)}
     >
       {activity}
+      <BotThinkingChevron groupId={groupId} expanded={row.expanded} /* fwai: */ />
     </button>
   );
 }

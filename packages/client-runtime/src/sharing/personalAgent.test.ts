@@ -10,6 +10,7 @@ import {
   type AgentRequest,
 } from "@t3tools/contracts";
 
+import { sentRequestStatusCopy } from "../fwai/agentRequestCopy.ts";
 import {
   acceptDecision,
   agentRequestCancellable,
@@ -21,7 +22,6 @@ import {
   requestsAwaitingDecision,
   requestsForApproval,
   requestsForThread,
-  requesterStatusLabel,
   withExtraReadPath,
   withProjectGrant,
   withSendTarget,
@@ -88,8 +88,8 @@ describe("acceptDecision", () => {
 describe("request lists", () => {
   it("a withdrawal on its way: cancelling for the requester, nothing to decide for the owner", () => {
     const cancelling = request({ progress: "received", cancelling: true });
-    expect(requesterStatusLabel(cancelling)).toBe("Cancelling");
-    expect(requesterStatusLabel(cancelling, true)).toBe("Cancels once their computer is online");
+    expect(sentRequestStatusCopy(cancelling)).toBe("Cancelling");
+    expect(sentRequestStatusCopy(cancelling, true)).toBe("Cancels once their computer is online");
     expect(agentRequestCancellable(cancelling)).toBe(false);
     expect(agentRequestCancellable(request({ progress: "received" }))).toBe(true);
     // The wait starts over: "Received" may have stood long before the withdrawal.

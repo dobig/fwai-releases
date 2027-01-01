@@ -1,12 +1,11 @@
+import {
+  receivedRequestStatusCopy,
+  sentRequestStatusCopy,
+} from "@t3tools/client-runtime/fwai/agent-request-copy";
 import { AGENT_HANDLE_REQUEST, type AgentRequest } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
-import {
-  proposalSummaryCopy,
-  receivedRequestStatusCopy,
-  sentRequestStatusCopy,
-  wasHandledByAgent,
-} from "./assistantCopy";
+import { proposalSummaryCopy, wasHandledByAgent } from "./assistantCopy";
 
 const m = ((text: string) => `translated: ${text}`) as never;
 const request = (action: object | null, decided: object | null = null, summary = "Its own words") =>

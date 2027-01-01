@@ -84,7 +84,7 @@ it.effect("shows a guide the relay could not answer for once its push channel is
     });
     guides.setConditions({
       account: { id: "alice" },
-      context: { agentOn: true, agentInvitable: false },
+      context: { agentOn: true, agentInvitable: false, agentJobs: "off" },
       clear: true,
     });
     yield* Effect.promise(() => guides.check());

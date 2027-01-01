@@ -5,6 +5,8 @@ import { initialWindowMetrics } from "react-native-safe-area-context";
 
 import { pageRoute, sheetRoute } from "../features/layout/route-options";
 import { DeleteAccountScreen } from "./account/DeleteAccountScreen";
+import { BotJobSheet } from "./botJobs/BotJobSheet";
+import { BotJobsSheet } from "./botJobs/BotJobsSheet";
 import { ChatAddBotSheet } from "./chat/ChatAddBotSheet";
 import { ChatBotCapSheet } from "./chat/ChatBotCapSheet";
 import { ChatBotModelPickerSheet } from "./chat/ChatBotModel";
@@ -98,6 +100,16 @@ export const FWAI_THREAD_PAGE_SCREENS = {
  * review, after the agents sheet.
  */
 export const FWAI_THREAD_SHEET_SCREENS = {
+  // fwai Bot's jobs, from its window's bar, and one of them.
+  BotJobs: createNativeStackScreen({
+    screen: BotJobsSheet,
+    options: sheetRoute({ detent: 0.85, androidMaxDetent: 0.95, itemStyle: "editor" }),
+  }),
+  BotJob: createNativeStackScreen({
+    screen: BotJobSheet,
+    // One height on Android: its answers bar is at the bottom, which a lower detent would cut off.
+    options: sheetRoute({ detent: 0.92, androidMaxDetent: 0.92, itemStyle: "editor" }),
+  }),
   ThreadLinks: createNativeStackScreen({
     screen: ThreadLinksSheet,
     options: sheetRoute({ detent: 0.55, androidMaxDetent: 0.95 }),

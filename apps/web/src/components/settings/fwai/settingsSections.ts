@@ -4,6 +4,7 @@ import { FWAI_BOT_NAME } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { FOCUS_COPY } from "../../../fwai/focus/focusCopy";
+import { fwaiWebFeatureOpen } from "../../../fwai/fwaiFeatureEnvironment";
 import { FWAI_FOCUS } from "../../../fwaiFeatures";
 
 import type { SettingsPath, SettingsSearchItem, SettingsSearchScope } from "../settingsSearch";
@@ -83,6 +84,14 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
       msg({ context: "settings search keyword" })`personal agent`,
       "personal agent assistant ask colleagues permissions read act environment on off",
     ],
+    cloudOnly: true,
+  },
+  {
+    id: "agent-cost",
+    title: msg("Quota project"),
+    to: "/settings/agent",
+    hidden: !fwaiWebFeatureOpen("botJobs"),
+    searchTerms: ["fwai bot cost quota billing project allowance usage"],
     cloudOnly: true,
   },
   {

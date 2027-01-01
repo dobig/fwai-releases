@@ -14,6 +14,7 @@ export interface TreeRowProps {
   /** Centered on the title's first line, such as a status dot. */
   readonly leading: ReactNode;
   readonly title: string;
+  readonly titleLines?: number; // fwai: all of the title without it
   /** The second line: short segments such as status, elapsed time and model. */
   readonly meta?: ReactNode;
   /** Below the title and meta lines, outside the band the controls center on. */

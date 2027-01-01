@@ -196,6 +196,7 @@ import * as OrchestratorFwai from "./fwai/OrchestratorFwai.ts"; // fwai:
 import { makeFollowUpOwner } from "./fwai/agentWindowFollowup.ts"; // fwai:
 import { isTaskApprovalWake } from "./fwai/taskApprovalWake.ts"; // fwai:
 import * as FwaiAgentWindowProject from "./fwai/agentWindowProject.ts"; // fwai:
+import { answersForAgent } from "../personalAgent/jobs/jobWordsSent.ts"; // fwai:
 import * as EffectOutbox from "./EffectOutbox.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
@@ -843,6 +844,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "link_task.mark-stopped": // fwai:
     case "delegated_task.worktree-kept": // fwai:
     case "scheduled_task.empty-run": // fwai:
+    case "agent_window.reply-completed": // fwai:
       return FwaiFields.commandThreadId(command); // fwai:
     case "thread.fork":
     case "thread.merge_back":
@@ -13183,6 +13185,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.decision === undefined ? {} : { decision: command.decision }),
         ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
         ...(answers === undefined ? {} : { answers }),
+        ...(command.actingAccountId && { answeredByAccountId: command.actingAccountId }), // fwai: no word of the owner's
       };
       const emitEvent = emit(events, command);
       const requestNode = context.node;
@@ -13416,7 +13419,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             requestId: command.requestId,
             ...(command.decision === undefined ? {} : { decision: command.decision }),
             ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
-            ...(answers === undefined ? {} : { answers }),
+            ...(answers === undefined
+              ? {}
+              : { answers: answersForAgent(command, answers, approvalTurnItem) }), // fwai:
           },
         } satisfies PendingOrchestrationEffectV2,
       ]);
@@ -18379,6 +18384,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "link_task.mark-stopped": // fwai:
       case "delegated_task.worktree-kept": // fwai:
       case "scheduled_task.empty-run": // fwai:
+      case "agent_window.reply-completed": // fwai:
         yield* fwai.dispatch(command, events, effects); // fwai:
         break; // fwai:
       case "provider-session.detach":

@@ -145,7 +145,11 @@ export function TreeRowBody(
       <View className="min-w-0 flex-1" style={{ marginLeft: MARK_GAP }}>
         <View className="flex-row items-start gap-2" onLayout={props.onHeaderBandLayout}>
           <View className="min-w-0 flex-1 gap-0.5">
-            <AppText textRole="footnote" className={TITLE_CLASS}>
+            <AppText
+              textRole="footnote"
+              className={TITLE_CLASS}
+              numberOfLines={props.titleLines} // fwai:
+            >
               {props.title}
             </AppText>
             {props.meta ? (

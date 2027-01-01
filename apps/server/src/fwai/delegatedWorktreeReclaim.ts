@@ -53,8 +53,13 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 export const reclaimTrigger = (
   event: OrchestrationV2DomainEvent,
 ): (OrchestrationV2Subagent & { readonly childThreadId: ThreadId }) | null => {
-  if (event.type !== "subagent.updated") return null;
-  const task = event.payload;
+  return event.type === "subagent.updated" ? reclaimableTask(event.payload) : null;
+};
+
+/** The task `reclaimTrigger` looks for, from its record. */
+export const reclaimableTask = (
+  task: OrchestrationV2Subagent,
+): (OrchestrationV2Subagent & { readonly childThreadId: ThreadId }) | null => {
   const childThreadId = task.childThreadId;
   if (
     childThreadId === null ||
@@ -284,10 +289,17 @@ export const reclaimWorktree = Effect.fn("DelegatedWorktreeReclaim.reclaimWorktr
 export class DelegatedWorktreeReclaim extends Context.Service<
   DelegatedWorktreeReclaim,
   {
-    /** Reclaims the worktree of a task `reclaimTrigger` returned; null when it had none. */
+    /**
+     * Reclaims the worktree of a task `reclaimTrigger` returned; null when it had none, or it is
+     * kept for more work (`keepWhile`).
+     */
     readonly reclaim: (
       task: OrchestrationV2Subagent & { readonly childThreadId: ThreadId },
     ) => Effect.Effect<DelegatedWorktreeOutcome | null>;
+    /** Leaves a child's worktree alone while `keeps` says so: a job of fwai Bot's still needs it. */
+    readonly keepWhile: (
+      keeps: (threadId: ThreadId) => Effect.Effect<boolean>,
+    ) => Effect.Effect<void>;
     /** The error a send to a reclaimed child gets, or null when the thread can take it. */
     readonly sendRefusal: (threadId: ThreadId) => Effect.Effect<string | null>;
   }
@@ -307,6 +319,8 @@ const make = Effect.gen(function* () {
   >();
   // One at a time: removals in the same repository take Git's worktree lock.
   const serial = yield* Semaphore.make(1);
+
+  let keeps: (threadId: ThreadId) => Effect.Effect<boolean> = () => Effect.succeed(false);
 
   const inside = (root: string, target: string) => {
     const relative = path.relative(path.resolve(root), path.resolve(target));
@@ -336,7 +350,7 @@ const make = Effect.gen(function* () {
     function* (task: OrchestrationV2Subagent & { readonly childThreadId: ThreadId }) {
       const child = yield* projections.getThreadShell(task.childThreadId);
       const parent = yield* projections.getThreadShell(task.threadId);
-      if (child === null || parent === null) return null;
+      if (child === null || parent === null || (yield* keeps(child.id))) return null;
       const worktreePath = ownWorktree({
         child,
         parent,
@@ -403,7 +417,13 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => null),
   );
 
-  return DelegatedWorktreeReclaim.of({ reclaim, sendRefusal });
+  const keepWhile = Effect.fn("DelegatedWorktreeReclaim.keepWhile")((next: typeof keeps) =>
+    Effect.sync(() => {
+      keeps = next;
+    }),
+  );
+
+  return DelegatedWorktreeReclaim.of({ reclaim, keepWhile, sendRefusal });
 });
 
 export const layer = Layer.effect(DelegatedWorktreeReclaim, make);

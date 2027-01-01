@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
   MessageId,
   NodeId,
   type OrchestrationV2Command,
@@ -12,6 +13,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -268,6 +270,76 @@ it.effect("records the collaborator a run acts for, and none for the owner", () 
     assert.isFalse(isOwnerRun(collaboratorRun!));
     assert.isUndefined(ownerRun?.actingAccountId);
     assert.isTrue(isOwnerRun(ownerRun!));
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("records which collaborator answered a question, and nobody for the owner", () =>
+  Effect.gen(function* () {
+    yield* createThread(threadId);
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const sessionId = ProviderSessionId.make("session:answers");
+    yield* store.apply({
+      id: EventId.make("session:answers"),
+      type: "provider-session.attached",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: sessionId,
+        driver: adapter.driver,
+        providerInstanceId: instanceId,
+        status: "ready",
+        cwd: "/repo",
+        model: "gpt-5",
+        capabilities: CodexProviderCapabilities,
+        createdAt: now,
+        updatedAt: now,
+        lastError: null,
+      },
+    });
+    for (const [name, principal] of [
+      ["theirs", collaborator],
+      ["own", ownerOverRelay],
+    ] as const) {
+      const requestId = RuntimeRequestId.make(name);
+      yield* store.apply({
+        id: EventId.make(`request:${name}`),
+        type: "runtime-request.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: requestId,
+          nodeId: NodeId.make(`node:${name}`),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "live", providerSessionId: sessionId },
+          createdAt: now,
+          resolvedAt: null,
+        },
+      });
+      yield* orchestrator.dispatch(
+        withMessageAuthor(
+          {
+            type: "runtime-request.respond",
+            commandId: CommandId.make(`answer:${name}`),
+            threadId,
+            requestId,
+            answers: { q: "merge" },
+          },
+          principal,
+        ),
+      );
+    }
+    const by = (name: string) =>
+      Effect.map(store.getRuntimeRequest(threadId, RuntimeRequestId.make(name)), (request) => [
+        request?.status,
+        request?.answeredByAccountId,
+      ]);
+    assert.deepEqual(yield* by("theirs"), ["resolved", collaborator.accountId]);
+    assert.deepEqual(yield* by("own"), ["resolved", undefined]);
   }).pipe(Effect.provide(layerTest)),
 );
 

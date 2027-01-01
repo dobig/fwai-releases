@@ -25,6 +25,10 @@ import {
   useEnvironmentServerConfig,
   useThreadReportedModelSelection,
 } from "../../state/entities";
+import { useWithoutTaskAskCards } from "../../fwai/botJobs/taskAsksState"; // fwai:
+import { useBotHidesMessage } from "../../fwai/botJobs/botWindowHistory"; // fwai:
+import { useBotWindowStatus, useBotWorksQuietly } from "../../fwai/botJobs/botWindowStatus"; // fwai:
+import { statusBarsHeight } from "../../fwai/statusBarsHeight"; // fwai:
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
@@ -573,7 +577,14 @@ function ThreadDetailBody(
     environmentId: props.environmentId,
     threadId: props.selectedThread.id,
   });
-  const composerError = messages(
+  // fwai: those whose cards show above the composer need no pill
+  const uncardedChildInputs = useWithoutTaskAskCards(
+    { environmentId: props.environmentId, threadId: props.selectedThread.id },
+    childThreadInputs,
+  );
+  const worksQuietly = useBotWorksQuietly(props.selectedThreadDetailRef); // fwai: a turn of the Bot's that shows nothing
+  const threadComposerError = messages(
+    // fwai: renamed from composerError
     useAtomValue(threadComposerErrorsAtom)[selectedThreadKey]?.message ?? null,
   );
   const preferences = useAtomValue(mobilePreferencesAtom);
@@ -585,6 +596,7 @@ function ThreadDetailBody(
     : false;
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
   const hasSubagents = useThreadHasSubagents(props.selectedThreadDetailRef);
+  const isBotJobsWindow = FwaiDetail.useIsBotJobsWindow(props.selectedThreadDetailRef); // fwai: no "Agents" row there
   const fwaiLinks = FwaiDetail.useFwaiThreadLinks(props.environmentId, props.selectedThread.id); // fwai:
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
@@ -902,7 +914,7 @@ function ThreadDetailBody(
       },
     };
   })();
-  const statusLines = [userActionLine, lifecycleLine].filter((line) => line !== null);
+  const threadStatusLines = [userActionLine, lifecycleLine].filter((line) => line !== null);
   const goalPresentation =
     props.selectedThread.goal !== null && contentPresentationKind === "ready"
       ? presentProviderGoal(props.selectedThread.goal, props.activeThreadBusy, messages)
@@ -927,7 +939,7 @@ function ThreadDetailBody(
     setGoalSheetThreadKey(null);
   }
   const goalSheetOpen = goalSheetThreadKey === selectedThreadKey && goalPresentation !== null;
-  const floatingStatus = ((): FloatingWorkingStatus | null => {
+  const threadFloatingStatus = ((): FloatingWorkingStatus | null => {
     const connectionStatus = connectionFloatingStatus(
       {
         connectionError: props.connectionError,
@@ -977,11 +989,11 @@ function ThreadDetailBody(
     if (props.creationState?.kind === "failed") {
       return null;
     }
-    const childInput = childThreadInputs[0];
+    const childInput = uncardedChildInputs[0]; // fwai:
     if (childInput && contentPresentationKind === "ready") {
       return {
         kind: "child-input",
-        label: childThreadInputsTitle(childThreadInputs, messages),
+        label: childThreadInputsTitle(uncardedChildInputs, messages),
         accessibilityLabel: childInput.hasPendingApprovals
           ? gt`Open approval from ${{ title: childInput.title }}`
           : gt`Open question from ${{ title: childInput.title }}`,
@@ -1027,11 +1039,25 @@ function ThreadDetailBody(
     }
     return null;
   })();
+  // fwai: the Bot's window keeps few of them
+  const { composerError, floatingStatus, statusLines } = useBotWindowStatus({
+    threadRef: props.selectedThreadDetailRef,
+    thread: props.selectedThread,
+    providers: props.serverConfig?.providers,
+    working: props.activeWorkStartedAt !== null || props.activeThreadBusy,
+    refused: threadComposerError,
+    status: threadFloatingStatus,
+    lines: threadStatusLines,
+    onResume: props.onResumeQueue,
+    onSend: props.onSendCommand,
+  });
   const showWorkingControl = floatingStatus !== null;
   const fwaiShared = FwaiDetail.fwaiSharedThreadAccess(props); // fwai:
+  const shownDeviceCount = isBotJobsWindow ? 0 : devicePreviewCount; // fwai:
+  const shownTabCount = isBotJobsWindow ? 0 : browserTabCount; // fwai:
   const queuedOrLinked = queuedCount + fwaiLinks.count; // fwai: the linked pill shares the capsule
   const showFloatingStatus =
-    showWorkingControl || queuedOrLinked > 0 || devicePreviewCount > 0 || browserTabCount > 0; // fwai:
+    showWorkingControl || queuedOrLinked > 0 || shownDeviceCount > 0 || shownTabCount > 0; // fwai:
   const selectedThreadFeed = props.selectedThreadFeed;
   // A palette message result opens the thread at that message: earlier
   // history loads until the message is in the feed, which then scrolls to it.
@@ -1041,6 +1067,7 @@ function ThreadDetailBody(
   const jumpMessageLoaded =
     jumpMessageId !== null &&
     selectedThreadFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpMessageId));
+  const jumpMessageHidden = useBotHidesMessage(props.selectedThreadDetailRef, jumpMessageId); // fwai:
   const historyForJump = props.historyControls;
   // History down to the message in one request; another page if it is not
   // there yet.
@@ -1057,7 +1084,8 @@ function ThreadDetailBody(
   useEffect(() => {
     if (jumpMessageId === null || jumpMessageLoaded || contentPresentationKind !== "ready") return;
     if (historyForJump?.loading) return;
-    if (!jumpHistoryUnloaded || historyForJump?.error !== null) {
+    if (jumpMessageHidden || !jumpHistoryUnloaded || historyForJump?.error !== null) {
+      // fwai:
       finishThreadMessageJump(selectedThreadKey);
       return;
     }
@@ -1068,6 +1096,7 @@ function ThreadDetailBody(
     historyForJump?.loading,
     jumpHistoryUnloaded,
     jumpMessageId,
+    jumpMessageHidden,
     jumpMessageLoaded,
     selectedThreadKey,
   ]);
@@ -1218,7 +1247,7 @@ function ThreadDetailBody(
       windowHeight: screenAreaHeight,
       keyboardHeight: keyboardStickyEnabled ? -keyboardTranslation.value : 0,
       navigationHeaderHeight,
-      composerOverlapHeight,
+      composerOverlapHeight: composerOverlapHeight + statusBarsHeight.value, // fwai: and the lines above
     }),
     flexGrow: 0,
   }));
@@ -1281,6 +1310,12 @@ function ThreadDetailBody(
   const userInputCardTop = useSharedValue(0);
   const composerPopoverHeight = useSharedValue(0);
   const { freeze, scrollMessageToEnd } = useSecretKeyboardHold(useKeyboardScrollToEnd({ listRef })); // fwai:
+  // fwai: a click on one of fwai Bot's jobs brings its window to the end
+  const fwaiOpensAtEnd = FwaiDetail.useThreadEnd(selectedThreadKey, () => {
+    void scrollMessageToEnd({ animated: false, closeKeyboard: false }).catch(() => {
+      freeze.set(false);
+    });
+  });
   const reduceMotion = useReducedMotion();
   const floatingCoverageTarget = showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0;
   const floatingControlCoverage = useDerivedValue(
@@ -1694,7 +1729,7 @@ function ThreadDetailBody(
                     feed={props.selectedThreadFeed}
                     childThreadInputs={childThreadInputs}
                     onOpenAgents={
-                      hasSubagents
+                      hasSubagents && !isBotJobsWindow // fwai:
                         ? () => {
                             Keyboard.dismiss();
                             if (props.onOpenAgentsInspector) {
@@ -1716,7 +1751,9 @@ function ThreadDetailBody(
                           thread={props.selectedThread}
                           workspace={props.missingWorkspace}
                         />
-                      ) : null
+                      ) : (
+                        <FwaiDetail.JobThreadQuestions threadRef={props.selectedThreadDetailRef} /> // fwai:
+                      )
                     }
                     worktreeSetup={props.worktreeSetup}
                     preparingWorktree={
@@ -1736,14 +1773,14 @@ function ThreadDetailBody(
                     contentPresentation={props.contentPresentation}
                     syncing={props.syncing}
                     threadTitle={props.selectedThread.title}
-                    latestRun={props.activityRun}
-                    activeWorkStartedAt={props.activeWorkStartedAt}
+                    latestRun={worksQuietly ? null : props.activityRun} // fwai:
+                    activeWorkStartedAt={worksQuietly ? null : props.activeWorkStartedAt} // fwai:
                     runlessWorkActive={props.runlessWorkActive ?? false}
                     listRef={listRef}
                     freeze={freeze}
                     anchorMessageId={anchorMessageId}
                     resumePosition={resumePosition}
-                    openAtLastUserMessage={openAtLastUserMessage}
+                    openAtLastUserMessage={openAtLastUserMessage && !fwaiOpensAtEnd} // fwai:
                     jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
                     onJumpedToMessage={FwaiDetail.jumpLanded(props, canCiteAssistantText)} // fwai:
                     contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
@@ -1866,12 +1903,12 @@ function ThreadDetailBody(
                     }
                     lift={floatingControlLift}
                     devicePreview={
-                      devicePreviewCount > 0
+                      shownDeviceCount > 0 // fwai:
                         ? { count: devicePreviewCount, onPress: openDevicePreview }
                         : null
                     }
                     browserPreview={
-                      browserTabCount > 0
+                      shownTabCount > 0 // fwai:
                         ? { count: browserTabCount, onPress: () => openBrowserPreview() }
                         : null
                     }
@@ -1941,7 +1978,7 @@ function ThreadDetailBody(
                         onClose={props.onCloseSideChats}
                       />
                     ) : null}
-                    {props.onCloseBackground && backgroundLine ? (
+                    {props.onCloseBackground && backgroundLine && !isBotJobsWindow ? (
                       <ThreadStatusLine
                         line={backgroundLine}
                         iconColor={themeVariables["--color-icon-subtle"]}
@@ -1958,7 +1995,7 @@ function ThreadDetailBody(
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}
-                    {props.canOperateThread ? (
+                    {props.canOperateThread && !isBotJobsWindow ? ( // fwai:
                       <ManagedRuntimeModeNotice
                         threadKey={selectedThreadKey}
                         threadRuntimeMode={props.selectedThread.runtimeMode}
@@ -2152,14 +2189,18 @@ function ThreadDetailBody(
                             ? props.activePendingApproval.supportsFeedback
                               ? gt`Send feedback to decline this request`
                               : gt`Send a message to decline and redirect the agent`
-                            : gt`Ask anything`
+                            : isBotJobsWindow // fwai:
+                              ? gt`Message fwai Bot`
+                              : gt`Ask anything`
                         }
                         contentMaxWidth={contentMaxWidth}
                         draftControls={props.draftMode?.controls(draftViewportHeight)}
                         connectionState={props.connectionStateLabel}
                         environmentLabel={props.environmentLabel}
                         selectedThread={props.selectedThread}
-                        compactBeforeSend={props.compactBeforeSend ?? null}
+                        compactBeforeSend={
+                          isBotJobsWindow ? null : (props.compactBeforeSend ?? null)
+                        } // fwai:
                         hasCompactableConversation={
                           hasCompactableConversation && !props.isCompacting
                         }

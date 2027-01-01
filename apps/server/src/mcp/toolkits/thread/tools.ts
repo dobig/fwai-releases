@@ -169,7 +169,11 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
   }),
   success: Schema.Union([
     FwaiSchema.pendingRequestListResult, // fwai: upstream's { requestIds } and approvals
-    Schema.Struct({ requestId: RuntimeRequestId, questions: Schema.Array(question) }),
+    Schema.Struct({
+      requestId: RuntimeRequestId,
+      questions: Schema.Array(question),
+      ...FwaiSchema.questionNumberFields, // fwai:
+    }),
     FwaiSchema.pendingRequestDeniedResult, // fwai:
     OrchestrationV2DispatchCommandResult,
   ]),

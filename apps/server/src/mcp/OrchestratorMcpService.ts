@@ -173,6 +173,7 @@ import * as FwaiCallerRun from "./fwai/callerRun.ts"; // fwai:
 import { secretListProject } from "./fwai/currentAgentWindow.ts"; // fwai:
 import * as FwaiWindow from "./fwai/agentWindowDelegation.ts"; // fwai:
 import * as FwaiWindowThreads from "./fwai/agentWindowThreads.ts"; // fwai:
+import * as FwaiJobs from "./fwai/jobs/delegation.ts"; // fwai:
 import * as FwaiScheduledTask from "./fwai/scheduledTaskFields.ts"; // fwai:
 import * as FwaiSecretWait from "./fwai/secretRequestWait.ts"; // fwai:
 import * as FwaiSecretSite from "./fwai/secretSite.ts"; // fwai:
@@ -3127,7 +3128,8 @@ const make = Effect.gen(function* () {
       }
       yield* FwaiCallerRun.refuseGroupSecretCard(vaultApproval); // fwai: a group run asks no card
       const fwaiSite = FwaiSecretSite.cardSite(input, delivery, fwaiPage); // fwai:
-      const record = (secretStatus: "pending" | "cancelled") =>
+      const record = (secretStatus: "pending" | "cancelled", fwaiEnd?: { expired: true }) =>
+        // fwai:
         threadManagement
           .dispatch({
             type: "secret_request.record",
@@ -3149,6 +3151,7 @@ const make = Effect.gen(function* () {
             secretStatus,
             ...(vaultApproval === undefined ? {} : { vault: vaultApproval }),
             ...fwaiSite, // fwai:
+            ...fwaiEnd, // fwai:
           })
           .pipe(
             Effect.mapError((error) =>
@@ -3180,8 +3183,9 @@ const make = Effect.gen(function* () {
                 ),
               ),
             ),
+            FwaiSecretWait.closeExpired(record("cancelled", { expired: true })), // fwai:
           ),
-        (_, exit) => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Effect.void : closeCard),
+        (_, exit) => (Exit.isSuccess(exit) ? Effect.void : closeCard), // fwai: expired is closed above
       );
       if (Option.isSome(answered) && answered.value.kind === "cancelled_in_run") {
         // Let fast steers reach the provider before returning cancelled; bounded so adapters
@@ -3424,11 +3428,12 @@ const make = Effect.gen(function* () {
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
         yield* FwaiWindowThreads.checkApproveForUser(callerScope, threadManagement, input); // fwai:
+        const taskInput = yield* FwaiJobs.remoteJobTask(callerScope.thread?.threadId, input); // fwai:
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
-          ...input,
+          ...taskInput, // fwai:
           ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
         });
@@ -3563,6 +3568,9 @@ const make = Effect.gen(function* () {
           // ThreadManagementService.dispatch is the chokepoint for this command
           // type's own enablement check, using the same command id and its
           // receipt-replay exemption, so no separate assert runs here.
+          // fwai: written down before it is sent, so a crash in between shows as a job never started
+          const fwaiCall = { commandId, input, title, again: isRetryOfAcceptedDelegation }; // fwai: replay
+          const fwaiJob = yield* FwaiJobs.prepareJob(parent.thread.id, fwaiCall); // fwai:
           const result = yield* threadManagement
             .dispatch({
               type: "delegated_task.request",
@@ -3573,7 +3581,7 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: yield* FwaiWindow.taskBrief(parent.thread.id, taskPrompt(input)), // fwai:
+              task: fwaiJob.brief(yield* FwaiWindow.taskBrief(parent.thread.id, taskPrompt(input))), // fwai:
               ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
               runtimeMode,
@@ -3594,6 +3602,7 @@ const make = Effect.gen(function* () {
                       `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
                     ),
               ),
+              Effect.tapError(() => fwaiJob.undo), // fwai: refused, so the job never had it
             );
           const taskEvent = result.storedEvents.find(
             (stored) =>

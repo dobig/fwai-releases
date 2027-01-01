@@ -20,6 +20,8 @@ import * as LinkService from "../../link/LinkService.ts";
 import { RpcInstrumentation } from "../../observability/RpcInstrumentation.ts";
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../orchestration-v2/ThreadMessageIntake.ts";
+import * as JobAsks from "../../personalAgent/jobs/JobAsks.ts";
+import * as JobFeed from "../../personalAgent/jobs/JobFeed.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import type * as PreviewManager from "../../preview/Manager.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
@@ -106,6 +108,8 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
   const desktopCalls = yield* FwaiDesktopCalls.FwaiDesktopCalls;
   const clientActions = yield* FwaiClientActions.FwaiClientActions;
   const confirmCards = yield* FwaiConfirmCards.FwaiConfirmCards;
+  const jobs = yield* JobFeed.JobFeed;
+  const jobAsks = yield* JobAsks.JobAsks;
   // This connection's client reports, dropped when it closes.
   const clientPreferences = yield* (yield* FwaiClientPreferences.FwaiClientPreferences).connect(
     caller,
@@ -244,6 +248,12 @@ export const make = Effect.fn("FwaiWsHandlers.make")(function* (session: {
     // Owner only: ThreadAccessPolicy and the service keep collaborators out; no MCP tool answers.
     [M.confirmCardsSubscribe]: (_input) => confirmCards.subscribe(caller),
     [M.confirmCardsAnswer]: (input) => confirmCards.answer(caller, input),
+    // The owner's only: collaborators are refused by ThreadAccessPolicy.
+    [M.jobsSubscribe]: (_input) => jobs.subscribe,
+    [M.jobsOlder]: (input) => jobs.older(input),
+    [M.jobsGet]: (input) => jobs.get(input.job),
+    [M.jobsApply]: (input) => jobs.apply(input, session.sessionId),
+    [M.jobsAsks]: (_input) => jobAsks.subscribe,
     // Plugins: owner only (scopes, ThreadAccessPolicy and the services).
     ...pluginHandlers,
   });

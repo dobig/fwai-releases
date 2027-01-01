@@ -11,6 +11,8 @@ import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 import { type M, mSource, useMessages } from "gt-react";
 import { useContext } from "react";
 
+import { isBotJobsWindow, useIsBotJobsWindow } from "../fwai/botJobs/botJobsState"; // fwai:
+import { withoutBotCode } from "../fwai/botJobs/withoutBotCode"; // fwai:
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../diffPanelStore";
 import type { MessageResolver } from "../i18n/messages";
@@ -163,7 +165,7 @@ function readActiveCopyReferenceTarget(
       diffSelection,
       sideThreadTitle,
       panelEnvironmentId,
-      thread,
+      thread: withoutBotCode(thread, thread !== null && isBotJobsWindow(thread.threadRef)), // fwai:
       hostedAppUrl: configuredHostedAppUrl(),
     },
     resolve,
@@ -191,6 +193,7 @@ export function useActiveCopyReferenceTarget(
 ): ActiveReferenceCopyTarget | null {
   const messages = useMessages();
   const { panelRef, fallbackEnvironmentId, fallbackIssueUrl, workspaceRoot, thread } = input;
+  const isBotJobs = useIsBotJobsWindow(thread?.threadRef ?? null); // fwai:
   const activeSurface = useRightPanelStore((state) =>
     selectActiveRightPanelSurface(state.byThreadKey, panelRef),
   );
@@ -261,7 +264,7 @@ export function useActiveCopyReferenceTarget(
       diffSelection,
       sideThreadTitle: sideThreadShell?.title ?? null,
       panelEnvironmentId,
-      thread,
+      thread: withoutBotCode(thread, isBotJobs), // fwai:
       hostedAppUrl: configuredHostedAppUrl(),
     },
     messages,

@@ -301,6 +301,26 @@
       "types": "./src/fwaiInlineOptionsBlock.ts",
       "import": "./src/fwaiInlineOptionsBlock.ts"
     },
+    "./fwaiInlineOptionsMessage": {
+      "types": "./src/fwaiInlineOptionsMessage.ts",
+      "import": "./src/fwaiInlineOptionsMessage.ts"
+    },
+    "./fwaiThreadOwner": {
+      "types": "./src/fwaiThreadOwner.ts",
+      "import": "./src/fwaiThreadOwner.ts"
+    },
+    "./fwaiSkillApproval": {
+      "types": "./src/fwaiSkillApproval.ts",
+      "import": "./src/fwaiSkillApproval.ts"
+    },
+    "./fwaiQuietReply": {
+      "types": "./src/fwaiQuietReply.ts",
+      "import": "./src/fwaiQuietReply.ts"
+    },
+    "./fwaiJobCards": {
+      "types": "./src/fwaiJobCards.ts",
+      "import": "./src/fwaiJobCards.ts"
+    },
     "./fwaiPluginBridge": {
       "types": "./src/fwaiPluginBridge.ts",
       "import": "./src/fwaiPluginBridge.ts"

@@ -75,6 +75,8 @@ async function openApp(
         account="alice"
         agentOn={agentOn}
         agentInvitable={!agentOn && options.agentInvitable === true}
+        agentJobs="off"
+        atAgentWindow={false}
         clear
       />
     </>
@@ -156,11 +158,11 @@ it("is a dialog to use by keyboard: focus inside, Escape skips, focus back where
   const composer = app.getByRole("button", { name: "Composer" });
   (composer.element() as HTMLElement).focus();
   await app.setAgent(true);
-  await expect.element(dialog).toHaveAccessibleName("Hello, I'm fwai Bot");
+  await expect.element(dialog).toHaveAccessibleName("Meet fwai Bot");
   await expect.element(page.getByRole("button", { name: "Next" })).toHaveFocus();
   await userEvent.keyboard("{Enter}");
-  await expect.element(dialog).toHaveAccessibleName("I'll step aside whenever you like");
-  await expect.element(dialog).toHaveAccessibleDescription(/Right-click me/u);
+  await expect.element(dialog).toHaveAccessibleName("Move or hide fwai Bot");
+  await expect.element(dialog).toHaveAccessibleDescription(/Right-click/u);
   // Outside the dialog a click does nothing.
   await userEvent.click(document.body, { position: { x: 4, y: 4 }, force: true });
   await expect.element(dialog).toBeVisible();
@@ -180,7 +182,7 @@ it("waits while another dialog is open, and is not marked meanwhile", async () =
   await expect.poll(() => app.guides.getSnapshot()).toBeNull();
   expect(relay.seen).toEqual([]);
   other.remove();
-  await expect.element(dialog).toHaveAccessibleName("Hello, I'm fwai Bot");
+  await expect.element(dialog).toHaveAccessibleName("Meet fwai Bot");
 });
 
 it("takes the figure over the app away while it shows, and gives it back", async () => {
@@ -195,7 +197,7 @@ it("takes the figure over the app away while it shows, and gives it back", async
 });
 
 describe("the invite to turn fwai Bot on", () => {
-  const INVITE = "Want an assistant for your work?";
+  const INVITE = "Meet fwai Bot";
   const button = page.getByRole("button", { name: "Turn on" });
   const LAPTOP = EnvironmentId.make("laptop");
   const state = (enabled: boolean) =>
@@ -232,7 +234,7 @@ describe("the invite to turn fwai Bot on", () => {
     });
   };
 
-  it("turns on, and fwai Bot's own guide follows", async () => {
+  it("turns on, and fwai Bot's own guide follows without saying again who it is", async () => {
     using _browser = await freshBrowser();
     let turnedOn = async () => {};
     await using app = await openInvite({
@@ -244,7 +246,13 @@ describe("the invite to turn fwai Bot on", () => {
     turnedOn = () => app.setAgent(true);
     await expect.element(dialog).toHaveAccessibleName(INVITE);
     await button.click();
-    await expect.element(dialog).toHaveAccessibleName("Hello, I'm fwai Bot");
+    await expect.element(dialog).toHaveAccessibleName("Move or hide fwai Bot");
+    // The picture is that page's too, and there is no page to go back to.
+    await expect
+      .poll(() => document.querySelector('[data-fwai-bot-scene] [data-part="menu"][data-on]'))
+      .not.toBeNull();
+    await expect.element(page.getByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Start chatting" })).toBeVisible();
   });
 
   it("says that Codex can read any file, before it is turned on", async () => {

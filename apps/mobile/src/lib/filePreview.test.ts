@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 // fwai: the feed's colleague names and shared-thread checks reach the account and relay runtimes.
 vi.mock("../features/threads/ColleagueAvatar", () => ({ MessageAuthor: () => null }));
 vi.mock("../state/sharing", () => ({ useIsSharedEnvironment: () => false }));
+vi.mock("../fwai/botJobs/botJobsState", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const never = Atom.make(false);
+  return { botJobs: { availableAtom: () => never }, useIsBotJobsWindow: () => false };
+});
 
 import { inlineFilePreviewKind, isPdfFile } from "./filePreview";
 import { ThreadInlineFilePreview } from "../features/threads/ThreadInlineFilePreview";

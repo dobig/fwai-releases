@@ -1,7 +1,10 @@
 // fwai: the guide that introduces fwai Bot: what it says, in the words its real menu uses.
 import { msg } from "gt-i18n";
 
-import type { FeatureGuide } from "./featureGuides.ts";
+import type { PagedFeatureGuide } from "./featureGuides.ts";
+import { FWAI_BOT_MARK, fwaiBotGuideFor } from "./fwaiBotGuideChoice.ts";
+import { FWAI_BOT_INVITE } from "./fwaiBotInvite.ts";
+import { FWAI_BOT_TOUR } from "./fwaiBotTourCopy.ts";
 
 /** The figure's own menu, on the screen and in the guide. */
 export const AGENT_FIGURE_MENU = {
@@ -13,8 +16,8 @@ export const AGENT_FIGURE_MENU = {
 } as const;
 
 export const FWAI_BOT_GUIDE_SCENE = {
-  ask: msg("Turn this week's meeting notes into one page"),
-  reply: msg("Done. The key points come first."),
+  ask: msg("Sum up this week's meetings"),
+  reply: msg("The summary is ready."),
   menu: [
     AGENT_FIGURE_MENU.still,
     AGENT_FIGURE_MENU.shrink,
@@ -23,28 +26,25 @@ export const FWAI_BOT_GUIDE_SCENE = {
   ],
 } as const;
 
-/** Also true after a turn-on by hand; most people never turned it on themselves. */
-const HELLO = msg(
-  "I'm already on. Just tell me what you need done. If you don't need me, turn me off in Settings → fwai Bot.",
+/** Most people never turned it on themselves, so it says where to turn it off. */
+const WHO_IT_IS = msg(
+  "Your personal AI assistant for tasks and projects. You can turn it off in Settings.",
 );
 
 export const FWAI_BOT_GUIDE = {
-  id: "fwai-bot",
+  id: FWAI_BOT_MARK,
   audience: "either",
-  mayShow: ({ agentOn }) => agentOn,
+  introducedBy: FWAI_BOT_INVITE.id,
+  mayShow: (context, marks) => fwaiBotGuideFor(context, marks) === "own",
   pages: [
-    { title: msg("Hello, I'm fwai Bot"), text: { computer: HELLO, phone: HELLO } },
+    { title: FWAI_BOT_TOUR.meet.title, text: { computer: WHO_IT_IS, phone: WHO_IT_IS } },
     {
-      title: msg("I'll step aside whenever you like"),
+      title: msg("Move or hide fwai Bot"),
       text: {
-        computer: msg(
-          "In our chat I wait at the top right; click me and I come out. Right-click me to shrink me, make me still or turn me off, or drag me anywhere.",
-        ),
-        phone: msg(
-          "Touch and hold me to shrink me, make me still or turn me off. You can also drag me anywhere.",
-        ),
+        computer: msg("Right-click to shrink it, keep it still or close it."),
+        phone: msg("Touch and hold to shrink it, keep it still or close it."),
       },
     },
   ],
   start: msg("Start chatting"),
-} as const satisfies FeatureGuide;
+} as const satisfies PagedFeatureGuide;

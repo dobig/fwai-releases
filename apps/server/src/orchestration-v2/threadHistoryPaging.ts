@@ -14,6 +14,7 @@ import {
   turnItemFoldReplyEntry,
   type TurnFoldReplyEntry,
 } from "@t3tools/shared/turnFoldReplies";
+import { staysInBotWindow } from "../personalAgent/jobs/jobsLive.ts"; // fwai:
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
@@ -652,6 +653,7 @@ export function planDeferredWorkGroups<Row extends HistoryRow>(
       ) {
         if (item.type === "assistant_message") {
           eligible =
+            !staysInBotWindow(row.sourceThreadId) && // fwai: clients fold its words
             item.status === "completed" &&
             item.streaming !== true &&
             item.delivery !== "async" &&

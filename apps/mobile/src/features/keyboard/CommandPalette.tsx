@@ -1,3 +1,5 @@
+import { useIsBotJobsWindow } from "../../fwai/botJobs/botJobsState"; // fwai:
+import { withoutCodeInBotWindow } from "../../fwai/botJobs/botWindowCommands"; // fwai:
 import { useWithoutAgentProjects } from "../../fwai/personalAgent/agentProjects"; // fwai:
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
@@ -256,6 +258,7 @@ export function CommandPalette(props: {
   const sidebarOrderedProjects = useProjectsInSidebarOrder(useWithoutAgentProjects(projects)); // fwai:
   const threads = useVisibleThreadShells();
   const activeThreadRef = parseActiveThreadPath(props.pathname);
+  const isBotJobsWindow = useIsBotJobsWindow(activeThreadRef); // fwai:
   const activeThread = useThreadShell(activeThreadRef);
   const fwaiActions = useFwaiPaletteActions(activeThreadRef, activeThread); // fwai:
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
@@ -476,7 +479,14 @@ export function CommandPalette(props: {
         ["copyThreadReference", gt`Copy PR link or thread`, ["reference", "clipboard"]],
       ] as const;
       actions.push(
-        ...threadActions.map(([command, title, searchTerms]) => ({
+        // fwai:
+        ...(isBotJobsWindow
+          ? withoutCodeInBotWindow(threadActions, {
+              copyThreadReference: gt`Copy thread`,
+              agents: gt`Workbench`,
+            })
+          : threadActions
+        ).map(([command, title, searchTerms]) => ({
           key: command,
           kind: "action" as const,
           title,
@@ -592,6 +602,7 @@ export function CommandPalette(props: {
     activeThread,
     activeThreadRef,
     fwaiActions, // fwai:
+    isBotJobsWindow, // fwai:
     boringSidebarEnabled,
     savePreferences,
     environments.length,

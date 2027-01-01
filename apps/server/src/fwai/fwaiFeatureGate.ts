@@ -1,7 +1,11 @@
 // fwai: phased features (packages/shared/src/fwaiFeatureStages.ts) stay closed on the server, not
 // only in the UI. A collaborator's client may be on another stage; this
 // server's own stage decides what it serves.
-import { type AuthEnvironmentScope, EnvironmentAuthorizationError } from "@t3tools/contracts";
+import {
+  type AuthEnvironmentScope,
+  EnvironmentAuthorizationError,
+  FWAI_JOBS_RPC_SCOPES,
+} from "@t3tools/contracts";
 import type { FwaiStage } from "@t3tools/shared/fwaiDesktopIdentity";
 import {
   FWAI_FEATURE_STAGES,
@@ -25,7 +29,12 @@ export const FWAI_SERVER_ENVIRONMENT: FwaiStage =
 /** What a phased feature serves: its RPCs (with the scope each asks for) and HTTP paths. */
 const FEATURE_RPCS: Readonly<
   Record<string, { readonly feature: FwaiFeature; readonly scope: AuthEnvironmentScope }>
-> = {};
+> = Object.fromEntries(
+  Object.entries(FWAI_JOBS_RPC_SCOPES).map(([method, scope]) => [
+    method,
+    { feature: "botJobs" as const, scope },
+  ]),
+);
 const FEATURE_HTTP_PATHS: Readonly<Record<string, FwaiFeature>> = {};
 
 export interface FwaiFeatureGateConfig {

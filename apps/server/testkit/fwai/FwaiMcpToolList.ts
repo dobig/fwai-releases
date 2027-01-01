@@ -31,6 +31,7 @@ import { PeerLinkRequests } from "../../src/peer/PeerLinkRequests.ts";
 import { PeerLinks } from "../../src/peer/PeerLinks.ts";
 import { RemoteDelegation } from "../../src/peer/RemoteDelegation.ts";
 import * as PersonalAgentService from "../../src/personalAgent/PersonalAgentService.ts";
+import { JobService } from "../../src/personalAgent/jobs/JobService.ts";
 import * as ChatBotService from "../../src/chatBot/ChatBotService.ts";
 import * as LocalExecService from "../../src/fwai/localExec/LocalExecService.ts";
 import * as LocalExecHub from "../../src/fwai/localExec/LocalExecHub.ts";
@@ -104,6 +105,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadShareService.ThreadShareService)({}),
   Layer.mock(LinkService.LinkService)({}),
   Layer.mock(PersonalAgentService.PersonalAgentService)({ isRequestThread: () => false }),
+  Layer.mock(JobService)({ isJobThread: () => false, isOwner: () => false }),
   Layer.mock(ChatBotService.ChatBotService)({}),
   Layer.mock(LocalExecService.LocalExecService)({}),
   Layer.mock(LocalExecHub.LocalExecHub)({}),

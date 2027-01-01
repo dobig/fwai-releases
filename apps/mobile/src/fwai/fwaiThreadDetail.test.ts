@@ -5,6 +5,8 @@ vi.mock("react-native", () => ({
   Keyboard: { dismiss: vi.fn() },
 }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: vi.fn() }));
+vi.mock("./botJobs/botJobsState", () => ({ useIsBotJobsWindow: () => false }));
+vi.mock("./botJobs/JobQuestions", () => ({ JobThreadQuestions: () => null }));
 vi.mock("./fwaiThreadStatusBars", () => ({ FwaiThreadStatusBars: () => null }));
 vi.mock("../features/threads/AgentRequestCards", () => ({ AgentRequestCards: () => null }));
 vi.mock("../features/threads/thread-links", () => ({ useThreadLinkPeerCount: vi.fn() }));

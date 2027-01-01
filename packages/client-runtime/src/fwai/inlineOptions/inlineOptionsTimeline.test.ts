@@ -97,6 +97,8 @@ function setup(initial: OrchestrationV2ThreadProjection) {
   });
   return {
     timeline: () => registry.get(timelineAtom),
+    /** As the feed does while the thread is on screen. */
+    showRows: () => registry.mount(details.visibleTurnItemsAtom(ref)),
     quietRows: () => registry.get(details.quietVisibleTurnItemsAtom(ref)),
     changes: () => changes,
     push: (next: OrchestrationV2ThreadProjection) =>
@@ -131,6 +133,14 @@ describe("makeInlineOptionsTimelineAtom", () => {
       kind: "readonly",
       answer: null,
     });
+    expect(inlineOptionsStatus(thread.timeline(), "a2")).toEqual({ kind: "answerable" });
+  });
+
+  it("has the latest reply while the feed shows the rows too", () => {
+    const first = [user("u1", 1, "plan it"), reply("a1", 2, ASKS)];
+    using thread = setup(projection(first));
+    thread.showRows();
+    thread.push(projection([...first, user("u2", 3, "Local"), reply("a2", 4, ASKS_AGAIN)]));
     expect(inlineOptionsStatus(thread.timeline(), "a2")).toEqual({ kind: "answerable" });
   });
 

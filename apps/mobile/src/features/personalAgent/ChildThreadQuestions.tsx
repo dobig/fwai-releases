@@ -24,7 +24,15 @@ import {
 } from "@t3tools/contracts";
 import { markdownProseDirection } from "@t3tools/shared/textDirection";
 import { T, useGT, useMessages, Var } from "gt-react-native";
-import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type Ref } from "react";
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ComponentProps,
+  type Ref,
+} from "react";
 import { Pressable, ScrollView, View, type TextInputInstance } from "react-native";
 import Animated from "react-native-reanimated";
 
@@ -35,6 +43,7 @@ import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
+import { AskAnswerContext, useWithoutTaskAsks } from "../../fwai/botJobs/taskAsksState";
 import { personalAgentChildQuestionsAtom } from "../../state/personalAgent";
 import { useEnvironmentScope } from "../../state/session";
 import { useThreadCapabilities } from "../../state/sharing";
@@ -93,15 +102,13 @@ function CustomAnswerInput({
         focused.current = false;
         onInputFocusChange(false);
       }}
-      placeholder={
-        props.question.options.length === 0 ? gt`Type your answer` : gt`Or type a custom answer`
-      }
+      placeholder={gt`Type your answer`}
       className="min-h-[48px] rounded-2xl border border-input-border bg-input px-3.5 py-3 font-sans text-base text-foreground"
     />
   );
 }
 
-function ChildQuestion({
+export function ChildQuestion({
   entry,
   onInputFocusChange,
 }: {
@@ -119,6 +126,7 @@ function ChildQuestion({
   const [drafts, setDrafts] = useState<Record<string, PendingUserInputDraftAnswer>>(() =>
     seedUserInputDraftAnswers(userInput.questions, {}),
   );
+  const onAnswer = useContext(AskAnswerContext);
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputs = useRef(new Map<string, TextInputInstance>());
@@ -133,6 +141,7 @@ function ChildQuestion({
     setResponding(true);
     setError(null);
     const result = await send();
+    if (!isAtomCommandInterrupted(result)) onAnswer?.(result._tag === "Success");
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const failure = squashAtomCommandFailure(result);
       setError(errorDisplayMessage(failure, messages) ?? fallback);
@@ -315,7 +324,10 @@ export function ChildThreadQuestions({
   readonly heightStyle: ChildThreadQuestionsHeightStyle;
   readonly onInputFocusChange: (focused: boolean) => void;
 }) {
-  const questions = useAtomValue(personalAgentChildQuestionsAtom(threadRef));
+  const questions = useWithoutTaskAsks(
+    threadRef,
+    useAtomValue(personalAgentChildQuestionsAtom(threadRef)),
+  );
   if (questions.length === 0) return null;
   return (
     <Animated.View style={heightStyle} className="shrink-0 overflow-hidden">

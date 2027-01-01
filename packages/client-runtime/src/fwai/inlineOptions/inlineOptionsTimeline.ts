@@ -14,9 +14,8 @@ import {
 type TurnItemRows = Parameters<typeof inlineOptionsTimelineMessages>[0];
 
 export interface InlineOptionsThreadSource {
-  /** The rows without streamed assistant text: they change with the thread's structure. */
-  readonly quietVisibleTurnItemsAtom: (ref: ScopedThreadRef) => Atom.Atom<TurnItemRows>;
-  readonly visibleTurnItemsAtom: (ref: ScopedThreadRef) => Atom.Atom<TurnItemRows>;
+  /** The rows, held while only streamed assistant text moves; a finished reply's text is whole. */
+  readonly timelineVisibleTurnItemsAtom: (ref: ScopedThreadRef) => Atom.Atom<TurnItemRows>;
   readonly queueWorkflowAtom: (
     ref: ScopedThreadRef,
   ) => Atom.Atom<Pick<ThreadQueueWorkflowState, "queuedRuns"> | null>;
@@ -26,8 +25,7 @@ const NO_TIMELINE = Atom.make<ReadonlyArray<InlineOptionsTimelineMessage>>([]);
 
 /**
  * The thread's user and assistant messages, then the user's own queued ones, which have no row
- * until their run starts. It follows the structure, which a reply's finish changes and its
- * streamed text does not, and reads the finished replies' text from the full rows then. The
+ * until their run starts. It changes when a reply finishes and not with its streamed text. The
  * source is read on first use, so importing a caller never touches a partly mocked module.
  */
 export function makeInlineOptionsTimelineAtom(threadSource: () => InlineOptionsThreadSource) {
@@ -37,8 +35,7 @@ export function makeInlineOptionsTimelineAtom(threadSource: () => InlineOptionsT
     let previous: ReadonlyArray<InlineOptionsTimelineMessage> = [];
     return Atom.make((get) => {
       const source = threadSource();
-      get(source.quietVisibleTurnItemsAtom(ref));
-      const shown = inlineOptionsTimelineMessages(get.once(source.visibleTurnItemsAtom(ref)));
+      const shown = inlineOptionsTimelineMessages(get(source.timelineVisibleTurnItemsAtom(ref)));
       const queued = (get(source.queueWorkflowAtom(ref))?.queuedRuns ?? []).flatMap(
         (queuedRun): ReadonlyArray<InlineOptionsTimelineMessage> =>
           queuedRun.message === undefined ||

@@ -64,9 +64,7 @@ export function usePersonalAgentToggle() {
     if (!current.value.relayLinked || current.value.providerInstanceId === null) {
       openSettings(
         gt`Set up the agent first`,
-        current.value.relayLinked
-          ? gt`Choose its provider and what it may read.`
-          : gt`Link this environment to fwai Connect first.`,
+        current.value.relayLinked ? undefined : gt`Link this environment to fwai Connect first.`,
       );
       return;
     }

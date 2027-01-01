@@ -108,3 +108,15 @@ export const awaitSecretRequest = Effect.fn("FwaiSecretRequestWait.await")(funct
   if (Option.isSome(outcome)) return outcome.value.value;
   return yield* readFailure(new Error("The thread's event stream ended."));
 });
+
+/** Closes a card nobody answered in time; it is recorded that this is why. */
+export const closeExpired =
+  <E>(close: Effect.Effect<unknown, E>) =>
+  <A, E2, R>(answer: Effect.Effect<Option.Option<A>, E2, R>) =>
+    Effect.tap(answer, (given) =>
+      Option.isSome(given)
+        ? Effect.void
+        : Effect.catchCause(Effect.asVoid(close), (cause) =>
+            Effect.logWarning("Could not close a secret request card", { cause }),
+          ),
+    );

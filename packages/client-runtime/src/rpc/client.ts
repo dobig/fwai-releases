@@ -83,6 +83,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.localExecDevicesSubscribe // fwai: the cloud environment's computers
   | typeof WS_METHODS.notificationsSubscribe // fwai: the cloud notification center
   | typeof WS_METHODS.confirmCardsSubscribe // fwai: confirm cards
+  | typeof WS_METHODS.jobsSubscribe // fwai: fwai Bot's jobs
+  | typeof WS_METHODS.jobsAsks // fwai: what its tasks wait on the user for
   | typeof WS_METHODS.pluginsSubscribe // fwai: plugins
   | typeof WS_METHODS.workflowsSubscribe
   | typeof WS_METHODS.workflowsCounts

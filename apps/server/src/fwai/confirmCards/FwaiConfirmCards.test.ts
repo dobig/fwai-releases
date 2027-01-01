@@ -3,6 +3,8 @@ import {
   type AuthAccountPrincipal,
   FWAI_CONFIRM_CARD_EXPIRY_MS,
   FWAI_CONFIRM_CARD_SHORT_WAIT_MS,
+  type FwaiConfirmCardError,
+  type FwaiConfirmCardId,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -72,6 +74,39 @@ it.effect("the owner's approval lets the waiting call go ahead; a denial refuses
       expect(yield* Fiber.join(waiting)).toBe(decision === "approve" ? "approved" : "denied");
       expect(yield* service.pending).toEqual([]);
     }
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("how a card ended can be told, also when two answer it at once", () =>
+  Effect.gen(function* () {
+    const service = yield* FwaiConfirmCards.FwaiConfirmCards;
+    const end = Effect.fnUntraced(function* (
+      by: (cardId: FwaiConfirmCardId) => Effect.Effect<unknown, FwaiConfirmCardError>,
+    ) {
+      yield* service.confirm(call(claude)).pipe(Effect.forkChild);
+      const { cardId } = yield* openCard(service);
+      expect(yield* service.endOf(cardId)).toBeNull();
+      yield* by(cardId);
+      return yield* service.endOf(cardId);
+    });
+    const answer = (decision: "approve" | "deny") => (cardId: FwaiConfirmCardId) =>
+      service.answer(owner, { cardId, decision });
+    expect(yield* end(answer("approve"))).toBe("approved");
+    expect(yield* end(answer("deny"))).toBe("denied");
+    expect(yield* end(service.withdraw)).toBe("withdrawn");
+    expect(yield* end(() => TestClock.adjust(FWAI_CONFIRM_CARD_EXPIRY_MS))).toBe("expired");
+    expect(
+      yield* end((cardId) =>
+        Effect.gen(function* () {
+          const results = yield* Effect.forEach(
+            ["approve", "deny"] as const,
+            (decision) => Effect.exit(answer(decision)(cardId)),
+            { concurrency: "unbounded" },
+          );
+          expect(results.map(({ _tag }) => _tag)).toEqual(["Success", "Failure"]);
+        }),
+      ),
+    ).toBe("approved");
   }).pipe(Effect.provide(layer)),
 );
 

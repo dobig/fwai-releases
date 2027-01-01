@@ -1,5 +1,6 @@
 // fwai: what the personal assistant says in its own thread in general mode: a greeting, and each
 // colleague's request with the reply it drafted (dobig/fwai_code#831).
+import { agentActionCopy } from "@t3tools/client-runtime/fwai/agent-request-copy";
 import {
   agentRequestAwaitsOwner,
   agentRequestWithdrawing,
@@ -24,12 +25,11 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Textarea } from "../../components/ui/textarea";
-import { useFwaiAccount } from "../../fwaiAccount/useFwaiAccount";
 import { knownCopy } from "../knownCopy";
 import { AgentFace } from "../agentFigure/AgentMessageFace";
 import { useNamedProjects } from "./assistantProject";
 import { useProjects } from "../../state/entities";
-import { agentActionCopy, proposalSummaryCopy } from "./assistantCopy";
+import { proposalSummaryCopy } from "./assistantCopy";
 import type { AssistantSaidRow } from "./assistantTimeline";
 
 interface Edits {
@@ -76,33 +76,13 @@ export function AssistantSaid({ row }: { readonly row: AssistantSaidRow }) {
   return (
     <>
       <AgentFace />
-      {row.request === null ? <Greeting /> : <AssistantRequestMessage request={row.request} />}
+      <AssistantRequestMessage request={row.request} />
     </>
   );
 }
 
 function Message({ children }: { readonly children: ReactNode }) {
   return <div className="flex flex-col gap-2 px-1 text-sm leading-relaxed">{children}</div>;
-}
-
-function Greeting() {
-  const account = useFwaiAccount();
-  return (
-    <Message>
-      <p>
-        {account.status === "signedIn" ? (
-          <T>
-            Hi <Var>{account.user.username}</Var>, what can I do for you?
-          </T>
-        ) : (
-          <T>Hi, what can I do for you?</T>
-        )}
-      </p>
-      <p>
-        <T>I can do tasks for you, and draft replies when colleagues ask you something.</T>
-      </p>
-    </Message>
-  );
 }
 
 export function AssistantRequestMessage({ request }: { readonly request: AgentRequest }) {
@@ -194,7 +174,7 @@ function Decision({ request, name }: { readonly request: AgentRequest; readonly 
     <>
       {proposal === null ? (
         <p>
-          <T>I haven't drafted a reply yet. You can answer yourself.</T>
+          <T>I haven't drafted a reply yet.</T>
         </p>
       ) : null}
       {approval.afterWork ? (
@@ -212,9 +192,7 @@ function Decision({ request, name }: { readonly request: AgentRequest; readonly 
       ) : null}
       {approval.asksToHandle ? (
         <p>
-          <T>
-            I haven't started on this. Shall I handle it? I'll keep to what your settings allow.
-          </T>
+          <T>Let fwai Bot handle this?</T>
         </p>
       ) : proposesAction && action !== undefined ? (
         <>

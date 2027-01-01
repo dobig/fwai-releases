@@ -1,3 +1,8 @@
+import {
+  professionalActionCopy,
+  receivedRequestStatusCopy,
+  sentRequestStatusCopy,
+} from "@t3tools/client-runtime/fwai/agent-request-copy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AGENT_WAIT_SHOWN_AFTER_MS,
@@ -14,11 +19,6 @@ import { useState } from "react";
 import { useNamedProjects } from "~/fwai/generalMode/assistantProject";
 import { useProjects } from "~/state/entities";
 import { knownCopy } from "~/fwai/knownCopy";
-import {
-  professionalActionCopy,
-  receivedRequestStatusCopy,
-  sentRequestStatusCopy,
-} from "~/fwai/generalMode/assistantCopy";
 import { useHeldFor } from "~/fwai/generalMode/useHeldFor";
 import { useProfessionalMode } from "~/fwai/generalMode/professionalMode";
 import { personalAgent } from "~/state/personalAgent";
@@ -38,14 +38,12 @@ import { useAgentApproval } from "./useAgentApproval";
 import { toastAgentOperationFailure } from "./agentOperationToast";
 
 /** Requests waiting for the signed-in person's decision; empty without any. */
-export function AgentApprovalList({ emptyText }: { readonly emptyText?: string }) {
+export function AgentApprovalList() {
   const gt = useGT();
   const state = useAtomValue(personalAgent.stateValueAtom);
   const awaiting = requestsForApproval(state.inbox);
   if (awaiting.length === 0) {
-    return emptyText === undefined ? null : (
-      <p className="text-muted-foreground text-sm">{emptyText}</p>
-    );
+    return null;
   }
   return (
     <ul className="flex flex-col gap-3" aria-label={gt`Requests to your agent`}>
@@ -118,15 +116,12 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
       <CommandStatus request={request} />
       {proposal === null ? (
         <p className="text-muted-foreground">
-          <T>Your agent has not prepared a proposal yet. You can still answer or decline it.</T>
+          <T>No proposal yet</T>
         </p>
       ) : asksToHandle ? (
         <>
           <p>
-            <T>
-              fwai Bot has not started on this. If you allow it, it handles the request within your
-              settings.
-            </T>
+            <T>Let fwai Bot handle this?</T>
           </p>
           <SuspiciousItems items={proposal.suspicious} />
         </>
@@ -135,7 +130,7 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           <p>{knownCopy(proposal.summary, m)}</p>
           <p className="text-muted-foreground">
             {afterWork
-              ? gt`The approved work finished. Proposed answer:`
+              ? gt`Proposed answer:`
               : gt`Proposed: ${{ action: m(professionalActionCopy(proposal.action)) }}`}
           </p>
           {proposal.action.kind === "grant_access" && !afterWork ? (
@@ -158,22 +153,18 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
             </ul>
           ) : null}
           <SuspiciousItems items={proposal.suspicious} />
-          <div>
-            <p className="font-medium">
-              <T>The reply would disclose:</T>
-            </p>
-            {proposal.disclosure.length === 0 ? (
-              <p className="text-muted-foreground">
-                <T>Nothing beyond the reply text.</T>
+          {proposal.disclosure.length === 0 ? null : (
+            <div>
+              <p className="font-medium">
+                <T>The reply would disclose:</T>
               </p>
-            ) : (
               <ul className="list-disc pl-5">
                 {proposal.disclosure.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
       {targets.length > 1 && proposal?.action.kind === "send_to_thread" ? (
@@ -214,11 +205,7 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           aria-label={gt`Task for the thread`}
           value={task ?? ""}
           onChange={(event) => setTask(event.target.value)}
-          placeholder={
-            needsTask
-              ? gt`What that thread's agent should do`
-              : gt`Leave empty to only open the thread`
-          }
+          placeholder={needsTask ? gt`Task` : gt`Task (optional)`}
         />
       ) : null}
       {showsReply ? (
@@ -226,7 +213,7 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           aria-label={gt`Reply to your colleague`}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder={gt`What to send. Only this text leaves, never the request as written.`}
+          placeholder={gt`Only this text is sent`}
         />
       ) : null}
       {mode === "reject" ? (

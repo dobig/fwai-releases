@@ -5,6 +5,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import * as FwaiPluginService from "../../fwai/plugins/FwaiPluginService.ts";
+import * as JobService from "../../personalAgent/jobs/JobService.ts";
+import { jobsLive } from "../../personalAgent/jobs/jobsLive.ts";
+import { hasLookupHook } from "../../personalAgent/jobs/lookupGuard.ts";
 import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import type { McpInvocationScope } from "../McpInvocationContext.ts";
@@ -24,6 +27,7 @@ export const invocationLookup = Effect.gen(function* () {
     settings: yield* ServerSettings.ServerSettingsService,
     plugins: yield* Effect.serviceOption(FwaiPluginService.FwaiPluginService),
     agents: yield* Effect.serviceOption(PersonalAgentService.PersonalAgentService),
+    jobs: yield* Effect.serviceOption(JobService.JobService),
   };
 });
 
@@ -70,5 +74,12 @@ export const invocationFields = Effect.fn("FwaiMcp.invocationFields")(function* 
   const fwaiPluginTools = yield* pluginToolsOffer(lookup, scope, run.fwaiRun, fwaiPlugins);
   const window = Option.isNone(lookup.agents) ? null : yield* lookup.agents.value.currentWindow;
   const fwaiAgentWindow = window !== null && window === scope.thread?.threadId;
-  return { ...run, fwaiAgentWindow, fwaiPlugins, fwaiPluginTools };
+  const threadId = scope.thread?.threadId;
+  const fwaiJobOwner =
+    jobsLive() &&
+    threadId !== undefined &&
+    Option.isSome(lookup.jobs) &&
+    lookup.jobs.value.isOwner(threadId);
+  const fwaiLookupGate = fwaiAgentWindow && hasLookupHook(threadId);
+  return { ...run, fwaiAgentWindow, fwaiJobOwner, fwaiLookupGate, fwaiPlugins, fwaiPluginTools };
 });

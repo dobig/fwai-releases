@@ -3,6 +3,7 @@ import type { FeatureGuideId } from "@t3tools/client-runtime/fwai/guides/feature
 import type { ComponentType } from "react";
 
 import type { RootStackNavigation } from "../../lib/root-stack-reset";
+import type { PhoneRoute } from "./agentWindowHere";
 
 export interface FeatureGuideStageProps {
   readonly page: number;
@@ -43,20 +44,38 @@ export interface FeatureGuideContent {
   ) => Promise<FeatureGuideAttempt>;
 }
 
-const LOADERS: Readonly<Record<FeatureGuideId, () => Promise<FeatureGuideContent>>> = {
+/** A guide without pages goes through the app itself. */
+export interface FeatureTourProps {
+  /** What it begins with was just said by another guide. */
+  readonly introduced: boolean;
+  /** False while it is put together out of sight. */
+  readonly shown: boolean;
+  /** The pages that are open, the one on screen last. */
+  readonly routes: ReadonlyArray<PhoneRoute>;
+  readonly onReady: () => void;
+  readonly onGone: () => void;
+}
+export interface FeatureTourContent {
+  readonly Tour: ComponentType<FeatureTourProps>;
+}
+type AnyContent = FeatureGuideContent | FeatureTourContent;
+
+const LOADERS: Readonly<Record<FeatureGuideId, () => Promise<AnyContent>>> = {
   "fwai-bot": async () => (await import("./fwaiBotGuideContent")).fwaiBotGuideContent,
+  "fwai-bot-with-jobs": async () => (await import("./fwaiBotTourContent")).tourForNew,
+  "fwai-bot-jobs": async () => (await import("./fwaiBotTourContent")).tourForMet,
   "fwai-bot-invite": async () =>
     (await import("./fwaiBotInviteContent")).loadFwaiBotInviteContent(),
 };
 
-const loaded = new Map<FeatureGuideId, FeatureGuideContent>();
+const loaded = new Map<FeatureGuideId, AnyContent>();
 
 export async function loadFeatureGuideContent(id: FeatureGuideId): Promise<void> {
   loaded.set(id, await LOADERS[id]());
 }
 
 /** Loaded before its guide is offered. */
-export function featureGuideContent(id: FeatureGuideId): FeatureGuideContent {
+export function featureGuideContent(id: FeatureGuideId): AnyContent {
   const content = loaded.get(id);
   if (content === undefined) throw new Error(`The guide ${id} has no content loaded.`);
   return content;

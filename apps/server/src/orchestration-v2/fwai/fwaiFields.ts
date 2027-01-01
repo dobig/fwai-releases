@@ -262,11 +262,14 @@ export const commandThreadId = (
         | "link_task.assign"
         | "link_task.mark-stopped"
         | "delegated_task.worktree-kept"
-        | "scheduled_task.empty-run";
+        | "scheduled_task.empty-run"
+        | "agent_window.reply-completed";
     }
   >,
 ): ThreadId =>
-  command.type === "delegated_task.worktree-kept" || command.type === "scheduled_task.empty-run"
+  command.type === "delegated_task.worktree-kept" ||
+  command.type === "scheduled_task.empty-run" ||
+  command.type === "agent_window.reply-completed"
     ? command.threadId
     : command.type === "link_task.mark-stopped"
       ? command.requesterThreadId
@@ -596,9 +599,10 @@ export const maxModeUnderRun = (
 export const secretRequestFields = (
   command: Pick<
     Extract<OrchestrationV2ServerCommand, { readonly type: "secret_request.record" }>,
-    "vault" | "site"
+    "vault" | "site" | "expired"
   >,
 ) => ({
+  ...(command.expired === undefined ? {} : { expired: command.expired }),
   ...(command.vault === undefined ? {} : { vault: command.vault }),
   ...(command.site === undefined ? {} : { site: command.site }),
 });

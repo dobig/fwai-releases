@@ -7,6 +7,17 @@ import {
   parseInlineOptionsBlock,
   type InlineOptionsQuestion,
 } from "@t3tools/shared/fwaiInlineOptionsBlock";
+import {
+  formatInlineOptionsAnswer,
+  inlineAnswersFromMessage,
+  inlineOtherAnswer,
+  namedInlineAnswers,
+  rememberParsed,
+  parseInlineOptionsMessage,
+  type InlineOptionsAnswers,
+  type InlineOptionsSelections,
+} from "@t3tools/shared/fwaiInlineOptionsMessage";
+import { jobCardsNamed, jobQuestionNumbers } from "@t3tools/shared/fwaiJobCards";
 import { parseMarkdownWithMath } from "@t3tools/shared/markdownMath";
 import type { Code, List, ListItem, Nodes } from "mdast";
 
@@ -18,99 +29,21 @@ export {
   type InlineOption,
   type InlineOptionsQuestion,
 } from "@t3tools/shared/fwaiInlineOptionsBlock";
-
-/** Question id → the labels of the options picked for it. */
-export type InlineOptionsSelections = Readonly<Record<string, ReadonlyArray<string>>>;
-
-/** Question id → the text typed under the client's own "Other" row; a key means its input is open. */
-export type InlineOptionsCustomAnswers = Readonly<Record<string, string>>;
-
-/** A question is answered by picked options or by its "Other" text, never both. */
-export interface InlineOptionsAnswers {
-  readonly selections: InlineOptionsSelections;
-  readonly custom: InlineOptionsCustomAnswers;
-}
+export {
+  formatInlineOptionsAnswer,
+  inlineAnswersFromMessage,
+  inlineOtherAnswer,
+  parseInlineOptionsMessage,
+  type InlineOptionsAnswers,
+  type InlineOptionsMessage,
+  type InlineOptionsSelections,
+} from "@t3tools/shared/fwaiInlineOptionsMessage";
 
 const NO_INLINE_OPTIONS_SELECTIONS: InlineOptionsSelections = {};
 export const NO_INLINE_OPTIONS_ANSWERS: InlineOptionsAnswers = {
   selections: NO_INLINE_OPTIONS_SELECTIONS,
   custom: {},
 };
-
-const FENCE_OPEN = /^( *)(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/u;
-
-/** Each closed ```options fence in `markdown`, de-indented; fences inside other fences are code. */
-function optionsFenceBodies(markdown: string): ReadonlyArray<string> {
-  const bodies: string[] = [];
-  let open: { readonly marker: string; readonly indent: number; readonly options: boolean } | null =
-    null;
-  let body: string[] = [];
-  for (const line of markdown.split("\n")) {
-    if (open === null) {
-      const match = FENCE_OPEN.exec(line);
-      if (!match) continue;
-      open = {
-        marker: match[2]!,
-        indent: match[1]!.length,
-        options: match[3]!.toLowerCase() === "options",
-      };
-      body = [];
-      continue;
-    }
-    const trimmed = line.trim();
-    if (
-      trimmed.length >= open.marker.length &&
-      trimmed === open.marker[0]!.repeat(trimmed.length)
-    ) {
-      if (open.options) bodies.push(body.join("\n"));
-      open = null;
-      continue;
-    }
-    if (open.options) {
-      const indent = /^ */u.exec(line)![0].length;
-      body.push(line.slice(Math.min(indent, open.indent)));
-    }
-  }
-  return bodies;
-}
-
-export interface InlineOptionsMessage {
-  /** In the order the reply asks them. */
-  readonly questions: ReadonlyArray<InlineOptionsQuestion>;
-}
-
-const parsedMessages = new Map<string, InlineOptionsMessage | null>();
-const internedMessages = new Map<string, InlineOptionsMessage>();
-const PARSED_MESSAGE_CACHE_LIMIT = 64;
-
-function remember<V>(cache: Map<string, V>, key: string, value: V): V {
-  if (cache.size >= PARSED_MESSAGE_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-  cache.set(key, value);
-  return value;
-}
-
-/**
- * The questions a reply asks with ```options blocks, or null when it asks none. A block with an
- * `id` another block also uses is left out, so it shows as ordinary code. While a reply streams,
- * each new text with the same questions returns the same object.
- */
-export function parseInlineOptionsMessage(markdown: string): InlineOptionsMessage | null {
-  if (!markdown.includes("options")) return null;
-  const cached = parsedMessages.get(markdown);
-  if (cached !== undefined) return cached;
-  const questions = optionsFenceBodies(markdown).flatMap((body) => {
-    const question = parseInlineOptionsBlock(body);
-    return question ? [question] : [];
-  });
-  const counts = new Map<string, number>();
-  for (const question of questions) counts.set(question.id, (counts.get(question.id) ?? 0) + 1);
-  const unique = questions.filter((question) => counts.get(question.id) === 1);
-  if (unique.length === 0) return remember(parsedMessages, markdown, null);
-  const key = JSON.stringify(unique);
-  const message =
-    internedMessages.get(key) ?? remember(internedMessages, key, { questions: unique });
-  return remember(parsedMessages, markdown, message);
-}
 
 /** The reply's question a fence body renders, or null when the fence shows as code. */
 export function inlineOptionsQuestionForFence(
@@ -349,7 +282,7 @@ function nativeInlineOptionsLayout(
     blocks.filter((block) => block.lists.length === 0).map((block) => block.question.id),
   );
   const shown = questions.filter((question) => cards.has(question.id));
-  return remember(nativeLayouts, markdown, {
+  return rememberParsed(nativeLayouts, markdown, {
     questions,
     markdown: current,
     cards,
@@ -480,15 +413,6 @@ export function setInlineOtherText(
   };
 }
 
-/** The question's "Other" answer as it is sent: trimmed, one line, or null when blank. */
-export function inlineOtherAnswer(
-  answers: InlineOptionsAnswers,
-  questionId: string,
-): string | null {
-  const text = answers.custom[questionId]?.replace(/\s+/gu, " ").trim() ?? "";
-  return text.length > 0 ? text : null;
-}
-
 function inlineQuestionAnswered(answers: InlineOptionsAnswers, questionId: string): boolean {
   return (
     (answers.selections[questionId]?.length ?? 0) > 0 ||
@@ -540,162 +464,11 @@ export function inlineOptionsSendOnPick(questions: ReadonlyArray<InlineOptionsQu
   return questions.length === 1 && !questions[0]!.multiple;
 }
 
-/** Starts the line under a question that holds its answer. */
-const ANSWER_MARK = "→";
-const CJK = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/u;
-
-/**
- * `Storage: Local`, one line per answered question, in the reply's order. An "Other" answer takes
- * the place of the labels: `Storage: <text>`. The question's id stays out: the user never sees it.
- * A question with its own text is named by it instead, on a line of its own: `Where?` then
- * `→ Local`.
- */
-export function formatInlineOptionsAnswer(
-  questions: ReadonlyArray<InlineOptionsQuestion>,
-  answers: InlineOptionsAnswers,
-): string {
-  return questions
-    .flatMap((question) => {
-      const other = inlineOtherAnswer(answers, question.id);
-      const picked =
-        other !== null
-          ? [other]
-          : question.options
-              .map((option) => option.label)
-              .filter((label) => answers.selections[question.id]?.includes(label));
-      if (picked.length === 0) return [];
-      const asked = inlineOptionsQuestionLine(question);
-      const cjk = CJK.test(asked ?? question.label) || picked.some((label) => CJK.test(label));
-      const answer = picked.join(cjk ? "、" : ", ");
-      return asked === null
-        ? [`${question.label}${cjk ? "：" : ": "}${answer}`]
-        : [asked, `${ANSWER_MARK} ${answer}`];
-    })
-    .join("\n");
-}
-
 /** The answer lines first, a blank line, then what the user typed in the composer. */
 export function composeInlineOptionsMessage(answer: string, typed: string): string {
   const supplement = typed.trim();
   if (answer.length === 0) return typed;
   return supplement.length === 0 ? answer : `${answer}\n\n${supplement}`;
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
-const ANSWER_SEPARATOR = /^\s*(?:、|，|,)\s*/u;
-
-/**
- * The labels `answer` lists, left to right, or null when any part of it is not one of them. Labels
- * may hold commas themselves, so each step takes the longest label that ends at a separator or at
- * the end, not whatever lies between commas.
- */
-function knownLabelsIn(
-  answer: string,
-  labels: ReadonlyArray<string>,
-): ReadonlyArray<string> | null {
-  const longestFirst = [...labels].sort((left, right) => right.length - left.length);
-  const found: string[] = [];
-  let rest = answer;
-  while (rest.length > 0) {
-    const label = longestFirst.find(
-      (candidate) =>
-        rest.startsWith(candidate) &&
-        (rest.length === candidate.length || ANSWER_SEPARATOR.test(rest.slice(candidate.length))),
-    );
-    if (label === undefined) return null;
-    found.push(label);
-    rest = rest.slice(label.length).replace(ANSWER_SEPARATOR, "");
-  }
-  return found;
-}
-
-const LABEL_SEPARATOR = /^\s*[:：]\s*(.+)$/u;
-
-/** The answer after `label` and a colon on `line`, or null when the line is not about it. */
-function answerAfterLabel(line: string, label: string): string | null {
-  if (!line.startsWith(label)) return null;
-  return LABEL_SEPARATOR.exec(line.slice(label.length))?.[1]?.trim() || null;
-}
-
-/**
- * What a user message answered, read from the lines `formatInlineOptionsAnswer` writes. A line
- * that is not wholly the question's options is its "Other" text; one that is reads as the options.
- * Messages sent before the id left them start each line with `<id>. `. A question with its own
- * text is read from that text's line and the `→` line under it.
- */
-export function inlineAnswersFromMessage(
-  questions: ReadonlyArray<InlineOptionsQuestion>,
-  text: string,
-): InlineOptionsAnswers {
-  const lines = text.split("\n").map((line) => line.trim());
-  const selections: Record<string, ReadonlyArray<string>> = {};
-  const custom: Record<string, string> = {};
-  const read = (question: InlineOptionsQuestion, answer: string) => {
-    const labels = question.options.map((option) => option.label);
-    const picked = question.multiple
-      ? knownLabelsIn(answer, labels)
-      : labels.includes(answer)
-        ? [answer]
-        : null;
-    if (picked === null || picked.length === 0) custom[question.id] = answer;
-    else selections[question.id] = labels.filter((l) => picked.includes(l));
-  };
-  // The answer lines come before the first blank line. Questions that share a name, by their
-  // text or their label, take its lines in turn, and none when the count shows a gap.
-  const blank = lines.findIndex((line) => line.length === 0);
-  const answerLines = blank === -1 ? lines : lines.slice(0, blank);
-  const taken = new Set<number>();
-  const byText = new Map<string, InlineOptionsQuestion[]>();
-  for (const question of questions) {
-    const line = inlineOptionsQuestionLine(question);
-    if (line !== null) byText.set(line, [...(byText.get(line) ?? []), question]);
-  }
-  for (const [line, sharing] of byText) {
-    const found = answerLines.flatMap((candidate, index) => {
-      const next = answerLines[index + 1];
-      if (candidate !== line || next === undefined || !next.startsWith(ANSWER_MARK)) return [];
-      taken.add(index).add(index + 1);
-      const answer = next.slice(ANSWER_MARK.length).trim();
-      return answer ? [answer] : [];
-    });
-    if (found.length === sharing.length)
-      sharing.forEach((question, i) => read(question, found[i]!));
-  }
-  const unread: InlineOptionsQuestion[] = [];
-  for (const question of questions) {
-    if (inlineOptionsQuestionLine(question) !== null) continue;
-    const legacy = new RegExp(`^${escapeRegExp(question.id)}[.．、]\\s*`, "u");
-    const answer = lines
-      .map((line) => {
-        const id = legacy.exec(line);
-        return id ? answerAfterLabel(line.slice(id[0].length), question.label) : null;
-      })
-      .find(Boolean);
-    if (answer) read(question, answer);
-    else unread.push(question);
-  }
-  const longestFirst = [...new Set(unread.map((question) => question.label))].sort(
-    (left, right) => right.length - left.length,
-  );
-  const answersByLabel = new Map<string, string[]>();
-  for (const [index, line] of answerLines.entries()) {
-    if (taken.has(index)) continue;
-    for (const label of longestFirst) {
-      const answer = answerAfterLabel(line, label);
-      if (answer === null) continue;
-      answersByLabel.set(label, [...(answersByLabel.get(label) ?? []), answer]);
-      break;
-    }
-  }
-  for (const [label, answers] of answersByLabel) {
-    const asked = unread.filter((question) => question.label === label);
-    if (answers.length === asked.length)
-      asked.forEach((question, i) => read(question, answers[i]!));
-  }
-  return { selections, custom };
 }
 
 export interface InlineOptionsTimelineMessage {
@@ -708,10 +481,37 @@ export interface InlineOptionsTimelineMessage {
   readonly own?: boolean | undefined;
   /** A finished reply that asks at least one valid question. */
   readonly asks?: boolean | undefined;
+  /** What it asks, when `asks`. */
+  readonly questions?: ReadonlyArray<InlineOptionsQuestion> | undefined;
+  /**
+   * Set where questions stay open until they are answered (fwai Bot's window, `jobQuestions.ts`):
+   * what is on record of this reply's, none when nothing is yet.
+   */
+  readonly keptOpen?: ReadonlyArray<KeptOpenQuestion> | undefined;
+  /** An answer that is on record: what it closed is known, so its words close nothing. */
+  readonly recorded?: boolean | undefined;
+}
+
+export interface KeptOpenQuestion {
+  /** The question's `id` in its reply; there once for each job the block asks for. */
+  readonly question: string;
+  /** The job it belongs to. */
+  readonly job?: { readonly id: number; readonly name: string } | undefined;
+  readonly status: "open" | "answered" | "dropped";
+  readonly answer?: string | undefined;
 }
 
 export type InlineOptionsStatus =
-  | { readonly kind: "answerable" }
+  /** `settled`: the questions of its that nobody answers again, with the answers they got. */
+  | {
+      readonly kind: "answerable";
+      /** Some of its questions can be sent alone: the others stay open. */
+      readonly partly?: true;
+      readonly settled?: {
+        readonly ids: ReadonlySet<string>;
+        readonly answers: InlineOptionsAnswers;
+      };
+    }
   /** `answer` is the user's own message that closed the reply, which shows what was picked. */
   | { readonly kind: "readonly"; readonly answer: string | null };
 
@@ -731,6 +531,15 @@ export function inlineOptionsStatus(
     (message) => message.role === "assistant" && message.messageId === messageId,
   );
   if (index === -1) return READ_ONLY;
+  const { keptOpen, questions = [] } = messages[index]!;
+  if (keptOpen !== undefined && !messages[index]!.streaming) {
+    return keptOpenStatus(
+      questions,
+      keptOpen,
+      messages.slice(index + 1),
+      answersByReply(messages).get(messageId) ?? NO_INLINE_OPTIONS_ANSWERS,
+    );
+  }
   for (const message of messages.slice(index + 1)) {
     if (message.role === "user" && message.own === true) {
       return { kind: "readonly", answer: message.text ?? null };
@@ -739,6 +548,172 @@ export function inlineOptionsStatus(
   }
   return messages[index]!.streaming ? READ_ONLY : ANSWERABLE;
 }
+
+/** The reply's questions as an answer names them, with their jobs. */
+const namedQuestions = ({
+  questions = [],
+  keptOpen = [],
+}: InlineOptionsTimelineMessage): ReadonlyArray<InlineOptionsQuestion> =>
+  jobCardsNamed(
+    questions.map((question) => ({
+      question,
+      jobs: keptOpen.flatMap(({ question: id, job, status }) =>
+        id === question.id && job !== undefined ? [{ ...job, open: status === "open" }] : [],
+      ),
+    })),
+  );
+const isAnswered = ({ selections, custom }: InlineOptionsAnswers, id: string) =>
+  selections[id] !== undefined || custom[id] !== undefined;
+
+const givenAnswers = new WeakMap<
+  ReadonlyArray<InlineOptionsTimelineMessage>,
+  ReadonlyMap<string, InlineOptionsAnswers>
+>();
+
+/**
+ * What the user's messages answered of each reply that asked. A message answers one reply: the one
+ * it names by its job, else the latest its lines fit that was still open, as the server reads it.
+ */
+function answersByReply(
+  messages: ReadonlyArray<InlineOptionsTimelineMessage>,
+): ReadonlyMap<string, InlineOptionsAnswers> {
+  const known = givenAnswers.get(messages);
+  if (known !== undefined) return known;
+  const given = new Map<string, InlineOptionsAnswers>();
+  const asking: Array<InlineOptionsTimelineMessage> = [];
+  for (const message of messages) {
+    if (message.role === "assistant") {
+      if (message.questions !== undefined) asking.unshift(message);
+      continue;
+    }
+    if (message.own !== true || message.recorded === true || message.text === undefined) continue;
+    const { text } = message;
+    // The first that fits takes it.
+    [true, false].some((byName) =>
+      asking.some((reply) => {
+        const { messageId, questions = [] } = reply;
+        const before = given.get(messageId) ?? NO_INLINE_OPTIONS_ANSWERS;
+        const asked = questions.filter((question) => !isAnswered(before, question.id));
+        if (asked.length === 0) return false;
+        const names = byName ? namedQuestions(reply) : [];
+        const { selections, custom } = byName
+          ? namedInlineAnswers(
+              asked.map((question) => ({
+                question,
+                named: names.find(({ id }) => id === question.id) ?? question,
+              })),
+              text,
+            )
+          : inlineAnswersFromMessage(asked, text);
+        if (Object.keys(selections).length + Object.keys(custom).length === 0) return false;
+        given.set(messageId, {
+          selections: { ...before.selections, ...selections },
+          custom: { ...before.custom, ...custom },
+        });
+        return true;
+      }),
+    );
+  }
+  givenAnswers.set(messages, given);
+  return given;
+}
+
+/**
+ * The questions as an answer names them: with their job, where another card still open in the
+ * window reads the same and the words alone would answer that one.
+ */
+function namedForAnswer(
+  messages: ReadonlyArray<InlineOptionsTimelineMessage>,
+  messageId: string,
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+): ReadonlyArray<InlineOptionsQuestion> {
+  const reply = messages.find((message) => message.messageId === messageId);
+  if (reply?.keptOpen === undefined) return questions;
+  const open = messages.flatMap((message) =>
+    (message.questions ?? []).flatMap((question) =>
+      message.keptOpen?.some(({ question: id, status }) => id === question.id && status === "open")
+        ? [{ messageId: message.messageId, question }]
+        : [],
+    ),
+  );
+  const names = namedQuestions(reply);
+  return questions.map((question) =>
+    open.some(
+      (other) =>
+        (other.messageId !== messageId || other.question.id !== question.id) &&
+        lineOf(other.question) === lineOf(question),
+    )
+      ? (names.find(({ id }) => id === question.id) ?? question)
+      : question,
+  );
+}
+const lineOf = (question: InlineOptionsQuestion) =>
+  inlineOptionsQuestionLine(question) ?? question.label;
+
+/** The answer's lines, for a reply of `messages`. */
+export const inlineOptionsAnswerFor = (
+  messages: ReadonlyArray<InlineOptionsTimelineMessage>,
+  messageId: string,
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+  answers: InlineOptionsAnswers,
+): string => formatInlineOptionsAnswer(namedForAnswer(messages, messageId, questions), answers);
+
+/**
+ * A reply whose questions stay open: each takes an answer until a message of the user's gives one
+ * or the record says it is settled, wherever that was done. One a later reply asks again is
+ * answered there; the others of its card stay open.
+ */
+function keptOpenStatus(
+  questions: ReadonlyArray<InlineOptionsQuestion>,
+  record: ReadonlyArray<KeptOpenQuestion>,
+  later: ReadonlyArray<InlineOptionsTimelineMessage>,
+  given: InlineOptionsAnswers,
+): InlineOptionsStatus {
+  const selections = { ...given.selections };
+  const custom = { ...given.custom };
+  const settled = new Set(
+    questions.flatMap(({ id }) => {
+      const again = later.some((message) =>
+        message.questions?.some((other) =>
+          asksTheSame(
+            questions.find((one) => one.id === id)!,
+            other,
+          ),
+        ),
+      );
+      return again || isAnswered(given, id) ? [id] : [];
+    }),
+  );
+  for (const { id } of questions) {
+    const held = record.filter(({ question }) => question === id);
+    // For several jobs it is asked until the last of them has its answer.
+    if (held.length === 0 || held.some(({ status }) => status === "open")) continue;
+    settled.add(id);
+    const answer = held.find((one) => one.answer !== undefined)?.answer;
+    if (answer !== undefined && !isAnswered({ selections, custom }, id)) custom[id] = answer;
+  }
+  if (settled.size === 0) return { kind: "answerable", partly: true };
+  const text = formatInlineOptionsAnswer(questions, { selections, custom });
+  if (questions.every(({ id }) => settled.has(id))) {
+    return { kind: "readonly", answer: text === "" ? null : text };
+  }
+  // Read back from its own words, so an answer from the record shows as the option it names.
+  const answers = inlineAnswersFromMessage(questions, text);
+  return { kind: "answerable", partly: true, settled: { ids: settled, answers } };
+}
+
+const numbersOf = (question: InlineOptionsQuestion) =>
+  jobQuestionNumbers(question.id).map(({ item, part }) => `${item}.${part}`);
+/** By their numbers where both have one, else by their words. */
+const asksTheSame = (left: InlineOptionsQuestion, right: InlineOptionsQuestion) => {
+  const [mine, theirs] = [numbersOf(left), numbersOf(right)];
+  if (mine.length > 0 && theirs.length > 0) return mine.every((one) => theirs.includes(one));
+  return sameWords(left, right);
+};
+const sameWords = (left: InlineOptionsQuestion, right: InlineOptionsQuestion) =>
+  lineOf(left) === lineOf(right) &&
+  left.options.length === right.options.length &&
+  left.options.every((option, index) => option.label === right.options[index]!.label);
 
 /** A user message this client has sent that the thread does not show yet (optimistic or queued). */
 export interface InlineOptionsPendingMessage {
@@ -843,6 +818,9 @@ export function inlineOptionsTimelineMessages(
         messageId: item.messageId,
         streaming: item.streaming === true,
         asks: asksQuestions(item),
+        questions: asksQuestions(item)
+          ? parseInlineOptionsMessage(item.text ?? "")?.questions
+          : undefined,
       },
     ];
   });
@@ -864,7 +842,8 @@ export function sameInlineOptionsTimeline(
           message.streaming === other.streaming &&
           message.text === other.text &&
           message.own === other.own &&
-          message.asks === other.asks
+          message.asks === other.asks &&
+          message.questions === other.questions
         );
       }))
   );

@@ -134,6 +134,7 @@ vi.mock("../components/Sidebar.snooze", () => ({
     presets.find((preset) => preset.id === id),
   snoozeWakeDescription: () => "later",
 }));
+vi.mock("../fwai/botJobs/botJobsState", () => ({ isBotJobsWindow: () => false })); // fwai:
 vi.mock("./useCopyToClipboard", () => ({
   useCopyToClipboard: () => ({ copyToClipboard: () => recordEffect("copy") }),
 }));

@@ -64,6 +64,10 @@ export const FWAI_CHAT_ACCOUNT_TOOLS: ReadonlySet<string> = new Set([
 export const FWAI_MCP_TOOLS: ReadonlySet<string> = new Set([
   ...FORMERLY_UPSTREAM_PREFIXED,
   "fwai_agent_work_start",
+  "fwai_job",
+  "fwai_job_read",
+  "fwai_job_steps",
+  "fwai_lookup_gate",
   "fwai_chat_group_read",
   "fwai_permission_request",
   "fwai_tool_permissions",

@@ -4,16 +4,13 @@ import { msg } from "gt-i18n";
 import * as Option from "effect/Option";
 
 import type { RelayPersonalAgentState } from "../../relay/personalAgent.ts";
-import type { FeatureGuide } from "./featureGuides.ts";
+import type { PagedFeatureGuide } from "./featureGuides.ts";
+import { FWAI_BOT_TOUR } from "./fwaiBotTourCopy.ts";
 
 export const FWAI_BOT_INVITE_SCENE = {
-  ask: msg("Sort last week's feedback and tell me when it's done"),
+  ask: msg("Sort last week's feedback"),
   reply: msg("Done. One thing needs your decision."),
 } as const;
-
-const WHAT_IT_DOES = msg(
-  "I'm fwai Bot. Tell me what you need: I get it done in the background, keep an eye on it and report back to you.",
-);
 
 export const FWAI_BOT_INVITE = {
   id: "fwai-bot-invite",
@@ -21,13 +18,13 @@ export const FWAI_BOT_INVITE = {
   mayShow: ({ agentInvitable }) => agentInvitable,
   pages: [
     {
-      title: msg("Want an assistant for your work?"),
-      text: { computer: WHAT_IT_DOES, phone: WHAT_IT_DOES },
+      title: FWAI_BOT_TOUR.meet.title,
+      text: { computer: FWAI_BOT_TOUR.meet.text, phone: FWAI_BOT_TOUR.meet.text },
     },
   ],
   start: msg({ context: "button, turns fwai Bot on" })`Turn on`,
   skip: msg({ context: "button, declines turning fwai Bot on for now" })`Maybe later`,
-} as const satisfies FeatureGuide;
+} as const satisfies PagedFeatureGuide;
 
 interface FwaiBotAccount {
   readonly state: Pick<RelayPersonalAgentState, "agent" | "loaded" | "error" | "turnedOff">;

@@ -505,6 +505,15 @@ export const AGENT_INSTRUCTIONS = [
   "",
 ].join("\n");
 
+const WORK_LINE =
+  "WORK.md holds each piece of work you carry: goal, project, thread, status, and what your user asked and decided. Keep it up to date; it is how you pick work up again after a compaction.";
+
+/** The same with fwai Bot's jobs, which hold what WORK.md did. */
+export const AGENT_INSTRUCTIONS_WITH_JOBS = AGENT_INSTRUCTIONS.replace(
+  WORK_LINE,
+  "Work is kept as jobs, which fwai stores and lists for you each turn: read and change them with the job tools. An old WORK.md here is no longer used.",
+);
+
 export const AGENT_WORK = `# Work
 
 What fwai Bot is carrying, newest first. One section per piece of work, kept short: its goal, project and thread, how far it is, what was asked and what was decided. No secrets. Finished work stays as one line so it can be found again.
