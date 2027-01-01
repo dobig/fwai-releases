@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts/relay";
 import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
 import { findErrorTraceId } from "@t3tools/client-runtime/errors";
+import { fwaiEnvironmentLinked } from "@t3tools/client-runtime/fwai-gateway"; // fwai:
 import { ManagedRelay, relayRequestFailureDetail } from "@t3tools/client-runtime/relay";
 
 import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
@@ -346,4 +347,5 @@ export const linkEnvironmentToCloudWithPreference = Effect.fn(
       ),
     ),
   );
+  fwaiEnvironmentLinked.notify(environmentId); // fwai:
 });

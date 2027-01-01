@@ -2359,7 +2359,7 @@ export const makeLayerQueryRunner = (
                   stage: "decoded",
                   payload: {
                     type: "query.apply_flag_settings",
-                    settings,
+                    settings: FwaiClaude.loggableFlagSettings(settings), // fwai:
                   },
                 }),
               ),
@@ -15898,7 +15898,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : Effect.void,
             ),
           );
-          yield* fwaiAttest.opened(attested); // fwai:
+          yield* fwaiAttest.opened(attested, queryOptions.settings, querySession, sessionScope); // fwai:
           FwaiClaude.notePluginToolsLoaded(querySession, fwaiPluginTools); // fwai:
           // A new session's spawn applied this turn's title. A resume keeps the session's stored
           // title, so the last applied one stays authoritative until a turn compares again.

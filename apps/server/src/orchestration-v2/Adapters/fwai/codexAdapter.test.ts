@@ -37,7 +37,7 @@ const RUNTIME_POLICY = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
 const layer = Layer.mergeAll(
   AdapterHarness.testLayer(),
   Layer.succeed(FwaiAttestation.FwaiAttestation, {
-    registration: Effect.succeed(null),
+    registration: () => Effect.succeed(null),
     report: () => Effect.void,
     sign: () => Effect.succeedSome({ token: "signed", expiresAtMs: 4_102_444_800_000 }),
   }),

@@ -140,7 +140,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
-  const fwaiUntrusted = yield* makeUntrustedClaude(claudeEnvironment); // fwai:
+  const fwaiUntrusted = yield* makeUntrustedClaude(claudeEnvironment, claudeSettings); // fwai:
   const scopedModelCatalog = modelCatalog.pipe(
     Effect.map((catalog) => scopeClaudeModelCatalog(catalog, claudeSettings.customModels)),
   );
@@ -296,7 +296,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ...(fastMode ? { fastMode: true } : {}),
       ...(typeof ultracode === "boolean" ? { ultracode } : {}),
     };
-    const fwaiSettings = untrusted ? yield* fwaiUntrusted.settings(settings) : settings; // fwai:
+    const fwaiRun = { operation, untrusted, investigate, cwd: workingDirectory }; // fwai: signing reads cwd's settings files
+    const fwaiSettings = yield* fwaiUntrusted.settings(settings, fwaiRun); // fwai: signed for a gateway
     const settingsJson = yield* encodeJsonForOperation(
       operation,
       fwaiSettings, // fwai:
@@ -313,7 +314,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             ),
           )
       : settingsJson;
-    const settingsFlag = yield* fwaiUntrusted.flag(untrusted, settingsJson, settingsArgument); // fwai:
+    const settingsFlag = yield* fwaiUntrusted.flag(fwaiSettings, settingsJson, settingsArgument); // fwai:
 
     // `claude -p` accepts images only as content blocks of a stream-json user message.
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);

@@ -1,7 +1,7 @@
 import { FWAI_ATTESTATION_HEADER } from "@t3tools/shared/fwaiGateway";
 
-/** Re-sign this long before a header expires; the session restarts between turns to pick it up. */
-const ATTESTATION_RENEW_BEFORE_MS = 30 * 60 * 1000;
+/** Re-sign this long before a header expires. */
+export const ATTESTATION_RENEW_BEFORE_MS = 30 * 60 * 1000;
 
 export const attestationRenewalDue = (expiresAtMs: number | null, nowMs: number) =>
   expiresAtMs !== null && expiresAtMs - nowMs < ATTESTATION_RENEW_BEFORE_MS;

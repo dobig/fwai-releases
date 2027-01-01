@@ -351,6 +351,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       });
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs);
+      const fwaiSigned = yield* fwaiUntrusted.sign(effectiveConfig, env, execLaunchArgs); // fwai:
       // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
       // Unknown versions leave the key unset.
@@ -372,6 +373,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           // Before launch args: a later table would replace servers their -c flags define.
           ...(mcpServersOff ? ["--config", mcpServersOff] : []),
           ...execLaunchArgs,
+          ...fwaiSigned.args, // fwai:
           // A user's MCP server could act on the text-generation prompt.
           ...CODEX_NO_PLUGIN_ARGS,
           ...(mcpServersOff && launchArgsSetMcpTable ? ["--config", mcpServersOff] : []),
@@ -403,7 +405,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         { env: effectiveEnvironment },
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
-        env,
+        env: { ...env, ...fwaiSigned.env }, // fwai:
         cwd,
         shell: spawnCommand.shell,
         stdin: {

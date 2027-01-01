@@ -14,12 +14,12 @@ import * as FwaiAttestation from "./FwaiAttestation.ts";
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 
 const signed = Layer.succeed(FwaiAttestation.FwaiAttestation, {
-  registration: Effect.succeed(null),
+  registration: () => Effect.succeed(null),
   report: () => Effect.void,
   sign: () => Effect.succeedSome({ token: "signed-jwt", expiresAtMs: FOUR_HOURS_MS }),
 });
 const unregistered = Layer.succeed(FwaiAttestation.FwaiAttestation, {
-  registration: Effect.succeed(null),
+  registration: () => Effect.succeed(null),
   report: () => Effect.void,
   sign: () => Effect.succeedNone,
 });
@@ -114,7 +114,11 @@ describe("Claude attestation", () => {
       const result = yield* claude({
         processEnv: { ANTHROPIC_BASE_URL: "https://api.fwaii.com" },
       });
-      assert.deepEqual(result, { sdkSettings: undefined, expiresAtMs: null });
+      assert.deepEqual(result, {
+        sdkSettings: undefined,
+        expiresAtMs: null,
+        renew: { headerLines: "", expiresAtMs: 0 },
+      });
     }).pipe(Effect.provide(unregistered)),
   );
 });

@@ -1,5 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
-import { syncFwaiEnvironmentAttestation } from "@t3tools/client-runtime/fwai-gateway";
+import {
+  fwaiEnvironmentLinked,
+  syncFwaiEnvironmentAttestation,
+} from "@t3tools/client-runtime/fwai-gateway";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts";
 import { useContext, useEffect } from "react";
@@ -26,37 +29,48 @@ export function FwaiAttestationCoordinator() {
     .map((environment) => (
       <EnvironmentAttestationSync
         key={`${accountId}:${environment.environmentId}`}
+        accountId={accountId}
         environmentId={environment.environmentId}
       />
     ));
 }
 
-function EnvironmentAttestationSync({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function EnvironmentAttestationSync({
+  accountId,
+  environmentId,
+}: {
+  readonly accountId: string;
+  readonly environmentId: EnvironmentId;
+}) {
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const registry = useContext(RegistryContext);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the environment's key with the gateway when it connects
   useEffect(() => {
     const options = fwaiGatewayClientOptions();
     if (!canManage || options === null) return;
-    void syncFwaiEnvironmentAttestation(options, {
-      registration: async () => {
-        const result = await runAtomCommand(
-          registry,
-          serverEnvironment.fwaiAttestationRegistration,
-          { environmentId, input: {} },
-          QUIET,
-        );
-        return result._tag === "Success" ? result.value : null;
-      },
-      report: async (report) => {
-        await runAtomCommand(
-          registry,
-          serverEnvironment.fwaiAttestationReport,
-          { environmentId, input: report },
-          QUIET,
-        );
-      },
-    });
-  }, [canManage, environmentId, registry]);
+    const sync = () =>
+      void syncFwaiEnvironmentAttestation(options, {
+        accountId,
+        registration: async (input) => {
+          const result = await runAtomCommand(
+            registry,
+            serverEnvironment.fwaiAttestationRegistration,
+            { environmentId, input },
+            QUIET,
+          );
+          return result._tag === "Success" ? result.value : null;
+        },
+        report: async (report) => {
+          await runAtomCommand(
+            registry,
+            serverEnvironment.fwaiAttestationReport,
+            { environmentId, input: report },
+            QUIET,
+          );
+        },
+      });
+    sync();
+    return fwaiEnvironmentLinked.subscribe(environmentId, sync);
+  }, [accountId, canManage, environmentId, registry]);
   return null;
 }

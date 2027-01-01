@@ -4,12 +4,25 @@
 // a plugin's prompt would want. Without that CLI the sandbox tests skip and say so.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
+const attesting = Effect.provideService(
+  FwaiAttestation.FwaiAttestation,
+  FwaiAttestation.FwaiAttestation.of({
+    registration: () => Effect.succeed(null),
+    report: () => Effect.void,
+    sign: () => Effect.succeedSome({ token: "attestation-title", expiresAtMs: 4_102_444_800_000 }),
+  }),
+);
+const gatewayAt = (url: string) =>
+  Effect.provide(
+    ConfigProvider.layer(ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: url })),
+  );
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -416,7 +429,7 @@ supports_websockets = false
             Effect.provideService(
               FwaiAttestation.FwaiAttestation,
               FwaiAttestation.FwaiAttestation.of({
-                registration: Effect.succeed(null),
+                registration: () => Effect.succeed(null),
                 report: () => Effect.void,
                 sign: () =>
                   Effect.succeedSome({ token: "attestation-785", expiresAtMs: 4_102_444_800_000 }),
@@ -487,6 +500,76 @@ supports_websockets = false
             (JSON.parse(model.modelCalls()[0]!.body) as { model?: string }).model,
             "gpt-5",
           );
+        }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    );
+
+    it.live.each([true, false])(
+      "signs an ordinary title run only when its own endpoint is the gateway (%s)",
+      (toGateway) =>
+        Effect.gen(function* () {
+          const model = yield* mockModelServer([{ text: JSON.stringify({ title: "Signed" }) }]);
+          const scene = yield* scenario(providerToml(model.url));
+          const real = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const spawned: Array<string> = [];
+          const recording = ChildProcessSpawner.make((command) => {
+            if (command._tag === "StandardCommand") spawned.push(JSON.stringify(command.args));
+            return real.spawn(command);
+          });
+          const textGeneration = yield* makeCodexTextGeneration(
+            decodeCodexSettings({ homePath: scene.home }),
+            process.env,
+            Effect.succeed({ models: [], version: "0.180.0" }),
+          ).pipe(
+            attesting,
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recording),
+          );
+          const result = yield* textGeneration
+            .generateThreadTitle({ cwd: scene.cwd, message: "Name this.", modelSelection })
+            .pipe(gatewayAt(toGateway ? model.url : "https://gateway.test"));
+          assert.strictEqual(result.title, "Signed");
+          const [call] = model.modelCalls();
+          assert.strictEqual(
+            call?.headers["x-fwai-attestation"],
+            toGateway ? "attestation-title" : undefined,
+          );
+          assert.notInclude(spawned.join("\n"), "attestation-title");
+        }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    );
+
+    it.live.each([true, false])(
+      "reads an unquoted launch argument that moves the provider to or off the gateway (%s)",
+      (toGateway) =>
+        Effect.gen(function* () {
+          const model = yield* mockModelServer([{ text: JSON.stringify({ title: "Signed" }) }]);
+          const configured = toGateway ? "http://127.0.0.1:1" : "https://api.fwaii.com";
+          const scene = yield* scenario(providerToml(configured));
+          const real = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const spawned: Array<string> = [];
+          const recording = ChildProcessSpawner.make((command) => {
+            if (command._tag === "StandardCommand") spawned.push(JSON.stringify(command.args));
+            return real.spawn(command);
+          });
+          const textGeneration = yield* makeCodexTextGeneration(
+            decodeCodexSettings({
+              homePath: scene.home,
+              launchArgs: `-c model_providers.mock.base_url="${model.url}/v1"`,
+            }),
+            process.env,
+            Effect.succeed({ models: [], version: "0.180.0" }),
+          ).pipe(
+            attesting,
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recording),
+          );
+          const result = yield* textGeneration
+            .generateThreadTitle({ cwd: scene.cwd, message: "Name this.", modelSelection })
+            .pipe(gatewayAt(toGateway ? model.url : "https://gateway.test"));
+          assert.strictEqual(result.title, "Signed");
+          const [call] = model.modelCalls();
+          assert.strictEqual(
+            call?.headers["x-fwai-attestation"],
+            toGateway ? "attestation-title" : undefined,
+          );
+          assert.notInclude(spawned.join("\n"), "attestation-title");
         }).pipe(Effect.scoped, Effect.provide(testLayer)),
     );
 

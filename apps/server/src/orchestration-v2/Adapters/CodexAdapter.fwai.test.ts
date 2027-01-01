@@ -172,7 +172,7 @@ const openSession = (scenario: string) =>
   });
 
 const signing = Layer.succeed(FwaiAttestation.FwaiAttestation, {
-  registration: Effect.succeed(null),
+  registration: () => Effect.succeed(null),
   report: () => Effect.void,
   sign: () => Effect.succeedSome({ token: "signed", expiresAtMs: HOUR_MS }),
 });

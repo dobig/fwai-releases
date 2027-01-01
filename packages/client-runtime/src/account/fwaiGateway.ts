@@ -1,5 +1,6 @@
 import type {
   FwaiAttestationRegistration,
+  FwaiAttestationRegistrationInput,
   FwaiAttestationReport,
   FwaiClientAction,
   FwaiClientActionResponse,
@@ -85,9 +86,28 @@ export const fwaiSignInAgainNotice = {
   clear: () => setSignInAgain(false),
 };
 
+const linkListeners = new Map<string, Set<() => void>>();
+
+/** An environment this app just linked or unlinked may now register its key under this account. */
+export const fwaiEnvironmentLinked = {
+  notify: (environmentId: string) => {
+    for (const listener of linkListeners.get(environmentId) ?? []) listener();
+  },
+  subscribe: (environmentId: string, listener: () => void) => {
+    const listeners = linkListeners.get(environmentId) ?? new Set();
+    linkListeners.set(environmentId, listeners.add(listener));
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+};
+
 /** The environment side of attestation key registration: the server's two RPCs. */
 export interface FwaiAttestationEnvironment {
-  readonly registration: () => Promise<FwaiAttestationRegistration | null>;
+  readonly accountId: string;
+  readonly registration: (
+    input: FwaiAttestationRegistrationInput,
+  ) => Promise<FwaiAttestationRegistration | null>;
   readonly report: (report: FwaiAttestationReport) => Promise<void>;
 }
 
@@ -100,11 +120,12 @@ export async function syncFwaiEnvironmentAttestation(
   options: FwaiGatewayClientOptions,
   environment: FwaiAttestationEnvironment,
 ): Promise<void> {
+  const { accountId } = environment;
   // A rejected key is replaced once per connect; the replacement registers on the second pass.
   for (let attempt = 0; attempt < 2; attempt++) {
     const accessToken = await options.getAccessToken();
     if (accessToken === null) return;
-    const registration = await environment.registration();
+    const registration = await environment.registration({ accountId });
     if (registration === null) return;
     const result = await Effect.runPromise(
       FwaiGateway.registerEnvironmentKey(options.gateway, accessToken, registration).pipe(
@@ -121,6 +142,7 @@ export async function syncFwaiEnvironmentAttestation(
     setSignInAgain(false);
     if (result.value._tag === "Registered") {
       await environment.report({
+        accountId,
         publicKey: registration.publicKey,
         outcome: { status: "registered", expiresAt: result.value.expiresAt },
       });
@@ -136,6 +158,7 @@ export async function syncFwaiEnvironmentAttestation(
       return;
     }
     await environment.report({
+      accountId,
       publicKey: registration.publicKey,
       outcome: { status: "key-rejected" },
     });

@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { CLOUD_LINK_REVOKED, CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
 import { getOrCreateEnvironmentKeyPairFromSecretStore } from "../cloud/environmentKeys.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -59,7 +60,7 @@ const service = Effect.service(FwaiAttestation.FwaiAttestation);
 const registerAt = (expiresAtMs: number) =>
   Effect.gen(function* () {
     const attestation = yield* service;
-    const registration = yield* attestation.registration;
+    const registration = yield* attestation.registration(undefined);
     assert.isNotNull(registration);
     yield* attestation.report({
       publicKey: registration!.publicKey,
@@ -72,7 +73,7 @@ it.effect("signs only after the gateway confirms the key, with the agreed JWT sh
   provide(
     Effect.gen(function* () {
       const attestation = yield* service;
-      const registration = yield* attestation.registration;
+      const registration = yield* attestation.registration(undefined);
       assert.deepEqual(Object.keys(registration ?? {}).toSorted(), [
         "environmentId",
         "name",
@@ -115,17 +116,17 @@ it.effect(
         const attestation = yield* service;
         const first = yield* registerAt(30 * DAY_MS);
         // Well before rotation, connecting clients re-register the same key.
-        assert.equal((yield* attestation.registration)?.publicKey, first);
+        assert.equal((yield* attestation.registration(undefined))?.publicKey, first);
 
         yield* TestClock.adjust(24 * DAY_MS);
-        const next = (yield* attestation.registration)?.publicKey;
+        const next = (yield* attestation.registration(undefined))?.publicKey;
         assert.isDefined(next);
         assert.notEqual(next, first);
         // Until the gateway confirms the new key, the old one keeps signing.
         const beforeSwitch = decodeJwt(Option.getOrThrow(yield* attestation.sign({})).token);
         assert.equal(beforeSwitch.header.kid, FwaiAttestation.keyId(first));
         // The same pending key is offered again until it registers.
-        assert.equal((yield* attestation.registration)?.publicKey, next);
+        assert.equal((yield* attestation.registration(undefined))?.publicKey, next);
 
         yield* attestation.report({
           publicKey: next!,
@@ -160,7 +161,7 @@ it.effect("replaces a revoked key", () =>
       const revoked = yield* registerAt(30 * DAY_MS);
       yield* attestation.report({ publicKey: revoked, outcome: { status: "key-rejected" } });
       assert.isTrue(Option.isNone(yield* attestation.sign({})));
-      const replacement = (yield* attestation.registration)?.publicKey;
+      const replacement = (yield* attestation.registration(undefined))?.publicKey;
       assert.isDefined(replacement);
       assert.notEqual(replacement, revoked);
     }),
@@ -180,7 +181,7 @@ it.effect("drops a corrupt private key, stops signing and offers a new key", () 
       stored.active.privateKey = FwaiAttestation.generateKeyPair().privateKey;
       yield* secrets.set("fwai-attestation-keys", new TextEncoder().encode(JSON.stringify(stored)));
       assert.isTrue(Option.isNone(yield* attestation.sign({})));
-      const replacement = (yield* attestation.registration)?.publicKey;
+      const replacement = (yield* attestation.registration(undefined))?.publicKey;
       assert.isDefined(replacement);
       assert.notEqual(replacement, broken);
     }),
@@ -203,6 +204,89 @@ it.effect("keeps its key apart from the CloudLink key", () =>
         outcome: { status: "key-rejected" },
       });
       assert.deepEqual(yield* getOrCreateEnvironmentKeyPairFromSecretStore(secrets), cloudLink);
+    }),
+  ),
+);
+
+const link = (accountId: string) =>
+  Effect.gen(function* () {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    yield* secrets.set(CLOUD_LINKED_USER_ID, new TextEncoder().encode(accountId));
+  });
+
+it.effect("lets only the linked account register or replace the key", () =>
+  provide(
+    Effect.gen(function* () {
+      const attestation = yield* service;
+      yield* link("owner");
+      assert.isNull(yield* attestation.registration("someone-else"));
+      const offered = (yield* attestation.registration("owner"))!.publicKey;
+      const registered = { status: "registered", expiresAt: iso(30 * DAY_MS) } as const;
+      yield* attestation.report({
+        accountId: "someone-else",
+        publicKey: offered,
+        outcome: registered,
+      });
+      assert.isTrue(Option.isNone(yield* attestation.sign({})));
+      yield* attestation.report({ accountId: "owner", publicKey: offered, outcome: registered });
+
+      // Neither another account nor a client that does not name its account takes the key away.
+      for (const other of [{ accountId: "someone-else" }, {}]) {
+        assert.isNull(yield* attestation.registration(other.accountId));
+        yield* attestation.report({
+          ...other,
+          publicKey: offered,
+          outcome: { status: "key-rejected" },
+        });
+        const signed = decodeJwt(Option.getOrThrow(yield* attestation.sign({})).token);
+        assert.equal(signed.header.kid, FwaiAttestation.keyId(offered));
+      }
+    }),
+  ),
+);
+
+it.effect("gives a newly linked account its own key in place of the previous account's", () =>
+  provide(
+    Effect.gen(function* () {
+      const attestation = yield* service;
+      const previous = yield* registerAt(30 * DAY_MS);
+      yield* link("owner");
+      // The gateway answers key_in_use for the previous account's key.
+      assert.equal((yield* attestation.registration("owner"))?.publicKey, previous);
+      yield* attestation.report({
+        accountId: "owner",
+        publicKey: previous,
+        outcome: { status: "key-rejected" },
+      });
+      const own = (yield* attestation.registration("owner"))?.publicKey;
+      assert.isDefined(own);
+      assert.notEqual(own, previous);
+    }),
+  ),
+);
+
+it.effect("lets an older client fill in an ending key, and anyone once the link is revoked", () =>
+  provide(
+    Effect.gen(function* () {
+      const attestation = yield* service;
+      const first = yield* registerAt(30 * DAY_MS);
+      yield* link("owner");
+      assert.isNull(yield* attestation.registration(undefined));
+      yield* TestClock.adjust(24 * DAY_MS);
+      const next = (yield* attestation.registration(undefined))?.publicKey;
+      assert.isDefined(next);
+      yield* attestation.report({
+        publicKey: next!,
+        outcome: { status: "registered", expiresAt: iso(54 * DAY_MS) },
+      });
+      const signed = decodeJwt(Option.getOrThrow(yield* attestation.sign({})).token);
+      assert.equal(signed.header.kid, FwaiAttestation.keyId(next!));
+      assert.notEqual(next, first);
+
+      assert.isNull(yield* attestation.registration("someone-else"));
+      const secrets = yield* ServerSecretStore.ServerSecretStore;
+      yield* secrets.set(CLOUD_LINK_REVOKED, new TextEncoder().encode("1"));
+      assert.isNotNull(yield* attestation.registration("someone-else"));
     }),
   ),
 );

@@ -22,6 +22,7 @@ import { FWAI_CONFIRM_CARD_RPCS, FWAI_CONFIRM_CARD_WS_METHODS } from "./confirmC
 import { FWAI_DESKTOP_RPCS, FWAI_DESKTOP_WS_METHODS } from "./desktopCalls.ts";
 import {
   FwaiAttestationRegistration,
+  FwaiAttestationRegistrationInput,
   FwaiAttestationReport,
   FwaiGatewayConnectResult,
   FwaiGatewayConnectionState,
@@ -223,7 +224,7 @@ const WsFwaiGatewayDisconnectRpc = Rpc.make(FWAI_WS_METHODS.fwaiGatewayDisconnec
 });
 /** The key a signed-in client should register now; null when none is needed or possible. */
 const WsFwaiAttestationRegistrationRpc = Rpc.make(FWAI_WS_METHODS.fwaiAttestationRegistration, {
-  payload: Schema.Struct({}),
+  payload: FwaiAttestationRegistrationInput,
   success: Schema.NullOr(FwaiAttestationRegistration),
   error: FwaiGatewayRpcError,
 });

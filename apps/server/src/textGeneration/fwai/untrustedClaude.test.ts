@@ -16,6 +16,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../../config.ts";
 import * as FwaiAttestation from "../../fwaiGateway/FwaiAttestation.ts";
@@ -47,6 +48,19 @@ const SCRATCH_BASE = NodePath.resolve(
 const testLayer = ServerConfig.layerTest(process.cwd(), { prefix: "fwai-untrusted-claude-" }).pipe(
   Layer.provideMerge(NodeServices.layer),
 );
+
+const attesting = Effect.provideService(
+  FwaiAttestation.FwaiAttestation,
+  FwaiAttestation.FwaiAttestation.of({
+    registration: () => Effect.succeed(null),
+    report: () => Effect.void,
+    sign: () => Effect.succeedSome({ token: "attestation-title", expiresAtMs: 4_102_444_800_000 }),
+  }),
+);
+const gatewayAt = (url: string) =>
+  Effect.provide(
+    ConfigProvider.layer(ConfigProvider.fromUnknown({ T3CODE_FWAI_GATEWAY_URL: url })),
+  );
 
 const toolsOf = (request: RecordedRequest) =>
   ((JSON.parse(request.body) as { tools?: ReadonlyArray<{ name?: string }> }).tools ?? []).map(
@@ -158,7 +172,7 @@ describe.skipIf(!installedClaude.ready)(
           Effect.provideService(
             FwaiAttestation.FwaiAttestation,
             FwaiAttestation.FwaiAttestation.of({
-              registration: Effect.succeed(null),
+              registration: () => Effect.succeed(null),
               report: () => Effect.void,
               sign: () =>
                 Effect.succeedSome({ token: "attestation-785", expiresAtMs: 4_102_444_800_000 }),
@@ -185,6 +199,52 @@ describe.skipIf(!installedClaude.ready)(
         assert.strictEqual(call?.headers["x-fwai-project"], "project-785");
         assert.strictEqual(call?.headers["x-fwai-attestation"], "attestation-785");
       }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    );
+
+    it.live.each([true, false])(
+      "signs an ordinary title run only when its own endpoint is the gateway (%s)",
+      (toGateway) =>
+        Effect.gen(function* () {
+          const model = yield* mockModelServer((request) => {
+            const structured = structuredTool(request);
+            return structured === undefined
+              ? { text: JSON.stringify({ title: "Signed", needsRefinement: false }) }
+              : { call: structured, args: { title: "Signed", needsRefinement: false } };
+          });
+          const scene = yield* scenario();
+          const fs = yield* FileSystem.FileSystem;
+          // The user's own file picks the endpoint, as fwai_app writes it, and adds a header.
+          yield* fs.writeFileString(
+            `${scene.home}/settings.json`,
+            JSON.stringify({
+              env: { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_CUSTOM_HEADERS: "X-Team: a" },
+            }),
+          );
+          const real = yield* ChildProcessSpawner.ChildProcessSpawner;
+          const spawned: Array<string> = [];
+          const recording = ChildProcessSpawner.make((command) => {
+            if (command._tag === "StandardCommand") spawned.push(JSON.stringify(command.args));
+            return real.spawn(command);
+          });
+          const textGeneration = yield* makeClaudeTextGeneration(
+            decodeClaudeSettings({ homePath: scene.home }),
+            cleanEnvironment("http://127.0.0.1:1"),
+          ).pipe(
+            attesting,
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recording),
+          );
+          const result = yield* textGeneration
+            .generateThreadTitle({ cwd: scene.cwd, message: "Name this.", modelSelection })
+            .pipe(gatewayAt(toGateway ? model.url : "https://gateway.test"));
+          assert.strictEqual(result.title, "Signed");
+          const [call] = model.modelCalls();
+          assert.strictEqual(
+            call?.headers["x-fwai-attestation"],
+            toGateway ? "attestation-title" : undefined,
+          );
+          assert.strictEqual(call?.headers["x-team"], "a");
+          assert.notInclude(spawned.join("\n"), "attestation-title");
+        }).pipe(Effect.scoped, Effect.provide(testLayer)),
     );
   },
 );

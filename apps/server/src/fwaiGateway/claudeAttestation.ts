@@ -29,7 +29,12 @@ export const attestClaudeSdkSettings = Effect.fn("FwaiAttestation.claudeSettings
     readonly processEnv: NodeJS.ProcessEnv;
     readonly claims: FwaiAttestation.FwaiAttestationClaims;
   }) {
-    const unchanged = { sdkSettings: input.sdkSettings, expiresAtMs: null as number | null };
+    const unchanged: {
+      readonly sdkSettings: ClaudeSdkSettings | undefined;
+      readonly expiresAtMs: number | null;
+      /** Set when the query goes to a gateway: what live renewal starts from. */
+      readonly renew?: { readonly headerLines: string; readonly expiresAtMs: number };
+    } = { sdkSettings: input.sdkSettings, expiresAtMs: null };
     const attestation = yield* Effect.serviceOption(FwaiAttestation.FwaiAttestation);
     if (Option.isNone(attestation)) return unchanged;
     const flagEnv: Readonly<Record<string, unknown>> = input.sdkSettings?.env ?? {};
@@ -49,26 +54,28 @@ export const attestClaudeSdkSettings = Effect.fn("FwaiAttestation.claudeSettings
       onSome: (config) => config.gatewayUrl,
     });
     if (!isFwaiGatewayOrigin(baseUrl, gatewayUrl)) return unchanged;
-    const signed = yield* attestation.value.sign(input.claims);
-    if (Option.isNone(signed)) return unchanged;
     // Later lines win in Claude Code, so fwai's own flag headers follow the user's.
-    const existing = [
+    const headerLines = [
       userValue("ANTHROPIC_CUSTOM_HEADERS"),
       stringValue(flagEnv.ANTHROPIC_CUSTOM_HEADERS),
     ]
       .filter((value): value is string => value !== undefined && value.length > 0)
       .join("\n");
+    const signed = yield* attestation.value.sign(input.claims);
+    // Unsigned for now: the running process gets a header once a key is registered.
+    if (Option.isNone(signed)) return { ...unchanged, renew: { headerLines, expiresAtMs: 0 } };
     return {
       sdkSettings: {
         ...input.sdkSettings,
         env: {
           ...input.sdkSettings?.env,
-          ANTHROPIC_CUSTOM_HEADERS: mergeCustomHeaderLines(existing, {
+          ANTHROPIC_CUSTOM_HEADERS: mergeCustomHeaderLines(headerLines, {
             [FWAI_ATTESTATION_HEADER]: signed.value.token,
           }),
         },
       } satisfies ClaudeSdkSettings,
       expiresAtMs: renewableExpiry(signed.value.expiresAtMs, yield* Clock.currentTimeMillis),
+      renew: { headerLines, expiresAtMs: signed.value.expiresAtMs },
     };
   },
 );

@@ -19,13 +19,19 @@ import { askedSkill, skillReason } from "@t3tools/shared/fwaiSkillApproval";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 
-import { attestationRenewalDue } from "../../../fwaiGateway/attestationHeaders.ts";
+import { attestationRenewalDue, renewableExpiry } from "../../../fwaiGateway/attestationHeaders.ts";
 import { attestClaudeSdkSettings } from "../../../fwaiGateway/claudeAttestation.ts";
+import {
+  keepClaudeAttestationFresh,
+  loggableFlagSettings,
+} from "../../../fwaiGateway/claudeLiveRenewal.ts";
 import {
   claudeGatewaySettings,
   resolveFwaiGatewayRoute,
@@ -42,7 +48,7 @@ import { checkUnread, isJobThread } from "../../../personalAgent/jobs/jobWordsSe
 import { isAgentWindowThreadId } from "../../../personalAgent/personalAgentPolicy.ts";
 import { pluginToolsRevision } from "../../../fwai/plugins/tools/pluginToolsRevision.ts";
 
-export { agentFacingMcpText };
+export { agentFacingMcpText, loggableFlagSettings };
 
 /** The name the adapter registers the built-in MCP server under. */
 export const MCP_SERVER_NAME = FWAI_MCP_SERVER_NAME;
@@ -180,7 +186,7 @@ const decodeGatewaySettings = Schema.decodeUnknownEffect(
 /**
  * One adapter session's gateway settings and X-FWAI-Attestation: `attest` puts the gateway
  * routing over a query's settings (they sit over the --settings launch argument) and signs them,
- * `opened` records the header the live query carries, `renewalDue` asks for a reopen.
+ * `opened` keeps the live query's header fresh, `renewalDue` asks for a reopen where that failed.
  */
 export const attestation = Effect.fnUntraced(function* <E, R>(
   adapter: {
@@ -197,6 +203,7 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
     settingsFilesByPrecedence,
   };
   const expiresAt = yield* Ref.make<number | null>(null);
+  const renewal = yield* Ref.make<Fiber.Fiber<void> | null>(null);
   // The same files in the same order decide Claude's base URL and key helper.
   const attest = Effect.fn("ClaudeAdapter.attestQuerySettings")(function* (
     sdkSettings: ClaudeSdkSettings | undefined,
@@ -215,7 +222,8 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
           Effect.orElseSucceed(() => ({})),
         ),
     );
-    return yield* attestClaudeSdkSettings({
+    const claims = { sid: sessionId, thr: turn.threadId };
+    const attested = yield* attestClaudeSdkSettings({
       sdkSettings: withFwaiGatewayOverLaunchSettings(
         withoutAutoMemoryForRequests(sdkSettings, turn.runtimePolicy),
         input.gatewaySettings === undefined
@@ -227,14 +235,53 @@ export const attestation = Effect.fnUntraced(function* <E, R>(
       ),
       layers,
       processEnv: input.environment,
-      claims: { sid: sessionId, thr: turn.threadId },
+      claims,
     });
+    return { ...attested, claims };
   });
   return {
     attest,
-    /** The live query opened with these settings; renewal follows their header's expiry. */
-    opened: (attested: { readonly expiresAtMs: number | null }) =>
-      Ref.set(expiresAt, attested.expiresAtMs),
+    /** The live query opened with these settings; it replaces the one renewed before. */
+    opened: Effect.fn("ClaudeAdapter.attestationOpened")(function* <E2>(
+      attested: Effect.Success<ReturnType<typeof attest>>,
+      // As the query got them: the adapter adds env of its own after `attest`.
+      settings: string | ClaudeSdkSettings | undefined,
+      query: {
+        readonly applyFlagSettings: (settings: {
+          readonly env: Record<string, string>;
+        }) => Effect.Effect<void, E2>;
+      },
+      sessionScope: Scope.Scope,
+    ) {
+      const replaced = yield* Ref.getAndSet(renewal, null);
+      if (replaced !== null) yield* Fiber.interrupt(replaced);
+      yield* Ref.set(expiresAt, attested.expiresAtMs);
+      if (attested.renew === undefined || typeof settings === "string") return;
+      let lastRenewedMs: number | null = null;
+      const fiber = yield* keepClaudeAttestationFresh({
+        settings,
+        ...attested.renew,
+        claims: attested.claims,
+        apply: query.applyFlagSettings,
+        // As at open: a header inside the renewal window would restart the idle process.
+        renewed: (expiresAtMs) =>
+          Clock.currentTimeMillis.pipe(
+            Effect.flatMap((nowMs) => {
+              lastRenewedMs = expiresAtMs;
+              return Ref.set(expiresAt, renewableExpiry(expiresAtMs, nowMs));
+            }),
+          ),
+      }).pipe(
+        // Given up: only a restart renews the header now, so the next turn must see its expiry.
+        Effect.andThen(
+          Effect.suspend(() =>
+            lastRenewedMs === null ? Effect.void : Ref.set(expiresAt, lastRenewedMs),
+          ),
+        ),
+        Effect.forkIn(sessionScope),
+      );
+      yield* Ref.set(renewal, fiber);
+    }),
     renewalDue: Effect.gen(function* () {
       return attestationRenewalDue(yield* Ref.get(expiresAt), yield* Clock.currentTimeMillis);
     }),

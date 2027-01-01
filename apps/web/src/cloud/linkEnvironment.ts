@@ -23,6 +23,7 @@ import {
   type RelayManagedEndpointProviderKind,
 } from "@t3tools/contracts/relay";
 import { EnvironmentRegistry, EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
+import { fwaiEnvironmentLinked } from "@t3tools/client-runtime/fwai-gateway"; // fwai:
 import { request, runStream } from "@t3tools/client-runtime/rpc";
 import { ManagedRelay, relayRequestFailureDetail } from "@t3tools/client-runtime/relay";
 import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
@@ -364,6 +365,7 @@ export const unlinkEnvironmentFromCloud: (input: {
         msg`Could not unlink the environment from cloud: ${{ detail }}`,
     },
   );
+  fwaiEnvironmentLinked.notify(input.target.environmentId); // fwai:
 
   const configuredRelayUrl = relayUrl();
   if (configuredRelayUrl && input.clerkToken) {
@@ -518,4 +520,5 @@ export const linkEnvironmentToCloud: (input: {
         msg`Could not configure environment relay access: ${{ detail }}`,
     },
   );
+  fwaiEnvironmentLinked.notify(input.target.environmentId); // fwai:
 });

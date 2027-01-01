@@ -13,6 +13,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { CLOUD_LINK_REVOKED, CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
 /**
@@ -97,8 +98,13 @@ export interface FwaiAttestationToken {
 export class FwaiAttestation extends Context.Service<
   FwaiAttestation,
   {
-    /** The key a signed-in client should register now, or null when nothing can be registered. */
-    readonly registration: Effect.Effect<FwaiAttestationRegistration | null>;
+    /**
+     * The key a client signed in as `accountId` should register now, or null when nothing can be
+     * registered. A linked environment's key belongs to the linked account only.
+     */
+    readonly registration: (
+      accountId: string | undefined,
+    ) => Effect.Effect<FwaiAttestationRegistration | null>;
     /** Records what the gateway answered; a newly registered key starts signing from here. */
     readonly report: (report: FwaiAttestationReport) => Effect.Effect<void>;
     /** A fresh header value, or none while no registered, unexpired, working key exists. */
@@ -140,29 +146,52 @@ const make = Effect.gen(function* () {
 
   yield* lock.withPermits(1)(load);
 
-  const registration = lock
-    .withPermits(1)(
-      Effect.gen(function* () {
-        const keys = yield* load;
-        const now = yield* Clock.currentTimeMillis;
-        let candidate: KeyPair;
-        if (keys.pending !== null) {
-          candidate = keys.pending;
-        } else if (keys.active !== null && keys.active.expiresAtMs - now > ROTATE_BEFORE_MS) {
-          // Registering the active key again is idempotent and recovers a gateway that lost it.
-          candidate = keys.active;
-        } else {
-          candidate = generateKeyPair();
-          yield* persist({ ...keys, pending: candidate });
-        }
-        return {
-          environmentId: yield* identity.getEnvironmentId,
-          publicKey: candidate.publicKey,
-          name: (yield* HostProcess.Hostname).slice(0, NAME_MAX_LENGTH),
-        } satisfies FwaiAttestationRegistration;
-      }),
-    )
-    .pipe(Effect.withSpan("FwaiAttestation.registration"));
+  const dueForRotation = (active: Keys["active"], nowMs: number) =>
+    active === null || active.expiresAtMs - nowMs <= ROTATE_BEFORE_MS;
+
+  /**
+   * Whether this account may register or replace the key. Another account's key would fail every
+   * request the linked account sends. A client from before accounts were sent may only fill in a
+   * missing or ending key. When the link cannot be read, nobody may.
+   */
+  const mayManage = Effect.fnUntraced(function* (accountId: string | undefined, keys: Keys) {
+    const link = yield* Effect.all([
+      secrets.get(CLOUD_LINKED_USER_ID),
+      secrets.get(CLOUD_LINK_REVOKED),
+    ]).pipe(Effect.option);
+    if (Option.isNone(link)) return false;
+    const [linked, revoked] = link.value;
+    if (Option.isNone(linked) || Option.isSome(revoked)) return true;
+    return accountId === undefined
+      ? dueForRotation(keys.active, yield* Clock.currentTimeMillis)
+      : accountId === new TextDecoder().decode(linked.value);
+  });
+
+  const registration = (accountId: string | undefined) =>
+    lock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const keys = yield* load;
+          if (!(yield* mayManage(accountId, keys))) return null;
+          const now = yield* Clock.currentTimeMillis;
+          let candidate: KeyPair;
+          if (keys.pending !== null) {
+            candidate = keys.pending;
+          } else if (keys.active !== null && !dueForRotation(keys.active, now)) {
+            // Registering the active key again is idempotent and recovers a gateway that lost it.
+            candidate = keys.active;
+          } else {
+            candidate = generateKeyPair();
+            yield* persist({ ...keys, pending: candidate });
+          }
+          return {
+            environmentId: yield* identity.getEnvironmentId,
+            publicKey: candidate.publicKey,
+            name: (yield* HostProcess.Hostname).slice(0, NAME_MAX_LENGTH),
+          } satisfies FwaiAttestationRegistration;
+        }),
+      )
+      .pipe(Effect.withSpan("FwaiAttestation.registration"));
 
   const report = (input: FwaiAttestationReport) =>
     lock
@@ -170,6 +199,7 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const keys = yield* load;
           const { outcome, publicKey } = input;
+          if (!(yield* mayManage(input.accountId, keys))) return;
           let next: Keys = keys;
           if (outcome.status === "registered") {
             const expiresAtMs = Date.parse(outcome.expiresAt);
