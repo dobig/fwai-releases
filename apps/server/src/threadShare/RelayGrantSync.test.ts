@@ -34,7 +34,16 @@ function makeWorld() {
   >();
   const relay = new Map<ThreadId, Map<string, ThreadShareStatus>>();
   const pushes: Array<{ threadId: ThreadId; payload: RelayThreadGrantSyncRequest }> = [];
-  const state = { linked: true, key: "link-1", relayDown: false, listCalls: 0 };
+  const state = {
+    linked: true,
+    key: "link-1",
+    relayDown: false,
+    listCalls: 0,
+    /** The version the relay holds above the computer's, as after a power loss; it keeps at or below. */
+    held: null as number | null,
+    /** Every push is left unapplied, the relay always a step ahead. */
+    keepAll: false,
+  };
   // Invite link acceptances the relay holds, and the ones the environment recorded.
   const claims: Array<RelayThreadShareClaim> = [];
   const accepted: Array<RelayThreadShareClaim> = [];
@@ -49,6 +58,16 @@ function makeWorld() {
         : Effect.sync(() => {
             pushes.push({ threadId, payload });
             const previous = relay.get(threadId) ?? new Map();
+            const version = payload.version ?? 0;
+            if (state.keepAll || (state.held !== null && version <= state.held)) {
+              return {
+                shares: [...previous].map(([id, status]) => ({
+                  id: ThreadShareId.make(id),
+                  status,
+                })),
+                version: state.keepAll ? version + 1_000 : state.held!,
+              };
+            }
             const next = new Map(
               payload.shares.map((share) => [
                 share.id,
@@ -102,7 +121,10 @@ describe("RelayGrantSync", () => {
       world.threads.set(threadA, { title: "Fix login", shares: [orgShare("active")] });
       yield* world.sync.push(threadA);
       expect(world.pushes).toEqual([
-        { threadId: threadA, payload: { title: "Fix login", shares: [orgShare("active")] } },
+        {
+          threadId: threadA,
+          payload: { title: "Fix login", shares: [orgShare("active")], version: 1 },
+        },
       ]);
       expect(world.threads.get(threadA)?.shares[0]?.status).toBe("pending_approval");
     }),
@@ -117,7 +139,10 @@ describe("RelayGrantSync", () => {
       world.threads.set(threadA, { title: "Fix login", shares: [], revokedLinks });
       yield* world.sync.push(threadA);
       expect(world.pushes).toEqual([
-        { threadId: threadA, payload: { title: "Fix login", shares: [], revokedLinks } },
+        {
+          threadId: threadA,
+          payload: { title: "Fix login", shares: [], revokedLinks, version: 1 },
+        },
       ]);
     }),
   );
@@ -141,12 +166,56 @@ describe("RelayGrantSync", () => {
       world.relay.set(threadB, new Map([["share:org", "active"]]));
       world.threads.set(threadB, { title: "Old", shares: [] });
       yield* world.sync.poll();
-      expect(world.pushes).toEqual([{ threadId: threadB, payload: { title: "Old", shares: [] } }]);
+      expect(world.pushes).toEqual([
+        { threadId: threadB, payload: { title: "Old", shares: [], version: 1 } },
+      ]);
       expect(world.relay.has(threadB)).toBe(false);
       // Nothing left to follow, so later polls do not call the relay.
       const calls = world.state.listCalls;
       yield* world.sync.poll();
       expect(world.state.listCalls).toBe(calls);
+    }),
+  );
+
+  it.effect("a push the relay left unapplied goes again above the version it holds", () =>
+    Effect.gen(function* () {
+      const world = makeWorld();
+      world.threads.set(threadA, { title: "Fix login", shares: [orgShare("active")] });
+      world.state.held = 500;
+      yield* world.sync.push(threadA);
+      expect(world.pushes.map((push) => push.payload.version)).toEqual([1, 501]);
+      expect(world.relay.get(threadA)?.get("share:org")).toBe("pending_approval");
+      // Later reads stay above it.
+      world.state.held = null;
+      yield* world.sync.push(threadA);
+      expect(world.pushes.at(-1)?.payload.version).toBe(502);
+    }),
+  );
+
+  it.effect("an older relay, which answers without a version, gets each push once", () =>
+    Effect.gen(function* () {
+      const world = makeWorld();
+      world.threads.set(threadA, { title: "Fix login", shares: [orgShare("active")] });
+      yield* world.sync.push(threadA);
+      world.threads.set(threadA, { title: "Fix login", shares: [] });
+      yield* world.sync.push(threadA);
+      expect(world.pushes.map((push) => push.payload.version)).toEqual([1, 2]);
+      expect(world.relay.has(threadA)).toBe(false);
+    }),
+  );
+
+  it.effect("gives up after a few unapplied in a row, and the poll sends it again", () =>
+    Effect.gen(function* () {
+      const world = makeWorld();
+      yield* world.sync.poll();
+      world.threads.set(threadA, { title: "Fix login", shares: [orgShare("active")] });
+      world.state.keepAll = true;
+      yield* world.sync.push(threadA);
+      expect(world.pushes).toHaveLength(3);
+      expect(world.relay.has(threadA)).toBe(false);
+      world.state.keepAll = false;
+      yield* world.sync.poll();
+      expect(world.relay.get(threadA)?.get("share:org")).toBe("pending_approval");
     }),
   );
 

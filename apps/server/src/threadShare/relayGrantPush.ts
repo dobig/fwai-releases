@@ -11,15 +11,20 @@ export interface RelayThreadCopy {
 }
 
 /**
- * A thread's grants as the old `PUT` and `share.grants` carry them. Revoked links go also with no
- * shares left, as after an archive, so the relay keeps them closed.
+ * A thread's grants as the old `PUT` and `share.grants` carry them, with the version their read
+ * was stamped with (`RelayGrantVersions`). Revoked links go also with no shares left, as after an
+ * archive, so the relay keeps them closed.
  */
-export const relayGrantPush = (thread: RelayThreadCopy | null): RelayThreadGrantSyncRequest => {
+export const relayGrantPush = (
+  thread: RelayThreadCopy | null,
+  version?: number,
+): RelayThreadGrantSyncRequest => {
   const revokedLinks = thread?.revokedLinks ?? [];
   return {
     title: (thread?.title ?? "").slice(0, RELAY_TITLE_MAX_LENGTH),
     // A proposal grants nothing until the owner approves it, so the relay never sees one.
     shares: (thread?.shares ?? []).filter((share) => share.status !== "proposed"),
     ...(revokedLinks.length === 0 ? {} : { revokedLinks }),
+    ...(version === undefined ? {} : { version }),
   };
 };

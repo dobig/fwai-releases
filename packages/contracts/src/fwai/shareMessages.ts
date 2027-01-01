@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ThreadId } from "../baseSchemas.ts";
+import { NonNegativeInt, ThreadId } from "../baseSchemas.ts";
 import { relayMessageKey } from "./relayMessageKeys.ts";
 import { defineRelayMessageType } from "./relayMessages.ts";
 import {
@@ -54,6 +54,11 @@ export const ShareStatusBody = Schema.Struct({
    * offline; the relay sends the rest once the computer records these.
    */
   claims: Schema.Array(RelayThreadShareClaim).check(Schema.isMaxLength(THREAD_SHARE_LIMIT)),
+  /**
+   * The version of the thread's grants the relay holds; absent before any versioned push.
+   * Above the last one the computer sent: it sends the thread again above it.
+   */
+  version: Schema.optional(NonNegativeInt),
 });
 export type ShareStatusBody = typeof ShareStatusBody.Type;
 export const ShareStatusMessage = defineRelayMessageType({

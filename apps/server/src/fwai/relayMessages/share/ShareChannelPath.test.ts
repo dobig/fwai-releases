@@ -112,6 +112,19 @@ const makeRelay = Effect.gen(function* () {
   const requestTimes: Array<number> = [];
   const outgoing: Array<unknown> = [];
   const statusSent: Array<ShareStatusBody> = [];
+  // As the relay keeps them: a push at or below a thread's version is left unapplied.
+  const versions = new Map<string, number>();
+
+  /** The version the relay holds when it leaves a push of `version` unapplied, else null. */
+  const kept = (threadId: string, version: number | undefined) => {
+    const held = versions.get(threadId);
+    if (version === undefined || held === undefined || version > held) {
+      if (version !== undefined) versions.set(threadId, version);
+      return null;
+    }
+    versions.set(threadId, Math.max(held, version + 1));
+    return versions.get(threadId)!;
+  };
 
   const land = (landing: Omit<Landing, "at">, shares: ReadonlyArray<ThreadShare>) =>
     Effect.gen(function* () {
@@ -185,6 +198,11 @@ const makeRelay = Effect.gen(function* () {
           results.push({ id: message.id });
           if (message.type === ShareGrantsMessage.type) {
             const body = message.body as ShareGrantsBody;
+            const held = kept(body.threadId, body.version);
+            if (held !== null) {
+              yield* pushStatus({ ...statusFor(body.threadId), version: held });
+              continue;
+            }
             const decided = yield* land(
               {
                 via: "channel",
@@ -225,6 +243,7 @@ const makeRelay = Effect.gen(function* () {
         }
         if (state.old === "late") {
           // The relay is slow: the client gives up at 10 s, the write lands afterwards anyway.
+          // Unordered, as a relay before share versions lands it: what the quiet wait is for.
           yield* land({ via: "old", threadId, shareIds }, payload.shares).pipe(
             Effect.delay(Duration.millis(10_000 + state.lateMs)),
             Effect.forkDetach,
@@ -232,9 +251,14 @@ const makeRelay = Effect.gen(function* () {
           yield* Effect.sleep("10 seconds");
           return yield* timedOut;
         }
-        const decided = yield* land({ via: "old", threadId, shareIds }, payload.shares);
+        const held = kept(threadId, payload.version);
+        const decided =
+          held === null
+            ? yield* land({ via: "old", threadId, shareIds }, payload.shares)
+            : (grants.get(threadId) ?? new Map<string, ThreadShareStatus>());
         return {
           shares: [...decided].map(([id, status]) => ({ id: ThreadShareId.make(id), status })),
+          ...(held === null ? {} : { version: held }),
         };
       }),
     list: Effect.sync(() => {
@@ -277,6 +301,8 @@ const makeRelay = Effect.gen(function* () {
     pushStatus,
     clearLandings,
     nextLanding,
+    /** The version the relay holds for a thread; set, as a power loss leaves it above the clock. */
+    versions,
   };
 });
 
@@ -931,12 +957,11 @@ it.effect("a slow startup resend never lands after a newer revocation", () =>
     yield* advance("15 seconds");
     yield* Deferred.await(local.reading);
     yield* relay.clearLandings;
+    // The revocation is read after the read that began earlier: a version above it.
     yield* revoke(computer);
-    // The revocation went the old way and had every chance to write its grant before the read
-    // that began earlier ends.
-    yield* relay.nextLanding((landing) => landing.via === "old");
     yield* advance("1 second");
     yield* Deferred.succeed(local.release, undefined);
+    yield* relay.nextLanding((landing) => landing.via === "old");
     // Well before the one-time resend after the start could repair it.
     yield* advance("5 seconds");
     assert.isFalse(relay.holds(thread, "s1"));
@@ -989,6 +1014,47 @@ it.effect("a status that fails once is retried by the channel", () =>
     yield* advance("1 second");
     yield* advance("2 seconds");
     assert.strictEqual(yield* Queue.take(local.applied), "s1:rejected");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a status naming a version above what this process sent sends the thread again", () =>
+  Effect.gen(function* () {
+    const { relay, computer } = yield* makeWorld();
+    yield* untilChannel(computer);
+    yield* advance("1 minute");
+    // A power loss took this computer's versions back below what the relay holds.
+    const held = 10 * (relay.versions.get(thread) ?? 0);
+    relay.versions.set(thread, held);
+    yield* revoke(computer);
+    // Left unapplied; the status naming the relay's version brings it again above that.
+    assert.isTrue(relay.holds(thread, "s1"));
+    // The relay wakes the computer for the status it queued.
+    for (let second = 0; second < 5 && relay.holds(thread, "s1"); second++) {
+      yield* computer.channel.wake;
+      yield* advance("1 second");
+    }
+    assert.isFalse(relay.holds(thread, "s1"));
+    assert.strictEqual(relay.versions.get(thread), held + 1);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a status naming the version this process sent last sends nothing again", () =>
+  Effect.gen(function* () {
+    const { relay, computer } = yield* makeWorld();
+    yield* untilChannel(computer);
+    yield* advance("1 minute");
+    const sent = relay.versions.get(thread)!;
+    const landings = relay.landings.length;
+    yield* relay.pushStatus({
+      threadId: thread,
+      shares: [{ id: ThreadShareId.make("s1"), status: "active" }],
+      claims: [],
+      version: sent,
+    });
+    yield* computer.channel.wake;
+    yield* advance("5 seconds");
+    assert.strictEqual(relay.landings.length, landings);
+    assert.strictEqual(relay.versions.get(thread), sent);
   }).pipe(Effect.scoped),
 );
 

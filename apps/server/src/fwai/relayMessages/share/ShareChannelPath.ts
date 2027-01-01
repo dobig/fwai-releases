@@ -21,6 +21,10 @@ import * as Semaphore from "effect/Semaphore";
 import type { RelayGrantSyncError } from "../../../threadShare/RelayGrantSync.ts";
 import { relayGrantPush, type RelayThreadCopy } from "../../../threadShare/relayGrantPush.ts";
 import {
+  makeRelayGrantVersions,
+  type RelayGrantVersions,
+} from "../../../threadShare/relayGrantVersions.ts";
+import {
   ShareStatusRetry,
   ShareWriting,
   type ShareChannelEvent,
@@ -29,7 +33,8 @@ import {
 
 // fwai: until the relay accepts a `share.report`, shares go the old way and also on the channel,
 // so its copy is never older. Then old pushes stop and the channel takes over once none can still
-// land: an old push has no version, and one landing after a revocation brings the share back.
+// land: a relay older than share versions cannot order an old push, and one landing after a
+// revocation brings the share back.
 
 /** The relay answers an old push within 9 s, so one that failed 10 s ago can no longer land. */
 const SWITCH_QUIET_MS = 10_000;
@@ -83,6 +88,8 @@ export interface ShareChannelPathDeps {
   readonly acceptClaim: (claim: RelayThreadShareClaim) => Effect.Effect<void, RelayGrantSyncError>;
   readonly accepted: (threadId: ThreadId) => Effect.Effect<void>;
   readonly old: ShareOldPath;
+  /** Shared with the old path, so both stamp a thread's reads from one clock. */
+  readonly versions?: RelayGrantVersions;
   readonly switchQuietMs?: number;
   readonly resendAfterFailureMs?: number;
 }
@@ -103,6 +110,7 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
   const scope = yield* Effect.scope;
   const quietMs = deps.switchQuietMs ?? SWITCH_QUIET_MS;
   const resendMs = deps.resendAfterFailureMs ?? RESEND_AFTER_FAILURE_MS;
+  const versions = deps.versions ?? makeRelayGrantVersions();
   let mode: ShareChannelMode = "old";
   // The relay refused `share.*` as unsupported (or has no channel) since the last retry.
   let unsupported = false;
@@ -159,7 +167,8 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
   const sendGrants = Effect.fn("ShareChannelPath.sendGrants")(function* (threadId: ThreadId) {
     yield* writes.withPermits(1)(
       Effect.gen(function* () {
-        const grants = relayGrantPush(yield* deps.readThread(threadId));
+        const read = yield* versions.read(threadId, deps.readThread(threadId));
+        const grants = relayGrantPush(read.value, read.version);
         const { shares } = grants;
         const body = yield* encodeGrants({ threadId, ...grants });
         retry.delete(threadId);
@@ -338,6 +347,10 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
   const status = Effect.fn("ShareChannelPath.status")(
     function* (body: ShareStatusBody) {
       const threadId = ThreadId.make(body.threadId);
+      // The relay holds a value this process did not send last: one it left unapplied, or
+      // one from before a restart. The thread goes again above it once this status is recorded.
+      const behind = body.version !== undefined && versions.behind(threadId, body.version);
+      if (behind) yield* versions.raise(body.version!);
       const thread = yield* deps.readThread(threadId);
       const shares = (thread?.shares ?? []).filter((share) => share.status !== "proposed");
       if (shares.length === 0) {
@@ -369,6 +382,7 @@ export const makeShareChannelPath = Effect.fn("ShareChannelPath.make")(function*
         if (claim.threadId !== threadId) continue;
         yield* deps.acceptClaim(claim).pipe(unless("an invite link acceptance"));
       }
+      if (behind) yield* sendGrants(threadId);
       yield* deps.accepted(threadId);
     },
     Effect.mapError((cause) => new ShareStatusRetry({ cause })),

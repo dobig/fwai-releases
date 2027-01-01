@@ -38,6 +38,11 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import { makeFwaiRelayEnvironmentClient } from "../relay/fwaiRelayEnvironmentClient.ts";
 import { forkParked } from "../serverActivation.ts";
 import { relayGrantPush, type RelayThreadCopy } from "./relayGrantPush.ts";
+import {
+  makeRelayGrantVersions,
+  queuedGrantsVersion,
+  type RelayGrantVersions,
+} from "./relayGrantVersions.ts";
 import * as ThreadShareService from "./ThreadShareService.ts";
 
 /** The relay counts an environment online for six minutes after it last reported in. */
@@ -94,7 +99,12 @@ export interface RelayGrantSyncDeps {
   readonly pushFailed?: (threadId: ThreadId) => Effect.Effect<void>;
   /** Whether the poll still reports in while the channel carries shares. */
   readonly heartbeat?: boolean;
+  /** Shared with the channel path, so both stamp a thread's reads from one clock. */
+  readonly versions?: RelayGrantVersions;
 }
+
+/** Pushes of one thread the relay may leave unapplied in a row before the poll tries again. */
+const KEPT_RETRIES = 2;
 
 /**
  * Keeps the relay's copy of this environment's thread shares (#20) current and applies the
@@ -108,6 +118,7 @@ export function makeRelayGrantSync(deps: RelayGrantSyncDeps) {
   let reconciledKey: string | null = null;
   // The message channel carries shares: the poll does nothing (or only reports in).
   let channelActive = false;
+  const versions = deps.versions ?? makeRelayGrantVersions();
 
   const apply = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -143,18 +154,30 @@ export function makeRelayGrantSync(deps: RelayGrantSyncDeps) {
     }
   });
 
-  const pushWith = Effect.fnUntraced(function* (client: RelayGrantClient, threadId: ThreadId) {
-    const read = yield* deps.readThread(threadId).pipe(Effect.option);
+  const pushWith = Effect.fnUntraced(function* (
+    client: RelayGrantClient,
+    threadId: ThreadId,
+    attempt = 0,
+  ): Effect.fn.Return<void> {
+    const read = yield* versions.read(threadId, deps.readThread(threadId)).pipe(Effect.option);
     if (read._tag === "None") {
       dirty.add(threadId);
       return;
     }
-    const payload = relayGrantPush(read.value);
+    const payload = relayGrantPush(read.value.value, read.value.version);
     const { shares } = payload;
     const response = yield* client.sync(threadId, payload).pipe(Effect.option);
     if (response._tag === "None") {
       dirty.add(threadId);
       if (deps.pushFailed !== undefined) yield* deps.pushFailed(threadId);
+      return;
+    }
+    // The relay kept what it had: a newer value, or one it cannot order. Send this one above it.
+    const held = response.value.version;
+    if (held !== undefined && held > read.value.version) {
+      yield* versions.raise(held);
+      if (attempt < KEPT_RETRIES) return yield* pushWith(client, threadId, attempt + 1);
+      dirty.add(threadId);
       return;
     }
     dirty.delete(threadId);
@@ -286,6 +309,8 @@ export interface RelayGrantSyncRun<E> {
   readonly accepted: (threadId: ThreadId) => Effect.Effect<void>;
   readonly channel?: RelayGrantSyncChannel;
   readonly pollInterval?: Duration.Input;
+  /** The highest share version still queued from an earlier process (`queuedGrantsVersion`). */
+  readonly versionFloor?: Effect.Effect<number>;
 }
 
 type Control =
@@ -301,8 +326,12 @@ export const runRelayGrantSync = Effect.fn("RelayGrantSync.run")(function* <E>(
   run: RelayGrantSyncRun<E>,
 ) {
   let path: ShareChannelPath | null = null;
+  const versions = makeRelayGrantVersions(
+    run.versionFloor === undefined ? 0 : yield* run.versionFloor,
+  );
   const sync = makeRelayGrantSync({
     ...run.deps,
+    versions,
     accepted: run.accepted,
     pushFailed: (threadId) => (path === null ? Effect.void : path.failed(threadId)),
   });
@@ -335,6 +364,7 @@ export const runRelayGrantSync = Effect.fn("RelayGrantSync.run")(function* <E>(
       setStatus: run.deps.setStatus,
       acceptClaim: run.deps.acceptClaim,
       accepted: run.accepted,
+      versions,
       old: {
         hold,
         push: (threadId) => worker.enqueue({ type: "push", threadId }).pipe(Effect.asVoid),
@@ -455,6 +485,7 @@ export const layer = Layer.effectDiscard(
           threadShares.acceptClaim(claim).pipe(Effect.mapError(failedTo("accept_claim"))),
       },
       events: threads.streamDomainEvents,
+      versionFloor: queuedGrantsVersion(sql),
       accepted: (threadId) =>
         Option.isSome(signal) ? signal.value.accepted(threadId) : Effect.void,
       ...(Option.isNone(messages)

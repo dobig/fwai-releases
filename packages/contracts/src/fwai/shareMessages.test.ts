@@ -73,9 +73,16 @@ const revokedLinks = Array.from({ length: THREAD_SHARE_LIMIT }, (_, index) => ({
 }));
 
 const largest: Record<string, unknown> = {
-  "share.grants": { threadId: id("thread", 512), title: cjk(512), shares, revokedLinks },
+  "share.grants": {
+    threadId: id("thread", 512),
+    title: cjk(512),
+    shares,
+    revokedLinks,
+    version: 2 ** 52,
+  },
   "share.status": {
     threadId: id("thread", 512),
+    version: Number.MAX_SAFE_INTEGER,
     shares: shares.map((entry) => ({ id: entry.id, status: "rejected" })),
     claims: Array.from({ length: THREAD_SHARE_LIMIT }, (_, index) => ({
       threadId: id("thread", 512),
@@ -150,6 +157,28 @@ describe("share and vault hint message types", () => {
     expect(
       Exit.isFailure(decode(report, { ...reportBody, threadIds: over(reportBody.threadIds) })),
     ).toBe(true);
+  });
+
+  it("refuses a pushed version past 2^52, so the relay's next one stays a safe integer", () => {
+    const body = minimal["share.grants"] as Record<string, unknown>;
+    expect(Exit.isFailure(decode(ShareGrantsMessage, { ...body, version: 2 ** 52 + 2 }))).toBe(
+      true,
+    );
+  });
+
+  it("carries a share version as a whole number, on the push and the status", () => {
+    for (const definition of [ShareGrantsMessage, ShareStatusMessage]) {
+      const body = minimal[definition.type] as Record<string, unknown>;
+      expect(decoded(definition, { ...body, version: 1_800_000_000_123 })).toEqual({
+        ...body,
+        version: 1_800_000_000_123,
+      });
+      for (const version of [-1, 1.5, "7"]) {
+        expect(Exit.isFailure(decode(definition, { ...body, version })), definition.type).toBe(
+          true,
+        );
+      }
+    }
   });
 
   it("takes a delegated task's thread and refuses an id past the relay's column", () => {

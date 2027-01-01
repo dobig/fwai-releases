@@ -1,6 +1,12 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, ThreadId, ThreadShareId, TrimmedNonEmptyString } from "../baseSchemas.ts";
+import {
+  EnvironmentId,
+  NonNegativeInt,
+  ThreadId,
+  ThreadShareId,
+  TrimmedNonEmptyString,
+} from "../baseSchemas.ts";
 import { AuthAccountOrganization } from "./auth.ts";
 import {
   THREAD_SHARE_LIMIT,
@@ -42,6 +48,12 @@ export const FwaiRelayCloudMintCredentialProofFields = {
   shareClaims: Schema.optional(Schema.Array(RelayThreadShareClaim)),
 } as const;
 
+/**
+ * The highest share version a computer pushes, so the relay's version above a refused one is still
+ * a safe integer. A computer never goes past it, whatever the relay says it holds.
+ */
+export const RELAY_SHARE_VERSION_MAX = 2 ** 52;
+
 // fwai: thread sharing (#20). The owner's environment pushes its grants; the relay decides their
 // status from the owner's organization, lists them to the people they match and admits them at
 // connect. The environment still decides every access itself.
@@ -52,6 +64,13 @@ export const RelayThreadGrantSyncRequest = Schema.Struct({
   /** Single links the owner revoked; computers older than it leave this out. */
   revokedLinks: Schema.optional(
     Schema.Array(ThreadShareRevokedLink).check(Schema.isMaxLength(THREAD_SHARE_LIMIT)),
+  ),
+  /**
+   * Orders the computer's pushes of the thread on both paths: the relay applies one only
+   * above the version it holds. Computers older than it leave this out.
+   */
+  version: Schema.optional(
+    NonNegativeInt.check(Schema.isLessThanOrEqualTo(RELAY_SHARE_VERSION_MAX)),
   ),
 });
 export type RelayThreadGrantSyncRequest = typeof RelayThreadGrantSyncRequest.Type;
@@ -66,6 +85,11 @@ export const RelayThreadGrantSyncResponse = Schema.Struct({
   shares: Schema.Array(RelayThreadGrantStatus),
   /** Absent from relays older than invite links. */
   claims: Schema.optional(Schema.Array(RelayThreadShareClaim)),
+  /**
+   * For a push with a version: the version the relay holds now. Above the one sent when the relay
+   * kept what it had; the computer then sends the thread again above it.
+   */
+  version: Schema.optional(NonNegativeInt),
 });
 export type RelayThreadGrantSyncResponse = typeof RelayThreadGrantSyncResponse.Type;
 
