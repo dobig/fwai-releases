@@ -29,6 +29,7 @@ import {
   type RelayClientSyncResponse,
 } from "@t3tools/contracts/fwai/relayApi";
 import type { FwaiStage } from "@t3tools/shared/fwaiDesktopIdentity";
+import { FWAI_FEATURE_STAGES } from "@t3tools/shared/fwaiFeatureStages";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -148,8 +149,10 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
   readonly store?: ChatStoreFactory;
   /** The device's outbox of unsent messages; the default forgets everything. */
   readonly outbox?: ChatOutboxFactory;
-  /** Runs the message channel's engine where this stage is (`clientSync` opens on dev). */
+  /** Runs the message channel's engine where this stage is. */
   readonly sync?: FwaiStage;
+  /** The stage table the engine opens by; the default is the shipped one. */
+  readonly syncStages?: Readonly<Record<string, FwaiStage>>;
 }) {
   const account = yield* Ref.make("usr_me");
   /** The relay's side: one conversation between usr_me and usr_alice. */
@@ -1013,6 +1016,10 @@ export const makeHarness = Effect.fn("ChatConversationsTest.makeHarness")(functi
               Layer.succeed(ClientCapabilities.CloudSession, session),
               Layer.succeed(Connectivity.Connectivity, connectivity),
               Layer.succeed(FwaiClientSync.ClientSyncEnvironment, input.sync),
+              Layer.succeed(
+                FwaiClientSync.ClientSyncFeatureStages,
+                input.syncStages ?? FWAI_FEATURE_STAGES,
+              ),
             ),
           ),
         );

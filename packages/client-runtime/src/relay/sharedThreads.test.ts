@@ -16,6 +16,8 @@ import { TestClock } from "effect/testing";
 import * as ManagedRelay from "./managedRelay.ts";
 import * as RelaySharedThreads from "./sharedThreads.ts";
 import * as SharedThreadEvents from "./sharedThreadEvents.ts";
+import { ClientSyncFeatureStages } from "./fwaiSync/agentSharesSync.ts";
+import { CLIENT_SYNC_DEV_ONLY } from "./testkit/fwaiFeatureStages.ts";
 import type { ConnectionCatalogEntry, ConnectionRegistration } from "../connection/catalog.ts";
 import * as Connectivity from "../connection/connectivity.ts";
 import { RelayConnectionTarget } from "../connection/model.ts";
@@ -186,6 +188,8 @@ const makeHarness = Effect.fn("RelaySharedThreadsTest.makeHarness")(function* (
         }),
         // Every retry waits the middle of its jitter window.
         Layer.succeed(Random.Random, { nextIntUnsafe: () => 0, nextDoubleUnsafe: () => 0.5 }),
+        // The old endpoints, as where `clientSync` is closed; agentSharesSync.test.ts has the channel.
+        Layer.succeed(ClientSyncFeatureStages, CLIENT_SYNC_DEV_ONLY),
       ),
     ),
   );

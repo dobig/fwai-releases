@@ -166,6 +166,8 @@ export interface ClientSyncEngineOptions {
   readonly transport: ClientSyncTransport;
   /** The environment the build names; the engine is used only where `clientSync` is open. */
   readonly environment: FwaiStage;
+  /** The stage table; tests bring their own to keep `clientSync` closed. */
+  readonly stages?: Readonly<Record<string, FwaiStage>>;
   readonly topics?: ReadonlyArray<ClientTopicHandler<unknown, unknown>>;
   readonly operations?: ReadonlyArray<ClientOperationHandler<unknown>>;
   /** Whether there is a network now; an operation is never queued without one. */
@@ -294,7 +296,7 @@ export const make = Effect.fn("ClientSyncEngine.make")(function* (
   const scope = yield* Effect.scope;
   const now = Clock.currentTimeMillis;
   const online = options.online ?? Effect.succeed(true);
-  const open = fwaiFeatureOpen("clientSync", options.environment);
+  const open = fwaiFeatureOpen("clientSync", options.environment, options.stages);
 
   const topics = new Map<string, ClientTopicHandler<unknown, unknown>>();
   const topicBodyDecoders = new Map<string, (input: unknown) => Option.Option<unknown>>();

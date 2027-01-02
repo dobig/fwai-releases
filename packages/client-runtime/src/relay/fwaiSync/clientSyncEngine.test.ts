@@ -28,6 +28,7 @@ import {
   type ClientSyncEngineOptions,
   type OperationOutcome,
 } from "./clientSyncEngine.ts";
+import { CLIENT_SYNC_DEV_ONLY } from "../testkit/fwaiFeatureStages.ts";
 
 // The engine against a transport the test answers by hand. Each `take` waits for the request the
 // engine makes next; `idle` drains it before a check that no request went out.
@@ -179,9 +180,24 @@ describe("with nothing registered", () => {
 });
 
 describe("the clientSync switch", () => {
+  it.effect.each(["staging", "prod"] as const)(
+    "open on %s with the shipped table, a followed topic reads on the channel",
+    (environment) =>
+      Effect.gen(function* () {
+        const w = yield* world({ environment });
+        expect(w.engine.open).toBe(true);
+        yield* w.engine.follow(listItem);
+        const first = yield* w.take;
+        expect(first.request.have).toEqual([{ topic: List.topic, key: "" }]);
+        yield* w.answer(first, {});
+        yield* w.engine.idle;
+        expect(w.legacy).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("closed, followed topics and operations go the old way without a request", () =>
     Effect.gen(function* () {
-      const w = yield* world({ environment: "prod" });
+      const w = yield* world({ environment: "prod", stages: CLIENT_SYNC_DEV_ONLY });
       yield* w.engine.follow(listItem);
       yield* w.engine.wake("foreground");
       const outcome = yield* w.engine.send({ type: SetValue.type, key: "k", body: { v: 1 } });

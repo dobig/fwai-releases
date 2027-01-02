@@ -19,12 +19,14 @@ import {
   type RelayClientSyncResponse,
 } from "@t3tools/contracts/fwai/relayApi";
 import type { FwaiStage } from "@t3tools/shared/fwaiDesktopIdentity";
+import { FWAI_FEATURE_STAGES } from "@t3tools/shared/fwaiFeatureStages";
 
 import * as RelayChat from "./chat.ts";
 import * as FwaiClientSync from "./fwaiSync/clientSyncService.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import type * as RelaySharedThreads from "./sharedThreads.ts";
 import { RelaySharedThreads as RelaySharedThreadsService } from "./sharedThreads.ts";
+import { CLIENT_SYNC_DEV_ONLY } from "./testkit/fwaiFeatureStages.ts";
 import * as Connectivity from "../connection/connectivity.ts";
 import { credentialMissingError } from "../connection/errors.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
@@ -38,6 +40,8 @@ const makeHarness = Effect.fn("RelayChatTest.makeHarness")(function* (input?: {
   readonly account?: string | undefined;
   /** Where the build runs; with it the switch is read on the message channel where it is open. */
   readonly sync?: FwaiStage;
+  /** The stage table the engine opens by; the default is the shipped one. */
+  readonly syncStages?: Readonly<Record<string, FwaiStage>>;
 }) {
   /** The switch as the relay stores it, shared by every device of the account. */
   const relayEnabled = yield* Ref.make(input?.relayEnabled ?? false);
@@ -196,6 +200,10 @@ const makeHarness = Effect.fn("RelayChatTest.makeHarness")(function* (input?: {
               Layer.succeed(ClientCapabilities.CloudSession, session),
               Layer.succeed(Connectivity.Connectivity, connectivity),
               Layer.succeed(FwaiClientSync.ClientSyncEnvironment, input.sync),
+              Layer.succeed(
+                FwaiClientSync.ClientSyncFeatureStages,
+                input.syncStages ?? FWAI_FEATURE_STAGES,
+              ),
             ),
           ),
         );
@@ -544,18 +552,22 @@ describe("RelayChat preferences on the message channel", () => {
     "reads the old way when the switch is closed, the relay has no route, or no topic",
     () =>
       Effect.gen(function* () {
-        for (const [stage, mode] of [
-          ["prod", "open"],
-          ["dev", "closed"],
-          ["dev", "not_found"],
-          ["dev", "unsupported"],
+        for (const [switchOpen, mode] of [
+          [false, "open"],
+          [true, "closed"],
+          [true, "not_found"],
+          [true, "unsupported"],
         ] as const) {
-          const harness = yield* makeHarness({ sync: stage, relayEnabled: true });
+          const harness = yield* makeHarness({
+            sync: "prod",
+            ...(switchOpen ? {} : { syncStages: CLIENT_SYNC_DEV_ONLY }),
+            relayEnabled: true,
+          });
           yield* Ref.set(harness.syncMode, mode);
           yield* Effect.gen(function* () {
             expect(yield* loaded).toMatchObject({ enabled: true, ready: true });
             expect(yield* Queue.take(harness.reads)).toBe(true);
-            expect((yield* Queue.size(harness.syncReads)) > 0).toBe(stage === "dev");
+            expect((yield* Queue.size(harness.syncReads)) > 0).toBe(switchOpen);
           }).pipe(Effect.provide(harness.layer));
         }
       }),

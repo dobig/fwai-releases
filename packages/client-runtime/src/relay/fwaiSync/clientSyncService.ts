@@ -11,6 +11,7 @@ import * as ManagedRelay from "../managedRelay.ts";
 import {
   AgentSharesRelayOverride,
   ClientSyncEnvironment,
+  ClientSyncFeatureStages,
   type AgentSharesRelayPorts,
 } from "./agentSharesSync.ts";
 import * as ClientSyncEngine from "./clientSyncEngine.ts";
@@ -21,7 +22,7 @@ import * as ClientSyncEngine from "./clientSyncEngine.ts";
 // channel connects. Closed, or with nothing followed or queued, it never makes a request.
 
 /** The environment the build names, the same one the shares and agent sync read. */
-export { ClientSyncEnvironment };
+export { ClientSyncEnvironment, ClientSyncFeatureStages };
 
 export type FwaiClientSyncShape = Omit<ClientSyncEngine.ClientSyncEngine, "setAccount"> & {
   /**
@@ -81,6 +82,7 @@ export const make = Effect.fn("FwaiClientSync.make")(function* () {
   const session = yield* ClientCapabilities.CloudSession;
   const connectivity = yield* Connectivity.Connectivity;
   const environment = yield* ClientSyncEnvironment;
+  const stages = yield* ClientSyncFeatureStages;
 
   const transport: ClientSyncEngine.ClientSyncTransport = (request) =>
     session.clerkToken.pipe(
@@ -119,6 +121,7 @@ export const make = Effect.fn("FwaiClientSync.make")(function* () {
     transport: fixture?.transport ?? transport,
     // The fixture runs the channel in any stage.
     environment: fixture === undefined ? environment : "dev",
+    stages,
     online: fixture?.online ?? online,
   }).pipe(
     Effect.provideService(
