@@ -19960,6 +19960,7 @@
   "8093a166374c3111": "Panel animations",
   "4289aa2fe13992f5": "Language",
   "3ac964c639e5b2de": "Time format",
+  "652e3e4292197762": "Only when a thread needs you",
   "6a994710fa6038b8": "In-app notifications",
   "34e6a30e96e3a25c": "Project Grouping",
   "c1ad7ceaf68ebad5": "Project order",
@@ -24000,6 +24001,7 @@
   "f105ebba00bd4f07": "Could not start a review guide",
   "60b330d6c0b5f65c": "Plugins",
   "194721f149d5635a": "general simple developer projects branches terminal",
+  "0aa70bdc67e51816": "notification sound quiet completion finished approval input failure",
   "60b223a4ed49fb07": "This machine's key changed. Refresh and compare the code again.",
   "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
   "2bd26446508bc312": "This machine request no longer exists.",
@@ -25436,6 +25438,7 @@
   "0d1a1ba1ccc80bb4": "Last updated",
   "bc78ff29841f9aa1": "Delete in the cloud too",
   "c67ac3260caca5f1": "Bring the files back",
+  "c484a6192b725afd": "Approvals, questions and failures. Finished turns stay quiet.",
   "66a9aa764dc542be": [["name"], " plugin"],
   "172508d0a6c6d2aa": [
     {

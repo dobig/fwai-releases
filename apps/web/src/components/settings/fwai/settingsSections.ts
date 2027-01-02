@@ -70,6 +70,12 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Interface"), msg("general simple developer projects branches terminal")],
   },
   {
+    id: "notifications-only-when-needed",
+    title: msg("Only when a thread needs you"),
+    to: "/settings/general",
+    searchTerms: [msg("notification sound quiet completion finished approval input failure")],
+  },
+  {
     id: "shared-by-me",
     title: msg("Shared by me"),
     to: FWAI_SHARING_SETTINGS_PATH,

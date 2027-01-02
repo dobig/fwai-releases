@@ -1,3 +1,4 @@
+import { resolveThreadAlertKinds } from "@t3tools/client-runtime/fwai/thread-alert-kinds"; // fwai:
 import type { RelayDeviceRegistrationRequest } from "@t3tools/contracts/relay";
 
 import type { Preferences } from "../../persistence/mobile-preferences";
@@ -49,10 +50,7 @@ export function makeRelayDeviceRegistrationRequest(
     preferences: {
       liveActivitiesEnabled,
       notificationsEnabled: pushAvailable && input.notificationsEnabled,
-      notifyOnApproval: true,
-      notifyOnInput: true,
-      notifyOnCompletion: input.preferences.notificationsOnlyWhenNeeded !== true,
-      notifyOnFailure: true,
+      ...resolveThreadAlertKinds(input.preferences.notificationsOnlyWhenNeeded), // fwai:
     },
   };
 }

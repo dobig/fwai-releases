@@ -263,6 +263,10 @@
       "types": "./src/fwai/clientPreferences.ts",
       "default": "./src/fwai/clientPreferences.ts"
     },
+    "./fwai/thread-alert-kinds": {
+      "types": "./src/fwai/threadAlertKinds.ts",
+      "default": "./src/fwai/threadAlertKinds.ts"
+    },
     "./fwai/side-chat-reply": {
       "types": "./src/fwai/sideChatReply.ts",
       "default": "./src/fwai/sideChatReply.ts"

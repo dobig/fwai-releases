@@ -22896,6 +22896,7 @@
   "4289aa2fe13992f5": "Język",
   "c3a48b9bbe9004ae": "Pokaż wykorzystane limity",
   "3ac964c639e5b2de": "Format czasu",
+  "652e3e4292197762": "Tylko gdy wątek Cię potrzebuje",
   "6a994710fa6038b8": "Powiadomienia w aplikacji",
   "34e6a30e96e3a25c": "Grupowanie projektów",
   "c1ad7ceaf68ebad5": "Kolejność projektów",
@@ -27187,6 +27188,7 @@
   "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
   "60b330d6c0b5f65c": "Wtyczki",
   "194721f149d5635a": "ogólne prosty programista projekty gałęzie terminal",
+  "0aa70bdc67e51816": "powiadomienie dźwięk cisza zakończenie zakończone zatwierdzenie wejście niepowodzenie",
   "baade43755bad99a": "Udostępnione przeze mnie",
   "71f8e3f4f1ee9102": "osobisty agent",
   "ce9d0802ae1aeaa1": "Prośby do Twojego agenta",
@@ -27431,6 +27433,7 @@
   "0d1a1ba1ccc80bb4": "Last updated",
   "bc78ff29841f9aa1": "Delete in the cloud too",
   "c67ac3260caca5f1": "Bring the files back",
+  "c484a6192b725afd": "Zatwierdzenia, pytania i niepowodzenia. Zakończone tury nie wysyłają powiadomień.",
   "66a9aa764dc542be": ["Wtyczka ", ["name"]],
   "172508d0a6c6d2aa": [
     {

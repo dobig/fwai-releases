@@ -20184,6 +20184,7 @@
   "8093a166374c3111": "Animaciones de paneles",
   "4289aa2fe13992f5": "Idioma",
   "3ac964c639e5b2de": "Formato de hora",
+  "652e3e4292197762": "Solo cuando un hilo te necesita",
   "6a994710fa6038b8": "Notificaciones en la app",
   "34e6a30e96e3a25c": "Agrupación de proyectos",
   "c1ad7ceaf68ebad5": "Orden de proyectos",
@@ -24291,6 +24292,7 @@
   "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
   "60b330d6c0b5f65c": "Plugins",
   "194721f149d5635a": "general sencillo desarrollador proyectos ramas terminal",
+  "0aa70bdc67e51816": "notificación sonido silencio finalización terminado aprobación respuesta fallo",
   "60b223a4ed49fb07": "La clave de este equipo cambió. Actualiza y vuelve a comparar el código.",
   "93cd1976850fed52": ["El relay rechazó la solicitud del equipo (", ["reason"], ")."],
   "2bd26446508bc312": "Esta solicitud de equipo ya no existe.",
@@ -25734,6 +25736,7 @@
   "0d1a1ba1ccc80bb4": "Last updated",
   "bc78ff29841f9aa1": "Delete in the cloud too",
   "c67ac3260caca5f1": "Bring the files back",
+  "c484a6192b725afd": "Aprobaciones, preguntas y fallos. Los turnos terminados no avisan.",
   "66a9aa764dc542be": ["Plugin ", ["name"]],
   "172508d0a6c6d2aa": [
     {

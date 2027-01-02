@@ -20271,6 +20271,7 @@
   "8093a166374c3111": "Panel-Animationen",
   "4289aa2fe13992f5": "Sprache",
   "3ac964c639e5b2de": "Uhrzeitformat",
+  "652e3e4292197762": "Nur wenn ein Thread dich braucht",
   "6a994710fa6038b8": "In-App-Benachrichtigungen",
   "34e6a30e96e3a25c": "Projektgruppierung",
   "c1ad7ceaf68ebad5": "Projektreihenfolge",
@@ -24388,6 +24389,7 @@
   "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
   "60b330d6c0b5f65c": "Plugins",
   "194721f149d5635a": "allgemein einfach entwickler projekte branches terminal",
+  "0aa70bdc67e51816": "benachrichtigung ton still abschluss fertig genehmigung eingabe fehler",
   "60b223a4ed49fb07": "Der Schlüssel dieses Rechners hat sich geändert. Aktualisiere und vergleiche den Code erneut.",
   "93cd1976850fed52": ["Relay hat die Rechneranfrage abgelehnt (", ["reason"], ")."],
   "2bd26446508bc312": "Diese Rechneranfrage existiert nicht mehr.",
@@ -25837,6 +25839,7 @@
   "0d1a1ba1ccc80bb4": "Last updated",
   "bc78ff29841f9aa1": "Delete in the cloud too",
   "c67ac3260caca5f1": "Bring the files back",
+  "c484a6192b725afd": "Genehmigungen, Fragen und Fehler. Fertige Durchläufe bleiben still.",
   "66a9aa764dc542be": ["Plugin ", ["name"]],
   "172508d0a6c6d2aa": [
     {
