@@ -32,6 +32,7 @@ const {
 
 vi.mock("electron", () => ({
   app: {
+    on: vi.fn(), // fwai: GPU crash keep-alive listener
     setDesktopName: setDesktopNameMock,
     getVersion: () => "0.0.37",
     isPackaged: true,
