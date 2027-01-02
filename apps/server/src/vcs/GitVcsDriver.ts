@@ -53,6 +53,7 @@ import {
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
+import * as FwaiCheckpointRestore from "./fwaiCheckpointRestore.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -2474,6 +2475,16 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         Effect.map((commit) => commit !== null),
       ),
 
+    // fwai: rewinds keep each request's own snapshot and the index
+    listCheckpointRefs: FwaiCheckpointRestore.listCheckpointRefs({ execute }),
+    saveIndex: FwaiCheckpointRestore.makeSaveIndex({
+      execute,
+      fileSystem,
+      path,
+      longPaths,
+      listSubmodules,
+    }),
+
     copyCheckpointRef: Effect.fn("GitVcsDriver.checkpoints.copyCheckpointRef")(function* (input) {
       const commit = yield* resolveCheckpointCommit(input.cwd, input.fromCheckpointRef);
       if (commit === null || (yield* listSubmodules(input.cwd)).length > 0) return false;
@@ -2581,6 +2592,17 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       }
       // Folders with checkpoints of their own are another restore's to change.
       const scope = [".", ...excludedPathspecs(input.excludePaths)];
+      // fwai: keeps local files the checkpoint ignored and files the turn never touched
+      const indexPrepared = yield* FwaiCheckpointRestore.prepareIndexForRestore(
+        { execute, fileSystem, path, longPaths },
+        {
+          operation,
+          cwd: input.cwd,
+          commitOid,
+          excludes: excludedPathspecs(input.excludePaths),
+          timeoutMs: CHECKPOINT_PREPARATION_TIMEOUT_MS,
+        },
+      );
 
       const tracked = yield* execute({
         operation,
@@ -2631,7 +2653,9 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       };
       // Queued commands preserve user staging; spawned children stop before this scope resets it.
       yield* Effect.addFinalizer((exit) =>
-        mutationStarted && Exit.hasInterrupts(exit) ? resetIndex.pipe(Effect.ignore) : Effect.void,
+        (indexPrepared && Exit.isFailure(exit)) || (mutationStarted && Exit.hasInterrupts(exit))
+          ? resetIndex.pipe(Effect.ignore)
+          : Effect.void,
       );
       // An empty index and checkpoint have nothing for git restore's pathspec to match.
       if (tracked.stdout.length > 0) {
