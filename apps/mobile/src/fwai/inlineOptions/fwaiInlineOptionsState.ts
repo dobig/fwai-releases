@@ -3,7 +3,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
-  inlineOptionsTimelineMessages,
   withPendingInlineOptionsMessages,
   type InlineOptionsTimelineMessage,
 } from "@t3tools/client-runtime/fwai/inline-options/inlineOptions";
@@ -11,10 +10,12 @@ import {
   makeInlineOptionsStore,
   pendingDraft,
 } from "@t3tools/client-runtime/fwai/inline-options/inlineOptionsStore";
+import { makeInlineOptionsTimelineAtom } from "@t3tools/client-runtime/fwai/inline-options/inlineOptionsTimeline";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
 
+import { botJobs } from "../botJobs/botJobsState";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { acknowledgedThreadMessagesAtom } from "../../state/acknowledged-thread-messages";
@@ -23,6 +24,7 @@ import { threadOutboxManager } from "../../state/thread-outbox";
 import { environmentThreadDetails } from "../../state/threads";
 
 export const fwaiInlineOptionsStore = makeInlineOptionsStore(appAtomRegistry);
+const shownTimelineAtom = makeInlineOptionsTimelineAtom(() => environmentThreadDetails);
 
 export const NO_TIMELINE = Atom.make<ReadonlyArray<InlineOptionsTimelineMessage>>([]);
 const NO_PICKS = Atom.make(false);
@@ -41,7 +43,7 @@ export const timelineAtom = Atom.family((threadKey: string) => {
       (message) => scopedThreadKey(message.environmentId, message.threadId) === threadKey,
     );
     return withPendingInlineOptionsMessages(
-      inlineOptionsTimelineMessages(get(environmentThreadDetails.quietVisibleTurnItemsAtom(ref))),
+      botJobs.keepQuestions(get, ref, get(shownTimelineAtom(threadKey))),
       [...acknowledged, ...queued].map((message) => ({
         messageId: message.messageId,
         text: message.text,
@@ -115,5 +117,7 @@ export function withInlineOptions(thread: ThreadLike, text: string): string {
 export function releaseInlineOptions(thread: ThreadLike): void {
   const threadKey = scopedThreadKey(thread.environmentId, thread.id);
   const ref = parseScopedThreadKey(threadKey);
-  if (ref) fwaiInlineOptionsStore.releaseClosed(ref, appAtomRegistry.get(timelineAtom(threadKey)));
+  if (ref && appAtomRegistry.get(fwaiInlineOptionsStore.draftAtom(ref)) !== null) {
+    fwaiInlineOptionsStore.releaseClosed(ref, appAtomRegistry.get(timelineAtom(threadKey)));
+  }
 }

@@ -25,7 +25,9 @@ import * as PersonalAgentService from "../../personalAgent/PersonalAgentService.
 import * as PersonalAgentStore from "../../personalAgent/PersonalAgentStore.ts";
 import * as PersonalAgentWorkspace from "../../personalAgent/PersonalAgentWorkspace.ts";
 import * as DelegatedWorktreeReclaim from "../../fwai/delegatedWorktreeReclaim.ts";
+import * as LinkChannelPort from "../../fwai/relayMessages/link/LinkChannelPort.ts";
 import * as FwaiClientActions from "../../fwai/clientActions/FwaiClientActions.ts";
+import * as WebhookEmptyRunRetry from "../../fwai/webhookEmptyRunRetry.ts";
 import * as FwaiConfirmCards from "../../fwai/confirmCards/FwaiConfirmCards.ts";
 import * as FwaiDesktopCalls from "../../fwai/desktop/FwaiDesktopCalls.ts";
 import * as LocalExecHub from "../../fwai/localExec/LocalExecHub.ts";
@@ -105,6 +107,8 @@ export const make = <
   const linkService = LinkService.layer.pipe(
     // The same layer reference as RunExecutionService's, so both share one binding.
     Layer.provideMerge(LinkTurnContext.layer),
+    // The same reference as the message channel's, so it delivers to what LinkService binds.
+    Layer.provideMerge(LinkChannelPort.layerInbound),
     Layer.provide(
       Layer.mergeAll(
         layers.orchestrator,
@@ -276,6 +280,17 @@ export const make = <
         DelegatedWorktreeReclaim.layerWatcher,
         DelegatedWorktreeReclaim.layer,
       ).pipe(Layer.provide(Layer.merge(layers.orchestrator, ProjectStore.layer))),
+      // A webhook run that ends without doing anything is sent again once, then failed.
+      WebhookEmptyRunRetry.layerWatcher.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layers.orchestrator,
+            layers.threadManagement,
+            ProjectionStore.layer,
+            ChatBotScheduleHook.layer,
+          ),
+        ),
+      ),
     ),
   };
 };

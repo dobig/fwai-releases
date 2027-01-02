@@ -63,6 +63,8 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess"; // fwai:
+import * as FwaiNetwork from "./fwai/fwaiNetworkChange.ts"; // fwai:
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { layerRealGit } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
@@ -446,6 +448,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     }) => Effect.Effect<void>;
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
     readonly attestationRenewalDue?: Effect.Effect<boolean>; // fwai:
+    readonly releaseOnNetworkChange?: Effect.Effect<boolean>; // fwai:
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
     readonly canResumeAfterRestart?: boolean;
@@ -585,6 +588,9 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.attestationRenewalDue === undefined // fwai:
             ? {}
             : { attestationRenewalDue: options.attestationRenewalDue }),
+          ...(options.releaseOnNetworkChange && {
+            releaseOnNetworkChange: options.releaseOnNetworkChange,
+          }), // fwai:
           ...(options.hasPendingBackgroundWorkForThread === undefined
             ? {}
             : {
@@ -662,6 +668,7 @@ function layerTest(input: {
   };
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   readonly attestationRenewalDue?: Effect.Effect<boolean>; // fwai:
+  readonly releaseOnNetworkChange?: Effect.Effect<boolean>; // fwai:
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly canResumeAfterRestart?: boolean;
@@ -724,6 +731,7 @@ function layerTest(input: {
       ...(input.attestationRenewalDue === undefined // fwai:
         ? {}
         : { attestationRenewalDue: input.attestationRenewalDue }),
+      ...(input.releaseOnNetworkChange && { releaseOnNetworkChange: input.releaseOnNetworkChange }), // fwai:
       ...(input.hasPendingBackgroundWorkForThread === undefined
         ? {}
         : { hasPendingBackgroundWorkForThread: input.hasPendingBackgroundWorkForThread }),
@@ -2723,4 +2731,210 @@ it.effect(
         ),
       );
     }),
+);
+
+// fwai: reopen an idle session after a network change
+const NO_MAC = "00:00:00:00:00:00";
+it.effect.each<{
+  readonly outcome: string;
+  /** The machine's address before the change; null when it was offline. */
+  readonly from?: string | null;
+  readonly address: string | undefined;
+  /** Hardware address by IP address of the interfaces that are up after the change. */
+  readonly up?: Readonly<Record<string, string>>;
+  readonly reopens?: boolean;
+  readonly shared?: boolean;
+  readonly listening?: boolean;
+  readonly background?: boolean;
+  readonly unmarked?: boolean;
+  readonly wakingUp?: boolean;
+  readonly working?: boolean;
+  readonly hidden?: boolean;
+}>([
+  { outcome: "reopens an idle session on a new address", address: "192.168.7.5", reopens: true },
+  {
+    outcome: "reopens an idle session behind a new VPN",
+    address: "10.9.0.2",
+    up: { "10.0.1.2": "aa:00:00:00:00:01", "10.9.0.2": NO_MAC },
+    reopens: true,
+  },
+  {
+    outcome: "reopens an idle session once its VPN ends",
+    from: "10.9.0.2",
+    address: "10.0.1.2",
+    up: { "10.0.1.2": "aa:00:00:00:00:01" },
+    reopens: true,
+  },
+  { outcome: "keeps a session whose address is unchanged", address: "10.0.1.2" },
+  {
+    outcome: "keeps a session whose network card is still up",
+    address: "10.0.1.3",
+    up: { "10.0.1.2": "aa:00:00:00:00:01", "10.0.1.3": "aa:00:00:00:00:02" },
+  },
+  { outcome: "keeps a session with a dev server", address: "192.168.7.5", listening: true },
+  { outcome: "keeps a session with background work", address: "192.168.7.5", background: true },
+  { outcome: "keeps a session not marked for this", address: "192.168.7.5", unmarked: true },
+  { outcome: "keeps a session while offline", address: undefined },
+  { outcome: "keeps a session opened while offline", from: null, address: "10.0.1.2" },
+  {
+    outcome: "keeps a session when the network cards cannot be read",
+    address: "192.168.7.5",
+    hidden: true,
+  },
+  { outcome: "keeps a session that just woke up", address: "192.168.7.5", wakingUp: true },
+  {
+    outcome: "keeps a shared thread that still works",
+    address: "192.168.7.5",
+    shared: true,
+    working: true,
+  },
+  {
+    outcome: "unloads only its own thread from a shared one",
+    address: "192.168.7.5",
+    shared: true,
+  },
+])("after a network change the next turn $outcome", (row) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const address = yield* Ref.make<string | undefined>(
+      row.from === null ? undefined : (row.from ?? "10.0.1.2"),
+    );
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      const start = Effect.fnUntraced(function* (nativeThreadId: string) {
+        const threadId = ThreadId.make(`thread-provider-session-manager-${nativeThreadId}`);
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        const runtime = yield* open;
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId,
+        });
+        yield* runtime.resumeThread({ providerThread });
+        return { open, runtime, providerThread };
+      });
+      const idle = yield* start("idle");
+      const nextTurns = Effect.gen(function* () {
+        if (!row.reopens) assert.strictEqual(yield* idle.open, idle.runtime);
+        yield* Ref.set(address, row.address);
+        assert.equal((yield* idle.open) !== idle.runtime, row.reopens === true);
+        // A kept session is compared with the new address from then on.
+        if (!row.reopens) assert.strictEqual(yield* idle.open, idle.runtime);
+      });
+      if (row.shared) {
+        yield* start("other");
+        const busy = yield* start("busy");
+        yield* manager.holdForTurnStart(
+          { providerSessionId, providerThreadId: busy.providerThread.id, runOrdinal: 1 },
+          nextTurns,
+        );
+      } else {
+        yield* nextTurns;
+      }
+      const { unloadedNativeThreadIds, openCount, closeCount } = yield* Ref.get(state);
+      assert.deepEqual(unloadedNativeThreadIds, row.shared && !row.working ? ["idle"] : []);
+      assert.equal(openCount, row.reopens ? 2 : 1);
+      assert.equal(closeCount, row.reopens ? 1 : 0);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          ...(!row.shared && { capabilities: ExclusiveCapabilities }),
+          ...(!row.unmarked && { releaseOnNetworkChange: Effect.succeed(!row.wakingUp) }),
+          ...(row.working && { hasPendingBackgroundWorkForThread: Effect.succeed(true) }),
+          ...(row.background && {
+            hasPendingBackgroundWork: Effect.succeed(true),
+            backgroundTasksEndWithProcess: true,
+          }),
+          portDiscoveryLayer: PortScanner.layerTestWith({
+            hasAgentServerForThreads: () => Effect.succeed(row.listening === true),
+          }),
+        }),
+      ),
+      Effect.provideService(FwaiNetwork.InternetAddress, Ref.get(address)),
+      Effect.provideService(HostProcess.NetworkInterfaces, () => {
+        if (row.hidden) throw new Error("Unknown system error 97");
+        return {
+          up: Object.entries(row.up ?? { [row.address ?? ""]: "aa:00:00:00:00:03" }).map(
+            ([ip, mac]) => ({
+              address: ip,
+              mac,
+              netmask: "255.255.255.0",
+              family: "IPv4" as const,
+              internal: false,
+              cidr: null,
+            }),
+          ),
+        };
+      }),
+    );
+  }),
+);
+
+it.effect("after a network change a reloaded shared thread keeps its own idle timeout", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const address = yield* Ref.make<string | undefined>("10.0.1.2");
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const providerSessionId = idAllocator.derive.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+      });
+      const threadId = ThreadId.make("thread-provider-session-manager-reloaded");
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
+        nativeThreadId: "reloaded",
+      });
+      const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const turn = Effect.fnUntraced(function* (runOrdinal: number) {
+        yield* (yield* open).resumeThread({ providerThread });
+        yield* manager.holdForTurnStart(
+          { providerSessionId, providerThreadId: providerThread.id, runOrdinal },
+          Effect.void,
+        );
+      });
+      const unloads = Ref.get(state).pipe(Effect.map((s) => s.unloadedNativeThreadIds.length));
+      yield* turn(1);
+      yield* TestClock.adjust("30 seconds");
+      yield* Ref.set(address, "192.168.7.5");
+      yield* turn(2);
+      assert.equal(yield* unloads, 1);
+      // Past the first load's timer, not yet past the reload's.
+      yield* TestClock.adjust("40 seconds");
+      assert.equal(yield* unloads, 1);
+      yield* TestClock.adjust("30 seconds");
+      assert.isFalse(yield* manager.isLive(providerSessionId));
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          releaseOnNetworkChange: Effect.succeed(true),
+        }),
+      ),
+      Effect.provideService(FwaiNetwork.InternetAddress, Ref.get(address)),
+      Effect.provideService(HostProcess.NetworkInterfaces, () => ({})),
+    );
+  }),
 );

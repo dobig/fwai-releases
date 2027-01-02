@@ -15,9 +15,9 @@ import {
 import { RuntimeMode } from "../providerPolicy.ts";
 import { ChatConversationId, ChatUserId } from "./chat.ts";
 import {
-  CHAT_BOT_CONCURRENT_DELIVERIES_MAX,
   ChatBot,
   ChatBotChainId,
+  ChatBotConcurrentDeliveries,
   ChatBotDeliveryId,
   ChatBotDeliverySummary,
   ChatBotId,
@@ -28,6 +28,8 @@ import {
   ChatBotScheduleDisplay,
   ChatBotScheduleId,
   ChatBotTrigger,
+  ChatBotPolicy,
+  chatBotConcurrentDeliveriesFields,
 } from "./chatBots.ts";
 
 // fwai: the `fwai_group_ai` and `fwai_group_schedules` MCP tools, and the `group_ai` client action
@@ -50,7 +52,7 @@ export const FwaiGroupAiGroupView = Schema.Struct({
 export type FwaiGroupAiGroupView = typeof FwaiGroupAiGroupView.Type;
 
 /** The policy fields `update` and `bind` take; absent ones keep the AI's current value. */
-export const FwaiGroupAiPolicyChange = Schema.Struct({
+export const FwaiGroupAiPolicyInput = Schema.Struct({
   mentionPolicy: Schema.optional(ChatBotMentionPolicy).annotate({
     description:
       "Who may @ it: `all_members`, `org_members_only`, or `selected` (the owner plus `selectedUserIds`).",
@@ -66,18 +68,48 @@ export const FwaiGroupAiPolicyChange = Schema.Struct({
   allowSchedules: Schema.optional(Schema.Boolean).annotate({
     description: "Group members may make scheduled tasks for it.",
   }),
-  concurrentDeliveries: Schema.optional(
-    Schema.Int.check(
-      Schema.isGreaterThanOrEqualTo(1),
-      Schema.isLessThanOrEqualTo(CHAT_BOT_CONCURRENT_DELIVERIES_MAX),
-    ),
-  ).annotate({ description: "Requests it works on at once." }),
+  concurrentDeliveries: Schema.optional(ChatBotConcurrentDeliveries).annotate({
+    description: "Requests it runs at once.",
+  }),
   scheduleDisplay: Schema.optional(ChatBotScheduleDisplay).annotate({
     description:
       "How the group shows its scheduled task runs: `card` (one card per task), `inline` (each run in place as one line that expands) or `full` (each run as a message).",
   }),
 });
+export type FwaiGroupAiPolicyInput = typeof FwaiGroupAiPolicyInput.Type;
+
+/** The change as the client gets it, which an older one decodes too: see `ChatBotPolicy`. */
+export const FwaiGroupAiPolicyChange = Schema.Struct({
+  ...FwaiGroupAiPolicyInput.fields,
+  concurrentDeliveries: ChatBotPolicy.fields.concurrentDeliveries,
+  maxConcurrentDeliveries: ChatBotPolicy.fields.maxConcurrentDeliveries,
+});
 export type FwaiGroupAiPolicyChange = typeof FwaiGroupAiPolicyChange.Type;
+
+export const fwaiGroupAiPolicyChange = (input: FwaiGroupAiPolicyInput): FwaiGroupAiPolicyChange => {
+  const { concurrentDeliveries, ...rest } = input;
+  return concurrentDeliveries === undefined
+    ? rest
+    : { ...rest, ...chatBotConcurrentDeliveriesFields(concurrentDeliveries) };
+};
+
+/**
+ * `change` set on `base`. An older environment changes `concurrentDeliveries` alone, which then is
+ * the number in effect.
+ */
+export const mergedChatBotPolicy = (
+  base: ChatBotPolicy,
+  change: FwaiGroupAiPolicyChange,
+): ChatBotPolicy => {
+  const next = { ...base };
+  if (change.concurrentDeliveries !== undefined) {
+    Object.assign(next, { maxConcurrentDeliveries: change.concurrentDeliveries });
+  }
+  for (const [key, value] of Object.entries(change)) {
+    if (value !== undefined) Object.assign(next, { [key]: value });
+  }
+  return next;
+};
 
 /** What the client asks the relay for with its own account, as its chat screens do. */
 export const FwaiClientGroupAiOperation = Schema.Union([
@@ -171,7 +203,7 @@ export const FwaiGroupAiToolInput = Schema.Struct({
   instructionsPublic: Schema.optional(Schema.Boolean).annotate({
     description: "Members read the instructions too.",
   }),
-  policy: Schema.optional(FwaiGroupAiPolicyChange),
+  policy: Schema.optional(FwaiGroupAiPolicyInput),
   deliveryId: Schema.optional(ChatBotDeliveryId).annotate({
     description:
       "A group request, from `list`: open_delivery, cancel/retry_delivery, approve, approve_for_run, deny.",

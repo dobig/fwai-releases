@@ -10,10 +10,11 @@ import { memo, use } from "react";
 import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { ApprovalText } from "./ApprovalText";
+import { ApprovalWhat } from "../../fwai/decisionCard/ApprovalWhat"; // fwai:
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { TimelineRowCtx } from "./timelineRowContext";
+import { approvalReasonText } from "@t3tools/client-runtime/fwai/approval-reason"; // fwai:
 import { FwaiApprovalRequester } from "./FwaiApprovalRequester"; // fwai:
 import { useFwaiApprovalAccess } from "./useFwaiApprovalAccess"; // fwai:
 import * as FwaiCard from "../../fwai/confirmCards/FwaiTimelineConfirmCard"; // fwai:
@@ -91,7 +92,8 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
             <PushHooksApprovalDetails pushHooks={pushHooks} />
           </>
         ) : (
-          <ApprovalText
+          <ApprovalWhat // fwai: a skill by its name
+            reason={approval.reason} // fwai:
             text={approval.detail || m(presentation.label)}
             label={m(presentation.detailLabel)}
             {...(approval.requestKind === "command"
@@ -103,7 +105,9 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       <FwaiApprovalRequester accountId={approval.requestedByAccountId} />
       {/* fwai: */}
       {approval.reason ? (
-        <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
+        <p className="text-muted-foreground select-text wrap-anywhere">
+          {/* fwai: */ approvalReasonText(approval.reason, m)}
+        </p>
       ) : null}
       {canRespond ? (
         onRespondToApproval ? (

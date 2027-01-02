@@ -2,6 +2,7 @@
 // seen, by the app's own rule for a thread (`hasUnseenCompletion`), whose watermark every device
 // shares, or a colleague's request that waits for their decision.
 import type { AgentRequest, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
@@ -24,6 +25,46 @@ interface FollowedReply {
   readonly caughtUp: boolean;
 }
 
+type WindowShell = Pick<ThreadUnseenCompletionInput, "latestRun" | "lastVisitedAt"> & {
+  readonly source?:
+    | Pick<EnvironmentThreadShell["source"], "latestRunQuiet" | "fwaiAgentReplyAt">
+    | undefined;
+};
+
+/** The window's last reply, if its latest run is one or the server names one before it. */
+function replyOf({ latestRun, source }: WindowShell): FollowedReply["reply"] {
+  const at = source?.fwaiAgentReplyAt;
+  if (at != null && latestRun !== null) {
+    return {
+      latestRun: { ...latestRun, status: "completed", completedAt: DateTime.formatIso(at) },
+    };
+  }
+  const own = { latestRun, source };
+  return hasUnseenCompletion({ ...own, lastVisitedAt: NEVER_SEEN }) ? own : null;
+}
+
+/**
+ * The shell a visit tracker reads, its latest run ending at the window's last reply when that is
+ * newer: a reply the next run hides is still unseen, so seeing it is not held back like streaming.
+ */
+export function withAgentReply<
+  Shell extends {
+    readonly latestRun: { readonly completedAt: string | null } | null;
+    readonly source?: { readonly fwaiAgentReplyAt?: DateTime.Utc | null | undefined } | undefined;
+  },
+>(shell: Shell): Shell {
+  const at = shell.source?.fwaiAgentReplyAt;
+  const { latestRun } = shell;
+  if (at == null || latestRun === null) return shell;
+  const completedAt = DateTime.formatIso(at);
+  if (
+    latestRun.completedAt !== null &&
+    Date.parse(latestRun.completedAt) >= Date.parse(completedAt)
+  )
+    return shell;
+  return { ...shell, latestRun: { ...latestRun, completedAt } };
+}
+
 const repliedAt = (reply: FollowedReply["reply"]) =>
   Date.parse(reply?.latestRun?.completedAt ?? NEVER_SEEN);
 
@@ -31,7 +72,7 @@ function followAgentWindow(
   before: FollowedReply | null,
   now: {
     readonly window: string;
-    readonly shell: ThreadUnseenCompletionInput | null;
+    readonly shell: WindowShell | null;
     readonly live: boolean;
   },
   nextArrival: () => number,
@@ -47,10 +88,9 @@ function followAgentWindow(
       arrival: 0,
     };
   }
-  const replied = hasUnseenCompletion({ ...shell, lastVisitedAt: NEVER_SEEN });
-  const reply = replied
-    ? { latestRun: shell.latestRun, source: shell.source }
-    : (same?.reply ?? null);
+  // An older server names no reply, which leaves the ones seen here that a run after them hides.
+  const reply =
+    replyOf(shell) ?? (shell.source?.fwaiAgentReplyAt === undefined ? same?.reply : null) ?? null;
   const unread =
     reply !== null && hasUnseenCompletion({ ...reply, lastVisitedAt: shell.lastVisitedAt });
   const news = unread && same?.caughtUp === true && repliedAt(reply) > repliedAt(same.reply);

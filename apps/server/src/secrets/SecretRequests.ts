@@ -457,7 +457,8 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  const vault = yield* FwaiVault.make({ refFor, storeName, readRef, removeLogged, consumeLock }); // fwai:
+  const locks = { consumeLock, answerLock }; // fwai:
+  const vault = yield* FwaiVault.make({ refFor, storeName, readRef, removeLogged, ...locks }); // fwai:
   return SecretRequests.of({ answer, savedRef, consume, saveToFile, savePasted, ...vault.methods }); // fwai:
 });
 

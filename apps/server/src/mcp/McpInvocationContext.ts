@@ -182,6 +182,7 @@ export interface McpInvocationScope {
   readonly toolExposure?: McpToolExposureMode | undefined;
   readonly fwaiRun?: import("./fwai/callerRun.ts").FwaiCallerRun | undefined; // fwai: the calling run
   readonly fwaiAgentWindow?: boolean; // fwai: the caller is the personal agent's window, now
+  readonly fwaiJobOwner?: boolean; // fwai: the caller owns an open job of fwai Bot's
   readonly fwaiPlugins?: boolean; // fwai: Labs → Plugins is on here
   readonly fwaiPluginTools?: import("./fwai/invocationFields.ts").FwaiPluginToolsOffer; // fwai:
 }

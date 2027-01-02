@@ -16,7 +16,9 @@ import {
 } from "@t3tools/contracts";
 import { FWAI_MCP_TOOLS, agentMcpToolName } from "@t3tools/shared/fwaiMcpNames";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -297,3 +299,56 @@ it.effect("a thread below full access acts as the user too", () => {
     ]);
   }).pipe(Effect.scoped, Effect.provide(layerTool()));
 });
+
+it.effect(
+  "with the message's client gone, only send and open_dm go to another client of its account",
+  () => {
+    const laptop = { sessionId: AuthSessionId.make("session-laptop") };
+    const asked: Array<string> = [];
+    return Effect.gen(function* () {
+      const actions = yield* FwaiClientActions.FwaiClientActions;
+      // The phone said it was signed in as usr_me, then closed.
+      const gone = yield* Scope.make();
+      yield* actions
+        .connect(phone, { surface: "mobile", accountId: "usr_me" })
+        .pipe(Scope.provide(gone), Effect.asVoid);
+      yield* Scope.close(gone, Exit.void);
+      const requests = yield* actions.connect(laptop, { surface: "web", accountId: "usr_me" });
+      yield* Stream.runForEach(requests, (request) => {
+        if (request.request.action === "chat") {
+          asked.push(`${request.request.chat.tool}:${request.request.chat.input.action}`);
+        }
+        return actions.respond(laptop, {
+          requestId: request.requestId,
+          outcome: { type: "ok", result: { action: "chat", result: { done: true } } },
+        });
+      }).pipe(Effect.forkScoped);
+      const borrowed = scopeOf({ originClientSessionId: phone.sessionId });
+      for (const [tool, args] of [
+        ["fwai_chat_send", { action: "open_dm", userId: "usr_alice" }],
+        ["fwai_chat_send", { action: "send", conversationId: "c1", body: "Review done." }],
+      ] as const) {
+        const result = yield* call(borrowed, tool, args);
+        expect(result.isError, `${args.action}: ${text(result)}`).toBe(false);
+      }
+      for (const [tool, args] of [
+        ["fwai_chat_send", { action: "edit", conversationId: "c1", seq: 1, body: "x" }],
+        ["fwai_chat_send", { action: "recall", conversationId: "c1", seq: 1 }],
+        ["fwai_chat_read", { action: "messages", conversationId: "c1" }],
+        ...VALID_CALLS.slice(2),
+      ] as const) {
+        const result = yield* call(borrowed, tool, args);
+        expect(result.isError, `${tool} ${args.action}`).toBe(true);
+        expect(text(result)).toContain("not connected");
+      }
+      expect(asked).toEqual(["send:open_dm", "send:send"]);
+      // A run no client started still has none to use.
+      const scheduled = yield* call(scopeOf({}), "fwai_chat_send", {
+        action: "send",
+        conversationId: "c1",
+        body: "hi",
+      });
+      expect(text(scheduled)).toContain("not started by a message from a client");
+    }).pipe(Effect.scoped, Effect.provide(layerTool()));
+  },
+);

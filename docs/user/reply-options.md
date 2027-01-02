@@ -1,6 +1,6 @@
 # Choices in a reply
 
-When an agent ends a reply with decisions for you, each question shows its choices as buttons right under it. The agent's suggested choice is marked **Recommended**.
+When an agent ends a reply with decisions for you, each question shows as a card: the question, a short note when the agent adds one, then its choices as buttons, with what each choice leads to when the agent says so. The agent's suggested choice is marked **Recommended**.
 
 - **One question with one answer**: tap a choice and it is sent.
 - **Several questions, or one that takes several answers**: pick your answers, then tap **Send** at the end of the reply. **Select all recommended** picks every suggested choice without sending.
@@ -9,4 +9,4 @@ When an agent ends a reply with decisions for you, each question shows its choic
 - **Change your mind**: tap a choice again to clear it before you send. With a single question that sends on tap, tapping your choice again sends it again.
 - **If a send fails**, your choices and anything you typed under **Other** stay, and your note goes back in the message box, so you can send again.
 
-Your answers go out as an ordinary message, one line per question, so you can also just type a reply. Once anything is sent after the reply, its buttons stop taking answers and show what you picked or wrote. Only the newest reply takes answers, and people who can only view a shared thread see the buttons without being able to use them.
+Your answers go out as an ordinary message, each question with your answer, so you can also just type a reply. Once you send a message after the reply, its buttons stop taking answers and show what you picked or wrote. A later reply with choices of its own also closes them, unanswered. Notices, task results, scheduled and other automatic messages, and replies without choices leave them open. People who can only view a shared thread see the buttons without being able to use them. Read aloud reads a card that asks its question in full, with its choices, even when it skips code blocks.

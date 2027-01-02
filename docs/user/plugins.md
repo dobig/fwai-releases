@@ -52,6 +52,16 @@ In **Settings → Plugins**:
 
 Hide a plugin from the sidebar on one device in **Settings → Navigation**.
 
+## On your phone
+
+The fwai app shows your plugins as tabs in the bottom bar. You can also manage them there:
+
+- Turn plugins on for an environment in **Settings → Labs → Plugins**.
+- When an agent submits a plugin in a thread, a card above the message box opens its review, with the same contents as on the desktop. The card goes once you approve or discard that version, or when the agent submits a newer one.
+- **Settings → Plugins** lists your plugins by environment and shows how many wait for review. **Review** opens a waiting version, the switch turns a plugin on or off, and **…** discards a waiting version or uninstalls the plugin.
+
+The phone cannot install a plugin from a file or a link.
+
 ## Write one yourself
 
 A plugin is a folder with two files: `manifest.json` and `index.html`, the whole app in one file (at most 5 MiB), and optionally a third, `tools.js`, with tools for your sessions. Install it from **Settings → Plugins**: **From a folder…** (desktop, on its own environment), **From a .zip file…** (the two files at the archive's root or in one folder) or **From a URL…** (an `https://` link to such a .zip).

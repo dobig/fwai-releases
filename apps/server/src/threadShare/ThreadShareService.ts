@@ -9,6 +9,7 @@ import {
   type ThreadShareLinkCreateInput,
   type ThreadShareLinkCreateResult,
   type ThreadShareResult,
+  type ThreadShareRevokedLink,
   type ThreadShareRevokeInput,
   type ThreadShareStatus,
   type ThreadId,
@@ -57,6 +58,17 @@ export class ThreadShareService extends Context.Service<
      */
     readonly acceptClaim: (claim: RelayThreadShareClaim) => Effect.Effect<void, ThreadShareError>;
     readonly list: (threadId: ThreadId) => Effect.Effect<ThreadShareResult, ThreadShareError>;
+    /**
+     * The relay's copy of the thread: its shares, none once deleted, and the single links revoked
+     * on it, which a deleted thread still sends so a revoke that had not reached the relay lands.
+     */
+    readonly listForRelay: (threadId: ThreadId) => Effect.Effect<
+      {
+        readonly shares: ReadonlyArray<ThreadShare>;
+        readonly revokedLinks: ReadonlyArray<ThreadShareRevokedLink>;
+      },
+      ThreadShareError
+    >;
     /** Records the relay's decision on a share, such as an org owner approving it. */
     readonly setStatus: (input: {
       readonly threadId: ThreadId;
@@ -111,15 +123,28 @@ const make = Effect.gen(function* () {
   const commandId = (label: string) =>
     Effect.map(uuid, (id) => CommandId.make(`server:thread-share:${label}:${id}`));
 
-  const list = Effect.fn("ThreadShareService.list")(function* (threadId: ThreadId) {
+  const readThread = Effect.fn("ThreadShareService.readThread")(function* (threadId: ThreadId) {
     const { thread } = yield* orchestrator.getThreadRecords(threadId, []).pipe(
       Effect.tapError((cause) => Effect.logWarning("thread share list read failed", cause)),
       Effect.mapError(() => new ThreadShareError({ reason: "read_failed" })),
     );
+    return thread;
+  });
+
+  const list = Effect.fn("ThreadShareService.list")(function* (threadId: ThreadId) {
+    const thread = yield* readThread(threadId);
     if (thread.deletedAt !== null) {
       return yield* new ThreadShareError({ reason: "thread_unavailable" });
     }
     return { shares: thread.shares ?? [] } satisfies ThreadShareResult;
+  });
+
+  const listForRelay = Effect.fn("ThreadShareService.listForRelay")(function* (threadId: ThreadId) {
+    const thread = yield* readThread(threadId);
+    return {
+      shares: thread.deletedAt === null ? (thread.shares ?? []) : [],
+      revokedLinks: thread.revokedLinks ?? [],
+    };
   });
 
   const grant = Effect.fn("ThreadShareService.grant")(function* (
@@ -279,6 +304,7 @@ const make = Effect.gen(function* () {
     createLink,
     acceptClaim,
     list,
+    listForRelay,
     setStatus,
   });
 });

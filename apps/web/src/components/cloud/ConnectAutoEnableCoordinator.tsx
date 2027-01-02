@@ -14,6 +14,7 @@ import {
   VAULT_JOIN_ON_LINK_STORAGE_KEY,
   VaultJoinOnLinkSchema,
 } from "~/cloud/connectAutoEnable";
+import { reportConnectAutoEnableFailed } from "~/cloud/connectAutoEnableFailure";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { failureCopy } from "~/fwai/knownCopy";
@@ -74,6 +75,8 @@ export function ConnectAutoEnableCoordinator() {
       managedTunnel: true,
       publish: true,
       installRelayClientWithoutConfirmation: true,
+    }).then((linkedNow) => {
+      if (!linkedNow) reportConnectAutoEnableFailed(userId, environmentId);
     });
   }, [ready, userId, environmentId, reconcileCloudState]);
 

@@ -476,7 +476,7 @@ it.effect("every other action reaches its chat service call", () =>
           Effect.as({
             status: "sent" as const,
             clientMessageId: "cm-1",
-            message: { ...message(7, "usr_me", body, "cm-1"), conversationId: id },
+            seq: 7,
           }),
         ),
       markRead: (id: string, seq: number) => did(`read:${id}:${seq}`),

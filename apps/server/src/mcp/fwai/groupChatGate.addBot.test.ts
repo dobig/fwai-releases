@@ -53,6 +53,7 @@ const cards = (asked: Array<ReadonlyArray<string>>) =>
     withdrawByDelivery: () => Effect.void,
     withdrawByThread: () => Effect.void,
     pending: Effect.succeed([]),
+    endOf: () => Effect.succeed(null),
     changes: Stream.empty,
     waits: Stream.empty,
   });

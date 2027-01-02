@@ -4,8 +4,10 @@ import {
   chooseAgentModel,
   defaultAgentModel,
   findOrganizationMember,
+  mayRunAgent,
+  PERSONAL_AGENT_CODEX_READS,
   PERSONAL_AGENT_CONFINES_READS_DRIVERS,
-  PERSONAL_AGENT_READ_ONLY_DRIVERS,
+  requestsForApproval,
   withExtraReadPath,
   withProjectGrant,
 } from "@t3tools/client-runtime/sharing/personal-agent";
@@ -26,6 +28,7 @@ import {
   type ProjectId,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,6 +40,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { Menu } from "../../components/ui/Menu";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import type { MessageResolver } from "../../i18n/messages";
 import { useProjects } from "../../state/entities";
 import { personalAgent, personalAgentWindowAtom } from "../../state/personalAgent";
 import { environmentPresentations } from "../../state/presentation";
@@ -50,20 +54,23 @@ import {
 } from "../cloud/fwaiAccount";
 import { useAgentEnvironments, useOpenPersonalAgent } from "../personalAgent/personalAgentActions";
 import { AgentApprovalList, SentRequestList } from "../threads/AgentRequestSections";
+import { useBotQuotaChoice } from "../../fwai/botJobs/useBotQuotaChoice";
 import { AgentFigureSettings } from "../../fwai/agentFigure/AgentFigureSettings";
 import { useWithoutAgentProjects } from "../../fwai/personalAgent/agentProjects";
 import { SettingsActionRow } from "./components/SettingsActionRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { alertAgentOperationFailure } from "../personalAgent/agentOperationAlert";
 
-const failureMessage = (failure: unknown, fallback = "Try again.") =>
+const failureMessage = (failure: unknown, fallback: string) =>
   failure instanceof Error && failure.message ? failure.message : fallback;
 
 const INPUT_CLASS_NAME = "rounded-xl bg-subtle px-3 py-2.5 font-sans text-base text-foreground";
 
 /** Settings → fwai Bot: the personal agent colleagues reach with /ask, and the requests it holds. */
 export function SettingsAgentRouteScreen() {
+  const gt = useGT();
   const insets = useSafeAreaInsets();
   const signedIn = signedInFwaiUserId(useFwaiAccount()) !== null;
   return (
@@ -78,9 +85,7 @@ export function SettingsAgentRouteScreen() {
         {signedIn ? (
           <SignedInAgentSettings />
         ) : (
-          <Text className="px-2 text-foreground-muted">
-            Sign in to your fwai account to use fwai Bot.
-          </Text>
+          <Text className="px-2 text-foreground-muted">{gt`Sign in to use fwai Bot`}</Text>
         )}
       </ScreenScrollView>
     </SettingsScreen>
@@ -88,6 +93,7 @@ export function SettingsAgentRouteScreen() {
 }
 
 function SignedInAgentSettings() {
+  const gt = useGT();
   const relayState = useAtomValue(personalAgent.stateValueAtom);
   const environments = useAgentEnvironments();
   const presentationById = useAtomValue(environmentPresentations.presentationsAtom);
@@ -106,34 +112,42 @@ function SignedInAgentSettings() {
     relayState.agent === null
       ? null
       : (presentationById.get(relayState.agent.environmentId)?.entry.target.label ??
-        "another environment");
+        gt`another environment`);
   const turnOff = () =>
-    void disable().then((result) => {
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        Dialog.alert(
-          "Could not turn the agent off",
-          failureMessage(squashAtomCommandFailure(result)),
-        );
-      }
-    });
+    void disable().then((result) =>
+      alertAgentOperationFailure(result, gt`Could not turn the agent off`),
+    );
   return (
     <>
       <SettingsSection title={FWAI_BOT_NAME}>
         <ListRowLayout
-          label="Where it runs"
-          detail={agentLabel === null ? "Off" : `On in ${agentLabel}`}
+          label={gt`Where it runs`}
+          detail={
+            agentLabel === null
+              ? gt({ context: "the personal agent is off" })`Off`
+              : gt`On in ${{ environment: agentLabel }}`
+          }
         />
         {relayState.agent !== null ? (
           <>
-            <SettingsActionRow icon="text.bubble" label="Open its thread" onPress={openAgent} />
-            <SettingsActionRow icon="stop.fill" label="Turn off" tone="danger" onPress={turnOff} />
+            <SettingsActionRow
+              icon="text.bubble"
+              label={gt`Open conversation`}
+              onPress={openAgent}
+            />
+            <SettingsActionRow
+              icon="stop.fill"
+              label={gt`Turn off`}
+              tone="danger"
+              onPress={turnOff}
+            />
           </>
         ) : window !== null ? (
-          <SettingsActionRow icon="text.bubble" label="Open conversation" onPress={openAgent} />
+          <SettingsActionRow icon="text.bubble" label={gt`Open conversation`} onPress={openAgent} />
         ) : null}
         {environments.length > 1 ? (
           <SelectRow
-            label="Environment"
+            label={gt`Environment`}
             value={
               environments.find((environment) => environment.environmentId === environmentId)
                 ?.label ?? ""
@@ -155,27 +169,33 @@ function SignedInAgentSettings() {
       {relayState.agent !== null ? <AgentFigureSettings /> : null}
       {environmentId === null ? (
         <Text className="px-2 text-sm text-foreground-muted">
-          Connect one of your own environments to run the agent there.
+          {gt`Connect a computer to use fwai Bot`}
         </Text>
       ) : (
         <EnvironmentAgentSettings key={environmentId} environmentId={environmentId} />
       )}
-      <SettingsSection title="Requests waiting for you">
-        <View className="p-3">
-          <AgentApprovalList emptyText="No requests waiting for you." />
-        </View>
-      </SettingsSection>
-      <SettingsSection title="Requests you sent">
-        <View className="p-3">
-          <SentRequestList />
-        </View>
-      </SettingsSection>
+      {requestsForApproval(relayState.inbox).length === 0 ? null : (
+        <SettingsSection title={gt`Requests waiting for you`}>
+          <View className="p-3">
+            <AgentApprovalList />
+          </View>
+        </SettingsSection>
+      )}
+      {relayState.outbox.length === 0 ? null : (
+        <SettingsSection title={gt`Requests you sent`}>
+          <View className="p-3">
+            <SentRequestList />
+          </View>
+        </SettingsSection>
+      )}
       <BlockedPeopleSection blocked={relayState.blocked} />
     </>
   );
 }
 
 function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const m = useMessages();
   const options = { reportFailure: false };
   const getState = useAtomCommand(serverEnvironment.getPersonalAgent, options);
   const setEnabled = useAtomCommand(serverEnvironment.setPersonalAgentEnabled, options);
@@ -184,12 +204,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
   const refreshRelay = useAtomCommand(personalAgent.refresh, options);
   const providers = (
     useAtomValue(environmentPresentations.providersByEnvironmentAtom).get(environmentId) ?? []
-  ).filter(
-    (provider) =>
-      provider.enabled &&
-      provider.installed &&
-      PERSONAL_AGENT_READ_ONLY_DRIVERS.has(provider.driver),
-  );
+  ).filter(mayRunAgent);
   const [state, setState] = useState<PersonalAgentState | null>(null);
   const [draft, setDraft] = useState<PersonalAgentPermissions>(EMPTY_PERSONAL_AGENT_PERMISSIONS);
   const [instanceId, setInstanceId] = useState<string | null>(null);
@@ -204,7 +219,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
       setDraft(result.value.permissions);
       setError(null);
     } else if (!isAtomCommandInterrupted(result)) {
-      setError(failureMessage(squashAtomCommandFailure(result), "Could not read the agent."));
+      setError(failureMessage(squashAtomCommandFailure(result), gt`Try again.`));
     }
   };
   const applyOnOpen = useEffectEvent(apply);
@@ -219,6 +234,8 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
     state,
   );
 
+  const quota = useBotQuotaChoice(environmentId, state?.threadId ?? null, chosen?.driver);
+
   const run = async (
     command: () => Promise<AtomCommandResult<PersonalAgentState, unknown>>,
     failureTitle: string,
@@ -228,7 +245,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
     setBusy(false);
     apply(result);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      Dialog.alert(failureTitle, failureMessage(squashAtomCommandFailure(result)));
+      Dialog.alert(failureTitle, failureMessage(squashAtomCommandFailure(result), gt`Try again.`));
     }
     return result._tag === "Success";
   };
@@ -242,7 +259,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
           environmentId,
           input: { modelSelection: { instanceId: nextInstanceId, model: nextModel } },
         }),
-      "Could not switch the agent's model",
+      gt`Could not switch the agent's model`,
     );
   };
 
@@ -258,7 +275,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
               : {}),
           },
         }),
-      enabled ? "Could not turn the agent on" : "Could not turn the agent off",
+      enabled ? gt`Could not turn the agent on` : gt`Could not turn the agent off`,
     );
     void refreshRelay();
   };
@@ -267,15 +284,15 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
     if (instructions === null) return;
     const saved = await run(
       () => configure({ environmentId, input: { instructions } }),
-      "Could not save the instructions",
+      gt`Could not save the instructions`,
     );
     if (saved) setInstructions(null);
   };
 
   if (error !== null) {
     return (
-      <SettingsSection title="This environment">
-        <ListRowLayout label="Could not read the agent" description={error} />
+      <SettingsSection title={gt`This environment`}>
+        <ListRowLayout label={gt`Could not read the agent`} description={error} />
       </SettingsSection>
     );
   }
@@ -283,20 +300,20 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
   return (
     <>
       <SettingsSection
-        title="This environment"
+        title={gt`This environment`}
         footer={
           chosen !== undefined && !PERSONAL_AGENT_CONFINES_READS_DRIVERS.has(chosen.driver)
-            ? "On Codex, a colleague's request can read any file your account can, not only what you allow below."
+            ? m(PERSONAL_AGENT_CODEX_READS)
             : undefined
         }
       >
         <SettingsSwitchRow
-          label="fwai Bot here"
+          label={gt`fwai Bot in this environment`}
           subtitle={
             !state.relayLinked
-              ? "Link this environment to fwai Connect first."
+              ? gt`Link this environment to fwai Connect first.`
               : providers.length === 0
-                ? "Needs Codex or Claude in this environment."
+                ? gt`Needs Codex or Claude in this environment.`
                 : undefined
           }
           value={state.enabled}
@@ -306,7 +323,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
         {providers.length > 0 ? (
           <>
             <SelectRow
-              label="Provider"
+              label={gt`Provider`}
               value={chosen?.displayName ?? chosen?.instanceId ?? ""}
               disabled={busy}
               actions={providers.map((provider) => ({
@@ -323,7 +340,7 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
               }}
             />
             <SelectRow
-              label="Model"
+              label={gt`Model`}
               value={
                 chosen?.models.find((candidate) => candidate.slug === model)?.name ?? model ?? ""
               }
@@ -339,24 +356,23 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
                 switchModel(chosen.instanceId, slug);
               }}
             />
+            {quota === null ? null : <SelectRow {...quota} />}
           </>
         ) : null}
       </SettingsSection>
-      <SettingsSection title="Your instructions">
+      <SettingsSection title={gt`Your instructions`}>
         <View className="gap-3 p-3">
           <TextInput
-            accessibilityLabel="Your instructions for the agent"
+            accessibilityLabel={gt`Your instructions for the agent`}
             maxLength={PERSONAL_AGENT_INSTRUCTIONS_MAX_LENGTH}
             value={instructions ?? state.instructions}
-            placeholder="e.g. I own the billing service. Point UI questions to @maria. Never share customer names."
-            placeholderTextColorClassName="accent-foreground-muted"
             onChangeText={setInstructions}
             multiline
             textAlignVertical="top"
             className={`max-h-60 min-h-24 ${INPUT_CLASS_NAME}`}
           />
           <Button
-            label="Save instructions"
+            label={gt`Save instructions`}
             tone="primary"
             loading={busy}
             disabled={instructions === null || instructions === state.instructions}
@@ -368,17 +384,18 @@ function EnvironmentAgentSettings({ environmentId }: { readonly environmentId: E
         environmentId={environmentId}
         agentProjectId={state.projectId}
         value={draft}
+        asksBeforeHandling={state.asksBeforeHandling === true}
         onChange={setDraft}
       />
       <Button
-        label="Save permissions"
+        label={gt`Save permissions`}
         tone="primary"
         loading={busy}
         disabled={draft === state.permissions}
         onPress={() =>
           void run(
             () => setPermissions({ environmentId, input: draft }),
-            "Could not save the permissions",
+            gt`Could not save the permissions`,
           )
         }
       />
@@ -390,26 +407,27 @@ const CAPABILITY_LABELS: ReadonlyArray<{
   readonly key: PersonalAgentProjectCapability;
   readonly label: string;
 }> = [
-  { key: "readFolder", label: "Read folder" },
-  { key: "readThreads", label: "Read threads" },
-  { key: "send", label: "Message threads" },
-  { key: "start", label: "Start threads" },
+  { key: "readFolder", label: msg("Read folder") },
+  { key: "readThreads", label: msg("Read threads") },
+  { key: "send", label: msg("Message threads") },
+  { key: "start", label: msg("Start threads") },
 ];
 
-const MODE_LABELS: Record<PersonalAgentGrantMode, string> = {
-  auto: "Auto",
-  ask: "Ask",
-  deny: "Never",
-};
+const MODE_LABELS = {
+  auto: msg({ context: "permission: allowed without asking" })`Auto`,
+  ask: msg({ context: "permission: ask the owner first" })`Ask`,
+  deny: msg({ context: "permission: never allowed" })`Never`,
+} as const satisfies Record<PersonalAgentGrantMode, unknown>;
 const GRANT_MODES: ReadonlyArray<PersonalAgentGrantMode> = ["auto", "ask", "deny"];
 
-const modeActions = <M extends PersonalAgentGrantMode>(
-  modes: ReadonlyArray<M>,
-  current: M,
+const modeActions = <Mode extends PersonalAgentGrantMode>(
+  m: MessageResolver,
+  modes: ReadonlyArray<Mode>,
+  current: Mode,
 ): MenuAction[] =>
   modes.map((mode) => ({
     id: mode,
-    title: MODE_LABELS[mode],
+    title: m(MODE_LABELS[mode]),
     state: mode === current ? "on" : undefined,
   }));
 
@@ -421,9 +439,12 @@ function PermissionsEditor(props: {
   readonly environmentId: EnvironmentId;
   readonly agentProjectId: ProjectId | null;
   readonly value: PersonalAgentPermissions;
+  readonly asksBeforeHandling: boolean;
   readonly onChange: (next: PersonalAgentPermissions) => void;
 }) {
   const { value, onChange } = props;
+  const gt = useGT();
+  const m = useMessages();
   const projects = useWithoutAgentProjects(useProjects()).filter(
     (project) =>
       project.environmentId === props.environmentId && project.id !== props.agentProjectId,
@@ -437,13 +458,23 @@ function PermissionsEditor(props: {
   };
   return (
     <>
-      <SettingsSection title="All projects">
+      {props.asksBeforeHandling ? (
+        <SettingsSection title={gt`Requests`}>
+          <SelectRow
+            label={gt`Handle a colleague's request`}
+            value={m(MODE_LABELS[value.handle ?? "auto"])}
+            actions={modeActions(m, ["auto", "ask"] as const, value.handle ?? "auto")}
+            onSelect={(mode) => onChange({ ...value, handle: mode as "auto" | "ask" })}
+          />
+        </SettingsSection>
+      ) : null}
+      <SettingsSection title={gt`All projects`}>
         {CAPABILITY_LABELS.map((capability) => (
           <SelectRow
             key={capability.key}
-            label={capability.label}
-            value={MODE_LABELS[value.allProjects[capability.key]]}
-            actions={modeActions(GRANT_MODES, value.allProjects[capability.key])}
+            label={m(capability.label)}
+            value={m(MODE_LABELS[value.allProjects[capability.key]])}
+            actions={modeActions(m, GRANT_MODES, value.allProjects[capability.key])}
             onSelect={(mode) =>
               onChange({
                 ...value,
@@ -454,36 +485,33 @@ function PermissionsEditor(props: {
         ))}
       </SettingsSection>
       {projects.length > 0 ? (
-        <SettingsSection
-          title="Per project"
-          footer="A project follows All projects unless you choose otherwise."
-        >
+        <SettingsSection title={gt`Projects`}>
           {projects.map((project) => {
             const own = value.projects.find((entry) => entry.projectId === project.id)?.grants;
             const overrides = CAPABILITY_LABELS.flatMap((capability) => {
               const mode = own?.[capability.key];
-              return mode === undefined ? [] : [`${capability.label}: ${MODE_LABELS[mode]}`];
+              return mode === undefined ? [] : [`${m(capability.label)}: ${m(MODE_LABELS[mode])}`];
             });
             return (
               <SelectRow
                 key={project.id}
                 label={project.title}
-                value={overrides.length === 0 ? "Same as all" : overrides.join(", ")}
+                value={overrides.length === 0 ? gt`Same as all projects` : overrides.join(", ")}
                 actions={CAPABILITY_LABELS.map((capability) => {
                   const current = own?.[capability.key];
                   return {
                     id: capability.key,
-                    title: capability.label,
-                    subtitle: MODE_LABELS[current ?? value.allProjects[capability.key]],
+                    title: m(capability.label),
+                    subtitle: m(MODE_LABELS[current ?? value.allProjects[capability.key]]),
                     subactions: [
                       {
                         id: `${capability.key}:inherit`,
-                        title: `Same as all (${MODE_LABELS[value.allProjects[capability.key]]})`,
+                        title: `${gt`Same as all projects`} · ${m(MODE_LABELS[value.allProjects[capability.key]])}`,
                         state: current === undefined ? "on" : undefined,
                       },
                       ...GRANT_MODES.map((mode) => ({
                         id: `${capability.key}:${mode}`,
-                        title: MODE_LABELS[mode],
+                        title: m(MODE_LABELS[mode]),
                         state: current === mode ? ("on" as const) : undefined,
                       })),
                     ],
@@ -501,38 +529,38 @@ function PermissionsEditor(props: {
           })}
         </SettingsSection>
       ) : null}
-      <SettingsSection title="Also">
+      <SettingsSection title={gt`More permissions`}>
         <SelectRow
-          label="Reply to the colleague"
-          value={MODE_LABELS[value.reply]}
-          actions={modeActions(["auto", "ask"] as const, value.reply)}
+          label={gt`Reply to the colleague`}
+          value={m(MODE_LABELS[value.reply])}
+          actions={modeActions(m, ["auto", "ask"] as const, value.reply)}
           onSelect={(mode) => onChange({ ...value, reply: mode as typeof value.reply })}
         />
         <SelectRow
-          label="Share a thread"
-          value={MODE_LABELS[value.share]}
-          actions={modeActions(["ask", "deny"] as const, value.share)}
+          label={gt`Share a thread`}
+          value={m(MODE_LABELS[value.share])}
+          actions={modeActions(m, ["ask", "deny"] as const, value.share)}
           onSelect={(mode) => onChange({ ...value, share: mode as typeof value.share })}
         />
         <SettingsSwitchRow
-          label="Use COLLEAGUES.md"
+          label={gt`Use COLLEAGUES.md`}
           value={value.readMemory}
           onValueChange={(readMemory) => onChange({ ...value, readMemory })}
         />
         <SettingsSwitchRow
-          label="Earlier requests from the same colleague"
+          label={gt`Earlier requests from the same colleague`}
           value={value.usePriorRequests}
           onValueChange={(usePriorRequests) => onChange({ ...value, usePriorRequests })}
         />
       </SettingsSection>
-      <SettingsSection title="Other folders it may read">
+      <SettingsSection title={gt`Other folders`}>
         {value.extraReadPaths.map((path) => (
           <View key={path} className="flex-row items-center gap-3 px-4 py-2">
             <Text className="min-w-0 flex-1 font-mono text-sm text-foreground" numberOfLines={1}>
               {path}
             </Text>
             <Button
-              label="Remove"
+              label={gt`Remove`}
               tone="text"
               onPress={() =>
                 onChange({
@@ -545,7 +573,7 @@ function PermissionsEditor(props: {
         ))}
         <View className="flex-row items-center gap-2 p-3">
           <TextInput
-            accessibilityLabel="Folder path"
+            accessibilityLabel={gt`Folder path`}
             value={folder}
             placeholder="/absolute/path"
             placeholderTextColorClassName="accent-foreground-muted"
@@ -556,7 +584,7 @@ function PermissionsEditor(props: {
             className={`min-w-0 flex-1 ${INPUT_CLASS_NAME}`}
           />
           <Button
-            label="Add"
+            label={gt`Add`}
             tone="secondary"
             disabled={!folder.trim().startsWith("/")}
             onPress={addFolder}
@@ -568,6 +596,7 @@ function PermissionsEditor(props: {
 }
 
 function BlockedPeopleSection(props: { readonly blocked: ReadonlyArray<string> }) {
+  const gt = useGT();
   const setBlocked = useAtomCommand(personalAgent.setBlocked, { reportFailure: false });
   const directory = useOrganizationDirectory();
   const [name, setName] = useState("");
@@ -575,26 +604,31 @@ function BlockedPeopleSection(props: { readonly blocked: ReadonlyArray<string> }
     if (directory === null) return;
     const member = await findOrganizationMember(directory, name);
     if (member === undefined) {
-      Dialog.alert(`No one named "${name.trim()}" in your organization`);
+      Dialog.alert(gt`No one named "${{ name: name.trim() }}" in your organization`);
       return;
     }
-    await setBlocked({ accountId: member.user_id, blocked: true });
-    setName("");
+    const result = await setBlocked({ accountId: member.user_id, blocked: true });
+    if (result._tag === "Success") setName("");
+    await alertAgentOperationFailure(result, gt`Could not block them`);
   };
   return (
-    <SettingsSection title="Blocked" footer="Blocked people cannot ask your agent anything.">
+    <SettingsSection title={gt`Blocked people`}>
       {props.blocked.map((accountId) => (
         <BlockedPersonRow
           key={accountId}
           accountId={accountId}
-          onUnblock={() => void setBlocked({ accountId, blocked: false })}
+          onUnblock={() =>
+            void setBlocked({ accountId, blocked: false }).then((result) =>
+              alertAgentOperationFailure(result, gt`Could not unblock them`),
+            )
+          }
         />
       ))}
       <View className="flex-row items-center gap-2 p-3">
         <TextInput
-          accessibilityLabel="Username to block"
+          accessibilityLabel={gt`Username to block`}
           value={name}
-          placeholder="username"
+          placeholder={gt`Username`}
           placeholderTextColorClassName="accent-foreground-muted"
           autoCapitalize="none"
           autoCorrect={false}
@@ -602,7 +636,7 @@ function BlockedPeopleSection(props: { readonly blocked: ReadonlyArray<string> }
           className={`min-w-0 flex-1 ${INPUT_CLASS_NAME}`}
         />
         <Button
-          label="Block"
+          label={gt`Block`}
           tone="secondary"
           disabled={name.trim() === ""}
           onPress={() => void block()}
@@ -613,13 +647,14 @@ function BlockedPeopleSection(props: { readonly blocked: ReadonlyArray<string> }
 }
 
 function BlockedPersonRow(props: { readonly accountId: string; readonly onUnblock: () => void }) {
+  const gt = useGT();
   const name = useColleagueName(props.accountId);
   return (
     <View className="flex-row items-center gap-3 px-4 py-2">
       <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
         {name}
       </Text>
-      <Button label="Unblock" tone="text" onPress={props.onUnblock} />
+      <Button label={gt`Unblock`} tone="text" onPress={props.onUnblock} />
     </View>
   );
 }

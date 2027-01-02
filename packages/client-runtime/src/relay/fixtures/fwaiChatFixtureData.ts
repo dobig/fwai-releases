@@ -8,12 +8,15 @@ import {
   type ChatBotRun,
   type ChatBotSchedule,
   type ChatConversationSummary,
+  type ChatInvitation,
   type ChatMention,
   type ChatMessage,
   type ChatMessageAttachment,
   type ChatParticipant,
   type ChatSystemEvent,
   DEFAULT_CHAT_BOT_POLICY,
+  type RelayChatContactRequestsResponse,
+  type RelayChatInvitationPreview,
   EnvironmentId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -27,7 +30,8 @@ const BOB = { userId: "fixture-user-bob", username: "Bob Park" };
 
 export const FIXTURE_GROUP_ID = "fixture-group-release";
 export const FIXTURE_DM_ID = "fixture-dm-alice";
-const DM_BOB_ID = "fixture-dm-bob";
+export const FIXTURE_DM_BOB_ID = "fixture-dm-bob";
+const DM_BOB_ID = FIXTURE_DM_BOB_ID;
 
 const PLANNER = { id: "fixture-bot-planner", name: "Planner" };
 const REVIEWER = { id: "fixture-bot-reviewer", name: "Reviewer" };
@@ -42,6 +46,8 @@ const LABELED = { id: "fixture-schedule-labeled", name: "Issue labeled" };
  * chat" under an early run lands on its answer far up that side chat.
  */
 const LABEL_EVENTS = { id: "fixture-schedule-label-events", name: "Label events (webhook)" };
+/** The reader's own AI's one-time task, paused before its time and past it now. */
+const LAUNCH_NOTE = { id: "fixture-schedule-launch-note", name: "Launch day announcement" };
 /** The reader's own AI's long-named task with long reports, one resolved. */
 const READINESS = {
   id: "fixture-schedule-readiness",
@@ -355,6 +361,23 @@ export interface ChatFixtureData {
   readonly deliveries: ReadonlyArray<ChatBotDeliverySummary>;
   /** The AIs' permission cards: Planner's for Sam to answer, Reviewer's that waits on Alice. */
   readonly permissionRequests: ReadonlyArray<ChatBotPermissionRequest>;
+  /** People asking Sam to be contacts, and the one Sam asked. */
+  readonly contactRequests: RelayChatContactRequestsResponse;
+  /** A group Alice invited Sam to, as its preview shows it. */
+  readonly invitations: ReadonlyArray<RelayChatInvitationPreview>;
+  /**
+   * Sam's messages to Bob written offline and kept on the device: one that left without an
+   * answer, one that never left, and one past its day.
+   */
+  readonly unsent: ReadonlyMap<string, ReadonlyArray<ChatFixtureUnsent>>;
+}
+
+export interface ChatFixtureUnsent {
+  readonly clientMessageId: string;
+  readonly body: string;
+  readonly createdAt: string;
+  readonly status: "waiting" | "failed";
+  readonly maybeSent: boolean;
 }
 
 /** The request Planner holds open, waiting for Sam (its owner) to approve two of its calls. */
@@ -370,7 +393,7 @@ const FIXTURE_PERMISSION_REASON = `Bob asked me to clean up the 2.3 release thre
 export const FIXTURE_WAITING_REQUEST = `@Planner before the 10:00 sync, pull last night's staging build numbers from the release dashboard and compare them with what the "Release notes 2.4" thread says shipped. The dashboard login is saved in your vault as STAGING_DASHBOARD_TOKEN.`;
 
 /** Bob's request Reviewer answered with progress; its e2e run goes on in the background. */
-const FIXTURE_BACKGROUND_DELIVERY_ID = "fixture-delivery-background";
+export const FIXTURE_BACKGROUND_DELIVERY_ID = "fixture-delivery-background";
 const FIXTURE_BACKGROUND_REQUEST = `@Reviewer the Android e2e suite keeps timing out on the shared runners. Grab a G4 runner, run the full suite on the release branch there, and tell us which tests still fail.`;
 const FIXTURE_BACKGROUND_PROGRESS = `Started. All shared runners are busy, so I queued a reservation for a G4 runner (position 3 in the queue, usually 10–20 minutes) and set the suite to start on it as soon as it is ours.
 
@@ -798,7 +821,92 @@ export function chatFixtureData(
     confirmedBy: SELF.userId,
   });
 
+  const designReview: ChatInvitation = {
+    id: "fixture-invitation-design",
+    conversationId: "fixture-group-design",
+    title: "Design review",
+    inviterUserId: ALICE.userId,
+    inviterUsername: ALICE.username,
+    inviteeUserId: SELF.userId,
+    inviteeUsername: SELF.username,
+    memberCount: 4,
+    hasExternalMembers: false,
+    botCount: 0,
+    createdAt: at(0, 20),
+    expiresAt: at(-7),
+  };
+
+  const unsent: ReadonlyArray<ChatFixtureUnsent> = [
+    {
+      clientMessageId: "fixture-unsent-apk",
+      body: "No rush on the APK, I can wait until tomorrow morning. Was the build from your branch signed with the release key?",
+      createdAt: at(1, 30),
+      status: "failed",
+      maybeSent: true,
+    },
+    {
+      clientMessageId: "fixture-unsent-logs",
+      body: "Tried it on the train: the keyboard no longer covers the composer, but the send button jumps when the suggestion bar opens. I put the screen recording and logs in the shared drive.",
+      createdAt: at(0, 12),
+      status: "waiting",
+      maybeSent: true,
+    },
+    {
+      clientMessageId: "fixture-unsent-tomorrow",
+      body: "Let's look at it together tomorrow after standup?",
+      createdAt: at(0, 11),
+      status: "waiting",
+      maybeSent: false,
+    },
+  ];
+
   return {
+    invitations: [
+      {
+        invitation: designReview,
+        members: [
+          { ...ALICE, role: "owner", external: false },
+          { ...BOB, role: "admin", external: false },
+          { userId: "fixture-user-mira", username: "Mira Santos", role: "member", external: false },
+          {
+            userId: "fixture-user-theo",
+            username: "Theo Lindqvist",
+            role: "member",
+            external: false,
+          },
+        ],
+        bots: [],
+      },
+    ],
+    // People outside the organization asking to be contacts, and one Sam asked.
+    contactRequests: {
+      incoming: [
+        {
+          id: "fixture-request-dana",
+          direction: "incoming",
+          userId: "fixture-user-dana",
+          username: "Dana Whitfield",
+          createdAt: at(0, 45),
+        },
+        {
+          id: "fixture-request-ken",
+          direction: "incoming",
+          userId: "fixture-user-ken",
+          username: "Ken Okafor",
+          createdAt: at(1, 30),
+        },
+      ],
+      outgoing: [
+        {
+          id: "fixture-request-lena",
+          direction: "outgoing",
+          userId: "fixture-user-lena",
+          username: "Lena Fischer",
+          createdAt: at(2, 15),
+        },
+      ],
+    },
+    unsent: new Map([[DM_BOB_ID, unsent]]),
     summaries: [
       summary(
         FIXTURE_GROUP_ID,
@@ -870,6 +978,17 @@ export function chatFixtureData(
         "Every Friday at 16:00",
         "Summarize whether each app is ready to release.",
       ),
+      {
+        ...schedule(
+          LAUNCH_NOTE,
+          PLANNER.id,
+          SELF,
+          `once at ${at(1, 120)}`,
+          "Post the launch announcement with the release notes link.",
+        ),
+        enabled: false,
+        nextAt: null,
+      },
     ],
     failedDeliveries: [
       {

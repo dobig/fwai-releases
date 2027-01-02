@@ -1,7 +1,7 @@
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { DEFAULT_FWAI_TRAY_PREFERENCES, type FwaiTrayPreferences } from "./trayDecision.ts";
@@ -36,11 +36,6 @@ export const writeTrayPreferences = Effect.fn("fwai.tray.writePreferences")(func
   filePath: string,
   preferences: FwaiTrayPreferences,
 ) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const encoded = yield* encodePreferences(preferences);
-  yield* fileSystem.makeDirectory(path.dirname(filePath), { recursive: true });
-  const tempPath = `${filePath}.${process.pid}.tmp`;
-  yield* fileSystem.writeFileString(tempPath, `${encoded}\n`);
-  yield* fileSystem.rename(tempPath, filePath);
+  yield* writeFileStringAtomically({ filePath, contents: `${encoded}\n` });
 });

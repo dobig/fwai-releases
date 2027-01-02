@@ -27,6 +27,7 @@ import {
 } from "../../fwaiGateway/routeEnv.ts";
 import { codexExecLaunchArgs, resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
 import { codexAppServerEnvironment } from "../../provider/CodexProvider.ts";
+import { signCodexExec } from "./signedCodex.ts";
 import { type CapturedGateway, captureGateway } from "./untrustedGateway.ts";
 
 const CODEX_UNTRUSTED_MIN_VERSION = "0.179.0";
@@ -561,6 +562,22 @@ export const makeUntrustedCodex = Effect.fn("UntrustedCodex.make")(function* (
     FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
   >();
   return {
+    /** What an ordinary run adds to sign its requests to an fwai gateway. */
+    sign: Effect.fn("CodexText.signRun")(
+      function* (
+        config: Pick<CodexSettings, "homePath">,
+        environment: NodeJS.ProcessEnv,
+        launchArgs: ReadonlyArray<string>,
+      ) {
+        return yield* signCodexExec({
+          gateway,
+          codexHome: yield* sourceHome(config, environment),
+          launchArgs,
+          profiles: profileNames(launchArgs),
+        });
+      },
+      (effect) => effect.pipe(Effect.provide(services)),
+    ),
     run: (
       request: UntrustedCodexModel & {
         readonly cwd: string;

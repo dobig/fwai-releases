@@ -2132,7 +2132,8 @@ export default function ChatView(props: ChatViewProps) {
   )
     ? activeProviderStatus
     : null;
-  const hasTimelineTopBanner = Boolean(timelineThreadError) || visibleProviderStatus !== null;
+  const hasTimelineTopBanner =
+    !fwaiView.botJobs && (Boolean(timelineThreadError) || visibleProviderStatus !== null); // fwai: the Bot says it itself
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const activeThreadWorktreePath = activeThread?.worktreePath ?? null;
   const activeWorkspaceRoot = activeThreadWorktreePath ?? activeProjectCwd ?? undefined;
@@ -2146,7 +2147,7 @@ export default function ChatView(props: ChatViewProps) {
     }
   }, [environmentId, gitStatusCwd, liveIsGitRepo]);
   const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
-  const isGitRepo = knownIsGitRepo ?? true;
+  const isGitRepo = !fwaiView.botJobs && (knownIsGitRepo ?? true); // fwai: no code in the Bot's window
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =
     isGitRepo ||
@@ -2367,7 +2368,7 @@ export default function ChatView(props: ChatViewProps) {
       ? activePreviewMiniPlayer
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
-  const detailsCardThread = embedded || !professionalMode ? null : activeThreadRef; // fwai:
+  const detailsCardThread = embedded || !fwaiView.showsDetails ? null : activeThreadRef; // fwai:
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
@@ -2393,7 +2394,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const supportsThreadPullRequests = serverConfig !== null;
   const visiblePullRequests = visibleThreadPullRequests(
-    (activeThreadShell ?? activeThread)?.pullRequests ?? [],
+    fwaiView.botJobs ? [] : ((activeThreadShell ?? activeThread)?.pullRequests ?? []), // fwai:
   );
   const visiblePullRequestCount = visiblePullRequests.length;
   const pullRequestsSurfaceAvailable =
@@ -2425,6 +2426,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadId !== null &&
     (pendingSubagentTasks.length > 0 ||
       (activeThreadShell?.runningSubagentCount ?? 0) > 0 ||
+      fwaiView.botJobs || // fwai: its jobs are there, even none
       hasAnyThreadSubagents({
         currentThreadId: activeThreadId,
         projection: serverProjection,
@@ -2490,6 +2492,7 @@ export default function ChatView(props: ChatViewProps) {
   useProactivePanels({
     threadRef: isServerThread && !embedded ? activeThreadRef : null,
     enabled: settings.proactivePanelsEnabled && !shouldUsePlanSidebarSheet && !embedded,
+    ...(fwaiView.botJobs && { enabled: false }), // fwai: nothing opens by itself there
     poppedOut,
     settingsHydrated: clientSettingsHydrated,
     threadDetailLoading,
@@ -2753,7 +2756,7 @@ export default function ChatView(props: ChatViewProps) {
     ? resolveLocalCheckoutBranchMismatch({
         effectiveEnvMode: envMode,
         activeWorktreePath,
-        activeThreadBranch,
+        activeThreadBranch: Fwai.botThreadBranch(activeThreadBranch, fwaiView.botJobs), // fwai:
         currentGitBranch: gitStatusQuery.data?.refName ?? null,
       })
     : null;
@@ -2869,6 +2872,11 @@ export default function ChatView(props: ChatViewProps) {
         branchPullRequest: activeThreadShell?.branchPullRequest ?? activeThread.branchPullRequest,
       })
     : null;
+  const codePanels = fwaiView.codePanels({
+    diffAvailable,
+    linkedItemsSurfaceAvailable,
+    pullRequestPanelTarget,
+  }); // fwai: none in the Bot's window
   const {
     activateRightPanelSurfaceStable,
     addDeviceSurfaceStable,
@@ -2897,11 +2905,11 @@ export default function ChatView(props: ChatViewProps) {
     activeRightPanelSurface,
     activePreviewState,
     serverSettings: serverConfig?.settings ?? null,
-    pullRequestPanelTarget,
+    pullRequestPanelTarget: codePanels.pullRequestPanelTarget, // fwai:
     threadPanelPresentation,
     isServerThread,
     embedded,
-    diffAvailable,
+    diffAvailable: codePanels.diffAvailable, // fwai:
     browserAvailable,
     canOperatePreview,
     diffOpen,
@@ -2910,13 +2918,14 @@ export default function ChatView(props: ChatViewProps) {
     canMaximizeRightPanel,
     rightPanelMaximized,
     supportsPullRequests,
-    pullRequestsSurfaceAvailable: linkedItemsSurfaceAvailable,
+    pullRequestsSurfaceAvailable: codePanels.linkedItemsSurfaceAvailable, // fwai:
     subagentsSurfaceAvailable,
     gitCwd,
     activeProjectCwd,
     onDiffPanelOpen,
   });
-  const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
+  const pullRequestSurfaceAvailable =
+    supportsPullRequests && codePanels.pullRequestPanelTarget !== null; // fwai:
   const {
     acknowledgeActiveThreadWoke,
     activeBranchMismatchKey,
@@ -3225,7 +3234,7 @@ export default function ChatView(props: ChatViewProps) {
         messages,
       ),
     ];
-  })() as ComposerBannerStackItem[];
+  })().filter(fwaiView.showsBanner) as ComposerBannerStackItem[]; // fwai:
 
   if (
     terminalUiLaunchContext !== null &&
@@ -3618,6 +3627,7 @@ export default function ChatView(props: ChatViewProps) {
   Fwai.useInlineOptionsSender(activeThreadRef, fwaiView, onComposerSendStable); // fwai:
   Fwai.useInlineOptionsOptimistic(activeThreadRef, optimisticUserMessages); // fwai:
   Fwai.useSideChatReplyQuoter(activeThreadRef, composerRef, queuedRunEdit, fwaiView); // fwai:
+  Fwai.useThreadEnd(activeThreadRef, scrollToEnd); // fwai: clicks on the Bot's jobs lead there
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -3871,6 +3881,32 @@ export default function ChatView(props: ChatViewProps) {
       </>
     );
 
+  // fwai: the end of the Bot's window
+  const botWindowEnd: Parameters<typeof fwaiView.footer>[1] =
+    missingWorkspace !== null || !fwaiView.botJobs
+      ? null
+      : {
+          attention: attentionNow,
+          child: childInputNow,
+          goal: goalNow,
+          queue: hasQueuedTurns ? queuedRunsControl : null,
+          trouble: {
+            provider: activeProviderStatus,
+            working: isWorking,
+            failed:
+              activeLatestRun?.status === "failed" ||
+              (visibleThreadError !== null && threadErrorIsServerRuntimeError),
+            errorClass: serverRuntime?.lastErrorClass,
+            limitShown: limitRecoveryBanner !== null,
+            refused: visibleThreadError !== null && !threadErrorIsServerRuntimeError,
+          },
+          canResume,
+          onResume: onComposerResumeStable,
+          onSend: sendStandaloneCommand,
+          onOpenProvider: openProviderSetupStable,
+          onDismiss: () => setThreadError(activeThreadId, null),
+        };
+
   const pendingSidebarFileDrops = useSidebarPendingFileDropStore((state) => state.pending);
   const consumePendingFileDrop = useSidebarPendingFileDropStore(
     (state) => state.consumePendingFileDrop,
@@ -3988,6 +4024,7 @@ export default function ChatView(props: ChatViewProps) {
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
     threadPanelOpen,
     threadPanelPresentation,
+    botJobs: fwaiView.botJobs ? environmentId : null, // fwai:
     threadPanelPopoverHandle,
     threadPanelShortcutLabel: shortcutLabelForCommand(keybindings, "threadPanel.toggle"),
     rightPanelAvailable: activeProject !== null,
@@ -4138,12 +4175,14 @@ export default function ChatView(props: ChatViewProps) {
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
             <ChatBannerLane
               environmentId={activeThread.environmentId}
-              providerStatus={visibleProviderStatus}
+              providerStatus={hasTimelineTopBanner ? visibleProviderStatus : null} // fwai:
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
               threadId={activeThread.id}
               threadError={
-                workspaceError && threadErrorIsServerRuntimeError ? null : timelineThreadError
+                !hasTimelineTopBanner || (workspaceError && threadErrorIsServerRuntimeError) // fwai:
+                  ? null
+                  : timelineThreadError
               }
               threadErrorClass={
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null
@@ -4184,9 +4223,9 @@ export default function ChatView(props: ChatViewProps) {
                   {...(professionalMode && activeProject && !runsOutsideHostCheckout // fwai:
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
-                  isWorking={isWorking}
+                  isWorking={isWorking && !fwaiView.quiet} // fwai:
                   runlessWorkActive={runlessWorkStartedAt !== null}
-                  isCompacting={isCompacting}
+                  isCompacting={isCompacting && !fwaiView.botJobs} // fwai:
                   awaitingUser={
                     activePendingApproval !== null
                       ? "approval"
@@ -4200,13 +4239,14 @@ export default function ChatView(props: ChatViewProps) {
                     activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
                   }
                   activeTurnStartedAt={activeWorkStartedAt}
+                  // fwai: the Bot's window only thinks
                   providerStartingLabel={
-                    providerStartingRun?.providerStartingLabelMsg
+                    !fwaiView.botJobs && providerStartingRun?.providerStartingLabelMsg
                       ? messages(providerStartingRun.providerStartingLabelMsg)
                       : null
                   }
                   providerStarting={
-                    providerStartingRun?.providerStartingLabelMsg
+                    !fwaiView.botJobs && providerStartingRun?.providerStartingLabelMsg
                       ? (providerStartingRun.providerStarting ?? null)
                       : null
                   }
@@ -4223,9 +4263,9 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={fwaiView.footer(timelineFooter, botWindowEnd)} // fwai:
                   footerStatus={
-                    shownThreadSyncPhase === null ? null : (
+                    shownThreadSyncPhase === null || fwaiView.botJobs ? null : ( // fwai:
                       <ThreadSyncStatus phase={shownThreadSyncPhase} />
                     )
                   }
@@ -4287,7 +4327,7 @@ export default function ChatView(props: ChatViewProps) {
               {showScrollToBottom && !isThreadFindActive && (
                 <ScrollToEndButton
                   bottom={scrollToEndClearance + 4}
-                  summary={scrollToEndSummary}
+                  summary={fwaiView.botJobs ? null : scrollToEndSummary} // fwai:
                   onScrollToEnd={() => scrollToEnd(true)}
                 />
               )}
@@ -4457,7 +4497,9 @@ export default function ChatView(props: ChatViewProps) {
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
                                     : composerBannerItems
                                 }
-                                resumeCompactionTokens={resumeCompactionTokens}
+                                resumeCompactionTokens={
+                                  fwaiView.botJobs ? null : resumeCompactionTokens
+                                } // fwai:
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 sideChatAvailable={sideChat.available}
@@ -4507,6 +4549,7 @@ export default function ChatView(props: ChatViewProps) {
                                 threadPullRequests={
                                   (activeThreadShell ?? activeThread)?.pullRequests
                                 }
+                                {...Fwai.botComposerPullRequests(fwaiView.botJobs)} // fwai:
                                 onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
                                 permissionsShownInStrip={
                                   showComposerContextStrip && !isServerThread
@@ -4853,13 +4896,14 @@ export default function ChatView(props: ChatViewProps) {
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
-          diffAvailable={diffAvailable}
+          diffAvailable={codePanels.diffAvailable} // fwai:
           filesAvailable={activeProject !== null}
           pullRequestAvailable={pullRequestSurfaceAvailable}
-          pullRequestsAvailable={linkedItemsSurfaceAvailable}
+          pullRequestsAvailable={codePanels.linkedItemsSurfaceAvailable} // fwai:
           deviceAvailable={activeThreadRef !== null}
           subagentsAvailable={subagentsSurfaceAvailable}
           subagentsStatus={subagentsTabStatus}
+          botJobs={fwaiView.botJobs} // fwai:
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
         >

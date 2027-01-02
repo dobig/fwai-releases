@@ -32,6 +32,7 @@ import { createProject, deleteProject, updateProject } from "../operations/comma
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createFileMetadataAtoms } from "./fileMetadata.ts";
 import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import type { FwaiUnsavedProjectFileFields } from "./fwai/fwaiUnsavedProjectFile.ts"; // fwai:
 
 export type {
   CreateProjectInput,
@@ -42,7 +43,7 @@ export type {
 export type OptimisticProjectFile = {
   readonly data: ProjectReadFileResult;
 } & (
-  | { readonly saved: false }
+  | ({ readonly saved: false } & FwaiUnsavedProjectFileFields) // fwai: stale-save guard
   | {
       readonly saved: true;
       /** Only this query's next successful answer can replace the saved contents. */

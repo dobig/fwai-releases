@@ -42,7 +42,7 @@ import {
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import type { ProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
-import { fwaiRetryingUpdateCommand } from "../fwai/cliDownloadSource/fwaiMaintenance.ts"; // fwai:
+import * as FwaiMaintenance from "../fwai/cliDownloadSource/fwaiMaintenance.ts"; // fwai:
 const isServerProviderUpdateError = Schema.is(ServerProviderUpdateError);
 
 const UPDATE_OUTPUT_MAX_BYTES = 10_000;
@@ -119,6 +119,7 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
     readonly command: string;
     readonly args: ReadonlyArray<string>;
     readonly env?: NodeJS.ProcessEnv;
+    readonly cwd?: string; // fwai: project-local updates
     readonly homebrew: boolean;
     readonly onProgress?: (line: string) => Effect.Effect<void>;
   }) {
@@ -160,6 +161,7 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
               shell: resolved.shell,
               // Nothing answers an update command, so one that reads stdin must see EOF, not wait.
               stdin: "ignore",
+              ...(input.cwd ? { cwd: input.cwd } : {}), // fwai: project-local updates
               ...env,
             }),
           )
@@ -398,8 +400,9 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
       homebrew: update.lockKey === HOMEBREW_UPDATE_LOCK_KEY,
       onProgress,
       ...(update.env ? { env: update.env } : {}),
+      ...(update.cwd ? { cwd: update.cwd } : {}), // fwai: project-local updates
     });
-  const runUpdateCommand = yield* fwaiRetryingUpdateCommand(runMaintenanceCommand); // fwai:
+  const runUpdateCommand = yield* FwaiMaintenance.fwaiRetryingUpdateCommand(runMaintenanceCommand); // fwai:
   const siblingInstances = Effect.fn("ProviderMaintenanceRunner.siblingInstances")(function* (
     instanceId: ProviderInstanceId,
     provider: ProviderDriverKind,
@@ -809,7 +812,7 @@ export const make = Effect.fn("ProviderMaintenanceRunner.make")(function* () {
                   status: "failed",
                   startedAt,
                   finishedAt,
-                  message: failureMessage(result),
+                  message: FwaiMaintenance.fwaiUpdateFailureMessage(result, failureMessage(result)), // fwai:
                   output: commandOutput(result),
                 }),
               );

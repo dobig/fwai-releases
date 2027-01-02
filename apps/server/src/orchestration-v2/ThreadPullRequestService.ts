@@ -35,6 +35,7 @@ import {
   threadPullRequestKeysEqual,
   threadPullRequestsOf,
 } from "../sourceControl/threadPullRequests.ts";
+import { withoutWindowThreads } from "../personalAgent/jobs/windowLinks.ts"; // fwai:
 import * as Orchestrator from "./Orchestrator.ts";
 
 class ThreadPullRequestServiceV2 extends Context.Service<
@@ -236,7 +237,8 @@ export const make = Effect.gen(function* () {
   const synchronize = Effect.fn("ThreadPullRequestServiceV2.synchronize")(function* (
     request: RefreshRequest,
   ) {
-    const { threads: snapshotThreads, snapshotSequence } = yield* readThreadSnapshot(request);
+    const fwaiSnapshot = yield* readThreadSnapshot(request); // fwai: a window links no pull request
+    const { threads: snapshotThreads, snapshotSequence } = withoutWindowThreads(fwaiSnapshot); // fwai:
     const requested =
       request.threadId === null
         ? undefined

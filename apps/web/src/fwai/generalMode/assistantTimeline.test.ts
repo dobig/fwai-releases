@@ -32,7 +32,6 @@ describe("withAssistantRows", () => {
       "new",
     ]);
     expect(withAssistantRows([userMessage], rows, false).map((row) => row.id)).toEqual([
-      "fwai-assistant:greeting",
       "answered",
       "waiting",
       "message",

@@ -3,7 +3,6 @@ import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
-  runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { getMessages, msg } from "gt-react";
@@ -12,13 +11,20 @@ import { useEffect } from "react";
 import { toastManager } from "~/components/ui/toast";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { projectEnvironment } from "~/state/projects";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/state/session";
 
 import { FileSaveCoordinator } from "./fileSaveCoordinator";
 import {
+  canAutosaveFileDraft,
+  isFileChangedOnDisk,
+  persistFileDraft,
+} from "./fwai/fwaiFileSaveGuard";
+import {
+  clearProjectFileQueryData,
   confirmProjectFileQueryData,
   getUnsavedProjectFileQueryData,
+  isAnyFileChangedOnDisk,
+  updateUnsavedProjectFile,
 } from "./projectFilesQueryState";
 
 export interface FileSaveTarget {
@@ -99,6 +105,8 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       // One visible error per file: a draft that keeps failing while the user types does not stack errors.
       onFailed: (result) => {
         if (visibleFailures.has(key)) return;
+        // An open panel asks which text to keep. A closed one cannot, so that failure shows here.
+        if (session.leases > 0 && isFileChangedOnDisk(result)) return;
         const dismiss = deps.reportFailure(target, result, () => {
           if (visibleFailures.get(key) === dismiss) visibleFailures.delete(key);
         });
@@ -163,6 +171,23 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
       const session = sessions.get(fileSaveKey(target));
       if (session && session.leases > 0) session.coordinator.change(contents);
     },
+    /** Saves the file's unsaved draft at once, also when no surface holds the file open. */
+    save(target: FileSaveTarget, onPendingChange: FilePendingListener): void {
+      const release = acquire(target, onPendingChange);
+      const session = sessions.get(fileSaveKey(target));
+      if (session) {
+        recover(target, session.coordinator);
+        session.coordinator.flush();
+      }
+      release();
+    },
+    /** Forgets the file's unsaved draft and its visible failure. */
+    discard(target: FileSaveTarget): void {
+      const key = fileSaveKey(target);
+      sessions.get(key)?.coordinator.discard();
+      visibleFailures.get(key)?.();
+      visibleFailures.delete(key);
+    },
   };
 }
 
@@ -172,7 +197,9 @@ function fileSaveKey({ environmentId, cwd, relativePath }: FileSaveTarget): stri
 
 const fileSaveSessions = createFileSaveSessions({
   debounceMs: 500,
-  canPersist: ({ environmentId }) => readEnvironmentScope(environmentId, AuthFilesystemWriteScope),
+  canPersist: (target) =>
+    readEnvironmentScope(target.environmentId, AuthFilesystemWriteScope) &&
+    canAutosaveFileDraft(target), // fwai: stale-save guard
   subscribeWritable: ({ environmentId }, onWritable) => {
     const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
     // A dropped connection keeps the stale grant while waiting, and reconnecting
@@ -186,20 +213,19 @@ const fileSaveSessions = createFileSaveSessions({
       writable = next;
     });
   },
-  persist: ({ environmentId, cwd, relativePath }, contents) =>
-    runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
-      environmentId,
-      input: { cwd, relativePath, contents },
-    }),
+  persist: persistFileDraft, // fwai: stale-save guard
   confirm: ({ environmentId, cwd, relativePath }, contents) =>
     confirmProjectFileQueryData(environmentId, cwd, relativePath, contents),
-  reportFailure: (_target, result, onDismissed) => {
+  reportFailure: ({ relativePath }, result, onDismissed) => {
     let closed = false;
     let dismiss: (() => void) | undefined;
     void getMessages().then((m) => {
       if (closed) return;
-      const reason =
-        result._tag === "Failure" && !isAtomCommandInterrupted(result)
+      const reason = isFileChangedOnDisk(result)
+        ? m(
+            msg`${{ path: relativePath }} changed on disk while you were editing. Open it again to choose which version to keep.`,
+          )
+        : result._tag === "Failure" && !isAtomCommandInterrupted(result)
           ? thrownErrorMessage(squashAtomCommandFailure(result), m)
           : null;
       const toastId = toastManager.add({
@@ -233,4 +259,29 @@ export function useFileSaveSession(
 
 export function changeFileSaveSession(target: FileSaveTarget, contents: string): void {
   fileSaveSessions.change(target, contents);
+}
+
+/** The person decided that their text wins, whatever the file holds by now. The question stays until the answer. */
+export function saveOverChangedFile(
+  target: FileSaveTarget,
+  onPendingChange: FilePendingListener,
+): void {
+  updateUnsavedProjectFile(target.environmentId, target.cwd, target.relativePath, {
+    replaces: null,
+  });
+  fileSaveSessions.save(target, onPendingChange);
+}
+
+/** The person takes the text on disk, and their own is dropped. */
+export function dropFileDraft(target: FileSaveTarget): void {
+  fileSaveSessions.discard(target);
+  clearProjectFileQueryData(target.environmentId, target.cwd, target.relativePath);
+}
+
+// A reload drops a draft that waits for the person's choice. Not on desktop, where a prevented
+// unload keeps the window open without a word.
+if (typeof window !== "undefined" && window.desktopBridge === undefined) {
+  window.addEventListener?.("beforeunload", (event) => {
+    if (isAnyFileChangedOnDisk()) event.preventDefault();
+  });
 }

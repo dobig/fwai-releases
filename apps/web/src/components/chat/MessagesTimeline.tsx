@@ -28,6 +28,9 @@ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import { AssistantSaid } from "../../fwai/generalMode/AssistantSaid"; // fwai:
+import { BotHistoryLoading, useBotFoldRunIds } from "../../fwai/botJobs/botTurnRows"; // fwai:
+import { isPersonalAgentWindowThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads"; // fwai:
+import { useBotHistory } from "../../fwai/botJobs/botWindowHistory"; // fwai:
 import { useAssistantTimelineRows } from "../../fwai/generalMode/assistantTimeline"; // fwai:
 import {
   type AssistantCitation,
@@ -46,6 +49,7 @@ import { flushSync } from "react-dom";
 import { observeResize } from "~/lib/observeResize";
 import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useFwaiRememberFolds } from "./useFwaiRememberFolds"; // fwai:
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
@@ -661,7 +665,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
   const revealedMessageId = citationRequest?.citation.messageId ?? null;
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
-  const findFoldRunIds = findActive
+  const threadFoldRunIds = findActive // fwai: renamed from findFoldRunIds
     ? timelineTurnFoldRunIdsByEntryId(
         {
           timelineEntries,
@@ -675,6 +679,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
         m,
       )
     : null;
+  /* fwai: the Bot's window folds by its own rule */ // prettier-ignore
+  const findFoldRunIds = useBotFoldRunIds(parseScopedThreadKey(listIdentityKey), { workGroups: paintedExpandedWorkGroupIds, runs: paintedExpandedRunIds }) ?? threadFoldRunIds; // fwai:
   const activeFindRunId =
     findActive && activeFindMatch ? findFoldRunIds?.get(activeFindMatch.entryId) : undefined;
   const [expandedFindRunId, setExpandedFindRunId] = useState<RunId | undefined>();
@@ -786,7 +792,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   });
   const stableRows = useStableRows(rawRows, listIdentityKey); // fwai: renamed from rows
   /* fwai: colleague requests in the assistant's thread */ // prettier-ignore
-  const rows = useAssistantTimelineRows(stableRows, { threadKey: listIdentityKey, loading: hideEmptyPlaceholder, hasMoreHistory: historyControls?.hasMoreHistory === true }); // fwai:
+  const rows = useAssistantTimelineRows(stableRows, { threadKey: listIdentityKey, loading: hideEmptyPlaceholder, hasMoreHistory: historyControls?.hasMoreHistory === true, disclosures: { workGroups: paintedExpandedWorkGroupIds, runs: paintedExpandedRunIds } }); // fwai:
   // A long turn can page its user message out; that thread opens at the end like any other.
   const anchorLastUserMessage =
     openAtLastUserMessage &&
@@ -1183,6 +1189,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     findActive ||
     citationPositioning ||
     anchoredEndSpace !== undefined;
+  // fwai: a page of the Bot's window may show nothing
+  const botOldestItemId = useBotHistory({
+    threadRef: parseScopedThreadKey(listIdentityKey),
+    controls: historyControls,
+    fillsScreen: () => {
+      const node = listRef.current?.getScrollableNode();
+      return node ? node.scrollHeight > node.clientHeight + 1 : false;
+    },
+  });
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
     INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
   );
@@ -1229,11 +1244,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
     const firstRow = rows[0];
     const leadingItemId =
-      firstRow === undefined
+      botOldestItemId ?? // fwai:
+      (firstRow === undefined
         ? null
         : firstRow.kind === "work" || firstRow.kind === "work-live"
           ? (firstRow.groupedEntries[0]?.id ?? firstRow.id)
-          : firstRow.id;
+          : firstRow.id);
     const boundary: ThreadHistoryAutoLoadBoundary = {
       hasMoreHistory: historyControls?.hasMoreHistory ?? false,
       loading: historyControls?.loading ?? false,
@@ -1269,16 +1285,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   };
   const handleScrollStable = useStableCallback(handleScroll);
+  const fwaiFolds = [expandedRunIds, expandedWorkGroupIds, expandedAttemptIds]; // fwai: folds are remembered when toggled, not only on scroll
+  useFwaiRememberFolds(fwaiFolds, () => rememberPosition(liveFollowEnabled && !anchoredEndSpace)); // fwai:
   const historyHasMore = historyControls?.hasMoreHistory ?? false;
   const historyLoading = historyControls?.loading ?? false;
   const historyError = historyControls?.error ?? null;
   const firstHistoryRow = rows[0];
   const historyLeadingItemId =
-    firstHistoryRow === undefined
+    botOldestItemId ?? // fwai:
+    (firstHistoryRow === undefined
       ? null
       : firstHistoryRow.kind === "work" || firstHistoryRow.kind === "work-live"
         ? (firstHistoryRow.groupedEntries[0]?.id ?? firstHistoryRow.id)
-        : firstHistoryRow.id;
+        : firstHistoryRow.id);
   const historyGapsSignature =
     historyControls?.gaps?.map((gap) => `${gap.seamItemId}:${gap.ordinal}`).join(",") ?? "";
   const syncHistoryAutoLoadStable = useStableCallback(
@@ -1620,7 +1639,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listHeader = (
     <>
       {parentThreadLink === null ? listHeaderLeadingContent : null}
-      {historyControls ? <TimelineHistoryControl {...historyControls} /> : null}
+      {historyControls && botOldestItemId !== undefined && historyControls.loading ? ( // fwai:
+        <BotHistoryLoading />
+      ) : historyControls ? (
+        <TimelineHistoryControl {...historyControls} />
+      ) : null}
       {parentThreadLink !== null ? listHeaderLeadingContent : null}
     </>
   );
@@ -1871,7 +1894,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
               {footerStatus}
             </div>
           )}
-          {hideEmptyPlaceholder ? null : (
+          {hideEmptyPlaceholder ||
+          isPersonalAgentWindowThreadId(
+            parseScopedThreadKey(listIdentityKey)?.threadId ?? "",
+          ) ? null : ( // fwai: its empty window says nothing
             <Empty size="compact">
               <EmptyMedia variant="icon">
                 <MessageSquareIcon />

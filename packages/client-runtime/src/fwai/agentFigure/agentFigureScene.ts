@@ -155,8 +155,10 @@ export function createAgentFigure(options: {
   const settled = () => state.shrunk && shrink === 1;
   const tick = (now: number) => {
     frame = null;
-    if (now - last >= FRAME_MS - 2) {
-      draw(Math.min(0.06, (now - last) / 1000));
+    // With reduced motion no later frame makes up for a skipped one, and a frame's own time may be
+    // from before the change that asked for it.
+    if (reducedMotion || now - last >= FRAME_MS - 2) {
+      draw(MathUtils.clamp((now - last) / 1000, 0, 0.06));
       last = now;
     }
     // Reduced motion draws once per change; as the icon it draws nothing.

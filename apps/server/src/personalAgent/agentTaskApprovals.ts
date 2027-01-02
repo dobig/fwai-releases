@@ -8,13 +8,17 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { parentRunIdentity } from "../orchestration-v2/fwai/delegatedWakeIdentity.ts";
+import {
+  parentRunIdentity,
+  parentRunWakeFields,
+} from "../orchestration-v2/fwai/delegatedWakeIdentity.ts";
 import {
   TASK_APPROVAL_WAKE_PREFIX,
   taskApprovalWake,
@@ -28,6 +32,8 @@ import { threadMarker } from "./agentWorkMarker.ts";
 import { isApprovedTask } from "./agentTaskGrant.ts";
 import { makeTaskWaits, type TaskWaits } from "./agentTaskWaits.ts";
 import { windowVerdict } from "./agentWindowTask.ts";
+import { askPlace } from "./jobs/askPlace.ts";
+import { jobsLive } from "./jobs/jobsLive.ts";
 import * as PersonalAgentService from "./PersonalAgentService.ts";
 import * as PersonalAgentStore from "./PersonalAgentStore.ts";
 
@@ -49,7 +55,11 @@ interface ApprovalDeps {
   readonly waits: TaskWaits;
   /** Requests nobody was told of because the agent was off, by id; asked again once it is on. */
   readonly missed: Map<string, RequestEvent>;
+  /** When the window last heard of a card its user has before them. */
+  readonly told: { at: number | null };
 }
+
+const SAME_BATCH_MS = 2 * 60_000;
 
 type RequestEvent = Extract<
   OrchestrationV2DomainEvent,
@@ -94,7 +104,11 @@ const wakeFor = Effect.fn("AgentTaskApprovals.wakeFor")(function* (
     if (request.kind === "user_input") return null;
     // A colleague's work is its owner's to decide, whatever the window could for its own tasks.
     const link = formatThreadLink({ environmentId, threadId });
-    return { decides: false, command: workApprovalWake({ windowId, marker, request, link }) };
+    return {
+      decides: false,
+      carded: false,
+      command: workApprovalWake({ windowId, marker, request, link }),
+    };
   }
   const verdict = yield* windowVerdict(projections, threadId, windowId, request.id, {
     mayApproveTask: (id, mode) =>
@@ -105,14 +119,30 @@ const wakeFor = Effect.fn("AgentTaskApprovals.wakeFor")(function* (
       ),
   });
   if (verdict === null) return null;
-  const { kind, supervised, task, opened } = verdict;
+  const { kind, supervised, task, opened, ownersOwn } = verdict;
   const question = request.kind === "user_input";
   // A task's question has upstream's own wake.
   if (question && !opened) return null;
-  const identity = yield* parentRunIdentity(projections, task);
+  // The owner's client only where nobody else's run asked or delegated on the way.
+  const identity = yield* (ownersOwn ? parentRunWakeFields : parentRunIdentity)(projections, task);
   if (Option.isNone(identity)) return null;
+  // Where tasks' cards are passed up by the server, one that others can reach stays where it is.
+  const place =
+    kind === "notify" && !opened && jobsLive()
+      ? yield* askPlace(
+          {
+            findThread: projections.findThread,
+            records: (id) => projections.getThreadRecords(id, ["runs", "contextTransfers"]),
+            isJobThread: () => Effect.succeed(false),
+            currentWindow: windowId,
+          },
+          threadId,
+        )
+      : null;
+  const carded = jobsLive() && !opened && place?.apart !== true;
   return {
     decides: kind === "decide" || (question && kind === "tell"),
+    carded,
     command: {
       ...taskApprovalWake({
         windowId,
@@ -123,6 +153,8 @@ const wakeFor = Effect.fn("AgentTaskApprovals.wakeFor")(function* (
         supervised,
         opened,
         question,
+        ...(place?.apart === true ? { apart: true } : {}),
+        ...(carded ? { carded } : {}),
         // A title someone else could have set stays out of the window.
         link: formatThreadLink(
           { environmentId, threadId },
@@ -179,7 +211,13 @@ export const handleTaskApproval = Effect.fn("AgentTaskApprovals.handle")(functio
       if (current?.status !== "pending") return false;
       const now = yield* wakeFor(deps, windowId, event.threadId, current);
       if (now === null) return false;
+      const at = yield* Clock.currentTimeMillis;
+      // Several tasks stop at once: their cards are there, and one turn speaks for all of them.
+      // One the window may answer itself by now is no card for them.
+      const isCard = now.carded && !now.decides;
+      if (isCard && at - (deps.told.at ?? -Infinity) < SAME_BATCH_MS) return true;
       yield* orchestrator.dispatch(now.command);
+      if (isCard) deps.told.at = at;
       return true;
     }).pipe(
       Effect.catchCause((cause) =>
@@ -221,6 +259,7 @@ export const layerWatcher = Layer.effectDiscard(
       environmentId: (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId,
       waits: yield* makeTaskWaits,
       missed: new Map<string, RequestEvent>(),
+      told: { at: null },
     };
     const { turnedOn } = yield* PersonalAgentService.PersonalAgentService;
     yield* forkParked(

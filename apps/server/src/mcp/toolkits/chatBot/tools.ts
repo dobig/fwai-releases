@@ -101,7 +101,7 @@ const ChatAttachmentTool = Tool.make("fwai_chat_attachment", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ChatAttachTool = Tool.make("fwai_chat_attach", {
-  description: `Group chat runs only. Attach files to your group reply: \`paths\` takes absolute paths, at most ${CHAT_ATTACHMENTS_PER_MESSAGE_MAX}, from this thread's checkout, your request folder or a worktree of a task you delegated. Images show inline and mp4/mov videos play in the app; pdf, office and text files download. Read and uploaded now, posted with your final reply; each call replaces the previous choice, \`[]\` attaches none. Group members, maybe from outside your owner's organization, can download them: never attach secrets.`,
+  description: `Group chat runs only. Attach files to your group reply: \`paths\` takes absolute paths, at most ${CHAT_ATTACHMENTS_PER_MESSAGE_MAX}, from this thread's checkout, your request folder or a worktree of a task you delegated. Images show inline and mp4/mov videos play in the app; pdf, office and text files download. Read and uploaded now, posted with your final reply; each call replaces the previous choice, \`[]\` attaches none. A path in your text shows nothing to the group. Group members, maybe from outside your owner's organization, can download them: never attach secrets.`,
   parameters: Schema.Struct({
     paths: Schema.Array(Schema.String.check(Schema.isMaxLength(4096))).check(
       Schema.isMaxLength(CHAT_ATTACHMENTS_PER_MESSAGE_MAX),
@@ -146,7 +146,7 @@ const ChatGroupReadTool = Tool.make("fwai_chat_group_read", {
 
 const PermissionRequestTool = Tool.make("fwai_permission_request", {
   description:
-    "Group chat runs only. After a call is refused with `permission_denied` and `requestable: true`, ask your owner: list every permission this request needs (each refusal's `permission`, and what fwai_tool_permissions shows other tools need) with a short `reason`, once per request. It returns at once: tell the group in one line that you asked your owner, then end this request; if approved, it continues later in this conversation. Do not retry the refused calls meanwhile. A delegated task cannot ask; it reports the refusal to you.",
+    "Group chat runs only. After a call is refused with `permission_denied` and `requestable: true` (or for a tool tool_search marks askable: search for an unlisted tool before giving up), ask your owner: list every permission this request needs (each refusal's `permission`, and what fwai_tool_permissions shows other tools need) with a short `reason`, once per request. It returns at once: tell the group in one line that you asked your owner, then end this request; if approved, it continues later in this conversation. Do not retry the refused calls meanwhile or send anyone to approve in another thread. A delegated task cannot ask; it reports the refusal to you.",
   parameters: Schema.Struct({
     permissions: Schema.Array(
       Schema.Struct({

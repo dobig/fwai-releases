@@ -3,6 +3,7 @@ import {
   THREAD_SHARE_LIMIT,
   type OrchestrationV2AppThread,
   type OrchestrationV2ServerCommand,
+  type ThreadShare,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
@@ -24,6 +25,28 @@ export const THREAD_SHARE_FAILURE = {
 
 const isSettled = (thread: OrchestrationV2AppThread) =>
   thread.settledOverride === "settled" && thread.settledAt !== null;
+
+/**
+ * Remembers a revoked single link until it expires, sent with every push of the thread, so the relay
+ * keeps it closed after a power loss brings the link back here. Archive, settle and delete
+ * end shares without a revoke and record nothing: an unused link may open again after them.
+ */
+const recordRevokedLink = (
+  thread: OrchestrationV2AppThread,
+  share: ThreadShare,
+  now: DateTime.Utc,
+): Pick<OrchestrationV2AppThread, "revokedLinks"> => {
+  const nowMs = DateTime.toEpochMillis(now);
+  if (share.link?.mode !== "single" || Date.parse(share.link.expiresAt) <= nowMs) return {};
+  const kept = (thread.revokedLinks ?? []).filter(
+    (link) => link.id !== share.id && Date.parse(link.expiresAt) > nowMs,
+  );
+  return {
+    revokedLinks: [...kept, { id: share.id, expiresAt: share.link.expiresAt }].slice(
+      -THREAD_SHARE_LIMIT,
+    ),
+  };
+};
 
 /** The thread after a share command, or the same thread when nothing changes. */
 export function decideThreadShareCommand(input: {
@@ -72,12 +95,12 @@ export function decideThreadShareCommand(input: {
       return Result.succeed({ ...thread, shares: [...closed, command.share], updatedAt: now });
     }
     case "thread.share.revoke": {
-      if (!shares.some((share) => share.id === command.shareId)) {
-        return Result.fail(THREAD_SHARE_FAILURE.notFound);
-      }
+      const revoked = shares.find((share) => share.id === command.shareId);
+      if (revoked === undefined) return Result.fail(THREAD_SHARE_FAILURE.notFound);
       return Result.succeed({
         ...thread,
         shares: shares.filter((share) => share.id !== command.shareId),
+        ...recordRevokedLink(thread, revoked, now),
         updatedAt: now,
       });
     }

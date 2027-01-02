@@ -81,11 +81,18 @@ function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
     release = resolve;
   });
   const calls: Input[] = [];
+  const called = Promise.withResolvers<void>();
   const answer = answerRpc(method, (input: Input) => {
     calls.push(input);
+    called.resolve();
     return Effect.promise(() => held).pipe(Effect.andThen(end));
   });
-  return { calls, release, [Symbol.dispose]: () => answer[Symbol.dispose]() };
+  return {
+    calls,
+    called: called.promise,
+    release,
+    [Symbol.dispose]: () => answer[Symbol.dispose](),
+  };
 }
 
 // The socket is the only fake layer.
@@ -230,7 +237,9 @@ it.each(["image only", "text with an image"] as const)(
     await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
     if (kind === "text with an image") await insertText("Describe this");
     await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+    // Enter before the image is ready sends once it is; preparing it can outlast waitFor's 1s.
+    await launch.called;
+    expect(launch.calls).toHaveLength(1);
     await userEvent.keyboard("next draft");
     await expect.element(editor).toHaveTextContent("next draft");
     launch.release();

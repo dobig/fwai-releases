@@ -64,3 +64,8 @@ export * from "./opsTools.ts";
 export * from "./sharingTools.ts";
 export * from "./permissions.ts";
 export * from "./permissionTools.ts";
+export * from "./environmentCapabilities.ts";
+export * from "./jobs.ts";
+export * from "./jobAsks.ts";
+export * from "./jobsRpc.ts";
+export * from "./checkpointSizeLimit.ts";

@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import { afterAll, assert, describe, it } from "@effect/vitest";
 import {
   type RuntimeMode,
+  chatBotConcurrentDeliveriesFields,
   chatBotPresetGrant,
   DEFAULT_CHAT_BOT_MACHINE_CEILING,
   CHAT_MESSAGE_BODY_MAX_BYTES,
@@ -166,6 +167,10 @@ interface World {
   readonly pendingRequests: Array<string>;
   /** The text each delivery's dispatch carried. */
   readonly prompts: Map<string, string>;
+  /** Deliveries whose next message dispatch fails. */
+  readonly failDispatch: Set<string>;
+  /** Compaction turn items of each side chat. */
+  readonly compactions: Map<string, number>;
   /** Side chats opened from the bot thread, oldest first; `failFork` refuses the next one. */
   readonly forks: Array<{ commandId: string; threadId: ThreadId; title: string; at: number }>;
   failFork: boolean;
@@ -227,6 +232,8 @@ const makeWorld = Effect.gen(function* () {
     errors: new Map(),
     pendingRequests: [],
     prompts: new Map(),
+    failDispatch: new Set(),
+    compactions: new Map(),
     forks: [],
     failFork: false,
     failForks: new Set(),
@@ -401,31 +408,41 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
         providerThreads: [
           { pendingBackgroundTasks: world.backgroundTasks.get(recordsThreadId) ?? [] },
         ],
-        turnItems: world.runs.flatMap((run) => [
-          ...(world.answers.has(run.id)
-            ? [
-                {
-                  id: `item-${run.id}`,
-                  type: "assistant_message",
-                  runId: run.id,
-                  text: world.answers.get(run.id),
-                  ordinal: 1,
-                  messageId: null,
-                },
-              ]
-            : []),
-          ...(world.errors.has(run.id)
-            ? [
-                {
-                  id: `error-${run.id}`,
-                  type: "error",
-                  runId: run.id,
-                  failure: { message: world.errors.get(run.id) },
-                  ordinal: 2,
-                },
-              ]
-            : []),
-        ]),
+        turnItems: [
+          ...Array.from({ length: world.compactions.get(recordsThreadId) ?? 0 }, (_, index) => ({
+            id: `compaction-${index}`,
+            type: "compaction",
+          })),
+          ...world.runs.flatMap((run) => [
+            ...(world.answers.has(run.id)
+              ? [
+                  {
+                    id: `item-${run.id}`,
+                    type: "assistant_message",
+                    runId: run.id,
+                    text: world.answers.get(run.id),
+                    ordinal: 1,
+                    messageId: null,
+                  },
+                ]
+              : []),
+            ...(world.errors.has(run.id)
+              ? [
+                  {
+                    id: `error-${run.id}`,
+                    type: "error",
+                    runId: run.id,
+                    failure: { message: world.errors.get(run.id) },
+                    ordinal: 2,
+                  },
+                ]
+              : []),
+          ]),
+        ].filter(
+          (item) =>
+            filter?.turnItemTypes === undefined ||
+            filter.turnItemTypes.some((type) => type === item.type),
+        ),
       } as never),
     dispatch: (command: OrchestrationV2ServerCommand) =>
       Effect.gen(function* () {
@@ -437,6 +454,9 @@ const layerFor = (world: World, extra: ExtraLayer = Layer.empty) => {
           const deliveryId = command.botDeliveryId ?? "none";
           say(`dispatch:${deliveryId}:${command.actingAccountId}:${command.originBotDeliveryId}`);
           world.prompts.set(deliveryId, command.text);
+          if (world.failDispatch.delete(deliveryId)) {
+            return yield* Effect.fail({ _tag: "OrchestratorDispatchError" } as never);
+          }
           const taken = world.runs.filter((run) => run.botDeliveryId === command.botDeliveryId);
           const run = {
             id: RunId.make(
@@ -1622,7 +1642,7 @@ const askedBy = (
 
 const withLimit = (limit: number): ChatBot => ({
   ...bot,
-  policy: { ...bot.policy, concurrentDeliveries: limit },
+  policy: { ...bot.policy, ...chatBotConcurrentDeliveriesFields(limit) },
 });
 
 const stateOf = (deliveryId: string) =>
@@ -1733,6 +1753,41 @@ it.effect("with a limit of two, four requests run two at a time in the order the
         yield* finishRun(world, "d4", "Four");
         yield* untilAll(world, ["relay:reply:d3:Three:[]", "relay:reply:d4:Four:[]"]);
         assert.strictEqual(world.runs.length, 4);
+      }),
+    );
+  }),
+);
+
+it.effect("eight run at once under a limit of eight, and lowering it stops none of them", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        const ids = Array.from({ length: 9 }, (_, index) => `d${index + 1}`);
+        const running = ids.slice(0, 8);
+        const deliveries = ids.map((id, index) => askedBy(id, `person-${id}`, 10 + index));
+        world.syncs.push(syncResponse({ bots: [withLimit(8)], deliveries }));
+        yield* service.sync;
+        yield* untilAll(
+          world,
+          running.map((id) => `dispatch:${id}:person-${id}:${id}`),
+        );
+        for (const id of running) assert.strictEqual(yield* stateOf(id), "running");
+        assert.strictEqual(yield* stateOf("d9"), "queued");
+
+        world.syncs.push(syncResponse({ bots: [withLimit(1)], deliveries: [] }));
+        yield* service.sync;
+        for (const id of running) assert.strictEqual(yield* stateOf(id), "running");
+        for (const id of running.slice(0, 7)) {
+          yield* finishRun(world, id, id);
+          yield* until(world, `relay:reply:${id}:${id}:[]`);
+        }
+        // One still runs, which is all the new limit allows.
+        assert.strictEqual(yield* stateOf("d9"), "queued");
+        yield* finishRun(world, "d8", "d8");
+        yield* until(world, "dispatch:d9:person-d9:d9");
+        yield* finishRun(world, "d9", "d9");
+        yield* until(world, "relay:reply:d9:d9:[]");
       }),
     );
   }),
@@ -2598,10 +2653,6 @@ it.effect(
             world.forks.map((fork) => [fork.threadId, fork.title]),
             [[topicThreadIdFor("d1"), "alice: @Helper do d1"]],
           );
-          assert.include(
-            world.prompts.get("d2") ?? "",
-            "its earlier turns are earlier requests on this topic",
-          );
           // What it replies to is an earlier turn here, so it is not sent to the history tool.
           assert.include(
             world.prompts.get("d2") ?? "",
@@ -2610,6 +2661,162 @@ it.effect(
         }),
       );
     }),
+);
+
+/** A request replying to `replyToSeq`, after `earlier` group messages from carol. */
+const followUp = (
+  deliveryId: string,
+  seq: number,
+  replyToSeq: number,
+  earlier: ReadonlyArray<number>,
+  extra: Partial<ChatBotEnvelope> = {},
+): ChatBotEnvelope => {
+  const request = askedBy(deliveryId, "bob", seq, { replyToSeq });
+  return {
+    ...request,
+    context: [
+      ...earlier.map((earlierSeq) => ({
+        seq: earlierSeq,
+        authorKind: "user" as const,
+        authorId: "carol",
+        authorName: "carol",
+        body: `note ${earlierSeq}`,
+        replyToSeq: null,
+        createdAt: now,
+      })),
+      ...request.context,
+    ],
+    ...extra,
+  };
+};
+
+const BRIEFING = 'You are the AI "Helper" in the group "Team"';
+
+it.effect(
+  "a topic's later turns carry only the group messages its side chat was not sent, not the briefing",
+  () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld;
+      yield* withService(world, (service) =>
+        Effect.gen(function* () {
+          yield* service.sync;
+          world.replySeqs.push(11, 13, 15, 17, 19);
+          const turn = (envelope: ChatBotEnvelope, answer: string) =>
+            Effect.gen(function* () {
+              const id = envelope.deliveryId;
+              yield* service.acceptFired(envelope);
+              yield* until(world, `dispatch:${id}:bob:${id}`);
+              yield* finishRun(world, id, answer);
+              yield* until(world, `relay:reply:${id}:${answer}:[]`);
+              yield* service.idle;
+              return world.prompts.get(id) ?? "";
+            });
+          yield* service.acceptFired({
+            ...askedBy("d1", "alice", 10),
+            bot: { ...envelope("d1").bot, instructions: "Answer about the router only." },
+          });
+          yield* until(world, "dispatch:d1:alice:d1");
+          yield* finishRun(world, "d1", "Done.");
+          yield* until(world, "relay:reply:d1:Done.:[]");
+          yield* service.idle;
+          const first = world.prompts.get("d1") ?? "";
+          assert.include(first, BRIEFING);
+          assert.include(first, "Answer about the router only.");
+
+          const second = yield* turn(
+            followUp("d2", 12, 11, [10, 11], {
+              bot: { ...envelope("d2").bot, instructions: "Answer about the router only." },
+            }),
+            "Also done.",
+          );
+          assert.notInclude(second, BRIEFING);
+          assert.notInclude(second, "owner-instructions");
+          assert.notInclude(second, "Answer about the router only.");
+          assert.include(second, 'Answer [#12] from "bob"');
+          // Only what the side chat was not sent: #10 went with the first turn.
+          assert.notInclude(second, "[#10]");
+          assert.include(second, '[#11] "carol": note 11');
+          assert.include(second, '[#12] "bob", replying to #11: @Helper do');
+
+          // A permission change is no reason to brief again: the server checks every call.
+          const third = yield* turn(
+            followUp("d3", 14, 13, [13], {
+              bot: {
+                ...envelope("d3").bot,
+                instructions: "Answer about the router only.",
+                policy: { ...bot.policy, mentionPolicy: "selected" },
+              },
+            }),
+            "Third.",
+          );
+          assert.notInclude(third, BRIEFING);
+
+          // A compaction since the last turn may have summarized the briefing away.
+          world.compactions.set(topicThreadIdFor("d1"), 1);
+          const compacted = yield* turn(
+            followUp("d4", 16, 15, [15], {
+              bot: { ...envelope("d4").bot, instructions: "Answer about the router only." },
+            }),
+            "Fourth.",
+          );
+          assert.include(compacted, BRIEFING);
+          assert.include(compacted, "Answer about the router only.");
+
+          // So does the owner's new role for the bot, or another provider for the side chat.
+          const changed = yield* turn(
+            followUp("d5", 18, 17, [17], {
+              bot: { ...envelope("d5").bot, instructions: "Answer about the API only." },
+            }),
+            "Fifth.",
+          );
+          assert.include(changed, "Answer about the API only.");
+          world.models.set(topicThreadIdFor("d1"), {
+            instanceId: "claudeAgent",
+            model: "claude-haiku-5-5",
+          } as never as ModelSelection);
+          world.models.set(threadId, {
+            instanceId: "claudeAgent",
+            model: "claude-haiku-5-5",
+          } as never as ModelSelection);
+          const switched = yield* turn(
+            followUp("d6", 20, 19, [19], {
+              bot: { ...envelope("d6").bot, instructions: "Answer about the API only." },
+            }),
+            "Sixth.",
+          );
+          assert.include(switched, BRIEFING);
+        }),
+      );
+    }),
+);
+
+it.effect("a turn whose dispatch failed leaves its messages for the topic's next turn", () =>
+  Effect.gen(function* () {
+    const world = yield* makeWorld;
+    yield* withService(world, (service) =>
+      Effect.gen(function* () {
+        yield* service.sync;
+        world.replySeqs.push(11);
+        yield* service.acceptFired(askedBy("d1", "alice", 10));
+        yield* until(world, "dispatch:d1:alice:d1");
+        yield* finishRun(world, "d1", "Done.");
+        yield* until(world, "relay:reply:d1:Done.:[]");
+        yield* service.idle;
+
+        world.failDispatch.add("d2");
+        yield* service.acceptFired(followUp("d2", 13, 11, [12]));
+        yield* until(world, "relay:failed:d2");
+        yield* service.idle;
+
+        yield* service.acceptFired(followUp("d3", 14, 11, [12, 13]));
+        yield* until(world, "dispatch:d3:bob:d3");
+        const prompt = world.prompts.get("d3") ?? "";
+        assert.notInclude(prompt, BRIEFING);
+        assert.include(prompt, '[#12] "carol": note 12');
+        assert.include(prompt, '[#13] "carol": note 13');
+      }),
+    );
+  }),
 );
 
 it.effect(
@@ -3116,7 +3323,11 @@ it.effect("a second hour that fails the delivery does not report it running", ()
 
 // fwai: a bot asking its owner (the permissions design §7).
 
-const developerBot: ChatBot = { ...bot, grant: chatBotPresetGrant("developer") };
+/** A 开发 bot stored before 开发 held pull requests: asking it for `fwai.pulls.merge` means something. */
+const developerBot: ChatBot = {
+  ...bot,
+  grant: { ...chatBotPresetGrant("standard"), preset: "developer" },
+};
 
 it.effect("asks the owner only from the request's own run of a 开发 bot, and returns at once", () =>
   Effect.gen(function* () {

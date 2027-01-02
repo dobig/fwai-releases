@@ -33,6 +33,7 @@ import * as Option from "effect/Option";
 import type { Tool, Toolkit } from "effect/ai";
 
 import * as CheckpointDiffQuery from "../../checkpointing/CheckpointDiffQuery.ts";
+import { withoutSecrets } from "../../fwai/secretText.ts";
 import * as ThreadMessageIntake from "../../orchestration-v2/ThreadMessageIntake.ts";
 import { isAgentWindowThreadId } from "../../personalAgent/personalAgentPolicy.ts";
 import * as ThreadWorkspaceService from "../../project/ThreadWorkspaceService.ts";
@@ -55,6 +56,7 @@ import {
 import { resolveAttachmentReferences } from "../toolkits/attachment/handlers.ts";
 import { checkTaskGrant, recheckWindowApproval, windowSettingsOf } from "./agentWindowThreads.ts";
 import { currentCallerRun } from "./callerRun.ts";
+import { isCurrentAgentWindow } from "./currentAgentWindow.ts";
 import { ThreadToolkit } from "../toolkits/thread/tools.ts";
 
 type ThreadTools = (typeof ThreadToolkit)["tools"];
@@ -572,9 +574,13 @@ export const APPROVAL_KINDS: ReadonlySet<string> = new Set([
 export const pendingApprovals = Effect.fn("fwai.mcp.pendingApprovals")(function* (
   threadId: ThreadId | undefined,
 ) {
-  const { projection } = yield* readThread(threadId, ["runtimeRequests", "turnItems"], {
+  const { scope, projection } = yield* readThread(threadId, ["runtimeRequests", "turnItems"], {
     turnItemTypes: ["approval_request"],
   });
+  // The window tells its user what waits, in a conversation that is kept; the card has it whole.
+  const told = (yield* isCurrentAgentWindow(scope.thread?.threadId))
+    ? withoutSecrets
+    : (text: string) => text;
   const approvals: Array<FwaiPendingApproval> = [];
   for (const request of projection.runtimeRequests) {
     if (request.status !== "pending" || !APPROVAL_KINDS.has(request.kind)) continue;
@@ -585,10 +591,10 @@ export const pendingApprovals = Effect.fn("fwai.mcp.pendingApprovals")(function*
       requestId: request.id,
       kind: request.kind as FwaiPendingApproval["kind"],
       ...(item?.type === "approval_request" && item.prompt !== undefined
-        ? { prompt: item.prompt }
+        ? { prompt: told(item.prompt) }
         : {}),
       ...(item?.type === "approval_request" && item.reason !== undefined
-        ? { reason: item.reason }
+        ? { reason: told(item.reason) }
         : {}),
     });
   }

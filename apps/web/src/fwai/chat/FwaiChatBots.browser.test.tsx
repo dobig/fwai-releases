@@ -1230,13 +1230,26 @@ describe("group AIs", () => {
       .poll(() => relay.calls.at(-1))
       .toBe('update:b1:{"instructions":"Review pull requests only."}');
     await expect.element(dialog.getByRole("button", { name: "Save" })).not.toBeInTheDocument();
-    // Three requests at once unless the owner picks another number.
-    const atOnce = dialog.getByRole("group", { name: "Requests at once" });
-    await expect
-      .element(atOnce.getByRole("button", { name: "3" }))
-      .toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(atOnce.getByRole("button", { name: "2" }));
-    await expect.poll(() => relay.calls.at(-1)).toContain('"concurrentDeliveries":2');
+    // Three requests at once unless the owner sets another number, saved once it is settled.
+    const atOnce = dialog.getByRole("textbox", { name: "Requests at once" });
+    await expect.element(atOnce).toHaveValue("3");
+    const before = relay.calls.length;
+    await userEvent.fill(atOnce, "12");
+    expect(relay.calls.length).toBe(before);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => relay.calls.at(-1)).toContain('"maxConcurrentDeliveries":12');
+    expect(relay.calls.at(-1)).toContain('"concurrentDeliveries":5');
+    expect(relay.calls.length).toBe(before + 1);
+    await userEvent.clear(atOnce);
+    await userEvent.tab();
+    await expect.element(atOnce).toHaveValue("12");
+    expect(relay.calls.length).toBe(before + 1);
+    // Leaving the field for another setting saves both, neither undoing the other.
+    await userEvent.fill(atOnce, "20");
+    await userEvent.click(dialog.getByRole("button", { name: "Expanded" }));
+    await expect.poll(() => relay.calls.at(-1)).toContain('"scheduleDisplay":"full"');
+    expect(relay.calls.at(-1)).toContain('"maxConcurrentDeliveries":20');
+    await expect.element(atOnce).toHaveValue("20");
     await shot("web-ai-settings");
     await userEvent.click(dialog.getByRole("button", { name: "Done" }));
 

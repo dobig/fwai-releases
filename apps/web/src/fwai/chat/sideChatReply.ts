@@ -38,6 +38,14 @@ import { revealThreadPopout, showThreadPopoutCitation } from "../../threadPopout
 const ACTIVATION_PREFIX = "fwai-side-chat-reply:";
 const HINT_LENGTH = 300;
 
+/** What an opening does when its message is not there any more; other openings then stay quiet. */
+const misses = new Map<string, () => void>();
+export function missed(key: string): boolean {
+  misses.get(key)?.();
+  misses.delete(key);
+  return isSideChatReplyActivation(key);
+}
+
 /** The one opening whose answer still waits to be quoted once it is on screen. */
 let quoting: string | null = null;
 
@@ -69,6 +77,7 @@ export function openSideChatReply(
     readonly messageId: MessageId;
     readonly quote: boolean;
     readonly hint: string;
+    readonly onMiss?: () => void;
   },
   readShell: (
     ref: ScopedThreadRef,
@@ -76,6 +85,8 @@ export function openSideChatReply(
 ) {
   const activation = `${ACTIVATION_PREFIX}${randomUUID()}`;
   quoting = input.quote ? activation : null;
+  misses.clear();
+  if (input.onMiss !== undefined) misses.set(activation, input.onMiss);
   const citation = placeholderCitation(input, input.hint);
   const threadRef = scopeThreadRef(input.environmentId, input.threadId);
   if (revealThreadPopout(threadRef)) {

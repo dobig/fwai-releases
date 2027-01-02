@@ -271,6 +271,9 @@ function ScheduleCardNotices(props: {
 /** Where a row's text starts: the menu's padding, the avatar column and the gap. */
 const CHAT_CONTENT_INSET = 8 + CHAT_AVATAR_COLUMN + 10;
 
+/** The status line under an unsent message is one line tall: its touch area is taller. */
+const PENDING_STATUS_HIT_SLOP = { top: 12, bottom: 12, left: 8, right: 8 };
+
 function PendingRow(props: {
   readonly conversationId: string;
   readonly kind: ChatConversationSummary["kind"];
@@ -285,6 +288,18 @@ function PendingRow(props: {
   const { pending } = props;
   const input = { conversationId: props.conversationId, clientMessageId: pending.clientMessageId };
   const context = useChatExternalContext(props.kind, pending.failure === "external_not_allowed");
+  // One that went out without an answer may be in the conversation already: asked first.
+  const discardNow = () =>
+    pending.maybeSent === true
+      ? Alert.alert(m(CHAT_COPY.discardMaybeSentTitle), m(CHAT_COPY.discardMaybeSentDetail), [
+          { text: m(CHAT_COPY.cancel), style: "cancel" },
+          {
+            text: m(CHAT_COPY.discard),
+            style: "destructive",
+            onPress: () => void discard(input),
+          },
+        ])
+      : void discard(input);
   return (
     <View className="px-2 py-1" style={{ marginTop: props.startsRun ? 10 : 0 }}>
       <ChatRowLayout
@@ -298,7 +313,11 @@ function PendingRow(props: {
             selectable={false}
             textRole="body"
             className="text-foreground"
-            style={pending.status === "sending" ? { opacity: 0.6 } : undefined}
+            style={
+              pending.status === "sending" || pending.status === "waiting"
+                ? { opacity: 0.6 }
+                : undefined
+            }
           >
             {pending.body}
           </Text>
@@ -317,15 +336,12 @@ function PendingRow(props: {
                 pending.failure === null ? undefined : chatFailureText(pending.failure, m, context),
                 [
                   { text: m(CHAT_COPY.retry), onPress: () => void retry(input) },
-                  {
-                    text: m(CHAT_COPY.discard),
-                    style: "destructive",
-                    onPress: () => void discard(input),
-                  },
+                  { text: m(CHAT_COPY.discard), style: "destructive", onPress: discardNow },
                   { text: m(CHAT_COPY.cancel), style: "cancel" },
                 ],
               )
             }
+            hitSlop={PENDING_STATUS_HIT_SLOP}
             className="flex-row items-center gap-1 self-start pt-0.5"
           >
             <SymbolView
@@ -338,11 +354,33 @@ function PendingRow(props: {
               {m(CHAT_COPY.notSent)} · {m(CHAT_COPY.retry)}
             </Text>
           </Pressable>
-        ) : (
+        ) : pending.status === "waiting" ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              Alert.alert(m(CHAT_COPY.waitingToSend), undefined, [
+                { text: m(CHAT_COPY.discard), style: "destructive", onPress: discardNow },
+                { text: m(CHAT_COPY.cancel), style: "cancel" },
+              ])
+            }
+            hitSlop={PENDING_STATUS_HIT_SLOP}
+            className="flex-row items-center gap-1 self-start pt-0.5"
+          >
+            <SymbolView
+              name="clock"
+              size={12}
+              tintColorClassName="accent-foreground-muted"
+              type="monochrome"
+            />
+            <Text textRole="caption" className="text-foreground-muted">
+              {m(CHAT_COPY.waitingToSend)}
+            </Text>
+          </Pressable>
+        ) : pending.status === "sending" ? (
           <Text textRole="caption" className="pt-0.5 text-foreground-muted">
             {m(CHAT_COPY.sending)}
           </Text>
-        )}
+        ) : null}
       </ChatRowLayout>
     </View>
   );

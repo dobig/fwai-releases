@@ -10,8 +10,10 @@ import {
   type PersonalAgentProjectOverrides,
   type PersonalAgentState,
   type ProjectId,
+  type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
 import type { FwaiOrganizationDirectory } from "./organizationDirectory.ts";
 
@@ -70,64 +72,12 @@ export const AGENT_WAIT_SHOWN_AFTER_MS = 5_000;
 
 /** The state that, held unchanged, earns the waiting wording. */
 export function agentRequestWaitKey(request: AgentRequest): string {
-  return `${request.status}:${request.progress ?? ""}:${request.submitted?.commandId ?? ""}`;
+  return `${request.status}:${request.progress ?? ""}:${request.submitted?.commandId ?? ""}:${request.cancelling === true ? "cancelling" : ""}`;
 }
 
-/** One line for a request's state, as the requester sees it. */
-export function requesterStatusLabel(request: AgentRequest, waited = false): string {
-  switch (request.status) {
-    case "pending":
-      switch (request.progress) {
-        case "queued":
-          return "Sends once you're online";
-        case "sent":
-          return waited ? "Sent, waiting for their computer to come online" : "Sent";
-        case "received":
-          return "Received, waiting for them";
-        case "answered":
-          return waited ? "Handled, arrives once their computer is online" : "Handled";
-        case undefined:
-          return "Waiting for their approval";
-      }
-    case "accepted":
-      return request.execution?.state === "running"
-        ? "Accepted, being worked on"
-        : request.execution?.state === "done" || request.execution?.state === "failed"
-          ? "Accepted, answer being prepared"
-          : "Accepted, waiting for their agent's environment";
-    case "replied":
-      return "Answered";
-    case "rejected":
-      return "Declined";
-    case "forwarded":
-      return "Forwarded to a colleague";
-    case "expired":
-      return "Expired without an answer";
-    case "cancelled":
-      return "Cancelled";
-  }
-}
-
-export function actionLabel(action: AgentProposedAction): string {
-  switch (action.kind) {
-    case "answer":
-      return "Answer";
-    case "grant_access":
-      return action.needs.length === 1
-        ? "Read 1 project item"
-        : `Read ${action.needs.length} project items`;
-    case "send_to_thread":
-      return "Send to one of my threads";
-    case "start_thread":
-      return "Start a thread";
-    case "share_thread":
-      return `Share a thread as ${action.role}`;
-    case "forward":
-      return "Forward to a colleague";
-    case "decline":
-      return "Decline";
-  }
-}
+/** The requester may still withdraw it: open, and no withdrawal of theirs on its way. */
+export const agentRequestCancellable = (request: AgentRequest): boolean =>
+  request.status === "pending" && request.cancelling !== true;
 
 /** Accepting what the card shows, with the owner's edits to the text. */
 /**
@@ -185,20 +135,48 @@ export const PERSONAL_AGENT_READ_ONLY_DRIVERS: ReadonlySet<string> = new Set([
   "codex",
   "claudeAgent",
 ]);
+/** Said wherever such a provider would run the agent. */
+export const PERSONAL_AGENT_CODEX_READS = msg(
+  "On Codex, a colleague's request can read any file your account can.",
+);
 /** Codex blocks writes and network but cannot confine reads to the allowed folders. */
 export const PERSONAL_AGENT_CONFINES_READS_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent"]);
 
 interface AgentProviderChoice {
   readonly instanceId: string;
+  readonly driver: string;
+  readonly status?: ServerProvider["status"] | undefined;
+  readonly auth?: { readonly status: ServerProvider["auth"]["status"] } | undefined;
   readonly models: ReadonlyArray<{
     readonly slug: string;
     readonly isDefault?: boolean | undefined;
+    readonly isCustom?: boolean | undefined;
   }>;
 }
 
+/** Enabled, installed and able to hold triage read-only: what turning the agent on by hand takes. */
+export const mayRunAgent = (
+  provider: Pick<ServerProvider, "enabled" | "installed" | "driver">,
+): boolean =>
+  provider.enabled && provider.installed && PERSONAL_AGENT_READ_ONLY_DRIVERS.has(provider.driver);
+
+/** Checked, and signed in where it has to be. */
+export const isAgentProviderReady = (
+  provider: Pick<AgentProviderChoice, "status" | "auth">,
+): boolean => provider.status === "ready" && provider.auth?.status !== "unauthenticated";
+
+/** A provider that works before one that does not, then one that confines reads before others. */
+function preferredProvider<P extends AgentProviderChoice>(
+  providers: ReadonlyArray<P>,
+): P | undefined {
+  const ready = providers.filter(isAgentProviderReady);
+  const among = ready.length > 0 ? ready : providers;
+  return among.find(({ driver }) => PERSONAL_AGENT_CONFINES_READS_DRIVERS.has(driver)) ?? among[0];
+}
+
 /**
- * The provider and model the settings show: what the owner picked, else what the agent runs,
- * else the first provider and its default model.
+ * The provider and model the settings show and every turn-on uses: what the owner picked, else
+ * what the agent runs or ran, else a Claude that works or another provider, on its default model.
  */
 export function chooseAgentModel<P extends AgentProviderChoice>(
   providers: ReadonlyArray<P>,
@@ -208,7 +186,7 @@ export function chooseAgentModel<P extends AgentProviderChoice>(
   const provider =
     providers.find(
       (candidate) => candidate.instanceId === (picked.instanceId ?? state?.providerInstanceId),
-    ) ?? providers[0];
+    ) ?? preferredProvider(providers);
   const running =
     state?.modelSelection?.instanceId === provider?.instanceId
       ? state?.modelSelection?.model
@@ -219,10 +197,35 @@ export function chooseAgentModel<P extends AgentProviderChoice>(
   return { provider, model };
 }
 
+/** The family the agent runs on by default, with its version. */
+const DEFAULT_MODEL_FAMILY: Readonly<Record<string, RegExp>> = {
+  claudeAgent: /^claude-opus-(\d{1,3}(?:[.-]\d{1,3})*)$/u,
+  codex: /^gpt-(\d{1,3}(?:[.-]\d{1,3})*)-sol$/u,
+};
+
+function isNewer(left: ReadonlyArray<number>, right: ReadonlyArray<number>): boolean {
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return false;
+}
+
+/** The newest Opus or GPT Sol the provider lists, else the provider's own default. */
 export function defaultAgentModel(provider: AgentProviderChoice | undefined): string | undefined {
+  if (provider === undefined) return undefined;
+  const family = DEFAULT_MODEL_FAMILY[provider.driver];
+  let newest: { readonly slug: string; readonly version: ReadonlyArray<number> } | undefined;
+  for (const { slug, isCustom } of family === undefined ? [] : provider.models) {
+    const match = isCustom === true ? null : family!.exec(slug);
+    if (match === null) continue;
+    const version = match[1]!.split(/[.-]/u).map(Number);
+    if (newest === undefined || isNewer(version, newest.version)) newest = { slug, version };
+  }
   return (
-    provider?.models.find((candidate) => candidate.isDefault === true)?.slug ??
-    provider?.models[0]?.slug
+    newest?.slug ??
+    provider.models.find((candidate) => candidate.isDefault === true)?.slug ??
+    provider.models[0]?.slug
   );
 }
 

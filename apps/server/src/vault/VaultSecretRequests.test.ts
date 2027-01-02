@@ -454,6 +454,34 @@ it.effect("the owner allows another account's run one use; the first answer wins
   }),
 );
 
+it.effect("of two answers to one approval at the same moment only the first counts", () =>
+  Effect.gen(function* () {
+    const entryId = VaultEntryId.make("entry-race");
+    yield* withService(
+      ({ service, stored, dispatched, vault }) =>
+        Effect.gen(function* () {
+          seedEntry(stored, entryId, []);
+          const answers = yield* Effect.forEach(
+            ["one.example.com", "two.example.com"],
+            (site) =>
+              Effect.exit(
+                service.answerVaultApproval({ threadId, turnItemId, decision: "allow", site }),
+              ),
+            { concurrency: "unbounded" },
+          );
+          assert.deepEqual(
+            answers.map(({ _tag }) => _tag),
+            ["Success", "Failure"],
+          );
+          assert.include(String(answers[1]), "already");
+          assert.lengthOf(dispatched, 1);
+          assert.deepEqual((yield* vault.get(entryId)).domains, ["one.example.com"]);
+        }),
+      { vault: confirmFor(entryId, undefined) },
+    );
+  }),
+);
+
 it.effect("a denied approval stores nothing, and a plain card is not an approval", () =>
   Effect.gen(function* () {
     const entryId = VaultEntryId.make("entry-approval");

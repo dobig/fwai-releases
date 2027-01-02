@@ -1,0 +1,42 @@
+[data-tour-spot] {
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.5);
+}
+.dark [data-tour-spot] {
+  box-shadow: 0 0 0 200vmax rgb(0 0 0 / 0.68);
+  outline: 1px solid rgb(255 255 255 / 0.24);
+}
+[data-tour-layer] > [data-tour-spot][data-press] {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+[data-tour-figure] {
+  background: color-mix(in srgb, var(--primary) 10%, var(--background));
+}
+.dark [data-tour-figure] {
+  background: color-mix(in srgb, var(--primary) 20%, var(--background));
+}
+[data-tour-part] {
+  background: var(--primary);
+  opacity: 0;
+}
+@keyframes fwai-tour-part {
+  40%,
+  60% {
+    opacity: 0.12;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-tour-part] {
+    animation: fwai-tour-part 0.9s ease-in-out both;
+  }
+  [data-settled] > [data-tour-spot] {
+    transition:
+      left 0.22s ease-out,
+      top 0.22s ease-out,
+      width 0.22s ease-out,
+      height 0.22s ease-out;
+  }
+  [data-settled] > [data-tour-bubble] {
+    transition: transform 0.22s ease-out;
+  }
+}

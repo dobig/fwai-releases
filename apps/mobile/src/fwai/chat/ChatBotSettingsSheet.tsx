@@ -5,7 +5,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { StackActions, type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import {
   CHAT_BOT_COPY,
-  CHAT_BOT_CONCURRENCY_CHOICES,
   CHAT_BOT_SCHEDULE_DISPLAYS,
   CHAT_COPY,
   chatBotOwnerText,
@@ -21,8 +20,8 @@ import {
   type ChatBotPolicy,
   type ChatConversationSummary,
   chatBotConcurrentDeliveries,
+  chatBotConcurrentDeliveriesFields,
   chatBotScheduleDisplay,
-  DEFAULT_CHAT_BOT_POLICY,
 } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -38,6 +37,7 @@ import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { chat } from "../../state/chat";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ChatBotConcurrencyRow } from "./ChatBotConcurrencyRow";
 import { ChatBotMentionPolicyField, ChatBotPermissionsSettings } from "./ChatBotGrantEditor";
 import { useChatBotModelLabel, useChatBotModelThread } from "./ChatBotModel";
 import { ChatBotInstructionsEditor, ChatBotInstructionsText } from "./ChatBotInstructions";
@@ -60,12 +60,9 @@ function BotSettings(props: { readonly summary: ChatConversationSummary; readonl
   const member = access.role !== null && summary.readonlyReason !== "dissolved";
   const editable = member && chatCanEditBot(bot, selfId) && bot.status !== "removed";
   const removable = member && chatCanRemoveBot(bot, selfId, access) && bot.status !== "removed";
+  const updatePolicy = useAtomCommand(chat.updateBotPolicy, { reportFailure: false });
   const setPolicy = (change: Partial<ChatBotPolicy>) =>
-    void update({
-      conversationId: summary.id,
-      botId: bot.id,
-      policy: { ...DEFAULT_CHAT_BOT_POLICY, ...bot.policy, ...change },
-    }).then(reportChatResult);
+    void updatePolicy({ conversationId: summary.id, bot, change }).then(reportChatResult);
   const others = summary.members.filter(
     (member) => member.state === "active" && member.userId !== bot.ownerUserId,
   );
@@ -149,23 +146,13 @@ function BotSettings(props: { readonly summary: ChatConversationSummary; readonl
         disabled={!editable}
         onChange={setPolicy}
       />
-      <View className="gap-2" pointerEvents={editable ? "auto" : "none"}>
-        <Text textRole="footnote" className="px-2 font-t3-medium text-foreground-muted">
-          {m(CHAT_BOT_COPY.concurrentDeliveries)}
-        </Text>
-        <View style={editable ? undefined : { opacity: 0.5 }}>
-          <SegmentedControl
-            options={CHAT_BOT_CONCURRENCY_CHOICES.map((value) => ({ value, label: value }))}
-            selected={String(chatBotConcurrentDeliveries(bot.policy))}
-            onSelect={(value) => {
-              const picked = Number(value);
-              if (picked !== chatBotConcurrentDeliveries(bot.policy)) {
-                setPolicy({ concurrentDeliveries: picked });
-              }
-            }}
-          />
-        </View>
-      </View>
+      <ListSection>
+        <ChatBotConcurrencyRow
+          value={chatBotConcurrentDeliveries(bot.policy)}
+          disabled={!editable}
+          onChange={(count) => setPolicy(chatBotConcurrentDeliveriesFields(count))}
+        />
+      </ListSection>
       <View className="gap-2" pointerEvents={editable ? "auto" : "none"}>
         <Text textRole="footnote" className="px-2 font-t3-medium text-foreground-muted">
           {m(CHAT_BOT_COPY.scheduleDisplay)}

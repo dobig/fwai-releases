@@ -25,7 +25,7 @@ function InvitationRow(props: {
   const [busy, setBusy] = useState(false);
   const { invitation } = props;
   const title = invitation.title ?? m(CHAT_COPY.group);
-  const run = async (action: (item: ChatInvitation) => Promise<boolean>) => {
+  const run = async (action: (item: ChatInvitation) => Promise<unknown>) => {
     setBusy(true);
     await action(invitation);
     setBusy(false);

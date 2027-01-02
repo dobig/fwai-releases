@@ -1,3 +1,7 @@
+import {
+  receivedRequestStatusCopy,
+  sentRequestStatusCopy,
+} from "@t3tools/client-runtime/fwai/agent-request-copy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   agentRequestAwaitsOwner,
@@ -9,21 +13,18 @@ import {
 import { personalAgentRequestThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import {
   AGENT_WAIT_SHOWN_AFTER_MS,
+  agentRequestCancellable,
   agentRequestNeedsDecision,
   agentRequestWaitKey,
 } from "@t3tools/client-runtime/sharing/personal-agent";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, useMessages } from "gt-react";
 import { InboxIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { create } from "zustand";
 
-import { failureCopy } from "~/fwai/knownCopy";
-import { receivedRequestStatusCopy, sentRequestStatusCopy } from "~/fwai/generalMode/assistantCopy";
+import { proposalSummaryCopy, wasHandledByAgent } from "~/fwai/generalMode/assistantCopy";
+import { useIsBotJobsWindow } from "~/fwai/botJobs/botJobsState";
 import { useHeldFor } from "~/fwai/generalMode/useHeldFor";
 import { AssistantRequestMessage } from "~/fwai/generalMode/AssistantSaid";
 import { useShowsAgentRequests } from "~/fwai/generalMode/assistantThread";
@@ -39,10 +40,10 @@ import { Colleague, useIsTeamEdition, useOrganizationDirectory } from "../sharin
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
-import { toastManager } from "../ui/toast";
 import { Toggle } from "../ui/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { AgentApprovalCard } from "./AgentRequestCards";
+import { toastAgentOperationFailure } from "./agentOperationToast";
 
 type Tab = "sent" | "received";
 
@@ -133,15 +134,16 @@ export function AgentRequestsCard({ threadRef }: { readonly threadRef: ScopedThr
   const shows = useShowsAgentRequests(threadRef);
   const signedIn = useOrganizationDirectory() !== null;
   const canvas = useChatCanvas();
-  // General mode has no details card, whatever professional mode left open.
-  const professional = useProfessionalMode();
+  // General mode has a details card only where fwai Bot's jobs are, whatever professional mode left open.
+  const jobsCard = useIsBotJobsWindow(threadRef);
+  const hasDetails = useProfessionalMode() || jobsCard;
   const detailsInline = useRightPanelStore((state) =>
-    threadRef === null || !professional
+    threadRef === null || !hasDetails
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
   const detailsPopover = useRightPanelStore((state) =>
-    threadRef === null || !professional
+    threadRef === null || !hasDetails
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
   );
@@ -237,11 +239,7 @@ function RequestsCardBody() {
         </Button>
       </header>
       <ScrollArea scrollFade className="min-h-0">
-        {requests.length === 0 ? (
-          <p className="px-3 py-4 text-sm text-muted-foreground">
-            {tab === "received" ? m(msg("Nothing received yet.")) : m(msg("Nothing sent yet."))}
-          </p>
-        ) : (
+        {requests.length === 0 ? null : (
           <ul className="flex flex-col">
             {requests.map((request) => (
               <RequestRow key={request.id} request={request} role={tab} />
@@ -256,10 +254,7 @@ function RequestsCardBody() {
 /** Everything this person asked colleagues, for a page that shows it without a conversation. */
 export function SentAgentRequests() {
   const { outbox } = useAtomValue(personalAgent.stateValueAtom);
-  const m = useMessages();
-  return outbox.length === 0 ? (
-    <p className="px-4 py-3 text-muted-foreground text-sm">{m(msg("Nothing sent yet."))}</p>
-  ) : (
+  return (
     <ul className="flex flex-col">
       {outbox.toSorted(byNewest).map((request) => (
         <RequestRow key={request.id} request={request} role="sent" />
@@ -343,24 +338,17 @@ function SentDetails({ request }: { readonly request: AgentRequest }) {
         >
           {m(msg("Open thread"))}
         </Button>
-        {request.status === "pending" ? (
+        {agentRequestCancellable(request) ? (
           <Button
             size="xs"
             variant="ghost"
             onClick={() =>
-              void cancel(request.id).then((result) => {
-                if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                  toastManager.add({
-                    type: "error",
-                    title: m(msg("Could not cancel the request")),
-                    description: failureCopy(
-                      squashAtomCommandFailure(result),
-                      m,
-                      m(msg("Try again.")),
-                    ),
-                  });
-                }
-              })
+              void cancel(request.id).then((result) =>
+                toastAgentOperationFailure(result, m, {
+                  title: m(msg("Could not cancel the request")),
+                  fallback: m(msg("Try again.")),
+                }),
+              )
             }
           >
             {m(msg("Cancel request"))}
@@ -376,6 +364,7 @@ function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
   const professional = useProfessionalMode();
   const navigate = useNavigate();
   const agent = useAtomValue(personalAgent.stateValueAtom).agent;
+  const summary = proposalSummaryCopy(request, m);
   const openHandling = (environmentId: EnvironmentId) =>
     void navigate({
       to: "/$environmentId/$threadId",
@@ -391,9 +380,7 @@ function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
         )
       ) : (
         <>
-          {request.proposal ? (
-            <p className="text-muted-foreground">{request.proposal.summary}</p>
-          ) : null}
+          {summary === null ? null : <p className="text-muted-foreground">{summary}</p>}
           {request.reply !== null ? (
             <blockquote className="whitespace-pre-wrap border-l-2 pl-2">
               {request.reply.text}
@@ -406,7 +393,7 @@ function ReceivedDetails({ request }: { readonly request: AgentRequest }) {
           ) : null}
         </>
       )}
-      {agent !== null ? (
+      {agent !== null && wasHandledByAgent(request) ? (
         <Button size="xs" variant="outline" onClick={() => openHandling(agent.environmentId)}>
           {m(msg("How your agent handled it"))}
         </Button>

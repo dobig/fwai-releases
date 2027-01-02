@@ -73,6 +73,16 @@ export const ThreadShare = Schema.Struct({
 });
 export type ThreadShare = typeof ThreadShare.Type;
 
+/**
+ * A single invite link the owner revoked, kept until it expires and sent with the thread's shares,
+ * so the relay keeps it closed when a computer that lost the revoke pushes the link again.
+ */
+export const ThreadShareRevokedLink = Schema.Struct({
+  id: ThreadShareId,
+  expiresAt: IsoDateTime,
+});
+export type ThreadShareRevokedLink = typeof ThreadShareRevokedLink.Type;
+
 /** Whether a link share still lets someone new join. */
 export function isThreadShareLinkOpen(share: ThreadShare, now: Date | string): boolean {
   if (share.target.kind !== "link" || share.link === undefined || share.status !== "active") {

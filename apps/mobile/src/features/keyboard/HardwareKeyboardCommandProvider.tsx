@@ -1,7 +1,8 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { msg, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
-import { resolveThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { useIsBotJobsWindow } from "../../fwai/botJobs/botJobsState"; // fwai:
+import { botWindowCopyTarget } from "../../fwai/botJobs/botWindowCommands"; // fwai:
 import {
   createContext,
   use,
@@ -60,11 +61,13 @@ export function HardwareKeyboardCommandProvider({
   const closePalette = useCallback(() => setPaletteOpen(false), []);
   const activeThreadRef = useMemo(() => parseActiveThreadPath(pathname), [pathname]);
   const activeThread = useThreadShell(activeThreadRef);
+  const isBotJobsWindow = useIsBotJobsWindow(activeThreadRef); // fwai: known only once its server is
   const copyTarget = useMemo(
     () =>
       activeThreadRef === null
         ? null
-        : resolveThreadReferenceCopyTarget(
+        : botWindowCopyTarget(
+            // fwai: no pull request in the Bot's window
             {
               threadRef: activeThreadRef,
               title: activeThread?.title ?? "",
@@ -73,8 +76,9 @@ export function HardwareKeyboardCommandProvider({
                 (activeThread?.linkedPullRequest ?? activeThread?.branchPullRequest)?.url ?? null,
             },
             messages,
+            isBotJobsWindow, // fwai:
           ),
-    [activeThread, activeThreadRef, messages],
+    [activeThread, activeThreadRef, messages, isBotJobsWindow],
   );
   const [copyFeedback, setCopyFeedback] = useState<GitActionProgress>(EMPTY_COPY_FEEDBACK);
   const copyRequestIdRef = useRef(0);
@@ -124,17 +128,23 @@ export function HardwareKeyboardCommandProvider({
       commands.add("files");
       commands.add("agents");
       commands.add("terminal");
-      commands.add("review");
+      if (!isBotJobsWindow) commands.add("review"); // fwai:
+      if (isBotJobsWindow) commands.delete("terminal"); // fwai:
       if (pathname.split("/")[4] !== "terminal") commands.add("copyThreadReference");
     }
     return [...commands];
     // oxlint-disable-next-line react/memo-dependencies -- registrationVersion invalidates the snapshot of the external keyboard-command registry.
-  }, [activeThreadRef, pathname, registrationVersion, navigation]);
+  }, [activeThreadRef, pathname, registrationVersion, navigation, isBotJobsWindow]);
 
   const onCommand = useCallback(
     (command: HardwareKeyboardCommand) => {
       if (command === "commandPalette") {
         setPaletteOpen(true);
+        return;
+      }
+      // fwai: the Bot's jobs are its agents
+      if (command === "agents" && isBotJobsWindow && activeThreadRef !== null) {
+        navigation.navigate("BotJobs", activeThreadRef);
         return;
       }
       if (dispatchHardwareKeyboardCommand(command)) return;
@@ -192,7 +202,15 @@ export function HardwareKeyboardCommandProvider({
         navigation.navigate("ThreadReview", thread);
       }
     },
-    [messages, copyTarget, navigation, pathname, showCopyFeedback],
+    [
+      messages,
+      copyTarget,
+      navigation,
+      pathname,
+      showCopyFeedback,
+      isBotJobsWindow,
+      activeThreadRef,
+    ],
   );
 
   const palette = useMemo(

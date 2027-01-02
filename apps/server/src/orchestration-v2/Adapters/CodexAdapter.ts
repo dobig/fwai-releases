@@ -2253,7 +2253,7 @@ export const layerAppServerClientFactory: Layer.Layer<
       open: Effect.fn("CodexAdapter.open")(function* (input) {
         const scope = yield* Scope.Scope;
         const environment = {
-          ...codexAppServerEnvironment(input.environment),
+          ...(yield* FwaiCodex.loopbackDirect(codexAppServerEnvironment(input.environment))), // fwai:
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
         const binaryPath = input.settings.binaryPath || "codex";
@@ -2607,7 +2607,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             yield* Ref.set(initialized, true);
           }),
         );
-        const fwai = yield* FwaiCodex.attestation(ensureInitialized, client); // fwai:
+        const fwai = yield* FwaiCodex.attestation(
+          ensureInitialized,
+          client,
+          resolvedRuntime ?? adapterOptions,
+        ); // fwai:
         // A failed open is discarded, so the next turn spawns the updated binary.
         if (adapterOptions.compatibility !== undefined) yield* ensureInitialized;
         const fwaiReloads = FwaiCodex.pluginToolsReloads(); // fwai: reloads for plugins' tools
@@ -9562,11 +9566,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ...(yield* Ref.get(activeTurns)).values(),
               ...(yield* Ref.get(settledTurns)).values(),
             ];
-            const roots = contexts.filter(
-              (context) => context.providerThread.id === providerThread.id,
-            );
             for (const context of contexts) {
-              if (!roots.some((root) => context === root || isDescendantCodexTurn(context, root)))
+              // A parent turn that ended is in neither list while its subagent still runs.
+              if (
+                context.providerThread.id !== providerThread.id &&
+                !isSubagentOfProviderThread(context, providerThread.id)
+              )
                 continue;
               if (yield* turnHasRetainedBackgroundWork(context.nativeTurnId)) return true;
               if (
@@ -10013,6 +10018,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const threadId = providerThread.nativeThreadRef?.nativeId;
             if (threadId != null) yield* applyServiceTier(threadId, modelSelection);
           }),
+          releaseOnNetworkChange: Effect.succeed(true), // fwai: unloading drops its connection
           // Dropping this connection's subscription lets the shared app-server
           // shut the native thread (and its MCP servers) down once it is idle.
           unloadThread: Effect.fn("CodexAdapter.unloadThread")(

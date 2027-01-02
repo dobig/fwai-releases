@@ -9,12 +9,17 @@ import {
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import {
+  isOthersRun,
+  othersHadPart,
+  ownerAlone,
+  tookOtherContext,
+} from "@t3tools/shared/fwaiThreadOwner";
 import * as Effect from "effect/Effect";
 
 import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { type AgentOpenedThread, isManaged, openedThreadFacts } from "./agentOpenedThreads.ts";
 import { isSupervisedMode } from "./agentTaskGrant.ts";
-import { ownerAlone, tookOtherContext } from "./agentThreadOwner.ts";
 import { MAX_WINDOW_DEPTH } from "./agentWindowFamily.ts";
 
 interface Projections<E> {
@@ -36,9 +41,6 @@ interface Projections<E> {
 }
 
 type RunOwner = Pick<OrchestrationV2Run, "actingAccountId" | "originBotDeliveryId" | "unattended">;
-
-const isOthersRun = (run: RunOwner) =>
-  run.actingAccountId !== undefined || run.originBotDeliveryId !== undefined;
 
 /** A run the owner started and is there for: no other account, group chat, schedule or webhook. */
 const isOwnAttendedRun = (run: RunOwner) => !isOthersRun(run) && run.unattended !== true;
@@ -91,6 +93,8 @@ export interface WindowVerdict {
   > & { readonly runId: RunId };
   /** It is no task but a top-level thread the window opened and still looks after. */
   readonly opened: boolean;
+  /** The owner's own attended runs alone asked and delegated on every hop, whatever the modes. */
+  readonly ownersOwn: boolean;
 }
 
 /** What the agent's own record says of a thread. */
@@ -119,6 +123,7 @@ export const windowVerdict = Effect.fn("fwai.agentWindow.verdict")(function* <E>
   let runId = yield* askingRunId(projections, id, requestId);
   let supervised = false;
   let decides = true;
+  let ownersOwn = true;
   let othersInvolved = false;
   for (let depth = 0; depth < MAX_WINDOW_DEPTH; depth++) {
     const { thread, runs, contextTransfers } = yield* projections.getThreadRecords(id, [
@@ -141,12 +146,9 @@ export const windowVerdict = Effect.fn("fwai.agentWindow.verdict")(function* <E>
       decides = !supervised && thread.runtimeMode !== "full-access";
     }
     const run = runs.find((entry) => entry.id === runId);
-    decides &&= run !== undefined && isOwnAttendedRun(run);
-    othersInvolved ||=
-      !ownerAlone(thread) ||
-      tookOtherContext(id, contextTransfers) ||
-      run === undefined ||
-      runs.some(isOthersRun);
+    ownersOwn &&= run !== undefined && isOwnAttendedRun(run);
+    decides &&= ownersOwn;
+    othersInvolved ||= run === undefined || othersHadPart({ thread, runs, contextTransfers });
     const task =
       opened === undefined
         ? yield* taskRecord(projections, parent, id)
@@ -174,12 +176,14 @@ export const windowVerdict = Effect.fn("fwai.agentWindow.verdict")(function* <E>
       tookOtherContext(windowId, window.contextTransfers) ||
       delegating === undefined ||
       isOthersRun(delegating);
-    decides &&= !othersInvolved && delegating !== undefined && isOwnAttendedRun(delegating);
+    ownersOwn &&= !othersInvolved && delegating !== undefined && isOwnAttendedRun(delegating);
+    decides &&= ownersOwn;
     return {
       kind: decides ? "decide" : othersInvolved ? "notify" : "tell",
       supervised,
       task,
       opened: opened !== undefined,
+      ownersOwn,
     } satisfies WindowVerdict;
   }
   return null;

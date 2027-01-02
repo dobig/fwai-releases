@@ -55,6 +55,45 @@ function UsageText({ project }: { readonly project: FwaiQuotaProject | undefined
 }
 
 /**
+ * The organization projects, or the personal plan, whose quota a thread can use, and which it does.
+ * Null outside an organization and while the thread does not go through fwai Gateway.
+ */
+export function useThreadQuota(
+  environmentId: EnvironmentId,
+  threadId: ThreadId | null,
+  thread: ThreadFwaiGateway | null,
+) {
+  const routing = useFwaiGatewayRouting(environmentId);
+  const quota = useFwaiOrganizationQuota(routing.enabled && routing.connected);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata, "quota project update");
+  if (thread === null || threadId === null || quota === null || !routing.enabled) return null;
+  const routed =
+    thread.driver === "claudeAgent"
+      ? routing.routesDriver("claudeAgent")
+      : thread.driver === "codex"
+        ? thread.codexRoute === "gateway" ||
+          (thread.codexRoute === null && routing.routesDriver("codex"))
+        : false;
+  const projects = quotaProjectsWith(quota, thread.projectId, routing.defaultProjectId);
+  if (!routed || projects.length === 0) return null;
+  const byId = (id: string | null) => projects.find((project) => project.id === id);
+  return {
+    quota,
+    projects,
+    canOperate,
+    defaultProject: byId(routing.defaultProjectId) ?? byId(quota.currentProjectId),
+    selected: byId(thread.projectId),
+    /** Null follows the default. It applies from the next message. */
+    choose: (projectId: string | null) =>
+      void updateMetadata({
+        environmentId,
+        input: { threadId, fwaiGatewayProjectId: projectId },
+      }),
+  };
+}
+
+/**
  * "Cost from <project>": the organization project, or the personal plan, whose quota this thread
  * uses. Only for organization members while the thread goes through fwai Gateway; applies from
  * the next message.
@@ -70,25 +109,9 @@ export function ThreadQuotaPicker({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const routing = useFwaiGatewayRouting(environmentId);
-  const quota = useFwaiOrganizationQuota(routing.enabled && routing.connected);
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata, "quota project update");
-
-  const routed =
-    thread.driver === "claudeAgent"
-      ? routing.routesDriver("claudeAgent")
-      : thread.driver === "codex"
-        ? thread.codexRoute === "gateway" ||
-          (thread.codexRoute === null && routing.routesDriver("codex"))
-        : false;
-  const projects =
-    quota === null ? [] : quotaProjectsWith(quota, thread.projectId, routing.defaultProjectId);
-  if (!routing.enabled || !routed || quota === null || projects.length === 0) return null;
-
-  const byId = (id: string | null) => projects.find((project) => project.id === id);
-  const defaultProject = byId(routing.defaultProjectId) ?? byId(quota.currentProjectId);
-  const selected = byId(thread.projectId);
+  const available = useThreadQuota(environmentId, threadId, thread);
+  if (available === null) return null;
+  const { canOperate, choose, defaultProject, projects, selected } = available;
   const shown = selected ?? defaultProject;
 
   return (
@@ -120,15 +143,7 @@ export function ThreadQuotaPicker({
         <MenuPopup align="end" className="min-w-(--anchor-width)">
           <MenuRadioGroup
             value={thread.projectId ?? FOLLOW_DEFAULT}
-            onValueChange={(value) =>
-              void updateMetadata({
-                environmentId,
-                input: {
-                  threadId,
-                  fwaiGatewayProjectId: value === FOLLOW_DEFAULT ? null : String(value),
-                },
-              })
-            }
+            onValueChange={(value) => choose(value === FOLLOW_DEFAULT ? null : String(value))}
           >
             <MenuRadioItem value={FOLLOW_DEFAULT}>
               <MenuItemLabel>

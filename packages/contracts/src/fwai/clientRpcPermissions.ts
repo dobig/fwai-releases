@@ -10,6 +10,7 @@ import {
   AuthSourceControlWriteScope,
 } from "../auth.ts";
 import { FWAI_CONFIRM_CARD_RPC_SCOPES } from "./confirmCards.ts";
+import { FWAI_JOBS_RPC_SCOPES } from "./jobsRpc.ts";
 import { FWAI_LOCAL_EXEC_RPC_SCOPES } from "./localExecRpc.ts";
 import { FWAI_LOCAL_SYNC_RPC_SCOPES } from "./localSyncRpc.ts";
 import { FWAI_NOTIFICATION_RPC_SCOPES } from "./notificationCenter.ts";
@@ -84,6 +85,8 @@ export const FWAI_CLIENT_GUARDED_RPC_SCOPES = {
   // Seeing and answering confirm cards; owner sessions only (ThreadAccessPolicy).
   [M.confirmCardsSubscribe]: FWAI_CONFIRM_CARD_RPC_SCOPES[M.confirmCardsSubscribe],
   [M.confirmCardsAnswer]: FWAI_CONFIRM_CARD_RPC_SCOPES[M.confirmCardsAnswer],
+  // Changing fwai Bot's jobs; owner sessions only (ThreadAccessPolicy).
+  [M.jobsApply]: FWAI_JOBS_RPC_SCOPES[M.jobsApply],
   // Installing and managing plugins changes what runs in every client; owner sessions only.
   [M.pluginsPrepareZipUpload]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsPrepareZipUpload],
   [M.pluginsInspectSource]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsInspectSource],

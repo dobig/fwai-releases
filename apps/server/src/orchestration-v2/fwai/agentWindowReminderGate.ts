@@ -15,6 +15,7 @@ import {
   isAgentWindowReminder,
   reminderMessageId,
   reminderRunId,
+  TOOL_ITEMS,
 } from "../../personalAgent/agentWindowReminderCommand.ts";
 import { isAgentWindowThreadId } from "../../personalAgent/personalAgentPolicy.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
@@ -50,10 +51,26 @@ export const makeAgentWindowReminderGate = <EEmit, EWrite>(deps: {
   const { projectionStore, idAllocator, emit, writeSystemEvents } = deps;
 
   /**
+   * The watcher sends a reminder only while a tool call runs, but reads the run before it sends;
+   * a tool call that ended in between would let the reminder land in the final answer.
+   */
+  const runsTool = (command: MessageDispatchCommand, runId: RunId) =>
+    projectionStore
+      .getThreadRecords(command.threadId, ["turnItems"], {
+        turnItemRunIds: [runId],
+        turnItemTypes: [...TOOL_ITEMS],
+        turnItemStatuses: ["running"],
+      })
+      .pipe(
+        Effect.map(({ turnItems }) => turnItems.length > 0),
+        Effect.mapError((cause) => dispatchError(command, cause)),
+      );
+
+  /**
    * Where the reminder goes: `steer_active` into the reply it was sent for while that reply's turn
    * runs on a provider that steers without stopping its tools (the checks upstream makes before
-   * steering a task report in), otherwise "dropped". A dropped reminder already shown reads as
-   * cancelled. "other" for every message that is not a reminder.
+   * steering a task report in) while one of its tool calls runs, otherwise "dropped". A dropped
+   * reminder already shown reads as cancelled. "other" for every message that is not a reminder.
    */
   const route = Effect.fn("OrchestratorFwai.routeReminder")(function* (
     command: MessageDispatchCommand,
@@ -82,7 +99,8 @@ export const makeAgentWindowReminderGate = <EEmit, EWrite>(deps: {
       turns.activeSteeringInterruptsTools !== true &&
       !(yield* projectionStore
         .hasRunInterruptRequest(command.threadId, run.id)
-        .pipe(Effect.mapError((cause) => dispatchError(command, cause))))
+        .pipe(Effect.mapError((cause) => dispatchError(command, cause)))) &&
+      (yield* runsTool(command, run.id))
     ) {
       return { type: "steer_active", targetRunId: run.id } as const;
     }

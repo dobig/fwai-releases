@@ -40,6 +40,8 @@ import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
 import * as FwaiVault from "./fwai/VaultSecretOptions"; // fwai:
+import { useAskAnswer } from "../../fwai/botJobs/taskAsksState"; // fwai:
+import * as FwaiSecretField from "../../fwai/fwaiSecretFieldProps"; // fwai:
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
@@ -110,6 +112,7 @@ function PendingSecretRequestForm(props: {
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const [reference, setReference] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const fwaiOnAnswer = useAskAnswer(); // fwai: where a card shows above its thread
   const [error, setError] = useState<string | null>(null);
   const fwaiVault = FwaiVault.useVaultSecretOptions({ ...props, source, submitting, setError }); // fwai:
   // Submit then a tap can both run before a re-render; this guard is synchronous.
@@ -130,6 +133,7 @@ function PendingSecretRequestForm(props: {
       inFlight.current = false;
       setSubmitting(false);
     });
+    if (!isAtomCommandInterrupted(result)) fwaiOnAnswer?.(result._tag === "Success"); // fwai:
     if (result._tag === "Success") {
       setReference("");
       return;
@@ -256,8 +260,7 @@ function PendingSecretRequestForm(props: {
           editable={!submitting}
           autoCorrect={false}
           autoCapitalize="none"
-          autoComplete="off"
-          textContentType="none"
+          {...FwaiSecretField.secretFieldInputProps} // fwai:
           importantForAutofill="no"
           spellCheck={false}
           returnKeyType="done"

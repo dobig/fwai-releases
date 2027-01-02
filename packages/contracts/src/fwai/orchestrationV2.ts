@@ -11,6 +11,7 @@ import {
   ThreadId,
   ThreadShareId,
   TrimmedNonEmptyString,
+  MessageId,
 } from "../baseSchemas.ts";
 import { RuntimeMode } from "../providerPolicy.ts";
 import { LinkTaskRecord, LinkTaskRun, LinkTaskSender, LinkThreadRef } from "./linkGroups.ts";
@@ -20,7 +21,7 @@ import {
   FwaiLocalExecRunFields,
   FwaiLocalExecThreadMetadataUpdateFields,
 } from "./localExec.ts";
-import { ThreadShare, ThreadShareStatus } from "./threadShare.ts";
+import { ThreadShare, ThreadShareRevokedLink, ThreadShareStatus } from "./threadShare.ts";
 import { VaultDomain, VaultEntryId, VaultEntryName } from "./vault.ts";
 
 /** Field packs and union members fwai adds to upstream's orchestration V2 schemas. */
@@ -76,6 +77,8 @@ export const FwaiAppThreadFields = {
   fwaiGatewayProjectId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   /** People in the owner's organization this thread is shared with (#20). */
   shares: Schema.optional(Schema.Array(ThreadShare)),
+  /** Set by the server only: single links revoked here that have not expired. */
+  revokedLinks: Schema.optional(Schema.Array(ThreadShareRevokedLink)),
   /** Set by the server only: the scheduled task whose run opened this thread. */
   fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
   fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
@@ -99,6 +102,11 @@ export const FwaiRunFields = {
   /** Set by the server only: the owner session whose message started the run, for client actions. */
   originClientSessionId: Schema.optional(TrimmedNonEmptyString),
   ...FwaiInheritedOriginClientFields,
+  /**
+   * Set by the server only: how many times the owner's steer gave the run the client it wrote
+   * from. A write from an older snapshot of the run (its end is one) keeps the newer client.
+   */
+  originClientSteerCount: Schema.optional(NonNegativeInt),
   ...FwaiChatBotRunFields,
   ...FwaiUnattendedRunFields,
   ...FwaiLocalExecRunFields,
@@ -118,6 +126,8 @@ export const FwaiProviderThreadNativeMetadataFields = {
 export const FwaiRuntimeRequestFields = {
   /** The collaborator whose message started the run that asks, so the owner sees who. */
   requestedByAccountId: Schema.optional(TrimmedNonEmptyString),
+  /** The collaborator who answered it; absent when the owner or an agent did. */
+  answeredByAccountId: Schema.optional(TrimmedNonEmptyString),
 } as const;
 
 export const FwaiPendingRuntimeRequestSummaryFields = {
@@ -171,6 +181,11 @@ export const FwaiThreadShellFields = {
   fwaiScheduledTaskId: Schema.optional(ScheduledTaskId),
   /** A group AI's thread: lists keep a live one in the "Group bot" folder, a retired one settled. */
   fwaiGroupBot: Schema.optional(FwaiGroupBotBinding),
+  /**
+   * When the personal agent's window last replied, whatever run came after; null before its first.
+   * Only on that window, and absent from older servers.
+   */
+  fwaiAgentReplyAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
 } as const;
 
 /**
@@ -213,6 +228,7 @@ export const FWAI_THREAD_SHELL_WIRE_POLICY = {
   proposedShareCount: "keep",
   fwaiScheduledTaskId: "keep",
   fwaiGroupBot: "keep",
+  fwaiAgentReplyAt: "keep",
 } as const;
 
 /** What `thread.create` itself carries, with or without a first message. */
@@ -287,6 +303,8 @@ export const FwaiSecretRequestFields = {
    * it for typing into pages unless the user changes it on the card.
    */
   site: Schema.optional(VaultDomain),
+  /** Beside `cancelled`: nobody answered in the time the agent gave. */
+  expired: Schema.optional(Schema.Literal(true)),
 } as const;
 
 /** Server-only commands; spread into upstream's `OrchestrationV2InternalCommand`. */
@@ -352,5 +370,29 @@ export const FwaiOrchestrationV2InternalCommands = [
     threadId: ThreadId,
     taskId: NodeId,
     reason: TrimmedNonEmptyString,
+  }),
+  /**
+   * A webhook run that completed without doing anything: `retrying` adds a notice to the
+   * run once its prompt has been sent again; `failed` adds the reason as an error and fails the run.
+   */
+  Schema.Struct({
+    type: Schema.Literal("scheduled_task.empty-run"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    outcome: Schema.Literals(["retrying", "failed"]),
+    message: TrimmedNonEmptyString.check(Schema.isMaxLength(4_096)),
+  }),
+  /**
+   * What fwai Bot asked in a turn that is over, and its words left out: `text` is the reply
+   * `messageId` with it, or a reply of its own when that turn has no such message.
+   */
+  Schema.Struct({
+    type: Schema.Literal("agent_window.reply-completed"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    messageId: MessageId,
+    text: TrimmedNonEmptyString,
   }),
 ] as const;

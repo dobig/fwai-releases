@@ -14,7 +14,7 @@ export function webFeatureEnvironment(build: {
   return build.dev ? "dev" : fwaiFeatureEnvironment(build.stage);
 }
 
-const FWAI_WEB_ENVIRONMENT = webFeatureEnvironment({
+export const FWAI_WEB_ENVIRONMENT = webFeatureEnvironment({
   dev: import.meta.env.DEV,
   stage: import.meta.env.VITE_T3CODE_FWAI_STAGE,
 });

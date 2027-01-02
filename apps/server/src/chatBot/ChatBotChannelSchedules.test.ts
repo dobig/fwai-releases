@@ -608,6 +608,17 @@ describe("a group webhook task on the message channel", () => {
         ),
       ),
     );
+  const lastError = (id: string, error: string) =>
+    tasks.pipe(
+      Effect.flatMap((scheduled) =>
+        scheduled.subscribeList().pipe(
+          Stream.filter((result) =>
+            result.tasks.some((task) => task.id === id && task.lastRunError === error),
+          ),
+          Stream.runHead,
+        ),
+      ),
+    );
   const events = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     return yield* sql<{
@@ -721,6 +732,47 @@ describe("a group webhook task on the message channel", () => {
             const again = yield* relayRound(channel);
             assert.deepStrictEqual(
               again.map((message) => message.body.fireKey),
+              [left[0]?.relay_key],
+            );
+          }),
+        );
+      }),
+    ),
+  );
+
+  it.effect("one the relay took but whose answer never came goes after its day, not later", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const channel = yield* makeChannelWorld;
+        yield* serve(
+          channel,
+          Effect.gen(function* () {
+            const task = yield* makeHook;
+            const queued = `send:${ChatBotScheduleFireMessage.type}:${bot.id}/${task.id}`;
+            yield* push(task, "lost");
+            yield* finishedRuns(task.id, 1);
+            yield* untilSent(channel, queued);
+            // Taken by the relay, but its result is lost: it still waits for it.
+            const [taken] = yield* relayRound(channel);
+            assert.deepStrictEqual(
+              (yield* events).map((event) => [event.state, event.awaiting_result]),
+              [["waiting", 1]],
+            );
+            yield* TestClock.adjust("25 hours");
+            // The next look at the group's tasks lets it go and says why.
+            yield* (yield* ChatBotChannelSignals).taskWake;
+            yield* lastError(task.id, "fwai Connect never answered this request.");
+            assert.lengthOf(yield* events, 0);
+            // The one behind it goes on to the relay.
+            yield* push(task, "next");
+            yield* finishedRuns(task.id, 2);
+            yield* untilSent(channel, queued);
+            const left = yield* events;
+            assert.lengthOf(left, 1);
+            assert.notStrictEqual(left[0]?.relay_key, taken?.body.fireKey);
+            const sent = yield* relayRound(channel);
+            assert.deepStrictEqual(
+              sent.map((message) => message.body.fireKey),
               [left[0]?.relay_key],
             );
           }),

@@ -20,12 +20,14 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -48,6 +50,7 @@ const modelSelection = {
 interface TurnOptions {
   readonly sdkSettings?: ClaudeAdapter.ClaudeAdapterOptions["sdkSettings"];
   readonly launchArgs?: string;
+  readonly autoCompactWindow?: string;
   readonly projectSettings?: unknown;
   /** Builds the adapter through the driver with this instance environment. */
   readonly driverEnvironment?: ResolvedProviderInstanceEnvironment;
@@ -66,6 +69,7 @@ const startTurn = (options: TurnOptions) =>
       );
     }
     const opened: Array<ClaudeAdapter.ClaudeAgentSdkQueryOptions> = [];
+    const flagSettings: Array<object> = [];
     const queryRunner: ClaudeAdapter.ClaudeAdapterOptions["queryRunner"] = {
       allocateSessionId: Effect.succeed("native-thread-fwai-settings"),
       open: (input) =>
@@ -75,7 +79,7 @@ const startTurn = (options: TurnOptions) =>
             messages: Stream.never,
             offer: () => Effect.void,
             setModel: () => Effect.void,
-            applyFlagSettings: () => Effect.void,
+            applyFlagSettings: (settings) => Effect.sync(() => void flagSettings.push(settings)),
             setPermissionMode: () => Effect.void,
             renameSession: () => Effect.void,
             backgroundTasks: () => Effect.succeed(false),
@@ -101,6 +105,9 @@ const startTurn = (options: TurnOptions) =>
       settings: {
         ...DEFAULT_CLAUDE_SETTINGS,
         ...(options.launchArgs === undefined ? {} : { launchArgs: options.launchArgs }),
+        ...(options.autoCompactWindow === undefined
+          ? {}
+          : { autoCompactWindow: options.autoCompactWindow }),
       },
       ...(options.sdkSettings === undefined ? {} : { sdkSettings: options.sdkSettings }),
       environment: {},
@@ -200,7 +207,7 @@ const startTurn = (options: TurnOptions) =>
       .pipe(Effect.exit);
 
     assert.isTrue(Exit.isSuccess(exit));
-    return { opened, runtime };
+    return { opened, flagSettings, runtime };
   });
 
 const testLayer = Layer.mergeAll(
@@ -229,31 +236,84 @@ it.effect("sends gateway settings over the launch settings and the thread's skil
 
 const HOUR_MS = 60 * 60 * 1000;
 const signing = Layer.succeed(FwaiAttestation.FwaiAttestation, {
-  registration: Effect.succeed(null),
+  registration: () => Effect.succeed(null),
   report: () => Effect.void,
   sign: (claims) =>
-    Effect.succeedSome({ token: `signed:${claims.sid}:${claims.thr}`, expiresAtMs: HOUR_MS }),
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        Effect.succeedSome({
+          token: `signed-${now / 60_000}:${claims.sid}:${claims.thr}`,
+          expiresAtMs: now + HOUR_MS,
+        }),
+      ),
+    ),
 });
 
 // fwai: a query whose project settings send Claude to the gateway carries X-FWAI-Attestation,
-// and the session asks for a reopen once that header nears expiry.
-it.effect("attests a query bound for the gateway and asks to renew it before it expires", () =>
+// and the running process gets a new header before that one expires, so no reopen is due.
+it.effect("attests a query bound for the gateway and renews its header while it runs", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { opened, runtime } = yield* startTurn({
+      const { flagSettings, opened, runtime } = yield* startTurn({
+        autoCompactWindow: "300000",
         projectSettings: { env: { ANTHROPIC_BASE_URL: "https://api.fwaii.com" } },
       });
       assert.lengthOf(opened, 1);
       const env = (opened[0]!.settings as { env?: Record<string, string> } | undefined)?.env;
       assert.equal(
         env?.ANTHROPIC_CUSTOM_HEADERS,
-        "X-FWAI-Attestation: signed:native-thread-fwai-settings:thread-fwai-settings",
+        "X-FWAI-Attestation: signed-0:native-thread-fwai-settings:thread-fwai-settings",
       );
       assert.isDefined(runtime.attestationRenewalDue);
       assert.isFalse(yield* runtime.attestationRenewalDue!);
       yield* TestClock.adjust(Duration.minutes(31));
-      assert.isTrue(yield* runtime.attestationRenewalDue!);
+      assert.isFalse(yield* runtime.attestationRenewalDue!);
+      assert.deepEqual(flagSettings, [
+        {
+          env: {
+            CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000",
+            ANTHROPIC_CUSTOM_HEADERS:
+              "X-FWAI-Attestation: signed-30:native-thread-fwai-settings:thread-fwai-settings",
+          },
+        },
+      ]);
     }).pipe(Effect.provide(Layer.mergeAll(testLayer, signing))),
+  ),
+);
+
+// fwai: a renewal late enough that its key ends within the renewal window keeps the process, as
+// at open: restarting would only sign another short header every turn.
+it.effect("does not reopen a process renewed onto a key that ends soon", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { flagSettings, runtime } = yield* startTurn({
+        projectSettings: { env: { ANTHROPIC_BASE_URL: "https://api.fwaii.com" } },
+      });
+      yield* TestClock.adjust(Duration.minutes(46));
+      assert.lengthOf(flagSettings, 1);
+      assert.isFalse(yield* runtime.attestationRenewalDue!);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          testLayer,
+          Layer.succeed(FwaiAttestation.FwaiAttestation, {
+            registration: () => Effect.succeed(null),
+            report: () => Effect.void,
+            // An hour's header at open, no key until minute 45, then one that ends at 70.
+            sign: () =>
+              Clock.currentTimeMillis.pipe(
+                Effect.map((now) =>
+                  now === 0
+                    ? Option.some({ token: "first", expiresAtMs: HOUR_MS })
+                    : now < 45 * 60_000
+                      ? Option.none()
+                      : Option.some({ token: "late", expiresAtMs: 70 * 60_000 }),
+                ),
+              ),
+          }),
+        ),
+      ),
+    ),
   ),
 );
 

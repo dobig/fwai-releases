@@ -148,6 +148,7 @@ import { ProfessionalSettingsSection } from "~/fwai/generalMode/ProfessionalSett
 import { ProfessionalModeSettingsSection } from "~/fwai/generalMode/ProfessionalModeSettings"; // fwai: general mode
 import { FwaiQuitOnWindowCloseRow } from "~/fwai/desktopTray/FwaiQuitOnWindowCloseRow"; // fwai: tray
 import { FwaiAboutEnvironmentRow } from "~/fwai/aboutEnvironment/FwaiAboutEnvironmentRow"; // fwai:
+import { FwaiNotifyOnlyWhenNeededRow } from "~/fwai/notifications/FwaiNotifyOnlyWhenNeededRow"; // fwai:
 import { useFwaiHotUpdateRollbackNote } from "~/fwai/desktopHotUpdate/desktopHotUpdateState"; // fwai:
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
@@ -537,6 +538,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.notificationMode !== DEFAULT_UNIFIED_SETTINGS.notificationMode
       ? [gt`Thread notifications`]
       : []),
+    ...(settings.notificationsOnlyWhenNeeded ? [gt`Only when a thread needs you`] : []), // fwai:
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt`In-app notifications`]
       : []),
@@ -735,6 +737,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
+      notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded, // fwai:
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
@@ -888,6 +891,7 @@ export function GeneralSettingsPanel() {
       <ProfessionalModeSettingsSection /* fwai: general mode */ />
       <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
+        <FwaiNotifyOnlyWhenNeededRow /* fwai: only when a thread needs you */ />
         <SettingsRow
           {...setting("in-app-notifications")}
           description={

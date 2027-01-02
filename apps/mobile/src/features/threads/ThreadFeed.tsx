@@ -6,9 +6,14 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import { readAloudController } from "../read-aloud/playback";
 import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
 import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
+import { isPersonalAgentWindowThreadId } from "@t3tools/client-runtime/fwai/personal-agent-threads"; // fwai:
+import { BotHistoryLoading } from "../../fwai/botJobs/BotHistoryLoading"; // fwai:
+import { useBotHistory } from "../../fwai/botJobs/botWindowHistory"; // fwai:
+import { useBotFoldRunId, useBotWindowRows } from "../../fwai/botJobs/useBotWindowRows"; // fwai:
 import { InlineOptionsReply, replyOf } from "../../fwai/inlineOptions/FwaiInlineOptions"; // fwai:
 import { useInlineOptionsFeedScroll } from "../../fwai/inlineOptions/fwaiInlineOptionsFeed"; // fwai:
 import * as FwaiSideChat from "../../fwai/chat/SideChatReplyHighlight"; // fwai:
+import * as FwaiSecretField from "../../fwai/fwaiSecretFieldProps"; // fwai:
 import { agentOutcomeRequestId } from "@t3tools/client-runtime/fwai/agent-outcome-notice"; // fwai:
 import {
   markReadAloudUserScroll,
@@ -4335,7 +4340,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     setInteractionState((current) => ({ ...current, revealedMessageId: jumpToMessageId }));
   }
   const [appendPendingTurn] = useState(createPendingTurnAppender);
-  const presentedFeed = appendGuestPendingMessages(
+  const threadFeed = appendGuestPendingMessages(
+    // fwai: renamed from presentedFeed
     appendPendingTurn(
       useThreadFeedPresentation(props, expandedTurnIds, expandedWorkGroups, revealedMessageId),
       { zen: props.toolCallVisibility === "zen" },
@@ -4344,12 +4350,21 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     guestShare,
     m,
   );
+  const presentedFeed = useBotWindowRows(
+    threadFeed,
+    props.detailRef,
+    expandedWorkGroups,
+    expandedTurnIds,
+  ); // fwai: only the conversation there
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
+  /* fwai: the Bot's window folds by its own rule */ // prettier-ignore
+  const botFoldRunId = useBotFoldRunId(props.detailRef, jumpToMessageId, expandedWorkGroups, expandedTurnIds); // fwai:
   const jumpRunId =
     jumpReady &&
     !presentedFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpToMessageId))
-      ? messageFoldRunId(props.feed, jumpToMessageId, presentedFeed, props.latestRun)
+      ? (botFoldRunId ?? // fwai:
+        messageFoldRunId(props.feed, jumpToMessageId, presentedFeed, props.latestRun))
       : null;
   if (jumpRunId && !expandedTurnIds.has(jumpRunId)) {
     setInteractionState((current) => ({
@@ -4496,6 +4511,15 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     { anchorOffset: anchorTopInset + CHAT_LIST_ANCHOR_OFFSET },
   );
   const contentTopInsetOffset = usesNativeAutomaticInsets ? anchorTopInset : 0;
+  // fwai: a page of the Bot's window may show nothing
+  const botOldestItemId = useBotHistory({
+    threadRef: props.detailRef,
+    controls: props.historyControls,
+    fillsScreen: () => {
+      const state = listRef.current?.getState();
+      return state ? state.contentLength > state.scrollLength - contentTopInsetOffset + 1 : false;
+    },
+  });
   const historyAutoLoadSuppressed =
     settling ||
     loadedListKey !== feedThreadKey ||
@@ -4546,7 +4570,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       hasMoreHistory: props.historyControls?.hasMoreHistory ?? false,
       loading: props.historyControls?.loading ?? false,
       error: props.historyControls?.error ?? null,
-      leadingItemId: props.feed[0]?.id ?? null,
+      leadingItemId: botOldestItemId ?? props.feed[0]?.id ?? null, // fwai:
       gaps,
     };
     const next = transitionThreadHistoryAutoLoad(historyAutoLoadRef.current, {
@@ -4629,7 +4653,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   }, [listRef, handleHeaderSizeChange, handleMetricsChange, handleTotalSizeChange]);
   const historyHasMore = props.historyControls?.hasMoreHistory ?? false;
   const historyError = props.historyControls?.error ?? null;
-  const historyLeadingItemId = props.feed[0]?.id ?? null;
+  const historyLeadingItemId = botOldestItemId ?? props.feed[0]?.id ?? null; // fwai:
   const syncHistoryAutoLoad = useEffectEvent(
     (snapshot: {
       readonly threadKey: string;
@@ -5293,6 +5317,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onScroll={handleScroll}
             onScrollBeginDrag={(event) => {
               FwaiSideChat.stopSideChatReplyJump(); // fwai: the user takes the scroll
+              FwaiSecretField.setSecretFeedDragging(true); // fwai: the composer follows a drag dismiss
               isDraggingRef.current = true;
               keyboardDismissDragOriginRef.current =
                 Platform.OS === "ios" && KeyboardController.isVisible()
@@ -5308,6 +5333,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             }}
             onScrollEndDrag={() => {
               isDraggingRef.current = false;
+              FwaiSecretField.setSecretFeedDragging(false); // fwai:
               keyboardDismissDragOriginRef.current = null;
             }}
             scrollEventThrottle={16}
@@ -5325,7 +5351,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 ) : setupAnchorIndex < 0 && props.preparingWorktree ? (
                   <WorktreePreparingHeader />
                 ) : null}
-                {props.historyControls ? (
+                {botOldestItemId !== undefined && props.historyControls?.loading ? ( // fwai:
+                  <BotHistoryLoading />
+                ) : props.historyControls ? (
                   <ThreadFeedLoadEarlierControl {...props.historyControls} />
                 ) : null}
               </>
@@ -5362,6 +5390,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           />
         </View>
         {presentedFeed.length === 0 &&
+        !isPersonalAgentWindowThreadId(props.threadId) && // fwai: its empty window says nothing
         !props.worktreeSetup &&
         props.activeWorkStartedAt === null &&
         props.contentPresentation.kind === "ready" ? (

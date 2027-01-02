@@ -1,3 +1,6 @@
+import { isBotJobNote } from "../fwai/botJobs/botJobNote.ts"; // fwai:
+import { fwaiTaskNoticeText } from "../fwai/botJobs/taskNoticeText.ts"; // fwai:
+import { fwaiSystemNoticeText } from "../fwai/checkpointNotice.ts"; // fwai:
 import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/threadRequests.ts";
 import type { ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
 import { linkRequestTargetName } from "../linkRequest.ts";
@@ -16,6 +19,7 @@ import {
   createSubagentWakeMatcher,
   waitingOnSubagentsLabel,
 } from "../state/subagentRuntime.ts";
+import { fwaiFeedTaskResultIds } from "../fwai/botTaskResults.ts"; // fwai:
 import { extractToolActivityPresentation } from "./toolPresentation.ts";
 import { getQuestionAnswerHistory, getQuestionTextPreview } from "./userInput.ts";
 import {
@@ -692,8 +696,8 @@ function itemSummary(
   resolve: M,
   locale?: string,
 ): string {
-  if (item.type === "notification") return item.summary;
-  if (item.type === "system_notice") return item.message;
+  if (item.type === "notification") return fwaiTaskNoticeText(item, resolve); // fwai:
+  if (item.type === "system_notice") return fwaiSystemNoticeText(item.message, resolve); // fwai:
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);
   const title =
     (item.type === "dynamic_tool"
@@ -816,7 +820,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
     case "run_interrupt_result":
       return item.message ? runStopReasonLabel(item.message, resolve) : null;
     case "system_notice":
-      return item.message || null;
+      return fwaiSystemNoticeText(item.message, resolve) || null; // fwai:
     case "error":
       return item.failure.message;
     case "compaction":
@@ -941,6 +945,7 @@ export function formatItemFullDetail(
       .filter(Boolean)
       .join("\n\n");
   }
+  if (item.type === "system_notice") return fwaiSystemNoticeText(item.message, resolve); // fwai:
   return JSON.stringify(
     {
       visibility: row.visibility,
@@ -972,7 +977,7 @@ export function formatItemCopyText(
       ? collectToolFilePaths(item).join("\n") || null
       : item.type === "notification"
         ? item.detail?.trim() || null
-        : formatItemFullDetail(row, item);
+        : formatItemFullDetail(row, item, resolve); // fwai: resolve translates notices
   return [summary, detail, fullDetail]
     .filter(
       (value, index, values): value is string => Boolean(value) && values.indexOf(value) === index,
@@ -1513,6 +1518,8 @@ interface FeedRunGroup {
   startBoundary: string | null;
   /** Each steer after the run has output starts a segment at this index into `entries`. */
   steerSegments: Array<{ startIndex: number; steer: ThreadFeedEntry }>;
+  /** Each subagent wake run folded into this run starts at this index into `entries`. */
+  wakeSegments: Array<{ startIndex: number; runId: RunId }>;
 }
 
 /** Wakes that keep their own fold: the run still answering, and a latest run that did not complete. */
@@ -1608,9 +1615,13 @@ function groupFeedEntriesByRun(
         runless: runId === runlessKey,
         startBoundary: responseKey === runId ? pendingUserBoundary : null,
         steerSegments: [],
+        wakeSegments: [],
       };
       pendingUserBoundary = null;
       groupsByRunId.set(runId, group);
+    }
+    if (resolvedRunId !== runId && group.wakeSegments.at(-1)?.runId !== resolvedRunId) {
+      group.wakeSegments.push({ startIndex: group.entries.length, runId: resolvedRunId });
     }
     group.entries.push(entry);
   }
@@ -1632,13 +1643,16 @@ function deriveFeedFoldRetainedAssistantIds(
   for (const group of groupsByRunId.values()) {
     if (feedRunGroupIsStreaming(group)) continue;
     const steerIndexes = new Set(group.steerSegments.map((segment) => segment.startIndex));
+    const wakeIndexes = new Set(group.wakeSegments.map((segment) => segment.startIndex));
     const replies: TurnFoldReplyEntry[] = [];
     for (let index = 0; index <= group.entries.length; index += 1) {
       if (steerIndexes.has(index)) replies.push({ kind: "steer" });
+      if (wakeIndexes.has(index)) replies.push({ kind: "wake" });
       const entry = group.entries[index];
       if (entry !== undefined) replies.push(...feedEntryToTurnFoldReplyEntries(entry));
     }
     for (const id of selectRetainedTurnFoldAssistantIds(replies)) retained.add(id);
+    for (const id of fwaiFeedTaskResultIds(group)) retained.add(id); // fwai:
   }
   return retained;
 }
@@ -2821,6 +2835,7 @@ function appendPresentedFeedEntry(
     return;
   }
   const singleActivity = entry.activities.length === 1 ? entry.activities[0] : undefined;
+  if (isBotJobNote(singleActivity?.projectedItem.item)) return; // fwai: only for the Bot
   if (
     isContextCompactionActivityGroup(entry) ||
     isContextHandoffActivityGroup(entry) ||

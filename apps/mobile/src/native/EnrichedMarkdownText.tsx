@@ -457,7 +457,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         onLayout={fwaiWideMath.onLayout} // fwai: wide formulas move to blocks that scroll
       >
         <EnrichedMarkdownText
-          markdown={fwaiWideMath.markdown} // fwai:
+          markdown={FwaiOptions.nativeMarkdown(fwaiScope, fwaiWideMath.markdown)} // fwai:
           markdownStyle={markdownStyle}
           writingDirection={props.writingDirection}
           onLinksChange={onLinksChange}

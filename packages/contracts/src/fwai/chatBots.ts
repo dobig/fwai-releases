@@ -57,7 +57,9 @@ export const CHAT_BOT_CHAIN_DELIVERIES_MAX = 10;
 export const CHAT_BOT_CHAIN_SAME_BOT_MAX = 3;
 /** Requests one bot works on at once unless its owner chose otherwise, and the most it may. */
 export const CHAT_BOT_CONCURRENT_DELIVERIES_DEFAULT = 3;
-export const CHAT_BOT_CONCURRENT_DELIVERIES_MAX = 5;
+export const CHAT_BOT_CONCURRENT_DELIVERIES_MAX = 100;
+/** The most releases before `maxConcurrentDeliveries` decode in `concurrentDeliveries`. */
+const CHAT_BOT_CONCURRENT_DELIVERIES_LEGACY_MAX = 5;
 /** Bot deliveries a group may start per minute, every chain together. */
 export const CHAT_BOT_GROUP_DELIVERIES_PER_MINUTE = 20;
 /** A delivery the environment has not taken by then expires. */
@@ -85,6 +87,16 @@ export const ChatBotSchedulePrompt = TrimmedNonEmptyString.check(
 );
 /** How a webhook task's schedule reads: it has no next time, yet runs on each request. */
 export const CHAT_BOT_WEBHOOK_SCHEDULE = "webhook";
+/**
+ * A one-time task whose time is not after `nowMs`, read from the text its environment mirrors
+ * (`once at <time>`): a paused task has no `nextAt` to tell it by.
+ */
+export const chatBotScheduleOncePassed = (schedule: string, nowMs: number) => {
+  const at = /^once at (.+)$/.exec(schedule)?.[1];
+  if (at === undefined) return false;
+  const time = Date.parse(at);
+  return Number.isFinite(time) && time <= nowMs;
+};
 /** One per due time of a group task. */
 export const ChatBotFireKey = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
 const CHAT_BOT_SELECTED_MAX = 200;
@@ -150,6 +162,11 @@ export type ChatBotMentionPolicy = typeof ChatBotMentionPolicy.Type;
 export const ChatBotScheduleDisplay = Schema.Literals(["card", "inline", "full"]);
 export type ChatBotScheduleDisplay = typeof ChatBotScheduleDisplay.Type;
 
+export const ChatBotConcurrentDeliveries = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1),
+  Schema.isLessThanOrEqualTo(CHAT_BOT_CONCURRENT_DELIVERIES_MAX),
+);
+
 export const ChatBotPolicy = Schema.Struct({
   /** Who may wake it, checked for everyone in a chain, the person who started it first. */
   mentionPolicy: ChatBotMentionPolicy,
@@ -164,13 +181,19 @@ export const ChatBotPolicy = Schema.Struct({
   fullAccess: Schema.optional(Schema.Boolean),
   /** Group members may make scheduled tasks for it. */
   allowSchedules: Schema.Boolean,
-  /** Requests it works on at once; absent from older clients and relays, which means the default. */
+  /**
+   * Requests it works on at once, at most 5: older releases fail to decode the whole bot above
+   * that. Read it with `chatBotConcurrentDeliveries` and write it with
+   * `chatBotConcurrentDeliveriesFields`. Absent means the default.
+   */
   concurrentDeliveries: Schema.optional(
     Schema.Int.check(
       Schema.isGreaterThanOrEqualTo(1),
-      Schema.isLessThanOrEqualTo(CHAT_BOT_CONCURRENT_DELIVERIES_MAX),
+      Schema.isLessThanOrEqualTo(CHAT_BOT_CONCURRENT_DELIVERIES_LEGACY_MAX),
     ),
   ),
+  /** The number in effect; absent from older releases, where `concurrentDeliveries` is. */
+  maxConcurrentDeliveries: Schema.optional(ChatBotConcurrentDeliveries),
   /**
    * Absent from older clients and relays, which means `card`; the relay keeps the current value
    * when an update leaves it out.
@@ -184,11 +207,20 @@ export const chatBotScheduleDisplay = (
 ): ChatBotScheduleDisplay => policy.scheduleDisplay ?? "card";
 
 /** How many requests the bot works on at once. */
-export const chatBotConcurrentDeliveries = (policy: ChatBotPolicy): number =>
-  Math.min(
-    CHAT_BOT_CONCURRENT_DELIVERIES_MAX,
-    Math.max(1, policy.concurrentDeliveries ?? CHAT_BOT_CONCURRENT_DELIVERIES_DEFAULT),
-  );
+export const chatBotConcurrentDeliveries = (
+  policy: Pick<ChatBotPolicy, "concurrentDeliveries" | "maxConcurrentDeliveries">,
+): number =>
+  policy.maxConcurrentDeliveries ??
+  policy.concurrentDeliveries ??
+  CHAT_BOT_CONCURRENT_DELIVERIES_DEFAULT;
+
+/** The policy fields that set how many requests the bot works on at once, for every release. */
+export const chatBotConcurrentDeliveriesFields = (
+  count: number,
+): Required<Pick<ChatBotPolicy, "concurrentDeliveries" | "maxConcurrentDeliveries">> => ({
+  concurrentDeliveries: Math.min(CHAT_BOT_CONCURRENT_DELIVERIES_LEGACY_MAX, count),
+  maxConcurrentDeliveries: count,
+});
 
 export const DEFAULT_CHAT_BOT_POLICY: ChatBotPolicy = {
   mentionPolicy: "all_members",
@@ -791,6 +823,8 @@ export const RelayChatBotRefusedCode = Schema.Literals([
   "history_limit",
   "schedule_limit",
   "schedules_off",
+  /** A one-time task turned back on after its time passed: it would never run. */
+  "schedule_passed",
   /** It cannot be done for these people now; deliberately does not say why. */
   "unavailable",
   /** An upload whose bytes are not what its name says, or a type chats do not take. */

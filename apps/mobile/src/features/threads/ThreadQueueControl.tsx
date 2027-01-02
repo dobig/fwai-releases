@@ -53,6 +53,7 @@ import { environmentServerConfigsAtom, serverEnvironment } from "../../state/ser
 import { useEnvironmentScope } from "../../state/session";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { useFwaiThreadQueue } from "../../fwai/fwaiThreadQueue"; // fwai:
+import { useBotQueue, useBotQueuedCount } from "../../fwai/botJobs/botWindowStatus"; // fwai:
 import { appAtomRegistry } from "../../state/atom-registry";
 import { beginQueuedRunEdit, useQueuedRunEdit } from "../../state/queued-run-edit";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
@@ -77,9 +78,10 @@ function useThreadQueueWorkflow(target: QueueTarget) {
 }
 
 export function useThreadQueuedCount(target: QueueTarget | null) {
-  return useAtomValue(
+  const count = useAtomValue(
     target === null ? EMPTY_QUEUED_COUNT_ATOM : environmentThreadDetails.queuedCountAtom(target),
   );
+  return useBotQueuedCount(target, count); // fwai:
 }
 
 type QueuedRunMessage = NonNullable<
@@ -148,7 +150,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const insets = useSafeAreaInsets();
   const gt = useGT();
   const m = useMessages();
-  const { workflow, ...fwaiQueue } = useFwaiThreadQueue(target, useThreadQueueWorkflow(target)); // fwai:
+  const { workflow, ...fwaiQueue } = useFwaiThreadQueue(
+    target,
+    useBotQueue(target, useThreadQueueWorkflow(target)),
+  ); // fwai:
   const threadShell = useQuietThreadShell(target);
   const workspaceMissing = useMissingWorkspace(threadShell) !== null;
   const threadKey = scopedThreadKey(target.environmentId, target.threadId);

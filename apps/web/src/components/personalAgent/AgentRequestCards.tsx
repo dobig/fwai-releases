@@ -1,27 +1,24 @@
+import {
+  professionalActionCopy,
+  receivedRequestStatusCopy,
+  sentRequestStatusCopy,
+} from "@t3tools/client-runtime/fwai/agent-request-copy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AGENT_WAIT_SHOWN_AFTER_MS,
+  agentRequestCancellable,
   agentRequestWaitKey,
   proposedTask,
   requestsForApproval,
   requestsForThread,
 } from "@t3tools/client-runtime/sharing/personal-agent";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import type { AgentRequest, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T, Var, msg, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useNamedProjects } from "~/fwai/generalMode/assistantProject";
 import { useProjects } from "~/state/entities";
-import { failureCopy, knownCopy } from "~/fwai/knownCopy";
-import {
-  professionalActionCopy,
-  receivedRequestStatusCopy,
-  sentRequestStatusCopy,
-} from "~/fwai/generalMode/assistantCopy";
+import { knownCopy } from "~/fwai/knownCopy";
 import { useHeldFor } from "~/fwai/generalMode/useHeldFor";
 import { useProfessionalMode } from "~/fwai/generalMode/professionalMode";
 import { personalAgent } from "~/state/personalAgent";
@@ -37,18 +34,16 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { ChildThreadQuestions } from "./ChildThreadQuestions";
-import { toastManager } from "../ui/toast";
 import { useAgentApproval } from "./useAgentApproval";
+import { toastAgentOperationFailure } from "./agentOperationToast";
 
 /** Requests waiting for the signed-in person's decision; empty without any. */
-export function AgentApprovalList({ emptyText }: { readonly emptyText?: string }) {
+export function AgentApprovalList() {
   const gt = useGT();
   const state = useAtomValue(personalAgent.stateValueAtom);
   const awaiting = requestsForApproval(state.inbox);
   if (awaiting.length === 0) {
-    return emptyText === undefined ? null : (
-      <p className="text-muted-foreground text-sm">{emptyText}</p>
-    );
+    return null;
   }
   return (
     <ul className="flex flex-col gap-3" aria-label={gt`Requests to your agent`}>
@@ -73,8 +68,17 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
   const [task, setTask] = useState(() => proposedTask(request));
   const [targetThreadId, setTargetThreadId] = useState<ThreadId | null>(null);
   const approval = useAgentApproval(request, { text, task, targetThreadId });
-  const { afterWork, asksAccess, busy, editsTask, needsTask, proposesAction, showsReply, targets } =
-    approval;
+  const {
+    afterWork,
+    asksAccess,
+    asksToHandle,
+    busy,
+    editsTask,
+    needsTask,
+    proposesAction,
+    showsReply,
+    targets,
+  } = approval;
   const projectTitles = new Map(
     useNamedProjects(useProjects()).map((project) => [project.id, project.title]),
   );
@@ -112,14 +116,21 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
       <CommandStatus request={request} />
       {proposal === null ? (
         <p className="text-muted-foreground">
-          <T>Your agent has not prepared a proposal yet. You can still answer or decline it.</T>
+          <T>No proposal yet</T>
         </p>
+      ) : asksToHandle ? (
+        <>
+          <p>
+            <T>Let fwai Bot handle this?</T>
+          </p>
+          <SuspiciousItems items={proposal.suspicious} />
+        </>
       ) : (
         <div className="flex flex-col gap-1">
-          <p>{proposal.summary}</p>
+          <p>{knownCopy(proposal.summary, m)}</p>
           <p className="text-muted-foreground">
             {afterWork
-              ? gt`The approved work finished. Proposed answer:`
+              ? gt`Proposed answer:`
               : gt`Proposed: ${{ action: m(professionalActionCopy(proposal.action)) }}`}
           </p>
           {proposal.action.kind === "grant_access" && !afterWork ? (
@@ -141,34 +152,19 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
               ))}
             </ul>
           ) : null}
-          {proposal.suspicious.length > 0 ? (
-            <div role="alert" className="rounded-md border border-warning/40 bg-warning/8 p-2">
+          <SuspiciousItems items={proposal.suspicious} />
+          {proposal.disclosure.length === 0 ? null : (
+            <div>
               <p className="font-medium">
-                <T>Suspicious instructions in the request (not followed):</T>
+                <T>The reply would disclose:</T>
               </p>
-              <ul className="list-disc pl-5">
-                {proposal.suspicious.map((item) => (
-                  <li key={item}>{knownCopy(item, m)}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          <div>
-            <p className="font-medium">
-              <T>The reply would disclose:</T>
-            </p>
-            {proposal.disclosure.length === 0 ? (
-              <p className="text-muted-foreground">
-                <T>Nothing beyond the reply text.</T>
-              </p>
-            ) : (
               <ul className="list-disc pl-5">
                 {proposal.disclosure.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
       {targets.length > 1 && proposal?.action.kind === "send_to_thread" ? (
@@ -209,11 +205,7 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           aria-label={gt`Task for the thread`}
           value={task ?? ""}
           onChange={(event) => setTask(event.target.value)}
-          placeholder={
-            needsTask
-              ? gt`What that thread's agent should do`
-              : gt`Leave empty to only open the thread`
-          }
+          placeholder={needsTask ? gt`Task` : gt`Task (optional)`}
         />
       ) : null}
       {showsReply ? (
@@ -221,7 +213,7 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           aria-label={gt`Reply to your colleague`}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder={gt`What to send. Only this text leaves, never the request as written.`}
+          placeholder={gt`Only this text is sent`}
         />
       ) : null}
       {mode === "reject" ? (
@@ -287,14 +279,33 @@ export function AgentApprovalCard({ request }: { readonly request: AgentRequest 
           </Button>
         ) : null}
         <Button size="sm" disabled={!approval.canAccept} onClick={() => void approval.accept()}>
-          {asksAccess
-            ? gt`Grant access`
-            : proposesAction && proposal !== null
-              ? gt`Accept: ${{ action: m(professionalActionCopy(proposal.action)) }}`
-              : gt`Send answer`}
+          {asksToHandle
+            ? gt({ context: "button, lets fwai Bot handle a colleague's request" })`Allow`
+            : asksAccess
+              ? gt`Grant access`
+              : proposesAction && proposal !== null
+                ? gt`Accept: ${{ action: m(professionalActionCopy(proposal.action)) }}`
+                : gt`Send answer`}
         </Button>
       </FwaiDecisionCardActions>
     </FwaiDecisionCard>
+  );
+}
+
+function SuspiciousItems({ items }: { readonly items: ReadonlyArray<string> }) {
+  const m = useMessages();
+  if (items.length === 0) return null;
+  return (
+    <div role="alert" className="rounded-md border border-warning/40 bg-warning/8 p-2">
+      <p className="font-medium">
+        <T>Suspicious instructions in the request (not followed):</T>
+      </p>
+      <ul className="list-disc pl-5">
+        {items.map((item) => (
+          <li key={item}>{knownCopy(item, m)}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -345,25 +356,18 @@ function ThreadAgentRequestCards({
             <span className="text-muted-foreground">{m(msg("Asked"))}</span>
             <Colleague userId={request.toAccountId} />
             <SentStatus request={request} />
-            {request.status === "pending" ? (
+            {agentRequestCancellable(request) ? (
               <Button
                 className="ml-auto"
                 size="xs"
                 variant="ghost"
                 onClick={() =>
-                  void cancel(request.id).then((result) => {
-                    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                      toastManager.add({
-                        type: "error",
-                        title: m(msg("Could not cancel the request")),
-                        description: failureCopy(
-                          squashAtomCommandFailure(result),
-                          m,
-                          m(msg("Try again.")),
-                        ),
-                      });
-                    }
-                  })
+                  void cancel(request.id).then((result) =>
+                    toastAgentOperationFailure(result, m, {
+                      title: m(msg("Could not cancel the request")),
+                      fallback: m(msg("Try again.")),
+                    }),
+                  )
                 }
               >
                 {m(msg("Cancel"))}

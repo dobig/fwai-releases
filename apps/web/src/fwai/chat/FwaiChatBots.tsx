@@ -5,7 +5,6 @@ import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
 import {
   CHAT_BOT_COPY,
   CHAT_BOT_GRANT_COPY,
-  CHAT_BOT_CONCURRENCY_CHOICES,
   CHAT_BOT_MENTION_POLICIES,
   CHAT_BOT_SCHEDULE_DISPLAYS,
   CHAT_COPY,
@@ -75,9 +74,9 @@ import {
   type ChatMessage,
   CHAT_BOT_INSTRUCTIONS_MAX_LENGTH,
   chatBotConcurrentDeliveries,
+  chatBotConcurrentDeliveriesFields,
   chatBotScheduleDisplay,
   chatScheduleIsPending,
-  DEFAULT_CHAT_BOT_POLICY,
   type EnvironmentId,
   type ModelSelection,
   type ProjectId,
@@ -137,6 +136,7 @@ import {
   useExternalCheck,
 } from "./chatPeople";
 import { useMachineCeiling, useOwnEnvironments } from "./FwaiChatBotCeiling";
+import { BotConcurrencyField } from "./FwaiChatBotConcurrency";
 import { BotGrantEditor, BotPermissionsSettings } from "./FwaiChatBotGrants";
 import {
   BotModelSetting,
@@ -1389,12 +1389,9 @@ function BotSettingsDialog(props: {
   const member = access.role !== null && props.summary.readonlyReason !== "dissolved";
   const editable = member && chatCanEditBot(bot, selfId) && bot.status !== "removed";
   const removable = member && chatCanRemoveBot(bot, selfId, access) && bot.status !== "removed";
+  const updatePolicy = useAtomCommand(chat.updateBotPolicy, { reportFailure: false });
   const setPolicy = (change: Partial<ChatBotPolicy>) =>
-    void update({
-      conversationId: props.summary.id,
-      botId: bot.id,
-      policy: { ...DEFAULT_CHAT_BOT_POLICY, ...bot.policy, ...change },
-    }).then(reportChatResult);
+    updatePolicy({ conversationId: props.summary.id, bot, change }).then(reportChatResult);
   const activeMembers = props.summary.members.filter(
     (member) => member.state === "active" && member.userId !== bot.ownerUserId,
   );
@@ -1504,23 +1501,11 @@ function BotSettingsDialog(props: {
           onChange={setPolicy}
         />
         <SettingRow label={m(CHAT_BOT_COPY.concurrentDeliveries)}>
-          <ToggleGroup
-            aria-label={m(CHAT_BOT_COPY.concurrentDeliveries)}
-            value={[String(chatBotConcurrentDeliveries(bot.policy))]}
+          <BotConcurrencyField
+            value={chatBotConcurrentDeliveries(bot.policy)}
             disabled={!editable}
-            onValueChange={(next) => {
-              const picked = Number(next[0]);
-              if (Number.isInteger(picked) && picked !== chatBotConcurrentDeliveries(bot.policy)) {
-                setPolicy({ concurrentDeliveries: picked });
-              }
-            }}
-          >
-            {CHAT_BOT_CONCURRENCY_CHOICES.map((option) => (
-              <Toggle key={option} value={option}>
-                {option}
-              </Toggle>
-            ))}
-          </ToggleGroup>
+            onSave={(count) => setPolicy(chatBotConcurrentDeliveriesFields(count))}
+          />
         </SettingRow>
         <SettingRow label={m(CHAT_BOT_COPY.scheduleDisplay)}>
           <ToggleGroup

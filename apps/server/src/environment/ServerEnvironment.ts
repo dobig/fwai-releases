@@ -32,6 +32,7 @@ import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
 import { FWAI_AGENT_FEEDBACK, FWAI_THREAD_GROUPS } from "../fwai/fwaiFeatures.ts"; // fwai:
+import { fwaiServerFeatureOpen } from "../fwai/fwaiFeatureGate.ts"; // fwai:
 
 export class ServerEnvironmentIdPersistenceError extends Schema.TaggedError<ServerEnvironmentIdPersistenceError>()(
   "ServerEnvironmentIdPersistenceError",
@@ -313,6 +314,7 @@ export const make = Effect.gen(function* () {
       // fwai: upstream peer links stay off; clients hide them without this capability.
       peerLinks: false,
       threadGroups: FWAI_THREAD_GROUPS, // fwai: thread groups stay off
+      ...((yield* fwaiServerFeatureOpen("botJobs")) ? { botJobs: true, botJobAsks: true } : {}), // fwai:
       mcpModeLimitHeader: true,
       linkFence: true,
       linkThreadStream: true,

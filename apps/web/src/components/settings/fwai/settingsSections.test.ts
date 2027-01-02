@@ -129,6 +129,7 @@ describe("general mode", () => {
     ])
       expect(rows).toContain(kept);
     expect(rows).toContain("agent-blocked");
+    expect(rows).toContain("agent-cost");
     expect(searchSettings("ai accounts", items).map((item) => item.id)).toContain("providers");
   });
 });

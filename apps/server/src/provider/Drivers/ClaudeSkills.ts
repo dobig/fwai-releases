@@ -1055,3 +1055,5 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
 
   return [...skillsByName.values()].sort((left, right) => left.name.localeCompare(right.name));
 });
+
+export { resolveClaudeConfigDirPath }; // fwai: signed text generation reads the user settings file

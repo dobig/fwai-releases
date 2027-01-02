@@ -43,8 +43,15 @@ export const FwaiAttestationRegistration = Schema.Struct({
 });
 export type FwaiAttestationRegistration = typeof FwaiAttestationRegistration.Type;
 
+/** The gateway account of the client asking; clients from before the check omit it. */
+const FwaiAttestationAccount = { accountId: Schema.optionalKey(Schema.String) };
+
+export const FwaiAttestationRegistrationInput = Schema.Struct(FwaiAttestationAccount);
+export type FwaiAttestationRegistrationInput = typeof FwaiAttestationRegistrationInput.Type;
+
 /** What the gateway answered when the client registered `publicKey`; a rejected key is replaced. */
 export const FwaiAttestationReport = Schema.Struct({
+  ...FwaiAttestationAccount,
   publicKey: Schema.String,
   outcome: Schema.Union([
     Schema.Struct({ status: Schema.Literal("registered"), expiresAt: IsoDateTime }),

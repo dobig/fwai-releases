@@ -488,3 +488,27 @@ it.effect("refuses the agent's own thread, a scheduled run, a colleague and a gr
     expect(asked).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(layerTool()));
 });
+
+it.effect("a wake that borrows the owner's client still cannot change the agent or decide", () => {
+  const asked: Array<FwaiClientActionRequest["request"]> = [];
+  return Effect.gen(function* () {
+    yield* servePhone(asked);
+    const before = state;
+    // The report of a thread the window opened, or a task's approval wake, in the window or a task.
+    for (const thread of [agentThread, windowThread, windowTask, delegatedChild]) {
+      const woken = scopeOf(
+        { originClientSessionId: phone.sessionId, inheritedOriginClient: true },
+        thread,
+      );
+      for (const args of [
+        { action: "set_permissions", permissions: { share: "ask" } },
+        { action: "set_enabled", enabled: false },
+        { action: "decide_request", requestId: "request-in", decision: "reject" },
+      ]) {
+        expect(text(yield* call(woken, args)), thread).toContain("cannot change its own settings");
+      }
+    }
+    expect(state).toBe(before);
+    expect(asked).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(layerTool()));
+});

@@ -485,6 +485,7 @@ describe("fwai: a top-level thread the agent's window opened", () => {
             },
             projections: records(orchestrator),
             missed: new Map(),
+            told: { at: null },
           },
           { type: "runtime-request.updated", threadId: OPENED, payload: request } as never,
         );
@@ -874,6 +875,24 @@ for (const path of ["old", "channel"] as const) {
           assert.equal(request?.execution?.state, state);
           if (result !== undefined) assert.include(request?.execution?.result ?? "", result);
         }),
+      );
+    /** The result turn drafts the answer, so nothing reminds it. */
+    const drafts = (alice: Computer) =>
+      act("it drafts the answer", () =>
+        Effect.map(
+          alice.service().propose({
+            callerThreadId: DRAFT,
+            requestId: "areq_1",
+            proposal: {
+              summary: "done",
+              action: { kind: "answer" },
+              draft: "Done.",
+              disclosure: [],
+              suspicious: [],
+            },
+          }),
+          (outcome) => assert.equal(outcome.outcome, "awaiting_owner"),
+        ),
       );
 
     it.effect(
@@ -1281,6 +1300,7 @@ for (const path of ["old", "channel"] as const) {
                   getRuntimeRequest: () => Effect.succeed(request),
                 } as unknown as ProjectionStore.ProjectionStoreV2["Service"],
                 missed: new Map(),
+                told: { at: null },
               },
               { type: "runtime-request.updated", threadId: id, payload: request } as never,
             );
@@ -1338,6 +1358,7 @@ for (const path of ["old", "channel"] as const) {
         act("let it report", () => Effect.void),
         reported(alice, "done", "FINAL"),
         ...Story.turnStarts(DRAFT, /FINAL/),
+        drafts(alice),
         Story.emit(Provider.turnCompleted(DRAFT)),
         act("nothing more", alice.restart),
         Story.runs(DRAFT, ["completed"]),
@@ -1417,6 +1438,7 @@ for (const path of ["old", "channel"] as const) {
         act("let it report", () => Effect.void),
         reported(alice, "failed"),
         ...Story.turnStarts(DRAFT, /interrupted/),
+        drafts(alice),
         Story.emit(Provider.turnCompleted(DRAFT)),
         act("nothing more", alice.restart),
         Story.runs(DRAFT, ["completed"]),
@@ -1494,6 +1516,7 @@ for (const path of ["old", "channel"] as const) {
         act("the watchers see it", () => Effect.void),
         reported(alice, "failed"),
         ...Story.turnStarts(DRAFT, /archived or deleted/),
+        drafts(alice),
         Story.emit(Provider.turnCompleted(DRAFT)),
         act("nothing more", alice.restart),
         Story.runs(DRAFT, ["completed"]),

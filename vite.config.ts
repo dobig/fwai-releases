@@ -4,6 +4,7 @@ import * as NodeURL from "node:url";
 import { remoteCacheUrl } from "./infra/task-cache/src/remoteCache.ts";
 import { cachedTestInclude, cachedTestTasks } from "./scripts/lib/cached-tests.ts";
 import { fwaiBrandPlugin } from "./scripts/lib/fwai-brand-vite-plugin.ts"; // fwai:
+import { fwaiPortableTestsPlugin } from "./scripts/lib/fwai-portable-test-tasks.ts"; // fwai:
 import { FWAI_ENGLISH_ONLY_FILES } from "./scripts/lib/fwai-english-only-files.ts"; // fwai:
 import * as FwaiLint from "./scripts/lib/fwai-lint.ts"; // fwai:
 import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
@@ -278,7 +279,7 @@ const EFFECT_RULES = {
 } as const;
 
 export default defineConfig({
-  plugins: [fwaiBrandPlugin()], // fwai:
+  plugins: [fwaiBrandPlugin(), fwaiPortableTestsPlugin()], // fwai:
   pack: { plugins: [fwaiBrandPlugin()] }, // fwai: server's pack config merges this one
   run: {
     cache: taskCacheConfig,
@@ -945,6 +946,7 @@ export default defineConfig({
           "apps/mobile/src/native/SelectableMarkdownText.tsx",
           "apps/mobile/src/native/useEnrichedLinkVariants.ts",
           "apps/mobile/src/fwai/chat/chatComposerPill.tsx", // fwai: chat mention accent for the native editor
+          "apps/mobile/src/fwai/botJobs/TaskAsks.tsx", // fwai: hands SecretRequestCard its icon colour
         ],
         rules: {
           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],

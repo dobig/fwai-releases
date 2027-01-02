@@ -40,6 +40,7 @@ import { fwaiGatewayClientOptions } from "../../features/cloud/useFwaiGatewayRou
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { chat } from "../../state/chat";
 import { personalAgent } from "../../state/personalAgent";
 import { serverEnvironment } from "../../state/server";
 import { mobileAccountEnvironmentsClient } from "./accountEnvironments";
@@ -178,6 +179,7 @@ export function installFwaiClientActions(): () => void {
     registry: appAtomRegistry,
     catalogValueAtom: environmentCatalog.catalogValueAtom,
     identity,
+    accountAtom: chat.accountIdAtom,
     handle,
   });
 }

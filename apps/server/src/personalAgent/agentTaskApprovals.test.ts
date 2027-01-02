@@ -13,14 +13,17 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
+import { QUIET_REPLY } from "@t3tools/shared/fwaiQuietReply";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as TestClock from "effect/testing/TestClock";
 
 import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { newOpenedThread } from "./agentOpenedThreads.ts";
 import { handleTaskApproval, handleTurnedOn } from "./agentTaskApprovals.ts";
 import { makeTaskWaits, TASK_WAIT_QUIET, type TaskWaits } from "./agentTaskWaits.ts";
+import { jobsGoLive } from "./jobs/jobsLive.ts";
 import { EMPTY_PERSONAL_AGENT_CONFIG } from "./PersonalAgentStore.ts";
 
 const WINDOW = ThreadId.make("personal-agent-0b6f7a1e-3c2d-4e5f-8a9b-1c2d3e4f5a6b");
@@ -61,9 +64,14 @@ interface World {
   readonly waits?: TaskWaits;
   /** What earlier events left for when the agent is on; given, the agent is turned on now. */
   readonly missed?: Parameters<typeof handleTurnedOn>[0]["missed"];
+  readonly told?: Parameters<typeof handleTurnedOn>[0]["told"];
   readonly turnsOn?: boolean;
   readonly queued?: ReadonlyArray<{ readonly id: string; readonly userMessageId: string }>;
+  /** The asking thread is no task but one the window opened, by `delegatedBy` or its user's turn. */
+  readonly opened?: boolean;
 }
+
+const PHONE = "session-phone";
 
 const handle = (
   event: { readonly threadId: ThreadId; readonly payload: OrchestrationV2RuntimeRequest },
@@ -74,14 +82,18 @@ const handle = (
   const thread = (id: string, parent: string | null, extra: object = {}) => ({
     id,
     deletedAt: null,
+    archivedAt: null,
     title: `Title of ${id}`,
     runtimeMode: "auto",
     lineage: { parentThreadId: parent, relationshipToParent: parent === null ? null : "subagent" },
     ...extra,
   });
+  // Each from the phone: only the owner's own attended turn lends it.
   const runs = [
-    { id: "run-user" },
-    { id: "run-check-in", unattended: true },
+    { id: "run-user", originClientSessionId: PHONE },
+    { id: "run-check-in", unattended: true, originClientSessionId: PHONE },
+    { id: "run-bob-window", actingAccountId: "bob", originClientSessionId: PHONE },
+    { id: "run-group", originBotDeliveryId: "delivery-1", originClientSessionId: PHONE },
     ...(world.queued ?? []).map((run) => ({ ...run, status: "queued" })),
   ];
   const projections = {
@@ -131,7 +143,11 @@ const handle = (
                             relationshipToParent: world.relationship,
                           },
                         }),
+                    ...(id === TASK && world.opened === true
+                      ? { lineage: { parentThreadId: null, relationshipToParent: null } }
+                      : {}),
                   }),
+                  messages: [],
                   runs: [
                     { id: "run-task" },
                     { id: "run-check-in", unattended: true },
@@ -168,7 +184,7 @@ const handle = (
         }),
     },
     store: {
-      get: Effect.succeed({
+      get: Effect.sync(() => ({
         ...EMPTY_PERSONAL_AGENT_CONFIG,
         enabled: world.enabled ?? true,
         threadId: WINDOW,
@@ -176,7 +192,17 @@ const handle = (
           threadId,
           mode: "approval-required" as const,
         })),
-      }),
+        openedThreads:
+          world.opened === true
+            ? [
+                newOpenedThread({
+                  threadId: TASK,
+                  windowId: WINDOW,
+                  runId: RunId.make(world.delegatedBy ?? "run-user"),
+                }),
+              ]
+            : [],
+      })),
     },
     environmentId: Effect.succeed(EnvironmentId.make("env")),
     waits: world.waits ?? {
@@ -184,6 +210,7 @@ const handle = (
       settled: () => Effect.void,
     },
     missed: world.missed ?? new Map(),
+    told: world.told ?? { at: null },
   };
   const happened = {
     id: EventId.make("event-1"),
@@ -262,6 +289,53 @@ describe("a task's permission request", () => {
         assert.include(text, `<t3-thread://v2/env/${of.threadId}>`);
         assert.notInclude(text, "Title of");
       }
+    }),
+  );
+
+  it.effect("leaves a card the user has in the window to speak for itself, once for a batch", () =>
+    Effect.gen(function* () {
+      const off = jobsGoLive();
+      const told = { at: null };
+      const world = { mode: "approval-required", told } as const;
+      const asks = (id: string, more: object = {}) =>
+        Effect.map(
+          handle(
+            { threadId: TASK, payload: request({ id: RuntimeRequestId.make(id) }) },
+            {
+              ...world,
+              ...more,
+            },
+          ),
+          textOf,
+        );
+      const [text = "", ...more] = yield* asks("a");
+      assert.deepEqual(more, []);
+      assert.include(text, QUIET_REPLY);
+      assert.include(text, "do not approve or deny it");
+      for (const said of ["the card above", "Tell them to", "t3-thread://"]) {
+        assert.notInclude(text, said);
+      }
+      assert.deepEqual(yield* asks("b"), []);
+      yield* TestClock.adjust("3 minutes");
+      assert.lengthOf(yield* asks("c"), 1);
+      // Left to the window before it was told: it has to hear of it, whatever was told just now.
+      const approvals: Array<ThreadId> = [];
+      const [left = "", ...others] = yield* asks("left", {
+        approvals,
+        waits: {
+          asked: (_thread: string, _request: string, tell: Effect.Effect<boolean>) =>
+            Effect.suspend(() => {
+              approvals.push(TASK);
+              return Effect.asVoid(tell);
+            }),
+          settled: () => Effect.void,
+        },
+      });
+      assert.deepEqual(others, []);
+      assert.include(left, "then approve it");
+      off();
+      // Without jobs the window has no such cards, and all of it is told as before.
+      assert.include((yield* asks("d"))[0], "the card above the message box");
     }),
   );
 
@@ -390,6 +464,75 @@ describe("a task's permission request", () => {
         yield* handle({ threadId: TASK, payload: request() }, { current: settled }),
         [],
       );
+    }),
+  );
+});
+
+describe("a task's wake as its window turn's", () => {
+  const clientOf = (commands: ReadonlyArray<OrchestrationV2Command>, why: string) => {
+    assert.lengthOf(commands, 1, why);
+    const [wake] = commands;
+    if (wake?.type !== "message.dispatch") return assert.fail("no wake");
+    return wake;
+  };
+  const asked = { threadId: TASK, payload: request() };
+  const question = { threadId: TASK, payload: request({ kind: "user_input" }) };
+
+  it.effect("borrows the client of the owner's turn that delegated the task or opened it", () =>
+    Effect.gen(function* () {
+      for (const [why, event, world] of [
+        ["a task's permission request", asked, {}],
+        ["its subtask's", { threadId: SUBTASK, payload: request() }, {}],
+        ["one only the user answers", asked, { mode: "approval-required" }],
+        ["an opened thread's permission request", asked, { opened: true }],
+        ["an opened thread's question", question, { opened: true }],
+      ] as const) {
+        const wake = clientOf(yield* handle(event, world), why);
+        assert.strictEqual(wake.originClientSessionId, PHONE, why);
+        assert.isTrue(wake.inheritedOriginClient, why);
+        assert.notProperty(wake, "actingAccountId", why);
+      }
+    }),
+  );
+
+  it.effect.each([
+    ["a colleague's", "run-bob-window", { actingAccountId: "bob" }],
+    ["a group chat's", "run-group", { originBotDeliveryId: "delivery-1" }],
+    ["a scheduled", "run-check-in", { unattended: true }],
+  ] as const)("lends no client where %s turn delegated or opened it", ([, run, identity]) =>
+    Effect.gen(function* () {
+      for (const [event, world] of [
+        [asked, { delegatedBy: run }],
+        [asked, { delegatedBy: run, opened: true }],
+        [question, { delegatedBy: run, opened: true }],
+      ] as const) {
+        const wake = clientOf(yield* handle(event, world), JSON.stringify(world));
+        assert.notProperty(wake, "originClientSessionId");
+        assert.notProperty(wake, "inheritedOriginClient");
+        assert.deepInclude(wake, identity);
+      }
+    }),
+  );
+
+  it.effect("lends none where a colleague's or a scheduled run asked inside the owner's task", () =>
+    Effect.gen(function* () {
+      for (const taskRun of ["run-bob", "run-check-in"]) {
+        for (const world of [{ taskRun }, { taskRun, opened: true }]) {
+          const wake = clientOf(yield* handle(asked, world), JSON.stringify(world));
+          assert.notProperty(wake, "originClientSessionId");
+          assert.notProperty(wake, "inheritedOriginClient");
+          // Still the owner's turn's wake, as before.
+          assert.notProperty(wake, "actingAccountId");
+        }
+      }
+    }),
+  );
+
+  it.effect("lends none when a colleague's work asks for permission", () =>
+    Effect.gen(function* () {
+      const wake = clientOf(yield* handle(asked, { work: true }), "work");
+      assert.notProperty(wake, "originClientSessionId");
+      assert.notProperty(wake, "inheritedOriginClient");
     }),
   );
 });

@@ -15,7 +15,9 @@ import {
   chatPersonName,
   chatRoleText,
   chatToggleInvitee,
+  chatActionEnd,
   RelayChatConversations,
+  type ChatActionEnd,
 } from "@t3tools/client-runtime/state/chat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
@@ -205,7 +207,7 @@ export function RenameGroupDialog(props: {
     const result = await rename({ conversationId: props.summary.id, title: name });
     setBusy(false);
     reportChatResult(result);
-    if (result._tag === "Success") props.onClose();
+    if (chatActionEnd(result) !== "failed") props.onClose();
   };
   return (
     <DialogShell
@@ -477,6 +479,11 @@ export function InviteContactsDialog(props: {
     setError(null);
     const result = await invite({ conversationId: props.summary.id, userIds: [...selected] });
     setBusy(false);
+    if (chatActionEnd(result) === "unknown") {
+      reportChatResult(result);
+      props.onClose();
+      return;
+    }
     if (result._tag === "Failure") {
       setError(await failureText(result, m));
       return;
@@ -619,31 +626,34 @@ export function useInvitationActions() {
   const navigate = useNavigate();
   const closeMobileSidebar = useCloseMobileSidebar();
   return {
-    join: async (invitation: ChatInvitation) => {
+    join: async (invitation: ChatInvitation): Promise<ChatActionEnd> => {
       const result = await accept(invitation.id);
+      const end = chatActionEnd(result);
+      if (end === "unknown") reportChatResult(result);
       if (result._tag === "Failure") {
-        toastManager.add({
-          type: "error",
-          title: m(CHAT_COPY.actionFailed),
-          description: await failureText(result, m),
-        });
-        return false;
+        if (end === "failed") {
+          toastManager.add({
+            type: "error",
+            title: m(CHAT_COPY.actionFailed),
+            description: await failureText(result, m),
+          });
+        }
+        return end;
       }
       closeMobileSidebar();
       await navigate({ to: "/chat/$conversationId", params: { conversationId: result.value.id } });
-      return true;
+      return end;
     },
-    ignore: async (invitation: ChatInvitation) => {
+    ignore: async (invitation: ChatInvitation): Promise<ChatActionEnd> => {
       const result = await decline(invitation.id);
-      if (result._tag === "Failure") {
-        reportChatResult(result);
-        return false;
+      reportChatResult(result);
+      if (result._tag === "Success") {
+        toastManager.add({
+          type: "info",
+          title: chatCopy.ignoredInvitation(chatPersonName(invitation.inviterUsername, m), m),
+        });
       }
-      toastManager.add({
-        type: "info",
-        title: chatCopy.ignoredInvitation(chatPersonName(invitation.inviterUsername, m), m),
-      });
-      return true;
+      return chatActionEnd(result);
     },
   };
 }
@@ -678,11 +688,11 @@ export function InvitationPreviewDialog(props: {
   }, []);
   const { invitation } = props;
   const title = invitation.title ?? m(CHAT_COPY.group);
-  const act = async (action: (item: ChatInvitation) => Promise<boolean>) => {
+  const act = async (action: (item: ChatInvitation) => Promise<ChatActionEnd>) => {
     setBusy(true);
-    const done = await action(invitation);
+    const end = await action(invitation);
     setBusy(false);
-    if (done) props.onClose();
+    if (end !== "failed") props.onClose();
   };
   return (
     <DialogShell

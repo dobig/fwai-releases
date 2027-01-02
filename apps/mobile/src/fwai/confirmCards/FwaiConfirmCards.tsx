@@ -13,6 +13,7 @@ import {
   fwaiConfirmCardsOfThread,
   withFwaiConfirmCardFixture,
 } from "@t3tools/client-runtime/state/fwai-confirm-cards";
+import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   FwaiConfirmCard,
@@ -27,6 +28,7 @@ import { View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useIsSharedEnvironment } from "../../state/sharing";
+import { useAskAnswer, useTaskAskThreads } from "../botJobs/taskAsksState";
 import { agentWork } from "../../state/personalAgent";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -72,6 +74,7 @@ function useAnswer(environmentId: EnvironmentId) {
     readonly decision: FwaiConfirmCardDecision;
   } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const onAnswer = useAskAnswer();
   const respond = async (card: FwaiConfirmCard, decision: FwaiConfirmCardDecision) => {
     if (busy !== null) return;
     const fixture = answerFwaiConfirmCardFixture(
@@ -86,6 +89,7 @@ function useAnswer(environmentId: EnvironmentId) {
     setBusy({ cardId: card.cardId, decision });
     setFailure(null);
     const result = await answer({ environmentId, input: { cardId: card.cardId, decision } });
+    if (!isAtomCommandInterrupted(result)) onAnswer?.(result._tag === "Success");
     setFailure(fwaiConfirmCardAnswerFailure(result, m));
     setBusy(null);
   };
@@ -172,7 +176,12 @@ function DescendantCards(props: {
   const threads = useAtomValue(
     environmentThreadShells.environmentThreadsAtom(props.threadRef.environmentId),
   );
-  const entries = fwaiConfirmCardsOfDescendants(props.cards, threads, props.threadRef.threadId);
+  const descendants = fwaiConfirmCardsOfDescendants(props.cards, threads, props.threadRef.threadId);
+  const listed = useTaskAskThreads(
+    props.threadRef,
+    descendants.map(({ card }) => card.threadId),
+  );
+  const entries = descendants.filter(({ card }) => !listed.includes(card.threadId));
   if (entries.length === 0) return null;
   const titles = new Map(entries.map(({ card, title }) => [card.cardId, title]));
   return (

@@ -5,25 +5,22 @@ import {
   withSendTarget,
 } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type {
-  AgentDecision,
-  AgentProposedAction,
-  AgentRequest,
-  ThreadId,
+  type AgentDecision,
+  type AgentProposedAction,
+  type AgentRequest,
+  asksToHandleRequest,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { msg, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
-import { failureCopy } from "~/fwai/knownCopy";
 import { shownThreadTitle } from "~/fwai/storedNames";
 import { useQuietThreadShells } from "~/state/entities";
 import { personalAgent } from "~/state/personalAgent";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrganizationDirectory } from "../sharing/colleagues";
 import { toastManager } from "../ui/toast";
+import { toastAgentOperationFailure } from "./agentOperationToast";
 
 /**
  * What the owner may decide on one request, with the text, task and thread they chose. The approval
@@ -52,6 +49,8 @@ export function useAgentApproval(
   const afterWork =
     request.status === "accepted" && request.decision?.action.kind !== "grant_access";
   const asksAccess = !afterWork && proposal?.action.kind === "grant_access";
+  /** The environment asks, before the agent has read anything. */
+  const asksToHandle = !afterWork && asksToHandleRequest(proposal?.action);
   // Approving does what the agent proposed only for real actions; answer and decline send text.
   const proposesAction =
     !afterWork &&
@@ -80,11 +79,9 @@ export function useAgentApproval(
       toastManager.add({ type: "success", title: done });
       return;
     }
-    if (isAtomCommandInterrupted(result)) return;
-    toastManager.add({
-      type: "error",
+    toastAgentOperationFailure(result, m, {
       title: m(msg("Could not record your decision")),
-      description: failureCopy(squashAtomCommandFailure(result), m, m(msg("Try again."))),
+      fallback: m(msg("Try again.")),
     });
   };
 
@@ -115,6 +112,7 @@ export function useAgentApproval(
     targets,
     afterWork,
     asksAccess,
+    asksToHandle,
     proposesAction,
     editsTask,
     needsTask,

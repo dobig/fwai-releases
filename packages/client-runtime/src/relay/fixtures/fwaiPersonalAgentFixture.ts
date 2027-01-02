@@ -1,8 +1,19 @@
-// fwai: the personal agent inbox from memory, beside the chat fixture: colleagues ask your agent
-// (a proposal ready, one still coming, one decided on a phone and waiting for the computer), and
-// you asked theirs, at each step of the way. Your agent sits on the chat fixture's own bot thread,
-// when it has one. Decide and cancel change memory only, as the channel does: they wait.
+// fwai: the personal agent inbox and the threads shared with you beside the chat fixture:
+// colleagues ask your agent and you asked theirs, at each step of the way. The real share service
+// and channel engine run against a relay in memory; a decision waits for the computer, and one on
+// Bob's request never hears back ("Result unknown").
 import { type AgentRequest, AgentRequestId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  RelayClientAgentBlock,
+  RelayClientAgentCancel,
+  RelayClientAgentDecide,
+  RelayClientAgentDisable,
+  RelayClientAgentTopic,
+  RelayClientSharesTopic,
+  type RelayClientAgentValue,
+  type RelayClientSyncResponse,
+} from "@t3tools/contracts/fwai/relayApi";
+import type { RelaySharedThread } from "@t3tools/contracts/relay";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -10,9 +21,26 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import { ManagedRelayRequestFailedError } from "../managedRelay.ts";
+import * as AgentSharesSync from "../fwaiSync/agentSharesSync.ts";
+import {
+  ClientSyncTransportFailure,
+  type ClientSyncTransport,
+  type OperationOutcome,
+} from "../fwaiSync/clientSyncEngine.ts";
 import * as RelayPersonalAgent from "../personalAgent.ts";
+import * as RelaySharedThreads from "../sharedThreads.ts";
 import { type ChatFixtureOwnBotThread, FIXTURE_SELF_ID } from "./fwaiChatFixtureData.ts";
+
+export interface PersonalAgentFixtureOptions {
+  /** Where your agent runs. */
+  readonly ownBotThread?: ChatFixtureOwnBotThread | undefined;
+  /** A real thread Alice's share points at, so opening it shows a thread. */
+  readonly sharedThread?: ChatFixtureOwnBotThread | undefined;
+  /** `legacy`: the relay serves neither topic nor type, so its old endpoints answer. */
+  readonly sync?: "channel" | "legacy" | undefined;
+  /** From this many seconds after start it counts as offline: a simulator cannot drop its network. */
+  readonly offlineAfterSeconds?: number | undefined;
+}
 
 const MINUTE = 60_000;
 
@@ -106,6 +134,33 @@ function requests(nowMs: number): Array<AgentRequest> {
         expiresAt: at(12 - 7 * 24 * 60),
       },
     },
+    {
+      ...request({
+        id: "fixture-agent-request-dave",
+        from: "fixture-user-dave",
+        threadTitle: "Staging certificates",
+        minutesAgo: 18,
+        body: "Does the staging TLS certificate renew on its own, or do I need to rotate it by hand before it expires next week?",
+        context: null,
+        proposal: {
+          summary:
+            "Dave asks whether the staging certificate renews by itself. The ops thread says it renews 30 days before expiry.",
+          action: { kind: "answer" },
+          draft:
+            "It renews on its own, 30 days before expiry; the last renewal ran on the 3rd. Nothing to rotate by hand.",
+          disclosure: ["When the staging certificate renews"],
+          suspicious: [],
+          proposedAt: at(16),
+        },
+      }),
+      // Dave withdrew it; your computer has yet to confirm.
+      submitted: {
+        commandId: "fixture-command-dave",
+        kind: "cancel",
+        at: at(4),
+        expiresAt: at(-7 * 24 * 60),
+      },
+    },
   ];
 }
 
@@ -183,74 +238,248 @@ function sent(nowMs: number, thread: ChatFixtureOwnBotThread | undefined): Array
   ];
 }
 
-const notFound = () =>
-  new ManagedRelayRequestFailedError({
-    action: "call relay personal agent",
-    cause: new Error("The fixture has no such request."),
-  });
+/** Threads colleagues shared with you, one of them with the whole team. */
+function shares(sharedThread: ChatFixtureOwnBotThread | undefined): Array<RelaySharedThread> {
+  return [
+    {
+      environmentId: EnvironmentId.make(sharedThread?.environmentId ?? "fixture-environment-alice"),
+      threadId: ThreadId.make(sharedThread?.threadId ?? "fixture-thread-alice-release"),
+      title: "Release checklist 2.4",
+      ownerSub: "fixture-user-alice",
+      role: "collaborator",
+      targetKind: "account",
+      online: true,
+      requireApproval: true,
+    },
+    {
+      environmentId: EnvironmentId.make("fixture-environment-bob"),
+      threadId: ThreadId.make("fixture-thread-bob-e2e"),
+      title: "Android e2e flakes",
+      ownerSub: "fixture-user-bob",
+      role: "viewer",
+      targetKind: "account",
+      online: false,
+    },
+    {
+      environmentId: EnvironmentId.make("fixture-environment-carol"),
+      threadId: ThreadId.make("fixture-thread-carol-billing"),
+      title: "Billing export runbook",
+      ownerSub: "fixture-user-carol",
+      role: "viewer",
+      targetKind: "organization",
+      online: true,
+    },
+  ];
+}
 
-const make = Effect.fn("FwaiPersonalAgentFixture.make")(function* (
-  agentThread: ChatFixtureOwnBotThread | undefined,
-) {
-  const nowMs = yield* Clock.currentTimeMillis;
-  const state = yield* SubscriptionRef.make<RelayPersonalAgent.RelayPersonalAgentState>({
-    ...RelayPersonalAgent.EMPTY_RELAY_PERSONAL_AGENT_STATE,
-    inbox: requests(nowMs),
-    outbox: sent(nowMs, agentThread),
-    agent:
-      agentThread === undefined
-        ? null
-        : {
-            environmentId: EnvironmentId.make(agentThread.environmentId),
-            threadId: ThreadId.make(agentThread.threadId),
-            enabledAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs - 3 * 24 * 60 * MINUTE)),
-          },
-    loaded: true,
-    error: Option.none(),
-  });
+/** What this relay serves; another feature on the same engine is told `unsupported`. */
+const AGENT_TOPICS = new Set<string>([RelayClientAgentTopic.topic, RelayClientSharesTopic.topic]);
+const AGENT_TYPES = new Set<string>([
+  RelayClientAgentDecide.type,
+  RelayClientAgentCancel.type,
+  RelayClientAgentBlock.type,
+  RelayClientAgentDisable.type,
+]);
 
-  const update = (requestId: string, change: (request: AgentRequest, at: string) => AgentRequest) =>
+/** Decisions on this request run, but their reply never comes while their ttl lasts. */
+const UNANSWERED = "fixture-agent-request-bob";
+
+type Result = RelayClientSyncResponse["results"][number];
+
+/**
+ * The relay's side of the channel in memory: receipts by message id, both topics as one value
+ * each, and the old endpoints on the same data. The real share service and engine run on it.
+ */
+const relay =
+  (options: PersonalAgentFixtureOptions): AgentSharesSync.AgentSharesRelay =>
+  (app) =>
     Effect.gen(function* () {
-      const at = DateTime.formatIso(yield* DateTime.now);
-      const current = yield* SubscriptionRef.get(state);
-      const found = current.inbox.find((request) => request.id === requestId);
-      if (found === undefined) return yield* notFound();
-      const next = change(found, at);
-      yield* SubscriptionRef.set(state, {
-        ...current,
-        inbox: current.inbox.map((request) => (request.id === requestId ? next : request)),
-      });
-      return next;
+      const agentThread = options.ownBotThread;
+      const legacy = options.sync === "legacy";
+      const nowMs = yield* Clock.currentTimeMillis;
+      const threads = shares(options.sharedThread);
+      let value: RelayClientAgentValue = {
+        inbox: requests(nowMs),
+        outbox: sent(nowMs, agentThread),
+        agent:
+          agentThread === undefined
+            ? null
+            : {
+                environmentId: EnvironmentId.make(agentThread.environmentId),
+                threadId: ThreadId.make(agentThread.threadId),
+                enabledAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs - 3 * 24 * 60 * MINUTE)),
+              },
+        blocked: [],
+        turnedOff: false,
+      };
+      const receipts = new Map<string, Result>();
+      const change = (requestId: string, next: (request: AgentRequest) => AgentRequest) => {
+        const found = value.inbox.some((request) => request.id === requestId);
+        if (!found && !value.outbox.some((request) => request.id === requestId)) return false;
+        const swap = (list: ReadonlyArray<AgentRequest>) =>
+          list.map((request) => (request.id === requestId ? next(request) : request));
+        value = { ...value, inbox: swap(value.inbox), outbox: swap(value.outbox) };
+        return true;
+      };
+      const run = (type: string, body: Record<string, unknown>, at: string): string | null => {
+        switch (type) {
+          case RelayClientAgentDecide.type:
+            // As on the channel: the decision waits for the computer that handles the request.
+            return change(String(body.requestId), (request) => ({
+              ...request,
+              submitted: {
+                commandId: `fixture-command-${request.id}`,
+                kind: "decide",
+                at,
+                expiresAt: request.expiresAt,
+              },
+            }))
+              ? null
+              : "not_found";
+          case RelayClientAgentCancel.type:
+            // On the channel a withdrawal waits for the computer handling it, which never answers here.
+            return change(String(body.requestId), (request) =>
+              legacy
+                ? { ...request, status: "cancelled", updatedAt: at }
+                : { ...request, cancelling: true },
+            )
+              ? null
+              : "not_found";
+          case RelayClientAgentBlock.type: {
+            const accountId = String(body.accountId);
+            const others = value.blocked.filter((id) => id !== accountId);
+            value = { ...value, blocked: body.blocked === true ? [...others, accountId] : others };
+            return null;
+          }
+          default:
+            value = { ...value, agent: null, turnedOff: true };
+            return null;
+        }
+      };
+
+      const transport: ClientSyncTransport = (request) =>
+        Effect.gen(function* () {
+          const at = DateTime.formatIso(yield* DateTime.now);
+          const results: Array<Result> = [];
+          let lost = false;
+          for (const raw of request.send) {
+            const message = raw as {
+              readonly id: Result["id"];
+              readonly type: string;
+              readonly ttlSeconds: number;
+              readonly body: Record<string, unknown>;
+            };
+            let result = receipts.get(message.id);
+            // Another feature's type on the one engine: not this relay's.
+            if (!AGENT_TYPES.has(message.type)) {
+              results.push({ id: message.id, refused: "unsupported" });
+              continue;
+            }
+            if (result === undefined) {
+              const refused =
+                message.ttlSeconds === 0 ? "expired" : run(message.type, message.body, at);
+              result =
+                refused === null
+                  ? { id: message.id }
+                  : { id: message.id, refused, data: { message: "That request does not exist." } };
+              receipts.set(message.id, result);
+            }
+            if (message.body.requestId === UNANSWERED && message.ttlSeconds > 0) lost = true;
+            results.push(result);
+          }
+          if (lost) return yield* new ClientSyncTransportFailure({ reason: "failed" });
+          const served = request.have.filter((item) => AGENT_TOPICS.has(item.topic));
+          const receive = served.flatMap((item) => {
+            const body = item.topic === RelayClientAgentTopic.topic ? value : { threads };
+            const pos = JSON.stringify(body);
+            return item.pos === pos ? [] : [{ topic: item.topic, key: item.key, pos, body }];
+          });
+          return {
+            results,
+            receive,
+            unsupported: [
+              ...new Set(
+                request.have.flatMap((item) => (AGENT_TOPICS.has(item.topic) ? [] : [item.topic])),
+              ),
+            ],
+            pending: [],
+          } satisfies RelayClientSyncResponse;
+        });
+      // An older relay: it serves no topic and no type, and nothing it is sent runs.
+      const legacyTransport: ClientSyncTransport = (request) =>
+        Effect.succeed({
+          results: request.send.map((raw) => ({
+            id: (raw as { readonly id: Result["id"] }).id,
+            refused: "unsupported",
+          })),
+          receive: [],
+          unsupported: [...new Set(request.have.map((item) => item.topic))],
+          pending: [],
+        } satisfies RelayClientSyncResponse);
+
+      const startMs = yield* Clock.currentTimeMillis;
+      const offlineAfter = options.offlineAfterSeconds;
+      return {
+        transport: legacy ? legacyTransport : transport,
+        online:
+          offlineAfter === undefined
+            ? app.online
+            : Effect.flatMap(Clock.currentTimeMillis, (at) =>
+                at - startMs >= offlineAfter * 1_000 ? Effect.succeed(false) : app.online,
+              ),
+        account: Effect.succeed(FIXTURE_SELF_ID),
+        legacyShares: Effect.succeed(threads),
+        legacyAgent: (agent) =>
+          SubscriptionRef.set(agent, { value: Option.some(value), error: Option.none() }),
+        legacyOperation: (type, body) =>
+          Effect.gen(function* () {
+            const refused = run(
+              type,
+              body as Record<string, unknown>,
+              DateTime.formatIso(yield* DateTime.now),
+            );
+            if (refused !== null) {
+              return {
+                _tag: "Refused",
+                code: refused,
+                data: { message: "That request does not exist." },
+              } satisfies OperationOutcome;
+            }
+            const requestId = (body as { readonly requestId?: unknown }).requestId;
+            const request = [...value.inbox, ...value.outbox].find(
+              (entry) => entry.id === requestId,
+            );
+            return {
+              _tag: "Accepted",
+              data: request ?? {
+                agent: value.agent,
+                blocked: value.blocked,
+                turnedOff: value.turnedOff === true,
+              },
+            } satisfies OperationOutcome;
+          }),
+      };
     });
 
-  return RelayPersonalAgent.RelayPersonalAgent.of({
-    state,
-    refresh: Effect.void,
-    // As on the channel: the decision waits for the computer that handles the request.
-    decide: ({ requestId }) =>
-      update(requestId, (request, at) => ({
-        ...request,
-        submitted: {
-          commandId: `fixture-command-${requestId}`,
-          kind: "decide",
-          at,
-          expiresAt: request.expiresAt,
-        },
-      })),
-    cancel: (requestId) =>
-      update(requestId, (request, at) => ({ ...request, status: "cancelled", updatedAt: at })),
-    setBlocked: ({ accountId, blocked }) =>
-      SubscriptionRef.update(state, (current) => ({
-        ...current,
-        blocked: blocked
-          ? [...current.blocked.filter((id) => id !== accountId), accountId]
-          : current.blocked.filter((id) => id !== accountId),
-      })),
-    disable: SubscriptionRef.update(state, (current) => ({ ...current, agent: null })),
-    availability: (accountIds) => Effect.succeed(accountIds),
-  });
-});
+/** In place of the relay: the client's sync engine runs on the fixture's relay. */
+export const relayOverride = (options: PersonalAgentFixtureOptions) =>
+  Layer.succeed(AgentSharesSync.AgentSharesRelayOverride, relay(options));
 
-/** The fixture's RelayPersonalAgent; `agentThread` is where your agent runs. */
-export const layer = (agentThread?: ChatFixtureOwnBotThread) =>
-  Layer.effect(RelayPersonalAgent.RelayPersonalAgent, make(agentThread));
+/**
+ * The fixture's RelayPersonalAgent, on the client's sync engine as in the app. Signing in reads
+ * both topics, as the push channel opening would.
+ */
+export const layer = Layer.effect(
+  RelayPersonalAgent.RelayPersonalAgent,
+  Effect.gen(function* () {
+    const shared = yield* RelaySharedThreads.RelaySharedThreads;
+    const sync = shared.agentSync;
+    if (sync === null) return yield* Effect.die("The fixture relay runs the message channel.");
+    yield* sync.signIn;
+    yield* sync.engine.pushConnected;
+    const state = yield* SubscriptionRef.make(RelayPersonalAgent.EMPTY_RELAY_PERSONAL_AGENT_STATE);
+    return yield* RelayPersonalAgent.onChannel(sync, state, (accountIds) =>
+      Effect.succeed(accountIds),
+    );
+  }),
+);

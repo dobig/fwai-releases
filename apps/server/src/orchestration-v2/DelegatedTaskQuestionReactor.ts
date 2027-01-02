@@ -21,7 +21,8 @@ import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
-import { parentRunIdentity } from "./fwai/delegatedWakeIdentity.ts"; // fwai:
+import { parentRunWakeFields } from "./fwai/delegatedWakeIdentity.ts"; // fwai:
+import { questionRule } from "./fwai/questionRule.ts"; // fwai:
 
 export class DelegatedTaskQuestionReactor extends Context.Service<
   DelegatedTaskQuestionReactor,
@@ -40,7 +41,7 @@ const make = Effect.gen(function* () {
     request: OrchestrationV2RuntimeRequest,
   ) {
     if (task.childThreadId === null) return;
-    const identity = yield* parentRunIdentity(projections, task); // fwai: fails closed
+    const identity = yield* parentRunWakeFields(projections, task); // fwai: fails closed
     if (Option.isNone(identity)) return; // fwai:
     const key = `${task.threadId}:${request.id}`;
     const label = reportLabel(task.title?.trim() || task.prompt);
@@ -54,7 +55,7 @@ const make = Effect.gen(function* () {
       threadId: task.threadId,
       messageId: MessageId.make(`message:delegated-task-question:${key}`),
       text: agentFacingMcpText(
-        `${situation} Read it with t3_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`,
+        `${situation} Read it with t3_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; ${yield* questionRule(projections, task.threadId, task.childThreadId) /* fwai: */} If it is no longer pending, it was answered or dismissed.`,
       ),
       notification: {
         source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },

@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 
 import type {
   VcsError,
@@ -22,6 +23,8 @@ export interface VcsCaptureCheckpointInput {
   readonly excludePaths?: ReadonlyArray<string>;
   /** A slow first add can prepare blobs for a future snapshot without publishing a checkpoint. */
   readonly onStagingTimeout?: (prepare: Effect.Effect<void, VcsError>) => void;
+  /** Saves the folder whatever it adds, for a snapshot that must not be lost. */
+  readonly anySize?: true;
 }
 
 /**
@@ -108,9 +111,26 @@ export interface VcsCheckpointOps {
   readonly captureHeadCheckpoint: (
     input: VcsCaptureHeadCheckpointInput,
   ) => Effect.Effect<void, VcsError>;
+  /**
+   * Names some checkpoint saved next to `checkpointRef` `markRef` too. Only the name means anything,
+   * so this stores nothing and works before a first commit. Does nothing when none is saved.
+   */
+  readonly markCheckpointScope: (input: {
+    readonly cwd: string;
+    readonly checkpointRef: CheckpointRef;
+    readonly markRef: CheckpointRef;
+  }) => Effect.Effect<void, VcsError>;
   readonly hasCheckpointRef: (
     input: Omit<VcsRestoreCheckpointInput, "fallbackToHead">,
   ) => Effect.Effect<boolean, VcsError>;
+  /** The folder's checkpoint refs whose full name starts with `prefix`, with their commit times. */
+  readonly listCheckpointRefs: (input: {
+    readonly cwd: string;
+    readonly prefix: string;
+  }) => Effect.Effect<
+    ReadonlyArray<{ readonly checkpointRef: CheckpointRef; readonly committedAtSeconds: number }>,
+    VcsError
+  >;
   /**
    * Names `fromCheckpointRef`'s commit `toCheckpointRef` too, keeping an existing one. False, copying
    * nothing, when the source is absent or the folder holds populated submodules (their own refs).
@@ -133,6 +153,11 @@ export interface VcsCheckpointOps {
   readonly restoreCheckpoint: (
     input: VcsRestoreCheckpointInput,
   ) => Effect.Effect<boolean, VcsError>;
+  /**
+   * Copies the index of the folder's repository and its populated submodules until the scope closes.
+   * The returned effect puts the copies back; an index it cannot copy or put back is left alone.
+   */
+  readonly saveIndex: (cwd: string) => Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
   readonly diffCheckpoints: (input: VcsDiffCheckpointsInput) => Effect.Effect<string, VcsError>;
   readonly listAuthoredPaths: (
     input: VcsListAuthoredPathsInput,

@@ -9,6 +9,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 
 import { useAgentArrivalsSeen } from "../../fwai/agentFigure/agentUnreadSign";
+import { TaskAsks } from "../../fwai/botJobs/TaskAsks";
 import { personalAgent } from "../../state/personalAgent";
 import {
   ChildThreadQuestions,
@@ -34,11 +35,18 @@ export function AgentRequestCards(props: {
   useAgentArrivalsSeen(isAgentThread);
   const awaiting = isAgentThread ? requestsForApproval(state.inbox).length : 0;
   const questions = (
-    <ChildThreadQuestions
-      threadRef={props}
-      heightStyle={props.questionsHeightStyle}
-      onInputFocusChange={props.onInputFocusChange}
-    />
+    <>
+      <TaskAsks
+        threadRef={props}
+        heightStyle={props.questionsHeightStyle}
+        onInputFocusChange={props.onInputFocusChange}
+      />
+      <ChildThreadQuestions
+        threadRef={props}
+        heightStyle={props.questionsHeightStyle}
+        onInputFocusChange={props.onInputFocusChange}
+      />
+    </>
   );
   if (requests.length === 0 && awaiting === 0) return questions;
   return (

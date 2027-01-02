@@ -53,6 +53,10 @@ const FWAI_TABLES = [
   "personal_agent",
   "fwai_chat_bot_tasks",
   "fwai_chat_bot_webhook_events",
+  "fwai_jobs",
+  "fwai_job_items",
+  "fwai_job_runs",
+  "fwai_job_ops",
 ];
 
 const ledger = (table: string) =>

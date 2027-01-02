@@ -12,6 +12,7 @@ import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails, useEnvironmentThread } from "./threads";
 import { useThreadSelection } from "./use-thread-selection";
+import { botWindow } from "../fwai/botJobs/botWindowState"; // fwai:
 
 const EMPTY_THREAD_PROJECTION_ATOM = Atom.make<EnvironmentThread | null>(null).pipe(
   Atom.withLabel("mobile-thread-projection:empty"),
@@ -71,7 +72,8 @@ function useThreadVisibleTurnItems(
   return useAtomValue(
     target.environmentId === null || target.threadId === null
       ? EMPTY_VISIBLE_TURN_ITEMS_ATOM
-      : environmentThreadDetails.visibleTurnItemsAtom({
+      : botWindow.shownRowsAtom({
+          // fwai: the Bot's window shows only the conversation
           environmentId: target.environmentId,
           threadId: target.threadId,
         }),

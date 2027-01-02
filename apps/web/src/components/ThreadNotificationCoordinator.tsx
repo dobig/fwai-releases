@@ -25,6 +25,7 @@ import { getFwaiAccountSession, getFwaiOrganizationDirectory } from "../fwaiAcco
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { modeProjectScopeKeys } from "../fwai/generalMode/generalModeSidebar"; // fwai:
 import { readProfessionalMode } from "../fwai/generalMode/professionalMode"; // fwai:
+import { threadAlertMode } from "../fwai/notifications/threadAlertMode"; // fwai:
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
@@ -216,7 +217,9 @@ export function startThreadNotifications(
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
+    const { inAppNotificationsEnabled } = getClientSettings(); // fwai: mode comes from alertMode
+    const alertMode = () => threadAlertMode(getClientSettings(), kind); // fwai: only when needed
+    const mode = alertMode(); // fwai:
     const active = activeThread();
     const title =
       kind === "completion"
@@ -235,9 +238,7 @@ export function startThreadNotifications(
         ? approvalRequesterId(state.raw.pendingRuntimeRequest?.requestedByAccountId)
         : null;
     if (hasNotificationSound(mode)) {
-      void playNotificationSound(kind, () =>
-        hasNotificationSound(getClientSettings().notificationMode),
-      );
+      void playNotificationSound(kind, () => hasNotificationSound(alertMode())); // fwai:
     }
     const threadRef = { environmentId, threadId: thread.id };
     // A thread watched in its own focused window needs no toast or OS notification.
@@ -293,7 +294,7 @@ export function startThreadNotifications(
       return;
     }
     const canShowSystemNotification = () =>
-      hasDesktopNotifications(getClientSettings().notificationMode) &&
+      hasDesktopNotifications(alertMode()) && // fwai:
       !(document.visibilityState === "visible" && document.hasFocus()) &&
       typeof Notification !== "undefined" &&
       Notification.permission === "granted";

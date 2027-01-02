@@ -14,6 +14,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -22,6 +23,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { decideThreadShareCommand } from "./ThreadShareDecider.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ChatBotStore from "../chatBot/ChatBotStore.ts";
 import { deliveryThreadIdFor, topicThreadIdFor } from "../chatBot/chatBotLanes.ts";
@@ -297,6 +299,85 @@ it.effect("revokes a link alone, or with everyone who joined through it", () =>
       ["share:kept-a"],
     );
   }).pipe(Effect.provide(layerService)),
+);
+
+it.effect(
+  "remembers a revoked single link for the relay, and nothing for an archive or delete",
+  () =>
+    Effect.gen(function* () {
+      const { orchestrator, grant } = yield* setup;
+      const service = yield* ThreadShareService.ThreadShareService;
+      const makeLink = (mode: "single" | "multi") =>
+        Effect.map(
+          service.createLink({ threadId, mode, role: "viewer", expiresIn: "1d" }),
+          (created) => created.shareId,
+        );
+      const single = yield* makeLink("single");
+      const multi = yield* makeLink("multi");
+      const archived = yield* makeLink("single");
+      yield* grant(share("share:a", "user-a"));
+      for (const shareId of [single, multi, ThreadShareId.make("share:a")]) {
+        yield* service.revoke({ threadId, shareId });
+      }
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: nextCommandId(),
+        threadId,
+      });
+
+      const listed = yield* service.listForRelay(threadId);
+      assert.deepEqual(listed.shares, []);
+      assert.deepEqual(
+        listed.revokedLinks.map((link) => link.id),
+        [single],
+      );
+      assert.notInclude(
+        listed.revokedLinks.map((link) => link.id),
+        archived,
+      );
+
+      // A deleted thread has no shares, but a revoke that had not reached the relay still goes.
+      yield* orchestrator.dispatch({ type: "thread.delete", commandId: nextCommandId(), threadId });
+      const deleted = yield* service.listForRelay(threadId);
+      assert.deepEqual(deleted.shares, []);
+      assert.deepEqual(deleted.revokedLinks, listed.revokedLinks);
+    }).pipe(Effect.provide(layerService)),
+);
+
+it.effect("keeps a link revoked again after a power loss once, and forgets expired ones", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const { thread } = yield* (yield* ProjectionStore.ProjectionStoreV2).getThreadProjection(
+      threadId,
+    );
+    const now = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z");
+    const link = {
+      ...share("share:link", "hash-link"),
+      target: { kind: "link", id: "hash-link", label: "" },
+      link: { mode: "single", expiresAt: "2026-12-08T00:00:00.000Z" },
+    } satisfies ThreadShare;
+    const decided = decideThreadShareCommand({
+      thread: {
+        ...thread,
+        shares: [link],
+        revokedLinks: [
+          { id: link.id, expiresAt: link.link.expiresAt },
+          { id: ThreadShareId.make("share:expired"), expiresAt: "2026-11-30T00:00:00.000Z" },
+        ],
+      },
+      command: {
+        type: "thread.share.revoke",
+        commandId: nextCommandId(),
+        threadId,
+        shareId: link.id,
+      },
+      now,
+    });
+    if (Result.isFailure(decided)) return assert.fail(decided.failure);
+    assert.deepEqual(decided.success.revokedLinks, [
+      { id: link.id, expiresAt: link.link.expiresAt },
+    ]);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("refuses to grant a link target directly", () =>

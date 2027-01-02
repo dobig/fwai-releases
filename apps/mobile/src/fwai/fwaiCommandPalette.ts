@@ -17,6 +17,7 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 import { chat } from "../state/chat";
 import { fwaiChatPaletteItems } from "./fwaiChatPaletteItems";
 import { fwaiInboxOfferedAtom } from "./confirmCards/confirmCardsState";
+import { fwaiPluginEnvironmentIdsAtom } from "./plugins/pluginManagementState";
 import { FWAI_INBOX_TAB_LABEL } from "./inbox/inboxCopy";
 import { useCanShareThread } from "../state/sharing";
 import { canCopyThreadAtom } from "./threadCopy/threadCopyState";
@@ -35,10 +36,11 @@ export const FWAI_ACTION_ICONS: Record<string, AppSymbolName> = {
   askColleagueAgent: "questionmark.bubble",
   linkThreads: "link",
   copyThread: "doc.on.doc",
+  managePlugins: "puzzlepiece.extension",
 };
 
 /**
- * fwai's command palette entries: fwai Bot, sharing, secrets and team settings (listed
+ * fwai's command palette entries: fwai Bot, sharing, secrets, plugins and team settings (listed
  * after Scheduled tasks), and share, `/ask`, Link with… and Copy to… for the open thread (after upstream's
  * thread actions). Memoized so the palette's own item list stays memoized.
  */
@@ -55,6 +57,7 @@ export function useFwaiPaletteActions(
   const { ask, link } = teamActions;
   const chatEnabled = useAtomValue(chat.enabledAtom);
   const inboxOffered = useAtomValue(fwaiInboxOfferedAtom);
+  const pluginsOn = useAtomValue(fwaiPluginEnvironmentIdsAtom).length > 0;
   const canCopy = useAtomValue(
     canCopyThreadAtom(activeThreadRef?.environmentId ?? ("" as EnvironmentId)),
   );
@@ -106,6 +109,17 @@ export function useFwaiPaletteActions(
         searchTerms: ["vault", "passwords", "tokens", "credentials"],
         run: () => openSettings(navigation, "SettingsSecrets"),
       },
+      ...(pluginsOn
+        ? [
+            {
+              key: "managePlugins",
+              kind: "action" as const,
+              title: gt`Manage plugins`,
+              searchTerms: ["plugins", "manage", "approve", "review", "update", "extensions"],
+              run: () => openSettings(navigation, "SettingsFwaiPlugins"),
+            },
+          ]
+        : []),
       {
         key: "team",
         kind: "action",
@@ -184,6 +198,7 @@ export function useFwaiPaletteActions(
     canCopy,
     chatEnabled,
     inboxOffered,
+    pluginsOn,
     selectTab,
   ]);
 }

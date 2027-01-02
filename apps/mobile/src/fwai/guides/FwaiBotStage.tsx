@@ -14,7 +14,7 @@ import {
   type GuideShow,
   type GuideSpot,
 } from "@t3tools/client-runtime/fwai/guides/fwaiBotShow";
-import { useMessages } from "gt-react-native";
+import { type Msg, useMessages } from "gt-react-native";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { View, type ViewStyle } from "react-native";
 import Animated, {
@@ -75,9 +75,15 @@ function spotOver(home: AgentFigureHome, flat: boolean): GuideSpot {
 
 type Part = "ask" | "reply" | "menu" | "pointer";
 
-export function FwaiBotStage(props: FeatureGuideStageProps) {
+export function FwaiBotStage(
+  props: FeatureGuideStageProps & {
+    /** What is said beside the figure on the first page. */
+    readonly scene?: { readonly ask: string | Msg; readonly reply: string | Msg };
+  },
+) {
   const { onGone, onReady, page, phase, stage, started } = props;
   const m = useMessages();
+  const said = props.scene ?? FWAI_BOT_GUIDE_SCENE;
   const reducedMotion = useReducedMotion();
   const [unavailable, setUnavailable] = useState(false);
   /** Less motion wanted, or no scene: the flat icon, and each page as it ends. */
@@ -319,14 +325,14 @@ export function FwaiBotStage(props: FeatureGuideStageProps) {
         <Fading on={playing && on.ask} style={{ right: 12, top: 14, maxWidth: 150 }}>
           <View className="rounded-2xl rounded-br-md bg-primary px-3 py-2">
             <Text maxFontSizeMultiplier={1.2} className="text-xs text-primary-foreground">
-              {m(FWAI_BOT_GUIDE_SCENE.ask)}
+              {m(said.ask)}
             </Text>
           </View>
         </Fading>
         <Fading on={playing && on.reply} style={{ left: 12, top: 62, maxWidth: 96 }}>
           <View className="rounded-2xl rounded-br-md bg-screen px-3 py-2">
             <Text maxFontSizeMultiplier={1.2} className="text-xs">
-              {m(FWAI_BOT_GUIDE_SCENE.reply)}
+              {m(said.reply)}
             </Text>
           </View>
         </Fading>

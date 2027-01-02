@@ -78,11 +78,11 @@ const launchers = {
   "a group chat request": { ...collaborator, originBotDeliveryId: "delivery-d1" },
 } as const;
 
-it.effect.each(
-  Object.entries(callers).flatMap(([name, caller]) =>
-    Object.entries(launchers).map(([who, fwaiRun]) => [name, who, caller, fwaiRun] as const),
-  ),
-)("t3_thread_launch from %s starts its thread as %s", ([, , caller, fwaiRun]) =>
+/** `t3_thread_launch` with `notifyOnCompletion` from `caller`: what it launched and the notice. */
+const launchUntilNotice = (
+  caller: OrchestrationV2ThreadShell,
+  fwaiRun: McpInvocationContext.McpInvocationScope["fwaiRun"],
+) =>
   Effect.gen(function* () {
     const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
     // The notice that the launched thread ended wakes the caller as it was at launch (3.5).
@@ -170,10 +170,49 @@ it.effect.each(
         notifyOnCompletion: true,
       })
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
-    expect(launched[0]).toMatchObject({ runtimeMode: "approval-required", ...fwaiRun });
     const ended = yield* Deferred.await(notice).pipe(Effect.timeout("5 seconds"));
+    return { launched, ended };
+  });
+
+it.effect.each(
+  Object.entries(callers).flatMap(([name, caller]) =>
+    Object.entries(launchers).map(([who, fwaiRun]) => [name, who, caller, fwaiRun] as const),
+  ),
+)("t3_thread_launch from %s starts its thread as %s", ([, , caller, fwaiRun]) =>
+  Effect.gen(function* () {
+    const { launched, ended } = yield* launchUntilNotice(caller, fwaiRun);
+    expect(launched[0]).toMatchObject({ runtimeMode: "approval-required", ...fwaiRun });
     expect(ended).toMatchObject({ type: "message.dispatch", threadId: callerId, ...fwaiRun });
   }),
+);
+
+// The notice wakes the owner's caller with the client its turn came from, still to be confirmed;
+// nobody else's turn lends one, and the launched thread borrows none.
+it.effect.each([
+  ["the owner's turn", {}],
+  ["a colleague's turn", collaborator],
+  ["a group chat request's turn", { originBotDeliveryId: "delivery-d1" }],
+  ["an unattended turn", { unattended: true }],
+] as const)(
+  "the notice that a thread %s launched ended borrows its client only from the owner",
+  ([, who]) =>
+    Effect.gen(function* () {
+      const { launched, ended } = yield* launchUntilNotice(callers["background work"], {
+        ...who,
+        originClientSessionId: "session-phone",
+      });
+      expect(launched[0]).not.toHaveProperty("originClientSessionId");
+      if (Object.keys(who).length === 0) {
+        expect(ended).toMatchObject({
+          originClientSessionId: "session-phone",
+          inheritedOriginClient: true,
+        });
+      } else {
+        expect(ended).toMatchObject(who);
+        expect(ended).not.toHaveProperty("originClientSessionId");
+        expect(ended).not.toHaveProperty("inheritedOriginClient");
+      }
+    }),
 );
 
 const targetId = ThreadId.make("thread:supervised-target");

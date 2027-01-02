@@ -2,6 +2,8 @@ import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  AGENT_HANDLE_REQUEST,
+  agentRequestAwaitsOwner,
   AgentRequestId,
   EMPTY_PERSONAL_AGENT_PERMISSIONS,
   EnvironmentId,
@@ -11,8 +13,10 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   type AgentDecision,
+  type AgentEnvironmentRecord,
   type AgentProposal,
   type AgentProposedAction,
   type AgentRequest,
@@ -23,18 +27,27 @@ import {
   type PersonalAgentPermissions,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { AgentCommandMessage } from "@t3tools/contracts/fwai/relayApi";
+import {
+  AGENT_ENVIRONMENT_KEY,
+  AgentCommandMessage,
+  AgentEnvironmentMessage,
+  AgentRequestMessage,
+  RELAY_MESSAGES_MAX_BODY_BYTES,
+  relayMessageJsonBytes,
+} from "@t3tools/contracts/fwai/relayApi";
 import type { RelayAgentDelivery, RelayAgentExecutionRequest } from "@t3tools/contracts/relay";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import { decideRule } from "@t3tools/shared/fwaiAgentRequestRules";
+import { agentStateOf, decideRule, proposeRule } from "@t3tools/shared/fwaiAgentRequestRules";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -48,8 +61,10 @@ import {
 } from "../fwai/agentMessages/AgentChannelLocal.ts";
 import { makeAgentRows, newRow, type AgentRow } from "../fwai/agentMessages/agentRows.ts";
 import * as RelayMessageChannel from "../fwai/relayMessages/RelayMessageChannel.ts";
+import { RelayMessageInvalid } from "../fwai/relayMessages/RelayMessageCore.ts";
 import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import { claudeRuntimeQueryPolicyForRuntimePolicy } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { RuntimePolicyV2 } from "../orchestration-v2/RuntimePolicy.ts";
 import createAgentTables from "../persistence/fwai/Migrations/028_AgentRequests.ts";
@@ -58,6 +73,7 @@ import * as ProviderInstanceRegistryHydration from "../provider/ProviderInstance
 import * as ProviderInstanceRegistryMutator from "../provider/ProviderInstanceRegistryMutator.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ThreadShareService from "../threadShare/ThreadShareService.ts";
+import { newOpenedThread } from "./agentOpenedThreads.ts";
 import { personalAgentRuntimePolicy } from "./personalAgentPolicy.ts";
 import * as PersonalAgentRelay from "./PersonalAgentRelay.ts";
 import * as PersonalAgentRuntimePolicy from "./PersonalAgentRuntimePolicy.ts";
@@ -285,6 +301,12 @@ function makeWorld(
       userMessageId: string;
       status: string;
       linkTask?: { linkId: string };
+      ordinal?: number;
+      restartContinuationOfRunId?: string;
+      originClientSessionId?: string;
+      actingAccountId?: string;
+      originBotDeliveryId?: string;
+      unattended?: boolean;
     }>;
     /** The stored window; its mode and name are as this version makes them unless said. */
     readonly window?: {
@@ -305,6 +327,8 @@ function makeWorld(
     readonly reports?: Readonly<Record<string, ProviderStatus>>;
     /** The real registry and settings, instead of instances that are always there. */
     readonly registry?: Layer.Layer<RegistryServices>;
+    /** The request as the relay holds it once proposed, where not a pending one with it. */
+    readonly proposed?: (id: string, proposal: AgentProposal) => AgentRequest;
   } = {},
 ) {
   const runs = [...(input.runs ?? [])];
@@ -317,6 +341,8 @@ function makeWorld(
     claimAnswerLost: false,
     releaseLost: false,
     turnOnAnswerLost: false,
+    /** The relay cannot be told how an approved action went. */
+    reportLost: false,
     unlinked: false,
     /** How the next notices fail: for a while, or as a command id another thread used. */
     notices: null as null | "transient" | "used",
@@ -325,6 +351,8 @@ function makeWorld(
      * rejected, which stays recorded under its command id; an accepted id only replays.
      */
     strictThreads: false,
+    /** Ended runs wait for the server's restart to continue them. */
+    restartPending: false,
   };
   const rejectedCommands = new Set<string>();
   const acceptedCommands = new Set<string>();
@@ -332,6 +360,13 @@ function makeWorld(
   const during = {
     claim: Effect.void as Effect.Effect<void>,
     setup: Effect.void as Effect.Effect<void>,
+    turnOn: Effect.void as Effect.Effect<void>,
+    /** After the relay read the inbox a sync returns, before that answer arrives. */
+    sync: Effect.void as Effect.Effect<void>,
+    /** As a command reaches the orchestrator. */
+    dispatch: (_command: OrchestrationV2ServerCommand): Effect.Effect<void> => Effect.void,
+    /** As a message leaves on the channel. */
+    send: (_type: string): Effect.Effect<void> => Effect.void,
   };
   let projectsCreated = 0;
   const priorAsked: Array<string> = [];
@@ -411,16 +446,19 @@ function makeWorld(
     dispatch: (command: OrchestrationV2ServerCommand) =>
       Effect.suspend(() => strictNotice(command) ?? dispatchNow(command)),
     getThreadShell: (threadId: string) => Effect.succeed(shells.get(threadId) ?? null),
-    restartContinuationPending: () => Effect.succeed(false),
+    restartContinuationPending: () => Effect.sync(() => faults.restartPending),
+    delegatedTaskResultPending: () => Effect.succeed(false),
     getThreadRecords: (threadId: string) =>
       Effect.succeed({
         thread: {
           id: threadId,
           deletedAt: null,
           archivedAt: null,
+          lineage: { parentThreadId: null },
           ...(input.window ?? { runtimeMode: "full-access", titleRenamed: true }),
         },
         runs: runs.filter((run) => run.threadId === undefined || run.threadId === threadId),
+        contextTransfers: [],
         messages: [],
         subagents: [],
         providerThreads: [],
@@ -472,6 +510,7 @@ function makeWorld(
         }
         return { sequence: dispatched.length, storedEvents: [] };
       }),
+      Effect.tap(() => during.dispatch(command)),
     );
   }
 
@@ -508,7 +547,7 @@ function makeWorld(
         return {
           agent: enabled ? { environmentId: ENV, threadId: agentThread, enabledAt: "now" } : null,
         };
-      }),
+      }).pipe(Effect.tap(() => (enabled ? Effect.suspend(() => during.turnOn) : Effect.void))),
     colleagues: Effect.succeed({
       colleagues: [
         { accountId: "user_alice", username: "fwai-share-alice" },
@@ -520,9 +559,9 @@ function makeWorld(
         created.push(payload);
         return { outcome: "created" as const, request: request() };
       }),
-    sync: Effect.sync(() => {
+    sync: Effect.suspend(() => {
       relaySyncs += 1;
-      return faults.unlinked
+      const answer = faults.unlinked
         ? "unlinked"
         : {
             agent:
@@ -533,9 +572,10 @@ function makeWorld(
                     threadId: agentThread,
                     enabledAt: "now",
                   },
-            inbox: input.inbox ?? [],
+            inbox: [...(input.inbox ?? [])],
             outbox: [],
           };
+      return Effect.as(during.sync, answer);
     }),
     prior: (id) =>
       Effect.sync(() => {
@@ -545,7 +585,10 @@ function makeWorld(
     propose: (id, proposal) =>
       Effect.sync(() => {
         proposals.push({ id, proposal });
-        return { request: request({ id: AgentRequestId.make(id), proposal }) };
+        return {
+          request:
+            input.proposed?.(id, proposal) ?? request({ id: AgentRequestId.make(id), proposal }),
+        };
       }),
     decideByRules: (id, decision) =>
       Effect.sync(() => {
@@ -554,6 +597,7 @@ function makeWorld(
       }),
     reportExecution: (id, report) =>
       Effect.sync(() => {
+        if (faults.reportLost) return null;
         reports.push({ id, report });
         return {
           request: request({
@@ -561,7 +605,10 @@ function makeWorld(
             decision: {
               by: "alice",
               at: "t",
-              action: { kind: "send_to_thread", threadId: GATEWAY_THREAD },
+              action:
+                report.detail === "Your agent may handle this."
+                  ? AGENT_HANDLE_REQUEST
+                  : { kind: "send_to_thread", threadId: GATEWAY_THREAD },
               text: "x",
               reason: null,
             },
@@ -650,18 +697,25 @@ function makeWorld(
     NodeCryptoLayer.layer,
     scopeFixture,
   );
+  /** The account this computer is linked to; a test switches it. */
+  const linked = { binding: ALICE_BINDING as typeof ALICE_BINDING | null };
   const channelDeps = Layer.mergeAll(
     agentTables,
     Layer.succeed(RelayMessageChannel.RelayMessageChannel, {
+      // As the channel takes a message: one too large is refused, and nothing is written.
       send: (message: { readonly type: string; readonly key: string; readonly body: unknown }) =>
-        Effect.sync(() => {
-          sent.push(message);
-          return `message-${sent.length}`;
-        }),
+        relayMessageJsonBytes(message.body) > RELAY_MESSAGES_MAX_BODY_BYTES
+          ? Effect.fail(new RelayMessageInvalid({ reason: "body too large" }))
+          : Effect.sync(() => {
+              sent.push(message);
+              return `message-${sent.length}`;
+            }).pipe(Effect.tap(() => during.send(message.type))),
+      reconnected: Stream.empty,
+      bindings: Stream.empty,
     } as unknown as RelayMessageChannel.RelayMessageChannel["Service"]),
     Layer.succeed(RelayMessageChannel.RelayMessageBinding, {
-      read: Effect.succeed(ALICE_BINDING),
-      peek: Effect.succeed(ALICE_BINDING),
+      read: Effect.sync(() => linked.binding),
+      peek: Effect.sync(() => linked.binding),
     }),
     AgentChannelSignals.layer,
   );
@@ -683,8 +737,10 @@ function makeWorld(
     relayWrites,
     faults,
     rejectedCommands,
+    acceptedCommands,
     during,
     projectsCreated: () => projectsCreated,
+    linked,
   };
 }
 
@@ -959,7 +1015,8 @@ describe("personal agent runtime policy", () => {
       ...PersonalAgentStore.EMPTY_PERSONAL_AGENT_CONFIG,
       threadId: AGENT_THREAD,
       directory: AGENT_DIR,
-      permissions,
+      // What colleagues' requests wait for is not asked of the owner's own messages.
+      permissions: { ...permissions, handle: "ask" },
     });
     const thread = (id: ThreadId) =>
       ({
@@ -1314,6 +1371,29 @@ describe("PersonalAgentService", () => {
       expect(stops).toEqual([
         expect.objectContaining({ threadId: REQUEST_THREAD, runId: "run-triage" }),
       ]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("does not act on the sync's copy of a request a push closed meanwhile", () => {
+    const inbox: Array<AgentRequest> = [];
+    const world = makeWorld({ inbox });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      inbox.push(request());
+      // The relay read it as pending; the owner answers it before that sync's answer arrives.
+      world.during.sync = Effect.gen(function* () {
+        world.during.sync = Effect.void;
+        yield* service.receive(
+          delivery("decided", request({ status: "replied", reply: { text: "2", at: "t" } })),
+        );
+      });
+      yield* service.sync;
+      expect(
+        world.dispatched.filter(
+          (command) => "threadId" in command && command.threadId === REQUEST_THREAD,
+        ),
+      ).toEqual([]);
     }).pipe(Effect.provide(world.layer));
   });
 
@@ -2129,6 +2209,442 @@ describe("PersonalAgentService", () => {
   });
 });
 
+describe("a colleague's request before the owner's consent", () => {
+  const asking = { permissions: { ...startPermissions, handle: "ask" as const } };
+  const decided = (
+    status: AgentRequest["status"],
+    action: AgentProposedAction,
+    execution: AgentRequest["execution"],
+  ) =>
+    request({
+      status,
+      decision: { by: "alice", at: "2026-11-12T10:30:00.000Z", action, text: "", reason: null },
+      execution,
+    });
+  const consented = (state: "pending" | "done") =>
+    decided("accepted", AGENT_HANDLE_REQUEST, {
+      state,
+      detail: null,
+      result: null,
+      updatedAt: "2026-11-12T10:30:00.000Z",
+    });
+  const receive = (value: AgentRequest) =>
+    Effect.flatMap(PersonalAgentService.PersonalAgentService, (service) =>
+      service.receive(delivery("request", value)),
+    );
+
+  it.effect.each(["codex", "claudeAgent"] as const)(
+    "on %s only puts it before the owner: no thread, no message, no earlier requests read",
+    (driver) => {
+      const world = makeWorld({ driver, config: asking });
+      return Effect.gen(function* () {
+        yield* receive(request());
+        expect(world.dispatched).toEqual([]);
+        expect(world.priorAsked).toEqual([]);
+        expect(world.proposals).toEqual([
+          {
+            id: "areq_1",
+            proposal: expect.objectContaining({
+              action: AGENT_HANDLE_REQUEST,
+              draft: "",
+              suspicious: ["Asks for SSH keys"],
+            }),
+          },
+        ]);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("waits, however often it is seen, once the owner was asked", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      const proposal = {
+        summary: "s",
+        action: AGENT_HANDLE_REQUEST,
+        draft: "",
+        disclosure: [],
+        suspicious: [],
+        proposedAt: "2026-11-12T10:10:00.000Z",
+      };
+      yield* receive(request({ proposal }));
+      yield* receive(request({ proposal }));
+      expect([world.dispatched, world.proposals]).toEqual([[], []]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect.each(["codex", "claudeAgent"] as const)(
+    "on %s starts triage once the owner allows it, and records that first",
+    (driver) => {
+      const world = makeWorld({ driver, config: asking });
+      return Effect.gen(function* () {
+        yield* receive(consented("pending"));
+        expect(world.reports.map(({ report }) => report.state)).toEqual(["done"]);
+        expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+        // Nothing more is allowed than the owner's settings say.
+        expect(
+          yield* Effect.flatMap(PersonalAgentStore.PersonalAgentStore, (s) => s.get),
+        ).toMatchObject({ requestScopes: [], permissions: asking.permissions });
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("starts triage on a later sync when it stopped right after the consent", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      yield* receive(consented("done"));
+      expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+      expect(world.reports).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("starts nothing until the consent is recorded, then once", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      world.faults.reportLost = true;
+      yield* receive(consented("pending"));
+      expect(world.dispatched).toEqual([]);
+      world.faults.reportLost = false;
+      yield* receive(consented("pending"));
+      yield* receive(consented("done"));
+      expect(
+        messagesTo(world.dispatched, REQUEST_THREAD).map(({ commandId }) => commandId),
+      ).toEqual(expect.arrayContaining(["personal-agent:triage:areq_1"]));
+      expect(
+        new Set(messagesTo(world.dispatched, REQUEST_THREAD).map((m) => m.commandId)).size,
+      ).toBe(1);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("starts the turn of a request thread that was made just before a restart", () => {
+    const world = makeWorld({ config: asking });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return Effect.gen(function* () {
+      yield* receive(consented("done"));
+      expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("hands a request it could not work out back to the owner", () => {
+    const consentedAt = "2026-11-12T10:30:00.000Z";
+    const ended = (id: string) => ({
+      id: `run-${id}`,
+      userMessageId: `personal-agent:${id}:areq_1`,
+      status: "failed",
+      threadId: REQUEST_THREAD,
+    });
+    const world = makeWorld({
+      config: asking,
+      runs: [
+        ended("triage"),
+        {
+          ...ended("triage-again"),
+          userMessageId: `personal-agent:triage-again:areq_1:${consentedAt}`,
+        },
+      ] as never,
+    });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return Effect.gen(function* () {
+      yield* receive(consented("done"));
+      expect(world.dispatched).toEqual([]);
+      expect(world.proposals).toEqual([
+        {
+          id: "areq_1",
+          proposal: expect.objectContaining({ action: { kind: "answer" }, draft: "" }),
+        },
+      ]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("dates a proposal after the consent, although this computer's clock is behind", () => {
+    const world = makeWorld({ config: asking, inbox: [consented("done")] });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      yield* service.propose({
+        callerThreadId: REQUEST_THREAD,
+        requestId: "areq_1",
+        proposal: {
+          summary: "s",
+          action: { kind: "answer" },
+          draft: "d",
+          disclosure: [],
+          suspicious: [],
+        },
+      });
+      const { proposedAt } = world.proposals[0]!.proposal as { proposedAt: string };
+      expect(proposedAt > "2026-11-12T10:30:00.000Z").toBe(true);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  const run = (id: string, status: string) => ({
+    id: `run-${id}`,
+    userMessageId: `personal-agent:${id}`,
+    status,
+    threadId: REQUEST_THREAD,
+  });
+
+  it.effect.each([
+    ["ended", [run("triage:areq_1", "completed")], 0],
+    ["still running", [run("triage:areq_1", "running")], 1],
+    ["ended twice", [run("triage:areq_1", "failed"), run("triage-again:areq_1", "failed")], 0],
+  ] as const)(
+    "asks again for one that came back from an earlier consent, whose turn %s",
+    ([, runs, stopped]) => {
+      const world = makeWorld({ config: asking, runs: runs as never });
+      world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+      return Effect.gen(function* () {
+        yield* receive(request());
+        expect(world.proposals.map(({ proposal }) => proposal)).toEqual([
+          expect.objectContaining({ action: AGENT_HANDLE_REQUEST }),
+        ]);
+        expect(messagesTo(world.dispatched, REQUEST_THREAD)).toEqual([]);
+        expect(world.dispatched.map(({ type }) => type)).toEqual(
+          Array.from({ length: stopped }, () => "run.interrupt"),
+        );
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("tries again after a second consent, although the first came to nothing", () => {
+    const runs = [run("triage:areq_1", "failed"), run("triage-again:areq_1", "failed")];
+    const world = makeWorld({ config: asking, runs: runs as never });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return Effect.gen(function* () {
+      yield* receive(consented("pending"));
+      expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+      expect(world.proposals).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("lets no turn answer over the owner's head while the consent is asked for", () => {
+    const world = makeWorld({ config: asking, inbox: [request()] });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      const before = world.proposals.length;
+      const error = yield* service
+        .propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: {
+            summary: "s",
+            action: { kind: "answer" },
+            draft: "d",
+            disclosure: [],
+            suspicious: [],
+          },
+        })
+        .pipe(Effect.flip);
+      expect([error.reason, world.proposals.length]).toEqual(["not_permitted", before]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("takes no word of an old turn while the Bot is turned on again", () => {
+    // Turned off on a phone meanwhile, so the relay asks the owner again; this computer has not heard.
+    const inbox = [consented("done")];
+    const world = makeWorld({ config: asking, inbox });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      let said: string | undefined;
+      world.during.turnOn = service
+        .propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: {
+            summary: "s",
+            action: { kind: "answer" },
+            draft: "d",
+            disclosure: [],
+            suspicious: [],
+          },
+        })
+        .pipe(
+          Effect.flip,
+          Effect.map((error) => void (said = error.reason)),
+          Effect.orElseSucceed(() => void (said = "taken")),
+        );
+      inbox[0] = request();
+      yield* service.setEnabled({ enabled: true });
+      expect(said).toBe("relay_unavailable");
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("stops the turn of an allowed request when the Bot is turned off", () => {
+    const world = makeWorld({
+      config: asking,
+      inbox: [consented("done")],
+      runs: [run("triage:areq_1", "running")] as never,
+    });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      yield* service.setEnabled({ enabled: false });
+      expect(world.dispatched).toContainEqual(
+        expect.objectContaining({ type: "run.interrupt", threadId: REQUEST_THREAD }),
+      );
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("does nothing with one the owner declined, or allowed while the Bot is off", () =>
+    Effect.gen(function* () {
+      const off = { ...asking, enabled: false };
+      for (const [config, value] of [
+        [asking, decided("rejected", { kind: "decline" }, null)],
+        [off, consented("pending")],
+      ] as const) {
+        const world = makeWorld({ config });
+        yield* receive(value).pipe(Effect.provide(world.layer));
+        expect([world.dispatched, world.proposals, world.reports]).toEqual([[], [], []]);
+      }
+    }),
+  );
+
+  it.effect("does not take the agent's own word for the consent", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const error = yield* service
+        .propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: {
+            summary: "s",
+            action: AGENT_HANDLE_REQUEST,
+            draft: "",
+            disclosure: [],
+            suspicious: [],
+          },
+        })
+        .pipe(Effect.flip);
+      expect(error.reason).toBe("not_permitted");
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect.each([
+    ["a Bot from before the setting", {}],
+    ["one set to auto", { permissions: { ...permissions, handle: "auto" as const } }],
+  ] as const)("%s starts triage at once", ([, config]) => {
+    const world = makeWorld({ config });
+    return Effect.gen(function* () {
+      yield* receive(request());
+      expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+      expect(world.proposals).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("stays on when a client from before it saves the permissions", () => {
+    const world = makeWorld({ config: asking });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      expect((yield* service.setPermissions(permissions)).permissions.handle).toBe("ask");
+      const unset = { ...permissions, handle: undefined } as never;
+      expect((yield* service.setPermissions(unset)).permissions.handle).toBe("ask");
+      const lifted = yield* service.configure({ permissions: { handle: "auto" } });
+      expect(lifted.permissions.handle).toBe("auto");
+    }).pipe(Effect.provide(world.layer));
+  });
+});
+
+describe("the report of a thread the window opened", () => {
+  const OPENED = ThreadId.make("opened-thread");
+  const phone = "session-phone";
+  const reportOf = (source: object) => {
+    const world = makeWorld({
+      config: {
+        openedThreads: [
+          newOpenedThread({
+            threadId: OPENED,
+            windowId: AGENT_THREAD,
+            runId: RunId.make("run-open"),
+          }),
+        ],
+      },
+      runs: [
+        {
+          threadId: AGENT_THREAD,
+          id: "run-open",
+          userMessageId: "open-it",
+          status: "completed",
+          originClientSessionId: phone,
+          ...source,
+        },
+        // The owner went on from the laptop after it opened the thread.
+        {
+          threadId: AGENT_THREAD,
+          id: "run-later",
+          userMessageId: "something-else",
+          status: "completed",
+          originClientSessionId: "session-laptop",
+        },
+        { threadId: OPENED, id: "run-done", userMessageId: "fix-it", status: "completed" },
+      ],
+    });
+    return Effect.gen(function* () {
+      yield* (yield* PersonalAgentService.PersonalAgentService).reportOpenedThread(OPENED);
+      const reports = messagesTo(world.dispatched, AGENT_THREAD).filter(
+        (command) => command.messageId === "personal-agent:opened-thread-done:run-done",
+      );
+      expect(reports).toHaveLength(1);
+      return reports[0]!;
+    }).pipe(Effect.provide(world.layer));
+  };
+
+  it.effect("wakes the window with the client of the owner's turn that opened it", () =>
+    Effect.gen(function* () {
+      const report = yield* reportOf({});
+      expect(report.originClientSessionId).toBe(phone);
+      expect(report.inheritedOriginClient).toBe(true);
+      expect(report.actingAccountId).toBeUndefined();
+    }),
+  );
+
+  it.effect.each([
+    ["a colleague's", { actingAccountId: "bob" }],
+    ["a group chat's", { originBotDeliveryId: "delivery-1" }],
+    ["a scheduled or webhook's", { unattended: true }],
+  ] as const)("lends no client when %s turn opened it", ([, source]) =>
+    Effect.gen(function* () {
+      const report = yield* reportOf(source);
+      expect(report).not.toHaveProperty("originClientSessionId");
+      expect(report).not.toHaveProperty("inheritedOriginClient");
+      expect(report).toMatchObject(source);
+    }),
+  );
+
+  it.effect("a colleague's request and its answer wake nothing with a client", () => {
+    const world = makeWorld({
+      runs: [
+        {
+          id: "run-owner",
+          userMessageId: "mine",
+          status: "completed",
+          originClientSessionId: phone,
+        },
+      ],
+    });
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.receive(delivery("request", request()));
+      yield* service.receive(
+        delivery("reply", request({ status: "replied", reply: { text: "Two plans.", at: "t" } })),
+      );
+      const wakes = world.dispatched.filter((command) => command.type === "message.dispatch");
+      expect(wakes.map((wake) => wake.messageId)).toEqual(
+        expect.arrayContaining([
+          "personal-agent:triage:areq_1",
+          "personal-agent:wake:areq_1:replied",
+        ]),
+      );
+      for (const wake of wakes) {
+        expect(wake).not.toHaveProperty("originClientSessionId");
+        expect(wake).not.toHaveProperty("inheritedOriginClient");
+      }
+    }).pipe(Effect.provide(world.layer));
+  });
+});
+
 it.effect("is off while its computer is not linked, and as the relay says once it is again", () => {
   const world = makeWorld();
   return Effect.gen(function* () {
@@ -2148,6 +2664,309 @@ it.effect("is off while its computer is not linked, and as the relay says once i
     yield* service.sync;
     expect((yield* service.getState).enabled).toBe(true);
   }).pipe(Effect.provide(world.layer));
+});
+
+/** Approved work is over and its result reported; the agent has drafted nothing since. */
+const finishedWithoutDraft = request({
+  ...approvedWithoutDraft("send_to_thread"),
+  execution: {
+    state: "done",
+    detail: "Your thread finished the work.",
+    result: "Introspection returns organization: null for inactive orgs.",
+    updatedAt: "2026-11-12T11:00:00.000Z",
+  },
+});
+
+/** Where each kind's turn comes in the request's thread; a restart's run follows its own. */
+const turnOrder = (kind: string) =>
+  2 * ["triage", "result", "result-again", "result-reminder"].indexOf(kind);
+
+/** A turn of the request's thread, started by the service's message of that kind. */
+const requestTurn = (kind: string, status: string) => ({
+  threadId: REQUEST_THREAD,
+  id: `run-${kind}`,
+  ordinal: turnOrder(kind),
+  userMessageId: `personal-agent:${kind}:areq_1`,
+  status,
+});
+
+/** The run a restart continues that turn in; it carries no mark of the service's message. */
+const continuedTurn = (kind: string, status: string) => ({
+  threadId: REQUEST_THREAD,
+  id: `run-${kind}-continued`,
+  ordinal: turnOrder(kind) + 1,
+  userMessageId: `message:restart-continuation:run-${kind}`,
+  restartContinuationOfRunId: `run-${kind}`,
+  status,
+});
+
+const ownerAnswer = (text: string): AgentDecision => ({
+  decision: "accept",
+  action: { kind: "answer" },
+  text,
+});
+
+describe("approved work whose answer is not drafted", () => {
+  /** Its thread is there: the drafting turn already ran in it. */
+  const stuckWorld = (
+    inbox: ReadonlyArray<AgentRequest>,
+    runs: ReadonlyArray<ReturnType<typeof requestTurn> | ReturnType<typeof continuedTurn>>,
+    proposed?: (id: string, proposal: AgentProposal) => AgentRequest,
+  ) => {
+    const world = makeWorld({
+      config: { permissions: startPermissions },
+      inbox,
+      runs,
+      ...(proposed === undefined ? {} : { proposed }),
+    });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    world.faults.strictThreads = true;
+    for (const run of runs) world.acceptedCommands.add(run.userMessageId);
+    return world;
+  };
+  const toRequestThread = (world: ReturnType<typeof makeWorld>) =>
+    messagesTo(world.dispatched, REQUEST_THREAD).map((message) => message.commandId);
+  const proposedOn = (value: AgentRequest, proposal: AgentProposal, at: string) => {
+    const proposed = proposeRule(value, proposal, at);
+    if (!proposed.ok) throw new Error("The relay refused the proposal.");
+    return proposed.value;
+  };
+
+  it.effect.each([{ first: "result" }, { first: "result-again" }])(
+    "reminds once after the $first turn ended without a draft, then the owner answers",
+    ({ first }) => {
+      const inbox = [finishedWithoutDraft];
+      const world = stuckWorld(inbox, [requestTurn(first, "failed")]);
+      // An older version sent the first id before the thread existed.
+      if (first === "result-again") world.rejectedCommands.add("personal-agent:result:areq_1");
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        // Without a newer draft the owner can neither answer nor decline it.
+        expect(
+          decideRule(finishedWithoutDraft, ownerAnswer("x"), "alice", "2026-11-12T11:02:00.000Z")
+            .ok,
+        ).toBe(false);
+        yield* service.sync;
+        yield* service.sync;
+        expect(toRequestThread(world)).toEqual(["personal-agent:result-reminder:areq_1"]);
+        world.runs.push(requestTurn("result-reminder", "running"));
+        yield* service.sync;
+        expect(world.proposals).toEqual([]);
+        world.runs.at(-1)!.status = "failed";
+        yield* service.sync;
+        expect(world.proposals).toHaveLength(1);
+        const proposal = world.proposals[0]!.proposal as AgentProposal;
+        expect(proposal).toMatchObject({ action: { kind: "answer" }, draft: "" });
+        const card = proposedOn(finishedWithoutDraft, proposal, "2026-11-12T11:05:00.000Z");
+        expect(agentRequestAwaitsOwner(card)).toBe(true);
+        inbox[0] = card;
+        yield* service.sync;
+        expect(world.proposals).toHaveLength(1);
+        expect(toRequestThread(world)).toHaveLength(1);
+        // Nothing reached the requester before the owner answered.
+        expect(messagesTo(world.dispatched, "bob-thread")).toEqual([]);
+
+        const answered = decideRule(
+          card,
+          ownerAnswer("Inactive orgs come back as organization: null."),
+          "alice",
+          "2026-11-12T11:06:00.000Z",
+        );
+        if (!answered.ok || answered.value.kind !== "updated") {
+          return yield* Effect.die(new Error("The owner could not answer."));
+        }
+        inbox.length = 0;
+        yield* service.receive(delivery("reply", answered.value.request));
+        yield* service.sync;
+        const replies = messagesTo(world.dispatched, "bob-thread");
+        expect(replies).toHaveLength(1);
+        expect(replies[0]?.text).toContain("Inactive orgs come back as organization: null.");
+        expect(world.dispatched.some((command) => command.type === "link_task.assign")).toBe(false);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect.each([
+    { status: "queued", restartPending: false, continued: false },
+    { status: "running", restartPending: false, continued: false },
+    { status: "interrupted", restartPending: true, continued: false },
+    { status: "interrupted", restartPending: false, continued: true },
+  ])(
+    "neither reminds nor hands back while the drafting turn is $status (restart pending: $restartPending, continued: $continued)",
+    ({ status, restartPending, continued }) => {
+      const world = stuckWorld(
+        [finishedWithoutDraft],
+        [requestTurn("result", status), ...(continued ? [continuedTurn("result", "running")] : [])],
+      );
+      world.faults.restartPending = restartPending;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* service.sync;
+        yield* service.sync;
+        expect(toRequestThread(world)).toEqual([]);
+        expect(world.proposals).toEqual([]);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("does not hand back while a restart continues the reminder's turn", () => {
+    const world = stuckWorld(
+      [finishedWithoutDraft],
+      [
+        requestTurn("result", "failed"),
+        requestTurn("result-reminder", "interrupted"),
+        continuedTurn("result-reminder", "running"),
+      ],
+    );
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      yield* service.sync;
+      expect(toRequestThread(world)).toEqual([]);
+      expect(world.proposals).toEqual([]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect.each([{ kind: "result" }, { kind: "result-reminder" }])(
+    "stops the $kind turn a restart continued when the request closes",
+    ({ kind }) => {
+      const world = makeWorld({
+        runs: [requestTurn(kind, "interrupted"), continuedTurn(kind, "running")],
+      });
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* service.receive(
+          delivery("decided", request({ status: "replied", reply: { text: "2", at: "t" } })),
+        );
+        const stops = world.dispatched.filter((command) => command.type === "run.interrupt");
+        expect(stops).toEqual([
+          expect.objectContaining({ threadId: REQUEST_THREAD, runId: `run-${kind}-continued` }),
+        ]);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect("neither reminds nor hands back when a draft lands while a sync is out", () => {
+    const inbox = [finishedWithoutDraft];
+    const proposedAt = "2026-11-12T11:01:00.000Z";
+    const world = stuckWorld(inbox, [requestTurn("result", "running")], (_id, proposal) =>
+      proposedOn(finishedWithoutDraft, proposal, proposedAt),
+    );
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.sync;
+      // The turn drafts and ends after the relay read the inbox this sync brings back.
+      world.during.sync = Effect.gen(function* () {
+        world.during.sync = Effect.void;
+        yield* service.propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: answerDraft,
+        });
+        world.runs[0]!.status = "completed";
+        inbox[0] = proposedOn(
+          finishedWithoutDraft,
+          world.proposals[0]!.proposal as never,
+          proposedAt,
+        );
+      }).pipe(Effect.orDie);
+      yield* service.sync;
+      yield* service.sync;
+      expect(toRequestThread(world)).toEqual([]);
+      expect(world.proposals.map(({ proposal }) => proposal)).toEqual([
+        expect.objectContaining({ draft: answerDraft.draft }),
+      ]);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect("reports on the next sync a result the relay could not take, and drafts once", () => {
+    const inbox: Array<AgentRequest> = inboxWhileRunning("send_to_thread");
+    const world = makeWorld({ config: { permissions: startPermissions }, inbox });
+    world.faults.strictThreads = true;
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* service.receive(delivery("decided", approvedWithoutDraft("send_to_thread")));
+      // This start's first sync is done before the work ends.
+      yield* service.sync;
+      world.faults.reportLost = true;
+      yield* runWork(service, world, "send_to_thread");
+      expect(world.reports.map(({ report }) => report.state)).toEqual(["running"]);
+      world.faults.reportLost = false;
+      yield* service.sync;
+      expect(world.reports.map(({ report }) => report.state)).toEqual(["running", "done"]);
+      expect(toRequestThread(world)).toEqual(["personal-agent:result:areq_1"]);
+      // The relay now holds it as done; its draft is under way.
+      inbox[0] = finishedWithoutDraft;
+      world.runs.push(requestTurn("result", "running"));
+      yield* service.sync;
+      expect(world.reports).toHaveLength(2);
+      expect(toRequestThread(world)).toHaveLength(1);
+      expect(
+        world.dispatched.filter((command) => command.type === "link_task.assign"),
+      ).toHaveLength(1);
+    }).pipe(Effect.provide(world.layer));
+  });
+
+  it.effect(
+    "reports after a restart a result whose running and done reports were both lost, and runs it once",
+    () => {
+      // The relay still holds it as pending; the work ran to its end before the restart.
+      const world = makeWorld({
+        config: { permissions: startPermissions },
+        inbox: [approvedWithoutDraft("send_to_thread")],
+        runs: [
+          {
+            threadId: GATEWAY_THREAD,
+            id: workEnded.id,
+            userMessageId: "m-1",
+            status: "completed",
+            linkTask: { linkId: "agent:areq_1" },
+          },
+        ],
+      });
+      world.faults.strictThreads = true;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* service.sync;
+        expect(world.reports.map(({ report }) => report.state)).toEqual(["done"]);
+        expect(toRequestThread(world)).toEqual(["personal-agent:result:areq_1"]);
+        expect(world.dispatched.some((command) => command.type === "link_task.assign")).toBe(false);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
+
+  it.effect.each([
+    { started: "a sync", syncedBefore: true },
+    { started: "a push before this start's first sync", syncedBefore: false },
+  ])(
+    "reports a result whose running and done reports were both lost, started by $started, and runs it once",
+    ({ syncedBefore }) => {
+      // The relay never took the running report, so it still holds the request as pending.
+      const inbox: Array<AgentRequest> = [approvedWithoutDraft("send_to_thread")];
+      const world = makeWorld({ config: { permissions: startPermissions }, inbox });
+      world.faults.strictThreads = true;
+      world.faults.reportLost = true;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        if (syncedBefore) yield* service.sync;
+        else yield* service.receive(delivery("decided", approvedWithoutDraft("send_to_thread")));
+        yield* runWork(service, world, "send_to_thread");
+        expect(world.reports).toEqual([]);
+        world.faults.reportLost = false;
+        yield* service.sync;
+        expect(world.reports.map(({ report }) => report.state)).toEqual(["done"]);
+        expect(toRequestThread(world)).toEqual(["personal-agent:result:areq_1"]);
+        inbox[0] = finishedWithoutDraft;
+        world.runs.push(requestTurn("result", "running"));
+        yield* service.sync;
+        expect(world.reports).toHaveLength(1);
+        expect(toRequestThread(world)).toHaveLength(1);
+        expect(
+          world.dispatched.filter((command) => command.type === "link_task.assign"),
+        ).toHaveLength(1);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
 });
 
 describe("on the message channel", () => {
@@ -2241,6 +3060,32 @@ describe("on the message channel", () => {
     }).pipe(Effect.provide(world.channelLayer));
   });
 
+  it.effect("goes the old way when the relay cannot carry the agent, with nothing to send", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* hold(request());
+      yield* service.sync;
+      expect(world.relaySyncs()).toBe(0);
+      // An older relay answered another feature's request, or this one named `agent.request`.
+      const handling = agentDesktopHandlings({
+        sql: yield* SqlClient.SqlClient,
+        account: Effect.succeed("alice"),
+        environmentId: Effect.succeed(ENV),
+        signals: yield* AgentChannelSignals,
+        uuid: Effect.succeed("uuid"),
+      }).find((candidate) => candidate.definition === AgentRequestMessage);
+      yield* handling!.onUnavailable!;
+      expect(yield* (yield* rowsOf).getValue("alice", "path")).toBe("old");
+      expect(yield* heldNow("areq_1")).toBeNull();
+      // What that relay sends the old way is read again.
+      yield* service.sync;
+      expect(world.relaySyncs()).toBe(1);
+      yield* handling!.onUnavailable!;
+      expect(yield* (yield* rowsOf).getValue("alice", "path")).toBe("old");
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
   it.effect("does not run again an approval it took from the old path that ran there", () => {
     const world = makeWorld({ config: { permissions: startPermissions } });
     return Effect.gen(function* () {
@@ -2323,6 +3168,157 @@ describe("on the message channel", () => {
     }).pipe(Effect.provide(world.channelLayer));
   });
 
+  const ranToItsEnd = {
+    id: "run-1",
+    userMessageId: "m-1",
+    status: "completed",
+    linkTask: { linkId: "agent:areq_1" },
+  };
+
+  /** States sent for areq_1 that say its work went `state`. */
+  const statesSent = (
+    sent: ReadonlyArray<{ readonly type: string; readonly key: string; readonly body: unknown }>,
+    state: string,
+  ) =>
+    sent.filter((message) => {
+      const body = message.body as {
+        readonly state?: { readonly execution?: { readonly state?: string } | null };
+      };
+      return (
+        message.type === "agent.state" &&
+        message.key === "areq_1" &&
+        body.state?.execution?.state === state
+      );
+    }).length;
+
+  const assigns = (dispatched: ReadonlyArray<OrchestrationV2ServerCommand>) =>
+    dispatched.filter((command) => command.type === "link_task.assign").length;
+
+  it.effect("reports once, and never runs again, work assigned just before a crash", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      // Assigned before the crash, which came before it said so; the run ended meanwhile.
+      world.runs.push(ranToItsEnd);
+      const approval = sendAccepted("pending");
+      // After the restart the relay holds the approval again before anything runs.
+      yield* hold(approval, { registeredAt: null, confirmed: false, dirty: true });
+      yield* service.channelWork;
+      expect(statesSent(world.sent, "done")).toBe(0);
+      const rows = yield* rowsOf;
+      const row = yield* heldNow("areq_1");
+      yield* rows.put({ ...row!, registeredAt: approval.decision!.at });
+      yield* service.channelWork;
+      yield* service.channelWork;
+      expect((yield* heldNow("areq_1"))?.request?.execution).toMatchObject({
+        state: "done",
+        result: "Introspection returns organization: null for inactive orgs.",
+      });
+      expect(assigns(world.dispatched)).toBe(0);
+      expect(statesSent(world.sent, "done")).toBe(1);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("says a run assigned before a crash is running, and reports its end once", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const working = { ...ranToItsEnd, status: "running" };
+      world.runs.push(working);
+      yield* hold(sendAccepted("pending"));
+      yield* service.channelWork;
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+      working.status = "completed";
+      yield* service.onRunUpdated(GATEWAY_THREAD, workEnded);
+      yield* service.channelWork;
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("done");
+      expect(assigns(world.dispatched)).toBe(0);
+      expect(statesSent(world.sent, "done")).toBe(1);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect(
+    "reports a run that ended during an upgrade, its request come after the first pass",
+    () => {
+      const world = makeWorld();
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        world.runs.push(ranToItsEnd);
+        // The relay answered the first report: on the channel, before it handed the request over.
+        yield* answered;
+        yield* service.channelWork;
+        yield* hold(sendAccepted("running"), { confirmed: false, dirty: true });
+        yield* service.channelWork;
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("done");
+        expect(assigns(world.dispatched)).toBe(0);
+        expect(statesSent(world.sent, "done")).toBe(1);
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  /** The computer is linked to `accountId` now, its requests on the channel. */
+  const linkTo = (world: ReturnType<typeof makeWorld>, accountId: string) =>
+    Effect.gen(function* () {
+      world.linked.binding = { ...ALICE_BINDING, accountId };
+      yield* (yield* rowsOf).setValue(accountId, "path", "channel");
+      yield* Ref.set((yield* AgentChannelSignals).path, { accountId, path: "channel" });
+    });
+
+  it.effect("reports work finished under the account this computer was linked to next", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      world.runs.push(ranToItsEnd);
+      yield* answered;
+      yield* service.channelWork;
+      yield* linkTo(world, "carol");
+      const rows = yield* rowsOf;
+      yield* rows.put({
+        ...newRow({ accountId: "carol", role: "handling", requestId: "areq_1", at: 0 }),
+        generation: 1,
+        request: { ...sendAccepted("running"), toAccountId: "carol" },
+        confirmed: true,
+      });
+      yield* service.channelWork;
+      expect((yield* rows.get("carol", "handling", "areq_1"))?.request?.execution?.state).toBe(
+        "done",
+      );
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect.each([
+    { meanwhile: "carol", passed: true },
+    { meanwhile: "carol", passed: false },
+    { meanwhile: "carol before the relay answered", passed: false },
+    { meanwhile: "no account", passed: false },
+  ])(
+    "reports work that ended while this computer was linked to $meanwhile (a pass then: $passed)",
+    ({ meanwhile, passed }) => {
+      const world = makeWorld();
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        const working = { ...ranToItsEnd, status: "running" };
+        world.runs.push(working);
+        yield* hold(sendAccepted("running"));
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+        // It ends while alice's requests are not the ones here, so nothing reports it then.
+        if (meanwhile === "carol") yield* linkTo(world, "carol");
+        else if (meanwhile === "no account") world.linked.binding = null;
+        else world.linked.binding = { ...ALICE_BINDING, accountId: "carol" };
+        working.status = "completed";
+        yield* service.onRunUpdated(GATEWAY_THREAD, workEnded);
+        if (passed) yield* service.channelWork;
+        yield* linkTo(world, "alice");
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("done");
+        expect(statesSent(world.sent, "done")).toBe(1);
+        expect(world.reports).toEqual([]);
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
   it.effect("ignores the end of a run from before the request was reset", () => {
     const world = makeWorld();
     return Effect.gen(function* () {
@@ -2368,6 +3364,373 @@ describe("on the message channel", () => {
         },
       });
     });
+
+  /** What the relay tells every computer about who has the agent. */
+  const agentIs = (agent: AgentEnvironmentRecord | null) =>
+    Effect.gen(function* () {
+      const handling = agentDesktopHandlings({
+        sql: yield* SqlClient.SqlClient,
+        account: Effect.succeed("alice"),
+        environmentId: Effect.succeed(ENV),
+        signals: yield* AgentChannelSignals,
+        uuid: Effect.succeed("uuid"),
+      }).find((candidate) => candidate.definition === AgentEnvironmentMessage);
+      yield* handling!.handle!({
+        id: "agent",
+        type: AgentEnvironmentMessage.type,
+        key: AGENT_ENVIRONMENT_KEY,
+        body: { agent },
+      });
+    });
+  const allowedRequest = request({
+    body: "What does introspection return?",
+    status: "accepted",
+    decision: {
+      by: "alice",
+      at: "2026-11-12T10:30:00.000Z",
+      action: AGENT_HANDLE_REQUEST,
+      text: "",
+      reason: null,
+    },
+    execution: {
+      state: "done",
+      detail: null,
+      result: null,
+      updatedAt: "2026-11-12T10:30:00.000Z",
+    },
+  });
+  const auto = { readFolder: "auto", readThreads: "auto", send: "auto", start: "auto" } as const;
+  const workingOnAllowed = () => {
+    const world = makeWorld({
+      config: { permissions: { ...permissions, allProjects: auto, projects: [], handle: "ask" } },
+      runs: [
+        {
+          id: "run-1",
+          userMessageId: "personal-agent:triage:areq_1",
+          status: "running",
+          threadId: REQUEST_THREAD,
+        },
+      ] as never,
+    });
+    world.shells.set(REQUEST_THREAD, world.shells.get(AGENT_THREAD)!);
+    return world;
+  };
+  const elsewhere = {
+    environmentId: EnvironmentId.make("another-computer"),
+    threadId: ThreadId.make("work-agent"),
+    enabledAt: "2026-11-12T10:40:00.000Z",
+  };
+
+  it.effect.each([
+    ["turned off here", "here", { kind: "start_thread", projectId: GATEWAY_PROJECT }],
+    ["turned off on a phone", null, { kind: "start_thread", projectId: GATEWAY_PROJECT }],
+    ["turned off on a phone and on again here", "again", { kind: "answer" }],
+    [
+      "moved to another computer",
+      elsewhere,
+      { kind: "grant_access", needs: [{ kind: "read_folder", projectId: GATEWAY_PROJECT }] },
+    ],
+  ] as ReadonlyArray<
+    [string, "here" | "again" | AgentEnvironmentRecord | null, AgentProposedAction]
+  >)(
+    "a turn the owner's consent started can do nothing once the Bot is %s",
+    ([, change, action]) => {
+      const world = workingOnAllowed();
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* hold(allowedRequest);
+        if (change === "here") yield* service.setEnabled({ enabled: false });
+        else yield* agentIs(change === "again" ? null : change);
+        if (change === "again") yield* service.setEnabled({ enabled: true });
+        const refused = yield* service
+          .propose({
+            callerThreadId: REQUEST_THREAD,
+            requestId: "areq_1",
+            proposal: { summary: "s", action, draft: "d", disclosure: [], suspicious: [] },
+          })
+          .pipe(Effect.result);
+        expect(refused._tag).toBe("Failure");
+        yield* service.channelWork;
+        const types = world.dispatched.map(({ type }) => type);
+        expect(types).toContain("run.interrupt");
+        expect(types).not.toContain("thread.create");
+        expect(types).not.toContain("message.dispatch");
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  it.effect("stops the turn of a consent also when more happened before the work pass", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* hold(allowedRequest);
+      yield* agentIs(null);
+      yield* agentIs(elsewhere);
+      yield* service.channelWork;
+      expect(world.dispatched).toContainEqual(
+        expect.objectContaining({ type: "run.interrupt", runId: "run-1" }),
+      );
+      expect(yield* heldNow("areq_1")).toBeNull();
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("stops access it granted while the Bot was being turned off", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const sql = yield* Effect.context<SqlClient.SqlClient | AgentChannelSignals>();
+      yield* hold(allowedRequest);
+      world.runs.length = 0;
+      const turnsOff = agentIs(null).pipe(
+        Effect.andThen(service.channelWork),
+        Effect.andThen(
+          Effect.sync(
+            () =>
+              void world.runs.push({
+                id: "run-access",
+                userMessageId: `personal-agent:access:areq_1:read_folder-${GATEWAY_PROJECT}`,
+                status: "running",
+                threadId: REQUEST_THREAD,
+              } as never),
+          ),
+        ),
+        Effect.provide(sql),
+        Effect.orDie,
+      );
+      world.during.dispatch = (command) =>
+        command.type === "message.dispatch" && command.commandId.includes(":access:")
+          ? turnsOff
+          : Effect.void;
+      yield* service
+        .propose({
+          callerThreadId: REQUEST_THREAD,
+          requestId: "areq_1",
+          proposal: {
+            summary: "s",
+            action: {
+              kind: "grant_access",
+              needs: [{ kind: "read_folder", projectId: GATEWAY_PROJECT }],
+            },
+            draft: "",
+            disclosure: [],
+            suspicious: [],
+          },
+        })
+        .pipe(Effect.result);
+      expect(world.dispatched).toContainEqual(
+        expect.objectContaining({ type: "run.interrupt", runId: "run-access" }),
+      );
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("stops the reminder's turn when the Bot was being turned off as it was sent", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const context = yield* Effect.context<SqlClient.SqlClient | AgentChannelSignals>();
+      Object.assign(world.runs[0]!, { status: "failed" });
+      yield* hold(allowedRequest);
+      world.during.dispatch = (command) =>
+        command.type === "message.dispatch"
+          ? agentIs(null).pipe(
+              Effect.andThen(
+                Effect.sync(
+                  () =>
+                    void world.runs.push({
+                      id: "run-again",
+                      userMessageId: command.messageId,
+                      status: "running",
+                      threadId: REQUEST_THREAD,
+                    } as never),
+                ),
+              ),
+              Effect.provide(context),
+              Effect.orDie,
+            )
+          : Effect.void;
+      yield* service.channelWork;
+      expect(world.dispatched).toContainEqual(
+        expect.objectContaining({ type: "run.interrupt", runId: "run-again" }),
+      );
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("works no further on a request that left while its earlier turn was stopped", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const context = yield* Effect.context<SqlClient.SqlClient | AgentChannelSignals>();
+      yield* service.configure({ permissions: { handle: "auto" } });
+      // Back on this computer under a new count, its turn from before still running.
+      yield* hold(request({ body: "What does introspection return?" }), {
+        resetCount: 1,
+        work: { stop: true, stopFrom: 0 },
+      });
+      world.during.dispatch = (command) =>
+        command.type === "run.interrupt"
+          ? agentIs(elsewhere).pipe(Effect.provide(context), Effect.orDie)
+          : Effect.void;
+      yield* service.channelWork;
+      expect(world.dispatched.map(({ type }) => type)).toEqual(["run.interrupt"]);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("goes on by itself when the turns of an allowed request end without a proposal", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const updates = yield* PubSub.unbounded<unknown>();
+      const reminded = yield* Deferred.make<string>();
+      const handedBack = yield* Deferred.make<void>();
+      const ends = (index: number) =>
+        Effect.suspend(() => {
+          Object.assign(world.runs[index]!, { status: "failed" });
+          const event = {
+            type: "run.updated",
+            threadId: REQUEST_THREAD,
+            payload: world.runs[index]!,
+          };
+          return PubSub.publish(updates, { event });
+        });
+      const watching = PersonalAgentService.layerWatchers.pipe(
+        Layer.provideMerge(world.channelLayer),
+        Layer.provide(
+          Layer.succeed(EventSink.EventSinkV2, {
+            latestSequence: () => Effect.succeed(0),
+            stream: ({ eventType }: { readonly eventType: string }) =>
+              eventType === "run.updated" ? Stream.fromPubSub(updates) : Stream.empty,
+          } as unknown as EventSink.EventSinkV2["Service"]),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        yield* hold(allowedRequest);
+        yield* Effect.yieldNow;
+        world.during.dispatch = (command) =>
+          command.type === "message.dispatch"
+            ? Effect.asVoid(Deferred.succeed(reminded, command.messageId))
+            : Effect.void;
+        world.during.send = (type) =>
+          type === "agent.state"
+            ? Effect.asVoid(Deferred.succeed(handedBack, undefined))
+            : Effect.void;
+        yield* ends(0);
+        world.runs.push({
+          id: "run-again",
+          userMessageId: yield* Deferred.await(reminded),
+          status: "running",
+          threadId: REQUEST_THREAD,
+        } as never);
+        yield* ends(1);
+        yield* Deferred.await(handedBack);
+        const held = (yield* heldNow("areq_1"))?.request;
+        expect(held?.proposal).toMatchObject({ action: { kind: "answer" }, draft: "" });
+      }).pipe(Effect.provide(watching));
+    });
+  });
+
+  /** Within the proposal's limits, yet each control character takes six bytes in JSON. */
+  const tooLarge = {
+    summary: "s",
+    action: { kind: "answer" as const },
+    draft: "\u0001".repeat(32_000),
+    disclosure: Array.from({ length: 40 }, () => "\u0002".repeat(500)),
+    suspicious: [],
+  };
+
+  it.effect("refuses a proposal too large for the relay, and keeps nothing of it", () => {
+    const world = workingOnAllowed();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      yield* hold(allowedRequest);
+      const before = yield* heldNow("areq_1");
+      const refused = yield* service
+        .propose({ callerThreadId: REQUEST_THREAD, requestId: "areq_1", proposal: tooLarge })
+        .pipe(Effect.flip);
+      expect(refused.detail).toContain("too large to send");
+      expect(yield* heldNow("areq_1")).toEqual(before);
+      expect(world.sent).toEqual([]);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  it.effect("sends and runs other requests while one too large to send is held", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      // Written by a version that did not check its size.
+      const large = request({
+        id: AgentRequestId.make("areq_large"),
+        proposal: { ...tooLarge, proposedAt: "2026-11-12T10:10:00.000Z" },
+      });
+      yield* hold(large, { confirmed: false, dirty: true });
+      yield* hold(sendAccepted("pending"));
+      yield* service.channelWork;
+      expect(assigns(world.dispatched)).toBe(1);
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+      expect(statesSent(world.sent, "running")).toBe(1);
+      expect(world.sent.some((message) => message.key === "areq_large")).toBe(false);
+      expect((yield* heldNow("areq_large"))?.dirty).toBe(false);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
+
+  /** Its state ten bytes under the relay's limit: any longer detail makes it too large to send. */
+  const nearlyTooLarge = (value: AgentRequest): AgentRequest => {
+    const pending = {
+      ...value,
+      // Proposed before it ran, so its state keeps the approved text.
+      proposal: { ...tooLarge, draft: "", proposedAt: "2026-11-12T09:50:00.000Z" },
+      decision: { ...value.decision!, text: "" },
+    };
+    const room =
+      RELAY_MESSAGES_MAX_BODY_BYTES -
+      10 -
+      relayMessageJsonBytes({ generation: 1, state: agentStateOf(pending) });
+    // Six bytes each in JSON.
+    const text = "\u0001".repeat(Math.floor(room / 6)) + "x".repeat(room % 6);
+    return { ...pending, decision: { ...pending.decision, text } };
+  };
+
+  it.effect.each([
+    { ran: "before the first pass", assigned: 0 },
+    { ran: "on the first pass", assigned: 1 },
+  ])(
+    "says again that a run is going when saying so failed, and never runs it again (it ran $ran)",
+    ({ ran, assigned }) => {
+      const world = makeWorld();
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        const working = { ...ranToItsEnd, status: "running" };
+        if (ran === "before the first pass") world.runs.push(working);
+        // Saying it runs fails before it is written: that state would be too large to send.
+        yield* hold(nearlyTooLarge(sendAccepted("pending")));
+        yield* service.channelWork;
+        if (ran === "on the first pass") world.runs.push(working);
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("pending");
+        expect(assigns(world.dispatched)).toBe(assigned);
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  it.effect("reports a run's end on the next pass when reporting it first failed", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* PersonalAgentService.PersonalAgentService;
+      const working = { ...ranToItsEnd, status: "running" };
+      world.runs.push(working);
+      const small = sendAccepted("running");
+      yield* hold(nearlyTooLarge(small));
+      yield* service.channelWork;
+      // Its end would be too large to send this time, and is not written.
+      working.status = "completed";
+      yield* service.onRunUpdated(GATEWAY_THREAD, workEnded);
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("running");
+      const rows = yield* rowsOf;
+      yield* rows.put({ ...(yield* heldNow("areq_1"))!, request: small });
+      yield* service.channelWork;
+      expect((yield* heldNow("areq_1"))?.request?.execution?.state).toBe("done");
+      expect(statesSent(world.sent, "done")).toBe(1);
+      expect(assigns(world.dispatched)).toBe(0);
+    }).pipe(Effect.provide(world.channelLayer));
+  });
 
   const repliesSent = (sent: ReadonlyArray<{ readonly type: string; readonly body: unknown }>) =>
     sent.flatMap((message) => {
@@ -2470,6 +3833,77 @@ describe("on the message channel", () => {
     },
   );
 
+  it.effect(
+    "reminds once after the drafting turn ended without a draft, then the owner answers",
+    () => {
+      const world = makeWorld({
+        config: { permissions: startPermissions },
+        runs: [requestTurn("result", "failed")],
+      });
+      world.shells.set(REQUEST_THREAD, shell);
+      world.acceptedCommands.add("personal-agent:result:areq_1");
+      world.faults.strictThreads = true;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* TestClock.setTime(Date.parse("2026-11-12T11:02:00.000Z"));
+        yield* hold(finishedWithoutDraft);
+        // Without a newer draft the owner's answer changes nothing.
+        yield* decide(ownerAnswer("Words nobody drafted."), "cmd-early");
+        yield* service.channelWork;
+        yield* service.channelWork;
+        expect(
+          messagesTo(world.dispatched, REQUEST_THREAD).map((message) => message.commandId),
+        ).toEqual(["personal-agent:result-reminder:areq_1"]);
+        world.runs.push(requestTurn("result-reminder", "running"));
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.proposal).toBeNull();
+        world.runs.at(-1)!.status = "failed";
+        yield* service.channelWork;
+        const card = (yield* heldNow("areq_1"))!.request!;
+        expect(card.proposal).toMatchObject({ action: { kind: "answer" }, draft: "" });
+        expect(agentRequestAwaitsOwner(card)).toBe(true);
+        expect(card.reply).toBeNull();
+        expect(repliesSent(world.sent)).toEqual([]);
+
+        yield* decide(ownerAnswer("Inactive orgs come back as organization: null."), "cmd-answer");
+        yield* service.channelWork;
+        yield* service.channelWork;
+        expect((yield* heldNow("areq_1"))?.request?.status).toBe("replied");
+        expect(repliesSent(world.sent)).toEqual(["Inactive orgs come back as organization: null."]);
+        expect(messagesTo(world.dispatched, REQUEST_THREAD)).toHaveLength(1);
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
+  it.effect.each([
+    { status: "running", restartPending: false, continued: false },
+    { status: "interrupted", restartPending: true, continued: false },
+    { status: "interrupted", restartPending: false, continued: true },
+  ])(
+    "neither reminds nor hands back while the drafting turn is $status (restart pending: $restartPending, continued: $continued)",
+    ({ status, restartPending, continued }) => {
+      const world = makeWorld({
+        config: { permissions: startPermissions },
+        runs: [
+          requestTurn("result", status),
+          ...(continued ? [continuedTurn("result", "running")] : []),
+        ],
+      });
+      world.shells.set(REQUEST_THREAD, shell);
+      world.acceptedCommands.add("personal-agent:result:areq_1");
+      world.faults.strictThreads = true;
+      world.faults.restartPending = restartPending;
+      return Effect.gen(function* () {
+        const service = yield* PersonalAgentService.PersonalAgentService;
+        yield* hold(finishedWithoutDraft);
+        yield* service.channelWork;
+        yield* service.channelWork;
+        expect(messagesTo(world.dispatched, REQUEST_THREAD)).toEqual([]);
+        expect((yield* heldNow("areq_1"))?.request?.proposal).toBeNull();
+      }).pipe(Effect.provide(world.channelLayer));
+    },
+  );
+
   it.effect("wakes the asking thread again after a failed try, not after a used command id", () => {
     const world = makeWorld();
     return Effect.gen(function* () {
@@ -2533,6 +3967,7 @@ describe("the automatic turn-on", () => {
       expect(state.permissions).toEqual({
         ...EMPTY_PERSONAL_AGENT_PERMISSIONS,
         allProjects: { readFolder: "auto", readThreads: "auto", send: "auto", start: "auto" },
+        handle: "ask",
         share: "ask",
         reply: "ask",
       });
@@ -2687,7 +4122,7 @@ describe("the automatic turn-on", () => {
     return Effect.gen(function* () {
       const state = yield* enable;
       expect(state).toMatchObject({ enabled: true, threadId: CUT_OFF_THREAD });
-      expect(state.permissions).toEqual(claim.permissions);
+      expect(state.permissions).toEqual({ ...claim.permissions, handle: "ask" });
       expect(world.dispatched).toEqual([]);
       expect((yield* stored).claim).toBeNull();
     }).pipe(Effect.provide(world.layer));
@@ -2723,7 +4158,10 @@ describe("the automatic turn-on", () => {
       world.during.setup = service
         .setPermissions(EMPTY_PERSONAL_AGENT_PERMISSIONS)
         .pipe(Effect.orDie, Effect.asVoid);
-      expect((yield* enable).permissions).toEqual(EMPTY_PERSONAL_AGENT_PERMISSIONS);
+      expect((yield* enable).permissions).toEqual({
+        ...EMPTY_PERSONAL_AGENT_PERMISSIONS,
+        handle: "ask",
+      });
     }).pipe(Effect.provide(world.layer));
   });
 
@@ -2850,11 +4288,22 @@ describe("the automatic turn-on", () => {
     }).pipe(Effect.provide(world.layer));
   });
 
-  it.effect("refuses Codex, which cannot be held to the allowed folders", () => {
+  it.effect("turns on with Codex, which waits for the owner's consent like Claude", () => {
     const world = makeWorld({ driver: "codex", config: untouched, claim: "granted" });
     return Effect.gen(function* () {
-      expect((yield* Effect.flip(enable)).reason).toBe("provider_not_read_only");
-      expect(world.relayWrites).toEqual([]);
+      expect(yield* enable).toMatchObject({ enabled: true, permissions: { handle: "ask" } });
+      expect(world.relayWrites).toHaveLength(1);
     }).pipe(Effect.provide(world.layer));
   });
+
+  it.effect.each(["cursor", "opencode", "antigravity", "kiro", "pi"] as const)(
+    "refuses %s, as the turn-on by hand does",
+    (driver) => {
+      const world = makeWorld({ driver, config: untouched, claim: "granted" });
+      return Effect.gen(function* () {
+        expect((yield* Effect.flip(enable)).reason).toBe("provider_not_read_only");
+        expect(world.relayWrites).toEqual([]);
+      }).pipe(Effect.provide(world.layer));
+    },
+  );
 });

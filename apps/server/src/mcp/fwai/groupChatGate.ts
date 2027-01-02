@@ -83,7 +83,7 @@ import {
   ownerOnlySchedule,
   ownReach,
 } from "./groupChatRules.ts";
-import { agentWindowOnly } from "./agentWindowTool.ts";
+import { OWN_THREAD_ONLY } from "./agentWindowTool.ts";
 import { PLUGIN_TOOL_ENABLED } from "./plugins/sessionTools.ts";
 import { FWAI_TOOL_PERMISSIONS_TOOL } from "./toolPermissions/lookup.ts";
 
@@ -888,7 +888,7 @@ export const groupChatTool =
     // The plugin tools' and the agent window's own already leave group chat runs out; kept by reference for budgets.
     const enabledWhen: typeof own =
       GROUP_CHAT_ENABLED_BY_TOOL.get(name) ??
-      (own !== undefined && (PLUGIN_TOOL_ENABLED.has(own) || own === agentWindowOnly)
+      (own !== undefined && (PLUGIN_TOOL_ENABLED.has(own) || OWN_THREAD_ONLY.has(own))
         ? own
         : (client) => groupChatOffers(name, currentScope()) && (own === undefined || own(client)));
     return {

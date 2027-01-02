@@ -1,4 +1,4 @@
-import type { FeatureGuide } from "@t3tools/client-runtime/fwai/guides/featureGuides";
+import type { PagedFeatureGuide } from "@t3tools/client-runtime/fwai/guides/featureGuides";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -28,9 +28,15 @@ const EASE = Easing.bezier(0.3, 0.9, 0.3, 1);
 
 /** A guide's words and buttons below its picture area. What is behind it takes no touches. */
 export function FeatureGuideCard(props: {
-  readonly guide: Pick<FeatureGuide, "pages" | "start">;
+  readonly guide: Pick<PagedFeatureGuide, "pages" | "start" | "skip">;
   readonly open: boolean;
   readonly page: number;
+  /** The last button is at work; the guide can still be closed. */
+  readonly busy: boolean;
+  /** Under the words of the last page. */
+  readonly note: string | null;
+  /** Why the last button failed. */
+  readonly error: string | null;
   readonly onStage: (stage: StageBox) => void;
   readonly onPage: (page: number) => void;
   readonly onSkip: () => void;
@@ -107,6 +113,18 @@ export function FeatureGuideCard(props: {
               <Text className="min-h-12 text-base text-foreground-muted">
                 {m(shown.text.phone)}
               </Text>
+              {props.note === null || !last ? null : (
+                <Text className="text-sm text-foreground-muted">{m(props.note)}</Text>
+              )}
+              {props.error === null ? null : (
+                <Text
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                  className="text-sm text-danger-foreground"
+                >
+                  {props.error}
+                </Text>
+              )}
             </View>
           </ScrollView>
           <View
@@ -146,7 +164,9 @@ export function FeatureGuideCard(props: {
               size="compact"
               label={
                 page === 0
-                  ? gt({ context: "feature guide" })`Skip`
+                  ? guide.skip === undefined
+                    ? gt({ context: "feature guide" })`Skip`
+                    : m(guide.skip)
                   : gt({ context: "feature guide" })`Back`
               }
               onPress={() => (page === 0 ? props.onSkip() : props.onPage(page - 1))}
@@ -154,6 +174,7 @@ export function FeatureGuideCard(props: {
             <Button
               tone="primary"
               size="compact"
+              loading={props.busy}
               label={last ? m(guide.start) : gt({ context: "feature guide" })`Next`}
               onPress={() => (last ? props.onStart() : props.onPage(page + 1))}
             />

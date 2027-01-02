@@ -77,7 +77,11 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import * as ChatBotAttachmentFiles from "./ChatBotAttachmentFiles.ts";
-import type { ChatBotServiceJob } from "./ChatBotChannel.ts";
+import {
+  chatBotReportUnanswered,
+  holdChatBotDelivery,
+  type ChatBotServiceJob,
+} from "./ChatBotChannel.ts";
 import { makeChatBotChannelOps } from "./chatBotChannelOps.ts";
 import * as ChatBotGrants from "./ChatBotGrants.ts";
 import {
@@ -118,6 +122,7 @@ import {
 import { registerWakeDeliveryResolver } from "../orchestration-v2/fwai/fwaiWakeIdentity.ts";
 import { type CheckedReplyFile, readCheckedReplyFile } from "./ChatBotReplyFiles.ts";
 import { chatBotPrompt, formatGroupInfo, formatGroupMessages } from "./chatBotPrompt.ts";
+import * as ChatBotSentContext from "./chatBotSentContext.ts";
 import { forgetScreenshots } from "./chatBotScreenshots.ts";
 
 // fwai: group chat bots on this environment. The relay holds bots, deliveries and chains; this
@@ -208,7 +213,10 @@ const PENDING_ASK_MS = CHAT_BOT_PERMISSION_REQUEST_TTL_SECONDS * 1000;
 export class ChatBotService extends Context.Service<
   ChatBotService,
   {
-    /** A signed post from the relay: a delivery, or a nudge to sync. */
+    /**
+     * A signed post from the relay: a nudge to sync, done before it returns; or a delivery, which
+     * returns once it is held and dies when it could not be, the rest going on in the background.
+     */
     readonly receive: (delivery: RelayChatBotDelivery) => Effect.Effect<void>;
     readonly sync: Effect.Effect<void>;
     /** A due group task's delivery, from the relay's fire answer: held and run like a sync's. */
@@ -574,6 +582,9 @@ const make = Effect.gen(function* () {
   const routing = new Set<string>();
   const routingTail = new Map<string, Deferred.Deferred<void>>();
 
+  /** What each side chat was sent, so a topic's later turns carry only what is new. */
+  const sentContexts = ChatBotSentContext.makeSentContexts();
+
   /** Why each `failing` delivery failed, told with it again; after a restart, `unknown`. */
   const failures = new Map<string, ChatBotDeliveryFailure>();
 
@@ -891,6 +902,8 @@ const make = Effect.gen(function* () {
     }
     const row = yield* store.get(deliveryId);
     if (row === undefined) return;
+    // fwai: one the relay already ended settles that way, or no later sync would pick it up.
+    if (row.state === "stopping" && !settle) return yield* fork(settleStopping(deliveryId));
     if (!(ChatBotStore.OPEN_STATES.includes(row.state) || (settle && row.state === "stopping"))) {
       return;
     }
@@ -945,15 +958,17 @@ const make = Effect.gen(function* () {
     if (settle) {
       if (current !== undefined) yield* Deferred.await(current.done);
       // A reply the relay took meanwhile ended it as `done`; only `stopping` becomes cancelled.
-      yield* channel!.sql
-        .withTransaction(
-          Effect.gen(function* () {
-            if ((yield* store.get(deliveryId))?.state === "stopping") {
-              yield* store.update(deliveryId, { state: "cancelled" });
-            }
-          }),
-        )
-        .pipe(Effect.orDie);
+      const cancelStopping = Effect.gen(function* () {
+        if ((yield* store.get(deliveryId))?.state === "stopping") {
+          yield* store.update(deliveryId, { state: "cancelled" });
+        }
+      });
+      // fwai: a server started without the channel (another stage, the switch off) still settles
+      // what an earlier one left stopping.
+      const transactions = channel?.sql ?? Option.getOrUndefined(sql);
+      yield* transactions === undefined
+        ? cancelStopping
+        : transactions.withTransaction(cancelStopping).pipe(Effect.orDie);
       yield* nudgeSchedules;
     }
   });
@@ -1164,26 +1179,28 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /**
-   * Read, then confirm: a delivery is held once (its row, and `chat-bot:<id>` as the dispatch
-   * command) before the relay hears `delivered`.
-   */
-  const accept = Effect.fn("ChatBotService.accept")(function* (
-    envelope: ChatBotEnvelope,
-    source: "post" | "sync",
-  ) {
-    if (cancelled.has(envelope.deliveryId)) return;
+  /** Not stopped here, expired or ended ahead on the channel: the relay's delivery may still run. */
+  const mayRun = Effect.fn("ChatBotService.mayRun")(function* (envelope: ChatBotEnvelope) {
+    if (cancelled.has(envelope.deliveryId)) return false;
     const now = yield* DateTime.now;
     const expires = DateTime.make(envelope.expiresAt);
-    if (expires._tag === "Some" && DateTime.isLessThan(expires.value, now)) return;
-    const bot = yield* bindingFor(envelope);
-    if (bot === undefined) {
-      // A bot bound since the last sync: the sync returns this delivery if it is still allowed.
-      if (source === "post") yield* syncNow;
-      return;
-    }
-    if (bot.status !== "active") return;
-    const held = yield* store.hold(envelope);
+    if (expires._tag === "Some" && DateTime.isLessThan(expires.value, now)) return false;
+    if (channel === null) return true;
+    const ended = yield* channel.rows.tombstones
+      .has(envelope.deliveryId, DateTime.toEpochMillis(now))
+      .pipe(Effect.orDie);
+    return !ended;
+  });
+
+  /**
+   * A delivery is held once (its row, and `chat-bot:<id>` as the dispatch command) before the
+   * relay hears `delivered`; then it goes to its bot's lane.
+   */
+  const confirm = Effect.fn("ChatBotService.confirm")(function* (
+    botId: string,
+    envelope: ChatBotEnvelope,
+    held: boolean,
+  ) {
     if (!held) {
       const row = yield* store.get(envelope.deliveryId);
       if (row?.state !== "queued") return;
@@ -1209,7 +1226,36 @@ const make = Effect.gen(function* () {
       yield* store.update(envelope.deliveryId, { state: "cancelled" });
       return;
     }
-    yield* place(bot.id, envelope.deliveryId, envelope);
+    yield* place(botId, envelope.deliveryId, envelope);
+  });
+
+  /** A delivery a sync listed, held only once its bot is active here. */
+  const accept = Effect.fn("ChatBotService.accept")(function* (envelope: ChatBotEnvelope) {
+    if (!(yield* mayRun(envelope))) return;
+    const bot = yield* bindingFor(envelope);
+    if (bot === undefined || bot.status !== "active") return;
+    yield* confirm(bot.id, envelope, yield* store.hold(envelope));
+  });
+
+  /**
+   * A delivery the relay pushed, held before the route answers: the relay counts it delivered
+   * then and lists it in no sync again. What it may run goes on in the background; a bot not
+   * active here yet gets a sync, after which the held delivery runs once its bot is.
+   */
+  const holdPosted = Effect.fn("ChatBotService.holdPosted")(function* (envelope: ChatBotEnvelope) {
+    if (!(yield* mayRun(envelope))) return;
+    // One step: an interrupt landing while the write commits would otherwise skip the fork.
+    yield* Effect.uninterruptible(
+      Effect.flatMap(store.hold(envelope), (held) =>
+        fork(
+          Effect.gen(function* () {
+            const bot = yield* bindingFor(envelope);
+            if (bot === undefined || bot.status !== "active") return yield* syncNow;
+            yield* confirm(bot.id, envelope, held);
+          }),
+        ),
+      ),
+    );
   });
 
   /** The delivery's final answer: the last of its own runs in its thread. */
@@ -2164,6 +2210,25 @@ const make = Effect.gen(function* () {
     return (yield* topics.ofMessage(envelope.bot.id, replyToSeq))?.topicId === topic.topicId;
   });
 
+  /** What decides whether the side chat's next turn needs the whole briefing again. */
+  const sideChatFacts = Effect.fn("ChatBotService.sideChatFacts")(function* (
+    threadId: ThreadId,
+    envelope: ChatBotEnvelope,
+  ) {
+    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    const compactions = yield* threads
+      .getThreadRecords(threadId, ["turnItems"], { turnItemTypes: ["compaction"] })
+      .pipe(
+        Effect.map(({ turnItems }) => turnItems.length),
+        Effect.orElseSucceed(() => null),
+      );
+    return {
+      briefing: ChatBotSentContext.briefingOf(envelope),
+      provider: shell?.modelSelection.instanceId ?? null,
+      compactions,
+    } satisfies ChatBotSentContext.ChatBotSideChatFacts;
+  });
+
   // An organization's policy caps every run here; a grant never lifts a side chat above it.
   const managedMaxRuntimeMode =
     Option.getOrUndefined(serverSettings)?.managedPolicy?.limits?.maxRuntimeMode;
@@ -2441,19 +2506,21 @@ const make = Effect.gen(function* () {
         const folder = Option.isNone(attachmentFiles)
           ? undefined
           : yield* attachmentFiles.value.prepare(deliveryId);
+        const facts = yield* sideChatFacts(threadId, envelope);
+        const sent = ChatBotSentContext.alreadySent(sentContexts.get(threadId), facts);
         const dispatched = yield* threads
           .dispatch({
             type: "message.dispatch",
             commandId: commandIdFor(deliveryId),
             messageId: MessageId.make(`chat-bot:${deliveryId}`),
             threadId,
-            text: chatBotPrompt(
-              envelope,
+            text: chatBotPrompt(envelope, {
               taskPrompt,
-              folder,
-              true,
-              yield* repliesInTopic(envelope, topic, threadId),
-            ),
+              replyFolder: folder,
+              repliesInTopic: yield* repliesInTopic(envelope, topic, threadId),
+              ownerUserId: bot.ownerUserId,
+              sent,
+            }),
             attachments: [],
             createdBy: "agent",
             creationSource: "server",
@@ -2475,6 +2542,7 @@ const make = Effect.gen(function* () {
           yield* reportFailed(deliveryId, { reason: "unknown" });
           return yield* promptUsed;
         }
+        sentContexts.set(threadId, ChatBotSentContext.afterSend(facts, sent, envelope));
         const run = (yield* deliveryRuns(threadId, deliveryId))[0];
         if (run === undefined) {
           yield* reportFailed(deliveryId, { reason: "unknown" });
@@ -2743,25 +2811,25 @@ const make = Effect.gen(function* () {
       .pipe(Effect.ignore);
   });
 
-  /** A held delivery goes to its bot's lane; on the channel only once its bot is active here. */
+  /** A held delivery goes to its bot's lane once its bot is active here. */
   const placeHeld = Effect.fn("ChatBotService.placeHeld")(function* (
     row: ChatBotStore.StoredDelivery,
   ) {
-    if (channel !== null && (yield* channel.on)) {
-      if (isPlaced(row.botId, row.deliveryId)) return;
-      const expires = DateTime.make(row.envelope.expiresAt);
-      if (expires._tag === "Some" && DateTime.isLessThan(expires.value, yield* DateTime.now)) {
-        return yield* cancelIfOpen(row.deliveryId);
-      }
-      const bot = yield* bindingFor(row.envelope);
-      if (bot === undefined || bot.status !== "active") return;
+    if (isPlaced(row.botId, row.deliveryId)) return;
+    const expires = DateTime.make(row.envelope.expiresAt);
+    if (expires._tag === "Some" && DateTime.isLessThan(expires.value, yield* DateTime.now)) {
+      return yield* cancelIfOpen(row.deliveryId);
     }
+    const bot = yield* bindingFor(row.envelope);
+    if (bot === undefined || bot.status !== "active") return;
     yield* place(row.botId, row.deliveryId, row.envelope);
   });
 
   /** A delivery the relay ended: its runs stop, then it is `cancelled`; once at a time. */
   const settling = new Set<string>();
-  const settleStopping = Effect.fn("ChatBotService.settleStopping")(function* (deliveryId: string) {
+  const settleStopping: (deliveryId: string) => Effect.Effect<void> = Effect.fn(
+    "ChatBotService.settleStopping",
+  )(function* (deliveryId: string) {
     if (settling.has(deliveryId)) return;
     settling.add(deliveryId);
     yield* stopDelivery(deliveryId, "cancelled", true).pipe(
@@ -2815,7 +2883,7 @@ const make = Effect.gen(function* () {
         remember(id);
         yield* stopDelivery(id, "cancelled");
       }
-      for (const envelope of synced.deliveries) yield* accept(envelope, "sync");
+      for (const envelope of synced.deliveries) yield* accept(envelope);
       if (!synced.hasMore) break;
       // The same page again: confirming did not move the relay on; stop rather than spin.
       const thisPage = synced.deliveries.map((envelope) => envelope.deliveryId).join(",");
@@ -2851,12 +2919,31 @@ const make = Effect.gen(function* () {
 
   const receive: ChatBotService["Service"]["receive"] = Effect.fn("ChatBotService.receive")(
     function* (delivery) {
-      // fwai: on the message channel its deliveries come as messages, not posts.
-      if (yield* onChannel) return;
+      // fwai: a post on the message channel: the relay may have gone back to the old path.
+      if (channel !== null && (yield* channel.on)) {
+        // Refused, the old path takes over: a sync runs what was held and stops what was cancelled.
+        const probeOrSync = Effect.flatMap(channel.on, (on) => (on ? probe : syncNow));
+        if (delivery.type === "sync") return yield* probeOrSync;
+        // The relay counts it delivered: held as a channel delivery is, so it runs either way.
+        // One step, so an interrupt landing while it commits skips neither the wakes nor the probe.
+        return yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const touched = yield* channel.sql
+              .withTransaction(holdChatBotDelivery(channel, delivery.envelope))
+              .pipe(
+                Effect.orDie,
+                // Not held, the relay keeps it queued: the probe still finds whether it fell back.
+                Effect.onError(() => fork(probeOrSync)),
+              );
+            if (touched) yield* channel.signals.taskWake;
+            yield* channel.signals.wake;
+            yield* fork(probeOrSync);
+          }),
+        );
+      }
       if (delivery.type === "sync") return yield* syncNow;
-      yield* accept(delivery.envelope, "post");
+      yield* holdPosted(delivery.envelope);
     },
-    Effect.catchCause((cause) => Effect.logWarning("Chat bot delivery not taken", { cause })),
   );
 
   const mention: ChatBotService["Service"]["mention"] = Effect.fn("ChatBotService.mention")(
@@ -3349,7 +3436,7 @@ const make = Effect.gen(function* () {
   );
 
   const acceptFired: ChatBotService["Service"]["acceptFired"] = (envelope) =>
-    accept(envelope, "sync").pipe(
+    accept(envelope).pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("Scheduled chat delivery not taken", { cause }),
       ),
@@ -3369,17 +3456,25 @@ const make = Effect.gen(function* () {
       Effect.withSpan("ChatBotService.channelWork"),
     );
 
+  /**
+   * Fallen back before it is written, the old sync runs as the report's refusal would have it:
+   * a refused channel message other than the report falls back without queuing one.
+   */
   const channelReport: Effect.Effect<void> = Effect.gen(function* () {
-    if (channel === null || !(yield* channel.on)) return;
+    if (channel === null) return;
+    if (!(yield* channel.on)) return yield* syncNow;
     const tasks = Option.isNone(scheduleHook) ? [] : yield* scheduleHook.value.bindings;
+    const botIds = (yield* store.bots).map((bot) => bot.id).slice(0, CHAT_BOT_REPORT_LIST_MAX);
+    const openDeliveryIds = (yield* store.open)
+      .map((row) => ChatBotDeliveryId.make(row.deliveryId))
+      .slice(0, CHAT_BOT_REPORT_LIST_MAX);
+    if (!(yield* channel.on)) return yield* syncNow;
     yield* channel.sendPlain({
       type: ChatBotReportMessage.type,
       key: CHAT_BOT_REPORT_KEY,
       body: {
-        botIds: (yield* store.bots).map((bot) => bot.id).slice(0, CHAT_BOT_REPORT_LIST_MAX),
-        openDeliveryIds: (yield* store.open)
-          .map((row) => ChatBotDeliveryId.make(row.deliveryId))
-          .slice(0, CHAT_BOT_REPORT_LIST_MAX),
+        botIds,
+        openDeliveryIds,
         scheduleKeys: tasks
           .map((task) => ({
             botId: ChatBotId.make(task.botId),
@@ -3395,6 +3490,21 @@ const make = Effect.gen(function* () {
       Effect.logWarning("Group AIs could not report to the relay", { cause }),
     ),
     Effect.withSpan("ChatBotService.channelReport"),
+  );
+
+  /** Asks the relay whether it still has the channel; once, until that report is answered. */
+  const probeLock = yield* Semaphore.make(1);
+  const probe: Effect.Effect<void> = probeLock.withPermits(1)(
+    Effect.gen(function* () {
+      if (channel === null) return;
+      if (!(yield* chatBotReportUnanswered(channel.sql))) return yield* channelReport;
+      // The report out answers for this one; fallen back meanwhile, the old sync is due now.
+      if (!(yield* channel.on)) yield* syncNow;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Group AIs could not probe the relay", { cause }),
+      ),
+    ),
   );
 
   /** A message the relay has no channel for, done the old way. */
@@ -3432,6 +3542,7 @@ const make = Effect.gen(function* () {
   )(
     function* (job) {
       if (job._tag === "Unsupported") return yield* unsupported(job.type, job.body);
+      if (job._tag === "Probe") return yield* probe;
       yield* store.botsChanged;
       const { botId, before, after } = job;
       if (after === null || after.status === "removed") return yield* unbind(botId);

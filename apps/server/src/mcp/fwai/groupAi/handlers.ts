@@ -1,5 +1,4 @@
 import {
-  type ChatBotPolicy,
   DEFAULT_CHAT_BOT_POLICY,
   type FwaiChatBotBindError,
   type FwaiClientGroupAiOperation,
@@ -9,6 +8,8 @@ import {
   type FwaiGroupAiRequest,
   type FwaiGroupAiToolInput,
   type FwaiGroupSchedulesToolInput,
+  fwaiGroupAiPolicyChange,
+  mergedChatBotPolicy,
   RuntimeRequestId,
   ScheduledTaskId,
   type ThreadId,
@@ -154,20 +155,16 @@ const ownBot = Effect.fn("FwaiGroupAiTool.ownBot")(function* (botId: string) {
   return bot;
 });
 
-const mergedPolicy = (base: ChatBotPolicy, change: FwaiGroupAiPolicyChange): ChatBotPolicy => {
-  const next = { ...base };
-  for (const [key, value] of Object.entries(change)) {
-    if (value !== undefined) Object.assign(next, { [key]: value });
-  }
-  return next;
-};
-
 /** Only the fields given; the app merges `policy` onto the AI as the relay has it now. */
 const updateChange = (input: FwaiGroupAiToolInput) => {
   const policy =
     input.policy === undefined
       ? undefined
-      : Object.fromEntries(Object.entries(input.policy).filter(([, value]) => value !== undefined));
+      : Object.fromEntries(
+          Object.entries(fwaiGroupAiPolicyChange(input.policy)).filter(
+            ([, value]) => value !== undefined,
+          ),
+        );
   return {
     ...(input.name === undefined ? {} : { name: input.name }),
     ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
@@ -327,7 +324,12 @@ const writeGroupAi = Effect.fn("FwaiGroupAiTool.write")(function* (input: FwaiGr
           thread,
           ...(input.policy === undefined
             ? {}
-            : { policy: mergedPolicy(DEFAULT_CHAT_BOT_POLICY, input.policy) }),
+            : {
+                policy: mergedChatBotPolicy(
+                  DEFAULT_CHAT_BOT_POLICY,
+                  fwaiGroupAiPolicyChange(input.policy),
+                ),
+              }),
           ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
           ...(input.instructionsPublic === undefined
             ? {}

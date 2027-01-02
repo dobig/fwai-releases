@@ -248,6 +248,7 @@ it.effect("the owner's card for it names the group permission it uses", () =>
           withdrawByDelivery: () => Effect.void,
           withdrawByThread: () => Effect.void,
           pending: Effect.succeed([]),
+          endOf: () => Effect.succeed(null),
           changes: Stream.empty,
           waits: Stream.empty,
         }),

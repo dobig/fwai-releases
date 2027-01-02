@@ -1,4 +1,4 @@
-import type { ChatBot } from "@t3tools/contracts";
+import type { ChatBot, ChatBotEnvelope } from "@t3tools/contracts";
 import {
   ChatBotBotMessage,
   ChatBotBotStatusMessage,
@@ -68,6 +68,8 @@ export type ChatBotFireVerdict =
 export type ChatBotServiceJob =
   /** The relay has no channel for it: done the old way. */
   | { readonly _tag: "Unsupported"; readonly type: string; readonly body: unknown }
+  /** The relay sent group AI messages while this computer used the old path: report again. */
+  | { readonly _tag: "Probe" }
   | {
       readonly _tag: "Bot";
       readonly botId: string;
@@ -213,6 +215,33 @@ export const clearChatBotFallback = Effect.fn("ChatBotChannel.clearChatBotFallba
   yield* Ref.set(deps.signals.fallback, false);
 });
 
+/** A `chatBot.report` the relay has not answered yet is still in the outbox. */
+export const chatBotReportUnanswered = (sql: SqlClient.SqlClient) =>
+  sql<{ readonly one: number }>`SELECT 1 AS one FROM fwai_message_outbox
+    WHERE type = ${ChatBotReportMessage.type} LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
+
+/**
+ * In the caller's transaction: a delivery is kept unless the relay already ended it, whether or
+ * not its bot is bound or active here yet (`chatBot.bot` wakes it). True when a group task follows.
+ */
+export const holdChatBotDelivery = Effect.fn("ChatBotChannel.holdChatBotDelivery")(function* (
+  deps: Pick<ChatBotChannelDeps, "sql" | "signals">,
+  envelope: ChatBotEnvelope,
+) {
+  const rows = makeChatBotChannelRows(deps.sql);
+  const at = yield* Clock.currentTimeMillis;
+  // A one-time task's fire is over once its delivery is here, run or not.
+  const released = yield* rows.pendingFires.removeForDelivery(envelope.deliveryId);
+  const scheduled = envelope.trigger.kind === "schedule";
+  if (yield* rows.tombstones.has(envelope.deliveryId, at)) return released;
+  yield* rows.deliveries.hold(envelope, at);
+  yield* PubSub.publish(deps.signals.changed, chatBotDeliveryChange(envelope.deliveryId));
+  if (envelope.trigger.kind === "schedule") {
+    yield* PubSub.publish(deps.signals.changed, chatBotTaskChange(envelope.trigger.scheduleId));
+  }
+  return released || scheduled;
+});
+
 /**
  * Pending one-time fires of other bindings go with that binding's outbox rows. It runs on every
  * first binding read too (a process start), so only what really left the outbox is answered: a
@@ -244,6 +273,16 @@ export const chatBotDesktopHandlings = (
   const rows = makeChatBotChannelRows(deps.sql);
   const now = Clock.currentTimeMillis;
   const changed = (key: string) => PubSub.publish(deps.signals.changed, key).pipe(Effect.asVoid);
+  /** A group AI message from the relay: it has the channel again, as the report after commit asks. */
+  const received = Effect.fn("ChatBotChannel.received")(function* (
+    effect: Effect.Effect<void, CallbackError>,
+  ) {
+    if (yield* Ref.get(deps.signals.fallback)) {
+      yield* clearChatBotFallback(deps);
+      yield* Queue.offer(deps.signals.serviceJobs, { _tag: "Probe" });
+    }
+    yield* effect;
+  });
   const callback = <A>(effect: Effect.Effect<A, CallbackError>) =>
     effect.pipe(Effect.andThen(deps.signals.wake));
   /** A callback whose change group tasks follow too. */
@@ -336,8 +375,14 @@ export const chatBotDesktopHandlings = (
               }
               return;
             }
-            // The relay posted the reply, or closed it on its last progress: it is done.
-            if (UNFINISHED_STATES.includes(row.state)) {
+            // The relay posted the reply, or closed it on its last progress: it is done, also when
+            // this computer cancelled or failed it meanwhile (the relay refuses either once it
+            // ended it).
+            if (
+              UNFINISHED_STATES.includes(row.state) ||
+              row.state === "cancelled" ||
+              row.state === "failed"
+            ) {
               yield* rows.deliveries.setState(body.deliveryId, "done", at);
             }
             yield* rows.deliveries.clearAttachments(body.deliveryId);
@@ -459,27 +504,10 @@ export const chatBotDesktopHandlings = (
       yield* Queue.offer(deps.signals.scheduleJobs, { _tag: "Notify" });
     }
   });
-  return [
+  const handlings: ReadonlyArray<RelayMessageTypes.DesktopMessageHandling<unknown>> = [
     RelayMessageTypes.handling({
       definition: ChatBotDeliveryMessage,
-      handle: (delivery) =>
-        maybeTaskCallback(
-          Effect.gen(function* () {
-            const { envelope } = delivery.body;
-            const at = yield* now;
-            // A one-time task's fire is over once its delivery is here, run or not.
-            const released = yield* rows.pendingFires.removeForDelivery(envelope.deliveryId);
-            const scheduled = envelope.trigger.kind === "schedule";
-            if (yield* rows.tombstones.has(envelope.deliveryId, at)) return released;
-            // Kept whether or not its bot is bound or active here yet: `chatBot.bot` wakes it.
-            yield* rows.deliveries.hold(envelope, at);
-            yield* changed(chatBotDeliveryChange(envelope.deliveryId));
-            if (envelope.trigger.kind === "schedule") {
-              yield* changed(chatBotTaskChange(envelope.trigger.scheduleId));
-            }
-            return released || scheduled;
-          }),
-        ),
+      handle: (delivery) => maybeTaskCallback(holdChatBotDelivery(deps, delivery.body.envelope)),
     }),
     RelayMessageTypes.handling({
       definition: ChatBotDeliveryEndedMessage,
@@ -780,4 +808,7 @@ export const chatBotDesktopHandlings = (
         ),
     }),
   ];
+  return handlings.map(({ handle, ...rest }) =>
+    handle === undefined ? rest : { ...rest, handle: (delivery) => received(handle(delivery)) },
+  );
 };

@@ -1,8 +1,12 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { agentFigureColors } from "./agentFigureColors.ts";
+import { createAgentFigureModel } from "./agentFigureModel.ts";
+import { createAgentFigurePoser } from "./agentFigurePose.ts";
+import { createAgentFigureSignal } from "./agentFigureSignal.ts";
 import { agentIsWorking } from "./agentFigureState.ts";
+import { AGENT_UNREAD_RED } from "./agentUnreadMark.ts";
 
 const laptop = EnvironmentId.make("laptop");
 const studio = EnvironmentId.make("studio");
@@ -71,4 +75,54 @@ describe("the figure's colours", () => {
       expect(body[2] - cloth[2]).toBeGreaterThan(0.2);
     }
   });
+});
+
+describe("the figure's two signs", () => {
+  /** The figure once it has settled into a state: sat at its laptop, its antenna's ball lit. */
+  const figure = () => {
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => null }) });
+    const model = createAgentFigureModel();
+    const poser = createAgentFigurePoser(model);
+    const signal = createAgentFigureSignal(model.antenna, model.antennaBall, model.lamp);
+    vi.unstubAllGlobals();
+    model.setColor([0.11, 0.31, 0.85]);
+    return (working: boolean, lit: boolean, still = false) => {
+      poser.approach(working ? "working" : "awake", 1);
+      if (lit && !still) signal.arrive();
+      signal.approach(lit, 1, 0.4, true);
+      poser.draw({
+        time: 0.5,
+        shrink: 0,
+        lookX: 0,
+        lookY: 0,
+        swing: 0,
+        seated: 0,
+        still,
+        jump: signal.jump(),
+        grins: signal.grins(),
+      });
+      signal.draw(1);
+      return {
+        sits: model.laptop.visible && model.character.position.y < -0.3,
+        lit: `#${model.antennaBall.material.color.getHexString()}` === AGENT_UNREAD_RED,
+      };
+    };
+  };
+
+  it.each([false, true])(
+    "are apart: it sits for work, the ball lights for news (still: %s)",
+    (still) => {
+      const settle = figure();
+      for (const [working, lit] of [
+        [false, false],
+        [false, true],
+        [true, false],
+        [true, true],
+        // Seen, with work left.
+        [true, false],
+      ] as const) {
+        expect(settle(working, lit, still)).toEqual({ sits: working, lit });
+      }
+    },
+  );
 });

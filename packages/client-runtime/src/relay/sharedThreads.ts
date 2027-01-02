@@ -13,12 +13,18 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as AgentSharesSync from "./fwaiSync/agentSharesSync.ts";
+import * as FwaiClientSync from "./fwaiSync/clientSyncService.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import * as SharedThreadEvents from "./sharedThreadEvents.ts";
 import { RelayConnectionRegistration, isSharedEnvironmentEntry } from "../connection/catalog.ts";
 import * as Connectivity from "../connection/connectivity.ts";
 import { mapManagedRelayError } from "../connection/errors.ts";
-import type { ConnectionAttemptError, ConnectionBlockedError } from "../connection/model.ts";
+import type {
+  ConnectionAttemptError,
+  ConnectionBlockedError,
+  NetworkStatus,
+} from "../connection/model.ts";
 import { RelayConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
@@ -87,12 +93,19 @@ export class RelaySharedThreads extends Context.Service<
   {
     readonly state: SubscriptionRef.SubscriptionRef<RelaySharedThreadsState>;
     readonly refresh: Effect.Effect<void>;
+    /**
+     * What a screen runs when the app comes forward. On the message channel the engine reads on
+     * that same wake, so this only signs in (a first read when nothing was followed yet).
+     */
+    readonly refreshOnForeground: Effect.Effect<void>;
     readonly orgRequests: SubscriptionRef.SubscriptionRef<OrgShareRequestsState>;
     /** Re-reads the pending requests, also for an account the relay last refused. */
     readonly refreshOrgRequests: Effect.Effect<void, ManagedRelay.ManagedRelayClientError>;
     /** Grows when the push channel opens or hints that agent requests changed (#22). */
     readonly agentRevision: SubscriptionRef.SubscriptionRef<number>;
     readonly chatChanges: PubSub.PubSub<ChatChange>;
+    /** Shares and the personal agent on the message channel; null where `clientSync` is closed. */
+    readonly agentSync: AgentSharesSync.AgentSharesSync | null;
     readonly open: (input: {
       readonly environmentId: EnvironmentId;
       readonly label: string;
@@ -107,6 +120,8 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   const connectivity = yield* Connectivity.Connectivity;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  // The client's one sync engine: chat, shares and the agent read with the same wakes.
+  const sync = yield* FwaiClientSync.FwaiClientSync;
   const state = yield* SubscriptionRef.make(EMPTY_RELAY_SHARED_THREADS_STATE);
   const refreshLock = yield* Semaphore.make(1);
   const generation = yield* Ref.make(0);
@@ -148,7 +163,20 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
     },
   );
 
-  const refresh = refreshLock
+  /** A full list: only this removes environments whose shares ended. */
+  const applyList = Effect.fn("RelaySharedThreads.applyList")(function* (
+    threads: ReadonlyArray<RelaySharedThread>,
+  ) {
+    yield* SubscriptionRef.set(state, {
+      threads,
+      loaded: true,
+      refreshing: false,
+      error: Option.none(),
+    });
+    yield* removeEndedEnvironments(threads);
+  });
+
+  const legacyRefresh = refreshLock
     .withPermits(1)(
       Effect.gen(function* () {
         if ((yield* connectivity.status) === "offline") return;
@@ -173,16 +201,43 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
           }));
           return;
         }
-        yield* SubscriptionRef.set(state, {
-          threads: result.success,
-          loaded: true,
-          refreshing: false,
-          error: Option.none(),
-        });
-        yield* removeEndedEnvironments(result.success);
+        yield* applyList(result.success);
       }),
     )
     .pipe(Effect.withSpan("RelaySharedThreads.refresh"));
+
+  const agentSync = yield* AgentSharesSync.make({
+    engine: sync,
+    relay,
+    session,
+    connectivity,
+    applyShares: applyList,
+    legacyShares: legacyRefresh,
+    sharesFailed: SubscriptionRef.update(state, (previous) => ({
+      ...previous,
+      error: Option.some(
+        mapManagedRelayError(
+          new ManagedRelay.ManagedRelayRequestFailedError({
+            action: "list relay shared threads",
+            cause: null,
+          }),
+        ),
+      ),
+    })),
+  });
+  const refresh =
+    agentSync === null ? legacyRefresh : agentSync.readNow(AgentSharesSync.SHARES_TOPIC);
+  /**
+   * Shares and the agent catch up, the old way where the channel is closed. On it, `alone` reads
+   * just their two topics; otherwise the engine's own wake (or a new follow) reads them with chat's
+   * in the same request, so this only signs in.
+   */
+  const catchUp = (alone: boolean) =>
+    agentSync === null
+      ? Effect.all([refresh, bumpAgentRevision], { concurrency: "unbounded", discard: true })
+      : alone
+        ? agentSync.readBoth
+        : agentSync.signIn;
 
   /** `whenRefused`: also ask for an account the relay refused before (a hint says it is an owner). */
   const readOrgRequests = (whenRefused: boolean) =>
@@ -220,10 +275,11 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
         Effect.logWarning("Could not read organization share requests.", { error }),
       ),
     );
-  const refreshAll = Effect.all([refresh, readOrgRequestsQuietly(false)], {
-    concurrency: "unbounded",
-    discard: true,
-  });
+  const refreshAll = (alone: boolean) =>
+    Effect.all([catchUp(alone), readOrgRequestsQuietly(false)], {
+      concurrency: "unbounded",
+      discard: true,
+    });
 
   const open = Effect.fn("RelaySharedThreads.open")(function* (input: {
     readonly environmentId: EnvironmentId;
@@ -253,11 +309,20 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   const scope = yield* Effect.scope;
   const startEvents = SharedThreadEvents.runSharedThreadEvents({
     authorize: authorizeEvents,
-    refresh: Effect.all(
-      [Ref.set(socketOpen, true), refreshAll, bumpAgentRevision, chatCatchUp("opened")],
-      {
-        discard: true,
-      },
+    refresh: Ref.set(socketOpen, true).pipe(
+      Effect.andThen(
+        Effect.all(
+          [
+            // Back on the channel after a 404 before anything follows a topic; then one read.
+            Effect.all([sync.pushConnected, catchUp(false), chatCatchUp("opened")], {
+              discard: true,
+            }),
+            // Its own HTTP call: the sync requests above never wait for it.
+            readOrgRequestsQuietly(false),
+          ],
+          { concurrency: "unbounded", discard: true },
+        ),
+      ),
     ),
     onClose: Ref.set(socketOpen, false),
     onHint: (hint) => {
@@ -265,9 +330,11 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
         case "org-share-requests-changed":
           return readOrgRequestsQuietly(true);
         case "agent-requests-changed":
-          return bumpAgentRevision;
+          return agentSync === null
+            ? bumpAgentRevision
+            : agentSync.engine.hint(AgentSharesSync.AGENT_TOPIC);
         case "shares-changed":
-          return refresh;
+          return agentSync === null ? refresh : agentSync.engine.hint(AgentSharesSync.SHARES_TOPIC);
         case "chat-changed":
         case "chat-message":
         case "chat-message-changed":
@@ -290,6 +357,9 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
     Stream.runForEach((reason) =>
       Effect.gen(function* () {
         if (reason === "credentials-changed") {
+          // Before the state empties: a read of the old account that answers later is dropped.
+          yield* sync.syncAccount;
+          if (agentSync !== null) yield* agentSync.forget;
           yield* Ref.update(generation, (value) => value + 1);
           yield* SubscriptionRef.set(state, EMPTY_RELAY_SHARED_THREADS_STATE);
           yield* SubscriptionRef.set(orgRequests, EMPTY_ORG_SHARE_REQUESTS_STATE);
@@ -302,31 +372,51 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
         } else {
           yield* Queue.offer(kicks, undefined);
         }
-        if (reason !== "network-changed") {
-          yield* refreshAll.pipe(Effect.forkScoped);
+        // Another network (Wi-Fi and cellular): pushes may have been lost on the way.
+        if (reason === "network-changed") yield* sync.wake("network");
+        else {
+          // The engine wakes below and reads everything; a window focus or a new sign-in does not.
+          const wakesEngine =
+            reason !== "credentials-changed" &&
+            ConnectionWakeups.reachesConnectionSupervisor(reason);
           // Agent requests and chat catch up with shares: a hint missed while away is never resent.
-          yield* bumpAgentRevision;
+          yield* refreshAll(!wakesEngine).pipe(Effect.forkScoped);
           // A new account starts from scratch, whatever the socket says.
           if (reason === "credentials-changed") yield* chatCatchUp("opened");
           // A window focus fires on every switch and says nothing about the socket.
-          else if (ConnectionWakeups.reachesConnectionSupervisor(reason)) {
+          else if (wakesEngine) {
             // A socket kept through the background may have died unnoticed: it is pinged now.
             if (reason !== "application-active-long") yield* Queue.offer(probes, undefined);
             yield* chatCatchUp("woke");
+            yield* sync.wake("foreground");
           }
         }
       }),
     ),
     Effect.forkScoped,
   );
-  yield* connectivity.changes.pipe(
-    Stream.filter((status) => status !== "offline"),
-    Stream.runForEach(() => Queue.offer(kicks, undefined)),
+  // Only the network coming back reads everything: phones repeat the same state on every return
+  // to the foreground and on each path update, and those only send what waits for a retry.
+  // Seeded beside the subscription, never before it: on phones the first read waits on native code.
+  let network: NetworkStatus | undefined;
+  yield* connectivity.status.pipe(
+    Effect.tap((status) => Effect.sync(() => void (network ??= status))),
     Effect.forkScoped,
   );
+  yield* connectivity.changes.pipe(
+    Stream.runForEach((status) => {
+      const previous = network;
+      network = status;
+      if (status === "offline") return Effect.void;
+      return Queue.offer(kicks, undefined).pipe(
+        Effect.andThen(previous === "offline" ? sync.wake("network") : sync.retry),
+      );
+    }),
+    Effect.forkScoped,
+  );
+  // Shares and the agent only: chat is not read on a timer.
   yield* Effect.sleep(SharedThreadEvents.FALLBACK_POLL_INTERVAL).pipe(
-    Effect.andThen(refreshAll),
-    Effect.andThen(bumpAgentRevision),
+    Effect.andThen(refreshAll(true)),
     Effect.forever,
     Effect.forkScoped,
   );
@@ -334,12 +424,16 @@ export const make = Effect.fn("RelaySharedThreads.make")(function* () {
   return RelaySharedThreads.of({
     state,
     refresh,
+    refreshOnForeground: agentSync === null ? refresh : agentSync.signIn,
     orgRequests,
     refreshOrgRequests,
     agentRevision,
     chatChanges,
+    agentSync,
     open,
   });
 });
 
-export const layer = Layer.effect(RelaySharedThreads, make());
+export const layer = Layer.effect(RelaySharedThreads, make()).pipe(
+  Layer.provideMerge(FwaiClientSync.layer),
+);

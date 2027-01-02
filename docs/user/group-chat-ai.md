@@ -27,7 +27,9 @@ It works topic by topic, each topic in its own side chat of its thread, whoever 
 reply to its answer, or to the message that woke it, goes on in that topic's side chat, so it sees
 what it did before; a new message without a reply goes to the open topic it continues, or starts a
 new one. To be sure a request continues a topic, reply to it. Each scheduled task keeps one topic.
-Requests in one topic run one after another; different topics run at the same time.
+Requests in one topic, or from one person, run one after another; others run at the same time, three
+at once unless its owner sets another number (1 to 100) under **Requests at once**. More at once uses
+more of your computer.
 
 When the AI leaves work running in the background, such as a long build or a wait for a free
 machine, its answer so far is posted in the group right away and it shows **In the background**
@@ -58,10 +60,11 @@ you tap to read in full, and **Expanded** shows each run in full like any messag
 stay where they are, with their label.
 
 Under **Permissions** you set what each AI may do, on its own: a **Preset** to start from
-(**Standard**, the default; **Developer**, which may ask you for more; or **Everything
-(owner's)**), a **Run mode**, and single permissions in the group and on your computer. It never
-gets more in the group than you may do there yourself. An AI that had **Full access** before
-permissions now uses the **Developer** preset in full access until you save its permissions.
+(**Standard**, the default; **Developer**, which can also merge pull requests in its project and
+may ask you for more; or **Everything (owner's)**), a **Run mode**, and single permissions in the
+group and on your computer. It never gets more in the group than you may do there yourself. An AI
+that had **Full access** before permissions now uses the **Developer** preset in full access, without
+merging pull requests. Save its permissions to keep or change this.
 
 When an AI may do something but its run mode wants you to confirm it, or when a **Developer** or **Everything** AI
 asks you for a permission it lacks, you get a card in the group that only you can see. See

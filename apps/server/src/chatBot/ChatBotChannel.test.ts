@@ -5,7 +5,10 @@ import {
   type ModelSelection,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2StoredEvent,
   ProjectId,
+  type RelayChatBotDelivery,
+  type RelayChatBotSyncResponse,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -20,8 +23,10 @@ import {
   ChatBotReplyMessage,
   ChatBotReportMessage,
 } from "@t3tools/contracts/fwai/relayApi";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -134,6 +139,12 @@ interface World {
   readonly commands: Array<OrchestrationV2ServerCommand>;
   /** Interrupts wait here while set, so a test sees the delivery mid-stop. */
   holdInterrupts: Deferred.Deferred<void> | undefined;
+  /** What the old sync answers; null as if the relay could not be reached. */
+  synced: RelayChatBotSyncResponse | null;
+  /** The next read of the bots waits here once, so a test sees a report mid-write. */
+  holdBots:
+    | { readonly reading: Deferred.Deferred<void>; readonly go: Deferred.Deferred<void> }
+    | undefined;
 }
 
 const makeWorld = Effect.gen(function* () {
@@ -145,6 +156,8 @@ const makeWorld = Effect.gen(function* () {
     version: yield* SubscriptionRef.make(0),
     commands: [],
     holdInterrupts: undefined,
+    synced: null,
+    holdBots: undefined,
   };
   return world;
 });
@@ -154,7 +167,7 @@ const layerFor = (world: World, channel: ChannelWorld) => {
   const relay = Layer.succeed(ChatBotRelay.ChatBotRelay, {
     sync: Effect.sync(() => {
       say("http:sync");
-      return null;
+      return world.synced;
     }),
     reportDelivery: (deliveryId, state) =>
       Effect.sync(() => {
@@ -262,6 +275,15 @@ const layerFor = (world: World, channel: ChannelWorld) => {
       const base = yield* ChatBotStore.ChatBotStore;
       return ChatBotStore.ChatBotStore.of({
         ...base,
+        bots: Effect.suspend(() => {
+          const hold = world.holdBots;
+          if (hold === undefined) return base.bots;
+          world.holdBots = undefined;
+          return Deferred.succeed(hold.reading, undefined).pipe(
+            Effect.andThen(Deferred.await(hold.go)),
+            Effect.andThen(base.bots),
+          );
+        }),
         update: (deliveryId, patch) =>
           base
             .update(deliveryId, patch)
@@ -465,6 +487,69 @@ describe("a group AI's request on the message channel", () => {
           );
         }),
       ),
+  );
+});
+
+describe("a group AI's request the relay ended", () => {
+  const threadDeleted = {
+    sequence: 2,
+    event: {
+      id: "event-deleted",
+      type: "thread.deleted",
+      threadId,
+      occurredAt: DateTime.makeUnsafe(now),
+    },
+  } as unknown as OrchestrationV2StoredEvent;
+
+  it.effect("ends cancelled when this computer cancels it before taking up the end", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            yield* relayRound(channel, { receive: [botMessage, deliveryMessage("d1")] });
+            yield* untilLogged(channel, `send:${ChatBotDeliveryStateMessage.type}:d1:running`);
+            yield* relayRound(channel);
+            yield* untilLogged(channel, "dispatch:d1");
+            // The relay's end is written, and the service has not taken it up yet ...
+            const rows = makeChatBotChannelRows(yield* SqlClient.SqlClient);
+            yield* rows.deliveries.setState("d1", "stopping", Date.parse(now));
+            // ... when the AI's thread is deleted here, which cancels its requests.
+            const service = yield* ChatBotService.ChatBotService;
+            yield* service.onEvent(threadDeleted);
+            yield* untilLogged(channel, "interrupt:run-d1");
+            yield* untilLogged(channel, "state:d1:cancelled");
+          }),
+        );
+      }),
+    ),
+  );
+
+  it.effect("left stopping is settled by a server started without the channel", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        yield* Effect.gen(function* () {
+          const store = yield* ChatBotStore.ChatBotStore;
+          yield* store.replaceBots([bot]);
+          yield* store.hold(envelope("d1"));
+          yield* store.update("d1", { state: "stopping" });
+        }).pipe(Effect.provide(ChatBotStore.layer));
+        yield* serve(world, channel, untilLogged(channel, "state:d1:cancelled")).pipe(
+          Effect.provideService(FwaiFeatureGate, {
+            environment: "dev",
+            stages: {},
+            rpcs: {},
+            httpPaths: {},
+          }),
+        );
+      }),
+    ),
   );
 });
 
@@ -689,6 +774,55 @@ describe("a group AI's progress on the message channel", () => {
       }),
     ),
   );
+
+  it.effect("a reply the relay takes after this computer cancelled its request ends it done", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        const database = yield* Effect.context<SqlClient.SqlClient>();
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            yield* relayRound(channel, { receive: [botMessage, deliveryMessage("d1")] });
+            yield* untilLogged(channel, `send:${ChatBotDeliveryStateMessage.type}:d1:running`);
+            yield* relayRound(channel);
+            yield* untilLogged(channel, "dispatch:d1");
+            yield* finishRun(world, "d1", "Done.");
+            yield* untilLogged(channel, `send:${ChatBotReplyMessage.type}:d1`);
+            // The relay takes the reply, but its answer has not come when the AI's thread is
+            // deleted: cancelled here.
+            yield* relayRound(channel, {
+              answer: (message) => (message.type === ChatBotReplyMessage.type ? "hold" : "accept"),
+            });
+            const service = yield* ChatBotService.ChatBotService;
+            yield* service.onEvent({
+              sequence: 2,
+              event: {
+                id: "event-deleted",
+                type: "thread.deleted",
+                threadId,
+                occurredAt: DateTime.makeUnsafe(now),
+              },
+            } as unknown as OrchestrationV2StoredEvent);
+            yield* untilLogged(channel, "state:d1:cancelled");
+          }),
+        ).pipe(Effect.provideContext(database));
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* untilLogged(channel, `send:${ChatBotReportMessage.type}:report`);
+            // The relay posted the reply: done here too, as the group shows.
+            yield* relayRound(channel);
+            assert.strictEqual(yield* stateOf("d1"), "done");
+          }),
+        ).pipe(Effect.provideContext(database));
+      }),
+    ),
+  );
 });
 
 describe("a relay without the channel for group AIs", () => {
@@ -739,6 +873,309 @@ describe("a relay without the channel for group AIs", () => {
             stages: {},
             rpcs: {},
             httpPaths: {},
+          }),
+        );
+      }),
+    ),
+  );
+});
+
+describe("a relay that goes back to the old path while this computer is on the channel", () => {
+  const report = `send:${ChatBotReportMessage.type}:report`;
+  const running = (deliveryId: string) =>
+    `send:${ChatBotDeliveryStateMessage.type}:${deliveryId}:running`;
+  /** The relay with its switch for group AIs off: every one of their messages is unsupported. */
+  const chatBotsOff = () => "unsupported";
+  const oldSync = (cancelledDeliveryIds: ReadonlyArray<string> = []) =>
+    ({
+      bots: [bot],
+      deliveries: [],
+      hasMore: false,
+      cancelledDeliveryIds,
+      schedules: [],
+    }) as unknown as RelayChatBotSyncResponse;
+  const post = (deliveryId: string) =>
+    Effect.flatMap(ChatBotService.ChatBotService, (service) =>
+      service.receive({
+        type: "delivery",
+        id: `post-${deliveryId}`,
+        targetEnvironmentId: bot.environmentId,
+        envelope: envelope(deliveryId),
+        receivedAt: now,
+      } as RelayChatBotDelivery),
+    );
+  const syncPost = Effect.flatMap(ChatBotService.ChatBotService, (service) =>
+    service.receive({
+      type: "sync",
+      id: "post-sync",
+      targetEnvironmentId: bot.environmentId,
+      receivedAt: now,
+    } as RelayChatBotDelivery),
+  );
+  const runsOf = (world: World, deliveryId: string) =>
+    world.runs.filter((run) => run.botDeliveryId === deliveryId).length;
+  const reportsSeen = (channel: ChannelWorld) =>
+    [...channel.seen.values()].filter((message) => message.type === ChatBotReportMessage.type)
+      .length;
+  /** Reads the log until every entry came, in any order. */
+  const untilAll = (channel: ChannelWorld, entries: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const left = new Set(entries);
+      while (left.size > 0) left.delete(yield* Queue.take(channel.log));
+    });
+  const fallbackFlag = Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    makeChatBotChannelRows(sql).flags.get("fallback"),
+  );
+
+  const postedThenRefused = (local: ChatBot | undefined) =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        // The old sync still lists the bot, active.
+        world.synced = oldSync();
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            if (local !== undefined) {
+              yield* relayRound(channel, {
+                receive: [{ ...botMessage, body: { botId: bot.id, bot: local } }],
+              });
+            }
+            yield* post("d1");
+            // Held, and the relay is asked whether it still has the channel.
+            yield* untilAll(
+              channel,
+              local?.status === "active" ? [report, running("d1")] : [report],
+            );
+            assert.strictEqual(
+              yield* stateOf("d1"),
+              local?.status === "active" ? "starting" : "queued",
+            );
+            yield* relayRound(channel, { answer: chatBotsOff });
+            yield* untilLogged(channel, "dispatch:d1");
+            assert.strictEqual(yield* fallbackFlag, "1");
+            // Another sync finds it running: it is not run again.
+            yield* Effect.flatMap(ChatBotService.ChatBotService, (service) => service.sync);
+            assert.strictEqual(runsOf(world, "d1"), 1);
+          }),
+        );
+      }),
+    );
+
+  it.effect("a post with its bot here runs once after the relay refuses the report", () =>
+    postedThenRefused(bot),
+  );
+  it.effect("a post for a bot not here yet runs once the old sync brings it", () =>
+    postedThenRefused(undefined),
+  );
+  it.effect("a post for a bot not active here runs once the old sync says it is", () =>
+    postedThenRefused({ ...bot, status: "paused", pausedReason: "owner" }),
+  );
+
+  it.effect("a sync post reports once; refused, the old sync stops a cancelled request", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            yield* relayRound(channel, { receive: [botMessage, deliveryMessage("d1")] });
+            yield* untilLogged(channel, running("d1"));
+            yield* relayRound(channel);
+            yield* untilLogged(channel, "dispatch:d1");
+            // The relay's switch went off, and the request was cancelled in the group since.
+            world.synced = oldSync(["d1"]);
+            yield* syncPost;
+            yield* untilLogged(channel, report);
+            const sent = yield* relayRound(channel, { answer: chatBotsOff });
+            assert.lengthOf(
+              sent.filter((message) => message.type === ChatBotReportMessage.type),
+              1,
+            );
+            yield* untilLogged(channel, "http:sync");
+            yield* untilAll(channel, ["interrupt:run-d1", "state:d1:cancelled"]);
+          }),
+        );
+      }),
+    ),
+  );
+
+  it.effect("the same request by post and on the channel runs once; an ended one never", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            yield* relayRound(channel, { receive: [botMessage] });
+            yield* post("d1");
+            yield* untilAll(channel, [report, running("d1")]);
+            // The relay has the channel after all: the same delivery comes on it too.
+            yield* relayRound(channel, { receive: [deliveryMessage("d1")] });
+            yield* untilLogged(channel, "dispatch:d1");
+            yield* relayRound(channel);
+            assert.strictEqual(runsOf(world, "d1"), 1);
+            assert.lengthOf(
+              [...channel.seen.values()].filter(
+                (message) =>
+                  message.type === ChatBotDeliveryStateMessage.type && message.key === "d1",
+              ),
+              1,
+            );
+
+            // Ended on the channel before its post came: it is never held.
+            yield* relayRound(channel, { receive: [endedMessage("gone")] });
+            yield* post("gone");
+            yield* untilLogged(channel, report);
+            assert.isUndefined(yield* stateOf("gone"));
+            assert.strictEqual(runsOf(world, "gone"), 0);
+          }),
+        );
+      }),
+    ),
+  );
+
+  it.effect("back on the channel, a delivery clears the old path, reports and runs once", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* untilLogged(channel, report);
+            yield* relayRound(channel, { answer: chatBotsOff });
+            yield* untilLogged(channel, "http:sync");
+            assert.strictEqual(yield* fallbackFlag, "1");
+            // The relay's switch is on again: no restart and no reconnect.
+            yield* relayRound(channel, { receive: [botMessage, deliveryMessage("d1")] });
+            yield* untilAll(channel, [report, running("d1")]);
+            assert.isNull(yield* fallbackFlag);
+            yield* relayRound(channel);
+            yield* untilLogged(channel, "dispatch:d1");
+            assert.strictEqual(runsOf(world, "d1"), 1);
+            assert.strictEqual(reportsSeen(channel), 2);
+          }),
+        );
+      }),
+    ),
+  );
+
+  it.effect("fallen back while a post's report is read, it syncs at once and writes none", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            yield* relayRound(channel, { receive: [botMessage, deliveryMessage("d0")] });
+            yield* untilLogged(channel, running("d0"));
+            yield* relayRound(channel);
+            yield* untilLogged(channel, "dispatch:d0");
+            yield* relayRound(channel, { receive: [deliveryMessage("d1")] });
+            yield* untilLogged(channel, running("d1"));
+            // The relay's switch went off, and d0 was cancelled in the group since.
+            world.synced = oldSync(["d0"]);
+            const hold = {
+              reading: yield* Deferred.make<void>(),
+              go: yield* Deferred.make<void>(),
+            };
+            world.holdBots = hold;
+            const posting = yield* syncPost.pipe(Effect.forkChild);
+            yield* Deferred.await(hold.reading);
+            // While the post's report is read: d1's `running` is refused, which queues no sync.
+            yield* relayRound(channel, { answer: refuseRunning("unsupported") });
+            assert.strictEqual(yield* fallbackFlag, "1");
+            yield* Deferred.succeed(hold.go, undefined);
+            yield* Fiber.join(posting);
+            // Synced before any answer to a report, and none is written for the relay to refuse.
+            const logged = yield* Queue.clear(channel.log);
+            assert.include(logged, "http:sync");
+            assert.notInclude(logged, report);
+            yield* untilAll(
+              channel,
+              ["interrupt:run-d0", "state:d0:cancelled"].filter((entry) => !logged.includes(entry)),
+            );
+          }),
+        );
+      }),
+    ),
+  );
+
+  it.effect("a post ended just as its delivery is held still asks, and runs once refused", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        world.synced = oldSync();
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            const gate = {
+              reached: yield* Deferred.make<void>(),
+              go: yield* Deferred.make<void>(),
+            };
+            channel.wakeGate = gate;
+            const posting = yield* post("d1").pipe(Effect.forkChild);
+            yield* Deferred.await(gate.reached);
+            // The relay's timeout ends the post once its delivery is written, before the probe.
+            yield* Effect.sync(() => posting.interruptUnsafe());
+            yield* Deferred.succeed(gate.go, undefined);
+            yield* Fiber.await(posting);
+            // Held for a bot not here: only the probe can find the relay went back to the old path.
+            yield* untilLogged(channel, report);
+            assert.strictEqual(yield* stateOf("d1"), "queued");
+            yield* relayRound(channel, { answer: chatBotsOff });
+            yield* untilLogged(channel, "dispatch:d1");
+            assert.strictEqual(runsOf(world, "d1"), 1);
+          }),
+        );
+      }),
+    ),
+  );
+
+  it.effect("many posts while a report is unanswered send no second one", () =>
+    withDatabase(
+      Effect.gen(function* () {
+        const world = yield* makeWorld;
+        const channel = yield* makeChannelWorld;
+        yield* serve(
+          world,
+          channel,
+          Effect.gen(function* () {
+            yield* reported(channel);
+            yield* syncPost;
+            yield* syncPost;
+            yield* syncPost;
+            const holdReport = (message: SentMessage) =>
+              message.type === ChatBotReportMessage.type ? "hold" : "accept";
+            const sent = yield* relayRound(channel, { answer: holdReport });
+            assert.lengthOf(
+              sent.filter((message) => message.type === ChatBotReportMessage.type),
+              1,
+            );
+            yield* Queue.clear(channel.log);
+            // Still unanswered: more posts write no other report.
+            yield* syncPost;
+            yield* post("d1");
+            yield* relayRound(channel, { answer: holdReport });
+            assert.strictEqual(reportsSeen(channel), 2);
+            assert.notInclude(yield* Queue.clear(channel.log), report);
           }),
         );
       }),

@@ -1,7 +1,7 @@
 // fwai: the server's end of client actions. Each owner client keeps `fwai.clientActions.serve`
 // open; a tool's request goes to the session whose message started the calling run and waits for
 // `fwai.clientActions.respond`. With that session not serving, it fails at once: no other client
-// is asked.
+// is asked, except for a request that allows a stand-in signed in to the same account.
 import {
   type AuthAccountPrincipal,
   type AuthSessionId,
@@ -42,6 +42,11 @@ export interface FwaiClientActionTarget {
   /** The kinds of client the action works on; any when absent. */
   readonly surfaces?: ReadonlyArray<FwaiClientActionSurface> | undefined;
   readonly timeout?: Duration.Duration | undefined;
+  /**
+   * With that session not serving, the newest client serving that says it is signed in to the
+   * account that session last said it was. Only for what that account may do from any client.
+   */
+  readonly sameAccountStandIn?: boolean | undefined;
 }
 
 export class FwaiClientActions extends Context.Service<
@@ -77,6 +82,9 @@ export class FwaiClientActions extends Context.Service<
 interface Executor {
   readonly sessionId: string;
   readonly surface: FwaiClientActionSurface;
+  readonly accountId: string | undefined;
+  /** Connection order: the highest is the most recently connected. */
+  readonly order: number;
   readonly requests: Queue.Queue<FwaiClientActionRequest, Cause.Done>;
 }
 
@@ -98,8 +106,31 @@ export const makeWith = (options?: { readonly timeoutMs?: number }) => {
   // closed); the newest one is asked.
   const serving = new Map<string, Array<Executor>>();
   const pending = new Map<FwaiClientActionRequestId, Pending>();
+  // The account each session last said it was signed in to, kept after it stops serving: a stand-in
+  // must match the account of a client that is gone.
+  const accounts = new Map<string, string>();
+  let connections = 0;
 
   const newest = (sessionId: string) => serving.get(sessionId)?.at(-1);
+
+  /** The most recently connected client of the same account, for a session not serving. */
+  const standIn = (target: FwaiClientActionTarget) => {
+    const accountId = accounts.get(target.sessionId);
+    if (accountId === undefined) return undefined;
+    let chosen: Executor | undefined;
+    for (const executors of serving.values()) {
+      for (const executor of executors) {
+        if (
+          executor.accountId === accountId &&
+          (target.surfaces === undefined || target.surfaces.includes(executor.surface)) &&
+          (chosen === undefined || executor.order > chosen.order)
+        ) {
+          chosen = executor;
+        }
+      }
+    }
+    return chosen;
+  };
 
   /** Ends one connection's stream; requests it had not answered fail now, not at the timeout. */
   const release = Effect.fn("FwaiClientActions.release")(function* (executor: Executor) {
@@ -131,8 +162,12 @@ export const makeWith = (options?: { readonly timeoutMs?: number }) => {
       const executor: Executor = {
         sessionId: caller.sessionId,
         surface: input.surface,
+        accountId: input.accountId,
+        order: ++connections,
         requests: yield* Queue.unbounded<FwaiClientActionRequest, Cause.Done>(),
       };
+      if (input.accountId === undefined) accounts.delete(caller.sessionId);
+      else accounts.set(caller.sessionId, input.accountId);
       // Registered with its cleanup in one step, so an interruption cannot leave it serving.
       yield* Effect.uninterruptible(
         Effect.addFinalizer(() => release(executor)).pipe(
@@ -188,7 +223,11 @@ export const makeWith = (options?: { readonly timeoutMs?: number }) => {
         message:
           "The client you sent this message from is not connected now. Open this thread in that client and ask again.",
       });
-      const executor = newest(target.sessionId);
+      // Only before the request is handed to any client: one handed over and lost is never sent
+      // again elsewhere, which could do it twice.
+      const executor =
+        newest(target.sessionId) ??
+        (target.sameAccountStandIn === true ? standIn(target) : undefined);
       if (executor === undefined) return yield* notConnected;
       if (target.surfaces !== undefined && !target.surfaces.includes(executor.surface)) {
         const needed = target.surfaces.map((surface) => SURFACE_NAMES[surface]).join(" or ");

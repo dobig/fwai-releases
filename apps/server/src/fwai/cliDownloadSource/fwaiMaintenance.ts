@@ -1,3 +1,4 @@
+import * as FwaiProject from "@t3tools/provider-core/server/fwai/fwaiProjectLocalInstall";
 import type {
   ProviderMaintenanceCapabilities,
   ProviderMaintenanceCommandAction,
@@ -12,8 +13,15 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import {
+  fwaiProjectUpdateFailureMessage,
+  makeFwaiProjectLocalUpdater,
+} from "../providerMaintenance/fwaiProjectLocalUpdate.ts";
 import { FwaiCliDownloadSource, type FwaiCliDownloadSourceShape } from "./FwaiCliDownloadSource.ts";
 import { fwaiMirrorScript } from "./fwaiVendorScript.ts";
+
+/** The runner's failure message for an update; project updates add how they were put back. */
+export const fwaiUpdateFailureMessage = fwaiProjectUpdateFailureMessage;
 
 const REGISTRY_FLAG = `--registry=${FWAI_NPM_MIRROR_REGISTRY}`;
 
@@ -90,6 +98,7 @@ function withFwaiCliDownloadSource(
 ): ProviderMaintenanceCapabilities {
   const update = capabilities.update;
   if (update === null) return capabilities;
+  if (update.fwaiProject) return withProjectDownloadSource(capabilities, update, source);
   const native = isNative(driver, update);
   if (!native && !isNpmGlobal(update)) return capabilities;
   const other = native
@@ -117,6 +126,31 @@ function withFwaiCliDownloadSource(
             lookupLatestVersion: service.npmMirrorLatestVersion(packageName),
           }
         : {}),
+  };
+}
+
+// Project packages whose updates this module handed out; only those switch source on failure.
+const projectPackages = new Set<string>();
+
+/**
+ * A project install keeps its own registry config; the mirror is passed to the package manager
+ * for this command only, and the version check asks the same registry.
+ */
+function withProjectDownloadSource(
+  capabilities: ProviderMaintenanceCapabilities,
+  update: ProviderMaintenanceCommandAction,
+  source: Option.Option<FwaiCliDownloadSourceKind>,
+): ProviderMaintenanceCapabilities {
+  const install = update.fwaiProject;
+  if (!install?.mirrorable) return capabilities;
+  projectPackages.add(install.packageName);
+  if (Option.getOrElse(source, () => "official") === "official") return capabilities;
+  return {
+    ...capabilities,
+    update: FwaiProject.withRegistry(update, FWAI_NPM_MIRROR_REGISTRY),
+    latestVersion: null,
+    latestVersionCacheKey: ["npmmirror", update.lockKey, install.packageName].join("\0"),
+    lookupLatestVersion: install.latestVersion(FWAI_NPM_MIRROR_REGISTRY),
   };
 }
 
@@ -148,14 +182,44 @@ export const fwaiRetryingUpdateCommand = <A extends { readonly exitCode: number 
     onProgress: (line: string) => Effect.Effect<void>,
   ) => Effect.Effect<A, E>,
 ) =>
-  Effect.serviceOption(FwaiCliDownloadSource).pipe(
+  Effect.all([Effect.serviceOption(FwaiCliDownloadSource), makeFwaiProjectLocalUpdater]).pipe(
     Effect.map(
-      (service) =>
+      ([service, projectUpdater]) =>
         (
           command: ProviderMaintenanceCommandAction,
           onProgress: (line: string) => Effect.Effect<void>,
         ): Effect.Effect<A, E> =>
           Effect.gen(function* () {
+            const install = command.fwaiProject;
+            if (install && Option.isSome(projectUpdater)) {
+              const { attempt } = projectUpdater.value;
+              const first = yield* attempt({ ...command, fwaiProject: install }, run, onProgress);
+              // The failed run is undone first, so the other source starts from the same project.
+              if (
+                !first.retryable ||
+                Option.isNone(service) ||
+                !projectPackages.has(install.packageName)
+              ) {
+                return first.result;
+              }
+              const used = install.registry ? "mirror" : "official";
+              const next = yield* service.value.reprobe(used);
+              if (next === used) return first.result;
+              const other = FwaiProject.withRegistry(
+                command,
+                next === "mirror" ? FWAI_NPM_MIRROR_REGISTRY : null,
+              );
+              if (other === command) return first.result;
+              yield* Effect.logInfo("Updating the project again from the other download source", {
+                from: used,
+                to: next,
+              });
+              return (yield* attempt(
+                { ...other, fwaiProject: other.fwaiProject ?? install },
+                run,
+                onProgress,
+              )).result;
+            }
             const result = yield* run(command, onProgress);
             const used = sourceOfCommand(command);
             if (result.exitCode === 0 || used === undefined || Option.isNone(service)) {

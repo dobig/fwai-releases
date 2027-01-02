@@ -1,5 +1,5 @@
-// fwai: which plugin tabs the phone's bar holds. The phone only views plugins its own environments
-// run; it keeps a small record of them so the bar stays put through a cold start or an offline
+// fwai: which plugin tabs the phone's bar holds: the open plugins of its own environments. It
+// keeps a small record of them so the bar stays put through a cold start or an offline
 // environment, and drops an entry as soon as its environment says the plugin is gone.
 import { isFwaiPluginOpenable } from "@t3tools/client-runtime/fwai/plugins/pluginState";
 import { type FwaiPluginTabId, fwaiPluginTabId } from "@t3tools/client-runtime/fwai/plugins/tabs";

@@ -24,6 +24,8 @@ import { narrowerRuntimeMode } from "./fwaiRuntimePolicy.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
 import type { ProjectionStoreV2 } from "../ProjectionStore.ts";
 import { wakeDeliveryFields } from "./fwaiWakeIdentity.ts";
+import { watchWakeClientFields, withWatchClient } from "./watchOriginClient.ts";
+import { sourceClientFields } from "./wakeSourceClient.ts";
 
 type MessageDispatchCommand = Extract<
   OrchestrationV2Command,
@@ -70,6 +72,7 @@ type Identity = Pick<
   OrchestrationV2Run,
   "actingAccountId" | "runtimeModeCeiling" | "originBotDeliveryId" | "unattended"
 >;
+type WatchClient = { readonly originClientSessionId?: string | undefined };
 
 /** The collaborator who wrote a message, copied wherever upstream copies `senderThreadId`. */
 export const messageFields = (source: {
@@ -226,11 +229,7 @@ export const wakeOriginClientFields = (
   return {
     // A scheduled run's own wake-up is still unattended.
     ...unattendedFields(source?.unattended),
-    ...(source?.originClientSessionId === undefined ||
-    source.actingAccountId !== undefined ||
-    source.originBotDeliveryId !== undefined
-      ? {}
-      : { originClientSessionId: source.originClientSessionId, inheritedOriginClient: true }),
+    ...sourceClientFields(source),
   };
 };
 
@@ -259,11 +258,18 @@ export const commandThreadId = (
   command: Extract<
     OrchestrationV2ServerCommand,
     {
-      readonly type: "link_task.assign" | "link_task.mark-stopped" | "delegated_task.worktree-kept";
+      readonly type:
+        | "link_task.assign"
+        | "link_task.mark-stopped"
+        | "delegated_task.worktree-kept"
+        | "scheduled_task.empty-run"
+        | "agent_window.reply-completed";
     }
   >,
 ): ThreadId =>
-  command.type === "delegated_task.worktree-kept"
+  command.type === "delegated_task.worktree-kept" ||
+  command.type === "scheduled_task.empty-run" ||
+  command.type === "agent_window.reply-completed"
     ? command.threadId
     : command.type === "link_task.mark-stopped"
       ? command.requesterThreadId
@@ -358,6 +364,15 @@ export const runIdentityFields = (run: Identity | undefined) => ({
 });
 
 /**
+ * Who a server's wake that comes of `source` acts as (its account, ceiling, group chat request and
+ * whether nobody is there) and the owner client it borrows. Without a source: as before, no client.
+ */
+export const wakeSourceFields = (source: OrchestrationV2Run | undefined) => ({
+  ...runIdentityFields(source),
+  ...sourceClientFields(source),
+});
+
+/**
  * A steer's follow-up run continues the steered run in the same thread: it keeps its account,
  * ceiling, group chat request and the delivery it answers.
  */
@@ -398,15 +413,17 @@ const sameIdentity = (left: Identity, right: Identity) =>
  * chat request names it (the server stamps it, clients cannot); anything else keeps the watch's.
  * A sync replaces what the watch read, never who it is for.
  */
-export const watchOf = <W extends Identity>(
+export const watchOf = <W extends Identity & WatchClient>(
   watch: W | undefined,
-  command: { readonly type: string } & Identity,
-  existing: Identity | undefined,
+  command: { readonly type: string } & Identity & WatchClient,
+  existing: (Identity & WatchClient) | undefined,
 ): W | undefined => {
   if (watch === undefined) return undefined;
   const named = Object.keys(runIdentityFields(command)).length > 0;
   const source = command.type === "thread.pull-request.watch" && named ? command : existing;
-  if (source === undefined || sameIdentity(watch, source)) return watch;
+  if (source === undefined || sameIdentity(watch, source)) {
+    return withWatchClient(watch, command, existing);
+  }
   const {
     actingAccountId: _account,
     runtimeModeCeiling: _ceiling,
@@ -414,8 +431,13 @@ export const watchOf = <W extends Identity>(
     unattended: _unattended,
     ...rest
   } = watch;
-  return { ...rest, ...runIdentityFields(source) } as W;
+  return withWatchClient({ ...rest, ...runIdentityFields(source) } as W, command, existing);
 };
+
+/** Who a wake of these pull request watches acts as, and the owner client it borrows. */
+export const watchWakeFields = (
+  watches: ReadonlyArray<(Identity & WatchClient & { readonly startedAt: string }) | undefined>,
+) => ({ ...narrowedIdentity(watches), ...watchWakeClientFields(watches) });
 
 /** A link task its requester stopped reports that instead of the assignee's last output. */
 export const linkStoppedResult = (task: {
@@ -577,9 +599,10 @@ export const maxModeUnderRun = (
 export const secretRequestFields = (
   command: Pick<
     Extract<OrchestrationV2ServerCommand, { readonly type: "secret_request.record" }>,
-    "vault" | "site"
+    "vault" | "site" | "expired"
   >,
 ) => ({
+  ...(command.expired === undefined ? {} : { expired: command.expired }),
   ...(command.vault === undefined ? {} : { vault: command.vault }),
   ...(command.site === undefined ? {} : { site: command.site }),
 });

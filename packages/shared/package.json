@@ -289,6 +289,10 @@
       "types": "./src/relayAuth.ts",
       "import": "./src/relayAuth.ts"
     },
+    "./fwaiFileContentRevision": {
+      "types": "./src/fwaiFileContentRevision.ts",
+      "import": "./src/fwaiFileContentRevision.ts"
+    },
     "./fwaiChatBotModel": {
       "types": "./src/fwaiChatBotModel.ts",
       "import": "./src/fwaiChatBotModel.ts"
@@ -296,6 +300,30 @@
     "./fwaiChatPush": {
       "types": "./src/fwaiChatPush.ts",
       "import": "./src/fwaiChatPush.ts"
+    },
+    "./fwaiInlineOptionsBlock": {
+      "types": "./src/fwaiInlineOptionsBlock.ts",
+      "import": "./src/fwaiInlineOptionsBlock.ts"
+    },
+    "./fwaiInlineOptionsMessage": {
+      "types": "./src/fwaiInlineOptionsMessage.ts",
+      "import": "./src/fwaiInlineOptionsMessage.ts"
+    },
+    "./fwaiThreadOwner": {
+      "types": "./src/fwaiThreadOwner.ts",
+      "import": "./src/fwaiThreadOwner.ts"
+    },
+    "./fwaiSkillApproval": {
+      "types": "./src/fwaiSkillApproval.ts",
+      "import": "./src/fwaiSkillApproval.ts"
+    },
+    "./fwaiQuietReply": {
+      "types": "./src/fwaiQuietReply.ts",
+      "import": "./src/fwaiQuietReply.ts"
+    },
+    "./fwaiJobCards": {
+      "types": "./src/fwaiJobCards.ts",
+      "import": "./src/fwaiJobCards.ts"
     },
     "./fwaiPluginBridge": {
       "types": "./src/fwaiPluginBridge.ts",
@@ -340,6 +368,10 @@
     "./fwaiDesktopUpdate": {
       "types": "./src/fwaiDesktopUpdate.ts",
       "import": "./src/fwaiDesktopUpdate.ts"
+    },
+    "./fwaiDesktopUpdateMirror": {
+      "types": "./src/fwaiDesktopUpdateMirror.ts",
+      "import": "./src/fwaiDesktopUpdateMirror.ts"
     },
     "./relayUrl": {
       "types": "./src/relayUrl.ts",

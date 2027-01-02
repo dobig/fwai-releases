@@ -1,3 +1,5 @@
+import { isBotJobNote } from "@t3tools/client-runtime/fwai/bot-jobs/botJobNote"; // fwai:
+import { fwaiTaskNoticeText } from "@t3tools/client-runtime/fwai/bot-jobs/taskNoticeText"; // fwai:
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -90,6 +92,7 @@ import {
 } from "@t3tools/shared/toolActivityCopy";
 import { isHostPath } from "@t3tools/shared/path";
 import type { AssistantSaidRow } from "../../fwai/generalMode/assistantTimeline"; // fwai:
+import { fwaiTimelineTaskResultIds } from "../../fwai/timelineTaskResults"; // fwai:
 
 export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "message") {
@@ -161,6 +164,8 @@ export function workEntryDisplayLabel(
   resolve: MessageResolver = mSource,
 ) {
   if (entry.itemType === "system_notice") return entry.label;
+  const notice = entry.structuredPayload; // fwai:
+  if (notice?.type === "notification") return fwaiTaskNoticeText(notice, resolve); // fwai:
   if (entry.itemType === "reasoning" || entry.tone === "thinking") {
     const thought = entry.detail?.trim().replace(/\s+/g, " ");
     return thought || entry.label;
@@ -1192,6 +1197,8 @@ interface TurnGroup {
    * this index into `entries`, so the steer sits between the work it split.
    */
   steerSegments: Array<{ startIndex: number; steer: TimelineEntry }>;
+  /** Each subagent wake run folded into this turn starts at this index into `entries`. */
+  wakeSegments: Array<{ startIndex: number; runId: RunId }>;
 }
 
 /**
@@ -1287,9 +1294,13 @@ function groupTimelineEntriesByTurn(
         startBoundary: pendingBoundary?.createdAt ?? null,
         anchorEntryId: pendingBoundary?.anchorEntryId ?? entry.id,
         steerSegments: [],
+        wakeSegments: [],
       };
       pendingBoundary = null;
       groupsByRunId.set(runId, group);
+    }
+    if (resolvedRunId !== runId && group.wakeSegments.at(-1)?.runId !== resolvedRunId) {
+      group.wakeSegments.push({ startIndex: group.entries.length, runId: resolvedRunId });
     }
     group.entries.push(entry);
   }
@@ -1320,15 +1331,18 @@ function deriveFoldRetainedAssistantEntryIds(
   for (const group of groupsByRunId.values()) {
     if (turnGroupIsStreaming(group)) continue;
     const steerIndexes = new Set(group.steerSegments.map((segment) => segment.startIndex));
+    const wakeIndexes = new Set(group.wakeSegments.map((segment) => segment.startIndex));
     const replies: TurnFoldReplyEntry[] = [];
     for (let index = 0; index <= group.entries.length; index += 1) {
       if (steerIndexes.has(index)) replies.push({ kind: "steer" });
+      if (wakeIndexes.has(index)) replies.push({ kind: "wake" });
       const entry = group.entries[index];
       const reply = entry === undefined ? null : timelineEntryToTurnFoldReplyEntry(entry);
       if (reply !== null) replies.push(reply);
     }
     for (const id of selectRetainedTurnFoldAssistantIds(replies)) retained.add(id);
   }
+  for (const id of fwaiTimelineTaskResultIds(timelineEntries)) retained.add(id); // fwai:
   return retained;
 }
 
@@ -2450,6 +2464,7 @@ export function deriveMessagesTimelineRows(
     }
 
     if (timelineEntry.kind === "work") {
+      if (isBotJobNote(timelineEntry.entry.projectedItem?.item)) continue; // fwai: only for the Bot
       if (
         isPendingApproval(timelineEntry.entry) ||
         (timelineEntry.entry.itemType === "error" &&

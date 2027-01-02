@@ -5,6 +5,8 @@ import { initialWindowMetrics } from "react-native-safe-area-context";
 
 import { pageRoute, sheetRoute } from "../features/layout/route-options";
 import { DeleteAccountScreen } from "./account/DeleteAccountScreen";
+import { BotJobSheet } from "./botJobs/BotJobSheet";
+import { BotJobsSheet } from "./botJobs/BotJobsSheet";
 import { ChatAddBotSheet } from "./chat/ChatAddBotSheet";
 import { ChatBotCapSheet } from "./chat/ChatBotCapSheet";
 import { ChatBotModelPickerSheet } from "./chat/ChatBotModel";
@@ -26,6 +28,8 @@ import { ThreadLinkPickerSheet } from "../features/threads/ThreadLinkPickerSheet
 import { ThreadLinksSheet } from "../features/threads/ThreadLinksSheet";
 import { ThreadCopySheet } from "./threadCopy/ThreadCopySheet";
 import { FwaiPullsAndIssuesSettingsPage } from "./inbox/FwaiSettingsTabs";
+import { FwaiPluginReviewSheet } from "./plugins/FwaiPluginReviewSheet";
+import { FwaiPluginsSettingsPage } from "./plugins/FwaiPluginsSettingsPage";
 
 function modelPickerDetent() {
   if (Platform.OS !== "ios" || Platform.isPad || !initialWindowMetrics) return 0.8;
@@ -42,10 +46,17 @@ export const FWAI_SETTINGS_PAGE_SCREENS = {
     linking: "settings/pull-requests-and-issues",
     options: pageRoute({ itemStyle: "standard" }),
   }),
+  /** Plugins the environments already have: review, on and off, uninstall. */
+  SettingsFwaiPlugins: createNativeStackScreen({
+    screen: FwaiPluginsSettingsPage,
+    linking: "settings/plugins",
+    options: pageRoute({ itemStyle: "standard" }),
+  }),
 };
 
 export const FWAI_SETTINGS_PAGE_TITLES = {
   SettingsFwaiPullsAndIssues: msg("Pull requests and issues"),
+  SettingsFwaiPlugins: msg("Plugins"),
 };
 
 /**
@@ -85,9 +96,20 @@ export const FWAI_THREAD_PAGE_SCREENS = {
 
 /**
  * A thread's link groups, its "Link with…" picker and "Copy to another environment…", the group chat sheets, Settings >
- * Providers' add/edit provider instance sheet and Settings > fwai account's account deletion, after the agents sheet.
+ * Providers' add/edit provider instance sheet, Settings > fwai account's account deletion and a plugin's
+ * review, after the agents sheet.
  */
 export const FWAI_THREAD_SHEET_SCREENS = {
+  // fwai Bot's jobs, from its window's bar, and one of them.
+  BotJobs: createNativeStackScreen({
+    screen: BotJobsSheet,
+    options: sheetRoute({ detent: 0.85, androidMaxDetent: 0.95, itemStyle: "editor" }),
+  }),
+  BotJob: createNativeStackScreen({
+    screen: BotJobSheet,
+    // One height on Android: its answers bar is at the bottom, which a lower detent would cut off.
+    options: sheetRoute({ detent: 0.92, androidMaxDetent: 0.92, itemStyle: "editor" }),
+  }),
   ThreadLinks: createNativeStackScreen({
     screen: ThreadLinksSheet,
     options: sheetRoute({ detent: 0.55, androidMaxDetent: 0.95 }),
@@ -164,6 +186,10 @@ export const FWAI_THREAD_SHEET_SCREENS = {
   FwaiDeleteAccount: createNativeStackScreen({
     screen: DeleteAccountScreen,
     options: sheetRoute({ detent: 0.75, androidMaxDetent: 0.95 }),
+  }),
+  FwaiPluginReview: createNativeStackScreen({
+    screen: FwaiPluginReviewSheet,
+    options: sheetRoute({ detent: "full" }),
   }),
 };
 

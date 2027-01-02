@@ -351,6 +351,7 @@ it.layer(layerTest)("reclaiming a delegated worktree in Git", (it) => {
       >();
       const service = DelegatedWorktreeReclaim.of({
         reclaim: () => Effect.succeed(null),
+        keepWhile: () => Effect.void,
         sendRefusal: (threadId) =>
           threadId === CHILD
             ? reclaimedSendRefusal(child, repository).pipe(

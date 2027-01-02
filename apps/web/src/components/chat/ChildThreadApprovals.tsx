@@ -12,7 +12,8 @@ import {
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
-import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
+import { threadEnvironment } from "../../state/threads";
+import { childThreadApprovalsAtom } from "../../fwai/botJobs/taskAsksState"; // fwai: without what TaskAsks shows
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";

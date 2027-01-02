@@ -21,6 +21,8 @@ const known: ReadonlySet<string> = new Set([
   msg("fwai Bot is not permitted to do that. Tick it in Settings → fwai Bot."),
   msg("That request is not valid."),
   msg("fwai Bot could not do that."),
+  // handBack (PersonalAgentService.ts), stored as the proposal's summary.
+  msg("fwai Bot could not prepare an answer. You can answer it yourself."),
   // flagSuspicious, stored with the proposal.
   msg("Asks the agent to ignore its rules"),
   msg("Asks for SSH keys"),

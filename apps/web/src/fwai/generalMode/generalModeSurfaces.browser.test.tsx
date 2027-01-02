@@ -16,10 +16,9 @@ import {
 } from "../../hooks/useSettings";
 import { type RightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { environmentPresentations } from "../../state/presentation";
 import { environmentThreadShells } from "../../state/threads";
 import { EffortDisplayDescription } from "../EffortDisplayDescription";
-import { ArchivedSection } from "./ArchivedSection";
+import { ArchivedProjectSection } from "./ArchivedSection";
 import { assistantThreadTitle } from "./assistantThread";
 import { useGeneralModePaletteActions } from "./generalModePalette";
 import { groupSidebarThreadsByProject } from "../../components/Sidebar.logic";
@@ -193,25 +192,26 @@ it("names no project over archived chats without one", async () => {
     title,
     workspaceRoot,
   });
-  const registry = AtomRegistry.make({
-    initialValues: [
-      [
-        environmentPresentations.serverConfigsAtom,
-        new Map([[OWN, { scratchWorkspaceRoot: "/scratch" }]]),
-      ],
-    ],
-  });
-  registry.mount(environmentPresentations.serverConfigsAtom);
+  // ArchivedSection reads the root from the connection; a registry seeded with it drops the seed
+  // as soon as its own catalog loads, so the root is passed in.
   const sections = (
-    <RegistryContext value={registry}>
+    <>
       {/* With several computers the page translates the title. */}
-      <ArchivedSection title="无项目" project={project("No project", "/scratch")}>
+      <ArchivedProjectSection
+        title="无项目"
+        project={project("No project", "/scratch")}
+        scratchRoot="/scratch"
+      >
         <p>chat</p>
-      </ArchivedSection>
-      <ArchivedSection title="Plans" project={project("Plans", "/plans")}>
+      </ArchivedProjectSection>
+      <ArchivedProjectSection
+        title="Plans"
+        project={project("Plans", "/plans")}
+        scratchRoot="/scratch"
+      >
         <p>chat</p>
-      </ArchivedSection>
-    </RegistryContext>
+      </ArchivedProjectSection>
+    </>
   );
   await using screen = await render(sections, { locale: "zh" });
   await expect.element(screen.getByText("Plans")).toBeVisible();

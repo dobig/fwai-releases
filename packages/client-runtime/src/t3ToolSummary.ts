@@ -70,6 +70,7 @@ function readInput(value: unknown): Record<string, unknown> | undefined {
 export function t3ToolResultIndicatesFailure(output: unknown): boolean {
   return readResult(output).failed;
 }
+export const t3ToolResultData = (output: unknown) => readResult(output); // fwai: plugin review cards
 
 // A row's static past-tense verb ("Opened a pull request") is wrong when the call reports another outcome.
 export function t3ToolOutcomeLabel(

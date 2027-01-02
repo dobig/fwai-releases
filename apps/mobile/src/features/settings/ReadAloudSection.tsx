@@ -42,6 +42,7 @@ import { CatalogPicker } from "./CatalogPicker";
 import { runSpeech } from "../voice-input/voiceDestination";
 import { readAloudController } from "../read-aloud/playback";
 import { useReadAloudSettings } from "../read-aloud/useReadAloudSettings";
+import * as FwaiSecretField from "../../fwai/fwaiSecretFieldProps"; // fwai:
 
 export function ReadAloudSection() {
   const gt = useGT();
@@ -431,8 +432,7 @@ export function ReadAloudSection() {
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
-              autoComplete="off"
-              textContentType="none"
+              {...FwaiSecretField.secretFieldAutofillProps} // fwai:
               importantForAutofill="no"
               className="rounded-lg border border-border-subtle px-3 py-2 text-foreground"
               value={key}

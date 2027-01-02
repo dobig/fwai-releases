@@ -52,6 +52,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SecretSourceSelect } from "../settings/SecretSourceInput";
 import { WorkLogRow } from "./WorkLog";
 import * as FwaiVault from "../fwai/VaultSecretOptions"; // fwai:
+import { useAskAnswer } from "../../fwai/botJobs/taskAsksState"; // fwai:
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
@@ -149,6 +150,7 @@ function PendingSecretRequestForm(props: {
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
   const [reference, setReference] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const fwaiOnAnswer = useAskAnswer(); // fwai: where a card shows above its thread
   const [error, setError] = useState<string | null>(null);
   const fwaiVault = FwaiVault.useVaultSecretOptions({ ...props, source, submitting, setError }); // fwai:
   // Enter and click can both submit before a render.
@@ -175,6 +177,7 @@ function PendingSecretRequestForm(props: {
       inFlight.current = false;
       setSubmitting(false);
     });
+    if (!isAtomCommandInterrupted(result)) fwaiOnAnswer?.(result._tag === "Success"); // fwai:
     if (result._tag === "Success") {
       setReference("");
       return;

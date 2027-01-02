@@ -17,6 +17,10 @@ export const FwaiClientSettingsFields = {
   fwaiAgentFigurePlace: Schema.Literals(["float", "bar"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("float" as const)),
   ),
+  /** Thread notifications skip finished turns; approvals, questions and failures still alert. */
+  notificationsOnlyWhenNeeded: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
 } as const;
 
 /**

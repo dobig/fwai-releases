@@ -164,6 +164,34 @@ describe.skipIf(SHELL === undefined)("shell command runner", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.live("waits for the output's marker even when the error stream's arrives first", () =>
+    Effect.gen(function* () {
+      writeLoginFiles('export PATH="$HOME/bin:$PATH"\n');
+      const mac = macosLocalExecPlatform({ shellPath: SHELL! });
+      const runner = yield* makeRunner({
+        platform: {
+          ...mac,
+          shell: {
+            ...mac.shell,
+            invocation: (input) => {
+              const invocation = mac.shell.invocation(input);
+              const script = invocation.args.indexOf("-c") + 1;
+              return {
+                ...invocation,
+                args: invocation.args.map((arg, index) =>
+                  index === script ? `printf '%s' '${input.marker}' >&2; sleep 0.2; ${arg}` : arg,
+                ),
+              };
+            },
+          },
+        },
+      });
+      const result = yield* run(runner, request('echo x >> "$HOME/runs"; fwai-test-tool'));
+      assert.strictEqual(result.stdout, "tool ok\n");
+      assert.strictEqual(NodeFS.readFileSync(NodePath.join(home, "runs"), "utf8"), "x\n");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.live("falls back to the last login PATH when login files are slow", () =>
     Effect.gen(function* () {
       writeLoginFiles('export PATH="$HOME/bin:$PATH"\n');

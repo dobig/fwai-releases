@@ -9,12 +9,12 @@ import {
 import {
   answeredInlineQuestionCount,
   everyInlineQuestionHasRecommendation,
+  inlineOptionsHasQuestion,
+  inlineOptionsHeading,
   inlineOptionsQuestionForFence,
   inlineOptionsSendOnPick,
   inlineOptionsStatus,
   inlineAnswersFromMessage,
-  inlineOptionsTimelineMessages,
-  inlineOtherAnswer,
   NO_INLINE_OPTIONS_ANSWERS,
   parseInlineOptionsMessage,
   withPendingInlineOptionsMessages,
@@ -27,26 +27,26 @@ import {
   makeInlineOptionsStore,
   pendingDraft,
 } from "@t3tools/client-runtime/fwai/inline-options/inlineOptionsStore";
+import { makeInlineOptionsTimelineAtom } from "@t3tools/client-runtime/fwai/inline-options/inlineOptionsTimeline";
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import type { Element } from "hast";
-import { createContext, useEffect, useId, useRef, type ReactElement, type ReactNode } from "react";
+import { createContext, useEffect, useId, type ReactElement, type ReactNode } from "react";
 
 import {
   extractFenceLanguage,
   isClosedCodeFence,
 } from "../../components/chat/MarkdownCodeBlock.logic";
-import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { CheckboxMark } from "../../components/ui/checkbox";
-import { Textarea } from "../../components/ui/textarea";
-import { cn } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
 import { AgentMessageFace } from "../agentFigure/AgentMessageFace";
+import { botJobs } from "../botJobs/botJobsState";
+import { InlineOptionsChoices } from "./InlineOptionsChoices";
 
 const fwaiInlineOptionsStore = makeInlineOptionsStore(appAtomRegistry);
+const shownTimelineAtom = makeInlineOptionsTimelineAtom(() => environmentThreadDetails);
 
 /** The chat view's optimistic user messages: sent, not yet shown by the server. */
 const optimisticMessagesAtom = Atom.family((threadKey: string) =>
@@ -58,18 +58,26 @@ const optimisticMessagesAtom = Atom.family((threadKey: string) =>
 
 const NO_TIMELINE = Atom.make<ReadonlyArray<InlineOptionsTimelineMessage>>([]);
 const NO_PICKS = Atom.make(false);
+const NO_QUESTIONS: ReadonlyArray<InlineOptionsQuestion> = [];
 
-/** The thread's messages as the user sees them, optimistic sends included. */
-const timelineAtom = Atom.family((threadKey: string) => {
+/** The thread's messages as the server shows them; in fwai Bot's window its questions stay open. */
+const serverTimelineAtom = Atom.family((threadKey: string) => {
   const ref = parseScopedThreadKey(threadKey);
   if (ref === null) return NO_TIMELINE;
   return Atom.make((get) =>
+    botJobs.keepQuestions(get, ref, get(shownTimelineAtom(threadKey))),
+  ).pipe(Atom.withLabel(`fwai-inline-options-server-timeline:${threadKey}`));
+});
+
+/** The thread's messages as the user sees them, optimistic sends included. */
+const timelineAtom = Atom.family((threadKey: string) =>
+  Atom.make((get) =>
     withPendingInlineOptionsMessages(
-      inlineOptionsTimelineMessages(get(environmentThreadDetails.quietVisibleTurnItemsAtom(ref))),
+      get(serverTimelineAtom(threadKey)),
       get(optimisticMessagesAtom(threadKey)),
     ),
-  ).pipe(Atom.withLabel(`fwai-inline-options-timeline:${threadKey}`));
-});
+  ).pipe(Atom.withLabel(`fwai-inline-options-timeline:${threadKey}`)),
+);
 
 /** A boolean, so the composer re-renders when it flips, not on every streamed row. */
 const hasPicksAtom = Atom.family((threadKey: string) => {
@@ -85,7 +93,10 @@ interface InlineOptionsScope {
   readonly threadRef: ScopedThreadRef;
   readonly messageId: string;
   readonly questions: ReadonlyArray<InlineOptionsQuestion>;
-  readonly answerable: boolean;
+  /** Some of them can be sent alone. */
+  readonly partly: boolean;
+  /** Those that still take an answer. */
+  readonly open: ReadonlyArray<InlineOptionsQuestion>;
   /** What the user message after the reply answered, once there is one. */
   readonly answered: InlineOptionsAnswers;
 }
@@ -106,8 +117,8 @@ export function InlineOptionsReply(props: {
   const threadRef = parseRef(threadKey);
   const timeline = useAtomValue(threadKey === null ? NO_TIMELINE : timelineAtom(threadKey));
   const status = threadRef ? inlineOptionsStatus(timeline, props.row.message.id) : null;
-  const answerable = status?.kind === "answerable";
   const answer = status?.kind === "readonly" ? status.answer : null;
+  const settled = status?.kind === "answerable" ? status.settled : undefined;
   const messageId = props.row.message.id;
   const scope =
     threadRef && questions
@@ -115,10 +126,16 @@ export function InlineOptionsReply(props: {
           threadRef,
           messageId,
           questions,
-          answerable,
-          answered: answer
-            ? inlineAnswersFromMessage(questions, answer)
-            : NO_INLINE_OPTIONS_ANSWERS,
+          partly: status?.kind === "answerable" && status.partly === true,
+          open:
+            status?.kind !== "answerable"
+              ? NO_QUESTIONS
+              : settled === undefined
+                ? questions
+                : questions.filter(({ id }) => !settled.ids.has(id)),
+          answered:
+            settled?.answers ??
+            (answer ? inlineAnswersFromMessage(questions, answer) : NO_INLINE_OPTIONS_ANSWERS),
         }
       : null;
   return (
@@ -147,136 +164,107 @@ export function fence(
   if (question === null || (isStreaming && !isClosedCodeFence(node, text, codeBlock.code))) {
     return null;
   }
-  return <InlineOptionsQuestionBlock scope={scope} question={question} />;
+  const speech = {
+    "data-speech-start": node?.properties.dataSpeechStart as number | undefined,
+    "data-speech-end": node?.properties.dataSpeechEnd as number | undefined,
+  };
+  return <InlineOptionsQuestionBlock scope={scope} question={question} speech={speech} />;
 }
 
 function InlineOptionsQuestionBlock({
   scope,
   question,
+  speech,
 }: {
   scope: InlineOptionsScope;
   question: InlineOptionsQuestion;
+  speech: Record<`data-speech-${"start" | "end"}`, number | undefined>;
 }) {
-  const gt = useGT();
   const draft = useAtomValue(fwaiInlineOptionsStore.draftAtom(scope.threadRef));
   const sender = useAtomValue(fwaiInlineOptionsStore.senderAtom(scope.threadRef));
-  const enabled = scope.answerable && sender !== null && draft?.sending !== true;
-  const answers = scope.answerable
-    ? fwaiInlineOptionsStore.answersFor(draft, scope.messageId)
-    : scope.answered;
-  const picked = answers.selections[question.id] ?? [];
+  const open = scope.open.includes(question);
+  const enabled = open && sender !== null && draft?.sending !== true;
+  const answers = open ? fwaiInlineOptionsStore.answersFor(draft, scope.messageId) : scope.answered;
   const otherOpen = question.id in answers.custom;
-  // An open, empty "Other" is not an answer yet, so a pick it has not replaced stays the only mark.
-  const otherChecked =
-    inlineOtherAnswer(answers, question.id) !== null || (otherOpen && picked.length === 0);
-  const sendOnPick = inlineOptionsSendOnPick(scope.questions);
-  const last = scope.questions.at(-1)?.id === question.id;
-  const focusOther = useRef(false);
-  const otherInputId = useId();
-  const otherLabel = gt({ context: "a choice that lets the user type their own answer" })`Other`;
-
-  const pick = (label: string) =>
-    fwaiInlineOptionsStore.pick(scope.threadRef, scope.messageId, scope.questions, question, label);
-  const toggleOther = () => {
-    focusOther.current = !otherOpen;
-    fwaiInlineOptionsStore.toggleOther(scope.threadRef, scope.messageId, scope.questions, question);
-  };
+  const sendOnPick = inlineOptionsSendOnPick(scope.open);
+  const last = scope.open.at(-1)?.id === question.id;
+  const headingId = useId();
+  const detailId = useId();
+  const asks = inlineOptionsHasQuestion(question);
 
   return (
     <div className="my-2 min-w-0" data-fwai-inline-options={question.id}>
+      {asks ? null : (
+        <div
+          id={headingId}
+          className="mb-1 px-1 text-xs font-medium text-muted-foreground wrap-anywhere"
+          {...speech}
+        >
+          {question.label}
+        </div>
+      )}
       <div
         role={question.multiple ? "group" : "radiogroup"}
-        aria-label={question.label}
+        aria-labelledby={headingId}
+        aria-describedby={asks && question.detail !== undefined ? detailId : undefined}
         className="flex flex-col gap-0.5 rounded-lg border border-border/70 p-1"
       >
-        {question.options.map((option) => {
-          const checked = picked.includes(option.label);
-          return (
-            <button
-              key={option.label}
-              type="button"
-              role={question.multiple ? "checkbox" : "radio"}
-              aria-checked={checked}
-              disabled={!enabled}
-              onClick={() => pick(option.label)}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start text-sm outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-                checked ? "text-foreground" : "text-foreground/75",
-                enabled ? "cursor-pointer hover:bg-muted/40" : "cursor-default",
-                !enabled && !checked && "opacity-60",
-              )}
+        {asks ? (
+          // Read aloud finds the fence by its markdown range here, and its words only in this
+          // text: the options' own words could match an "Other" answer below.
+          <div className="flex flex-col gap-0.5 px-2 pt-1.5 pb-1" {...speech}>
+            <div
+              id={headingId}
+              className="text-sm font-semibold whitespace-pre-line text-foreground wrap-anywhere"
             >
-              <span className="pointer-events-none flex h-5 shrink-0 items-center">
-                {question.multiple ? (
-                  <CheckboxMark checked={checked} variant="contrast" />
-                ) : (
-                  <RadioMark checked={checked} />
-                )}
-              </span>
-              <span className="min-w-0 flex-1 font-medium wrap-anywhere">{option.label}</span>
-              {option.recommended ? (
-                <Badge variant="secondary" size="sm" className="shrink-0">
-                  {gt({ context: "an option the agent suggests" })`Recommended`}
-                </Badge>
-              ) : null}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          role={question.multiple ? "checkbox" : "radio"}
-          aria-checked={otherChecked}
-          aria-controls={otherOpen && scope.answerable ? otherInputId : undefined}
-          disabled={!enabled}
-          onClick={toggleOther}
-          className={cn(
-            "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start text-sm outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-            otherChecked ? "text-foreground" : "text-foreground/75",
-            enabled ? "cursor-pointer hover:bg-muted/40" : "cursor-default",
-            !enabled && !otherChecked && "opacity-60",
-          )}
-        >
-          <span className="pointer-events-none flex h-5 shrink-0 items-center">
-            {question.multiple ? (
-              <CheckboxMark checked={otherChecked} variant="contrast" />
-            ) : (
-              <RadioMark checked={otherChecked} />
-            )}
-          </span>
-          <span className="min-w-0 flex-1 font-medium">{otherLabel}</span>
-        </button>
-        {otherOpen && scope.answerable ? (
-          <div className="ps-9 pe-1 pb-1">
-            <Textarea
-              id={otherInputId}
-              ref={(node: HTMLTextAreaElement | null) => {
-                if (node === null || !focusOther.current) return;
-                focusOther.current = false;
-                node.focus();
-              }}
-              size="sm"
-              rows={1}
-              aria-label={`${question.label}: ${otherLabel}`}
-              placeholder={gt`Your answer`}
-              disabled={!enabled}
-              value={answers.custom[question.id] ?? ""}
-              onChange={(event) =>
-                fwaiInlineOptionsStore.setOtherText(
-                  scope.threadRef,
-                  scope.messageId,
-                  scope.questions,
-                  question,
-                  event.target.value,
-                )
-              }
-            />
+              {inlineOptionsHeading(question)}
+            </div>
+            {question.detail !== undefined ? (
+              <>
+                {/* Read aloud runs two divs' text together; the newline keeps their words apart. */}
+                {"\n"}
+                <div
+                  id={detailId}
+                  className="text-sm whitespace-pre-line text-muted-foreground wrap-anywhere"
+                >
+                  {question.detail}
+                </div>
+              </>
+            ) : null}
           </div>
         ) : null}
-        {otherOpen && !scope.answerable ? (
-          <div className="ps-9 pe-2 pb-1.5 text-sm text-foreground wrap-anywhere">
-            {inlineOtherAnswer(answers, question.id)}
-          </div>
-        ) : null}
+        <InlineOptionsChoices
+          question={question}
+          answers={answers}
+          enabled={enabled}
+          closed={!open}
+          onPick={(label) =>
+            fwaiInlineOptionsStore.pick(
+              scope.threadRef,
+              scope.messageId,
+              scope.open,
+              question,
+              label,
+            )
+          }
+          onToggleOther={() =>
+            fwaiInlineOptionsStore.toggleOther(
+              scope.threadRef,
+              scope.messageId,
+              scope.open,
+              question,
+            )
+          }
+          onOtherText={(text) =>
+            fwaiInlineOptionsStore.setOtherText(
+              scope.threadRef,
+              scope.messageId,
+              scope.open,
+              question,
+              text,
+            )
+          }
+        />
       </div>
       {last && enabled && (!sendOnPick || otherOpen) ? (
         <InlineOptionsSendBar scope={scope} answers={answers} sendOnly={sendOnPick} />
@@ -296,21 +284,17 @@ function InlineOptionsSendBar({
   sendOnly: boolean;
 }) {
   const gt = useGT();
-  const total = scope.questions.length;
-  const answered = answeredInlineQuestionCount(scope.questions, answers);
+  const total = scope.open.length;
+  const answered = answeredInlineQuestionCount(scope.open, answers);
   return (
     <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-      {!sendOnly && everyInlineQuestionHasRecommendation(scope.questions) ? (
+      {!sendOnly && everyInlineQuestionHasRecommendation(scope.open) ? (
         <Button
           type="button"
           size="sm"
           variant="outline"
           onClick={() =>
-            fwaiInlineOptionsStore.selectRecommended(
-              scope.threadRef,
-              scope.messageId,
-              scope.questions,
-            )
+            fwaiInlineOptionsStore.selectRecommended(scope.threadRef, scope.messageId, scope.open)
           }
         >
           <T>Select all recommended</T>
@@ -319,28 +303,12 @@ function InlineOptionsSendBar({
       <Button
         type="button"
         size="sm"
-        disabled={answered < total}
+        disabled={answered < (scope.partly ? 1 : total)}
         onClick={() => void fwaiInlineOptionsStore.send(scope.threadRef, scope.messageId)}
       >
         {gt`Send (${{ answered }}/${{ total }})`}
       </Button>
     </div>
-  );
-}
-
-function RadioMark({ checked }: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-foreground/55 bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32",
-        checked ? "shadow-none" : "shadow-xs/5",
-      )}
-    >
-      {checked ? (
-        <span className="-inset-px absolute flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5 forced-colors:bg-[Highlight]" />
-      ) : null}
-    </span>
   );
 }
 
@@ -384,8 +352,9 @@ export function useInlineOptionsOptimistic(
     );
     // An acknowledged send leaves this list as the server's copy arrives, which closes the reply
     // and frees its picks; a failed one leaves with no copy, and its picks stay for the retry.
-    const shown = appAtomRegistry.get(environmentThreadDetails.quietVisibleTurnItemsAtom(ref));
-    fwaiInlineOptionsStore.releaseClosed(ref, inlineOptionsTimelineMessages(shown));
+    if (appAtomRegistry.get(fwaiInlineOptionsStore.draftAtom(ref)) !== null) {
+      fwaiInlineOptionsStore.releaseClosed(ref, appAtomRegistry.get(serverTimelineAtom(viewKey)));
+    }
     return () => appAtomRegistry.set(atom, []);
   }, [viewKey, optimisticMessages]);
 }

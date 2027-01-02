@@ -7,6 +7,7 @@ import {
   FWAI_DESKTOP_RPC_SCOPES,
   FWAI_CLIENT_ACTIONS_RPC_SCOPES,
   FWAI_CLIENT_PREFERENCES_RPC_SCOPES,
+  FWAI_JOBS_RPC_SCOPES,
   FWAI_LOCAL_EXEC_RPC_SCOPES,
   FWAI_NOTIFICATION_RPC_SCOPES,
   FWAI_PLUGIN_RPC_SCOPES,
@@ -66,6 +67,11 @@ export const FWAI_RPC_REQUIRED_SCOPES = {
   ...FWAI_CLIENT_PREFERENCES_RPC_SCOPES,
   // The client a run started from, serving its tools; owner sessions only (ThreadAccessPolicy).
   ...FWAI_CLIENT_ACTIONS_RPC_SCOPES,
+  // fwai Bot's jobs; collaborators are refused by ThreadAccessPolicy.
+  [M.jobsSubscribe]: FWAI_JOBS_RPC_SCOPES[M.jobsSubscribe],
+  [M.jobsOlder]: FWAI_JOBS_RPC_SCOPES[M.jobsOlder],
+  [M.jobsGet]: FWAI_JOBS_RPC_SCOPES[M.jobsGet],
+  [M.jobsAsks]: FWAI_JOBS_RPC_SCOPES[M.jobsAsks],
   // Plugin state and its read bridge; collaborators are refused by ThreadAccessPolicy.
   [M.pluginsSubscribe]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsSubscribe],
   [M.pluginsList]: FWAI_PLUGIN_RPC_SCOPES[M.pluginsList],

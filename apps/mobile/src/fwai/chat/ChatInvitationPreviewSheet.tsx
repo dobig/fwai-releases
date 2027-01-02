@@ -4,8 +4,10 @@ import {
   CHAT_COPY,
   chatBotCopy,
   chatCopy,
+  chatActionEnd,
   chatPersonName,
   chatRoleText,
+  type ChatActionEnd,
 } from "@t3tools/client-runtime/state/chat";
 import type { ChatInvitation } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
@@ -32,25 +34,30 @@ export function useInvitationActions() {
   const acceptInvitation = useAtomCommand(chat.acceptInvitation, { reportFailure: false });
   const declineInvitation = useAtomCommand(chat.declineInvitation, { reportFailure: false });
   return {
-    join: async (invitationId: string, options?: { readonly replace?: boolean }) => {
+    join: async (
+      invitationId: string,
+      options?: { readonly replace?: boolean },
+    ): Promise<ChatActionEnd> => {
       const result = await acceptInvitation(invitationId);
-      if (result._tag === "Failure") {
-        reportChatResult(result);
-        return false;
+      reportChatResult(result);
+      if (result._tag === "Success") {
+        const params = { conversationId: result.value.id };
+        if (options?.replace) navigation.dispatch(StackActions.replace("ChatConversation", params));
+        else navigation.navigate("ChatConversation", params);
       }
-      const params = { conversationId: result.value.id };
-      if (options?.replace) navigation.dispatch(StackActions.replace("ChatConversation", params));
-      else navigation.navigate("ChatConversation", params);
-      return true;
+      return chatActionEnd(result);
     },
-    ignore: async (invitation: Pick<ChatInvitation, "id" | "inviterUsername">) => {
+    ignore: async (
+      invitation: Pick<ChatInvitation, "id" | "inviterUsername">,
+    ): Promise<ChatActionEnd> => {
       const result = await declineInvitation(invitation.id);
-      if (result._tag === "Failure") {
-        reportChatResult(result);
-        return false;
+      reportChatResult(result);
+      if (result._tag === "Success") {
+        showChatNotice(
+          chatCopy.ignoredInvitation(chatPersonName(invitation.inviterUsername, m), m),
+        );
       }
-      showChatNotice(chatCopy.ignoredInvitation(chatPersonName(invitation.inviterUsername, m), m));
-      return true;
+      return chatActionEnd(result);
     },
   };
 }
@@ -88,11 +95,13 @@ export function ChatInvitationPreviewSheet(
   const inviter = chatPersonName(invitation.inviterUsername, m);
   const join = async () => {
     setBusy("join");
-    if (!(await actions.join(invitation.id, { replace: true }))) setBusy(null);
+    const end = await actions.join(invitation.id, { replace: true });
+    if (end === "unknown") close();
+    else if (end === "failed") setBusy(null);
   };
   const ignore = async () => {
     setBusy("ignore");
-    if (await actions.ignore(invitation)) close();
+    if ((await actions.ignore(invitation)) !== "failed") close();
     else setBusy(null);
   };
   return (

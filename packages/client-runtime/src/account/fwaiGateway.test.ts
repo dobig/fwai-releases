@@ -83,7 +83,9 @@ describe("syncFwaiEnvironmentAttestation", () => {
       httpClient: Layer.succeed(HttpClient.HttpClient, http),
     };
     const environment = {
-      registration: async () => registrationFor(keys[0]!),
+      accountId: "account-1",
+      registration: async (input: { readonly accountId?: string }) =>
+        input.accountId === "account-1" ? registrationFor(keys[0]!) : null,
       report: async (report: FwaiAttestationReport) => {
         reports.push(report);
         if (report.outcome.status === "key-rejected") keys.shift();
@@ -113,6 +115,7 @@ describe("syncFwaiEnvironmentAttestation", () => {
     ]);
     expect(h.reports).toEqual([
       {
+        accountId: "account-1",
         publicKey: "key-1",
         outcome: { status: "registered", expiresAt: "2026-12-25T00:00:00Z" },
       },

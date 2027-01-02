@@ -9,10 +9,14 @@ import {
   CHAT_COPY,
   RelayChatConversations,
 } from "@t3tools/client-runtime/state/chat";
-import { chatFailureTextWithOrganization } from "@t3tools/client-runtime/state/chat";
+import {
+  chatFailureText,
+  chatFailureTextWithOrganization,
+} from "@t3tools/client-runtime/state/chat";
 import type { ChatConversationKind } from "@t3tools/contracts";
 import {
   type AtomCommandResult,
+  isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
@@ -200,14 +204,36 @@ export function AiBadge() {
 function toastChatFailure(error: unknown, title?: string, kind?: ChatConversationKind) {
   void (async () => {
     const m = await getMessages();
+    const failure = RelayChatConversations.chatFailure(error);
+    // Sent without an answer is not a failure: the next sync shows what happened.
+    if (failure === "unknown") {
+      toastManager.add({ type: "info", title: chatFailureText(failure, m) });
+      return;
+    }
     const description = await chatFailureTextWithOrganization(
-      RelayChatConversations.chatFailure(error),
+      failure,
       m,
       chatOrganizationStore(),
       kind,
     );
     toastManager.add({ type: "error", title: title ?? m(CHAT_COPY.actionFailed), description });
   })();
+}
+
+/**
+ * fwai: a settings write on the message channel that found no network or got no answer says so;
+ * any other failure is reported as before.
+ */
+export function reportChatOperationNotice(result: AtomCommandResult<unknown, unknown>) {
+  if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+  const failure = RelayChatConversations.chatFailure(squashAtomCommandFailure(result));
+  if (failure !== "unknown" && failure !== "no_network") return;
+  void getMessages().then((m) =>
+    toastManager.add({
+      type: failure === "unknown" ? "info" : "error",
+      title: chatFailureText(failure, m),
+    }),
+  );
 }
 
 /**

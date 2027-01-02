@@ -19,6 +19,7 @@ import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { isElectron } from "~/env";
+import { useFwaiAccount } from "~/fwaiAccount/useFwaiAccount";
 import { isHostedStaticApp } from "~/hostedPairing";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { chat } from "~/state/chat";
@@ -35,7 +36,13 @@ import {
 import { SidebarInset } from "../../components/ui/sidebar";
 import { Spinner } from "../../components/ui/spinner";
 import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
-import { ChatAvatar, ChatListPlaceholder, GroupAvatar, useOpenDirectMessage } from "./chatPeople";
+import {
+  ChatAvatar,
+  ChatListPlaceholder,
+  GroupAvatar,
+  reportChatOperationNotice,
+  useOpenDirectMessage,
+} from "./chatPeople";
 import { FwaiChatContacts } from "./FwaiChatContacts";
 import { FwaiChatConversation } from "./FwaiChatConversation";
 import { NewMessageDialog } from "./FwaiChatDialogs";
@@ -97,10 +104,21 @@ function ChatHome() {
   );
 }
 
+/**
+ * The switch, and whether it can be acted on yet. A page opened cold renders once the account is
+ * signed in, but the relay session attaches a moment later and reads as signed out until then.
+ */
+function useChatSwitch() {
+  const preferences = useAtomValue(chat.preferencesValueAtom);
+  const account = useFwaiAccount();
+  const restoring = account.status === "signedIn" && preferences.accountId !== account.user.id;
+  return { preferences, ready: preferences.ready && !restoring };
+}
+
 /** Renders the page while the switch is on; with it off the chat pages do not exist. */
 function WhenEnabled(props: { readonly children: ReactNode }) {
-  const preferences = useAtomValue(chat.preferencesValueAtom);
-  if (!preferences.ready) return null;
+  const { preferences, ready } = useChatSwitch();
+  if (!ready) return null;
   if (!preferences.enabled) return <Navigate to="/" replace />;
   return props.children;
 }
@@ -360,9 +378,9 @@ function GroupInvite(props: { readonly token: string; readonly preview: RelayCha
  */
 export function FwaiChatInvitePage({ token }: { readonly token: string }) {
   const m = useMessages();
-  const preferences = useAtomValue(chat.preferencesValueAtom);
+  const { preferences, ready } = useChatSwitch();
   const setEnabled = useAtomCommand(chat.setEnabled, { label: m(CHAT_COPY.saveFailed) });
-  if (!preferences.ready) return null;
+  if (!ready) return null;
   if (preferences.enabled) {
     return (
       <EmptyPage>
@@ -383,7 +401,11 @@ export function FwaiChatInvitePage({ token }: { readonly token: string }) {
       </EmptyHeader>
       <EmptyContent className="flex-row justify-center">
         {preferences.signedIn ? (
-          <Button size="sm" disabled={preferences.saving} onClick={() => void setEnabled(true)}>
+          <Button
+            size="sm"
+            disabled={preferences.saving}
+            onClick={() => void setEnabled(true).then(reportChatOperationNotice)}
+          >
             {m(preferences.saving ? CHAT_COPY.turningOn : CHAT_COPY.turnOn)}
           </Button>
         ) : null}

@@ -10,6 +10,7 @@ import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
 import { AppImageUpdater, autoUpdater, DebUpdater, MacUpdater } from "electron-updater";
+import { fwaiMirrorFirst } from "../fwai/updateSource/fwaiUpdateSource.ts"; // fwai:
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
@@ -351,7 +352,7 @@ export const make = ElectronUpdater.of({
     return Effect.tryPromise({
       try: () => autoUpdater.downloadUpdate(),
       catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
-    }).pipe(Effect.asVoid);
+    }).pipe(Effect.asVoid, fwaiMirrorFirst(autoUpdater)); // fwai: fwaii.com first
   }),
   prepareInstall: prepareInstall(),
   quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function ({

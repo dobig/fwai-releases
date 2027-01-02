@@ -17,14 +17,18 @@ import {
   LinkName,
   LinkThreadRef as LinkThreadRefSchema,
 } from "@t3tools/contracts";
+import { LinkMembershipMessage, type LinkMembershipBody } from "@t3tools/contracts/fwai/relayApi";
 import { RelayLinkEnvelope, RelayLinkMemberInfo } from "@t3tools/contracts/relay";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 
+import { makeLinkResultMarks } from "../fwai/relayMessages/link/linkResultMarks.ts";
 import { applyLinkEvent } from "./LinkDecider.ts";
 
 export class LinkStoreError extends Schema.TaggedError<LinkStoreError>()("LinkStoreError", {
@@ -84,8 +88,21 @@ export class LinkStore extends Context.Service<
       events: ReadonlyArray<UnsequencedLinkEvent>,
     ) => Effect.Effect<ReadonlyArray<LinkEvent>, LinkStoreError>;
     readonly hasCommand: (commandId: CommandId) => Effect.Effect<boolean, LinkStoreError>;
+    /**
+     * The group's view version (its latest event's sequence, 0 with none) and the version at
+     * which `member` last joined it, null when it never did.
+     */
+    readonly groupVersions: (
+      linkId: LinkGroupId,
+      member?: LinkThreadRef,
+    ) => Effect.Effect<
+      { readonly version: number; readonly joined: number | null },
+      LinkStoreError
+    >;
     readonly recordTask: (row: LinkTaskIndexRow) => Effect.Effect<void, LinkStoreError>;
     readonly getTask: (taskId: NodeId) => Effect.Effect<LinkTaskIndexRow | null, LinkStoreError>;
+    /** Drops a task the other environment never took, or that this one called back. */
+    readonly deleteTask: (taskId: NodeId) => Effect.Effect<void, LinkStoreError>;
     readonly chainTasks: (
       chainId: LinkChainId,
     ) => Effect.Effect<ReadonlyArray<LinkTaskIndexRow>, LinkStoreError>;
@@ -120,7 +137,110 @@ export class LinkStore extends Context.Service<
       ReadonlyArray<{ readonly envelope: RelayLinkEnvelope; readonly createdAtMs: number }>,
       LinkStoreError
     >;
-    readonly dequeue: (envelopeId: string) => Effect.Effect<void, LinkStoreError>;
+    /**
+     * With `sent`, only while the row still holds that envelope: a newer one queued under the same
+     * id while it was being sent stays to be sent.
+     */
+    readonly dequeue: (
+      envelopeId: string,
+      sent?: RelayLinkEnvelope,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /** Runs `effect` in one transaction: a group change and the views it queues commit together. */
+    readonly transaction: <A, E, R>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | LinkStoreError, R>;
+    /**
+     * The group version a thread here left a remote group at, so a view from before it (one the
+     * relay held back) does not bring the group back. Kept in the channel's name/value table.
+     */
+    readonly leftAt: (
+      linkId: LinkGroupId,
+      threadId: ThreadId,
+    ) => Effect.Effect<number | null, LinkStoreError>;
+    readonly putLeft: (
+      linkId: LinkGroupId,
+      threadId: ThreadId,
+      version: number,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /**
+     * Back in the group: also drops its leave, kept (see `putLeaving`), still in the outbox or
+     * parked as refused under `leaveId`, which must never go again.
+     */
+    readonly clearLeft: (
+      linkId: LinkGroupId,
+      threadId: ThreadId,
+      leaveId: string,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /**
+     * The leave a thread here sent its group's home, by the envelope's group and sender, kept until
+     * the home's removal comes back, so a start, reconnect or binding says it again. In the
+     * channel's name/value table.
+     */
+    readonly putLeaving: (
+      envelope: RelayLinkEnvelope,
+      atMs: number,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /** The thread's kept leave, if one was noted at or after `sinceMs`. */
+    readonly leaving: (
+      linkId: LinkGroupId,
+      threadId: ThreadId,
+      sinceMs?: number,
+    ) => Effect.Effect<RelayLinkEnvelope | null, LinkStoreError>;
+    /** Leaves noted at or after `sinceMs`; older ones are dropped. */
+    readonly listLeaving: (
+      sinceMs: number,
+    ) => Effect.Effect<ReadonlyArray<RelayLinkEnvelope>, LinkStoreError>;
+    readonly clearLeaving: (
+      linkId: LinkGroupId,
+      threadId: ThreadId,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /** Leaves (`link.membership`, not held) still in the channel's own outbox, as it stored them. */
+    readonly queuedChannelLeaves: Effect.Effect<
+      ReadonlyArray<{ readonly body: LinkMembershipBody; readonly atMs: number }>,
+      LinkStoreError
+    >;
+    /** Whether `adoptLeaving` has run here: a build from before kept leaves has not. */
+    readonly leavingAdopted: Effect.Effect<boolean, LinkStoreError>;
+    /**
+     * Once, for leaves a build from before kept leaves queued: kept as of when they were queued
+     * (a leave kept since stays), and noted as done in the same commit.
+     */
+    readonly adoptLeaving: (
+      leaves: ReadonlyArray<{ readonly envelope: RelayLinkEnvelope; readonly atMs: number }>,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /**
+     * An old-path envelope the relay refused, kept (by id) to go again on the next share, binding,
+     * reconnect or start, never on a timer. In the channel's name/value table.
+     */
+    readonly parkRefused: (
+      envelope: RelayLinkEnvelope,
+      atMs: number,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /**
+     * Parked envelopes noted at or after `sinceMs`, oldest first; older ones are dropped. Each stays
+     * parked until `unparkRefused` with its `parked` value, once it is resent.
+     */
+    readonly listRefused: (sinceMs: number) => Effect.Effect<
+      ReadonlyArray<{
+        readonly envelope: RelayLinkEnvelope;
+        readonly atMs: number;
+        readonly parked: string;
+      }>,
+      LinkStoreError
+    >;
+    /** Unparks an envelope, unless it was parked again since `listRefused` read `parked`. */
+    readonly unparkRefused: (
+      envelopeId: string,
+      parked: string,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /** The peer answered a task's result envelope on the old path: a start need not resend it. */
+    readonly putResultSent: (
+      taskId: string,
+      atMs: number,
+      envelopeId: string,
+    ) => Effect.Effect<void, LinkStoreError>;
+    /** Tasks whose result was handed over at or after `sinceMs` (`linkResultMarks`). */
+    readonly resultsSent: (sinceMs: number) => Effect.Effect<ReadonlySet<string>, LinkStoreError>;
     /** Keeps the member's newest entries in the group; an entry already held is left alone. */
     readonly putActivity: (row: LinkActivityRow) => Effect.Effect<boolean, LinkStoreError>;
     /** Newest first. */
@@ -129,6 +249,12 @@ export class LinkStore extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<LinkActivityRow>, LinkStoreError>;
   }
 >()("t3/link/LinkStore") {}
+
+const decodeQueuedMembership = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ body: LinkMembershipMessage.body, createdAt: Schema.Number }),
+  ),
+);
 
 const GroupJson = Schema.fromJsonString(LinkGroup);
 const decodeGroup = Schema.decodeUnknownEffect(GroupJson);
@@ -146,6 +272,16 @@ const encodeActivity = Schema.encodeEffect(ActivityJson);
 const EnvelopeJson = Schema.fromJsonString(RelayLinkEnvelope);
 const decodeEnvelope = Schema.decodeUnknownEffect(EnvelopeJson);
 const encodeEnvelope = Schema.encodeEffect(EnvelopeJson);
+
+interface LinkEventDbRow {
+  readonly sequence: number;
+  readonly event_id: string;
+  readonly link_id: string;
+  readonly command_id: string;
+  readonly event_type: string;
+  readonly occurred_at: string;
+  readonly payload_json: string;
+}
 
 interface TaskDbRow {
   readonly task_id: string;
@@ -248,6 +384,51 @@ const make = Effect.gen(function* () {
       mapError("hasCommand"),
     );
 
+  const groupVersions = (linkId: LinkGroupId, member?: LinkThreadRef) =>
+    Effect.all([
+      sql<{ readonly version: number | null }>`
+        SELECT MAX(sequence) AS version FROM link_events WHERE link_id = ${linkId}
+      `,
+      member === undefined
+        ? Effect.succeed([])
+        : sql<LinkEventDbRow>`
+            SELECT sequence, event_id, link_id, command_id, event_type, occurred_at, payload_json
+            FROM link_events
+            WHERE link_id = ${linkId}
+              AND event_type IN ('link.created', 'link.member-added', 'link.member-removed')
+            ORDER BY sequence
+          `,
+    ]).pipe(
+      Effect.flatMap(([[latest], rows]) =>
+        Effect.gen(function* () {
+          const same = (ref: LinkThreadRef) =>
+            ref.environmentId === member?.environmentId && ref.threadId === member.threadId;
+          let joined: number | null = null;
+          let present = false;
+          for (const row of rows) {
+            const event = yield* decodeEvent({
+              sequence: row.sequence,
+              eventId: row.event_id,
+              linkId: row.link_id,
+              commandId: row.command_id,
+              type: row.event_type,
+              occurredAt: row.occurred_at,
+              payload: yield* decodePayload(row.payload_json),
+            });
+            const added =
+              (event.type === "link.created" && event.payload.members.some(same)) ||
+              (event.type === "link.member-added" && same(event.payload.member));
+            if (added && !present) joined = event.sequence;
+            if (added) present = true;
+            if (event.type === "link.member-removed" && same(event.payload)) present = false;
+          }
+          return { version: latest?.version ?? 0, joined };
+        }),
+      ),
+      NodeSqliteClient.readOnly,
+      mapError("groupVersions"),
+    );
+
   const recordTask = (row: LinkTaskIndexRow) =>
     sql`
       INSERT INTO link_tasks (
@@ -268,6 +449,12 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => (rows[0] === undefined ? null : toTask(rows[0]))),
       NodeSqliteClient.readOnly,
       mapError("getTask"),
+    );
+
+  const deleteTask = (taskId: NodeId) =>
+    sql`DELETE FROM link_tasks WHERE task_id = ${taskId}`.pipe(
+      Effect.asVoid,
+      mapError("deleteTask"),
     );
 
   const chainTasks = (chainId: LinkChainId) =>
@@ -384,11 +571,226 @@ const make = Effect.gen(function* () {
     mapError("listOutbox"),
   );
 
-  const dequeue = (envelopeId: string) =>
-    sql`DELETE FROM link_outbox WHERE envelope_id = ${envelopeId}`.pipe(
-      Effect.asVoid,
-      mapError("dequeue"),
+  const dequeue = (envelopeId: string, sent?: RelayLinkEnvelope) =>
+    (sent === undefined
+      ? sql`DELETE FROM link_outbox WHERE envelope_id = ${envelopeId}`
+      : encodeEnvelope(sent).pipe(
+          Effect.flatMap(
+            (envelopeJson) => sql`
+              DELETE FROM link_outbox
+              WHERE envelope_id = ${envelopeId} AND envelope_json = ${envelopeJson}
+            `,
+          ),
+        )
+    ).pipe(Effect.asVoid, mapError("dequeue"));
+
+  const leftName = (linkId: LinkGroupId, threadId: ThreadId) => `link.left:${linkId}|${threadId}`;
+  const leftAt = (linkId: LinkGroupId, threadId: ThreadId) =>
+    sql<{ readonly value: string }>`
+      SELECT value FROM fwai_message_channel WHERE name = ${leftName(linkId, threadId)}
+    `.pipe(
+      Effect.map((rows) => (rows[0] === undefined ? null : Number(rows[0].value))),
+      mapError("leftAt"),
     );
+  const putLeft = (linkId: LinkGroupId, threadId: ThreadId, version: number) =>
+    sql`
+      INSERT INTO fwai_message_channel (name, value) VALUES (${leftName(linkId, threadId)}, ${String(version)})
+      ON CONFLICT (name) DO UPDATE SET value = excluded.value
+    `.pipe(Effect.asVoid, mapError("putLeft"));
+  const leavingName = (linkId: LinkGroupId, threadId: ThreadId) =>
+    `link.leaving:${linkId}|${threadId}`;
+  const clearLeft = (linkId: LinkGroupId, threadId: ThreadId, leaveId: string) =>
+    sql
+      .withTransaction(
+        Effect.andThen(
+          sql`
+            DELETE FROM fwai_message_channel
+            WHERE name IN (
+              ${leftName(linkId, threadId)}, ${leavingName(linkId, threadId)},
+              ${`link.refused:${leaveId}`}
+            )
+          `,
+          sql`DELETE FROM link_outbox WHERE envelope_id = ${leaveId}`,
+        ),
+      )
+      .pipe(Effect.asVoid, mapError("clearLeft"));
+
+  // The value is `<epoch ms noted>|<envelope JSON>`.
+  const putLeaving = (envelope: RelayLinkEnvelope, atMs: number) =>
+    encodeEnvelope(envelope).pipe(
+      Effect.flatMap(
+        (envelopeJson) => sql`
+          INSERT INTO fwai_message_channel (name, value)
+          VALUES (
+            ${leavingName(envelope.linkId, envelope.sender.threadId)}, ${`${atMs}|${envelopeJson}`}
+          )
+          ON CONFLICT (name) DO UPDATE SET value = excluded.value
+        `,
+      ),
+      Effect.asVoid,
+      mapError("putLeaving"),
+    );
+  const decodeLeaving = (value: string) => {
+    const split = value.indexOf("|");
+    return split === -1
+      ? Effect.succeed(
+          Option.none<{ readonly atMs: number; readonly envelope: RelayLinkEnvelope }>(),
+        )
+      : decodeEnvelope(value.slice(split + 1)).pipe(
+          Effect.map((envelope) => ({ atMs: Number(value.slice(0, split)), envelope })),
+          Effect.option,
+        );
+  };
+  const leaving = Effect.fn("LinkStore.leaving")(
+    function* (linkId: LinkGroupId, threadId: ThreadId, sinceMs = 0) {
+      const rows = yield* sql<{ readonly value: string }>`
+        SELECT value FROM fwai_message_channel WHERE name = ${leavingName(linkId, threadId)}
+      `;
+      if (rows[0] === undefined) return null;
+      const decoded = yield* decodeLeaving(rows[0].value);
+      return Option.isSome(decoded) && decoded.value.atMs >= sinceMs
+        ? decoded.value.envelope
+        : null;
+    },
+    (effect) => effect.pipe(mapError("leaving")),
+  );
+  const listLeaving = Effect.fn("LinkStore.listLeaving")(
+    function* (sinceMs: number) {
+      const rows = yield* sql<{ readonly name: string; readonly value: string }>`
+        SELECT name, value FROM fwai_message_channel WHERE name LIKE 'link.leaving:%'
+      `;
+      const kept: Array<RelayLinkEnvelope> = [];
+      for (const row of rows) {
+        const decoded = yield* decodeLeaving(row.value);
+        if (Option.isSome(decoded) && decoded.value.atMs >= sinceMs) {
+          kept.push(decoded.value.envelope);
+        } else {
+          yield* sql`DELETE FROM fwai_message_channel WHERE name = ${row.name} AND value = ${row.value}`;
+        }
+      }
+      return kept;
+    },
+    (effect) => effect.pipe(mapError("listLeaving")),
+  );
+  const clearLeaving = (linkId: LinkGroupId, threadId: ThreadId) =>
+    sql`DELETE FROM fwai_message_channel WHERE name = ${leavingName(linkId, threadId)}`.pipe(
+      Effect.asVoid,
+      mapError("clearLeaving"),
+    );
+
+  const queuedChannelLeaves = sql<{ readonly message_json: string }>`
+    SELECT message_json FROM fwai_message_outbox WHERE type = 'link.membership'
+  `.pipe(
+    Effect.map((rows) =>
+      rows.flatMap((row) => {
+        const queued = decodeQueuedMembership(row.message_json);
+        return Option.isSome(queued) && !queued.value.body.held
+          ? [{ body: queued.value.body, atMs: queued.value.createdAt }]
+          : [];
+      }),
+    ),
+    mapError("queuedChannelLeaves"),
+  );
+  const LEAVING_ADOPTED = "link.leaving-adopted";
+  const leavingAdopted = sql<{ readonly name: string }>`
+    SELECT name FROM fwai_message_channel WHERE name = ${LEAVING_ADOPTED}
+  `.pipe(
+    Effect.map((rows) => rows.length > 0),
+    mapError("leavingAdopted"),
+  );
+  const adoptLeaving = (
+    leaves: ReadonlyArray<{ readonly envelope: RelayLinkEnvelope; readonly atMs: number }>,
+  ) =>
+    sql
+      .withTransaction(
+        Effect.gen(function* () {
+          for (const { envelope, atMs } of leaves) {
+            const envelopeJson = yield* encodeEnvelope(envelope);
+            yield* sql`
+              INSERT INTO fwai_message_channel (name, value)
+              VALUES (
+                ${leavingName(envelope.linkId, envelope.sender.threadId)},
+                ${`${atMs}|${envelopeJson}`}
+              )
+              ON CONFLICT (name) DO NOTHING
+            `;
+          }
+          yield* sql`
+            INSERT INTO fwai_message_channel (name, value) VALUES (${LEAVING_ADOPTED}, '1')
+            ON CONFLICT (name) DO NOTHING
+          `;
+        }),
+      )
+      .pipe(Effect.asVoid, mapError("adoptLeaving"));
+
+  // The value is `<epoch ms noted>|<nonce>|<envelope JSON>`: parked again in the same millisecond,
+  // it still differs from what `listRefused` read, so `unparkRefused` leaves it.
+  const parkRefused = (envelope: RelayLinkEnvelope, atMs: number) =>
+    encodeEnvelope(envelope).pipe(
+      Effect.flatMap(
+        (envelopeJson) => sql`
+          INSERT INTO fwai_message_channel (name, value)
+          VALUES (
+            ${`link.refused:${envelope.id}`},
+            ${`${atMs}|`} || lower(hex(randomblob(8))) || ${`|${envelopeJson}`}
+          )
+          ON CONFLICT (name) DO UPDATE SET value = excluded.value
+        `,
+      ),
+      Effect.asVoid,
+      mapError("parkRefused"),
+    );
+  const unparkRefused = (envelopeId: string, parked: string) =>
+    sql`
+      DELETE FROM fwai_message_channel
+      WHERE name = ${`link.refused:${envelopeId}`} AND value = ${parked}
+    `.pipe(Effect.asVoid, mapError("unparkRefused"));
+  const listRefused = Effect.fn("LinkStore.listRefused")(
+    function* (sinceMs: number) {
+      const rows = yield* sql<{ readonly name: string; readonly value: string }>`
+        SELECT name, value FROM fwai_message_channel WHERE name LIKE 'link.refused:%'
+      `;
+      const kept: Array<{
+        readonly atMs: number;
+        readonly envelope: RelayLinkEnvelope;
+        readonly parked: string;
+      }> = [];
+      for (const row of rows) {
+        const split = row.value.indexOf("|");
+        const nonceEnd = row.value.indexOf("|", split + 1);
+        const atMs = Number(row.value.slice(0, split));
+        const envelope =
+          split === -1 || nonceEnd === -1 || !(atMs >= sinceMs)
+            ? Option.none()
+            : yield* decodeEnvelope(row.value.slice(nonceEnd + 1)).pipe(Effect.option);
+        if (Option.isSome(envelope)) {
+          kept.push({ atMs, envelope: envelope.value, parked: row.value });
+        } else {
+          yield* sql`DELETE FROM fwai_message_channel WHERE name = ${row.name} AND value = ${row.value}`;
+        }
+      }
+      return kept.toSorted((left, right) => left.atMs - right.atMs);
+    },
+    (effect) => effect.pipe(mapError("listRefused")),
+  );
+
+  const resultMarks = makeLinkResultMarks(sql);
+  const putResultSent = (taskId: string, atMs: number, envelopeId: string) =>
+    resultMarks.put(taskId, atMs, envelopeId).pipe(mapError("putResultSent"));
+  const resultsSent = (sinceMs: number) => resultMarks.since(sinceMs).pipe(mapError("resultsSent"));
+
+  const transaction = <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E | LinkStoreError, R> =>
+    sql
+      .withTransaction(effect)
+      .pipe(
+        Effect.mapError((error) =>
+          SqlError.isSqlError(error)
+            ? new LinkStoreError({ operation: "transaction", cause: error })
+            : (error as E),
+        ),
+      );
 
   const putActivity = (row: LinkActivityRow) =>
     sql
@@ -469,11 +871,29 @@ const make = Effect.gen(function* () {
     enqueue,
     listOutbox,
     dequeue,
+    leftAt,
+    putLeft,
+    clearLeft,
+    putLeaving,
+    leaving,
+    listLeaving,
+    clearLeaving,
+    queuedChannelLeaves,
+    leavingAdopted,
+    adoptLeaving,
+    parkRefused,
+    listRefused,
+    unparkRefused,
+    putResultSent,
+    resultsSent,
+    transaction,
     listGroups,
     commit,
     hasCommand,
+    groupVersions,
     recordTask,
     getTask,
+    deleteTask,
     chainTasks,
     tasksSince,
     stopChain,

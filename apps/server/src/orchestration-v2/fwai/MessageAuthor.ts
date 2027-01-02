@@ -70,6 +70,7 @@ export function withMessageAuthor(
       runtimeModeCeiling: _claimedCeiling,
       originBotDeliveryId: _claimedOrigin,
       unattended: _claimedUnattended,
+      originClientSessionId: _claimedClient,
       ...unclaimed
     } = command;
     // A collaborator's answer starts its run as the collaborator, never as the owner whose run asked.
@@ -80,7 +81,10 @@ export function withMessageAuthor(
         ...(runtimeModeCeiling === undefined ? {} : { runtimeModeCeiling }),
       };
     }
-    return unclaimed;
+    // The owner's answer starts its run from the client it answered in.
+    return unclaimed.type === "runtime-request.respond"
+      ? { ...unclaimed, ...originClient }
+      : unclaimed;
   }
   if (command.type !== "message.dispatch") return command;
   const {

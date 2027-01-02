@@ -139,6 +139,14 @@
       "types": "./src/secretRequest.ts",
       "default": "./src/secretRequest.ts"
     },
+    "./fwai/approval-reason": {
+      "types": "./src/fwai/approvalReason.ts",
+      "default": "./src/fwai/approvalReason.ts"
+    },
+    "./fwai/checkpoint-notice": {
+      "types": "./src/fwai/checkpointNotice.ts",
+      "default": "./src/fwai/checkpointNotice.ts"
+    },
     "./feedback-request": {
       "types": "./src/feedbackRequest.ts",
       "default": "./src/feedbackRequest.ts"
@@ -211,6 +219,22 @@
       "types": "./src/account/fwaiCloudEnvironment.ts",
       "default": "./src/account/fwaiCloudEnvironment.ts"
     },
+    "./state/fwai-bot-window": {
+      "types": "./src/state/fwaiBotWindow.ts",
+      "default": "./src/state/fwaiBotWindow.ts"
+    },
+    "./state/fwai-bot-jobs": {
+      "types": "./src/state/fwaiBotJobs.ts",
+      "default": "./src/state/fwaiBotJobs.ts"
+    },
+    "./state/fwai-remote-asks": {
+      "types": "./src/state/fwaiRemoteAsks.ts",
+      "default": "./src/state/fwaiRemoteAsks.ts"
+    },
+    "./state/fwai-job-asks": {
+      "types": "./src/state/fwaiJobAsks.ts",
+      "default": "./src/state/fwaiJobAsks.ts"
+    },
     "./state/fwai-notifications": {
       "types": "./src/state/fwaiNotifications.ts",
       "default": "./src/state/fwaiNotifications.ts"
@@ -231,6 +255,10 @@
       "types": "./src/fwai/plugins/*.ts",
       "default": "./src/fwai/plugins/*.ts"
     },
+    "./fwai/bot-jobs/*": {
+      "types": "./src/fwai/botJobs/*.ts",
+      "default": "./src/fwai/botJobs/*.ts"
+    },
     "./fwai/inline-options/*": {
       "types": "./src/fwai/inlineOptions/*.ts",
       "default": "./src/fwai/inlineOptions/*.ts"
@@ -239,6 +267,10 @@
       "types": "./src/fwai/clientPreferences.ts",
       "default": "./src/fwai/clientPreferences.ts"
     },
+    "./fwai/thread-alert-kinds": {
+      "types": "./src/fwai/threadAlertKinds.ts",
+      "default": "./src/fwai/threadAlertKinds.ts"
+    },
     "./fwai/side-chat-reply": {
       "types": "./src/fwai/sideChatReply.ts",
       "default": "./src/fwai/sideChatReply.ts"
@@ -246,6 +278,10 @@
     "./fwai/guides/*": {
       "types": "./src/fwai/guides/*.ts",
       "default": "./src/fwai/guides/*.ts"
+    },
+    "./fwai/agent-request-copy": {
+      "types": "./src/fwai/agentRequestCopy.ts",
+      "default": "./src/fwai/agentRequestCopy.ts"
     },
     "./fwai/agent-names": {
       "types": "./src/fwai/agentNames.ts",
@@ -294,6 +330,18 @@
     "./fwai/personal-agent-threads": {
       "types": "./src/fwai/personalAgentThreads.ts",
       "default": "./src/fwai/personalAgentThreads.ts"
+    },
+    "./fwai/bot-task-results": {
+      "types": "./src/fwai/botTaskResults.ts",
+      "default": "./src/fwai/botTaskResults.ts"
+    },
+    "./fwai/bot-task-results-scenarios": {
+      "types": "./src/fwai/fixtures/botTaskResultsScenarios.ts",
+      "default": "./src/fwai/fixtures/botTaskResultsScenarios.ts"
+    },
+    "./fwai/bot-window-scenario": {
+      "types": "./src/fwai/fixtures/botWindowScenario.ts",
+      "default": "./src/fwai/fixtures/botWindowScenario.ts"
     },
     "./state/fwai-thread-copy": {
       "types": "./src/state/fwaiThreadCopy.ts",

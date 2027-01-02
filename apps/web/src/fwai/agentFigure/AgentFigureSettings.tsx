@@ -1,4 +1,4 @@
-import { T, useGT } from "gt-react";
+import { useGT } from "gt-react";
 
 import { SettingsRow } from "../../components/settings/settingsLayout";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
@@ -18,9 +18,6 @@ export function AgentFigureSettings() {
     <>
       <SettingsRow
         title={gt`Figure`}
-        description={
-          <T>Animated: after three minutes with nothing to do it shrinks to an icon and rests.</T>
-        }
         control={
           <ToggleGroup
             aria-label={gt`Figure`}
@@ -36,7 +33,6 @@ export function AgentFigureSettings() {
       />
       <SettingsRow
         title={gt`Where it shows`}
-        description={<T>In the header, it is a small icon at the top right of a chat.</T>}
         control={
           <ToggleGroup
             aria-label={gt`Where it shows`}

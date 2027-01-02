@@ -7,8 +7,20 @@ or proposes an action, and waits for you. Nothing leaves until you approve it.
 
 ## Turn it on
 
+fwai Bot is on by default. If your account never had it, it turns itself on when you open fwai on your
+computer, as soon as that computer is linked to fwai Connect and Claude or Codex works there; Claude goes first. When a
+colleague asks it something, it waits until you allow it to handle that request; it then reads your projects and
+threads, messages threads and starts new ones for it without asking again, and replies and sharing still wait for
+you. Change this under **Handle a colleague's request**. Once you turn it off, it stays off on all your computers until you turn it on.
+
+It does not turn itself on while another of your computers is not connected, since you may have turned it off
+there, or where neither works. fwai offers it to you instead.
+
+To turn it on yourself, or choose what it runs on:
+
 Open **Settings → fwai Bot** in the environment it should run in, choose its provider and model,
-and turn it on. It gets its own conversation in a **fwai Bot** project, which is in no thread list.
+and turn it on. Until you choose, that is the newest Opus on Claude if Claude works there, else the newest GPT Sol
+on Codex. It gets its own conversation in a **fwai Bot** project, which is in no thread list.
 
 While it is on, fwai Bot stands over the app as a small robot. Press it to open its conversation; the
 app also opens there, and so does **Threads** when you come back from **Messages**. It shows what the
@@ -21,7 +33,11 @@ jumps twice and its antenna turns red. It stays red until you have read the mess
 devices, and decided the request. Asleep, it wakes up for this. As a still icon it hops and keeps a
 red dot; in the header it only has the dot. If your system reduces motion, only the red light shows.
 
-The first time, a short guide introduces it. It shows once, on your computer or your phone.
+A conversation you left open on one computer does not count as read while nobody uses that window. It
+does once you move the mouse there, press a key or switch back to it.
+
+The first time, a short guide introduces it. It shows once, on your computer or your phone. If fwai Bot is
+off and you never turned it off, fwai offers once to turn it on; after **Maybe later** it is in **Settings → fwai Bot**.
 
 - **Move it** by dragging. On a phone it shows only on the home page, where it sits on the new-chat button
   until you drag it to a side; drop it near the button and it sits down again.
@@ -54,14 +70,7 @@ or don't reply. **Settings → fwai Bot** turns it on or off and holds your note
 **Advanced**. Permissions per project and extra folders are not shown, but what you set still applies. Turn
 on **Professional mode** in **Settings → General** to change them.
 
-When you sign in to fwai this way and your account has no fwai Bot yet, it turns itself on, on the
-computer you signed in on, as soon as that computer is linked to fwai Connect and Claude can run there. It may then read your projects and threads,
-message threads and start new ones for a colleague's request without asking; replies and sharing still
-wait for you. If you set it up there before, your permissions stay as they were. Once you turn it
-off, it stays off on all your computers until you turn it on.
-
-Removing the computer it runs on from your account frees it: turn it on in another computer, or sign in
-there.
+Removing the computer it runs on from your account frees it: turn it on in another computer.
 
 ## Its window
 
@@ -123,6 +132,61 @@ come to the window. Colleagues' requests can't see these tasks, even in a projec
 report back when they finish; to end one, stop it from its row in **Agents**. When the window is
 only waiting for its tasks, **Stop** there stops them.
 
+## How it keeps track of your work
+
+Where this is available, everything you ask for that takes more than a reply becomes a job, with one
+agent that owns it to the end. Ask **fwai Bot** what is open, what is waiting for you or how something
+is going, and name a job in your own words, or look at the list yourself.
+
+The **Workbench** is where they are. On a computer, the card at the top right of fwai Bot's window shows its
+scheduled tasks, today's jobs and what is waiting for you. The arrow next to a heading opens all jobs in the
+side panel. On a phone, tap the Workbench button at the top of the window. The first time you open the
+window on a computer, and the first time on a phone, a short tour takes you through it with made-up jobs, which are
+gone when it ends. While something is waiting for you, a line above the message box takes you there.
+
+- Click a job that is waiting for you to see it in full and answer it. Click any other to open its
+  conversation: the thread of the agent that does it, or the place in fwai Bot's window where it last came up.
+- Right-click a job, or long-press it on a phone, and choose **Show details** for its steps, what still has
+  to be met, and its outputs. **Task** at the top of the details leads to its conversation. The same menu
+  puts it on hold or drops it, and **Continue** takes up a job you put on hold or dropped.
+  Either stops the agents that work on it.
+- Filter the list by state. **Unread** shows finished jobs you have not opened yet.
+- Related jobs form a chain and take one row. Removing a job from its chain does not affect the others.
+- While the computer is offline you see the last known state, and cannot answer or change anything.
+- What you write to the agent that owns a job counts for that job too, and fwai Bot keeps following it.
+- A question stays open until you answer it, however long that takes and whatever else you talk about.
+  Answer it in fwai Bot's window, in the agent's own thread or in the job's details. Of several questions
+  in one message you can answer some now and the rest later.
+- Before anything is merged, pushed, deployed or sent for you, you are asked. Pick an option or just
+  write your answer; "merge the checkout one" counts too without being asked, and one sentence can say yes
+  to several. How far a yes goes is read from what you said and what happened since: a yes to a merge
+  that is then done usually does not cover what you ask for after it, so you are asked again, while
+  "merge the rest as they are done" does. A retry after a failed merge or check needs no second yes, and
+  when it is unclear, you are asked. fwai Bot reads which job and which question your words are for,
+  starting from what you were asked last; when it cannot tell, above all for a merge, it asks which one.
+  If it got it wrong, say so and it moves your words to the right job. Something you said before a job
+  existed, such as "from now on, merge once the checks pass", can count for it too.
+  Telling it that somebody else agreed counts as your yes. Change your mind right after, and the agent
+  reads that before its next step.
+- What an agent needs from you comes to fwai Bot's window too, however far down it works: a password or
+  code to fill in, a permission, a question. The card names the agent that asks and the job it is for.
+  Fill it in there, in the agent's own thread, in any thread between them or in the job's details; it
+  closes in all of them. Only the agent that asked gets what you type. fwai Bot sees that you filled it in,
+  never what. Questions and permissions that fwai Bot or another agent can settle do not come to you.
+  A password or code asked for on another of your computers shows here while this app is connected to
+  that computer too. Nothing comes up from a thread that you share or shared: answer it there.
+- Only you can drop a job, put it on hold or waive one of its conditions, and a condition you set stays
+  until you take it back. Do it in the list or say so, also as a question. To drop a job, put it on hold
+  or take it up again, part of its name is enough.
+- A scheduled task that belongs to fwai Bot's window makes it speak first. When there is nothing you need
+  to know, it says nothing. A run that failed is marked red in the card at the top right.
+- fwai Bot's window holds only your conversation and what waits for you. While fwai Bot works, open
+  **Thinking** to follow what it thinks and does. Afterwards the same is under **Worked for**, with what
+  fwai Bot said on the way; its last reply stays in view, and so does a question with options. What its
+  agents did is in the job's details and in its thread.
+- Pull requests and issues belong to the agent that does the work, so fwai Bot's window links none and
+  shows no branches or changes. Choose whose quota it uses in **Settings → fwai Bot → Quota project**.
+
 ## Its memory and its notes for colleagues
 
 The **fwai Bot** project holds three files you can edit:
@@ -130,8 +194,10 @@ The **fwai Bot** project holds three files you can edit:
 - `MEMORY.md` is your agent's private memory: your preferences, what you call your projects, standing
   decisions. Only its own window reads it. A colleague's request never does, whatever you choose in
   **Settings → fwai Bot**.
-- `WORK.md` is what it is working on: each piece of work with its project, thread, status and what you
-  decided. It stays private too.
+- `WORK.md` is what it worked on before it kept jobs: each piece of work with its project, thread,
+  status and what you decided. It stays private too. Where fwai Bot keeps its work as jobs, this file
+  is no longer used: the first time, fwai Bot turns the unfinished work in an old one into jobs, once,
+  and leaves the file as it was. A new agent has none.
 - `COLLEAGUES.md` is what your agent may use to answer colleagues: what you work on, who owns what,
   where things are. With **Use COLLEAGUES.md** on, fwai adds it to every request your agent triages
   (the first 8,000 characters). Anything in it can reach any colleague who asks, so keep private

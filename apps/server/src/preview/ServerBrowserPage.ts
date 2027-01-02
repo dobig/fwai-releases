@@ -1194,9 +1194,8 @@ export const type = async (page: Page, input: PreviewAutomationTypeInput) => {
     // A single keyboard.type call cannot be cancelled when focus leaves the frame.
     for (const [key] of text.matchAll(/[\r\n]+|./gsu)) {
       // fwai
-      // A document cannot intercept events routed to a different frame.
-      if (sent === 0 || page.frames().length > 1) await requireFocus();
-      else checkDeadline();
+      // fwai: ask the page before every key; its blur notice can arrive after the next key is sent.
+      await requireFocus();
       if (interrupted) throw lostFocus();
       if (key[0] === "\r" || key[0] === "\n") await page.keyboard.insertText(key);
       else await page.keyboard.type(key);

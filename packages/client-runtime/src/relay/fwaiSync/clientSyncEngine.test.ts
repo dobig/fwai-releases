@@ -4,6 +4,7 @@ import {
   RelayClientIncrementalPos,
   defineRelayClientTopic,
   defineRelayMessageType,
+  withRelaySyncReason,
   type RelayClientSyncRequest,
   type RelayClientSyncResponse,
 } from "@t3tools/contracts/fwai/relayApi";
@@ -1050,5 +1051,493 @@ describe("review cases", () => {
         yield* w.noRequest;
         expect(w.legacy).toEqual([`read:${List.topic}:`]);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a read is not applied over a push that came while an earlier topic's apply waited",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const gate = yield* Deferred.make<void>();
+        const Other = defineRelayClientTopic({
+          topic: "test.other",
+          kind: "whole",
+          body: Schema.Struct({ v: Schema.Number }),
+        });
+        const otherItem = { topic: Other.topic, key: "" };
+        const w = yield* world({
+          topics: [
+            topicHandler({
+              definition: Other,
+              apply: () =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(gate);
+                }),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            topicHandler({
+              definition: List,
+              order: 1,
+              apply: ({ key, body }) => Effect.sync(() => void w.list.set(key, body.v)),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+          ],
+        });
+        yield* w.engine.follow(otherItem);
+        yield* w.engine.follow(listItem);
+        const read = yield* w.take;
+        yield* w.answer(read, {
+          receive: [
+            { ...otherItem, pos: "po", body: { v: 1 } },
+            { ...listItem, pos: "p1", body: { v: 1 } },
+          ],
+        });
+        yield* Deferred.await(started);
+        // Judged unchanged, then a newer list came by push before its turn to apply.
+        yield* w.engine.push(
+          listItem,
+          Effect.sync(() => void w.list.set("", 2)),
+        );
+        yield* Deferred.succeed(gate, undefined);
+        const again = yield* w.take;
+        expect(w.list.get("")).toBe(2);
+        expect(again.request.have).toEqual([listItem]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "an older read waiting to apply never overwrites the other line's newer read-back",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const gate = yield* Deferred.make<void>();
+        const Other = defineRelayClientTopic({
+          topic: "test.other",
+          kind: "whole",
+          body: Schema.Struct({ v: Schema.Number }),
+        });
+        const otherItem = { topic: Other.topic, key: "" };
+        const w = yield* world({
+          topics: [
+            topicHandler({
+              definition: Other,
+              apply: () =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(started, undefined);
+                  yield* Deferred.await(gate);
+                }),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            topicHandler({
+              definition: List,
+              order: 1,
+              apply: ({ key, body }) => Effect.sync(() => void w.list.set(key, body.v)),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+          ],
+        });
+        yield* w.engine.follow(otherItem);
+        yield* w.engine.follow(listItem);
+        const read = yield* w.take;
+        yield* w.answer(read, {
+          receive: [
+            { ...otherItem, pos: "po", body: { v: 1 } },
+            { ...listItem, pos: "p2", body: { v: 2 } },
+          ],
+        });
+        yield* Deferred.await(started);
+        // The read is judged and waits; an operation on the other line runs and reads back.
+        const sending = yield* w.engine
+          .send({ type: SetValue.type, key: "k", body: { v: 3 } })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const send = yield* w.take;
+        yield* w.answer(send, {
+          results: [{ id: idOf(send) }],
+          receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+        });
+        expect(yield* Fiber.join(sending)).toEqual({ _tag: "Accepted" });
+        expect(w.list.get("")).toBe(3);
+        yield* Deferred.succeed(gate, undefined);
+        const again = yield* w.take;
+        expect(w.list.get("")).toBe(3);
+        expect(again.request.have).toEqual([listItem]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "an older read never applies after the other line concluded an operation it waits to read back",
+    () =>
+      Effect.gen(function* () {
+        const readWaits = yield* Deferred.make<void>();
+        const releaseRead = yield* Deferred.make<void>();
+        const sendWaits = yield* Deferred.make<void>();
+        const releaseSend = yield* Deferred.make<void>();
+        const readApplied = yield* Deferred.make<void>();
+        const whole = (topic: string) =>
+          defineRelayClientTopic({
+            topic,
+            kind: "whole",
+            body: Schema.Struct({ v: Schema.Number }),
+          });
+        const Other = whole("test.other");
+        const Third = whole("test.third");
+        const Last = whole("test.last");
+        const otherItem = { topic: Other.topic, key: "" };
+        const thirdItem = { topic: Third.topic, key: "" };
+        const lastItem = { topic: Last.topic, key: "" };
+        const w = yield* world({
+          topics: [
+            topicHandler({
+              definition: Other,
+              apply: () =>
+                Effect.gen(function* () {
+                  yield* Deferred.succeed(readWaits, undefined);
+                  yield* Deferred.await(releaseRead);
+                }),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            topicHandler({
+              definition: Third,
+              apply: ({ body }) =>
+                body.v === 3
+                  ? Effect.gen(function* () {
+                      yield* Deferred.succeed(sendWaits, undefined);
+                      yield* Deferred.await(releaseSend);
+                    })
+                  : Effect.void,
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            topicHandler({
+              definition: List,
+              order: 1,
+              apply: ({ key, body }) => Effect.sync(() => void w.list.set(key, body.v)),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+            // Applied last on the read line: by then it has decided about the list.
+            topicHandler({
+              definition: Last,
+              order: 2,
+              apply: () => Deferred.succeed(readApplied, undefined).pipe(Effect.asVoid),
+              gone: () => Effect.void,
+              legacy: () => Effect.void,
+            }),
+          ],
+          operations: [
+            operationHandler({
+              definition: SetValue,
+              affects: () => [thirdItem, listItem],
+              legacy: () => Effect.succeed({ _tag: "Accepted" }),
+            }),
+          ],
+        });
+        for (const item of [otherItem, thirdItem, listItem, lastItem]) {
+          yield* w.engine.follow(item);
+        }
+        const read = yield* w.take;
+        yield* w.answer(read, {
+          receive: [
+            { ...otherItem, pos: "po", body: { v: 1 } },
+            { ...thirdItem, pos: "t0", body: { v: 0 } },
+            { ...listItem, pos: "p2", body: { v: 2 } },
+            { ...lastItem, pos: "l1", body: { v: 1 } },
+          ],
+        });
+        // The read line judged the list at 2 and waits on an earlier topic's apply.
+        yield* Deferred.await(readWaits);
+        const sending = yield* w.engine
+          .send({ type: SetValue.type, key: "k", body: { v: 3 } })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        const send = yield* w.take;
+        yield* w.answer(send, {
+          results: [{ id: idOf(send) }],
+          receive: [
+            { ...thirdItem, pos: "t3", body: { v: 3 } },
+            { ...listItem, pos: "p3", body: { v: 3 } },
+          ],
+        });
+        // The operation concluded; its read-back waits on a lower-order topic's apply.
+        yield* Deferred.await(sendWaits);
+        yield* Deferred.succeed(releaseRead, undefined);
+        yield* Deferred.await(readApplied);
+        expect(w.list.get("")).toBeUndefined();
+        yield* Deferred.succeed(releaseSend, undefined);
+        expect(yield* Fiber.join(sending)).toEqual({ _tag: "Accepted" });
+        expect(w.list.get("")).toBe(3);
+      }).pipe(Effect.scoped),
+  );
+});
+
+describe("an operation's one-off read-back", () => {
+  const SetAnswered = defineRelayMessageType({
+    type: "test.set-answered",
+    latest: false,
+    maxTtlSeconds: 60,
+    body: Schema.Struct({ v: Schema.Number }),
+  });
+  const withReadBack = Effect.gen(function* () {
+    const w = yield* world();
+    w.engine.registerOperations([
+      operationHandler({
+        definition: SetAnswered,
+        affects: () => [listItem],
+        readBack: () => [listItem],
+        legacy: () => Effect.succeed({ _tag: "Accepted" }),
+      }),
+    ]);
+    return w;
+  });
+  const sendSet = (w: Effect.Success<typeof withReadBack>) =>
+    w.engine
+      .send({ type: SetAnswered.type, key: "k", body: { v: 3 } })
+      .pipe(Effect.forkChild({ startImmediately: true }));
+
+  it.effect("reads an item nobody follows in the operation's request, and answers with it", () =>
+    Effect.gen(function* () {
+      const w = yield* withReadBack;
+      const sending = yield* sendSet(w);
+      const send = yield* w.take;
+      expect(send.request.have).toEqual([listItem]);
+      yield* w.answer(send, {
+        results: [{ id: idOf(send) }],
+        receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+      });
+      expect(yield* Fiber.join(sending)).toEqual({
+        _tag: "Accepted",
+        readBack: [{ ref: listItem, body: { v: 3 } }],
+      });
+      expect(w.list.get("")).toBe(3);
+      yield* w.engine.wake("foreground");
+      yield* w.noRequest;
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("written while its request is out, it is not the operation's answer", () =>
+    Effect.gen(function* () {
+      const w = yield* withReadBack;
+      const sending = yield* sendSet(w);
+      const send = yield* w.take;
+      // A push (older or newer, nobody knows) lands before the response.
+      yield* w.engine.push(
+        listItem,
+        Effect.sync(() => void w.list.set("", 2)),
+      );
+      yield* w.answer(send, {
+        results: [{ id: idOf(send) }],
+        receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+      });
+      expect(yield* Fiber.join(sending)).toEqual({ _tag: "Accepted" });
+      expect(w.list.get("")).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("unfollowed while its read-back is out, the operation still gets it", () =>
+    Effect.gen(function* () {
+      const w = yield* withReadBack;
+      yield* w.engine.follow(listItem);
+      yield* w.answer(yield* w.take, { receive: [{ ...listItem, pos: "p1", body: { v: 1 } }] });
+      const sending = yield* sendSet(w);
+      const send = yield* w.take;
+      yield* w.engine.unfollow(listItem);
+      yield* w.answer(send, {
+        results: [{ id: idOf(send) }],
+        receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+      });
+      expect(yield* Fiber.join(sending)).toEqual({
+        _tag: "Accepted",
+        readBack: [{ ref: listItem, body: { v: 3 } }],
+      });
+      // Not followed after it.
+      yield* w.engine.wake("foreground");
+      yield* w.noRequest;
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "followed while that request is out, it is read as a new follow, even if it fails",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* withReadBack;
+        const sending = yield* sendSet(w);
+        const send = yield* w.take;
+        yield* w.engine.follow(listItem);
+        const own = yield* w.take;
+        expect(own.request.have).toEqual([listItem]);
+        yield* w.fail(send, "failed");
+        yield* w.answer(own, { receive: [{ ...listItem, pos: "p1", body: { v: 1 } }] });
+        expect(w.list.get("")).toBe(1);
+        yield* TestClock.adjust("2 seconds");
+        const again = yield* w.take;
+        expect(again.request.have).toEqual([listItem]);
+        yield* w.answer(again, {
+          results: [{ id: idOf(again) }],
+          receive: [{ ...listItem, pos: "p3", body: { v: 3 } }],
+        });
+        expect(yield* Fiber.join(sending)).toEqual({
+          _tag: "Accepted",
+          readBack: [{ ref: listItem, body: { v: 3 } }],
+        });
+        yield* w.engine.wake("foreground");
+        const woken = yield* w.take;
+        expect(woken.request.have).toEqual([{ ...listItem, pos: "p3" }]);
+        yield* w.answer(woken, {});
+        yield* w.noRequest;
+      }).pipe(Effect.scoped),
+  );
+});
+
+describe("why a request went out", () => {
+  it.effect("names what asked for it, each once, merged while a request was out", () =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      yield* w.engine.follow(listItem);
+      const first = yield* w.take;
+      expect(first.request.reason).toEqual(["follow"]);
+      yield* w.engine.hint(listItem);
+      yield* w.engine.wake("foreground");
+      yield* w.engine.hint(listItem);
+      yield* w.answer(first, {});
+      const second = yield* w.take;
+      expect(second.request.reason).toEqual(["hint", "foreground"]);
+      yield* w.answer(second, {});
+      yield* w.engine.pushConnected;
+      const third = yield* w.take;
+      expect(third.request.reason).toEqual(["push-connected"]);
+      yield* w.answer(third, { pending: [listItem] });
+      // Nothing new asked: the relay left work.
+      const fourth = yield* w.take;
+      expect(fourth.request.reason).toEqual(["more"]);
+      yield* w.answer(fourth, {});
+      yield* w.noRequest;
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("says retry once a request failed, on either line", () =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      yield* w.engine.follow(logItem);
+      yield* w.fail(yield* w.take, "failed");
+      yield* w.engine.idle;
+      yield* TestClock.adjust("1 second");
+      const read = yield* w.take;
+      expect(read.request.reason).toEqual(["retry"]);
+      yield* w.answer(read, {});
+      yield* w.noRequest;
+
+      const outcome = yield* w.engine.submit({
+        type: Chat.type,
+        key: "c1",
+        body: { clientMessageId: "m1" },
+      });
+      const send = yield* w.take;
+      expect(send.request.reason).toEqual(["send"]);
+      yield* w.fail(send, "failed");
+      yield* w.engine.idle;
+      yield* TestClock.adjust("1 second");
+      const again = yield* w.take;
+      expect(again.request.reason).toEqual(["retry"]);
+      yield* w.answer(again, { results: [{ id: idOf(again) }] });
+      expect(yield* outcome).toEqual({ _tag: "Accepted" });
+    }).pipe(Effect.scoped),
+  );
+
+  it("is sent by dev builds only", () => {
+    const request = { account: "acct-a", send: [], have: [] };
+    expect(withRelaySyncReason("dev", request, ["hint", "hint", "send"])).toEqual({
+      ...request,
+      reason: ["hint", "send"],
+    });
+    for (const environment of ["staging", "prod"]) {
+      expect(withRelaySyncReason(environment, request, ["hint"])).toEqual(request);
+    }
+  });
+});
+
+/**
+ * Lets every fiber go on for a while, then says whether this one has ended. A wait that ends
+ * too early has no milestone to await.
+ */
+const endedMeanwhile = (fiber: Fiber.Fiber<void>) =>
+  Effect.gen(function* () {
+    for (let step = 0; step < 100; step += 1) yield* Effect.yieldNow;
+    return fiber.pollUnsafe() !== undefined;
+  });
+
+describe("awaitRead", () => {
+  it.effect("waits while the read line asks the feature for its position", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const w = yield* world({
+        topics: [
+          topicHandler({
+            definition: Log,
+            position: () => Deferred.await(gate).pipe(Effect.as({ after: 0, changedAfter: 0 })),
+            apply: () => Effect.void,
+            gone: () => Effect.void,
+            legacy: () => Effect.void,
+          }),
+        ],
+      });
+      yield* w.engine.follow(logItem);
+      for (let step = 0; step < 100; step += 1) yield* Effect.yieldNow;
+      const waiting = yield* Effect.forkChild(w.engine.awaitRead(logItem));
+      expect(yield* endedMeanwhile(waiting)).toBe(false);
+      yield* Deferred.succeed(gate, undefined);
+      const read = yield* w.take;
+      expect(yield* endedMeanwhile(waiting)).toBe(false);
+      yield* w.answer(read, {});
+      yield* Fiber.join(waiting);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("waits for a read again that a change during the read made due now", () =>
+    Effect.gen(function* () {
+      // Any time but 0: a read again due now must not look like a backoff.
+      yield* TestClock.adjust("1 hour");
+      const w = yield* world();
+      yield* w.engine.follow(listItem);
+      const first = yield* w.take;
+      const waiting = yield* Effect.forkChild(w.engine.awaitRead(listItem));
+      yield* w.engine.push(
+        listItem,
+        Effect.sync(() => void w.list.set("", 2)),
+      );
+      yield* w.answer(first, { receive: [{ ...listItem, pos: "p1", body: { v: 1 } }] });
+      const again = yield* w.take;
+      expect(yield* endedMeanwhile(waiting)).toBe(false);
+      yield* w.answer(again, { receive: [{ ...listItem, pos: "p2", body: { v: 2 } }] });
+      yield* Fiber.join(waiting);
+      expect(w.list.get("")).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("waits for a full read a wake queued behind another item's read", () =>
+    Effect.gen(function* () {
+      const w = yield* world();
+      yield* w.engine.follow(listItem);
+      yield* w.engine.follow(logItem);
+      yield* w.answer(yield* w.take, {});
+      yield* w.noRequest;
+      yield* w.engine.hint(listItem);
+      const listRead = yield* w.take;
+      expect(listRead.request.have.map((item) => item.topic)).toEqual([List.topic]);
+      yield* w.engine.wake("foreground");
+      const waiting = yield* Effect.forkChild(w.engine.awaitRead(logItem));
+      expect(yield* endedMeanwhile(waiting)).toBe(false);
+      yield* w.answer(listRead, {});
+      const full = yield* w.take;
+      expect(full.request.have.map((item) => item.topic).toSorted()).toEqual(
+        [List.topic, Log.topic].toSorted(),
+      );
+      yield* w.answer(full, {});
+      yield* Fiber.join(waiting);
+    }).pipe(Effect.scoped),
   );
 });

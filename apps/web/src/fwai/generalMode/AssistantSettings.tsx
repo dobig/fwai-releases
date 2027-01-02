@@ -3,7 +3,7 @@
 // keep their stored values and still apply.
 import { useAtomValue } from "@effect/atom-react";
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
-import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import { PERSONAL_AGENT_CODEX_READS } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
   FWAI_BOT_NAME,
   type EnvironmentId,
@@ -12,6 +12,7 @@ import {
 import { T, msg, useGT, useMessages } from "gt-react";
 import { type ReactNode, useState } from "react";
 
+import { toastAgentOperationFailure } from "../../components/personalAgent/agentOperationToast";
 import { AdvancedSettings } from "../../components/settings/AdvancedSettings";
 import { SentAgentRequests } from "../../components/personalAgent/AgentRequestsCard";
 import { OpenConversationRow } from "../../components/personalAgent/OpenConversationRow";
@@ -35,22 +36,22 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
-import { toastManager } from "../../components/ui/toast";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { personalAgent } from "../../state/personalAgent";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AgentFigureSettings } from "../agentFigure/AgentFigureSettings";
+import { BotCostRow } from "../botJobs/BotCostRow";
 import { shownComputer } from "./agentSwitch";
 import { assistantUsedByHand } from "./assistantByHand";
 import { AssistantNotes } from "./AssistantNotes";
 
-/** The professional page's search row that leads into Advanced here. */
-const ADVANCED_TARGETS = ["agent-blocked"];
+/** The professional page's search rows that lead into Advanced here. */
+const ADVANCED_TARGETS = ["agent-blocked", "agent-cost"];
 
 export function AssistantSettings() {
   const gt = useGT();
   const signedIn = useOrganizationDirectory() !== null;
-  const { agent } = useAtomValue(personalAgent.stateValueAtom);
+  const { agent, outbox } = useAtomValue(personalAgent.stateValueAtom);
   const { environments } = useEnvironments();
   const primary = usePrimaryEnvironmentId();
   const own = environments.filter((environment) => !isSharedEnvironmentEntry(environment.entry));
@@ -74,7 +75,7 @@ export function AssistantSettings() {
         {signedIn ? <OpenConversationRow /> : null}
         {signedIn && agent !== null ? <AgentFigureSettings /> : null}
       </SettingsSection>
-      {signedIn ? (
+      {signedIn && outbox.length > 0 ? (
         <SettingsSection id="agent-sent-requests" title={gt`Questions you sent colleagues`}>
           <SentAgentRequests />
         </SettingsSection>
@@ -122,19 +123,16 @@ function AssistantRows({
     setTurningOff(true);
     const result = await disable();
     setTurningOff(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Could not turn the agent off")),
-        description: m(msg("Try again.")),
-      });
-    }
+    toastAgentOperationFailure(result, m, {
+      title: m(msg("Could not turn the agent off")),
+      fallback: m(msg("Try again.")),
+    });
   };
   const toggle = async (checked: boolean) => {
     if (!checked && (state === null || !state.relayLinked)) return turnOffByRelay();
     await settings.toggle(checked);
   };
-  const change = (patch: Partial<Pick<PersonalAgentPermissions, "reply" | "share">>) =>
+  const change = (patch: Partial<Pick<PersonalAgentPermissions, "handle" | "reply" | "share">>) =>
     void settings.patchPermissions(patch);
   return (
     <>
@@ -162,10 +160,17 @@ function AssistantRows({
         }}
         onSave={() => void settings.saveInstructions()}
       />
+      {state !== null && enabled && state.asksBeforeHandling === true ? (
+        <SwitchRow
+          title={gt`Ask me before handling a colleague's request`}
+          checked={state.permissions.handle === "ask"}
+          disabled={busy}
+          onChange={(ask) => change({ handle: ask ? "ask" : "auto" })}
+        />
+      ) : null}
       {state !== null && enabled ? (
         <SwitchRow
           title={gt`Ask me before replying`}
-          description={<T>When off, it may reply to colleagues by itself.</T>}
           checked={state.permissions.reply === "ask"}
           disabled={busy}
           onChange={(ask) => change({ reply: ask ? "ask" : "auto" })}
@@ -198,13 +203,11 @@ function AssistantRows({
         ) : null}
         {state === null ? null : (
           <>
-            <AgentModelRow
-              agent={settings}
-              codexNote={gt`On Codex, a colleague's request can read any file your account can.`}
-            />
+            <AgentModelRow agent={settings} codexNote={m(PERSONAL_AGENT_CODEX_READS)} />
+            <BotCostRow environmentId={environmentId} threadId={state.threadId} />
             <SwitchRow
               title={gt`Share chats with colleagues`}
-              description={<T>It asks you each time before sharing.</T>}
+              description={<T>Asks you each time.</T>}
               checked={state.permissions.share === "ask"}
               disabled={busy}
               onChange={(share) => change({ share: share ? "ask" : "deny" })}

@@ -10,9 +10,13 @@ import {
   type AgentRequest,
 } from "@t3tools/contracts";
 
+import { sentRequestStatusCopy } from "../fwai/agentRequestCopy.ts";
 import {
   acceptDecision,
+  agentRequestCancellable,
+  agentRequestWaitKey,
   chooseAgentModel,
+  defaultAgentModel,
   parseAskCommand,
   proposedTask,
   requestsAwaitingDecision,
@@ -82,6 +86,22 @@ describe("acceptDecision", () => {
 });
 
 describe("request lists", () => {
+  it("a withdrawal on its way: cancelling for the requester, nothing to decide for the owner", () => {
+    const cancelling = request({ progress: "received", cancelling: true });
+    expect(sentRequestStatusCopy(cancelling)).toBe("Cancelling");
+    expect(sentRequestStatusCopy(cancelling, true)).toBe("Cancels once their computer is online");
+    expect(agentRequestCancellable(cancelling)).toBe(false);
+    expect(agentRequestCancellable(request({ progress: "received" }))).toBe(true);
+    // The wait starts over: "Received" may have stood long before the withdrawal.
+    expect(agentRequestWaitKey(cancelling)).not.toBe(
+      agentRequestWaitKey(request({ progress: "received" })),
+    );
+    const withdrawn = request({
+      submitted: { commandId: "acmd_1", kind: "cancel", at: "t", expiresAt: "t" },
+    });
+    expect(requestsAwaitingDecision([withdrawn])).toEqual([]);
+  });
+
   it("shows a thread only the requests it sent", () => {
     const mine = request();
     const other = request({
@@ -206,8 +226,12 @@ describe("agent settings", () => {
 
   it("shows the running model until the owner picks another provider", () => {
     const providers = [
-      { instanceId: "codex", models: [{ slug: "a" }, { slug: "b", isDefault: true }] },
-      { instanceId: "claude", models: [{ slug: "c" }, { slug: "d" }] },
+      {
+        instanceId: "codex",
+        driver: "codex",
+        models: [{ slug: "a" }, { slug: "b", isDefault: true }],
+      },
+      { instanceId: "claude", driver: "claudeAgent", models: [{ slug: "c" }, { slug: "d" }] },
     ];
     const running = {
       providerInstanceId: ProviderInstanceId.make("claude"),
@@ -218,7 +242,62 @@ describe("agent settings", () => {
     expect(
       chooseAgentModel(providers, { instanceId: "codex", model: null }, running),
     ).toMatchObject({ model: "b" });
-    expect(chooseAgentModel(providers, none, null).provider?.instanceId).toBe("codex");
+    expect(chooseAgentModel(providers, none, null)).toMatchObject({
+      provider: { instanceId: "claude" },
+      model: "c",
+    });
+  });
+
+  it("prefers a Claude that works, then another provider that works, then Claude", () => {
+    const provider = (driver: string, ready: boolean, auth = "authenticated") => ({
+      instanceId: driver,
+      driver,
+      status: ready ? ("ready" as const) : ("error" as const),
+      auth: { status: auth as "authenticated" },
+      models: [{ slug: "only" }],
+    });
+    const chosen = (...providers: ReadonlyArray<ReturnType<typeof provider>>) =>
+      chooseAgentModel(providers, { instanceId: null, model: null }, null).provider?.driver;
+    expect(chosen(provider("codex", true), provider("claudeAgent", true))).toBe("claudeAgent");
+    expect(chosen(provider("codex", true), provider("claudeAgent", false))).toBe("codex");
+    expect(chosen(provider("codex", true), provider("claudeAgent", true, "unauthenticated"))).toBe(
+      "codex",
+    );
+    expect(chosen(provider("codex", false), provider("claudeAgent", false))).toBe("claudeAgent");
+    expect(chosen()).toBeUndefined();
+  });
+
+  it.each([
+    [
+      "the newest Opus, whatever the order and the provider's own default",
+      "claudeAgent",
+      ["claude-fable-9", "claude-opus-5", "claude-opus-5-10", "claude-opus-5-6"],
+      "claude-opus-5-10",
+    ],
+    [
+      "the newest GPT Sol",
+      "codex",
+      ["gpt-9-astra", "gpt-5.6-sol", "gpt-6.1-sol", "gpt-6-sol"],
+      "gpt-6.1-sol",
+    ],
+    [
+      "no dated or decorated Opus for a newer one",
+      "claudeAgent",
+      ["own-default", "claude-opus-4-5-20251101", "claude-opus-5-fast", "claude-opus-4-5"],
+      "claude-opus-4-5",
+    ],
+    ["the provider's default without the family", "codex", ["gpt-9-astra", "x"], "gpt-9-astra"],
+    ["the family of its own driver only", "codex", ["own-default", "claude-opus-5"], "own-default"],
+  ] as const)("defaults to %s", (_label, driver, slugs, expected) => {
+    const models = slugs.map((slug, index) => ({ slug, isDefault: index === 0 }));
+    expect(defaultAgentModel({ instanceId: "p", driver, models })).toBe(expected);
+  });
+
+  it("does not take a model the user added for the newest of the family", () => {
+    const models = [{ slug: "claude-opus-99", isCustom: true }, { slug: "claude-opus-5-5" }];
+    expect(defaultAgentModel({ instanceId: "p", driver: "claudeAgent", models })).toBe(
+      "claude-opus-5-5",
+    );
   });
 
   it("points only an accepted send at another thread", () => {

@@ -21,6 +21,7 @@ import {
   useEnvironmentScopeDenied,
 } from "../../state/session";
 import { useNowAfter } from "../../lib/clock";
+import { useBotJobsHeader } from "../../fwai/botJobs/useBotJobsHeader"; // fwai:
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
@@ -65,6 +66,7 @@ export function ThreadHeader(props: {
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
   const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
+  const botJobsHeader = useBotJobsHeader(environmentId, { ...props, ownerTools }); // fwai:
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const thread = !denied && serverConfig ? props.thread : undefined;
@@ -154,6 +156,7 @@ export function ThreadHeader(props: {
       },
     });
   }
+  if (botJobsHeader) actions.push(botJobsHeader.action); // fwai:
   const threadMenu =
     gitMenu && props.activityMenu
       ? { ...gitMenu, items: [...props.activityMenu.items, ...gitMenu.items] }
@@ -179,7 +182,7 @@ export function ThreadHeader(props: {
           : undefined
       }
       actions={actions}
-      menus={menus}
+      menus={botJobsHeader ? botJobsHeader.menus(props.activityMenu) : menus} // fwai:
       hideBottomBorder
     />
   );

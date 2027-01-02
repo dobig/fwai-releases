@@ -25,6 +25,8 @@ export type PendingForward = typeof PendingForward.Type;
 export const AgentRowWork = Schema.Struct({
   /** Stop the request's running turns; `drop` then deletes the row. */
   stop: Schema.optionalKey(Schema.Boolean),
+  /** The first reset count whose turns `stop` means, for a request that started over since. */
+  stopFrom: Schema.optionalKey(Schema.Number),
   drop: Schema.optionalKey(Schema.Boolean),
   /** An asked request ended: wake its thread once. */
   wake: Schema.optionalKey(Schema.Boolean),

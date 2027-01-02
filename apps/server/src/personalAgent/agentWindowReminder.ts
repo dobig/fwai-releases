@@ -4,7 +4,6 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -25,6 +24,7 @@ import {
   type ReminderMessage,
   reminderCommand,
   remindsRun,
+  TOOL_ITEMS,
 } from "./agentWindowReminderCommand.ts";
 import { isAgentWindowThreadId } from "./personalAgentPolicy.ts";
 
@@ -55,14 +55,6 @@ export interface ReminderDeps {
   ) => Effect.Effect<unknown, Orchestrator.OrchestratorV2Error>;
 }
 
-/** Work a steered message can join: the agent reads it with the result, before it writes on. */
-const TOOL_ITEMS: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
-  "command_execution",
-  "dynamic_tool",
-  "file_change",
-  "file_search",
-  "web_search",
-]);
 /**
  * How long a tool call must have run to take the reminder. One that is about to end lets it slip
  * into the text that follows, which is often the final answer, and then brings an extra reply.

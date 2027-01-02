@@ -31,18 +31,74 @@ import type {
   RelayChatContactRequestsResponse,
   RelayChatRefusedCode as FwaiChatRefusalCode,
   RelayChatSearchResponse,
+  RelayChatSendResponse,
   RelayChatEvent,
+  RelayChatConversationResponse,
+  RelayChatDeliveredResponse,
+  RelayChatMessageResponse,
+  RelayChatMessagesResponse,
 } from "@t3tools/contracts";
 import {
   CHAT_MESSAGE_PREVIEW_MAX_LENGTH,
+  RelayChatBotRefusedCode as RelayChatBotRefusedCodeSchema,
   chatAttachmentIsVideo,
   chatSearchQueryReady,
 } from "@t3tools/contracts";
+import {
+  CHAT_DELIVERED_PER_OPERATION,
+  CHAT_SEND_TTL_SECONDS,
+  CHAT_SYNC_ACCOUNT_KEY,
+  RELAY_CLIENT_CHAT_BOT_NOT_FOUND,
+  ChatBlockSet,
+  ChatContactRemove,
+  ChatContactRequestAccept,
+  ChatContactRequestAccepted,
+  ChatContactRequestBlock,
+  ChatContactRequestIgnore,
+  ChatContactRequestWithdraw,
+  ChatGroupDissolve,
+  ChatGroupInvite,
+  ChatGroupInvited,
+  ChatGroupLeave,
+  ChatGroupRemoveMember,
+  ChatGroupRename,
+  ChatGroupRevokeLink,
+  ChatGroupSetRole,
+  ChatGroupTransfer,
+  ChatInvitationAccept,
+  ChatInvitationAccepted,
+  ChatInvitationDecline,
+  ChatInvitationRevoke,
+  ChatBotPermissionsTopic,
+  ChatClearOperation,
+  ChatDeliveredOperation,
+  ChatDeliveredResult,
+  ChatEditOperation,
+  ChatHideOperation,
+  ChatMuteOperation,
+  ChatReadOperation,
+  ChatRecallOperation,
+  chatOperationKeys,
+  ChatContactsTopic,
+  ChatConversationsTopic,
+  ChatGroupTopic,
+  ChatInvitationsTopic,
+  ChatMessagesTopic,
+  ChatSendOperation,
+  type ChatSendBody,
+  type ChatSyncGroupBody,
+  type ChatSyncMessagesBody,
+  type RelayClientIncrementalPos,
+  type RelayMessageTypeDefinition,
+} from "@t3tools/contracts/fwai/relayApi";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -62,13 +118,46 @@ import {
   chatLocalSearchTerms,
   FwaiChatStore,
 } from "./fwaiChatStore.ts";
+import * as FwaiChatBotOps from "./fwaiChatBotOps.ts";
+import { type ChatOutboxHandle, type ChatOutboxRow, FwaiChatOutbox } from "./fwaiChatOutbox.ts";
 import * as FwaiChatRelay from "./fwaiChatRelay.ts";
+import {
+  chatOutboxPending,
+  chatSendBody,
+  chatSendDeadline,
+  chatSendFailure,
+  chatSendLanded,
+  type ChatSendLanded,
+} from "./fwaiChatSendQueue.ts";
+import {
+  awaitChatOperation,
+  checkChatOperationBody,
+  legacyChatOutcome,
+  withinTtl,
+  type ChatOperationAnswer,
+  type ChatOperationError,
+} from "./fwaiSync/chatOperationsSync.ts";
+import {
+  ClientOperationOffline,
+  ClientOperationRefused,
+  ClientOperationUnknown,
+} from "./fwaiSync/clientOperationErrors.ts";
+import {
+  operationHandler,
+  topicHandler,
+  type OperationOutcome,
+  type TopicRef,
+} from "./fwaiSync/clientSyncEngine.ts";
+import * as FwaiClientSync from "./fwaiSync/clientSyncService.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import * as RelaySharedThreads from "./sharedThreads.ts";
 import * as Connectivity from "../connection/connectivity.ts";
 import { mapManagedRelayError } from "../connection/errors.ts";
 import type { ConnectionAttemptError } from "../connection/model.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
+
+/** A page of messages as the relay answers it, with the conversation's summary. */
+type ChatPage = Pick<RelayChatMessagesResponse, "messages" | "hasMore" | "conversation">;
 
 /** A page when a conversation opens or pages back. */
 const PAGE_SIZE = 50;
@@ -84,6 +173,12 @@ const DELIVERED_PER_REQUEST = 100;
 const IMAGE_BATCH = 50;
 /** Signing out after deleting this device's history gives up after this long. */
 const SIGN_OUT_TIMEOUT = Duration.seconds(15);
+/** How long pull-to-refresh waits for the message channel's reads before it lets go. */
+const REFRESH_WAIT = Duration.seconds(20);
+/** How long a one-off read waits for the message channel before it reads the old way. */
+const SYNC_READ_WAIT = Duration.seconds(15);
+/** A send already out when its caller stopped waiting: how much longer, per round. */
+const SEND_ANSWER_WAIT = Duration.seconds(5);
 /** An attachment link is asked for again this long before it expires. */
 const LINK_REUSE_MARGIN_MS = 60_000;
 /** A jump to a message shows this many after it, and a page before it. */
@@ -155,6 +250,13 @@ export type ChatError =
   | ConnectionAttemptError
   | ChatStaleError;
 
+/** fwai: a person's own operation can also find no network, or get no answer, on the channel. */
+export type ChatOperationFailure = ChatError | ChatOperationError;
+
+const isOperationOffline = Schema.is(ClientOperationOffline);
+const decodeDelivered = Schema.decodeUnknownOption(ChatDeliveredResult);
+const isOperationUnknown = Schema.is(ClientOperationUnknown);
+
 /** What a failed chat request means for the person, read from the relay's typed refusal. */
 export type ChatFailure =
   | FwaiChatRefusalCode
@@ -164,10 +266,24 @@ export type ChatFailure =
   | "invite_unavailable"
   | "rate_limited"
   | "offline"
+  /** Not sent on the message channel: there was no network. */
+  | "no_network"
+  /** Sent on the message channel without an answer: the next sync shows whether it happened. */
+  | "unknown"
   | "failed";
 
+const isOperationRefused = Schema.is(ClientOperationRefused);
+const isBotRefusedCode = Schema.is(RelayChatBotRefusedCodeSchema);
+
 export function chatFailure(error: unknown): ChatFailure {
+  // fwai: a group AI operation's refusal on the message channel (fwaiChatBotOps.ts).
+  if (isOperationRefused(error)) {
+    if (error.code === RELAY_CLIENT_CHAT_BOT_NOT_FOUND) return "bot_not_found";
+    return isBotRefusedCode(error.code) ? error.code : "failed";
+  }
   const tagged = error as { readonly _tag?: unknown; readonly cause?: unknown } | null;
+  if (isOperationOffline(error)) return "no_network";
+  if (isOperationUnknown(error)) return "unknown";
   const cause = (tagged?._tag === "ManagedRelayRequestFailedError" ? tagged.cause : error) as {
     readonly _tag?: unknown;
     readonly code?: unknown;
@@ -339,7 +455,7 @@ export function chatCanManage(
 
 /** How one send ended, by its client message id; `stale`: the account or switch changed meanwhile. */
 export type ChatSendOutcome =
-  | { readonly status: "sent"; readonly clientMessageId: string; readonly message: ChatMessage }
+  | { readonly status: "sent"; readonly clientMessageId: string; readonly seq: number }
   | { readonly status: "failed"; readonly clientMessageId: string; readonly failure: ChatFailure }
   | { readonly status: "stale"; readonly clientMessageId: string };
 
@@ -353,8 +469,18 @@ export interface ChatPendingMessage {
   /** The message it answers. */
   readonly replyToSeq?: number;
   readonly createdAt: string;
-  readonly status: "sending" | "failed";
+  /**
+   * `waiting`: kept on this device and sent once the network is back (or after an attempt went
+   * unanswered); `sent`: stored by the relay, shown until the message itself is read.
+   */
+  readonly status: "sending" | "waiting" | "failed" | "sent";
   readonly failure: ChatFailure | null;
+  /** Kept on this device until it is in the conversation (the message channel's send queue). */
+  readonly queued?: true;
+  /** An attempt went out without an answer: it may already be in the conversation. */
+  readonly maybeSent?: true;
+  /** Sent: the seq the relay gave it. */
+  readonly seq?: number;
 }
 
 export interface ChatTimelineState {
@@ -628,18 +754,24 @@ export class RelayChatConversations extends Context.Service<
       seq: number,
       body: string,
       mentions?: ReadonlyArray<ChatMention>,
-    ) => Effect.Effect<void, ChatError>;
+    ) => Effect.Effect<void, ChatOperationFailure>;
     /**
      * Takes back the author's own message within the recall window, or deletes one as a group's
      * owner or admin; the relay decides which.
      */
-    readonly deleteMessage: (conversationId: string, seq: number) => Effect.Effect<void, ChatError>;
+    readonly deleteMessage: (
+      conversationId: string,
+      seq: number,
+    ) => Effect.Effect<void, ChatOperationFailure>;
     /** Records that the person has read up to `seq`; earlier or equal seqs are no-ops. */
-    readonly markRead: (conversationId: string, seq: number) => Effect.Effect<void, ChatError>;
+    readonly markRead: (
+      conversationId: string,
+      seq: number,
+    ) => Effect.Effect<void, ChatOperationFailure>;
     readonly openDm: (userId: string) => Effect.Effect<ChatConversationSummary, ChatError>;
-    readonly removeContact: (userId: string) => Effect.Effect<void, ChatError>;
-    readonly block: (userId: string) => Effect.Effect<void, ChatError>;
-    readonly unblock: (userId: string) => Effect.Effect<void, ChatError>;
+    readonly removeContact: (userId: string) => Effect.Effect<void, ChatOperationFailure>;
+    readonly block: (userId: string) => Effect.Effect<void, ChatOperationFailure>;
+    readonly unblock: (userId: string) => Effect.Effect<void, ChatOperationFailure>;
     readonly createContactInvite: Effect.Effect<RelayChatInviteCreated, ChatError>;
     readonly previewInvite: (token: string) => Effect.Effect<RelayChatInvitePreview, ChatError>;
     readonly acceptInvite: (token: string) => Effect.Effect<ChatContact, ChatError>;
@@ -652,14 +784,14 @@ export class RelayChatConversations extends Context.Service<
     readonly setHidden: (
       conversationId: string,
       hidden: boolean,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /**
      * Deletes the conversation on this person's side: what was said so far is gone for them and
      * it is hidden. Nobody else is affected; the group is not left.
      */
     readonly clearConversation: (
       conversationId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /** Brings a hidden conversation back to the list, e.g. when a search opens it. */
     readonly reveal: (conversationId: string) => Effect.Effect<void>;
     /** Group invitations waiting for the signed-in person. */
@@ -672,32 +804,32 @@ export class RelayChatConversations extends Context.Service<
     readonly renameGroup: (
       conversationId: string,
       title: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /** Turns the signed-in person's push notifications for one conversation off or on. */
     readonly setMuted: (
       conversationId: string,
       muted: boolean,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly setMemberRole: (
       conversationId: string,
       userId: string,
       role: "admin" | "member",
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly removeMember: (
       conversationId: string,
       userId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly leaveGroup: (
       conversationId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /** Hands the group to another member; the owner becomes an admin. */
     readonly transferGroup: (
       conversationId: string,
       userId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly dissolveGroup: (
       conversationId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     readonly createGroupLink: (
       conversationId: string,
       options: { readonly expiresInSeconds: number; readonly maxUses: number },
@@ -705,36 +837,40 @@ export class RelayChatConversations extends Context.Service<
     readonly revokeGroupLink: (
       conversationId: string,
       inviteId: string,
-    ) => Effect.Effect<void, ChatError>;
+    ) => Effect.Effect<void, ChatOperationFailure>;
     readonly joinGroup: (token: string) => Effect.Effect<ChatConversationSummary, ChatError>;
     /** Invites people into a group; each says yes or no. Returns what happened per person. */
     readonly inviteContacts: (
       conversationId: string,
       userIds: ReadonlyArray<string>,
-    ) => Effect.Effect<ReadonlyArray<ChatInvitationOutcome>, ChatError>;
+    ) => Effect.Effect<ReadonlyArray<ChatInvitationOutcome>, ChatOperationFailure>;
     /** Takes back a waiting invitation (its inviter, or the group's owner and admins). */
     readonly revokeInvitation: (
       conversationId: string,
       invitationId: string,
-    ) => Effect.Effect<void, ChatError>;
+    ) => Effect.Effect<void, ChatOperationFailure>;
     readonly previewInvitation: (
       invitationId: string,
     ) => Effect.Effect<RelayChatInvitationPreview, ChatError>;
     readonly acceptInvitation: (
       invitationId: string,
-    ) => Effect.Effect<ChatConversationSummary, ChatError>;
+    ) => Effect.Effect<ChatConversationSummary, ChatOperationFailure>;
     /** Ignores an invitation; its inviter is not told. */
-    readonly declineInvitation: (invitationId: string) => Effect.Effect<void, ChatError>;
+    readonly declineInvitation: (invitationId: string) => Effect.Effect<void, ChatOperationFailure>;
     /** Contact requests both ways, re-read with received invitations. */
     readonly contactRequests: SubscriptionRef.SubscriptionRef<ChatContactRequestsState>;
     /** Asks whoever an exact username or email finds to be a contact. */
     readonly addContact: (query: string) => Effect.Effect<RelayChatAddContactResponse, ChatError>;
-    readonly acceptContactRequest: (requestId: string) => Effect.Effect<ChatContact, ChatError>;
+    readonly acceptContactRequest: (
+      requestId: string,
+    ) => Effect.Effect<ChatContact, ChatOperationFailure>;
     /** Ignores a request; its sender is not told. */
-    readonly ignoreContactRequest: (requestId: string) => Effect.Effect<void, ChatError>;
+    readonly ignoreContactRequest: (requestId: string) => Effect.Effect<void, ChatOperationFailure>;
     /** Ignores a request and blocks its sender. */
-    readonly blockContactRequest: (requestId: string) => Effect.Effect<void, ChatError>;
-    readonly withdrawContactRequest: (requestId: string) => Effect.Effect<void, ChatError>;
+    readonly blockContactRequest: (requestId: string) => Effect.Effect<void, ChatOperationFailure>;
+    readonly withdrawContactRequest: (
+      requestId: string,
+    ) => Effect.Effect<void, ChatOperationFailure>;
     /** Its owner pauses, resumes, renames or re-tunes an AI. */
     readonly updateBot: (
       conversationId: string,
@@ -749,7 +885,7 @@ export class RelayChatConversations extends Context.Service<
         readonly grant?: ChatBotGrant;
         readonly confirmHighRisk?: ReadonlyArray<FwaiPermissionId>;
       },
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /**
      * Reads a group's AIs, deliveries and schedules from the relay now and shows them; the bot
      * changes above answer with the same, so a change needs no second read.
@@ -759,21 +895,21 @@ export class RelayChatConversations extends Context.Service<
     readonly setBotCap: (
       conversationId: string,
       cap: ChatBotGroupCap,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /** Its owner, or the group's owner or admins, take an AI out of the group. */
     readonly removeBot: (
       conversationId: string,
       botId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly cancelBotDelivery: (
       conversationId: string,
       deliveryId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /** Whoever started a failed AI delivery, or the AI's owner, runs it again as a new one. */
     readonly retryBotDelivery: (
       conversationId: string,
       deliveryId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /** fwai: every permission card of the caller's own AIs, across groups. */
     readonly botPermissionRequests: Effect.Effect<
       RelayChatBotPermissionRequestsResponse,
@@ -784,39 +920,45 @@ export class RelayChatConversations extends Context.Service<
       conversationId: string,
       requestId: string,
       decision: RelayChatBotPermissionDecisionRequest,
-    ) => Effect.Effect<RelayChatBotPermissionRequestsResponse, ChatError>;
+    ) => Effect.Effect<
+      RelayChatBotPermissionRequestsResponse,
+      FwaiChatBotOps.ChatBotOperationError
+    >;
     /** fwai: whoever asked, the AI's owner or an admin withdraws a card. */
     readonly cancelBotPermission: (
       conversationId: string,
       requestId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly pauseBotPermissions: (
       conversationId: string,
       botId: string,
       paused: boolean,
-    ) => Effect.Effect<RelayChatBotPermissionRequestsResponse, ChatError>;
+    ) => Effect.Effect<
+      RelayChatBotPermissionRequestsResponse,
+      FwaiChatBotOps.ChatBotOperationError
+    >;
     /** Cancels every unfinished AI delivery the chain started. */
     readonly stopBotChain: (
       conversationId: string,
       chainId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly setBotScheduleEnabled: (
       conversationId: string,
       botId: string,
       scheduleId: string,
       enabled: boolean,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly deleteBotSchedule: (
       conversationId: string,
       botId: string,
       scheduleId: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     readonly confirmBotSchedule: (
       conversationId: string,
       botId: string,
       scheduleId: string,
       updatedAt: string,
-    ) => Effect.Effect<RelayChatBotsResponse, ChatError>;
+    ) => Effect.Effect<RelayChatBotsResponse, FwaiChatBotOps.ChatBotOperationError>;
     /** Whether this device holds history for the signed-in account. */
     readonly localHistory: SubscriptionRef.SubscriptionRef<ChatLocalHistoryState>;
     /**
@@ -855,6 +997,13 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const shared = yield* RelaySharedThreads.RelaySharedThreads;
   const chat = yield* RelayChat.RelayChat;
   const store = yield* FwaiChatStore;
+  const outboxes = yield* FwaiChatOutbox;
+  const sync = yield* FwaiClientSync.FwaiClientSync;
+  /**
+   * Reads go through the message channel's engine (`clientSync` open): the dirty flags below
+   * become its hints, and what it reads the old way (`legacy`) goes through the loop as before.
+   */
+  const syncing = sync.open;
   const conversations = yield* SubscriptionRef.make(EMPTY_CHAT_CONVERSATIONS_STATE);
   const contacts = yield* SubscriptionRef.make(EMPTY_CHAT_CONTACTS_STATE);
   const timelines = yield* SubscriptionRef.make<ReadonlyMap<string, ChatTimelineState>>(new Map());
@@ -943,6 +1092,71 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     conversations: new Set(),
     groups: new Set(),
   };
+  /** Syncing: what the engine hands back to read the old way (an older relay, or a closed topic). */
+  const legacy: Dirty = {
+    list: false,
+    contacts: false,
+    invitations: false,
+    conversations: new Set(),
+    groups: new Set(),
+  };
+  /** Syncing: conversations whose older history is still to be read the old way. */
+  const backfills = new Set<string>();
+  /** Syncing: each conversation's position as the store last answered it, for the engine. */
+  const positions = new Map<string, RelayClientIncrementalPos>();
+  /** Syncing: the send queue's rows of this epoch as last read or written, by client message id. */
+  const rowsHeld = new Map<string, ChatOutboxRow>();
+  /** Syncing: the send queue's operations out on the engine, message id → client message id. */
+  const inEngine = new Map<string, string>();
+  /** Syncing: queued rows an attempt left unanswered; they show as waiting. */
+  const stalled = new Set<string>();
+  /** Syncing: rows to delete, as their message is in the history now (or was deleted). */
+  const outboxDrops = yield* Queue.unbounded<{
+    readonly epoch: number;
+    readonly ids: ReadonlyArray<string>;
+  }>();
+  /** Syncing: each conversation's first readable seq as the store last answered it. */
+  const readableAt = new Map<string, number>();
+  /** Sent rows the history holds now, or that a clear left below what may be read, go. */
+  const settleSentRows = (meta: ChatLocalMetaView) => {
+    const readable = meta.summary?.readableFrom ?? 1;
+    readableAt.set(meta.id, readable);
+    if (rowsHeld.size === 0) return;
+    const ids = [...rowsHeld.values()]
+      .filter(
+        (row) =>
+          row.conversationId === meta.id &&
+          row.state === "sent" &&
+          row.seq !== undefined &&
+          ((meta.tailFrom > 0 && row.seq <= meta.syncedSeq) || row.seq < readable),
+      )
+      .map((row) => row.clientMessageId);
+    if (ids.length > 0) Queue.offerUnsafe(outboxDrops, { epoch, ids });
+  };
+  /**
+   * Rows whose message the relay has go, whatever their state and whether or not the
+   * conversation is open: read or pushed here, sent from another tab or by an earlier attempt.
+   */
+  const settleLandedRows = (id: string, messages: ReadonlyArray<ChatMessage>) => {
+    if (rowsHeld.size === 0 || messages.length === 0) return;
+    const landed = new Set(messages.map((message) => message.clientMessageId));
+    const ids = [...rowsHeld.values()]
+      .filter((row) => row.conversationId === id && landed.has(row.clientMessageId))
+      .map((row) => row.clientMessageId);
+    if (ids.length > 0) Queue.offerUnsafe(outboxDrops, { epoch, ids });
+  };
+  const notePosition = (meta: ChatLocalMetaView) => {
+    if (meta.tailFrom > 0) {
+      positions.set(meta.id, { after: meta.syncedSeq, changedAfter: meta.syncedRevision });
+    }
+    settleSentRows(meta);
+  };
+  /** The version of each part of the person's own lists last applied (push or read). */
+  const contactVersions = { contacts: 0, blocks: 0, contactRequests: 0, invitations: 0 };
+  /** Syncing: each group part's meta revision last applied. */
+  const groupVersions = new Map<string, { links: number; invitations: number; bots: number }>();
+  /** Syncing: the touch count when the list last applied; what was placed since stays. */
+  let listAppliedAt = 0;
   const kicks = yield* Queue.sliding<void>(1);
   const kick = Queue.offer(kicks, undefined).pipe(Effect.asVoid);
 
@@ -968,13 +1182,27 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     f: (timeline: ChatTimelineState) => ChatTimelineState,
   ) {
     let failed = 0;
+    let gone: ReadonlyArray<string> = [];
     yield* write(timelines, (map) => {
       const next = new Map(map);
-      const updated = f(map.get(id) ?? EMPTY_CHAT_TIMELINE_STATE);
+      const before = map.get(id) ?? EMPTY_CHAT_TIMELINE_STATE;
+      const updated = f(before);
       failed = updated.pending.filter((item) => item.status === "failed").length;
+      // A queued bubble that left (its message read, here or from another tab) takes its row.
+      if (before.pending !== updated.pending && rowsHeld.size > 0) {
+        const kept = new Set(updated.pending.map((item) => item.clientMessageId));
+        gone = before.pending
+          .filter((item) => item.queued === true && !kept.has(item.clientMessageId))
+          .map((item) => item.clientMessageId)
+          .filter((clientMessageId) => rowsHeld.has(clientMessageId));
+      }
       next.set(id, updated);
       return next;
     });
+    if (gone.length > 0) {
+      const at = yield* opEpoch;
+      yield* Queue.offer(outboxDrops, { epoch: at, ids: gone });
+    }
     yield* write(conversations, (state) => {
       if ((state.unsent.get(id) ?? 0) === failed) return state;
       const unsent = new Map(state.unsent);
@@ -1029,7 +1257,15 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     // Stored after it is shown: reading and placing it stay one step for other placements.
     yield* commit(started, (opened) =>
       promise(() => opened.write(id, { type: "summary", summary: next })),
-    ).pipe(Effect.ignore);
+    ).pipe(
+      // A clear moves what may be read: a sent bubble below it goes (this account's only).
+      Effect.tap((written) =>
+        Effect.sync(() => {
+          if (started === epoch) settleSentRows(written.meta);
+        }),
+      ),
+      Effect.ignore,
+    );
   });
 
   const markAll = Effect.sync(() => {
@@ -1039,6 +1275,66 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     for (const [id, count] of watchers) if (count > 0) dirty.conversations.add(id);
     for (const [id, count] of groupWatchers) if (count > 0) dirty.groups.add(id);
   }).pipe(Effect.andThen(bumpBots));
+
+  const refs = {
+    conversations: { topic: ChatConversationsTopic.topic, key: CHAT_SYNC_ACCOUNT_KEY },
+    contacts: { topic: ChatContactsTopic.topic, key: CHAT_SYNC_ACCOUNT_KEY },
+    invitations: { topic: ChatInvitationsTopic.topic, key: CHAT_SYNC_ACCOUNT_KEY },
+    botPermissions: { topic: ChatBotPermissionsTopic.topic, key: CHAT_SYNC_ACCOUNT_KEY },
+    messages: (id: string): TopicRef => ({ topic: ChatMessagesTopic.topic, key: id }),
+    group: (id: string): TopicRef => ({ topic: ChatGroupTopic.topic, key: id }),
+  };
+  /** Syncing: what this account's chat follows on the engine. */
+  const followed = new Map<string, TopicRef>();
+  const refKey = (ref: TopicRef) => `${ref.topic}/${ref.key}`;
+  const followRef = (ref: TopicRef) =>
+    Effect.suspend(() => {
+      followed.set(refKey(ref), ref);
+      return sync.follow(ref);
+    });
+  const unfollowRef = (ref: TopicRef) =>
+    Effect.suspend(() => {
+      followed.delete(refKey(ref));
+      return sync.unfollow(ref);
+    });
+  const unfollowAll = Effect.suspend(() => {
+    const all = [...followed.values()];
+    followed.clear();
+    return Effect.forEach(all, sync.unfollow, { discard: true });
+  });
+  /** An open group's details: followed now (which reads them), or read again. */
+  const readGroupOf = (id: string) =>
+    (groupWatchers.get(id) ?? 0) === 0
+      ? Effect.void
+      : followed.has(refKey(refs.group(id)))
+        ? sync.hint(refs.group(id))
+        : followRef(refs.group(id));
+  /** A conversation's messages: followed now (which reads it), or read again. */
+  const readMessagesOf = (id: string) =>
+    followed.has(refKey(refs.messages(id)))
+      ? sync.hint(refs.messages(id))
+      : followRef(refs.messages(id));
+  /**
+   * Syncing: the lists, then every conversation held or shown and every open group. The list
+   * goes first, so the relay reads a conversation's messages after the summary it lists.
+   */
+  const followAll = Effect.gen(function* () {
+    yield* followRef(refs.conversations);
+    yield* followRef(refs.contacts);
+    yield* followRef(refs.invitations);
+    const ids = new Set([
+      ...(yield* SubscriptionRef.get(conversations)).conversations.map((item) => item.id),
+      ...(yield* SubscriptionRef.get(hiddenConversations)).conversations.map((item) => item.id),
+      ...hiddenKnown.keys(),
+      ...[...watchers].filter(([, count]) => count > 0).map(([id]) => id),
+    ]);
+    for (const id of ids) yield* followRef(refs.messages(id));
+    for (const [id, count] of groupWatchers) if (count > 0) yield* followRef(refs.group(id));
+  });
+  /** A catch-up: the engine drops what it followed when the account changes. */
+  const refollow = Effect.suspend(() =>
+    Effect.forEach([...followed.values()], sync.follow, { discard: true }),
+  );
 
   /**
    * The account and store state (plan §2.9 point 8, §11 A). Every open, close and destroy of the
@@ -1066,6 +1362,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   });
   /** Conversations whose delivery cursor may move; sent after each catch-up. */
   const ackDirty = new Set<string>();
+  /** Syncing: where delivered reports wait for their answers, beside the loop. */
+  const ackScope = yield* Effect.scope;
   const imageKicks = yield* Queue.sliding<void>(1);
   /** Asked by an open, a reconnect or opening a conversation; kept until a pass takes it. */
   let retryFailedImages = false;
@@ -1078,6 +1376,43 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
 
   const promise = <A>(f: () => Promise<A>) =>
     Effect.tryPromise({ try: f, catch: (cause) => new ChatStoreError({ cause }) });
+
+  /** Syncing: the account's unsent messages, opened and closed with `handle`. */
+  let outbox: ChatOutboxHandle | undefined;
+  /** Syncing: asks the send queue to read its rows and send what waits, for this epoch. */
+  const outboxResumes = yield* Queue.sliding<number>(1);
+  /** The timer for the earliest day to end; interrupted when an earlier one or a switch replaces it. */
+  let deadlineTimer: Fiber.Fiber<void> | undefined;
+  let deadlineArmedAt = Number.POSITIVE_INFINITY;
+  /**
+   * Syncing: what this epoch's queue held. Its operations not out now are taken back from the
+   * engine; one out now still answers, and is dropped as stale.
+   */
+  const dropQueue = Effect.gen(function* () {
+    for (const messageId of inEngine.keys()) yield* sync.withdraw(messageId);
+    inEngine.clear();
+    stalled.clear();
+    rowsHeld.clear();
+    if (deadlineTimer !== undefined) yield* Fiber.interrupt(deadlineTimer);
+    deadlineTimer = undefined;
+    deadlineArmedAt = Number.POSITIVE_INFINITY;
+  });
+  /**
+   * Syncing: the outbox goes where the history goes: memory with a memory store. One whose
+   * history is not on this device (a rollback's older code deleted it) is deleted first.
+   */
+  const openOutbox = Effect.fn("RelayChatConversations.openOutbox")(function* (
+    account: string,
+    persistent: boolean,
+    historyPresent: boolean,
+  ) {
+    if (!persistent) return outboxes.memory(account);
+    if (!historyPresent) yield* promise(() => outboxes.destroy(account)).pipe(Effect.ignore);
+    const opened = yield* Effect.result(promise(() => outboxes.open(account)));
+    if (opened._tag === "Success") return opened.success;
+    yield* Effect.logWarning("Chat outbox unavailable", { cause: opened.failure });
+    return outboxes.memory(account);
+  });
 
   const wantNow = Effect.gen(function* () {
     const account = yield* accountId;
@@ -1099,6 +1434,20 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     dirty.invitations = false;
     dirty.conversations.clear();
     dirty.groups.clear();
+    legacy.list = false;
+    legacy.contacts = false;
+    legacy.invitations = false;
+    legacy.conversations.clear();
+    legacy.groups.clear();
+    backfills.clear();
+    positions.clear();
+    readableAt.clear();
+    contactVersions.contacts = 0;
+    contactVersions.blocks = 0;
+    contactVersions.contactRequests = 0;
+    contactVersions.invitations = 0;
+    groupVersions.clear();
+    listAppliedAt = 0;
     yield* SubscriptionRef.set(contacts, EMPTY_CHAT_CONTACTS_STATE);
     yield* SubscriptionRef.set(timelines, new Map());
     yield* SubscriptionRef.set(invitations, EMPTY_CHAT_INVITATIONS_STATE);
@@ -1151,6 +1500,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     const shown: Array<ChatConversationSummary> = [];
     const tucked: Array<ChatConversationSummary> = [];
     for (const meta of metas) {
+      notePosition(meta);
       if (meta.syncedSeq > meta.ackedSeq) ackDirty.add(meta.id);
       if (meta.summary === undefined) continue;
       const summary = yield* localPreview(opened, meta.summary);
@@ -1185,10 +1535,17 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     // Any change: answers in flight are dropped and nothing of the old state stays shown.
     epoch++;
     applied = undefined;
+    yield* unfollowAll;
+    yield* dropQueue;
     yield* clearMemory;
     const closing = handle;
     handle = undefined;
     if (closing !== undefined) yield* promise(() => closing.close()).pipe(Effect.ignore);
+    const closingOutbox = outbox;
+    outbox = undefined;
+    if (closingOutbox !== undefined) {
+      yield* promise(() => closingOutbox.close()).pipe(Effect.ignore);
+    }
     const present =
       want.account === undefined
         ? false
@@ -1217,12 +1574,14 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         yield* clearMemory;
         handle = store.memory(active);
       }
-      yield* markAll;
+      if (syncing) outbox = yield* openOutbox(active, handle.persistent, present);
+      yield* syncing ? followAll : markAll;
       yield* kick;
       yield* kickImages(true);
     }
     // Before `localHistory`, so whoever it wakes sees the state as applied.
     applied = { ...want, degraded };
+    if (syncing && want.active !== undefined) yield* Queue.offer(outboxResumes, epoch);
     yield* SubscriptionRef.set(localHistory, {
       accountId: want.account,
       present: present || handle?.persistent === true,
@@ -1352,6 +1711,109 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     ];
   });
 
+  /**
+   * A list (shown and hidden) placed over what is held; one placed after `startedAt` that it
+   * leaves out stays. Every conversation further along than this device catches up.
+   */
+  const applyList = (
+    started: number,
+    startedAt: number,
+    listedSummaries: ReadonlyArray<ChatConversationSummary>,
+  ) =>
+    commit(started, (opened) =>
+      Effect.gen(function* () {
+        const before = yield* SubscriptionRef.get(conversations);
+        const beforeHidden = yield* SubscriptionRef.get(hiddenConversations);
+        const known = new Map(
+          [...beforeHidden.conversations, ...before.conversations].map((item) => [item.id, item]),
+        );
+        const listed = new Set(listedSummaries.map((summary) => summary.id));
+        const shown: Array<ChatConversationSummary> = [];
+        const tucked: Array<ChatConversationSummary> = [];
+        for (const summary of listedSummaries) {
+          // A summary this device holds with a newer meta revision keeps its hidden state.
+          const merged = mergeChatSummary(
+            known.get(summary.id) ?? hiddenKnown.get(summary.id),
+            summary,
+          );
+          if (merged.hidden === true) {
+            hiddenKnown.set(summary.id, merged);
+            tucked.push(merged);
+          } else {
+            hiddenKnown.delete(summary.id);
+            shown.push(merged);
+          }
+        }
+        // One an event placed after the read started (it came back meanwhile) stays.
+        for (const summary of before.conversations) {
+          if (!listed.has(summary.id) && (touched.get(summary.id) ?? 0) > startedAt) {
+            shown.push(summary);
+          }
+        }
+        for (const summary of beforeHidden.conversations) {
+          if (!listed.has(summary.id) && (touched.get(summary.id) ?? 0) > startedAt) {
+            tucked.push(summary);
+          }
+        }
+        yield* promise(() =>
+          opened.writeMany(
+            [...shown, ...tucked].map((summary) => ({
+              id: summary.id,
+              op: { type: "summary", summary } as const,
+            })),
+          ),
+        );
+        const previewed = yield* Effect.forEach(shown, (summary) => localPreview(opened, summary));
+        yield* write(conversations, () => ({
+          conversations: sortConversations(previewed),
+          loaded: true,
+          error: Option.none(),
+          unsent: before.unsent,
+        }));
+        yield* write(hiddenConversations, () => ({
+          conversations: sortConversations(tucked),
+          loaded: true,
+          loading: false,
+          error: Option.none(),
+        }));
+        // Every conversation further along than this device catches up, open or not.
+        const metas = new Map(
+          (yield* promise(() => opened.metas())).map((meta) => [meta.id, meta]),
+        );
+        // A clear the list brought moves what may be read: a sent bubble below it goes.
+        for (const meta of metas.values()) settleSentRows(meta);
+        for (const summary of listedSummaries) {
+          const meta = metas.get(summary.id);
+          if (syncing) {
+            // The engine reads what it follows; one listed for the first time is followed,
+            // what it read before this list is read again, older history goes the old way.
+            if (!followed.has(refKey(refs.messages(summary.id)))) {
+              dirty.conversations.add(summary.id);
+              continue;
+            }
+            if (meta !== undefined && meta.tailFrom > lowerOf(meta.summary)) {
+              backfills.add(summary.id);
+            }
+            if (
+              meta !== undefined &&
+              meta.tailFrom > 0 &&
+              (summary.seq > meta.syncedSeq || (summary.revision ?? 0) > meta.syncedRevision)
+            ) {
+              dirty.conversations.add(summary.id);
+            }
+            continue;
+          }
+          if (
+            summary.seq > (meta?.syncedSeq ?? 0) ||
+            (summary.revision ?? 0) > (meta?.syncedRevision ?? 0) ||
+            (meta !== undefined && meta.tailFrom > lowerOf(meta.summary))
+          ) {
+            dirty.conversations.add(summary.id);
+          }
+        }
+      }),
+    );
+
   const refreshList = Effect.gen(function* () {
     const startedAt = touches;
     const started = yield* opEpoch;
@@ -1361,83 +1823,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         write(conversations, (state) => ({ ...state, error: Option.some(error) })),
       );
     }
-    const listedSummaries = result.success;
-    const written = yield* Effect.result(
-      commit(started, (opened) =>
-        Effect.gen(function* () {
-          const before = yield* SubscriptionRef.get(conversations);
-          const beforeHidden = yield* SubscriptionRef.get(hiddenConversations);
-          const known = new Map(
-            [...beforeHidden.conversations, ...before.conversations].map((item) => [item.id, item]),
-          );
-          const listed = new Set(listedSummaries.map((summary) => summary.id));
-          const shown: Array<ChatConversationSummary> = [];
-          const tucked: Array<ChatConversationSummary> = [];
-          for (const summary of listedSummaries) {
-            // A summary this device holds with a newer meta revision keeps its hidden state.
-            const merged = mergeChatSummary(
-              known.get(summary.id) ?? hiddenKnown.get(summary.id),
-              summary,
-            );
-            if (merged.hidden === true) {
-              hiddenKnown.set(summary.id, merged);
-              tucked.push(merged);
-            } else {
-              hiddenKnown.delete(summary.id);
-              shown.push(merged);
-            }
-          }
-          // One an event placed after the read started (it came back meanwhile) stays.
-          for (const summary of before.conversations) {
-            if (!listed.has(summary.id) && (touched.get(summary.id) ?? 0) > startedAt) {
-              shown.push(summary);
-            }
-          }
-          for (const summary of beforeHidden.conversations) {
-            if (!listed.has(summary.id) && (touched.get(summary.id) ?? 0) > startedAt) {
-              tucked.push(summary);
-            }
-          }
-          yield* promise(() =>
-            opened.writeMany(
-              [...shown, ...tucked].map((summary) => ({
-                id: summary.id,
-                op: { type: "summary", summary } as const,
-              })),
-            ),
-          );
-          const previewed = yield* Effect.forEach(shown, (summary) =>
-            localPreview(opened, summary),
-          );
-          yield* write(conversations, () => ({
-            conversations: sortConversations(previewed),
-            loaded: true,
-            error: Option.none(),
-            unsent: before.unsent,
-          }));
-          yield* write(hiddenConversations, () => ({
-            conversations: sortConversations(tucked),
-            loaded: true,
-            loading: false,
-            error: Option.none(),
-          }));
-          // Every conversation further along than this device catches up, open or not.
-          const metas = new Map(
-            (yield* promise(() => opened.metas())).map((meta) => [meta.id, meta]),
-          );
-          for (const summary of listedSummaries) {
-            const meta = metas.get(summary.id);
-            if (
-              summary.seq > (meta?.syncedSeq ?? 0) ||
-              (summary.revision ?? 0) > (meta?.syncedRevision ?? 0) ||
-              (meta !== undefined && meta.tailFrom > lowerOf(meta.summary))
-            ) {
-              dirty.conversations.add(summary.id);
-            }
-          }
-        }),
-      ),
-    );
+    const written = yield* Effect.result(applyList(started, startedAt, result.success));
     return written._tag === "Success" || written.failure._tag === "ChatStaleError";
   });
 
@@ -1667,6 +2053,59 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     return { hasOlder: false, expiredBefore: oldest > readable ? oldest : null };
   };
 
+  /** The first page of a conversation never synced here, stored and shown when `show`. */
+  const storeNewest = (id: string, page: ChatPage, show: boolean) => (opened: ChatStoreHandle) =>
+    Effect.gen(function* () {
+      const stored = yield* promise(() => opened.write(id, { type: "newest", page }));
+      notePosition(stored.meta);
+      settleLandedRows(id, page.messages);
+      if (!show) return stored.meta;
+      // Already synced by another tab: this page only adds to what it holds.
+      const shown = yield* promise(() => opened.range(id, { limit: PAGE_SIZE }));
+      yield* updateTimeline(id, (timeline) => ({
+        ...timeline,
+        ...mergeChatMessages(
+          {
+            ...timeline,
+            messages: timeline.messages.filter((m) => m.seq > stored.meta.syncedSeq),
+          },
+          shown.messages,
+        ),
+        ...olderState(stored.meta, shown.messages[0]?.seq, shown.hasMore),
+        syncedSeq: stored.meta.syncedSeq,
+        syncedRevision: stored.meta.syncedRevision,
+        hintedSeq: Math.max(timeline.hintedSeq, stored.meta.hintedSeq),
+        gapAt: stored.meta.gapAt,
+        loaded: true,
+        error: Option.none(),
+      }));
+      return stored.meta;
+    });
+  /** A page read past `after`, stored and shown. */
+  const storeForward = (id: string, after: number, page: ChatPage) => (opened: ChatStoreHandle) =>
+    Effect.gen(function* () {
+      const stored = yield* promise(() => opened.write(id, { type: "forward", after, page }));
+      notePosition(stored.meta);
+      settleLandedRows(id, page.messages);
+      yield* showStored(id, stored.meta, stored.rows);
+      return stored;
+    });
+  /** Edits and recalls past the stored revision, read or pushed, stored and patched in. */
+  const storeChanges =
+    (
+      id: string,
+      messages: ReadonlyArray<ChatMessage>,
+      progress: { readonly after: number; readonly reached: number },
+    ) =>
+    (opened: ChatStoreHandle) =>
+      Effect.gen(function* () {
+        const stored = yield* promise(() => opened.applyChanges(id, messages, progress));
+        notePosition(stored.meta);
+        settleLandedRows(id, messages);
+        yield* showStored(id, stored.meta, stored.rows, { patchOnly: true });
+        return stored;
+      });
+
   /**
    * Opens a conversation: the newest messages this device holds at once, then the relay. A
    * conversation never synced here reads its newest page; the rest is filled in behind.
@@ -1708,36 +2147,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     }
     const relayPage = result.success;
     yield* upsertSummary(relayPage.conversation);
-    const written = yield* Effect.result(
-      commit(started, (opened) =>
-        Effect.gen(function* () {
-          const stored = yield* promise(() =>
-            opened.write(id, { type: "newest", page: relayPage }),
-          );
-          if (!show) return stored.meta;
-          // Already synced by another tab: this page only adds to what it holds.
-          const shown = yield* promise(() => opened.range(id, { limit: PAGE_SIZE }));
-          yield* updateTimeline(id, (timeline) => ({
-            ...timeline,
-            ...mergeChatMessages(
-              {
-                ...timeline,
-                messages: timeline.messages.filter((m) => m.seq > stored.meta.syncedSeq),
-              },
-              shown.messages,
-            ),
-            ...olderState(stored.meta, shown.messages[0]?.seq, shown.hasMore),
-            syncedSeq: stored.meta.syncedSeq,
-            syncedRevision: stored.meta.syncedRevision,
-            hintedSeq: Math.max(timeline.hintedSeq, stored.meta.hintedSeq),
-            gapAt: stored.meta.gapAt,
-            loaded: true,
-            error: Option.none(),
-          }));
-          return stored.meta;
-        }),
-      ),
-    );
+    const written = yield* Effect.result(commit(started, storeNewest(id, relayPage, show)));
     if (written._tag === "Failure") return true;
     ackDirty.add(id);
     yield* kickImages();
@@ -1798,15 +2208,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         ? Math.max(after, ...page.messages.map((message) => message.revision ?? 0))
         : Math.max(after, page.conversation.revision ?? 0);
       const written = yield* Effect.result(
-        commit(started, (opened) =>
-          Effect.gen(function* () {
-            const stored = yield* promise(() =>
-              opened.applyChanges(id, page.messages, { after, reached }),
-            );
-            yield* showStored(id, stored.meta, stored.rows, { patchOnly: true });
-            return stored;
-          }),
-        ),
+        commit(started, storeChanges(id, page.messages, { after, reached })),
       );
       if (written._tag === "Failure") return true;
       if (!page.hasMore || !written.success.advanced) return true;
@@ -1843,15 +2245,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       }
       const page = result.success;
       yield* upsertSummary(page.conversation);
-      const written = yield* Effect.result(
-        commit(started, (opened) =>
-          Effect.gen(function* () {
-            const stored = yield* promise(() => opened.write(id, { type: "forward", after, page }));
-            yield* showStored(id, stored.meta, stored.rows);
-            return stored;
-          }),
-        ),
-      );
+      const written = yield* Effect.result(commit(started, storeForward(id, after, page)));
       if (written._tag === "Failure") return true;
       ackDirty.add(id);
       if (page.messages.some((m) => (m.attachments ?? []).length > 0)) yield* kickImages();
@@ -1892,7 +2286,9 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       yield* upsertSummary(page.conversation);
       const written = yield* Effect.result(
         commit(started, (opened) =>
-          promise(() => opened.write(id, { type: "backfill", before: tailFrom, page })),
+          promise(() => opened.write(id, { type: "backfill", before: tailFrom, page })).pipe(
+            Effect.tap(() => Effect.sync(() => settleLandedRows(id, page.messages))),
+          ),
         ),
       );
       if (written._tag === "Failure") return true;
@@ -1900,6 +2296,66 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       if (page.messages.some((m) => (m.attachments ?? []).length > 0)) yield* kickImages();
       if (written.success.meta.tailFrom >= tailFrom) return true;
     }
+  });
+
+  const writeAcked = (started: number, answered: RelayChatDeliveredResponse["cursors"]) =>
+    commit(started, (opened) =>
+      promise(() =>
+        opened.writeMany(
+          answered.map((cursor) => ({
+            id: cursor.conversationId,
+            op: { type: "acked", deliveredThrough: cursor.deliveredThrough } as const,
+          })),
+        ),
+      ),
+    ).pipe(Effect.ignore);
+  /**
+   * Syncing: the same cursors as operations on the message channel. Their answers are awaited
+   * beside the loop, which an answer lost until its ttl closes must not hold up.
+   */
+  const flushAcksOnChannel = Effect.fn("RelayChatConversations.flushAcksOnChannel")(function* (
+    cursors: ReadonlyArray<{ conversationId: string; from: number; seq: number }>,
+    started: number,
+  ) {
+    const chunks: Array<typeof cursors> = [];
+    for (let at = 0; at < cursors.length; at += CHAT_DELIVERED_PER_OPERATION) {
+      chunks.push(cursors.slice(at, at + CHAT_DELIVERED_PER_OPERATION));
+    }
+    yield* Effect.forEach(
+      chunks,
+      (chunk) =>
+        withinTtl(
+          sync.send({
+            type: ChatDeliveredOperation.type,
+            key: chatOperationKeys.delivered,
+            body: { cursors: chunk },
+          }),
+        ).pipe(Effect.flatMap((outcome) => afterDelivered(chunk, outcome, started))),
+      { concurrency: "unbounded", discard: true },
+    ).pipe(Effect.forkIn(ackScope));
+  });
+  const afterDelivered = Effect.fn("RelayChatConversations.afterDelivered")(function* (
+    chunk: ReadonlyArray<{ readonly conversationId: string }>,
+    outcome: OperationOutcome,
+    started: number,
+  ) {
+    const answer = yield* awaitChatOperation<ChatError, ChatStaleError>(
+      Effect.succeed(outcome),
+      () => new ChatStaleError(),
+    ).pipe(Effect.result);
+    if (answer._tag === "Success") {
+      const delivered = decodeDelivered(
+        answer.success._tag === "Channel" ? answer.success.data : answer.success.value,
+      );
+      if (Option.isSome(delivered)) return yield* writeAcked(started, delivered.value.cursors);
+      if (epoch === started) for (const cursor of chunk) ackDirty.add(cursor.conversationId);
+      return;
+    }
+    const failure = answer.failure as { readonly _tag: string; readonly status?: number };
+    if (failure._tag === "ChatStaleError") return;
+    // A relay without delivery cursors keeps everything: nothing to tell it.
+    if (failure.status === 404) return;
+    if (epoch === started) for (const cursor of chunk) ackDirty.add(cursor.conversationId);
   });
 
   /**
@@ -1931,6 +2387,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       }),
     );
     if (Option.isNone(found) || found.value.length === 0) return;
+    if (syncing) return yield* flushAcksOnChannel(found.value, started);
     for (let at = 0; at < found.value.length; at += DELIVERED_PER_REQUEST) {
       const chunk = found.value.slice(at, at + DELIVERED_PER_REQUEST);
       const result = yield* Effect.result(request(FwaiChatRelay.markDelivered(chunk)));
@@ -1988,14 +2445,11 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   });
 
   /**
-   * Dirty flags clear as a read starts and come back when it fails, so it is tried again. The
-   * list, contacts, invitations, open groups and open conversations are read side by side.
+   * Reads what `flags` mark, the old way. Flags clear as a read starts and come back when it
+   * fails, so it is tried again. The list, contacts, invitations, open groups and open
+   * conversations are read side by side.
    */
-  const syncOnce = Effect.gen(function* () {
-    if ((yield* checkAccount) === undefined) return;
-    // The account changed since this pass began: the next pass (already kicked) does the work.
-    if ((yield* opEpoch) !== epoch) return;
-    if ((yield* connectivity.status) === "offline") return;
+  const readDirty = Effect.fn("RelayChatConversations.readDirty")(function* (flags: Dirty) {
     const started = yield* opEpoch;
     const retryUnlessReset = (mark: () => void) => {
       if (epoch === started) mark();
@@ -2011,27 +2465,27 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
             Effect.tap((ok) =>
               ok
                 ? Effect.void
-                : Effect.sync(() => retryUnlessReset(() => dirty.conversations.add(id))),
+                : Effect.sync(() => retryUnlessReset(() => flags.conversations.add(id))),
             ),
           ),
         { concurrency: PULL_CONCURRENCY, discard: true },
       );
-    const list = dirty.list;
-    const contactsDirty = dirty.contacts;
-    const invitationsDirty = dirty.invitations;
-    dirty.list = false;
-    dirty.contacts = false;
-    dirty.invitations = false;
-    const groupIds = [...dirty.groups];
-    dirty.groups.clear();
-    const ids = [...dirty.conversations];
-    dirty.conversations.clear();
+    const list = flags.list;
+    const contactsDirty = flags.contacts;
+    const invitationsDirty = flags.invitations;
+    flags.list = false;
+    flags.contacts = false;
+    flags.invitations = false;
+    const groupIds = [...flags.groups];
+    flags.groups.clear();
+    const ids = [...flags.conversations];
+    flags.conversations.clear();
     yield* Effect.all(
       [
         list
           ? refreshList.pipe(
               Effect.tap((ok) =>
-                ok ? Effect.void : Effect.sync(() => retryUnlessReset(() => (dirty.list = true))),
+                ok ? Effect.void : Effect.sync(() => retryUnlessReset(() => (flags.list = true))),
               ),
             )
           : Effect.void,
@@ -2040,7 +2494,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
               Effect.tap((ok) =>
                 ok
                   ? Effect.void
-                  : Effect.sync(() => retryUnlessReset(() => (dirty.contacts = true))),
+                  : Effect.sync(() => retryUnlessReset(() => (flags.contacts = true))),
               ),
             )
           : Effect.void,
@@ -2049,7 +2503,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
               Effect.tap((ok) =>
                 ok
                   ? Effect.void
-                  : Effect.sync(() => retryUnlessReset(() => (dirty.invitations = true))),
+                  : Effect.sync(() => retryUnlessReset(() => (flags.invitations = true))),
               ),
             )
           : Effect.void,
@@ -2058,7 +2512,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
           (id) =>
             refreshGroup(id).pipe(
               Effect.tap((ok) =>
-                ok ? Effect.void : Effect.sync(() => retryUnlessReset(() => dirty.groups.add(id))),
+                ok ? Effect.void : Effect.sync(() => retryUnlessReset(() => flags.groups.add(id))),
               ),
             ),
           { concurrency: 4, discard: true },
@@ -2069,14 +2523,73 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     );
     // Conversations the list just showed further along catch up in the same pass.
     if (list) {
-      const more = [...dirty.conversations].filter((id) => !ids.includes(id));
-      for (const id of more) dirty.conversations.delete(id);
+      const more = [...flags.conversations].filter((id) => !ids.includes(id));
+      for (const id of more) flags.conversations.delete(id);
       yield* pullAll(more);
+    }
+  });
+
+  /**
+   * Syncing: the dirty flags become the engine's hints, which reads them in one request (or
+   * hands them back as `legacy`); older history is read the old way. Nothing is read twice.
+   */
+  const hintDirty = Effect.gen(function* () {
+    if (dirty.list) yield* sync.hint(refs.conversations);
+    if (dirty.contacts) yield* sync.hint(refs.contacts);
+    if (dirty.invitations) yield* sync.hint(refs.invitations);
+    dirty.list = false;
+    dirty.contacts = false;
+    dirty.invitations = false;
+    const groupIds = [...dirty.groups];
+    dirty.groups.clear();
+    for (const id of groupIds) yield* readGroupOf(id);
+    const ids = [...dirty.conversations];
+    dirty.conversations.clear();
+    for (const id of ids) yield* readMessagesOf(id);
+  });
+
+  const syncOnce = Effect.gen(function* () {
+    if ((yield* checkAccount) === undefined) return;
+    // The account changed since this pass began: the next pass (already kicked) does the work.
+    if ((yield* opEpoch) !== epoch) return;
+    if (syncing) yield* hintDirty;
+    if ((yield* connectivity.status) === "offline") return;
+    if (!syncing) {
+      yield* readDirty(dirty);
+    } else {
+      yield* readDirty(legacy);
+      const ids = [...backfills];
+      backfills.clear();
+      const started = yield* opEpoch;
+      yield* Effect.forEach(
+        ids,
+        (id) =>
+          lockOf(id)
+            .withPermits(1)(backfill(id))
+            .pipe(
+              // Failed: tried again on the next pass, as the old loop kept it dirty.
+              Effect.tap((ok) =>
+                Effect.sync(() => {
+                  if (!ok && epoch === started) backfills.add(id);
+                }),
+              ),
+            ),
+        { concurrency: PULL_CONCURRENCY, discard: true },
+      );
     }
     yield* flushAcks;
   }).pipe(Effect.withSpan("RelayChatConversations.sync"));
 
-  const refresh = markAll.pipe(Effect.andThen(syncOnce));
+  /** Syncing: everything followed is read again, then what follows a read (backfills, acks). */
+  const refreshSynced = Effect.gen(function* () {
+    if ((yield* checkAccount) === undefined) return;
+    yield* refollow;
+    yield* bumpBots;
+    yield* sync.wake("foreground");
+    yield* sync.idle.pipe(Effect.timeoutOption(REFRESH_WAIT));
+    yield* syncOnce;
+  });
+  const refresh = syncing ? refreshSynced : markAll.pipe(Effect.andThen(syncOnce));
 
   const serviceScope = yield* Effect.scope;
   /**
@@ -2143,6 +2656,31 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         Effect.asVoid,
       );
     });
+  /**
+   * Syncing: a screen opened on a conversation or a group: what this device holds first, then
+   * the engine reads it (one it follows already is read again, as opening always did).
+   */
+  const openSynced = (input: {
+    readonly conversations: ReadonlyArray<string>;
+    readonly groups: ReadonlyArray<string>;
+    readonly before?: Effect.Effect<void>;
+  }) =>
+    Effect.suspend(() => {
+      const called = epoch;
+      const read = Effect.gen(function* () {
+        if ((yield* checkAccount) === undefined || epoch !== called) return;
+        for (const id of input.conversations) yield* readMessagesOf(id);
+        for (const id of input.groups) yield* readGroupOf(id);
+      });
+      return (input.before ?? Effect.void).pipe(
+        Effect.andThen(read),
+        Effect.catchCause((cause) => Effect.logWarning("Chat open sync failed", { cause })),
+        Effect.forkIn(serviceScope),
+        Effect.asVoid,
+      );
+    });
+  const openShown = syncing ? openSynced : syncOpen;
+
   /** Every conversation and group a screen shows. */
   const syncShown = Effect.suspend(() =>
     syncOpen({
@@ -2198,7 +2736,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
             }),
         );
         // Memory shows at once; what this device holds fills in behind it, then the relay.
-        yield* syncOpen({
+        yield* openShown({
           conversations: [conversationId],
           groups: [],
           before: showLocal(conversationId).pipe(Effect.ignore, Effect.andThen(kickImages(true))),
@@ -2215,13 +2753,18 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
             groupWatchers.set(conversationId, (groupWatchers.get(conversationId) ?? 0) + 1),
           ),
           () =>
-            Effect.sync(() => {
+            Effect.suspend(() => {
               const count = (groupWatchers.get(conversationId) ?? 1) - 1;
-              if (count <= 0) groupWatchers.delete(conversationId);
-              else groupWatchers.set(conversationId, count);
+              if (count > 0) {
+                groupWatchers.set(conversationId, count);
+                return Effect.void;
+              }
+              groupWatchers.delete(conversationId);
+              // Syncing: a group's details are read only while they are open.
+              return syncing ? unfollowRef(refs.group(conversationId)) : Effect.void;
             }),
         );
-        yield* syncOpen({ conversations: [], groups: [conversationId] });
+        yield* openShown({ conversations: [], groups: [conversationId] });
         return shown(groups, conversationId, EMPTY_CHAT_GROUP_STATE);
       }),
     );
@@ -2346,6 +2889,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
           const stored = yield* promise(() =>
             opened.write(id, { type: "backfill", before, page: relayPage }),
           );
+          settleLandedRows(id, relayPage.messages);
           const older = stored.rows.filter((m) => m.seq < first.seq);
           yield* updateTimeline(id, (timeline) => ({
             ...timeline,
@@ -2533,6 +3077,70 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     } satisfies RelayChatSearchResponse;
   });
 
+  /** What the relay answered a send with: stored, shown in place of its bubble, and listed. */
+  const landMessage = Effect.fn("RelayChatConversations.landMessage")(function* (
+    id: string,
+    clientMessageId: string,
+    response: Pick<RelayChatSendResponse, "message" | "botMentions">,
+    started: number,
+  ) {
+    const message = response.message;
+    const notices = (response.botMentions ?? []).filter((mention) => mention.outcome !== "queued");
+    // Stored when it joins what is synced; otherwise shown from memory until the pull reads it.
+    // An unjoined send past syncedSeq shows as this device knows it (overlay); an unheld one at
+    // or below it shows when the fill reaches it. The pending bubble goes either way.
+    const stored = yield* commit(started, (opened) =>
+      promise(async () => {
+        const written = await opened.write(id, { type: "send", message });
+        const kept = written.stale ? await opened.overlay(id, [message]) : written.rows;
+        return { ...written, kept };
+      }),
+    ).pipe(Effect.option);
+    if (Option.isNone(stored)) return;
+    notePosition(stored.value.meta);
+    settleLandedRows(id, [message]);
+    const kept = stored.value.kept;
+    yield* updateTimeline(id, (timeline) => ({
+      ...timeline,
+      ...mergeChatMessages(timeline, kept),
+      pending: timeline.pending.filter((item) => item.clientMessageId !== clientMessageId),
+      syncedSeq: Math.max(timeline.syncedSeq, stored.value.meta.syncedSeq),
+      botMentionNotices:
+        notices.length === 0 || timeline.botMentionNotices.some((n) => n.seq === message.seq)
+          ? timeline.botMentionNotices
+          : [
+              ...timeline.botMentionNotices,
+              ...notices.map((notice) => ({ ...notice, seq: message.seq })),
+            ],
+    }));
+    // A woken AI shows as working at once: its delivery is in the group's list.
+    if ((response.botMentions ?? []).some((mention) => mention.outcome === "queued")) {
+      dirty.groups.add(id);
+      yield* kick;
+    }
+    ackDirty.add(id);
+    if (stored.value.stale) dirty.conversations.add(id);
+    yield* kick;
+    // Sending reads everything before it, as the relay records, and makes it the latest message;
+    // in a hidden conversation it brings it back, as the relay does.
+    const held = yield* summaryOf(id);
+    if (held !== undefined) {
+      yield* placeSummary(id, (summary = held) =>
+        summary.seq > message.seq
+          ? { ...summary, hidden: false }
+          : {
+              ...summary,
+              hidden: false,
+              seq: message.seq,
+              lastReadSeq: message.seq,
+              unreadCount: 0,
+              updatedAt: message.createdAt,
+              lastMessage: chatPreviewOf(message),
+            },
+      );
+    }
+  });
+
   const attempt = Effect.fn("RelayChatConversations.attempt")(function* (
     id: string,
     clientMessageId: string,
@@ -2575,61 +3183,12 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       return { status: "failed", clientMessageId, failure } satisfies ChatSendOutcome;
     }
     const message = result.success.message;
-    const sent = { status: "sent", clientMessageId, message } satisfies ChatSendOutcome;
-    const notices = (result.success.botMentions ?? []).filter(
-      (mention) => mention.outcome !== "queued",
-    );
-    // Stored when it joins what is synced; otherwise shown from memory until the pull reads it.
-    // An unjoined send past syncedSeq shows as this device knows it (overlay); an unheld one at
-    // or below it shows when the fill reaches it. The pending bubble goes either way.
-    const stored = yield* commit(started, (opened) =>
-      promise(async () => {
-        const written = await opened.write(id, { type: "send", message });
-        const kept = written.stale ? await opened.overlay(id, [message]) : written.rows;
-        return { ...written, kept };
-      }),
-    ).pipe(Effect.option);
-    if (Option.isNone(stored)) return sent;
-    const kept = stored.value.kept;
-    yield* updateTimeline(id, (timeline) => ({
-      ...timeline,
-      ...mergeChatMessages(timeline, kept),
-      pending: timeline.pending.filter((item) => item.clientMessageId !== clientMessageId),
-      syncedSeq: Math.max(timeline.syncedSeq, stored.value.meta.syncedSeq),
-      botMentionNotices:
-        notices.length === 0 || timeline.botMentionNotices.some((n) => n.seq === message.seq)
-          ? timeline.botMentionNotices
-          : [
-              ...timeline.botMentionNotices,
-              ...notices.map((notice) => ({ ...notice, seq: message.seq })),
-            ],
-    }));
-    // A woken AI shows as working at once: its delivery is in the group's list.
-    if ((result.success.botMentions ?? []).some((mention) => mention.outcome === "queued")) {
-      dirty.groups.add(id);
-      yield* kick;
-    }
-    ackDirty.add(id);
-    if (stored.value.stale) dirty.conversations.add(id);
-    yield* kick;
-    // Sending reads everything before it, as the relay records, and makes it the latest message;
-    // in a hidden conversation it brings it back, as the relay does.
-    const held = yield* summaryOf(id);
-    if (held !== undefined) {
-      yield* placeSummary(id, (summary = held) =>
-        summary.seq > message.seq
-          ? { ...summary, hidden: false }
-          : {
-              ...summary,
-              hidden: false,
-              seq: message.seq,
-              lastReadSeq: message.seq,
-              unreadCount: 0,
-              updatedAt: message.createdAt,
-              lastMessage: chatPreviewOf(message),
-            },
-      );
-    }
+    const sent = {
+      status: "sent",
+      clientMessageId,
+      seq: message.seq,
+    } satisfies ChatSendOutcome;
+    yield* landMessage(id, clientMessageId, result.success, started);
     return sent;
   });
 
@@ -2637,7 +3196,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const attemptInOrder = (id: string, clientMessageId: string) =>
     sendLockOf(id).withPermits(1)(attempt(id, clientMessageId));
 
-  const sendForOutcome = Effect.fn("RelayChatConversations.sendForOutcome")(function* (
+  const sendNow = Effect.fn("RelayChatConversations.sendNow")(function* (
     id: string,
     body: string,
     mentions: ReadonlyArray<ChatMention> = [],
@@ -2667,15 +3226,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     return yield* attemptInOrder(id, clientMessageId);
   });
 
-  const send = (
-    id: string,
-    body: string,
-    mentions?: ReadonlyArray<ChatMention>,
-    attachments?: ReadonlyArray<ChatMessageAttachment>,
-    replyToSeq?: number,
-  ) => sendForOutcome(id, body, mentions, attachments, replyToSeq).pipe(Effect.asVoid);
-
-  const retry = (id: string, clientMessageId: string) =>
+  const retryNow = (id: string, clientMessageId: string) =>
     updateTimeline(id, (timeline) => ({
       ...timeline,
       pending: timeline.pending.map((pending) =>
@@ -2685,7 +3236,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       ),
     })).pipe(Effect.andThen(attemptInOrder(id, clientMessageId)), Effect.asVoid);
 
-  const discard = Effect.fn("RelayChatConversations.discard")(function* (
+  const discardNow = Effect.fn("RelayChatConversations.discardNow")(function* (
     id: string,
     clientMessageId: string,
   ) {
@@ -2706,6 +3257,646 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
       );
     }
   });
+
+  // The send queue, on the message channel only: a message is written to this device's
+  // outbox first, goes out by itself (offline too, for a day), and its bubble stays until the
+  // message is in the history. Off the channel, sends run as above.
+
+  /** Whether the device is offline now: queued bubbles then wait instead of sending. */
+  let offline = (yield* connectivity.status) === "offline";
+  /** Orders this device's new rows after every row it read. */
+  let lastOrder = 0;
+
+  const randomUuid = Effect.gen(function* () {
+    const bytes: Array<number> = [];
+    for (let i = 0; i < 16; i++) bytes.push(yield* Random.nextIntBetween(0, 255));
+    bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+    bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+    const hex = bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  });
+
+  /** The current account's outbox, under the lock; none once the account or switch changed. */
+  const withOutbox = <A>(f: (opened: ChatOutboxHandle) => Promise<A>) =>
+    accountLock.withPermits(1)(
+      Effect.gen(function* () {
+        const started = yield* opEpoch;
+        yield* syncAccountLocked;
+        const opened = outbox;
+        if (started !== epoch || applied?.active === undefined || opened === undefined) {
+          return Option.none<A>();
+        }
+        const result = yield* Effect.result(Effect.uninterruptible(promise(() => f(opened))));
+        if (result._tag === "Success") return Option.some(result.success);
+        yield* Effect.logWarning("Chat outbox failed", { cause: result.failure });
+        if (!opened.persistent) return Option.none<A>();
+        // Closed by another tab or broken: memory from here, as the history does; what was
+        // written here before stays on the device for the next start.
+        const memory = outboxes.memory(opened.accountId);
+        outbox = memory;
+        return yield* Effect.uninterruptible(promise(() => f(memory))).pipe(Effect.option);
+      }),
+    );
+
+  /** The bubble a row shows, in place of the one it had. */
+  const showRow = Effect.fn("RelayChatConversations.showRow")(function* (row: ChatOutboxRow) {
+    if ((yield* opEpoch) !== epoch) return;
+    rowsHeld.set(row.clientMessageId, row);
+    const pending = chatOutboxPending(row, offline || stalled.has(row.clientMessageId));
+    let landed = false;
+    yield* updateTimeline(row.conversationId, (timeline) => {
+      const at = timeline.pending.findIndex((item) => item.clientMessageId === row.clientMessageId);
+      // Its message is shown already (read before its row): no second bubble, and the row goes.
+      if (timeline.messages.some((message) => message.clientMessageId === row.clientMessageId)) {
+        landed = true;
+        if (at < 0) return timeline;
+        return {
+          ...timeline,
+          pending: timeline.pending.filter((item) => item.clientMessageId !== row.clientMessageId),
+        };
+      }
+      if (at < 0) return { ...timeline, pending: [...timeline.pending, pending] };
+      const next = [...timeline.pending];
+      next[at] = pending;
+      return { ...timeline, pending: next };
+    });
+    if (landed) yield* Queue.offer(outboxDrops, { epoch, ids: [row.clientMessageId] });
+  });
+
+  /** A row and its bubble go, and whatever of it the engine still holds. */
+  const dropRows = Effect.fn("RelayChatConversations.dropRows")(function* (
+    ids: ReadonlyArray<string>,
+  ) {
+    if ((yield* opEpoch) !== epoch) return;
+    for (const clientMessageId of ids) {
+      const row = rowsHeld.get(clientMessageId);
+      rowsHeld.delete(clientMessageId);
+      stalled.delete(clientMessageId);
+      for (const [messageId, held] of inEngine) {
+        if (held === clientMessageId && (yield* sync.withdraw(messageId))) {
+          inEngine.delete(messageId);
+        }
+      }
+      yield* withOutbox((opened) => opened.remove(clientMessageId));
+      if (row !== undefined) {
+        yield* updateTimeline(row.conversationId, (timeline) => ({
+          ...timeline,
+          pending: timeline.pending.filter((item) => item.clientMessageId !== clientMessageId),
+        }));
+      }
+    }
+  });
+
+  /** Syncing: a conversation's messages are followed, so its sent bubbles can be read in. */
+  const followMessages = (id: string) =>
+    followed.has(refKey(refs.messages(id))) ? Effect.void : followRef(refs.messages(id));
+
+  /** One timer for the earliest day to end; never a poll. */
+  const armDeadline: Effect.Effect<void> = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const queued = [...rowsHeld.values()].filter((row) => row.state === "queued");
+    if (queued.length === 0) return;
+    const at = Math.min(...queued.map((row) => chatSendDeadline(row, now)));
+    if (at >= deadlineArmedAt) return;
+    deadlineArmedAt = at;
+    const started = epoch;
+    const previous = deadlineTimer;
+    deadlineTimer = yield* Effect.sleep(Math.max(0, at - now)).pipe(
+      Effect.andThen(
+        Effect.suspend(() => {
+          // Past its sleep it is no longer the timer: rearming from here must not stop it.
+          deadlineTimer = undefined;
+          deadlineArmedAt = Number.POSITIVE_INFINITY;
+          return expireRows.pipe(
+            Effect.catchCause((cause) => Effect.logWarning("Chat send deadline failed", { cause })),
+          );
+        }),
+      ),
+      Effect.provideService(ChatOperationEpoch, started),
+      Effect.forkIn(serviceScope),
+    );
+    // Replaced before it is stopped: another arming meanwhile never loses track of a timer.
+    if (previous !== undefined) yield* Fiber.interrupt(previous);
+  });
+
+  /**
+   * A day without an answer: not sent, and sent again only by hand. One that left may be stored
+   * all the same: it shows once read, and a resend finds it by its client message id.
+   */
+  const expireRows: Effect.Effect<void> = Effect.gen(function* () {
+    if ((yield* opEpoch) !== epoch) return;
+    const now = yield* Clock.currentTimeMillis;
+    for (const row of rowsHeld.values()) {
+      if (row.state !== "queued" || chatSendDeadline(row, now) > now) continue;
+      yield* sync.withdraw(row.messageId);
+      const failed = yield* withOutbox((opened) =>
+        opened.update(row.clientMessageId, (held) =>
+          held.state === "queued" && held.messageId === row.messageId
+            ? { ...held, state: "failed", failure: "failed" }
+            : held,
+        ),
+      );
+      if (Option.isSome(failed) && failed.value !== undefined) yield* showRow(failed.value);
+    }
+    yield* armDeadline;
+  });
+
+  /** How the engine's answer for one attempt of a row ends it. */
+  const settleSend = Effect.fn("RelayChatConversations.settleSend")(function* (
+    row: ChatOutboxRow,
+    messageId: string,
+    outcome: OperationOutcome,
+  ) {
+    const clientMessageId = row.clientMessageId;
+    const id = row.conversationId;
+    const stale = { status: "stale", clientMessageId } satisfies ChatSendOutcome;
+    const started = yield* opEpoch;
+    if (started !== epoch) return stale;
+    inEngine.delete(messageId);
+    switch (outcome._tag) {
+      case "Accepted": {
+        const landed: ChatSendLanded | undefined = chatSendLanded(outcome.data);
+        if (landed === undefined) {
+          yield* Effect.logWarning("A chat send was accepted without a seq");
+          return { status: "failed", clientMessageId, failure: "failed" } satisfies ChatSendOutcome;
+        }
+        stalled.delete(clientMessageId);
+        // Read back in the same request: the history may hold it already, or a clear passed it.
+        const settled = () => {
+          const held = positions.get(id);
+          return (
+            (held !== undefined && held.after >= landed.seq) ||
+            landed.seq < (readableAt.get(id) ?? 1)
+          );
+        };
+        // Any attempt that landed sends it, a newer one too.
+        const sent = yield* withOutbox((opened) =>
+          opened.update(clientMessageId, (held) => ({
+            ...withoutFailure(held),
+            state: "sent",
+            seq: landed.seq,
+            maybeSent: false,
+          })),
+        );
+        if (Option.isSome(sent) && sent.value !== undefined) {
+          if (settled()) rowsHeld.set(clientMessageId, sent.value);
+          else yield* showRow(sent.value);
+        }
+        if (landed.message !== undefined) {
+          // The old endpoint answered the message itself, stored as it always was.
+          yield* landMessage(
+            id,
+            clientMessageId,
+            { message: landed.message, botMentions: landed.botMentions },
+            started,
+          );
+        } else {
+          const notices = (landed.botMentions ?? []).filter((it) => it.outcome !== "queued");
+          if (notices.length > 0) {
+            yield* updateTimeline(id, (timeline) =>
+              timeline.botMentionNotices.some((n) => n.seq === landed.seq)
+                ? timeline
+                : {
+                    ...timeline,
+                    botMentionNotices: [
+                      ...timeline.botMentionNotices,
+                      ...notices.map((notice) => ({ ...notice, seq: landed.seq })),
+                    ],
+                  },
+            );
+          }
+          if ((landed.botMentions ?? []).some((mention) => mention.outcome === "queued")) {
+            dirty.groups.add(id);
+          }
+          ackDirty.add(id);
+          yield* kick;
+        }
+        if (settled() && rowsHeld.has(clientMessageId)) {
+          yield* dropRows([clientMessageId]);
+        } else if (rowsHeld.has(clientMessageId)) {
+          yield* followMessages(id);
+        }
+        return { status: "sent", clientMessageId, seq: landed.seq } satisfies ChatSendOutcome;
+      }
+      case "Refused": {
+        const failure = chatSendFailure(outcome.code);
+        // A newer attempt (sent again by hand) has its own answer coming.
+        const failed = yield* withOutbox((opened) =>
+          opened.update(clientMessageId, (held) =>
+            held.messageId !== messageId || held.state !== "queued"
+              ? held
+              : { ...held, state: "failed", failure, maybeSent: false },
+          ),
+        );
+        if (Option.isSome(failed) && failed.value !== undefined) {
+          yield* showRow(failed.value);
+          if (failed.value.state === "failed" && failure !== "failed") {
+            // A refusal usually means the conversation turned read-only; show why.
+            dirty.list = true;
+            yield* kick;
+          }
+        }
+        yield* armDeadline;
+        return { status: "failed", clientMessageId, failure } satisfies ChatSendOutcome;
+      }
+      case "Unknown":
+      case "Offline": {
+        // The old endpoint failed without an answer (it may have run): sent again on the next
+        // wake, the network back or a catch-up.
+        stalled.add(clientMessageId);
+        const held = yield* withOutbox((opened) =>
+          opened.update(clientMessageId, (row) =>
+            row.state === "queued" ? { ...row, maybeSent: true } : row,
+          ),
+        );
+        if (Option.isSome(held) && held.value !== undefined) yield* showRow(held.value);
+        return {
+          status: "failed",
+          clientMessageId,
+          failure: offline ? "offline" : "failed",
+        } satisfies ChatSendOutcome;
+      }
+      case "Withdrawn": {
+        // Deleted here: it stays deleted.
+        if (!rowsHeld.has(clientMessageId)) return stale;
+        // Another tab may have sent, resent or deleted it: show the row as it is now.
+        const now = yield* withOutbox((opened) => opened.get(clientMessageId));
+        if (Option.isSome(now)) {
+          if (now.value === undefined) yield* dropRows([clientMessageId]);
+          else yield* showRow(now.value);
+        }
+        return stale;
+      }
+      case "Replaced":
+      case "Dropped":
+        return stale;
+    }
+  });
+
+  /** A row written before this one, in its conversation, that waits outside the engine. */
+  const heldBehind = (row: ChatOutboxRow) => {
+    const out = new Set(inEngine.values());
+    for (const other of rowsHeld.values()) {
+      if (
+        other.conversationId === row.conversationId &&
+        other.state === "queued" &&
+        other.clientMessageId !== row.clientMessageId &&
+        (other.order < row.order ||
+          (other.order === row.order && other.clientMessageId < row.clientMessageId)) &&
+        !out.has(other.clientMessageId)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  /**
+   * Hands a queued row to the engine once per attempt; answers how that attempt ends. One behind
+   * an earlier message that waits (its old-endpoint send went unanswered) waits with it, so a
+   * conversation's messages go in the order written.
+   */
+  const submitRow = Effect.fn("RelayChatConversations.submitRow")(function* (row: ChatOutboxRow) {
+    const started = yield* opEpoch;
+    if (started !== epoch || inEngine.has(row.messageId)) return Option.none();
+    if (heldBehind(row)) {
+      stalled.add(row.clientMessageId);
+      yield* showRow(row);
+      return Option.none();
+    }
+    yield* followMessages(row.conversationId);
+    // Before the engine can send it: its hooks look the row up by the attempt's id.
+    inEngine.set(row.messageId, row.clientMessageId);
+    const waiting = yield* sync.submit({
+      type: ChatSendOperation.type,
+      key: row.conversationId,
+      body: chatSendBody(row),
+      resume: { id: row.messageId, createdAt: row.attemptAt },
+    });
+    const fiber = yield* waiting.pipe(
+      Effect.flatMap((outcome) => settleSend(row, row.messageId, outcome)),
+      Effect.provideService(ChatOperationEpoch, started),
+      Effect.forkIn(serviceScope),
+    );
+    return Option.some(fiber);
+  });
+
+  /**
+   * Reads the outbox (other tabs write it too) and sends what waits: at sign-in, when the
+   * network is back and on every catch-up. A clock set back since a row was written never gives
+   * it more than a day.
+   */
+  const resumeOutbox = Effect.fn("RelayChatConversations.resumeOutbox")(function* () {
+    const rows = yield* withOutbox((opened) => opened.list());
+    if (Option.isNone(rows)) return;
+    const now = yield* Clock.currentTimeMillis;
+    const listed = new Set(rows.value.map((row) => row.clientMessageId));
+    for (const [clientMessageId, row] of rowsHeld) {
+      // Deleted in another tab.
+      if (!listed.has(clientMessageId) && row.state !== "sent") yield* dropRows([clientMessageId]);
+    }
+    // One not known as sent whose message the history holds (stored just before a kill, or
+    // read by another tab) is neither shown nor sent again.
+    const inHistory = new Set<string | null>();
+    for (const id of new Set(
+      rows.value.filter((row) => row.state !== "sent").map((row) => row.conversationId),
+    )) {
+      const newest = yield* withStore((opened) =>
+        promise(() => opened.range(id, { limit: PAGE_SIZE })),
+      );
+      if (Option.isSome(newest)) {
+        for (const message of newest.value.messages) inHistory.add(message.clientMessageId);
+      }
+    }
+    for (const stored of rows.value) {
+      lastOrder = Math.max(lastOrder, stored.order);
+      let row = stored;
+      if (row.attemptAt > now) {
+        const moved = yield* withOutbox((opened) =>
+          opened.update(row.clientMessageId, (held) => ({
+            ...held,
+            attemptAt: Math.min(held.attemptAt, now),
+          })),
+        );
+        if (Option.isSome(moved) && moved.value !== undefined) row = moved.value;
+      }
+      if (inHistory.has(row.clientMessageId)) {
+        rowsHeld.set(row.clientMessageId, row);
+        yield* dropRows([row.clientMessageId]);
+        continue;
+      }
+      if (row.state === "sent") {
+        const held = positions.get(row.conversationId);
+        if (
+          row.seq !== undefined &&
+          ((held !== undefined && held.after >= row.seq) ||
+            row.seq < (readableAt.get(row.conversationId) ?? 1))
+        ) {
+          rowsHeld.set(row.clientMessageId, row);
+          yield* dropRows([row.clientMessageId]);
+          continue;
+        }
+        // Not read yet: only read, never sent again.
+        yield* showRow(row);
+        yield* followMessages(row.conversationId);
+        continue;
+      }
+      yield* showRow(row);
+      if (row.state === "queued") yield* submitRow(row);
+    }
+    yield* armDeadline;
+  });
+
+  /** Queues a new message: written here first, then handed to the engine. */
+  const queueSend = Effect.fn("RelayChatConversations.queueSend")(function* (
+    id: string,
+    body: string,
+    mentions: ReadonlyArray<ChatMention>,
+    attachments: ReadonlyArray<ChatMessageAttachment>,
+    replyToSeq: number | undefined,
+  ) {
+    const clientMessageId = yield* newClientMessageId;
+    const now = yield* Clock.currentTimeMillis;
+    lastOrder = Math.max(lastOrder + 1, now);
+    const row: ChatOutboxRow = {
+      clientMessageId,
+      conversationId: id,
+      body,
+      mentions,
+      ...(attachments.length > 0 ? { attachments } : {}),
+      ...(replyToSeq === undefined ? {} : { replyToSeq }),
+      createdAt: DateTime.formatIso(yield* DateTime.now),
+      order: lastOrder,
+      messageId: yield* randomUuid,
+      attemptAt: now,
+      state: "queued",
+      maybeSent: false,
+    };
+    // A send goes to the newest messages, out of any window a search opened.
+    yield* updateTimeline(id, (timeline) => ({ ...timeline, around: null }));
+    yield* showRow(row);
+    const written = yield* withOutbox((opened) => opened.put(row));
+    if (Option.isNone(written)) {
+      rowsHeld.delete(clientMessageId);
+      yield* updateTimeline(id, (timeline) => ({
+        ...timeline,
+        pending: timeline.pending.filter((item) => item.clientMessageId !== clientMessageId),
+      }));
+      return { clientMessageId, written: false, fiber: Option.none() };
+    }
+    const fiber = yield* submitRow(row);
+    yield* armDeadline;
+    return { clientMessageId, written: true, fiber };
+  });
+
+  const sendForOutcome = (
+    id: string,
+    body: string,
+    mentions: ReadonlyArray<ChatMention> = [],
+    attachments: ReadonlyArray<ChatMessageAttachment> = [],
+    replyToSeq?: number,
+  ): Effect.Effect<ChatSendOutcome> =>
+    !syncing
+      ? sendNow(id, body, mentions, attachments, replyToSeq)
+      : Effect.gen(function* () {
+          const queued = yield* queueSend(id, body, mentions, attachments, replyToSeq);
+          const { clientMessageId } = queued;
+          if (!queued.written) {
+            return { status: "stale", clientMessageId } satisfies ChatSendOutcome;
+          }
+          // A caller that waits (an agent's action) hears soon. Not sent by then, it is taken
+          // back, so "not sent" is true; one out now is waited for until it answers.
+          for (let round = 0; round < 4; round++) {
+            if (Option.isSome(queued.fiber) && !offline) {
+              const outcome = yield* Fiber.join(queued.fiber.value).pipe(
+                Effect.timeoutOption(round === 0 ? SYNC_READ_WAIT : SEND_ANSWER_WAIT),
+              );
+              if (Option.isSome(outcome)) return outcome.value;
+            }
+            const row = rowsHeld.get(clientMessageId);
+            const out = row !== undefined && inEngine.has(row.messageId);
+            if (!out || (yield* sync.withdraw(row.messageId))) {
+              yield* dropRows([clientMessageId]);
+              return {
+                status: "failed",
+                clientMessageId,
+                failure: offline ? "offline" : "failed",
+              } satisfies ChatSendOutcome;
+            }
+            if (Option.isNone(queued.fiber)) break;
+          }
+          return { status: "failed", clientMessageId, failure: "failed" } satisfies ChatSendOutcome;
+        });
+
+  const send = (
+    id: string,
+    body: string,
+    mentions?: ReadonlyArray<ChatMention>,
+    attachments?: ReadonlyArray<ChatMessageAttachment>,
+    replyToSeq?: number,
+  ) =>
+    syncing
+      ? queueSend(id, body, mentions ?? [], attachments ?? [], replyToSeq).pipe(Effect.asVoid)
+      : sendNow(id, body, mentions, attachments, replyToSeq).pipe(Effect.asVoid);
+
+  /** Sent again by hand: the same message, a new id and a new day; judged afresh. */
+  const retry = Effect.fn("RelayChatConversations.retry")(function* (
+    id: string,
+    clientMessageId: string,
+  ) {
+    const held = rowsHeld.get(clientMessageId);
+    if (!syncing || held === undefined) return yield* retryNow(id, clientMessageId);
+    if (held.state !== "failed") return;
+    const messageId = yield* randomUuid;
+    const now = yield* Clock.currentTimeMillis;
+    const again = yield* withOutbox((opened) =>
+      opened.update(clientMessageId, (row) =>
+        row.state !== "failed"
+          ? row
+          : { ...withoutFailure(row), state: "queued", messageId, attemptAt: now },
+      ),
+    );
+    if (Option.isNone(again) || again.value === undefined) return;
+    stalled.delete(clientMessageId);
+    yield* showRow(again.value);
+    if (again.value.state === "queued") yield* submitRow(again.value);
+    yield* armDeadline;
+  });
+
+  /** Deleted by the person: on this device, and never sent from here again. */
+  const discard = Effect.fn("RelayChatConversations.discard")(function* (
+    id: string,
+    clientMessageId: string,
+  ) {
+    const held = rowsHeld.get(clientMessageId);
+    if (!syncing || held === undefined) return yield* discardNow(id, clientMessageId);
+    yield* dropRows([clientMessageId]);
+    // The sender's own copies of what was never sent.
+    const fileIds = (held.attachments ?? []).map((attachment) => attachment.id);
+    if (held.state !== "sent" && fileIds.length > 0) {
+      yield* withStore((opened) =>
+        Effect.forEach(fileIds, (fileId) => promise(() => opened.deleteFile(fileId)), {
+          discard: true,
+        }),
+      );
+    }
+  });
+
+  /** The old endpoint, for a relay that does not take chat sends on the channel. */
+  const legacySend = (body: ChatSendBody): Effect.Effect<OperationOutcome> => {
+    const { conversationId, mentions, replyToSeq, attachmentIds, ...payload } = body;
+    return request(
+      FwaiChatRelay.sendMessage(conversationId, {
+        ...payload,
+        ...(mentions === undefined ? {} : { mentions }),
+        ...(replyToSeq === undefined ? {} : { replyToSeq }),
+        ...(attachmentIds === undefined ? {} : { attachmentIds }),
+      }),
+    ).pipe(
+      Effect.map((response): OperationOutcome => ({ _tag: "Accepted", data: response })),
+      Effect.catch((error) => {
+        const failure = error._tag === "ChatStaleError" ? "failed" : chatFailure(error);
+        return Effect.succeed<OperationOutcome>(
+          failure === "offline" || failure === "failed" || failure === "rate_limited"
+            ? { _tag: "Unknown" }
+            : { _tag: "Refused", code: failure },
+        );
+      }),
+    );
+  };
+
+  const rowOfAttempt = (messageId: string) => {
+    const clientMessageId = inEngine.get(messageId);
+    return clientMessageId === undefined ? undefined : rowsHeld.get(clientMessageId);
+  };
+  sync.registerOperations([
+    operationHandler({
+      definition: ChatSendOperation,
+      ttlSeconds: CHAT_SEND_TTL_SECONDS,
+      queueOffline: true,
+      // Both paths find an earlier send by its client message id.
+      legacyAfterUnknown: true,
+      affects: (body) => [refs.messages(body.conversationId)],
+      // Another tab may have sent it, sent it again by hand or deleted it.
+      stillWanted: ({ id, body }) =>
+        withOutbox((opened) => opened.get(body.clientMessageId)).pipe(
+          Effect.map(
+            (row) =>
+              Option.isSome(row) &&
+              row.value !== undefined &&
+              row.value.state === "queued" &&
+              row.value.messageId === id,
+          ),
+        ),
+      attempted: (messageId) =>
+        Effect.suspend(() => {
+          const row = rowOfAttempt(messageId);
+          if (row === undefined || row.maybeSent) return Effect.void;
+          return withOutbox((opened) =>
+            opened.update(row.clientMessageId, (held) =>
+              held.messageId === messageId && held.state === "queued"
+                ? { ...held, maybeSent: true }
+                : held,
+            ),
+          ).pipe(
+            // Stored before the request leaves: after a kill it still asks before a delete.
+            Effect.flatMap((updated) =>
+              Option.isSome(updated) && updated.value !== undefined
+                ? showRow(updated.value)
+                : Effect.void,
+            ),
+          );
+        }),
+      unanswered: (messageId) =>
+        Effect.suspend(() => {
+          const row = rowOfAttempt(messageId);
+          if (row === undefined || stalled.has(row.clientMessageId)) return Effect.void;
+          stalled.add(row.clientMessageId);
+          return showRow(row);
+        }),
+      legacy: ({ body }) => legacySend(body),
+    }),
+  ]);
+
+  // Rows whose message the history now holds, or that left their bubble, go.
+  yield* Queue.take(outboxDrops).pipe(
+    Effect.flatMap(({ epoch: at, ids }) =>
+      dropRows(ids).pipe(Effect.provideService(ChatOperationEpoch, at)),
+    ),
+    Effect.catchCause((cause) => Effect.logWarning("Chat outbox drop failed", { cause })),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+  yield* Queue.take(outboxResumes).pipe(
+    Effect.flatMap((at) =>
+      at === epoch
+        ? resumeOutbox().pipe(Effect.provideService(ChatOperationEpoch, at))
+        : Effect.void,
+    ),
+    Effect.catchCause((cause) => Effect.logWarning("Chat outbox resume failed", { cause })),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+  if (syncing) {
+    // Offline, queued bubbles wait; back online, what waits goes (the engine sends on the wake).
+    yield* connectivity.changes.pipe(
+      Stream.runForEach((status) =>
+        Effect.gen(function* () {
+          const now = status === "offline";
+          if (now === offline) return;
+          offline = now;
+          const at = epoch;
+          yield* Effect.forEach(
+            [...rowsHeld.values()].filter((row) => row.state === "queued"),
+            (row) => showRow(row).pipe(Effect.provideService(ChatOperationEpoch, at)),
+            { discard: true },
+          );
+          if (!now) yield* Queue.offer(outboxResumes, at);
+        }),
+      ),
+      Effect.forkScoped,
+    );
+  }
 
   /** Shows the changed message at once; the list re-read brings its preview and revision. */
   const applyChangedMessage = Effect.fn("RelayChatConversations.applyChangedMessage")(function* (
@@ -2728,6 +3919,92 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     dirty.groups.add(id);
     yield* kick;
   });
+  /**
+   * Syncing: the person's own operations go on the message channel (U4b), each reading back what
+   * it changed in the same request. The engine hands one to its old endpoint below when the relay
+   * does not serve it, and only if it was never sent without an answer.
+   */
+  const conversationOf = (body: { readonly conversationId: string }) => [
+    refs.messages(body.conversationId),
+  ];
+  // Hiding, clearing and muting change only the summary, which the list carries.
+  const listOf = () => [refs.conversations];
+  sync.registerOperations([
+    operationHandler({
+      definition: ChatEditOperation,
+      affects: conversationOf,
+      legacy: ({ body: { conversationId, seq, body, mentions } }) =>
+        legacyChatOutcome(
+          request(
+            FwaiChatRelay.editMessage(conversationId, seq, {
+              body,
+              ...(mentions === undefined ? {} : { mentions }),
+            }),
+          ),
+        ),
+    }),
+    operationHandler({
+      definition: ChatRecallOperation,
+      affects: conversationOf,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.deleteMessage(body.conversationId, body.seq))),
+    }),
+    operationHandler({
+      definition: ChatHideOperation,
+      affects: listOf,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.setHidden(body.conversationId, body.hidden))),
+    }),
+    operationHandler({
+      definition: ChatClearOperation,
+      affects: listOf,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.clearConversation(body.conversationId))),
+    }),
+    operationHandler({
+      definition: ChatMuteOperation,
+      affects: listOf,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.setMuted(body.conversationId, body.muted))),
+    }),
+    operationHandler({
+      definition: ChatReadOperation,
+      // Only the newest unsent read of a conversation goes out.
+      replaceUnsent: true,
+      legacy: ({ body }) =>
+        legacyChatOutcome(request(FwaiChatRelay.markRead(body.conversationId, body.seq))),
+    }),
+    operationHandler({
+      definition: ChatDeliveredOperation,
+      legacy: ({ body }) => legacyChatOutcome(request(FwaiChatRelay.markDelivered(body.cursors))),
+    }),
+  ]);
+  const operate = (type: string, key: string, body: unknown) =>
+    awaitChatOperation<ChatError, ChatStaleError>(
+      sync.send({ type, key, body }),
+      () => new ChatStaleError(),
+    );
+  /**
+   * The summary after an operation on the channel: what its read-back placed, or, when that does
+   * not show the change yet (not followed, or read past the request's limit), the relay's.
+   */
+  const summaryAfter = Effect.fn("RelayChatConversations.summaryAfter")(function* (
+    id: string,
+    shows: (summary: ChatConversationSummary) => boolean,
+  ) {
+    const placed = yield* summaryOf(id);
+    if (placed !== undefined && shows(placed)) return placed;
+    const read = yield* Effect.result(request(FwaiChatRelay.getConversation(id)));
+    // It was done: a failed read leaves what is held for the next sync to settle.
+    if (read._tag === "Failure") {
+      if (placed !== undefined) return placed;
+      return yield* read.failure;
+    }
+    const { conversation } = read.success;
+    yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
+    return conversation;
+  });
+
   const editMessage = Effect.fn("RelayChatConversations.editMessage")(function* (
     id: string,
     seq: number,
@@ -2735,11 +4012,30 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     mentions: ReadonlyArray<ChatMention> = [],
   ) {
     const started = yield* opEpoch;
-    const { message } = yield* request(
-      FwaiChatRelay.editMessage(id, seq, { body, ...(mentions.length > 0 ? { mentions } : {}) }),
-    );
+    const edit = { body, ...(mentions.length > 0 ? { mentions } : {}) };
+    if (syncing) {
+      const answer = yield* operate(ChatEditOperation.type, chatOperationKeys.message(id, seq), {
+        conversationId: id,
+        seq,
+        ...edit,
+      });
+      return yield* afterMessageOperation(id, answer, started);
+    }
+    const { message } = yield* request(FwaiChatRelay.editMessage(id, seq, edit));
     yield* applyChangedMessage(id, message, started);
   });
+  /** An old endpoint's answer is applied as before; the channel's was read back already. */
+  const afterMessageOperation = Effect.fn("RelayChatConversations.afterMessageOperation")(
+    function* (id: string, answer: ChatOperationAnswer, started: number) {
+      if (answer._tag === "Legacy") {
+        const { message } = answer.value as RelayChatMessageResponse;
+        return yield* applyChangedMessage(id, message, started);
+      }
+      // A recall or an edit dropping an AI may have cancelled AI work shown below the messages.
+      dirty.groups.add(id);
+      yield* kick;
+    },
+  );
   const uploadAttachment = Effect.fn("RelayChatConversations.uploadAttachment")(function* (
     id: string,
     name: string,
@@ -2808,6 +4104,13 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     seq: number,
   ) {
     const started = yield* opEpoch;
+    if (syncing) {
+      const answer = yield* operate(ChatRecallOperation.type, chatOperationKeys.message(id, seq), {
+        conversationId: id,
+        seq,
+      });
+      return yield* afterMessageOperation(id, answer, started);
+    }
     const { message } = yield* request(FwaiChatRelay.deleteMessage(id, seq));
     yield* applyChangedMessage(id, message, started);
   });
@@ -2823,7 +4126,20 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         ? item
         : { ...item, lastReadSeq: seq, unreadCount: seq >= item.seq ? 0 : item.unreadCount },
     );
-    yield* request(FwaiChatRelay.markRead(id, seq));
+    if (!syncing) return yield* request(FwaiChatRelay.markRead(id, seq));
+    const outcome = yield* withinTtl(
+      sync.send({
+        type: ChatReadOperation.type,
+        key: chatOperationKeys.read(id),
+        body: { conversationId: id, seq },
+      }),
+    );
+    // A newer read of the same conversation took its place before it went out.
+    if (outcome._tag === "Replaced") return;
+    yield* awaitChatOperation<ChatError, ChatStaleError>(
+      Effect.succeed(outcome),
+      () => new ChatStaleError(),
+    );
   });
 
   const rememberUnknown = (userIds: ReadonlyArray<string>) =>
@@ -2873,6 +4189,16 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     id: string,
     muted: boolean,
   ) {
+    if (syncing) {
+      const answer = yield* operate(ChatMuteOperation.type, chatOperationKeys.muted(id), {
+        conversationId: id,
+        muted,
+      });
+      if (answer._tag === "Channel") {
+        return yield* summaryAfter(id, (summary) => summary.muted === muted);
+      }
+      return yield* applyGroupChange((answer.value as RelayChatConversationResponse).conversation);
+    }
     const { conversation } = yield* request(FwaiChatRelay.setMuted(id, muted));
     return yield* applyGroupChange(conversation);
   });
@@ -3065,7 +4391,9 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     ) => FwaiChatRelay.FwaiChatRequest<RelayChatBotsResponse, FwaiChatRelay.FwaiChatCallError>,
   ) =>
     Effect.fn(`RelayChatConversations.${name}`)(function* (id: string, ...args: Args) {
-      const response = yield* request(make(id, ...args));
+      const touch = sync.push(refs.group(id), Effect.void);
+      yield* touch;
+      const response = yield* request(make(id, ...args)).pipe(Effect.ensuring(touch));
       yield* applyBots(id, response);
       return response;
     });
@@ -3156,6 +4484,18 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     id: string,
     hidden: boolean,
   ) {
+    if (syncing) {
+      const answer = yield* operate(ChatHideOperation.type, chatOperationKeys.hidden(id), {
+        conversationId: id,
+        hidden,
+      });
+      if (answer._tag === "Channel") {
+        return yield* summaryAfter(id, (summary) => (summary.hidden === true) === hidden);
+      }
+      const { conversation } = answer.value as RelayChatConversationResponse;
+      yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
+      return conversation;
+    }
     const { conversation } = yield* request(FwaiChatRelay.setHidden(id, hidden));
     yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
     return conversation;
@@ -3164,6 +4504,24 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   const clearConversation = Effect.fn("RelayChatConversations.clearConversation")(function* (
     id: string,
   ) {
+    if (syncing) {
+      const before = yield* summaryOf(id);
+      const answer = yield* operate(ChatClearOperation.type, chatOperationKeys.hidden(id), {
+        conversationId: id,
+      });
+      const conversation =
+        answer._tag === "Channel"
+          ? yield* summaryAfter(
+              id,
+              (summary) =>
+                summary.hidden === true &&
+                (summary.readableFrom ?? 0) > (before?.readableFrom ?? 0),
+            )
+          : (answer.value as RelayChatConversationResponse).conversation;
+      yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
+      yield* dropClearedMessages(id, conversation.readableFrom ?? 0);
+      return conversation;
+    }
     const { conversation } = yield* request(FwaiChatRelay.clearConversation(id));
     yield* placeSummary(id, (existing) => mergeChatSummary(existing, conversation));
     yield* dropClearedMessages(id, conversation.readableFrom ?? 0);
@@ -3230,6 +4588,115 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
   });
 
   /**
+   * The person's own lists, pushed (`chat-contacts`) or read (`chat.contacts`,
+   * `chat.invitations`): each part only past the version applied for it.
+   */
+  const applyContactParts = Effect.fn("RelayChatConversations.applyContactParts")(function* (
+    parts: {
+      readonly eventSeq: number;
+      readonly contacts?: ReadonlyArray<ChatContact> | undefined;
+      readonly blocks?: ReadonlyArray<ChatBlock> | undefined;
+      readonly contactRequests?: RelayChatContactRequestsResponse | undefined;
+      readonly invitations?: ReadonlyArray<ChatInvitation> | undefined;
+    },
+    read: boolean,
+  ) {
+    const take = (part: keyof typeof contactVersions, present: boolean) => {
+      if (!present || parts.eventSeq <= contactVersions[part]) return false;
+      contactVersions[part] = parts.eventSeq;
+      return true;
+    };
+    const contactList = take("contacts", parts.contacts !== undefined) ? parts.contacts : undefined;
+    const blockList = take("blocks", parts.blocks !== undefined) ? parts.blocks : undefined;
+    if (contactList !== undefined || blockList !== undefined || read) {
+      yield* write(contacts, (state) => ({
+        ...state,
+        ...(contactList === undefined ? {} : { contacts: contactList }),
+        ...(blockList === undefined ? {} : { blocks: blockList }),
+        ...(read && parts.contacts !== undefined ? { loaded: true, error: Option.none() } : {}),
+      }));
+    }
+    if (take("contactRequests", parts.contactRequests !== undefined)) {
+      yield* setContactRequests(parts.contactRequests!);
+    }
+    if (take("invitations", parts.invitations !== undefined)) {
+      const invitationList = parts.invitations!;
+      yield* write(invitations, (state) => ({
+        ...state,
+        invitations: invitationList,
+        loaded: true,
+        ...(read ? { error: Option.none() } : {}),
+      }));
+    }
+  });
+
+  /**
+   * Parts of a group's details, pushed (`chat-group-part`) or read (`chat.group`). Off the
+   * message channel a push applies over what is open, as before; on it each part applies only
+   * past the meta revision applied for it, and a read also fills a group not shown yet.
+   */
+  const applyGroupParts = Effect.fn("RelayChatConversations.applyGroupParts")(function* (
+    id: string,
+    parts: {
+      readonly metaRevision: number;
+      readonly bots?: RelayChatBotsResponse | undefined;
+      readonly links?: ReadonlyArray<ChatGroupLink> | undefined;
+      readonly invitations?: ReadonlyArray<ChatInvitation> | undefined;
+    },
+    read: boolean,
+  ) {
+    // fwai: one from before an account switch writes nothing, its versions included.
+    if ((yield* opEpoch) !== epoch) return;
+    const versions = groupVersions.get(id) ?? { links: 0, invitations: 0, bots: 0 };
+    const take = (part: keyof typeof versions, present: boolean) => {
+      if (!present) return false;
+      if (syncing && !read && parts.metaRevision <= versions[part]) return false;
+      versions[part] = Math.max(versions[part], parts.metaRevision);
+      return true;
+    };
+    const bots = take("bots", parts.bots !== undefined) ? parts.bots : undefined;
+    const links = take("links", parts.links !== undefined) ? parts.links : undefined;
+    const invitationList = take("invitations", parts.invitations !== undefined)
+      ? parts.invitations
+      : undefined;
+    if (syncing) groupVersions.set(id, versions);
+    // Whether or not this group's details are open here.
+    if (bots !== undefined) {
+      yield* bumpBots;
+      const names = botNamesOf(bots.bots);
+      const started = yield* opEpoch;
+      yield* commit(started, (opened) =>
+        promise(() => opened.write(id, { type: "botNames", names })),
+      ).pipe(Effect.ignore);
+    }
+    yield* write(groups, (map) => {
+      const held = map.get(id);
+      if (held === undefined && !read) return map;
+      if (!syncing && held !== undefined && parts.metaRevision < held.metaRevision) return map;
+      const base = held ?? EMPTY_CHAT_GROUP_STATE;
+      const next = new Map(map);
+      next.set(id, {
+        ...base,
+        metaRevision: Math.max(base.metaRevision, parts.metaRevision),
+        ...(bots === undefined
+          ? {}
+          : {
+              bots: bots.bots,
+              deliveries: bots.deliveries,
+              failedDeliveries: bots.failedDeliveries ?? [],
+              schedules: bots.schedules,
+              botCap: bots.botCap ?? null,
+              permissionRequests: bots.permissionRequests ?? [],
+            }),
+        ...(links === undefined ? {} : { links }),
+        ...(invitationList === undefined ? {} : { invitations: invitationList }),
+        ...(read ? { loaded: true, error: Option.none() } : {}),
+      });
+      return next;
+    });
+  });
+
+  /**
    * Applies a pushed event to what is held, reading only to fill a gap: a message past what
    * was pulled, an edit past the next revision, or a conversation not listed yet.
    */
@@ -3262,6 +4729,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
             (message) =>
               promise(() => opened.write(id, { type: "send", message })).pipe(
                 Effect.tap((stored) => {
+                  notePosition(stored.meta);
+                  settleLandedRows(id, [message]);
                   if (stored.stale) gap = true;
                   return showStored(id, stored.meta, stored.rows);
                 }),
@@ -3292,16 +4761,10 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         let behind = false;
         const started = yield* opEpoch;
         yield* commit(started, (opened) =>
-          Effect.gen(function* () {
-            const stored = yield* promise(() =>
-              opened.applyChanges(id, [event.message], {
-                after: event.revision - 1,
-                reached: event.revision,
-              }),
-            );
-            behind = !stored.advanced;
-            yield* showStored(id, stored.meta, stored.rows, { patchOnly: true });
-          }),
+          storeChanges(id, [event.message], {
+            after: event.revision - 1,
+            reached: event.revision,
+          })(opened).pipe(Effect.map((stored) => void (behind = !stored.advanced))),
         ).pipe(Effect.ignore);
         if (behind) {
           dirty.conversations.add(id);
@@ -3354,40 +4817,8 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         }
         return;
       }
-      case "chat-group-part": {
-        // Whether or not this group's details are open here.
-        if (event.bots !== undefined) {
-          yield* bumpBots;
-          const names = botNamesOf(event.bots.bots);
-          const started = yield* opEpoch;
-          yield* commit(started, (opened) =>
-            promise(() => opened.write(event.conversationId, { type: "botNames", names })),
-          ).pipe(Effect.ignore);
-        }
-        yield* write(groups, (map) => {
-          const held = map.get(event.conversationId);
-          if (held === undefined || event.metaRevision < held.metaRevision) return map;
-          const next = new Map(map);
-          next.set(event.conversationId, {
-            ...held,
-            metaRevision: event.metaRevision,
-            ...(event.bots === undefined
-              ? {}
-              : {
-                  bots: event.bots.bots,
-                  deliveries: event.bots.deliveries,
-                  failedDeliveries: event.bots.failedDeliveries ?? [],
-                  schedules: event.bots.schedules,
-                  botCap: event.bots.botCap ?? null,
-                  permissionRequests: event.bots.permissionRequests ?? [],
-                }),
-            ...(event.links === undefined ? {} : { links: event.links }),
-            ...(event.invitations === undefined ? {} : { invitations: event.invitations }),
-          });
-          return next;
-        });
-        return;
-      }
+      case "chat-group-part":
+        return yield* applyGroupParts(event.conversationId, event, false);
       case "chat-bot-delivery": {
         const delivery = event.delivery;
         const finished = CHAT_BOT_DELIVERY_FINISHED.has(delivery.state);
@@ -3411,31 +4842,293 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
         return;
       }
       case "chat-contacts": {
-        if (event.eventSeq <= contactsEventSeq) return;
-        contactsEventSeq = event.eventSeq;
-        if (event.contacts !== undefined || event.blocks !== undefined) {
-          yield* write(contacts, (state) => ({
-            ...state,
-            ...(event.contacts === undefined ? {} : { contacts: event.contacts }),
-            ...(event.blocks === undefined ? {} : { blocks: event.blocks }),
-          }));
+        // Off the message channel, one version for all parts, as before.
+        if (!syncing) {
+          if (event.eventSeq <= contactsEventSeq) return;
+          contactsEventSeq = event.eventSeq;
         }
-        if (event.contactRequests !== undefined) yield* setContactRequests(event.contactRequests);
-        if (event.invitations !== undefined) {
-          const invitationList = event.invitations;
-          yield* write(invitations, (state) => ({
-            ...state,
-            invitations: invitationList,
-            loaded: true,
-          }));
-        }
-        return;
+        return yield* applyContactParts(event, false);
       }
       case "chat-preferences":
         // RelayChat applies the switch; turning it on or off reloads from there.
         return;
     }
   });
+
+  /** Syncing: one conversation's messages as the engine read them, stored as a pull would. */
+  const applySyncedMessages = (id: string, body: ChatSyncMessagesBody) =>
+    lockOf(id)
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const started = yield* opEpoch;
+          const show = (watchers.get(id) ?? 0) > 0;
+          const shownBefore = (yield* timelineOf(id)).messages.length;
+          const listedBefore = yield* summaryOf(id);
+          yield* upsertSummary(body.conversation);
+          // The list read's position stands unless this summary changed what the list holds.
+          const listChanged = !sameSummary(yield* summaryOf(id), listedBefore);
+          const conversation = body.conversation;
+          const written = yield* Effect.result(
+            commit(started, (opened) =>
+              Effect.gen(function* () {
+                let meta: ChatLocalMetaView | undefined;
+                if (body.newest !== undefined) {
+                  meta = yield* storeNewest(id, { ...body.newest, conversation }, show)(opened);
+                }
+                if (body.forward !== undefined) {
+                  const page = { ...body.forward, conversation };
+                  meta = (yield* storeForward(id, body.forward.after, page)(opened)).meta;
+                }
+                if (body.changes !== undefined) {
+                  const progress = { after: body.changes.after, reached: body.changes.reached };
+                  meta = (yield* storeChanges(id, body.changes.messages, progress)(opened)).meta;
+                }
+                return meta;
+              }),
+            ),
+          );
+          if (written._tag === "Failure") return listChanged;
+          const meta = written.success;
+          if (meta !== undefined && meta.tailFrom > lowerOf(meta.summary)) backfills.add(id);
+          ackDirty.add(id);
+          const pages = [body.newest, body.forward, body.changes];
+          if (pages.some((page) => page?.messages.some((m) => (m.attachments ?? []).length > 0))) {
+            yield* kickImages();
+          }
+          // A long catch-up keeps only the newest messages shown; paging back reads the rest here.
+          if (body.forward !== undefined) {
+            yield* updateTimeline(id, (timeline) =>
+              timeline.messages.length - shownBefore <= TIMELINE_CATCH_UP_MAX
+                ? timeline
+                : {
+                    ...timeline,
+                    messages: timeline.messages.slice(-TIMELINE_CATCH_UP_MAX),
+                    hasOlder: true,
+                    expiredBefore: null,
+                  },
+            );
+          }
+          return listChanged;
+        }),
+      )
+      .pipe(
+        Effect.tap(() => kick),
+        Effect.map((listChanged): ReadonlyArray<TopicRef> =>
+          listChanged ? [refs.conversations] : [],
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Chat sync apply failed", { cause }).pipe(
+            Effect.as<ReadonlyArray<TopicRef>>([refs.conversations]),
+          ),
+        ),
+      );
+
+  /** Syncing: the list as the engine read it; what was placed since the last one stays. */
+  const applySyncedList = Effect.fn("RelayChatConversations.applySyncedList")(
+    function* (listed: ReadonlyArray<ChatConversationSummary>) {
+      const started = yield* opEpoch;
+      const written = yield* Effect.result(applyList(started, listAppliedAt, listed));
+      if (written._tag === "Success") listAppliedAt = touches;
+      yield* kick;
+    },
+    Effect.catchCause((cause) => Effect.logWarning("Chat sync apply failed", { cause })),
+  );
+
+  /** Syncing: no longer the person's (or gone): off the list; this device keeps its history. */
+  const conversationGone = Effect.fn("RelayChatConversations.conversationGone")(function* (
+    id: string,
+  ) {
+    followed.delete(refKey(refs.messages(id)));
+    hiddenKnown.delete(id);
+    yield* write(conversations, (state) => ({
+      ...state,
+      conversations: state.conversations.filter((item) => item.id !== id),
+    }));
+    yield* write(hiddenConversations, (state) => ({
+      ...state,
+      conversations: state.conversations.filter((item) => item.id !== id),
+    }));
+    return [refs.conversations];
+  });
+
+  /**
+   * Syncing, read the old way: a conversation is pulled only when it is open or the list shows
+   * it further along than this device, so an older relay is not asked once per conversation.
+   */
+  const legacyMessages = Effect.fn("RelayChatConversations.legacyMessages")(function* (id: string) {
+    const summary = yield* summaryOf(id);
+    const pos = positions.get(id);
+    if (
+      (watchers.get(id) ?? 0) > 0 ||
+      summary === undefined ||
+      pos === undefined ||
+      summary.seq > pos.after ||
+      (summary.revision ?? 0) > pos.changedAfter
+    ) {
+      legacy.conversations.add(id);
+      yield* kick;
+    }
+  });
+
+  const positionOf = Effect.fn("RelayChatConversations.positionOf")(function* (id: string) {
+    const held = positions.get(id);
+    if (held !== undefined) return held;
+    const meta = yield* withStore((opened) => promise(() => opened.meta(id))).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (meta !== undefined) notePosition(meta);
+    return positions.get(id);
+  });
+
+  /** Syncing: one-off reads of the AI permission cards wait for the next read of the topic. */
+  const botPermissionWaiters = new Set<
+    Deferred.Deferred<RelayChatBotPermissionRequestsResponse, ChatError>
+  >();
+  const answerBotPermissions = (
+    exit: Exit.Exit<RelayChatBotPermissionRequestsResponse, ChatError>,
+  ) =>
+    Effect.suspend(() => {
+      const waiting = [...botPermissionWaiters];
+      botPermissionWaiters.clear();
+      // Followed only while someone waits, so the next read answers the whole list again.
+      return Effect.forEach(waiting, (waiter) => Deferred.done(waiter, exit), {
+        discard: true,
+      }).pipe(Effect.andThen(unfollowRef(refs.botPermissions)));
+    });
+  /** The old read the engine last started for the cards, when it reads them the old way. */
+  let legacyBotRead: Fiber.Fiber<void> | undefined;
+  const legacyBotPermissions = request(FwaiChatRelay.listBotPermissionRequests).pipe(
+    Effect.exit,
+    Effect.flatMap(answerBotPermissions),
+    Effect.forkIn(serviceScope),
+    Effect.tap((fiber) => Effect.sync(() => void (legacyBotRead = fiber))),
+    Effect.asVoid,
+  );
+  const botPermissionRequests = syncing
+    ? Effect.gen(function* () {
+        if ((yield* checkAccount) === undefined) {
+          return yield* request(FwaiChatRelay.listBotPermissionRequests);
+        }
+        const waiter = yield* Deferred.make<RelayChatBotPermissionRequestsResponse, ChatError>();
+        botPermissionWaiters.add(waiter);
+        const ref = refs.botPermissions;
+        // Already followed for another caller: read again, so this one sees what happened since.
+        if (!followed.has(refKey(ref))) yield* followRef(ref);
+        else yield* sync.hint(ref);
+        // The engine settles unanswered when it is offline or its read failed and waits to
+        // retry: then the old read at once, not after the wait.
+        yield* Effect.raceFirst(
+          Deferred.await(waiter).pipe(Effect.ignore),
+          sync.awaitRead(ref),
+        ).pipe(Effect.timeoutOption(SYNC_READ_WAIT));
+        if (legacyBotRead !== undefined) yield* Fiber.await(legacyBotRead);
+        if (yield* Deferred.isDone(waiter)) return yield* Deferred.await(waiter);
+        botPermissionWaiters.delete(waiter);
+        return yield* request(FwaiChatRelay.listBotPermissionRequests);
+      }).pipe(Effect.withSpan("RelayChatConversations.botPermissionRequests"))
+    : request(FwaiChatRelay.listBotPermissionRequests).pipe(
+        Effect.withSpan("RelayChatConversations.botPermissionRequests"),
+      );
+
+  /**
+   * The engine applies a read for the account it was sent for; stamped with the epoch it starts
+   * in, an apply that a switch overtakes writes nothing to the new state.
+   */
+  const atEpoch = <A, E>(effect: Effect.Effect<A, E>) =>
+    Effect.suspend(() => Effect.provideService(effect, ChatOperationEpoch, epoch));
+  /** Off the message channel's reads: flagged for the loop, which reads them as before. */
+  const toLegacy = (mark: () => void) => Effect.sync(mark).pipe(Effect.andThen(kick));
+  sync.register([
+    topicHandler({
+      definition: ChatMessagesTopic,
+      order: 0,
+      position: positionOf,
+      apply: ({ key, body }) => atEpoch(applySyncedMessages(key, body)),
+      gone: (key) => atEpoch(conversationGone(key)),
+      legacy: legacyMessages,
+    }),
+    topicHandler({
+      definition: ChatContactsTopic,
+      apply: ({ body }) => atEpoch(applyContactParts(body, true)).pipe(Effect.ignore),
+      gone: () => Effect.void,
+      legacy: () => toLegacy(() => (legacy.contacts = true)),
+    }),
+    topicHandler({
+      definition: ChatInvitationsTopic,
+      apply: ({ body }) => atEpoch(applyContactParts(body, true)).pipe(Effect.ignore),
+      gone: () => Effect.void,
+      legacy: () => toLegacy(() => (legacy.invitations = true)),
+    }),
+    topicHandler({
+      definition: ChatGroupTopic,
+      order: 1,
+      apply: ({ key, body }: { readonly key: string; readonly body: ChatSyncGroupBody }) =>
+        atEpoch(applyGroupParts(key, body, true)).pipe(Effect.ignore),
+      // Left or removed past what the details show: the list read says how.
+      gone: (key) =>
+        Effect.sync(() => followed.delete(refKey(refs.group(key)))).pipe(
+          Effect.andThen(updateGroup(key, () => ({ ...EMPTY_CHAT_GROUP_STATE, loaded: true }))),
+          Effect.andThen(Effect.sync(() => (dirty.list = true))),
+          Effect.andThen(kick),
+        ),
+      legacy: (key) => toLegacy(() => legacy.groups.add(key)),
+    }),
+    topicHandler({
+      definition: ChatBotPermissionsTopic,
+      apply: ({ body }) => answerBotPermissions(Exit.succeed(body)),
+      gone: () => Effect.void,
+      legacy: () => legacyBotPermissions,
+    }),
+    // Last in a response: it merges over what the other reads and pushes just placed.
+    topicHandler({
+      definition: ChatConversationsTopic,
+      order: 2,
+      mergeWhenChanged: true,
+      apply: ({ body }) => atEpoch(applySyncedList(body.conversations)),
+      gone: () => Effect.void,
+      legacy: () => toLegacy(() => (legacy.list = true)),
+    }),
+  ]);
+
+  /**
+   * Syncing: a push goes through the engine, which holds a message push back while that
+   * conversation is being read and reads a list again that changed while it was read. Applied
+   * later, it still belongs to the epoch it came in.
+   */
+  const pushEvent = (event: RelayChatEvent) =>
+    Effect.flatMap(opEpoch, (at) => {
+      const apply = applyEvent(event).pipe(Effect.provideService(ChatOperationEpoch, at));
+      const touch = (ref: TopicRef) => sync.push(ref, Effect.void);
+      switch (event.type) {
+        case "chat-message":
+        case "chat-message-changed":
+          return sync
+            .push(refs.messages(event.conversationId), apply)
+            .pipe(Effect.andThen(touch(refs.conversations)));
+        case "chat-read":
+        case "chat-conversation":
+          return sync.push(refs.conversations, apply);
+        case "chat-group-part":
+        case "chat-bot-delivery":
+          return sync.push(refs.group(event.conversationId), apply);
+        case "chat-contacts": {
+          const own =
+            event.contacts !== undefined ||
+            event.blocks !== undefined ||
+            event.contactRequests !== undefined;
+          return sync
+            .push(own ? refs.contacts : refs.invitations, apply)
+            .pipe(
+              Effect.andThen(
+                own && event.invitations !== undefined ? touch(refs.invitations) : Effect.void,
+              ),
+            );
+        }
+        case "chat-preferences":
+          return apply;
+      }
+    });
 
   yield* Stream.fromPubSub(shared.chatChanges).pipe(
     Stream.runForEach((change) =>
@@ -3445,7 +5138,14 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
             Effect.gen(function* () {
               if ((yield* checkAccount) === undefined) return;
               if (change.type !== "catch-up" && change.type !== "chat-changed") {
-                return yield* applyEvent(change);
+                return yield* syncing ? pushEvent(change) : applyEvent(change);
+              }
+              // The engine reads on the same wake and connection; it only needs what to follow.
+              // A group AI change missed meanwhile shows when the group's AIs are read again.
+              if (change.type === "catch-up" && syncing) {
+                // What another tab wrote, or what waits since an attempt went unanswered, goes too.
+                yield* Queue.offer(outboxResumes, epoch);
+                return yield* refollow.pipe(Effect.andThen(bumpBots));
               }
               if (change.type === "catch-up") {
                 const state = yield* SubscriptionRef.get(conversations);
@@ -3522,6 +5222,7 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
           return yield* new ChatLocalHistoryError({ step: "signed_out" });
         }
         epoch++;
+        yield* dropQueue;
         yield* clearMemory;
         applied = undefined;
         const closing = handle;
@@ -3531,9 +5232,26 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
             Effect.mapError((error) => new ChatLocalHistoryError({ step: "close", cause: error })),
           );
         }
+        // Unsent messages go with the history: nothing of them stays for anyone.
+        const closingOutbox = outbox;
+        outbox = undefined;
+        if (closingOutbox !== undefined) {
+          yield* promise(() => closingOutbox.close()).pipe(
+            Effect.mapError((error) => new ChatLocalHistoryError({ step: "close", cause: error })),
+          );
+        }
         yield* promise(() => store.destroy(account)).pipe(
           Effect.mapError((error) => new ChatLocalHistoryError({ step: "destroy", cause: error })),
         );
+        const destroyOutbox = promise(() => outboxes.destroy(account));
+        // Off the message channel there is no outbox to keep: deleting history works as before.
+        yield* syncing
+          ? destroyOutbox.pipe(
+              Effect.mapError(
+                (error) => new ChatLocalHistoryError({ step: "destroy", cause: error }),
+              ),
+            )
+          : destroyOutbox.pipe(Effect.ignore);
         // A new store starts clean: no failure or other tab carried over from the old one.
         openFailed.delete(account);
         closedByOtherTab.delete(account);
@@ -3638,6 +5356,282 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     );
   });
 
+  /**
+   * An operation still on the old endpoints changes what a topic holds: when it is sent and when
+   * it ends, a read of that topic that left before (or crossed it) is not applied over it.
+   */
+  const touching =
+    <Args extends ReadonlyArray<unknown>, A, E>(
+      refsOf: (...args: NoInfer<Args>) => ReadonlyArray<TopicRef>,
+      f: (...args: Args) => Effect.Effect<A, E>,
+    ) =>
+    (...args: Args) => {
+      const touch = Effect.forEach(refsOf(...args), (ref) => sync.push(ref, Effect.void), {
+        discard: true,
+      });
+      return touch.pipe(Effect.andThen(f(...args)), Effect.ensuring(touch));
+    };
+  /**
+   * Syncing: group AI management on the message channel, read back in the same request
+   * (fwaiChatBotOps.ts); off it, the old endpoints below as before.
+   */
+  const botOps = syncing
+    ? FwaiChatBotOps.make({
+        sync,
+        refs,
+        request,
+        applyBots,
+        // Not read back in its own response (cut, overtaken or not served): read once more.
+        // It ran either way, so a failure of that read is "unknown", never the operation's.
+        botsAfter: (id) =>
+          readBots(id).pipe(
+            Effect.tap(() => bumpBots),
+            Effect.tapError(() =>
+              Effect.logInfo("A group AI operation ran; reading it back failed"),
+            ),
+            Effect.mapError(() => new ClientOperationUnknown()),
+          ),
+        cardsAfter: botPermissionRequests.pipe(
+          Effect.tapError(() => Effect.logInfo("A card operation ran; reading the cards failed")),
+          Effect.mapError(() => new ClientOperationUnknown()),
+        ),
+      })
+    : undefined;
+
+  const ownLists = () => [refs.contacts];
+  const groupOf = (id: string, ..._rest: ReadonlyArray<unknown>) => [refs.group(id)];
+
+  /**
+   * A summary as the channel's read-back left it; read on its own when the read-back did not
+   * replace the one held before (`before`), which would show the conversation as it was. The
+   * change was done: a failed read keeps what is held.
+   */
+  const summaryReadBack = (id: string, before: ChatConversationSummary | undefined) =>
+    summaryAfter(id, (summary) => summary !== before);
+
+  /**
+   * A contact or group change: on the message channel when it is open, with a receipt and the
+   * topics it changes read back in the same request; elsewhere, and where the relay does not take
+   * it, the old endpoint as before.
+   */
+  const chatOperation = <B, A, C = undefined>(spec: {
+    readonly definition: RelayMessageTypeDefinition<B>;
+    /** What the call needs from local state before it is sent: for its key and its answer. */
+    readonly before?: (body: B) => Effect.Effect<C>;
+    readonly key: (body: B, before: C) => string;
+    readonly affects: (body: B) => ReadonlyArray<TopicRef>;
+    readonly legacy: (body: B) => Effect.Effect<A, ChatError>;
+    /** What the call returns once the relay ran it; `data` is its short answer. */
+    readonly answer: (body: B, data: unknown, before: C) => Effect.Effect<A, ChatOperationFailure>;
+  }) => {
+    if (!syncing) return (body: B): Effect.Effect<A, ChatOperationFailure> => spec.legacy(body);
+    const checkBody = checkChatOperationBody(spec.definition);
+    sync.registerOperations([
+      operationHandler({
+        definition: spec.definition,
+        affects: spec.affects,
+        legacy: ({ body }) => legacyChatOutcome(atEpoch(spec.legacy(body))),
+      }),
+    ]);
+    return (body: B): Effect.Effect<A, ChatOperationFailure> =>
+      Effect.gen(function* () {
+        yield* checkBody(body);
+        const before = (spec.before === undefined ? undefined : yield* spec.before(body)) as C;
+        const settled = yield* operate(spec.definition.type, spec.key(body, before), body);
+        return settled._tag === "Legacy"
+          ? (settled.value as A)
+          : yield* spec.answer(body, settled.data, before);
+      });
+  };
+  const decodeAccepted = Schema.decodeUnknownOption(ChatContactRequestAccepted);
+  const decodeJoined = Schema.decodeUnknownOption(ChatInvitationAccepted);
+  const decodeInvited = Schema.decodeUnknownOption(ChatGroupInvited);
+  /** The person's own lists and the conversations their contacts change. */
+  const contactRefs = () => [refs.contacts, refs.conversations];
+  /** A block also hides or brings back the invitations between the two of them. */
+  const blockRefs = () => [...contactRefs(), refs.invitations];
+  /** A group's summary, its messages (the system message) and its details. */
+  const groupRefs = (body: { readonly conversationId: string }) => [
+    refs.conversations,
+    refs.messages(body.conversationId),
+    refs.group(body.conversationId),
+  ];
+  const none = () => Effect.void;
+  const groupChange = <B extends { readonly conversationId: string }>(
+    definition: RelayMessageTypeDefinition<B>,
+    legacy: (body: B) => Effect.Effect<ChatConversationSummary, ChatError>,
+    affects: (body: B) => ReadonlyArray<TopicRef> = groupRefs,
+  ) =>
+    chatOperation({
+      definition,
+      before: (body) => summaryOf(body.conversationId),
+      key: (body) => chatOperationKeys.group(body.conversationId),
+      affects,
+      legacy,
+      answer: (body, _data, before) => summaryReadBack(body.conversationId, before),
+    });
+  /** A contact request as this device holds it, if it does. */
+  const requestCard = (requestId: string) =>
+    SubscriptionRef.get(contactRequests).pipe(
+      Effect.map((state) =>
+        [...state.incoming, ...state.outgoing].find((item) => item.id === requestId),
+      ),
+    );
+  /** Keyed by the other person, so an answer and a later block or removal of them keep order. */
+  const contactRequestChange = <A>(
+    definition: RelayMessageTypeDefinition<{ readonly requestId: string }>,
+    legacy: (requestId: string) => Effect.Effect<A, ChatError>,
+    answer: (
+      data: unknown,
+      card: ChatContactRequest | undefined,
+    ) => Effect.Effect<A, ChatOperationFailure>,
+    affects: () => ReadonlyArray<TopicRef> = contactRefs,
+  ) =>
+    chatOperation({
+      definition,
+      before: (body) => requestCard(body.requestId),
+      key: (body, card) =>
+        card === undefined
+          ? chatOperationKeys.contactRequest(body.requestId)
+          : chatOperationKeys.person(card.userId),
+      affects,
+      legacy: (body) => legacy(body.requestId),
+      answer: (_body, data, card) => answer(data, card),
+    });
+  const operations = {
+    acceptContactRequest: contactRequestChange(
+      ChatContactRequestAccept,
+      acceptContactRequest,
+      Effect.fn("RelayChatConversations.acceptedContact")(function* (data, card) {
+        const userId = Option.getOrUndefined(decodeAccepted(data))?.userId;
+        const listed = (yield* SubscriptionRef.get(contacts)).contacts.find(
+          (item) => item.userId === userId,
+        );
+        if (listed !== undefined || userId === undefined) {
+          return listed ?? (yield* new ClientOperationUnknown());
+        }
+        // A colleague needs no contact row: the list may not name them.
+        return {
+          userId,
+          username: card?.userId === userId ? card.username : null,
+          createdAt: DateTime.formatIso(yield* DateTime.now),
+        } satisfies ChatContact;
+      }),
+    ),
+    ignoreContactRequest: contactRequestChange(
+      ChatContactRequestIgnore,
+      ignoreContactRequest,
+      none,
+    ),
+    blockContactRequest: contactRequestChange(
+      ChatContactRequestBlock,
+      blockContactRequest,
+      none,
+      blockRefs,
+    ),
+    withdrawContactRequest: contactRequestChange(
+      ChatContactRequestWithdraw,
+      withdrawContactRequest,
+      none,
+    ),
+    removeContact: chatOperation({
+      definition: ChatContactRemove,
+      key: (body) => chatOperationKeys.person(body.userId),
+      affects: contactRefs,
+      legacy: (body) => removeContact(body.userId),
+      answer: none,
+    }),
+    setBlocked: chatOperation({
+      definition: ChatBlockSet,
+      key: (body) => chatOperationKeys.person(body.userId),
+      affects: blockRefs,
+      legacy: (body) => (body.blocked ? block(body.userId) : unblock(body.userId)),
+      answer: none,
+    }),
+    renameGroup: groupChange(ChatGroupRename, (body) =>
+      groupAction("renameGroup", FwaiChatRelay.renameGroup)(body.conversationId, body.title),
+    ),
+    setMemberRole: groupChange(ChatGroupSetRole, (body) =>
+      groupAction("setMemberRole", FwaiChatRelay.setMemberRole)(
+        body.conversationId,
+        body.userId,
+        body.role,
+      ),
+    ),
+    removeMember: groupChange(ChatGroupRemoveMember, (body) =>
+      groupAction("removeMember", FwaiChatRelay.removeMember)(body.conversationId, body.userId),
+    ),
+    // Out of the group, an invitation to it that waited for them shows again.
+    leaveGroup: groupChange(
+      ChatGroupLeave,
+      (body) => groupAction("leaveGroup", FwaiChatRelay.leaveGroup)(body.conversationId),
+      (body) => [...groupRefs(body), refs.invitations],
+    ),
+    transferGroup: groupChange(ChatGroupTransfer, (body) =>
+      groupAction("transferGroup", FwaiChatRelay.transferGroup)(body.conversationId, body.userId),
+    ),
+    dissolveGroup: groupChange(ChatGroupDissolve, (body) =>
+      groupAction("dissolveGroup", FwaiChatRelay.dissolveGroup)(body.conversationId),
+    ),
+    revokeGroupLink: chatOperation({
+      definition: ChatGroupRevokeLink,
+      key: (body) => chatOperationKeys.groupLink(body.conversationId, body.inviteId),
+      affects: (body) => [refs.group(body.conversationId)],
+      legacy: (body) => revokeGroupLink(body.conversationId, body.inviteId),
+      answer: none,
+    }),
+    inviteContacts: chatOperation({
+      definition: ChatGroupInvite,
+      key: (body) => chatOperationKeys.group(body.conversationId),
+      affects: groupRefs,
+      legacy: (body) => inviteContacts(body.conversationId, body.userIds),
+      answer: Effect.fn("RelayChatConversations.invited")(function* (
+        body: typeof ChatGroupInvite.body.Type,
+        data: unknown,
+      ) {
+        const outcomes = Option.getOrUndefined(decodeInvited(data))?.outcomes;
+        if (outcomes === undefined || outcomes.length !== body.userIds.length) {
+          return yield* new ClientOperationUnknown();
+        }
+        const results = body.userIds.flatMap(
+          (userId, index): ReadonlyArray<ChatInvitationOutcome> => {
+            const outcome = outcomes[index];
+            return outcome === null || outcome === undefined ? [] : [{ userId, outcome }];
+          },
+        );
+        yield* rememberUnknown(
+          results.flatMap((item) => (item.outcome === "unknown_account" ? [item.userId] : [])),
+        );
+        return results;
+      }),
+    }),
+    acceptInvitation: chatOperation({
+      definition: ChatInvitationAccept,
+      key: (body) => chatOperationKeys.invitation(body.invitationId),
+      affects: () => [refs.invitations, refs.conversations],
+      legacy: (body) => acceptInvitation(body.invitationId),
+      answer: Effect.fn("RelayChatConversations.joined")(function* (_body, data) {
+        const joined = Option.getOrUndefined(decodeJoined(data));
+        if (joined === undefined) return yield* new ClientOperationUnknown();
+        return yield* summaryReadBack(joined.conversationId, undefined);
+      }),
+    }),
+    declineInvitation: chatOperation({
+      definition: ChatInvitationDecline,
+      key: (body) => chatOperationKeys.invitation(body.invitationId),
+      affects: () => [refs.invitations],
+      legacy: (body) => declineInvitation(body.invitationId),
+      answer: none,
+    }),
+    revokeInvitation: chatOperation({
+      definition: ChatInvitationRevoke,
+      key: (body) => chatOperationKeys.invitation(body.invitationId),
+      affects: (body) => [refs.group(body.conversationId)],
+      legacy: (body) => revokeInvitation(body.conversationId, body.invitationId),
+      answer: none,
+    }),
+  };
+
   const service: RelayChatConversations["Service"] = {
     dropUpload,
     localHistory,
@@ -3664,12 +5658,12 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     deleteMessage,
     markRead,
     openDm,
-    removeContact,
-    block,
-    unblock,
+    removeContact: (userId) => operations.removeContact({ userId }),
+    block: (userId) => operations.setBlocked({ userId, blocked: true }),
+    unblock: (userId) => operations.setBlocked({ userId, blocked: false }),
     createContactInvite: entry(request(FwaiChatRelay.createContactInvite)),
     previewInvite,
-    acceptInvite,
+    acceptInvite: touching(ownLists, acceptInvite),
     refresh: entry(refresh),
     hiddenConversations,
     loadHidden: entry(loadHidden),
@@ -3680,59 +5674,75 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
     group,
     readGroupNow,
     createGroup: groupAction("createGroup", FwaiChatRelay.createGroup),
-    renameGroup: groupAction("renameGroup", FwaiChatRelay.renameGroup),
+    renameGroup: (conversationId, title) => operations.renameGroup({ conversationId, title }),
     setMuted,
-    setMemberRole: groupAction("setMemberRole", FwaiChatRelay.setMemberRole),
-    removeMember: groupAction("removeMember", FwaiChatRelay.removeMember),
-    leaveGroup: groupAction("leaveGroup", FwaiChatRelay.leaveGroup),
-    transferGroup: groupAction("transferGroup", FwaiChatRelay.transferGroup),
-    dissolveGroup: groupAction("dissolveGroup", FwaiChatRelay.dissolveGroup),
-    createGroupLink,
-    revokeGroupLink,
+    setMemberRole: (conversationId, userId, role) =>
+      operations.setMemberRole({ conversationId, userId, role }),
+    removeMember: (conversationId, userId) => operations.removeMember({ conversationId, userId }),
+    leaveGroup: (conversationId) => operations.leaveGroup({ conversationId }),
+    transferGroup: (conversationId, userId) => operations.transferGroup({ conversationId, userId }),
+    dissolveGroup: (conversationId) => operations.dissolveGroup({ conversationId }),
+    createGroupLink: touching(groupOf, createGroupLink),
+    revokeGroupLink: (conversationId, inviteId) =>
+      operations.revokeGroupLink({ conversationId, inviteId }),
     joinGroup: groupAction("joinGroup", FwaiChatRelay.joinGroup),
-    inviteContacts,
-    revokeInvitation,
+    inviteContacts: (conversationId, userIds) =>
+      operations.inviteContacts({ conversationId, userIds }),
+    revokeInvitation: (conversationId, invitationId) =>
+      operations.revokeInvitation({ conversationId, invitationId }),
     previewInvitation,
-    acceptInvitation,
-    declineInvitation,
+    acceptInvitation: (invitationId) => operations.acceptInvitation({ invitationId }),
+    declineInvitation: (invitationId) => operations.declineInvitation({ invitationId }),
     contactRequests,
-    addContact,
-    acceptContactRequest,
-    ignoreContactRequest,
-    blockContactRequest,
-    withdrawContactRequest,
-    updateBot: botAction("updateBot", FwaiChatRelay.updateBot),
-    readBots,
-    setBotCap: botAction("setBotCap", FwaiChatRelay.setBotCap),
-    removeBot: botAction("removeBot", FwaiChatRelay.removeBot),
-    cancelBotDelivery: botAction("cancelBotDelivery", FwaiChatRelay.cancelBotDelivery),
-    retryBotDelivery: botAction("retryBotDelivery", FwaiChatRelay.retryBotDelivery),
-    stopBotChain: botAction("stopBotChain", FwaiChatRelay.stopBotChain),
-    botPermissionRequests: request(FwaiChatRelay.listBotPermissionRequests).pipe(
-      Effect.withSpan("RelayChatConversations.botPermissionRequests"),
-    ),
+    addContact: touching(ownLists, addContact),
+    acceptContactRequest: (requestId) => operations.acceptContactRequest({ requestId }),
+    ignoreContactRequest: (requestId) => operations.ignoreContactRequest({ requestId }),
+    blockContactRequest: (requestId) => operations.blockContactRequest({ requestId }),
+    withdrawContactRequest: (requestId) => operations.withdrawContactRequest({ requestId }),
+    updateBot: botOps?.updateBot ?? botAction("updateBot", FwaiChatRelay.updateBot),
+    readBots: touching(groupOf, readBots),
+    setBotCap: botOps?.setBotCap ?? botAction("setBotCap", FwaiChatRelay.setBotCap),
+    removeBot: botOps?.removeBot ?? botAction("removeBot", FwaiChatRelay.removeBot),
+    cancelBotDelivery:
+      botOps?.cancelBotDelivery ?? botAction("cancelBotDelivery", FwaiChatRelay.cancelBotDelivery),
+    retryBotDelivery:
+      botOps?.retryBotDelivery ?? botAction("retryBotDelivery", FwaiChatRelay.retryBotDelivery),
+    stopBotChain: botOps?.stopBotChain ?? botAction("stopBotChain", FwaiChatRelay.stopBotChain),
+    botPermissionRequests,
     decideBotPermission: Effect.fn("RelayChatConversations.decideBotPermission")(function* (
       id: string,
       requestId: string,
       decision: RelayChatBotPermissionDecisionRequest,
     ) {
+      const readAgain = readBots(id).pipe(Effect.ignore);
+      if (botOps !== undefined) {
+        return yield* botOps.decideBotPermission(id, requestId, decision, readAgain);
+      }
       const response = yield* request(
         FwaiChatRelay.decideBotPermissionRequest(id, requestId, decision),
       );
-      yield* readBots(id).pipe(Effect.ignore);
+      yield* readAgain;
       return response;
     }),
-    cancelBotPermission: botAction("cancelBotPermission", FwaiChatRelay.cancelBotPermissionRequest),
+    cancelBotPermission:
+      botOps?.cancelBotPermission ??
+      botAction("cancelBotPermission", FwaiChatRelay.cancelBotPermissionRequest),
     pauseBotPermissions: Effect.fn("RelayChatConversations.pauseBotPermissions")(function* (
       id: string,
       botId: string,
       paused: boolean,
     ) {
+      if (botOps !== undefined) return yield* botOps.pauseBotPermissions(id, botId, paused);
       return yield* request(FwaiChatRelay.pauseBotPermissionRequests(id, botId, paused));
     }),
-    setBotScheduleEnabled: botAction("setBotScheduleEnabled", FwaiChatRelay.setBotScheduleEnabled),
-    deleteBotSchedule: botAction("deleteBotSchedule", FwaiChatRelay.deleteBotSchedule),
-    confirmBotSchedule: botAction("confirmBotSchedule", FwaiChatRelay.confirmBotSchedule),
+    setBotScheduleEnabled:
+      botOps?.setBotScheduleEnabled ??
+      botAction("setBotScheduleEnabled", FwaiChatRelay.setBotScheduleEnabled),
+    deleteBotSchedule:
+      botOps?.deleteBotSchedule ?? botAction("deleteBotSchedule", FwaiChatRelay.deleteBotSchedule),
+    confirmBotSchedule:
+      botOps?.confirmBotSchedule ??
+      botAction("confirmBotSchedule", FwaiChatRelay.confirmBotSchedule),
   };
   // Every call is an operation of the epoch it started in (streams and refs pass through).
   const stampedService = Object.fromEntries(
@@ -3752,6 +5762,17 @@ export const make = Effect.fn("RelayChatConversations.make")(function* () {
 });
 
 const isManagedRelayError = Schema.is(ManagedRelay.ManagedRelayClientError);
+
+/** Whether a merge left a summary as it was: merges build a new object even when equal. */
+const sameSummary = (
+  a: ChatConversationSummary | undefined,
+  b: ChatConversationSummary | undefined,
+) =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    JSON.stringify({ ...a, hidden: a.hidden ?? false }) ===
+      JSON.stringify({ ...b, hidden: b.hidden ?? false }));
 
 /** A message as a list line shows it. */
 function chatPreviewOf(message: ChatMessage): NonNullable<ChatConversationSummary["lastMessage"]> {
@@ -3833,6 +5854,11 @@ const fetchBytes = (url: string) =>
     },
     catch: (cause) => new ChatStoreError({ cause }),
   });
+
+const withoutFailure = (row: ChatOutboxRow): ChatOutboxRow => {
+  const { failure: _failure, ...rest } = row;
+  return rest;
+};
 
 const newClientMessageId = Effect.gen(function* () {
   const now = yield* Clock.currentTimeMillis;

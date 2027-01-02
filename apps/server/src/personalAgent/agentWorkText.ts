@@ -4,6 +4,7 @@
 import type { AgentRequest } from "@t3tools/contracts";
 import { agentFacingMcpText } from "@t3tools/shared/fwaiMcpNames";
 
+import { jobsLive } from "./jobs/jobsLive.ts";
 import type { AgentWorkAsk } from "./PersonalAgentStore.ts";
 import { assignmentText, fenced } from "./personalAgentPolicy.ts";
 
@@ -22,7 +23,7 @@ export const workStartNotice = (input: {
       "",
       fenced("TASK", input.request.id, assignmentText(input.request)),
       "",
-      `Go over this conversation and WORK.md for what your user said that bears on this work: requirements, decisions, constraints, paths, rejected options. Then call fwai_agent_work_start with requestId "${input.request.id}" and that as context, in your user's words where they matter. Leave unrelated matters out, and secrets always. Pass an empty context when nothing bears on it. The work waits for this call. Do not write to the user about it.`,
+      `Go over this conversation and ${jobsLive() ? "your jobs" : "WORK.md"} for what your user said that bears on this work: requirements, decisions, constraints, paths, rejected options. Then call fwai_agent_work_start with requestId "${input.request.id}" and that as context, in your user's words where they matter. Leave unrelated matters out, and secrets always. Pass an empty context when nothing bears on it. The work waits for this call. Do not write to the user about it.`,
     ].join("\n"),
   );
 

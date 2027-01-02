@@ -53,6 +53,8 @@ export interface SecretRequestInternals {
   }) => Effect.Effect<string, SecretRequestError>;
   readonly removeLogged: (name: string) => Effect.Effect<boolean>;
   readonly consumeLock: Semaphore.Semaphore;
+  /** One answer at a time, whichever kind: an approval shows in several places at once. */
+  readonly answerLock: Semaphore.Semaphore;
 }
 
 /** The methods SecretRequests adds to its service for the vault. */
@@ -162,7 +164,7 @@ const answerSite = (
 export const make = Effect.fn("VaultSecretRequests.make")(function* (
   internals: SecretRequestInternals,
 ) {
-  const { refFor, storeName, readRef, removeLogged, consumeLock } = internals;
+  const { refFor, storeName, readRef, removeLogged, consumeLock, answerLock } = internals;
   const store = yield* ServerSecretStore.ServerSecretStore;
   const resolver = yield* SecretResolver.SecretResolver;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -490,7 +492,7 @@ export const make = Effect.fn("VaultSecretRequests.make")(function* (
       accountId: pending.run.actingAccountId,
       delivery: pending.item.delivery,
     });
-  });
+  }, answerLock.withPermits(1));
 
   const useVaultEntry: SecretRequestVaultMethods["useVaultEntry"] = Effect.fn(
     "SecretRequests.useVaultEntry",

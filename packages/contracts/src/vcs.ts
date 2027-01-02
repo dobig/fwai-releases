@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { VcsCheckpointSizeLimitError } from "./fwai/checkpointSizeLimit.ts"; // fwai:
 
 export const VcsDriverKind = Schema.Literals(["git", "jj", "unknown"]);
 export type VcsDriverKind = typeof VcsDriverKind.Type;
@@ -275,6 +276,7 @@ export class VcsCheckpointStorageError extends Schema.TaggedError<VcsCheckpointS
 }
 
 export const VcsError = Schema.Union([
+  VcsCheckpointSizeLimitError, // fwai:
   VcsCheckpointStorageError,
   VcsProcessSpawnError,
   VcsProcessExitError,

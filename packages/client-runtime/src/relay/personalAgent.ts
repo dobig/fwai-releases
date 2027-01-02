@@ -1,18 +1,52 @@
-import type { AgentDecision, AgentEnvironmentRecord, AgentRequest } from "@t3tools/contracts";
+import {
+  AgentRequest as AgentRequestSchema,
+  type AgentDecision,
+  type AgentEnvironmentRecord,
+  type AgentRequest,
+} from "@t3tools/contracts";
+import {
+  RELAY_CLIENT_SYNC_ONLINE_TTL_SECONDS,
+  RelayMessageRefusal,
+  RelayClientAgentBlock,
+  RelayClientAgentCancel,
+  RelayClientAgentDecide,
+  RelayClientAgentDisable,
+  RelayClientRefusalReason,
+  relayClientAgentKeys,
+  type RelayClientAgentValue,
+} from "@t3tools/contracts/fwai/relayApi";
+import { RelayAgentStateResponse } from "@t3tools/contracts/relay";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as AgentSharesSync from "./fwaiSync/agentSharesSync.ts";
+import {
+  ClientOperationOffline,
+  ClientOperationRefused,
+  ClientOperationUnknown,
+} from "./fwaiSync/clientOperationErrors.ts";
+import type { OperationOutcome } from "./fwaiSync/clientSyncEngine.ts";
 import * as ManagedRelay from "./managedRelay.ts";
 import * as RelaySharedThreads from "./sharedThreads.ts";
 import * as Connectivity from "../connection/connectivity.ts";
 import { mapManagedRelayError } from "../connection/errors.ts";
 import type { ConnectionAttemptError } from "../connection/model.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
+
+/** The old endpoints' failures, and on the message channel no network, no answer or a refusal. */
+export type PersonalAgentOperationError =
+  | ManagedRelay.ManagedRelayClientError
+  | ConnectionAttemptError
+  | ClientOperationOffline
+  | ClientOperationUnknown
+  | ClientOperationRefused;
 
 export interface RelayPersonalAgentState {
   /** Requests to this account's agent, newest first. */
@@ -21,6 +55,8 @@ export interface RelayPersonalAgentState {
   readonly outbox: ReadonlyArray<AgentRequest>;
   readonly agent: AgentEnvironmentRecord | null;
   readonly blocked: ReadonlyArray<string>;
+  /** The owner once turned the agent off by hand; undefined while nobody said, as an older relay. */
+  readonly turnedOff?: boolean | undefined;
   readonly loaded: boolean;
   readonly error: Option.Option<ConnectionAttemptError>;
 }
@@ -44,24 +80,21 @@ export class RelayPersonalAgent extends Context.Service<
   {
     readonly state: SubscriptionRef.SubscriptionRef<RelayPersonalAgentState>;
     readonly refresh: Effect.Effect<void>;
+    /** As `RelaySharedThreads.refreshOnForeground`, for the agent's inbox. */
+    readonly refreshOnForeground: Effect.Effect<void>;
+    /** The request as it is now; on the message channel, unknown when its read-back missed. */
     readonly decide: (input: {
       readonly requestId: string;
       readonly decision: AgentDecision;
-    }) => Effect.Effect<
-      AgentRequest,
-      ManagedRelay.ManagedRelayClientError | ConnectionAttemptError
-    >;
+    }) => Effect.Effect<AgentRequest | undefined, PersonalAgentOperationError>;
     readonly cancel: (
       requestId: string,
-    ) => Effect.Effect<AgentRequest, ManagedRelay.ManagedRelayClientError | ConnectionAttemptError>;
+    ) => Effect.Effect<AgentRequest | undefined, PersonalAgentOperationError>;
     readonly setBlocked: (input: {
       readonly accountId: string;
       readonly blocked: boolean;
-    }) => Effect.Effect<void, ManagedRelay.ManagedRelayClientError | ConnectionAttemptError>;
-    readonly disable: Effect.Effect<
-      void,
-      ManagedRelay.ManagedRelayClientError | ConnectionAttemptError
-    >;
+    }) => Effect.Effect<void, PersonalAgentOperationError>;
+    readonly disable: Effect.Effect<void, PersonalAgentOperationError>;
     /** Colleagues who can be asked: same organization, an agent, not blocking this account. */
     readonly availability: (
       accountIds: ReadonlyArray<string>,
@@ -73,16 +106,153 @@ export class RelayPersonalAgent extends Context.Service<
 >()("@t3tools/client-runtime/relay/personalAgent/RelayPersonalAgent") {}
 
 /** Replaces one request in the lists it appears in. */
-function withRequest(
-  state: RelayPersonalAgentState,
-  request: AgentRequest,
-): RelayPersonalAgentState {
+function withRequest<
+  S extends {
+    readonly inbox: ReadonlyArray<AgentRequest>;
+    readonly outbox: ReadonlyArray<AgentRequest>;
+  },
+>(state: S, request: AgentRequest): S {
   const swap = (list: ReadonlyArray<AgentRequest>) =>
     list.some((entry) => entry.id === request.id)
       ? list.map((entry) => (entry.id === request.id ? request : entry))
       : list;
   return { ...state, inbox: swap(state.inbox), outbox: swap(state.outbox) };
 }
+
+const isRefusalReason = Schema.is(RelayClientRefusalReason);
+
+/** What an operation on the message channel ended in, as the old endpoints' errors would. */
+const settled = (
+  outcome: OperationOutcome,
+): Effect.Effect<unknown, PersonalAgentOperationError> => {
+  switch (outcome._tag) {
+    case "Accepted":
+      return Effect.succeed(outcome.data);
+    case "Refused":
+      if (outcome.code === AgentSharesSync.LEGACY_FAILED) {
+        return Effect.fail(outcome.data as PersonalAgentOperationError);
+      }
+      // Closed past its ttl: it did not run, but the person was never told it failed.
+      if (outcome.code === RelayMessageRefusal.expired) {
+        return Effect.fail(new ClientOperationUnknown());
+      }
+      return Effect.fail(
+        new ClientOperationRefused({
+          code: outcome.code,
+          message: isRefusalReason(outcome.data) ? outcome.data.message : outcome.code,
+        }),
+      );
+    case "Offline":
+      return Effect.fail(new ClientOperationOffline());
+    case "Unknown":
+    case "Replaced":
+    case "Dropped":
+    case "Withdrawn":
+      return Effect.fail(new ClientOperationUnknown());
+  }
+};
+
+/**
+ * The inbox on the message channel: the `agent` topic is the state, and every change goes out as an
+ * operation that reads the topic back in the same request. An old endpoint the engine falls back to
+ * answers with its own value, applied as before.
+ */
+export const onChannel = Effect.fn("RelayPersonalAgent.onChannel")(function* (
+  sync: AgentSharesSync.AgentSharesSync,
+  state: SubscriptionRef.SubscriptionRef<RelayPersonalAgentState>,
+  availability: RelayPersonalAgent["Service"]["availability"],
+) {
+  yield* SubscriptionRef.changes(sync.agent).pipe(
+    Stream.runForEach((snapshot) =>
+      SubscriptionRef.set(
+        state,
+        Option.match(snapshot.value, {
+          onNone: () => ({ ...EMPTY_RELAY_PERSONAL_AGENT_STATE, error: snapshot.error }),
+          onSome: (value) => ({
+            inbox: value.inbox,
+            outbox: value.outbox,
+            agent: value.agent,
+            blocked: value.blocked,
+            turnedOff: value.turnedOff,
+            loaded: true,
+            error: snapshot.error,
+          }),
+        }),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+  const patch = (change: (value: RelayClientAgentValue) => RelayClientAgentValue) =>
+    SubscriptionRef.update(sync.agent, (snapshot) => ({
+      ...snapshot,
+      value: Option.map(snapshot.value, change),
+    }));
+  // Past its ttl without an answer the engine keeps closing it; the person hears "unknown" now.
+  // That includes tries that never left (no sign-in): the engine does not report that per operation.
+  const operate = (type: string, key: string, body: unknown) =>
+    sync.signIn.pipe(
+      Effect.andThen(sync.engine.send({ type, key, body })),
+      Effect.timeoutOption(Duration.seconds(RELAY_CLIENT_SYNC_ONLINE_TTL_SECONDS)),
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(new ClientOperationUnknown()),
+          onSome: settled,
+        }),
+      ),
+    );
+  /** An old endpoint's answer is applied here; the channel's was read back already. */
+  const requestAfter = Effect.fn("RelayPersonalAgent.requestAfter")(function* (
+    requestId: string,
+    data: unknown,
+  ) {
+    if (isAgentRequest(data)) {
+      yield* patch((value) => withRequest(value, data));
+      return data;
+    }
+    const current = Option.getOrUndefined((yield* SubscriptionRef.get(sync.agent)).value);
+    return [...(current?.inbox ?? []), ...(current?.outbox ?? [])].find(
+      (request) => request.id === requestId,
+    );
+  });
+
+  return RelayPersonalAgent.of({
+    state,
+    refresh: sync.readNow(AgentSharesSync.AGENT_TOPIC),
+    refreshOnForeground: sync.signIn,
+    decide: Effect.fn("RelayPersonalAgent.decide")(function* (input) {
+      const data = yield* operate(
+        RelayClientAgentDecide.type,
+        relayClientAgentKeys.request(input.requestId),
+        input,
+      );
+      return yield* requestAfter(input.requestId, data);
+    }),
+    cancel: Effect.fn("RelayPersonalAgent.cancel")(function* (requestId) {
+      const data = yield* operate(
+        RelayClientAgentCancel.type,
+        relayClientAgentKeys.request(requestId),
+        { requestId },
+      );
+      return yield* requestAfter(requestId, data);
+    }),
+    setBlocked: Effect.fn("RelayPersonalAgent.setBlocked")(function* (input) {
+      const data = yield* operate(
+        RelayClientAgentBlock.type,
+        relayClientAgentKeys.block(input.accountId),
+        input,
+      );
+      if (isAgentState(data)) yield* patch((value) => ({ ...value, blocked: data.blocked }));
+    }),
+    disable: Effect.gen(function* () {
+      const data = yield* operate(RelayClientAgentDisable.type, relayClientAgentKeys.agent, {});
+      if (isAgentState(data)) yield* patch((value) => ({ ...value, ...data }));
+    }).pipe(Effect.withSpan("RelayPersonalAgent.disable")),
+    availability,
+  });
+});
+
+const isAgentRequest = Schema.is(AgentRequestSchema);
+const isAgentState = Schema.is(RelayAgentStateResponse);
 
 const make = Effect.fn("RelayPersonalAgent.make")(function* () {
   const relay = yield* ManagedRelay.ManagedRelayClient;
@@ -119,6 +289,7 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
           outbox: requests.outbox,
           agent: agent.agent,
           blocked: agent.blocked,
+          turnedOff: agent.turnedOff,
           loaded: true,
           error: Option.none(),
         });
@@ -160,7 +331,11 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
 
   const disable: RelayPersonalAgent["Service"]["disable"] = Effect.gen(function* () {
     const response = yield* relay.disableAgent({ clerkToken: yield* clerkToken });
-    yield* SubscriptionRef.update(state, (current) => ({ ...current, agent: response.agent }));
+    yield* SubscriptionRef.update(state, (current) => ({
+      ...current,
+      agent: response.agent,
+      turnedOff: response.turnedOff,
+    }));
   }).pipe(Effect.withSpan("RelayPersonalAgent.disable"));
 
   const availability: RelayPersonalAgent["Service"]["availability"] = Effect.fn(
@@ -170,6 +345,10 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
     return yield* relay.agentAvailability({ clerkToken: yield* clerkToken, accountIds });
   });
 
+  if (shared.agentSync !== null) {
+    return yield* onChannel(shared.agentSync, state, availability);
+  }
+
   yield* SubscriptionRef.changes(shared.agentRevision).pipe(
     Stream.runForEach(() => refresh),
     Effect.forkScoped,
@@ -178,6 +357,7 @@ const make = Effect.fn("RelayPersonalAgent.make")(function* () {
   return RelayPersonalAgent.of({
     state,
     refresh,
+    refreshOnForeground: refresh,
     decide,
     cancel,
     setBlocked,
@@ -193,7 +373,7 @@ const relayLayer = Layer.effect(RelayPersonalAgent, make());
  * to the local chat fixture (fixtures/fwaiPersonalAgentFixture.ts); nothing does in production.
  */
 export class PersonalAgentLayerOverride extends Context.Reference<
-  Layer.Layer<RelayPersonalAgent> | undefined
+  Layer.Layer<RelayPersonalAgent, never, RelaySharedThreads.RelaySharedThreads> | undefined
 >("@t3tools/client-runtime/relay/personalAgent/PersonalAgentLayerOverride", {
   defaultValue: () => undefined,
 }) {}

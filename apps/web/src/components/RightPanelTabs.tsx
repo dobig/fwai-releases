@@ -1,6 +1,7 @@
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { PastSideChatsList, PastSideChatsMenu } from "../fwai/generalMode/PastSideChats"; // fwai:
+import * as BotJobs from "../fwai/botJobs/botJobsSurface"; // fwai:
 import { useModeSurfaceActions } from "../fwai/generalMode/generalModeTerminals"; // fwai:
 import {
   preloadPullRequestDetailPanel,
@@ -190,6 +191,7 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
+  botJobs?: boolean | undefined; // fwai: the subagents tab holds fwai Bot's jobs
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -384,6 +386,7 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
+  botJobs?: boolean | undefined; // fwai:
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -467,6 +470,7 @@ function RightPanelEmptyState(props: {
           {
             label: msg("Subagents"),
             description: msg("Watch and open subagents running for this thread."),
+            ...(props.botJobs && BotJobs.MENU_ENTRY), // fwai:
             icon: Bot,
             shortcut: "A",
             available: props.subagentsAvailable,
@@ -491,7 +495,7 @@ function RightPanelEmptyState(props: {
       : []),
   ] as const;
 
-  const actions = useModeSurfaceActions()(allActions); // fwai:
+  const actions = useModeSurfaceActions(props.botJobs)(allActions); // fwai:
   type SurfaceAction = (typeof actions)[number];
 
   const availableActions = actions.filter((action) => action.available);
@@ -1287,7 +1291,10 @@ function RightPanelTab(
   );
 }
 
+const namedByUpstream = surfaceTitle; // fwai:
+
 export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+  const surfaceTitle = BotJobs.surfaceTitleWithJobs(props.botJobs, namedByUpstream); // fwai:
   const gt = useGT();
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
@@ -1427,6 +1434,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       ? [
           {
             label: msg("Subagents"),
+            ...(props.botJobs && BotJobs.MENU_ENTRY), // fwai:
             icon: Bot,
             shortcut: "A",
             available: props.subagentsAvailable === true,
@@ -1449,7 +1457,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         ]
       : []),
   ] as const;
-  const addSurfaceActions = useModeSurfaceActions()(allAddSurfaceActions); // fwai:
+  const addSurfaceActions = useModeSurfaceActions(props.botJobs)(allAddSurfaceActions); // fwai:
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
@@ -1996,6 +2004,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
+            botJobs={props.botJobs} // fwai:
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}

@@ -16,6 +16,7 @@ import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Alert, View } from "react-native";
 
+import { RelativeTime } from "../../components/RelativeTime";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -24,7 +25,6 @@ import { Notice } from "../../components/ui/Notice";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SettingsScreen } from "../../features/settings/components/SettingsScreen";
-import { relativeTime } from "../../lib/time";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { chat } from "../../state/chat";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -138,7 +138,7 @@ function ConversationRow(props: {
               />
             ) : null}
             <Text textRole="footnote" className="text-foreground-muted">
-              {relativeTime(summary.updatedAt, undefined, m)}
+              <RelativeTime timestamp={summary.updatedAt} />
             </Text>
           </View>
           <View className="flex-row items-center gap-2">
@@ -245,9 +245,10 @@ function InvitationCard(props: { readonly invitation: ChatInvitation }) {
   const detail = `${chatCopy.invitedBy(chatPersonName(invitation.inviterUsername, m), m)} · ${chatCopy.memberCount(invitation.memberCount, m)}${(invitation.botCount ?? 0) > 0 ? ` · ${chatBotCopy.aiCount(invitation.botCount!, m)}` : ""}`;
   const run = async (kind: "join" | "ignore") => {
     setBusy(kind);
-    const done =
+    const end =
       kind === "join" ? await actions.join(invitation.id) : await actions.ignore(invitation);
-    if (!done) setBusy(null);
+    // Unknown leaves the card until the next sync shows what happened.
+    if (end !== "done") setBusy(null);
   };
   return (
     <View className="mx-4 mb-3 overflow-hidden rounded-2xl border-continuous bg-grouped-card">

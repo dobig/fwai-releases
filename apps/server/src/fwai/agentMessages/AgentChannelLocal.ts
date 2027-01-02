@@ -1,5 +1,7 @@
 import {
   AGENT_REQUEST_TTL_MS,
+  agentProposedAfterExecution,
+  agentRequestOnlyAllowed,
   isAgentRequestOpen,
   type AgentEnvironmentRecord,
   type AgentProposal,
@@ -18,11 +20,14 @@ import {
   AgentReportMessage,
   AgentRequestMessage,
   AgentStateMessage,
+  RELAY_MESSAGES_MAX_BODY_BYTES,
   RelayMessageRefusal,
+  relayMessageJsonBytes,
   type AgentAskBody,
   type AgentStateBody,
 } from "@t3tools/contracts/fwai/relayApi";
 import {
+  agentRequestDeadline,
   agentStateOf,
   cancelRule,
   decideByRulesRule,
@@ -32,6 +37,7 @@ import {
   isoPlus,
   proposeRule,
   reportExecutionRule,
+  returnAllowedRule,
   type AgentExecutionReport,
   type AgentRuleRefusal,
 } from "@t3tools/shared/fwaiAgentRequestRules";
@@ -114,6 +120,7 @@ const isLocalError = Schema.is(AgentChannelLocalError);
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const PRIOR_REQUESTS_LIMIT = 5;
 const ASK_WAIT = Duration.seconds(10);
+const TOO_LARGE = "That is too large to send to the relay. Make the text shorter, then try again.";
 
 const refusalReason = (code: string) => {
   switch (code) {
@@ -181,6 +188,16 @@ export const agentDesktopHandlings = (
       const deferred = deps.signals.askWaiters.get(waiter);
       return deferred === undefined ? Effect.void : Deferred.succeed(deferred, conclusion);
     }).pipe(Effect.asVoid);
+
+  /** The relay has no channel for the agent: its copy is the record again. */
+  const toOldPath = Effect.fn("AgentChannelLocal.toOldPath")(function* (accountId: string) {
+    for (const row of yield* rows.list(accountId, "handling", "open")) {
+      yield* rows.remove(row);
+    }
+    yield* rows.setValue(accountId, "path", "old");
+    yield* rows.setValue(accountId, "reportedOnChannel", "0");
+    yield* Ref.set(deps.signals.path, { accountId, path: "old" });
+  });
 
   return [
     RelayMessageTypes.handling({
@@ -268,6 +285,15 @@ export const agentDesktopHandlings = (
     }),
     RelayMessageTypes.handling({
       definition: AgentRequestMessage,
+      // An idle computer on the channel would otherwise ignore what an older relay sends the old
+      // way until its next report.
+      onUnavailable: callback(
+        Effect.gen(function* () {
+          const accountId = yield* deps.account;
+          if (accountId === null || (yield* rows.getValue(accountId, "path")) === "old") return;
+          yield* withAccount(toOldPath);
+        }),
+      ),
       handle: (delivery) =>
         callback(
           withAccount((accountId) =>
@@ -302,7 +328,11 @@ export const agentDesktopHandlings = (
                 lastCommandId: null,
                 commandError: null,
                 forward: null,
-                work: {},
+                // Back after a move this computer may not have heard of: its earlier turns stop.
+                work:
+                  existing !== null && existing.resetCount < resetCount
+                    ? { stop: true, stopFrom: existing.work.stopFrom ?? existing.resetCount }
+                    : {},
                 updatedAt: at,
                 closedAt: null,
               });
@@ -322,13 +352,19 @@ export const agentDesktopHandlings = (
               if (row === null || row.request === null || row.generation !== body.generation) {
                 return;
               }
+              // A withdrawal that does not apply is not the owner's to hear of: the requester sees
+              // the request's real state once the relay has the command concluded.
+              const ownError = (message: string) =>
+                body.command.kind === "cancel" ? null : message;
               if (!row.open || row.forward !== null) {
                 yield* rows.put({
                   ...row,
                   lastCommandId: body.commandId,
-                  commandError: row.open
-                    ? "A forward of this request is still on its way."
-                    : "The request already ended.",
+                  commandError: ownError(
+                    row.open
+                      ? "A forward of this request is still on its way."
+                      : "The request already ended.",
+                  ),
                   dirty: row.open,
                   updatedAt: at,
                 });
@@ -339,7 +375,7 @@ export const agentDesktopHandlings = (
                 rows.put({
                   ...row,
                   lastCommandId: body.commandId,
-                  commandError: refusal.message,
+                  commandError: ownError(refusal.message),
                   dirty: true,
                   updatedAt: at,
                 });
@@ -397,13 +433,22 @@ export const agentDesktopHandlings = (
                 typeof body.commandId === "string"
                   ? body.commandId
                   : null;
+              const cancel =
+                typeof body === "object" &&
+                body !== null &&
+                "command" in body &&
+                typeof body.command === "object" &&
+                body.command !== null &&
+                "kind" in body.command &&
+                body.command.kind === "cancel";
               const row = yield* rows.get(accountId, "handling", delivery.key);
               if (row === null || commandId === null || !row.open) return;
               yield* rows.put({
                 ...row,
                 lastCommandId: commandId,
-                commandError:
-                  reason === RelayMessageRefusal.expired
+                commandError: cancel
+                  ? null
+                  : reason === RelayMessageRefusal.expired
                     ? "The decision reached this computer too late."
                     : "This computer could not carry out the decision.",
                 dirty: true,
@@ -496,13 +541,7 @@ export const agentDesktopHandlings = (
           withAccount((accountId) =>
             Effect.gen(function* () {
               if (code !== RelayMessageRefusal.unsupported) return;
-              // The relay has no channel for the agent: its copy is the record again.
-              for (const row of yield* rows.list(accountId, "handling", "open")) {
-                yield* rows.remove(row);
-              }
-              yield* rows.setValue(accountId, "path", "old");
-              yield* rows.setValue(accountId, "reportedOnChannel", "0");
-              yield* Ref.set(deps.signals.path, { accountId, path: "old" });
+              yield* toOldPath(accountId);
             }),
           ),
         ),
@@ -529,16 +568,52 @@ export const agentDesktopHandlings = (
                 }
               }
               const self = yield* deps.environmentId;
-              if (agent === null || agent.environmentId === self) return;
-              // Another computer has the agent: what was not approved here went to it.
+              if (agent?.environmentId === self) return;
               for (const row of yield* rows.list(accountId, "handling", "open")) {
-                if (row.request?.status === "pending") yield* rows.put(drop(row, at));
+                if (row.request === null) continue;
+                const allowed = agentRequestOnlyAllowed(row.request);
+                if (agent === null) {
+                  // Turned off: at once, or a turn of the consent could still act on it.
+                  if (allowed) yield* rows.put(returnedRow(row, at));
+                } else if (allowed || row.request.status === "pending") {
+                  // Another computer has the agent: what was not approved here went to it.
+                  yield* rows.put(drop(row, at));
+                }
               }
             }),
           ),
         ),
     }),
   ];
+};
+
+/**
+ * An allowed request back with its owner, starting over: the turn of the consent stops, and until it
+ * does its thread, under the old count, speaks for nothing.
+ */
+const returnedRow = (row: AgentRow, at: number): AgentRow => {
+  if (row.request === null) return row;
+  const result = returnAllowedRule(row.request, nextUpdatedAt(row.request.updatedAt, at));
+  if (!result.ok) return row;
+  return {
+    ...row,
+    request: result.value,
+    resetCount: row.resetCount + 1,
+    dirty: true,
+    confirmed: false,
+    registeredAt: null,
+    work: { ...row.work, stop: true, stopFrom: row.work.stopFrom ?? row.resetCount },
+    updatedAt: at,
+  };
+};
+
+/** The work keys whose turns a row's `stop` means; an open one works on under its own count. */
+export const keysToStop = (row: AgentRow): ReadonlyArray<string> => {
+  const from = row.work.stopFrom ?? row.resetCount;
+  const end = row.resetCount + (row.open ? 0 : 1);
+  return Array.from({ length: Math.max(0, end - from) }, (_, index) =>
+    agentWorkKey(row.requestId, from + index),
+  );
 };
 
 const closedRow = (
@@ -602,6 +677,10 @@ const handled = (row: AgentRow): HandledRequest | null =>
           row.oldPathApproval !== null && row.oldPathApproval === row.request.decision?.at,
       };
 
+/** The consent is recorded, and the request's thread has proposed nothing since. */
+export const awaitsProposalAfterConsent = (request: AgentRequest): boolean =>
+  agentRequestOnlyAllowed(request) && request.execution?.state !== "pending";
+
 /** What a request this computer handles needs next; `enabled` only decides new triage. */
 export type AgentChannelStep = "triage" | "execute" | "draft" | null;
 
@@ -611,9 +690,9 @@ export const agentChannelStep = (held: HandledRequest, enabled: boolean): AgentC
   if (request.status !== "accepted" || request.execution === null) return null;
   // Registered first: the relay holds the approval before anything runs.
   if (request.execution.state === "pending") return held.registered ? "execute" : null;
+  if (awaitsProposalAfterConsent(request)) return enabled ? "triage" : null;
   const settled = request.execution.state === "done" || request.execution.state === "failed";
-  const drafted =
-    request.proposal !== null && request.proposal.proposedAt >= request.execution.updatedAt;
+  const drafted = agentProposedAfterExecution(request);
   return request.decision?.action.kind !== "grant_access" && settled && !drafted ? "draft" : null;
 };
 
@@ -637,6 +716,22 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
     ...(row.lastCommandId === null ? {} : { lastCommandId: row.lastCommandId }),
     ...(row.commandError === null ? {} : { commandError: row.commandError }),
   });
+
+  /**
+   * A state the channel refuses to take, as one too large, is its row's alone: kept back and logged,
+   * while the rest of the transaction goes on. Any other failure still undoes it all.
+   */
+  const keptBackIfInvalid = (requestId: string, sending: ReturnType<Send>) =>
+    sending.pipe(
+      Effect.asVoid,
+      Effect.catchTags({
+        RelayMessageInvalid: (error) =>
+          Effect.logWarning("Personal agent kept back a state the relay would not take", {
+            requestId,
+            reason: error.reason,
+          }),
+      }),
+    );
 
   /** Sends what waits: changed states and decided forwards. */
   const flush = Effect.fn("AgentChannelOps.flush")(function* () {
@@ -668,7 +763,10 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
           if (!row.dirty) continue;
           // Cleared first: a refusal the send answers at once lands on top of it.
           yield* rows.put({ ...row, dirty: false });
-          yield* send({ type: AgentStateMessage.type, key: row.requestId, body: stateBody(row) });
+          yield* keptBackIfInvalid(
+            row.requestId,
+            send({ type: AgentStateMessage.type, key: row.requestId, body: stateBody(row) }),
+          );
         }
       }),
     );
@@ -795,6 +893,9 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
     ) =>
       | { readonly ok: true; readonly request: AgentRequest }
       | { readonly ok: false; readonly message: string },
+    /** Why it may not happen now, asked in the same transaction. */
+    refuses: (row: AgentRow) => Effect.Effect<string | null, SqlError.SqlError> = () =>
+      Effect.succeed(null),
   ) {
     const accountId = yield* requireAccount;
     const result = yield* sql.withTransaction(
@@ -803,23 +904,28 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
         if (row === null || row.request === null || !row.open) {
           return { ok: false, message: "That request is no longer open." } as const;
         }
+        const refusal = yield* refuses(row);
+        if (refusal !== null) return { ok: false, message: refusal } as const;
         const at = yield* now;
         const applied = apply(row, nextUpdatedAt(row.request.updatedAt, at));
         if (!applied.ok) return applied;
         const next = applied.request;
-        yield* rows.put(
-          isAgentRequestOpen(next.status)
-            ? {
-                ...row,
-                request: next,
-                dirty: true,
-                confirmed: false,
-                registeredAt:
-                  next.decision?.at === row.request.decision?.at ? row.registeredAt : null,
-                updatedAt: at,
-              }
-            : closedRow(row, next, null, at),
-        );
+        const changed: AgentRow = isAgentRequestOpen(next.status)
+          ? {
+              ...row,
+              request: next,
+              dirty: true,
+              confirmed: false,
+              registeredAt:
+                next.decision?.at === row.request.decision?.at ? row.registeredAt : null,
+              updatedAt: at,
+            }
+          : closedRow(row, next, null, at);
+        // Never written: the relay would refuse its state, and nothing could tell it of the request.
+        if (relayMessageJsonBytes(stateBody(changed)) > RELAY_MESSAGES_MAX_BODY_BYTES) {
+          return { ok: false, message: TOO_LARGE } as const;
+        }
+        yield* rows.put(changed);
         return { ok: true, request: next } as const;
       }),
     );
@@ -838,10 +944,16 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
         : ({ ok: false, message: result.refusal.message } as const);
     };
 
-  const propose = (requestId: string, proposal: AgentProposal) =>
+  /** The request may have started over since its thread was checked. */
+  const startedOver = (row: AgentRow, resetCount: number) =>
+    row.resetCount === resetCount ? null : "This request started over; this thread is not its.";
+
+  /** `resetCount` is the one the proposal was made for. */
+  const propose = (requestId: string, proposal: AgentProposal, resetCount: number) =>
     change(
       requestId,
       fromRule((request, at) => proposeRule(request, proposal, at)),
+      (row) => Effect.succeed(startedOver(row, resetCount)),
     );
 
   const reportExecution = (requestId: string, report: AgentExecutionReport) =>
@@ -850,28 +962,59 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
       fromRule((request, at) => reportExecutionRule(request, report, at)),
     );
 
-  const decideByRules = (
+  const decideByRules = Effect.fn("AgentChannelOps.decideByRules")(function* (
     requestId: string,
     decision: { readonly action: AgentProposedAction; readonly text: string },
-  ) =>
-    Effect.flatMap(requireAccount, (accountId) =>
-      change(requestId, (row, at) => {
+    resetCount: number,
+  ) {
+    const accountId = yield* requireAccount;
+    const self = yield* deps.environmentId;
+    return yield* change(
+      requestId,
+      (row, at) => {
         const result = decideByRulesRule(row.request!, decision, accountId, at);
         if (!result.ok) return { ok: false, message: result.refusal.message };
         // Forwards always wait for the owner, so the rules never return one.
         return result.value.kind === "updated"
           ? { ok: true, request: result.value.request }
           : { ok: false, message: "Forwarding always waits for the owner." };
+      },
+      (row) =>
+        Effect.map(rows.getAgent(accountId), (agent) =>
+          // As on the old path: only the agent's computer speaks for its owner's rules.
+          agent !== undefined && agent?.environmentId !== self
+            ? "The agent is not on here."
+            : startedOver(row, resetCount),
+        ),
+    );
+  });
+
+  /** The agent is not on here: what it was only allowed to handle is its owner's again. */
+  const returnAllowed = Effect.fn("AgentChannelOps.returnAllowed")(function* () {
+    const accountId = yield* deps.account;
+    if (accountId === null) return;
+    const at = yield* now;
+    const returned = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const allowed = (yield* rows.list(accountId, "handling", "open")).filter(
+          ({ request }) => request !== null && agentRequestOnlyAllowed(request),
+        );
+        for (const row of allowed) yield* rows.put(returnedRow(row, at));
+        return allowed.length;
       }),
     );
+    if (returned === 0) return;
+    yield* flush();
+    yield* deps.signals.wake;
+  });
 
-  /** Pending requests past their seven days end here, where they are handled. */
+  /** Requests nobody works on past their seven days end here, where they are handled. */
   const expireDue = Effect.fn("AgentChannelOps.expireDue")(function* () {
     const accountId = yield* deps.account;
     if (accountId === null) return;
     const nowIso = DateTime.formatIso(DateTime.makeUnsafe(yield* now));
     for (const row of yield* rows.list(accountId, "handling", "open")) {
-      if (row.request?.status !== "pending" || row.request.expiresAt > nowIso) continue;
+      if (row.request === null || agentRequestDeadline(row.request) > nowIso) continue;
       yield* change(row.requestId, fromRule(expireRule)).pipe(Effect.ignore);
     }
   });
@@ -927,22 +1070,32 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
     };
   });
 
-  /** Marks work done; a dropped row is deleted. */
+  /**
+   * Marks work done; a dropped row is deleted. Answers whether the row was still as it was read:
+   * one that changed keeps its stop, as there is more to stop than was stopped.
+   */
   const finishWork = Effect.fn("AgentChannelOps.finishWork")(function* (
     row: AgentRow,
     done: ReadonlyArray<keyof AgentRow["work"]>,
   ) {
-    yield* sql.withTransaction(
+    return yield* sql.withTransaction(
       Effect.gen(function* () {
         const current = yield* rows.get(row.accountId, row.role, row.requestId);
-        if (current === null) return;
+        if (current === null) return false;
+        const changed = current.resetCount !== row.resetCount || current.open !== row.open;
+        if (done.includes("stop") && changed) {
+          yield* deps.signals.wake;
+          return false;
+        }
         if (current.work.drop === true && done.includes("stop")) {
           yield* rows.remove(current);
-          return;
+          return true;
         }
         const work = { ...current.work };
         for (const key of done) delete work[key];
+        if (done.includes("stop")) delete work.stopFrom;
         yield* rows.put({ ...current, work });
+        return true;
       }),
     );
   });
@@ -998,6 +1151,7 @@ export const makeAgentChannelOps = (deps: AgentChannelOpsDeps) => {
     reportExecution: local(reportExecution),
     decideByRules: local(decideByRules),
     expireDue: local(expireDue),
+    returnAllowed: local(returnAllowed),
     handledOf: local(handledOf),
     inbox: local(inbox),
     prior: local(prior),

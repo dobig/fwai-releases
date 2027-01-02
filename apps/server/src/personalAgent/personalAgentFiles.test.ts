@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 
+import { FwaiFeatureGate } from "../fwai/fwaiFeatureGate.ts";
 import {
   AGENT_COLLEAGUES,
   AGENT_ICON,
@@ -17,7 +18,12 @@ import {
   upgradeAgentFiles,
   writeAgentFiles,
 } from "./personalAgentFiles.ts";
-import { AGENT_INSTRUCTIONS, AGENT_MEMORY, AGENT_WORK } from "./personalAgentPolicy.ts";
+import {
+  AGENT_INSTRUCTIONS,
+  AGENT_INSTRUCTIONS_WITH_JOBS,
+  AGENT_MEMORY,
+  AGENT_WORK,
+} from "./personalAgentPolicy.ts";
 
 const inAgentFolder = <A, E>(
   body: (input: {
@@ -26,6 +32,7 @@ const inAgentFolder = <A, E>(
     readonly read: (name: string) => Effect.Effect<string, PlatformError>;
     readonly exists: (name: string) => Effect.Effect<boolean, PlatformError>;
   }) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
+  jobs = false,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -40,7 +47,16 @@ const inAgentFolder = <A, E>(
       read: (name) => fileSystem.readFileString(path.join(directory, name)),
       exists: (name) => fileSystem.exists(path.join(directory, name)),
     });
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+    Effect.provideService(FwaiFeatureGate, {
+      environment: "prod",
+      stages: { botJobs: jobs ? "prod" : "dev" },
+      rpcs: {},
+      httpPaths: {},
+    }),
+  );
 
 describe("the personal agent's folder", () => {
   it.effect(
@@ -150,6 +166,35 @@ describe("the personal agent's folder", () => {
         expect(yield* read("WORK.md")).toBe(AGENT_WORK);
         expect(yield* read("COLLEAGUES.md")).toBe(AGENT_COLLEAGUES);
       }),
+    ),
+  );
+
+  it.effect("with jobs has no WORK.md of its own, keeps the one there is, and goes back", () =>
+    inAgentFolder(
+      ({ directory, write, read, exists }) =>
+        Effect.gen(function* () {
+          expect(AGENT_INSTRUCTIONS_WITH_JOBS).not.toBe(AGENT_INSTRUCTIONS);
+          yield* writeAgentFiles(directory);
+          yield* upgradeAgentFiles(directory);
+          expect(yield* exists("WORK.md")).toBe(false);
+          expect(yield* read("AGENTS.md")).toBe(AGENT_INSTRUCTIONS_WITH_JOBS);
+          yield* write("AGENTS.md", AGENT_INSTRUCTIONS);
+          yield* write("WORK.md", "# Work\n\n## Billing export\n");
+          yield* upgradeAgentFiles(directory);
+          expect(yield* read("AGENTS.md")).toBe(AGENT_INSTRUCTIONS_WITH_JOBS);
+          expect(yield* read("WORK.md")).toBe("# Work\n\n## Billing export\n");
+        }),
+      true,
+    ).pipe(
+      Effect.andThen(
+        inAgentFolder(({ directory, write, read }) =>
+          Effect.gen(function* () {
+            yield* write("AGENTS.md", AGENT_INSTRUCTIONS_WITH_JOBS);
+            yield* upgradeAgentFiles(directory);
+            expect(yield* read("AGENTS.md")).toBe(AGENT_INSTRUCTIONS);
+          }),
+        ),
+      ),
     ),
   );
 

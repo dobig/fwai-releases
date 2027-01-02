@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { chatBotPresetGrant } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -163,6 +164,26 @@ describe("chat fixture", () => {
       expect((yield* summaryOf).lastMessage?.recalled).toBeDefined();
 
       expect(touched).toEqual([]);
+    }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect("stores an AI's grant only with each ★ permission it adds confirmed", () =>
+    Effect.gen(function* () {
+      const chat = yield* RelayChatConversations.RelayChatConversations;
+      const planner = "fixture-bot-planner";
+      const grant = chatBotPresetGrant("developer");
+      const refused = yield* chat
+        .updateBot(ChatFixture.FIXTURE_GROUP_ID, planner, { grant })
+        .pipe(Effect.flip);
+      expect(JSON.stringify(refused)).toContain("unconfirmed_high_risk");
+      const saved = yield* chat.updateBot(ChatFixture.FIXTURE_GROUP_ID, planner, {
+        grant,
+        confirmHighRisk: ["fwai.pulls.configure", "fwai.pulls.merge"],
+      });
+      expect(saved.bots.find((bot) => bot.id === planner)?.grant).toMatchObject({
+        preset: "developer",
+        fwai: grant.fwai,
+      });
     }).pipe(Effect.provide(chatLayer)),
   );
 });

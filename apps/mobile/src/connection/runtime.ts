@@ -17,6 +17,7 @@ import { appAtomRegistry } from "../state/atom-registry";
 import * as BackgroundActivity from "./background-activity";
 import * as ConnectionPlatform from "./platform";
 import { layerChatPreferencesCache } from "../fwai/chat/chatPreferencesCache"; // fwai: chat
+import { layerMobileClientSync } from "../fwai/fwaiClientSyncLayer"; // fwai: message channel stage
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
 
@@ -63,6 +64,7 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
       layerProvidedConnectionPlatform,
       BackgroundActivity.layerObserver,
       layerChatPreferencesCache, // fwai: chat
+      layerMobileClientSync, // fwai: message channel stage
     ),
   ),
 );

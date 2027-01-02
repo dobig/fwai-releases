@@ -1,10 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+import type { BotDisclosures } from "@t3tools/client-runtime/fwai/bot-jobs/botTurns";
+import { botWindowRows } from "@t3tools/client-runtime/fwai/bot-jobs/botWindow";
 import { type AgentRequest, agentRequestAwaitsOwner } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import type { MessagesTimelineRow } from "../../components/chat/MessagesTimeline.logic";
 import { personalAgent } from "../../state/personalAgent";
+import { useIsBotJobsWindow } from "../botJobs/botJobsState";
+import { useBotTurnRows } from "../botJobs/botTurnRows";
 import { useProfessionalMode } from "./professionalMode";
 
 /** What the assistant says in its own thread besides the conversation the server holds. */
@@ -12,15 +20,7 @@ export type AssistantSaidRow = {
   readonly kind: "fwai-assistant";
   readonly id: string;
   readonly createdAt: string;
-  /** Null is the greeting. */
-  readonly request: AgentRequest | null;
-};
-
-const GREETING: AssistantSaidRow = {
-  kind: "fwai-assistant",
-  id: "fwai-assistant:greeting",
-  createdAt: "",
-  request: null,
+  readonly request: AgentRequest;
 };
 
 /** The assistant speaks when its proposal is ready, and again after work the owner approved. */
@@ -35,7 +35,7 @@ function createAssistantRowsProjector() {
         const id = `fwai-assistant:${request.id}`;
         const row = known.get(id);
         // Every refresh decodes the inbox anew; an unchanged request keeps its row.
-        return row?.request?.updatedAt === request.updatedAt && row.createdAt === saidAt(request)
+        return row?.request.updatedAt === request.updatedAt && row.createdAt === saidAt(request)
           ? row
           : { kind: "fwai-assistant", id, createdAt: saidAt(request), request };
       })
@@ -72,7 +72,7 @@ export function withAssistantRows(
 ): MessagesTimelineRow[] {
   const loadedFrom = hasMoreHistory ? (rows.find((row) => row.createdAt)?.createdAt ?? null) : null;
   const pending = loadedFrom === null ? said : said.filter((row) => row.createdAt >= loadedFrom);
-  const result: MessagesTimelineRow[] = hasMoreHistory ? [] : [GREETING];
+  const result: MessagesTimelineRow[] = [];
   let next = 0;
   for (const row of rows) {
     if (row.kind === "message" && row.message.role === "user") {
@@ -85,7 +85,7 @@ export function withAssistantRows(
   }
   if (loadedFrom !== null) {
     const overdue = (row: AssistantSaidRow) =>
-      row.createdAt < loadedFrom && row.request !== null && agentRequestAwaitsOwner(row.request);
+      row.createdAt < loadedFrom && agentRequestAwaitsOwner(row.request);
     result.push(...said.filter(overdue));
   }
   result.push(...pending.slice(next));
@@ -98,10 +98,18 @@ export function useAssistantTimelineRows(
     readonly threadKey: string;
     readonly loading: boolean;
     readonly hasMoreHistory: boolean;
+    readonly disclosures: BotDisclosures;
   },
 ): MessagesTimelineRow[] {
   const professional = useProfessionalMode();
   const said = useAtomValue(assistantRowsAtom(input.threadKey));
-  if (professional || said === null || (input.loading && rows.length === 0)) return rows;
-  return withAssistantRows(rows, said, input.hasMoreHistory);
+  const threadRef = parseScopedThreadKey(input.threadKey);
+  const inBotWindow = useIsBotJobsWindow(threadRef);
+  const shown = useBotTurnRows(
+    inBotWindow ? botWindowRows(rows) : rows,
+    inBotWindow ? threadRef : null,
+    input.disclosures,
+  );
+  if (professional || said === null || (input.loading && shown.length === 0)) return shown;
+  return withAssistantRows(shown, said, input.hasMoreHistory);
 }

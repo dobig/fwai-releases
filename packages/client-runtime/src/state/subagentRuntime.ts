@@ -14,6 +14,7 @@ import { isOrchestrationV2WorkActive, isProviderNativeSubagentThread } from "@t3
 import { graphemeCutIndex } from "@t3tools/shared/String";
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
+import { fwaiWakeKeepsOwnTurn } from "../fwai/botTaskResults.ts"; // fwai:
 
 export type RuntimeSubagentStatus =
   | "pending"
@@ -123,6 +124,7 @@ export function createSubagentWakeMatcher() {
       ) {
         return false;
       }
+      if (fwaiWakeKeepsOwnTurn(item)) return false; // fwai: Bot window wakes keep their own turn
       const { source } = item;
       if (source.kind === "delegated_task") {
         return source.taskIds.length > 0 && source.taskIds.every((id) => tasks.get(id) === runId);

@@ -41,6 +41,7 @@ import {
   runFwaiDesktopBrowserAction,
 } from "./desktopApp";
 import { personalAgent } from "../../state/personalAgent";
+import { chat } from "../../state/chat";
 import { sharedThreads } from "../../state/sharing";
 import { runFwaiConnectLink } from "./connectLink";
 import { runFwaiProviderSignIn } from "./providerSignIn";
@@ -148,6 +149,7 @@ export function startFwaiClientActions(): () => void {
     registry: appAtomRegistry,
     catalogValueAtom: environmentCatalog.catalogValueAtom,
     identity,
+    accountAtom: chat.accountIdAtom,
     handle,
   });
 }

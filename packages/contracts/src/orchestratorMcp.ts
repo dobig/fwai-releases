@@ -66,6 +66,7 @@ import {
   FwaiThreadReadInputFields, // fwai:
   fwaiScheduleTaskInputFields, // fwai:
 } from "./fwai/orchestratorMcp.ts"; // fwai:
+import { FwaiDelegateJobFields, FwaiThreadSendResultFields } from "./fwai/jobs.ts"; // fwai:
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -236,6 +237,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   ),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
   ...FwaiApproveForUserFields, // fwai:
+  ...FwaiDelegateJobFields, // fwai:
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 
@@ -666,6 +668,7 @@ export const OrchestratorMcpThreadSendResult = Schema.Struct({
   delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
   /** With `steered`: whether the provider has read the message yet. */
   read: Schema.optional(Schema.Boolean),
+  ...FwaiThreadSendResultFields, // fwai:
 });
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 

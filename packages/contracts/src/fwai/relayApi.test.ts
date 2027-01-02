@@ -1,6 +1,7 @@
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { FwaiRelayApi } from "./relayApi.ts";
+import { FwaiRelayApi, RelayClientSyncRequest, RelayMessagesSyncRequest } from "./relayApi.ts";
 
 // Shipped clients call these paths; moving the endpoints between groups must never change them.
 const expected = [
@@ -287,5 +288,29 @@ describe("FwaiRelayApi", () => {
       ]),
     );
     expect(actual).toEqual(expected);
+  });
+});
+
+describe("a sync request's reason", () => {
+  // An older relay's request schemas: the same fields, without `reason`.
+  const older = (schema: typeof RelayClientSyncRequest | typeof RelayMessagesSyncRequest) => {
+    const { reason: _reason, ...fields } = schema.fields;
+    return Schema.Struct(fields);
+  };
+  const client = { account: "a", send: [], have: [] };
+  const environment = { account: "a", seq: 1, accepts: [], ack: [], send: [] };
+
+  it("is optional, takes values this side does not know, and older relays ignore it", () => {
+    for (const [schema, request] of [
+      [RelayClientSyncRequest, client],
+      [RelayMessagesSyncRequest, environment],
+    ] as const) {
+      // As the relay reads a body: JSON of unknown shape.
+      const decode = Schema.decodeUnknownSync(schema as Schema.Codec<unknown>);
+      const withReason: unknown = { ...request, reason: ["foreground", "from-a-later-build"] };
+      expect(decode(request as unknown)).toEqual(request);
+      expect(decode(withReason)).toEqual(withReason);
+      expect(Schema.decodeUnknownSync(older(schema))(withReason)).toEqual(request);
+    }
   });
 });

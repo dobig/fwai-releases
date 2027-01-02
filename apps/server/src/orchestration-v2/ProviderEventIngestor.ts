@@ -23,6 +23,7 @@ import {
 import * as Context from "effect/Context";
 import { withRequester } from "./fwai/fwaiRuntimeRequests.ts"; // fwai:
 import { startedByParent } from "./fwai/fwaiFields.ts"; // fwai:
+import { delegatedSteerStatus } from "./fwai/delegatedResultRecovery.ts"; // fwai:
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -789,11 +790,12 @@ export const layer: Layer.Layer<
                 threadId: input.event.threadId,
                 itemId: idAllocator.derive.userTurnItem({ messageId: input.event.messageId }),
               });
+              const status = delegatedSteerStatus(item, input.event.status); // fwai:
               // A steered delegated completion or notification is shown as a notification item.
               if (
                 (item?.type !== "user_message" && item?.type !== "notification") ||
                 item.runId !== input.event.runId ||
-                item.status === input.event.status ||
+                item.status === status ||
                 (item.status !== "pending" && item.status !== "completed")
               ) {
                 return [];
@@ -805,8 +807,8 @@ export const layer: Layer.Layer<
                   threadId: item.threadId,
                   payload: {
                     ...item,
-                    status: input.event.status,
-                    completedAt: input.event.status === "pending" ? null : occurredAt,
+                    status,
+                    completedAt: status === "pending" ? null : occurredAt,
                     updatedAt: occurredAt,
                   },
                   runId: item.runId,

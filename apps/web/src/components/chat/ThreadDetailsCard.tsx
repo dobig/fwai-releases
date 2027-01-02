@@ -27,6 +27,7 @@ export function ThreadDetailsCard({
   handle,
   contentKey,
   onContextMenu,
+  label, // fwai:
   children,
 }: {
   threadRef: ScopedThreadRef;
@@ -34,12 +35,13 @@ export function ThreadDetailsCard({
   handle: ReturnType<typeof PopoverCreateHandle>;
   /** Changes when the set of rendered items changes, so cached heights are measured again. */
   contentKey: string;
+  label?: string; // fwai: what the card is, where it is not the thread's details
   onContextMenu?: MouseEventHandler<HTMLDivElement>;
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
   const gt = useGT();
   const ownerDocument = useOwnerWindow().document;
-  const detailsArea = workspaceAreaProps("details", 3, gt`Thread details`);
+  const detailsArea = workspaceAreaProps("details", 3, label ?? gt`Thread details`); // fwai: label
   const canvas = useChatCanvas();
   const preferredPlacement = canvas?.preferredDetailsCard ?? null;
   const placement = canvas?.detailsCardPlacement ?? null;
@@ -164,7 +166,12 @@ export function ThreadDetailsCard({
             : details.reason === "outside-press"
               ? details.event.target
               : null;
-        if (!open && target instanceof Element && target.closest("[data-thread-find-bar]")) {
+        if (
+          !open &&
+          target instanceof Element &&
+          target.closest("[data-thread-find-bar], [data-fwai-feature-guide]")
+        ) {
+          // fwai: its tour
           details.cancel();
           return;
         }

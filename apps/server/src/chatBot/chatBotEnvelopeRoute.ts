@@ -11,6 +11,7 @@ import {
 } from "@t3tools/shared/relayJwt";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
@@ -74,7 +75,7 @@ export const verifyChatBotDelivery = Effect.fn("chatBot.verifyDelivery")(functio
   return delivery;
 });
 
-const handlePost = Effect.gen(function* () {
+export const handlePost = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const body = yield* request.text.pipe(
     Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(MAX_ENVELOPE_BYTES)),
@@ -87,8 +88,18 @@ const handlePost = Effect.gen(function* () {
   }).pipe(Effect.orElseSucceed(() => Option.none<RelayChatBotDelivery>()));
   if (Option.isNone(delivery)) return HttpServerResponse.empty({ status: 401 });
   const service = yield* ChatBotService.ChatBotService;
-  // Handled after the answer: the relay waits at most 2.5 s, and a miss waits for the sync anyway.
-  yield* service.receive(delivery.value).pipe(Effect.forkDetach);
+  // A nudge is answered at once: the relay waits at most 2.5 s.
+  if (delivery.value.type === "sync") {
+    yield* service.receive(delivery.value).pipe(Effect.forkDetach);
+    return HttpServerResponse.empty({ status: 202 });
+  }
+  // A delivery once it is held: a 2xx makes it `delivered`, and the relay's sync lists only
+  // queued ones, so one this answer outlived would never run.
+  const held = yield* service.receive(delivery.value).pipe(Effect.exit);
+  if (Exit.isFailure(held)) {
+    yield* Effect.logWarning("Chat bot delivery not held", { cause: held.cause });
+    return HttpServerResponse.empty({ status: 503 });
+  }
   return HttpServerResponse.empty({ status: 202 });
 });
 

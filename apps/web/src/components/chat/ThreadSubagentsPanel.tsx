@@ -222,7 +222,8 @@ function SubagentRowTrailing(props: {
   );
 }
 
-function SubagentRowLayout(props: {
+// fwai: exported for fwai Bot's jobs
+export function SubagentRowLayout(props: {
   readonly rowId?: string;
   readonly depth: number;
   readonly rail?: boolean;

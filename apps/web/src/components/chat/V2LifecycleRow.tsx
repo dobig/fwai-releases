@@ -257,6 +257,7 @@ function SubagentAvatar({
   anyInstanceBadge,
   status,
   plain,
+  dotClassName, // fwai: a job's state has more colours
 }: {
   driver?: ProviderDriverKind | undefined;
   displayName?: string | undefined;
@@ -266,6 +267,7 @@ function SubagentAvatar({
   anyInstanceBadge: boolean;
   status?: OrchestrationV2TurnItem["status"] | undefined;
   plain?: boolean | undefined;
+  dotClassName?: string | undefined; // fwai:
 }) {
   return (
     <span
@@ -295,6 +297,7 @@ function SubagentAvatar({
             "absolute -right-px size-2 rounded-full ring-2 ring-background",
             anyInstanceBadge ? "-top-px" : "-bottom-px",
             subagentStatusVisual(status).dotClass,
+            dotClassName, // fwai:
           )}
         />
       ) : null}
@@ -317,6 +320,7 @@ export function EnvironmentSubagentAvatar({
   remote?: OrchestrationV2RemoteTaskChild | undefined;
   status?: OrchestrationV2TurnItem["status"] | undefined;
   plain?: boolean | undefined;
+  dotClassName?: string | undefined; // fwai:
 }) {
   const providerEnvironmentId = remote?.environmentId ?? environmentId;
   const providersAtom = serverEnvironment.providersValueAtom(providerEnvironmentId);

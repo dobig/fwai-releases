@@ -69,11 +69,16 @@ export const RelayLinkEnvelopeBody = Schema.Union([
     /** The requester's mode; the assignee never runs broader than it. */
     requesterRuntimeMode: RuntimeMode,
   }),
-  /** Assignee to requester, as its run changes state. Not in #21's list: approval waits need it. */
+  /**
+   * Assignee to requester, as its run changes state. Not in #21's list: approval waits need it.
+   * With `ask`, requester to assignee: where is the task? The assignee reports it again, or, holding
+   * no trace of it (lost to a power loss), returns it failed; it never starts it. `state` is ignored.
+   */
   Schema.Struct({
     kind: Schema.Literal("status"),
     taskId: NodeId,
     state: Schema.Literals(["queued", "running", "waiting_for_owner_approval"]),
+    ask: Schema.optional(Schema.Literal(true)),
   }),
   /** Assignee to requester, once, when the run that handled the task ends. */
   Schema.Struct({
@@ -103,6 +108,21 @@ export const RelayLinkEnvelopeBody = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("member-left"),
     reason: Schema.optional(LinkMemberRemovalReason),
+    /**
+     * As a `link.view`'s version. Home to member: the change that removed it; a member holding a
+     * newer view ignores it, and a view no newer does not bring the group back. Member to home: the
+     * last view the member held; a home that re-added it since ignores it.
+     */
+    version: Schema.optional(NonNegativeInt),
+  }),
+  /**
+   * Member to home, as `link.membership` with `held`: my thread still holds its place, at the last
+   * view it got. The home answers the old way, with `member-joined` or `member-left`. A home that
+   * does not know this kind refuses it, and the member keeps what it holds.
+   */
+  Schema.Struct({
+    kind: Schema.Literal("member-held"),
+    version: NonNegativeInt,
   }),
   /** Member to member: one line on what the sender's run just did (#37). */
   Schema.Struct({

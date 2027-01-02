@@ -23,11 +23,21 @@ const CHAT_TIMEOUT = Duration.seconds(60);
 const invalid = (message: string) =>
   new FwaiEnvironmentToolError({ code: "invalid_request", message });
 
+/**
+ * Sending, and opening the direct chat to send in, may go to another client of the same account
+ * when the one the message came from is gone; nothing else does.
+ */
+const sendsMessage = (chat: FwaiChatClientRequest) =>
+  chat.tool === "send" && (chat.input.action === "send" || chat.input.action === "open_dm");
+
 /** Hands the call to the client whose message started the run; nothing here acts on the relay. */
 const viaClient = Effect.fn("fwai.mcp.chatAccount")(function* (chat: FwaiChatClientRequest) {
   const problem = fwaiChatToolInputProblem(chat);
   if (problem !== undefined) return yield* invalid(problem);
-  const answer = yield* requestOriginClient({ action: "chat", chat }, { timeout: CHAT_TIMEOUT });
+  const answer = yield* requestOriginClient(
+    { action: "chat", chat },
+    { timeout: CHAT_TIMEOUT, sameAccountStandIn: sendsMessage(chat) },
+  );
   if (answer.action !== "chat") return yield* invalid("The client answered another action.");
   return answer.result;
 });

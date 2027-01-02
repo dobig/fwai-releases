@@ -5,21 +5,24 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors"; // fwai:
 import { approvalAccess } from "@t3tools/client-runtime/sharing/shared-threads"; // fwai:
 import { useThreadCapabilities } from "../../state/sharing"; // fwai:
 import { ScrollView, View } from "react-native";
 import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
 import { AppText } from "../../components/ui/AppText";
+import { useAskAnswer, useWithoutTaskAsks } from "../../fwai/botJobs/taskAsksState"; // fwai:
 import { agentWorkApprovalsAtom } from "../../state/personalAgent"; // fwai:
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PendingApprovalCard } from "./PendingApprovalCard";
 
-function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
+export function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
   const gt = useGT();
+  const m = useMessages(); // fwai:
   const canOperate = useEnvironmentScope(entry.thread.environmentId, AuthOrchestrationOperateScope);
   // fwai: in a shared thread the approval is the owner's unless the share skips the owner.
   const { canRespond } = approvalAccess({
@@ -27,6 +30,7 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
     capabilities: useThreadCapabilities(entry.thread.environmentId, entry.thread.threadId),
   });
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
+  const onAnswer = useAskAnswer(); // fwai: where it shows above its thread
   const [responding, setResponding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -48,10 +52,11 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
             environmentId: entry.thread.environmentId,
             input: { threadId: entry.thread.threadId, requestId, decision },
           });
+          if (!isAtomCommandInterrupted(result)) onAnswer?.(result._tag === "Success"); // fwai:
           if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
             const failure = squashAtomCommandFailure(result);
             setError(
-              failure instanceof Error ? failure.message : gt`Failed to submit approval decision.`,
+              errorDisplayMessage(failure, m) ?? gt`Failed to submit approval decision.`, // fwai:
             );
           }
           setResponding(false);
@@ -78,7 +83,8 @@ export function ChildThreadApprovals({
   threadRef: ScopedThreadRef | null;
   maxHeight: DerivedValue<number>;
 }) {
-  const ownApprovals = useAtomValue(childThreadApprovalsAtom(threadRef)); // fwai:
+  const childApprovals = useAtomValue(childThreadApprovalsAtom(threadRef));
+  const ownApprovals = useWithoutTaskAsks(threadRef, childApprovals); // fwai:
   const agentWorkApprovals = useAtomValue(agentWorkApprovalsAtom(threadRef)); // fwai: colleagues' work
   const approvals = [...ownApprovals, ...agentWorkApprovals]; // fwai:
   const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));

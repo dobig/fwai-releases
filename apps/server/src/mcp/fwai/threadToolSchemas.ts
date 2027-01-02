@@ -59,6 +59,7 @@ export const queueResults = [FwaiQueueSetupCancelled] as const;
 export const pendingRequestActions = FWAI_PENDING_REQUEST_ACTIONS;
 export const pendingRequestFields = FwaiPendingRequestFields;
 export const pendingRequestDeniedResult = FwaiPendingRequestDeniedResult;
+export { questionNumberFields } from "./jobs/questionNumbers.ts";
 export const pendingRequestListResult = Schema.Struct({
   requestIds: Schema.Array(RuntimeRequestId),
   ...FwaiPendingRequestListFields,

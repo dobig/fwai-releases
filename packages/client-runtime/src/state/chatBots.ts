@@ -3,7 +3,6 @@
 // timeline; nothing is kept.
 import {
   CHAT_BOT_CHAIN_HOPS_MAX,
-  CHAT_BOT_CONCURRENT_DELIVERIES_MAX,
   type ChatBot,
   type ChatBotDeliveryFailure,
   type ChatBotDeliverySummary,
@@ -82,6 +81,12 @@ export const CHAT_BOT_COPY = {
   concurrentDeliveries: msg({
     context: "setting label, how many group requests an AI works on at the same time",
   })`Requests at once`,
+  fewerConcurrentDeliveries: msg({
+    context: "button, lower how many group requests an AI works on at the same time",
+  })`Fewer requests at once`,
+  moreConcurrentDeliveries: msg({
+    context: "button, raise how many group requests an AI works on at the same time",
+  })`More requests at once`,
   pause: msg({ context: "button or switch, stop an AI taking group messages for now" })`Pause`,
   resume: msg({ context: "button, let a paused AI take group messages again" })`Resume`,
   removeFromGroup: msg({ context: "button, take an AI out of a group" })`Remove from group`,
@@ -444,12 +449,6 @@ export function chatBotScheduleDisplayText(
       return resolve(CHAT_BOT_COPY.scheduleDisplayFull);
   }
 }
-
-/** The choices for how many requests an AI works on at once, as their labels. */
-export const CHAT_BOT_CONCURRENCY_CHOICES: ReadonlyArray<string> = Array.from(
-  { length: CHAT_BOT_CONCURRENT_DELIVERIES_MAX },
-  (_, index) => String(index + 1),
-);
 
 export function chatBotMentionPolicyText(
   policy: ChatBotMentionPolicy,

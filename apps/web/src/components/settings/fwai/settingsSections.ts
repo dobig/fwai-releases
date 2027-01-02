@@ -4,6 +4,7 @@ import { FWAI_BOT_NAME } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { FOCUS_COPY } from "../../../fwai/focus/focusCopy";
+import { fwaiWebFeatureOpen } from "../../../fwai/fwaiFeatureEnvironment";
 import { FWAI_FOCUS } from "../../../fwaiFeatures";
 
 import type { SettingsPath, SettingsSearchItem, SettingsSearchScope } from "../settingsSearch";
@@ -69,6 +70,12 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Interface"), msg("general simple developer projects branches terminal")],
   },
   {
+    id: "notifications-only-when-needed",
+    title: msg("Only when a thread needs you"),
+    to: "/settings/general",
+    searchTerms: [msg("notification sound quiet completion finished approval input failure")],
+  },
+  {
     id: "shared-by-me",
     title: msg("Shared by me"),
     to: FWAI_SHARING_SETTINGS_PATH,
@@ -83,6 +90,14 @@ export const FWAI_SETTINGS_SEARCH_ITEMS = [
       msg({ context: "settings search keyword" })`personal agent`,
       "personal agent assistant ask colleagues permissions read act environment on off",
     ],
+    cloudOnly: true,
+  },
+  {
+    id: "agent-cost",
+    title: msg("Quota project"),
+    to: "/settings/agent",
+    hidden: !fwaiWebFeatureOpen("botJobs"),
+    searchTerms: ["fwai bot cost quota billing project allowance usage"],
     cloudOnly: true,
   },
   {

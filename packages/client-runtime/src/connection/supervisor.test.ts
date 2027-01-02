@@ -983,7 +983,7 @@ describe("EnvironmentSupervisor", () => {
 
   it.effect("a resume replaces a dead socket without waiting for its probe to time out", () =>
     Effect.gen(function* () {
-      // The socket check gives a remote socket 2.5 seconds, and its probe 15.
+      // The socket check gives a remote socket up to 2.5 seconds, and its probe 15.
       const harness = yield* makeSilentSocketHarness();
       const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
         initiallyDesired: true,
@@ -1044,7 +1044,7 @@ describe("EnvironmentSupervisor", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("replaces a remote socket only after 2.5 seconds of silence", () =>
+  it.effect("replaces a remote socket 1 second in when its host answers at once", () =>
     Effect.gen(function* () {
       const harness = yield* makeSilentSocketHarness({ replacement: "fails" });
       const supervisor = yield* EnvironmentSupervisor.make(RELAY_ENTRY, {
@@ -1053,7 +1053,7 @@ describe("EnvironmentSupervisor", () => {
 
       yield* awaitState(supervisor.state, (state) => state.phase === "connected");
       yield* harness.wake("application-active-probe");
-      yield* TestClock.adjust("2499 millis");
+      yield* TestClock.adjust("999 millis");
       expect(yield* Ref.get(harness.sessionCount)).toBe(1);
 
       yield* TestClock.adjust("1 millis");

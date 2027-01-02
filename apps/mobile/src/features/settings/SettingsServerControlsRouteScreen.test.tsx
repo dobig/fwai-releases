@@ -122,6 +122,7 @@ vi.mock("./components/SettingsSwitchRow", () => ({
 }));
 vi.mock("./components/SettingsRow", () => ({ SettingsRow: () => null }));
 vi.mock("../../fwai/focus/FwaiFocusLabsSection", () => ({ FwaiFocusLabsSection: () => null })); // fwai: reads the native app variant
+vi.mock("../../fwai/plugins/FwaiPluginsLabsSection", () => ({ FwaiPluginsLabsSection: vi.fn() })); // fwai:
 vi.mock("./components/BranchNamingSettings", () => ({
   BranchNamingSettings: (props: { onChange: (patch: ServerSettingsPatch) => void }) => {
     mocks.branchNaming.onChange = props.onChange;

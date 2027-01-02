@@ -1,4 +1,5 @@
 import type {
+  ChatBot,
   ChatBotGrant,
   FwaiPermissionId,
   ChatBotGroupCap,
@@ -21,6 +22,8 @@ import {
   chatAttachmentMaxBytes,
   chatAttachmentNameAllowed,
   chatAttachmentNameIsVideo,
+  type FwaiGroupAiPolicyChange,
+  mergedChatBotPolicy,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -39,6 +42,8 @@ import { createRuntimeCommand } from "./runtime.ts";
 export * as RelayChat from "../relay/chat.ts";
 export * as RelayChatConversations from "../relay/chatConversations.ts";
 export * as FwaiChatStore from "../relay/fwaiChatStore.ts";
+export * as FwaiChatOutbox from "../relay/fwaiChatOutbox.ts";
+export * as FwaiClientSync from "../relay/fwaiSync/clientSyncService.ts";
 export * from "./chatBots.ts";
 export * from "./fwaiChatBotPickers.ts";
 export * from "./chatContactRequests.ts";
@@ -49,6 +54,7 @@ export * from "./fwaiChatAttachmentLinks.ts";
 export * from "./fwaiChatBotCap.ts";
 export * from "./fwaiChatClientAction.ts";
 export * from "./fwaiChatDrafts.ts";
+export * from "./fwaiChatActionEnd.ts";
 export * from "./fwaiChatReplyTap.ts";
 export * from "./fwaiChatReplyMention.ts";
 export * from "./fwaiChatScheduleRuns.ts";
@@ -140,7 +146,12 @@ export const CHAT_COPY = {
   tooManyAttachments: msg("A message carries up to 10 files."),
   send: msg({ context: "button, send a chat message" })`Send`,
   sending: msg("Sending…"),
+  waitingToSend: msg({
+    context: "status of a message kept on the device until it can be sent",
+  })`Waiting to send`,
   notSent: msg("Not sent"),
+  discardMaybeSentTitle: msg("Delete this message?"),
+  discardMaybeSentDetail: msg("It may have been sent already."),
   hideConversation: msg({
     context: "menu item, take a conversation off the list until a new message arrives",
   })`Hide`,
@@ -485,6 +496,10 @@ export function chatFailureText(
       return resolve(msg("Too many requests. Try again in a minute."));
     case "offline":
       return resolve(msg("You are offline."));
+    case "no_network":
+      return resolve(msg("No network connection."));
+    case "unknown":
+      return resolve(msg("Result unknown"));
     case "not_found":
       return resolve(msg("This conversation is not available."));
     case "not_allowed":
@@ -559,6 +574,8 @@ export function chatFailureText(
       return resolve(msg("This AI has reached its limit."));
     case "schedules_off":
       return resolve(msg("Scheduled tasks are off for this AI."));
+    case "schedule_passed":
+      return resolve(msg("The run time has passed. Pick a time in the future."));
     case "limited":
       return resolve(msg("Too many AI requests in this group right now. Try again in a minute."));
   }
@@ -745,6 +762,12 @@ export function chatLocalHistoryShown(
   return preferences.signedIn && local.accountId === preferences.accountId && local.present;
 }
 
+interface BotPolicyUpdate {
+  readonly conversationId: string;
+  readonly bot: ChatBot;
+  readonly change: FwaiGroupAiPolicyChange;
+}
+
 /** The messages switch, conversations and contacts; shared by web and mobile. */
 export function createChatAtoms<R, E>(
   runtime: Atom.AtomRuntime<
@@ -766,6 +789,10 @@ export function createChatAtoms<R, E>(
       () => RelayChat.EMPTY_RELAY_CHAT_PREFERENCES_STATE,
     ),
   ).pipe(Atom.withLabel("chat-preferences"));
+  /** The account signed in here; its client actions say it, so a chat send stays with it. */
+  const accountIdAtom = Atom.make((get) => get(preferencesValueAtom).accountId).pipe(
+    Atom.withLabel("chat-account-id"),
+  );
   /** Whether any chat entry point shows; on unless the account turned it off. */
   const enabledAtom = Atom.make((get) => get(preferencesValueAtom).enabled).pipe(
     Atom.withLabel("chat-enabled"),
@@ -994,6 +1021,7 @@ export function createChatAtoms<R, E>(
 
   return {
     preferencesValueAtom,
+    accountIdAtom,
     localHistoryValueAtom,
     enabledAtom,
     conversationsValueAtom,
@@ -1301,6 +1329,25 @@ export function createChatAtoms<R, E>(
         return service.updateBot(conversationId, botId, change);
       },
     ),
+    /**
+     * Changes some of a bot's policy. An update carries the whole policy, so a bot's changes run
+     * one after another, each on what the one before it left.
+     */
+    updateBotPolicy: createRuntimeCommand(runtime, {
+      label: "chat:update-bot-policy",
+      concurrency: { mode: "serial", key: ({ bot }: BotPolicyUpdate) => bot.id },
+      execute: ({ conversationId, bot, change }: BotPolicyUpdate, registry) =>
+        conversations.pipe(
+          Effect.flatMap((service) => {
+            const current =
+              registry.get(groupAtom(conversationId)).bots.find((item) => item.id === bot.id) ??
+              bot;
+            return service.updateBot(conversationId, bot.id, {
+              policy: mergedChatBotPolicy(current.policy, change),
+            });
+          }),
+        ),
+    }),
     setBotCap: command(
       "set-bot-cap",
       (service, input: { readonly conversationId: string; readonly cap: ChatBotGroupCap }) =>

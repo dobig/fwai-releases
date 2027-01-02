@@ -1,6 +1,7 @@
-// fwai: the plugins of the account's own environments, as the phone shows them. The phone never
-// installs or manages a plugin: it views the ones its environments run. A shared environment's
-// plugins are its owner's, so they are never subscribed to, kept or shown here.
+// fwai: the plugins of the account's own environments, as the phone shows them. The phone views
+// them, and reviews, turns on and off and uninstalls the ones its environments already have; it
+// never installs from a file or a URL. A shared environment's plugins are its owner's, so they are
+// never subscribed to, kept or shown here.
 import { useAtomValue } from "@effect/atom-react";
 import { isSharedEnvironmentEntry } from "@t3tools/client-runtime/connection";
 import {
@@ -39,7 +40,7 @@ export const fwaiPlugins = createFwaiPluginAtoms(connectionAtomRuntime, {
 });
 
 /** The account's own paired environments; null until the environment list has loaded. */
-const ownEnvironmentIdsAtom = Atom.make((get): ReadonlySet<string> | null => {
+export const ownEnvironmentIdsAtom = Atom.make((get): ReadonlySet<string> | null => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   if (!catalog.isReady) return null;
   const ids = new Set<string>();

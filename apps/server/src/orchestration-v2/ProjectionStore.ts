@@ -8,8 +8,10 @@ import {
   ProviderRequestKind,
 } from "@t3tools/contracts";
 import { activeShareFields, threadShellFields } from "./fwai/fwaiFields.ts"; // fwai:
+import * as AgentWindowReply from "./fwai/agentWindowReply.ts"; // fwai:
 import { automationLaneSql } from "./fwai/automationThreads.ts"; // fwai:
-import { ownerJoinedFields, ownerJoinedPayload } from "./fwai/windowAttendance.ts"; // fwai:
+import { ownerJoinedFields } from "./fwai/windowAttendance.ts"; // fwai:
+import { fwaiRunPayload, steeredClientFields } from "./fwai/steerOriginClient.ts"; // fwai:
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -1293,6 +1295,7 @@ function preserveRunRecordedFields(
       ? { explicitQueue: current.explicitQueue }
       : {}),
     ...ownerJoinedFields(current), // fwai:
+    ...steeredClientFields(current, next), // fwai:
     // Only a submission sets the output; a lifecycle write carries it as it was when read.
     ...(current.output !== undefined ? { output: current.output } : {}),
   };
@@ -1574,7 +1577,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "hasActionableProposedPlan"
   >;
 
-type ShellThreadRow = {
+type ShellThreadRow = AgentWindowReply.AgentReplyRow /* fwai: */ & {
   readonly thread_id: string;
   readonly payload_json: string;
   readonly inherits_history: number;
@@ -1674,6 +1677,7 @@ const shellIndexLineage = (row: {
 });
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const encodeRowIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.Number)));
 
 // Empty filters still scan SQLite rows; short-circuit them, including turnItemTypes: [].
 const matchesNothing = (...filters: ReadonlyArray<ReadonlyArray<unknown> | undefined>) =>
@@ -2387,6 +2391,9 @@ export function threadShellFromProjection(
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     ...threadShellFields(projection.thread, pendingRuntimeRequest), // fwai:
+    ...AgentWindowReply.agentReplyFields(projection.thread.id, runs, (run) =>
+      isQuietRunForShell(run, projection),
+    ), // fwai:
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -2563,7 +2570,7 @@ function isActivityRunForShell(
   return isInterruptibleRunForShell(run) || run.status === "waiting";
 }
 
-type ShellThreadState = {
+type ShellThreadState = Pick<OrchestrationV2ThreadShell, "fwaiAgentReplyAt"> /* fwai: */ & {
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
@@ -2678,6 +2685,9 @@ function shellFromState(input: {
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     ...threadShellFields(input.state.thread, input.state.pendingRuntimeRequest), // fwai:
+    ...(input.state.fwaiAgentReplyAt === undefined
+      ? {}
+      : { fwaiAgentReplyAt: input.state.fwaiAgentReplyAt }), // fwai:
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
@@ -3174,7 +3184,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 payload_json = ${keepRecordedRunOutput(
                   keepRecordedRunField(
                     keepRecordedRunField(
-                      keepRecordedRunField(ownerJoinedPayload(sql), "$.delegatedCompletion"), // fwai:
+                      keepRecordedRunField(fwaiRunPayload(sql), "$.delegatedCompletion"), // fwai:
                       "$.restartCancelledBackgroundWork",
                     ),
                     "$.explicitQueue",
@@ -6747,10 +6757,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     INDEXED BY orchestration_v2_projection_turn_items_active_run_idx
                   WHERE status IN ('pending', 'running', 'waiting')
                 )
-                  AND item.type = 'user_message' AND item.status = 'pending'
+                  AND item.type IN ('user_message', 'notification') AND item.status = 'pending'
                   AND run.status IN ('completed', 'interrupted', 'failed', 'cancelled')
                   AND CASE WHEN json_valid(item.payload_json)
-                    THEN json_extract(item.payload_json, '$.inputIntent') IN ('steer', 'promoted_queued_to_steer')
+                    THEN (item.type = 'user_message' AND json_extract(item.payload_json, '$.inputIntent') IN ('steer', 'promoted_queued_to_steer'))
+                      -- fwai: a task result its provider has not read (isDelegatedResultItem)
+                      OR (item.type = 'notification' AND json_extract(item.payload_json, '$.source.kind') = 'delegated_task' AND json_extract(item.payload_json, '$.outcome') <> 'updated')
                     ELSE 0 END
               `;
             case "delegated-completions":
@@ -8852,23 +8864,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       from: number,
       through: number,
     ) {
-      const [messages, renders, answerFiles] = yield* Effect.all([
+      const [messages, answerFiles] = yield* Effect.all([
         sql<{ id: string }>`
       SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
       FROM orchestration_v2_projection_messages AS message,
         json_each(message.payload_json, '$.attachments') AS attachment
       WHERE message.thread_id = ${threadId}
         AND ${runOrdinalBetween("message.run_id", from, through)}
-    `,
-        sql<{ payload_json: string }>`
-      SELECT item.payload_json
-      FROM orchestration_v2_projection_turn_items AS item
-      WHERE item.thread_id = ${threadId}
-        AND item.type = 'dynamic_tool'
-        AND (item.payload_json LIKE '%htmlRender%'
-          OR item.payload_json LIKE ${`%${MCP_APP_OUTPUT_KEY}%`}
-          OR item.payload_json LIKE '%preview_recording_stop%')
-        AND ${runOrdinalBetween("item.run_id", from, through)}
     `,
         sql<{ id: string }>`
       SELECT DISTINCT json_extract(attachment.value, '$.id') AS id
@@ -8880,20 +8882,55 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         AND ${runOrdinalBetween("item.run_id", from, through)}
     `,
       ]);
-      return [
-        ...messages.map((row) => row.id),
-        ...answerFiles.map((row) => row.id),
-        ...threadHtmlRenderAttachmentIds(
-          threadId,
-          renders.map((row) => {
-            const item = parseEncodedPayload(row.payload_json);
-            return {
-              toolName: typeof item.toolName === "string" ? item.toolName : null,
-              output: item.output,
-            };
-          }),
-        ),
-      ];
+      // Any output that quotes a marker matches, such as source code an agent read, so the
+      // matches can total gigabytes. Keep only each page's ids; one transaction keeps rowids stable.
+      const renders = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const keys = yield* sql<{ readonly rowid: number; readonly bytes: number }>`
+            SELECT item.rowid AS rowid, octet_length(item.payload_json) AS bytes
+            FROM orchestration_v2_projection_turn_items AS item
+            WHERE item.thread_id = ${threadId}
+              AND item.type = 'dynamic_tool'
+              AND (item.payload_json LIKE '%htmlRender%'
+                OR item.payload_json LIKE ${`%${MCP_APP_OUTPUT_KEY}%`}
+                OR item.payload_json LIKE '%preview_recording_stop%')
+              AND ${runOrdinalBetween("item.run_id", from, through)}
+            ORDER BY item.rowid
+          `;
+          const ids: string[] = [];
+          for (let start = 0; start < keys.length;) {
+            let end = start;
+            let bytes = 0;
+            while (end < keys.length && end - start < 1024) {
+              const next = keys[end]!.bytes;
+              if (end > start && bytes + next > 4 * 1024 * 1024) break;
+              bytes += next;
+              end += 1;
+            }
+            const rows = yield* sql<PayloadRow>`
+              SELECT payload_json FROM orchestration_v2_projection_turn_items
+              WHERE rowid IN (SELECT value FROM json_each(${encodeRowIdList(
+                keys.slice(start, end).map((key) => key.rowid),
+              )}))
+            `;
+            ids.push(
+              ...threadHtmlRenderAttachmentIds(
+                threadId,
+                rows.map((row) => {
+                  const item = parseEncodedPayload(row.payload_json);
+                  return {
+                    toolName: typeof item.toolName === "string" ? item.toolName : null,
+                    output: item.output,
+                  };
+                }),
+              ),
+            );
+            start = end;
+          }
+          return ids;
+        }),
+      );
+      return [...messages.map((row) => row.id), ...answerFiles.map((row) => row.id), ...renders];
     });
 
     const unshownRunAttachmentIds = Effect.fn("ProjectionStore.unshownRunAttachmentIds")(function* (
@@ -11342,6 +11379,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ) AS latest_run_stop_requested,
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
               ${quietShellRunTools("presented")} AS latest_run_quiet_tools_json,
+              ${AgentWindowReply.agentReplyAtSql(sql, isSilentShellRun, quietShellRunTools)} AS fwai_agent_reply_at, -- fwai:
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               (
@@ -12249,6 +12287,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunStopRequested,
           latestRunBackgroundWake,
           latestRunQuiet,
+          ...AgentWindowReply.agentReplyRowFields(thread.id, row), // fwai:
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
           blockedOnThreadWait: deriveBlockedOnThreadWait({
             activeRun:

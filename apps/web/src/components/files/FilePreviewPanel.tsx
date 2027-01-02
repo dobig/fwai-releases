@@ -163,6 +163,8 @@ import {
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { changeFileSaveSession, useFileSaveSession } from "./fileSaveSessions";
+import { FwaiFileChangedOnDiskBanner } from "./fwai/FwaiFileChangedOnDiskBanner"; // fwai:
+import { useFreshEditorFile } from "./fwai/fwaiEditorReload"; // fwai:
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import {
   getOptimisticProjectFileQueryData,
@@ -1021,8 +1023,14 @@ function EditableFileSurface({
     editableFileContents(environmentId, cwd, relativePath, contents),
   );
   const [editedContents, setEditedContents] = useState<string | null>(null);
+  const freshEditorFile = useFreshEditorFile(contents); // fwai: stale-save guard
   if (contents !== (editedContents ?? externalFile.contents)) {
-    setExternalFile(editableFileContents(environmentId, cwd, relativePath, contents));
+    setExternalFile(
+      freshEditorFile(
+        editableFileContents(environmentId, cwd, relativePath, contents),
+        externalFile,
+      ),
+    ); // fwai:
     setEditedContents(null);
     // A reload from disk can remove the line a comment draft sits on; the draft would stay
     // hidden yet keep line selection and the comment button off for the whole file.
@@ -1069,7 +1077,7 @@ function EditableFileSurface({
     }
     if (file.contents === getProjectFileContents(environmentId, cwd, relativePath)) return;
     setEditedContents(file.contents);
-    setProjectFileQueryData(environmentId, cwd, relativePath, file.contents);
+    setProjectFileQueryData(environmentId, cwd, relativePath, file.contents, contents);
     changeFileSaveSession(saveTarget, file.contents);
     if (!nextLineAnnotations) return;
     const remapped = remapFileCommentAnnotations(nextLineAnnotations);
@@ -1424,7 +1432,7 @@ function RenderedMarkdownSurface({
           getOptimisticProjectFileQueryData(environmentId, cwd, relativePath)?.contents ?? contents;
         const nextContents = setMarkdownTaskChecked(currentContents, markerOffset, checked);
         if (nextContents === currentContents) return;
-        setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
+        setProjectFileQueryData(environmentId, cwd, relativePath, nextContents, currentContents);
         changeFileSaveSession(saveTarget, nextContents);
       };
 
@@ -2011,6 +2019,17 @@ function FilePreviewPanelContent({
         <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
           <T>Read-only connection. Unsaved edits are kept until write access returns.</T>
         </div>
+      ) : null}
+      {relativePath && !attachment && file.changedOnDisk ? ( // fwai: stale-save guard
+        <FwaiFileChangedOnDiskBanner
+          environmentId={environmentId}
+          cwd={cwd}
+          relativePath={relativePath}
+          canWrite={canWriteFiles}
+          isOverwriting={file.isOverwriting}
+          onPendingChange={handlePendingChange}
+          onLoad={file.refresh}
+        />
       ) : null}
       {previewPath &&
       attachment === undefined &&

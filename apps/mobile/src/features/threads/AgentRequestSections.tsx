@@ -2,23 +2,29 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AGENT_WAIT_SHOWN_AFTER_MS,
   acceptDecision,
-  actionLabel,
+  agentRequestCancellable,
   agentRequestWaitKey,
   findOrganizationMember,
   proposedTask,
   requestsForApproval,
-  requesterStatusLabel,
   withSendTarget,
 } from "@t3tools/client-runtime/sharing/personal-agent";
+import {
+  professionalActionCopy,
+  sentRequestStatusCopy,
+} from "@t3tools/client-runtime/fwai/agent-request-copy";
 import {
   personalAgentRequestThreadId,
   withoutPersonalAgentThreads,
 } from "@t3tools/client-runtime/fwai/personal-agent-threads";
 import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { AgentDecision, AgentRequest, ThreadId } from "@t3tools/contracts";
+  type AgentDecision,
+  type AgentRequest,
+  agentRequestWithdrawing,
+  asksToHandleRequest,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 
@@ -34,9 +40,7 @@ import { useColleagueName, useOrganizationDirectory } from "../cloud/fwaiAccount
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { FwaiDecisionCard, FwaiDecisionTitle } from "../../fwai/decisionCard/FwaiDecisionCard";
 import { useHeldFor } from "../../fwai/personalAgent/useHeldFor";
-
-const failureMessage = (failure: unknown) =>
-  failure instanceof Error && failure.message ? failure.message : "Try again.";
+import { alertAgentOperationFailure } from "../personalAgent/agentOperationAlert";
 
 const INPUT_CLASS_NAME =
   "max-h-48 min-h-20 rounded-xl bg-subtle p-3 font-sans text-sm text-foreground";
@@ -46,6 +50,8 @@ const INPUT_CLASS_NAME =
  * environment is offline; the agent's draft, if any, is only a starting point.
  */
 export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
+  const gt = useGT();
+  const m = useMessages();
   const { request } = props;
   const from = useColleagueName(request.from.accountId);
   const decideCommand = useAtomCommand(personalAgent.decide, { reportFailure: false });
@@ -66,20 +72,14 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
     setRecording(true);
     const result = await decideCommand({ requestId: request.id, decision });
     setRecording(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      Dialog.alert(
-        "Could not record your decision",
-        failureMessage(squashAtomCommandFailure(result)),
-      );
-    }
+    await alertAgentOperationFailure(result, gt`Could not record your decision`);
   };
   const reject = () =>
     Dialog.prompt({
-      title: "Decline the request",
-      message: `${from} sees your reason.`,
-      placeholder: "Reason (optional)",
+      title: gt`Decline the request`,
+      placeholder: gt`Reason (optional)`,
       initialValue: "",
-      confirmText: "Decline",
+      confirmText: gt({ context: "verb, refuses a colleague's request" })`Decline`,
       onConfirm: (reason) =>
         void send({
           decision: "reject",
@@ -88,16 +88,15 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
     });
   const forward = () =>
     Dialog.prompt({
-      title: "Forward the request",
-      message: "Your text goes to them in place of the request as written.",
-      placeholder: "Colleague's username",
+      title: gt`Forward the request`,
+      placeholder: gt`Colleague's username`,
       initialValue: "",
-      confirmText: "Forward",
+      confirmText: gt`Forward`,
       onConfirm: (username) => {
         if (directory === null || username.trim() === "") return;
         void findOrganizationMember(directory, username).then((member) => {
           if (member === undefined) {
-            Dialog.alert(`No one named "${username.trim()}" in your organization`);
+            Dialog.alert(gt`No one named "${{ name: username.trim() }}" in your organization`);
             return;
           }
           void send({
@@ -112,6 +111,8 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
   const afterWork =
     request.status === "accepted" && request.decision?.action.kind !== "grant_access";
   const asksAccess = !afterWork && proposal?.action.kind === "grant_access";
+  /** The computer asks, before the agent has read anything. */
+  const asksToHandle = !afterWork && asksToHandleRequest(proposal?.action);
   // Approving does what the agent proposed only for real actions; answer and decline send text.
   const proposesAction =
     !afterWork &&
@@ -127,66 +128,62 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
     <FwaiDecisionCard>
       <FwaiDecisionTitle
         kind={asksAccess ? "permission" : "approval"}
-        {...(request.from.threadTitle ? { aside: `From “${request.from.threadTitle}”` } : {})}
+        {...(request.from.threadTitle
+          ? { aside: gt`from “${{ title: request.from.threadTitle }}”` }
+          : {})}
       >
-        {request.forwardedFrom === null ? `From ${from}` : `From ${from} (forwarded)`}
+        {request.forwardedFrom === null ? gt`From ${{ from }}` : gt`From ${{ from }} (forwarded)`}
       </FwaiDecisionTitle>
       <Text className="text-sm text-foreground" numberOfLines={6}>
         {request.body}
       </Text>
-      {request.submitted !== undefined ? (
+      {agentRequestWithdrawing(request) ? (
+        <Text className="text-xs text-foreground-muted">{gt`Withdrawn by the sender`}</Text>
+      ) : request.submitted !== undefined ? (
         <Text className="text-xs text-foreground-muted">
-          {waited ? "Submitted, waiting for your computer" : "Submitted"}
+          {waited ? gt`Submitted, waiting for your computer` : gt`Submitted`}
         </Text>
       ) : request.commandError !== undefined ? (
         <Text className="text-xs text-danger">{request.commandError}</Text>
       ) : null}
       {proposal === null ? (
-        <Text className="text-xs text-foreground-muted">
-          Your agent has not prepared a proposal yet. You can still answer or decline it.
-        </Text>
+        <Text className="text-xs text-foreground-muted">{gt`No proposal yet`}</Text>
+      ) : asksToHandle ? (
+        <>
+          <Text className="text-sm text-foreground-muted">{gt`Let fwai Bot handle this?`}</Text>
+          <SuspiciousItems items={proposal.suspicious} />
+        </>
       ) : (
         <>
           <Text className="text-sm text-foreground-muted">{proposal.summary}</Text>
           <Text className="text-xs text-foreground-muted">
             {afterWork
-              ? "The approved work finished. Proposed answer:"
-              : `Proposed: ${actionLabel(proposal.action)}`}
+              ? gt`Proposed answer:`
+              : gt`Proposed: ${{ action: m(professionalActionCopy(proposal.action)) }}`}
           </Text>
           {asksAccess && proposal.action.kind === "grant_access"
             ? proposal.action.needs.map((need) => (
                 <Text key={`${need.kind}:${need.projectId}`} className="text-xs text-foreground">
-                  • {need.kind === "read_folder" ? "Read the folder of " : "Read the threads of "}
-                  {projectTitles.get(need.projectId) ?? need.projectId}
+                  •{" "}
+                  {need.kind === "read_folder"
+                    ? gt`Read the folder of ${{ project: projectTitles.get(need.projectId) ?? need.projectId }}`
+                    : gt`Read the threads of ${{ project: projectTitles.get(need.projectId) ?? need.projectId }}`}
                 </Text>
               ))
             : null}
-          {proposal.suspicious.length > 0 ? (
-            <View className="gap-1 rounded-xl bg-danger/10 p-3">
-              <Text className="font-t3-medium text-sm text-danger">
-                Suspicious instructions, not followed
+          <SuspiciousItems items={proposal.suspicious} />
+          {proposal.disclosure.length === 0 ? null : (
+            <View className="gap-0.5">
+              <Text className="text-xs font-t3-medium text-foreground-muted">
+                {gt`The reply would disclose:`}
               </Text>
-              {proposal.suspicious.map((flag) => (
-                <Text key={flag} className="text-xs text-danger">
-                  • {flag}
-                </Text>
-              ))}
-            </View>
-          ) : null}
-          <View className="gap-0.5">
-            <Text className="text-xs font-t3-medium text-foreground-muted">
-              The reply would disclose
-            </Text>
-            {proposal.disclosure.length === 0 ? (
-              <Text className="text-xs text-foreground-muted">Nothing beyond the reply text.</Text>
-            ) : (
-              proposal.disclosure.map((item) => (
+              {proposal.disclosure.map((item) => (
                 <Text key={item} className="text-xs text-foreground-muted">
                   • {item}
                 </Text>
-              ))
-            )}
-          </View>
+              ))}
+            </View>
+          )}
         </>
       )}
       {!afterWork && proposal?.action.kind === "send_to_thread" ? (
@@ -198,10 +195,8 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
       ) : null}
       {editsTask ? (
         <TextInput
-          accessibilityLabel="Task for the thread"
-          placeholder={
-            needsTask ? "What that thread's agent should do" : "Leave empty to only open the thread"
-          }
+          accessibilityLabel={gt`Task for the thread`}
+          placeholder={needsTask ? gt`Task` : gt`Task (optional)`}
           value={task}
           onChangeText={setTask}
           multiline
@@ -211,8 +206,8 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
       ) : null}
       {showsReply ? (
         <TextInput
-          accessibilityLabel="Reply to your colleague"
-          placeholder="What to send. Only this text leaves, never the request as written."
+          accessibilityLabel={gt`Reply to your colleague`}
+          placeholder={gt`Only this text is sent`}
           value={text}
           onChangeText={setText}
           multiline
@@ -223,11 +218,13 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
       <View className="flex-row flex-wrap gap-2">
         <Button
           label={
-            asksAccess
-              ? "Grant access"
-              : proposesAction
-                ? `Accept: ${actionLabel(proposal.action)}`
-                : "Send answer"
+            asksToHandle
+              ? gt({ context: "button, lets fwai Bot handle a colleague's request" })`Allow`
+              : asksAccess
+                ? gt`Grant access`
+                : proposesAction
+                  ? gt`Accept: ${{ action: m(professionalActionCopy(proposal.action)) }}`
+                  : gt`Send answer`
           }
           tone="primary"
           loading={recording}
@@ -247,7 +244,7 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
         />
         {proposesAction && showsReply ? (
           <Button
-            label="Send as answer"
+            label={gt`Send as answer`}
             tone="secondary"
             disabled={busy || text.trim() === ""}
             onPress={() =>
@@ -255,11 +252,11 @@ export function AgentApprovalCard(props: { readonly request: AgentRequest }) {
             }
           />
         ) : null}
-        <Button label="Forward…" tone="secondary" disabled={busy} onPress={forward} />
-        <Button label="Decline…" tone="secondary" disabled={busy} onPress={reject} />
-        {agent === null ? null : (
+        <Button label={gt`Forward…`} tone="secondary" disabled={busy} onPress={forward} />
+        <Button label={gt`Decline…`} tone="secondary" disabled={busy} onPress={reject} />
+        {agent === null || asksToHandle ? null : (
           <Button
-            label="How your agent handled it"
+            label={gt`How your agent handled it`}
             tone="text"
             onPress={() =>
               selectDetail({
@@ -286,6 +283,7 @@ function SendTargetRow(props: {
   readonly threadId: ThreadId | null;
   readonly onChange: (threadId: ThreadId) => void;
 }) {
+  const gt = useGT();
   const agent = useAtomValue(personalAgent.stateValueAtom).agent;
   const threads = withoutPersonalAgentThreads(useThreadShells());
   const local = threads.filter(
@@ -298,12 +296,12 @@ function SendTargetRow(props: {
   const targets = projectId === undefined ? [] : local.filter((t) => t.projectId === projectId);
   if (targets.length < 2) return null;
   const selected = props.threadId ?? props.proposedThreadId;
-  const title = targets.find((thread) => thread.id === selected)?.title || "Untitled thread";
+  const title = targets.find((thread) => thread.id === selected)?.title || gt`Untitled thread`;
   return (
     <Menu
       actions={targets.map((thread) => ({
         id: thread.id,
-        title: thread.title || "Untitled thread",
+        title: thread.title || gt`Untitled thread`,
         state: thread.id === selected ? ("on" as const) : undefined,
       }))}
       onPressAction={({ nativeEvent }) => {
@@ -313,10 +311,10 @@ function SendTargetRow(props: {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Send to ${title}`}
+        accessibilityLabel={gt`Send to ${{ title }}`}
         className="flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2 active:opacity-70"
       >
-        <Text className="text-sm text-foreground-muted">Send to</Text>
+        <Text className="text-sm text-foreground-muted">{gt`Send to`}</Text>
         <Text className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
           {title}
         </Text>
@@ -332,13 +330,9 @@ function SendTargetRow(props: {
 }
 
 /** Requests waiting for the signed-in person's decision, as a column of cards. */
-export function AgentApprovalList(props: { readonly emptyText?: string }) {
+export function AgentApprovalList() {
   const awaiting = requestsForApproval(useAtomValue(personalAgent.stateValueAtom).inbox);
-  if (awaiting.length === 0) {
-    return props.emptyText === undefined ? null : (
-      <Text className="px-2 text-sm text-foreground-muted">{props.emptyText}</Text>
-    );
-  }
+  if (awaiting.length === 0) return null;
   return (
     <View className="gap-3">
       {awaiting.map((request) => (
@@ -352,27 +346,27 @@ export function SentRequestCard(props: {
   readonly request: AgentRequest;
   readonly whole?: boolean;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { request } = props;
   const to = useColleagueName(request.toAccountId);
   const waited = useHeldFor(agentRequestWaitKey(request), AGENT_WAIT_SHOWN_AFTER_MS);
   const cancel = useAtomCommand(personalAgent.cancel, { reportFailure: false });
   const onCancel = () =>
     Dialog.confirm({
-      title: "Cancel the request?",
-      confirmText: "Cancel request",
-      cancelText: "Keep",
+      title: gt`Cancel the request?`,
+      confirmText: gt`Cancel request`,
+      cancelText: gt({ context: "button, does not cancel a request" })`Keep`,
       destructive: true,
       onConfirm: () =>
-        void cancel(request.id).then((result) => {
-          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-            Dialog.alert("Could not cancel", failureMessage(squashAtomCommandFailure(result)));
-          }
-        }),
+        void cancel(request.id).then((result) =>
+          alertAgentOperationFailure(result, gt`Could not cancel the request`),
+        ),
     });
   return (
     <View className="gap-1 rounded-2xl border border-border bg-card p-3">
       <Text className="font-t3-medium text-sm text-foreground">
-        Asked {to}'s agent · {requesterStatusLabel(request, waited)}
+        {gt`Asked ${{ name: to }}'s agent`} · {m(sentRequestStatusCopy(request, waited))}
       </Text>
       <Text
         className="text-xs text-foreground-muted"
@@ -392,8 +386,8 @@ export function SentRequestCard(props: {
       {request.status === "rejected" && request.decision?.reason ? (
         <Text className="text-xs text-foreground-muted">{request.decision.reason}</Text>
       ) : null}
-      {request.status === "pending" ? (
-        <Button label="Cancel request" tone="text" onPress={onCancel} />
+      {agentRequestCancellable(request) ? (
+        <Button label={gt`Cancel request`} tone="text" onPress={onCancel} />
       ) : null}
     </View>
   );
@@ -402,9 +396,6 @@ export function SentRequestCard(props: {
 /** Everything this person asked colleagues, newest first, whatever thread asked. */
 export function SentRequestList() {
   const { outbox } = useAtomValue(personalAgent.stateValueAtom);
-  if (outbox.length === 0) {
-    return <Text className="px-2 text-sm text-foreground-muted">Nothing sent yet.</Text>;
-  }
   return (
     <View className="gap-3">
       {[...outbox]
@@ -412,6 +403,23 @@ export function SentRequestList() {
         .map((request) => (
           <SentRequestCard key={request.id} request={request} whole />
         ))}
+    </View>
+  );
+}
+
+function SuspiciousItems({ items }: { readonly items: ReadonlyArray<string> }) {
+  const gt = useGT();
+  if (items.length === 0) return null;
+  return (
+    <View className="gap-1 rounded-xl bg-danger/10 p-3">
+      <Text className="font-t3-medium text-sm text-danger">
+        {gt`Suspicious instructions in the request (not followed):`}
+      </Text>
+      {items.map((flag) => (
+        <Text key={flag} className="text-xs text-danger">
+          • {flag}
+        </Text>
+      ))}
     </View>
   );
 }

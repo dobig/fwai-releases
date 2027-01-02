@@ -803,6 +803,8 @@ const make = Effect.gen(function* () {
     const ops = channel!;
     const current = yield* ops.bindingKey;
     if (current === null) return;
+    // Narrowed outside the loop: interpolating `current` in its query trips TS7022.
+    const currentKey: string = current;
     const now = yield* Clock.currentTimeMillis;
     for (const taskId of yield* events.waitingTaskIds) {
       const waiting = yield* sql<{
@@ -811,18 +813,32 @@ const make = Effect.gen(function* () {
         readonly awaiting_result: number;
         readonly enqueued_binding: string | null;
         readonly created_at: string;
-      }>`SELECT seq, relay_key, awaiting_result, enqueued_binding, created_at
-        FROM fwai_chat_bot_webhook_events
-        WHERE task_id = ${taskId} AND state = 'waiting' ORDER BY seq`.pipe(Effect.orDie);
+        readonly queued: number;
+      }>`SELECT e.seq, e.relay_key, e.awaiting_result, e.enqueued_binding, e.created_at,
+          EXISTS (SELECT 1 FROM fwai_message_outbox o
+            WHERE o.binding = ${currentKey} AND o.type = ${ChatBotScheduleFireMessage.type}
+              AND json_extract(o.message_json, '$.body.scheduleId') = e.task_id
+              AND json_extract(o.message_json, '$.body.fireKey') = e.relay_key) AS queued
+        FROM fwai_chat_bot_webhook_events e
+        WHERE e.task_id = ${taskId} AND e.state = 'waiting' ORDER BY e.seq`.pipe(Effect.orDie);
       for (const event of waiting) {
-        if (Number(event.awaiting_result) === 1 && event.enqueued_binding === current) continue;
+        const awaiting = Number(event.awaiting_result) === 1 && event.enqueued_binding === current;
+        // Its fire still in the outbox expires there, which answers it.
+        if (awaiting && Number(event.queued) === 1) continue;
+        // One the relay took is checked for its day too: its lost answer is not waited for.
         if (epochMillis(event.created_at) + CHAT_BOT_WEBHOOK_FIRE_TTL_SECONDS * 1000 <= now) {
           // Past what the relay would keep: this one goes, the task's later ones stay.
           if (yield* ops.rows.webhook.removeOne(event.seq).pipe(Effect.orDie)) {
-            yield* recordDropped(taskId, "fwai Connect did not take this request in time.");
+            yield* recordDropped(
+              taskId,
+              awaiting
+                ? "fwai Connect never answered this request."
+                : "fwai Connect did not take this request in time.",
+            );
           }
           continue;
         }
+        if (awaiting) continue;
         const task = yield* findTask(taskId).pipe(Effect.orElseSucceed(() => undefined));
         const binding = yield* hook.binding(taskId);
         if (task === undefined || binding === undefined) {

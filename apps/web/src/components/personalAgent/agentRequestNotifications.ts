@@ -25,7 +25,6 @@ export function startAgentRequestNotifications(
     toastManager.add({
       type: "info",
       title,
-      description: m(msg("fwai Bot prepared it; nothing is sent until you decide.")),
       actionProps: { children: m(msg("Review")), onClick: review },
     });
     if (

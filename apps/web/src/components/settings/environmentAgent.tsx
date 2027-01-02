@@ -5,8 +5,8 @@ import {
   chooseAgentModel,
   defaultAgentModel,
   findOrganizationMember,
+  mayRunAgent,
   PERSONAL_AGENT_CONFINES_READS_DRIVERS,
-  PERSONAL_AGENT_READ_ONLY_DRIVERS,
 } from "@t3tools/client-runtime/sharing/personal-agent";
 import {
   isAtomCommandInterrupted,
@@ -38,6 +38,7 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
+import { toastAgentOperationFailure } from "../personalAgent/agentOperationToast";
 
 /**
  * One environment's agent settings and every way to change them. They are read when shown, and
@@ -56,12 +57,7 @@ export function useEnvironmentAgent(environmentId: EnvironmentId) {
     reportFailure: false,
   });
   const refreshRelay = useAtomCommand(personalAgent.refresh, { reportFailure: false });
-  const providers = (useEnvironmentProviders().get(environmentId) ?? []).filter(
-    (provider) =>
-      provider.enabled &&
-      provider.installed &&
-      PERSONAL_AGENT_READ_ONLY_DRIVERS.has(provider.driver),
-  );
+  const providers = (useEnvironmentProviders().get(environmentId) ?? []).filter(mayRunAgent);
   const [stored, setStored] = useState<PersonalAgentState | null>(null);
   const relay = useAtomValue(personalAgent.stateValueAtom);
   const { answered, enabled, runsHere } = useAgentSwitch(environmentId, stored, relay);
@@ -333,8 +329,9 @@ export function BlockedPeopleRows({ blocked }: { readonly blocked: ReadonlyArray
       });
       return;
     }
-    await setBlocked({ accountId: member.user_id, blocked: true });
-    setName("");
+    const result = await setBlocked({ accountId: member.user_id, blocked: true });
+    if (result._tag === "Success") setName("");
+    toastAgentOperationFailure(result, m);
   };
   return (
     <>
@@ -368,7 +365,11 @@ export function BlockedPeopleRows({ blocked }: { readonly blocked: ReadonlyArray
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => void setBlocked({ accountId, blocked: false })}
+              onClick={() =>
+                void setBlocked({ accountId, blocked: false }).then((result) =>
+                  toastAgentOperationFailure(result, m),
+                )
+              }
             >
               {m(msg("Unblock"))}
             </Button>

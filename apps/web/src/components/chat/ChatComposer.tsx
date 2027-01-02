@@ -690,7 +690,7 @@ function createComposerCitationVoiceDraft(input: {
 
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
   const gt = useGT();
-  const DEFAULT_COMPOSER_PLACEHOLDER = useComposerPlaceholder(); // fwai: by mode
+  const DEFAULT_COMPOSER_PLACEHOLDER = useComposerPlaceholder(props.activeThreadId); // fwai: by mode
   const m = useMessages();
   const {
     composerDraftTarget,

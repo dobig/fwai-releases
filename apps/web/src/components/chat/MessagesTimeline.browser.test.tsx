@@ -560,6 +560,9 @@ describe("MessagesTimeline work rows", () => {
 
     // fwai: the first layout of a thread follows the end instantly, so stream only after it settles
     await vi.waitFor(() => expect(container.querySelector("[data-timeline-settling]")).toBeNull());
+    // fwai: and after Legend's initial scroll reveals its rows; a row streamed sooner restarts that scroll at the top
+    const endRow = (list = props.listRef.current!.getState()) => list.elementAtIndex(list.end); // fwai:
+    await vi.waitFor(() => expect(endRow()?.parentElement?.style.opacity).toBe("1")); // fwai:
     // Start a smooth streaming pin, then narrow the viewport while it is running.
     await screen.rerender(
       <MessagesTimeline {...props} timelineEntries={[...entries, reply("first")]} />,
@@ -2188,6 +2191,9 @@ describe("MessagesTimeline thread find", () => {
     const onLoadGap = vi.fn(async () => {});
     const onIsAtEndChange = vi.fn();
     const listRef = createRef<LegendListRef | null>();
+    // The opening restore settles over several frames; the test hands them out, so a runner
+    // that paints a few frames a second does not run out the wait.
+    using _frames = fakeTimers();
     await using screen = await renderElement(
       <div style={{ height: 480, width: 720 }}>
         <MessagesTimeline
@@ -2209,6 +2215,7 @@ describe("MessagesTimeline thread find", () => {
       </div>,
     );
     const { scroller, gapOffset } = await vi.waitFor(() => {
+      vi.advanceTimersToNextFrame();
       const node = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll");
       const row = screen.container.querySelector(`[data-timeline-row-id="${rememberedRowId}"]`);
       const measuredGapOffset = listRef.current?.getState().positionByKey(gapRowId);
@@ -2231,6 +2238,7 @@ describe("MessagesTimeline thread find", () => {
       scroller.dispatchEvent(new Event("scroll"));
     });
     await vi.waitFor(() => {
+      vi.advanceTimersToNextFrame();
       expect(onLoadGap).toHaveBeenCalledWith("gap-scroll-12");
     });
   });
@@ -2250,6 +2258,9 @@ describe("MessagesTimeline thread find", () => {
       { rowId: "entry-r-20", offsetWithinRow: 0, scrollOffset: 0, atEnd: false },
       false,
     );
+    // The opening restore settles over several frames before find reveals; the test hands
+    // them out, so a runner that paints a few frames a second does not run out the wait.
+    using _frames = fakeTimers();
     await using screen = await renderElement(
       <MessagesTimeline {...base} timelineEntries={[message("Short thread")]} />,
     );
@@ -2267,6 +2278,7 @@ describe("MessagesTimeline thread find", () => {
     );
     const viewport = base.listRef.current!.getScrollableNode()!;
     await vi.waitFor(() => {
+      vi.advanceTimersToNextFrame();
       const row = screen.container.querySelector('[data-timeline-row-id="entry-r-5"]');
       expect(row).not.toBeNull();
       const bounds = viewport.getBoundingClientRect();

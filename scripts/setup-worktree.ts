@@ -114,6 +114,3 @@ for (const file of ENV_FILES) {
   if (existing) NodeFS.rmSync(target);
   NodeFS.symlinkSync(source, target);
 }
-
-// fwai: .gitattributes marks fwai-owned files `merge=ours`; git needs the driver registered.
-NodeChildProcess.spawnSync("git", ["config", "merge.ours.driver", "true"], { cwd: worktree });

@@ -4,6 +4,7 @@ import {
   type ReadAloudShownOptions,
 } from "@t3tools/shared/read-aloud";
 import type { RenderedTextChangeEvent, TextPressEvent } from "react-native-enriched-markdown";
+import { blankInlineOptionsCards as fwaiCards } from "@t3tools/client-runtime/fwai/inline-options/inlineOptions"; // fwai:
 
 /**
  * Where `text`, at `index` of one of the view's blocks, sits in the whole text the view shows.
@@ -27,7 +28,7 @@ export function readAloudTapSource(
 ) {
   if (!tap.text) return null;
   const at = shownOffset(shown, tap.text, tap.index);
-  return at === null ? null : readAloudTapAtShown(markdown, shown.text, at, options);
+  return at === null ? null : readAloudTapAtShown(fwaiCards(markdown), shown.text, at, options); // fwai:
 }
 
 /** The markdown offset a selection reads from: the first word at or after its start, or null. */
@@ -45,5 +46,5 @@ export function readAloudSelectionSource(
       entry.start + selection.start < entry.end,
   );
   const at = block ? block.start + selection.start : shown.text.indexOf(selection.text);
-  return at === -1 ? null : readAloudSourceAtShown(markdown, shown.text, at, options);
+  return at === -1 ? null : readAloudSourceAtShown(fwaiCards(markdown), shown.text, at, options); // fwai:
 }

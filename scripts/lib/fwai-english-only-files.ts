@@ -4,15 +4,12 @@
 export const FWAI_ENGLISH_ONLY_FILES: ReadonlyArray<string> = [
   "apps/mobile/src/features/cloud/FwaiAccountGate.tsx",
   "apps/mobile/src/features/cloud/useFwaiGatewayRouting.ts",
-  "apps/mobile/src/features/personalAgent/personalAgentActions.ts",
-  "apps/mobile/src/features/settings/SettingsAgentRouteScreen.tsx",
   "apps/mobile/src/features/settings/SettingsSecretsRouteScreen.tsx",
   "apps/mobile/src/features/settings/SettingsSecretsSyncSection.tsx",
   "apps/mobile/src/features/settings/SettingsSharingRouteScreen.tsx",
   "apps/mobile/src/features/settings/SettingsTeamRouteScreen.tsx",
   "apps/mobile/src/features/sharing/ThreadShareSheet.tsx",
   "apps/mobile/src/features/sharing/ThreadShareStatusBar.tsx",
-  "apps/mobile/src/features/threads/AgentRequestSections.tsx",
   "apps/mobile/src/features/threads/SharedThreadSections.tsx",
   "apps/mobile/src/features/threads/ThreadInviteRouteScreen.tsx",
   "apps/mobile/src/features/threads/ThreadLinkPickerSheet.tsx",
@@ -22,7 +19,6 @@ export const FWAI_ENGLISH_ONLY_FILES: ReadonlyArray<string> = [
   "apps/mobile/src/features/threads/useThreadQuota.ts",
   "apps/mobile/src/features/voice-mode/VoiceModeScreen.tsx",
   "apps/mobile/src/features/voice-mode/VoiceModeSettings.tsx",
-  "apps/mobile/src/fwai/agentFigure/AgentFigureSettings.tsx",
   "packages/client-runtime/src/account/fwaiAccountSession.ts",
   "packages/client-runtime/src/sharing/personalAgent.ts",
 ];

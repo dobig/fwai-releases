@@ -1,18 +1,18 @@
 // fwai: the `group_ai` client action. What the relay takes only from the AI owner's (or a group
 // admin's) own account runs here, through the same chat service the chat screens use, so the
 // screens show the change too.
-import type {
-  ChatBotPolicy,
-  FwaiClientGroupAiOperation,
-  FwaiGroupAiGroupView,
-  FwaiGroupAiPolicyChange,
-  RelayChatBotsResponse,
+import {
+  type FwaiClientGroupAiOperation,
+  type FwaiGroupAiGroupView,
+  mergedChatBotPolicy,
+  type RelayChatBotsResponse,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { type Atom, AtomRegistry } from "effect/reactivity";
 
 import * as RelayChatConversations from "../relay/chatConversations.ts";
+import { isClientOperationUnknown } from "../relay/fwaiSync/clientOperationErrors.ts";
 import type { FwaiClientActionOutcome } from "./fwaiClientActions.ts";
 
 export class FwaiGroupAiBotMissingError extends Schema.TaggedError<FwaiGroupAiBotMissingError>()(
@@ -30,6 +30,8 @@ const AGENT_TEXT = {
   signedOut: "The app is not signed in to its fwai account; the user signs in there first.",
   token: "The app could not get its account's relay token",
   offline: "The relay could not be reached from the app (offline).",
+  unknown:
+    "The app sent it but no answer came back, so it may or may not have happened. Read the group again before retrying.",
   signing: "The app could not sign its relay request",
   refused: "The relay refused it with this account",
   missing: "The group has no such AI",
@@ -42,13 +44,14 @@ export const fwaiGroupAiFailureText = (error: unknown): string => {
     return `${AGENT_TEXT.missing}: ${(error as FwaiGroupAiBotMissingError).botId}.`;
   }
   if (tag === "ChatStaleError") return AGENT_TEXT.stale;
+  if (isClientOperationUnknown(error)) return AGENT_TEXT.unknown;
   const reason = (error as { readonly reason?: unknown } | null | undefined)?.reason;
   if (tag === "ConnectionBlockedError" && reason === "authentication") return AGENT_TEXT.signedOut;
   if (tag === "ConnectionBlockedError" || tag === "ConnectionTransientError") {
     return `${AGENT_TEXT.token} (${String(reason)}).`;
   }
   const failure = RelayChatConversations.chatFailure(error);
-  if (failure === "offline") return AGENT_TEXT.offline;
+  if (failure === "offline" || failure === "no_network") return AGENT_TEXT.offline;
   if (tag?.startsWith("ManagedRelay") === true && tag !== "ManagedRelayRequestFailedError") {
     return `${AGENT_TEXT.signing} (${tag}).`;
   }
@@ -62,14 +65,6 @@ const viewOf = (conversationId: string, response: RelayChatBotsResponse): FwaiGr
   failedDeliveries: response.failedDeliveries ?? [],
   schedules: response.schedules,
 });
-
-const mergedPolicy = (base: ChatBotPolicy, change: FwaiGroupAiPolicyChange): ChatBotPolicy => {
-  const next = { ...base };
-  for (const [key, value] of Object.entries(change)) {
-    if (value !== undefined) Object.assign(next, { [key]: value });
-  }
-  return next;
-};
 
 /** Runs one operation with the signed-in account; answers with each group it touched as it is now. */
 const runFwaiGroupAiOperation = Effect.fn("fwai.clientActions.groupAi")(function* (
@@ -107,7 +102,7 @@ const runFwaiGroupAiOperation = Effect.fn("fwai.clientActions.groupAi")(function
         if (bot === undefined) {
           return yield* new FwaiGroupAiBotMissingError({ botId: operation.botId });
         }
-        change = { ...rest, policy: mergedPolicy(bot.policy, policy) };
+        change = { ...rest, policy: mergedChatBotPolicy(bot.policy, policy) };
       }
       const response = yield* chat.updateBot(operation.conversationId, operation.botId, change);
       return [viewOf(operation.conversationId, response)];

@@ -7,7 +7,7 @@ import { scopedThreadKey } from "../../environment/scoped.ts";
 import {
   answeredInlineQuestionCount,
   composeInlineOptionsMessage,
-  formatInlineOptionsAnswer,
+  inlineOptionsAnswerFor,
   inlineOptionsSendOnPick,
   inlineOptionsStatus,
   NO_INLINE_OPTIONS_ANSWERS,
@@ -167,7 +167,7 @@ export function makeInlineOptionsStore(registry: AtomRegistry.AtomRegistry) {
     const draft = pendingDraft(registry.get(draftAtom(scopedThreadKey(ref))), timeline);
     if (draft === null) return typed;
     return composeInlineOptionsMessage(
-      formatInlineOptionsAnswer(draft.questions, draft.answers),
+      inlineOptionsAnswerFor(timeline, draft.messageId, draft.questions, draft.answers),
       typed,
     );
   };
@@ -213,14 +213,19 @@ export function makeInlineOptionsStore(registry: AtomRegistry.AtomRegistry) {
 
 export type InlineOptionsStore = ReturnType<typeof makeInlineOptionsStore>;
 
-/** `draft` when it holds picks on a reply that still takes answers. */
+/** The picks of `draft` still to be sent: on a reply that takes answers, for its open questions. */
 export function pendingDraft(
   draft: InlineOptionsDraft | null,
   timeline: ReadonlyArray<InlineOptionsTimelineMessage>,
 ): InlineOptionsDraft | null {
-  return draft !== null &&
-    answeredInlineQuestionCount(draft.questions, draft.answers) > 0 &&
-    inlineOptionsStatus(timeline, draft.messageId).kind === "answerable"
-    ? draft
-    : null;
+  if (draft === null) return null;
+  const status = inlineOptionsStatus(timeline, draft.messageId);
+  if (status.kind !== "answerable") return null;
+  const { settled } = status;
+  const questions =
+    settled === undefined
+      ? draft.questions
+      : draft.questions.filter(({ id }) => !settled.ids.has(id));
+  if (answeredInlineQuestionCount(questions, draft.answers) === 0) return null;
+  return questions === draft.questions ? draft : { ...draft, questions };
 }

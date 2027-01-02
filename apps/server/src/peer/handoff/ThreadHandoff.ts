@@ -42,6 +42,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
+import { handoffWakeFields } from "./fwaiHandoffWake.ts"; // fwai:
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import { projectFolders } from "../../workspace/WorkspaceFolders.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
@@ -288,6 +289,7 @@ const make = Effect.gen(function* () {
         dispatchMode: { type: "queue_after_active" },
         createdBy: "agent",
         creationSource: "server",
+        ...(yield* handoffWakeFields(threads, threadId, failed.handoffId)), // fwai: as the run that asked
       });
     }).pipe(Effect.ignoreCause({ log: true }));
   });

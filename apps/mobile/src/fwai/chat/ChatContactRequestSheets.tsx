@@ -9,8 +9,10 @@ import {
   chatAddContactSucceeded,
   chatContactRequestCard,
   chatContactRequestCopy,
+  chatActionEnd,
   chatFailureTextWithOrganization,
   RelayChatConversations,
+  type ChatActionEnd,
 } from "@t3tools/client-runtime/state/chat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
@@ -169,18 +171,21 @@ export function ChatAddContactSheet() {
   );
 }
 
-/** Accept, ignore, block or withdraw; returns whether it went through. */
+/** Accept, ignore, block or withdraw; returns how it ended. */
 export function useContactRequestActions() {
   const m = useMessages();
   const accept = useAtomCommand(chat.acceptContactRequest, { reportFailure: false });
   const ignore = useAtomCommand(chat.ignoreContactRequest, { reportFailure: false });
   const block = useAtomCommand(chat.blockContactRequest, { reportFailure: false });
   const withdraw = useAtomCommand(chat.withdrawContactRequest, { reportFailure: false });
-  return async (card: ChatContactRequestCard, action: ChatContactRequestAction) => {
+  return async (
+    card: ChatContactRequestCard,
+    action: ChatContactRequestAction,
+  ): Promise<ChatActionEnd> => {
     const result = await { accept, ignore, block, withdraw }[action](card.id);
     if (result._tag === "Failure") {
       reportChatResult(result);
-      return false;
+      return chatActionEnd(result);
     }
     const note =
       action === "accept"
@@ -191,7 +196,7 @@ export function useContactRequestActions() {
             ? chatContactRequestCopy.blocked(card.name, m)
             : null;
     if (note !== null) showChatNotice(note);
-    return true;
+    return "done";
   };
 }
 
@@ -216,9 +221,10 @@ function RequestActions(props: {
   const [busy, setBusy] = useState<ChatContactRequestAction | null>(null);
   const run = (action: ChatContactRequestAction) => {
     setBusy(action);
-    void act(props.card, action).then((done) => {
-      if (done) props.onDone?.();
-      else setBusy(null);
+    void act(props.card, action).then((end) => {
+      // Unknown closes the sheet too; a card waits for the next sync to show what happened.
+      if (end !== "failed") props.onDone?.();
+      if (end !== "done") setBusy(null);
     });
   };
   const order: ReadonlyArray<ChatContactRequestAction> = props.blockInMenu

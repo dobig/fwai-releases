@@ -1,8 +1,8 @@
 import type { DesktopFwaiGatewayRequest, DesktopFwaiGatewayResponse } from "@t3tools/contracts";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { FWAI_DEFAULT_GATEWAY_URL, normalizeFwaiGatewayUrl } from "@t3tools/shared/fwaiGateway";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -200,7 +200,6 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* SecureRandom.SecureRandom;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const sessionPath = path.join(environment.stateDir, "fwai-account-session.json");
   const writeError =
@@ -242,15 +241,11 @@ export const make = Effect.gen(function* () {
     const encoded = yield* encodeEncryptedSessionDocument({ version: 1, encryptedSession }).pipe(
       Effect.mapError(writeError("encode")),
     );
-    const suffix = (yield* crypto.uuidV4()).replace(/-/g, "");
-    const tempPath = `${sessionPath}.${suffix}.tmp`;
-    yield* Effect.gen(function* () {
-      yield* fileSystem.makeDirectory(path.dirname(sessionPath), { recursive: true });
-      yield* fileSystem.writeFileString(tempPath, `${encoded}\n`, { mode: 0o600 });
-      yield* fileSystem.rename(tempPath, sessionPath);
-    }).pipe(
+    // New files are created owner-only (0600); a save keeps the mode of the file it replaces.
+    yield* writeFileStringAtomically({ filePath: sessionPath, contents: `${encoded}\n` }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
       Effect.mapError(writeError("write")),
-      Effect.ensuring(fileSystem.remove(tempPath, { force: true }).pipe(Effect.ignore)),
     );
   });
 

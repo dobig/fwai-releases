@@ -34,6 +34,7 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import * as FwaiThreadActions from "../../fwai/threadToolActions.ts"; // fwai:
+import { questionNumbersFor } from "../../fwai/jobs/questionNumbers.ts"; // fwai:
 import * as FwaiThreadShares from "../../fwai/sharing/threadShares.ts"; // fwai:
 import * as FwaiCallerRun from "../../fwai/callerRun.ts"; // fwai:
 import * as AgentWindowSearch from "../../fwai/agentWindowSearch.ts"; // fwai:
@@ -374,7 +375,11 @@ const upstreamHandlers: FwaiThreadActions.UpstreamHandlers = /* fwai: */ {
         }
         const requestId = yield* required(input.requestId, "requestId");
         const { item } = yield* readQuestion({ threadId: input.threadId, requestId });
-        return { requestId, questions: item.questions };
+        return {
+          requestId,
+          questions: item.questions,
+          ...(yield* questionNumbersFor(input.threadId, requestId)), // fwai:
+        };
       }),
     ),
     writesThread((input) =>

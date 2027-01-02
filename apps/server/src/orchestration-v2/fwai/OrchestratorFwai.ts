@@ -1,14 +1,15 @@
-import type {
-  NodeId,
-  OrchestrationV2Command,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadProjection,
-  RunId,
-  ThreadId,
+import {
+  isProviderNativeSubagentThread,
+  type NodeId,
+  type OrchestrationV2Command,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
+  type RunId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Quiescence from "@t3tools/shared/Quiescence";
@@ -18,10 +19,13 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 
 import { isAgentWindowThreadId } from "../../personalAgent/personalAgentPolicy.ts";
+import { WINDOW_LINK_REFUSAL, windowLinkVerdict } from "../../personalAgent/jobs/windowLinks.ts";
 import { makeFixedWindowMode } from "../../personalAgent/windowMode.ts";
 import { isActiveRun } from "../CommandPolicy.ts";
 import * as FwaiFields from "./fwaiFields.ts";
 import { fromBeforeOwner } from "./windowAttendance.ts";
+import { answerClientFields } from "./watchOriginClient.ts";
+import { sourceClientFields } from "./wakeSourceClient.ts";
 import type { PendingOrchestrationEffectV2 } from "../EffectOutbox.ts";
 import {
   OrchestratorDispatchError,
@@ -39,6 +43,7 @@ import {
 } from "../ThreadShareDecider.ts";
 
 export { makeAgentWindowReminderGate } from "./agentWindowReminderGate.ts";
+export { makeLinkRunStartHolds, type LinkRunStartHold } from "./linkRunStartHolds.ts";
 
 // fwai's orchestration on top of upstream's Orchestrator: thread shares (#20), the account a run
 // acts for (#20) and linked-thread tasks (#21). Orchestrator.ts builds it once and calls it from
@@ -85,7 +90,20 @@ type WorktreeKeptCommand = Extract<
   OrchestrationV2ServerCommand,
   { readonly type: "delegated_task.worktree-kept" }
 >;
-export type FwaiDispatchCommand = ThreadShareCommand | LinkTaskCommand | WorktreeKeptCommand;
+type ScheduledTaskEmptyRunCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "scheduled_task.empty-run" }
+>;
+type ReplyCompletedCommand = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "agent_window.reply-completed" }
+>;
+export type FwaiDispatchCommand =
+  | ThreadShareCommand
+  | LinkTaskCommand
+  | WorktreeKeptCommand
+  | ScheduledTaskEmptyRunCommand
+  | ReplyCompletedCommand;
 
 interface DelegatedCompletionPlan {
   readonly task: OrchestrationV2Subagent;
@@ -95,6 +113,7 @@ interface DelegatedCompletionPlan {
 }
 
 export { makeOwnerJoined } from "./windowAttendance.ts";
+export { makeSteerClient } from "./steerOriginClient.ts";
 
 /** Orchestrator internals fwai reuses; each error channel is whatever Orchestrator's has. */
 export interface OrchestratorFwaiDeps<
@@ -203,13 +222,24 @@ export const replyOnlyInterrupt = (
       } as const);
 };
 
-/** Orchestrator's `dispatch`, with Stop in the agent's window ending the reply only. */
+/**
+ * Orchestrator's `dispatch`, with Stop in the agent's window ending the reply only, and nothing of
+ * a repository linked to that window (`windowLinks.ts`).
+ */
 export const endingReplyOnly =
   <Command extends { readonly type: string }, A, E, R>(
     dispatch: (command: Command) => Effect.Effect<A, E, R>,
   ) =>
-  (command: Command): Effect.Effect<A, E, R> =>
-    dispatch(stopEndingReplyOnly(command));
+  (command: Command): Effect.Effect<A, E | OrchestratorDispatchError, R> => {
+    const verdict = windowLinkVerdict(command as unknown as OrchestrationV2ServerCommand);
+    if (verdict.type === "refuse") {
+      const { commandId, type } = command as unknown as OrchestrationV2ServerCommand;
+      return Effect.fail(
+        new OrchestratorDispatchError({ commandId, commandType: type, cause: WINDOW_LINK_REFUSAL }),
+      );
+    }
+    return dispatch(stopEndingReplyOnly(verdict.command as unknown as Command));
+  };
 
 /** Orchestrator's `dispatch`, with the mode of the agent's window fixed (`windowMode.ts`). */
 export const fixedWindowMode = (
@@ -337,7 +367,31 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
         runStatuses: ["preparing", "starting", "running", "waiting"],
       })
       .pipe(Effect.orElseSucceed(() => ({ runs: [] as ReadonlyArray<OrchestrationV2Run> })));
-    return from(sender.runs.find(isActiveRun));
+    const senderRun = sender.runs.find(isActiveRun);
+    const identity = from(senderRun);
+    // A task the sender delegated borrows its owner turn's client, as the task's first run did.
+    const lent = sourceClientFields({
+      ...identity,
+      originClientSessionId: senderRun?.originClientSessionId,
+    });
+    return command.originClientSessionId === undefined &&
+      lent.originClientSessionId !== undefined &&
+      (yield* isOwnTask(command.threadId, command.senderThreadId))
+      ? { ...identity, ...lent }
+      : identity;
+  });
+
+  /** Whether `threadId` is a task `senderThreadId` delegated (`delegate_task`'s child). */
+  const isOwnTask = Effect.fnUntraced(function* (threadId: ThreadId, senderThreadId: ThreadId) {
+    const thread = yield* projectionStore
+      .getThread(threadId)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    return (
+      thread !== undefined &&
+      thread.lineage.relationshipToParent === "subagent" &&
+      thread.lineage.parentThreadId === senderThreadId &&
+      !isProviderNativeSubagentThread(thread)
+    );
   });
 
   /**
@@ -355,10 +409,12 @@ export const makeActingAccounts = (projectionStore: ProjectionStoreV2["Service"]
         : yield* projectionStore
             .getRun(command.threadId, askingRunId)
             .pipe(Effect.orElseSucceed(() => undefined));
+    const identity = FwaiFields.narrowedIdentity([command, asking]);
     return {
-      ...FwaiFields.narrowedIdentity([command, asking]),
+      ...identity,
       // An agent's answer is not its user's word in that thread.
       ...(command.createdBy === "agent" ? { createdBy: command.createdBy } : {}),
+      ...answerClientFields(command, identity),
     };
   });
 
@@ -767,6 +823,181 @@ export const makeOrchestratorFwai = <
     },
   );
 
+  const dispatchReplyCompleted = Effect.fn("orchestrationV2.dispatch.replyCompleted")(function* (
+    command: ReplyCompletedCommand,
+    events: Events,
+  ) {
+    const { messageId, runId, text, threadId } = command;
+    const projection = yield* projectionStore
+      .getThreadRecords(threadId, ["runs", "messages", "turnItems"], {
+        runIds: [runId],
+        messageRoles: ["assistant"],
+        messageRunIds: [runId],
+        turnItemRunId: runId,
+        turnItemTypes: ["assistant_message"],
+      })
+      .pipe(mapDispatchError(command));
+    const run = projection.runs.find((candidate) => candidate.id === runId);
+    if (run === undefined || run.status !== "completed") {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Run ${runId} has not completed.`,
+      });
+    }
+    const now = yield* DateTime.now;
+    const message = projection.messages.find(({ id }) => id === messageId);
+    const item = projection.turnItems.find(
+      (entry) => entry.type === "assistant_message" && entry.messageId === messageId,
+    );
+    const nodeId = message?.nodeId ?? run.rootNodeId;
+    const scope = {
+      threadId,
+      runId,
+      ...(nodeId === null ? {} : { nodeId }),
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: now,
+    };
+    const emitEvent = emit(events, command);
+    yield* emitEvent({
+      ...scope,
+      type: "message.updated",
+      payload: {
+        ...(message ?? {
+          id: messageId,
+          threadId,
+          runId,
+          nodeId,
+          role: "assistant" as const,
+          attachments: [],
+          createdBy: "agent" as const,
+          creationSource: "provider" as const,
+          createdAt: now,
+        }),
+        text,
+        streaming: false,
+        updatedAt: now,
+      },
+    });
+    yield* emitEvent({
+      ...scope,
+      type: "turn-item.updated",
+      payload: {
+        ...(item?.type === "assistant_message"
+          ? item
+          : {
+              id: idAllocator.derive.runSignalTurnItem({ runId, signal: "fwai-asked" }),
+              threadId,
+              runId,
+              nodeId,
+              providerThreadId: run.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: yield* nextTurnItemOrdinal(projection),
+              status: "completed" as const,
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              type: "assistant_message" as const,
+              messageId,
+            }),
+        text,
+        streaming: false,
+        updatedAt: now,
+      },
+    });
+  });
+
+  const dispatchScheduledTaskEmptyRun = Effect.fn("orchestrationV2.dispatch.scheduledTaskEmptyRun")(
+    function* (command: ScheduledTaskEmptyRunCommand, events: Events) {
+      const projection = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs", "turnItems"], {
+          runIds: [command.runId],
+          turnItemRunId: command.runId,
+          turnItemTypes: ["system_notice", "error"],
+        })
+        .pipe(mapDispatchError(command));
+      const run = projection.runs.find((candidate) => candidate.id === command.runId);
+      const itemId = idAllocator.derive.runSignalTurnItem({
+        runId: command.runId,
+        signal: `fwai-empty-run:${command.outcome}`,
+      });
+      const refusal =
+        run === undefined || run.status !== "completed"
+          ? `Run ${command.runId} has not completed.`
+          : projection.turnItems.some((item) => item.id === itemId)
+            ? `Run ${command.runId} is already noted.`
+            : null;
+      if (refusal !== null || run === undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: refusal,
+        });
+      }
+      const now = yield* DateTime.now;
+      const scope = {
+        threadId: command.threadId,
+        runId: run.id,
+        ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+      };
+      const base = {
+        id: itemId,
+        threadId: command.threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        providerThreadId: run.providerThreadId,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: yield* nextTurnItemOrdinal(projection),
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      };
+      const emitEvent = emit(events, command);
+      if (command.outcome === "retrying") {
+        yield* emitEvent({
+          ...scope,
+          type: "turn-item.updated",
+          payload: {
+            ...base,
+            type: "system_notice",
+            status: "completed",
+            level: "info",
+            title: "Retrying once",
+            message: command.message,
+          },
+        });
+        return;
+      }
+      yield* emitEvent({
+        ...scope,
+        type: "turn-item.updated",
+        payload: {
+          ...base,
+          type: "error",
+          status: "failed",
+          title: "Run did nothing",
+          failure: {
+            class: "unknown",
+            message: command.message,
+            code: "fwai_webhook_empty_run",
+            retryable: false,
+          },
+        },
+      });
+      yield* emitEvent({
+        ...scope,
+        type: "run.updated",
+        payload: { ...run, status: "failed" },
+      });
+    },
+  );
+
   /** Callers hold the requester's dispatch lock, as for a child's parent. */
   const finalizeLinkTask = Effect.fn("Orchestrator.finalizeLinkTask")(function* (
     assigneeThreadId: ThreadId,
@@ -975,6 +1206,10 @@ export const makeOrchestratorFwai = <
         return dispatchLinkTaskMarkStopped(command, events);
       case "delegated_task.worktree-kept":
         return dispatchDelegatedWorktreeKept(command, events);
+      case "scheduled_task.empty-run":
+        return dispatchScheduledTaskEmptyRun(command, events);
+      case "agent_window.reply-completed":
+        return dispatchReplyCompleted(command, events);
     }
   };
 

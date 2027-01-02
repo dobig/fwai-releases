@@ -1,8 +1,10 @@
-import { FwaiChatStore } from "@t3tools/client-runtime/state/chat";
+import { FwaiChatStore, FwaiClientSync } from "@t3tools/client-runtime/state/chat";
 import type { ChatMessage } from "@t3tools/contracts";
 import * as Layer from "effect/Layer";
 
+import { FWAI_WEB_ENVIRONMENT } from "../fwaiFeatureEnvironment";
 import { type ChatBlobScope, closeBlobScope, makeBlobScope } from "./chatBlobUrls";
+import { layerWebChatOutbox } from "./chatOutboxStore";
 
 // fwai: chat history on web and desktop, one IndexedDB database per account
 // (`fwai-chat:<sha256(account)[0..16]>`); desktop's `fwai://app` origin keeps it in userData.
@@ -304,7 +306,13 @@ export const webChatStoreFactory: FwaiChatStore.ChatStoreFactory = {
  * Component tests share one browser origin across files and reuse conversation ids, so they keep
  * chat history in memory; the IndexedDB store has its own tests (chatLocalStore.browser.test.ts).
  */
-export const layerWebChatStore = Layer.succeed(
-  FwaiChatStore.FwaiChatStore,
-  import.meta.env.MODE === "test" ? testChatStoreFactory : webChatStoreFactory,
+export const layerWebChatStore = Layer.mergeAll(
+  Layer.succeed(
+    FwaiChatStore.FwaiChatStore,
+    import.meta.env.MODE === "test" ? testChatStoreFactory : webChatStoreFactory,
+  ),
+  // The stage chat reads on the message channel by (`clientSync`); desktop windows are this bundle.
+  Layer.succeed(FwaiClientSync.ClientSyncEnvironment, FWAI_WEB_ENVIRONMENT),
+  // Unsent messages, apart from the history so its schema version stays as it is.
+  layerWebChatOutbox,
 );

@@ -166,8 +166,9 @@ export const ChatBotScheduleFireResultMessage = defineEvent(
 // Computer → relay.
 
 /**
- * Where a delivery stands on the computer, whole: `background` left out is none, as null is.
- * Key `deliveryId`.
+ * Where a delivery stands on the computer, whole: `background` left out is none, as null is. Key
+ * `deliveryId`. Of the `running` ones, only the start of its model carries `threadId`: the relay
+ * checks it all again, and cancels and refuses `closed` one that may not run.
  */
 export const ChatBotDeliveryStateBody = Schema.Struct({
   deliveryId: ChatBotDeliveryId,

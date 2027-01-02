@@ -204,16 +204,6 @@ describe("fwai-merge-pr.sh", () => {
     ]);
   });
 
-  it("merges an upstream-sync PR with a merge commit", () => {
-    const t = setup();
-    t.ciRun(head, "completed", "success");
-    t.pr.labels.push({ name: "upstream-sync" });
-    const result = t.run("5");
-    expect(result.code).toBe(0);
-    expect(result.calls[0]).toContain("--merge");
-    expect(result.calls[0]).not.toContain("--squash");
-  });
-
   it.each([
     ["missing", () => undefined, 20, "no fwai CI check"],
     [
@@ -328,8 +318,8 @@ describe("fwai-merge-pr.sh", () => {
       "failed",
       {
         __typename: "CheckRun",
-        workflowName: "fwai message channel",
-        name: "tests",
+        workflowName: "fwai upstream drift",
+        name: "Upstream drift",
         status: "COMPLETED",
         conclusion: "FAILURE",
       },
@@ -340,8 +330,8 @@ describe("fwai-merge-pr.sh", () => {
       "running",
       {
         __typename: "CheckRun",
-        workflowName: "fwai message channel",
-        name: "tests",
+        workflowName: "fwai upstream drift",
+        name: "Upstream drift",
         status: "IN_PROGRESS",
       },
       27,

@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 
 import * as FwaiAttestation from "../../../fwaiGateway/FwaiAttestation.ts";
+import { jobsGoLive } from "../../../personalAgent/jobs/jobsLive.ts";
 import * as ProviderReplayHarness from "../../../../testkit/ProviderReplayHarness.ts";
 import * as CodexAdapter from "../CodexAdapter.ts";
 import {
@@ -19,6 +20,7 @@ import {
   makeFakeCodexClient,
   type FakeCodexClientOptions,
 } from "../CodexFakeClient.ts";
+import * as FwaiCodex from "./codexAdapter.ts";
 
 const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
 const ATTESTATION_KEY = `model_providers.fwai_gateway.http_headers.${FWAI_ATTESTATION_HEADER}`;
@@ -35,7 +37,7 @@ const RUNTIME_POLICY = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
 const layer = Layer.mergeAll(
   AdapterHarness.testLayer(),
   Layer.succeed(FwaiAttestation.FwaiAttestation, {
-    registration: Effect.succeed(null),
+    registration: () => Effect.succeed(null),
     report: () => Effect.void,
     sign: () => Effect.succeedSome({ token: "signed", expiresAtMs: 4_102_444_800_000 }),
   }),
@@ -209,5 +211,50 @@ describe("CodexAdapter on the fwai Gateway", () => {
       assert.equal(resumes.length, 1);
       assert.equal(configOf(resumes[0]?.params)[ATTESTATION_KEY], "signed");
     }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+});
+
+describe("CodexAdapter in fwai Bot's window", () => {
+  it.effect("gives the window's thread no hook of fwai's and asks Codex nothing for one", () =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(Effect.sync(jobsGoLive), (off) => Effect.sync(off));
+      const asked: Array<string> = [];
+      // A Codex that would name and hash a hook, as the old lookup stop asked it to.
+      const raw = {
+        request: (method: string) =>
+          Effect.sync(() => {
+            asked.push(method);
+            switch (method) {
+              case "config/read":
+                return { layers: [{ name: { type: "sessionFlags" }, config: { hooks: {} } }] };
+              case "thread/start":
+                return { thread: { id: "probe" } };
+              case "hooks/list":
+                return {
+                  data: [
+                    {
+                      hooks: [
+                        {
+                          key: "flags:0",
+                          currentHash: "sha256:1",
+                          source: "sessionFlags",
+                          tool: "fwai_code_lookup_gate",
+                        },
+                      ],
+                    },
+                  ],
+                };
+              default:
+                return {};
+            }
+          }),
+      };
+      const client = { request: () => Effect.succeed({ config: {} }), raw };
+      const fwai = yield* FwaiCodex.attestation(Effect.void, client, {});
+      const window = "personal-agent-00000000-0000-4000-8000-000000001085";
+      const config = yield* fwai.of({ runtimePolicy: { cwd: "/home/user/agent" } }, "n", window);
+      assert.notProperty(config, "hooks");
+      assert.isEmpty(asked);
+    }).pipe(Effect.scoped),
   );
 });

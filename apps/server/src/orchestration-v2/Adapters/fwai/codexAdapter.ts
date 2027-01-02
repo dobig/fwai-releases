@@ -7,6 +7,7 @@ import {
   FWAI_RUN_ON_LOCAL_TOOL,
   agentMcpToolName,
 } from "@t3tools/shared/fwaiMcpNames";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -15,12 +16,16 @@ import * as Ref from "effect/Ref";
 import { GROUP_SCHEDULE_TOOLS } from "../../../chatBot/groupScheduleTools.ts";
 import { attestationRenewalDue } from "../../../fwaiGateway/attestationHeaders.ts";
 import { attestCodexThreadConfig } from "../../../fwaiGateway/codexAttestation.ts";
+import { withLoopbackDirect } from "../../../fwaiGateway/CodexAttestationRelay.ts";
 import {
   CODEX_GATEWAY_PROVIDER_ID,
   FWAI_GATEWAY_PROJECT_ENV,
   isFwaiGatewayRouted,
 } from "../../../fwaiGateway/routeEnv.ts";
-import { agentWindowInstructions } from "../../../personalAgent/agentWindowInstructions.ts";
+import {
+  agentWindowInstructions,
+  agentWindowJobInstructions,
+} from "../../../personalAgent/agentWindowInstructions.ts";
 import { pluginToolsRevision } from "../../../fwai/plugins/tools/pluginToolsRevision.ts";
 
 /** The names the adapter registers the built-in MCP server under. */
@@ -108,6 +113,8 @@ export const attestation = Effect.fnUntraced(function* <E1, E2>(
       params: { readonly includeLayers: boolean; readonly cwd?: string },
     ) => Effect.Effect<{ readonly config: Readonly<Record<string, unknown>> }, E2>;
   },
+  /** The environment Codex runs with: the resolved runtime's, else the adapter's. */
+  runtime: { readonly environment?: NodeJS.ProcessEnv | undefined },
 ) {
   const expiresAt = yield* Ref.make<number | null>(null);
   const thread = (
@@ -123,6 +130,7 @@ export const attestation = Effect.fnUntraced(function* <E1, E2>(
         Effect.map((response) => response.config),
       ),
       { ...(sid === undefined ? {} : { sid }), ...(thr == null ? {} : { thr }) },
+      runtime.environment,
     ).pipe(
       Effect.tap(({ expiresAtMs }) =>
         expiresAtMs === null
@@ -147,6 +155,10 @@ export const attestation = Effect.fnUntraced(function* <E1, E2>(
     }),
   };
 });
+
+/** Keeps loopback off the app-server's proxies, so Codex reaches the relay. */
+export const loopbackDirect = (environment: NodeJS.ProcessEnv) =>
+  Effect.map(HostProcess.Platform, (platform) => withLoopbackDirect(environment, platform));
 
 const OWN_SERVERS: ReadonlySet<string> = new Set([MCP_SERVER_NAME, DIRECT_MCP_SERVER_NAME]);
 
@@ -192,7 +204,14 @@ export const agentWindow = (input: {
     input.hasT3Mcp === true
       ? agentWindowInstructions(input.fwaiThreadId, { toolSearch: false })
       : undefined;
-  return value === undefined ? {} : { z_fwai_agent_window: { kind: "application", value } };
+  if (value === undefined) return {};
+  const jobs = agentWindowJobInstructions(input.fwaiThreadId);
+  return {
+    z_fwai_agent_window: { kind: "application", value },
+    ...(jobs === undefined
+      ? {}
+      : { z_fwai_agent_window_jobs: { kind: "application" as const, value: jobs } }),
+  };
 };
 
 export { pluginToolsRevision };
