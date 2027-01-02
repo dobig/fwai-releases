@@ -170,10 +170,13 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
     readError: state.readError,
     isNotFile: false,
     isFile: true,
+    changedOnDisk: false,
+    isOverwriting: false,
     refresh: state.fileRefresh,
   }),
   getOptimisticProjectFileQueryData: () => state.optimistic,
   getUnsavedProjectFileQueryData: () => null,
+  getUnsavedProjectFile: () => state.optimistic && { saved: false, data: state.optimistic },
   setProjectFileQueryData: (
     _environmentId: EnvironmentId,
     _cwd: string,

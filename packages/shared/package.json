@@ -289,6 +289,10 @@
       "types": "./src/relayAuth.ts",
       "import": "./src/relayAuth.ts"
     },
+    "./fwaiFileContentRevision": {
+      "types": "./src/fwaiFileContentRevision.ts",
+      "import": "./src/fwaiFileContentRevision.ts"
+    },
     "./fwaiChatBotModel": {
       "types": "./src/fwaiChatBotModel.ts",
       "import": "./src/fwaiChatBotModel.ts"

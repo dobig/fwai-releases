@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
+import { FwaiProjectWriteFileFields } from "./fwai/projectWriteFile.ts"; // fwai:
 import { ModelSelection } from "./modelSelection.ts";
 import {
   CommandId,
@@ -506,6 +507,7 @@ export const ProjectFileFailure = Schema.Literals([
   "resolved_path_outside_root",
   "path_not_file",
   "binary_file",
+  "changed_on_disk", // fwai: only for a write that names `ifRevisions`
   "operation_failed",
 ]);
 export type ProjectFileFailure = typeof ProjectFileFailure.Type;
@@ -562,6 +564,7 @@ export const ProjectWriteFileInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   contents: Schema.String,
+  ...FwaiProjectWriteFileFields, // fwai: stale-save guard
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 

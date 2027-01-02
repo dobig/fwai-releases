@@ -31,6 +31,10 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
   ...(await original()),
   confirmProjectFileQueryData: () => true,
   getUnsavedProjectFileQueryData: getUnsavedFile,
+  getUnsavedProjectFile: () => {
+    const data = getUnsavedFile();
+    return data === null ? null : { saved: false, data };
+  },
 }));
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
