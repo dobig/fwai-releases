@@ -25,6 +25,7 @@ import {
   until,
   watch,
 } from "./testkit/chatConversations.ts";
+import { CLIENT_SYNC_DEV_ONLY } from "./testkit/fwaiFeatureStages.ts";
 
 // Chat's reads on the clients' message channel: what the device asks for and how often, what
 // it applies when pushes and reads cross, and that it reads the old way where the channel is not.
@@ -297,7 +298,7 @@ describe("chat on the message channel", () => {
 
   it.effect("reads the old way when the switch is closed", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ sync: "prod" });
+      const harness = yield* makeHarness({ sync: "prod", syncStages: CLIENT_SYNC_DEV_ONLY });
       yield* Effect.gen(function* () {
         const chat = yield* service;
         yield* until(chat.conversations, (state) => state.loaded);

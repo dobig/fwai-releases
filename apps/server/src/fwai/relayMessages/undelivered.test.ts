@@ -43,13 +43,18 @@ const Note = defineRelayMessageType({
 });
 const binding = { relayUrl: "https://relay.example.test", accountId: "acct", credential: "cred" };
 
-const withStage = (environment: FwaiStage) =>
-  Effect.provideService(FwaiFeatureGate, {
-    environment,
-    stages: FWAI_FEATURE_STAGES,
-    rpcs: {},
-    httpPaths: {},
-  });
+const withStage = (
+  environment: FwaiStage,
+  stages: Readonly<Record<string, FwaiStage>> = FWAI_FEATURE_STAGES,
+) => Effect.provideService(FwaiFeatureGate, { environment, stages, rpcs: {}, httpPaths: {} });
+
+/** The table as before these features opened on staging and prod. */
+const DEV_ONLY = {
+  ...FWAI_FEATURE_STAGES,
+  shareMessages: "dev",
+  linkMessages: "dev",
+  vaultMessages: "dev",
+} as const;
 
 /** The first sync request a channel with these types makes, if any within an hour. */
 const firstRequest = (types: ReadonlyArray<RelayMessageTypes.DesktopMessageHandling<unknown>>) =>
@@ -101,11 +106,12 @@ const notice = (type: string): RelayUndeliveredBody => ({
 
 it.effect("registers only the vault hint, where its switch is open, so nothing more is sent", () =>
   Effect.gen(function* () {
-    for (const [stage, open] of [
-      ["dev", ["vault.changed"]],
-      ["prod", []],
+    for (const [stage, stages, open] of [
+      ["dev", DEV_ONLY, ["vault.changed"]],
+      ["prod", DEV_ONLY, []],
+      ["prod", FWAI_FEATURE_STAGES, ["vault.changed"]],
     ] as const) {
-      const features = yield* featureDesktopMessages().pipe(withStage(stage));
+      const features = yield* featureDesktopMessages().pipe(withStage(stage, stages));
       assert.deepStrictEqual(
         features.map((feature) => feature.definition.type),
         [...open],
@@ -123,7 +129,7 @@ it.effect("registers only the vault hint, where its switch is open, so nothing m
     }
     // Closed, they leave the channel silent.
     assert.strictEqual(
-      (yield* firstRequest(yield* featureDesktopMessages().pipe(withStage("prod"))))._tag,
+      (yield* firstRequest(yield* featureDesktopMessages().pipe(withStage("prod", DEV_ONLY))))._tag,
       "None",
     );
   }).pipe(Effect.scoped),
@@ -145,18 +151,17 @@ it.effect("registers a feature's types only where its stage is open", () =>
       linkMessages: Effect.succeed(typeOf("link.view")),
       vaultMessages: Effect.succeed(typeOf("vault.changed")),
     };
-    const registered = (stage: FwaiStage) =>
+    const registered = (stage: FwaiStage, stages: Readonly<Record<string, FwaiStage>>) =>
       featureDesktopMessages(features).pipe(
-        withStage(stage),
+        withStage(stage, stages),
         Effect.map((types) => types.map((type) => type.definition.type)),
       );
-    assert.deepStrictEqual(yield* registered("dev"), [
-      "share.grants",
-      "link.view",
-      "vault.changed",
-    ]);
-    assert.deepStrictEqual(yield* registered("staging"), []);
-    assert.deepStrictEqual(yield* registered("prod"), []);
+    const all = ["share.grants", "link.view", "vault.changed"];
+    assert.deepStrictEqual(yield* registered("dev", DEV_ONLY), all);
+    assert.deepStrictEqual(yield* registered("staging", DEV_ONLY), []);
+    assert.deepStrictEqual(yield* registered("prod", DEV_ONLY), []);
+    assert.deepStrictEqual(yield* registered("staging", FWAI_FEATURE_STAGES), all);
+    assert.deepStrictEqual(yield* registered("prod", FWAI_FEATURE_STAGES), all);
   }),
 );
 

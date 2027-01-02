@@ -55,10 +55,26 @@ describe("FWAI_FEATURE_STAGES", () => {
     expect(fwaiFeatureOpen("focus", "prod")).toBe(false);
   });
 
-  it("opens group AIs on the message channel on dev only", () => {
-    expect(FWAI_FEATURE_STAGES[CHAT_BOT_MESSAGES_FEATURE]).toBe("dev");
-    expect(fwaiFeatureOpen(CHAT_BOT_MESSAGES_FEATURE, "dev")).toBe(true);
-    expect(fwaiFeatureOpen(CHAT_BOT_MESSAGES_FEATURE, "staging")).toBe(false);
-    expect(fwaiFeatureOpen(CHAT_BOT_MESSAGES_FEATURE, "prod")).toBe(false);
+  it.each([
+    "agentMessages",
+    "clientSync",
+    CHAT_BOT_MESSAGES_FEATURE,
+    "shareMessages",
+    "linkMessages",
+    "vaultMessages",
+    "botJobs",
+  ] as const)("opens %s everywhere", (feature) => {
+    expect(FWAI_FEATURE_STAGES[feature]).toBe("prod");
+    for (const environment of ["dev", "staging", "prod"] as const) {
+      expect(fwaiFeatureOpen(feature, environment)).toBe(true);
+    }
+  });
+
+  it("keeps a feature closed where a table passed in says so", () => {
+    const stages = { ...FWAI_FEATURE_STAGES, clientSync: "dev" } as const;
+    expect(fwaiFeatureOpen("clientSync", "dev", stages)).toBe(true);
+    expect(fwaiFeatureOpen("clientSync", "staging", stages)).toBe(false);
+    expect(fwaiFeatureOpen("clientSync", "prod", stages)).toBe(false);
+    expect(fwaiFeatureOpen("clientSync", "prod", {})).toBe(false);
   });
 });

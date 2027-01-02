@@ -128,4 +128,29 @@ describe("this server's environment", () => {
   it("is local dev when run from source", () => {
     expect(FwaiFeatureGate.FWAI_SERVER_ENVIRONMENT).toBe("dev");
   });
+
+  it.effect.each(["staging", "prod"] as const)(
+    "a %s build serves every feature of the message channel",
+    (environment) =>
+      Effect.gen(function* () {
+        const features: ReadonlyArray<FwaiFeature> = [
+          "agentMessages",
+          "chatBotMessages",
+          "shareMessages",
+          "linkMessages",
+          "vaultMessages",
+        ];
+        for (const feature of features) {
+          expect(
+            yield* FwaiFeatureGate.fwaiServerFeatureOpen(feature).pipe(
+              Effect.provideService(FwaiFeatureGate.FwaiFeatureGate, {
+                ...FwaiFeatureGate.FwaiFeatureGate.defaultValue(),
+                environment,
+              }),
+            ),
+            feature,
+          ).toBe(true);
+        }
+      }),
+  );
 });

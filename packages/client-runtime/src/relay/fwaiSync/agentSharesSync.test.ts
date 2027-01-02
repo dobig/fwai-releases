@@ -44,7 +44,8 @@ import * as ManagedRelay from "../managedRelay.ts";
 import * as RelayPersonalAgent from "../personalAgent.ts";
 import * as SharedThreadEvents from "../sharedThreadEvents.ts";
 import * as RelaySharedThreads from "../sharedThreads.ts";
-import { ClientSyncEnvironment } from "./agentSharesSync.ts";
+import { CLIENT_SYNC_DEV_ONLY } from "../testkit/fwaiFeatureStages.ts";
+import { ClientSyncEnvironment, ClientSyncFeatureStages } from "./agentSharesSync.ts";
 import { operationHandler, topicHandler, type OperationOutcome } from "./clientSyncEngine.ts";
 import * as FwaiClientSync from "./clientSyncService.ts";
 
@@ -225,6 +226,8 @@ const answer = (model: RelayModel, request: RelayClientSyncRequest): RelayClient
 
 const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (input: {
   readonly environment: FwaiStage;
+  /** The stage table the engine opens by; the default is the shipped one. */
+  readonly stages?: Readonly<Record<string, FwaiStage>>;
   readonly entries?: ReadonlyArray<ConnectionCatalogEntry>;
 }) {
   const model: RelayModel = {
@@ -378,6 +381,7 @@ const makeHarness = Effect.fn("AgentSharesSyncTest.makeHarness")(function* (inpu
     }),
     Layer.succeed(Random.Random, { nextIntUnsafe: () => 0, nextDoubleUnsafe: () => 0.5 }),
     Layer.succeed(ClientSyncEnvironment, input.environment),
+    ...(input.stages === undefined ? [] : [Layer.succeed(ClientSyncFeatureStages, input.stages)]),
   );
   const layer = RelayPersonalAgent.layer.pipe(
     Layer.provideMerge(RelaySharedThreads.layer),
@@ -686,7 +690,7 @@ describe("shares and the personal agent on the message channel", () => {
 describe("the old endpoints take over", () => {
   it.effect("with the switch closed nothing calls the entry, and a decision runs once", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ environment: "prod" });
+      const harness = yield* makeHarness({ environment: "prod", stages: CLIENT_SYNC_DEV_ONLY });
       yield* Effect.gen(function* () {
         const { shared, agent } = yield* services;
         expect(shared.agentSync).toBeNull();
@@ -1077,7 +1081,7 @@ describe("one engine for chat, shares and the agent (#988)", () => {
 
   it.effect("with the switch closed chat, shares and the agent all read the old way", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ environment: "prod" });
+      const harness = yield* makeHarness({ environment: "prod", stages: CLIENT_SYNC_DEV_ONLY });
       yield* Effect.gen(function* () {
         yield* opened(harness);
         const { seen } = yield* followChat;
@@ -1187,7 +1191,7 @@ describe("one engine for chat, shares and the agent (#988)", () => {
 
   it.effect("the dev fixture's relay runs the one engine in any stage; others fall back", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({ environment: "prod" });
+      const harness = yield* makeHarness({ environment: "prod", stages: CLIENT_SYNC_DEV_ONLY });
       yield* Effect.gen(function* () {
         const { shared, agent } = yield* services;
         yield* opened(harness);

@@ -12,17 +12,17 @@ export const FWAI_FEATURE_STAGES = {
   /** The Focus view; users still turn it on in Labs. */
   focus: "staging",
   /** The personal agent on the message channel, with the handling computer as its record. */
-  agentMessages: "dev",
+  agentMessages: "prod",
   /** Phones, the web and desktop windows on the message channel. */
-  clientSync: "dev",
+  clientSync: "prod",
   /** Group AIs and group tasks on the message channel. */
-  chatBotMessages: "dev",
+  chatBotMessages: "prod",
   /** Thread shares' grants and status on the message channel. */
-  shareMessages: "dev",
+  shareMessages: "prod",
   /** Linked threads' tasks, views and activity on the message channel. */
-  linkMessages: "dev",
+  linkMessages: "prod",
   /** The relay's vault-changed hint on the message channel. */
-  vaultMessages: "dev",
+  vaultMessages: "prod",
   /** fwai Bot keeps work as jobs, each with an owner, in its Workbench. */
   botJobs: "prod",
 } as const satisfies Readonly<Record<string, FwaiStage>>;
@@ -42,6 +42,12 @@ export function fwaiStageReaches(featureStage: FwaiStage, environment: FwaiStage
   return REACH[environment] <= REACH[featureStage];
 }
 
-export function fwaiFeatureOpen(feature: FwaiFeature, environment: FwaiStage): boolean {
-  return fwaiStageReaches(FWAI_FEATURE_STAGES[feature], environment);
+/** Whether `feature` is open in `environment`; tests pass their own table to keep one closed. */
+export function fwaiFeatureOpen(
+  feature: FwaiFeature,
+  environment: FwaiStage,
+  stages: Readonly<Record<string, FwaiStage>> = FWAI_FEATURE_STAGES,
+): boolean {
+  const stage = stages[feature];
+  return stage !== undefined && fwaiStageReaches(stage, environment);
 }

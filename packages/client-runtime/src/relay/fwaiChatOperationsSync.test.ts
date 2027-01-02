@@ -21,6 +21,7 @@ import {
   until,
   watch,
 } from "./testkit/chatConversations.ts";
+import { CLIENT_SYNC_DEV_ONLY } from "./testkit/fwaiFeatureStages.ts";
 
 // A person's own chat operations on the clients' message channel (U4b): each runs once however
 // often it is resent, a key's operations keep their order, an answer that never comes is "unknown"
@@ -252,7 +253,9 @@ describe("chat operations on the message channel", () => {
     () =>
       Effect.gen(function* () {
         for (const setup of ["prod", "not_found", "unsupported"] as const) {
-          const harness = yield* makeHarness({ sync: setup === "prod" ? "prod" : "dev" });
+          const harness = yield* makeHarness(
+            setup === "prod" ? { sync: "prod", syncStages: CLIENT_SYNC_DEV_ONLY } : { sync: "dev" },
+          );
           if (setup === "not_found") yield* Ref.set(harness.syncClosed, true);
           if (setup === "unsupported") {
             yield* Ref.set(harness.syncUnsupportedTypes, new Set(["chat.mute", "chat.hide"]));

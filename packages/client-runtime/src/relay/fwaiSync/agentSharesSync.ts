@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts/fwai/relayApi";
 import type { RelaySharedThread } from "@t3tools/contracts/relay";
 import type { FwaiStage } from "@t3tools/shared/fwaiDesktopIdentity";
+import { FWAI_FEATURE_STAGES } from "@t3tools/shared/fwaiFeatureStages";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -39,6 +40,12 @@ import type { FwaiClientSyncShape } from "./clientSyncService.ts";
 export class ClientSyncEnvironment extends Context.Reference<FwaiStage>(
   "@t3tools/client-runtime/relay/fwaiSync/agentSharesSync/ClientSyncEnvironment",
   { defaultValue: () => "prod" },
+) {}
+
+/** The stage table the engine opens by; tests bring their own to keep `clientSync` closed. */
+export class ClientSyncFeatureStages extends Context.Reference<Readonly<Record<string, FwaiStage>>>(
+  "@t3tools/client-runtime/relay/fwaiSync/agentSharesSync/ClientSyncFeatureStages",
+  { defaultValue: () => FWAI_FEATURE_STAGES },
 ) {}
 
 export const SHARES_TOPIC: TopicRef = {
