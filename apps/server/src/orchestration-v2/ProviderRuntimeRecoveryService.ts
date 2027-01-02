@@ -30,6 +30,7 @@ import {
   restartStopRequested,
 } from "./RestartContinuation.ts";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
+import { isDelegatedResultItem } from "./fwai/delegatedResultRecovery.ts"; // fwai:
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   endOrphanedNativeSubagent,
@@ -788,6 +789,7 @@ export const make = Effect.gen(function* () {
               (candidate.inputIntent === "steer" ||
                 candidate.inputIntent === "promoted_queued_to_steer")
             ) &&
+            !isDelegatedResultItem(candidate) && // fwai: an unread result is sent again
             (candidate.status === "pending" ||
               candidate.status === "running" ||
               candidate.status === "waiting"),
