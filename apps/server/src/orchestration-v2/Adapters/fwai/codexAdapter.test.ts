@@ -250,7 +250,7 @@ describe("CodexAdapter in fwai Bot's window", () => {
           }),
       };
       const client = { request: () => Effect.succeed({ config: {} }), raw };
-      const fwai = yield* FwaiCodex.attestation(Effect.void, client);
+      const fwai = yield* FwaiCodex.attestation(Effect.void, client, {});
       const window = "personal-agent-00000000-0000-4000-8000-000000001085";
       const config = yield* fwai.of({ runtimePolicy: { cwd: "/home/user/agent" } }, "n", window);
       assert.notProperty(config, "hooks");

@@ -2253,7 +2253,7 @@ export const layerAppServerClientFactory: Layer.Layer<
       open: Effect.fn("CodexAdapter.open")(function* (input) {
         const scope = yield* Scope.Scope;
         const environment = {
-          ...codexAppServerEnvironment(input.environment),
+          ...(yield* FwaiCodex.loopbackDirect(codexAppServerEnvironment(input.environment))), // fwai:
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
         const binaryPath = input.settings.binaryPath || "codex";
@@ -2607,7 +2607,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             yield* Ref.set(initialized, true);
           }),
         );
-        const fwai = yield* FwaiCodex.attestation(ensureInitialized, client); // fwai:
+        const fwai = yield* FwaiCodex.attestation(
+          ensureInitialized,
+          client,
+          resolvedRuntime ?? adapterOptions,
+        ); // fwai:
         // A failed open is discarded, so the next turn spawns the updated binary.
         if (adapterOptions.compatibility !== undefined) yield* ensureInitialized;
         const fwaiReloads = FwaiCodex.pluginToolsReloads(); // fwai: reloads for plugins' tools

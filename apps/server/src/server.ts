@@ -150,6 +150,7 @@ import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { fwaiHasCloudPublicConfig as hasCloudPublicConfig } from "./fwai/fwaiPublicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as FwaiAttestation from "./fwaiGateway/FwaiAttestation.ts";
+import * as CodexAttestationRelay from "./fwaiGateway/CodexAttestationRelay.ts"; // fwai:
 import * as FwaiGatewayAuth from "./fwaiGateway/FwaiGatewayAuth.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
@@ -965,7 +966,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(FwaiLinkChannelPort.layer), // fwai: linked threads on the message channel
   Layer.provideMerge(FwaiRelayMessages.layerLive), // fwai: the message channel to the relay
   Layer.provideMerge(FwaiGatewayAuth.layer.pipe(Layer.provide(layerServerSettings))),
-  Layer.provideMerge(FwaiAttestation.layer),
+  Layer.provideMerge(CodexAttestationRelay.layer.pipe(Layer.provideMerge(FwaiAttestation.layer))), // fwai:
   Layer.provideMerge(layerServerEnvironment),
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(
