@@ -7864,6 +7864,7 @@
   "1579f661173d9fc1": "Expired without an answer",
   "368af53e2512166c": "This needs your approval",
   "edeb01b6034fffe1": ["Wants to use the skill “", ["skill"], "”"],
+  "f8f6f073d678ce29": "Checkpoint skipped: over 256 MB of new data in a project folder. Its changes in this turn can't be shown as a diff, and a rewind may not restore it. To save checkpoints again, add large build or cache folders to .gitignore.",
   "ac27a4cc2aba23ee": [
     [
       "count",

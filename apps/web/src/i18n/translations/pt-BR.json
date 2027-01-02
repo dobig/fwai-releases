@@ -2954,6 +2954,7 @@
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
   "368af53e2512166c": "Isso precisa da sua aprovação",
   "edeb01b6034fffe1": ["Quer usar a skill “", ["skill"], "”"],
+  "f8f6f073d678ce29": "Checkpoint ignorado: mais de 256 MB de dados novos em uma pasta do projeto. As alterações dela neste turno não podem ser exibidas como diff, e voltar a conversa pode não restaurá-la. Para voltar a salvar checkpoints, adicione pastas grandes de build ou cache ao .gitignore.",
   "ac27a4cc2aba23ee": [
     [
       "count",

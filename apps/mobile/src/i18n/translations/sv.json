@@ -7939,6 +7939,7 @@
   "1579f661173d9fc1": "Gick ut utan svar",
   "368af53e2512166c": "Det här behöver ditt godkännande",
   "edeb01b6034fffe1": ["Vill använda färdigheten ”", ["skill"], "”"],
+  "f8f6f073d678ce29": "Kontrollpunkten hoppades över: mer än 256 MB nya data i en projektmapp. Mappens ändringar under den här turen kan inte visas som diff, och den kanske inte återställs vid tillbakaspolning. Lägg till stora bygg- eller cachemappar i .gitignore för att spara kontrollpunkter igen.",
   "ac27a4cc2aba23ee": [
     [
       "count",

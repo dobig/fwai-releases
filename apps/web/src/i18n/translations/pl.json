@@ -3766,6 +3766,7 @@
   "6fe2a1d2cdd2b639": "Może być przeciążony, uśpiony lub poza siecią.",
   "368af53e2512166c": "To wymaga Twojej zgody",
   "edeb01b6034fffe1": ["Chce użyć umiejętności „", ["skill"], "”"],
+  "f8f6f073d678ce29": "Pominięto checkpoint: ponad 256 MB nowych danych w folderze projektu. Jego zmian z tej tury nie można wyświetlić jako diff, a cofnięcie może go nie przywrócić. Aby znów zapisywać checkpointy, dodaj duże foldery kompilacji lub pamięci podręcznej do .gitignore.",
   "ac27a4cc2aba23ee": [
     [
       "count",

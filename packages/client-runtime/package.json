@@ -143,6 +143,10 @@
       "types": "./src/fwai/approvalReason.ts",
       "default": "./src/fwai/approvalReason.ts"
     },
+    "./fwai/checkpoint-notice": {
+      "types": "./src/fwai/checkpointNotice.ts",
+      "default": "./src/fwai/checkpointNotice.ts"
+    },
     "./feedback-request": {
       "types": "./src/feedbackRequest.ts",
       "default": "./src/feedbackRequest.ts"

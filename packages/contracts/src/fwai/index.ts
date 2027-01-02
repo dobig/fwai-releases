@@ -68,3 +68,4 @@ export * from "./environmentCapabilities.ts";
 export * from "./jobs.ts";
 export * from "./jobAsks.ts";
 export * from "./jobsRpc.ts";
+export * from "./checkpointSizeLimit.ts";

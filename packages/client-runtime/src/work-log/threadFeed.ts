@@ -1,5 +1,6 @@
 import { isBotJobNote } from "../fwai/botJobs/botJobNote.ts"; // fwai:
 import { fwaiTaskNoticeText } from "../fwai/botJobs/taskNoticeText.ts"; // fwai:
+import { fwaiSystemNoticeText } from "../fwai/checkpointNotice.ts"; // fwai:
 import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/threadRequests.ts";
 import type { ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
 import { linkRequestTargetName } from "../linkRequest.ts";
@@ -696,7 +697,7 @@ function itemSummary(
   locale?: string,
 ): string {
   if (item.type === "notification") return fwaiTaskNoticeText(item, resolve); // fwai:
-  if (item.type === "system_notice") return item.message;
+  if (item.type === "system_notice") return fwaiSystemNoticeText(item.message, resolve); // fwai:
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);
   const title =
     (item.type === "dynamic_tool"
@@ -819,7 +820,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
     case "run_interrupt_result":
       return item.message ? runStopReasonLabel(item.message, resolve) : null;
     case "system_notice":
-      return item.message || null;
+      return fwaiSystemNoticeText(item.message, resolve) || null; // fwai:
     case "error":
       return item.failure.message;
     case "compaction":
@@ -944,6 +945,7 @@ export function formatItemFullDetail(
       .filter(Boolean)
       .join("\n\n");
   }
+  if (item.type === "system_notice") return fwaiSystemNoticeText(item.message, resolve); // fwai:
   return JSON.stringify(
     {
       visibility: row.visibility,
@@ -975,7 +977,7 @@ export function formatItemCopyText(
       ? collectToolFilePaths(item).join("\n") || null
       : item.type === "notification"
         ? item.detail?.trim() || null
-        : formatItemFullDetail(row, item);
+        : formatItemFullDetail(row, item, resolve); // fwai: resolve translates notices
   return [summary, detail, fullDetail]
     .filter(
       (value, index, values): value is string => Boolean(value) && values.indexOf(value) === index,

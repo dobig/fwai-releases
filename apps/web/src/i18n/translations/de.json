@@ -2982,6 +2982,7 @@
   "6fe2a1d2cdd2b639": "Er ist möglicherweise überlastet, im Ruhezustand oder nicht im Netzwerk.",
   "368af53e2512166c": "Das braucht deine Zustimmung",
   "edeb01b6034fffe1": ["Möchte den Skill „", ["skill"], "“ verwenden"],
+  "f8f6f073d678ce29": "Checkpoint übersprungen: über 256 MB neue Daten in einem Projektordner. Seine Änderungen aus diesem Turn können nicht als Diff angezeigt werden, und beim Zurückspulen wird er möglicherweise nicht wiederhergestellt. Füge große Build- oder Cache-Ordner zu .gitignore hinzu, damit wieder Checkpoints gespeichert werden.",
   "ac27a4cc2aba23ee": [
     [
       "count",
