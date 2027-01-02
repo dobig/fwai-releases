@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe, it, vi } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -77,6 +77,24 @@ describe("chooseFwaiCliDownloadSource", () => {
     ["nothing when no download started", speeds(null, null, null), Option.none()],
   ])("%s", (_name, input, expected) => {
     assert.deepStrictEqual(chooseFwaiCliDownloadSource(input), expected);
+  });
+});
+
+// Before any test reads the libc: on glibc the first report is cached.
+describe("FwaiCliDownloadSource off Linux", () => {
+  it.layer(layer)((it) => {
+    it.effect("starts without a process report, which crashes a Windows server", () =>
+      Effect.gen(function* () {
+        const getReport = yield* Effect.acquireRelease(
+          Effect.sync(() => vi.spyOn(process.report, "getReport")),
+          (spy) => Effect.sync(() => spy.mockRestore()),
+        );
+        for (const platform of ["win32", "darwin"] as const) {
+          yield* makeSource([], platform, "x64");
+        }
+        assert.strictEqual(getReport.mock.calls.length, 0);
+      }).pipe(Effect.scoped),
+    );
   });
 });
 

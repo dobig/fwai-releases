@@ -104,7 +104,9 @@ export const make = Effect.fn("FwaiCliDownloadSource.make")(function* (
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
-  const libc = yield* HostProcess.LinuxLibc;
+  // Reading it takes a process report; on Windows every worker then writes its part at once and
+  // dbghelp, not thread-safe, crashes the server.
+  const libc = platform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const scope = yield* Effect.scope;
   const configuredBase = Option.getOrUndefined(
     yield* MirrorBaseConfig.pipe(Effect.orElseSucceed(() => Option.none())),
