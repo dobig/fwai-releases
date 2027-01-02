@@ -294,6 +294,7 @@ import {
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as FwaiClaude from "./fwai/claudeAdapter.ts"; // fwai:
+import * as FwaiClaudeNetwork from "./fwai/claudeNetworkChange.ts"; // fwai:
 
 export const CLAUDE_PROVIDER = ProviderDriverKind.make("claudeAgent");
 /** The query exited before the turn attached, so the prompt was never offered. */
@@ -12998,6 +12999,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
           if (context === (yield* Ref.get(activeTurn))) {
             // The next tool round's request carries every notice held so far.
+            FwaiClaudeNetwork.noteRequest(context, message, claudeToolResultBlocksFromUserMessage); // fwai:
             if (
               message.type === "user" &&
               message.parent_tool_use_id == null &&
@@ -13956,6 +13958,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 });
               }
             }
+            // fwai: a wake replays the notice that it answers.
+            /* fwai: */ if (
+              !bufferedWakeSources.has(message) &&
+              (yield* Ref.get(backgroundedSubagentTaskIds)).has(message.task_id)
+            )
+              FwaiClaudeNetwork.subagentReported(context);
             yield* Ref.update(backgroundedSubagentTaskIds, (current) => {
               if (!current.has(message.task_id)) return current;
               const updated = new Set(current);
@@ -17499,6 +17507,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
           attestationRenewalDue: fwaiAttest.renewalDue, // fwai:
+          /* fwai: */ releaseOnNetworkChange: FwaiClaudeNetwork.releaseOnNetworkChange({
+            live: Ref.get(queryContext),
+            owedWakeTasks: owedWakeTasksForNativeThread,
+            continuations: Ref.get(requestedContinuations),
+          }),
           hasPendingBackgroundWork: Effect.gen(function* () {
             // A wakeup can be up to an hour out, past the idle timeout, and dies with the process.
             if (

@@ -9562,11 +9562,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               ...(yield* Ref.get(activeTurns)).values(),
               ...(yield* Ref.get(settledTurns)).values(),
             ];
-            const roots = contexts.filter(
-              (context) => context.providerThread.id === providerThread.id,
-            );
             for (const context of contexts) {
-              if (!roots.some((root) => context === root || isDescendantCodexTurn(context, root)))
+              // A parent turn that ended is in neither list while its subagent still runs.
+              if (
+                context.providerThread.id !== providerThread.id &&
+                !isSubagentOfProviderThread(context, providerThread.id)
+              )
                 continue;
               if (yield* turnHasRetainedBackgroundWork(context.nativeTurnId)) return true;
               if (
@@ -10013,6 +10014,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const threadId = providerThread.nativeThreadRef?.nativeId;
             if (threadId != null) yield* applyServiceTier(threadId, modelSelection);
           }),
+          releaseOnNetworkChange: Effect.succeed(true), // fwai: unloading drops its connection
           // Dropping this connection's subscription lets the shared app-server
           // shut the native thread (and its MCP servers) down once it is idle.
           unloadThread: Effect.fn("CodexAdapter.unloadThread")(

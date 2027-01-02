@@ -26,6 +26,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as FwaiSession from "./fwai/fwaiProviderSession.ts"; // fwai:
+import * as FwaiNetwork from "./fwai/fwaiNetworkChange.ts"; // fwai:
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -3634,6 +3635,12 @@ export const layerWithOptions = (
               const key = sessionKey(input.providerSessionId);
               // fwai: the attestation header is fixed at launch; an idle restart signs a fresh one.
               yield* FwaiSession.renew((yield* Ref.get(sessions)).get(key), releaseEntry); // fwai:
+              // fwai: a session on a network that is gone would wait minutes on its dead connection.
+              /* fwai: */ yield* FwaiNetwork.dropDeadConnection(
+                Effect.map(Ref.get(sessions), (current) => current.get(key)),
+                input.threadId,
+                { releaseIfStillIdle, unloadIdleThread },
+              );
               const existing = (yield* Ref.get(sessions)).get(key);
               const target = {
                 providerSessionId: input.providerSessionId,
@@ -3833,6 +3840,7 @@ export const layerWithOptions = (
                 yield* releaseWhenRetired(entry, adapter.retired, sessionClosed);
               }
               yield* scheduleIdleRelease(input.providerSessionId);
+              yield* FwaiNetwork.remember(runtime, input.threadId); // fwai:
               return exposedRuntime;
             }),
           ),

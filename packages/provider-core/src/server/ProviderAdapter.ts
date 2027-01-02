@@ -832,6 +832,12 @@ export interface ProviderAdapterSessionRuntime {
    * expire; the manager then restarts the idle session before the next turn.
    */
   readonly attestationRenewalDue?: Effect.Effect<boolean>;
+  /**
+   * fwai: whether a network change may end this idle session before its timeout, or unload the
+   * idle thread of a shared one. Set it only if that closes the connection to the model, the agent
+   * can resume the conversation, and the manager sees the background work and dev servers it started.
+   */
+  readonly releaseOnNetworkChange?: Effect.Effect<boolean>;
   /** Root-subscription probe; replacement checks opt in to subagents owned by the live process. */
   readonly hasPendingBackgroundWorkForThread?: (
     providerThread: OrchestrationV2ProviderThread,
